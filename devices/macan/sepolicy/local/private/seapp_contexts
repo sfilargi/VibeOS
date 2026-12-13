@@ -1,0 +1,5 @@
+# The QTI telephony apps, as in stock's system_ext_seapp_contexts. The IMS app
+# (org.codeaurora.ims, devices/macan/ports.txt) runs in process com.qti.phone.
+user=_app seinfo=platform name=org.codeaurora.ims isPrivApp=true domain=vendor_qtelephony type=app_data_file levelFrom=all
+user=_app seinfo=platform name=com.qualcomm.qti.telephonyservice domain=vendor_qtelephony type=app_data_file levelFrom=all
+user=_app seinfo=platform name=com.qti.phone domain=vendor_qtelephony type=app_data_file levelFrom=all

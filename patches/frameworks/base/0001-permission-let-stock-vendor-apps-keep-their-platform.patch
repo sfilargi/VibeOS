@@ -1,0 +1,220 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 00:00:00 +0000
+Subject: [PATCH] permission: let stock vendor apps keep their platform
+ permissions
+
+A device's vendor and odm images can hold apps that the device maker
+signed with its own platform key (on the OnePlus 15R: CNE, IWLAN and
+TxPwrAdmin, which mobile data and Wi-Fi calling depend on). On a build
+with another platform key those images cannot be re-signed, so the apps
+lose every platform signature permission.
+
+Add <vendor-platform-app package="..." certificate="SHA-256"> with
+<permission name="..."/> children to SystemConfig, read from system_ext
+only, so the vendor side cannot grant itself anything. PermissionPolicy
+grants a permission defined by the platform package to a package that
+
+ - is a system app on /vendor or /odm, not updated (an update installed
+   to /data never qualifies),
+ - is signed with the listed certificate, and
+ - has that permission in its list.
+
+Devices that declare nothing are unaffected.
+
+Change-Id: I2e17f6e33823789b6191eb721a5d99fa44da8c53
+---
+ .../java/com/android/server/SystemConfig.java | 60 +++++++++++++++++++
+ .../pm/permission/PermissionAllowlist.java    | 37 ++++++++++++
+ .../access/permission/PermissionPolicy.kt     | 30 ++++++++++
+ 3 files changed, 127 insertions(+)
+
+diff --git a/services/core/java/com/android/server/SystemConfig.java b/services/core/java/com/android/server/SystemConfig.java
+index d8582edfe4f6..7523eba6105f 100644
+--- a/services/core/java/com/android/server/SystemConfig.java
++++ b/services/core/java/com/android/server/SystemConfig.java
+@@ -1074,6 +1074,9 @@ public class SystemConfig {
+                     case "signature-permissions":
+                         readSignaturePermissions(parser, permFile, allowSignaturePermissions);
+                         break;
++                    case "vendor-platform-app":
++                        readVendorPlatformApp(parser, permFile);
++                        break;
+                     case "oem-permissions":
+                         readOemPermissions(parser, permFile, allowOemPermissions);
+                         break;
+@@ -1788,6 +1791,63 @@ public class SystemConfig {
+         }
+     }
+ 
++    /**
++     * {@code <vendor-platform-app package="..." certificate="SHA-256 hex">} with {@code
++     * <permission name="..."/>} children: an app on /vendor or /odm, signed with the device
++     * maker's platform key, keeps these platform signature permissions (see
++     * PermissionAllowlist#getVendorPlatformAppCertificate). Only system_ext may say so, never
++     * the vendor side itself.
++     */
++    private void readVendorPlatformApp(XmlPullParser parser, File permFile)
++            throws IOException, XmlPullParserException {
++        if (!permFile.toPath().startsWith(Environment.getSystemExtDirectory().toPath() + "/")) {
++            logNotAllowedInPartition("vendor-platform-app", permFile, parser);
++            XmlUtils.skipCurrentTag(parser);
++            return;
++        }
++        final String packageName = parser.getAttributeValue(null, "package");
++        final String certificate = parser.getAttributeValue(null, "certificate");
++        byte[] digest = null;
++        try {
++            digest = certificate == null ? null : libcore.util.HexEncoding.decode(certificate);
++        } catch (IllegalArgumentException e) {
++            // reported below
++        }
++        if (TextUtils.isEmpty(packageName) || digest == null || digest.length != 32) {
++            Slog.w(TAG, "<vendor-platform-app> needs package and a SHA-256 certificate in "
++                    + permFile + " at " + parser.getPositionDescription());
++            XmlUtils.skipCurrentTag(parser);
++            return;
++        }
++        final byte[] known = mPermissionAllowlist.getVendorPlatformAppCertificates()
++                .get(packageName);
++        if (known != null && !java.util.Arrays.equals(known, digest)) {
++            Slog.w(TAG, "<vendor-platform-app> " + packageName + " has another certificate in "
++                    + permFile + " at " + parser.getPositionDescription());
++            XmlUtils.skipCurrentTag(parser);
++            return;
++        }
++        mPermissionAllowlist.getVendorPlatformAppCertificates().put(packageName, digest);
++        ArraySet<String> permissions =
++                mPermissionAllowlist.getVendorPlatformAppPermissions().get(packageName);
++        if (permissions == null) {
++            permissions = new ArraySet<>();
++            mPermissionAllowlist.getVendorPlatformAppPermissions().put(packageName, permissions);
++        }
++        final int depth = parser.getDepth();
++        while (XmlUtils.nextElementWithin(parser, depth)) {
++            if ("permission".equals(parser.getName())) {
++                final String permissionName = parser.getAttributeValue(null, "name");
++                if (TextUtils.isEmpty(permissionName)) {
++                    Slog.w(TAG, "name is required for <permission> in "
++                            + parser.getPositionDescription());
++                    continue;
++                }
++                permissions.add(permissionName);
++            }
++        }
++    }
++
+     private void readOemPermissions(XmlPullParser parser, File permFile, boolean allow)
+             throws IOException, XmlPullParserException {
+         if (allow) {
+diff --git a/services/core/java/com/android/server/pm/permission/PermissionAllowlist.java b/services/core/java/com/android/server/pm/permission/PermissionAllowlist.java
+index 621e1556bfdb..040add1d03c4 100644
+--- a/services/core/java/com/android/server/pm/permission/PermissionAllowlist.java
++++ b/services/core/java/com/android/server/pm/permission/PermissionAllowlist.java
+@@ -20,6 +20,7 @@ import android.annotation.NonNull;
+ import android.annotation.Nullable;
+ import android.ravenwood.annotation.RavenwoodKeepWholeClass;
+ import android.util.ArrayMap;
++import android.util.ArraySet;
+ 
+ /**
+  * Data class for OEM and privileged app permission allowlist state.
+@@ -61,6 +62,18 @@ public final class PermissionAllowlist {
+     private final ArrayMap<String, ArrayMap<String, Boolean>> mApexSignatureAppAllowlist =
+             new ArrayMap<>();
+ 
++    /**
++     * Apps on /vendor or /odm that the device maker signed with its own platform key, which is
++     * not this build's: package name to the SHA-256 digest of that certificate, and package name
++     * to the platform permissions the app keeps. Read from system_ext sysconfig only
++     * ({@code <vendor-platform-app>}).
++     */
++    @NonNull
++    private final ArrayMap<String, byte[]> mVendorPlatformAppCertificates = new ArrayMap<>();
++    @NonNull
++    private final ArrayMap<String, ArraySet<String>> mVendorPlatformAppPermissions =
++            new ArrayMap<>();
++
+     @NonNull
+     public ArrayMap<String, ArrayMap<String, Boolean>> getOemAppAllowlist() {
+         return mOemAppAllowlist;
+@@ -231,4 +244,28 @@ public final class PermissionAllowlist {
+         }
+         return permissions.get(permissionName);
+     }
++
++    @NonNull
++    public ArrayMap<String, byte[]> getVendorPlatformAppCertificates() {
++        return mVendorPlatformAppCertificates;
++    }
++
++    @NonNull
++    public ArrayMap<String, ArraySet<String>> getVendorPlatformAppPermissions() {
++        return mVendorPlatformAppPermissions;
++    }
++
++    /**
++     * The SHA-256 digest of the certificate {@code packageName} must be signed with to keep
++     * {@code permissionName} as a vendor platform app, or {@code null} if it does not keep it.
++     */
++    @Nullable
++    public byte[] getVendorPlatformAppCertificate(@NonNull String packageName,
++            @NonNull String permissionName) {
++        ArraySet<String> permissions = mVendorPlatformAppPermissions.get(packageName);
++        if (permissions == null || !permissions.contains(permissionName)) {
++            return null;
++        }
++        return mVendorPlatformAppCertificates.get(packageName);
++    }
+ }
+diff --git a/services/permission/java/com/android/server/permission/access/permission/PermissionPolicy.kt b/services/permission/java/com/android/server/permission/access/permission/PermissionPolicy.kt
+index 5b76a7f6291b..411236568766 100644
+--- a/services/permission/java/com/android/server/permission/access/permission/PermissionPolicy.kt
++++ b/services/permission/java/com/android/server/permission/access/permission/PermissionPolicy.kt
+@@ -1473,6 +1473,9 @@ class PermissionPolicy : Policy() {
+         packageState: PackageState,
+         permission: Permission,
+     ): Boolean {
++        if (isVendorPlatformAppPermission(packageState, permission)) {
++            return true
++        }
+         // Check if the package is allowed to use this signature permission.  A package is allowed
+         // to use a signature permission if:
+         // - it has the same set of signing certificates as the source package
+@@ -1544,6 +1547,33 @@ class PermissionPolicy : Policy() {
+         return true
+     }
+ 
++    /**
++     * An app on /vendor or /odm that the device maker signed with its own platform key keeps the
++     * platform signature permissions system_ext sysconfig lists for it with that key
++     * (`<vendor-platform-app>`): on a build with another platform key it would lose them, and the
++     * vendor images cannot be re-signed. An update installed to /data never qualifies.
++     */
++    private fun MutateStateScope.isVendorPlatformAppPermission(
++        packageState: PackageState,
++        permission: Permission,
++    ): Boolean {
++        if (permission.packageName != PLATFORM_PACKAGE_NAME) {
++            return false
++        }
++        if (!packageState.isSystem || packageState.isUpdatedSystemApp) {
++            return false
++        }
++        if (!packageState.isVendor && !packageState.isOdm) {
++            return false
++        }
++        val certificate =
++            newState.externalState.permissionAllowlist.getVendorPlatformAppCertificate(
++                packageState.packageName,
++                permission.name,
++            ) ?: return false
++        return packageState.androidPackage!!.signingDetails.hasSha256Certificate(certificate)
++    }
++
+     private fun MutateStateScope.getSignaturePermissionAllowlistState(
+         packageState: PackageState,
+         permissionName: String,
+-- 
+2.39.5
+

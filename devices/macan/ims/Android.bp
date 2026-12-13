@@ -1,0 +1,39 @@
+// SPDX-License-Identifier: Apache-2.0
+// The QTI IMS service: our side of the port. See README.
+
+java_library {
+    name: "vibeos-oplus-compat",
+    system_ext_specific: true,
+    installable: true,
+    srcs: ["compat/src/**/*.java"],
+    sdk_version: "current",
+    dex_preopt: { enabled: false },
+}
+
+prebuilt_etc {
+    name: "qti_telephony_utils.xml",
+    system_ext_specific: true,
+    sub_dir: "permissions",
+    src: "qti_telephony_utils.xml",
+}
+
+prebuilt_etc {
+    name: "ims_ext_common.xml",
+    product_specific: true,
+    sub_dir: "permissions",
+    src: "ims_ext_common.xml",
+}
+
+prebuilt_etc {
+    name: "privapp-permissions-vibeos-ims.xml",
+    system_ext_specific: true,
+    sub_dir: "permissions",
+    src: "privapp-permissions-vibeos-ims.xml",
+}
+
+prebuilt_etc {
+    name: "vibeos-ims-sysconfig.xml",
+    system_ext_specific: true,
+    sub_dir: "sysconfig",
+    src: "vibeos-ims-sysconfig.xml",
+}

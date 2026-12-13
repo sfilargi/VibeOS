@@ -1,0 +1,48 @@
+# The QTI IMS app (org.codeaurora.ims, ported from stock: devices/macan/ports.txt)
+# runs as vendor_qtelephony, as on stock. The type comes from the generated
+# oem_types.te and is mapped to the vendor policy's vendor_qtelephony_202504,
+# which grants the vendor side (binder to the IMS and atfwd HALs, the radio and
+# IMS properties).
+#
+# These are stock's system_ext rules for the domain (system_ext_sepolicy.cil,
+# CPH2771_17.0.1.200) minus the ones for things VibeOS does not ship: OnePlus
+# services and labels (criticallog, oplus_binder_proc, system_oplus_radio_prop,
+# vendor_dpmservice), dpmd (vendor_dpmd, vendor_dpmtcm_socket), the system_ext
+# video-telephony HAL (vendor_hal_imsvthal) and vendor_sys_ims_prop. The ported
+# files use none of their properties (checked in their dex strings).
+#
+# The stock vendor policy hides many denials (dontaudit domain ...), so a quiet
+# log proves little: these rules are a transcription, not the result of testing.
+
+# Stock's attributes for it: domain appdomain netdomain coredomain halclientdomain
+# hal_telephony_client vendor_hal_atfwd_client (and vendor_hal_imsvthal_client,
+# not here, see above). oem_types.te declares only the bare type.
+typeattribute vendor_qtelephony domain;
+typeattribute vendor_qtelephony coredomain;
+app_domain(vendor_qtelephony)
+net_domain(vendor_qtelephony)
+
+hal_client_domain(vendor_qtelephony, hal_telephony)
+
+# QTI's AT-command forwarding HAL. The vendor policy declares these attributes
+# too (its copy of the platform's public policy) and gives clients binder and
+# service_manager access.
+attribute vendor_hal_atfwd;
+attribute vendor_hal_atfwd_client;
+attribute vendor_hal_atfwd_server;
+hal_client_domain(vendor_qtelephony, vendor_hal_atfwd)
+
+hwbinder_use(vendor_qtelephony)
+get_prop(vendor_qtelephony, hwservicemanager_prop)
+binder_use(vendor_qtelephony)
+
+allow vendor_qtelephony {
+    audioserver_service
+    cameraserver_service
+    drmserver_service
+    mediaserver_service
+    mediametrics_service
+    mediaextractor_service
+    radio_service
+}:service_manager find;
+allow vendor_qtelephony { app_api_service system_api_service }:service_manager find;

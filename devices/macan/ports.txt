@@ -1,0 +1,11 @@
+# Stock system-side files ported to VibeOS (vblobs ports). From CPH2771_17.0.1.200(EX01).
+# <image>:<path>  <sha256 of the stock file>  <kind> [key=value ...]
+
+# --- IMS (org.codeaurora.ims): the ImsService for the stock vendor IMS HALs ---
+system_ext:/priv-app/ims/ims.apk  c513584876c9e6a561ec9500b9e3139ac90f5c63fb8a67ed8e266834b5d2eba0  app  certificate=platform
+system_ext:/lib64/libimsmedia_jni.so  d107e95e12b15c272cf948fa558fb3afe99339b44a3fca92ba69069100fdd5e2  lib
+system_ext:/lib64/libSurfaceUtil_jni.so  0913c9ed1bb670279ee26fd5e98b62a6d46ad03a15476d32b47e5a0008cd2f84  lib
+system_ext:/priv-app/ims/lib/arm64/libimsmedia_jni.so  -  link  target=/system_ext/lib64/libimsmedia_jni.so
+system_ext:/priv-app/ims/lib/arm64/libSurfaceUtil_jni.so  -  link  target=/system_ext/lib64/libSurfaceUtil_jni.so
+system_ext:/framework/qti-telephony-utils.jar  cc8f15d24de360676c36cbc11db5f497e9d483581724d658716ca013cfa7144a  jar
+product:/framework/ims-ext-common.jar  79901459d5827166724ca020c0d0746108ad64a7464ed105f6c2e5be38807af4  jar

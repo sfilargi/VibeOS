@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0
+     Replaces stock's qti_telephony_utils.xml (system_ext): the same library, which
+     ims.apk declares, now depending on vibeos-oplus-compat. A library's dependencies
+     are added to the class loader of every app that uses it, so ims.apk finds the
+     OnePlus stand-ins without another uses-library. See README. -->
+<permissions>
+    <library name="vibeos-oplus-compat"
+             file="/system_ext/framework/vibeos-oplus-compat.jar"/>
+    <library name="qti-telephony-utils"
+             file="/system_ext/framework/qti-telephony-utils.jar"
+             dependency="vibeos-oplus-compat"/>
+</permissions>

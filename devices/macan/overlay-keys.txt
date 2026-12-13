@@ -1,0 +1,195 @@
+# Stock overlay keys carried into VibeOS (vblobs overlays). Every stock key is listed:
+#   accept <target>:<type>/<name>
+#   deny   <target>:<type>/<name> <reason>
+# A stock key in neither list, or a listed key gone from stock, fails the step.
+
+accept android:array/config_autoBrightnessLcdBacklightValues
+accept android:array/config_autoBrightnessLevels
+accept android:array/config_availableColorModes
+accept android:array/config_mobile_tcp_buffers
+accept android:array/config_network_type_tcp_buffers
+deny android:array/config_oem_enabled_satellite_country_codes OEM satellite SOS needs Google stargate, not shipped
+accept android:array/config_sms_enabled_locking_shift_tables
+accept android:array/config_sms_enabled_single_shift_tables
+accept android:array/config_telephonyEuiccDeviceCapabilities
+accept android:array/config_tether_bluetooth_regexs
+accept android:array/config_tether_dhcp_range
+accept android:array/config_tether_upstream_types
+accept android:array/config_tether_usb_regexs
+accept android:array/config_tether_wifi_regexs
+accept android:array/networkAttributes
+accept android:array/radioAttributes
+deny android:array/required_apps_managed_device lists OnePlus/CodeAurora apps VibeOS does not ship
+deny android:bool/config_adaptive_sleep_available needs the attention service above, not shipped
+accept android:bool/config_automatic_brightness_available
+accept android:bool/config_bluetooth_hfp_inband_ringing_support
+accept android:bool/config_bluetooth_le_peripheral_mode_supported
+accept android:bool/config_camera_sound_forced
+accept android:bool/config_carrier_volte_available
+accept android:bool/config_cellBroadcastAppLinks
+accept android:bool/config_device_volte_available
+accept android:bool/config_device_vt_available
+accept android:bool/config_device_wfc_ims_available
+accept android:bool/config_dozeAfterScreenOff
+accept android:bool/config_dozeAlwaysOnDisplayAvailable
+accept android:bool/config_dozeAlwaysOnEnabled
+accept android:bool/config_dual_bar
+accept android:bool/config_enableMultiUserUI
+accept android:bool/config_enable_iwlan_handover_policy
+accept android:bool/config_enhanced_iwlan_handover_check
+accept android:bool/config_honor_data_retry_timer_for_emergency_network
+accept android:bool/config_hotswapCapable
+accept android:bool/config_powerDecoupleInteractiveModeFromDisplay
+accept android:bool/config_setColorTransformAccelerated
+accept android:bool/config_showNavigationBar
+accept android:bool/config_sms_decode_gsm_8bit_data
+accept android:bool/config_speed_up_audio_on_mt_calls
+accept android:bool/config_stkNoAlphaUsrCnf
+accept android:bool/config_supportAudioSourceUnprocessed
+accept android:bool/config_switch_phone_on_voice_reg_state_change
+accept android:bool/config_telephony5gNonStandalone
+accept android:bool/config_telephony5gStandalone
+accept android:bool/config_unplugTurnsOnScreen
+accept android:bool/config_voice_data_sms_auto_fallback
+accept android:bool/config_wifiDisplaySupportsProtectedBuffers
+accept android:bool/config_wifi_background_scan_support
+accept android:bool/config_wifi_batched_scan_supported
+accept android:bool/config_wifi_connected_mac_randomization_supported
+accept android:bool/config_wifi_dual_band_support
+accept android:bool/config_wifi_dual_sap_mode_enabled
+accept android:bool/config_wifi_p2p_mac_randomization_supported
+accept android:bool/config_wifi_softap_acs_supported
+accept android:bool/config_wifi_softap_ieee80211ac_supported
+accept android:bool/notification_messaging_icon_clip_outline
+accept android:bool/skip_restoring_network_selection
+accept android:color/user_icon_1
+accept android:dimen/rounded_corner_radius
+accept android:dimen/status_bar_height_landscape
+accept android:dimen/status_bar_height_portrait
+accept android:integer/config_attentionMaximumExtension
+accept android:integer/config_defaultPeakRefreshRate
+accept android:integer/config_defaultRefreshRate
+accept android:integer/config_default_cellular_usage_setting
+accept android:integer/config_multiuserMaximumUsers
+accept android:integer/config_screenBrightnessDoze
+accept android:integer/config_volte_replacement_rat
+accept android:integer/max_allowed_data_mode
+deny android:string/config_defaultAttentionService names com.aiunit.aon (OnePlus), not shipped
+accept android:string/config_dozeComponent
+accept android:string/config_emergency_apn
+accept android:string/config_mainBuiltInDisplayCutout
+accept android:string/config_mainBuiltInDisplayCutoutRectApproximation
+accept android:string/config_mms_user_agent
+accept android:string/config_mms_user_agent_profile_url
+deny android:string/config_oem_enabled_satellite_sos_handover_app names Google stargate, not shipped
+deny android:string/config_optionalPackageVerifierName names seemp.service, not shipped
+deny android:string/config_persistentDataPackageName names com.google.android.gms (GMS factory-reset protection)
+deny android:string/config_pointing_ui_class names Google scone, not shipped
+deny android:string/config_pointing_ui_package names Google scone, not shipped
+accept android:string/config_qualified_networks_service_package
+deny android:string/config_satellite_carrier_roaming_non_emergency_session_class names Google stargate, not shipped
+deny android:string/config_satellite_demo_mode_sos_intent_action names Google stargate, not shipped
+deny android:string/config_satellite_emergency_handover_intent_action names Google stargate, not shipped
+deny android:string/config_satellite_gateway_service_package names Google stargate, not shipped
+deny android:string/config_satellite_test_with_esp_replies_intent_action names Google stargate, not shipped
+deny android:string/config_systemGallery names com.oneplus.gallery, not shipped
+deny android:string/config_systemVisualIntelligence names com.aiunit.aon (OnePlus), not shipped
+accept android:string/config_wlan_data_service_package
+accept android:string/config_wlan_network_service_package
+accept com.android.networkstack.tethering:array/config_tether_ncm_regexs
+accept com.android.nfc:array/antenna_x
+accept com.android.nfc:array/antenna_y
+accept com.android.nfc:bool/device_foldable
+accept com.android.nfc:bool/enable_euicc_support
+accept com.android.nfc:bool/enable_notify_dispatch_failed
+accept com.android.nfc:bool/enable_notify_read_failed
+accept com.android.nfc:bool/enable_oem_extension
+accept com.android.nfc:bool/enable_reader_option_support
+accept com.android.nfc:bool/enable_secure_nfc_support
+accept com.android.nfc:bool/enable_service_for_category_other
+accept com.android.nfc:bool/nfc_observe_mode_supported
+accept com.android.nfc:bool/nfc_proprietary_getcaps_supported
+accept com.android.nfc:bool/nfcc_always_on_allowed
+accept com.android.nfc:integer/device_height
+accept com.android.nfc:integer/device_width
+accept com.android.nfc:integer/toast_debounce_time_ms
+accept com.android.nfc:integer/unknown_tag_polling_delay
+accept com.android.nfc:integer/unknown_tag_polling_delay_count_max
+accept com.android.nfc:integer/unknown_tag_polling_delay_long
+accept com.android.nfc:integer/unknown_tag_read_error_count_max
+accept com.android.phone:bool/config_no_sim_display_network_modes
+accept com.android.phone:bool/config_support_rtt
+accept com.android.phone:bool/config_support_simless_emergency_rtt
+accept com.android.phone:bool/csp_enabled
+accept com.android.phone:bool/dtmf_type_enabled
+accept com.android.phone:bool/send_mic_mute_to_AudioManager
+accept com.android.phone:bool/show_call_connected_indicator_preference
+accept com.android.phone:bool/world_phone
+accept com.android.phone:integer/OtaShowListeningScreen
+deny com.android.phone:string/config_gba_package com.qualcomm.qti.uimGbaApp not ported yet (IMS phase 2)
+accept com.android.phone:string/config_ims_mmtel_package
+deny com.android.phone:string/config_ims_rcs_package vendor.qti.imsrcs not ported yet (IMS phase 3)
+deny com.android.phone:string/platform_number_verification_package names com.google.android.gms
+accept com.android.server.telecom.resources:bool/tty_enabled
+accept com.android.server.telecom.resources:string/config_audio_parameter_key_crs_volume
+deny com.android.server.telecom.resources:string/dialer_default_class OnePlus dialer class; AOSP Dialer differs
+deny com.android.server.telecom.resources:string/incall_default_class OnePlus in-call class; AOSP Dialer differs
+deny com.android.systemui:array/config_additionalSystemUIServiceComponents names a OnePlus SystemUI class (crash in AOSP SystemUI)
+deny com.android.systemui:array/config_quickSettingsAutoAdd OnePlus quick-settings tiles
+deny com.android.systemui:bool/config_isThreeKeySystemUI OnePlus SystemUI alert-slider UI, not in AOSP SystemUI
+accept com.android.systemui:bool/doze_display_state_supported
+deny com.android.systemui:dimen/pixel_pitch unitless float dimen; UDFPS-only, fingerprint is not ported
+deny com.android.systemui:dimen/three_key_middle_dialog_position OnePlus SystemUI alert-slider UI, not in AOSP SystemUI
+deny com.android.systemui:dimen/three_key_middle_dialog_position_l OnePlus SystemUI alert-slider UI, not in AOSP SystemUI
+accept com.android.uwb.resources:array/technology_preference_list
+accept com.android.uwb.resources:bool/ccc_supported_sync_codes_little_endian
+accept com.android.uwb.resources:bool/fira_supported_extension_ccc
+accept com.android.uwb.resources:bool/is_multicast_list_update_ntf_v2_supported
+accept com.android.uwb.resources:bool/is_multicast_list_update_rsp_v2_supported
+accept com.android.uwb.resources:bool/persistent_cache_use_for_country_code_enabled
+accept com.android.uwb.resources:bool/uwb_disabled_until_first_toggle
+accept com.android.uwb.resources:integer/rtt_ranging_request_delay
+accept com.android.uwb.resources:integer/timesync_clock_skew_ppm
+accept com.android.uwb.resources:integer/timesync_uncertainty_override
+accept com.android.wifi.resources:array/config_wifiCharsetsForSsidTranslation
+accept com.android.wifi.resources:bool/config_vendorWifi11axReadySupport
+accept com.android.wifi.resources:bool/config_vendor_wifi_softap_owe_supported
+accept com.android.wifi.resources:bool/config_wifi5ghzSupport
+accept com.android.wifi.resources:bool/config_wifi6ghzSupport
+accept com.android.wifi.resources:bool/config_wifiAllowMultipleNetworksOnSameAwareNdi
+accept com.android.wifi.resources:bool/config_wifiApplicationCentricQosPolicyFeatureEnabled
+accept com.android.wifi.resources:bool/config_wifiDriverSupportedNl80211RegChangedEvent
+accept com.android.wifi.resources:bool/config_wifiEnablePartialInitialScan
+accept com.android.wifi.resources:bool/config_wifiForcedSoftApRestartWhenCountryCodeChanged
+accept com.android.wifi.resources:bool/config_wifiNetworkCentricQosPolicyFeatureEnabled
+accept com.android.wifi.resources:bool/config_wifiSaeH2eSupported
+accept com.android.wifi.resources:bool/config_wifiSaeUpgradeOffloadEnabled
+accept com.android.wifi.resources:bool/config_wifiSoftApDynamicCountryCodeUpdateSupported
+accept com.android.wifi.resources:bool/config_wifiSoftap6ghzSupported
+accept com.android.wifi.resources:bool/config_wifiSoftapAcsIncludeDfs
+accept com.android.wifi.resources:bool/config_wifiSoftapAutoUpgradeToBridgedConfigWhenSupported
+accept com.android.wifi.resources:bool/config_wifiSoftapHeSuBeamformeeSupported
+accept com.android.wifi.resources:bool/config_wifiSoftapHeSuBeamformerSupported
+accept com.android.wifi.resources:bool/config_wifiSoftapIeee80211axSupported
+accept com.android.wifi.resources:bool/config_wifiSoftapOweSupported
+accept com.android.wifi.resources:bool/config_wifiSoftapOweTransitionSupported
+accept com.android.wifi.resources:bool/config_wifiStaDynamicCountryCodeUpdateSupported
+accept com.android.wifi.resources:bool/config_wifiUpdateCountryCodeFromScanResultGeneric
+accept com.android.wifi.resources:bool/config_wifi_background_scan_support
+accept com.android.wifi.resources:bool/config_wifi_batched_scan_supported
+accept com.android.wifi.resources:bool/config_wifi_connected_mac_randomization_supported
+accept com.android.wifi.resources:bool/config_wifi_only_link_same_credential_configurations
+accept com.android.wifi.resources:bool/config_wifi_p2p_mac_randomization_supported
+accept com.android.wifi.resources:bool/config_wifi_report_he_ready
+accept com.android.wifi.resources:bool/config_wifi_softap_acs_supported
+accept com.android.wifi.resources:bool/config_wifi_softap_ieee80211ac_supported
+accept com.android.wifi.resources:bool/config_wifi_softap_sae_supported
+accept com.android.wifi.resources:integer/config_wifiBssidBlocklistMonitorApUnableToHandleNewStaThreshold
+accept com.android.wifi.resources:integer/config_wifiDelayDisconnectOnImsLostMs
+accept com.android.wifi.resources:integer/config_wifiDisableReasonByWrongPasswordThreshold
+accept com.android.wifi.resources:integer/config_wifiHardwareSoftapMaxClientCount
+accept com.android.wifi.resources:integer/config_wifiMaxNumWifiConfigurations
+accept com.android.wifi.resources:string/config_wifiSoftap2gChannelList
+accept com.android.wifi.resources:string/config_wifiSoftap5gChannelList
+accept com.android.wifi.resources:string/config_wifiSoftap6gChannelList
+accept com.android.wifi.resources:string/config_wifi_tcp_buffers

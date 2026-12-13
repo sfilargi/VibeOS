@@ -1,0 +1,24 @@
+The QTI IMS service on VibeOS (VoLTE, VoWiFi, video calls)
+
+The stock vendor side has the IMS HALs, but the app that uses them is on stock's
+system_ext and product partitions, which VibeOS replaces. `vos blobs ports`
+copies the stock files listed in ../ports.txt (sha256-checked against the
+verified dump) to vendor/oneplus/macan/ports/. This directory holds what we
+write ourselves:
+
+  compat/                    vibeos-oplus-compat.jar: the five OnePlus framework
+                             classes ims.apk links against (feature checks that
+                             answer as stock does, a no-op event reporter, a
+                             base class and an interface)
+  qti_telephony_utils.xml    replaces stock's: same library, plus a dependency
+                             on vibeos-oplus-compat so ims.apk gets the shim
+                             through a library it already declares
+  ims_ext_common.xml         the stock library declaration (product)
+  privapp-permissions-vibeos-ims.xml   stock's privileged permissions for the app
+  vibeos-ims-sysconfig.xml   stock's user-type entry and hidden-API entry, and
+                             two exported components disabled (they are guarded
+                             by OnePlus permissions nobody defines on VibeOS)
+
+SELinux: ../sepolicy/local/private/{seapp_contexts,vendor_qtelephony.te}.
+Device configuration (config_ims_mmtel_package, VoLTE/VT/WFC availability,
+IWLAN packages): the generated overlays, ../overlay-keys.txt.

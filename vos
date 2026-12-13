@@ -188,8 +188,13 @@ cmd_release() {
   case "$sub" in
     build)
       if [ -z "$n" ]; then
-        local d i; d=$(date +%Y%m%d)
-        for i in $(seq -w 0 99); do [ -e "$rel/$d$i" ] || { n=$d$i; break; }; done
+        # One past the highest build of today, so numbers only go up (the
+        # Updater and the incrementals order releases by build number).
+        local d last; d=$(date +%Y%m%d)
+        last=$(ls "$rel" 2>/dev/null | grep -E "^$d[0-9]{2}\$" | sort -n | tail -1)
+        if [ -z "$last" ]; then n=${d}00
+        elif [ "${last:8}" = 99 ]; then die "no build numbers left for $d"
+        else n=$d$(printf %02d $((10#${last:8} + 1))); fi
       fi
       [[ "$n" =~ ^[0-9]{10}$ ]] || die "build number must be YYYYMMDDNN"
       [ ! -e "$rel/$n/unsigned-target_files.zip" ] || die "$rel/$n already built"
@@ -209,6 +214,11 @@ cmd_release() {
         policy-check "$dev" || die "policy-check failed for $dev $n"
       local tf; tf=$(ls "$ROOT"/out/dist/vibeos_"$dev"-target_files*.zip | head -1)
       [ -f "$tf" ] || die "no target-files in out/dist"
+      # Ported stock files (devices/<dev>/ports.txt) went in unchanged.
+      if [ -f "$VDIR/devices/$dev/ports.txt" ]; then
+        run python3 -I -c 'import sys; sys.path.insert(0, "/src/vendor/vibeos/tools"); from vblobs.__main__ import main; sys.exit(main(sys.argv[1:]))' \
+          ports-check "$dev" "/src/${tf#"$ROOT"/}" || die "ports-check failed for $dev $n"
+      fi
       cp "$tf" "$rel/$n/unsigned-target_files.zip"
       echo "vos: built $dev $n -> $rel/$n (next: vos release sign $dev $n)" ;;
     sign)

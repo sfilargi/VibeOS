@@ -12,13 +12,17 @@ check-release <device> <target-files dir|zip>; firmware <device> (lists the part
 list <device> firmware|dynamic|static|dropped|stock-dynamic|stock-static;
 sepolicy <device> (system_ext compat mapping for the stock vendor policy, see sepolicy.py);
 oemprops <device> (the OEM radio properties the vendor side reads, see oemprops.py).
+ports <device> (stock system-side files VibeOS carries, see ports.py);
+ports-check <device> <target-files dir|zip> (they are still the stock files);
+vendor-apps <device> (platform permissions the stock vendor apps keep);
+overlays <device> (stock device configuration as source overlays, see overlays.py);
 policy-check <device> (compile our policy with the stock vendor policy as init will, see policycheck.py).
 """
 
 import argparse
 import sys
 
-from . import dump, generate, images, inventory, oemprops, policycheck, propose, release, sepolicy, stock, verify
+from . import dump, generate, images, inventory, oemprops, overlays, policycheck, ports, propose, release, sepolicy, stock, vendorapps, verify
 from .config import load_device
 
 STEPS = {
@@ -38,6 +42,10 @@ STEPS = {
     "sepolicy": sepolicy.sepolicy,
     "oemprops": oemprops.oemprops,
     "policy-check": policycheck.policy_check,
+    "overlays": overlays.overlays,
+    "ports": ports.ports,
+    "ports-check": ports.ports_check,
+    "vendor-apps": vendorapps.vendor_apps,
 }
 ALL = ["expand", "inventory", "propose", "generate", "verify"]
 
@@ -47,7 +55,7 @@ def main(argv=None) -> int:
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("step", choices=list(STEPS) + ["all"])
     ap.add_argument("device")
-    ap.add_argument("args", nargs="*", help="step arguments (assemble, check-release)")
+    ap.add_argument("args", nargs="*", help="step arguments (assemble, check-release, ports-check)")
     args = ap.parse_args(argv)
     dev = load_device(args.device)
     for step in ALL if args.step == "all" else [args.step]:

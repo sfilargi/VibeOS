@@ -5,3 +5,13 @@ on early-init
     setprop ro.vendor.oplus.radio.serialno ${ro.boot.serialno}
     setprop sys.oplus_boot_mode normal
     setprop sys.oplus_ftm_mode 0
+
+# From stock's /system/etc/init/hw/init.rc (an OnePlus/QTI addition): the QTI IMS
+# app (ims.apk, devices/macan/ports.txt) declares requiredSystemPropertyName
+# persist.oplus.qspa.modem=enabled, so PackageManager skips it unless this is set
+# before system_server scans. Property triggers run before late-init starts zygote.
+on property:ro.boot.vendor.qspa.modem=enabled
+    setprop persist.oplus.qspa.modem enabled
+
+on property:ro.boot.vendor.qspa.modem=disabled && property:persist.vendor.radio.virtualcomm=1
+    setprop persist.oplus.qspa.modem enabled

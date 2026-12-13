@@ -83,6 +83,11 @@ python3 -I -c 'import sys; sys.path.insert(0, "/src/vendor/vibeos/tools"); from 
 for p in "${stockdyn[@]}"; do rm -f "tf/RADIO/$p.img"; done
 echo "== no app left on an AOSP dev key"
 python3 -I "$here/check_apk_certs.py" "$dir/tf" /src
+if [ -f "/src/vendor/vibeos/devices/$dev/ports.txt" ]; then
+  echo "== ported stock files unchanged, platform apps on our platform key"
+  python3 -I -c 'import sys; sys.path.insert(0, "/src/vendor/vibeos/tools"); from vblobs.__main__ import main; sys.exit(main(sys.argv[1:]))' \
+    ports-check "$dev" "$dir/tf" if-present
+fi
 (cd tf && zip -q -0 -r -X ../target_files.zip .)
 # The final images, for fastboot installs (devices/<device>/flash-vibeos.sh).
 rm -rf images && mv tf/IMAGES images
