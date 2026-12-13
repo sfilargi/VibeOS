@@ -19,6 +19,14 @@ PRODUCT_CHARACTERISTICS := nosdcard
 # The device manifest and kernel requirements live in the stock images.
 PRODUCT_OTA_ENFORCE_VINTF_KERNEL_REQUIREMENTS := false
 
+# The stock vendor still serves HIDL HALs (cryptoeng@1.0, esim@1.0,
+# fingerprint@2.1, ...). AOSP adds the HIDL framework services only for
+# shipping API <= 34; the stock system_ext ships them, and so did the GSI.
+PRODUCT_PACKAGES += \
+    hwservicemanager \
+    android.hidl.allocator@1.0-service \
+    android.hidl.memory@1.0-impl
+
 # The update client and its server; see vendor/vibeos/apps/Updater.
 PRODUCT_PACKAGES += VibeOSUpdater
 PRODUCT_PRODUCT_PROPERTIES += ro.vibeos.device=macan

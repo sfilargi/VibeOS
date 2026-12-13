@@ -9,13 +9,15 @@ and touch the network or the phone).
 
 Release steps (see release.py): stage <device>; assemble <device> <target-files dir> <avb key>;
 check-release <device> <target-files dir|zip>; firmware <device> (lists the partitions left on the phone);
-list <device> firmware|dynamic|static|dropped|stock-dynamic|stock-static.
+list <device> firmware|dynamic|static|dropped|stock-dynamic|stock-static;
+sepolicy <device> (system_ext compat mapping for the stock vendor policy, see sepolicy.py);
+oemprops <device> (the OEM radio properties the vendor side reads, see oemprops.py).
 """
 
 import argparse
 import sys
 
-from . import dump, generate, images, inventory, propose, release, stock, verify
+from . import dump, generate, images, inventory, oemprops, propose, release, sepolicy, stock, verify
 from .config import load_device
 
 STEPS = {
@@ -32,6 +34,8 @@ STEPS = {
     "check-release": release.check_release,
     "firmware": lambda dev, *a: release.lists(dev, "firmware"),
     "list": release.lists,
+    "sepolicy": sepolicy.sepolicy,
+    "oemprops": oemprops.oemprops,
 }
 ALL = ["expand", "inventory", "propose", "generate", "verify"]
 

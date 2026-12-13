@@ -97,3 +97,14 @@ BOARD_AVB_PRODUCT_ADD_HASHTREE_FOOTER_ARGS += --hash_algorithm sha256
 # (vendor sepolicy 202504; the system side carries the 202504 mapping).
 # Ours: the updater's domain (vendor/vibeos/apps/Updater).
 SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS += vendor/vibeos/sepolicy/private
+# What the stock vendor policy expects from the OnePlus system_ext, generated
+# from the stock images by `vos blobs sepolicy macan`: the 202504 mapping (OEM
+# types such as oppo_reserve_file reach vendor rules only through it), those
+# types, and the stock labels for vendor-side paths and properties. Without the
+# oplusreserve1 label subsys_daemon cannot verify the PCBA record and the modem
+# reports Qualcomm's placeholder IMEI.
+SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS += vendor/vibeos/devices/macan/sepolicy/private
+
+# OnePlus radio configuration from the stock my_* partitions (NV set id, eSIM
+# mode, region) that the stock vendor daemons read; `vos blobs oemprops macan`.
+TARGET_PRODUCT_PROP += vendor/vibeos/devices/macan/oem-radio.prop
