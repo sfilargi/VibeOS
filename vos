@@ -106,13 +106,21 @@ cmd_update_manifest() {
 # Push the VibeOS repo. The deploy key is read from OpenBao on the host and
 # handed to this one container on stdin; it lives only in the container's
 # /dev/shm. The OpenBao token never enters a container.
+# OpenBao access uses only the scoped `vibeos` token (policy: read
+# secret/vibeos/*), never a root token. It is a periodic token, renewed on
+# every use. The token goes to curl as a header file, not on the command line.
+BAO_TOKEN_FILE="${VIBEOS_BAO_TOKEN_FILE:-$HOME/.config/vibeos/bao-token}"
+bao() {
+  [ -r "$BAO_TOKEN_FILE" ] || die "no OpenBao token at $BAO_TOKEN_FILE (policy vibeos)"
+  local hdr; hdr="X-Vault-Token: $(cat "$BAO_TOKEN_FILE")"
+  curl -fsS -o /dev/null -X POST -H @<(printf '%s\n' "$hdr") \
+    "$BAO_ADDR/v1/auth/token/renew-self" || echo "vos: warning: token renew failed" >&2
+  curl -fsS -H @<(printf '%s\n' "$hdr") "$BAO_ADDR/v1/$1"
+}
+
 cmd_push() {
-  local tokf="${VIBEOS_BAO_TOKEN_FILE:-$HOME/.config/vibeos/bao-token}"
-  [ -r "$tokf" ] || tokf="$HOME/.bao-token"
-  [ -r "$tokf" ] || die "no OpenBao token (VIBEOS_BAO_TOKEN_FILE)"
   ensure_image "$BUILD_IMG"
-  curl -fsS -H "X-Vault-Token: $(cat "$tokf")" \
-      "$BAO_ADDR/v1/secret/data/vibeos/github-deploy-key" \
+  bao secret/data/vibeos/github-deploy-key \
   | docker run --rm -i --user "$UIDGID" -v "$VDIR:/work" -w /work \
       "$BUILD_IMG" bash -c '
     set -e; k=/dev/shm/deploy_key; umask 077

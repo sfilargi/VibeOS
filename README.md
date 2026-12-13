@@ -31,6 +31,10 @@ manifest. This one repository plays two roles:
 - **Secrets live in OpenBao** under `secret/vibeos/…`. Build and run containers never see a
   secret. `vos push` reads the GitHub deploy key (`secret/vibeos/github-deploy-key`) on the host
   and passes it to that one container on stdin.
+- **`vos` uses a scoped OpenBao token**, never a root token: policy `vibeos` (read/list
+  `secret/vibeos/*` only), periodic 720 h, renewed on every use, stored at
+  `~/.config/vibeos/bao-token` (0600). To issue one on a new machine (admin token required):
+  `bao token create -orphan -policy=vibeos -period=720h -display-name=vibeos-<host>`.
 - **Every file the containers write is owned by you.** Caches live in `~/.cache/vibeos`
   (`home/`, `ccache/`, `cvd/`). Keep the tree and caches on a disk with ~400 GB free.
 
