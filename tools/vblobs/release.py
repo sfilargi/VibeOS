@@ -252,14 +252,18 @@ def assemble(dev: Device, tf: str, avb_key: str, algorithm: str = "SHA256_RSA409
                 f.write(blob)
             return p
 
+        # Padded to 4096 bytes as AOSP does (avb_vbmeta*_args): delta_generator
+        # refuses images that are not whole blocks, so incrementals need it.
         args = ["make_vbmeta_image", "--key", avb_key, "--algorithm", algorithm,
-                "--rollback_index", "0", "--output", os.path.join(images, "vbmeta_system.img")]
+                "--rollback_index", "0", "--padding_size", "4096",
+                "--output", os.path.join(images, "vbmeta_system.img")]
         for p in r["vbmeta_system"]["include"]:
             args += ["--include_descriptors_from_image", _descriptor_source(dev, images, p, keys)]
         _avbtool(*args)
 
         args = ["make_vbmeta_image", "--key", avb_key, "--algorithm", algorithm,
-                "--rollback_index", "0", "--output", os.path.join(images, "vbmeta.img")]
+                "--rollback_index", "0", "--padding_size", "4096",
+                "--output", os.path.join(images, "vbmeta.img")]
         for p, loc in r["vbmeta"]["chain"].items():
             if p == "vbmeta_system":
                 blob = ours
