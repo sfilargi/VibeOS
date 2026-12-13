@@ -158,6 +158,14 @@ class ImageKindTest(unittest.TestCase):
             self.assertEqual(images.image_kind(p), "unknown")
 
 
+class CleanPathTest(unittest.TestCase):
+    def test_go_clean_semantics(self):
+        from vblobs.generate import clean_path
+        self.assertEqual(clean_path("//proc/oplusManifest/x"), "/proc/oplusManifest/x")
+        self.assertEqual(clean_path("/vendor/./lib//a/../b.so"), "/vendor/lib/b.so")
+        self.assertEqual(clean_path("../bin/tool"), "../bin/tool")
+
+
 MKFS = os.path.join(HOST_TOOLS, "mkfs.erofs")
 
 
