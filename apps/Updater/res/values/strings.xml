@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<resources>
+    <string name="app_name">System update</string>
+    <string name="current">VibeOS %1$s · build %2$s · slot %3$s</string>
+    <string name="check">Check for update</string>
+    <string name="install">Download and install</string>
+    <string name="restart">Restart now</string>
+    <string name="checking">Checking for updates…</string>
+    <string name="up_to_date">Your system is up to date.</string>
+    <string name="available">Build %1$s is available (%2$s).</string>
+    <string name="kind_incremental">incremental</string>
+    <string name="kind_full">full update</string>
+    <string name="downloading">Downloading and installing… %1$d%%</string>
+    <string name="verifying">Verifying… %1$d%%</string>
+    <string name="finalizing">Finishing installation… %1$d%%</string>
+    <string name="need_reboot">The update is installed. Restart to finish.</string>
+    <string name="failed">The update failed (error %1$d).</string>
+    <string name="check_failed">Couldn\'t check for updates: %1$s</string>
+    <string name="channel_name">System updates</string>
+    <string name="notify_available">System update available</string>
+    <string name="notify_reboot">Restart to finish the system update</string>
+</resources>

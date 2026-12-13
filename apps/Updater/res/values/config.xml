@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<resources>
+    <!-- Release server: <url><device>-<channel> holds "<build> <timestamp> <device> <channel>";
+         updates are <device>-ota_update-<n>.zip and <device>-incremental-<old>-<n>.zip, each with a
+         <zip>.properties sidecar (payload offset/size + payload_properties.txt). Overlayable. -->
+    <string name="update_url" translatable="false">https://apk.stav.cc/vibeos/</string>
+    <string name="update_channel" translatable="false">stable</string>
+</resources>

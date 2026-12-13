@@ -6,12 +6,16 @@
 Steps: fetch, unpack (stock package) or dump (rooted phone), expand, inventory, propose, generate, verify, all
 (all = expand .. verify; fetch/unpack/dump are separate because they are slow
 and touch the network or the phone).
+
+Release steps (see release.py): stage <device>; assemble <device> <target-files dir> <avb key>;
+check-release <device> <target-files dir|zip>; firmware <device> (lists the partitions left on the phone);
+list <device> firmware|dynamic|static|dropped|stock-dynamic|stock-static.
 """
 
 import argparse
 import sys
 
-from . import dump, generate, images, inventory, propose, stock, verify
+from . import dump, generate, images, inventory, propose, release, stock, verify
 from .config import load_device
 
 STEPS = {
@@ -23,6 +27,11 @@ STEPS = {
     "propose": propose.propose,
     "generate": generate.generate,
     "verify": verify.verify,
+    "stage": release.stage,
+    "assemble": release.assemble,
+    "check-release": release.check_release,
+    "firmware": lambda dev, *a: release.lists(dev, "firmware"),
+    "list": release.lists,
 }
 ALL = ["expand", "inventory", "propose", "generate", "verify"]
 
@@ -32,11 +41,13 @@ def main(argv=None) -> int:
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("step", choices=list(STEPS) + ["all"])
     ap.add_argument("device")
+    ap.add_argument("args", nargs="*", help="step arguments (assemble, check-release)")
     args = ap.parse_args(argv)
     dev = load_device(args.device)
     for step in ALL if args.step == "all" else [args.step]:
-        print(f"== {step} {dev.codename}", flush=True)
-        if STEPS[step](dev) is False:
+        if step not in ("firmware", "list"):
+            print(f"== {step} {dev.codename}", flush=True)
+        if STEPS[step](dev, *args.args) is False:
             return 1
     return 0
 

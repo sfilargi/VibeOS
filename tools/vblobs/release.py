@@ -1,0 +1,299 @@
+# SPDX-License-Identifier: Apache-2.0
+"""release: put the verified stock images into a VibeOS device release.
+
+A vibeos_<device> release ships the stock vendor side byte for byte: the
+images named in device.json "release" (stock_dynamic + stock_static) come from
+the AVB-verified dump and are never rebuilt or re-footered. Only vbmeta and
+vbmeta_system are ours, signed with the VibeOS AVB key, and laid out like the
+stock chain (device.json "release"."vbmeta"): chained partitions keep their
+OEM signatures and are chained with the OEM public keys taken from the stock
+vbmeta.
+
+Steps:
+  stage          copy the stock images into vendor/<oem>/<device>/images/
+                 (local only, read-only) after checking each against the dump
+  assemble TF    in an unzipped, signed target-files dir: replace IMAGES/ for
+                 the stock images, then rebuild vbmeta_system and vbmeta
+  check-release  TF|ZIP: every stock image is byte-identical to the dump
+"""
+
+import hashlib
+import json
+import os
+import shutil
+import struct
+import subprocess
+import tempfile
+import zipfile
+
+from .config import Device, tool
+from .stock import _make_readonly
+
+CHUNK = 1 << 20
+
+# --- stock image set ---------------------------------------------------------
+
+
+def release_cfg(dev: Device) -> dict:
+    try:
+        return dev.raw["release"]
+    except KeyError:
+        raise SystemExit(f"vblobs: device.json for {dev.codename} has no \"release\" block") from None
+
+
+def stock_images(dev: Device) -> list[str]:
+    r = release_cfg(dev)
+    return list(r["stock_dynamic"]) + list(r["stock_static"])
+
+
+def dump_meta(dev: Device) -> dict:
+    with open(dev.path("unpacked", "META", "dump.json")) as f:
+        return json.load(f)
+
+
+def expected_sha256(dev: Device, name: str, meta: dict | None = None) -> str:
+    """The sha256 a shipped stock image must have.
+
+    init_boot on the phone is Magisk-patched (see dump.py), so its expected
+    hash is the verified stock copy recorded in device.json."""
+    if name == "init_boot":
+        return dev.raw["stock"]["init_boot_sha256"]
+    meta = meta or dump_meta(dev)
+    try:
+        return meta["partitions"][name]["sha256"]
+    except KeyError:
+        raise SystemExit(f"vblobs: {name} is not in the stock dump") from None
+
+
+def sha256_file(path: str) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        while b := f.read(CHUNK):
+            h.update(b)
+    return h.hexdigest()
+
+
+def ab_partitions(dev: Device) -> list[str]:
+    with open(dev.path("unpacked", "META", "ab_partitions.txt")) as f:
+        return [l.strip() for l in f if l.strip()]
+
+
+def firmware_partitions(dev: Device) -> list[str]:
+    """A/B partitions a release does not touch: the stock firmware.
+
+    Everything in the stock ab_partitions.txt that the release neither ships
+    (ours or stock) nor drops."""
+    r = release_cfg(dev)
+    ours = {"system", "system_ext", "product", "vbmeta", "vbmeta_system"}
+    skip = ours | set(stock_images(dev)) | set(r.get("dropped", []))
+    return [p for p in ab_partitions(dev) if p not in skip]
+
+
+def images_dir(dev: Device) -> str:
+    return os.path.join(dev.out_dir, "images")
+
+
+# --- stage -------------------------------------------------------------------
+
+
+def stage(dev: Device) -> bool:
+    meta = dump_meta(dev)
+    src_dir = dev.path("unpacked", "IMAGES")
+    dest = images_dir(dev)
+    if os.path.isdir(dest):
+        for dirpath, _, files in os.walk(dest):
+            os.chmod(dirpath, 0o755)
+            for n in files:
+                os.chmod(os.path.join(dirpath, n), 0o644)
+        shutil.rmtree(dest)
+    os.makedirs(dest)
+    manifest = {"build": dev.build, "images": {}}
+    # The stock vbmeta is staged too: assemble reads the OEM chain keys from
+    # it. It is a reference, never shipped.
+    for name in stock_images(dev) + ["vbmeta"]:
+        want = expected_sha256(dev, name, meta)
+        src = os.path.join(src_dir, f"{name}.img")
+        got = sha256_file(src)
+        if got != want:
+            print(f"vblobs: {src}: sha256 {got} != dump {want}")
+            return False
+        out = os.path.join(dest, f"{name}.img")
+        shutil.copyfile(src, out)
+        if sha256_file(out) != want:
+            print(f"vblobs: copy of {name} does not match")
+            return False
+        manifest["images"][name] = {"sha256": want, "size": os.path.getsize(out)}
+        print(f"  {name:14} {want[:16]}  {os.path.getsize(out):>12}")
+    manifest["firmware_not_shipped"] = firmware_partitions(dev)
+    with open(os.path.join(dest, "manifest.json"), "w") as f:
+        json.dump(manifest, f, indent=1, sort_keys=True)
+        f.write("\n")
+    _make_readonly(dest)
+    print(f"staged {len(manifest['images'])} stock images in {dest}; "
+          f"{len(manifest['firmware_not_shipped'])} firmware partitions stay on the phone")
+    return True
+
+
+# --- vbmeta parsing (stdlib, for the OEM chain keys) -------------------------
+
+VBMETA_MAGIC = b"AVB0"
+TAG_CHAIN_PARTITION = 4
+
+
+def chain_keys(vbmeta: bytes) -> dict[str, tuple[int, bytes]]:
+    """{partition: (rollback_index_location, public_key_blob)} for every chain
+    partition descriptor in a vbmeta image."""
+    if vbmeta[:4] != VBMETA_MAGIC:
+        raise ValueError("not a vbmeta image")
+    auth_size, aux_size = struct.unpack(">QQ", vbmeta[12:28])
+    desc_off, desc_size = struct.unpack(">QQ", vbmeta[96:112])
+    aux = 256 + auth_size
+    data = vbmeta[aux + desc_off: aux + desc_off + desc_size]
+    out = {}
+    pos = 0
+    while pos + 16 <= len(data):
+        tag, n = struct.unpack(">QQ", data[pos:pos + 16])
+        body = data[pos + 16: pos + 16 + n]
+        if tag == TAG_CHAIN_PARTITION:
+            loc, name_len, key_len = struct.unpack(">III", body[:12])
+            name = body[76:76 + name_len].decode()
+            key = body[76 + name_len: 76 + name_len + key_len]
+            out[name] = (loc, key)
+        pos += 16 + n
+    return out
+
+
+# --- assemble ----------------------------------------------------------------
+
+
+def _avbtool(*args: str) -> None:
+    subprocess.run([tool("avbtool"), *args], check=True)
+
+
+def _pubkey_blob(avb_key: str) -> bytes:
+    with tempfile.NamedTemporaryFile(dir="/dev/shm") as t:
+        _avbtool("extract_public_key", "--key", avb_key, "--output", t.name)
+        return open(t.name, "rb").read()
+
+
+def assemble(dev: Device, tf: str, avb_key: str, algorithm: str = "SHA256_RSA4096") -> bool:
+    """Make an unzipped, signed target-files dir ship the stock images and
+    our vbmeta/vbmeta_system. avb_key is a private key path (in /dev/shm)."""
+    r = release_cfg(dev)
+    staged = images_dir(dev)
+    with open(os.path.join(staged, "manifest.json")) as f:
+        manifest = json.load(f)
+    if manifest["build"] != dev.build:
+        print(f"vblobs: staged images are from {manifest['build']}, device.json says {dev.build}")
+        return False
+    images = os.path.join(tf, "IMAGES")
+    for name in stock_images(dev):
+        src = os.path.join(staged, f"{name}.img")
+        if sha256_file(src) != manifest["images"][name]["sha256"]:
+            print(f"vblobs: staged {name} changed since stage")
+            return False
+        out = os.path.join(images, f"{name}.img")
+        if os.path.exists(out):
+            os.unlink(out)
+        shutil.copyfile(src, out)
+
+    ours = _pubkey_blob(avb_key)
+    oem = chain_keys(open(os.path.join(staged, "vbmeta.img"), "rb").read())
+    with tempfile.TemporaryDirectory(dir="/dev/shm") as keys:
+        def keyfile(name: str, blob: bytes) -> str:
+            p = os.path.join(keys, f"{name}.avbpubkey")
+            with open(p, "wb") as f:
+                f.write(blob)
+            return p
+
+        args = ["make_vbmeta_image", "--key", avb_key, "--algorithm", algorithm,
+                "--rollback_index", "0", "--output", os.path.join(images, "vbmeta_system.img")]
+        for p in r["vbmeta_system"]["include"]:
+            args += ["--include_descriptors_from_image", os.path.join(images, f"{p}.img")]
+        _avbtool(*args)
+
+        args = ["make_vbmeta_image", "--key", avb_key, "--algorithm", algorithm,
+                "--rollback_index", "0", "--output", os.path.join(images, "vbmeta.img")]
+        for p, loc in r["vbmeta"]["chain"].items():
+            if p == "vbmeta_system":
+                blob = ours
+            else:
+                stock_loc, blob = oem[p]
+                if stock_loc != loc:
+                    print(f"vblobs: stock chains {p} at location {stock_loc}, device.json says {loc}")
+                    return False
+            args += ["--chain_partition", f"{p}:{loc}:{keyfile(p, blob)}"]
+        for p in r["vbmeta"]["include"]:
+            args += ["--include_descriptors_from_image", os.path.join(images, f"{p}.img")]
+        _avbtool(*args)
+
+    # The whole chain must verify from our vbmeta down: chained OEM images
+    # against the OEM keys, our images and the stock hashtrees by descriptor.
+    _avbtool("verify_image", "--image", os.path.join(images, "vbmeta.img"),
+             "--follow_chain_partitions")
+    return check_release(dev, tf)
+
+
+# --- check-release -----------------------------------------------------------
+
+
+def check_release(dev: Device, target: str) -> bool:
+    """Every stock image in a target-files dir or zip (IMAGES/) must be
+    byte-identical to the verified dump."""
+    meta = dump_meta(dev)
+    bad = 0
+    if os.path.isdir(target):
+        def digest(name):
+            p = os.path.join(target, "IMAGES", f"{name}.img")
+            return sha256_file(p) if os.path.exists(p) else None
+    else:
+        z = zipfile.ZipFile(target)
+
+        def digest(name):
+            try:
+                info = z.getinfo(f"IMAGES/{name}.img")
+            except KeyError:
+                return None
+            h = hashlib.sha256()
+            with z.open(info) as f:
+                while b := f.read(CHUNK):
+                    h.update(b)
+            return h.hexdigest()
+    for name in stock_images(dev):
+        want = expected_sha256(dev, name, meta)
+        got = digest(name)
+        state = "ok" if got == want else ("MISSING" if got is None else "MISMATCH")
+        if state != "ok":
+            bad += 1
+        print(f"  {state:8} {name}")
+    print(f"check-release: {len(stock_images(dev)) - bad}/{len(stock_images(dev))} stock images byte-identical")
+    return bad == 0
+
+
+# --- partition lists for the flash scripts -----------------------------------
+
+OUR_DYNAMIC = ["system", "system_ext", "product"]
+
+
+def lists(dev: Device, what: str) -> bool:
+    """Print one partition list, one name per line:
+    firmware       A/B partitions releases never touch
+    dynamic        logical partitions a release ships (ours + stock)
+    static         non-logical partitions a release ships (stock + our vbmetas)
+    dropped        stock logical partitions a release removes
+    stock-dynamic  every logical partition of the stock dump
+    stock-static   every non-firmware, non-logical A/B partition of the stock dump"""
+    r = release_cfg(dev)
+    out = {
+        "firmware": firmware_partitions(dev),
+        "dynamic": OUR_DYNAMIC + list(r["stock_dynamic"]),
+        "static": list(r["stock_static"]) + ["vbmeta_system", "vbmeta"],
+        "dropped": list(r.get("dropped", [])),
+        "stock-dynamic": OUR_DYNAMIC + list(r["stock_dynamic"]) + list(r.get("dropped", [])),
+        "stock-static": list(r["stock_static"]) + ["vbmeta_system", "vbmeta"],
+    }
+    if what not in out:
+        print(f"vblobs: list what? {' '.join(out)}")
+        return False
+    print("\n".join(out[what]))
+    return True

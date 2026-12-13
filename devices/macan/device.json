@@ -37,5 +37,20 @@
     "odm/etc/fs_config_dirs", "odm/etc/fs_config_files", "odm/etc/linker.config.pb",
     "vendor_dlkm/build.prop", "vendor_dlkm/etc/build.prop", "vendor_dlkm/etc/fs_config_dirs",
     "vendor_dlkm/etc/fs_config_files", "vendor_dlkm/lib/modules/modules.*"
-  ]
+  ],
+  "release": {
+    "_comment": "vibeos_macan releases: stock images shipped byte-identical (stage, check-release); vbmeta and vbmeta_system are ours (assemble). Layout mirrors the stock vbmeta chain.",
+    "stock_dynamic": ["vendor", "odm", "vendor_dlkm", "system_dlkm"],
+    "stock_static": ["boot", "init_boot", "vendor_boot", "dtbo", "recovery", "pvmfw", "vbmeta_vendor"],
+    "dropped": ["my_bigball", "my_carrier", "my_company", "my_engineering", "my_heytap",
+                "my_manifest", "my_preload", "my_product", "my_region", "my_stock"],
+    "super_size": 16231956480,
+    "super_group": "qti_dynamic_partitions",
+    "super_group_size": 16227762176,
+    "vbmeta": {
+      "chain": {"boot": 4, "dtbo": 3, "recovery": 1, "vbmeta_system": 2, "vbmeta_vendor": 5},
+      "include": ["init_boot", "vendor_boot", "system_dlkm", "vendor_dlkm"]
+    },
+    "vbmeta_system": {"include": ["system", "system_ext", "product", "pvmfw"]}
+  }
 }

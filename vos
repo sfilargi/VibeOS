@@ -13,10 +13,15 @@
 #   vos update-manifest [ref]  refresh default.xml from AOSP (default: android-latest-release)
 #   vos stock fetch|unpack <dev>   download / unpack the stock package (devices/<dev>/device.json)
 #   vos stock dump <dev>       read the stock partitions off the rooted phone (AVB-verified)
-#   vos blobs <step>|all <dev>  vblobs: expand inventory propose generate verify
+#   vos blobs <step>|all <dev>  vblobs: expand inventory propose generate verify; stage firmware
 #   vos test                   run the vblobs unit tests
 #   vos git <args>             git in the VibeOS repo checkout (uses the container HOME's .gitconfig)
 #   vos push [git push args]   push vendor/vibeos to GitHub (deploy key from OpenBao)
+#   vos keys init <dev>        generate the release key set into OpenBao (create-only)
+#   vos publish-key init       generate the apps1 upload key into OpenBao; prints the public key
+#   vos release build <dev> [n]   build vibeos_<dev> with BUILD_NUMBER n (default: next YYYYMMDDNN)
+#   vos release sign <dev> <n>    sign + assemble + OTA packages (keys from OpenBao, /dev/shm only)
+#   vos release publish <dev> <n> [channel]   upload to apk.stav.cc/vibeos and verify
 #   vos cvd start|stop|logs|adb <args>
 #   vos adb|fastboot <args>    talk to a USB-attached phone (privileged container, runs as
 #                              your uid with only CAP_DAC_OVERRIDE; files land in ~/.cache/vibeos/stock)
@@ -55,12 +60,12 @@ ensure_image() { docker image inspect "$1" >/dev/null 2>&1 || image; }
 run() {
   [ -n "$ROOT" ] || die "no tree (set VIBEOS_ROOT or run: vos bootstrap <dir>)"
   ensure_image "$BUILD_IMG"
-  mkdir -p "$CACHE/home" "$CACHE/ccache" "$CACHE/stock"
+  mkdir -p "$CACHE/home" "$CACHE/ccache" "$CACHE/stock" "$CACHE/releases"
   local tty=(-i); [ -t 0 ] && [ -t 1 ] && tty=(-it)
   docker run --rm --init "${tty[@]}" --user "$UIDGID" \
     --hostname vibeos-build \
     -v "$ROOT:/src" -v "$CACHE/home:/home/builder" -v "$CACHE/ccache:/ccache" \
-    -v "$CACHE/stock:/stock" -e PYTHONPATH=/src/vendor/vibeos/tools \
+    -v "$CACHE/stock:/stock" -v "$CACHE/releases:/releases" -e PYTHONPATH=/src/vendor/vibeos/tools \
     -w /src "${DOCKER_EXTRA[@]}" "$BUILD_IMG" "$@"
 }
 DOCKER_EXTRA=()
@@ -132,6 +137,73 @@ bao() {
   curl -fsS -H @<(printf '%s\n' "$hdr") "$BAO_ADDR/v1/$1"
 }
 
+# HTTP status of a read (200 = exists, 404 = absent).
+bao_status() {
+  [ -r "$BAO_TOKEN_FILE" ] || die "no OpenBao token at $BAO_TOKEN_FILE (policy vibeos)"
+  curl -sS -o /dev/null -w '%{http_code}' -H @<(printf 'X-Vault-Token: %s\n' "$(cat "$BAO_TOKEN_FILE")") \
+    "$BAO_ADDR/v1/$1"
+}
+# Write the JSON body on stdin (KV v2; our writers send options.cas=0: create-only).
+bao_write() {
+  [ -r "$BAO_TOKEN_FILE" ] || die "no OpenBao token at $BAO_TOKEN_FILE (policy vibeos)"
+  curl -fsS -o /dev/null -X POST -H @<(printf 'X-Vault-Token: %s\n' "$(cat "$BAO_TOKEN_FILE")") \
+    -H 'Content-Type: application/json' --data-binary @- "$BAO_ADDR/v1/$1"
+}
+
+RELEASE_TOOLS=/src/vendor/vibeos/tools/release
+
+cmd_keys() {
+  [ "${1:-}" = init ] && [ -n "${2:-}" ] || die "usage: vos keys init <device>"
+  local path="secret/data/vibeos/release-keys/$2"
+  [ "$(bao_status "$path")" = 404 ] || die "release keys for $2 already exist in OpenBao (never overwritten)"
+  run bash "$RELEASE_TOOLS/keygen.sh" | bao_write "$path"
+  echo "vos: release keys for $2 created in OpenBao $path"
+}
+
+cmd_publish_key() {
+  [ "${1:-}" = init ] || die "usage: vos publish-key init"
+  local path=secret/data/vibeos/apps1-upload-key
+  if [ "$(bao_status "$path")" = 404 ]; then
+    run bash -c 'umask 077; d=$(mktemp -d /dev/shm/k.XXXXXX); trap "rm -rf $d" EXIT
+      ssh-keygen -q -t ed25519 -N "" -C vibeos-publish@gpu1 -f "$d/id"
+      python3 -I -c "import json,sys; print(json.dumps({\"options\":{\"cas\":0},\"data\":{\"private_key\":open(sys.argv[1]).read(),\"public_key\":open(sys.argv[1]+\".pub\").read().strip()}}))" "$d/id"' \
+      | bao_write "$path"
+    echo "vos: upload key created in OpenBao $path" >&2
+  fi
+  bao "$path" | run python3 -I -c 'import json,sys; print(json.load(sys.stdin)["data"]["data"]["public_key"])'
+}
+
+cmd_release() {
+  local sub="${1:-}" dev="${2:-}" n="${3:-}"
+  [ -n "$sub" ] && [ -n "$dev" ] || die "usage: vos release build|sign|publish <device> [build] [channel]"
+  local rel="$CACHE/releases/$dev"
+  case "$sub" in
+    build)
+      if [ -z "$n" ]; then
+        local d i; d=$(date +%Y%m%d)
+        for i in $(seq -w 0 99); do [ -e "$rel/$d$i" ] || { n=$d$i; break; }; done
+      fi
+      [[ "$n" =~ ^[0-9]{10}$ ]] || die "build number must be YYYYMMDDNN"
+      [ ! -e "$rel/$n/unsigned-target_files.zip" ] || die "$rel/$n already built"
+      mkdir -p "$rel/$n"
+      LUNCH="vibeos_$dev-cp4a-userdebug"
+      DOCKER_EXTRA+=(-e "BUILD_NUMBER=$n")
+      rm -f "$ROOT"/out/dist/vibeos_"$dev"-target_files*.zip
+      cmd_build dist
+      local tf; tf=$(ls "$ROOT"/out/dist/vibeos_"$dev"-target_files*.zip | head -1)
+      [ -f "$tf" ] || die "no target-files in out/dist"
+      cp "$tf" "$rel/$n/unsigned-target_files.zip"
+      echo "vos: built $dev $n -> $rel/$n (next: vos release sign $dev $n)" ;;
+    sign)
+      [ -n "$n" ] || die "usage: vos release sign <device> <build>"
+      bao "secret/data/vibeos/release-keys/$dev" | run bash "$RELEASE_TOOLS/sign.sh" "$dev" "$n" ;;
+    publish)
+      [ -n "$n" ] || die "usage: vos release publish <device> <build> [channel]"
+      bao secret/data/vibeos/apps1-upload-key | run bash "$RELEASE_TOOLS/publish.sh" "$dev" "$n" "${4:-stable}" ;;
+    *) die "usage: vos release build|sign|publish <device> [build] [channel]" ;;
+  esac
+}
+
 cmd_push() {
   ensure_image "$BUILD_IMG"
   bao secret/data/vibeos/github-deploy-key \
@@ -200,14 +272,14 @@ phone_up() {
   [ -n "$ROOT" ] || die "no tree"
   [ -x "$ROOT/out/host/linux-x86/bin/adb" ] || die "adb not built (vos build adb fastboot)"
   [ "$(docker container inspect -f '{{.State.Running}}' "$PHONE" 2>/dev/null)" = true ] && return
-  ensure_image "$BUILD_IMG"; mkdir -p "$CACHE/home" "$CACHE/stock"
+  ensure_image "$BUILD_IMG"; mkdir -p "$CACHE/home" "$CACHE/stock" "$CACHE/releases"
   docker rm -f "$PHONE" >/dev/null 2>&1 || true
   # shellcheck disable=SC2046
   # --network host: hotplug uevents are only delivered to the host network namespace.
   docker run -d --rm --init --name "$PHONE" --privileged --user 0:0 --network host \
     -v /dev/bus/usb:/dev/bus/usb -v "$ROOT:/src:ro" \
-    -v "$CACHE/home:/home/builder" -v "$CACHE/stock:/stock" -w /stock "$BUILD_IMG" \
-    $(as_user) /src/out/host/linux-x86/bin/adb nodaemon server >/dev/null
+    -v "$CACHE/home:/home/builder" -v "$CACHE/stock:/stock" -v "$CACHE/releases:/releases:ro" \
+    -w /stock "$BUILD_IMG" $(as_user) /src/out/host/linux-x86/bin/adb nodaemon server >/dev/null
   sleep 1
 }
 phone_exec() {
@@ -235,12 +307,15 @@ case "$c" in
            phone_exec python3 -I -c 'import sys; sys.path.insert(0, "/src/vendor/vibeos/tools"); from vblobs.__main__ import main; sys.exit(main(sys.argv[1:]))' "$@"; exit
          fi
          run python3 -I -c 'import sys; sys.path.insert(0, "/src/vendor/vibeos/tools"); from vblobs.__main__ import main; sys.exit(main(sys.argv[1:]))' "$@" ;;
-  blobs) [ $# -eq 2 ] || die "usage: vos blobs <step>|all <device>"
+  blobs) [ $# -ge 2 ] || die "usage: vos blobs <step>|all <device> [args]"
          run python3 -I -c 'import sys; sys.path.insert(0, "/src/vendor/vibeos/tools"); from vblobs.__main__ import main; sys.exit(main(sys.argv[1:]))' "$@" ;;
   test) run bash -c 'cd /src/vendor/vibeos/tools && python3 -m unittest discover -s vblobs/tests -t . -v' ;;
   git) cmd_git "$@" ;;
   push) cmd_push "$@" ;;
+  keys) cmd_keys "$@" ;;
+  publish-key) cmd_publish_key "$@" ;;
+  release) cmd_release "$@" ;;
   cvd) cmd_cvd "$@" ;;
   adb|fastboot) cmd_phone "$c" "$@" ;;
-  *) sed -n '2,22p' "$SELF" | sed 's/^# \{0,1\}//'; [ -z "$c" ] || exit 1 ;;
+  *) sed -n '2,27p' "$SELF" | sed 's/^# \{0,1\}//'; [ -z "$c" ] || exit 1 ;;
 esac

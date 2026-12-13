@@ -1,0 +1,33 @@
+// Copyright (C) 2026 The VibeOS Project
+// SPDX-License-Identifier: Apache-2.0
+//
+// VibeOS system updater: checks apk.stav.cc for releases and hands the
+// signed payload to update_engine (which verifies it against otacerts).
+
+android_app {
+    name: "VibeOSUpdater",
+    srcs: ["src/**/*.java"],
+    resource_dirs: ["res"],
+    platform_apis: true,
+    certificate: "platform",
+    privileged: true,
+    system_ext_specific: true,
+    required: [
+        "privapp-permissions-org.vibeos.updater.xml",
+        "default-permissions-org.vibeos.updater.xml",
+    ],
+}
+
+prebuilt_etc {
+    name: "privapp-permissions-org.vibeos.updater.xml",
+    src: "etc/privapp-permissions-org.vibeos.updater.xml",
+    sub_dir: "permissions",
+    system_ext_specific: true,
+}
+
+prebuilt_etc {
+    name: "default-permissions-org.vibeos.updater.xml",
+    src: "etc/default-permissions-org.vibeos.updater.xml",
+    sub_dir: "default-permissions",
+    system_ext_specific: true,
+}

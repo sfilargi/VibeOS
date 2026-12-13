@@ -1,0 +1,25 @@
+#
+# Copyright (C) 2026 The VibeOS Project
+# SPDX-License-Identifier: Apache-2.0
+#
+# VibeOS for the OnePlus 15R (macan): the same system/system_ext/product stack
+# as vibeos_gsi_arm64, 64-bit only, on the stock vendor side.
+
+$(call inherit-product, $(SRC_TARGET_DIR)/product/core_64_bit_only.mk)
+$(call inherit-product, $(SRC_TARGET_DIR)/product/generic_system.mk)
+PRODUCT_ENFORCE_ARTIFACT_PATH_REQUIREMENTS := relaxed
+
+$(call inherit-product, $(SRC_TARGET_DIR)/product/handheld_system_ext.mk)
+$(call inherit-product, $(SRC_TARGET_DIR)/product/telephony_system_ext.mk)
+$(call inherit-product, $(SRC_TARGET_DIR)/product/aosp_product.mk)
+
+MODULE_BUILD_FROM_SOURCE ?= true
+
+$(call inherit-product, vendor/vibeos/devices/macan/device.mk)
+$(call inherit-product, vendor/vibeos/config/common.mk)
+
+PRODUCT_NAME := vibeos_macan
+PRODUCT_DEVICE := macan
+PRODUCT_BRAND := VibeOS
+PRODUCT_MANUFACTURER := OnePlus
+PRODUCT_MODEL := CPH2771

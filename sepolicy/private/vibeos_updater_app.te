@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: Apache-2.0
+# VibeOS Updater (org.vibeos.updater): a platform-signed privileged app that
+# streams signed OTA payloads into update_engine. AOSP lets only system_server
+# and gmscore_app reach update_engine_service; this domain adds the updater.
+type vibeos_updater_app, domain, coredomain;
+
+app_domain(vibeos_updater_app)
+net_domain(vibeos_updater_app)
+
+allow vibeos_updater_app app_api_service:service_manager find;
+allow vibeos_updater_app system_api_service:service_manager find;
+
+# A/B updates through update_engine (status callbacks come back to us).
+allow vibeos_updater_app update_engine_service:service_manager find;
+binder_call(vibeos_updater_app, update_engine)
+binder_call(update_engine, vibeos_updater_app)
