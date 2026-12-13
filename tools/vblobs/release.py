@@ -20,6 +20,7 @@ Steps:
 import hashlib
 import json
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -170,6 +171,51 @@ def _avbtool(*args: str) -> None:
     subprocess.run([tool("avbtool"), *args], check=True)
 
 
+def _has_footer(img: str) -> bool:
+    with open(img, "rb") as f:
+        f.seek(-64, os.SEEK_END)
+        return f.read(4) == b"AVBf"
+
+
+def stock_hash_descriptor(dev: Device, partition: str) -> dict:
+    """The hash descriptor the stock vbmeta chain holds for a footer-less image
+    (pvmfw): read from the dump's vbmeta images, each checked against the dump."""
+    for vb in ("vbmeta_system", "vbmeta"):
+        path = dev.path("unpacked", "IMAGES", f"{vb}.img")
+        if not os.path.exists(path) or sha256_file(path) != expected_sha256(dev, vb):
+            continue
+        out = subprocess.run([tool("avbtool"), "info_image", "--image", path],
+                             check=True, capture_output=True, text=True).stdout
+        for block in out.split("Hash descriptor:")[1:]:
+            block = block.split("descriptor:")[0]
+            f = dict(re.findall(r"^\s+([A-Za-z ]+):\s+(\S+)", block, re.M))
+            if f.get("Partition Name") == partition:
+                return {"size": int(f["Image Size"]), "algorithm": f["Hash Algorithm"],
+                        "salt": f["Salt"], "digest": f["Digest"]}
+    raise SystemExit(f"vblobs: no stock hash descriptor for {partition}")
+
+
+def _descriptor_source(dev: Device, images: str, partition: str, tmp: str) -> str:
+    """An image to --include_descriptors_from_image for partition. Images with
+    an AVB footer carry their own descriptor; for a footer-less stock image,
+    recreate the stock descriptor (same salt and length) on a copy of its
+    bytes and check that the digest is stock's."""
+    img = os.path.join(images, f"{partition}.img")
+    if _has_footer(img):
+        return img
+    d = stock_hash_descriptor(dev, partition)
+    with open(img, "rb") as f:
+        data = f.read()
+    if hashlib.new(d["algorithm"], bytes.fromhex(d["salt"]) + data[:d["size"]]).hexdigest() != d["digest"]:
+        raise SystemExit(f"vblobs: {partition}.img does not match the stock {partition} descriptor")
+    out = os.path.join(tmp, f"{partition}.desc.img")
+    with open(out, "wb") as f:
+        f.write(data[:d["size"]])
+    _avbtool("add_hash_footer", "--image", out, "--partition_name", partition,
+             "--partition_size", str(len(data)), "--hash_algorithm", d["algorithm"], "--salt", d["salt"])
+    return out
+
+
 def _pubkey_blob(avb_key: str) -> bytes:
     with tempfile.NamedTemporaryFile(dir="/dev/shm") as t:
         _avbtool("extract_public_key", "--key", avb_key, "--output", t.name)
@@ -209,7 +255,7 @@ def assemble(dev: Device, tf: str, avb_key: str, algorithm: str = "SHA256_RSA409
         args = ["make_vbmeta_image", "--key", avb_key, "--algorithm", algorithm,
                 "--rollback_index", "0", "--output", os.path.join(images, "vbmeta_system.img")]
         for p in r["vbmeta_system"]["include"]:
-            args += ["--include_descriptors_from_image", os.path.join(images, f"{p}.img")]
+            args += ["--include_descriptors_from_image", _descriptor_source(dev, images, p, keys)]
         _avbtool(*args)
 
         args = ["make_vbmeta_image", "--key", avb_key, "--algorithm", algorithm,
@@ -224,7 +270,7 @@ def assemble(dev: Device, tf: str, avb_key: str, algorithm: str = "SHA256_RSA409
                     return False
             args += ["--chain_partition", f"{p}:{loc}:{keyfile(p, blob)}"]
         for p in r["vbmeta"]["include"]:
-            args += ["--include_descriptors_from_image", os.path.join(images, f"{p}.img")]
+            args += ["--include_descriptors_from_image", _descriptor_source(dev, images, p, keys)]
         _avbtool(*args)
 
     # The whole chain must verify from our vbmeta down: chained OEM images

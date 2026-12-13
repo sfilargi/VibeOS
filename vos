@@ -189,7 +189,12 @@ cmd_release() {
       LUNCH="vibeos_$dev-cp4a-userdebug"
       DOCKER_EXTRA+=(-e "BUILD_NUMBER=$n")
       rm -f "$ROOT"/out/dist/vibeos_"$dev"-target_files*.zip
-      cmd_build dist
+      # misc_info.txt carries the fingerprint (AVB footer props) but does not
+      # depend on the build number; drop it so it is written for this one.
+      rm -f "$ROOT"/out/target/product/"$dev"/misc_info.txt
+      # droid is dist's default goal, named because otatools (the signing and
+      # OTA tools sign.sh runs) would otherwise replace it.
+      cmd_build dist droid otatools
       local tf; tf=$(ls "$ROOT"/out/dist/vibeos_"$dev"-target_files*.zip | head -1)
       [ -f "$tf" ] || die "no target-files in out/dist"
       cp "$tf" "$rel/$n/unsigned-target_files.zip"

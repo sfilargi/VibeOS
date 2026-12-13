@@ -5,7 +5,12 @@
 # OnePlus 15R (macan). Only system/system_ext/product are ours; the vendor
 # side is the stock image set (see BoardConfig.mk).
 
-# Virtual A/B with compression, as stock (ro.virtual_ab.* on the phone).
+# Dynamic partitions in super, Virtual A/B with compression, as stock
+# (ro.boot.dynamic_partitions, ro.virtual_ab.* on the phone). Without the
+# first, target-files has no META/dynamic_partitions_info.txt and
+# ota_from_target_files cannot make an update.
+PRODUCT_USE_DYNAMIC_PARTITIONS := true
+# Virtual A/B with compression.
 $(call inherit-product, $(SRC_TARGET_DIR)/product/virtual_ab_ota/vabc_features.mk)
 PRODUCT_VIRTUAL_AB_COMPRESSION_METHOD := lz4
 

@@ -17,12 +17,13 @@ here=$(dirname "$(readlink -f "$0")")
 . "$here/load-keys.sh"
 
 H=/src/out/host/linux-x86
-export PATH=$H/bin:$PATH
+# The JDK the build itself uses (signapk, apksigner).
+export PATH=$H/bin:/src/prebuilts/jdk/jdk21/linux-x86/bin:$PATH
 rel=/releases/$dev
 dir=$rel/$n
 cd "$dir"
 [ -f unsigned-target_files.zip ] || { echo "no $dir/unsigned-target_files.zip" >&2; exit 1; }
-rm -rf tf images signed-target_files.zip target_files.zip ./*-ota_update-*.zip* ./*-incremental-*.zip* SHA256SUMS
+rm -rf tf images signing-input.zip signed-target_files.zip target_files.zip ./*-ota_update-*.zip* ./*-incremental-*.zip* SHA256SUMS
 
 echo "== sign_target_files_apks"
 sec=/src/build/make/target/product/security
@@ -42,12 +43,33 @@ if [ ${#apexes[@]} -gt 0 ]; then
 fi
 args+=(--avb_vbmeta_key "$KEYS/avb.pem" --avb_vbmeta_algorithm SHA256_RSA4096
        --avb_vbmeta_system_key "$KEYS/avb.pem" --avb_vbmeta_system_algorithm SHA256_RSA4096)
-sign_target_files_apks "${args[@]}" unsigned-target_files.zip signed-target_files.zip
+# The signer drops IMAGES/ and rebuilds each image from its source dir; the
+# stock dynamic images are prebuilt and have none. It carries RADIO/ through
+# untouched, so they travel there; assemble puts the dump's copies back in
+# IMAGES/ (and checks them) and the RADIO/ copies are removed.
+mapfile -t stockdyn < <(python3 -I -c 'import json,sys; print("\n".join(json.load(open(sys.argv[1]))["release"]["stock_dynamic"]))' \
+  "/src/vendor/vibeos/devices/$dev/device.json")
+python3 -I - unsigned-target_files.zip signing-input.zip "${stockdyn[@]}" <<'PY'
+import shutil, sys, zipfile
+src, dst, names = sys.argv[1], sys.argv[2], {f"IMAGES/{n}.img" for n in sys.argv[3:]}
+with zipfile.ZipFile(src) as zi, zipfile.ZipFile(dst, "w", allowZip64=True) as zo:
+    for info in zi.infolist():
+        out = zipfile.ZipInfo("RADIO/" + info.filename[7:] if info.filename in names else info.filename,
+                              info.date_time)
+        out.compress_type, out.external_attr = info.compress_type, info.external_attr
+        with zi.open(info) as r, zo.open(out, "w", force_zip64=True) as w:
+            shutil.copyfileobj(r, w, 1 << 20)
+PY
+# From the tree root: some apkcerts entries (AdServices) name their source-tree
+# certificate by a path relative to it.
+(cd /src && sign_target_files_apks "${args[@]}" "$dir/signing-input.zip" "$dir/signed-target_files.zip")
+rm -f signing-input.zip
 
 echo "== assemble (stock images + our vbmeta)"
 mkdir tf && (cd tf && unzip -q ../signed-target_files.zip)
 python3 -I -c 'import sys; sys.path.insert(0, "/src/vendor/vibeos/tools"); from vblobs.__main__ import main; sys.exit(main(sys.argv[1:]))' \
   assemble "$dev" "$dir/tf" "$KEYS/avb.pem"
+for p in "${stockdyn[@]}"; do rm -f "tf/RADIO/$p.img"; done
 (cd tf && zip -q -0 -r -X ../target_files.zip .)
 # The final images, for fastboot installs (devices/<device>/flash-vibeos.sh).
 rm -rf images && mv tf/IMAGES images
