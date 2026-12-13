@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """inventory: one deterministic row per file/dir/symlink of every expanded
 partition and boot ramdisk. Metadata (owner, mode, SELinux label, caps)
-comes from the EROFS image itself; contents are hashed from the extracted
+comes from the filesystem image itself (EROFS or ext4); contents are hashed from the extracted
 tree, and the two are cross-checked.
 """
 
@@ -14,9 +14,9 @@ import os
 import stat
 from dataclasses import dataclass, asdict
 
-from . import elf, erofs
+from . import elf
 from .config import Device
-from .images import raw_image
+from .images import walk_metadata
 
 COLUMNS = ["partition", "path", "type", "mode", "uid", "gid", "size", "sha256", "link",
            "selinux", "caps", "elf", "soname", "needed"]
@@ -70,7 +70,7 @@ def _fs_rows(dev: Device, part: str) -> list[Row]:
     root = dev.path("fs", part)
     rows = []
     seen = set()
-    for m in erofs.walk_image(raw_image(dev, part)):
+    for m in walk_metadata(dev, part):
         t = "d" if stat.S_ISDIR(m.mode) else "l" if stat.S_ISLNK(m.mode) else "f" if stat.S_ISREG(m.mode) else "s"
         r = Row(part, m.path, t, mode=f"{stat.S_IMODE(m.mode):04o}", uid=str(m.uid), gid=str(m.gid),
                 selinux=m.selinux or "", caps=f"{m.capabilities:#x}" if m.capabilities else "")

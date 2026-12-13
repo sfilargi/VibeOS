@@ -35,12 +35,21 @@ def llndk_libs() -> set[str] | None:
     return None
 
 
+def radio_image(dev: Device, name: str) -> str | None:
+    """Firmware image for a partition: RADIO/ first, then IMAGES/."""
+    for d in ("RADIO", "IMAGES"):
+        p = dev.path("unpacked", d, f"{name}.img")
+        if os.path.exists(p):
+            return p
+    return None
+
+
 def radio_partitions(dev: Device) -> tuple[list[str], list[str]]:
     with open(dev.path("unpacked", "META", "ab_partitions.txt")) as f:
         parts = sorted({line.strip() for line in f if line.strip()})
     aosp = set(dev.aosp_partitions)
     radio = [p for p in parts if p not in aosp and not p.startswith(tuple(dev.aosp_partition_prefixes))]
-    missing = [p for p in radio if not os.path.exists(dev.path("unpacked", "RADIO", f"{p}.img"))]
+    missing = [p for p in radio if radio_image(dev, p) is None]
     return radio, missing
 
 
@@ -123,7 +132,7 @@ def propose(dev: Device) -> None:
         rep.append(f"  {lib}  <- {len(users)}: {', '.join(sorted(users)[:4])}{' ...' if len(users) > 4 else ''}")
     rep += ["", f"Radio partitions: {len(radio)}  {' '.join(radio)}"]
     if radio_missing:
-        rep.append(f"  MISSING in RADIO/: {' '.join(radio_missing)}")
+        rep.append(f"  MISSING in RADIO/ and IMAGES/: {' '.join(radio_missing)}")
     for part in sorted(system_parts):
         n = sum(1 for r in rows if r.partition == part and r.type == "f")
         rep.append(f"{part}: {n} files scanned, {sum(1 for k in system_side if k.startswith(part + '/'))} taken")

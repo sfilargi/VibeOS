@@ -14,7 +14,7 @@ import os
 from . import inventory
 from .config import Device
 from .generate import parse_blobs
-from .propose import llndk_libs
+from .propose import llndk_libs, radio_image
 
 
 def _hash(p: str) -> str:
@@ -70,7 +70,7 @@ def verify(dev: Device) -> bool:
     for e in entries:
         if e.partition == "radio":
             got = os.path.join(out, "radio", e.path)
-            want = dev.path("unpacked", "RADIO", e.path)
+            want = radio_image(dev, e.path[:-4])
             if not os.path.exists(got) or _hash(got) != _hash(want):
                 errors.append(f"radio image differs or missing: {e.path}")
 

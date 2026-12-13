@@ -13,11 +13,10 @@ import shutil
 import struct
 import subprocess
 
-from . import bootimg, cpio, erofs
+from . import bootimg, cpio, erofs, ext4
 from .config import Device, tool
 
 SPARSE_MAGIC = 0xED26FF3A
-EXT4_MAGIC = 0xEF53
 
 
 def image_kind(path: str) -> str:
@@ -27,7 +26,7 @@ def image_kind(path: str) -> str:
         return "sparse"
     if erofs.is_erofs(head):
         return "erofs"
-    if len(head) >= 1082 and struct.unpack_from("<H", head, 1080)[0] == EXT4_MAGIC:
+    if ext4.is_ext4(head):
         return "ext4"
     if head[:8] == bootimg.BOOT_MAGIC:
         return "boot"
@@ -60,13 +59,26 @@ def raw_image(dev: Device, part: str) -> str:
 def expand_fs(dev: Device, part: str) -> None:
     img = raw_image(dev, part)
     kind = image_kind(img)
-    if kind != "erofs":
-        raise SystemExit(f"vblobs: {part}: {kind} filesystems are not supported yet")
     dest = dev.path("fs", part)
     _fresh_dir(dest)
-    subprocess.run([tool("fsck.erofs"), f"--extract={dest}", "--overwrite", "--no-preserve", img],
-                   check=True, stdout=subprocess.DEVNULL)
-    print(f"  {part}: extracted to {dest}")
+    if kind == "erofs":
+        subprocess.run([tool("fsck.erofs"), f"--extract={dest}", "--overwrite", "--no-preserve", img],
+                       check=True, stdout=subprocess.DEVNULL)
+    elif kind == "ext4":
+        ext4.extract_image(img, dest)
+    else:
+        raise SystemExit(f"vblobs: {part}: {kind} filesystems are not supported")
+    print(f"  {part}: {kind} extracted to {dest}")
+
+
+def walk_metadata(dev: Device, part: str):
+    img = raw_image(dev, part)
+    kind = image_kind(img)
+    if kind == "erofs":
+        return erofs.walk_image(img)
+    if kind == "ext4":
+        return ext4.walk_image(img)
+    raise SystemExit(f"vblobs: {part}: {kind} filesystems are not supported")
 
 
 def _decompress(buf: bytes) -> bytes:

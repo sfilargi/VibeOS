@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 
 from . import inventory
 from .config import SRC, Device
+from .propose import radio_image
 
 MARKER = ".vblobs-generated"
 PART_FLAG = {"vendor": "soc_specific", "odm": "device_specific",
@@ -124,7 +125,7 @@ def generate(dev: Device) -> None:
     for e in entries:
         if e.partition == "radio":
             os.makedirs(os.path.join(out, "radio"), exist_ok=True)
-            shutil.copyfile(dev.path("unpacked", "RADIO", e.path), os.path.join(out, "radio", e.path))
+            shutil.copyfile(radio_image(dev, e.path[:-4]), os.path.join(out, "radio", e.path))
             continue
         if e.partition in ("boot", "dtbo") or e.partition.startswith("vendor_boot"):
             src = dev.path("boot", e.partition.replace(":", "/"), e.path) if e.partition != "dtbo" \

@@ -11,7 +11,7 @@ import tempfile
 import unittest
 
 from vblobs import bootimg, cpio, elf, erofs, images
-from vblobs.config import HOST_TOOLS
+from vblobs.config import HOST_TOOLS, SRC
 
 
 def make_elf64(needed: list[str], soname: str | None, interp: str | None = None) -> bytes:
@@ -197,6 +197,72 @@ class ErofsTest(unittest.TestCase):
             self.assertEqual(metas["etc/file_with_a_longish_name_0007.conf"].selinux,
                              "u:object_r:vendor_file_test:s0")
             self.assertEqual(metas["etc/deep/er/link"].link, "../bin/tool")
+
+
+MKE2FS = os.path.join(HOST_TOOLS, "mke2fs")
+E2FSDROID = os.path.join(HOST_TOOLS, "e2fsdroid")
+
+
+@unittest.skipUnless(os.access(MKE2FS, os.X_OK) and os.access(E2FSDROID, os.X_OK), "mke2fs/e2fsdroid not built")
+class Ext4Test(unittest.TestCase):
+    def test_walk_and_extract_match_source_tree(self):
+        from vblobs import ext4
+        with tempfile.TemporaryDirectory() as d:
+            src = os.path.join(d, "src")
+            os.makedirs(os.path.join(src, "lib/modules"))
+            os.makedirs(os.path.join(src, "etc"))
+            big = os.urandom(3 * 4096 + 123)  # several blocks, partial tail
+            with open(os.path.join(src, "lib/modules/big.ko"), "wb") as f:
+                f.write(big)
+            for i in range(400):  # multi-block (htree) directory
+                with open(os.path.join(src, "etc", f"cfg_with_a_long_name_{i:04d}"), "w") as f:
+                    f.write(str(i))
+            os.symlink("/vendor/lib/modules/big.ko", os.path.join(src, "etc/fast_link"))
+            long_target = "/a/" + "x" * 100  # slow symlink (> 60 bytes)
+            os.symlink(long_target, os.path.join(src, "etc/slow_link"))
+            fc = os.path.join(d, "file_contexts")
+            with open(fc, "w") as f:
+                f.write("/vendor_dlkm(/.*)? u:object_r:vendor_file_test:s0\n"
+                        "/vendor_dlkm/lib/modules(/.*)? u:object_r:vendor_kernel_test:s0\n")
+            # e2fsdroid's canned fs_config needs every path: root is "/",
+            # the rest are keyed by mount point + relative path.
+            fs_config = os.path.join(d, "fs_config")
+            with open(fs_config, "w") as f:
+                f.write("/ 0 0 0755\n")
+                for root, dirs, files in os.walk(src):
+                    for n in sorted(dirs + files):
+                        rel = os.path.relpath(os.path.join(root, n), src)
+                        if rel == "lib/modules/big.ko":
+                            f.write(f"vendor_dlkm/{rel} 1000 2000 0640 capabilities=0x400\n")
+                        else:
+                            mode = "0755" if os.path.isdir(os.path.join(root, n)) else "0644"
+                            f.write(f"vendor_dlkm/{rel} 0 0 {mode}\n")
+            img = os.path.join(d, "test.img")
+            conf = os.path.join(SRC, "system/extras/ext4_utils/mke2fs.conf")
+            subprocess.run([MKE2FS, "-q", "-t", "ext4", "-b", "4096", "-I", "256", "-O", "^has_journal",
+                            "-M", "/vendor_dlkm", "-m", "0", img, "4096"],
+                           check=True, capture_output=True, env={**os.environ, "MKE2FS_CONFIG": conf})
+            subprocess.run([E2FSDROID, "-e", "-f", src, "-S", fc, "-C", fs_config, "-a", "/vendor_dlkm", img],
+                           check=True, capture_output=True)
+            metas = {m.path: m for m in ext4.walk_image(img)}
+            expected = set()
+            for root, dirs, files in os.walk(src):
+                for n in dirs + files:
+                    expected.add(os.path.relpath(os.path.join(root, n), src))
+            self.assertEqual(set(metas), expected)
+            ko = metas["lib/modules/big.ko"]
+            self.assertEqual((ko.uid, ko.gid, stat.S_IMODE(ko.mode)), (1000, 2000, 0o640))
+            self.assertEqual(ko.capabilities, 0x400)
+            self.assertEqual(ko.selinux, "u:object_r:vendor_kernel_test:s0")
+            self.assertEqual(metas["etc/cfg_with_a_long_name_0001"].selinux, "u:object_r:vendor_file_test:s0")
+            self.assertEqual(metas["etc/fast_link"].link, "/vendor/lib/modules/big.ko")
+            self.assertEqual(metas["etc/slow_link"].link, long_target)
+            out = os.path.join(d, "out")
+            ext4.extract_image(img, out)
+            with open(os.path.join(out, "lib/modules/big.ko"), "rb") as f:
+                self.assertEqual(f.read(), big)
+            with open(os.path.join(out, "etc/cfg_with_a_long_name_0399")) as f:
+                self.assertEqual(f.read(), "399")
 
 
 if __name__ == "__main__":
