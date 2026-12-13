@@ -22,13 +22,24 @@ export PATH=$H/bin:/src/prebuilts/jdk/jdk21/linux-x86/bin:$PATH
 rel=/releases/$dev
 dir=$rel/$n
 cd "$dir"
+# The tools write several GB of temporaries (a whole target-files per OTA);
+# keep them on the release disk, not the container's root filesystem.
+export TMPDIR=$dir/.tmp
+rm -rf "$TMPDIR" && mkdir -p "$TMPDIR"
+trap 'rm -rf "$TMPDIR" "$KEYS"' EXIT   # also the keys (replaces load-keys.sh's trap)
 [ -f unsigned-target_files.zip ] || { echo "no $dir/unsigned-target_files.zip" >&2; exit 1; }
 rm -rf tf images signing-input.zip signed-target_files.zip target_files.zip ./*-ota_update-*.zip* ./*-incremental-*.zip* SHA256SUMS
 
 echo "== sign_target_files_apks"
-sec=/src/build/make/target/product/security
+sec=build/make/target/product/security
 args=(-o -d "$KEYS")
+# Key names as apkcerts.txt spells them: relative to the tree root (the signer
+# runs there). An absolute path matches nothing: the apps keep the test key
+# while mac_permissions.xml (rewritten from the cert files) gets ours, and
+# zygote cannot label them (Bluetooth, NFC crash-loop).
 for k in networkstack sdk_sandbox bluetooth nfc; do args+=(-k "$sec/$k=$KEYS/$k"); done
+# The Bluetooth module ships its own copy of the bluetooth dev cert.
+args+=(-k "packages/modules/Bluetooth/android/app/certs/com.android.bluetooth=$KEYS/bluetooth")
 # Every APEX built from source: container cert = releasekey, payload = apex.pem.
 mapfile -t apexes < <(unzip -p unsigned-target_files.zip META/apexkeys.txt \
   | python3 -I -c '
@@ -70,6 +81,8 @@ mkdir tf && (cd tf && unzip -q ../signed-target_files.zip)
 python3 -I -c 'import sys; sys.path.insert(0, "/src/vendor/vibeos/tools"); from vblobs.__main__ import main; sys.exit(main(sys.argv[1:]))' \
   assemble "$dev" "$dir/tf" "$KEYS/avb.pem"
 for p in "${stockdyn[@]}"; do rm -f "tf/RADIO/$p.img"; done
+echo "== no app left on an AOSP dev key"
+python3 -I "$here/check_apk_certs.py" "$dir/tf" /src
 (cd tf && zip -q -0 -r -X ../target_files.zip .)
 # The final images, for fastboot installs (devices/<device>/flash-vibeos.sh).
 rm -rf images && mv tf/IMAGES images
