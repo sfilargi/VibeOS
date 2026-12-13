@@ -95,8 +95,16 @@ cmd_patch() {
   run bash -c '
     set -e; cd /src
     for d in $(cd vendor/vibeos/patches && find . -name "*.patch" -printf "%h\n" | sort -u); do
-      p="${d#./}"; echo "== $p"
-      git -C "$p" am --3way vendor/vibeos/patches/"$p"/*.patch
+      p="${d#./}"
+      for f in vendor/vibeos/patches/"$p"/*.patch; do
+        # Already in the tree (an earlier run): skip. Otherwise it must apply.
+        if git -C "$p" apply --reverse --check "/src/$f" 2>/dev/null; then
+          echo "== $p: $(basename "$f") already applied"
+        else
+          echo "== $p: $(basename "$f")"
+          git -C "$p" am --3way "/src/$f"
+        fi
+      done
     done'
 }
 
@@ -194,7 +202,11 @@ cmd_release() {
       rm -f "$ROOT"/out/target/product/"$dev"/misc_info.txt
       # droid is dist's default goal, named because otatools (the signing and
       # OTA tools sign.sh runs) would otherwise replace it.
+      cmd_patch
       cmd_build dist droid otatools
+      # The policy must compile with the stock vendor half the way init will.
+      run python3 -I -c 'import sys; sys.path.insert(0, "/src/vendor/vibeos/tools"); from vblobs.__main__ import main; sys.exit(main(sys.argv[1:]))' \
+        policy-check "$dev" || die "policy-check failed for $dev $n"
       local tf; tf=$(ls "$ROOT"/out/dist/vibeos_"$dev"-target_files*.zip | head -1)
       [ -f "$tf" ] || die "no target-files in out/dist"
       cp "$tf" "$rel/$n/unsigned-target_files.zip"

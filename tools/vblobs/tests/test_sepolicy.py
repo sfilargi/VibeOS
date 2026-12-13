@@ -40,13 +40,28 @@ class Sepolicy(unittest.TestCase):
         fc = "/dev/block/by-name/oemres.*  u:object_r:oem_file:s0\n" \
              "/system_ext/bin/x u:object_r:oem_file:s0\n/dev/other u:object_r:unknown_t:s0\n"
         self.assertEqual(file_contexts(fc, {"oem_file"}), ["/dev/block/by-name/oemres.*  u:object_r:oem_file:s0"])
-        pc = "ro.oem.x u:object_r:oem_prop:s0\nro.build.version.svn u:object_r:exported_default_prop:s0\n" \
-             "persist.sys.oplus.a u:object_r:exported_system_prop:s0\nro.aosp u:object_r:exported_system_prop:s0\n"
-        self.assertEqual(property_contexts(pc, {"oem_prop"}, {"exported_system_prop", "exported_default_prop"}), [
+        sysext = "ro.oem.x u:object_r:oem_prop:s0\nro.build.version.svn u:object_r:exported_default_prop:s0\n" \
+                 "persist.sys.oplus.a u:object_r:exported_system_prop:s0\nro.aosp u:object_r:exported_system_prop:s0\n" \
+                 "camera.oem.y u:object_r:exported_system_prop:s0\nro.gone u:object_r:stock_only_prop:s0\n"
+        plat = "persist.sys.oplus.a u:object_r:system_prop:s0\nro.extra u:object_r:system_prop:s0\n"
+        out, residue = property_contexts([sysext, plat], {"oem_prop"},
+                                         {"exported_system_prop", "exported_default_prop", "system_prop"},
+                                         ours={"ro.aosp", "ro.extra"})
+        self.assertEqual(out, [
             "ro.oem.x u:object_r:oem_prop:s0",
             "ro.build.version.svn u:object_r:exported_default_prop:s0",
-            "persist.sys.oplus.a u:object_r:exported_system_prop:s0",
+            "persist.sys.oplus.a u:object_r:exported_system_prop:s0",   # first stock file wins
+            "camera.oem.y u:object_r:exported_system_prop:s0",          # no name-based filter
         ])
+        self.assertEqual(residue, ["ro.gone: stock type stock_only_prop not in this policy"])
+
+    def test_compat_refuses_what_it_does_not_understand(self):
+        for line in ["(typeattributeset oem_file_202504 (oem_file oem_other))",
+                     "(typeattributeset oem_file_202504 (and (a) (b)))"]:
+            with self.assertRaises(SystemExit):
+                compat_lines(line + "\n", VENDOR_PUB)
+        # Attributes the vendor does not declare are skipped whatever their shape.
+        self.assertEqual(compat_lines("(typeattributeset other_202504 (a b))\n", VENDOR_PUB), [])
 
 
 if __name__ == "__main__":

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 import unittest
 
-from vblobs.oemprops import select
+from vblobs.oemprops import select, with_extra
 
 
 class Select(unittest.TestCase):
@@ -19,6 +19,18 @@ class Select(unittest.TestCase):
             ("my_region", "ro.vendor.oplus.regionmark", "US"),
             ("my_engineering", "persist.vendor.oplus.radio.x", "y"),
         ])
+
+
+class Extra(unittest.TestCase):
+    def test_extra_added_radio_wins(self):
+        chosen = [("my_product", "persist.vendor.radio.poweron_opt", "0")]
+        got = with_extra(chosen, {"persist.vendor.radio.poweron_opt": "1",
+                                  "persist.vendor.bluetooth.modem_nv_support": "true"})
+        self.assertEqual(got, [("my_product", "persist.vendor.radio.poweron_opt", "0"),
+                               ("extra", "persist.vendor.bluetooth.modem_nv_support", "true")])
+
+    def test_missing_extra_key_fails(self):
+        self.assertIsNone(with_extra([], {"ro.vendor.oplus.nwopt": None}))
 
 
 if __name__ == "__main__":

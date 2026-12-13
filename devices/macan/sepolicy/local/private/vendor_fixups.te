@@ -1,0 +1,12 @@
+# Hand-written. Rules for stock vendor domains that the stock vendor policy lacks on
+# a non-user build.
+
+# vendor.qmipriod (stock vendor, built `user`) opens /data/vendor/qmipriod/log.txt
+# when ro.build.type is userdebug or eng, and exits 255 when it cannot: init restarts
+# it every 5 s. The stock vendor policy has no rule for that file (its debug-only
+# rule was compiled out). Both types are declared by the vendor policy too; init
+# compiles with secilc -m, which accepts the re-declaration.
+type vendor_qmipriod, domain;
+type vendor_qmipriod_data_file, file_type, data_file_type;
+allow vendor_qmipriod vendor_qmipriod_data_file:dir rw_dir_perms;
+allow vendor_qmipriod vendor_qmipriod_data_file:file create_file_perms;

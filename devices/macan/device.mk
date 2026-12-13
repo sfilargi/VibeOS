@@ -27,6 +27,10 @@ PRODUCT_OTA_ENFORCE_VINTF_KERNEL_REQUIREMENTS := false
 # The stock vendor still serves HIDL HALs (cryptoeng@1.0, esim@1.0,
 # fingerprint@2.1, ...). AOSP adds the HIDL framework services only for
 # shipping API <= 34; the stock system_ext ships them, and so did the GSI.
+# Props OnePlus's init sets on stock (serial for the radio, boot/FTM mode).
+PRODUCT_COPY_FILES += \
+    vendor/vibeos/devices/macan/init.vibeos.macan.rc:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/init/init.vibeos.macan.rc
+
 PRODUCT_PACKAGES += \
     hwservicemanager \
     android.hidl.allocator@1.0-service \

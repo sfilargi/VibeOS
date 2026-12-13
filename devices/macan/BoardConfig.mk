@@ -104,6 +104,8 @@ SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS += vendor/vibeos/sepolicy/private
 # oplusreserve1 label subsys_daemon cannot verify the PCBA record and the modem
 # reports Qualcomm's placeholder IMEI.
 SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS += vendor/vibeos/devices/macan/sepolicy/private
+# Hand-written device policy (the directory above is generated and rewritten).
+SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS += vendor/vibeos/devices/macan/sepolicy/local/private
 
 # OnePlus radio configuration from the stock my_* partitions (NV set id, eSIM
 # mode, region) that the stock vendor daemons read; `vos blobs oemprops macan`.

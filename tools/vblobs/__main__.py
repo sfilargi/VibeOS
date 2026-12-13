@@ -12,12 +12,13 @@ check-release <device> <target-files dir|zip>; firmware <device> (lists the part
 list <device> firmware|dynamic|static|dropped|stock-dynamic|stock-static;
 sepolicy <device> (system_ext compat mapping for the stock vendor policy, see sepolicy.py);
 oemprops <device> (the OEM radio properties the vendor side reads, see oemprops.py).
+policy-check <device> (compile our policy with the stock vendor policy as init will, see policycheck.py).
 """
 
 import argparse
 import sys
 
-from . import dump, generate, images, inventory, oemprops, propose, release, sepolicy, stock, verify
+from . import dump, generate, images, inventory, oemprops, policycheck, propose, release, sepolicy, stock, verify
 from .config import load_device
 
 STEPS = {
@@ -36,6 +37,7 @@ STEPS = {
     "list": release.lists,
     "sepolicy": sepolicy.sepolicy,
     "oemprops": oemprops.oemprops,
+    "policy-check": policycheck.policy_check,
 }
 ALL = ["expand", "inventory", "propose", "generate", "verify"]
 

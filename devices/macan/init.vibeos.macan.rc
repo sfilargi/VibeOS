@@ -1,0 +1,7 @@
+# What OnePlus's init exports on stock and the stock vendor side reads:
+# libqcrilNr.so and libqti-radio-service.so (FactoryMiscInfo) read the serial;
+# vendor rc triggers and audio libraries read the boot/FTM mode.
+on early-init
+    setprop ro.vendor.oplus.radio.serialno ${ro.boot.serialno}
+    setprop sys.oplus_boot_mode normal
+    setprop sys.oplus_ftm_mode 0

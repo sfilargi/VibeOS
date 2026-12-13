@@ -1,0 +1,6 @@
+# Hand-written. Core-domain access the stock system policy grants on the OEM labels.
+
+# First-stage init creates /dev/block/by-name/oplusreserve2 on tmpfs; second-stage
+# init relabels it (stock system_ext has the same rule; AOSP pattern in init.te:
+# "allow init <x>_block_device:lnk_file relabelto").
+allow init oppo_block_device:lnk_file relabelto;
