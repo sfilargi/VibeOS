@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- VibeOS additions to the AOSP manifest (included from default.xml).
+     This repository is both the repo manifest and the vendor/vibeos project.
+     Changes to AOSP projects live in vendor/vibeos/patches (see README). -->
+<manifest>
+  <remote name="github" fetch="https://github.com/sfilargi" />
+
+  <project path="vendor/vibeos" name="VibeOS" remote="github" revision="main">
+    <linkfile src="vos" dest="vos" />
+  </project>
+</manifest>

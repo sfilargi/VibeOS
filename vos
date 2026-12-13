@@ -1,0 +1,170 @@
+#!/usr/bin/env bash
+# vos: VibeOS developer entry point. Every tool runs inside a Docker container
+# as the invoking user's UID:GID; the host needs only bash, docker and curl.
+#
+#   vos bootstrap <dir>        repo init + sync a new tree into <dir>
+#   vos image                  build the container images
+#   vos sync [args]            repo sync
+#   vos repo <args>            run any repo command
+#   vos build [m args]         lunch + m   (VIBEOS_LUNCH overrides the target)
+#   vos shell [cmd]            shell (or command) in the build container at the tree root
+#   vos patch                  apply vendor/vibeos/patches/<project path>/*.patch
+#   vos snapshot               write snapshots/<date>.xml (repo manifest -r)
+#   vos update-manifest [ref]  refresh default.xml from AOSP (default: android-latest-release)
+#   vos git <args>             git in the VibeOS repo checkout (uses the container HOME's .gitconfig)
+#   vos push [git push args]   push vendor/vibeos to GitHub (deploy key from OpenBao)
+#   vos cvd start|stop|logs|adb <args>
+set -euo pipefail
+
+SELF="$(readlink -f "${BASH_SOURCE[0]}")"
+VDIR="$(dirname "$SELF")"                      # the VibeOS repo checkout
+CACHE="${VIBEOS_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/vibeos}"
+MANIFEST_URL="${VIBEOS_MANIFEST_URL:-https://github.com/sfilargi/VibeOS}"
+MANIFEST_BRANCH="${VIBEOS_MANIFEST_BRANCH:-main}"
+LUNCH="${VIBEOS_LUNCH:-vibeos_cf_x86_64_phone-cp4a-userdebug}"
+PRODUCT_DEVICE="${VIBEOS_PRODUCT_DEVICE:-vsoc_x86_64_only}"
+JOBS="${VIBEOS_JOBS:-$(nproc)}"
+BAO_ADDR="${BAO_ADDR:-https://bao.lan.stavros.fi:8200}"
+UIDGID="$(id -u):$(id -g)"
+
+die() { echo "vos: $*" >&2; exit 1; }
+
+# Tree root: vendor/vibeos/vos -> ../.. when synced; otherwise VIBEOS_ROOT.
+if [ -n "${VIBEOS_ROOT:-}" ]; then ROOT="$(readlink -f "$VIBEOS_ROOT")"
+elif [ -d "$VDIR/../../.repo" ]; then ROOT="$(readlink -f "$VDIR/../..")"
+else ROOT=""; fi
+
+tag() { (cd "$VDIR/docker" && cat ./*) | sha256sum | cut -c1-12; }
+BUILD_IMG="vibeos-build:$(tag)"
+CVD_IMG="vibeos-cvd:$(tag)"
+
+image() {
+  local args=(--build-arg "userid=$(id -u)" --build-arg "groupid=$(id -g)")
+  docker build "${args[@]}" -t "$BUILD_IMG" -f "$VDIR/docker/build.Dockerfile" "$VDIR/docker"
+  docker build "${args[@]}" -t "$CVD_IMG" -f "$VDIR/docker/cvd.Dockerfile" "$VDIR/docker"
+}
+ensure_image() { docker image inspect "$1" >/dev/null 2>&1 || image; }
+
+# Run a command in the build container. No secrets, no host credentials.
+run() {
+  [ -n "$ROOT" ] || die "no tree (set VIBEOS_ROOT or run: vos bootstrap <dir>)"
+  ensure_image "$BUILD_IMG"
+  mkdir -p "$CACHE/home" "$CACHE/ccache"
+  local tty=(-i); [ -t 0 ] && [ -t 1 ] && tty=(-it)
+  docker run --rm --init "${tty[@]}" --user "$UIDGID" \
+    --hostname vibeos-build \
+    -v "$ROOT:/src" -v "$CACHE/home:/home/builder" -v "$CACHE/ccache:/ccache" \
+    -w /src "${DOCKER_EXTRA[@]}" "$BUILD_IMG" "$@"
+}
+DOCKER_EXTRA=()
+
+cmd_bootstrap() {
+  local dir="${1:?usage: vos bootstrap <dir>}"
+  mkdir -p "$dir"; ROOT="$(readlink -f "$dir")"
+  [ -d "$ROOT/.repo" ] || run repo init -u "$MANIFEST_URL" -b "$MANIFEST_BRANCH" \
+      --partial-clone --clone-filter=blob:limit=10M
+  run repo sync -c -j"$JOBS" --no-tags --optimized-fetch
+  echo "vos: tree ready in $ROOT; use $ROOT/vos from now on"
+}
+
+cmd_build() {
+  run bash -c 'source build/envsetup.sh >/dev/null && lunch "$1" && shift && m "$@"' \
+    _ "$LUNCH" "$@"
+}
+
+cmd_patch() {
+  run bash -c '
+    set -e; cd /src
+    for d in $(cd vendor/vibeos/patches && find . -name "*.patch" -printf "%h\n" | sort -u); do
+      p="${d#./}"; echo "== $p"
+      git -C "$p" am --3way vendor/vibeos/patches/"$p"/*.patch
+    done'
+}
+
+cmd_snapshot() {
+  local f="snapshots/$(date -u +%Y%m%d-%H%M%S).xml"
+  run repo manifest -r -o "vendor/vibeos/$f" && echo "vos: wrote $f"
+}
+
+# Refresh default.xml from AOSP. Two edits only: the aosp remote's relative
+# fetch=".." becomes absolute (it would otherwise resolve against GitHub),
+# and vibeos.xml is included.
+cmd_update_manifest() {
+  local ref="${1:-android-latest-release}"
+  ensure_image "$BUILD_IMG"
+  docker run --rm --user "$UIDGID" -v "$VDIR:/work" -w /work "$BUILD_IMG" bash -c '
+    set -e; t=$(mktemp -d); git -C "$t" init -q
+    git -C "$t" fetch -q --depth 1 https://android.googlesource.com/platform/manifest "$1"
+    git -C "$t" show FETCH_HEAD:default.xml \
+      | sed -e "0,/fetch=\"\.\.\"/s##fetch=\"https://android.googlesource.com\"#" \
+            -e "s#^</manifest>#\n  <include name=\"vibeos.xml\" />\n</manifest>#" > default.xml
+    grep -q "fetch=\"https://android.googlesource.com\"" default.xml
+    grep -q "<include name=\"vibeos.xml\" />" default.xml
+    echo "default.xml <- platform/manifest $1 ($(git -C "$t" rev-parse FETCH_HEAD))"' _ "$ref"
+}
+
+# Push the VibeOS repo. The deploy key is read from OpenBao on the host and
+# handed to this one container on stdin; it lives only in the container's
+# /dev/shm. The OpenBao token never enters a container.
+cmd_push() {
+  local tokf="${VIBEOS_BAO_TOKEN_FILE:-$HOME/.config/vibeos/bao-token}"
+  [ -r "$tokf" ] || tokf="$HOME/.bao-token"
+  [ -r "$tokf" ] || die "no OpenBao token (VIBEOS_BAO_TOKEN_FILE)"
+  ensure_image "$BUILD_IMG"
+  curl -fsS -H "X-Vault-Token: $(cat "$tokf")" \
+      "$BAO_ADDR/v1/secret/data/vibeos/github-deploy-key" \
+  | docker run --rm -i --user "$UIDGID" -v "$VDIR:/work" -w /work \
+      "$BUILD_IMG" bash -c '
+    set -e; k=/dev/shm/deploy_key; umask 077
+    python3 -c "import json,sys; sys.stdout.write(json.load(sys.stdin)[\"data\"][\"data\"][\"private_key\"])" > "$k"
+    export GIT_SSH_COMMAND="ssh -i $k -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes"
+    git push git@github.com:sfilargi/VibeOS.git "${@:-HEAD:main}"' _ "$@"
+}
+
+cmd_git() {
+  ensure_image "$BUILD_IMG"; mkdir -p "$CACHE/home"
+  local tty=(-i); [ -t 0 ] && [ -t 1 ] && tty=(-it)
+  docker run --rm "${tty[@]}" --user "$UIDGID" -v "$VDIR:/work" \
+    -v "$CACHE/home:/home/builder" -w /work "$BUILD_IMG" git "$@"
+}
+
+cmd_cvd() {
+  [ -n "$ROOT" ] || die "no tree"
+  local name=vibeos-cvd
+  case "${1:-}" in
+    start)
+      shift; ensure_image "$CVD_IMG"; mkdir -p "$CACHE/cvd"
+      docker run -d --name "$name" --privileged --init \
+        -e VIBEOS_UID="$(id -u)" -e VIBEOS_GID="$(id -g)" -e KVM_GID="$(stat -c %g /dev/kvm)" \
+        -e ANDROID_PRODUCT_OUT="/src/out/target/product/$PRODUCT_DEVICE" \
+        -v "$ROOT/out:/src/out:ro" -v "$CACHE/cvd:/home/builder" \
+        -p 127.0.0.1:8443:8443 -p 127.0.0.1:6520:6520 \
+        "$CVD_IMG" launch_cvd --report_anonymous_usage_stats=n \
+          --cpus "${VIBEOS_CVD_CPUS:-8}" --memory_mb "${VIBEOS_CVD_MEM:-8192}" "$@"
+      echo "vos: started; WebRTC at https://localhost:8443, logs: vos cvd logs" ;;
+    stop) docker exec --user "$UIDGID" -e HOME=/home/builder "$name" \
+            bash -c 'PATH=/src/out/host/linux-x86/bin:$PATH stop_cvd' || true
+          docker rm -f "$name" >/dev/null ;;
+    logs) shift; docker logs "$@" "$name" ;;
+    adb)  shift; docker exec --user "$UIDGID" -e HOME=/home/builder "$name" \
+            /src/out/host/linux-x86/bin/adb "$@" ;;
+    *) die "usage: vos cvd start|stop|logs|adb" ;;
+  esac
+}
+
+c="${1:-}"; shift || true
+case "$c" in
+  bootstrap) cmd_bootstrap "$@" ;;
+  image) image ;;
+  sync) run repo sync -c -j"$JOBS" --no-tags --optimized-fetch "$@" ;;
+  repo) run repo "$@" ;;
+  build) cmd_build "$@" ;;
+  shell) if [ $# -gt 0 ]; then run "$@"; else run bash -l; fi ;;
+  patch) cmd_patch ;;
+  snapshot) cmd_snapshot ;;
+  update-manifest) cmd_update_manifest "$@" ;;
+  git) cmd_git "$@" ;;
+  push) cmd_push "$@" ;;
+  cvd) cmd_cvd "$@" ;;
+  *) sed -n '2,17p' "$SELF" | sed 's/^# \{0,1\}//'; [ -z "$c" ] || exit 1 ;;
+esac
