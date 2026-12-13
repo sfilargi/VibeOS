@@ -3,20 +3,21 @@
 
     python3 -m vblobs <step> <device>
 
-Steps: fetch, unpack, expand, inventory, propose, generate, verify, all
-(all = expand .. verify; fetch/unpack are separate because they are slow
-and touch the network).
+Steps: fetch, unpack (stock package) or dump (rooted phone), expand, inventory, propose, generate, verify, all
+(all = expand .. verify; fetch/unpack/dump are separate because they are slow
+and touch the network or the phone).
 """
 
 import argparse
 import sys
 
-from . import generate, images, inventory, propose, stock, verify
+from . import dump, generate, images, inventory, propose, stock, verify
 from .config import load_device
 
 STEPS = {
     "fetch": stock.fetch,
     "unpack": stock.unpack,
+    "dump": dump.dump,
     "expand": images.expand,
     "inventory": inventory.run,
     "propose": propose.propose,

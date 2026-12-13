@@ -12,11 +12,14 @@
 #   vos snapshot               write snapshots/<date>.xml (repo manifest -r)
 #   vos update-manifest [ref]  refresh default.xml from AOSP (default: android-latest-release)
 #   vos stock fetch|unpack <dev>   download / unpack the stock package (devices/<dev>/device.json)
+#   vos stock dump <dev>       read the stock partitions off the rooted phone (AVB-verified)
 #   vos blobs <step>|all <dev>  vblobs: expand inventory propose generate verify
 #   vos test                   run the vblobs unit tests
 #   vos git <args>             git in the VibeOS repo checkout (uses the container HOME's .gitconfig)
 #   vos push [git push args]   push vendor/vibeos to GitHub (deploy key from OpenBao)
 #   vos cvd start|stop|logs|adb <args>
+#   vos adb|fastboot <args>    talk to a USB-attached phone (privileged container, runs as
+#                              your uid with only CAP_DAC_OVERRIDE; files land in ~/.cache/vibeos/stock)
 set -euo pipefail
 
 SELF="$(readlink -f "${BASH_SOURCE[0]}")"
@@ -72,6 +75,13 @@ cmd_bootstrap() {
 }
 
 cmd_build() {
+  # The container user's adb public key (see config/common.mk); public, not
+  # secret, but machine-specific: copied to the git-ignored .local/ because
+  # Soong only reads it from inside the source tree.
+  if [ -f "$CACHE/home/.android/adbkey.pub" ]; then
+    mkdir -p "$VDIR/.local" && cp "$CACHE/home/.android/adbkey.pub" "$VDIR/.local/adbkey.pub"
+    DOCKER_EXTRA+=(-e VIBEOS_ADB_KEYS=vendor/vibeos/.local/adbkey.pub)
+  fi
   run bash -c 'source build/envsetup.sh >/dev/null && lunch "$1" && shift && m "$@"' \
     _ "$LUNCH" "$@"
 }
@@ -175,6 +185,40 @@ cmd_cvd() {
   esac
 }
 
+# adb/fastboot need the host's root-owned USB nodes. One long-lived, privileged
+# container (vibeos-phone) holds the single adb server, so concurrent calls never
+# fight over the USB interface; hotplugged nodes appear through the bind-mounted
+# /dev/bus/usb. Every tool runs as the invoking uid with CAP_DAC_OVERRIDE as its
+# only capability. `vos adb kill-server` ends the container.
+PHONE=vibeos-phone   # adb server on host port 5039 (5037 is often taken)
+as_user() {
+  echo setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups \
+    --inh-caps=-all,+dac_override --ambient-caps=-all,+dac_override \
+    --bounding-set=-all,+dac_override env HOME=/home/builder ANDROID_ADB_SERVER_PORT=5039
+}
+phone_up() {
+  [ -n "$ROOT" ] || die "no tree"
+  [ -x "$ROOT/out/host/linux-x86/bin/adb" ] || die "adb not built (vos build adb fastboot)"
+  [ "$(docker container inspect -f '{{.State.Running}}' "$PHONE" 2>/dev/null)" = true ] && return
+  ensure_image "$BUILD_IMG"; mkdir -p "$CACHE/home" "$CACHE/stock"
+  docker rm -f "$PHONE" >/dev/null 2>&1 || true
+  # shellcheck disable=SC2046
+  # --network host: hotplug uevents are only delivered to the host network namespace.
+  docker run -d --rm --init --name "$PHONE" --privileged --user 0:0 --network host \
+    -v /dev/bus/usb:/dev/bus/usb -v "$ROOT:/src:ro" \
+    -v "$CACHE/home:/home/builder" -v "$CACHE/stock:/stock" -w /stock "$BUILD_IMG" \
+    $(as_user) /src/out/host/linux-x86/bin/adb nodaemon server >/dev/null
+  sleep 1
+}
+phone_exec() {
+  phone_up
+  local tty=(-i); [ -t 0 ] && [ -t 1 ] && tty=(-it)
+  # shellcheck disable=SC2046
+  docker exec "${tty[@]}" --user 0:0 -w /stock \
+    -e PATH=/src/out/host/linux-x86/bin:/usr/local/bin:/usr/bin:/bin "$PHONE" $(as_user) "$@"
+}
+cmd_phone() { local tool="$1"; shift; phone_exec "/src/out/host/linux-x86/bin/$tool" "$@"; }
+
 c="${1:-}"; shift || true
 case "$c" in
   bootstrap) cmd_bootstrap "$@" ;;
@@ -186,7 +230,10 @@ case "$c" in
   patch) cmd_patch ;;
   snapshot) cmd_snapshot ;;
   update-manifest) cmd_update_manifest "$@" ;;
-  stock) [ $# -eq 2 ] || die "usage: vos stock fetch|unpack <device>"
+  stock) [ $# -eq 2 ] || die "usage: vos stock fetch|unpack|dump <device>"
+         if [ "$1" = dump ]; then
+           phone_exec python3 -I -c 'import sys; sys.path.insert(0, "/src/vendor/vibeos/tools"); from vblobs.__main__ import main; sys.exit(main(sys.argv[1:]))' "$@"; exit
+         fi
          run python3 -I -c 'import sys; sys.path.insert(0, "/src/vendor/vibeos/tools"); from vblobs.__main__ import main; sys.exit(main(sys.argv[1:]))' "$@" ;;
   blobs) [ $# -eq 2 ] || die "usage: vos blobs <step>|all <device>"
          run python3 -I -c 'import sys; sys.path.insert(0, "/src/vendor/vibeos/tools"); from vblobs.__main__ import main; sys.exit(main(sys.argv[1:]))' "$@" ;;
@@ -194,5 +241,6 @@ case "$c" in
   git) cmd_git "$@" ;;
   push) cmd_push "$@" ;;
   cvd) cmd_cvd "$@" ;;
-  *) sed -n '2,20p' "$SELF" | sed 's/^# \{0,1\}//'; [ -z "$c" ] || exit 1 ;;
+  adb|fastboot) cmd_phone "$c" "$@" ;;
+  *) sed -n '2,22p' "$SELF" | sed 's/^# \{0,1\}//'; [ -z "$c" ] || exit 1 ;;
 esac

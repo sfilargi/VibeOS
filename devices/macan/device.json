@@ -6,9 +6,14 @@
   "soc": "sm8845",
   "arch": "arm64",
   "stock": {
-    "page": "https://roms.danielspringer.at/index.php?edl_path=Oneplus+15R%2FCPH2767%26CPH2771&view=edl",
-    "file": "CPH2771export_11_16.0.10.500EX01_2026081022100233.zip",
-    "build": "CPH2771_16.0.10.500EX01"
+    "source": "device",
+    "build": "CPH2771_17.0.1.200EX01",
+    "fingerprint": "OnePlus/CPH2771/OP612DL1:17/CP2A.260605.016/B.R4T3.219256d_53b128_505b2f:user/release-keys",
+    "vbmeta_digest": "3c62961a11cb394531387a2869b305db0bd685eb8c58e5e5433a5e394e326cd2",
+    "init_boot": "init_boot.stock.img",
+    "init_boot_sha256": "61a5c49cbe62db709aa82db21d6de0cac10db178bca7f3f299444e4a1c69560d",
+    "init_boot_avb_digest": "e286a6e3af955a4af41512dea19952c3228cb4b93abe69a6c132669d832658c6",
+    "init_boot_note": "from the CPH2769_17.0.1.200(EX01) full OTA; its AVB digest equals the phone's ro.boot.vbmeta.init_boot.digest, measured on a locked boot"
   },
   "vendor_partitions": ["vendor", "odm", "vendor_dlkm"],
   "system_partitions": ["system_ext", "my_product", "my_engineering"],
