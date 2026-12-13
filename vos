@@ -11,6 +11,9 @@
 #   vos patch                  apply vendor/vibeos/patches/<project path>/*.patch
 #   vos snapshot               write snapshots/<date>.xml (repo manifest -r)
 #   vos update-manifest [ref]  refresh default.xml from AOSP (default: android-latest-release)
+#   vos stock fetch|unpack <dev>   download / unpack the stock package (devices/<dev>/device.json)
+#   vos blobs <step>|all <dev>  vblobs: expand inventory propose generate verify
+#   vos test                   run the vblobs unit tests
 #   vos git <args>             git in the VibeOS repo checkout (uses the container HOME's .gitconfig)
 #   vos push [git push args]   push vendor/vibeos to GitHub (deploy key from OpenBao)
 #   vos cvd start|stop|logs|adb <args>
@@ -49,11 +52,12 @@ ensure_image() { docker image inspect "$1" >/dev/null 2>&1 || image; }
 run() {
   [ -n "$ROOT" ] || die "no tree (set VIBEOS_ROOT or run: vos bootstrap <dir>)"
   ensure_image "$BUILD_IMG"
-  mkdir -p "$CACHE/home" "$CACHE/ccache"
+  mkdir -p "$CACHE/home" "$CACHE/ccache" "$CACHE/stock"
   local tty=(-i); [ -t 0 ] && [ -t 1 ] && tty=(-it)
   docker run --rm --init "${tty[@]}" --user "$UIDGID" \
     --hostname vibeos-build \
     -v "$ROOT:/src" -v "$CACHE/home:/home/builder" -v "$CACHE/ccache:/ccache" \
+    -v "$CACHE/stock:/stock" -e PYTHONPATH=/src/vendor/vibeos/tools \
     -w /src "${DOCKER_EXTRA[@]}" "$BUILD_IMG" "$@"
 }
 DOCKER_EXTRA=()
@@ -121,19 +125,30 @@ bao() {
 cmd_push() {
   ensure_image "$BUILD_IMG"
   bao secret/data/vibeos/github-deploy-key \
-  | docker run --rm -i --user "$UIDGID" -v "$VDIR:/work" -w /work \
+  | { work_mount; docker run --rm -i --user "$UIDGID" "${WORK[@]}" \
       "$BUILD_IMG" bash -c '
     set -e; k=/dev/shm/deploy_key; umask 077
     python3 -c "import json,sys; sys.stdout.write(json.load(sys.stdin)[\"data\"][\"data\"][\"private_key\"])" > "$k"
     export GIT_SSH_COMMAND="ssh -i $k -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes"
-    git push git@github.com:sfilargi/VibeOS.git "${@:-HEAD:main}"' _ "$@"
+    git push git@github.com:sfilargi/VibeOS.git "${@:-HEAD:main}"' _ "$@"; }
+}
+
+# Docker args that make the VibeOS checkout the working directory. In a synced
+# tree its .git links into .repo/, so the whole tree is mounted.
+work_mount() {
+  if [ -n "$ROOT" ]; then
+    WORK=(-v "$ROOT:/src" -w "/src/${VDIR#"$ROOT"/}")
+  else
+    WORK=(-v "$VDIR:/work" -w /work)
+  fi
 }
 
 cmd_git() {
   ensure_image "$BUILD_IMG"; mkdir -p "$CACHE/home"
   local tty=(-i); [ -t 0 ] && [ -t 1 ] && tty=(-it)
-  docker run --rm "${tty[@]}" --user "$UIDGID" -v "$VDIR:/work" \
-    -v "$CACHE/home:/home/builder" -w /work "$BUILD_IMG" git "$@"
+  work_mount
+  docker run --rm "${tty[@]}" --user "$UIDGID" "${WORK[@]}" \
+    -v "$CACHE/home:/home/builder" "$BUILD_IMG" git "$@"
 }
 
 cmd_cvd() {
@@ -171,8 +186,13 @@ case "$c" in
   patch) cmd_patch ;;
   snapshot) cmd_snapshot ;;
   update-manifest) cmd_update_manifest "$@" ;;
+  stock) [ $# -eq 2 ] || die "usage: vos stock fetch|unpack <device>"
+         run python3 -I -c 'import sys; sys.path.insert(0, "/src/vendor/vibeos/tools"); from vblobs.__main__ import main; sys.exit(main(sys.argv[1:]))' "$@" ;;
+  blobs) [ $# -eq 2 ] || die "usage: vos blobs <step>|all <device>"
+         run python3 -I -c 'import sys; sys.path.insert(0, "/src/vendor/vibeos/tools"); from vblobs.__main__ import main; sys.exit(main(sys.argv[1:]))' "$@" ;;
+  test) run bash -c 'cd /src/vendor/vibeos/tools && python3 -m unittest discover -s vblobs/tests -t . -v' ;;
   git) cmd_git "$@" ;;
   push) cmd_push "$@" ;;
   cvd) cmd_cvd "$@" ;;
-  *) sed -n '2,17p' "$SELF" | sed 's/^# \{0,1\}//'; [ -z "$c" ] || exit 1 ;;
+  *) sed -n '2,20p' "$SELF" | sed 's/^# \{0,1\}//'; [ -z "$c" ] || exit 1 ;;
 esac

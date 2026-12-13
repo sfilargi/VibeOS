@@ -1,0 +1,35 @@
+{
+  "codename": "macan",
+  "oem": "oneplus",
+  "name": "OnePlus 15R",
+  "models": ["CPH2771"],
+  "soc": "sm8845",
+  "arch": "arm64",
+  "stock": {
+    "page": "https://roms.danielspringer.at/index.php?edl_path=Oneplus+15R%2FCPH2767%26CPH2771&view=edl",
+    "file": "CPH2771export_11_16.0.10.500EX01_2026081022100233.zip",
+    "build": "CPH2771_16.0.10.500EX01"
+  },
+  "vendor_partitions": ["vendor", "odm", "vendor_dlkm"],
+  "system_partitions": ["system_ext", "my_product", "my_engineering"],
+  "boot_images": ["boot", "init_boot", "vendor_boot"],
+  "kernel_images": ["dtbo"],
+  "aosp_partitions": [
+    "boot", "init_boot", "vendor_boot", "dtbo", "recovery", "pvmfw",
+    "vbmeta", "vbmeta_system", "vbmeta_vendor",
+    "system", "system_ext", "system_dlkm", "product",
+    "vendor", "vendor_dlkm", "odm", "odm_dlkm",
+    "super", "userdata", "metadata", "misc"
+  ],
+  "aosp_partition_prefixes": ["my_"],
+  "generated_paths": [
+    "vendor/build.prop", "vendor/etc/build.prop", "vendor/etc/vintf/manifest.xml",
+    "vendor/etc/vintf/compatibility_matrix.xml", "vendor/etc/fs_config_dirs", "vendor/etc/fs_config_files",
+    "vendor/etc/group", "vendor/etc/passwd", "vendor/etc/selinux/*", "vendor/etc/linker.config.pb",
+    "vendor/lib/modules/modules.*",
+    "odm/build.prop", "odm/etc/build.prop", "odm/etc/vintf/manifest.xml", "odm/etc/selinux/*",
+    "odm/etc/fs_config_dirs", "odm/etc/fs_config_files", "odm/etc/linker.config.pb",
+    "vendor_dlkm/build.prop", "vendor_dlkm/etc/build.prop", "vendor_dlkm/etc/fs_config_dirs",
+    "vendor_dlkm/etc/fs_config_files", "vendor_dlkm/lib/modules/modules.*"
+  ]
+}
