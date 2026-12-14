@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- Stock OnePlus OxygenOS 17.0.1.200 strings for touch modes (OplusGestureUI and Settings). -->
+<resources>
+    <string name="app_name">Touch panel</string>
+
+    <!-- W4.10: Glove mode (OplusGestureUI; duplicate-phrase typo in stock summary cleaned up). -->
+    <string name="smart_glove_mode_title">Gloves mode</string>
+    <string name="glove_mode_summary">Helps you use the screen while wearing gloves. Not available in games.</string>
+
+    <!-- W4.11: Smart touch (Settings). -->
+    <string name="touch_mode">Touch assist</string>
+    <string name="oplus_smart_touch_membrane">Screen protector mode</string>
+    <string name="oplus_smart_touch_membrane_summary">Optimizes the touch sensitivity of the screen for use with a screen protector.</string>
+    <string name="oplus_smart_touch_bag">Waterproof pouch mode</string>
+    <string name="oplus_smart_touch_bag_summary">Optimizes the touch sensitivity of the screen for use with a waterproof pouch. Turn this off when the device is not in a waterproof pouch.</string>
+    <string name="oplus_smart_touch_bag_auto_close">This function will turn off automatically after it has been on for 12 hours.</string>
+    <string name="oplus_smart_touch_notification">Waterproof pouch mode has been turned on. The touch sensitivity of the screen will increase significantly. If your device is not in a waterproof pouch, turn this off.</string>
+
+    <!-- W4.12: Rain touch mode (Settings). -->
+    <string name="oplus_smart_touch_rainstorm_new">Rain touch mode</string>
+    <string name="oplus_smart_touch_rainstorm_summary">Enhance touch response while the screen is exposed to rain. Turn this mode off when it\'s not raining.</string>
+    <string name="oplus_smart_touch_rainstorm_notification_new">Rain touch mode is on. This improves touch response while the screen is exposed to rain. Turn this mode off when it\'s not raining.</string>
+    <string name="oplus_turn_off">Turn off</string>
+
+    <!-- W4.13: Underwater mode (Settings). -->
+    <string name="underwater_camera_title">Quick access to camera underwater</string>
+
+    <!-- W4.14: Edge mistouch prevention (Settings). -->
+    <string name="edge_prevent_mistouch_title">Edge mistouch prevention</string>
+    <string name="edge_prevent_mistouch_level_null">Off</string>
+    <string name="edge_prevent_mistouch_level_weak">Weak</string>
+    <string name="edge_prevent_mistouch_level_default">Default</string>
+    <string name="edge_prevent_mistouch_level_strong">Strong</string>
+</resources>

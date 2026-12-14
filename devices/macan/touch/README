@@ -38,3 +38,193 @@ Panel seed (the same app, PanelSeed.java; see display/README):
 - VibeOSMacanTouch does the same at start, when the colour mode changes and at
   screen-on if the panel's value differs. Contract generated into PanelContract.java
   by the same step, from the stock stub in services.jar.
+
+Touch modes (the same app, TouchModes.java; W4.10–W4.15)
+========================================================
+
+Reimplemented from stock OxygenOS 17.0.1.200EX01 (review/touchmodes-spec-2026-12-14.md)
+in VibeOSMacanTouch, talking directly to vendor.oplus.hardware.touch.IOplusTouch/default
+(extended with isTouchNodeSupport, tx 2, via `vos blobs touchconfig macan`). Tap to wake
+(TapToWake.java) and panel seed (PanelSeed.java) are untouched. Plain-Java encodings and
+the XML edge/effect command engine live in core/ with host tests in tests/run.sh (also run
+by `./vos test` via tools/vblobs/tests/test_touch_host.py).
+
+What was ported
+---------------
+All nodes are probed at startup with IOplusTouch.isTouchNodeSupport(0, node) and logged
+under tag VibeOSTouch ("touchmodes support: ...").
+
+- Glove mode (W4.10; GloveSwitchProvider, TouchModes):
+  Node 192 (glove_mode_enable, HBP cmd 0x1014; supported on macan).
+  Settings.Secure "oplus_glove_mode" (0/1, default 0), synced at start, on setting change,
+  and on user switch. Injected as "Gloves mode" into Settings > Display.
+- Smart touch / touch sensitivity (W4.11; TouchModes, TouchModesActivity):
+  Node 179 (diaphragm_touch). Settings.Global "smart_touch_value" (2-char binary "BM":
+  bit 0 = Waterproof pouch mode, bit 1 = Screen protector mode; written to node 179 as
+  decimal "0".."3") and "smart_touch_bag_on_time" (12 h exact RTC alarm, 43,200,000 ms,
+  with ongoing notification channel SMART_TOUCH id 1111 and "Turn off" action). On macan
+  HBP node 179 is unsupported (Realme-only in stock Settings), so the UI stays hidden
+  unless the live HAL reports node 179 supported.
+- Wet / rain touch mode (W4.12; TouchModes, TouchModesActivity, RainstormTileService):
+  Node 247 (rainstorm_mode). Settings.Global "smart_touch_rainstorm_switch" (0/1, default
+  0) and "smart_touch_rainstorm_on_time" (12 h exact RTC alarm, ongoing notification
+  channel SMART_TOUCH_RAINSTORM id 1112 with "Turn off" action), plus the Quick Settings
+  tile "Rain touch mode" (RainstormTileService). On macan HBP node 247 is unsupported
+  (Realme-only in stock Settings), so both UI and QS tile are automatically disabled via
+  PackageManager unless the live HAL reports node 247 supported.
+- Underwater mode (W4.13; TouchModes, TouchModesActivity):
+  Two stock subsystems:
+  1) Active underwater camera session (supported on macan): Settings.System
+     "under_water_camera_status" (0/1, default 0) drives node 193 (disable_touch_event,
+     HBP cmd 0x207d) = "1"/"0" and AudioManager.setParameters("speaker_mute=On"/"Off").
+     On startup, resets speaker_mute=Off, clears any stale status to 0, and writes node
+     193 = "0" so touch can never remain stuck disabled across a reboot; also arms a 12 h
+     safety auto-off alarm when active.
+  2) Screen-off underwater shutter master (node 195, under_water): Settings.System
+     "underwater_camera_master" ("0"/"1") and "underwater_camera_alarm_time" (12 h exact
+     RTC alarm). Unsupported on macan (optical UDFPS, no ultrasonic underwater shutter;
+     node 195 absent from HBP and oplus_bsp_tp_common.ko), so hidden in UI unless supported.
+- Panel direction on rotation (W4.14; TouchModes, TouchNodeLogic):
+  Node 5 (oplus_tp_direction, HBP cmd 0x100c; supported on macan). Driven at start and on
+  every default-display rotation change: ROTATION_0 -> "0", ROTATION_90 -> "1",
+  ROTATION_180 -> "0", ROTATION_270 -> "2".
+- Edge-touch prevention (W4.14; TouchModes, TouchParamConfig):
+  Reads base/per-app XML from node 23 (kernel_grip_default_para, HBP cmd 0x1055 ->
+  odm/firmware/tp/macan/vnd_edge_touch_config_main.xml, version 2025121901) and writes
+  semicolon-delimited incremental commands to node 8 (kernel_grip_handle, HBP cmd 0x1054)
+  at start, on Settings.System "edge_mistouch_prevention" gear changes, and on fullscreen
+  foreground app/activity switches (100 ms debounce; non-fullscreen resets to defaults).
+  Multi-gear picker ("Edge mistouch prevention": Off/Weak/Default/Strong) is shown in
+  "Touch assist" only when the XML defines multiple gears (macan's XML has a single gear).
+- Effect touch / touch scene (W4.15; TouchModes, TouchParamConfig):
+  Reads XML from node 187 (touch_scene_default_para, HBP cmd 0x1057 ->
+  odm/firmware/tp/macan/vnd_touch_scene_config_main.xml, version 2025120301) and drives
+  node 188 (touch_scene_para, HBP cmd 0x1056) with the same incremental engine.
+- Charger & wireless charger detect (W4.15; TouchModes, TouchNodeLogic):
+  Nodes 10 (charge_detect, 0x1000) and 11 (wireless_charge_detect, 0x1001), both enabled
+  on macan. Driven from ACTION_BATTERY_CHANGED EXTRA_PLUGGED: AC/USB -> (1, 0), WIRELESS
+  -> (0, 1), unplugged -> (0, 0).
+- Reclining mode (W4.15; TouchModes, TouchNodeLogic):
+  Node 171 (reclining_mode, 0x1011; enabled on macan). Listens to the vendor lay_detect
+  sensor (type 33171082) while the screen is interactive and writes (int) values[0] to
+  node 171.
+- Pointer location notification (W4.15; TouchModes):
+  Node 249 (POINTER_LOCATION_CHANGED_NODE, 0x1026; supported on macan). Mirrors
+  Settings.System "pointer_location" (Developer options) as "1"/"0".
+
+Deviations from stock, and why
+------------------------------
+1. Settings placement: "Gloves mode" (and "Touch assist" when any of its nodes is
+   supported) are injected into Settings > Display instead of ColorOS's Special features >
+   Gestures screen, which AOSP Settings does not have.
+2. Glove mode summary wording: stock OplusGestureUI has a duplicated phrase typo
+   ("while wearing gloves. while wearing gloves."); VibeOS fixes it to "Helps you use the
+   screen while wearing gloves. Not available in games."
+3. Runtime HAL support gating for nodes 179, 247, 195: stock hardcodes Realme-brand and
+   ultrasonic-shutter feature checks; VibeOS probes isTouchNodeSupport(0, node) against
+   the live vendor HAL and enables TouchModesActivity / RainstormTileService only if
+   supported. On stock macan firmware all three report unsupported, so the effective
+   visibility matches stock while remaining portable if firmware enables them.
+4. Boot deadline expiry check for 12 h timers: stock SmartTouchUtils/RainstormUtils check
+   `now - deadline >= 12h` on boot (effectively 24 h if the device stayed off past the
+   deadline); VibeOS checks `now >= deadline` so expired modes always turn off promptly.
+5. Underwater session safety timeout: stock resets node 193 via OplusAppDeathHandle when
+   OplusCamera dies. Because VibeOS does not ship OplusCamera, VibeOS adds a 12 h safety
+   timeout and a reboot reset to 0 / node 193 = "0" / speaker_mute=Off whenever
+   under_water_camera_status is toggled externally.
+6. Edge/effect IME hooks omitted: stock WindowStateExtImpl writes
+   "mod para_V2 set_ime_showing:1/0" to node 8 and EffectTouchService's
+   OplusInputMethodObserver switches node 188 to "oplus.inputting_method" when the soft
+   keyboard is visible. Implementing those requires a frameworks/base WindowManager hook
+   and was left out of this system-app-only track (marked as an owner DECISION).
+
+Left out, and why
+-----------------
+- Node 28 (leather_cover_enable / legacy glove), node 27 (ps_status — absent from HBP and
+  oplus_bsp_tp_common.ko), node 100 (LCD-AOD only), node 140 (shoulder pressure triggers,
+  not IOplusTouch), node 200 (tablet pogo-pin keyboard firmware check): not applicable or
+  unsupported on macan.
+- Nodes 174/175 (RUS cloud XML push for edge/effect touch): excluded under the no-cloud /
+  no-RUS rule.
+- Node 250 (complex scene for ColorOS floating windows / smart sidebar) and framework-side
+  OplusAccidentallyTouchUtils (RUS MotionEvent edge filter in ViewRootImpl): ColorOS
+  windowing features with no AOSP equivalent.
+- Nodes 22 (oplus_optimized_time), 242/245/246/248, 661 (force_water_mode): factory or
+  vendor-internal nodes with no stock Java callers.
+- Stock DCS / telemetry statistics (OplusTrack) for glove/smart-touch/rainstorm toggles:
+  excluded under the no-telemetry rule.
+
+On-phone checks (macan)
+-----------------------
+1. Verify HAL probe & startup initialization:
+     adb logcat -d -s VibeOSTouch | grep -E "touchmodes support|lay_detect|parsed node"
+   Expected:
+     - "touchmodes support: glove(192)=true smart(179)=false rain(247)=false
+        underwater(195)=false disableTouch(193)=true dir(5)=true edge(8)=true
+        effect(188)=true chg(10/11)=true/true recline(171)=true ptr(249)=true"
+     - "edge: parsed node 23 version=2025121901 gears=[0..0] defaults=..."
+     - "effect: parsed node 187 version=2025120301 gears=[0..0] defaults=2"
+     - "lay_detect sensor: {Sensor name=..., type=33171082, ...}"
+
+2. Glove mode (node 192) & Settings > Display injection:
+   - Open Settings > Display and confirm "Gloves mode" switch is present (and "Touch
+     assist" is hidden since nodes 179/247/195 are unsupported on stock macan HBP).
+   - Toggle via CLI:
+       adb shell settings put secure oplus_glove_mode 1
+       adb logcat -d -s VibeOSTouch | grep "node 192"
+       adb shell settings put secure oplus_glove_mode 0
+   Expected:
+     - "node 192 <- 1 (glove setting): result 0"
+     - "node 192 <- 0 (glove setting): result 0"
+
+3. Panel direction on rotation (node 5):
+   - Rotate phone through portrait (0), landscape-left (1), landscape-right (3):
+       adb logcat -d -s VibeOSTouch | grep "node 5"
+   Expected:
+     - "node 5 <- 0 (rotation=0 ...): result 0"
+     - "node 5 <- 1 (rotation=1 ...): result 0"
+     - "node 5 <- 2 (rotation=3 ...): result 0"
+
+4. Edge-touch (node 8) and effect-touch (node 188) per-app tuning:
+   - Launch Calculator or Camera, then return to Settings:
+       adb logcat -d -s VibeOSTouch | grep -E "node (8|188) <-"
+   Expected:
+     - Startup default payloads written to node 8 and node 188 with "result 0".
+     - App switch writes incremental override/restore payloads with "result 0".
+
+5. Charger detect (nodes 10 & 11):
+   - Plug and unplug USB/AC cable:
+       adb logcat -d -s VibeOSTouch | grep -E "node (10|11) <-"
+   Expected:
+     - Plugged USB/AC: "node 10 <- 1 (plugged=...): result 0", "node 11 <- 0 ...: result 0"
+     - Unplugged: "node 10 <- 0 (plugged=0): result 0"
+
+6. Reclining mode (node 171):
+   - Tilt phone flat/reclined with screen on:
+       adb logcat -d -s VibeOSTouch | grep "node 171"
+   Expected:
+     - "node 171 <- 0|1|2 (lay_detect): result 0"
+
+7. Pointer location (node 249):
+     adb shell settings put system pointer_location 1
+     adb logcat -d -s VibeOSTouch | grep "node 249"
+     adb shell settings put system pointer_location 0
+   Expected:
+     - "node 249 <- 1 (pointer_location setting): result 0"
+     - "node 249 <- 0 (pointer_location setting): result 0"
+
+8. Underwater camera session (node 193 + speaker_mute + safety reset):
+   (Caution: setting under_water_camera_status=1 disables touchscreen input until reset!)
+     adb shell settings put system under_water_camera_status 1
+     adb shell dumpsys media.audio_flinger | grep -i speaker_mute
+     adb shell dumpsys alarm | grep ACTION_UNDERWATER_STATUS_OFF
+     adb shell settings put system under_water_camera_status 0
+     adb logcat -d -s VibeOSTouch | grep "node 193"
+   Expected:
+     - "node 193 <- 1 (underwater status setting): result 0", speaker_mute=On, 12 h alarm armed
+     - "node 193 <- 0 (underwater status setting): result 0", speaker_mute=Off, alarm cancelled
+     - Rebooting while set to 1 resets under_water_camera_status to 0 and node 193 to "0".
+
+9. Verify tap-to-wake regression check:
+     adb logcat -d -s VibeOSTouch | grep -E "node (1|21) <-"
+   Expected: unchanged arming behaviour (node 21 <- 2, node 1 <- 1/0).

@@ -1,17 +1,36 @@
 // Copyright (C) 2026 The VibeOS Project
 // SPDX-License-Identifier: Apache-2.0
 //
-// Tap to wake and the panel seed on the OnePlus panel. See README.
+// Tap to wake, touch modes, and the panel seed on the OnePlus panel. See README.
 
 android_app {
     name: "VibeOSMacanTouch",
-    srcs: ["src/**/*.java"],
+    srcs: [
+        "src/**/*.java",
+        ":VibeOSMacanTouchCore",
+    ],
+    resource_dirs: ["res"],
     platform_apis: true,
     certificate: "platform",
     system_ext_specific: true,
+    static_libs: [
+        "androidx.preference_preference",
+        "SettingsLibCollapsingToolbarBaseActivity",
+        "SettingsLibSettingsTheme",
+        "SettingsLibTile",
+    ],
+    optimize: {
+        enabled: false,
+    },
     required: [
         "VibeOSMacanTouchFrameworkRes",
     ],
+}
+
+// Plain-Java touch-mode logic shared with the host tests (tests/run.sh).
+filegroup {
+    name: "VibeOSMacanTouchCore",
+    srcs: ["core/**/*.java"],
 }
 
 // Shows AOSP's "Tap to wake" switch (Settings > Display) and routes the panel's

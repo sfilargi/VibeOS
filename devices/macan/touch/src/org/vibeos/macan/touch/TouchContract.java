@@ -11,6 +11,7 @@ final class TouchContract {
     static final String DESCRIPTOR = "vendor.oplus.hardware.touch.IOplusTouch";
     static final int VERSION = 2;
     static final String HASH = "ef41c5fab372bb5ad6a417f606845c87cf0e9b17";
+    static final int TX_IS_TOUCH_NODE_SUPPORT = 2;
     static final int TX_TOUCH_WRITE_NODE_FILE = 4;
     static final int TX_TOUCH_READ_NODE_FILE = 3;
 }

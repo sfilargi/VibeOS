@@ -5,7 +5,7 @@ from vblobs.touchconfig import HALS, contract, render
 from vblobs.tests.test_rfconfig import _field
 
 TOUCH, PANEL = HALS["touch"], HALS["panel"]
-CODES = {"touchWriteNodeFile": 4, "touchReadNodeFile": 3,
+CODES = {"isTouchNodeSupport": 2, "touchWriteNodeFile": 4, "touchReadNodeFile": 3,
          "getDisplayPanelFeatureValue": 1, "setDisplayPanelFeatureValue": 2}
 
 

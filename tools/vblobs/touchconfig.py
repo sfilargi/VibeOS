@@ -39,6 +39,9 @@ HALS = {
         "ndk": ("odm.img", "/lib64/vendor.oplus.hardware.touch-V2-ndk.so"),
         "class": "TouchContract",
         "methods": {
+            "isTouchNodeSupport": ("(II)I",
+                                   ["writeInterfaceToken", "writeInt", "writeInt",
+                                    "readException", "readInt"]),
             "touchWriteNodeFile": ("(IILjava/lang/String;)I",
                                    ["writeInterfaceToken", "writeInt", "writeInt", "writeString",
                                     "readException", "readInt"]),
