@@ -61,6 +61,20 @@ class Ports(unittest.TestCase):
         with self.assertRaises(SystemExit):
             parse("system:/lib64/libx.so ab lib to=vendor\n")
 
+    def test_my_product_etc_to_system_ext(self):
+        e = parse("my_product:/etc/vibrator/effect_waveform.xml ab etc to=system_ext\n")[0]
+        self.assertEqual(image_path(e), "/etc/vibrator/effect_waveform.xml")
+        self.assertEqual(installed(e), "system_ext")
+        name, bp = module(e)
+        self.assertEqual(name, "port_etc_vibrator_effect_waveform.xml")
+        self.assertIn("system_ext_specific: true", bp)
+        self.assertIn('sub_dir: "vibrator"', bp)
+        self.assertIn('filename: "effect_waveform.xml"', bp)
+        self.assertIn('src: "my_product/etc/vibrator/effect_waveform.xml"', bp)
+        # my_product cannot be installed directly; to=<partition> is required.
+        with self.assertRaises(SystemExit):
+            parse("my_product:/etc/vibrator/effect_waveform.xml ab etc\n")
+
     def test_apk_signature_ignored_content_not(self):
         stock = _zip({"classes.dex": b"dex", "AndroidManifest.xml": b"m", "META-INF/CERT.RSA": b"a"},
                      stored={"classes.dex"})
@@ -147,3 +161,30 @@ class PortsCheckListing(unittest.TestCase):
                 self.assertTrue(ports.ports_check(dev, os.path.join(d, "tf"), "-", snapshot))
                 with self.assertRaises(FileNotFoundError):   # b.conf was never staged
                     ports.ports_check(dev, os.path.join(d, "tf"))
+
+    def test_my_product_to_system_ext_ports_check(self):
+        import hashlib
+        import os
+        import tempfile
+        from unittest import mock
+        from vblobs import ports
+        xml = b"<effects/>\n"
+        sha = hashlib.sha256(xml).hexdigest()
+        with tempfile.TemporaryDirectory() as d:
+            dev = mock.Mock(dir=os.path.join(d, "dev"), oem="oem", codename="dev")
+            os.makedirs(dev.dir)
+            staged = os.path.join(d, "vendor", "oem", "dev", "ports", "my_product", "etc", "vibrator")
+            os.makedirs(staged)
+            with open(os.path.join(staged, "effect_waveform.xml"), "wb") as f:
+                f.write(xml)
+            tf = os.path.join(d, "tf", "SYSTEM_EXT", "etc", "vibrator")
+            os.makedirs(tf)
+            with open(os.path.join(tf, "effect_waveform.xml"), "wb") as f:
+                f.write(xml)
+            with open(os.path.join(dev.dir, "ports.txt"), "w") as f:
+                f.write(f"my_product:/etc/vibrator/effect_waveform.xml  {sha}  etc  to=system_ext\n")
+            with mock.patch.object(ports, "SRC", d):
+                self.assertTrue(ports.ports_check(dev, os.path.join(d, "tf")))
+                with open(os.path.join(tf, "effect_waveform.xml"), "wb") as f:
+                    f.write(b"<modified/>\n")
+                self.assertFalse(ports.ports_check(dev, os.path.join(d, "tf")))

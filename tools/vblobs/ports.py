@@ -22,10 +22,12 @@ the staged images) and writes the Android.bp there. Kinds:
   link install_symlink at <path> pointing to target=
 
 Images: system (paths under /system inside the stock system-as-root image),
-system_ext, product. Options: to=<partition> installs the file there instead
-of in its stock partition (the generic system image takes no device files, so
-stock /system libraries go to system_ext, which is on the same library path);
-name=<module> names the module (a lib keeps its stock file name as its stem).
+system_ext, product, and my_product (which must pass to=<partition> since
+VibeOS replaces /my_product separately via myproduct.py). Options:
+to=<partition> installs the file there instead of in its stock partition (the
+generic system image takes no device files, so stock /system libraries and
+/my_product configs go to system_ext); name=<module> names the module (a lib
+keeps its stock file name as its stem).
 
 Step:
   ports   needs the stock images (vos stock unpack)
@@ -41,6 +43,7 @@ from .config import SRC, Device, tool
 from .generate import OPAQUE_CC, _bp_module
 
 FLAG = {"system": None, "system_ext": "system_ext_specific", "product": "product_specific"}
+SRC_IMAGES = set(FLAG) | {"my_product"}
 KINDS = ("app", "lib", "bin", "etc", "jar", "link")
 
 
@@ -62,14 +65,14 @@ def parse(text: str) -> list[dict]:
             continue
         src, sha, kind, *opts = line.split()
         image, _, path = src.partition(":")
-        if image not in FLAG or not path.startswith("/") or kind not in KINDS:
+        if image not in SRC_IMAGES or not path.startswith("/") or kind not in KINDS:
             raise SystemExit(f"vblobs: ports.txt:{n}: cannot read {line!r}")
         e = {"image": image, "path": path, "sha256": sha, "kind": kind}
         for o in opts:
             k, _, v = o.partition("=")
             e[k] = v
-        if e.get("to", image) not in FLAG:
-            raise SystemExit(f"vblobs: ports.txt:{n}: unknown partition {e['to']!r}")
+        if installed(e) not in FLAG:
+            raise SystemExit(f"vblobs: ports.txt:{n}: unknown partition {installed(e)!r}")
         out.append(e)
     return out
 
