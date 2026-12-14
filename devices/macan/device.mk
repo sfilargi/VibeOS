@@ -95,9 +95,9 @@ PRODUCT_PRODUCT_PROPERTIES += \
     ro.vibeos.display.brightness_slider_linear=true \
     persist.sys.sf.native_mode=303
 
-# Tap to wake (touch/README): AOSP's Settings switch, our app that puts the panel in
-# gesture mode at screen-off through the stock touch HAL, and a keylayout that makes
-# the panel's gesture key wake the device.
+# Tap to wake (touch/README): AOSP's Settings switch, the panel's gesture key handed to
+# our app by PhoneWindowManager (frameworks/base patch), and our app, which arms the
+# panel, guards with the proximity sensor and wakes the device, as stock does.
 PRODUCT_PACKAGES += VibeOSMacanTouch
 
 # Prebuilt apps with their publishers' signatures (prebuilts/apks.txt, staged by

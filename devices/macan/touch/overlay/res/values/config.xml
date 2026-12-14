@@ -1,7 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <resources>
-    <!-- VibeOSMacanTouch puts the panel in gesture mode while the screen is off and
-         touchpanel.kl makes the panel's gesture key a wake key. -->
+    <!-- AOSP's "Tap to wake" switch (Settings > Display). -->
     <bool name="config_supportDoubleTapWake">true</bool>
+
+    <!-- The panel reports a screen-off gesture as KEY_F4 (Generic.kl: KEYCODE_F4, 134) on
+         its input device "touchpanel". PhoneWindowManager never dispatches it and, while
+         the device is not interactive, hands it to VibeOSMacanTouch, which checks the
+         gesture type and proximity and wakes the device, as stock's system_server and
+         SystemUI do. -->
+    <integer name="config_screenOffGestureKeyCode">134</integer>
+    <string name="config_screenOffGestureInputDevice" translatable="false">touchpanel</string>
+    <string name="config_screenOffGestureHandlerPackage" translatable="false">org.vibeos.macan.touch</string>
 </resources>

@@ -8,6 +8,10 @@
     package="org.vibeos.macan.touch"
     android:sharedUserId="android.uid.system">
 
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.TURN_SCREEN_ON" />
+    <uses-permission android:name="android.permission.DEVICE_POWER" />
+
     <application
         android:name=".TouchApp"
         android:label="Touch panel"

@@ -1,7 +1,7 @@
 // Copyright (C) 2026 The VibeOS Project
 // SPDX-License-Identifier: Apache-2.0
 //
-// Tap to wake on the OnePlus touch panel. See README.
+// Tap to wake and the panel seed on the OnePlus panel. See README.
 
 android_app {
     name: "VibeOSMacanTouch",
@@ -11,24 +11,15 @@ android_app {
     system_ext_specific: true,
     required: [
         "VibeOSMacanTouchFrameworkRes",
-        "touchpanel.kl",
     ],
 }
 
-// Shows AOSP's "Tap to wake" switch (Settings > Display) and makes
-// PowerManagerService follow Settings.Secure.DOUBLE_TAP_TO_WAKE.
+// Shows AOSP's "Tap to wake" switch (Settings > Display) and routes the panel's
+// gesture key to VibeOSMacanTouch (config_screenOffGestureKeyCode, frameworks/base patch).
 runtime_resource_overlay {
     name: "VibeOSMacanTouchFrameworkRes",
     manifest: "overlay/AndroidManifest.xml",
     resource_dirs: ["overlay/res"],
     product_specific: true,
     certificate: "platform",
-}
-
-// The panel reports a screen-off gesture as KEY_F4 (62) on the "touchpanel"
-// input device; Generic.kl would make that F4, which does not wake the device.
-prebuilt_usr_keylayout {
-    name: "touchpanel.kl",
-    src: "touchpanel.kl",
-    system_ext_specific: true,
 }

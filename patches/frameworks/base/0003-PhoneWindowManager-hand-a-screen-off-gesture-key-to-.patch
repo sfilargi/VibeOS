@@ -1,0 +1,153 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 00:00:00 +0000
+Subject: [PATCH 3/3] PhoneWindowManager: hand a screen-off gesture key to a
+ device package
+
+Some touch panels recognise gestures (a double tap, drawn letters)
+while the screen is off and report them as a key from their own input
+device. Whether a gesture should wake the device depends on its type,
+which the panel exposes elsewhere, and on device state such as a
+covered proximity sensor; mapping the key as a wake key wakes on every
+gesture, including in a pocket.
+
+With config_screenOffGestureKeyCode set (and optionally
+config_screenOffGestureInputDevice), PhoneWindowManager never
+dispatches that key, and on key down while not interactive it takes a
+1 s partial wakelock and sends org.vibeos.intent.action.SCREEN_OFF_GESTURE
+to config_screenOffGestureHandlerPackage (registered receivers only, as
+the system user), which decides whether to wake the device. Off by
+default.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01BnX9wiTHQHs1jcE2Df5hcU
+Change-Id: If0e134d4bde25c05ba8e78850452941a378b1dcc
+---
+ core/res/res/values/config.xml                | 12 +++++
+ core/res/res/values/symbols.xml               |  3 ++
+ .../server/policy/PhoneWindowManager.java     | 44 +++++++++++++++++++
+ 3 files changed, 59 insertions(+)
+
+diff --git a/core/res/res/values/config.xml b/core/res/res/values/config.xml
+index 4fffce775294..935a029eb08a 100644
+--- a/core/res/res/values/config.xml
++++ b/core/res/res/values/config.xml
+@@ -6672,6 +6672,18 @@
+          (e.g. the device is a tablet in a country where tablets should not receive CB messages) -->
+     <bool translatable="false" name="config_disable_all_cb_messages">false</bool>
+ 
++    <!-- Screen-off gesture key. Some touch panels recognise gestures (such as a double tap)
++         while the screen is off and report them as a key from their own input device; the
++         gesture type and whether it should wake the device are device logic. When the key
++         code is non-zero, PhoneWindowManager never dispatches that key from the named input
++         device, and when it is pressed while the device is not interactive, holds a 1 s
++         wakelock and sends ACTION_SCREEN_OFF_GESTURE ("org.vibeos.intent.action.SCREEN_OFF_GESTURE")
++         to the handler package (registered receivers only, as the system user), which decides
++         whether to wake the device. -->
++    <integer name="config_screenOffGestureKeyCode">0</integer>
++    <string name="config_screenOffGestureInputDevice" translatable="false"></string>
++    <string name="config_screenOffGestureHandlerPackage" translatable="false"></string>
++
+     <!-- Screen Wake Keys
+          Determines whether the specified key groups can be used to wake up the device. -->
+     <bool name="config_wakeOnDpadKeyPress">true</bool>
+diff --git a/core/res/res/values/symbols.xml b/core/res/res/values/symbols.xml
+index d5696a31d239..997ca1ac00b6 100644
+--- a/core/res/res/values/symbols.xml
++++ b/core/res/res/values/symbols.xml
+@@ -3744,6 +3744,9 @@
+ 
+   <!-- Override Wake Key Behavior When Screen is Off -->
+   <java-symbol type="bool" name="config_wakeOnDpadKeyPress" />
++  <java-symbol type="integer" name="config_screenOffGestureKeyCode" />
++  <java-symbol type="string" name="config_screenOffGestureInputDevice" />
++  <java-symbol type="string" name="config_screenOffGestureHandlerPackage" />
+   <java-symbol type="bool" name="config_wakeOnAssistKeyPress" />
+   <java-symbol type="bool" name="config_wakeOnBackKeyPress" />
+ 
+diff --git a/services/core/java/com/android/server/policy/PhoneWindowManager.java b/services/core/java/com/android/server/policy/PhoneWindowManager.java
+index c91c5d1cfd8a..6af5be43996c 100644
+--- a/services/core/java/com/android/server/policy/PhoneWindowManager.java
++++ b/services/core/java/com/android/server/policy/PhoneWindowManager.java
+@@ -705,6 +705,14 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+     /** Currently fully consumed key codes per device */
+     private final SparseArray<Set<Integer>> mConsumedKeysForDevice = new SparseArray<>();
+     PowerManager.WakeLock mBroadcastWakeLock;
++
++    // Screen-off gesture key (config_screenOffGestureKeyCode): handed to a device package.
++    private static final String ACTION_SCREEN_OFF_GESTURE =
++            "org.vibeos.intent.action.SCREEN_OFF_GESTURE";
++    private int mScreenOffGestureKeyCode;
++    private String mScreenOffGestureInputDevice;
++    private String mScreenOffGestureHandlerPackage;
++    private PowerManager.WakeLock mScreenOffGestureWakeLock;
+     PowerManager.WakeLock mPowerKeyWakeLock;
+     boolean mHavePendingMediaKeyRepeatWithWakeLock;
+ 
+@@ -2292,6 +2300,12 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+         mLogger = new MetricsLogger();
+ 
+         Resources res = mContext.getResources();
++        mScreenOffGestureKeyCode =
++                res.getInteger(com.android.internal.R.integer.config_screenOffGestureKeyCode);
++        mScreenOffGestureInputDevice =
++                res.getString(com.android.internal.R.string.config_screenOffGestureInputDevice);
++        mScreenOffGestureHandlerPackage = res.getString(
++                com.android.internal.R.string.config_screenOffGestureHandlerPackage);
+         mWakeOnDpadKeyPress =
+                 res.getBoolean(com.android.internal.R.bool.config_wakeOnDpadKeyPress);
+         mWakeOnAssistKeyPress =
+@@ -2366,6 +2380,8 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+                 "PhoneWindowManager.mBroadcastWakeLock");
+         mPowerKeyWakeLock = mPowerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,
+                 "PhoneWindowManager.mPowerKeyWakeLock");
++        mScreenOffGestureWakeLock = mPowerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,
++                "PhoneWindowManager.mScreenOffGestureWakeLock");
+         mLidKeyboardAccessibility = mContext.getResources().getInteger(
+                 com.android.internal.R.integer.config_lidKeyboardAccessibility);
+         mLidNavigationAccessibility = mContext.getResources().getInteger(
+@@ -4469,6 +4485,28 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+         mDefaultDisplayPolicy.setHdmiPlugged(plugged, true /* force */);
+     }
+ 
++    private boolean isScreenOffGestureKey(KeyEvent event) {
++        if (mScreenOffGestureKeyCode == 0 || event.getKeyCode() != mScreenOffGestureKeyCode
++                || mScreenOffGestureHandlerPackage.isEmpty()) {
++            return false;
++        }
++        if (mScreenOffGestureInputDevice.isEmpty()) {
++            return true;
++        }
++        final InputDevice device = mInputManager.getInputDevice(event.getDeviceId());
++        return device != null && mScreenOffGestureInputDevice.equals(device.getName());
++    }
++
++    private void sendScreenOffGesture(KeyEvent event) {
++        // Keep the device awake until the handler has decided (it takes its own wakelock).
++        mScreenOffGestureWakeLock.acquire(1000);
++        final Intent intent = new Intent(ACTION_SCREEN_OFF_GESTURE)
++                .setPackage(mScreenOffGestureHandlerPackage)
++                .putExtra("event_time", event.getEventTime())
++                .addFlags(Intent.FLAG_RECEIVER_REGISTERED_ONLY | Intent.FLAG_RECEIVER_FOREGROUND);
++        mHandler.post(() -> mContext.sendBroadcastAsUser(intent, UserHandle.SYSTEM));
++    }
++
+     // TODO(b/117479243): handle it in InputPolicy
+     /** {@inheritDoc} */
+     @Override
+@@ -4532,6 +4570,12 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+ 
+         final boolean interactive =
+                 (policyFlags & WindowManagerPolicyConstants.FLAG_INTERACTIVE) != 0;
++        if (isScreenOffGestureKey(event)) {
++            if (down && !interactive && event.getRepeatCount() == 0) {
++                sendScreenOffGesture(event);
++            }
++            return 0;
++        }
+         final boolean canceled = event.isCanceled();
+         final boolean isInjected = (policyFlags & WindowManagerPolicyConstants.FLAG_INJECTED) != 0;
+         if (DEBUG_INPUT) {
+-- 
+2.47.3
+

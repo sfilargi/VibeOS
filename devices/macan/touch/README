@@ -1,37 +1,34 @@
 Tap to wake for the OnePlus 15R (macan)
 
-Stock OnePlus (17.0.1.200), read from the stock images:
-- system_server's OplusScreenOffGestureManager, when the screen turns off and the
-  gesture setting is on, writes "1" to touch node 1 through ColorTouchNodeManagerService,
-  which calls vendor.oplus.hardware.touch.IOplusTouch/default
-  touchWriteNodeFile(device 0, node 1, "1"). The HAL's node table puts
-  /proc/touchpanel/double_tap_enable first and /proc/touchpanel/coordinate second.
-- The panel then reports a gesture as KEY_F4 (Android KEYCODE_F4, 134) on the input
-  device "touchpanel". PhoneWindowManagerExtImpl hands it to the gesture manager,
-  which reads node 2 ("type,x:y,...", type 1 = double tap) and wakes the device
-  with reason "oplus.wakeup.gesture:DOUBLE_TAP_SCREEN".
-- It also disables gesture mode while the proximity sensor is covered (pocket).
+Stock OnePlus (17.0.1.200), from the stock images (review/oplus-taptowake-2026-12-13.md):
+- SystemUI arms the panel: node 21 (gesture mask, read hex, written decimal) = 2, double
+  tap only (the HBP back end's default is 128, two-finger swipe, until something writes
+  it); node 1 (gesture mode) = "1" while the switch is on, rewritten at every screen-on,
+  "0" when it turns off. Nodes go through vendor.oplus.hardware.touch.IOplusTouch/default.
+- system_server registers gesture_prox (33171066, wakeup; else the proximity sensor)
+  from screen-off to screen-on: near or face down drops gestures at once and after 10 s
+  sets node 1 = "0"; far sets it back to "1" at once.
+- The panel reports a gesture as KEY_F4 on input device "touchpanel" (Generic.kl: F4, no
+  wake flag). system_server consumes it, reads the type from node 2 ("type,x:y,..."), and
+  SystemUI wakes the device for type 1 with a FULL_WAKE_LOCK | ACQUIRE_CAUSES_WAKEUP wake
+  lock. No haptics.
 
 VibeOS:
-- AOSP's own switch: config_supportDoubleTapWake (VibeOSMacanTouchFrameworkRes) shows
-  Settings > Display > Tap to wake, stored in Settings.Secure.DOUBLE_TAP_TO_WAKE
-  (default on: def_double_tap_to_wake; the app writes 1 if the setting is missing).
-  The stock power HAL ignores the power mode
-  PowerManagerService sets from it.
-- VibeOSMacanTouch (system UID, persistent) writes node 1 at every screen-off: "1"
-  when the switch is on, "0" when it is off; it writes "0" at once when the switch
-  is turned off. Contract (descriptor, version, hash, codes) generated from the stock
-  stub by `vos blobs touchconfig macan` into TouchContract.java.
-- touchpanel.kl (system_ext) maps scan code 62 to WAKEUP, so any gesture the panel
-  reports wakes the device; PhoneWindowManager wakes on WAKEUP.
+- AOSP's switch: config_supportDoubleTapWake (VibeOSMacanTouchFrameworkRes) shows Settings >
+  Display > Tap to wake (Settings.Secure.DOUBLE_TAP_TO_WAKE; default on, an owner decision;
+  stock's default is off).
+- PhoneWindowManager (frameworks/base patch, config_screenOffGestureKeyCode = 134 from
+  "touchpanel" in the same overlay) never dispatches the key and, while the device is not
+  interactive, takes a 1 s wakelock and hands it to VibeOSMacanTouch.
+- VibeOSMacanTouch (system UID, persistent, TapToWake.java) does the SystemUI and
+  system_server parts above: arming, the proximity guard, the type check and the wake (it
+  falls back to PowerManager.wakeUp if the wake lock does not wake the device).
+- Contract (descriptor, version, hash, codes) generated from the stock stub by
+  `vos blobs touchconfig macan` into TouchContract.java.
 
-Not done (yet), unlike stock:
-- No gesture type check: whatever gesture the panel reports wakes the device. With
-  node 1 = "1" stock still filters by type, so the panel may report more than double
-  taps; check with `getevent -l` and node 2 on the phone.
-- No pocket protection (proximity sensor).
-
-Logs: `logcat -s VibeOSTouch`.
+Not done, unlike stock: the other drawn gestures, single tap / swipe up on AOD, lift to
+wake, the pocket "prevent mode", palm over the lock screen to sleep (node 167), Oplus face
+unlock's wake variant.
 
 Panel seed (the same app, PanelSeed.java; see display/README):
 - Stock SurfaceFlinger sets the panel's DDIC colour register set (panel feature 4,

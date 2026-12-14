@@ -21,6 +21,8 @@ final class TouchHal {
     /** Node ids, the order of the HAL's node table (stock oplus-services uses 1 and 2). */
     static final int NODE_DOUBLE_TAP_ENABLE = 1;
     static final int NODE_COORDINATE = 2;
+    /** Gesture bitmask (double_tap_enable_indep; HBP gesture_cfg), read as hex, written decimal. */
+    static final int NODE_GESTURE_MASK = 21;
 
     private final HalBinder mHal =
             new HalBinder(TouchContract.DESCRIPTOR, TouchContract.VERSION, TouchContract.HASH);
