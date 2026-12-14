@@ -50,7 +50,13 @@ Codes (permission; reply on success):
       system camera (ro.oplus.system.camera.name) or a privileged third-party package
       (ro.camera.privileged.3rdpartyApp, ';'-terminated entries; or a prefix in
       privileged_app_list) adds the uid to the system-camera uids and makes it the call
-      uid; sets mAPKPackageName. Deviation below.
+      uid; sets mAPKPackageName. Deviation below. The package is whatever the caller
+      names: nothing checks that the caller owns it or holds a permission, so ANY app can
+      add its own uid to the system-camera uids by naming the system camera
+      (com.oplus.camera) or a privileged package (com.aiunit.aon,
+      com.mediatek.expert.mtkcamhelper). That uid is then exempt from the background and
+      camera-privacy soft denials. Stock is the same (owner decision 2026-12-14: keep
+      stock behaviour, knowing this).
 10006 set call uid = caller (none).
 10007, 10008 RIO torch client pid / intensity (none; empty reply). The RIO torch has no
       effect on macan (no com.oplus.control.torch.intensity tag, no
@@ -123,7 +129,8 @@ Connect, configure, close:
 
 Deviations from stock, with the reason:
 - 10005 registers the caller's uid (getCallingUid), not the uid in the parcel (owner
-  decision): with stock's, any app could make any uid a system-camera uid. Stock's
+  decision): with stock's, any app could make any uid a system-camera uid; with ours, it
+  can still make its own (see 10005 above). Stock's
   framework sends the caller's own uid, so legitimate calls behave the same. The parcel pid
   (stored, never read) is not kept.
 - 10015 cmd 16 with an empty int[] is ignored with an error log; stock reads values[0] and
@@ -152,10 +159,10 @@ unlock and com.oplus.camera/com.oplus.gesture trust exemptions (name-based; owne
 pending), g_isOpCamera.
 
 Notes for the owner:
-- Nothing on VibeOS sends 10005 yet: stock's framework does it from
-  CameraManagerGlobal for every app. Until a framework or app sender exists, the
-  system-camera uid set is empty, so the privacy exemption and the system-camera access
-  apply only to the call uid set by 10006.
+- Nothing in VibeOS itself sends 10005 yet (stock's framework does it from
+  CameraManagerGlobal for every app), so legitimate apps never enter the system-camera
+  uid set. Any app can still add itself by sending 10005 with a system or privileged
+  camera package name (see 10005 above); the owner chose to keep stock's behaviour.
 - Kept as stock, security-relevant: 10006 needs no permission, so any app can make itself
   the call uid and get system-camera access and priority (stock behaviour); 10003 needs
   none, so any app can set mAPKPackageName (hiding system cameras with

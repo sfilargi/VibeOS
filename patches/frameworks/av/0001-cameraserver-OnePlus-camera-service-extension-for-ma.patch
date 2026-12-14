@@ -1699,7 +1699,7 @@ index 0000000000..4e93e2792e
 +}  // namespace android
 diff --git a/services/camera/libcameraservice/oplus/OplusCameraServiceExt.h b/services/camera/libcameraservice/oplus/OplusCameraServiceExt.h
 new file mode 100644
-index 0000000000..af501ed4c6
+index 0000000000..44cf9a435d
 --- /dev/null
 +++ b/services/camera/libcameraservice/oplus/OplusCameraServiceExt.h
 @@ -0,0 +1,165 @@
@@ -1832,7 +1832,7 @@ index 0000000000..af501ed4c6
 +    sp<OplusStatusCallbackManager> mStatusCallbackManager;
 +    sp<OplusSatelliteCallManager> mSatelliteCallManager;
 +    OplusExtCamCmdClient mExtCamCmd;
-+    bool mHalConnectOk = true;  // 10017: sticky once a connect fails
++    std::atomic<bool> mHalConnectOk{true};  // 10017: sticky once a connect fails
 +
 +    std::mutex mConnectLock;     // +0x8
 +    std::mutex mClientInfoLock;  // +0x58, code 10005

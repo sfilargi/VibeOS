@@ -129,3 +129,11 @@ On the phone (spec 9 P2), with a SIM, and compared field by field with a stock
 
 and the app's choice: adb logcat -s DefaultCarrierConfigService (the AOSP and
 Oplus carrier ids and the level list for each SIM, and any mode-10 note).
+
+Limits of the host replay test (release 11 review, 2026-12-14):
+- The test compares the Java merge with a Python model written from the same reverse engineering, and both are fed the Python's approximate carrier ids and test SIMs. It proves the two agree; it does not prove agreement with stock.
+- Checked separately: the merge order and the carrier-id fallback match stock's CarrierConfig bytecode.
+- Still open:
+  - on the phone, compare `dumpsys carrier_config` with a stock phone on the same SIM;
+  - the test SIMs barely use IMSI or ICCID filters;
+  - the test's SKU values differ from the model's (stock reports alor/15).

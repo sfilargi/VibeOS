@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: Apache-2.0
-     org.codeaurora.ims: stock's entries (system_ext
+     org.codeaurora.ims and com.qualcomm.qti.telephonyservice: stock's entries (system_ext
      qti_telephony_system_packages_config.xml, system qti_whitelist.xml), and two
      exported components disabled. TermsOfServiceReceiver is guarded by
      com.oplus.permission.safe.SETTINGS and OplusARCallService by a normal-level
@@ -12,6 +12,14 @@
     </install-in-user-type>
 
     <hidden-api-whitelisted-app package="org.codeaurora.ims" />
+
+    <!-- com.qualcomm.qti.telephonyservice (QtiTelephonyService, ports.txt): stock's
+         system_ext qti_telephony_system_packages_config.xml installs it for the system
+         user only, and system qti_whitelist.xml exempts it from power save. -->
+    <install-in-user-type package="com.qualcomm.qti.telephonyservice">
+        <install-in user-type="SYSTEM" />
+    </install-in-user-type>
+    <allow-in-power-save package="com.qualcomm.qti.telephonyservice" />
 
     <component-override package="org.codeaurora.ims">
         <component class=".TermsOfServiceReceiver" enabled="false" />

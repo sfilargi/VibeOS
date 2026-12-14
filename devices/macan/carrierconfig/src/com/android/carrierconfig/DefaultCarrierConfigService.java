@@ -91,6 +91,18 @@ public class DefaultCarrierConfigService extends CarrierService {
 
     @Override
     public PersistableBundle onLoadConfig(int subId, @Nullable CarrierIdentifier id) {
+        // Stock catches everything here and returns an empty bundle, which
+        // CarrierConfigLoader then saves and applies (an exception would make it
+        // skip saving, and with no SIM skip applying).
+        try {
+            return loadConfig(subId, id);
+        } catch (Exception e) {
+            Log.e(TAG, "Failed to load config", e);
+            return new PersistableBundle();
+        }
+    }
+
+    private PersistableBundle loadConfig(int subId, @Nullable CarrierIdentifier id) {
         Log.d(TAG, "Config being fetched");
         if (id == null) {
             return ((BundleConfig) stock().loadNoSim()).bundle;
