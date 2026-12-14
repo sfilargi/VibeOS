@@ -1,0 +1,278 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 00:00:00 +0000
+Subject: [PATCH] SystemUI: persist flashlight strength level and support tile
+ long-press
+
+Match stock OxygenOS flashlight strength UX on devices whose camera HAL reports FLASH_INFO_STRENGTH_MAXIMUM_LEVEL > 1 (such as OnePlus 15R / macan, levels 1..4, default 2):
+
+- Support long-press on the QS Flashlight tile (in addition to AOSP dual-target click/toggle) to enable the torch and open the strength slider dialog.
+- Persist the user-selected flashlight strength level in Settings.Secure (flashlight_strength_level) and restore it on SystemUI startup / reboot, falling back to the HAL default if unset or out of range.
+- Fix FlashlightRepositoryImpl.setLevel() when the torch is currently off and the requested level equals the remembered level so sliding from 0 back to that level turns the torch on.
+
+Change-Id: I44d4604874819667da9f5dbb1bbb377df47e7946
+---
+ .../repository/FlashlightRepositoryTest.kt    | 60 +++++++++++++++++++
+ .../FlashlightTileUserActionInteractorTest.kt | 46 ++++++++++++++
+ .../ui/mapper/FlashlightTileMapperTest.kt     |  6 +-
+ .../data/repository/FlashlightRepository.kt   | 10 +++-
+ .../qs/tiles/FlashlightTileWithLevel.kt       |  2 +
+ .../FlashlightTileUserActionInteractor.kt     | 11 +++-
+ .../ui/mapper/FlashlightTileMapper.kt         |  6 +-
+ 7 files changed, 136 insertions(+), 5 deletions(-)
+
+diff --git a/packages/SystemUI/multivalentTests/src/com/android/systemui/flashlight/data/repository/FlashlightRepositoryTest.kt b/packages/SystemUI/multivalentTests/src/com/android/systemui/flashlight/data/repository/FlashlightRepositoryTest.kt
+index 2347e76d7898..bf71b907f510 100644
+--- a/packages/SystemUI/multivalentTests/src/com/android/systemui/flashlight/data/repository/FlashlightRepositoryTest.kt
++++ b/packages/SystemUI/multivalentTests/src/com/android/systemui/flashlight/data/repository/FlashlightRepositoryTest.kt
+@@ -32,6 +32,7 @@ import com.android.systemui.kosmos.advanceTimeBy
+ import com.android.systemui.kosmos.collectLastValue
+ import com.android.systemui.kosmos.runCurrent
+ import com.android.systemui.kosmos.runTest
++import com.android.systemui.shared.settings.data.repository.fakeSecureSettingsRepository
+ import com.android.systemui.testKosmos
+ import com.android.systemui.user.data.repository.fakeUserRepository
+ import com.google.common.truth.Truth.assertThat
+@@ -704,8 +705,67 @@ class FlashlightRepositoryTest : SysuiTestCase() {
+                 )
+         }
+ 
++    @Test
++    fun setLevel_persistsToSecureSettings_andRestoresOnStart() =
++        kosmos.runTest {
++            val savedLevel = 4
++            fakeSecureSettingsRepository.setInt(SETTING_FLASHLIGHT_STRENGTH_LEVEL, savedLevel)
++            injectCameraCharacteristics(
++                true,
++                CameraCharacteristics.LENS_FACING_BACK,
++                defaultLevel = 2,
++                maxLevel = 4,
++            )
++
++            startFlashlightRepository(true)
++
++            val state by collectLastValue(underTest.state)
++            assertThat(state).isEqualTo(FlashlightModel.Available.Level(false, savedLevel, 4))
++
++            underTest.setLevel(3)
++            assertThat(fakeSecureSettingsRepository.getInt(SETTING_FLASHLIGHT_STRENGTH_LEVEL, 0))
++                .isEqualTo(3)
++        }
++
++    @Test
++    fun savedLevelOutOfRange_fallsBackToHalDefault() =
++        kosmos.runTest {
++            fakeSecureSettingsRepository.setInt(SETTING_FLASHLIGHT_STRENGTH_LEVEL, 99)
++            injectCameraCharacteristics(
++                true,
++                CameraCharacteristics.LENS_FACING_BACK,
++                defaultLevel = 2,
++                maxLevel = 4,
++            )
++
++            startFlashlightRepository(true)
++
++            val state by collectLastValue(underTest.state)
++            assertThat(state).isEqualTo(FlashlightModel.Available.Level(false, 2, 4))
++        }
++
++    @Test
++    fun setLevelEqualToDefaultWhenDisabled_turnsOnTorch() =
++        kosmos.runTest {
++            injectCameraCharacteristics(
++                true,
++                CameraCharacteristics.LENS_FACING_BACK,
++                defaultLevel = 2,
++                maxLevel = 4,
++            )
++
++            startFlashlightRepository(true)
++
++            val state by collectLastValue(underTest.state)
++            assertThat(state).isEqualTo(FlashlightModel.Available.Level(false, 2, 4))
++
++            underTest.setLevel(2)
++            assertThat(state).isEqualTo(FlashlightModel.Available.Level(true, 2, 4))
++        }
++
+     companion object {
+         private const val BASE_TORCH_LEVEL = 1
++        private const val SETTING_FLASHLIGHT_STRENGTH_LEVEL = "flashlight_strength_level"
+         private const val DEFAULT_DEFAULT_LEVEL = 21
+         private const val DEFAULT_MAX_LEVEL = 45
+         private const val DEFAULT_ID = "ID"
+diff --git a/packages/SystemUI/multivalentTests/src/com/android/systemui/qs/tiles/impl/flashlight/domain/interactor/FlashlightTileUserActionInteractorTest.kt b/packages/SystemUI/multivalentTests/src/com/android/systemui/qs/tiles/impl/flashlight/domain/interactor/FlashlightTileUserActionInteractorTest.kt
+index 275cbe980d3c..21bdd13e19d6 100644
+--- a/packages/SystemUI/multivalentTests/src/com/android/systemui/qs/tiles/impl/flashlight/domain/interactor/FlashlightTileUserActionInteractorTest.kt
++++ b/packages/SystemUI/multivalentTests/src/com/android/systemui/qs/tiles/impl/flashlight/domain/interactor/FlashlightTileUserActionInteractorTest.kt
+@@ -31,6 +31,7 @@ import com.android.systemui.flashlight.ui.dialog.mockFlashlightDialogDelegate
+ import com.android.systemui.kosmos.collectLastValue
+ import com.android.systemui.kosmos.runTest
+ import com.android.systemui.qs.tiles.base.domain.model.QSTileInputTestKtx.click
++import com.android.systemui.qs.tiles.base.domain.model.QSTileInputTestKtx.longClick
+ import com.android.systemui.qs.tiles.base.domain.model.QSTileInputTestKtx.toggleClick
+ import com.android.systemui.statusbar.policy.flashlightController
+ import com.android.systemui.statusbar.policy.mockFlashlightController
+@@ -279,6 +280,51 @@ class FlashlightTileUserActionInteractorTest : SysuiTestCase() {
+             verify(mockFlashlightDialogDelegate, never()).showDialog()
+         }
+ 
++    @EnableFlags(com.android.systemui.Flags.FLAG_FLASHLIGHT_STRENGTH)
++    @Test
++    fun flagOn_handleLongClick_whenLevel_enablesAndOpensDialog() =
++        kosmos.runTest {
++            assumeFalse(ActivityManager.isUserAMonkey())
++            val state by collectLastValue(flashlightInteractor.state)
++            injectCameraCharacteristics(
++                true,
++                CameraCharacteristics.LENS_FACING_BACK,
++                DEFAULT_LEVEL,
++                MAX_LEVEL,
++            )
++            startFlashlightRepository(true)
++            val expectedInitialState =
++                FlashlightModel.Available.Level(false, DEFAULT_LEVEL, MAX_LEVEL)
++            assertThat(state).isEqualTo(expectedInitialState)
++
++            underTest.handleInput(longClick(expectedInitialState))
++
++            assertThat(state)
++                .isEqualTo(FlashlightModel.Available.Level(true, DEFAULT_LEVEL, MAX_LEVEL))
++            verify(mockFlashlightDialogDelegate).showDialog()
++        }
++
++    @EnableFlags(com.android.systemui.Flags.FLAG_FLASHLIGHT_STRENGTH)
++    @Test
++    fun flagOn_handleLongClick_whenBinary_doesNothing() =
++        kosmos.runTest {
++            assumeFalse(ActivityManager.isUserAMonkey())
++            val state by collectLastValue(flashlightInteractor.state)
++            injectCameraCharacteristics(
++                true,
++                CameraCharacteristics.LENS_FACING_BACK,
++                DEFAULT_LEVEL,
++                null,
++            )
++            startFlashlightRepository(true)
++            assertThat(state).isEqualTo(FlashlightModel.Available.Binary(false))
++
++            underTest.handleInput(longClick(FlashlightModel.Available.Binary(false)))
++
++            assertThat(state).isEqualTo(FlashlightModel.Available.Binary(false))
++            verify(mockFlashlightDialogDelegate, never()).showDialog()
++        }
++
+     private companion object {
+         const val DEFAULT_LEVEL = 21
+         const val MAX_LEVEL = 45
+diff --git a/packages/SystemUI/multivalentTests/src/com/android/systemui/qs/tiles/impl/flashlight/ui/mapper/FlashlightTileMapperTest.kt b/packages/SystemUI/multivalentTests/src/com/android/systemui/qs/tiles/impl/flashlight/ui/mapper/FlashlightTileMapperTest.kt
+index d56fcc7104d3..757308c5f2a7 100644
+--- a/packages/SystemUI/multivalentTests/src/com/android/systemui/qs/tiles/impl/flashlight/ui/mapper/FlashlightTileMapperTest.kt
++++ b/packages/SystemUI/multivalentTests/src/com/android/systemui/qs/tiles/impl/flashlight/ui/mapper/FlashlightTileMapperTest.kt
+@@ -381,7 +381,11 @@ class FlashlightTileMapperTest(flags: FlagsParameterization) : SysuiTestCase() {
+                 QSTileState.ActivationState.ACTIVE,
+                 QSTileState.ActivationState.INACTIVE ->
+                     if (toggleable)
+-                        setOf(QSTileState.UserAction.CLICK, QSTileState.UserAction.TOGGLE_CLICK)
++                        setOf(
++                            QSTileState.UserAction.CLICK,
++                            QSTileState.UserAction.TOGGLE_CLICK,
++                            QSTileState.UserAction.LONG_CLICK,
++                        )
+                     else setOf(QSTileState.UserAction.CLICK)
+             },
+             contentDescription = contentDescription,
+diff --git a/packages/SystemUI/src/com/android/systemui/flashlight/data/repository/FlashlightRepository.kt b/packages/SystemUI/src/com/android/systemui/flashlight/data/repository/FlashlightRepository.kt
+index 191d3ebf68a8..8a4c16b69c60 100644
+--- a/packages/SystemUI/src/com/android/systemui/flashlight/data/repository/FlashlightRepository.kt
++++ b/packages/SystemUI/src/com/android/systemui/flashlight/data/repository/FlashlightRepository.kt
+@@ -208,7 +208,11 @@ constructor(
+             if (backFlashlightAvailable) {
+                 val default: Int? = cc.get(CameraCharacteristics.FLASH_INFO_STRENGTH_DEFAULT_LEVEL)
+                 val max: Int? = cc.get(CameraCharacteristics.FLASH_INFO_STRENGTH_MAXIMUM_LEVEL)
+-                if (default != null) {
++                if (default != null && max != null && max > BASE_TORCH_LEVEL) {
++                    val saved = secureSettings.getInt(SETTING_FLASHLIGHT_STRENGTH_LEVEL, 0)
++                    defaultEnabledLevelForUser[currentUserId] =
++                        if (saved in BASE_TORCH_LEVEL..max) saved else default
++                } else if (default != null) {
+                     defaultEnabledLevelForUser[currentUserId] = default
+                 }
+                 flashlightInfo.emit(FlashlightInfo.Supported.LoadedSuccessfully(id, default, max))
+@@ -418,11 +422,12 @@ constructor(
+             if (currentInfo !is FlashlightInfo.Supported.LoadedSuccessfully) return@launch
+ 
+             try {
+-                if (level != currentState.level) {
++                if (!currentState.enabled || level != currentState.level) {
+                     cameraManager.turnOnTorchWithStrengthLevel(currentInfo.cameraId, level)
+                 }
+                 if (persist) {
+                     defaultEnabledLevelForUser[currentUserId] = level
++                    secureSettings.setInt(SETTING_FLASHLIGHT_STRENGTH_LEVEL, level)
+                 }
+             } catch (e: CameraAccessException) {
+                 e.printStackTrace()
+@@ -455,6 +460,7 @@ constructor(
+ 
+     private companion object {
+         private const val BASE_TORCH_LEVEL = 1
++        private const val SETTING_FLASHLIGHT_STRENGTH_LEVEL = "flashlight_strength_level"
+         private val RECONNECT_COOLDOWN = 30.seconds
+         private val RECONNECT_TIMEOUT = 2.seconds
+     }
+diff --git a/packages/SystemUI/src/com/android/systemui/qs/tiles/FlashlightTileWithLevel.kt b/packages/SystemUI/src/com/android/systemui/qs/tiles/FlashlightTileWithLevel.kt
+index 765a2bf43b11..8f10a29eb666 100644
+--- a/packages/SystemUI/src/com/android/systemui/qs/tiles/FlashlightTileWithLevel.kt
++++ b/packages/SystemUI/src/com/android/systemui/qs/tiles/FlashlightTileWithLevel.kt
+@@ -148,6 +148,8 @@ constructor(
+             expandedAccessibilityClassName = tileState.expandedAccessibilityClassName
+             handlesSecondaryClick =
+                 tileState.supportedActions.contains(QSTileState.UserAction.TOGGLE_CLICK)
++            handlesLongClick =
++                tileState.supportedActions.contains(QSTileState.UserAction.LONG_CLICK)
+         }
+     }
+ 
+diff --git a/packages/SystemUI/src/com/android/systemui/qs/tiles/impl/flashlight/domain/interactor/FlashlightTileUserActionInteractor.kt b/packages/SystemUI/src/com/android/systemui/qs/tiles/impl/flashlight/domain/interactor/FlashlightTileUserActionInteractor.kt
+index 9ad7bc01bdbb..52deb69b122a 100644
+--- a/packages/SystemUI/src/com/android/systemui/qs/tiles/impl/flashlight/domain/interactor/FlashlightTileUserActionInteractor.kt
++++ b/packages/SystemUI/src/com/android/systemui/qs/tiles/impl/flashlight/domain/interactor/FlashlightTileUserActionInteractor.kt
+@@ -71,7 +71,16 @@ constructor(
+                         flashlightInteractor.get().setEnabled(!data.enabled)
+                     }
+                 }
+-                is QSTileUserAction.LongClick -> {}
++                is QSTileUserAction.LongClick -> {
++                    if (
++                        FlashlightStrength.isEnabled &&
++                            !ActivityManager.isUserAMonkey() &&
++                            input.data is FlashlightModel.Available.Level
++                    ) {
++                        flashlightInteractor.get().setEnabled(true)
++                        flashlightDialogDelegate.get().showDialog(input.action.expandable)
++                    }
++                }
+             }
+         }
+ }
+diff --git a/packages/SystemUI/src/com/android/systemui/qs/tiles/impl/flashlight/ui/mapper/FlashlightTileMapper.kt b/packages/SystemUI/src/com/android/systemui/qs/tiles/impl/flashlight/ui/mapper/FlashlightTileMapper.kt
+index 46e1a771b028..78216b83c8ab 100644
+--- a/packages/SystemUI/src/com/android/systemui/qs/tiles/impl/flashlight/ui/mapper/FlashlightTileMapper.kt
++++ b/packages/SystemUI/src/com/android/systemui/qs/tiles/impl/flashlight/ui/mapper/FlashlightTileMapper.kt
+@@ -120,7 +120,11 @@ constructor(
+         }
+         if (hasLevel) {
+             supportedActions =
+-                setOf(QSTileState.UserAction.CLICK, QSTileState.UserAction.TOGGLE_CLICK)
++                setOf(
++                    QSTileState.UserAction.CLICK,
++                    QSTileState.UserAction.TOGGLE_CLICK,
++                    QSTileState.UserAction.LONG_CLICK,
++                )
+             expandedAccessibilityClass = Button::class
+         } else {
+             supportedActions = setOf(QSTileState.UserAction.CLICK)
+-- 
+2.47.3
+
