@@ -73,3 +73,33 @@ class MyProduct(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SignImage(unittest.TestCase):
+    def test_min_partition_size(self):
+        # A model of avbtool: 1/128 of the partition goes to the tree, plus a 64 KiB footer.
+        model = lambda p: (p - p // 128 - 65536) // 4096 * 4096
+        for size in (4096, 1 << 20, 123 * 4096 + 17, 2619424768):
+            p = myproduct.min_partition_size(size, model)
+            self.assertEqual(p % 4096, 0)
+            self.assertGreaterEqual(model(p), size)
+            self.assertLess(model(p - 4096), size)
+
+    def test_sign_image_with_avbtool(self):
+        avbtool = myproduct.tool("avbtool")
+        key = os.path.join(os.environ.get("VIBEOS_SRC", "/src"),
+                           "external/avb/test/data/testkey_rsa4096.pem")
+        if not (os.path.exists(avbtool) and os.path.exists(key)):
+            self.skipTest("needs the tree's avbtool and test key")
+        import subprocess
+        with tempfile.TemporaryDirectory() as d:
+            img = os.path.join(d, "my_product.img")
+            with open(img, "wb") as f:
+                f.write(os.urandom(3 * 1024 * 1024 + 4096))
+            myproduct.sign_image(img, key)
+            info = subprocess.run([avbtool, "info_image", "--image", img],
+                                  check=True, capture_output=True, text=True).stdout
+            self.assertIn("Hashtree descriptor", info)
+            self.assertIn("Partition Name:        my_product", info)
+            self.assertIn("FEC num roots:         0", info)
+            self.assertIn(f"Original image size:      {3 * 1024 * 1024 + 4096} bytes", info)

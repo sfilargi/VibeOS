@@ -108,13 +108,45 @@ def build_image(dev: Device, stock_img: str, dest_img: str) -> bool:
     return True
 
 
+BLOCK = 4096
+
+
+def min_partition_size(image_size: int, max_image_size) -> int:
+    """The smallest block-aligned partition size whose max_image_size (what
+    avbtool --calc_max_image_size reports: room left after the hashtree and
+    footer) holds image_size. max_image_size grows with the partition size."""
+    lo = -(-image_size // BLOCK) * BLOCK          # the image alone never fits
+    hi = lo + BLOCK
+    while max_image_size(hi) < image_size:
+        lo, hi = hi, hi + 2 * (hi - lo)
+    while hi - lo > BLOCK:                          # max_image_size(lo) < image_size <= max_image_size(hi)
+        mid = (lo + hi) // 2 // BLOCK * BLOCK
+        if max_image_size(mid) >= image_size:
+            hi = mid
+        else:
+            lo = mid
+    return hi
+
+
 def sign_image(img: str, avb_key: str, algorithm: str = "SHA256_RSA4096") -> None:
     """Add an AVB hashtree footer (no vbmeta chains it: the bootloader cannot read
-    logical partitions; fs_mgr checks it at mount). The salt is derived from the
-    image so the result is reproducible."""
-    salt = hashlib.sha256(b"vibeos-my_product" + open(img, "rb").read()).hexdigest()
-    subprocess.run([tool("avbtool"), "add_hashtree_footer",
-                    "--image", img, "--partition_name", NAME, "--dynamic_partition_size",
-                    "--hash_algorithm", "sha256", "--salt", salt,
-                    "--key", avb_key, "--algorithm", algorithm, "--rollback_index", "0"],
+    logical partitions; fs_mgr checks it at mount). Like stock's my_product: sha256
+    hashtree, no FEC. avbtool sizes hashtree footers only from --partition_size, so
+    the partition is the smallest that fits (as AOSP's verity_utils computes it).
+    The salt is derived from the image so the result is reproducible."""
+    with open(img, "rb") as f:
+        salt = hashlib.sha256(b"vibeos-my_product" + f.read()).hexdigest()
+    common = ["--partition_name", NAME, "--hash_algorithm", "sha256", "--salt", salt,
+              "--do_not_generate_fec"]
+
+    def max_image_size(partition_size: int) -> int:
+        r = subprocess.run([tool("avbtool"), "add_hashtree_footer", "--partition_size",
+                            str(partition_size), "--calc_max_image_size"] + common,
+                           check=True, capture_output=True, text=True)
+        return int(r.stdout.strip())
+
+    size = min_partition_size(os.path.getsize(img), max_image_size)
+    subprocess.run([tool("avbtool"), "add_hashtree_footer", "--image", img,
+                    "--partition_size", str(size)] + common +
+                   ["--key", avb_key, "--algorithm", algorithm, "--rollback_index", "0"],
                    check=True, stdout=subprocess.DEVNULL)
