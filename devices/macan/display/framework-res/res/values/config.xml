@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<resources>
+    <!-- The three modes stock offers (Settings > Display > Colours): Natural (Recommended),
+         stock's default, then Pro and Vivid. Each is the sRGB render intent of a vendor
+         calibration; SurfaceFlinger pairs it with the P3 one for wide-gamut content
+         (ro.vibeos.sf.oplus_intent_pairing). The first is the default when the setting is
+         unset. Stock's overlay lists every vendor intent (overlay-keys.txt), which AOSP
+         Settings would show as unnamed rows. -->
+    <integer-array name="config_availableColorModes">
+        <item>303</item>
+        <item>301</item>
+        <item>307</item>
+    </integer-array>
+
+    <!-- Brightness floats; the composer maps them to the stock Apollo scale
+         (level = 1 + 4673 * float, display_port_147.xml). Minimum: the stock slider's,
+         level 2. Maximum: the whole range; the HBM transition point in the display config
+         keeps the manual slider at level 4095 (784 nit) as on stock. Default: AOSP's own
+         (config_screenBrightnessSettingDefault 102 as a float). AOSP uses the floats only
+         when all three are set. -->
+    <item name="config_screenBrightnessSettingMinimumFloat" format="float" type="dimen">0.000214</item>
+    <item name="config_screenBrightnessSettingMaximumFloat" format="float" type="dimen">1.0</item>
+    <item name="config_screenBrightnessSettingDefaultFloat" format="float" type="dimen">0.397638</item>
+
+    <!-- Night light: a quadratic fit of stock's eye comfort table for the default mode
+         (EyeProtect p_7_a0020 _cm2_vivid_standard, 2372..7435 K, max error 1.5%). Range:
+         stock eye comfort's warmest (2700 K) up to 6500 K (stock's weakest setting is cooler
+         than the panel's own white, which a night light cannot do); default: stock's at its
+         default intensity (4475 K). -->
+    <string-array name="config_nightDisplayColorTemperatureCoefficients" translatable="false">
+        <item>0.0</item>
+        <item>0.0</item>
+        <item>1.0</item>
+        <item>-1.1189567873e-08</item>
+        <item>0.000163630910413</item>
+        <item>0.389462960573</item>
+        <item>-1.75611310502e-08</item>
+        <item>0.000300675667591</item>
+        <item>-0.275050836936</item>
+    </string-array>
+    <string-array name="config_nightDisplayColorTemperatureCoefficientsNative" translatable="false">
+        <item>0.0</item>
+        <item>0.0</item>
+        <item>1.0</item>
+        <item>-1.1189567873e-08</item>
+        <item>0.000163630910413</item>
+        <item>0.389462960573</item>
+        <item>-1.75611310502e-08</item>
+        <item>0.000300675667591</item>
+        <item>-0.275050836936</item>
+    </string-array>
+    <integer name="config_nightDisplayColorTemperatureMin">2700</integer>
+    <integer name="config_nightDisplayColorTemperatureMax">6500</integer>
+    <integer name="config_nightDisplayColorTemperatureDefault">4475</integer>
+</resources>

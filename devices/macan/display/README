@@ -1,0 +1,26 @@
+The built-in panel's colour and brightness, as stock OnePlus sets them
+(review/oplus-display-2026-12-13.md and display-re/notes-* in the cache).
+
+Colour
+  Stock offers three modes, each a vendor render intent with its own calibration
+  (PanelChaplin, vendor side): Natural (Recommended) 303, the default; Pro 301;
+  Vivid 307. framework-res limits AOSP's colour modes to those three (Natural first,
+  so it is the default) and settings-res names them in Settings > Display > Colours.
+  Two things stock SurfaceFlinger does on top, which VibeOS does as follows:
+    - P3/BT2020 content uses the mode's wide-gamut intent (304 for Natural):
+      frameworks/native patch, on with ro.vibeos.sf.oplus_intent_pairing;
+    - the panel's DDIC "seed" register set follows the mode (Natural 102, Pro 101,
+      Vivid 100): touch/PanelSeed through the stock panel feature HAL.
+  Night light uses coefficients fitted to stock's eye comfort table.
+
+Brightness
+  The composer maps the brightness float through the stock Apollo table in our
+  /my_product (level = 1 + 4673 * float; level -> panel DBV -> nits), as on stock.
+  display_port_147.xml (generated: vos blobs displayconfig macan) tells AOSP what
+  the floats mean in nits, and carries the rest of stock's behaviour:
+    - the manual slider stops at level 4095 (784 nit), the HBM transition point;
+    - auto-brightness follows stock's lux -> nits curve ("expressiveness"), and
+      goes past 784 nit (up to 1772) only above 11667 lux, without a time limit;
+    - the ambient light sensor is the vendor's tcs3720 (qti.sensor.high_pwm_rgb).
+  The slider is linear in the panel level, as stock's
+  (ro.vibeos.display.brightness_slider_linear, frameworks/base SettingsLib patch).

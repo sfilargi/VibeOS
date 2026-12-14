@@ -82,6 +82,19 @@ PRODUCT_PACKAGES_DEBUG += VibeOSRfExposure
 # build.prop enables it.
 PRODUCT_SYSTEM_EXT_PROPERTIES += persist.sys.horae.enable=1
 
+# The panel's colour and brightness as stock sets them (display/README): AOSP's
+# display config and overlays, the P3 render-intent pairing (frameworks/native
+# patch) and the linear brightness slider (frameworks/base patch). The panel seed
+# is set by VibeOSMacanTouch (touch/PanelSeed).
+PRODUCT_PACKAGES += \
+    display_port_147.xml \
+    VibeOSMacanDisplayFrameworkRes \
+    VibeOSMacanDisplaySettingsRes
+PRODUCT_PRODUCT_PROPERTIES += \
+    ro.vibeos.sf.oplus_intent_pairing=true \
+    ro.vibeos.display.brightness_slider_linear=true \
+    persist.sys.sf.native_mode=303
+
 # Tap to wake (touch/README): AOSP's Settings switch, our app that puts the panel in
 # gesture mode at screen-off through the stock touch HAL, and a keylayout that makes
 # the panel's gesture key wake the device.

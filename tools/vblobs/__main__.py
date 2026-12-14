@@ -17,6 +17,7 @@ ports-check <device> <target-files dir|zip> (they are still the stock files);
 vendor-apps <device> (platform permissions the stock vendor apps keep);
 rfconfig <device> (the stock SAR HAL contract for devices/<dev>/rfexposure, see rfconfig.py);
 touchconfig <device> (the stock touch HAL contract for devices/<dev>/touch, see touchconfig.py);
+displayconfig <device> (the AOSP display config from the stock brightness tables, see displayconfig.py);
 overlays <device> (stock device configuration as source overlays, see overlays.py);
 policy-check <device> (compile our policy with the stock vendor policy as init will, see policycheck.py).
 """
@@ -24,7 +25,7 @@ policy-check <device> (compile our policy with the stock vendor policy as init w
 import argparse
 import sys
 
-from . import dump, generate, images, inventory, oemprops, overlays, policycheck, ports, propose, release, rfconfig, sepolicy, stock, touchconfig, vendorapps, verify
+from . import displayconfig, dump, generate, images, inventory, oemprops, overlays, policycheck, ports, propose, release, rfconfig, sepolicy, stock, touchconfig, vendorapps, verify
 from .config import load_device
 
 STEPS = {
@@ -50,6 +51,7 @@ STEPS = {
     "vendor-apps": vendorapps.vendor_apps,
     "rfconfig": rfconfig.rfconfig,
     "touchconfig": touchconfig.touchconfig,
+    "displayconfig": displayconfig.displayconfig,
 }
 ALL = ["expand", "inventory", "propose", "generate", "verify"]
 

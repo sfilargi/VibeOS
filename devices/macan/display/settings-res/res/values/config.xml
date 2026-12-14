@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<resources>
+    <!-- Stock's labels for its three colour modes (render intents 303, 301, 307). -->
+    <string-array name="config_color_mode_options_strings" translatable="false">
+        <item>Natural (Recommended)</item>
+        <item>Pro</item>
+        <item>Vivid</item>
+    </string-array>
+    <integer-array name="config_color_mode_options_values" translatable="false">
+        <item>303</item>
+        <item>301</item>
+        <item>307</item>
+    </integer-array>
+</resources>

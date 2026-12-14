@@ -32,3 +32,12 @@ Not done (yet), unlike stock:
 - No pocket protection (proximity sensor).
 
 Logs: `logcat -s VibeOSTouch`.
+
+Panel seed (the same app, PanelSeed.java; see display/README):
+- Stock SurfaceFlinger sets the panel's DDIC colour register set (panel feature 4,
+  "seed") for the colour mode through
+  vendor.oplus.hardware.displaypanelfeature.IDisplayPanelFeature/default:
+  Natural (303) 102, Pro (301) 101, Vivid (307) 100.
+- VibeOSMacanTouch does the same at start, when the colour mode changes and at
+  screen-on if the panel's value differs. Contract generated into PanelContract.java
+  by the same step, from the stock stub in services.jar.

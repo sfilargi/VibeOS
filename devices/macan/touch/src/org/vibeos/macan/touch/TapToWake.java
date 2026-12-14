@@ -9,6 +9,7 @@ import android.database.ContentObserver;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.PowerManager;
+import android.os.UserHandle;
 import android.provider.Settings;
 import android.util.Log;
 
@@ -38,16 +39,22 @@ final class TapToWake {
         IntentFilter f = new IntentFilter();
         f.addAction(Intent.ACTION_SCREEN_OFF);
         f.addAction(Intent.ACTION_SCREEN_ON);
+        // SCREEN_ON/OFF are ordered: the receiver only hands the work to our
+        // thread, so a slow HAL never holds up the broadcast (or ANRs us).
         mContext.registerReceiver(new BroadcastReceiver() {
             @Override
             public void onReceive(Context c, Intent intent) {
-                if (Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) {
-                    onScreenOff();
-                } else {
-                    onScreenOn();
-                }
+                final boolean off = Intent.ACTION_SCREEN_OFF.equals(intent.getAction());
+                mHandler.post(() -> {
+                    if (off) {
+                        onScreenOff();
+                    } else {
+                        onScreenOn();
+                    }
+                });
             }
-        }, f, null, mHandler, Context.RECEIVER_NOT_EXPORTED);
+        }, f, Context.RECEIVER_NOT_EXPORTED);
+        // PowerManagerService reads the current user's setting; so do we.
         mContext.getContentResolver().registerContentObserver(
                 Settings.Secure.getUriFor(Settings.Secure.DOUBLE_TAP_TO_WAKE), false,
                 new ContentObserver(mHandler) {
@@ -55,14 +62,21 @@ final class TapToWake {
                     public void onChange(boolean selfChange) {
                         onSwitchChanged();
                     }
-                });
+                }, UserHandle.USER_ALL);
+        IntentFilter u = new IntentFilter(Intent.ACTION_USER_SWITCHED);
+        mContext.registerReceiver(new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context c, Intent intent) {
+                mHandler.post(TapToWake.this::onSwitchChanged);
+            }
+        }, u, Context.RECEIVER_NOT_EXPORTED);
         mHandler.post(() -> {
             // AOSP's default is on (def_double_tap_to_wake), applied by a settings upgrade
             // step; write it if the setting is missing, never over a value that is there.
-            if (Settings.Secure.getString(mContext.getContentResolver(),
-                    Settings.Secure.DOUBLE_TAP_TO_WAKE) == null) {
-                Settings.Secure.putInt(mContext.getContentResolver(),
-                        Settings.Secure.DOUBLE_TAP_TO_WAKE, 1);
+            if (Settings.Secure.getStringForUser(mContext.getContentResolver(),
+                    Settings.Secure.DOUBLE_TAP_TO_WAKE, UserHandle.USER_CURRENT) == null) {
+                Settings.Secure.putIntForUser(mContext.getContentResolver(),
+                        Settings.Secure.DOUBLE_TAP_TO_WAKE, 1, UserHandle.USER_CURRENT);
                 Log.i(TAG, "tap to wake setting missing, set to on");
             }
             boolean on = enabled();
@@ -77,8 +91,8 @@ final class TapToWake {
 
     private boolean enabled() {
         // PowerManagerService's default when the setting is missing (start() fills it in).
-        return Settings.Secure.getInt(mContext.getContentResolver(),
-                Settings.Secure.DOUBLE_TAP_TO_WAKE, 0) != 0;
+        return Settings.Secure.getIntForUser(mContext.getContentResolver(),
+                Settings.Secure.DOUBLE_TAP_TO_WAKE, 0, UserHandle.USER_CURRENT) != 0;
     }
 
     private void onScreenOff() {

@@ -5,7 +5,7 @@
 
 accept android:array/config_autoBrightnessLcdBacklightValues
 accept android:array/config_autoBrightnessLevels
-accept android:array/config_availableColorModes
+deny android:array/config_availableColorModes lists every vendor intent; stock offers 303/301/307 (display/ overlay)
 accept android:array/config_mobile_tcp_buffers
 accept android:array/config_network_type_tcp_buffers
 deny android:array/config_oem_enabled_satellite_country_codes OEM satellite SOS needs Google stargate, not shipped

@@ -18,3 +18,11 @@ typeattribute system_app subsys_hal_transfer_client;
 # the vendor policy too). Stock does this from system_server instead.
 attribute hal_oplus_touch_aidl_client;
 typeattribute system_app hal_oplus_touch_aidl_client;
+
+# Panel seed (touch/PanelSeed): VibeOSMacanTouch (system_app) sets the panel's colour
+# register set for the colour mode through
+# vendor.oplus.hardware.displaypanelfeature.IDisplayPanelFeature/default. The vendor
+# policy grants this attribute (declared there too; stock puts platform_app in it)
+# find and binder call/transfer to the HAL. Stock does this from surfaceflinger.
+attribute hal_displaypanelfeature_client;
+typeattribute system_app hal_displaypanelfeature_client;
