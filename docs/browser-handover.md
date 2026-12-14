@@ -1,6 +1,6 @@
 # Handover: Browser (VibeOS's web browser)
 
-Written 2026-12-14. Browser is a Chromium fork that will be VibeOS's web browser. It is built outside this tree; this document describes what exists and what VibeOS has to do to ship it. The VibeOS side is prepared (see **VibeOS side: done**); it ships once its key exists and a release APK is pinned.
+Written 2026-12-14. Browser is a Chromium fork that will be VibeOS's web browser. It is built outside this tree; this document describes what exists and what VibeOS has to do to ship it. The VibeOS side is prepared (see **VibeOS side: done**); it ships in VibeOS release 12 (macan), once a release APK is pinned.
 
 ## What it is
 - Upstream **Chromium 160.0.8195.35** (Android stable on 2026-12-12; `src` at `a0dd112bd0c97c7a7e6a330c33856bd93c33c089`). Changes are a small patch series plus new files.
@@ -30,7 +30,7 @@ Builds run only in Docker (images `idium-base`, `idium-build`), from a worktree 
 - The owner's device check is pending.
 
 ## Owner decisions for VibeOS (2026-12-14)
-- Browser is VibeOS's browser. ~~Fennec stays.~~ Changed the same day: Browser is the only browser. Fennec is removed from the image in the release that adds Browser.
+- Browser is VibeOS's browser. ~~Fennec stays.~~ Changed the same day: Browser is the only browser. Fennec is removed from the image in the release that adds Browser (planned: 12).
 - It ships as a **system app** in the image, **updated by VibeOS OTAs**, the way GrapheneOS ships Vanadium. The Fennec-style preinstall was rejected because `apps/Preinstall` installs once and leaves updates to F-Droid, and Browser is not in F-Droid.
 - It is signed with **its own key**, kept in OpenBao. Not releasekey.
 - The Chromium checkout and build stay on dev1. VibeOS takes the finished APK. (gpu1 `/home` had 67 GB free.)
@@ -57,10 +57,8 @@ Builds run only in Docker (images `idium-base`, `idium-build`), from a worktree 
 6. **Updates.** Each VibeOS OTA carries the current Browser. A newer Browser signed with the same key can also be installed over the system copy.
 
 ## VibeOS side: done (2026-12-14)
-- `vos browser key-init`: generates the key in the container (`tools/release/browser-keygen.sh`: RSA-4096, PKCS#8 + certificate + the certificate's sha256) and writes it create-only to `secret/vibeos/browser-key`. **Needs** the `vibeos` OpenBao policy to allow it (the token can only read that path today):
-  ```hcl
-  path "secret/data/vibeos/browser-key" { capabilities = ["create", "read"] }
-  ```
+- `vos browser key-init`: generates the key in the container (`tools/release/browser-keygen.sh`: RSA-4096, PKCS#8 + certificate + the certificate's sha256) and writes it create-only to `secret/vibeos/browser-key`. The `vibeos` OpenBao policy allows that (`create`, `read` on that path; added 2026-12-14).
+- **The key exists** (created 2026-12-14, KV version 1). Certificate sha256 `a12debcb46d249f7aaa669c9417ebf6d260044c23953d53f86e852490ca50ddd`: the signer column of `prebuilts/browser.txt`.
 - `prebuilts/browser.txt` pins one build: versionName, versionCode, its path on dev1, the input APK's sha256 and the signer certificate's sha256. Empty until the release APK exists.
 - `vos browser fetch` copies the pinned APK from dev1 (`scp`) into `~/.cache/vibeos/home/browser/<sha256>.apk` and checks its sha256.
 - `vos browser stage` (run by `vos release build`, after `fetch`): checks the key is the pinned signer, re-signs with `apksigner --alignment-preserved`, refuses the result unless it has exactly the pinned signer, passes Soong's preprocessed-APK checks (zip alignment, stored native libraries) and is `org.vibeos.browser` with the pinned versionCode, then stages `VibeOSBrowser.apk` and an `Android.bp` (`android_app_import`, `preprocessed: true`, `product_specific: true`, `dex_preopt` off) in `vendor/vibeos-browser/`, outside git. Signing is deterministic, so incrementals carry Browser only when it changes.
