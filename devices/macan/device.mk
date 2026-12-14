@@ -122,9 +122,13 @@ PRODUCT_PACKAGES += VibeOSMacanTouch
 PRODUCT_PACKAGES += VibeOSMacanCharging
 
 # Prebuilt apps with their publishers' signatures (prebuilts/apks.txt, staged by
-# `vos apks fetch`): the F-Droid client and Fennec (F-Droid's Firefox build, arm64),
-# installed as user apps at first boot by VibeOSPreinstall.
-PRODUCT_PACKAGES += VibeOSPreinstall preinstall_FDroid preinstall_Fennec
+# `vos apks fetch`): the F-Droid client, installed as a user app at first boot by
+# VibeOSPreinstall.
+PRODUCT_PACKAGES += VibeOSPreinstall preinstall_FDroid
+
+# Browser, VibeOS's web browser (prebuilts/browser.txt, staged by `vos browser stage`):
+# a system app signed with its own key, updated with the OS.
+PRODUCT_PACKAGES += VibeOSBrowser
 
 # OnePlus's camera-service contract (camera/README): stock's two permissions, which
 # cameraserver checks for its private media.camera codes (frameworks/av patch), and

@@ -20,6 +20,8 @@
 #   vos push [git push args]   push vendor/vibeos to GitHub (deploy key from OpenBao)
 #   vos keys init <dev>        generate the release key set into OpenBao (create-only)
 #   vos publish-key init       generate the apps1 upload key into OpenBao; prints the public key
+#   vos browser key-init|fetch|stage   Browser (prebuilts/browser.txt): its signing key into
+#                              OpenBao (create-only) / the pinned APK from dev1 / sign + stage it
 #   vos release build <dev> [n]   build vibeos_<dev> with BUILD_NUMBER n (default: next YYYYMMDDNN)
 #   vos release sign <dev> <n>    sign + assemble + OTA packages (keys from OpenBao, /dev/shm only)
 #   vos release publish <dev> <n> [channel]   upload to apk.stav.cc/vibeos and verify
@@ -169,6 +171,39 @@ cmd_keys() {
   echo "vos: release keys for $2 created in OpenBao $path"
 }
 
+# Browser (prebuilts/browser.txt): VibeOS's Chromium-based browser, built on dev1.
+BROWSER_KEY=secret/data/vibeos/browser-key
+BROWSER_HOST="${VIBEOS_BROWSER_HOST:-dev1}"
+cmd_browser() {
+  local py='import sys; sys.path.insert(0, "/src/vendor/vibeos/tools"); from browser.__main__ import main; sys.exit(main(sys.argv[1:]))'
+  case "${1:-}" in
+    key-init)
+      [ "$(bao_status "$BROWSER_KEY")" = 404 ] || die "Browser's key already exists in OpenBao (never overwritten)"
+      run bash "$RELEASE_TOOLS/browser-keygen.sh" | bao_write "$BROWSER_KEY"
+      echo "vos: Browser's key created in OpenBao $BROWSER_KEY; its certificate sha256:"
+      bao "$BROWSER_KEY" | run python3 -I -c 'import json,sys; print(json.load(sys.stdin)["data"]["data"]["cert_sha256"])' ;;
+    fetch)
+      # The input APK, by its pinned sha256 (the copy is checked, not the transport).
+      local line name code path sha dir
+      line=$(grep -v '^[[:space:]]*#' "$VDIR/prebuilts/browser.txt" | grep -v '^[[:space:]]*$' || true)
+      [ -n "$line" ] || die "no Browser build pinned in prebuilts/browser.txt"
+      read -r name code path sha _ <<<"$line"
+      dir="$CACHE/home/browser"; mkdir -p "$dir"
+      if [ -f "$dir/$sha.apk" ] && [ "$(sha256sum < "$dir/$sha.apk" | cut -d' ' -f1)" = "$sha" ]; then
+        echo "vos: Browser $name already fetched"; return 0
+      fi
+      scp -q "$BROWSER_HOST:$path" "$dir/$sha.apk.part" || die "copy from $BROWSER_HOST:$path failed"
+      [ "$(sha256sum < "$dir/$sha.apk.part" | cut -d' ' -f1)" = "$sha" ] \
+        || { rm -f "$dir/$sha.apk.part"; die "$BROWSER_HOST:$path is not the pinned build"; }
+      mv "$dir/$sha.apk.part" "$dir/$sha.apk"
+      echo "vos: Browser $name ($code) fetched" ;;
+    stage)
+      cmd_browser fetch
+      bao "$BROWSER_KEY" | run python3 -I -c "$py" stage || die "Browser staging failed" ;;
+    *) die "usage: vos browser key-init|fetch|stage" ;;
+  esac
+}
+
 cmd_publish_key() {
   [ "${1:-}" = init ] || die "usage: vos publish-key init"
   local path=secret/data/vibeos/apps1-upload-key
@@ -224,6 +259,7 @@ cmd_release() {
       # Prebuilt apps (prebuilts/apks.txt), re-checked and staged before every release.
       run python3 -I -c 'import sys; sys.path.insert(0, "/src/vendor/vibeos/tools"); from apks.__main__ import main; sys.exit(main(sys.argv[1:]))' \
         fetch || die "apks fetch failed"
+      cmd_browser stage
       cmd_build dist droid otatools
       # The policy must compile with the stock vendor half the way init will.
       run python3 -I -c 'import sys; sys.path.insert(0, "/src/vendor/vibeos/tools"); from vblobs.__main__ import main; sys.exit(main(sys.argv[1:]))' \
@@ -359,6 +395,7 @@ case "$c" in
   push) cmd_push "$@" ;;
   keys) cmd_keys "$@" ;;
   publish-key) cmd_publish_key "$@" ;;
+  browser) cmd_browser "$@" ;;
   release) cmd_release "$@" ;;
   cvd) cmd_cvd "$@" ;;
   adb|fastboot) cmd_phone "$c" "$@" ;;
