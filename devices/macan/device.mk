@@ -82,6 +82,11 @@ PRODUCT_PACKAGES_DEBUG += VibeOSRfExposure
 # build.prop enables it.
 PRODUCT_SYSTEM_EXT_PROPERTIES += persist.sys.horae.enable=1
 
+# Tap to wake (touch/README): AOSP's Settings switch, our app that puts the panel in
+# gesture mode at screen-off through the stock touch HAL, and a keylayout that makes
+# the panel's gesture key wake the device.
+PRODUCT_PACKAGES += VibeOSMacanTouch
+
 # Prebuilt apps with their publishers' signatures (prebuilts/apks.txt, staged by
 # `vos apks fetch`): the F-Droid client and Fennec (F-Droid's Firefox build, arm64),
 # installed as user apps at first boot by VibeOSPreinstall.

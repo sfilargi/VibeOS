@@ -1,0 +1,7 @@
+# AOSP apps VibeOS does not ship. The vibeos-removed-apps module installs this
+# list and, through Soong's `overrides`, keeps the modules below out of the image
+# although the AOSP product makefiles we inherit list them.
+#
+# <module>          <package>                    why
+Browser2            org.chromium.webview_shell   "WebView Browser Tester", a WebView demo, not a browser
+QuickSearchBox      com.android.quicksearchbox   "Search", AOSP's search app

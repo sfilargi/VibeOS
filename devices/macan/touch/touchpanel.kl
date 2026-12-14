@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: Apache-2.0
+# OnePlus 15R (macan) touch panel, input device "touchpanel". With gesture mode on
+# (VibeOSMacanTouch), the panel reports a screen-off gesture as KEY_F4; stock
+# OnePlus turns that F4 into a wake-up in its window manager. Here it is WAKEUP.
+key 62    WAKEUP

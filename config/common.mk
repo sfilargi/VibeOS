@@ -11,6 +11,18 @@ VIBEOS_VERSION := 0.1.0
 PRODUCT_PRODUCT_PROPERTIES += \
     ro.vibeos.version=$(VIBEOS_VERSION)
 
+# AOSP apps VibeOS leaves out (config/removed-apps.txt).
+PRODUCT_PACKAGES += vibeos-removed-apps
+
+# Gesture navigation by default. OverlayManagerService enables this overlay at
+# boot when no overlay of its category (com.android.internal.navigation_bar_mode)
+# is enabled, so it applies to new and already set-up devices alike until the user
+# picks a mode in Settings, and never overrides that choice. The overlay-config
+# alternative (product/overlay/config/config.xml) would turn every static overlay
+# in /product off unless listed there.
+PRODUCT_PRODUCT_PROPERTIES += \
+    ro.boot.vendor.overlay.theme=com.android.internal.systemui.navbar.gestural
+
 # Bring-up: trust the developer machine's adb key on userdebug/eng builds, so a
 # freshly wiped device is reachable over adb without an on-screen prompt.
 # `vos build` sets VIBEOS_ADB_KEYS to the container user's public key; the key

@@ -1,0 +1,16 @@
+// Copyright (C) 2026 The VibeOS Project
+// SPDX-License-Identifier: Apache-2.0
+
+// Product makefiles cannot take back a package an inherited makefile adds
+// (handheld_product.mk adds both of these); an installed module that overrides
+// them can. Keep `overrides` and removed-apps.txt in step.
+prebuilt_etc {
+    name: "vibeos-removed-apps",
+    src: "removed-apps.txt",
+    filename: "vibeos-removed-apps.txt",
+    product_specific: true,
+    overrides: [
+        "Browser2",
+        "QuickSearchBox",
+    ],
+}

@@ -16,6 +16,7 @@ ports <device> (stock system-side files VibeOS carries, see ports.py);
 ports-check <device> <target-files dir|zip> (they are still the stock files);
 vendor-apps <device> (platform permissions the stock vendor apps keep);
 rfconfig <device> (the stock SAR HAL contract for devices/<dev>/rfexposure, see rfconfig.py);
+touchconfig <device> (the stock touch HAL contract for devices/<dev>/touch, see touchconfig.py);
 overlays <device> (stock device configuration as source overlays, see overlays.py);
 policy-check <device> (compile our policy with the stock vendor policy as init will, see policycheck.py).
 """
@@ -23,7 +24,7 @@ policy-check <device> (compile our policy with the stock vendor policy as init w
 import argparse
 import sys
 
-from . import dump, generate, images, inventory, oemprops, overlays, policycheck, ports, propose, release, rfconfig, sepolicy, stock, vendorapps, verify
+from . import dump, generate, images, inventory, oemprops, overlays, policycheck, ports, propose, release, rfconfig, sepolicy, stock, touchconfig, vendorapps, verify
 from .config import load_device
 
 STEPS = {
@@ -48,6 +49,7 @@ STEPS = {
     "ports-check": ports.ports_check,
     "vendor-apps": vendorapps.vendor_apps,
     "rfconfig": rfconfig.rfconfig,
+    "touchconfig": touchconfig.touchconfig,
 }
 ALL = ["expand", "inventory", "propose", "generate", "verify"]
 

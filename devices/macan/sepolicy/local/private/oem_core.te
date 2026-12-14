@@ -11,3 +11,10 @@ allow init oppo_block_device:lnk_file relabelto;
 # binder call/transfer with subsys_hal_transfer_server. Used by rfexposure/.
 attribute subsys_hal_transfer_client;
 typeattribute system_app subsys_hal_transfer_client;
+
+# Tap to wake (touch/): VibeOSMacanTouch (system_app) writes the panel's gesture node
+# through vendor.oplus.hardware.touch.IOplusTouch/default. The vendor policy already
+# lets system_app call the HAL; finding it is granted to this attribute (declared by
+# the vendor policy too). Stock does this from system_server instead.
+attribute hal_oplus_touch_aidl_client;
+typeattribute system_app hal_oplus_touch_aidl_client;

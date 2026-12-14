@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- System UID (system_app): the stock vendor policy lets system_app call the touch
+     HAL, and our system_ext policy puts system_app in hal_oplus_touch_aidl_client so
+     it may also look the service up. Persistent, so it is there for every screen-off;
+     directBootAware, so that includes the time before the first unlock. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="org.vibeos.macan.touch"
+    android:sharedUserId="android.uid.system">
+
+    <application
+        android:name=".TouchApp"
+        android:label="Touch panel"
+        android:persistent="true"
+        android:directBootAware="true"
+        android:allowBackup="false" />
+</manifest>
