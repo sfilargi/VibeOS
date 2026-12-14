@@ -157,3 +157,6 @@ $(call inherit-product, vendor/vibeos/devices/macan/wifi-sar/wifi-sar.mk)
 
 # Offline TV IR remote app using AOSP ConsumerIrManager (irremote/README).
 $(call inherit-product, vendor/vibeos/devices/macan/irremote/irremote.mk)
+
+# Stock vendor telephony/data apps runtime grants and properties (telephony-basics/README).
+$(call inherit-product, vendor/vibeos/devices/macan/telephony-basics/telephony-basics.mk)
