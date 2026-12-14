@@ -637,7 +637,7 @@
             <nits>1772.0000</nits>
         </point>
     </screenBrightnessMap>
-    <autoBrightness enabled="false">
+    <autoBrightness enabled="true">
         <luxToBrightnessMapping>
             <mode>default</mode>
             <setting>normal</setting>
@@ -794,7 +794,7 @@
         </luxToBrightnessMapping>
     </autoBrightness>
     <lightSensor>
-        <type>qti.sensor.high_pwm_rgb</type>
-        <name>tcs3720 Oplus High_pwm Light Sensor</name>
+        <type>android.sensor.light</type>
+        <name>OPLUS Fusion Light Sensor Next Gen</name>
     </lightSensor>
 </displayConfiguration>

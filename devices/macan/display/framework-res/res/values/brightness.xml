@@ -9,5 +9,5 @@
     <item name="config_screenBrightnessSettingMinimumFloat" format="float" type="dimen">0.000214</item>
     <item name="config_screenBrightnessSettingMaximumFloat" format="float" type="dimen">0.876097</item>
     <item name="config_screenBrightnessSettingDefaultFloat" format="float" type="dimen">0.397638</item>
-    <bool name="config_automatic_brightness_available">false</bool>
+    <bool name="config_automatic_brightness_available">true</bool>
 </resources>
