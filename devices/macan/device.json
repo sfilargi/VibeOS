@@ -50,7 +50,22 @@
     "light_sensor": {"type": "android.sensor.light", "name": "OPLUS Fusion Light Sensor Next Gen"},
     "_hbm": "owner 2026-12-14: no boost above the manual maximum (784 nit) for now; auto-brightness enabled on virtual TYPE_LIGHT with CWB compensation",
     "hbm": false,
-    "auto_brightness": true
+    "auto_brightness": true,
+    "thermal_throttling": {
+      "_comment": "Stock horae.conf thermal_hal_status_trip (tempGear per AOSP status) -> odm sys_thermal_control_config.xml <globalPolicy> brightness gear -> system_ext display_brightness_config_common.xml <temperature_limit_nit>.",
+      "policy_image": "odm.img",
+      "policy_file": "/etc/temperature_profile/sys_thermal_control_config.xml",
+      "nit_image": "system_ext.img",
+      "nit_file": "/etc/display_brightness_config_common.xml",
+      "status_gears": {
+        "light": 6,
+        "moderate": 8,
+        "severe": 10,
+        "critical": 13,
+        "emergency": 15,
+        "shutdown": 20
+      }
+    }
   },
   "release": {
     "_comment": "vibeos_macan releases: stock images shipped byte-identical (stage, check-release); vbmeta and vbmeta_system are ours (assemble). Layout mirrors the stock vbmeta chain.",

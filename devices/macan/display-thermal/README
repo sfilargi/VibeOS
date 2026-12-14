@@ -1,0 +1,126 @@
+Display thermal brightness clamp (W5.29) and reduce bright colours / reduce
+white point (W5.28) on macan (CPH2771).
+
+RE spec: ~/.cache/vibeos/home/review/display-thermal-spec-2026-12-14.md.
+
+What was ported
+---------------
+1. W5.29 — Thermal brightness clamp (AOSP DisplayDeviceConfig <thermalThrottling>)
+   - Extended tools/vblobs/displayconfig.py and devices/macan/device.json to
+     derive <thermalThrottling><brightnessThrottlingMap id="default"> directly
+     from the stock tables and regenerated display/display_port_147.xml with
+     `./vos blobs displayconfig macan`:
+     * horae.conf thermal_hal_status_trip (tempGear per AOSP thermal status:
+       light=6, moderate=8, severe=10, critical=13, emergency=15, shutdown=20)
+     * odm:/etc/temperature_profile/sys_thermal_control_config.xml
+       <globalPolicy> (tempGear -> brightness gear)
+     * system_ext:/etc/display_brightness_config_common.xml
+       <temperature_limit_nit> (brightness gear -> nit cap)
+     * my_product:/vendor/etc/display_apollo_list_AA607_P_7_A0020_dsc_cmd_mode_panel.xml
+       (nit cap -> Apollo brightness float)
+   - Resulting caps on macan:
+     * light    (gear 6, 39 C): 600 nit -> 0.775599 (level ~3625)
+     * moderate (gear 8, 41 C): 500 nit -> 0.714143 (level ~3338)
+     * severe   (gear 10, 45 C): 350 nit -> 0.607213 (level ~2838)
+     * critical (gear 13+, 51 C+): 100 nit -> 0.344317 (level ~1609)
+       (applies to critical, emergency, and shutdown)
+
+2. W5.28 — Reduce bright colours / reduce white point (AOSP Extra dim)
+   - Added stock-matched Reduce Bright Colours resources to
+     devices/macan/display/framework-res/res/values/config.xml
+     (VibeOSMacanDisplayFrameworkRes):
+     * config_reduceBrightColorsStrengthMin = 10
+     * config_reduceBrightColorsStrengthMax = 100
+     * config_reduceBrightColorsStrengthDefault = 60
+     * config_reduceBrightColorsCoefficients and
+       config_reduceBrightColorsCoefficientsNonlinear =
+       [-0.0524177118, -0.2155111827, 0.9984256318]
+   - Quadratic fit to stock's OplusFeatureWhitePoint formula
+     s(p) = (1 - 0.5 * p)^(1/2.2) over the stock slider range 10..100%
+     (default 60%, max error 0.00076). Both arrays carry the same coefficients
+     because vendor colour modes 303/301/307 make AOSP's
+     DisplayTransformManager.needsLinearColorMatrix() return true while HWC PCC
+     applies the 4x4 matrix in gamma-encoded space.
+
+Deviations from stock
+---------------------
+- W5.29 thermal granularity & source:
+  * Stock uses horae's 20-gear shell temperature model (0..19) via
+    IOplusThermalService -> OplusFeatureTemperatureLimitBrightness. AOSP
+    BrightnessThermalModifier uses the 7 AOSP thermal statuses (none..shutdown),
+    so intermediate gears within a status band (e.g. gear 7 = 500 nit inside
+    light, gear 9 = 450 nit inside moderate, gears 11/12 = 250/100 nit inside
+    severe) collapse to the entry cap of each AOSP status from horae.conf's
+    thermal_hal_status_trip.
+  * emergency and shutdown are omitted from <brightnessThrottlingMap> because
+    their stock cap (100 nit) equals critical and AOSP's
+    ThermalBrightnessThrottlingData.create rejects non-decreasing values;
+    BrightnessThermalModifier applies the highest status <= current status, so
+    critical/emergency/shutdown all clamp to 100 nit.
+  * Until W2.11 (Oplus thermal policy service / IOplusThermalService) feeds
+    horae's shell-temperature thermal statuses into AOSP ThermalManagerService,
+    BrightnessThermalModifier is driven by vendor
+    android.hardware.thermal-service.qti (whose built-in sys-therm-0 skin
+    thresholds start at 60 C rather than horae's 39 C).
+- W5.28 settings keys & curve:
+  * Uses AOSP's Extra dim UI and Settings.Secure
+    (reduce_bright_colors_activated / reduce_bright_colors_level) instead of
+    stock's Settings.Global oplus_customize_reduce_white_point_key/_leval.
+  * Uses AOSP's quadratic approximation (max error < 0.08%) instead of
+    Math.pow(1 - 0.5*p, 0.454545).
+
+Left out and why
+----------------
+- Per-app thermal brightness overrides (<specific> in
+  sys_thermal_control_config.xml) and camera low-voltage brightness limiting
+  (multimedia_display_voltage_limit.xml): require the stock Oplus thermal
+  policy service (W2.11) / per-app brightness controller, outside AOSP
+  DisplayDeviceConfig.
+- Panel feature 249 (SetReduceWhitePointStatus, ioctl _IOWR('o', 0xc8)):
+  sends DSI command set oplus,dsi-panel-white-point-compensation-off/on, which
+  is absent from macan's dtbo.img and therefore a kernel-level no-op.
+
+On-phone verification
+---------------------
+1. Verify DisplayDeviceConfig loaded <thermalThrottling>:
+   adb shell dumpsys display | grep -A 15 "BrightnessThermalClamper"
+   Expected:
+     mDataFromDeviceConfig: ThermalBrightnessThrottlingData{throttlingLevels:[
+       ThrottlingLevel{thermalStatus=1, brightness=0.775599},
+       ThrottlingLevel{thermalStatus=2, brightness=0.714143},
+       ThrottlingLevel{thermalStatus=3, brightness=0.607213},
+       ThrottlingLevel{thermalStatus=4, brightness=0.344317}]}
+     mBrightnessCap:1.0
+
+2. Exercise thermal brightness clamping at each status (with screen on at max
+   manual brightness, auto-brightness off):
+   adb shell settings put system screen_brightness_mode 0
+   adb shell settings put system screen_brightness 255
+   for s in 1 2 3 4 5 0; do
+     adb shell cmd thermalservice override-status $s
+     sleep 1
+     adb shell dumpsys display | grep -E "mBrightnessCap|mThrottlingStatus|mCurrentScreenBrightnessSetting"
+   done
+   adb shell cmd thermalservice reset
+   Expected mBrightnessCap:
+     status 1 (light):     0.775599 (~600 nit)
+     status 2 (moderate):  0.714143 (~500 nit)
+     status 3 (severe):    0.607213 (~350 nit)
+     status 4 (critical):  0.344317 (~100 nit)
+     status 5 (emergency): 0.344317 (~100 nit)
+     status 0 (none):      1.0      (unclamped, returns to manual max 0.876097)
+
+3. Verify Reduce Bright Colours / Extra dim curve and range:
+   adb shell settings put secure reduce_bright_colors_activated 1
+   adb shell settings delete secure reduce_bright_colors_level
+   adb shell dumpsys color_display | grep -A 8 "ReduceBrightColors"
+   Expected: mStrength = 60, diagonal matrix scale ~0.850 (stock default).
+   Test endpoints:
+   adb shell settings put secure reduce_bright_colors_level 0
+   adb shell dumpsys color_display | grep -A 8 "ReduceBrightColors"
+   Expected: mStrength = 10, diagonal scale ~0.976 (stock 10% min).
+   adb shell settings put secure reduce_bright_colors_level 100
+   adb shell dumpsys color_display | grep -A 8 "ReduceBrightColors"
+   Expected: mStrength = 100, diagonal scale ~0.731 (stock 100% max).
+   Cleanup:
+   adb shell settings put secure reduce_bright_colors_activated 0

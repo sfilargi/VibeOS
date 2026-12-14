@@ -43,4 +43,24 @@
     <integer name="config_nightDisplayColorTemperatureMin">2700</integer>
     <integer name="config_nightDisplayColorTemperatureMax">6500</integer>
     <integer name="config_nightDisplayColorTemperatureDefault">4475</integer>
+
+    <!-- Reduce bright colours (Extra dim): quadratic fit to stock's Reduce White Point
+         curve s(p) = (1 - 0.5*p)^(1/2.2) over the stock slider range 10..100% (default 60%,
+         max error 0.00076). Both arrays carry the same coefficients because vendor colour
+         modes 303/301/307 make DisplayTransformManager.needsLinearColorMatrix() true while
+         HWC PCC applies the 4x4 matrix in gamma-encoded space (panel feature 249 is a no-op
+         on macan's DTBO). -->
+    <string-array name="config_reduceBrightColorsCoefficients" translatable="false">
+        <item>-0.0524177118</item>
+        <item>-0.2155111827</item>
+        <item>0.9984256318</item>
+    </string-array>
+    <string-array name="config_reduceBrightColorsCoefficientsNonlinear" translatable="false">
+        <item>-0.0524177118</item>
+        <item>-0.2155111827</item>
+        <item>0.9984256318</item>
+    </string-array>
+    <integer name="config_reduceBrightColorsStrengthMin">10</integer>
+    <integer name="config_reduceBrightColorsStrengthMax">100</integer>
+    <integer name="config_reduceBrightColorsStrengthDefault">60</integer>
 </resources>
