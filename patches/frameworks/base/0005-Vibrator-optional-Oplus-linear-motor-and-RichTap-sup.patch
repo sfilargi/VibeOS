@@ -1,0 +1,2946 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 00:00:00 +0000
+Subject: [PATCH] Vibrator: optional Oplus linear-motor and RichTap support
+
+On OnePlus devices with Awinic linear-motor hardware (such as macan),
+the stock vendor vibrator HAL returns only CAP_ON_CALLBACK |
+CAP_PERFORM_CALLBACK from IVibrator.getCapabilities() and returns
+EX_UNSUPPORTED_OPERATION from IVibrator.perform() and setAmplitude().
+Stock OxygenOS instead drives the motor through the IOplusVibrator V2
+(or IRichtapVibrator V2) binder extension attached to
+android.hardware.vibrator.IVibrator/default.
+
+When ro.vibeos.haptics.oplus_linear_motor=true, VibratorManagerService
+loads the stock waveform table from /system_ext/etc/vibrator/, maps
+haptic feedback constants, IME keyboard clicks, short step waveforms,
+prebaked/primitive effects, ringtone patterns, and notifications to
+OplusPrebakedSegment waveforms, applies stock stepless strength and
+touch-style settings, and publishes the "linearmotor" binder service.
+Off by default; other devices are unaffected.
+
+Change-Id: Ib1542c70df799d2237abdf133566afd3d61aecde
+---
+ .../os/vibrator/OplusPrebakedSegment.java     | 197 ++++
+ .../os/vibrator/VibrationEffectSegment.java   |   3 +
+ .../vibrator/OplusCompleteVibratorStep.java   |  92 ++
+ .../vibrator/OplusHapticsController.java      | 935 ++++++++++++++++++
+ .../vibrator/OplusLinearmotorService.java     | 336 +++++++
+ .../server/vibrator/OplusVibratorHal.java     | 713 +++++++++++++
+ .../server/vibrator/OplusWaveformTable.java   | 265 +++++
+ .../vibrator/PerformOplusPrebakedStep.java    | 131 +++
+ .../vibrator/VibrationStepConductor.java      |  28 +
+ .../vibrator/VibratorManagerService.java      |  35 +-
+ 10 files changed, 2733 insertions(+), 2 deletions(-)
+ create mode 100644 core/java/android/os/vibrator/OplusPrebakedSegment.java
+ create mode 100644 services/core/java/com/android/server/vibrator/OplusCompleteVibratorStep.java
+ create mode 100644 services/core/java/com/android/server/vibrator/OplusHapticsController.java
+ create mode 100644 services/core/java/com/android/server/vibrator/OplusLinearmotorService.java
+ create mode 100644 services/core/java/com/android/server/vibrator/OplusVibratorHal.java
+ create mode 100644 services/core/java/com/android/server/vibrator/OplusWaveformTable.java
+ create mode 100644 services/core/java/com/android/server/vibrator/PerformOplusPrebakedStep.java
+
+diff --git a/core/java/android/os/vibrator/OplusPrebakedSegment.java b/core/java/android/os/vibrator/OplusPrebakedSegment.java
+new file mode 100644
+index 000000000000..42d2598a817a
+--- /dev/null
++++ b/core/java/android/os/vibrator/OplusPrebakedSegment.java
+@@ -0,0 +1,197 @@
++/*
++ * Copyright (C) 2026 VibeOS
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package android.os.vibrator;
++
++import android.annotation.Hide;
++import android.annotation.NonNull;
++import android.os.Parcel;
++import android.os.VibratorInfo;
++
++import java.util.Objects;
++
++/**
++ * Representation of a {@link VibrationEffectSegment} that plays a linear-motor waveform effect
++ * defined by an Oplus effect ID (or a pause when {@code effectId == -1}).
++ *
++ * @hide
++ */
++@Hide
++@android.ravenwood.annotation.RavenwoodKeepWholeClass
++public final class OplusPrebakedSegment extends VibrationEffectSegment {
++
++    /** Effect ID indicating a silent pause segment of {@link #getDuration()} ms. */
++    public static final int EFFECT_ID_PAUSE = -1;
++
++    /** Strength value indicating that the current Settings stepless strength should be used. */
++    public static final int STRENGTH_FROM_SETTINGS = -1;
++
++    /** Maximum linear-motor strength (millivolts / vmax scale). */
++    public static final int MAX_STRENGTH = 2400;
++
++    private final int mEffectId;
++    private final int mEffectStrength;
++    private final long mDuration;
++
++    OplusPrebakedSegment(@NonNull Parcel in) {
++        this(in.readInt(), in.readInt(), in.readLong(), in.readLong());
++    }
++
++    public OplusPrebakedSegment(int effectId, int effectStrength, long duration) {
++        this(effectId, effectStrength, duration, -1);
++    }
++
++    public OplusPrebakedSegment(int effectId, int effectStrength, long duration,
++            long startTimeMillis) {
++        super(startTimeMillis);
++        mEffectId = effectId;
++        mEffectStrength = effectStrength;
++        mDuration = duration;
++    }
++
++    public int getEffectId() {
++        return mEffectId;
++    }
++
++    public int getEffectStrength() {
++        return mEffectStrength;
++    }
++
++    @Override
++    public long getDuration() {
++        return mDuration;
++    }
++
++    @Override
++    public boolean areVibrationFeaturesSupported(@NonNull VibratorInfo vibratorInfo) {
++        return true;
++    }
++
++    @Override
++    public boolean isHapticFeedbackCandidate() {
++        return mEffectId >= 0 && (mDuration <= 0 || mDuration <= 150);
++    }
++
++    @Override
++    public void validate() {
++        if (mEffectId < EFFECT_ID_PAUSE) {
++            throw new IllegalArgumentException(
++                    "OplusPrebakedSegment effectId must be >= -1, got " + mEffectId);
++        }
++        if (mEffectStrength < STRENGTH_FROM_SETTINGS || mEffectStrength > MAX_STRENGTH) {
++            throw new IllegalArgumentException(
++                    "OplusPrebakedSegment effectStrength out of range: " + mEffectStrength);
++        }
++        if (mEffectId == EFFECT_ID_PAUSE && mDuration < 0) {
++            throw new IllegalArgumentException(
++                    "OplusPrebakedSegment pause duration must be >= 0, got " + mDuration);
++        }
++    }
++
++    @NonNull
++    @Override
++    public OplusPrebakedSegment resolve(int defaultAmplitude) {
++        return this;
++    }
++
++    @NonNull
++    @Override
++    public OplusPrebakedSegment scale(float scaleFactor) {
++        return this;
++    }
++
++    @NonNull
++    @Override
++    public OplusPrebakedSegment applyAdaptiveScale(float scaleFactor) {
++        return this;
++    }
++
++    @NonNull
++    @Override
++    public OplusPrebakedSegment applyEffectStrength(int effectStrength) {
++        return this;
++    }
++
++    @NonNull
++    @Override
++    public OplusPrebakedSegment applyStartTime(long startTimeMillis) {
++        if (startTimeMillis == getStartTimeMillis()) {
++            return this;
++        }
++        return new OplusPrebakedSegment(mEffectId, mEffectStrength, mDuration, startTimeMillis);
++    }
++
++    @Override
++    public int describeContents() {
++        return 0;
++    }
++
++    @Override
++    public void writeToParcel(@NonNull Parcel out, int flags) {
++        out.writeInt(PARCEL_TOKEN_OPLUS_PREBAKED);
++        out.writeInt(mEffectId);
++        out.writeInt(mEffectStrength);
++        out.writeLong(mDuration);
++        out.writeLong(getStartTimeMillis());
++    }
++
++    @Override
++    public boolean equals(Object o) {
++        if (!(o instanceof OplusPrebakedSegment other)) {
++            return false;
++        }
++        return mEffectId == other.mEffectId
++                && mEffectStrength == other.mEffectStrength
++                && mDuration == other.mDuration
++                && getStartTimeMillis() == other.getStartTimeMillis();
++    }
++
++    @Override
++    public int hashCode() {
++        return Objects.hash(mEffectId, mEffectStrength, mDuration, getStartTimeMillis());
++    }
++
++    @Override
++    public String toString() {
++        return "OplusPrebaked{effectId=" + mEffectId
++                + ", strength=" + mEffectStrength
++                + ", duration=" + mDuration
++                + ", startTimeMillis=" + getStartTimeMillis()
++                + "}";
++    }
++
++    @Override
++    public String toDebugString() {
++        return String.format("OplusPrebaked=%d(strength=%d, dur=%d)",
++                mEffectId, mEffectStrength, mDuration);
++    }
++
++    @NonNull
++    public static final Creator<OplusPrebakedSegment> CREATOR =
++            new Creator<OplusPrebakedSegment>() {
++                @Override
++                public OplusPrebakedSegment createFromParcel(Parcel in) {
++                    // Skip the type token
++                    in.readInt();
++                    return new OplusPrebakedSegment(in);
++                }
++
++                @Override
++                public OplusPrebakedSegment[] newArray(int size) {
++                    return new OplusPrebakedSegment[size];
++                }
++            };
++}
+diff --git a/core/java/android/os/vibrator/VibrationEffectSegment.java b/core/java/android/os/vibrator/VibrationEffectSegment.java
+index 140a45739bc9..708c80ec8b56 100644
+--- a/core/java/android/os/vibrator/VibrationEffectSegment.java
++++ b/core/java/android/os/vibrator/VibrationEffectSegment.java
+@@ -50,6 +50,7 @@ public abstract class VibrationEffectSegment implements Parcelable {
+     static final int PARCEL_TOKEN_BASIC_PWLE = 5;
+     static final int PARCEL_TOKEN_PRESET = 6;
+     static final int PARCEL_TOKEN_BEATING = 7;
++    static final int PARCEL_TOKEN_OPLUS_PREBAKED = 1036;
+ 
+     private final long mStartTimeMillis;
+ 
+@@ -275,6 +276,8 @@ public abstract class VibrationEffectSegment implements Parcelable {
+                                 return new BeatingSegment(in);
+                             }
+                             // Fall through to default if the flag is not enabled.
++                        case PARCEL_TOKEN_OPLUS_PREBAKED:
++                            return new OplusPrebakedSegment(in);
+                         default:
+                             throw new IllegalStateException(
+                                     "Unexpected vibration event type token in parcel.");
+diff --git a/services/core/java/com/android/server/vibrator/OplusCompleteVibratorStep.java b/services/core/java/com/android/server/vibrator/OplusCompleteVibratorStep.java
+new file mode 100644
+index 000000000000..dbf80e006282
+--- /dev/null
++++ b/services/core/java/com/android/server/vibrator/OplusCompleteVibratorStep.java
+@@ -0,0 +1,92 @@
++/*
++ * Copyright (C) 2026 VibeOS
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.server.vibrator;
++
++import android.annotation.NonNull;
++import android.os.Trace;
++
++import java.util.List;
++
++/**
++ * Completes or cancels an {@link OplusPrebakedSegment} sequence on the vendor linear motor.
++ *
++ * <p>Matches stock {@code PrebakedCompleteEffectVibratorStep}: short effects ({@code <= 66 ms})
++ * are allowed to finish naturally before turning off the linear motor, whereas longer effects are
++ * stopped immediately on cancel.
++ */
++final class OplusCompleteVibratorStep extends AbstractVibratorStep {
++    private final boolean mCancelled;
++    private final OplusHapticsController mController;
++    private final long mLastEffectDurationMs;
++
++    OplusCompleteVibratorStep(VibrationStepConductor conductor, long startTime, boolean cancelled,
++            HalVibrator vibrator, long pendingVibratorOffDeadline,
++            OplusHapticsController controller, long lastEffectDurationMs) {
++        super(conductor, startTime, /* intendedStartTime= */ 0, vibrator,
++                pendingVibratorOffDeadline);
++        mCancelled = cancelled;
++        mController = controller;
++        mLastEffectDurationMs = lastEffectDurationMs;
++    }
++
++    @Override
++    public boolean isCleanUp() {
++        return mCancelled;
++    }
++
++    @NonNull
++    @Override
++    public List<Step> cancel() {
++        return List.of(new OplusCompleteVibratorStep(
++                conductor, conductor.clock.uptimeMillis(), /* cancelled= */ true,
++                vibrator, /* pendingVibratorOffDeadline= */ 0, mController,
++                /* lastEffectDurationMs= */ 0));
++    }
++
++    @Override
++    public void cancelImmediately() {
++        mController.stopLinearMotor(vibrator);
++        mPendingVibratorOffDeadline = 0;
++    }
++
++    @NonNull
++    @Override
++    public List<Step> play() {
++        Trace.traceBegin(Trace.TRACE_TAG_VIBRATOR, "OplusCompleteVibratorStep");
++        try {
++            long now = conductor.clock.uptimeMillis();
++            if (mCancelled
++                    && mLastEffectDurationMs > 0
++                    && mLastEffectDurationMs <= OplusHapticsController.SHORT_EFFECT_COMPLETE_THRESHOLD_MS
++                    && mPendingVibratorOffDeadline > now) {
++                long remaining = Math.min(
++                        mPendingVibratorOffDeadline - now,
++                        OplusHapticsController.SHORT_EFFECT_COMPLETE_THRESHOLD_MS);
++                return List.of(new OplusCompleteVibratorStep(
++                        conductor, now + remaining, /* cancelled= */ true,
++                        vibrator, /* pendingVibratorOffDeadline= */ 0, mController,
++                        /* lastEffectDurationMs= */ 0));
++            }
++            mController.stopLinearMotor(vibrator);
++            getVibration().stats.reportVibratorOff();
++            mPendingVibratorOffDeadline = 0;
++            return VibrationStepConductor.EMPTY_STEP_LIST;
++        } finally {
++            Trace.traceEnd(Trace.TRACE_TAG_VIBRATOR);
++        }
++    }
++}
+diff --git a/services/core/java/com/android/server/vibrator/OplusHapticsController.java b/services/core/java/com/android/server/vibrator/OplusHapticsController.java
+new file mode 100644
+index 000000000000..4ff9802abf7c
+--- /dev/null
++++ b/services/core/java/com/android/server/vibrator/OplusHapticsController.java
+@@ -0,0 +1,935 @@
++/*
++ * Copyright (C) 2026 VibeOS
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.server.vibrator;
++
++import android.annotation.NonNull;
++import android.annotation.Nullable;
++import android.app.ActivityManager;
++import android.content.ContentResolver;
++import android.content.Context;
++import android.database.ContentObserver;
++import android.database.Cursor;
++import android.net.Uri;
++import android.os.Binder;
++import android.os.CombinedVibration;
++import android.os.Handler;
++import android.os.SystemProperties;
++import android.os.UserHandle;
++import android.os.VibrationAttributes;
++import android.os.VibrationEffect;
++import android.os.vibrator.OplusPrebakedSegment;
++import android.os.vibrator.PrebakedSegment;
++import android.os.vibrator.PrimitiveSegment;
++import android.os.vibrator.StepSegment;
++import android.os.vibrator.VibrationEffectSegment;
++import android.provider.MediaStore;
++import android.provider.Settings;
++import android.util.IndentingPrintWriter;
++import android.util.Slog;
++import android.view.HapticFeedbackConstants;
++import android.view.inputmethod.InputMethodInfo;
++
++import com.android.server.LocalServices;
++import com.android.server.inputmethod.InputMethodManagerInternal;
++
++import java.util.ArrayList;
++import java.util.HashSet;
++import java.util.List;
++import java.util.Set;
++
++/**
++ * Coordinates stock OxygenOS linear-motor haptics on top of AOSP {@link VibratorManagerService}.
++ *
++ * <p>Activated only when {@code ro.vibeos.haptics.oplus_linear_motor=true}. Owns the vendor
++ * {@link OplusVibratorHal}, waveform lookup table ({@link OplusWaveformTable}), stock stepless
++ * strength and touch-style Settings observers, haptic feedback constant mapping, and effect
++ * conversion (touch, IME keyboard, ringtone, notification).
++ */
++final class OplusHapticsController {
++    private static final String TAG = "OplusHapticsController";
++
++    static final String PROP_ENABLED = "ro.vibeos.haptics.oplus_linear_motor";
++
++    // Stock Settings.System keys and defaults.
++    static final String SETTING_TOUCH_STRENGTH = "touch_stepless_vibration_intensity";
++    static final String SETTING_RING_STRENGTH = "ring_stepless_vibration_intensity";
++    static final String SETTING_NOTIFICATION_STRENGTH = "notification_stepless_vibration_intensity";
++    static final String SETTING_TOUCH_STYLE = "touch_style_vibration_intensity";
++    // Stock Settings.Secure key and values.
++    static final String SETTING_RINGTONE_VIBRATE_TYPE = "ringtone_vibrate_type";
++
++    static final int TOUCH_STRENGTH_MIN = 1200;
++    static final int RING_STRENGTH_MIN = 700;
++    static final int NOTIFICATION_STRENGTH_MIN = 700;
++    static final int STRENGTH_MAX = 2400;
++
++    static final int DEFAULT_TOUCH_STRENGTH = 2000;
++    static final int DEFAULT_RING_STRENGTH = 2400;
++    static final int DEFAULT_NOTIFICATION_STRENGTH = 1800;
++    static final int DEFAULT_FALLBACK_STRENGTH = 1200;
++    static final int DEFAULT_TOUCH_STYLE = 0; // 0 = crisp, 1 = gentle
++
++    static final int RINGTONE_VIBRATE_SYNC = 64;
++    static final int RINGTONE_VIBRATE_WALTZ = 4;
++    static final int RINGTONE_VIBRATE_SYNCOPATION = 5;
++    static final int RINGTONE_VIBRATE_HEARTBEAT = 6;
++    static final int RINGTONE_VIBRATE_LONG = 7;
++    static final int RINGTONE_VIBRATE_VOLLEY = 8;
++    static final int RINGTONE_VIBRATE_NONE = 67;
++
++    static final int EFFECT_NOTIFICATION_REMIND = 399;
++    static final long SHORT_EFFECT_COMPLETE_THRESHOLD_MS = 66L;
++
++    // Stock Oplus custom HapticFeedbackConstants.
++    private static final int OPLUS_HAPTIC_302 = 302;
++    private static final int OPLUS_HAPTIC_303 = 303;
++    private static final int OPLUS_HAPTIC_304 = 304;
++    private static final int OPLUS_HAPTIC_305 = 305;
++    private static final int OPLUS_HAPTIC_306 = 306;
++    private static final int OPLUS_HAPTIC_307 = 307;
++    private static final int OPLUS_HAPTIC_308 = 308;
++    private static final int OPLUS_HAPTIC_309 = 309;
++    private static final int OPLUS_HAPTIC_10001 = 10001;
++
++    private static final int MAX_CONVERTIBLE_STEP_SEGMENTS = 80;
++    private static final long MAX_CONVERTIBLE_STEP_MS = 102L;
++
++    private final Context mContext;
++    private final Handler mHandler;
++    private final OplusVibratorHal mHal = new OplusVibratorHal();
++    private final OplusWaveformTable mTable = new OplusWaveformTable();
++
++    private final Object mLock = new Object();
++    private volatile boolean mSystemReady;
++
++    private volatile int mTouchStrength = DEFAULT_TOUCH_STRENGTH;
++    private volatile int mRingStrength = DEFAULT_RING_STRENGTH;
++    private volatile int mNotificationStrength = DEFAULT_NOTIFICATION_STRENGTH;
++    private volatile int mTouchStyle = DEFAULT_TOUCH_STYLE;
++    private volatile int mRingtoneVibrateType = RINGTONE_VIBRATE_SYNC;
++    private volatile boolean mHapticFeedbackEnabled = true;
++
++    private volatile String mDefaultImePackage;
++    private volatile int mLastPlayedStrength = DEFAULT_TOUCH_STRENGTH;
++
++    private String mCachedRingtoneUri;
++    private int mCachedRingtoneEffectId = -1;
++    private String mCachedNotificationUri;
++    private int mCachedNotificationEffectId = -1;
++
++    private final Set<String> mInstalledImePackages = new HashSet<>();
++    private long mLastImeRefreshMs;
++
++    static boolean isEnabled() {
++        return SystemProperties.getBoolean(PROP_ENABLED, false);
++    }
++
++    OplusHapticsController(Context context, Handler handler) {
++        mContext = context;
++        mHandler = handler;
++    }
++
++    void onSystemReady() {
++        mTable.load();
++        mHal.ensureConnected();
++        registerSettingsObservers();
++        updateAllSettings(/* syncHal= */ true);
++        refreshInstalledImesLocked();
++        mSystemReady = true;
++        Slog.i(TAG, "OplusHapticsController ready: halConnected=" + mHal.isConnected()
++                + ", effects=" + mTable.getEffectCount());
++    }
++
++    boolean isReady() {
++        if (!mSystemReady || mTable.getEffectCount() <= 0) {
++            return false;
++        }
++        if (!mHal.isConnected() && !mHal.ensureConnected()) {
++            return false;
++        }
++        return mHal.isLinearMotorSupported() || mHal.isQcomLinearMotor();
++    }
++
++    OplusVibratorHal getHal() {
++        return mHal;
++    }
++
++    OplusWaveformTable getTable() {
++        return mTable;
++    }
++
++    int getTouchStrength() {
++        return mTouchStrength;
++    }
++
++    int getRingStrength() {
++        return mRingStrength;
++    }
++
++    int getNotificationStrength() {
++        return mNotificationStrength;
++    }
++
++    int getTouchStyle() {
++        int halStyle = mHal.getVibratorTouchStyle();
++        return halStyle >= 0 ? halStyle : mTouchStyle;
++    }
++
++    int getRingtoneVibrateType() {
++        return mRingtoneVibrateType;
++    }
++
++    int getVibratorStatus() {
++        return mHal.getStatus();
++    }
++
++    boolean setVibratorStrength(int strength) {
++        int clamped = Math.max(0, Math.min(STRENGTH_MAX, strength));
++        mLastPlayedStrength = clamped;
++        return mHal.setVmax(clamped);
++    }
++
++    boolean setTouchStyle(int style) {
++        int clamped = (style == 1) ? 1 : 0;
++        mTouchStyle = clamped;
++        return mHal.setVibratorTouchStyle(clamped);
++    }
++
++    boolean updateLiveAmplitudeRatio(float ratio) {
++        float clampedRatio = Math.max(0.0f, Math.min(1.0f, ratio));
++        int scaled = Math.round(mLastPlayedStrength * clampedRatio);
++        return mHal.setVmax(scaled);
++    }
++
++    boolean isRichtapMixWavePackage(@Nullable String pkg) {
++        return mTable.isRichtapMixWavePackage(pkg);
++    }
++
++    void recordPlayedStrength(int strength) {
++        mLastPlayedStrength = Math.max(0, Math.min(STRENGTH_MAX, strength));
++    }
++
++    void stopLinearMotor(@NonNull HalVibrator vibrator) {
++        if (mHal.isQcomLinearMotor()) {
++            vibrator.off();
++        } else {
++            mHal.linearMotorVibratorOff();
++        }
++    }
++
++    long getSegmentDurationMs(@NonNull OplusPrebakedSegment segment) {
++        if (segment.getEffectId() == OplusPrebakedSegment.EFFECT_ID_PAUSE) {
++            return Math.max(0L, segment.getDuration());
++        }
++        OplusWaveformTable.WaveformEntry entry = mTable.getEffect(segment.getEffectId());
++        if (entry != null && entry.durationMs > 0) {
++            return entry.durationMs;
++        }
++        return segment.getDuration() > 0 ? segment.getDuration() : 0L;
++    }
++
++    boolean shouldIgnoreVibration(@NonNull VibrationSession.CallerInfo callerInfo) {
++        if (!isReady()) {
++            return false;
++        }
++        if (callerInfo.attrs.getUsage() == VibrationAttributes.USAGE_RINGTONE
++                && !callerInfo.attrs.isFlagSet(
++                        VibrationAttributes.FLAG_BYPASS_USER_VIBRATION_INTENSITY_OFF)
++                && mRingtoneVibrateType == RINGTONE_VIBRATE_NONE) {
++            return true;
++        }
++        return false;
++    }
++
++    /**
++     * Returns stock linear-motor {@link VibrationEffect} for {@link HapticFeedbackConstants},
++     * or {@code null} to let AOSP's provider generate the effect (which will then pass through
++     * {@link #convertCombinedVibration}).
++     */
++    @Nullable
++    VibrationEffect getVibrationForHapticFeedback(int constant) {
++        int effectId = mapHapticConstantToEffectId(constant);
++        if (effectId < 0) {
++            return null;
++        }
++        OplusWaveformTable.WaveformEntry entry = mTable.getEffect(effectId);
++        if (entry == null) {
++            return null;
++        }
++        return new VibrationEffect.Composed(
++                List.of(new OplusPrebakedSegment(
++                        effectId, OplusPrebakedSegment.STRENGTH_FROM_SETTINGS, entry.durationMs)),
++                /* repeatIndex= */ -1);
++    }
++
++    /** Stock OplusHapticFeedbackVibrationProvider constant -> effect_id table. */
++    static int mapHapticConstantToEffectId(int constant) {
++        switch (constant) {
++            case HapticFeedbackConstants.LONG_PRESS:          // 0
++            case HapticFeedbackConstants.VIRTUAL_KEY:         // 1
++            case HapticFeedbackConstants.KEYBOARD_TAP:        // 3 (also KEYBOARD_PRESS)
++            case HapticFeedbackConstants.KEYBOARD_RELEASE:    // 7
++            case HapticFeedbackConstants.VIRTUAL_KEY_RELEASE: // 8
++            case HapticFeedbackConstants.DRAG_CROSSING:       // 11
++            case HapticFeedbackConstants.GESTURE_START:       // 12
++            case HapticFeedbackConstants.GESTURE_END:         // 13
++            case HapticFeedbackConstants.EDGE_RELEASE:        // 15
++            case HapticFeedbackConstants.CONFIRM:             // 16
++            case OPLUS_HAPTIC_303:                            // 303
++                return 1;
++            case HapticFeedbackConstants.CLOCK_TICK:          // 4
++            case HapticFeedbackConstants.CONTEXT_CLICK:       // 6
++            case HapticFeedbackConstants.TEXT_HANDLE_MOVE:    // 9
++            case OPLUS_HAPTIC_302:                            // 302
++            case OPLUS_HAPTIC_308:                            // 308
++                return 0;
++            case HapticFeedbackConstants.CALENDAR_DATE:       // 5
++                return 2;
++            case HapticFeedbackConstants.EDGE_SQUEEZE:        // 14
++            case OPLUS_HAPTIC_307:                            // 307
++                return 68;
++            case HapticFeedbackConstants.REJECT:              // 17
++            case OPLUS_HAPTIC_304:                            // 304
++                return 3;
++            case OPLUS_HAPTIC_305:                            // 305
++                return 152;
++            case OPLUS_HAPTIC_306:                            // 306
++                return 154;
++            case OPLUS_HAPTIC_309:                            // 309
++                return 69;
++            case OPLUS_HAPTIC_10001:                          // 10001
++                return 70;
++            default:
++                return -1;
++        }
++    }
++
++    /** Resolves final motor strength (0..2400) for a segment, respecting IME overrides & Settings. */
++    int resolveStrength(@NonNull OplusPrebakedSegment segment, int usage, @Nullable String opPkg) {
++        if (segment.getEffectStrength() >= 0) {
++            return Math.max(0, Math.min(STRENGTH_MAX, segment.getEffectStrength()));
++        }
++        return getStrengthForUsage(usage, opPkg);
++    }
++
++    int getStrengthForUsage(int usage, @Nullable String opPkg) {
++        if (usage != VibrationAttributes.USAGE_NOTIFICATION && isImePackage(opPkg)) {
++            int imeOverride = mTable.getCustomizedImeStrength(opPkg);
++            if (imeOverride >= 0) {
++                return Math.max(0, Math.min(STRENGTH_MAX, imeOverride));
++            }
++        }
++        switch (usage) {
++            case VibrationAttributes.USAGE_RINGTONE:
++            case VibrationAttributes.USAGE_ALARM:
++                return mRingStrength;
++            case VibrationAttributes.USAGE_NOTIFICATION:
++            case VibrationAttributes.USAGE_COMMUNICATION_REQUEST:
++                return mNotificationStrength;
++            case VibrationAttributes.USAGE_TOUCH:
++            case VibrationAttributes.USAGE_HARDWARE_FEEDBACK:
++            case VibrationAttributes.USAGE_PHYSICAL_EMULATION:
++            case VibrationAttributes.USAGE_IME_FEEDBACK:
++            case VibrationAttributes.USAGE_ACCESSIBILITY:
++                return mTouchStrength;
++            default:
++                return DEFAULT_FALLBACK_STRENGTH;
++        }
++    }
++
++    /**
++     * Converts AOSP vibration effects (Prebaked, Step, Primitive, Ringtone, Notification, and IME
++     * haptics) into {@link OplusPrebakedSegment} effects playable on macan's linear motor.
++     */
++    @NonNull
++    CombinedVibration convertCombinedVibration(@NonNull CombinedVibration effect,
++            @NonNull VibrationAttributes attrs, @Nullable String opPkg) {
++        int usage = attrs.getUsage();
++        boolean isIme = (usage != VibrationAttributes.USAGE_NOTIFICATION) && isImePackage(opPkg);
++        ConvertContext ctx = new ConvertContext(usage, isIme);
++        CombinedVibration converted = effect.transform(this::convertVibrationEffect, ctx);
++        return converted != null ? converted : effect;
++    }
++
++    private static final class ConvertContext {
++        final int usage;
++        final boolean isIme;
++
++        ConvertContext(int usage, boolean isIme) {
++            this.usage = usage;
++            this.isIme = isIme;
++        }
++    }
++
++    @NonNull
++    private VibrationEffect convertVibrationEffect(@NonNull VibrationEffect effect,
++            @NonNull ConvertContext ctx) {
++        if (!(effect instanceof VibrationEffect.Composed composed)) {
++            return effect;
++        }
++        List<VibrationEffectSegment> segments = composed.getSegments();
++        if (segments.isEmpty()) {
++            return effect;
++        }
++
++        // 1. Existing OplusPrebakedSegment: only convert IME tap effect IDs (0/68->157, 1->158, 69->159).
++        if (containsOplusPrebaked(segments)) {
++            if (!ctx.isIme) {
++                return effect;
++            }
++            return convertOplusPrebakedForIme(composed);
++        }
++
++        // 2. Ringtone vibration: map generic AOSP Telecom/Ringtone waveform to stock ringtone pattern.
++        if (ctx.usage == VibrationAttributes.USAGE_RINGTONE) {
++            VibrationEffect ringtone = buildRingtoneEffect(composed.getRepeatIndex() >= 0);
++            if (ringtone != null) {
++                return ringtone;
++            }
++        }
++
++        // 3. Single PrebakedSegment (e.g. EFFECT_CLICK / TICK / HEAVY_CLICK / DOUBLE_CLICK).
++        if (segments.size() == 1 && segments.get(0) instanceof PrebakedSegment prebaked) {
++            VibrationEffect converted = convertSinglePrebaked(prebaked, ctx.isIme);
++            if (converted != null) {
++                return converted;
++            }
++        }
++
++        // 4. All PrimitiveSegments (AOSP VibrationEffect.Composition).
++        if (allPrimitiveSegments(segments)) {
++            VibrationEffect converted = convertPrimitiveSegments(composed, ctx.isIme);
++            if (converted != null) {
++                return converted;
++            }
++        }
++
++        // 5. All StepSegments: short touch/keyboard clicks (count < 80, each <= 102ms) match stock
++        //    VibrationEffectConvertor; long notification waveforms map to stock notification RTP.
++        if (allStepSegments(segments)) {
++            if (isShortStepSequence(segments)) {
++                VibrationEffect converted = convertStepSegments(composed, ctx.isIme);
++                if (converted != null) {
++                    return converted;
++                }
++            } else if (ctx.usage == VibrationAttributes.USAGE_NOTIFICATION) {
++                VibrationEffect notif = buildNotificationEffect();
++                if (notif != null) {
++                    return notif;
++                }
++            }
++        }
++
++        return effect;
++    }
++
++    private static boolean containsOplusPrebaked(List<VibrationEffectSegment> segments) {
++        for (int i = 0; i < segments.size(); i++) {
++            if (segments.get(i) instanceof OplusPrebakedSegment) {
++                return true;
++            }
++        }
++        return false;
++    }
++
++    private static boolean allStepSegments(List<VibrationEffectSegment> segments) {
++        for (int i = 0; i < segments.size(); i++) {
++            if (!(segments.get(i) instanceof StepSegment)) {
++                return false;
++            }
++        }
++        return true;
++    }
++
++    private static boolean allPrimitiveSegments(List<VibrationEffectSegment> segments) {
++        for (int i = 0; i < segments.size(); i++) {
++            if (!(segments.get(i) instanceof PrimitiveSegment)) {
++                return false;
++            }
++        }
++        return true;
++    }
++
++    private static boolean isShortStepSequence(List<VibrationEffectSegment> segments) {
++        if (segments.size() >= MAX_CONVERTIBLE_STEP_SEGMENTS) {
++            return false;
++        }
++        for (int i = 0; i < segments.size(); i++) {
++            long dur = segments.get(i).getDuration();
++            if (dur < 0 || dur > MAX_CONVERTIBLE_STEP_MS) {
++                return false;
++            }
++        }
++        return true;
++    }
++
++    @NonNull
++    private VibrationEffect convertOplusPrebakedForIme(@NonNull VibrationEffect.Composed composed) {
++        List<VibrationEffectSegment> src = composed.getSegments();
++        List<VibrationEffectSegment> out = new ArrayList<>(src.size());
++        boolean changed = false;
++        for (int i = 0; i < src.size(); i++) {
++            VibrationEffectSegment seg = src.get(i);
++            if (seg instanceof OplusPrebakedSegment oplus) {
++                int mapped = transferImeEffectId(oplus.getEffectId());
++                if (mapped != oplus.getEffectId()) {
++                    OplusWaveformTable.WaveformEntry entry = mTable.getEffect(mapped);
++                    if (entry != null) {
++                        out.add(new OplusPrebakedSegment(
++                                mapped, oplus.getEffectStrength(), entry.durationMs,
++                                oplus.getStartTimeMillis()));
++                        changed = true;
++                        continue;
++                    }
++                }
++            }
++            out.add(seg);
++        }
++        return changed ? new VibrationEffect.Composed(out, composed.getRepeatIndex()) : composed;
++    }
++
++    /** Stock VibrationEffectConvertor.transferImeEffectId: 0/68->157, 1->158, 69->159. */
++    static int transferImeEffectId(int effectId) {
++        switch (effectId) {
++            case 0:
++            case 68:
++                return 157;
++            case 1:
++                return 158;
++            case 69:
++                return 159;
++            default:
++                return effectId;
++        }
++    }
++
++    @Nullable
++    private VibrationEffect convertSinglePrebaked(@NonNull PrebakedSegment prebaked,
++            boolean isIme) {
++        int effectId;
++        switch (prebaked.getEffectId()) {
++            case VibrationEffect.EFFECT_CLICK:
++                effectId = isIme ? 157 : 0;
++                break;
++            case VibrationEffect.EFFECT_TICK:
++            case VibrationEffect.EFFECT_TEXTURE_TICK:
++                effectId = isIme ? 157 : 68;
++                break;
++            case VibrationEffect.EFFECT_HEAVY_CLICK:
++            case VibrationEffect.EFFECT_THUD:
++            case VibrationEffect.EFFECT_POP:
++                effectId = isIme ? 158 : 1;
++                break;
++            case VibrationEffect.EFFECT_DOUBLE_CLICK:
++                effectId = 3;
++                break;
++            default:
++                return null;
++        }
++        OplusWaveformTable.WaveformEntry entry = mTable.getEffect(effectId);
++        if (entry == null) {
++            return null;
++        }
++        int strength = convertPrebakedStrength(prebaked.getEffectStrength());
++        return new VibrationEffect.Composed(
++                List.of(new OplusPrebakedSegment(effectId, strength, entry.durationMs)),
++                /* repeatIndex= */ -1);
++    }
++
++    /** Stock convertEffectStrength(int): 0/1/2 -> 800/1600/2400. */
++    static int convertPrebakedStrength(int effectStrength) {
++        if (effectStrength < 0) {
++            return OplusPrebakedSegment.STRENGTH_FROM_SETTINGS;
++        }
++        return Math.min((effectStrength + 1) * 800, STRENGTH_MAX);
++    }
++
++    /** Stock convertEffectStrength(float): DEFAULT_AMPLITUDE -> -1; else clamp(2400*a, 800, 2400). */
++    static int convertStepAmplitudeStrength(float amplitude) {
++        if (amplitude < 0.0f) {
++            return OplusPrebakedSegment.STRENGTH_FROM_SETTINGS;
++        }
++        int val = (int) (STRENGTH_MAX * amplitude);
++        return Math.max(800, Math.min(STRENGTH_MAX, val));
++    }
++
++    @Nullable
++    private VibrationEffect convertStepSegments(@NonNull VibrationEffect.Composed composed,
++            boolean isIme) {
++        List<VibrationEffectSegment> src = composed.getSegments();
++        List<VibrationEffectSegment> out = new ArrayList<>(src.size());
++        for (int i = 0; i < src.size(); i++) {
++            StepSegment step = (StepSegment) src.get(i);
++            long dur = step.getDuration();
++            float amp = step.getAmplitude();
++            if (dur == 0L || amp == 0.0f) {
++                out.add(new OplusPrebakedSegment(
++                        OplusPrebakedSegment.EFFECT_ID_PAUSE,
++                        OplusPrebakedSegment.STRENGTH_FROM_SETTINGS,
++                        dur));
++                continue;
++            }
++            int effectId;
++            if (dur <= 12L) {
++                effectId = isIme ? 157 : 68;
++            } else if (dur <= 52L) {
++                effectId = isIme ? 158 : 1;
++            } else {
++                effectId = isIme ? 159 : 69;
++            }
++            OplusWaveformTable.WaveformEntry entry = mTable.getEffect(effectId);
++            if (entry == null) {
++                return null;
++            }
++            int strength = convertStepAmplitudeStrength(amp);
++            out.add(new OplusPrebakedSegment(effectId, strength, entry.durationMs));
++        }
++        return new VibrationEffect.Composed(out, composed.getRepeatIndex());
++    }
++
++    @Nullable
++    private VibrationEffect convertPrimitiveSegments(@NonNull VibrationEffect.Composed composed,
++            boolean isIme) {
++        List<VibrationEffectSegment> src = composed.getSegments();
++        List<VibrationEffectSegment> out = new ArrayList<>(src.size() * 2);
++        for (int i = 0; i < src.size(); i++) {
++            PrimitiveSegment prim = (PrimitiveSegment) src.get(i);
++            int delay = prim.getDelay();
++            if (delay > 0) {
++                out.add(new OplusPrebakedSegment(
++                        OplusPrebakedSegment.EFFECT_ID_PAUSE,
++                        OplusPrebakedSegment.STRENGTH_FROM_SETTINGS,
++                        delay));
++            }
++            int effectId;
++            switch (prim.getPrimitiveId()) {
++                case VibrationEffect.Composition.PRIMITIVE_CLICK:
++                    effectId = isIme ? 157 : 0;
++                    break;
++                case VibrationEffect.Composition.PRIMITIVE_TICK:
++                case VibrationEffect.Composition.PRIMITIVE_LOW_TICK:
++                    effectId = isIme ? 157 : 68;
++                    break;
++                case VibrationEffect.Composition.PRIMITIVE_THUD:
++                case VibrationEffect.Composition.PRIMITIVE_QUICK_RISE:
++                case VibrationEffect.Composition.PRIMITIVE_QUICK_FALL:
++                    effectId = isIme ? 158 : 1;
++                    break;
++                case VibrationEffect.Composition.PRIMITIVE_SPIN:
++                case VibrationEffect.Composition.PRIMITIVE_SLOW_RISE:
++                    effectId = 2;
++                    break;
++                default:
++                    effectId = isIme ? 157 : 0;
++                    break;
++            }
++            OplusWaveformTable.WaveformEntry entry = mTable.getEffect(effectId);
++            if (entry == null) {
++                return null;
++            }
++            float scale = prim.getScale();
++            int strength = (scale >= 0.99f)
++                    ? OplusPrebakedSegment.STRENGTH_FROM_SETTINGS
++                    : convertStepAmplitudeStrength(scale);
++            out.add(new OplusPrebakedSegment(effectId, strength, entry.durationMs));
++        }
++        return new VibrationEffect.Composed(out, composed.getRepeatIndex());
++    }
++
++    @Nullable
++    private VibrationEffect buildRingtoneEffect(boolean loop) {
++        int type = mRingtoneVibrateType;
++        if (type == RINGTONE_VIBRATE_NONE) {
++            return null;
++        }
++        int effectId;
++        if (type >= RINGTONE_VIBRATE_WALTZ && type <= RINGTONE_VIBRATE_VOLLEY) {
++            effectId = type;
++        } else {
++            // Sync with ringtone (64) or unknown: resolve active ringtone name, fallback to Long (7).
++            effectId = resolveActiveSoundEffectId(Settings.System.RINGTONE, /* isRingtone= */ true);
++            if (effectId < 0) {
++                effectId = RINGTONE_VIBRATE_LONG;
++            }
++        }
++        OplusWaveformTable.WaveformEntry entry = mTable.getEffect(effectId);
++        if (entry == null) {
++            entry = mTable.getEffect(RINGTONE_VIBRATE_LONG);
++        }
++        if (entry == null) {
++            return null;
++        }
++        return new VibrationEffect.Composed(
++                List.of(new OplusPrebakedSegment(
++                        entry.effectId,
++                        OplusPrebakedSegment.STRENGTH_FROM_SETTINGS,
++                        entry.durationMs)),
++                loop ? 0 : -1);
++    }
++
++    @Nullable
++    private VibrationEffect buildNotificationEffect() {
++        int effectId = resolveActiveSoundEffectId(
++                Settings.System.NOTIFICATION_SOUND, /* isRingtone= */ false);
++        if (effectId < 0) {
++            effectId = EFFECT_NOTIFICATION_REMIND;
++        }
++        OplusWaveformTable.WaveformEntry entry = mTable.getEffect(effectId);
++        if (entry == null) {
++            entry = mTable.getEffect(EFFECT_NOTIFICATION_REMIND);
++        }
++        if (entry == null) {
++            return null;
++        }
++        return new VibrationEffect.Composed(
++                List.of(new OplusPrebakedSegment(
++                        entry.effectId,
++                        OplusPrebakedSegment.STRENGTH_FROM_SETTINGS,
++                        entry.durationMs)),
++                /* repeatIndex= */ -1);
++    }
++
++    private int resolveActiveSoundEffectId(String settingKey, boolean isRingtone) {
++        final long ident = Binder.clearCallingIdentity();
++        try {
++            ContentResolver cr = mContext.getContentResolver();
++            String uriStr = Settings.System.getStringForUser(
++                    cr, settingKey, UserHandle.USER_CURRENT);
++            if (uriStr == null || uriStr.isEmpty()) {
++                return -1;
++            }
++            synchronized (mLock) {
++                if (isRingtone && uriStr.equals(mCachedRingtoneUri)) {
++                    return mCachedRingtoneEffectId;
++                }
++                if (!isRingtone && uriStr.equals(mCachedNotificationUri)) {
++                    return mCachedNotificationEffectId;
++                }
++            }
++            int resolved = lookupUriEffectId(cr, uriStr);
++            synchronized (mLock) {
++                if (isRingtone) {
++                    mCachedRingtoneUri = uriStr;
++                    mCachedRingtoneEffectId = resolved;
++                } else {
++                    mCachedNotificationUri = uriStr;
++                    mCachedNotificationEffectId = resolved;
++                }
++            }
++            return resolved;
++        } finally {
++            Binder.restoreCallingIdentity(ident);
++        }
++    }
++
++    private int lookupUriEffectId(ContentResolver cr, String uriStr) {
++        Uri uri;
++        try {
++            uri = Uri.parse(uriStr);
++        } catch (RuntimeException e) {
++            return -1;
++        }
++        if ("file".equals(uri.getScheme())) {
++            String base = stripExtension(uri.getLastPathSegment());
++            return mTable.getRingtoneEffectId(base);
++        }
++        if ("content".equals(uri.getScheme())) {
++            String[] proj = {
++                    MediaStore.MediaColumns.DISPLAY_NAME,
++                    MediaStore.MediaColumns.TITLE,
++            };
++            try (Cursor c = cr.query(uri, proj, null, null, null)) {
++                if (c != null && c.moveToFirst()) {
++                    String displayName = c.getString(0);
++                    int id = mTable.getRingtoneEffectId(stripExtension(displayName));
++                    if (id >= 0) {
++                        return id;
++                    }
++                    String title = c.getString(1);
++                    id = mTable.getRingtoneEffectId(title);
++                    if (id >= 0) {
++                        return id;
++                    }
++                    if (title != null) {
++                        return mTable.getRingtoneEffectId(title.replace(' ', '_'));
++                    }
++                }
++            } catch (RuntimeException e) {
++                Slog.w(TAG, "Failed querying sound metadata for " + uriStr, e);
++            }
++        }
++        return -1;
++    }
++
++    @Nullable
++    private static String stripExtension(@Nullable String filename) {
++        if (filename == null) {
++            return null;
++        }
++        int dot = filename.lastIndexOf('.');
++        return dot > 0 ? filename.substring(0, dot) : filename;
++    }
++
++    private boolean isImePackage(@Nullable String opPkg) {
++        if (opPkg == null || opPkg.isEmpty()) {
++            return false;
++        }
++        if (opPkg.equals(mDefaultImePackage)) {
++            return true;
++        }
++        synchronized (mLock) {
++            long now = android.os.SystemClock.uptimeMillis();
++            if (mInstalledImePackages.isEmpty() || (now - mLastImeRefreshMs) > 60_000L) {
++                refreshInstalledImesLocked();
++            }
++            return mInstalledImePackages.contains(opPkg);
++        }
++    }
++
++    private void refreshInstalledImesLocked() {
++        mLastImeRefreshMs = android.os.SystemClock.uptimeMillis();
++        InputMethodManagerInternal imm = LocalServices.getService(InputMethodManagerInternal.class);
++        if (imm == null) {
++            return;
++        }
++        try {
++            int userId = ActivityManager.getCurrentUser();
++            List<InputMethodInfo> list = imm.getEnabledInputMethodListAsUser(userId);
++            mInstalledImePackages.clear();
++            if (list != null) {
++                for (int i = 0; i < list.size(); i++) {
++                    String pkg = list.get(i).getPackageName();
++                    if (pkg != null) {
++                        mInstalledImePackages.add(pkg);
++                    }
++                }
++            }
++        } catch (RuntimeException e) {
++            Slog.w(TAG, "Failed querying enabled IMEs", e);
++        }
++    }
++
++    private void registerSettingsObservers() {
++        ContentResolver cr = mContext.getContentResolver();
++        ContentObserver observer = new ContentObserver(mHandler) {
++            @Override
++            public void onChange(boolean selfChange, @Nullable Uri uri) {
++                updateAllSettings(/* syncHal= */ true);
++            }
++        };
++        registerSystemObserver(cr, SETTING_TOUCH_STRENGTH, observer);
++        registerSystemObserver(cr, SETTING_RING_STRENGTH, observer);
++        registerSystemObserver(cr, SETTING_NOTIFICATION_STRENGTH, observer);
++        registerSystemObserver(cr, SETTING_TOUCH_STYLE, observer);
++        registerSystemObserver(cr, Settings.System.HAPTIC_FEEDBACK_ENABLED, observer);
++        registerSystemObserver(cr, Settings.System.RINGTONE, observer);
++        registerSystemObserver(cr, Settings.System.NOTIFICATION_SOUND, observer);
++
++        registerSecureObserver(cr, SETTING_RINGTONE_VIBRATE_TYPE, observer);
++        registerSecureObserver(cr, Settings.Secure.DEFAULT_INPUT_METHOD, observer);
++    }
++
++    private static void registerSystemObserver(ContentResolver cr, String key,
++            ContentObserver observer) {
++        cr.registerContentObserver(
++                Settings.System.getUriFor(key), false, observer, UserHandle.USER_ALL);
++    }
++
++    private static void registerSecureObserver(ContentResolver cr, String key,
++            ContentObserver observer) {
++        cr.registerContentObserver(
++                Settings.Secure.getUriFor(key), false, observer, UserHandle.USER_ALL);
++    }
++
++    void updateAllSettings(boolean syncHal) {
++        final long ident = Binder.clearCallingIdentity();
++        try {
++            ContentResolver cr = mContext.getContentResolver();
++            int touch = Settings.System.getIntForUser(
++                    cr, SETTING_TOUCH_STRENGTH, DEFAULT_TOUCH_STRENGTH, UserHandle.USER_CURRENT);
++            int ring = Settings.System.getIntForUser(
++                    cr, SETTING_RING_STRENGTH, DEFAULT_RING_STRENGTH, UserHandle.USER_CURRENT);
++            int notif = Settings.System.getIntForUser(
++                    cr, SETTING_NOTIFICATION_STRENGTH, DEFAULT_NOTIFICATION_STRENGTH,
++                    UserHandle.USER_CURRENT);
++            int style = Settings.System.getIntForUser(
++                    cr, SETTING_TOUCH_STYLE, DEFAULT_TOUCH_STYLE, UserHandle.USER_CURRENT);
++            int ringType = Settings.Secure.getIntForUser(
++                    cr, SETTING_RINGTONE_VIBRATE_TYPE, RINGTONE_VIBRATE_SYNC,
++                    UserHandle.USER_CURRENT);
++            boolean hapticOn = Settings.System.getIntForUser(
++                    cr, Settings.System.HAPTIC_FEEDBACK_ENABLED, 1, UserHandle.USER_CURRENT) != 0;
++            String defaultIme = Settings.Secure.getStringForUser(
++                    cr, Settings.Secure.DEFAULT_INPUT_METHOD, UserHandle.USER_CURRENT);
++
++            mTouchStrength = clamp(touch, TOUCH_STRENGTH_MIN, STRENGTH_MAX);
++            mRingStrength = clamp(ring, RING_STRENGTH_MIN, STRENGTH_MAX);
++            mNotificationStrength = clamp(notif, NOTIFICATION_STRENGTH_MIN, STRENGTH_MAX);
++            int prevStyle = mTouchStyle;
++            mTouchStyle = (style == 1) ? 1 : 0;
++            mRingtoneVibrateType = ringType;
++            boolean prevHapticOn = mHapticFeedbackEnabled;
++            mHapticFeedbackEnabled = hapticOn;
++            mDefaultImePackage = extractPackageFromComponent(defaultIme);
++
++            synchronized (mLock) {
++                mCachedRingtoneUri = null;
++                mCachedNotificationUri = null;
++            }
++
++            if (syncHal) {
++                if (!mSystemReady || mTouchStyle != prevStyle) {
++                    mHal.setVibratorTouchStyle(mTouchStyle);
++                }
++                if (!mSystemReady || mHapticFeedbackEnabled != prevHapticOn) {
++                    mHal.setPowerOnVibratorSwitch(mHapticFeedbackEnabled);
++                }
++            }
++        } finally {
++            Binder.restoreCallingIdentity(ident);
++        }
++    }
++
++    @Nullable
++    private static String extractPackageFromComponent(@Nullable String component) {
++        if (component == null || component.isEmpty()) {
++            return null;
++        }
++        int slash = component.indexOf('/');
++        return slash > 0 ? component.substring(0, slash) : component;
++    }
++
++    private static int clamp(int value, int min, int max) {
++        return Math.max(min, Math.min(max, value));
++    }
++
++    void dump(IndentingPrintWriter pw) {
++        pw.println("OplusHapticsController:");
++        pw.increaseIndent();
++        pw.println("ready=" + isReady());
++        pw.println("touchStrength=" + mTouchStrength
++                + ", ringStrength=" + mRingStrength
++                + ", notificationStrength=" + mNotificationStrength);
++        pw.println("touchStyle=" + mTouchStyle + " (" + (mTouchStyle == 1 ? "gentle" : "crisp") + ")"
++                + ", ringtoneVibrateType=" + mRingtoneVibrateType
++                + ", hapticFeedbackEnabled=" + mHapticFeedbackEnabled);
++        pw.println("defaultImePackage=" + mDefaultImePackage);
++        mHal.dump(pw);
++        mTable.dump(pw);
++        pw.decreaseIndent();
++    }
++}
+diff --git a/services/core/java/com/android/server/vibrator/OplusLinearmotorService.java b/services/core/java/com/android/server/vibrator/OplusLinearmotorService.java
+new file mode 100644
+index 000000000000..09d45d85efaf
+--- /dev/null
++++ b/services/core/java/com/android/server/vibrator/OplusLinearmotorService.java
+@@ -0,0 +1,336 @@
++/*
++ * Copyright (C) 2026 VibeOS
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.server.vibrator;
++
++import android.annotation.NonNull;
++import android.annotation.Nullable;
++import android.content.Context;
++import android.os.Binder;
++import android.os.CombinedVibration;
++import android.os.IBinder;
++import android.os.Parcel;
++import android.os.Process;
++import android.os.RemoteException;
++import android.os.VibrationAttributes;
++import android.os.VibrationEffect;
++import android.os.vibrator.OplusPrebakedSegment;
++import android.util.IndentingPrintWriter;
++import android.util.Slog;
++
++import com.android.internal.util.DumpUtils;
++
++import java.io.FileDescriptor;
++import java.io.PrintWriter;
++import java.util.List;
++
++/**
++ * System binder service registered under {@code "linearmotor"} implementing stock
++ * {@code com.oplus.os.ILinearmotorVibratorService} transactions (1..11) plus VibeOS Settings
++ * preview extensions (100..102).
++ */
++final class OplusLinearmotorService extends Binder {
++    private static final String TAG = "OplusLinearmotorService";
++
++    static final String SERVICE_NAME = "linearmotor";
++    static final String DESCRIPTOR = "com.oplus.os.ILinearmotorVibratorService";
++
++    // Stock ILinearmotorVibratorService transaction codes.
++    private static final int TX_VIBRATE = FIRST_CALL_TRANSACTION;               // 1
++    private static final int TX_CANCEL_VIBRATE = FIRST_CALL_TRANSACTION + 1;    // 2
++    private static final int TX_GET_VIBRATOR_STATUS = FIRST_CALL_TRANSACTION + 2; // 3
++    private static final int TX_SET_VIBRATOR_STRENGTH = FIRST_CALL_TRANSACTION + 3; // 4
++    private static final int TX_GET_TOUCH_STRENGTH = FIRST_CALL_TRANSACTION + 4; // 5
++    private static final int TX_GET_RINGTONE_STRENGTH = FIRST_CALL_TRANSACTION + 5; // 6
++    private static final int TX_GET_NOTIFICATION_STRENGTH = FIRST_CALL_TRANSACTION + 6; // 7
++    private static final int TX_GET_TOUCH_STYLE = FIRST_CALL_TRANSACTION + 7;   // 8
++    private static final int TX_SET_TOUCH_STYLE = FIRST_CALL_TRANSACTION + 8;   // 9
++    private static final int TX_UPDATE_AMPLITUDE = FIRST_CALL_TRANSACTION + 9;  // 10
++    private static final int TX_CHECK_RICHTAP_BLACKLIST = FIRST_CALL_TRANSACTION + 10; // 11
++
++    // VibeOS extensions for Settings UI previews & diagnostics.
++    private static final int TX_VIBRATE_EFFECT = FIRST_CALL_TRANSACTION + 99;   // 100
++    private static final int TX_CANCEL_PREVIEW = FIRST_CALL_TRANSACTION + 100;  // 101
++    private static final int TX_GET_SUPPORT_FEATURES = FIRST_CALL_TRANSACTION + 101; // 102
++
++    private final Context mContext;
++    private final VibratorManagerService mService;
++    private final OplusHapticsController mController;
++
++    OplusLinearmotorService(Context context, VibratorManagerService service,
++            OplusHapticsController controller) {
++        mContext = context;
++        mService = service;
++        mController = controller;
++        attachInterface(null, DESCRIPTOR);
++    }
++
++    @Override
++    protected boolean onTransact(int code, @NonNull Parcel data, @Nullable Parcel reply, int flags)
++            throws RemoteException {
++        switch (code) {
++            case INTERFACE_TRANSACTION:
++                if (reply != null) {
++                    reply.writeString(DESCRIPTOR);
++                }
++                return true;
++
++            case TX_VIBRATE:
++                data.enforceInterface(DESCRIPTOR);
++                enforceVibratePermission();
++                if (reply != null) {
++                    reply.writeNoException();
++                }
++                return true;
++
++            case TX_CANCEL_VIBRATE:
++                data.enforceInterface(DESCRIPTOR);
++                enforceVibratePermission();
++                if (reply != null) {
++                    reply.writeNoException();
++                }
++                return true;
++
++            case TX_GET_VIBRATOR_STATUS: {
++                data.enforceInterface(DESCRIPTOR);
++                int status = mController.getVibratorStatus();
++                if (reply != null) {
++                    reply.writeNoException();
++                    reply.writeInt(status);
++                }
++                return true;
++            }
++
++            case TX_SET_VIBRATOR_STRENGTH: {
++                data.enforceInterface(DESCRIPTOR);
++                enforceSystemUid("setVibratorStrength");
++                int strength = data.readInt();
++                if (strength < 0 || strength > OplusHapticsController.STRENGTH_MAX) {
++                    throw new IllegalArgumentException("Invalid vibrator strength: " + strength);
++                }
++                mController.setVibratorStrength(strength);
++                if (reply != null) {
++                    reply.writeNoException();
++                }
++                return true;
++            }
++
++            case TX_GET_TOUCH_STRENGTH: {
++                data.enforceInterface(DESCRIPTOR);
++                int val = mController.getTouchStrength();
++                if (reply != null) {
++                    reply.writeNoException();
++                    reply.writeInt(val);
++                }
++                return true;
++            }
++
++            case TX_GET_RINGTONE_STRENGTH: {
++                data.enforceInterface(DESCRIPTOR);
++                int val = mController.getRingStrength();
++                if (reply != null) {
++                    reply.writeNoException();
++                    reply.writeInt(val);
++                }
++                return true;
++            }
++
++            case TX_GET_NOTIFICATION_STRENGTH: {
++                data.enforceInterface(DESCRIPTOR);
++                int val = mController.getNotificationStrength();
++                if (reply != null) {
++                    reply.writeNoException();
++                    reply.writeInt(val);
++                }
++                return true;
++            }
++
++            case TX_GET_TOUCH_STYLE: {
++                data.enforceInterface(DESCRIPTOR);
++                int val = mController.getTouchStyle();
++                if (reply != null) {
++                    reply.writeNoException();
++                    reply.writeInt(val);
++                }
++                return true;
++            }
++
++            case TX_SET_TOUCH_STYLE: {
++                data.enforceInterface(DESCRIPTOR);
++                enforceSystemUid("setVibratorTouchStyle");
++                int style = data.readInt();
++                if (style != 0 && style != 1) {
++                    throw new IllegalArgumentException("Invalid touch style: " + style);
++                }
++                mController.setTouchStyle(style);
++                if (reply != null) {
++                    reply.writeNoException();
++                }
++                return true;
++            }
++
++            case TX_UPDATE_AMPLITUDE: {
++                data.enforceInterface(DESCRIPTOR);
++                enforceVibratePermission();
++                /* int uid = */ data.readInt();
++                /* String opPkg = */ data.readString();
++                float ratio = data.readFloat();
++                if (ratio < 0.0f || ratio > 1.0f || Float.isNaN(ratio)) {
++                    throw new IllegalArgumentException("Invalid amplitude ratio: " + ratio);
++                }
++                mController.updateLiveAmplitudeRatio(ratio);
++                if (reply != null) {
++                    reply.writeNoException();
++                }
++                return true;
++            }
++
++            case TX_CHECK_RICHTAP_BLACKLIST: {
++                data.enforceInterface(DESCRIPTOR);
++                String pkg = data.readString();
++                boolean res = mController.isRichtapMixWavePackage(pkg);
++                if (reply != null) {
++                    reply.writeNoException();
++                    reply.writeBoolean(res);
++                }
++                return true;
++            }
++
++            case TX_VIBRATE_EFFECT: {
++                data.enforceInterface(DESCRIPTOR);
++                enforceVibratePermission();
++                int effectId = data.readInt();
++                int strength = data.readInt();
++                int usage = data.readInt();
++                boolean loop = data.readBoolean();
++                IBinder token = data.readStrongBinder();
++                handleVibrateEffect(effectId, strength, usage, loop, token);
++                if (reply != null) {
++                    reply.writeNoException();
++                }
++                return true;
++            }
++
++            case TX_CANCEL_PREVIEW: {
++                data.enforceInterface(DESCRIPTOR);
++                enforceVibratePermission();
++                IBinder token = data.readStrongBinder();
++                final long ident = Binder.clearCallingIdentity();
++                try {
++                    mService.cancelVibrateWithoutPermissionCheck(
++                            VibrationAttributes.USAGE_FILTER_MATCH_ALL, token);
++                } finally {
++                    Binder.restoreCallingIdentity(ident);
++                }
++                if (reply != null) {
++                    reply.writeNoException();
++                }
++                return true;
++            }
++
++            case TX_GET_SUPPORT_FEATURES: {
++                data.enforceInterface(DESCRIPTOR);
++                String features = mController.getHal().getRawSupportFeatures();
++                if (reply != null) {
++                    reply.writeNoException();
++                    reply.writeString(features);
++                }
++                return true;
++            }
++
++            default:
++                return super.onTransact(code, data, reply, flags);
++        }
++    }
++
++    private void handleVibrateEffect(int effectId, int strength, int usage, boolean loop,
++            @Nullable IBinder token) {
++        if (!mController.isReady()) {
++            Slog.w(TAG, "vibrateEffect ignored: OplusHapticsController not ready");
++            return;
++        }
++        OplusWaveformTable.WaveformEntry entry = mController.getTable().getEffect(effectId);
++        if (entry == null) {
++            Slog.w(TAG, "vibrateEffect ignored: unknown effectId=" + effectId);
++            return;
++        }
++        int callingUid = Binder.getCallingUid();
++        IBinder effectiveToken = (token != null) ? token : this;
++        int clampedStrength = (strength < 0)
++                ? OplusPrebakedSegment.STRENGTH_FROM_SETTINGS
++                : Math.min(OplusHapticsController.STRENGTH_MAX, strength);
++
++        VibrationEffect ve = new VibrationEffect.Composed(
++                List.of(new OplusPrebakedSegment(effectId, clampedStrength, entry.durationMs)),
++                loop ? 0 : -1);
++        CombinedVibration combined = CombinedVibration.createDefault(ve);
++
++        VibrationAttributes.Builder attrBuilder = new VibrationAttributes.Builder()
++                .setUsage(usage);
++        if (isSystemOrRoot(callingUid)) {
++            attrBuilder.setFlags(
++                    VibrationAttributes.FLAG_BYPASS_INTERRUPTION_POLICY
++                            | VibrationAttributes.FLAG_BYPASS_USER_VIBRATION_INTENSITY_OFF);
++        }
++        VibrationAttributes attrs = attrBuilder.build();
++
++        final long ident = Binder.clearCallingIdentity();
++        try {
++            mService.vibrateWithoutPermissionCheck(
++                    callingUid,
++                    Context.DEVICE_ID_DEFAULT,
++                    mContext.getOpPackageName(),
++                    combined,
++                    attrs,
++                    "linearmotor:effect=" + effectId,
++                    effectiveToken);
++        } finally {
++            Binder.restoreCallingIdentity(ident);
++        }
++    }
++
++    private void enforceVibratePermission() {
++        mContext.enforceCallingOrSelfPermission(android.Manifest.permission.VIBRATE, SERVICE_NAME);
++    }
++
++    private static void enforceSystemUid(String op) {
++        int uid = Binder.getCallingUid();
++        if (!isSystemOrRoot(uid)) {
++            throw new SecurityException(op + " requires SYSTEM_UID, got uid=" + uid);
++        }
++    }
++
++    private static boolean isSystemOrRoot(int uid) {
++        return uid == Process.SYSTEM_UID || uid == Process.ROOT_UID;
++    }
++
++    @Override
++    protected void dump(FileDescriptor fd, PrintWriter pw, String[] args) {
++        if (!DumpUtils.checkDumpPermission(mContext, TAG, pw)) {
++            return;
++        }
++        final long ident = Binder.clearCallingIdentity();
++        try {
++            IndentingPrintWriter ipw = new IndentingPrintWriter(pw, "  ");
++            ipw.println("OplusLinearmotorService:");
++            ipw.increaseIndent();
++            mController.dump(ipw);
++            ipw.decreaseIndent();
++        } finally {
++            Binder.restoreCallingIdentity(ident);
++        }
++    }
++}
+diff --git a/services/core/java/com/android/server/vibrator/OplusVibratorHal.java b/services/core/java/com/android/server/vibrator/OplusVibratorHal.java
+new file mode 100644
+index 000000000000..33bb2c1419c1
+--- /dev/null
++++ b/services/core/java/com/android/server/vibrator/OplusVibratorHal.java
+@@ -0,0 +1,713 @@
++/*
++ * Copyright (C) 2026 VibeOS
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.server.vibrator;
++
++import android.annotation.NonNull;
++import android.annotation.Nullable;
++import android.hardware.vibrator.IVibrator;
++import android.os.Binder;
++import android.os.IBinder;
++import android.os.Parcel;
++import android.os.RemoteException;
++import android.os.ServiceManager;
++import android.util.IndentingPrintWriter;
++import android.util.Slog;
++
++import java.nio.charset.StandardCharsets;
++
++/**
++ * Binder client for the vendor {@code IOplusVibrator} V2 extension (and {@code IRichtapVibrator}
++ * V2 fallback) attached to {@code android.hardware.vibrator.IVibrator/default}.
++ *
++ * <p>Verifies the frozen AIDL interface version and hash before issuing transactions, tracks HAL
++ * death via {@link IBinder#linkToDeath}, and dynamically queries {@code getSupportFeatures()} to
++ * distinguish Awinic {@code LedVibratorDevice} from Qualcomm {@code InputFFDevice}.
++ */
++final class OplusVibratorHal {
++    private static final String TAG = "OplusVibratorHal";
++
++    static final String IVIBRATOR_INSTANCE = IVibrator.DESCRIPTOR + "/default";
++
++    static final String OPLUS_DESCRIPTOR = "vendor.oplus.hardware.oplusvibrator.IOplusVibrator";
++    static final int OPLUS_EXPECTED_VERSION = 2;
++    static final String OPLUS_EXPECTED_HASH = "b103e6d812aa472b9c5b7deefd7986fa729ce1a8";
++
++    static final String RICHTAP_DESCRIPTOR =
++            "vendor.aac.hardware.richtap.vibrator.IRichtapVibrator";
++    static final int RICHTAP_EXPECTED_VERSION = 2;
++    static final String RICHTAP_EXPECTED_HASH = "298dd3bb711fa1f23baaf23ba7ba03997fef4459";
++
++    // IOplusVibrator / IRichtapVibrator transaction codes (1..13 shared RichTap, 14..28 Oplus).
++    private static final int TX_RT_INIT = 1;
++    private static final int TX_RT_SET_DYNAMIC_SCALE = 2;
++    private static final int TX_RT_STOP = 4;
++    private static final int TX_RT_SET_AMPLITUDE = 5;
++    private static final int TX_RT_OFF = 7;
++    private static final int TX_RT_ON = 8;
++    private static final int TX_RT_PERFORM = 9;
++    private static final int TX_LINEAR_MOTOR_OFF = 14;
++    private static final int TX_LINEAR_MOTOR_ON = 15;
++    private static final int TX_GET_STATUS = 18;
++    private static final int TX_SET_VMAX = 19;
++    private static final int TX_GET_SUPPORT_FEATURES = 21;
++    private static final int TX_SET_TOUCH_STYLE = 26;
++    private static final int TX_GET_TOUCH_STYLE = 27;
++    private static final int TX_SET_POWER_ON_SWITCH = 28;
++
++    private static final int TX_GET_INTERFACE_HASH = 16777214;
++    private static final int TX_GET_INTERFACE_VERSION = 16777215;
++
++    static final int MAX_STRENGTH = 2400;
++
++    private final Object mLock = new Object();
++
++    private IBinder mBaseBinder;
++    private IBinder mExtBinder;
++    private String mActiveDescriptor;
++    private int mInterfaceVersion = -1;
++    private String mInterfaceHash;
++
++    private boolean mLinearMotorSupported;
++    private boolean mQcomLinearMotor;
++    private boolean mXLinearType;
++    private boolean mRichTapSupported;
++    private String mRawSupportFeatures = "";
++
++    private boolean mFeaturesLoaded;
++
++    /** Connects to the vendor extension (if not already connected) and loads feature flags. */
++    boolean ensureConnected() {
++        synchronized (mLock) {
++            return getExtensionLocked() != null;
++        }
++    }
++
++    boolean isConnected() {
++        synchronized (mLock) {
++            return mExtBinder != null && mExtBinder.isBinderAlive();
++        }
++    }
++
++    boolean isOplusExtension() {
++        synchronized (mLock) {
++            return OPLUS_DESCRIPTOR.equals(mActiveDescriptor);
++        }
++    }
++
++    boolean isLinearMotorSupported() {
++        synchronized (mLock) {
++            getExtensionLocked();
++            return mLinearMotorSupported;
++        }
++    }
++
++    boolean isQcomLinearMotor() {
++        synchronized (mLock) {
++            getExtensionLocked();
++            return mQcomLinearMotor;
++        }
++    }
++
++    boolean isXLinearType() {
++        synchronized (mLock) {
++            getExtensionLocked();
++            return mXLinearType;
++        }
++    }
++
++    boolean isRichTapSupported() {
++        synchronized (mLock) {
++            getExtensionLocked();
++            return mRichTapSupported;
++        }
++    }
++
++    @NonNull
++    String getRawSupportFeatures() {
++        synchronized (mLock) {
++            getExtensionLocked();
++            return mRawSupportFeatures;
++        }
++    }
++
++    /** Triggers a RAM or RTP linear-motor waveform via {@code IOplusVibrator.linearMotorVibratorOn}. */
++    boolean linearMotorVibratorOn(int waveformId, int amplitude, boolean isRtpMode) {
++        final IBinder ext;
++        final String desc;
++        synchronized (mLock) {
++            ext = getExtensionLocked();
++            desc = mActiveDescriptor;
++        }
++        if (ext == null || !OPLUS_DESCRIPTOR.equals(desc)) {
++            return false;
++        }
++        int clamped = Math.max(0, Math.min(MAX_STRENGTH, amplitude));
++        Parcel data = Parcel.obtain(ext);
++        Parcel reply = Parcel.obtain();
++        try {
++            data.writeInterfaceToken(desc);
++            data.writeInt(waveformId);
++            data.writeInt(clamped);
++            data.writeBoolean(isRtpMode);
++            ext.transact(TX_LINEAR_MOTOR_ON, data, reply, 0);
++            reply.readException();
++            return true;
++        } catch (RemoteException | RuntimeException e) {
++            Slog.w(TAG, "linearMotorVibratorOn(" + waveformId + ", " + clamped + ", "
++                    + isRtpMode + ") failed", e);
++            return false;
++        } finally {
++            reply.recycle();
++            data.recycle();
++        }
++    }
++
++    /** Stops linear-motor playback via {@code IOplusVibrator.linearMotorVibratorOff}. */
++    boolean linearMotorVibratorOff() {
++        final IBinder ext;
++        final String desc;
++        synchronized (mLock) {
++            ext = getExtensionLocked();
++            desc = mActiveDescriptor;
++        }
++        if (ext == null || !OPLUS_DESCRIPTOR.equals(desc)) {
++            return false;
++        }
++        Parcel data = Parcel.obtain(ext);
++        Parcel reply = Parcel.obtain();
++        try {
++            data.writeInterfaceToken(desc);
++            ext.transact(TX_LINEAR_MOTOR_OFF, data, reply, 0);
++            reply.readException();
++            return true;
++        } catch (RemoteException | RuntimeException e) {
++            Slog.w(TAG, "linearMotorVibratorOff failed", e);
++            return false;
++        } finally {
++            reply.recycle();
++            data.recycle();
++        }
++    }
++
++    /**
++     * Updates live motor vmax via {@code IOplusVibrator.setVmax}.
++     * Matches stock {@code OplusVibratorManager.setVmax} rounding to nearest 100.
++     */
++    boolean setVmax(int strength) {
++        final IBinder ext;
++        final String desc;
++        synchronized (mLock) {
++            ext = getExtensionLocked();
++            desc = mActiveDescriptor;
++        }
++        if (ext == null || !OPLUS_DESCRIPTOR.equals(desc)) {
++            return false;
++        }
++        int rounded = Math.round(strength / 100.0f) * 100;
++        rounded = Math.max(0, Math.min(MAX_STRENGTH, rounded));
++        Parcel data = Parcel.obtain(ext);
++        Parcel reply = Parcel.obtain();
++        try {
++            data.writeInterfaceToken(desc);
++            data.writeInt(rounded);
++            ext.transact(TX_SET_VMAX, data, reply, 0);
++            reply.readException();
++            return true;
++        } catch (RemoteException | RuntimeException e) {
++            Slog.w(TAG, "setVmax(" + rounded + ") failed", e);
++            return false;
++        } finally {
++            reply.recycle();
++            data.recycle();
++        }
++    }
++
++    /** Returns motor running status via {@code IOplusVibrator.getStatus} (0 = idle, 1 = active, -1 = error). */
++    int getStatus() {
++        final IBinder ext;
++        final String desc;
++        synchronized (mLock) {
++            ext = getExtensionLocked();
++            desc = mActiveDescriptor;
++        }
++        if (ext == null || !OPLUS_DESCRIPTOR.equals(desc)) {
++            return -1;
++        }
++        Parcel data = Parcel.obtain(ext);
++        Parcel reply = Parcel.obtain();
++        try {
++            data.writeInterfaceToken(desc);
++            ext.transact(TX_GET_STATUS, data, reply, 0);
++            reply.readException();
++            return reply.readInt();
++        } catch (RemoteException | RuntimeException e) {
++            Slog.w(TAG, "getStatus failed", e);
++            return -1;
++        } finally {
++            reply.recycle();
++            data.recycle();
++        }
++    }
++
++    /** Sets haptic touch style: 0 = crisp, 1 = gentle/soft. */
++    boolean setVibratorTouchStyle(int style) {
++        int clamped = (style == 1) ? 1 : 0;
++        final IBinder ext;
++        final String desc;
++        final boolean isQcom;
++        synchronized (mLock) {
++            ext = getExtensionLocked();
++            desc = mActiveDescriptor;
++            isQcom = mQcomLinearMotor;
++        }
++        if (isQcom) {
++            return setQcomStyleAmplitude(clamped);
++        }
++        if (ext == null || !OPLUS_DESCRIPTOR.equals(desc)) {
++            return false;
++        }
++        Parcel data = Parcel.obtain(ext);
++        Parcel reply = Parcel.obtain();
++        try {
++            data.writeInterfaceToken(desc);
++            data.writeInt(clamped);
++            ext.transact(TX_SET_TOUCH_STYLE, data, reply, 0);
++            reply.readException();
++            return true;
++        } catch (RemoteException | RuntimeException e) {
++            Slog.w(TAG, "setVibratorTouchStyle(" + clamped + ") failed", e);
++            return false;
++        } finally {
++            reply.recycle();
++            data.recycle();
++        }
++    }
++
++    /** Reads haptic touch style from HAL (-1 on failure). */
++    int getVibratorTouchStyle() {
++        final IBinder ext;
++        final String desc;
++        synchronized (mLock) {
++            ext = getExtensionLocked();
++            desc = mActiveDescriptor;
++        }
++        if (ext == null || !OPLUS_DESCRIPTOR.equals(desc)) {
++            return -1;
++        }
++        Parcel data = Parcel.obtain(ext);
++        Parcel reply = Parcel.obtain();
++        try {
++            data.writeInterfaceToken(desc);
++            ext.transact(TX_GET_TOUCH_STYLE, data, reply, 0);
++            reply.readException();
++            return reply.readInt();
++        } catch (RemoteException | RuntimeException e) {
++            Slog.w(TAG, "getVibratorTouchStyle failed", e);
++            return -1;
++        } finally {
++            reply.recycle();
++            data.recycle();
++        }
++    }
++
++    /** Syncs power-on vibrator switch ("ON"/"OFF") on IOplusVibrator V2+. */
++    boolean setPowerOnVibratorSwitch(boolean enabled) {
++        final IBinder ext;
++        final String desc;
++        final int version;
++        synchronized (mLock) {
++            ext = getExtensionLocked();
++            desc = mActiveDescriptor;
++            version = mInterfaceVersion;
++        }
++        if (ext == null || !OPLUS_DESCRIPTOR.equals(desc) || version < 2) {
++            return false;
++        }
++        Parcel data = Parcel.obtain(ext);
++        Parcel reply = Parcel.obtain();
++        try {
++            data.writeInterfaceToken(desc);
++            data.writeString(enabled ? "ON" : "OFF");
++            ext.transact(TX_SET_POWER_ON_SWITCH, data, reply, 0);
++            reply.readException();
++            return true;
++        } catch (RemoteException | RuntimeException e) {
++            Slog.w(TAG, "setPowerOnVibratorSwitch(" + enabled + ") failed", e);
++            return false;
++        } finally {
++            reply.recycle();
++            data.recycle();
++        }
++    }
++
++    /** QCOM InputFFDevice strength encoding via IVibrator.setAmplitude((strength/2400f) + 1.0f). */
++    boolean setQcomStrengthAmplitude(int strength) {
++        IBinder base;
++        synchronized (mLock) {
++            getExtensionLocked();
++            base = mBaseBinder;
++        }
++        if (base == null) {
++            return false;
++        }
++        IVibrator vib = IVibrator.Stub.asInterface(base);
++        if (vib == null) {
++            return false;
++        }
++        float clamped = Math.max(0, Math.min(MAX_STRENGTH, strength));
++        float encoded = (clamped / (float) MAX_STRENGTH) + 1.0f;
++        try {
++            vib.setAmplitude(encoded);
++            return true;
++        } catch (IllegalArgumentException ignored) {
++            // Stock vendor HAL applies the QCOM FF magnitude and then returns EX_ILLEGAL_ARGUMENT.
++            return true;
++        } catch (RemoteException | RuntimeException e) {
++            Slog.w(TAG, "setQcomStrengthAmplitude(" + strength + ") failed", e);
++            return false;
++        }
++    }
++
++    private boolean setQcomStyleAmplitude(int style) {
++        IBinder base;
++        synchronized (mLock) {
++            base = mBaseBinder;
++        }
++        if (base == null) {
++            return false;
++        }
++        IVibrator vib = IVibrator.Stub.asInterface(base);
++        if (vib == null) {
++            return false;
++        }
++        try {
++            vib.setAmplitude(style == 1 ? 10001.0f : 10000.0f);
++            return true;
++        } catch (IllegalArgumentException ignored) {
++            return true;
++        } catch (RemoteException | RuntimeException e) {
++            Slog.w(TAG, "setQcomStyleAmplitude(" + style + ") failed", e);
++            return false;
++        }
++    }
++
++    /** RichTap prebaked effect trigger (TX 9) for RichTap-only extensions. */
++    int richtapPerform(int effectId, byte strength) {
++        final IBinder ext;
++        final String desc;
++        synchronized (mLock) {
++            ext = getExtensionLocked();
++            desc = mActiveDescriptor;
++        }
++        if (ext == null || desc == null) {
++            return -1;
++        }
++        Parcel data = Parcel.obtain(ext);
++        Parcel reply = Parcel.obtain();
++        try {
++            data.writeInterfaceToken(desc);
++            data.writeInt(effectId);
++            data.writeByte(strength);
++            data.writeStrongBinder(null);
++            ext.transact(TX_RT_PERFORM, data, reply, 0);
++            reply.readException();
++            return reply.readInt();
++        } catch (RemoteException | RuntimeException e) {
++            Slog.w(TAG, "richtapPerform(" + effectId + ") failed", e);
++            return -1;
++        } finally {
++            reply.recycle();
++            data.recycle();
++        }
++    }
++
++    /** RichTap stop (TX 4). */
++    boolean richtapStop() {
++        final IBinder ext;
++        final String desc;
++        synchronized (mLock) {
++            ext = getExtensionLocked();
++            desc = mActiveDescriptor;
++        }
++        if (ext == null || desc == null) {
++            return false;
++        }
++        Parcel data = Parcel.obtain(ext);
++        Parcel reply = Parcel.obtain();
++        try {
++            data.writeInterfaceToken(desc);
++            data.writeStrongBinder(null);
++            ext.transact(TX_RT_STOP, data, reply, 0);
++            reply.readException();
++            return true;
++        } catch (RemoteException | RuntimeException e) {
++            Slog.w(TAG, "richtapStop failed", e);
++            return false;
++        } finally {
++            reply.recycle();
++            data.recycle();
++        }
++    }
++
++    /** RichTap dynamic scale (TX 2). */
++    boolean richtapSetDynamicScale(int scale) {
++        final IBinder ext;
++        final String desc;
++        synchronized (mLock) {
++            ext = getExtensionLocked();
++            desc = mActiveDescriptor;
++        }
++        if (ext == null || desc == null) {
++            return false;
++        }
++        Parcel data = Parcel.obtain(ext);
++        Parcel reply = Parcel.obtain();
++        try {
++            data.writeInterfaceToken(desc);
++            data.writeInt(scale);
++            data.writeStrongBinder(null);
++            ext.transact(TX_RT_SET_DYNAMIC_SCALE, data, reply, 0);
++            reply.readException();
++            return true;
++        } catch (RemoteException | RuntimeException e) {
++            Slog.w(TAG, "richtapSetDynamicScale(" + scale + ") failed", e);
++            return false;
++        } finally {
++            reply.recycle();
++            data.recycle();
++        }
++    }
++
++    @Nullable
++    private IBinder getExtensionLocked() {
++        if (mExtBinder != null && mExtBinder.isBinderAlive()) {
++            return mExtBinder;
++        }
++        mExtBinder = null;
++        mBaseBinder = null;
++        mActiveDescriptor = null;
++        mInterfaceVersion = -1;
++        mInterfaceHash = null;
++        mFeaturesLoaded = false;
++
++        IBinder base = ServiceManager.checkService(IVIBRATOR_INSTANCE);
++        if (base == null && ServiceManager.isDeclared(IVIBRATOR_INSTANCE)) {
++            base = ServiceManager.waitForDeclaredService(IVIBRATOR_INSTANCE);
++        }
++        if (base == null) {
++            Slog.w(TAG, IVIBRATOR_INSTANCE + ": service unavailable");
++            return null;
++        }
++        base = Binder.allowBlocking(base);
++
++        final IBinder ext;
++        try {
++            ext = base.getExtension();
++        } catch (RemoteException e) {
++            Slog.w(TAG, IVIBRATOR_INSTANCE + ": getExtension failed", e);
++            return null;
++        }
++        if (ext == null) {
++            Slog.w(TAG, IVIBRATOR_INSTANCE + ": no binder extension attached");
++            return null;
++        }
++        IBinder blockingExt = Binder.allowBlocking(ext);
++
++        String matchedDescriptor = null;
++        int matchedVersion = -1;
++        String matchedHash = null;
++
++        int oplusVersion = remoteInt(blockingExt, OPLUS_DESCRIPTOR, TX_GET_INTERFACE_VERSION);
++        if (oplusVersion >= OPLUS_EXPECTED_VERSION) {
++            String oplusHash = remoteString(blockingExt, OPLUS_DESCRIPTOR, TX_GET_INTERFACE_HASH);
++            if (oplusVersion == OPLUS_EXPECTED_VERSION && !OPLUS_EXPECTED_HASH.equals(oplusHash)) {
++                Slog.w(TAG, OPLUS_DESCRIPTOR + ": hash mismatch (got " + oplusHash
++                        + ", expected " + OPLUS_EXPECTED_HASH + ")");
++                return null;
++            }
++            matchedDescriptor = OPLUS_DESCRIPTOR;
++            matchedVersion = oplusVersion;
++            matchedHash = oplusHash;
++        } else {
++            int rtVersion = remoteInt(blockingExt, RICHTAP_DESCRIPTOR, TX_GET_INTERFACE_VERSION);
++            if (rtVersion >= RICHTAP_EXPECTED_VERSION) {
++                String rtHash = remoteString(blockingExt, RICHTAP_DESCRIPTOR,
++                        TX_GET_INTERFACE_HASH);
++                if (rtVersion == RICHTAP_EXPECTED_VERSION
++                        && !RICHTAP_EXPECTED_HASH.equals(rtHash)) {
++                    Slog.w(TAG, RICHTAP_DESCRIPTOR + ": hash mismatch (got " + rtHash
++                            + ", expected " + RICHTAP_EXPECTED_HASH + ")");
++                    return null;
++                }
++                matchedDescriptor = RICHTAP_DESCRIPTOR;
++                matchedVersion = rtVersion;
++                matchedHash = rtHash;
++            } else {
++                Slog.w(TAG, "Extension does not match IOplusVibrator V" + OPLUS_EXPECTED_VERSION
++                        + " or IRichtapVibrator V" + RICHTAP_EXPECTED_VERSION
++                        + " (oplusV=" + oplusVersion + ", rtV=" + rtVersion + ")");
++                return null;
++            }
++        }
++
++        try {
++            blockingExt.linkToDeath(() -> {
++                synchronized (mLock) {
++                    if (mExtBinder == blockingExt) {
++                        mExtBinder = null;
++                        mBaseBinder = null;
++                        mActiveDescriptor = null;
++                        mFeaturesLoaded = false;
++                    }
++                }
++                Slog.w(TAG, "Vendor vibrator extension died; will reconnect on next call");
++            }, 0);
++        } catch (RemoteException e) {
++            Slog.w(TAG, "Vendor vibrator extension died before linkToDeath", e);
++            return null;
++        }
++
++        mBaseBinder = base;
++        mExtBinder = blockingExt;
++        mActiveDescriptor = matchedDescriptor;
++        mInterfaceVersion = matchedVersion;
++        mInterfaceHash = matchedHash;
++
++        Slog.i(TAG, "Connected to " + matchedDescriptor + " V" + matchedVersion
++                + " (hash=" + matchedHash + ")");
++
++        if (OPLUS_DESCRIPTOR.equals(matchedDescriptor)) {
++            loadSupportFeaturesLocked(blockingExt, matchedDescriptor);
++        } else {
++            mRichTapSupported = true;
++            mFeaturesLoaded = true;
++        }
++        return mExtBinder;
++    }
++
++    private void loadSupportFeaturesLocked(IBinder ext, String desc) {
++        Parcel data = Parcel.obtain(ext);
++        Parcel reply = Parcel.obtain();
++        try {
++            data.writeInterfaceToken(desc);
++            ext.transact(TX_GET_SUPPORT_FEATURES, data, reply, 0);
++            reply.readException();
++            byte[] raw = reply.createByteArray();
++            if (raw != null && raw.length > 0) {
++                parseSupportFeaturesLocked(new String(raw, StandardCharsets.UTF_8));
++            }
++        } catch (RemoteException | RuntimeException e) {
++            Slog.w(TAG, "getSupportFeatures failed", e);
++        } finally {
++            reply.recycle();
++            data.recycle();
++        }
++        mFeaturesLoaded = true;
++    }
++
++    private void parseSupportFeaturesLocked(String text) {
++        mRawSupportFeatures = text.trim();
++        mLinearMotorSupported = false;
++        mQcomLinearMotor = false;
++        mXLinearType = false;
++        mRichTapSupported = false;
++        for (String line : text.split("\\r?\\n")) {
++            String trimmed = line.trim();
++            if (trimmed.isEmpty() || trimmed.startsWith("#")) {
++                continue;
++            }
++            int eq = trimmed.indexOf('=');
++            if (eq <= 0 || eq >= trimmed.length() - 1) {
++                continue;
++            }
++            String key = trimmed.substring(0, eq).trim();
++            boolean val = "1".equals(trimmed.substring(eq + 1).trim())
++                    || "true".equalsIgnoreCase(trimmed.substring(eq + 1).trim());
++            switch (key) {
++                case "vibrator_lmvibrator":
++                    mLinearMotorSupported = val;
++                    break;
++                case "vibrator_qcom_lmvibrator":
++                    mQcomLinearMotor = val;
++                    break;
++                case "vibrator_xlinear_type":
++                    mXLinearType = val;
++                    break;
++                case "vibrator_richctap":
++                case "vibrator_richtap":
++                    mRichTapSupported = val;
++                    break;
++                default:
++                    break;
++            }
++        }
++        Slog.i(TAG, "Support features: lmvibrator=" + mLinearMotorSupported
++                + ", qcom=" + mQcomLinearMotor
++                + ", xlinear=" + mXLinearType
++                + ", richtap=" + mRichTapSupported);
++    }
++
++    private static int remoteInt(IBinder binder, String descriptor, int code) {
++        Parcel data = Parcel.obtain(binder);
++        Parcel reply = Parcel.obtain();
++        try {
++            data.writeInterfaceToken(descriptor);
++            binder.transact(code, data, reply, 0);
++            reply.readException();
++            return reply.readInt();
++        } catch (RemoteException | RuntimeException e) {
++            return -1;
++        } finally {
++            reply.recycle();
++            data.recycle();
++        }
++    }
++
++    @Nullable
++    private static String remoteString(IBinder binder, String descriptor, int code) {
++        Parcel data = Parcel.obtain(binder);
++        Parcel reply = Parcel.obtain();
++        try {
++            data.writeInterfaceToken(descriptor);
++            binder.transact(code, data, reply, 0);
++            reply.readException();
++            return reply.readString();
++        } catch (RemoteException | RuntimeException e) {
++            return null;
++        } finally {
++            reply.recycle();
++            data.recycle();
++        }
++    }
++
++    void dump(IndentingPrintWriter pw) {
++        synchronized (mLock) {
++            pw.println("OplusVibratorHal:");
++            pw.increaseIndent();
++            pw.println("connected=" + (mExtBinder != null && mExtBinder.isBinderAlive()));
++            pw.println("descriptor=" + mActiveDescriptor);
++            pw.println("version=" + mInterfaceVersion);
++            pw.println("hash=" + mInterfaceHash);
++            pw.println("featuresLoaded=" + mFeaturesLoaded);
++            pw.println("linearMotor=" + mLinearMotorSupported
++                    + ", qcomLinearMotor=" + mQcomLinearMotor
++                    + ", xLinearType=" + mXLinearType
++                    + ", richTap=" + mRichTapSupported);
++            pw.decreaseIndent();
++        }
++    }
++}
+diff --git a/services/core/java/com/android/server/vibrator/OplusWaveformTable.java b/services/core/java/com/android/server/vibrator/OplusWaveformTable.java
+new file mode 100644
+index 000000000000..53d27cd787b2
+--- /dev/null
++++ b/services/core/java/com/android/server/vibrator/OplusWaveformTable.java
+@@ -0,0 +1,265 @@
++/*
++ * Copyright (C) 2026 VibeOS
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.server.vibrator;
++
++import android.annotation.Nullable;
++import android.util.IndentingPrintWriter;
++import android.util.Slog;
++import android.util.SparseArray;
++import android.util.Xml;
++
++import org.json.JSONArray;
++import org.json.JSONException;
++import org.json.JSONObject;
++import org.xmlpull.v1.XmlPullParser;
++import org.xmlpull.v1.XmlPullParserException;
++
++import java.io.File;
++import java.io.FileInputStream;
++import java.io.IOException;
++import java.nio.charset.StandardCharsets;
++import java.util.HashMap;
++import java.util.HashSet;
++import java.util.Iterator;
++import java.util.Locale;
++
++/**
++ * Loads stock {@code effect_waveform.xml}, {@code effect_waveform_override.xml}, and
++ * {@code vibrator_customized_etc.json} from {@code /system_ext/etc/vibrator/} (falling back to
++ * {@code /my_product/etc/vibrator/}).
++ */
++final class OplusWaveformTable {
++    private static final String TAG = "OplusWaveformTable";
++
++    private static final String[] SEARCH_DIRS = {
++            "/system_ext/etc/vibrator",
++            "/my_product/etc/vibrator",
++    };
++
++    private static final String FILE_WAVEFORM = "effect_waveform.xml";
++    private static final String FILE_WAVEFORM_OVERRIDE = "effect_waveform_override.xml";
++    private static final String FILE_CUSTOMIZED_JSON = "vibrator_customized_etc.json";
++
++    static final class WaveformEntry {
++        final int effectId;
++        final int waveformId;
++        final long durationMs;
++        final boolean isRtp;
++        final String usage;
++        final String desc;
++
++        WaveformEntry(int effectId, int waveformId, long durationMs, boolean isRtp,
++                String usage, String desc) {
++            this.effectId = effectId;
++            this.waveformId = waveformId;
++            this.durationMs = durationMs;
++            this.isRtp = isRtp;
++            this.usage = usage;
++            this.desc = desc;
++        }
++    }
++
++    private final SparseArray<WaveformEntry> mEffects = new SparseArray<>();
++    private final HashMap<String, Integer> mRingtoneEffects = new HashMap<>();
++    private final HashMap<String, Integer> mRingtoneEffectsLower = new HashMap<>();
++    private final HashMap<String, Integer> mCustomizedImeStrengths = new HashMap<>();
++    private final HashSet<String> mRichtapMixWavePackages = new HashSet<>();
++
++    private String mLoadedDir = "none";
++
++    void load() {
++        File baseXml = findFile(FILE_WAVEFORM);
++        if (baseXml != null) {
++            mLoadedDir = baseXml.getParent();
++            parseWaveformXml(baseXml);
++        } else {
++            Slog.w(TAG, "Missing " + FILE_WAVEFORM + " in vibrator config dirs");
++        }
++
++        File overrideXml = findFile(FILE_WAVEFORM_OVERRIDE);
++        if (overrideXml != null) {
++            parseWaveformXml(overrideXml);
++        }
++
++        File customJson = findFile(FILE_CUSTOMIZED_JSON);
++        if (customJson != null) {
++            parseCustomizedJson(customJson);
++        }
++
++        Slog.i(TAG, "Loaded " + mEffects.size() + " effects, " + mRingtoneEffects.size()
++                + " ringtone mappings, " + mCustomizedImeStrengths.size()
++                + " IME strength overrides from " + mLoadedDir);
++    }
++
++    @Nullable
++    WaveformEntry getEffect(int effectId) {
++        return mEffects.get(effectId);
++    }
++
++    int getEffectCount() {
++        return mEffects.size();
++    }
++
++    /** Returns the effect ID matching a ringtone/notification base name, or -1 if not found. */
++    int getRingtoneEffectId(@Nullable String name) {
++        if (name == null || name.isEmpty()) {
++            return -1;
++        }
++        Integer exact = mRingtoneEffects.get(name);
++        if (exact != null) {
++            return exact;
++        }
++        Integer lower = mRingtoneEffectsLower.get(name.toLowerCase(Locale.ROOT));
++        return lower != null ? lower : -1;
++    }
++
++    /** Returns customized IME strength override for {@code pkg}, or -1 if none. */
++    int getCustomizedImeStrength(@Nullable String pkg) {
++        if (pkg == null) {
++            return -1;
++        }
++        Integer val = mCustomizedImeStrengths.get(pkg);
++        return val != null ? val : -1;
++    }
++
++    boolean isRichtapMixWavePackage(@Nullable String pkg) {
++        return pkg != null && mRichtapMixWavePackages.contains(pkg);
++    }
++
++    @Nullable
++    private static File findFile(String name) {
++        for (String dir : SEARCH_DIRS) {
++            File f = new File(dir, name);
++            if (f.isFile() && f.canRead()) {
++                return f;
++            }
++        }
++        return null;
++    }
++
++    private void parseWaveformXml(File file) {
++        try (FileInputStream fis = new FileInputStream(file)) {
++            XmlPullParser parser = Xml.newPullParser();
++            parser.setInput(fis, StandardCharsets.UTF_8.name());
++            int event = parser.getEventType();
++            while (event != XmlPullParser.END_DOCUMENT) {
++                if (event == XmlPullParser.START_TAG) {
++                    String tag = parser.getName();
++                    if ("effect".equals(tag)) {
++                        parseEffectTag(parser);
++                    } else if ("ringtone_effect".equals(tag)) {
++                        parseRingtoneEffectTag(parser);
++                    }
++                }
++                event = parser.next();
++            }
++        } catch (IOException | XmlPullParserException e) {
++            Slog.w(TAG, "Failed parsing " + file.getAbsolutePath(), e);
++        }
++    }
++
++    private void parseEffectTag(XmlPullParser parser) {
++        String idStr = parser.getAttributeValue(null, "effect_id");
++        String wfStr = parser.getAttributeValue(null, "waveform_id");
++        String durStr = parser.getAttributeValue(null, "duration");
++        String typeStr = parser.getAttributeValue(null, "type");
++        String usage = parser.getAttributeValue(null, "usage");
++        String desc = parser.getAttributeValue(null, "desc");
++        if (idStr == null || wfStr == null || durStr == null) {
++            return;
++        }
++        try {
++            int effectId = Integer.parseInt(idStr.trim());
++            int waveformId = Integer.parseInt(wfStr.trim());
++            long durationMs = Long.parseLong(durStr.trim());
++            boolean isRtp = "RTP".equalsIgnoreCase(typeStr != null ? typeStr.trim() : "");
++            mEffects.put(effectId, new WaveformEntry(effectId, waveformId, durationMs, isRtp,
++                    usage != null ? usage : "", desc != null ? desc : ""));
++        } catch (NumberFormatException e) {
++            Slog.w(TAG, "Skipping malformed <effect> entry: id=" + idStr);
++        }
++    }
++
++    private void parseRingtoneEffectTag(XmlPullParser parser) {
++        String name = parser.getAttributeValue(null, "ringtone_name");
++        String idStr = parser.getAttributeValue(null, "effect_id");
++        if (name == null || name.isEmpty() || idStr == null) {
++            return;
++        }
++        try {
++            int effectId = Integer.parseInt(idStr.trim());
++            mRingtoneEffects.put(name, effectId);
++            mRingtoneEffectsLower.put(name.toLowerCase(Locale.ROOT), effectId);
++        } catch (NumberFormatException e) {
++            Slog.w(TAG, "Skipping malformed <ringtone_effect> entry: name=" + name);
++        }
++    }
++
++    private void parseCustomizedJson(File file) {
++        try (FileInputStream fis = new FileInputStream(file)) {
++            byte[] bytes = fis.readAllBytes();
++            JSONObject root = new JSONObject(new String(bytes, StandardCharsets.UTF_8));
++
++            JSONObject mixRule = root.optJSONObject("richtap_mix_wave_pkg_rule");
++            if (mixRule != null && mixRule.optBoolean("rule_on", false)) {
++                JSONArray list = mixRule.optJSONArray("package_list");
++                if (list != null) {
++                    for (int i = 0; i < list.length(); i++) {
++                        String pkg = list.optString(i, null);
++                        if (pkg != null && !pkg.isEmpty()) {
++                            mRichtapMixWavePackages.add(pkg);
++                        }
++                    }
++                }
++            }
++
++            JSONObject imeRule = root.optJSONObject("customized_ime_vibrate_strength_pkg_rule");
++            if (imeRule != null && imeRule.optBoolean("rule_on", false)) {
++                JSONArray list = imeRule.optJSONArray("package_list");
++                if (list != null) {
++                    for (int i = 0; i < list.length(); i++) {
++                        JSONObject entry = list.optJSONObject(i);
++                        if (entry == null) {
++                            continue;
++                        }
++                        Iterator<String> keys = entry.keys();
++                        while (keys.hasNext()) {
++                            String pkg = keys.next();
++                            int strength = entry.optInt(pkg, -1);
++                            if (strength >= 0) {
++                                mCustomizedImeStrengths.put(pkg, strength);
++                            }
++                        }
++                    }
++                }
++            }
++        } catch (IOException | JSONException e) {
++            Slog.w(TAG, "Failed parsing " + file.getAbsolutePath(), e);
++        }
++    }
++
++    void dump(IndentingPrintWriter pw) {
++        pw.println("OplusWaveformTable:");
++        pw.increaseIndent();
++        pw.println("loadedDir=" + mLoadedDir);
++        pw.println("effects=" + mEffects.size()
++                + ", ringtoneMappings=" + mRingtoneEffects.size()
++                + ", imeOverrides=" + mCustomizedImeStrengths.size()
++                + ", richtapMixPkgs=" + mRichtapMixWavePackages.size());
++        pw.decreaseIndent();
++    }
++}
+diff --git a/services/core/java/com/android/server/vibrator/PerformOplusPrebakedStep.java b/services/core/java/com/android/server/vibrator/PerformOplusPrebakedStep.java
+new file mode 100644
+index 000000000000..678ad537f7a4
+--- /dev/null
++++ b/services/core/java/com/android/server/vibrator/PerformOplusPrebakedStep.java
+@@ -0,0 +1,131 @@
++/*
++ * Copyright (C) 2026 VibeOS
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.server.vibrator;
++
++import android.annotation.NonNull;
++import android.os.Trace;
++import android.os.VibrationEffect;
++import android.os.vibrator.OplusPrebakedSegment;
++import android.os.vibrator.PrebakedSegment;
++import android.os.vibrator.VibrationEffectSegment;
++import android.util.Slog;
++
++import java.util.List;
++
++/**
++ * Executes a single {@link OplusPrebakedSegment} on the vendor {@code IOplusVibrator} extension
++ * (or QCOM {@code InputFFDevice} fallback when {@code vibrator_qcom_lmvibrator=1}).
++ */
++final class PerformOplusPrebakedStep extends AbstractComposedVibratorStep {
++    private static final String TAG = "PerformOplusPrebakedStep";
++
++    private final OplusHapticsController mController;
++    private long mLastPlayedDurationMs;
++
++    PerformOplusPrebakedStep(VibrationStepConductor conductor, long scheduledStartTime,
++            long intendedStartTime, HalVibrator vibrator, VibrationEffect.Composed effect,
++            int index, int repeatIteration, long pendingVibratorOffDeadline,
++            OplusHapticsController controller) {
++        super(conductor, scheduledStartTime, intendedStartTime, vibrator, effect, index,
++                repeatIteration, pendingVibratorOffDeadline);
++        mController = controller;
++    }
++
++    @NonNull
++    @Override
++    public List<Step> cancel() {
++        return List.of(new OplusCompleteVibratorStep(
++                conductor, conductor.clock.uptimeMillis(), /* cancelled= */ true,
++                vibrator, mPendingVibratorOffDeadline, mController, mLastPlayedDurationMs));
++    }
++
++    @Override
++    public void cancelImmediately() {
++        mController.stopLinearMotor(vibrator);
++        mPendingVibratorOffDeadline = 0;
++    }
++
++    @NonNull
++    @Override
++    public List<Step> play() {
++        Trace.traceBegin(Trace.TRACE_TAG_VIBRATOR, "PerformOplusPrebakedStep");
++        try {
++            VibrationEffectSegment segment = effect.getSegments().get(segmentIndex);
++            if (!(segment instanceof OplusPrebakedSegment oplus)) {
++                Slog.w(TAG, "Ignoring non-OplusPrebakedSegment: " + segment);
++                return skipStep();
++            }
++
++            long now = conductor.clock.uptimeMillis();
++            if (oplus.getEffectId() == OplusPrebakedSegment.EFFECT_ID_PAUSE) {
++                if (mPendingVibratorOffDeadline > now) {
++                    mController.stopLinearMotor(vibrator);
++                }
++                mPendingVibratorOffDeadline = 0;
++                long pauseMs = Math.max(0L, oplus.getDuration());
++                return nextSteps(now + pauseMs, /* segmentsPlayed= */ 1);
++            }
++
++            OplusWaveformTable.WaveformEntry entry =
++                    mController.getTable().getEffect(oplus.getEffectId());
++            if (entry == null) {
++                Slog.w(TAG, "Unknown Oplus effectId=" + oplus.getEffectId());
++                return skipStep();
++            }
++
++            int usage = getVibration().callerInfo.attrs.getUsage();
++            String opPkg = getVibration().callerInfo.opPkg;
++            int strength = mController.resolveStrength(oplus, usage, opPkg);
++            if (strength <= 0) {
++                return skipStep();
++            }
++
++            long durationMs = entry.durationMs > 0 ? entry.durationMs : Math.max(1L, oplus.getDuration());
++            OplusVibratorHal hal = mController.getHal();
++            boolean started;
++            if (hal.isQcomLinearMotor()) {
++                hal.setQcomStrengthAmplitude(strength);
++                int stepId = conductor.nextVibratorCallbackStepId(getVibratorId());
++                long res = vibrator.on(getVibration().id, stepId,
++                        new PrebakedSegment(entry.waveformId, false,
++                                VibrationEffect.EFFECT_STRENGTH_STRONG));
++                started = res > 0;
++                if (res > 0) {
++                    durationMs = res;
++                }
++            } else {
++                started = hal.linearMotorVibratorOn(entry.waveformId, strength, entry.isRtp);
++            }
++
++            if (!started) {
++                mVibratorOnResult = -1;
++                mPendingVibratorOffDeadline = 0;
++                return cancelStep();
++            }
++
++            mController.recordPlayedStrength(strength);
++            mLastPlayedDurationMs = durationMs;
++            mVibratorOnResult = durationMs;
++            mPendingVibratorOffDeadline = now + durationMs;
++            getVibration().stats.reportVibratorOn(durationMs);
++
++            return nextSteps(now + durationMs, /* segmentsPlayed= */ 1);
++        } finally {
++            Trace.traceEnd(Trace.TRACE_TAG_VIBRATOR);
++        }
++    }
++}
+diff --git a/services/core/java/com/android/server/vibrator/VibrationStepConductor.java b/services/core/java/com/android/server/vibrator/VibrationStepConductor.java
+index 38b067a2271f..03b4e540f1cc 100644
+--- a/services/core/java/com/android/server/vibrator/VibrationStepConductor.java
++++ b/services/core/java/com/android/server/vibrator/VibrationStepConductor.java
+@@ -24,6 +24,7 @@ import android.os.CombinedVibration;
+ import android.os.SystemClock;
+ import android.os.VibrationEffect;
+ import android.os.vibrator.Flags;
++import android.os.vibrator.OplusPrebakedSegment;
+ import android.os.vibrator.PrebakedSegment;
+ import android.os.vibrator.PresetSegment;
+ import android.os.vibrator.PrimitiveSegment;
+@@ -82,6 +83,8 @@ final class VibrationStepConductor {
+     private final DeviceAdapter mDeviceAdapter;
+     private final VibrationScaler mVibrationScaler;
+     private final VibratorFrameworkStatsLogger mStatsLogger;
++    @Nullable
++    private final OplusHapticsController mOplusHapticsController;
+ 
+     // Not guarded by lock because it's mostly used to read immutable fields by this conductor.
+     // This is only modified here at the prepareToStart method which always runs at the vibration
+@@ -130,12 +133,24 @@ final class VibrationStepConductor {
+             VibrationScaler vibrationScaler, VibratorFrameworkStatsLogger statsLogger,
+             CompletableFuture<Void> requestVibrationParamsFuture,
+             VibrationThread.VibratorManagerHooks vibratorManagerHooks, VibrationClock clock) {
++        this(vib, isInSession, vibrationSettings, deviceAdapter, vibrationScaler, statsLogger,
++                requestVibrationParamsFuture, vibratorManagerHooks, clock,
++                /* oplusHapticsController= */ null);
++    }
++
++    VibrationStepConductor(HalVibration vib, boolean isInSession,
++            VibrationSettings vibrationSettings, DeviceAdapter deviceAdapter,
++            VibrationScaler vibrationScaler, VibratorFrameworkStatsLogger statsLogger,
++            CompletableFuture<Void> requestVibrationParamsFuture,
++            VibrationThread.VibratorManagerHooks vibratorManagerHooks, VibrationClock clock,
++            @Nullable OplusHapticsController oplusHapticsController) {
+         this.mVibration = vib;
+         this.isInSession = isInSession;
+         this.vibrationSettings = vibrationSettings;
+         this.mDeviceAdapter = deviceAdapter;
+         this.mVibrationScaler = vibrationScaler;
+         this.mStatsLogger = statsLogger;
++        this.mOplusHapticsController = oplusHapticsController;
+         this.mRequestVibrationParamsFuture = requestVibrationParamsFuture;
+         this.vibratorManagerHooks = vibratorManagerHooks;
+         this.clock = clock;
+@@ -185,6 +200,14 @@ final class VibrationStepConductor {
+         }
+ 
+         if (segmentIndex < 0) {
++            if (mOplusHapticsController != null && effectSegmentCount > 0
++                    && effect.getSegments().get(effectSegmentCount - 1)
++                            instanceof OplusPrebakedSegment lastSeg) {
++                return new OplusCompleteVibratorStep(this, scheduledStartTime,
++                        /* cancelled= */ false, vibrator, pendingVibratorOffDeadline,
++                        mOplusHapticsController,
++                        mOplusHapticsController.getSegmentDurationMs(lastSeg));
++            }
+             // No more segments to play, last step is to complete the vibration on this vibrator.
+             return new CompleteEffectVibratorStep(this, scheduledStartTime,
+                     /* cancelled= */ false, vibrator, pendingVibratorOffDeadline);
+@@ -212,6 +235,11 @@ final class VibrationStepConductor {
+         }
+ 
+         VibrationEffectSegment segment = effect.getSegments().get(segmentIndex);
++        if (segment instanceof OplusPrebakedSegment && mOplusHapticsController != null) {
++            return new PerformOplusPrebakedStep(this, nextStepTimeline.scheduledStartTime,
++                    nextStepTimeline.intendedStartTime, vibrator, effect, segmentIndex,
++                    repeatIteration, pendingVibratorOffDeadline, mOplusHapticsController);
++        }
+         if (segment instanceof PrebakedSegment) {
+             return new PerformPrebakedVibratorStep(this, nextStepTimeline.scheduledStartTime,
+                     nextStepTimeline.intendedStartTime, vibrator, effect, segmentIndex,
+diff --git a/services/core/java/com/android/server/vibrator/VibratorManagerService.java b/services/core/java/com/android/server/vibrator/VibratorManagerService.java
+index 1f594771dc21..2d59408a03ee 100644
+--- a/services/core/java/com/android/server/vibrator/VibratorManagerService.java
++++ b/services/core/java/com/android/server/vibrator/VibratorManagerService.java
+@@ -210,6 +210,7 @@ public class VibratorManagerService extends IVibratorManagerService.Stub {
+     private final InputDeviceDelegate mInputDeviceDelegate;
+     private final DeviceAdapter mDeviceAdapter;
+     private final VibratorManagerInternal mInternalService;
++    @Nullable private final OplusHapticsController mOplusHapticsController;
+ 
+     @GuardedBy("mLock")
+     @Nullable private SparseArray<VibratorInfo> mVibratorInfos;
+@@ -385,6 +386,13 @@ public class VibratorManagerService extends IVibratorManagerService.Stub {
+         if (injector.isServiceDeclared(VIBRATOR_CONTROL_SERVICE)) {
+             injector.addService(VIBRATOR_CONTROL_SERVICE, mVibratorControlService);
+         }
++        if (OplusHapticsController.isEnabled()) {
++            mOplusHapticsController = new OplusHapticsController(mContext, mHandler);
++            injector.addService(OplusLinearmotorService.SERVICE_NAME,
++                    new OplusLinearmotorService(mContext, this, mOplusHapticsController));
++        } else {
++            mOplusHapticsController = null;
++        }
+ 
+     }
+ 
+@@ -413,6 +421,9 @@ public class VibratorManagerService extends IVibratorManagerService.Stub {
+ 
+             mVibrationSettings.onSystemReady();
+             mInputDeviceDelegate.onSystemReady();
++            if (mOplusHapticsController != null) {
++                mOplusHapticsController.onSystemReady();
++            }
+ 
+             mVibrationSettings.addListener(this::updateServiceState);
+ 
+@@ -606,8 +617,15 @@ public class VibratorManagerService extends IVibratorManagerService.Stub {
+             logAndRecordPerformHapticFeedbackAttempt(uid, deviceId, opPkg, reason, ignoreStatus);
+             return null;
+         }
++        VibrationEffect effect = (mOplusHapticsController != null
++                && mOplusHapticsController.isReady())
++                ? mOplusHapticsController.getVibrationForHapticFeedback(constant)
++                : null;
++        if (effect == null) {
++            effect = hapticVibrationProvider.getVibration(constant, usage);
++        }
+         return performHapticFeedbackWithEffect(uid, deviceId, opPkg, constant, reason, token,
+-                hapticVibrationProvider.getVibration(constant, usage),
++                effect,
+                 hapticVibrationProvider.getVibrationAttributes(constant, usage, flags, privFlags));
+     }
+ 
+@@ -696,6 +714,9 @@ public class VibratorManagerService extends IVibratorManagerService.Stub {
+                 return null;
+             }
+         }
++        if (mOplusHapticsController != null && mOplusHapticsController.isReady()) {
++            effect = mOplusHapticsController.convertCombinedVibration(effect, attrs, opPkg);
++        }
+         // Create Vibration.Stats as close to the received request as possible, for tracking.
+         SingleVibrationSession session = new SingleVibrationSession(token, callerInfo, effect);
+         HalVibration vib = session.getVibration();
+@@ -1134,6 +1155,11 @@ public class VibratorManagerService extends IVibratorManagerService.Stub {
+             mVibratorManager.dump(pw);
+             pw.println();
+ 
++            if (mOplusHapticsController != null) {
++                mOplusHapticsController.dump(pw);
++                pw.println();
++            }
++
+             pw.println("CurrentVibration:");
+             pw.increaseIndent();
+             if (mCurrentSession != null) {
+@@ -1403,7 +1429,8 @@ public class VibratorManagerService extends IVibratorManagerService.Stub {
+ 
+         return new VibrationStepConductor(vib, isInSession, mVibrationSettings,
+                 deviceAdapter, mVibrationScaler, mFrameworkStatsLogger,
+-                requestVibrationParamsFuture, mVibrationThreadCallbacks, mClock);
++                requestVibrationParamsFuture, mVibrationThreadCallbacks, mClock,
++                mOplusHapticsController);
+     }
+ 
+     private Status startVibrationOnInputDevicesLocked(HalVibration vib) {
+@@ -1673,6 +1700,10 @@ public class VibratorManagerService extends IVibratorManagerService.Stub {
+         if (statusFromSettings != null) {
+             return statusFromSettings;
+         }
++        if (mOplusHapticsController != null
++                && mOplusHapticsController.shouldIgnoreVibration(callerInfo)) {
++            return Status.IGNORED_FOR_SETTINGS;
++        }
+ 
+         int mode = checkAppOpModeLocked(callerInfo);
+         if (mode != AppOpsManager.MODE_ALLOWED) {
+-- 
+2.47.3
+

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<vibration_effect_map>
+<effect effect_id="185" waveform_id="206" duration="20150" type="RTP" usage="RINGTONE" desc="effect_ringtone_cloud"/>
+<effect effect_id="207" waveform_id="228" duration="24419" type="RTP" usage="RINGTONE" desc="effect_ringtone_piano"/>
+<effect effect_id="343" waveform_id="96" duration="2619" type="RTP" usage="NOTIFICATION" desc="effect_notification_blink"/>
+<effect effect_id="344" waveform_id="97" duration="1055" type="RTP" usage="NOTIFICATION" desc="effect_notification_whoopdoop"/>
+</vibration_effect_map>

@@ -1,0 +1,179 @@
+# OnePlus 15R (macan) Haptics & Linear Motor Port
+
+Backlog items: **W6.1** (IOplusVibrator + RichTap extension), **W6.2** (haptic feedback provider,
+waveforms, and strength settings), **W7.4** (`linearmotor` system service and API).
+
+RE specification: `~/.cache/vibeos/home/review/haptics-spec-2026-12-14.md`.
+
+## What was ported
+
+1. **Vendor `IOplusVibrator` V2 + `IRichtapVibrator` V2 client (`OplusVibratorHal`)**
+   - Connects via `IBinder.getExtension()` on `android.hardware.vibrator.IVibrator/default` with
+     frozen AIDL contract verification (`IOplusVibrator` V2, hash
+     `b103e6d812aa472b9c5b7deefd7986fa729ce1a8`; fallback `IRichtapVibrator` V2, hash
+     `298dd3bb711fa1f23baaf23ba7ba03997fef4459`) and `linkToDeath` auto-reconnect.
+   - Queries `getSupportFeatures()` (TX 21) to detect Awinic `LedVibratorDevice` vs. Qualcomm
+     `InputFFDevice`, calling `linearMotorVibratorOn` (TX 15), `linearMotorVibratorOff` (TX 14),
+     `setVmax` (TX 19, 100-step rounded as stock), `getStatus` (TX 18),
+     `setVibratorTouchStyle` / `getVibratorTouchStyle` (TX 26/27), and
+     `setPowerOnVibratorSwitch` (TX 28, synced to `haptic_feedback_enabled`).
+   - Also exposes RichTap extension transactions (TX 1..13) for RichTap-backed callers.
+
+2. **Stock waveform table & haptic feedback provider (`OplusWaveformTable`, `OplusHapticsController`)**
+   - Ships stock `effect_waveform.xml`, `effect_waveform_override.xml`, and
+     `vibrator_customized_etc.json` under `/system_ext/etc/vibrator/`.
+   - Maps `HapticFeedbackConstants` (`0..17` + Oplus `302..309, 10001`) to the exact stock linear
+     motor effect IDs via `@Hide android.os.vibrator.OplusPrebakedSegment` (parcel token `1036`),
+     executed by `PerformOplusPrebakedStep` and `OplusCompleteVibratorStep` (preserving stock's
+     `<= 66 ms` short-click completion rule).
+   - Implements stock `VibrationEffectConvertor` rules:
+     - IME detection (`InputMethodManagerInternal` + `default_input_method`, excluding
+       `USAGE_NOTIFICATION`) transfers touch clicks `0/68 -> 157` (wf 110), `1 -> 158` (wf 111),
+       `69 -> 159` (wf 112), using the in-kernel Awinic keyboard RTP arrays.
+     - Short `StepSegment` sequences (`count < 80`, `0 <= ms <= 102`) bucket into `<= 12 ms`
+       (`68` / IME `157`), `<= 52 ms` (`1` / IME `158`), `<= 102 ms` (`69` / IME `159`).
+     - `PrebakedSegment` and `PrimitiveSegment` effects map to stock linear-motor waveforms so
+       AOSP system UI, Gboard, and apps never fall back to constant-buzz `IVibrator.on(ms)`.
+     - `USAGE_RINGTONE` maps `Settings.Secure.ringtone_vibrate_type` (`64` Sync with ringtone
+       matched against `<ringtone_effect>` with fallback to `7` Long, `4` Waltz, `5` Syncopation,
+       `6` Heartbeat, `7` Long, `8` Volley, `67` No vibration).
+     - Generic long `USAGE_NOTIFICATION` waveforms map to `<ringtone_effect>` match for
+       `notification_sound` or stock default `399` (wf `369`, RTP 330 ms).
+   - Respects stock stepless strength Settings keys, ranges, defaults, and usage routing:
+     - `touch_stepless_vibration_intensity` (System, `1200..2400`, step `100`, default `2000`)
+     - `ring_stepless_vibration_intensity` (System, `700..2400`, step `100`, default `2400`)
+     - `notification_stepless_vibration_intensity` (System, `700..2400`, step `100`, default `1800`)
+     - `touch_style_vibration_intensity` (System, `0` Crisp / `1` Gentle, default `0`)
+     - `customized_ime_vibrate_strength_pkg_rule` from `vibrator_customized_etc.json`.
+
+3. **Linear motor system service (`OplusLinearmotorService`)**
+   - Registered in `VibratorManagerService` as `"linearmotor"` (`com.oplus.os.ILinearmotorVibratorService`)
+     when `ro.vibeos.haptics.oplus_linear_motor=true`.
+   - Implements stock transaction codes `1..11` (`getVibratorStatus`, `setVibratorStrength`,
+     `getSettingsTouch/Ringtone/NotificationEffectStrength`, `get/setVibratorTouchStyle`,
+     `updateVibrationAmplitude`, `checkRichtapBlackList`) plus preview extensions (`100..102`)
+     for `VibeOSMacanHaptics` and `dumpsys linearmotor`.
+
+4. **Settings UI (`VibeOSMacanHaptics`)**
+   - Injected into **Settings > Sound & vibration > Vibration intensity**
+     (`com.android.settings.category.ia.sound`), using stock English strings, keys, ranges,
+     defaults, and live preview behavior (touch effect `0`, notification effect `1`, ringtone
+     pattern with live `setVibratorStrength` updates while vibrating).
+
+## Deviations from stock
+
+- **Feature-gated inside AOSP `VibratorManagerService`**: Stock implements this via `oplus-services`
+  extension hooks (`VibratorManagerServiceExtImpl`, `OplusHapticFeedbackVibrationProvider`). We
+  reimplemented the same logic cleanly in AOSP `frameworks/base` gated behind
+  `ro.vibeos.haptics.oplus_linear_motor=true` (off by default on other targets) without shipping
+  `oplus-framework` or OnePlus APKs.
+- **Additional AOSP `PrebakedSegment` and `PrimitiveSegment` conversion**: Stock's
+  `VibrationEffectConvertor` only converts `PrebakedSegment(EFFECT_CLICK)` because stock OnePlus
+  UI emits `OplusPrebakedSegment` directly. On AOSP 17, SystemUI, Settings, and Gboard also emit
+  `EFFECT_TICK`, `EFFECT_HEAVY_CLICK`, `EFFECT_DOUBLE_CLICK`, and `PrimitiveSegment` compositions,
+  which fail or buzz on macan because `Vibrator::getCapabilities()` returns only `0x3`. Converting
+  these to stock RAM/RTP waveforms gives native linear-motor feel across AOSP apps.
+- **Ringtone and notification interception in `VibratorManagerService`**: Stock Telecom and
+  NotificationManager directly construct `OplusPrebakedSegment` vibrations. On AOSP, Telecom and
+  NotificationManager emit generic `StepSegment` waveforms, so `OplusHapticsController` translates
+  `USAGE_RINGTONE` and long `USAGE_NOTIFICATION` waveforms centrally in `VibratorManagerService`.
+- **Touch style toggle ("How touches feel": Crisp / Gentle) exposed in UI**: Stock CPH2771 ships
+  both `/odm/firmware/aw8697_haptic_170.bin` (crisp) and `/odm/firmware/aw8697_haptic_170_soft.bin`
+  (gentle), and stock `VibratorManagerServiceExtImpl` unconditionally calls
+  `setVibratorTouchStyle(touch_style_vibration_intensity)`, even though
+  `oplus.hardware.vibrator_style_switch` is not listed in stock's `<oplus-config>` XML. We expose
+  the Crisp/Gentle selector in Settings (default `0` Crisp, matching stock).
+- **`linearmotor` preview extension codes `100..102`**: Stock `LinearmotorVibrator` client relies
+  on `oplus-framework`'s `WaveformEffect` parcelable. Our Settings app uses clean primitive
+  transactions (`100` vibrateEffect, `101` cancelPreview, `102` getSupportFeatures) on the same
+  `"linearmotor"` service while keeping stock codes `1..11` intact.
+
+## Left out and why
+
+- **DCS / analytics telemetry** (`VibrationStatistic`, `VibratorOnDurationStatistic`,
+  `DcsTrackerEntry`, `SettingsDcsRecordUtils`): excluded per Rule 3.
+- **`OplusAuthCheck`** (OnePlus app-signing shield): excluded; replaced by standard Android
+  `VIBRATE` permission and `SYSTEM_UID` checks.
+- **OIS camera actuator resonance mitigation (`CameraActuatorPowerMode`)**: depends on Oplus
+  camera sensor/broadcast framework not present on VibeOS; deferred.
+- **Factory motor calibration & aging tests** (`startCalibrate`, `getCalibrateResults`,
+  `setMotorOldTest`, TX 16/17/20): belongs to W8.20 (EngineerMode), out of scope here.
+- **Game gun/audio haptic sysfs** (`writeGun*`, `writeHapticAudio`, TX 22..25): excluded.
+- **RichTap third-party app HE2 SDK / `richtap_mix_wave` audio-haptic mixing**: excluded;
+  `checkRichtapBlackList` (TX 11) still reads stock `vibrator_customized_etc.json`.
+
+## On-phone verification checks
+
+Run these checks on a macan device booted with VibeOS:
+
+1. **Verify feature property, service registration, HAL contract, and waveform table**
+   ```
+   adb shell getprop ro.vibeos.haptics.oplus_linear_motor
+   # Expected: true
+
+   adb shell service check linearmotor
+   # Expected: Service linearmotor: found
+
+   adb shell dumpsys linearmotor
+   # Expected:
+   #   ready=true
+   #   touchStrength=2000, ringStrength=2400, notificationStrength=1800
+   #   touchStyle=0 (crisp), ringtoneVibrateType=64, hapticFeedbackEnabled=1
+   #   OplusVibratorHal:
+   #     connected=true
+   #     descriptor=vendor.oplus.hardware.oplusvibrator.IOplusVibrator
+   #     version=2
+   #     hash=b103e6d812aa472b9c5b7deefd7986fa729ce1a8
+   #     linearMotor=true, qcomLinearMotor=false, xLinearType=true, richTap=true
+   #   OplusWaveformTable:
+   #     loadedDir=/system_ext/etc/vibrator
+   #     effects=430+, ringtoneMappings=300+
+   ```
+
+2. **Verify no SELinux denials for `linearmotor` or `vibrator`**
+   ```
+   adb shell dmesg | grep -E "avc:.*(linearmotor|vibrator)"
+   # Expected: empty output
+   ```
+
+3. **Verify touch, keyboard, and long-press feel and HAL invocation**
+   ```
+   adb shell cmd vibrator_manager synced -d "test-click" prebaked 0
+   # Expected: crisp short RAM click (effect 0 -> wf 1, 35ms), not a dull buzz
+
+   adb shell settings put system touch_stepless_vibration_intensity 1200
+   adb shell cmd vibrator_manager synced -d "test-low" prebaked 0
+   adb shell settings put system touch_stepless_vibration_intensity 2400
+   adb shell cmd vibrator_manager synced -d "test-high" prebaked 0
+   # Expected: noticeably stronger tap at 2400 than 1200; dumpsys vibrator_manager shows
+   #           OplusPrebaked segments executed via PerformOplusPrebakedStep.
+   adb shell settings put system touch_stepless_vibration_intensity 2000
+   ```
+
+4. **Verify touch style switching (Crisp vs Gentle)**
+   ```
+   adb shell settings put system touch_style_vibration_intensity 1
+   adb shell cat /proc/vibrator/touch_style
+   # Expected: 1 (and taps feel softer)
+   adb shell settings put system touch_style_vibration_intensity 0
+   adb shell cat /proc/vibrator/touch_style
+   # Expected: 0 (crisp restored)
+   ```
+
+5. **Verify ringtone pattern and strength settings UI**
+   - Open **Settings > Sound & vibration > Vibration intensity**.
+   - Expected controls: **System haptics** switch, **Haptic intensity** slider (`1200..2400`),
+     **How touches feel** (`Crisp`/`Gentle`), **Ringtone** slider (`700..2400`),
+     **Vibration pattern** (`Sync with ringtone`, `Waltz`, `Syncopation`, `Heartbeat`, `Long`,
+     `Volley`, `No vibration`), **Notification** slider (`700..2400`).
+   - Dragging each slider previews the corresponding linear-motor waveform and persists the stock
+     setting key:
+     ```
+     adb shell settings get system touch_stepless_vibration_intensity
+     adb shell settings get system ring_stepless_vibration_intensity
+     adb shell settings get system notification_stepless_vibration_intensity
+     adb shell settings get system touch_style_vibration_intensity
+     adb shell settings get secure ringtone_vibrate_type
+     ```
+   - Test an incoming call with **Waltz** (`4`) vs **No vibration** (`67`) to confirm the RTP
+     pattern plays and loops for `4` and is suppressed for `67`.
