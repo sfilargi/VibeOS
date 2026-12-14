@@ -18,6 +18,13 @@ prebuilt_etc {
 }
 
 prebuilt_etc {
+    name: "qti_telephony_hidl_wrapper.xml",
+    system_ext_specific: true,
+    sub_dir: "permissions",
+    src: "qti_telephony_hidl_wrapper.xml",
+}
+
+prebuilt_etc {
     name: "ims_ext_common.xml",
     product_specific: true,
     sub_dir: "permissions",

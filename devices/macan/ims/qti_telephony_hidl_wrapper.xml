@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0
+     Replaces stock's qti_telephony_hidl_wrapper.xml (system_ext): the same library,
+     which QtiTelephonyService declares, now depending on vibeos-oplus-compat so the
+     app finds com.oplus.evolution.NetworklessManager. See README. -->
+<permissions>
+    <library name="qti-telephony-hidl-wrapper"
+             file="/system_ext/framework/qti-telephony-hidl-wrapper.jar"
+             dependency="vibeos-oplus-compat"/>
+</permissions>

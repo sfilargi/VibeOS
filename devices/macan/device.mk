@@ -49,12 +49,14 @@ PRODUCT_PACKAGES += \
     VibeOSMacanUwbRes \
     VibeOSMacanWifiRes
 
-# The QTI IMS service (VoLTE, VoWiFi): the stock files from ports.txt, staged by
-# `vos blobs ports` (ports.mk lists their modules), and our side in ims/.
+# The QTI IMS service (VoLTE, VoWiFi) and call audio (QtiTelephonyService): the
+# stock files from ports.txt, staged by `vos blobs ports` (ports.mk lists their
+# modules), and our side in ims/.
 $(call inherit-product, vendor/oneplus/macan/ports/ports.mk)
 PRODUCT_PACKAGES += \
     vibeos-oplus-compat \
     qti_telephony_utils.xml \
+    qti_telephony_hidl_wrapper.xml \
     ims_ext_common.xml \
     privapp-permissions-vibeos-ims.xml \
     vibeos-ims-sysconfig.xml

@@ -9,10 +9,13 @@ write ourselves:
   compat/                    vibeos-oplus-compat.jar: the five OnePlus framework
                              classes ims.apk links against (feature checks that
                              answer as stock does, a no-op event reporter, a
-                             base class and an interface)
+                             base class and an interface), and the one
+                             QtiTelephonyService uses (NetworklessManager, the
+                             satellite-call audio hook: a no-op)
   qti_telephony_utils.xml    replaces stock's: same library, plus a dependency
                              on vibeos-oplus-compat so ims.apk gets the shim
                              through a library it already declares
+  qti_telephony_hidl_wrapper.xml   the same for QtiTelephonyService's library
   ims_ext_common.xml         the stock library declaration (product)
   privapp-permissions-vibeos-ims.xml   stock's privileged permissions for the app
   vibeos-ims-sysconfig.xml   stock's user-type entry and hidden-API entry, and
@@ -22,3 +25,10 @@ write ourselves:
 SELinux: ../sepolicy/local/private/{seapp_contexts,vendor_qtelephony.te}.
 Device configuration (config_ims_mmtel_package, VoLTE/VT/WFC availability,
 IWLAN packages): the generated overlays, ../overlay-keys.txt.
+
+Call audio: QtiTelephonyService (ports.txt) is the only client of the vendor
+IQcRilAudio/slot1,2 HAL. QCRIL sends it the call state on every change
+("vsid=...;call_state=...;call_type=...;crs_call=...") and it passes the string to
+AudioManager.setParameters; without it the audio HAL never learns that a call is
+active. Its manifest is gated on ro.boot.vendor.qspa.modem=enabled (set by the
+bootloader on macan). Spec: review/oplus-telephony-port-spec-2026-12-14.md section 1.

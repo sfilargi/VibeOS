@@ -10,6 +10,15 @@ system_ext:/priv-app/ims/lib/arm64/libSurfaceUtil_jni.so  -  link  target=/syste
 system_ext:/framework/qti-telephony-utils.jar  cc8f15d24de360676c36cbc11db5f497e9d483581724d658716ca013cfa7144a  jar
 product:/framework/ims-ext-common.jar  79901459d5827166724ca020c0d0746108ad64a7464ed105f6c2e5be38807af4  jar
 
+# --- Call audio (QtiTelephonyService): the only client of the vendor IQcRilAudio/slot1,2
+# HAL. QCRIL sends it the call state (vsid=...;call_state=...;call_type=...) and it
+# passes it to AudioManager.setParameters, which tells the audio HAL a call is active.
+# Shares android.uid.qtiphone with ims.apk, so the same platform key. Its library
+# xml is ours (ims/qti_telephony_hidl_wrapper.xml): it adds vibeos-oplus-compat, for
+# the one OnePlus class it uses (com.oplus.evolution.NetworklessManager).
+system_ext:/app/QtiTelephonyService/QtiTelephonyService.apk  213341ea2a154ac59e0e90d96acc74a0aaeaf90e8b39c93ebb23b24a3dc998a2  app  certificate=platform
+system_ext:/framework/qti-telephony-hidl-wrapper.jar  061747fa3e28cb9206bb4fcf495891649f2a4e9f6df1ac049ae26c68300e3e58  jar
+
 # --- horae: OnePlus's thermal daemon. It computes the shell (case) temperature
 # from the stock fitting model in /odm/etc/horae and writes /proc/shell-temp,
 # which feeds the shell_* thermal zones the vendor charger HAL (fast-charge
