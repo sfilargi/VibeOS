@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- System UID (system_app): AOSP system_app.te already grants set_prop on
+     exported_system_prop, and macan's property_contexts labels
+     sys.oplus.wlan.sar_idx as exported_system_prop (matching stock).
+     Persistent and directBootAware so Wi-Fi SAR is enforced from early boot. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="org.vibeos.macan.wifisar"
+    android:sharedUserId="android.uid.system">
+
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.NETWORK_SETTINGS" />
+    <uses-permission android:name="android.permission.WIFI_UPDATE_USABILITY_STATS_SCORE" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+    <uses-permission android:name="android.permission.READ_PRIVILEGED_PHONE_STATE" />
+    <uses-permission android:name="android.permission.BLUETOOTH" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.WRITE_SETTINGS" />
+
+    <application
+        android:name=".WifiSarApp"
+        android:label="Wi-Fi SAR"
+        android:persistent="true"
+        android:directBootAware="true"
+        android:allowBackup="false"
+        android:hasCode="true">
+
+        <!-- Diagnostic state dump for on-phone verification:
+             adb shell am broadcast -a org.vibeos.macan.wifisar.DUMP -n org.vibeos.macan.wifisar/.DumpReceiver -->
+        <receiver
+            android:name=".DumpReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP">
+            <intent-filter>
+                <action android:name="org.vibeos.macan.wifisar.DUMP" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

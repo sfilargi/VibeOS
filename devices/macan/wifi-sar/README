@@ -1,0 +1,182 @@
+# OnePlus 15R (CPH2771 / macan) Wi-Fi SAR (W2.13)
+
+Reimplementation of stock OxygenOS Wi-Fi SAR v2 (`com.oplus.server.wifi.sar.v2.*`)
+for VibeOS on macan, driving the immutable stock vendor/odm Wi-Fi SAR stack.
+
+## What was ported
+
+- **App**: `VibeOSMacanWifiSar` (`org.vibeos.macan.wifisar`), a persistent,
+  direct-boot-aware `system_ext` app running with `android.uid.system`
+  (`system_app`).
+- **Stock contract**: writes `sys.oplus.wlan.sar_idx` in the exact Qualcomm v2
+  format `<13-bit-index>:<is2g>:<5g_band>[:<6g_band>]` (or `0:0:0` when Wi-Fi
+  is inactive / SAR is disabled) with stock's 2000 ms debounce and single
+  2000 ms retry on property write failure.
+- **Vendor/ODM consumer (unchanged stock)**:
+  `/odm/etc/init/hw/init.oplus.wifi.rc` triggers `service wifisar`
+  (`/odm/bin/wifisar`) on every change to `sys.oplus.wlan.sar_idx`, looks up
+  the 13-bit index in `/odm/etc/wifi/wifisar.cfg` (963 rows: 321 each for IN,
+  EU, CE; 0 rows for FCC/CN, where the script exits without changing power),
+  and applies `[pwr0, pwr1]` via `/vendor/bin/vendor_cmd_tool` to `wlan0`
+  (WCN7750 `bdwlan.b0e` / `bdwlan.b0i`).
+- **All 12 active SAR v2 event bits** from stock `/my_product/etc/wifisarconfig.xml`
+  (regions table V2.18, `<SarVersion>2.0</SarVersion>`):
+  - `COUNTRY0..2` (bits 0..2): `IN` (`000`), `EU` (45 ISO codes, `010`), `CE`
+    (41 ISO codes, `011`), `FCC` (19 ISO codes, `100`), `CN` (`101`), keeping
+    previous bits and clearing active DC region on unlisted countries.
+  - `ISHEADSAR` (bit 3): earpiece routing (macan has no `Head_Sar_Policy`
+    override, so stock uses earpiece routing rather than proximity).
+  - `ISMODEM4G` (bit 4) and `ISMODEM5G` (bit 5): voice call (`RINGING`/
+    `OFFHOOK`), cellular data activity (`IN`/`OUT`/`INOUT`, suppressed from
+    clearing during a call), and 5G NR state (`CONNECTED`/`NOT_RESTRICTED`),
+    registered only while Wi-Fi SAR is active.
+  - `ISWIFI2G` / `ISWIFI5G` / `ISWIFI6G` (bits 6..8): union of STA, SoftAP
+    (including bridged dual-band SoftAP), and Wi-Fi P2P frequencies using stock's
+    exact 2.4/5/6 GHz band ranges and `WifiBand` ordinals `0..8`.
+  - `ISBTTXING` (bit 9): stock `oplus.bluetooth.sar.TX_STATUS` (`is_transmiting`,
+    default `true`) with safe Bluetooth-ON fallback.
+  - `DCSAR0..1` (bits 10..11): stock DC SAR v2 TX duty-cycle hysteresis
+    (`thresholds = [20, 40, 60]`, `offset = 10`, regions `CE,EU,FCC,INDIA`,
+    gated off during P2P or non-STA states).
+- **Stock side effects & test hooks**:
+  - Kill switch: `Settings.Global "oplus_wifi_disable_sar" == 1` forces index `"0"`.
+  - `Settings.System "wifi_dbs_enable"` set to `1` when `2G && (5G || 6G)`, else `0`.
+  - Broadcasts `"oplus.sar.action.wifi.state.changed"` (`wifi.2g.enable`,
+    `wifi.5g.band`) for forward compatibility with Bluetooth SAR (W2.15).
+  - Test hook: `"oplus.intent.action.WIFI_SAR_TEST_CONFIG"` (`enableSarTest`,
+    `dcSarState`) and shell dump receiver `org.vibeos.macan.wifisar.DUMP`.
+- **SELinux**: no policy changes required. `devices/macan/sepolicy/private/property_contexts`
+  already labels `sys.oplus.wlan.sar_idx` as `exported_system_prop` (matching
+  stock), and AOSP `system_app.te` grants `set_prop(system_app, exported_system_prop)`.
+
+## Deviations from stock
+
+1. **Process host (`system_app` instead of `system_server`)**: Stock runs
+   `OplusWifiSarManagerV2` inside OxygenOS's patched `service-wifi.jar`. VibeOS
+   keeps AOSP's Wi-Fi module unpatched and hosts the controller in
+   `VibeOSMacanWifiSar` (`android.uid.system`). The property value, debounce,
+   settings keys, and broadcasts are identical.
+2. **Country code source (`WifiManager` instead of `WifiNl80211Manager`)**:
+   `wificond` is `system_server`-only. `WifiSarController` registers
+   `WifiManager.registerActiveCountryCodeChangedCallback` when permitted and
+   also queries `WifiManager.getCountryCode()` (requiring only signature
+   `NETWORK_SETTINGS`, independent of Location setting) on every Wi-Fi, SoftAP,
+   P2P, and telephony country-change event, falling back to
+   `TelephonyManager.getNetworkCountryIso()` if Wi-Fi returns empty.
+3. **Head SAR earpiece detection (`AudioManager` + `audio_device_route`)**:
+   Stock reads only `Settings.Global "audio_device_route" == 1`, which was
+   written by stock `OplusAudioService`. Because AOSP does not write that key,
+   VibeOS computes `ISHEADSAR` as the logical OR of `Settings.Global
+   audio_device_route == 1` and AOSP `AudioManager` routing
+   (`(MODE_IN_CALL || MODE_IN_COMMUNICATION) && communicationDevice == TYPE_BUILTIN_EARPIECE`).
+4. **Bluetooth TX state fallback (`BluetoothAdapter.STATE_ON`)**:
+   Stock's `Bluetooth.apk` broadcasts `oplus.bluetooth.sar.TX_STATUS`
+   (`is_transmiting`) from native HCI TX-mode hooks. Because Bluetooth SAR
+   (W2.15) is deferred, `VibeOSMacanWifiSar` honors `oplus.bluetooth.sar.TX_STATUS`
+   when received and otherwise sets `ISBTTXING = 1` whenever Bluetooth is ON
+   (`STATE_ON`) and `0` when OFF. Exhaustive verification of stock
+   `/odm/etc/wifi/bdwlan.b0e.txt` (EU/CE) and `bdwlan.b0i.txt` (IN) proves
+   `BT=1 <= BT=0` across all channels and modulations for all 320 pairs (0
+   violations).
+5. **DC SAR fallback on stats unavailability**:
+   `VibeOSMacanWifiSar` tracks live TX duty cycle via
+   `WifiManager.addOnWifiUsabilityStatsListener`. If registration ever fails,
+   it pins `DCSAR = 00`, which is proven monotonically `<=` states `01/10/11`
+   across all 160 EU/CE/IN states in `bdwlan.b0e.txt` and `bdwlan.b0i.txt` (0
+   violations).
+6. **Compiled macan config**:
+   Stock's `/my_product/etc/wifisarconfig.xml` (regions V2.18, DC thresholds
+   `20,40,60`, offset `10`) is compiled into `WifiSarConfig.macanDefault()` so
+   `/my_product` does not need an extra system-only XML staged. `WifiSarConfig.parseXml`
+   was cross-checked directly against the stock XML for exact equality.
+7. **Telephony listener API**:
+   Uses non-deprecated `TelephonyCallback` (`CallStateListener`,
+   `DataActivityListener`, `ServiceStateListener`) instead of deprecated
+   `TelephonyManager.listen(..., 0xe1)`.
+
+## Left out and why
+
+- **Telemetry / DCS uploads (`OplusWifiSarStats`, `OplusWifiTxStats` event
+  reporting) and ROM Update Service (RUS)**: excluded per VibeOS policy.
+- **SAR v1 legacy classes** (`OplusWifiSarManager`, `OplusWifiSarTxStateMonitor`,
+  `OplusWifiSarSpecialMonitorEvent`, `OplusWifiAutoTxPowerControlManager`,
+  `OplusWifiSmartAntenna`): unused on macan (`<SarVersion>2.0</SarVersion>`).
+- **Secondary dual-STA interface (`mSecondaryStaFreq`)**: AOSP standard Wi-Fi
+  exposes a single primary STA `WifiInfo`.
+- **Disabled SAR v2 events**: `ISUNFOLD`, `ISHOTSPOTENABLED`, `ISSECONDARYANT`,
+  `SARSENSORCH0..2`, `DCSAR2`, and proximity-sensor head mode are not enabled in
+  macan's `wifisarconfig.xml`.
+- **Bluetooth SAR (W2.15)**: uses a separate 17-bit table (`/odm/etc/bt/btsar.cfg`),
+  the QTI `vendor.qti.hardware.bluetooth_sar.IBluetoothSar/default` AIDL HAL
+  (SELinux-restricted to `hal_bluetooth_client`, not `system_app`), and native
+  HCI TX-mode callbacks inside `com.android.bluetooth`. Deferred to a dedicated
+  Bluetooth track; Wi-Fi SAR keeps the stock inter-component broadcast contract
+  intact.
+
+## On-phone checks
+
+Run these over `adb shell` on a macan device running VibeOS (wait > 2 seconds
+after any state change for the stock 2000 ms debounce):
+
+1. **Process running and initialized**:
+   ```sh
+   adb shell pidof org.vibeos.macan.wifisar
+   adb shell logcat -d -s VibeOSWifiSar | tail -n 20
+   ```
+   Expected: non-empty PID; `initialized: prop=...` and `set sys.oplus.wlan.sar_idx=...`
+   with no SELinux or `SecurityException` errors.
+
+2. **Dump live state and compare with property**:
+   ```sh
+   adb shell am broadcast -a org.vibeos.macan.wifisar.DUMP -n org.vibeos.macan.wifisar/.DumpReceiver
+   adb shell getprop sys.oplus.wlan.sar_idx
+   ```
+   Expected: `data="prop=<val> ... actual_prop=<val>"` matching `getprop sys.oplus.wlan.sar_idx`:
+   - Wi-Fi disconnected/off: `0:0:0`
+   - Connected to 5 GHz (e.g. ch 36 / 5180 MHz, Band 1) in US (FCC `100`), BT off,
+     idle modem, no earpiece, low TX duty (`DC=11`): `1110010000100:0:1`
+   - Connected to 2.4 GHz (e.g. ch 6 / 2437 MHz) in DE (EU `010`), BT off,
+     idle modem, no earpiece, low TX duty (`DC=11`): `1110001000010:1:0`
+
+3. **Verify `/odm/bin/wifisar` ran cleanly with no AVC denials**:
+   ```sh
+   adb shell getprop init.svc.wifisar
+   adb shell dmesg | grep -E "wifisar|sar_idx|avc:.*exported_system_prop"
+   ```
+   Expected: `init.svc.wifisar` is `stopped` (oneshot completed); zero `avc: denied`
+   lines for `org.vibeos.macan.wifisar`, `sys.oplus.wlan.sar_idx`, or `wifisar`.
+   In EU/CE/IN regions, `wifisar` invokes `vendor_cmd_tool` with the `[pwr0,pwr1]`
+   from `/odm/etc/wifi/wifisar.cfg`; in FCC regions (US), `wifisar` exits cleanly
+   without applying a BDF row (matching stock).
+
+4. **Test individual SAR bits interactively**:
+   - **Head SAR bit (bit 3)**:
+     ```sh
+     adb shell settings put global audio_device_route 1
+     sleep 3 && adb shell getprop sys.oplus.wlan.sar_idx
+     adb shell settings put global audio_device_route 0
+     ```
+     Expected: char index 9 (`ISHEADSAR`) flips `0 -> 1` and back `1 -> 0`.
+   - **Bluetooth TX bit (bit 9)**:
+     ```sh
+     adb shell am broadcast -a oplus.bluetooth.sar.TX_STATUS --ez is_transmiting true
+     sleep 3 && adb shell getprop sys.oplus.wlan.sar_idx
+     adb shell am broadcast -a oplus.bluetooth.sar.TX_STATUS --ez is_transmiting false
+     sleep 3 && adb shell getprop sys.oplus.wlan.sar_idx
+     ```
+     Expected: char index 3 (`ISBTTXING`) flips `1` then `0`.
+   - **DC SAR test override (bits 10..11)**:
+     ```sh
+     adb shell am broadcast -a oplus.intent.action.WIFI_SAR_TEST_CONFIG --ei enableSarTest 1 --ei dcSarState 0
+     sleep 3 && adb shell getprop sys.oplus.wlan.sar_idx
+     adb shell am broadcast -a oplus.intent.action.WIFI_SAR_TEST_CONFIG --ei enableSarTest 0 --ei dcSarState 0
+     ```
+     Expected: chars 1..2 (`DCSAR1,DCSAR0`) become `00` while test override is active.
+   - **Kill switch (`oplus_wifi_disable_sar`)**:
+     ```sh
+     adb shell settings put global oplus_wifi_disable_sar 1
+     sleep 3 && adb shell getprop sys.oplus.wlan.sar_idx
+     adb shell settings put global oplus_wifi_disable_sar 0
+     ```
+     Expected: property prefix becomes `0` (`0:...`) while disabled and restores
+     the 13-bit index when re-enabled.

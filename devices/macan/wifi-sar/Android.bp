@@ -1,0 +1,28 @@
+// Copyright (C) 2026 The VibeOS Project
+// SPDX-License-Identifier: Apache-2.0
+//
+// Stock OxygenOS Wi-Fi SAR v2 controller for OnePlus 15R (macan).
+// Drives sys.oplus.wlan.sar_idx for the stock /odm/bin/wifisar script. See README.
+
+android_app {
+    name: "VibeOSMacanWifiSar",
+    srcs: [
+        "src/**/*.java",
+        ":VibeOSMacanWifiSarCore",
+    ],
+    platform_apis: true,
+    certificate: "platform",
+    system_ext_specific: true,
+    optimize: {
+        enabled: false,
+    },
+    dex_preopt: {
+        enabled: false,
+    },
+}
+
+// Plain-Java SAR v2 policy logic shared with the host tests (tests/run.sh).
+filegroup {
+    name: "VibeOSMacanWifiSarCore",
+    srcs: ["core/**/*.java"],
+}
