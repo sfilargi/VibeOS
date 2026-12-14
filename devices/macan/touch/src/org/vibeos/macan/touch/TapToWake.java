@@ -182,10 +182,14 @@ final class TapToWake {
                 Settings.Secure.DOUBLE_TAP_TO_WAKE, 0, UserHandle.USER_CURRENT) != 0;
     }
 
-    /** Stock SystemUI's arming: the mask, and node 1 from the switch. */
+    /** Stock SystemUI's arming: the mask, and node 1 from the switch (not at screen-off). */
     private void arm(String why) {
-        boolean on = enabled();
-        if (on) {
+        armMask(why);
+        writeIfDifferent(TouchHal.NODE_DOUBLE_TAP_ENABLE, enabled() ? "1" : "0", why);
+    }
+
+    private void armMask(String why) {
+        if (enabled()) {
             String raw = mHal.read(TouchHal.DEVICE_MAIN, TouchHal.NODE_GESTURE_MASK);
             Integer mask = parseHex(raw);
             if (mask == null || mask != MASK_DOUBLE_TAP) {
@@ -193,14 +197,16 @@ final class TapToWake {
                         why + ", mask was " + (raw == null ? null : raw.trim()));
             }
         }
-        writeIfDifferent(TouchHal.NODE_DOUBLE_TAP_ENABLE, on ? "1" : "0", why);
     }
 
     private void onScreenOff() {
-        mNear = false;
         if (enabled()) {
-            arm("screen off");
+            // Stock writes only the mask at screen-off; node 1 stays as armed.
+            armMask("screen off");
             if (mProx != null && !mProxRegistered) {
+                // Fresh registration: the sensor reports its current state first.
+                mNear = false;
+                mHandler.removeCallbacks(mNearDisable);
                 mProxRegistered = mSensors.registerListener(mProxListener, mProx,
                         SensorManager.SENSOR_DELAY_NORMAL, mHandler);
             }
@@ -247,14 +253,15 @@ final class TapToWake {
         // Stock SystemUI (OplusBlackScreenGestureDoubleTapController.onDoubleClick).
         PowerManager.WakeLock wl = mPower.newWakeLock(PowerManager.FULL_WAKE_LOCK
                 | PowerManager.ACQUIRE_CAUSES_WAKEUP | PowerManager.ON_AFTER_RELEASE,
-                "VibeOSTouch:blackGestureWake");
+                "OplusBlackScreenGestureDoubleTapController:blackGestureWake");   // stock's tag
         wl.acquire(5000);
         wl.release();
         if (!mPower.isInteractive()) {
             // The wake lock did not wake the device (TURN_SCREEN_ON denied?): wake directly.
             Log.w(TAG, "wake lock did not wake the device; waking directly");
             mPower.wakeUp(android.os.SystemClock.uptimeMillis(),
-                    PowerManager.WAKE_REASON_GESTURE, "VibeOSTouch:blackGestureWake");
+                    PowerManager.WAKE_REASON_GESTURE,
+                    "OplusBlackScreenGestureDoubleTapController:blackGestureWake");
         }
     }
 

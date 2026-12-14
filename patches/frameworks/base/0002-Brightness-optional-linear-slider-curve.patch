@@ -10,67 +10,20 @@ a level -> DBV -> nits table), and their stock software uses a slider
 linear in the float; the HLG curve on top crowds most of the slider into
 the dim end.
 
-With ro.vibeos.display.brightness_slider_linear=true, both copies of the
-curve map linearly: SettingsLib's BrightnessUtils (the slider in
-SystemUI and Settings) and the internal one the display service uses
-for its brightness percentage, so the two agree. Off by default;
-nothing else changes.
+With ro.vibeos.display.brightness_slider_linear=true, the slider
+(SettingsLib's BrightnessUtils, used by SystemUI and Settings) and the
+display service's brightness percentage map linearly, so the two agree.
+Brightness ramps keep their HLG curve. Off by default; nothing else
+changes.
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01BnX9wiTHQHs1jcE2Df5hcU
-Change-Id: I032c9e8ef383a10434d9785ca1cbcf5a15f5b0c5
+Change-Id: I1473760018839d0fd66055ccec1e4d3b1b06a431
 ---
- .../internal/display/BrightnessUtils.java     | 15 +++++++++++++++
  .../settingslib/display/BrightnessUtils.java  | 19 +++++++++++++++++++
- 2 files changed, 34 insertions(+)
+ .../server/display/DisplayManagerService.java | 17 ++++++++++++++---
+ 2 files changed, 33 insertions(+), 3 deletions(-)
 
-diff --git a/core/java/com/android/internal/display/BrightnessUtils.java b/core/java/com/android/internal/display/BrightnessUtils.java
-index 676f6d2f4f3b..bbc96c7610ad 100644
---- a/core/java/com/android/internal/display/BrightnessUtils.java
-+++ b/core/java/com/android/internal/display/BrightnessUtils.java
-@@ -16,6 +16,7 @@
- 
- package com.android.internal.display;
- 
-+import android.os.SystemProperties;
- import android.util.MathUtils;
- 
- /**
-@@ -38,6 +39,14 @@ public class BrightnessUtils {
-     // so -2 is used instead
-     public static final float INVALID_BRIGHTNESS_IN_CONFIG = -2f;
- 
-+    /**
-+     * Linear instead of HLG, as SettingsLib's slider curve with the same property
-+     * (ro.vibeos.display.brightness_slider_linear), so the display service's brightness
-+     * percentage matches the slider.
-+     */
-+    private static final boolean LINEAR =
-+            SystemProperties.getBoolean("ro.vibeos.display.brightness_slider_linear", false);
-+
-     // Hybrid Log Gamma constant values
-     private static final float R = 0.5f;
-     private static final float A = 0.17883277f;
-@@ -51,6 +60,9 @@ public class BrightnessUtils {
-      * @return The corresponding value in the linear space [0 .. 1.0].
-      */
-     public static final float convertGammaToLinear(float val) {
-+        if (LINEAR) {
-+            return MathUtils.constrain(val, 0, 1);
-+        }
-         final float ret;
-         if (val <= R) {
-             ret = MathUtils.sq(val / R);
-@@ -74,6 +86,9 @@ public class BrightnessUtils {
-      * @return The corresponding value in gamma space [0 .. 1.0]
-      */
-     public static final float convertLinearToGamma(float val) {
-+        if (LINEAR) {
-+            return MathUtils.constrain(val, 0, 1);
-+        }
-         // For some reason, HLG normalizes to the range [0, 12] rather than [0, 1]
-         final float normalizedVal = val * 12;
-         final float ret;
 diff --git a/packages/SettingsLib/DisplayUtils/src/com/android/settingslib/display/BrightnessUtils.java b/packages/SettingsLib/DisplayUtils/src/com/android/settingslib/display/BrightnessUtils.java
 index 66ed10433459..b84a76cda0a1 100644
 --- a/packages/SettingsLib/DisplayUtils/src/com/android/settingslib/display/BrightnessUtils.java
@@ -129,6 +82,48 @@ index 66ed10433459..b84a76cda0a1 100644
          // For some reason, HLG normalizes to the range [0, 12] rather than [0, 1]
          final float normalizedVal = MathUtils.norm(min, max, val) * 12;
          final float ret;
+diff --git a/services/core/java/com/android/server/display/DisplayManagerService.java b/services/core/java/com/android/server/display/DisplayManagerService.java
+index 1e8606ad2fca..5360238e9a91 100644
+--- a/services/core/java/com/android/server/display/DisplayManagerService.java
++++ b/services/core/java/com/android/server/display/DisplayManagerService.java
+@@ -5214,6 +5214,14 @@ public final class DisplayManagerService extends SystemService {
+         }
+     }
+ 
++    /**
++     * The brightness percentage is linear in the brightness float, as SettingsLib's slider
++     * with the same property (ro.vibeos.display.brightness_slider_linear), so Settings and the
++     * slider agree. Only this conversion: brightness ramps keep their HLG curve.
++     */
++    private static final boolean BRIGHTNESS_PERCENT_LINEAR =
++            SystemProperties.getBoolean("ro.vibeos.display.brightness_slider_linear", false);
++
+     private static float convertBrightnessToRawUnit(DisplayPowerController dpc, float value,
+             @DisplayManager.BrightnessUnit int fromUnit) {
+         if (!DisplayManagerInternal.isValidBrightnessValue(value, fromUnit)) {
+@@ -5223,7 +5231,9 @@ public final class DisplayManagerService extends SystemService {
+         }
+         if (fromUnit == BRIGHTNESS_UNIT_PERCENTAGE) {
+             // Convert from user-perception to power-linear scale
+-            float linearBrightness = BrightnessUtils.convertGammaToLinear(value / 100);
++            float linearBrightness = BRIGHTNESS_PERCENT_LINEAR
++                    ? MathUtils.constrain(value / 100, 0, 1)
++                    : BrightnessUtils.convertGammaToLinear(value / 100);
+ 
+             // Interpolate to the range [currentlyAllowedMin, currentlyAllowedMax]
+             BrightnessInfo info = dpc.getBrightnessInfo();
+@@ -6840,8 +6850,9 @@ public final class DisplayManagerService extends SystemService {
+                             info.brightnessMaximum, brightnessFloat);
+ 
+                     // Convert from power-linear scale to user-perception
+-                    float gammaBrightness = BrightnessUtils.convertLinearToGamma(
+-                            normalizedBrightness);
++                    float gammaBrightness = BRIGHTNESS_PERCENT_LINEAR
++                            ? MathUtils.constrain(normalizedBrightness, 0, 1)
++                            : BrightnessUtils.convertLinearToGamma(normalizedBrightness);
+ 
+                     return gammaBrightness * 100;
+                 } else if (unit == BRIGHTNESS_UNIT_NITS) {
 -- 
 2.47.3
 
