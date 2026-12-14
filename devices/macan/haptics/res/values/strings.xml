@@ -30,5 +30,5 @@
     <string name="oplus_notification_option_title">Notification</string>
     <string name="notification_vibration_intensity_purpose">The intensity level of vibration for notifications. Higher is more intense.</string>
 
-    <string name="haptics_footer">Linear motor vibration intensity and touch feedback style apply across touch, keyboard, call, and notification haptics.</string>
+    <string name="haptics_footer">Linear motor vibration intensity applies across touch, keyboard, call, and notification haptics.</string>
 </resources>

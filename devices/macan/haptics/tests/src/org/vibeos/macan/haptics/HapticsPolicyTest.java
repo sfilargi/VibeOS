@@ -126,6 +126,8 @@ public class HapticsPolicyTest {
         assertEquals(0, HapticsPolicy.normalizeTouchStyle(0));
         assertEquals(1, HapticsPolicy.normalizeTouchStyle(1));
         assertEquals(0, HapticsPolicy.normalizeTouchStyle(42));
+        assertEquals("oplus.hardware.vibrator_style_switch",
+                HapticsPolicy.FEATURE_VIBRATOR_STYLE_SWITCH);
     }
 
     @Test

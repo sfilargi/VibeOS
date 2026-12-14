@@ -5,29 +5,72 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assume.assumeTrue;
 
 import org.junit.Test;
 import org.kxml2.io.KXmlParser;
 
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
 
 public class WaveformConfigTest {
 
     @Test
-    public void shippedStockXmlAndOverridesParseCleanly() throws Exception {
-        String etcDir = System.getProperty("haptics.etc");
-        assertNotNull("haptics.etc system property must be set", etcDir);
+    public void parsesInlineXmlAndOverrides() throws Exception {
+        String baseXml = "<vibrator>"
+                + "<effect effect_id=\"0\" waveform_id=\"1\" duration=\"35\" type=\"RAM\" usage=\"touch\" desc=\"weakest\"/>"
+                + "<effect effect_id=\"185\" waveform_id=\"200\" duration=\"1000\" type=\"RTP\" usage=\"ringtone\" desc=\"cloud\"/>"
+                + "<ringtone_effect ringtone_name=\"Cloud\" effect_id=\"185\"/>"
+                + "</vibrator>";
+        String overrideXml = "<vibrator>"
+                + "<effect effect_id=\"185\" waveform_id=\"206\" duration=\"20150\" type=\"RTP\" usage=\"ringtone\" desc=\"cloud_ov\"/>"
+                + "</vibrator>";
 
         WaveformConfig cfg = new WaveformConfig();
-        try (FileInputStream fis = new FileInputStream(new File(etcDir, "effect_waveform.xml"))) {
+        KXmlParser parser = new KXmlParser();
+        parser.setInput(new StringReader(baseXml));
+        cfg.parse(parser);
+        parser = new KXmlParser();
+        parser.setInput(new StringReader(overrideXml));
+        cfg.parse(parser);
+
+        assertEquals(2, cfg.effectCount());
+        assertEquals(1, cfg.ringtoneMappingCount());
+        WaveformConfig.Entry e0 = cfg.getEffect(0);
+        assertNotNull(e0);
+        assertEquals(1, e0.waveformId);
+        assertEquals(35L, e0.durationMs);
+        assertFalse(e0.isRtp);
+
+        WaveformConfig.Entry ov = cfg.getEffect(185);
+        assertNotNull(ov);
+        assertEquals(206, ov.waveformId);
+        assertEquals(20150L, ov.durationMs);
+        assertTrue(ov.isRtp);
+
+        assertEquals(185, cfg.getRingtoneEffectId("Cloud"));
+        assertEquals(185, cfg.getRingtoneEffectId("cloud"));
+        assertEquals(-1, cfg.getRingtoneEffectId("Unknown"));
+    }
+
+    /** Parses the real stock XMLs staged by `vos blobs ports macan` when available. */
+    @Test
+    public void shippedStockXmlAndOverridesParseCleanly() throws Exception {
+        String etcDir = System.getProperty("haptics.etc", "");
+        File baseFile = new File(etcDir, "effect_waveform.xml");
+        File overrideFile = new File(etcDir, "effect_waveform_override.xml");
+        assumeTrue("staged stock vibrator XML not available in " + etcDir,
+                baseFile.isFile() && overrideFile.isFile());
+
+        WaveformConfig cfg = new WaveformConfig();
+        try (FileInputStream fis = new FileInputStream(baseFile)) {
             KXmlParser parser = new KXmlParser();
             parser.setInput(fis, StandardCharsets.UTF_8.name());
             cfg.parse(parser);
         }
-        try (FileInputStream fis = new FileInputStream(
-                new File(etcDir, "effect_waveform_override.xml"))) {
+        try (FileInputStream fis = new FileInputStream(overrideFile)) {
             KXmlParser parser = new KXmlParser();
             parser.setInput(fis, StandardCharsets.UTF_8.name());
             cfg.parse(parser);

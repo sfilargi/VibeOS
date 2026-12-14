@@ -28,7 +28,9 @@ import java.util.concurrent.Executors;
  * <ul>
  *   <li>{@code haptic_feedback_enabled} (System, 0/1)</li>
  *   <li>{@code touch_stepless_vibration_intensity} (System, 1200..2400, step 100, default 2000)</li>
- *   <li>{@code touch_style_vibration_intensity} (System, 0=Crisp / 1=Gentle, default 0)</li>
+ *   <li>{@code touch_style_vibration_intensity} (System, 0=Crisp / 1=Gentle, default 0) — shown
+ *       only when {@code oplus.hardware.vibrator_style_switch} is declared, matching stock
+ *       {@code HapticsStyleController} (hidden on macan)</li>
  *   <li>{@code ring_stepless_vibration_intensity} (System, 700..2400, step 100, default 2400)</li>
  *   <li>{@code ringtone_vibrate_type} (Secure, 64/4/5/6/7/8/67, default 64)</li>
  *   <li>{@code notification_stepless_vibration_intensity} (System, 700..2400, step 100, default 1800)</li>
@@ -54,6 +56,7 @@ public final class HapticsSettingsActivity extends CollapsingToolbarBaseActivity
         private final Handler mMain = new Handler(Looper.getMainLooper());
         private final LinearmotorClient mClient = new LinearmotorClient();
 
+        private boolean mSupportsTouchStyle;
         private SwitchPreferenceCompat mSystemHaptics;
         private SliderPreference mTouchSlider;
         private ListPreference mTouchStyle;
@@ -122,32 +125,36 @@ public final class HapticsSettingsActivity extends CollapsingToolbarBaseActivity
             });
             touchCat.addPreference(mTouchSlider);
 
-            mTouchStyle = new ListPreference(c);
-            mTouchStyle.setTitle(R.string.touch_style_title);
-            mTouchStyle.setDialogTitle(R.string.touch_style_title);
-            mTouchStyle.setEntries(new CharSequence[] {
-                    getString(R.string.touch_style_crisp),
-                    getString(R.string.touch_style_gentle),
-            });
-            mTouchStyle.setEntryValues(new CharSequence[] {
-                    String.valueOf(HapticsPolicy.TOUCH_STYLE_CRISP),
-                    String.valueOf(HapticsPolicy.TOUCH_STYLE_GENTLE),
-            });
-            mTouchStyle.setSummaryProvider(ListPreference.SimpleSummaryProvider.getInstance());
-            mTouchStyle.setPersistent(false);
-            mTouchStyle.setOnPreferenceChangeListener((p, v) -> {
-                int style = HapticsPolicy.normalizeTouchStyle(Integer.parseInt((String) v));
-                Keys.putSystemInt(c, HapticsPolicy.SETTING_TOUCH_STYLE, style);
-                int strength = HapticsPolicy.clampTouchStrength(Keys.getSystemInt(
-                        c, HapticsPolicy.SETTING_TOUCH_STRENGTH, HapticsPolicy.DEFAULT_TOUCH));
-                IO.execute(() -> {
-                    mClient.setTouchStyle(style);
-                    mClient.vibrateEffect(HapticsPolicy.PREVIEW_EFFECT_TOUCH, strength,
-                            VibrationAttributes.USAGE_TOUCH, false);
+            mSupportsTouchStyle = c.getPackageManager()
+                    .hasSystemFeature(HapticsPolicy.FEATURE_VIBRATOR_STYLE_SWITCH);
+            if (mSupportsTouchStyle) {
+                mTouchStyle = new ListPreference(c);
+                mTouchStyle.setTitle(R.string.touch_style_title);
+                mTouchStyle.setDialogTitle(R.string.touch_style_title);
+                mTouchStyle.setEntries(new CharSequence[] {
+                        getString(R.string.touch_style_crisp),
+                        getString(R.string.touch_style_gentle),
                 });
-                return true;
-            });
-            touchCat.addPreference(mTouchStyle);
+                mTouchStyle.setEntryValues(new CharSequence[] {
+                        String.valueOf(HapticsPolicy.TOUCH_STYLE_CRISP),
+                        String.valueOf(HapticsPolicy.TOUCH_STYLE_GENTLE),
+                });
+                mTouchStyle.setSummaryProvider(ListPreference.SimpleSummaryProvider.getInstance());
+                mTouchStyle.setPersistent(false);
+                mTouchStyle.setOnPreferenceChangeListener((p, v) -> {
+                    int style = HapticsPolicy.normalizeTouchStyle(Integer.parseInt((String) v));
+                    Keys.putSystemInt(c, HapticsPolicy.SETTING_TOUCH_STYLE, style);
+                    int strength = HapticsPolicy.clampTouchStrength(Keys.getSystemInt(
+                            c, HapticsPolicy.SETTING_TOUCH_STRENGTH, HapticsPolicy.DEFAULT_TOUCH));
+                    IO.execute(() -> {
+                        mClient.setTouchStyle(style);
+                        mClient.vibrateEffect(HapticsPolicy.PREVIEW_EFFECT_TOUCH, strength,
+                                VibrationAttributes.USAGE_TOUCH, false);
+                    });
+                    return true;
+                });
+                touchCat.addPreference(mTouchStyle);
+            }
 
             // --- Ringtone & Notification section ---
             PreferenceCategory alertCat = new PreferenceCategory(c);
@@ -249,7 +256,8 @@ public final class HapticsSettingsActivity extends CollapsingToolbarBaseActivity
             alertCat.addPreference(mNotificationSlider);
 
             FooterPreference footer = new FooterPreference(c);
-            footer.setSummary(R.string.touch_style_tips);
+            footer.setSummary(mSupportsTouchStyle
+                    ? R.string.touch_style_tips : R.string.haptics_footer);
             screen.addPreference(footer);
         }
 
@@ -263,9 +271,11 @@ public final class HapticsSettingsActivity extends CollapsingToolbarBaseActivity
             c.getContentResolver().registerContentObserver(
                     Keys.systemUri(HapticsPolicy.SETTING_TOUCH_STRENGTH),
                     false, mObserver, Keys.USER);
-            c.getContentResolver().registerContentObserver(
-                    Keys.systemUri(HapticsPolicy.SETTING_TOUCH_STYLE),
-                    false, mObserver, Keys.USER);
+            if (mSupportsTouchStyle) {
+                c.getContentResolver().registerContentObserver(
+                        Keys.systemUri(HapticsPolicy.SETTING_TOUCH_STYLE),
+                        false, mObserver, Keys.USER);
+            }
             c.getContentResolver().registerContentObserver(
                     Keys.systemUri(HapticsPolicy.SETTING_RING_STRENGTH),
                     false, mObserver, Keys.USER);
@@ -291,8 +301,6 @@ public final class HapticsSettingsActivity extends CollapsingToolbarBaseActivity
                     c, HapticsPolicy.SETTING_HAPTIC_FEEDBACK_ENABLED, 1) != 0;
             int touch = HapticsPolicy.clampTouchStrength(Keys.getSystemInt(
                     c, HapticsPolicy.SETTING_TOUCH_STRENGTH, HapticsPolicy.DEFAULT_TOUCH));
-            int style = HapticsPolicy.normalizeTouchStyle(Keys.getSystemInt(
-                    c, HapticsPolicy.SETTING_TOUCH_STYLE, HapticsPolicy.TOUCH_STYLE_CRISP));
             int ring = HapticsPolicy.clampRingStrength(Keys.getSystemInt(
                     c, HapticsPolicy.SETTING_RING_STRENGTH, HapticsPolicy.DEFAULT_RING));
             int pattern = Keys.getSecureInt(
@@ -306,7 +314,11 @@ public final class HapticsSettingsActivity extends CollapsingToolbarBaseActivity
 
             mSystemHaptics.setChecked(hapticEnabled);
             mTouchSlider.setValue(touch);
-            mTouchStyle.setValue(String.valueOf(style));
+            if (mTouchStyle != null) {
+                int style = HapticsPolicy.normalizeTouchStyle(Keys.getSystemInt(
+                        c, HapticsPolicy.SETTING_TOUCH_STYLE, HapticsPolicy.TOUCH_STYLE_CRISP));
+                mTouchStyle.setValue(String.valueOf(style));
+            }
             updateTouchControlsEnabled(hapticEnabled);
 
             mRingSlider.setValue(ring);
@@ -316,7 +328,9 @@ public final class HapticsSettingsActivity extends CollapsingToolbarBaseActivity
 
         private void updateTouchControlsEnabled(boolean enabled) {
             mTouchSlider.setEnabled(enabled);
-            mTouchStyle.setEnabled(enabled);
+            if (mTouchStyle != null) {
+                mTouchStyle.setEnabled(enabled);
+            }
         }
     }
 }

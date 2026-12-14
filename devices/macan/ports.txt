@@ -43,3 +43,9 @@ system:/lib64/libprotobuf-cpp-lite-6.33.5.so  ad855d11194a1cd8954db4f8c96528e9b4
 system_ext:/lib64/vendor.oplus.hardware.charger-V1-ndk.so  cb0b850bbd0c30da9d618a9d883591b42875c13fd658c46e2f2388e853b4962e  lib
 system_ext:/lib64/vendor.oplus.hardware.displaypanelfeature@1.0.so  0750a775c07bd72c8b9ba31194acd2cb7fab6f8c83018db3bc6a4b5ab7aee1cd  lib
 system:/lib64/android.hardware.health-V1-ndk.so  6b6cd37379f8d266db80bfd686878766839d5a384e7a87cb11cb8cfe9c2613f3  lib  to=system_ext  name=port_android.hardware.health-V1-ndk
+
+# --- Haptics waveform tables and IME/RichTap rules (haptics/README): read by
+# OplusWaveformTable in system_server from /system_ext/etc/vibrator/.
+my_product:/etc/vibrator/effect_waveform.xml  bbcf9c06922a17bc188f53042c435812f7937f2fb4dcdce5010d1053e91cc1bb  etc  to=system_ext
+my_product:/etc/vibrator/effect_waveform_override.xml  9e87eaa8f94d77603d29984815a78fe560611c6b5abc3639743e24e892619f4d  etc  to=system_ext
+my_product:/etc/vibrator/vibrator_customized_etc.json  4b780ba61066771892b6d91e765f8186ada001202d3162e292dbb76cf3f3b152  etc  to=system_ext

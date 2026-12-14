@@ -8,10 +8,9 @@
 PRODUCT_PRODUCT_PROPERTIES += \
     ro.vibeos.haptics.oplus_linear_motor=true
 
-PRODUCT_COPY_FILES += \
-    vendor/vibeos/devices/macan/haptics/etc/effect_waveform.xml:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/vibrator/effect_waveform.xml \
-    vendor/vibeos/devices/macan/haptics/etc/effect_waveform_override.xml:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/vibrator/effect_waveform_override.xml \
-    vendor/vibeos/devices/macan/haptics/etc/vibrator_customized_etc.json:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/vibrator/vibrator_customized_etc.json
+# Stock waveform tables and IME/RichTap rules (effect_waveform.xml,
+# effect_waveform_override.xml, vibrator_customized_etc.json) are staged into
+# /system_ext/etc/vibrator/ via devices/macan/ports.txt (`vos blobs ports macan`).
 
 PRODUCT_PACKAGES += \
     VibeOSMacanHaptics

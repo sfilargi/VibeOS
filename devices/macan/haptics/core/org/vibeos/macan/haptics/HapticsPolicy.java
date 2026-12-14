@@ -35,6 +35,13 @@ public final class HapticsPolicy {
     public static final int TOUCH_STYLE_CRISP = 0;
     public static final int TOUCH_STYLE_GENTLE = 1;
 
+    // Stock feature flag gating the "How touches feel" (Crisp/Gentle) Settings selector
+    // (SysFeatureUtils.isVibratorStyleSwitchSupport -> HapticsStyleController). Not declared on
+    // macan, so the selector stays hidden while the framework still applies the stored setting
+    // (default 0 = Crisp).
+    public static final String FEATURE_VIBRATOR_STYLE_SWITCH =
+            "oplus.hardware.vibrator_style_switch";
+
     // Stock Settings.Secure.ringtone_vibrate_type values.
     public static final int RINGTONE_SYNC = 64;
     public static final int RINGTONE_WALTZ = 4;
