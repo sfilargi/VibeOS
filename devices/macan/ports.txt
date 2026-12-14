@@ -9,3 +9,21 @@ system_ext:/priv-app/ims/lib/arm64/libimsmedia_jni.so  -  link  target=/system_e
 system_ext:/priv-app/ims/lib/arm64/libSurfaceUtil_jni.so  -  link  target=/system_ext/lib64/libSurfaceUtil_jni.so
 system_ext:/framework/qti-telephony-utils.jar  cc8f15d24de360676c36cbc11db5f497e9d483581724d658716ca013cfa7144a  jar
 product:/framework/ims-ext-common.jar  79901459d5827166724ca020c0d0746108ad64a7464ed105f6c2e5be38807af4  jar
+
+# --- horae: OnePlus's thermal daemon. It computes the shell (case) temperature
+# from the stock fitting model in /odm/etc/horae and writes /proc/shell-temp,
+# which feeds the shell_* thermal zones the vendor charger HAL (fast-charge
+# derating), touch HAL and display composer read. Started by its stock rc when
+# persist.sys.horae.enable=1 (device.mk). Policy: sepolicy/local/private/horae.te.
+# Stock /system libraries go to system_ext (to=): the generic system image takes
+# no device files, and system_ext/lib64 is on horae's library path too.
+system_ext:/bin/horae  71680f81c5165ecc27a71d718fd7b078b0190c6af412c456c7bf5ead22522b96  bin
+system_ext:/etc/init/horae.rc  01827624e80a2cf8b6d1250c7c00a32eac19d64cbd7a4b58aa2f510469293580  etc
+system_ext:/etc/horae/horae.conf  84615a2c014097013d5fd045ddc00287a7a8ab241eb83d7e3765268e3c58b701  etc
+system:/lib64/vendor.oplus.hardware.performance-V1-ndk.so  b160042afb132b0fb7038ddee0ce24f915f003d66d740828ad3a2c85dc06f91c  lib  to=system_ext
+system:/lib64/vendor.oplus.hardware.displaypanelfeature-V1-ndk.so  774b7a5626854514fe0bd0ac63de3180e8a624c122c4e15f61cf236489b652c9  lib  to=system_ext
+system:/lib64/libostatslog.so  c0f34fe47410d8e8cd29d4618d854b12f98a654a7f3bb447776ba7a90eb1defa  lib  to=system_ext
+system:/lib64/libprotobuf-cpp-lite-6.33.5.so  ad855d11194a1cd8954db4f8c96528e9b41913b572b94d512b8a284363d81b3f  lib  to=system_ext
+system_ext:/lib64/vendor.oplus.hardware.charger-V1-ndk.so  cb0b850bbd0c30da9d618a9d883591b42875c13fd658c46e2f2388e853b4962e  lib
+system_ext:/lib64/vendor.oplus.hardware.displaypanelfeature@1.0.so  0750a775c07bd72c8b9ba31194acd2cb7fab6f8c83018db3bc6a4b5ab7aee1cd  lib
+system:/lib64/android.hardware.health-V1-ndk.so  6b6cd37379f8d266db80bfd686878766839d5a384e7a87cb11cb8cfe9c2613f3  lib  to=system_ext  name=port_android.hardware.health-V1-ndk

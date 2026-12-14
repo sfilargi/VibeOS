@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
-"""ports: stock system-side files VibeOS carries over (the QTI IMS stack).
+"""ports: stock system-side files VibeOS carries over.
 
-The stock vendor side has the IMS HALs, but the service that uses them (the
-platform-signed org.codeaurora.ims app and its libraries) lives on stock's
-system_ext and product partitions, which VibeOS replaces. Without it there is
-no ImsService: no VoLTE, and on LTE/NR-only networks no voice at all.
+The stock vendor side serves HALs whose stock clients live on stock's system,
+system_ext and product partitions, which VibeOS replaces: the QTI IMS stack
+(the platform-signed org.codeaurora.ims app and its libraries; without it no
+ImsService, no VoLTE) and OnePlus's thermal daemon horae (it computes the
+shell temperature the vendor charger, touch and display HALs read).
 
 devices/<dev>/ports.txt lists each file: `<image>:<path> <sha256> <kind>
 [key=value ...]`. This step reads them out of the verified stock images,
@@ -16,7 +17,15 @@ the staged images) and writes the Android.bp there. Kinds:
        our platform key); dex and every other entry stay byte-identical
   lib  cc_prebuilt_library_shared (64-bit), opaque like the vendor prebuilts
   jar  dex_import (the stock dex, not recompiled)
+  bin  cc_prebuilt_binary (64-bit), opaque
+  etc  prebuilt_etc at <path> (under the partition's etc/)
   link install_symlink at <path> pointing to target=
+
+Images: system (paths under /system inside the stock system-as-root image),
+system_ext, product. Options: to=<partition> installs the file there instead
+of in its stock partition (the generic system image takes no device files, so
+stock /system libraries go to system_ext, which is on the same library path);
+name=<module> names the module (a lib keeps its stock file name as its stem).
 
 Step:
   ports   needs the stock images (vos stock unpack)
@@ -31,7 +40,18 @@ import tempfile
 from .config import SRC, Device, tool
 from .generate import OPAQUE_CC, _bp_module
 
-FLAG = {"system_ext": "system_ext_specific", "product": "product_specific"}
+FLAG = {"system": None, "system_ext": "system_ext_specific", "product": "product_specific"}
+KINDS = ("app", "lib", "bin", "etc", "jar", "link")
+
+
+def installed(e: dict) -> str:
+    """The partition the entry is installed in."""
+    return e.get("to", e["image"])
+
+
+def image_path(e: dict) -> str:
+    """The entry's path inside the stock image (system.img is system-as-root)."""
+    return ("/system" if e["image"] == "system" else "") + e["path"]
 
 
 def parse(text: str) -> list[dict]:
@@ -42,12 +62,14 @@ def parse(text: str) -> list[dict]:
             continue
         src, sha, kind, *opts = line.split()
         image, _, path = src.partition(":")
-        if image not in FLAG or not path.startswith("/") or kind not in ("app", "lib", "jar", "link"):
+        if image not in FLAG or not path.startswith("/") or kind not in KINDS:
             raise SystemExit(f"vblobs: ports.txt:{n}: cannot read {line!r}")
         e = {"image": image, "path": path, "sha256": sha, "kind": kind}
         for o in opts:
             k, _, v = o.partition("=")
             e[k] = v
+        if e.get("to", image) not in FLAG:
+            raise SystemExit(f"vblobs: ports.txt:{n}: unknown partition {e['to']!r}")
         out.append(e)
     return out
 
@@ -56,7 +78,8 @@ def module(e: dict) -> tuple[str, str]:
     """(module name, Android.bp text) for one entry."""
     rel = f"{e['image']}{e['path']}"
     base = os.path.basename(e["path"])
-    flag = {FLAG[e["image"]]: True}
+    part = installed(e)
+    flag = {FLAG[part]: True} if FLAG[part] else {}
     if e["kind"] == "app":
         name = e.get("name") or os.path.splitext(base)[0]
         props = {"name": name, **flag, "apk": rel, "certificate": e.get("certificate", "platform"),
@@ -65,10 +88,29 @@ def module(e: dict) -> tuple[str, str]:
             props["privileged"] = True
         return name, _bp_module("android_app_import", props)
     if e["kind"] == "lib":
-        name = os.path.splitext(base)[0]
-        return name, _bp_module("cc_prebuilt_library_shared", {
+        stem = os.path.splitext(base)[0]
+        name = e.get("name") or stem
+        props = {"name": name, **flag, **OPAQUE_CC, "target": {"android_arm64": {"srcs": [rel]}},
+                 "compile_multilib": "64"}
+        if name != stem:
+            props["stem"] = stem
+        return name, _bp_module("cc_prebuilt_library_shared", props)
+    if e["kind"] == "bin":
+        if os.path.dirname(e["path"]) != "/bin":
+            raise SystemExit(f"vblobs: ports.txt: {rel}: binaries must be in /bin")
+        name = e.get("name") or base
+        return name, _bp_module("cc_prebuilt_binary", {
             "name": name, **flag, **OPAQUE_CC, "target": {"android_arm64": {"srcs": [rel]}},
             "compile_multilib": "64"})
+    if e["kind"] == "etc":
+        sub = os.path.dirname(e["path"])
+        if not (sub == "/etc" or sub.startswith("/etc/")):
+            raise SystemExit(f"vblobs: ports.txt: {rel}: etc files must be under /etc")
+        name = "port_" + e["path"].strip("/").replace("/", "_")
+        props = {"name": name, **flag, "src": rel, "filename": base}
+        if sub != "/etc":
+            props["sub_dir"] = sub[len("/etc/"):]
+        return name, _bp_module("prebuilt_etc", props)
     if e["kind"] == "jar":
         name = e.get("name") or os.path.splitext(base)[0]
         return name, _bp_module("dex_import", {"name": name, **flag, "jars": [rel]})
@@ -93,7 +135,7 @@ def ports(dev: Device) -> bool:
             if e["kind"] == "link":
                 continue
             got = os.path.join(tmp, "f")
-            subprocess.run([tool("fsck.erofs"), f"--extract={got}", f"--path={e['path']}", "--no-preserve",
+            subprocess.run([tool("fsck.erofs"), f"--extract={got}", f"--path={image_path(e)}", "--no-preserve",
                             os.path.join(imgs, f"{e['image']}.img")],
                            check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             with open(got, "rb") as f:
@@ -115,7 +157,7 @@ def ports(dev: Device) -> bool:
     return True
 
 
-TF_DIR = {"system_ext": "SYSTEM_EXT", "product": "PRODUCT"}
+TF_DIR = {"system": "SYSTEM", "system_ext": "SYSTEM_EXT", "product": "PRODUCT"}
 
 
 def _entries(data: bytes, skip_signature: bool) -> dict:
@@ -134,10 +176,10 @@ def _entries(data: bytes, skip_signature: bool) -> dict:
 def compare(kind: str, stock: bytes, built: bytes) -> list[str]:
     """Differences between a stock file and the one in a build, as text lines.
 
-    Shared objects must be byte-identical. Jars: the same dex entries (the
+    Shared objects, binaries and etc files must be byte-identical. Jars: the same dex entries (the
     build may rewrite the zip around them). APKs: the same entries, contents
     and compression, apart from the signature (META-INF and the signing block)."""
-    if kind == "lib":
+    if kind in ("lib", "bin", "etc"):
         return [] if stock == built else ["content differs"]
     if kind == "jar":
         s = {n: v[1] for n, v in _entries(stock, False).items() if n.endswith(".dex")}
@@ -186,13 +228,13 @@ def ports_check(dev: Device, tf: str, mode: str = "") -> bool:
     if mode:
         def there(name):
             return name in z.namelist() if z else os.path.exists(os.path.join(tf, name))
-        present = [e for e in entries if there(TF_DIR[e["image"]] + e["path"])]
+        present = [e for e in entries if there(TF_DIR[installed(e)] + e["path"])]
         if not present:
             print(f"ports-check: none of the {len(entries)} ported files is in this build (made before them)")
             return True
     bad = 0
     for e in entries:
-        name = TF_DIR[e["image"]] + e["path"]
+        name = TF_DIR[installed(e)] + e["path"]
         with open(os.path.join(staged, e["image"] + e["path"]), "rb") as f:
             stock = f.read()
         if hashlib.sha256(stock).hexdigest() != e["sha256"]:

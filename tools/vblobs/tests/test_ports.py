@@ -4,7 +4,7 @@ import unittest
 import zipfile
 
 from vblobs.overlays import parse_dump, value_xml
-from vblobs.ports import compare, module, parse
+from vblobs.ports import compare, image_path, installed, module, parse
 
 
 def _zip(entries: dict, stored=()) -> bytes:
@@ -32,6 +32,34 @@ class Ports(unittest.TestCase):
         self.assertIn('certificate: "platform"', bp)
         self.assertIn("privileged: true", bp)
         self.assertNotIn("presigned", bp)
+
+    def test_module_bin_etc(self):
+        name, bp = module({"image": "system_ext", "path": "/bin/horae", "kind": "bin"})
+        self.assertEqual(name, "horae")
+        self.assertIn("cc_prebuilt_binary", bp)
+        self.assertIn("strip: { none: true }", bp)
+        name, bp = module({"image": "system_ext", "path": "/etc/init/horae.rc", "kind": "etc"})
+        self.assertEqual(name, "port_etc_init_horae.rc")
+        self.assertIn('sub_dir: "init"', bp)
+        self.assertIn('filename: "horae.rc"', bp)
+        with self.assertRaises(SystemExit):
+            module({"image": "system_ext", "path": "/xbin/horae", "kind": "bin"})
+        with self.assertRaises(SystemExit):
+            module({"image": "system_ext", "path": "/usr/x.conf", "kind": "etc"})
+
+    def test_system_lib_to_system_ext(self):
+        e = parse("system:/lib64/android.hardware.health-V1-ndk.so ab lib to=system_ext "
+                  "name=port_android.hardware.health-V1-ndk\n")[0]
+        self.assertEqual(image_path(e), "/system/lib64/android.hardware.health-V1-ndk.so")
+        self.assertEqual(installed(e), "system_ext")
+        name, bp = module(e)
+        self.assertEqual(name, "port_android.hardware.health-V1-ndk")
+        self.assertIn('stem: "android.hardware.health-V1-ndk"', bp)
+        self.assertIn("system_ext_specific: true", bp)
+        name, bp = module(parse("system:/lib64/libx.so ab lib\n")[0])
+        self.assertNotIn("_specific", bp)
+        with self.assertRaises(SystemExit):
+            parse("system:/lib64/libx.so ab lib to=vendor\n")
 
     def test_apk_signature_ignored_content_not(self):
         stock = _zip({"classes.dex": b"dex", "AndroidManifest.xml": b"m", "META-INF/CERT.RSA": b"a"},

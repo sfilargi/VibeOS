@@ -76,3 +76,8 @@ PRODUCT_PRODUCT_PROPERTIES += persist.vendor.usb.config=adb
 # RF exposure (SAR) client for the stock subsystem HALs; for now it only measures,
 # so debug builds only. See rfexposure/README.
 PRODUCT_PACKAGES_DEBUG += VibeOSRfExposure
+
+# horae, OnePlus's thermal daemon (ported in ports.txt): the shell temperature
+# the vendor charger, touch and display HALs read. Stock's system_ext
+# build.prop enables it.
+PRODUCT_SYSTEM_EXT_PROPERTIES += persist.sys.horae.enable=1

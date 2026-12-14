@@ -1,0 +1,56 @@
+# horae: OnePlus's thermal daemon, the stock binary (devices/macan/ports.txt).
+# From stock system_ext's vendor/oplus/system/sepolicy/ossi_generic/private/horae.te
+# (and ossi_qcom), keeping the rules whose other side exists on VibeOS. The stock
+# vendor policy grants horae's vendor side itself, against horae_202504 (mapped to
+# this type by our generated compat mapping): battery/USB/powercap/GPU sysfs, the
+# charger, health and display-panel HALs, statsd. Every domain may read thermal
+# zones and kgsl sysfs there too.
+#
+# Left out, because their other side is OnePlus's framework or apps, absent here:
+# binder with oiface, midasd, oplus_game_service, system_app, platform_app,
+# priv_app, radio, oplus_phonemanager_app, oplus_backuprestore_app; find on
+# oiface/osense/obrain/oplus_resource_manager/oplus_fan_scene_control services;
+# system_server unix_stream_socket connectto; /data/oplus_lib (oplus_lib_file);
+# unlabeled dirs.
+
+# `type horae;` comes from the generated oem_types.te (it is the compat target).
+typeattribute horae domain;
+typeattribute horae coredomain;
+typeattribute horae mlstrustedsubject;
+type horae_exec, system_file_type, exec_type, file_type;
+init_daemon_domain(horae)
+
+type horae_service, service_manager_type;
+add_service(horae, horae_service)
+allow system_server horae_service:service_manager find;
+
+binder_use(horae)
+hwbinder_use(horae)
+get_prop(horae, hwservicemanager_prop)
+binder_call(horae, system_server)
+binder_call(system_server, horae)
+binder_call(horae, surfaceflinger)
+allow horae surfaceflinger_service:service_manager find;
+allow horae { package_native_service sensorservice_service thermal_service }:service_manager find;
+
+hal_client_domain(horae, hal_health)
+allow horae hal_health_hwservice:hwservice_manager find;
+allow horae hal_health:memfd_file { read write getattr map };
+allow hal_health horae:memfd_file { read write getattr map };
+
+# OnePlus's performance HAL (vendor.oplus.hardware.performance); the vendor
+# policy declares the attribute and grants it find and binder with the server.
+attribute hal_oplus_performance_client;
+typeattribute horae hal_oplus_performance_client;
+
+# Its own output: the shell temperature (genfs_contexts).
+allow horae horae_proc:file rw_file_perms;
+
+allow horae system_file:file r_file_perms;
+allow horae self:global_capability_class_set sys_nice;
+allow horae self:netlink_kobject_uevent_socket { create bind read };
+allow horae self:netlink_generic_socket create_socket_perms_no_ioctl;
+allow horae proc_net:file r_file_perms;
+unix_socket_send(horae, statsdw, statsd)
+# sys.horae.qpt.enable and friends (sys.* is system_prop).
+set_prop(horae, system_prop)

@@ -1,0 +1,2 @@
+# Stock system_ext: the shell temperature horae computes (OnePlus kernel).
+genfscon proc /shell-temp u:object_r:horae_proc:s0
