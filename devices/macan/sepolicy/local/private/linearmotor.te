@@ -1,0 +1,5 @@
+# Linear motor haptics service registered by VibratorManagerService
+# (OplusLinearmotorService) when ro.vibeos.haptics.oplus_linear_motor=true.
+# Matches stock system_ext_sepolicy: system_server adds/finds it, and apps
+# (including VibeOSMacanHaptics as system_app) can find it via app_api_service.
+type linearmotor_service, app_api_service, system_server_service, service_manager_type;

@@ -1,3 +1,5 @@
 horae                                        u:object_r:horae_service:s0
 # The QTI Data Port Mapper app's service (vendor_dataservice_app.te), as stock.
 dpmservice                                   u:object_r:vendor_dpmservice:s0
+# Linear motor haptics service (OplusLinearmotorService), as stock.
+linearmotor                                  u:object_r:linearmotor_service:s0
