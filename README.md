@@ -23,6 +23,7 @@ manifest. This one repository plays two roles:
 | `products/` | Lunch targets (`AndroidProducts.mk` + one makefile per product) |
 | `patches/<aosp project path>/` | Changes to AOSP projects, applied with `vos patch` |
 | `snapshots/` | `repo manifest -r` output per release build, so builds are reproducible |
+| `docs/` | Notes and handovers, e.g. `browser-handover.md` (Browser, the Chromium-based web browser built on dev1) |
 
 ## Rules
 
