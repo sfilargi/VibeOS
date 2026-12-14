@@ -138,3 +138,6 @@ PRODUCT_PACKAGES += VibeOSOplusCameraPermissions
 PRODUCT_SYSTEM_EXT_PROPERTIES += ro.oplus.system.camera.name=com.oplus.camera
 PRODUCT_PRODUCT_PROPERTIES += \
     ro.camera.privileged.3rdpartyApp=com.mediatek.expert.mtkcamhelper;com.aiunit.aon;
+
+# Lights behaviour on macan (lights/README): match stock by disabling BatteryService.Led.
+$(call inherit-product, vendor/vibeos/devices/macan/lights/lights.mk)
