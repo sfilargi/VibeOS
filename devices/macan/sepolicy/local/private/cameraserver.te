@@ -1,0 +1,7 @@
+# cameraserver's OnePlus extension (camera/README) publishes the open camera's
+# package and activity in oplus.camera.packname and oplus.camera.activityname.
+# Both are exported_system_prop (stock system_ext property_contexts, carried in
+# ../../private/property_contexts). Stock system_ext policy grants exactly this
+# (system_ext_sepolicy.cil: allow cameraserver exported_system_prop:property_service
+# set), so the grant covers every exported_system_prop, as on stock.
+set_prop(cameraserver, exported_system_prop)

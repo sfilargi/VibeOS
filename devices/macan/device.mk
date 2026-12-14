@@ -119,3 +119,12 @@ PRODUCT_PACKAGES += VibeOSMacanTouch
 # `vos apks fetch`): the F-Droid client and Fennec (F-Droid's Firefox build, arm64),
 # installed as user apps at first boot by VibeOSPreinstall.
 PRODUCT_PACKAGES += VibeOSPreinstall preinstall_FDroid preinstall_Fennec
+
+# OnePlus's camera-service contract (camera/README): stock's two permissions, which
+# cameraserver checks for its private media.camera codes (frameworks/av patch), and
+# stock's names of the system camera app and of the privileged third-party camera
+# apps (stock system_ext and my_stock build.prop).
+PRODUCT_PACKAGES += VibeOSOplusCameraPermissions
+PRODUCT_SYSTEM_EXT_PROPERTIES += ro.oplus.system.camera.name=com.oplus.camera
+PRODUCT_PRODUCT_PROPERTIES += \
+    ro.camera.privileged.3rdpartyApp=com.mediatek.expert.mtkcamhelper;com.aiunit.aon;

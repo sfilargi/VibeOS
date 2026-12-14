@@ -1,0 +1,15 @@
+// Copyright (C) 2026 The VibeOS Project
+// SPDX-License-Identifier: Apache-2.0
+//
+// OnePlus's camera-service contract on VibeOS (the cameraserver side is the
+// frameworks/av patch). See README.
+
+// Defines com.oplus.permission.safe.CAMERA and .SATELLITE_COMMUNICATION, which
+// cameraserver checks. Platform-signed, like stock's definer.
+android_app {
+    name: "VibeOSOplusCameraPermissions",
+    manifest: "permissions/AndroidManifest.xml",
+    sdk_version: "current",
+    certificate: "platform",
+    system_ext_specific: true,
+}
