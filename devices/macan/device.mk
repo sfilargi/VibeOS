@@ -61,6 +61,12 @@ PRODUCT_PACKAGES += \
     privapp-permissions-vibeos-ims.xml \
     vibeos-ims-sysconfig.xml
 
+# The carrier config (VoLTE, VoWiFi, VoNR, ... per SIM) as stock OxygenOS loads it
+# (carrierconfig/README): our com.android.carrierconfig, which replaces AOSP's,
+# with stock's carrier-config data from carrierconfig.txt as its assets; the
+# module is generated with the data by `vos blobs carrierconfig`.
+PRODUCT_PACKAGES += VibeOSCarrierConfig
+
 # The QTI Data Port Mapper app (dpm/README): the stock files from ports.txt, our
 # library and permission declarations.
 PRODUCT_PACKAGES += \

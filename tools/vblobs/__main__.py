@@ -19,13 +19,14 @@ rfconfig <device> (the stock SAR HAL contract for devices/<dev>/rfexposure, see 
 touchconfig <device> (the stock touch HAL contract for devices/<dev>/touch, see touchconfig.py);
 displayconfig <device> (the AOSP display config from the stock brightness tables, see displayconfig.py);
 overlays <device> (stock device configuration as source overlays, see overlays.py);
-policy-check <device> (compile our policy with the stock vendor policy as init will, see policycheck.py).
+policy-check <device> (compile our policy with the stock vendor policy as init will, see policycheck.py);
+carrierconfig <device> [list] (the stock carrier-config data for devices/<dev>/carrierconfig, see carrierconfig.py).
 """
 
 import argparse
 import sys
 
-from . import displayconfig, dump, generate, images, inventory, oemprops, overlays, policycheck, ports, propose, release, rfconfig, sepolicy, stock, touchconfig, vendorapps, verify
+from . import carrierconfig, displayconfig, dump, generate, images, inventory, oemprops, overlays, policycheck, ports, propose, release, rfconfig, sepolicy, stock, touchconfig, vendorapps, verify
 from .config import load_device
 
 STEPS = {
@@ -52,6 +53,7 @@ STEPS = {
     "rfconfig": rfconfig.rfconfig,
     "touchconfig": touchconfig.touchconfig,
     "displayconfig": displayconfig.displayconfig,
+    "carrierconfig": carrierconfig.carrierconfig,
 }
 ALL = ["expand", "inventory", "propose", "generate", "verify"]
 
@@ -61,7 +63,7 @@ def main(argv=None) -> int:
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("step", choices=list(STEPS) + ["all"])
     ap.add_argument("device")
-    ap.add_argument("args", nargs="*", help="step arguments (assemble, check-release, ports-check)")
+    ap.add_argument("args", nargs="*", help="step arguments (assemble, check-release, ports-check, carrierconfig)")
     args = ap.parse_args(argv)
     dev = load_device(args.device)
     for step in ALL if args.step == "all" else [args.step]:
