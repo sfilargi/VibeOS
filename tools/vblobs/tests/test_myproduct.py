@@ -64,8 +64,11 @@ class MyProduct(unittest.TestCase):
             self.assertIn("dynamic_partition_list=my_product odm system\n", got)
             self.assertIn("super_g_partition_list=system odm my_product\n", got)
             self.assertIn("use_dynamic_partitions=true\n", got)
+        before = open(os.path.join(tf, "META", "ab_partitions.txt")).read()
         with self.assertRaises(SystemExit):
             add_partitions_to_meta(tf, ["x"], "other")
+        # A failure leaves META as it was.
+        self.assertEqual(open(os.path.join(tf, "META", "ab_partitions.txt")).read(), before)
 
 
 if __name__ == "__main__":

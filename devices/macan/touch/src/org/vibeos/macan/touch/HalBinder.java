@@ -30,7 +30,18 @@ final class HalBinder {
         mHash = hash;
     }
 
+    /** The HAL's binder, or null if it is missing, of another version, or cannot be reached. */
     synchronized IBinder get() {
+        try {
+            return lookup();
+        } catch (RuntimeException e) {
+            // SecurityException from service manager (SELinux) and the like.
+            Log.w(TAG, mInstance + ": " + e);
+            return null;
+        }
+    }
+
+    private IBinder lookup() {
         if (mBinder != null && mBinder.isBinderAlive()) {
             return mBinder;
         }

@@ -1,8 +1,30 @@
 # SPDX-License-Identifier: Apache-2.0
+import os
 import re
+import struct
 import unittest
 
-from vblobs.displayconfig import build, level_to_float, parse_apollo, parse_lux_curve
+from vblobs.displayconfig import build, level_to_float, parse_apollo, parse_lux_curve, render_overlay
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+MACAN = os.path.join(HERE, "..", "..", "..", "devices", "macan", "display")
+
+
+def f32(s):
+    """As Android's resources and the display config parser hold the value."""
+    return struct.unpack("f", struct.pack("f", float(s)))[0]
+
+
+def check_floats(test, xml, overlay_xml):
+    """AOSP's DisplayDeviceConfig throws (and system_server dies) unless
+    map[0] <= min and map[-1] >= max."""
+    vals = [f32(v) for v in re.findall(r"<value>([\d.]+)</value>", xml)]
+    floats = dict(re.findall(r'name="(config_screenBrightnessSetting\w+Float)"[^>]*>([\d.]+)<', overlay_xml))
+    lo, hi = f32(floats["config_screenBrightnessSettingMinimumFloat"]), f32(floats["config_screenBrightnessSettingMaximumFloat"])
+    dflt = f32(floats["config_screenBrightnessSettingDefaultFloat"])
+    test.assertLessEqual(vals[0], lo)
+    test.assertGreaterEqual(vals[-1], hi)
+    test.assertTrue(lo <= dflt <= hi)
 
 TOP = 4675
 
@@ -48,6 +70,30 @@ class DisplayConfig(unittest.TestCase):
         auto = [float(v) for v in re.findall(r"<second>([\d.]+)</second>", xml)]
         self.assertEqual(auto, sorted(set(auto)))
         self.assertLessEqual(auto[-1], 1.0)
+
+    def test_no_hbm_no_auto(self):
+        cfg = dict(CFG, hbm=False, auto_brightness=False)
+        xml, ov = build(cfg, _apollo(), CURVE, "src")
+        self.assertNotIn("highBrightnessMode", xml)
+        self.assertIn('<autoBrightness enabled="false">', xml)
+        self.assertAlmostEqual(ov["max_float"], ov["transition"])
+        auto = [float(v) for v in re.findall(r"<second>([\d.]+)</second>", xml)]
+        self.assertLessEqual(max(auto), ov["transition"] + 1e-6)
+        res = render_overlay(ov, "src")
+        self.assertIn('<bool name="config_automatic_brightness_available">false</bool>', res)
+        check_floats(self, xml, res)
+
+    def test_floats_agree(self):
+        xml, ov = build(CFG, _apollo(), CURVE, "src")
+        check_floats(self, xml, render_overlay(ov, "src"))
+
+    def test_macan_files_agree(self):
+        # The committed files, whatever generated them.
+        xml = open(os.path.join(MACAN, "display_port_147.xml")).read()
+        res = open(os.path.join(MACAN, "framework-res", "res", "values", "brightness.xml")).read()
+        check_floats(self, xml, res)
+        other = open(os.path.join(MACAN, "framework-res", "res", "values", "config.xml")).read()
+        self.assertNotIn("config_screenBrightnessSetting", other)
 
     def test_level_float(self):
         self.assertEqual(level_to_float(1, 4674), 0.0)

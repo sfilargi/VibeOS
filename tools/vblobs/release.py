@@ -142,7 +142,7 @@ def stage(dev: Device) -> bool:
         out = os.path.join(dest, f"{name}.img")
         if not myproduct.build_image(dev, stock, out):
             return False
-        manifest["ours"] = {name: {"sha256": sha256_file(out), "size": os.path.getsize(out)}}
+        manifest.setdefault("ours", {})[name] = {"sha256": sha256_file(out), "size": os.path.getsize(out)}
     manifest["firmware_not_shipped"] = firmware_partitions(dev)
     with open(os.path.join(dest, "manifest.json"), "w") as f:
         json.dump(manifest, f, indent=1, sort_keys=True)
@@ -322,10 +322,11 @@ def add_partitions_to_meta(tf: str, names: list[str], group: str) -> None:
     if not names:
         return
     meta = os.path.join(tf, "META")
+    # Compute every file's new text first, write only when all of them are good.
+    writes = {}
     p = os.path.join(meta, "ab_partitions.txt")
     have = [l.strip() for l in open(p) if l.strip()]
-    with open(p, "w") as f:
-        f.write("\n".join(have + [n for n in names if n not in have]) + "\n")
+    writes[p] = "\n".join(have + [n for n in names if n not in have]) + "\n"
     for fn in ("misc_info.txt", "dynamic_partitions_info.txt"):
         p = os.path.join(meta, fn)
         if not os.path.exists(p):
@@ -343,8 +344,10 @@ def add_partitions_to_meta(tf: str, names: list[str], group: str) -> None:
         missing = {"dynamic_partition_list", f"super_{group}_partition_list"} - seen
         if missing:
             raise SystemExit(f"vblobs: {fn} has no {', '.join(sorted(missing))}")
+        writes[p] = "\n".join(out) + "\n"
+    for p, text in writes.items():
         with open(p, "w") as f:
-            f.write("\n".join(out) + "\n")
+            f.write(text)
 
 
 # --- check-release -----------------------------------------------------------

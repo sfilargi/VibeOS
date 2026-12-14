@@ -47,7 +47,10 @@
     "panel_max": 4094,
     "curve_file": "/vendor/etc/multimedia_display_brightness_config.xml",
     "curve": "expressiveness",
-    "light_sensor": {"type": "qti.sensor.high_pwm_rgb", "name": "tcs3720 Oplus High_pwm Light Sensor"}
+    "light_sensor": {"type": "qti.sensor.high_pwm_rgb", "name": "tcs3720 Oplus High_pwm Light Sensor"},
+    "_hbm": "owner 2026-12-14: no boost above the manual maximum (784 nit) for now, auto-brightness off until the raw light sensor is checked",
+    "hbm": false,
+    "auto_brightness": false
   },
   "release": {
     "_comment": "vibeos_macan releases: stock images shipped byte-identical (stage, check-release); vbmeta and vbmeta_system are ours (assemble). Layout mirrors the stock vbmeta chain.",

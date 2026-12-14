@@ -13,16 +13,6 @@
         <item>307</item>
     </integer-array>
 
-    <!-- Brightness floats; the composer maps them to the stock Apollo scale
-         (level = 1 + 4673 * float, display_port_147.xml). Minimum: the stock slider's,
-         level 2. Maximum: the whole range; the HBM transition point in the display config
-         keeps the manual slider at level 4095 (784 nit) as on stock. Default: AOSP's own
-         (config_screenBrightnessSettingDefault 102 as a float). AOSP uses the floats only
-         when all three are set. -->
-    <item name="config_screenBrightnessSettingMinimumFloat" format="float" type="dimen">0.000214</item>
-    <item name="config_screenBrightnessSettingMaximumFloat" format="float" type="dimen">1.0</item>
-    <item name="config_screenBrightnessSettingDefaultFloat" format="float" type="dimen">0.397638</item>
-
     <!-- Night light: a quadratic fit of stock's eye comfort table for the default mode
          (EyeProtect p_7_a0020 _cm2_vivid_standard, 2372..7435 K, max error 1.5%). Range:
          stock eye comfort's warmest (2700 K) up to 6500 K (stock's weakest setting is cooler

@@ -70,6 +70,15 @@ final class PanelSeed {
     }
 
     private void apply(String why) {
+        try {
+            applyOrThrow(why);
+        } catch (RuntimeException e) {
+            // A persistent app must not crash-loop over the panel seed.
+            Log.w(TAG, "seed (" + why + "): " + e);
+        }
+    }
+
+    private void applyOrThrow(String why) {
         // The mode in effect: ColorDisplayService resolves the setting (or its absence)
         // against config_availableColorModes.
         int mode = mContext.getSystemService(ColorDisplayManager.class).getColorMode();

@@ -637,17 +637,7 @@
             <nits>1772.0000</nits>
         </point>
     </screenBrightnessMap>
-    <highBrightnessMode enabled="true">
-        <transitionPoint>0.876097</transitionPoint>
-        <minimumLux>11667</minimumLux>
-        <timing>
-            <timeWindowSecs>1800</timeWindowSecs>
-            <timeMaxSecs>1800</timeMaxSecs>
-            <timeMinSecs>0</timeMinSecs>
-        </timing>
-        <allowInLowPowerMode>true</allowInLowPowerMode>
-    </highBrightnessMode>
-    <autoBrightness enabled="true">
+    <autoBrightness enabled="false">
         <luxToBrightnessMapping>
             <mode>default</mode>
             <setting>normal</setting>
@@ -798,43 +788,7 @@
                 </point>
                 <point>
                     <first>11667</first>
-                    <second>0.878451</second>
-                </point>
-                <point>
-                    <first>15000</first>
-                    <second>0.889864</second>
-                </point>
-                <point>
-                    <first>30000</first>
-                    <second>0.909723</second>
-                </point>
-                <point>
-                    <first>40000</first>
-                    <second>0.913031</second>
-                </point>
-                <point>
-                    <first>65000</first>
-                    <second>0.923612</second>
-                </point>
-                <point>
-                    <first>90000</first>
-                    <second>0.933983</second>
-                </point>
-                <point>
-                    <first>115000</first>
-                    <second>0.947380</second>
-                </point>
-                <point>
-                    <first>150000</first>
-                    <second>0.965569</second>
-                </point>
-                <point>
-                    <first>180000</first>
-                    <second>0.980726</second>
-                </point>
-                <point>
-                    <first>226500</first>
-                    <second>1.000000</second>
+                    <second>0.876097</second>
                 </point>
             </map>
         </luxToBrightnessMapping>
