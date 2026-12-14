@@ -1,0 +1,290 @@
+OnePlus 15R (macan) audio parameter layer and policies
+======================================================
+
+Ports stock OxygenOS 17.0.1 (`CPH2771_17.0.1.200EX01`) audio parameter steering
+and audio policies (backlog W7.31, W7.32, W7.33) onto AOSP 17 without modifying
+vendor, odm, or firmware images. Full reverse-engineering evidence is in
+`~/.cache/vibeos/home/review/audio-spec-2026-12-14.md`.
+
+What was ported
+---------------
+
+1. **QTI AIDL Audio HAL Vendor Parameter Bridge (`frameworks/av` patch)**
+   - On macan, `vendor.audio.hal.aidl.enabled=true` and AOSP `DeviceHalAidl`
+     routes every non-AOSP `AudioManager.setParameters` / `getParameters` call
+     through `HalAdapterVendorExtensionWrapper` → in-process `ParameterParser`
+     (`frameworks/av/services/audioparameterparser/ParameterParser.cpp`).
+   - Stock AOSP's `ParameterParser` is a no-op for `parseVendorParameters`, so
+     all QTI and Oplus vendor parameters were previously dropped before reaching
+     `libaudiocorehal.qti.so` and `libopluspal.so`.
+   - With `ro.vibeos.audio.qti_vendor_params=true`, `ParameterParser` packs and
+     unpacks semicolon-delimited `key=value` pairs using QTI's `@VintfStability`
+     `qti.audio.core.VString` parcelable wire format (`MODULE` and `STREAM`
+     scopes), matching stock `libaudiohalvendorextn.so` without shipping
+     proprietary binaries or adding a daemon.
+   - This enables both our W7.31–W7.33 parameters and `QtiTelephonyService` /
+     Telecom's call-audio parameters (`vsid`, `call_state`, `call_type`,
+     `crs_call`, `CRS_volume=`) to reach the vendor HAL.
+
+2. **W7.31 — Boot Defaults & Event-Driven HAL Parameters (`VibeOSMacanAudio` + `AudioService`)**
+   - Persistent, direct-boot-aware `system_app` (`org.vibeos.macan.audio`)
+     running under `android.uid.system` (same model as `VibeOSMacanCharging`).
+   - Sends stock's verified vendor-HAL boot defaults in stock order:
+     - `speaker_mute=Off` (`libopluspal.so` `OplusSpeakerMute`)
+     - `ringer_mode=<0|1|2>` (`libopluspal.so` `OplusPal`, also emitted by
+       `AudioService.setRingerModeInt` on every ringer-mode change and
+       audioserver restart)
+     - `ring_not_duplicate_output=<0|1>` (`libopluspal.so` `OplusPal`, synced
+       with `Settings.Global.ring_not_duplicate_output`)
+     - `op_voice_call_nc_enabled=<0|1>` and `update_voice_call_nc_state=<0|1>`
+       (`libaudiocorehal.qti.so` `OplusModulePrimary`, Voice Isolation v2)
+     - `audio_det_enable=1` (`libopluspal.so` `OplusAudioDetect`)
+     - `init_atlas=1` (`libopluspal.so` `OplusRecordListener`)
+   - Re-applies all stateful HAL parameters on `AudioManager.AudioServerStateCallback.onAudioServerUp()`
+     and re-sends `audio_det_enable=1` after 30 s, matching stock.
+   - Observes `Settings.System.under_water_camera_status` (`speaker_mute=On/Off`),
+     `Settings.Global.ring_not_duplicate_output`, `Settings.System.op_voice_call_nc_enabled`,
+     `Settings.System.super_powersave_mode_state`, audio mode, and active
+     communication device.
+   - Stereo speaker rotation (`rotation=0|90|180|270` → `libopluspal.so`) is
+     already driven by AOSP `AudioService` via stock `odm/build.prop`
+     `ro.audio.monitorRotation=1` and `ro.oplus.audio.support.reverse_in_hal=1`.
+   - Call-related modem parameters remain solely in ported `QtiTelephonyService`
+     (not duplicated).
+
+3. **W7.32 — Stepless Volume, Loudness & Thermal Volume Limits (`frameworks/base` + `VibeOSMacanAudio`)**
+   - **Macan volume tables** (`ro.vibeos.audio.macan_volume_tables=true`):
+     matches stock `AudioServiceExtImpl.resetSystemVolume()` (`VOICE_CALL`
+     1..9 default 6 via `ro.config.vc_call_vol_steps=9`; `RING`/`NOTIFICATION`/
+     `ALARM`/`SYSTEM`/`DTMF`/`TTS`/`ASSISTANT` max 16; `MUSIC` base max 16
+     default 10).
+   - **Stepless volume** (`ro.vibeos.audio.stepless_volume=true`):
+     - `STREAM_MUSIC` range `0..160`, default `100` (matching stock `16 * 10`).
+     - Hardware volume keys step by 10 public indices (16 presses span `0..160`)
+       while touch sliders and `setStreamVolume` address every integer `0..160`.
+     - Persists `Settings.System.volume_music_*` with stock's `0x1000` flag bit
+       and transparently migrates legacy `0..16` persisted values (`* 10`).
+     - Scales `SoundDoseHelper.mSafeMediaVolumeIndex` by `10` so AOSP safe-media
+       loudness protection stays at the stock relative level.
+   - **Thermal speaker volume limiting** (`ThermalVolumePolicy` + `HoraeClient`):
+     - Subscribes to stock `horae` (`com.oplus.horae.IHoraeService` tx 1,
+       `IThermalStatusListener` codes 6 and 8).
+     - Enforces stock `OplusAtlasDecreaseVolumeforTemp` rules: when Horae level
+       `>= 10` for whitelisted heavy games (`com.tencent.tmgp.sgame`,
+       `com.mobile.legends`), or level `>= 9` in any app when user enables
+       `Settings.Secure.thermal_safety_mode=1`, and `STREAM_MUSIC` is routed to
+       internal speaker at maximum volume, steps volume down (`2` steps spaced
+       `2000 ms` apart, `10800 s` cooldown; `1` step in safety mode) and posts a
+       notification on channel `VOLID` (id `6`).
+
+4. **W7.33 — Audio Focus & Routing Policies (`frameworks/base` + `VibeOSMacanAudio`)**
+   - **Multi-app audio playback** (`ro.vibeos.audio.multi_sounds_play=true`):
+     observes `Settings.System.multi_sounds_play` (default `0`), sends
+     `multi_sounds_play=1/0`, and ignores media/music focus loss in
+     `MediaFocusControl` / `FocusRequester` (matching `MediaFocusControlExtImpl`).
+   - **Mute media on call** (`MuteOnCallPolicy`): mutes `STREAM_MUSIC` during
+     cellular `RINGING`/`OFFHOOK` when music is active, with stock exemptions
+     (wired headset exempt on `RINGING`, Bluetooth audio exempt on `RINGING` and
+     `OFFHOOK`), stock delays (`500 ms` speaker, `0 ms` wired `OFFHOOK`, `0 ms`
+     or `200 ms` restore on `IDLE`), and a user toggle
+     (`Settings.System.vibeos_audio_mute_on_call`, default `1`).
+   - **Camcorder mic orientation** (`CamcorderMicPolicy`): tracks
+     `OrientationEventListener` while a camera is open with the screen on,
+     quantizes orientation with stock's formula `(((deg + 45) / 90) * 90) % 360`,
+     and sends `vendor_audiorecord_orientation=<0|90|180|270>` to vendor
+     `libaudiocorehal.qti.so` (`OplusAudAlgoManager`).
+   - **Volume default adjust & speaker clean** (`ro.vibeos.audio.volume_default_adjust=true`,
+     `ro.vibeos.audio.speaker_clean=true`): supports
+     `Settings.Secure.oplus_customize_default_volume_type` (`0` = media, `1` =
+     ringtone), prefers `STREAM_MUSIC` during non-voice-call communication when
+     music is active, and prefers recently active `STREAM_ALARM` for speaker
+     clean.
+   - **A2DP / LE Audio unmute delay optimization**
+     (`ro.vibeos.audio.a2dp_lea_delay_optimize=true`): removes the `200 ms`
+     post-connection unmute delay in `AudioDeviceBroker` when no conflicting
+     Bluetooth routing messages are queued.
+   - **Settings UI**: injects **Settings > Sound & vibration > Audio features**
+     exposing the stock Settings keys (`oplus_customize_default_volume_type`,
+     `multi_sounds_play`, `op_voice_call_nc_enabled`,
+     `ring_not_duplicate_output`, `vibeos_audio_mute_on_call`,
+     `thermal_safety_mode`).
+
+Deviations from stock
+---------------------
+
+1. **In-process `ParameterParser` instead of `libaudiohalvendorextn.so`**:
+   Stock runs QTI's proprietary `libaudiohalvendorextn.so` registered as a
+   binder service (`ro.audio.ihaladaptervendorextension_enabled=true`). We
+   implement the exact same `qti.audio.core.VString` wire format directly inside
+   AOSP's in-process `ParameterParser.cpp` (`ro.vibeos.audio.qti_vendor_params=true`),
+   avoiding a proprietary blob, binder IPC overhead, and extra SELinux rules.
+2. **Only vendor-consumed `setParameters` keys are emitted**:
+   Keys consumed solely by stock's `system_ext` AudioFlinger/AudioPolicy forks
+   (`init_audiodetect`, `mss_music_only`, `topActivity`, `SeftScenesChange`,
+   `update_uidmap`/`add_uidmap`/`remove_uidmap`, `speaker_reverse_channel`,
+   `SwitchMicConfig`, `spl_limit`, `oplusMuteStream`, `incall_music_sessionId`,
+   `OPLUS_DISABLE_AUDIODETECT_*`, `rom_update`, `meta_policy_update`,
+   `keyguard_locked_state`, `onForegroundActivitiesChanged`) have no consumer in
+   vendor HAL (`libopluspal.so` / `libaudiocorehal.qti.so`) and are not sent.
+3. **Camcorder mic orientation parameter**:
+   Stock `OplusCamcorderSwitchMic` sent `SwitchMicConfig=0/1` to stock
+   `libaudiopolicyextimpl.so` (which does not exist on VibeOS) and matched only
+   `com.oplus.camera`/`com.oneplus.camera`. We track any open camera via
+   `CameraManager.AvailabilityCallback` and send `vendor_audiorecord_orientation`
+   directly to vendor `libaudiocorehal.qti.so` (`OplusAudAlgoManager`).
+4. **No `OplusAtlasService` daemonlist / Athena process killer**:
+   `OplusMuteOnCall` does not ask `com.coloros.athena` to kill background apps
+   or depend on RUS XML whitelists; instead it exposes an explicit user toggle
+   (`vibeos_audio_mute_on_call`, default on).
+5. **No per-app stepless-volume incompatibility downscaling list**:
+   Stock only downscaled a small list of legacy apps in
+   `steplessvolume-incompatible-list` from `0..160` to `0..16`. All apps see the
+   full `0..160` range on VibeOS (same as stock for all unlisted apps).
+6. **`ro.oplus.audio.aidl_volume` left unset (DECISION)**:
+   Stock `my_product/build.prop` sets `ro.oplus.audio.aidl_volume=true`, which
+   makes vendor `libeffectsconfig.so` and `libaudiocorehal.qti.so` prefer
+   `/odm/etc/audio/audio_module_config_primary.xml` (24-bit-only primary/deep
+   buffer outputs). Because AOSP `AudioPolicyManager` loads
+   `/vendor/etc/audio/sku_canoe/audio_policy_configuration.xml` (PCM 16-bit),
+   setting `ro.oplus.audio.aidl_volume=true` without on-phone verification risks
+   stream-open mismatches. Left unset until verified on the phone.
+7. **Voice Isolation v2 whitelist**:
+   Stock `AudioServiceExtImpl` already bypasses `/etc/vocalprominence-whitelist.xml`
+   when `OplusOSVERSION >= 35`; we apply Voice Isolation v2 uniformly for all
+   calls/VoIP on earpiece and speaker when `op_voice_call_nc_enabled=1`.
+
+Left out and why
+----------------
+
+- **Super Volume**: disabled on stock macan (`mSuperVolumeSupported=false`, no
+  feature XML or config props on CPH2771).
+- **Hearing Health (`SoundExposure`) & SPL Limit (`spl_limit_support`)**:
+  features not declared on stock macan; AOSP `SoundDoseHelper` + vendor
+  `libpal_sounddose.so` provide standard loudness safety.
+- **Karaoke (`KaraokeHelper`)**: gated off on stock export macan
+  (`ro.oplus.image.my_stock.type=export_OnePlus`); `com.coloros.karaoke` is not
+  shipped.
+- **Redirect Output (`ro.oplus.audio.redirect_output_support`)**: unset/off on
+  stock macan.
+- **Foldable / satellite / pop-up camera motor / lowpower battery parameter /
+  MSS panel**: all feature-gated off or not applicable on macan hardware.
+- **Virtual audio policy (`oplus_virtual_audio_policy`), `ocar_mode`,
+  `OPLUS_VC_DOWNLINK_MUTE_MODE`, `oplus_exaudiofocus_enable`**: cross-device
+  stack (`com.oplus.vdc` / `com.oplus.ocar`), excluded by owner rule #3.
+- **Per-app volume (`multi_app_volume_switch` / `OPLUS_AUDIO_SET_TRACKVOLUME`)**:
+  requires a custom SystemUI multi-app volume dialog and Game Assistant UI
+  (deferred; marked DECISION).
+- **`OplusMediaControlService` (`oplus_media_control`)**: stock binder service
+  consumed only by OnePlus SystemUI/Launcher; AOSP uses `MediaSessionManager`.
+- **Native `atlasservice` daemon & `SpecailizerPLService` (MetaAudio/HoloAudio)**:
+  `atlasservice` is a log/feedback/event bus that does not talk to audio HALs;
+  Spatializer/MetaAudio/HoloAudio is tracked separately in W7.34.
+
+On-phone verification checks
+----------------------------
+
+Run each check via `adb shell` after flashing a macan build:
+
+1. **Verify properties and persistent app startup**
+   ```sh
+   getprop | grep ro.vibeos.audio
+   # Expected:
+   # [ro.vibeos.audio.a2dp_lea_delay_optimize]: [true]
+   # [ro.vibeos.audio.macan_volume_tables]: [true]
+   # [ro.vibeos.audio.multi_sounds_play]: [true]
+   # [ro.vibeos.audio.qti_vendor_params]: [true]
+   # [ro.vibeos.audio.speaker_clean]: [true]
+   # [ro.vibeos.audio.stepless_volume]: [true]
+   # [ro.vibeos.audio.volume_default_adjust]: [true]
+
+   pidof org.vibeos.macan.audio
+   # Expected: non-empty PID
+
+   logcat -d -s VibeOSMacanAudio
+   # Expected: boot parameters sent (speaker_mute=Off, ringer_mode=...,
+   # ring_not_duplicate_output=0, op_voice_call_nc_enabled=0,
+   # update_voice_call_nc_state=0, audio_det_enable=1, init_atlas=1) and
+   # "horae thermal listener registered".
+   ```
+
+2. **Verify QTI AIDL `ParameterParser` bridge reaches vendor HAL (`libopluspal.so`)**
+   ```sh
+   # Query a vendor-only getter exposed by libopluspal.so (OplusPalConfig::getParameters):
+   cmd audio get-parameters oplus_audio_param_version
+   # Expected: oplus_audio_param_version=Macan_... (non-empty; proves VString round-trip!)
+
+   cmd audio get-parameters isHACSupported
+   # Expected: isHACSupported=true
+
+   cmd audio get-parameters speaker_mute
+   # Expected: speaker_mute=Off
+   ```
+
+3. **Verify underwater `speaker_mute` toggle reaches vendor HAL**
+   ```sh
+   settings put system under_water_camera_status 1
+   sleep 1
+   cmd audio get-parameters speaker_mute
+   # Expected: speaker_mute=On
+
+   settings put system under_water_camera_status 0
+   sleep 1
+   cmd audio get-parameters speaker_mute
+   # Expected: speaker_mute=Off
+   ```
+
+4. **Verify stepless volume & macan stream ranges (W7.32)**
+   ```sh
+   dumpsys audio | grep -A 5 "STREAM_MUSIC:"
+   # Expected: Max: 160, Min: 0 (default 100 on clean boot)
+
+   dumpsys audio | grep -A 5 "STREAM_VOICE_CALL:"
+   # Expected: Max: 9, Min: 1 (default 6)
+
+   # Press Volume Up once while idle and re-check STREAM_MUSIC index:
+   # Expected: increases by 10 (e.g. 100 -> 110).
+   # Drag the volume slider slowly:
+   # Expected: fine integer steps (e.g. 103, 104, 105) work smoothly.
+
+   settings get system volume_music_speaker
+   # Expected: (currentIndex | 4096), e.g. 4206 for index 110.
+   ```
+
+5. **Verify multi-app audio playback (W7.33)**
+   ```sh
+   settings put system multi_sounds_play 1
+   # Start playback in two media apps (e.g. browser + music player):
+   # Expected: both play concurrently without pausing the first app.
+   settings put system multi_sounds_play 0
+   # Start playback in the second app again:
+   # Expected: first app pauses on AUDIOFOCUS_LOSS.
+   ```
+
+6. **Verify Voice Isolation v2 & Ringtone Bluetooth-only settings**
+   ```sh
+   # Open Settings -> Sound & vibration -> Audio features
+   # Expected: "Volume button function", "Multi-app audio playback",
+   # "Clear Voice", "Ringtone on Bluetooth only", "Mute media during calls",
+   # and "Extended thermal volume protection" are visible and persist across reopen.
+
+   settings put system op_voice_call_nc_enabled 1
+   # Place a voice or VoIP call on earpiece/speaker, then check:
+   settings get global op_voice_call_nc_state
+   # Expected: 1 while on earpiece/speaker during call, 0 after call ends or on BT.
+   ```
+
+7. **Verify Mute on Call (W7.33)**
+   ```sh
+   # Play music on speaker, receive/place a cellular call:
+   # Expected: STREAM_MUSIC mutes ~500 ms after call starts (logcat VibeOSMacanAudio)
+   # and unmutes automatically when call returns to IDLE.
+   ```
+
+8. **Verify audioserver restart recovery**
+   ```sh
+   killall audioserver
+   sleep 2
+   logcat -d -s VibeOSMacanAudio | tail -n 15
+   # Expected: "audioserver restarted; re-applying HAL parameters" followed by
+   # speaker_mute, ringer_mode, ring_not_duplicate_output, voice isolation, init_atlas=1.
+   ```

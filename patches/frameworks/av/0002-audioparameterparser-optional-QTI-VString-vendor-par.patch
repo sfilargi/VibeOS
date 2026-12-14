@@ -1,0 +1,195 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 00:00:00 +0000
+Subject: [PATCH] audioparameterparser: optional QTI VString vendor parameter
+ bridge
+
+On Qualcomm AIDL Audio HAL devices (such as OnePlus 15R / macan), DeviceHalAidl routes every non-AOSP AudioSystem.setParameters and getParameters call through HalAdapterVendorExtensionWrapper and ParameterParser. AOSP ParameterParser is a no-op for parseVendorParameters, so neither QtiTelephonyService call-audio parameters nor Oplus HAL parameters reach libaudiocorehal.qti.so or libopluspal.so.
+
+When ro.vibeos.audio.qti_vendor_params=true, encode and decode semicolon-delimited key=value pairs using QTI VString (@VintfStability parcelable qti.audio.core.VString) in ParameterParser for MODULE and STREAM scopes, matching stock libaudiohalvendorextn.so without a proprietary library or extra daemon. Off by default; other devices are unaffected.
+
+Change-Id: I2f5a26a0d8aeeb0bd76690aa5c241ad89f7ed2d3
+---
+ .../audioparameterparser/ParameterParser.cpp  | 138 +++++++++++++++++-
+ 1 file changed, 132 insertions(+), 6 deletions(-)
+
+diff --git a/services/audioparameterparser/ParameterParser.cpp b/services/audioparameterparser/ParameterParser.cpp
+index 723601c209..53b8b10753 100644
+--- a/services/audioparameterparser/ParameterParser.cpp
++++ b/services/audioparameterparser/ParameterParser.cpp
+@@ -19,18 +19,104 @@
+ #include <audioparameterparser/ParameterParser.h>
+ 
+ #include <android-base/logging.h>
++#include <android-base/properties.h>
++#include <android/binder_parcel_utils.h>
+ #include <media/AudioParameter.h>
+ 
++#include <limits>
++#include <optional>
++
+ namespace vendor::audio::parserservice {
+ 
+ using ::aidl::android::hardware::audio::core::VendorParameter;
+ using ParameterScope = ::aidl::android::media::audio::IHalAdapterVendorExtension::ParameterScope;
+ using ScopeType = ::aidl::android::media::audio::IHalAdapterVendorExtension::ScopeType;
+ 
++namespace {
++
++// Wire-compatible NDK representation of QTI's @VintfStability parcelable
++// `qti.audio.core.VString { String value; }` expected by libaudiocorehal.qti.so
++// when unpacking VendorParameter.ext.
++struct QtiVString {
++    std::string value;
++
++    static constexpr const char* descriptor = "qti.audio.core.VString";
++    static constexpr ::ndk::parcelable_stability_t _aidl_stability = ::ndk::STABILITY_VINTF;
++
++    binder_status_t writeToParcel(AParcel* parcel) const {
++        const int32_t startPos = AParcel_getDataPosition(parcel);
++        binder_status_t status = AParcel_writeInt32(parcel, 0);
++        if (status != STATUS_OK) return status;
++
++        status = ::ndk::AParcel_writeData(parcel, value);
++        if (status != STATUS_OK) return status;
++
++        const int32_t endPos = AParcel_getDataPosition(parcel);
++        if (endPos < startPos) return STATUS_BAD_VALUE;
++        AParcel_setDataPosition(parcel, startPos);
++        status = AParcel_writeInt32(parcel, endPos - startPos);
++        AParcel_setDataPosition(parcel, endPos);
++        return status;
++    }
++
++    binder_status_t readFromParcel(const AParcel* parcel) {
++        const int32_t startPos = AParcel_getDataPosition(parcel);
++        int32_t parcelableSize = 0;
++        binder_status_t status = AParcel_readInt32(parcel, &parcelableSize);
++        if (status != STATUS_OK) return status;
++        if (parcelableSize < 4 || startPos > std::numeric_limits<int32_t>::max() - parcelableSize) {
++            return STATUS_BAD_VALUE;
++        }
++        const int32_t endPos = startPos + parcelableSize;
++        if (AParcel_getDataPosition(parcel) - startPos < parcelableSize) {
++            status = ::ndk::AParcel_readData(parcel, &value);
++            if (status != STATUS_OK) {
++                AParcel_setDataPosition(parcel, endPos);
++                return status;
++            }
++        }
++        AParcel_setDataPosition(parcel, endPos);
++        return STATUS_OK;
++    }
++};
++
++bool useQtiVendorParams() {
++    static const bool enabled =
++            ::android::base::GetBoolProperty("ro.vibeos.audio.qti_vendor_params", false);
++    return enabled;
++}
++
++std::vector<std::string> splitSemicolon(const std::string& input) {
++    std::vector<std::string> tokens;
++    size_t start = 0;
++    while (start <= input.size()) {
++        const size_t sep = input.find(';', start);
++        const size_t len = (sep == std::string::npos) ? (input.size() - start) : (sep - start);
++        if (len > 0) {
++            tokens.emplace_back(input, start, len);
++        }
++        if (sep == std::string::npos) break;
++        start = sep + 1;
++    }
++    return tokens;
++}
++
++}  // namespace
++
+ ::ndk::ScopedAStatus ParameterParser::parseVendorParameterIds(
+         const ParameterScope& in_scope, const std::string& in_rawKeys,
+         std::vector<std::string>* _aidl_return) {
+     LOG(DEBUG) << __func__ << ": scope: " << in_scope.toString() << ", keys: " << in_rawKeys;
++    if (useQtiVendorParams()) {
++        for (const std::string& token : splitSemicolon(in_rawKeys)) {
++            const size_t eq = token.find('=');
++            const std::string key = (eq == std::string::npos) ? token : token.substr(0, eq);
++            if (!key.empty()) {
++                _aidl_return->push_back(key);
++            }
++        }
++        return ::ndk::ScopedAStatus::ok();
++    }
+     if (in_scope.scope == ScopeType::MODULE) {
+         ::android::AudioParameter params(::android::String8(in_rawKeys.c_str()));
+         // keyClipTransitionSupport is a read-only parameter queried by the framework
+@@ -43,14 +129,35 @@ using ScopeType = ::aidl::android::media::audio::IHalAdapterVendorExtension::Sco
+     return ::ndk::ScopedAStatus::ok();
+ }
+ 
+-::ndk::ScopedAStatus ParameterParser::parseVendorParameters(const ParameterScope& in_scope,
+-                                                            const std::string& in_rawKeysAndValues,
+-                                                            std::vector<VendorParameter>*,
+-                                                            std::vector<VendorParameter>*) {
++::ndk::ScopedAStatus ParameterParser::parseVendorParameters(
++        const ParameterScope& in_scope, const std::string& in_rawKeysAndValues,
++        std::vector<VendorParameter>* out_syncParameters,
++        std::vector<VendorParameter>* /*out_asyncParameters*/) {
+     LOG(DEBUG) << __func__ << ": scope: " << in_scope.toString()
+                << ", keys/values: " << in_rawKeysAndValues;
+-    // keyClipTransitionSupport is read-only and cannot be set from the framework,
+-    // so no parameters are parsed here.
++    if (useQtiVendorParams() && out_syncParameters != nullptr) {
++        for (const std::string& token : splitSemicolon(in_rawKeysAndValues)) {
++            const size_t eq = token.find('=');
++            std::string key;
++            std::string val;
++            if (eq == std::string::npos) {
++                key = token;
++            } else {
++                key = token.substr(0, eq);
++                val = token.substr(eq + 1);
++            }
++            if (key.empty()) continue;
++
++            VendorParameter vp;
++            vp.id = std::move(key);
++            QtiVString vstr{std::move(val)};
++            if (vp.ext.setParcelable(vstr) == STATUS_OK) {
++                out_syncParameters->push_back(std::move(vp));
++            } else {
++                LOG(WARNING) << __func__ << ": failed to set VString parcel for " << vp.id;
++            }
++        }
++    }
+     return ::ndk::ScopedAStatus::ok();
+ }
+ 
+@@ -71,6 +178,25 @@ using ScopeType = ::aidl::android::media::audio::IHalAdapterVendorExtension::Sco
+         std::string* _aidl_return) {
+     LOG(DEBUG) << __func__ << ": scope: " << in_scope.toString()
+                << ", parameters: " << ::android::internal::ToString(in_parameters);
++    if (useQtiVendorParams()) {
++        std::string out;
++        for (const auto& param : in_parameters) {
++            std::optional<QtiVString> vstr;
++            if (param.ext.getParcelable(&vstr) == STATUS_OK && vstr.has_value()) {
++                if (!out.empty()) out.push_back(';');
++                out.append(param.id);
++                out.push_back('=');
++                out.append(vstr->value);
++            } else if (in_scope.scope == ScopeType::MODULE
++                    && param.id == ::android::AudioParameter::keyClipTransitionSupport) {
++                if (!out.empty()) out.push_back(';');
++                out.append(param.id);
++                out.append("=1");
++            }
++        }
++        *_aidl_return = std::move(out);
++        return ::ndk::ScopedAStatus::ok();
++    }
+     if (in_scope.scope == ScopeType::MODULE) {
+         ::android::AudioParameter result;
+         for (const auto& param : in_parameters) {
+-- 
+2.47.3
+

@@ -1,0 +1,414 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 00:00:00 +0000
+Subject: [PATCH] AudioService: optional stepless volume, macan tables and
+ focus policies
+
+Add property-gated hooks matching stock OxygenOS audio policies on OnePlus 15R (macan), all off by default so other devices are unaffected:
+
+- ro.vibeos.audio.macan_volume_tables: apply stock stream min/max/default tables (preserving ro.config.vc_call_vol_steps).
+- ro.vibeos.audio.stepless_volume: expand STREAM_MUSIC to 0..160 (default 100) with 10-index hardware key steps, stock 0x1000 Settings.System persistence flag and legacy 0..16 migration, and 10x SoundDoseHelper safe media volume index scaling.
+- ro.vibeos.audio.multi_sounds_play: observe Settings.System.multi_sounds_play, mirror to AudioSystem.setParameters, and ignore media/music focus loss in MediaFocusControl/FocusRequester when enabled.
+- ro.vibeos.audio.volume_default_adjust and ro.vibeos.audio.speaker_clean: observe Settings.Secure.oplus_customize_default_volume_type, prefer STREAM_MUSIC during non-voice-call communication when music is active, and prefer recently active STREAM_ALARM.
+- ro.vibeos.audio.a2dp_lea_delay_optimize: eliminate the 200 ms post-connection unmute delay in AudioDeviceBroker when no conflicting BT routing messages are queued.
+- ro.vibeos.audio.qti_vendor_params: forward ringer_mode=<0|1|2> to the vendor audio HAL on ringer-mode changes and audioserver restarts.
+
+Change-Id: I82338e37b1cbaff6aac8650accc868d3409a2612
+---
+ .../server/audio/AudioDeviceBroker.java       |   9 +
+ .../android/server/audio/AudioService.java    | 173 +++++++++++++++++-
+ .../android/server/audio/FocusRequester.java  |   6 +
+ .../server/audio/MediaFocusControl.java       |  21 +++
+ .../android/server/audio/SoundDoseHelper.java |   7 +-
+ 5 files changed, 206 insertions(+), 10 deletions(-)
+
+diff --git a/services/core/java/com/android/server/audio/AudioDeviceBroker.java b/services/core/java/com/android/server/audio/AudioDeviceBroker.java
+index 8337d11b0979..b525e1c4045b 100644
+--- a/services/core/java/com/android/server/audio/AudioDeviceBroker.java
++++ b/services/core/java/com/android/server/audio/AudioDeviceBroker.java
+@@ -143,6 +143,8 @@ public class AudioDeviceBroker {
+ 
+     // Delay before checking it music should be unmuted after processing an A2DP message
+     private static final int BTA2DP_MUTE_CHECK_DELAY_MS = 200;
++    private final boolean mA2dpLeaDelayOptimize = android.os.SystemProperties.getBoolean(
++            "ro.vibeos.audio.a2dp_lea_delay_optimize", false);
+ 
+     // Delay before unmuting call after HFP or LE Audio device switch
+     private static final int HS_SWITCH_CALL_UNMUTE_DELAY_MS = 2000;
+@@ -2418,6 +2420,13 @@ public class AudioDeviceBroker {
+             // Give some time to Bluetooth service to post a connection message
+             // in case of active device switch
+             if (MESSAGES_MUTE_MUSIC.contains(msg.what)) {
++                if (mA2dpLeaDelayOptimize
++                        && (msg.what == MSG_L_BT_ACTIVE_DEVICE_CHANGE_EXT
++                                || msg.what == MSG_L_BLUETOOTH_DEVICE_CONFIG_CHANGE)
++                        && !mBrokerHandler.hasMessages(MSG_L_BT_ACTIVE_DEVICE_CHANGE_EXT)
++                        && !mBrokerHandler.hasMessages(MSG_L_BLUETOOTH_DEVICE_CONFIG_CHANGE)) {
++                    muteCheckDelayMs = 0;
++                }
+                 sendMsg(MSG_CHECK_MUTE_MUSIC, SENDMSG_REPLACE, muteCheckDelayMs);
+             }
+ 
+diff --git a/services/core/java/com/android/server/audio/AudioService.java b/services/core/java/com/android/server/audio/AudioService.java
+index f94ff44039c9..2692f4de54e0 100644
+--- a/services/core/java/com/android/server/audio/AudioService.java
++++ b/services/core/java/com/android/server/audio/AudioService.java
+@@ -710,7 +710,7 @@ public class AudioService extends IAudioService.Stub
+     // protects VolumeStreamState / VolumeGroupState operations
+     private final Object mVolumeStateLock = new Object();
+ 
+-   /** Maximum volume index values for audio streams */
++    /** Maximum volume index values for audio streams */
+     protected static int[] MAX_STREAM_VOLUME = new int[] {
+         5,  // STREAM_VOICE_CALL
+         7,  // STREAM_SYSTEM
+@@ -726,6 +726,38 @@ public class AudioService extends IAudioService.Stub
+         15  // STREAM_ASSISTANT
+     };
+ 
++    private static final int[] MACAN_MAX_STREAM_VOLUME = new int[] {
++        7, 16, 16, 16, 16, 16, 15, 16, 16, 16, 15, 16
++    };
++    private static final int[] MACAN_MIN_STREAM_VOLUME = new int[] {
++        1, 0, 0, 0, 1, 0, 1, 0, 0, 0, 1, 0
++    };
++    private static final int[] MACAN_DEFAULT_STREAM_VOLUME = new int[] {
++        5, 14, 14, 10, 12, 11, 8, 16, 12, 12, 11, 10
++    };
++
++    private static final int STEPLESS_VOLUME_INDEX_FLAG = 0x1000;
++    private static final int STEPLESS_VOLUME_INDEX_MASK = 0x0FFF;
++    private static final int STEPLESS_VOLUME_SCALE = 10;
++    private static final String SETTING_MULTI_SOUNDS_PLAY = "multi_sounds_play";
++    private static final String SETTING_DEFAULT_VOLUME_TYPE =
++            "oplus_customize_default_volume_type";
++
++    private final boolean mUseMacanVolumeTables = SystemProperties.getBoolean(
++            "ro.vibeos.audio.macan_volume_tables", false);
++    private final boolean mSteplessVolume = SystemProperties.getBoolean(
++            "ro.vibeos.audio.stepless_volume", false);
++    private final boolean mMultiSoundsPlaySupported = SystemProperties.getBoolean(
++            "ro.vibeos.audio.multi_sounds_play", false);
++    private final boolean mVolumeDefaultAdjust = SystemProperties.getBoolean(
++            "ro.vibeos.audio.volume_default_adjust", false);
++    private final boolean mSpeakerCleanSupported = SystemProperties.getBoolean(
++            "ro.vibeos.audio.speaker_clean", false);
++    private final boolean mQtiVendorParams = SystemProperties.getBoolean(
++            "ro.vibeos.audio.qti_vendor_params", false);
++    private volatile boolean mDefaultVolumeTypeRing = false;
++    private volatile boolean mMultiSoundsPlayEnabled = false;
++
+     /** Minimum volume index values for audio streams */
+     protected static int[] MIN_STREAM_VOLUME = new int[] {
+         1,  // STREAM_VOICE_CALL
+@@ -1805,6 +1837,33 @@ public class AudioService extends IAudioService.Stub
+             }
+         }
+ 
++        if (mUseMacanVolumeTables) {
++            final int count = Math.min(MAX_STREAM_VOLUME.length,
++                    Math.min(MACAN_MAX_STREAM_VOLUME.length,
++                            AudioSystem.DEFAULT_STREAM_VOLUME.length));
++            for (int s = 0; s < count; s++) {
++                MAX_STREAM_VOLUME[s] = MACAN_MAX_STREAM_VOLUME[s];
++                MIN_STREAM_VOLUME[s] = MACAN_MIN_STREAM_VOLUME[s];
++                AudioSystem.DEFAULT_STREAM_VOLUME[s] = MACAN_DEFAULT_STREAM_VOLUME[s];
++            }
++            if (maxCallVolume != -1) {
++                MAX_STREAM_VOLUME[AudioSystem.STREAM_VOICE_CALL] = maxCallVolume;
++                if (defaultCallVolume != -1
++                        && defaultCallVolume <= maxCallVolume
++                        && defaultCallVolume >= MIN_STREAM_VOLUME[AudioSystem.STREAM_VOICE_CALL]) {
++                    AudioSystem.DEFAULT_STREAM_VOLUME[AudioSystem.STREAM_VOICE_CALL] =
++                            defaultCallVolume;
++                } else {
++                    AudioSystem.DEFAULT_STREAM_VOLUME[AudioSystem.STREAM_VOICE_CALL] =
++                            (maxCallVolume * 3) / 4;
++                }
++            }
++        }
++        if (mSteplessVolume && MAX_STREAM_VOLUME[AudioSystem.STREAM_MUSIC] <= 100) {
++            MAX_STREAM_VOLUME[AudioSystem.STREAM_MUSIC] *= STEPLESS_VOLUME_SCALE;
++            AudioSystem.DEFAULT_STREAM_VOLUME[AudioSystem.STREAM_MUSIC] *= STEPLESS_VOLUME_SCALE;
++        }
++
+         if (looper == null) {
+             createAudioSystemThread();
+         } else {
+@@ -2440,6 +2499,11 @@ public class AudioService extends IAudioService.Stub
+         // Restore ringer mode
+         setRingerModeInt(getRingerModeInternal(), false);
+ 
++        if (mMultiSoundsPlaySupported) {
++            mAudioSystem.setParameters(
++                    "multi_sounds_play=" + (mMultiSoundsPlayEnabled ? "1" : "0"));
++        }
++
+         // Reset device rotation (if monitored for this device)
+         if (mMonitorRotation) {
+             RotationHelper.updateOrientation();
+@@ -4595,6 +4659,9 @@ public class AudioService extends IAudioService.Stub
+             // convert one UI step (+/-1) into a number of internal units on the stream alias
+             float volumeStep = 10.0f * streamState.getIndexStepFactor()
+                     * volumeAdjustmentModifiers.getScaleFactor();
++            if (mSteplessVolume && streamState.getMaxIndex() > 1000) {
++                volumeStep *= STEPLESS_VOLUME_SCALE;
++            }
+             step = rescaleStep((int) volumeStep, streamType, streamTypeAlias);
+         }
+ 
+@@ -7622,6 +7689,9 @@ public class AudioService extends IAudioService.Stub
+             mRingerMode = ringerMode;
+             updateStreamMuteFromRingerMode();
+         }
++        if (mQtiVendorParams) {
++            mAudioSystem.setParameters("ringer_mode=" + ringerMode);
++        }
+ 
+         // Post a persist ringer mode msg
+         if (persist) {
+@@ -9182,6 +9252,15 @@ public class AudioService extends IAudioService.Stub
+         case AudioSystem.PLATFORM_VOICE:
+             if (isInCommunication()
+                     || mAudioSystem.isStreamActive(AudioManager.STREAM_VOICE_CALL, 0)) {
++                if (mVolumeDefaultAdjust
++                        && suggestedStreamType == AudioManager.USE_DEFAULT_STREAM_TYPE
++                        && !mAudioSystem.isStreamActive(AudioManager.STREAM_VOICE_CALL, 0)
++                        && mAudioSystem.isStreamActive(AudioSystem.STREAM_MUSIC, 0)) {
++                    if (DEBUG_VOL) {
++                        Slog.v(TAG, "getActiveStreamType: volume_default_adjust -> STREAM_MUSIC");
++                    }
++                    return AudioSystem.STREAM_MUSIC;
++                }
+                 if (DEBUG_VOL) {
+                     Slog.v(TAG, "getActiveStreamType: Forcing STREAM_VOICE_CALL...");
+                 }
+@@ -9206,6 +9285,21 @@ public class AudioService extends IAudioService.Stub
+                                             + " active");
+                         }
+                         return AudioSystem.STREAM_NOTIFICATION;
++                } else if (mSpeakerCleanSupported
++                        && wasStreamActiveRecently(
++                                AudioSystem.STREAM_ALARM, sStreamOverrideDelayMs)) {
++                    if (DEBUG_VOL) {
++                        Slog.v(TAG, "getActiveStreamType: speaker_clean -> STREAM_ALARM");
++                    }
++                    return AudioSystem.STREAM_ALARM;
++                } else if (mVolumeDefaultAdjust
++                        && mDefaultVolumeTypeRing
++                        && !wasStreamActiveRecently(
++                                AudioSystem.STREAM_MUSIC, sStreamOverrideDelayMs)) {
++                    if (DEBUG_VOL) {
++                        Slog.v(TAG, "getActiveStreamType: default_volume_type -> STREAM_RING");
++                    }
++                    return AudioSystem.STREAM_RING;
+                 } else {
+                     if (DEBUG_VOL) {
+                         Slog.v(TAG, "getActiveStreamType: Forcing DEFAULT_VOL_STREAM_NO_PLAYBACK("
+@@ -10866,9 +10960,13 @@ public class AudioService extends IAudioService.Stub
+                 }
+                 boolean success = true;
+                 if (!onlyMute) {
++                    int persistIndex = getIndex(device);
++                    if (mSteplessVolume && mIndexMax > 100) {
++                        persistIndex |= STEPLESS_VOLUME_INDEX_FLAG;
++                    }
+                     success &= mSettings.putSystemIntForUser(mContentResolver,
+                             getSettingNameForDevice(device),
+-                            getIndex(device),
++                            persistIndex,
+                             userId);
+                 }
+                 if (isPlatformPc()) {
+@@ -10918,8 +11016,19 @@ public class AudioService extends IAudioService.Stub
+                     int index;
+                     String name = getSettingNameForDevice(device);
+                     String muteName = getSettingMuteName();
+-                    index = mSettings.getSystemIntForUser(mContentResolver, name, defaultIndex,
+-                            userId);
++                    if (mSteplessVolume && mIndexMax > 100) {
++                        int raw = mSettings.getSystemIntForUser(mContentResolver, name, -1, userId);
++                        if (raw == -1) {
++                            index = defaultIndex;
++                        } else if ((raw & STEPLESS_VOLUME_INDEX_FLAG) != 0) {
++                            index = raw & STEPLESS_VOLUME_INDEX_MASK;
++                        } else {
++                            index = raw * STEPLESS_VOLUME_SCALE;
++                        }
++                    } else {
++                        index = mSettings.getSystemIntForUser(mContentResolver, name, defaultIndex,
++                                userId);
++                    }
+                     boolean isMuted = false;
+                     if (isPlatformPc()) {
+                         // TODO(b/475861305): apply mute only for PC until bug is fixed
+@@ -11439,9 +11548,22 @@ public class AudioService extends IAudioService.Stub
+                     if (!hasValidSettingsName()) {
+                         index = defaultIndex;
+                     } else {
+-                        index = mSettings.getSystemIntForUser(
+-                                mContentResolver, getSettingNameForDevice(device), defaultIndex,
+-                                getVolumePersistenceUserId());
++                        if (mSteplessVolume && mIndexMax > 1000) {
++                            int raw = mSettings.getSystemIntForUser(
++                                    mContentResolver, getSettingNameForDevice(device), -1,
++                                    getVolumePersistenceUserId());
++                            if (raw == -1) {
++                                index = defaultIndex;
++                            } else if ((raw & STEPLESS_VOLUME_INDEX_FLAG) != 0) {
++                                index = raw & STEPLESS_VOLUME_INDEX_MASK;
++                            } else {
++                                index = raw * STEPLESS_VOLUME_SCALE;
++                            }
++                        } else {
++                            index = mSettings.getSystemIntForUser(
++                                    mContentResolver, getSettingNameForDevice(device), defaultIndex,
++                                    getVolumePersistenceUserId());
++                        }
+ 
+                         if (isPlatformPc()) {
+                             // TODO(b/475861305): apply mute only for PC until bug is fixed
+@@ -12257,9 +12379,13 @@ public class AudioService extends IAudioService.Stub
+             }
+             if (streamState.hasValidSettingsName()) {
+                 if (!onlyMute) {
++                    int persistIndex = (streamState.getIndex(device) + 5) / 10;
++                    if (mSteplessVolume && streamState.mIndexMax > 1000) {
++                        persistIndex |= STEPLESS_VOLUME_INDEX_FLAG;
++                    }
+                     mSettings.putSystemIntForUser(mContentResolver,
+                             streamState.getSettingNameForDevice(device),
+-                            (streamState.getIndex(device) + 5) / 10,
++                            persistIndex,
+                             streamState.getVolumePersistenceUserId());
+                 }
+                 if (isPlatformPc()) {
+@@ -12647,6 +12773,31 @@ public class AudioService extends IAudioService.Stub
+                         Settings.System.NOTIFICATION_SOUND_ENABLED),
+                         false, this, UserHandle.USER_ALL);
+             }
++            if (mMultiSoundsPlaySupported) {
++                mContentResolver.registerContentObserver(Settings.System.getUriFor(
++                        SETTING_MULTI_SOUNDS_PLAY),
++                        false, this, UserHandle.USER_ALL);
++                updateMultiSoundsPlay();
++            }
++            if (mVolumeDefaultAdjust) {
++                mContentResolver.registerContentObserver(Settings.Secure.getUriFor(
++                        SETTING_DEFAULT_VOLUME_TYPE),
++                        false, this, UserHandle.USER_ALL);
++                updateDefaultVolumeType();
++            }
++        }
++
++        private void updateMultiSoundsPlay() {
++            boolean enabled = mSettings.getSystemIntForUser(mContentResolver,
++                    SETTING_MULTI_SOUNDS_PLAY, 0, UserHandle.USER_CURRENT) != 0;
++            mMultiSoundsPlayEnabled = enabled;
++            mMediaFocusControl.setMultiSoundsPlay(enabled);
++            mAudioSystem.setParameters("multi_sounds_play=" + (enabled ? "1" : "0"));
++        }
++
++        private void updateDefaultVolumeType() {
++            mDefaultVolumeTypeRing = mSettings.getSecureIntForUser(mContentResolver,
++                    SETTING_DEFAULT_VOLUME_TYPE, 0, UserHandle.USER_CURRENT) != 0;
+         }
+ 
+         @Override
+@@ -12675,6 +12826,12 @@ public class AudioService extends IAudioService.Stub
+                                     : AudioManager.RINGER_MODE_SILENT,
+                             "NotificationSoundSetting");
+                 }
++                if (mMultiSoundsPlaySupported) {
++                    updateMultiSoundsPlay();
++                }
++                if (mVolumeDefaultAdjust) {
++                    updateDefaultVolumeType();
++                }
+             }
+ 
+             synchronized (mSurroundLock) {
+diff --git a/services/core/java/com/android/server/audio/FocusRequester.java b/services/core/java/com/android/server/audio/FocusRequester.java
+index 647dfe44f563..e7315490db6d 100644
+--- a/services/core/java/com/android/server/audio/FocusRequester.java
++++ b/services/core/java/com/android/server/audio/FocusRequester.java
+@@ -360,6 +360,12 @@ public class FocusRequester {
+     @GuardedBy("MediaFocusControl.mAudioFocusLock")
+     boolean handleFocusLossFromGain(int focusGain, final FocusRequester frWinner, boolean forceDuck)
+     {
++        if (mFocusController.shouldIgnoreFocusLossForMultiSounds(frWinner)) {
++            if (DEBUG) {
++                Slog.i(TAG, "handleFocusLossFromGain ignored (multi_sounds_play) for " + mClientId);
++            }
++            return false;
++        }
+         if (DEBUG) {
+             Slog.i(TAG, "handleFocusLossFromGain for " + mClientId + " gain:" + focusGain);
+         }
+diff --git a/services/core/java/com/android/server/audio/MediaFocusControl.java b/services/core/java/com/android/server/audio/MediaFocusControl.java
+index 6ce6be1553ba..a99c5e188e28 100644
+--- a/services/core/java/com/android/server/audio/MediaFocusControl.java
++++ b/services/core/java/com/android/server/audio/MediaFocusControl.java
+@@ -98,6 +98,27 @@ public class MediaFocusControl implements PlayerFocusEnforcer {
+ 
+     private final @NonNull PlayerFocusEnforcer mFocusEnforcer;
+     private boolean mMultiAudioFocusEnabled = false;
++    private volatile boolean mMultiSoundsPlay = false;
++
++    void setMultiSoundsPlay(boolean enabled) {
++        mMultiSoundsPlay = enabled;
++        if (enabled) {
++            synchronized (mAudioFocusLock) {
++                for (FocusRequester fr : mFocusStack) {
++                    restoreVShapedPlayers(fr);
++                }
++            }
++        }
++    }
++
++    boolean shouldIgnoreFocusLossForMultiSounds(@Nullable FocusRequester frWinner) {
++        if (!mMultiSoundsPlay || frWinner == null) {
++            return false;
++        }
++        final AudioAttributes attrs = frWinner.getAudioAttributes();
++        return attrs != null && (attrs.getUsage() == AudioAttributes.USAGE_MEDIA
++                || attrs.getContentType() == AudioAttributes.CONTENT_TYPE_MUSIC);
++    }
+ 
+     private final Object mExtFocusChangeLock = new Object();
+     @GuardedBy("mExtFocusChangeLock")
+diff --git a/services/core/java/com/android/server/audio/SoundDoseHelper.java b/services/core/java/com/android/server/audio/SoundDoseHelper.java
+index 5ead536a0a28..17db988aa02f 100644
+--- a/services/core/java/com/android/server/audio/SoundDoseHelper.java
++++ b/services/core/java/com/android/server/audio/SoundDoseHelper.java
+@@ -174,6 +174,8 @@ public class SoundDoseHelper {
+ 
+     // mSafeMediaVolumeIndex is the cached value of config_safe_media_volume_index property
+     private int mSafeMediaVolumeIndex;
++    private final boolean mSteplessVolume =
++            SystemProperties.getBoolean("ro.vibeos.audio.stepless_volume", false);
+     // mSafeMediaVolumeDbfs is the cached value of the config_safe_media_volume_usb_mB
+     // property, divided by 100.0.
+     // For now using the same value for CSD supported devices
+@@ -331,7 +333,7 @@ public class SoundDoseHelper {
+         // the mcc is read by onConfigureSafeMedia()
+         // For now we use the same index for RS2 initial warning with CSD
+         mSafeMediaVolumeIndex = mContext.getResources().getInteger(
+-                R.integer.config_safe_media_volume_index) * 10;
++                R.integer.config_safe_media_volume_index) * (mSteplessVolume ? 100 : 10);
+ 
+         mSoundDose.set(AudioSystem.getSoundDoseInterface(mSoundDoseCallback));
+         // Csd will be initially disabled until the mcc is read in onConfigureSafeMedia()
+@@ -1000,7 +1002,8 @@ public class SoundDoseHelper {
+             int mcc = mContext.getResources().getConfiguration().mcc;
+             if ((mMcc != mcc) || ((mMcc == 0) && force)) {
+                 mSafeMediaVolumeIndex = mContext.getResources().getInteger(
+-                        com.android.internal.R.integer.config_safe_media_volume_index) * 10;
++                        com.android.internal.R.integer.config_safe_media_volume_index)
++                        * (mSteplessVolume ? 100 : 10);
+                 initSafeMediaVolumeIndex();
+ 
+                 updateSafeMediaVolume_l(caller);
+-- 
+2.47.3
+
