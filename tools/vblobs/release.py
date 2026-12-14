@@ -28,6 +28,7 @@ import tempfile
 import zipfile
 
 from .config import Device, tool
+from . import myproduct
 from .stock import _make_readonly
 
 CHUNK = 1 << 20
@@ -40,6 +41,11 @@ def release_cfg(dev: Device) -> dict:
         return dev.raw["release"]
     except KeyError:
         raise SystemExit(f"vblobs: device.json for {dev.codename} has no \"release\" block") from None
+
+
+def ours_dynamic(dev: Device) -> list[str]:
+    """Logical partitions we build outside the AOSP build (myproduct.py)."""
+    return list(release_cfg(dev).get("ours_dynamic", []))
 
 
 def stock_images(dev: Device) -> list[str]:
@@ -85,7 +91,7 @@ def firmware_partitions(dev: Device) -> list[str]:
     Everything in the stock ab_partitions.txt that the release neither ships
     (ours or stock) nor drops."""
     r = release_cfg(dev)
-    ours = {"system", "system_ext", "product", "vbmeta", "vbmeta_system"}
+    ours = {"system", "system_ext", "product", "vbmeta", "vbmeta_system"} | set(ours_dynamic(dev))
     skip = ours | set(stock_images(dev)) | set(r.get("dropped", []))
     return [p for p in ab_partitions(dev) if p not in skip]
 
@@ -125,6 +131,18 @@ def stage(dev: Device) -> bool:
             return False
         manifest["images"][name] = {"sha256": want, "size": os.path.getsize(out)}
         print(f"  {name:14} {want[:16]}  {os.path.getsize(out):>12}")
+    for name in ours_dynamic(dev):
+        if name != myproduct.NAME:
+            print(f"vblobs: no builder for {name}")
+            return False
+        stock = os.path.join(src_dir, f"{name}.img")
+        if sha256_file(stock) != expected_sha256(dev, name, meta):
+            print(f"vblobs: {stock}: not the dumped image")
+            return False
+        out = os.path.join(dest, f"{name}.img")
+        if not myproduct.build_image(dev, stock, out):
+            return False
+        manifest["ours"] = {name: {"sha256": sha256_file(out), "size": os.path.getsize(out)}}
     manifest["firmware_not_shipped"] = firmware_partitions(dev)
     with open(os.path.join(dest, "manifest.json"), "w") as f:
         json.dump(manifest, f, indent=1, sort_keys=True)
@@ -242,6 +260,20 @@ def assemble(dev: Device, tf: str, avb_key: str, algorithm: str = "SHA256_RSA409
         if os.path.exists(out):
             os.unlink(out)
         shutil.copyfile(src, out)
+    # Ours, built by stage from stock files: unsigned there, signed here.
+    for name in ours_dynamic(dev):
+        src = os.path.join(staged, f"{name}.img")
+        if sha256_file(src) != manifest.get("ours", {}).get(name, {}).get("sha256"):
+            print(f"vblobs: staged {name} missing or changed since stage")
+            return False
+        out = os.path.join(images, f"{name}.img")
+        if os.path.exists(out):
+            os.unlink(out)
+        shutil.copyfile(src, out)
+        os.chmod(out, 0o644)
+        myproduct.sign_image(out, avb_key, algorithm)
+        _avbtool("verify_image", "--image", out)
+    add_partitions_to_meta(tf, ours_dynamic(dev), r["super_group"])
 
     ours = _pubkey_blob(avb_key)
     oem = chain_keys(open(os.path.join(staged, "vbmeta.img"), "rb").read())
@@ -282,6 +314,37 @@ def assemble(dev: Device, tf: str, avb_key: str, algorithm: str = "SHA256_RSA409
     _avbtool("verify_image", "--image", os.path.join(images, "vbmeta.img"),
              "--follow_chain_partitions")
     return check_release(dev, tf)
+
+
+def add_partitions_to_meta(tf: str, names: list[str], group: str) -> None:
+    """List partitions built outside the AOSP build in the target-files META the
+    OTA tools read: A/B partitions, dynamic partitions and the super group."""
+    if not names:
+        return
+    meta = os.path.join(tf, "META")
+    p = os.path.join(meta, "ab_partitions.txt")
+    have = [l.strip() for l in open(p) if l.strip()]
+    with open(p, "w") as f:
+        f.write("\n".join(have + [n for n in names if n not in have]) + "\n")
+    for fn in ("misc_info.txt", "dynamic_partitions_info.txt"):
+        p = os.path.join(meta, fn)
+        if not os.path.exists(p):
+            continue
+        out, seen = [], set()
+        for line in open(p).read().splitlines():
+            k, sep, v = line.partition("=")
+            if sep and k in ("dynamic_partition_list", f"super_{group}_partition_list"):
+                parts = v.split()
+                parts += [n for n in names if n not in parts]
+                v = " ".join(sorted(parts) if k == "dynamic_partition_list" else parts)
+                seen.add(k)
+                line = f"{k}={v}"
+            out.append(line)
+        missing = {"dynamic_partition_list", f"super_{group}_partition_list"} - seen
+        if missing:
+            raise SystemExit(f"vblobs: {fn} has no {', '.join(sorted(missing))}")
+        with open(p, "w") as f:
+            f.write("\n".join(out) + "\n")
 
 
 # --- check-release -----------------------------------------------------------
@@ -336,10 +399,10 @@ def lists(dev: Device, what: str) -> bool:
     r = release_cfg(dev)
     out = {
         "firmware": firmware_partitions(dev),
-        "dynamic": OUR_DYNAMIC + list(r["stock_dynamic"]),
+        "dynamic": OUR_DYNAMIC + ours_dynamic(dev) + list(r["stock_dynamic"]),
         "static": list(r["stock_static"]) + ["vbmeta_system", "vbmeta"],
         "dropped": list(r.get("dropped", [])),
-        "stock-dynamic": OUR_DYNAMIC + list(r["stock_dynamic"]) + list(r.get("dropped", [])),
+        "stock-dynamic": OUR_DYNAMIC + ours_dynamic(dev) + list(r["stock_dynamic"]) + list(r.get("dropped", [])),
         "stock-static": list(r["stock_static"]) + ["vbmeta_system", "vbmeta"],
     }
     if what not in out:

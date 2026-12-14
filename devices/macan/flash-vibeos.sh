@@ -28,7 +28,12 @@ for p in $(list dropped); do
 done
 
 say "logical partitions (slot $SLOT)"
-for p in $(list dynamic); do fb flash "$p" "$IMG/$p.img"; done
+existing=$(logical)
+for p in $(list dynamic); do
+  # my_product is not in super until a release creates it.
+  grep -qx "${p}_$SLOT" <<<"$existing" || fb create-logical-partition "${p}_$SLOT" 0
+  fb flash "$p" "$IMG/$p.img"
+done
 
 say "boot chain and vbmeta (slot $SLOT)"
 for p in $(list static); do fb flash "${p}_$SLOT" "$IMG/$p.img"; done

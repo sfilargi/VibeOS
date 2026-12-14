@@ -11,6 +11,11 @@
 #   - vendor, odm, vendor_dlkm, system_dlkm: BOARD_PREBUILT_*IMAGE (copied as is)
 #   - boot, init_boot, vendor_boot, dtbo, recovery, pvmfw, vbmeta_vendor:
 #     radio-style files (Android.mk), so the build never re-footers them
+# my_product is ours: built by stage from the stock files the vendor side
+# reads (my_product.txt, tools/vblobs/myproduct.py). The AOSP build does not
+# know it (Soong's super image takes only AOSP partitions): `vblobs assemble`
+# signs it into IMAGES/ and adds it to the target-files' A/B and super
+# partition lists, so the OTA creates and writes it. The stock fstab mounts it.
 # vbmeta and vbmeta_system are rebuilt and signed with the VibeOS AVB key by
 # `vblobs assemble` after signing (layout: device.json "release").
 # Firmware is not shipped (device.json ship_firmware=false).
@@ -55,6 +60,9 @@ BOARD_USES_VENDORIMAGE := true
 BOARD_USES_ODMIMAGE := true
 BOARD_USES_VENDOR_DLKMIMAGE := true
 BOARD_USES_SYSTEM_DLKMIMAGE := true
+
+# Mount point for the stock fstab's /my_product (stock system has it too).
+BOARD_ROOT_EXTRA_FOLDERS += my_product
 
 TARGET_USERIMAGES_USE_F2FS := true
 BOARD_USERDATAIMAGE_FILE_SYSTEM_TYPE := f2fs

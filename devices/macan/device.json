@@ -38,12 +38,25 @@
     "vendor_dlkm/build.prop", "vendor_dlkm/etc/build.prop", "vendor_dlkm/etc/fs_config_dirs",
     "vendor_dlkm/etc/fs_config_files", "vendor_dlkm/lib/modules/modules.*"
   ],
+  "display": {
+    "_comment": "vblobs displayconfig: the AOSP display config for the built-in panel from the stock Apollo table and lux curve (both in our my_product). port: dumpsys display (StablePhysical port=147). panel_max: /sys/class/backlight/panel0-backlight/max_brightness. light_sensor: dumpsys sensorservice.",
+    "name": "AA607 P 7 A0020 dsc cmd mode panel",
+    "port": 147,
+    "apollo": "/vendor/etc/display_apollo_list_AA607_P_7_A0020_dsc_cmd_mode_panel.xml",
+    "apollo_max_dbv": 4095,
+    "panel_max": 4094,
+    "curve_file": "/vendor/etc/multimedia_display_brightness_config.xml",
+    "curve": "expressiveness",
+    "light_sensor": {"type": "qti.sensor.high_pwm_rgb", "name": "tcs3720 Oplus High_pwm Light Sensor"}
+  },
   "release": {
     "_comment": "vibeos_macan releases: stock images shipped byte-identical (stage, check-release); vbmeta and vbmeta_system are ours (assemble). Layout mirrors the stock vbmeta chain.",
     "stock_dynamic": ["vendor", "odm", "vendor_dlkm", "system_dlkm"],
     "stock_static": ["boot", "init_boot", "vendor_boot", "dtbo", "recovery", "pvmfw", "vbmeta_vendor"],
+    "ours_dynamic": ["my_product"],
+    "_ours_dynamic": "my_product is built by stage from the stock files in my_product.txt (myproduct.py) and signed by assemble; the stock one is not shipped.",
     "dropped": ["my_bigball", "my_carrier", "my_company", "my_engineering", "my_heytap",
-                "my_manifest", "my_preload", "my_product", "my_region", "my_stock"],
+                "my_manifest", "my_preload", "my_region", "my_stock"],
     "super_size": 16231956480,
     "super_group": "qti_dynamic_partitions",
     "super_group_size": 16227762176,

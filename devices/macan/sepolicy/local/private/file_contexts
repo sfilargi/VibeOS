@@ -1,1 +1,6 @@
 /(system_ext|system/system_ext)/bin/horae    u:object_r:horae_exec:s0
+
+# Our /my_product (tools/vblobs/myproduct.py, my_product.txt): stock files the
+# vendor side reads, labelled as stock's plat_file_contexts labels them.
+/my_product(/.*)?                 u:object_r:system_file:s0
+/my_product/vendor/etc(/.*)?      u:object_r:vendor_configs_file:s0
