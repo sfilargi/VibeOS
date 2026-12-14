@@ -50,10 +50,10 @@ final class Horae {
     }
 
     void start() {
+        // connect() sends the screen state after every successful registration, at start and
+        // after a retry or a horae restart. Stock's Battery app starts at boot with the screen
+        // on, so horae and the HAL (smart_mode_init on its first call) get a state early [I].
         connect();
-        // Stock's Battery app starts at boot with the screen on, so horae and the HAL
-        // (smart_mode_init on its first call) get a screen state early [I].
-        screen(mC.interactive);
     }
 
     private void connect() {
@@ -76,6 +76,7 @@ final class Horae {
         }
         mRetries = 0;
         mService = b;
+        screen(mC.interactive);
         try {
             final IBinder dead = b;
             b.linkToDeath(() -> mC.post(() -> {

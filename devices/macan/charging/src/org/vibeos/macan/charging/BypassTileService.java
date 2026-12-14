@@ -4,6 +4,7 @@ package org.vibeos.macan.charging;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.os.BatteryManager;
+import android.os.UserHandle;
 import android.service.quicksettings.Tile;
 import android.service.quicksettings.TileService;
 
@@ -19,12 +20,17 @@ public final class BypassTileService extends TileService {
         return p == BatteryManager.BATTERY_PLUGGED_AC || p == BatteryManager.BATTERY_PLUGGED_USB;
     }
 
+    /** Stock enables its tile for user 0 only; the setting lives in user 0 (Keys.USER). */
+    private static boolean mainUser() {
+        return UserHandle.myUserId() == 0;
+    }
+
     private void refresh() {
         Tile t = getQsTile();
         if (t == null) {
             return;
         }
-        if (!pluggedAcUsb()) {
+        if (!mainUser() || !pluggedAcUsb()) {
             t.setState(Tile.STATE_UNAVAILABLE);
         } else {
             t.setState(Bypass.on(this) ? Tile.STATE_ACTIVE : Tile.STATE_INACTIVE);
@@ -40,7 +46,7 @@ public final class BypassTileService extends TileService {
 
     @Override
     public void onClick() {
-        if (!pluggedAcUsb()) {
+        if (!mainUser() || !pluggedAcUsb()) {
             refresh();
             return;
         }

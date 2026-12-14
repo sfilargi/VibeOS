@@ -100,18 +100,18 @@ final class BypassLogic {
         }
     }
 
-    /** SCREEN_OFF (event 201). */
+    /** SCREEN_OFF (event 201); the send is for the main user only (handler msg 1, f242o). */
     void onScreenOff() {
         mInteractive = false;
-        if (mActive) {
+        if (mActive && mUser0) {
             send(false, "screen off");
         }
     }
 
-    /** SCREEN_ON (event 202). */
+    /** SCREEN_ON (event 202); main user only (handler msg 2). */
     void onScreenOn() {
         mInteractive = true;
-        if (mOn && plugged() && mLevel >= mValue) {
+        if (mOn && plugged() && mLevel >= mValue && mUser0) {
             send(true, "screen on");
         }
     }

@@ -93,10 +93,11 @@ final class SmartRapid {
         return mSpeed;
     }
 
-    private void updateSpeed() {
+    void updateSpeed() {
         boolean want = switchOn(mCtx) && fastAdapter()
                 && mC.status != BatteryManager.BATTERY_STATUS_FULL
                 && !mC.protection.smartHolding()
+                && !mC.protection.limitHeld()
                 && !mC.bypass.logic.on();
         if (want != mSpeed) {
             mSpeed = want;

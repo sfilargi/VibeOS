@@ -148,7 +148,16 @@ public final class HealthActivity extends SettingsPage {
             mLevel.setSummary(getString(R.string.percent, level));
             mLevel.setEnabled(limitOn);
             mResume.setChecked(Keys.get(ctx(), Keys.RESUME_SWITCH, 1) == 1);
-            mResume.setVisible(charging().protection.eco());
+            // eco is set by Protection.start() on the handler thread: read it there, which
+            // queues behind the start-up if the app has only just started.
+            charging().post(() -> {
+                boolean eco = charging().protection.eco();
+                mMain.post(() -> {
+                    if (isAdded()) {
+                        mResume.setVisible(eco);
+                    }
+                });
+            });
             load(() -> charging().hal.getUIsohValue(), this::showCapacity);
         }
 

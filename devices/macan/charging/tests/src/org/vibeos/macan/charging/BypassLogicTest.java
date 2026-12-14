@@ -134,4 +134,19 @@ public class BypassLogicTest {
         b.onUser(false);
         assertEquals(l("off:user change"), r.take());
     }
+
+    @Test
+    public void screenEventsSendOnlyForUser0() {
+        // Review of release 11, finding 4: stock gates msg 1 and 2 on f242o.
+        Rec r = new Rec();
+        BypassLogic b = new BypassLogic(r, 1, 20, true, true);
+        b.onAdditional(1, 0);
+        b.onLevel(50);
+        r.take();
+        b.onUser(false);
+        assertEquals(l("off:user change"), r.take());
+        b.onScreenOff();
+        b.onScreenOn();
+        assertEquals(l(), r.take());
+    }
 }

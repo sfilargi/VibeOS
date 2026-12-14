@@ -2,6 +2,7 @@
 package org.vibeos.macan.charging;
 
 import android.app.AlarmManager;
+import android.app.ActivityManager;
 import android.app.AlertDialog;
 import android.app.PendingIntent;
 import android.content.Context;
@@ -36,9 +37,6 @@ final class Protection {
     private static final int RECOMMEND_OFF_EVERY = 3;
     /** x8/k msg 120 retry after a DateTimeException. */
     private static final long FIRST_USE_RETRY_MS = 180_000L;
-    /** Kernel notify-code bits (x8/k): 28 recommend the limit, 29 the limit was set to 80. */
-    private static final int BIT_LIMIT_RECOMMEND = 1 << 28;
-    private static final int BIT_LIMIT_OPENED = 1 << 29;
 
     private final Charging mC;
     private final Context mCtx;
@@ -76,13 +74,13 @@ final class Protection {
         Keys.writeLimitDefaults(mCtx);
         mLimitLevel = Keys.limitLevel(mCtx);
         mEco = ChgConfig.ecoDesign(mHal.getChgConfig(ChgConfig.GET_ECO_DESIGN));
-        // x8/k msg 100: the limit state at every start. The HAL keeps this slot (callname 10)
-        // in its partition as well; the hold at the limit (flag 5) follows from the first
-        // battery event, when plugged in at or above the limit (p0).
-        mHal.setChgConfig(ChgConfig.SET_CHG_UP_LIMIT_STATE,
-                ChgConfig.chgUpLimitState(Keys.limitSwitch(mCtx), mLimitLevel));
-        if (mEco) {
-            mHal.setChgConfig(ChgConfig.SET_RECHG_SOC_EN, ChgConfig.rechgSoc(resumeOn()));
+        // x8/f msg 0 first releases the Smart charging slot (callname 2), as stock does at every
+        // start, then x8/k msg 100 writes the limit state (the HAL keeps that slot, callname 10,
+        // in its partition as well). The hold at the limit (flag 5, the same slot 2 as the
+        // release) follows from the first battery event, when plugged in at or above the
+        // limit (p0), so the default 80 % limit is re-applied after the release.
+        for (ProtectionStart.Call c : ProtectionStart.calls(mEco, Keys.limitSwitch(mCtx), mLimitLevel, resumeOn())) {
+            mHal.setChgConfig(c.flag, c.extra);
         }
         Keys.put(mCtx, Keys.BMS_HEAT, 0);
         // x8/f start: no window is open yet.
@@ -162,7 +160,13 @@ final class Protection {
         int sw = Keys.limitSwitch(mCtx);
         if (sw != 1) {
             mN.cancel(Notifier.ID_LIMIT_REACHED);
-            releaseLimit();
+            // Only a hold of ours is released: stock's unconditional release (msg 117) would
+            // also clear the Smart charging hold that setSmartSwitch(true) has just applied
+            // to the same slot (review of release 11, finding 5). The start-up release leaves
+            // no stale hold behind.
+            if (mLimitHeld) {
+                releaseLimit();
+            }
         } else {
             mN.cancelSmartInProgress();
             mN.cancel(Notifier.ID_SMART_RECOMMEND_OFF);
@@ -200,6 +204,7 @@ final class Protection {
         mHal.setChgConfig(ChgConfig.SET_CHG_UP_LIMIT_VALUE, ChgConfig.regularHold(true, mLimitLevel));
         Keys.put(mCtx, Keys.LIMIT_STATUS, 1);
         mLimitHeld = true;
+        mC.rapid.updateSpeed();
     }
 
     /** T2(1, 0) and the status key. */
@@ -207,6 +212,12 @@ final class Protection {
         mHal.setChgConfig(ChgConfig.SET_CHG_UP_LIMIT_VALUE, ChgConfig.regularHold(false, mLimitLevel));
         Keys.put(mCtx, Keys.LIMIT_STATUS, 0);
         mLimitHeld = false;
+        mC.rapid.updateSpeed();
+    }
+
+    /** The regular limit holds (x8/k U): speed mode ends with it (l0()). */
+    boolean limitHeld() {
+        return mLimitHeld;
     }
 
     /** "Charge to full" (x8/k msg 121): charge past the limit until the next unplug. */
@@ -285,16 +296,21 @@ final class Protection {
 
     /** The notify code and BMS heating status (stock: ADDITIONAL_BATTERY_CHANGED extras). */
     void onNotifyCode(int code, int bms) {
-        int raised = code & ~mNotifyCode;
+        NotifyCode.Action a = NotifyCode.action(code, mNotifyCode);
         mNotifyCode = code;
         if (code != ChargerHal.ERR_FILE_ACCESS) {
-            if ((raised & BIT_LIMIT_RECOMMEND) != 0) {
-                mMain.post(this::showRecommendDialog);
-            }
-            if ((raised & BIT_LIMIT_OPENED) != 0) {
+            // x8/k 1721-1748: the dialogs only for the foreground main user (t6.g.C()).
+            boolean mainUser = ActivityManager.getCurrentUser() == 0;
+            if (a == NotifyCode.Action.RECOMMEND) {
+                if (mainUser) {
+                    mMain.post(this::showRecommendDialog);
+                }
+            } else if (a == NotifyCode.Action.OPEN_LIMIT) {
                 setLimitSwitch(true);
                 setLimitLevel(80);
-                mMain.post(this::showOpenedDialog);
+                if (mainUser) {
+                    mMain.post(this::showOpenedDialog);
+                }
             }
         }
         if (bms != mBms) {

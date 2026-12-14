@@ -7,6 +7,7 @@ import android.net.Uri;
 import android.os.Binder;
 import android.os.Bundle;
 import android.os.Process;
+import android.os.UserHandle;
 import android.util.Log;
 
 import com.android.settingslib.drawer.DynamicSummary;
@@ -20,7 +21,7 @@ import java.util.List;
  * The "OTG connection" switch in Settings > Connected devices > Connection preferences
  * (stock: Settings > Accessibility & care, which AOSP does not have). Settings finds this
  * provider through its IA_SETTINGS intent filter and talks to it with call(), which content
- * providers do not permission-check; only Settings (uid 1000, as we are) may use it.
+ * providers do not permission-check; only Settings (app id 1000, as we are) may use it, in user 0.
  */
 public final class OtgSwitchProvider extends EntriesProvider {
     static final String AUTHORITY = "org.vibeos.macan.charging.otg";
@@ -35,8 +36,16 @@ public final class OtgSwitchProvider extends EntriesProvider {
 
     @Override
     public Bundle call(String method, String uri, Bundle extras) {
-        if (Binder.getCallingUid() != Process.SYSTEM_UID) {
-            throw new SecurityException("OTG switch: uid " + Binder.getCallingUid());
+        // Settings in user N runs as uid N*100000+1000, and the provider is instantiated in
+        // that user too: compare the app id, and never throw, because Settings (TileUtils)
+        // does not catch a SecurityException from call() and would crash on every open.
+        // The switch is for user 0 only (README); elsewhere there is no tile (null).
+        if (UserHandle.getAppId(Binder.getCallingUid()) != Process.SYSTEM_UID) {
+            Log.w(ChargerHal.TAG, "otg: call from uid " + Binder.getCallingUid() + " refused");
+            return null;
+        }
+        if (UserHandle.myUserId() != 0) {
+            return null;
         }
         return super.call(method, uri, extras);
     }
