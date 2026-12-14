@@ -1,0 +1,39 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 00:00:00 +0000
+Subject: [PATCH] BatteryService: optional disable of battery LED
+
+Some vendor lights HALs (such as OnePlus/Qualcomm lights HAL on macan)
+unconditionally advertise LightType.BATTERY from ILights.getLights()
+even on devices that do not use a battery or notification LED. Stock
+suppresses battery LED updates when its LED feature is absent, whereas
+plain AOSP drives the battery light on every HealthInfo update.
+
+With ro.vibeos.lights.disable_battery_led=true, BatteryService.Led leaves
+mBatteryLight null so it never calls the lights HAL. Off by default;
+other devices are unaffected.
+
+Change-Id: Ib69b43e7de49c69c293e078aa22c6cd4bf25c026
+---
+ services/core/java/com/android/server/BatteryService.java | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/services/core/java/com/android/server/BatteryService.java b/services/core/java/com/android/server/BatteryService.java
+index 8da933f06467..fc9df9095f1c 100644
+--- a/services/core/java/com/android/server/BatteryService.java
++++ b/services/core/java/com/android/server/BatteryService.java
+@@ -1817,7 +1817,10 @@ public final class BatteryService extends SystemService {
+         private final int mBatteryLowBehavior;
+ 
+         public Led(Context context, LightsManager lights) {
+-            mBatteryLight = lights.getLight(LightsManager.LIGHT_ID_BATTERY);
++            mBatteryLight = SystemProperties.getBoolean(
++                    "ro.vibeos.lights.disable_battery_led", false)
++                    ? null
++                    : lights.getLight(LightsManager.LIGHT_ID_BATTERY);
+ 
+             mBatteryLowARGB = context.getResources().getInteger(
+                     com.android.internal.R.integer.config_notificationsBatteryLowARGB);
+-- 
+2.47.3
+

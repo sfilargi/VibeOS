@@ -1,0 +1,84 @@
+Lights behaviour on the OnePlus 15R (macan)
+
+Spec: review/lights-spec-2026-12-14.md (backlog W6.3; stock CPH2771_17.0.1.200EX01).
+
+Stock OnePlus behaviour on macan:
+- Hardware (dtbo.img):
+  - qcom,pm8550@1/led-controller (qcom,pm8350c-pwm) exposes standard Qualcomm PM8550 LPG
+    nodes /sys/class/leds/{red,green,blue}. There is no aw21xxx_led, no aw22xxx_led, and
+    no unified /sys/class/leds/rgb/support node.
+  - qcom,pm8550@1/led-controller@ee00 (qcom,pm8550-flash-led) exposes 3 rear camera
+    flash/torch LEDs (yellow, white, amber; 300 mA torch, 2 A flash), driven by Camera
+    HAL / torch (separate track W7.35), not by ILights.
+- Vendor HAL (vendor/bin/hw/vendor.qti.hardware.lights.service, unchanged):
+  - Serves android.hardware.light.ILights/default (AIDL V2) with binder extension
+    vendor.oplus.hardware.opluslights.IOplusLights (AIDL V1, hash
+    13d81d5578b7581c5cf29698e411396251f30160).
+  - IOplusLights probes aw21xxx_led -> aw22xxx_led -> /sys/class/leds/rgb/support (none
+    present on macan: "No supported LED hardware detected!") and opens
+    /odm/etc/misc/oplusLights_v2.xml (absent on macan). Both getSupportLightHwId() and
+    getSupportEffectId() return empty arrays, and setOplusLightState() rejects all calls.
+  - ILights.getLights() unconditionally reports all 9 LightTypes (0..8), including
+    BATTERY (3) and NOTIFICATIONS (4), and ILights.setLightState(3..7) writes directly
+    to /sys/class/leds/{red,green,blue}/* (no /odm/etc/misc/oplusLights.xml).
+- Stock framework (services.jar + oplus-services.jar):
+  - None of the Oplus LED features (oplus.misc.opluslights.support,
+    oplus.misc.lights.support, oplus.misc.lights.battery.notify,
+    oplus.misc.lights.pocket.mode.support, oplus.misc.fan.support) or
+    ro.oplus.display.*led*/breath* properties are present on macan.
+  - OplusLightsService / LightsServiceV2ExtImpl (IOplusLights arbitration) is never
+    started.
+  - Notification LED: disabled (config_intrusiveNotificationLed=false;
+    OplusBreathLights.hasCustomLights()=false).
+  - Charging / battery-low LED: disabled (LedExtImpl.isIgnoreUpdateLights() returns true
+    unconditionally when oplus.misc.lights.support is absent).
+  - User-visible Settings: none (all breathing/notification/charging LED toggles are
+    hidden when the Oplus LED features are absent).
+
+What was ported on VibeOS:
+- Notification LED and attention LED: AOSP defaults (config_intrusiveNotificationLed=false,
+  config_useAttentionLight=false) already match stock; no change needed.
+- Charging / battery-low LED: frameworks/base patch
+  0004-BatteryService-optional-disable-of-battery-LED.patch adds
+  ro.vibeos.lights.disable_battery_led (default false). lights.mk sets it to true on
+  macan, so BatteryService.Led leaves mBatteryLight null and never calls
+  ILights.setLightState(BATTERY, ...) on battery updates, matching stock.
+
+Deviations from stock:
+- None in user-visible or HAL-calling behaviour on macan.
+
+Left out and why:
+- OplusLightsService (IOplusLightsService) and OplusLightsHalManager: stock never starts
+  them on macan (oplus.misc.opluslights.support is absent), and the vendor IOplusLights
+  extension reports zero supported hardware IDs and zero supported effect IDs on macan.
+- Breathing-light / ambient-light / red-packet / music-light / game-light UI and
+  arbitration: all gated off on macan in stock because there is no breathing-light LED
+  hardware or /odm/etc/misc/oplusLights_v2.xml.
+- Flashlight strength levels and torch service: separate track W7.35.
+
+On-phone checks (userdebug; no adb used during build):
+1. Verify property is set:
+   adb shell getprop ro.vibeos.lights.disable_battery_led
+   Expected: true
+
+2. Verify BatteryService does not drive the battery light while charging or discharging:
+   adb shell dumpsys lights
+   Expected: Light id=3 (BATTERY) color=00000000 even while plugged in / charging,
+   and Light id=4 (NOTIFICATIONS) color=00000000.
+
+3. Verify PM8550 LPG RGB sysfs nodes stay idle (brightness 0, trigger none):
+   adb shell 'for c in red green blue; do echo "$c: br=$(cat /sys/class/leds/$c/brightness) trig=$(cat /sys/class/leds/$c/trigger)"; done'
+   Expected: br=0 and [none] for all three channels while charging and on notifications.
+
+4. Verify vendor IOplusLights extension state in logcat at boot:
+   adb logcat -b all -d | grep -iE "OplusLights|vendor.qti.light"
+   Expected: "No supported LED hardware detected!" and
+   "cannot open /odm/etc/misc/oplusLights_v2.xml".
+
+5. Optional visual hardware check (root; confirms whether PM8550 LPG channels 1-3 are
+   physically populated with diodes on the 15R PCB):
+   adb root
+   adb shell 'echo 255 > /sys/class/leds/red/brightness'
+   (observe phone, then reset:)
+   adb shell 'echo 0 > /sys/class/leds/red/brightness'
+   Expected: no visible LED illuminates (confirming PM8550 LPG channels are unpopulated).
