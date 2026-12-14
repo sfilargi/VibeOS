@@ -41,7 +41,7 @@ Builds run only in Docker (images `idium-base`, `idium-build`), from a worktree 
    - Writing needs a token allowed to create that path.
    - The key never goes to dev1.
 2. **Release APK.**
-   - Built on dev1 with `args/android-release.gn`: the same as `android-dev` but `dcheck_always_on = false`. Not built yet; it is a full rebuild (about 2 h).
+   - Built on dev1 with `args/android-release.gn`: the same as `android-dev` but `dcheck_always_on = false`. Built 2026-12-14 01:16 (dev1 time) as `apks/05-browser-release`: 160.0.8195.35, versionCode 819503504, arm64, targetSdk 37, 404 MB. Pinned in `prebuilts/browser.txt` and fetched.
    - Pin the input APK's sha256 in VibeOS.
 3. **Sign** on gpu1 in a VibeOS container.
    - Use `apksigner` from this tree, with the key fed on stdin the way `tools/release/sign.sh` gets the release keys.
@@ -59,7 +59,7 @@ Builds run only in Docker (images `idium-base`, `idium-build`), from a worktree 
 ## VibeOS side: done (2026-12-14)
 - `vos browser key-init`: generates the key in the container (`tools/release/browser-keygen.sh`: RSA-4096, PKCS#8 + certificate + the certificate's sha256) and writes it create-only to `secret/vibeos/browser-key`. The `vibeos` OpenBao policy allows that (`create`, `read` on that path; added 2026-12-14).
 - **The key exists** (created 2026-12-14, KV version 1). Certificate sha256 `a12debcb46d249f7aaa669c9417ebf6d260044c23953d53f86e852490ca50ddd`: the signer column of `prebuilts/browser.txt`.
-- `prebuilts/browser.txt` pins one build: versionName, versionCode, its path on dev1, the input APK's sha256 and the signer certificate's sha256. Empty until the release APK exists.
+- `prebuilts/browser.txt` pins one build: versionName, versionCode, its path on dev1, the input APK's sha256 and the signer certificate's sha256. Pins 05-browser-release (2026-12-14).
 - `vos browser fetch` copies the pinned APK from dev1 (`scp`) into `~/.cache/vibeos/home/browser/<sha256>.apk` and checks its sha256.
 - `vos browser stage` (run by `vos release build`, after `fetch`): checks the key is the pinned signer, re-signs with `apksigner --alignment-preserved`, refuses the result unless it has exactly the pinned signer, passes Soong's preprocessed-APK checks (zip alignment, stored native libraries) and is `org.vibeos.browser` with the pinned versionCode, then stages `VibeOSBrowser.apk` and an `Android.bp` (`android_app_import`, `preprocessed: true`, `product_specific: true`, `dex_preopt` off) in `vendor/vibeos-browser/`, outside git. Signing is deterministic, so incrementals carry Browser only when it changes.
 - `VibeOSBrowser` is in `vibeos_macan` and `vibeos_gsi_arm64`. Fennec is gone from `prebuilts/apks.txt` and `vibeos_macan`.
