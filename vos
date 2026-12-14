@@ -212,6 +212,15 @@ cmd_release() {
       # droid is dist's default goal, named because otatools (the signing and
       # OTA tools sign.sh runs) would otherwise replace it.
       cmd_patch
+      # Stock files the build takes from vendor/oneplus/<dev> (outside git), staged
+      # afresh from the verified stock dump so they match this tree's listings
+      # (release 2026121400 was first built without newly listed ports).
+      local step
+      for step in ports carrierconfig; do
+        [ -f "$VDIR/devices/$dev/$step.txt" ] || continue
+        run python3 -I -c 'import sys; sys.path.insert(0, "/src/vendor/vibeos/tools"); from vblobs.__main__ import main; sys.exit(main(sys.argv[1:]))' \
+          "$step" "$dev" || die "vos blobs $step $dev failed"
+      done
       # Prebuilt apps (prebuilts/apks.txt), re-checked and staged before every release.
       run python3 -I -c 'import sys; sys.path.insert(0, "/src/vendor/vibeos/tools"); from apks.__main__ import main; sys.exit(main(sys.argv[1:]))' \
         fetch || die "apks fetch failed"
