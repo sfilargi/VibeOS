@@ -1,0 +1,3 @@
+# QTI IZat system location properties (stock system_ext_property_contexts).
+vendor.sys.location.                         u:object_r:vendor_sys_location_prop:s0
+persist.vendor.sys.location.                 u:object_r:vendor_sys_location_prop:s0

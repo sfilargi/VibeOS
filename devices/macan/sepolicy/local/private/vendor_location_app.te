@@ -1,0 +1,42 @@
+# The QTI IZat location service (com.qualcomm.location, ported from stock:
+# devices/macan/ports.txt) runs as vendor_location_app, as on stock. The type
+# comes from the generated oem_types.te and is mapped to the vendor policy's
+# vendor_location_app_202504, which grants the vendor side (binder to
+# vendor_hal_gnss_qti via hal_gnss_client, diaghal/perf client attributes, and
+# media_rw_data_file).
+#
+# These are stock's system_ext rules for the domain (system_ext_sepolicy.cil,
+# CPH2771_17.0.1.200) minus the ones for unshipped QTI system_ext daemons
+# (vendor_dpmd/vendor_dpmtcm_socket, vendor_tcmd, vendor_seempd/vendor_seempdw_socket).
+
+typeattribute vendor_location_app domain;
+typeattribute vendor_location_app coredomain;
+app_domain(vendor_location_app)
+net_domain(vendor_location_app)
+
+# Talks to vendor.qti.gnss.ILocAidlGnss/default (labelled hal_gnss_service in
+# stock vendor_service_contexts) served by vendor_hal_gnss_qti (hal_gnss_server).
+hal_client_domain(vendor_location_app, hal_gnss)
+allow vendor_location_app hal_gnss:memfd_file { read write getattr map };
+allow hal_gnss vendor_location_app:memfd_file { read write getattr map };
+
+binder_use(vendor_location_app)
+allow vendor_location_app {
+    app_api_service
+    radio_service
+}:service_manager find;
+
+allow vendor_location_app system_app_data_file:dir create_dir_perms;
+allow vendor_location_app system_app_data_file:file create_file_perms;
+allow vendor_location_app cgroup:file rw_file_perms;
+dontaudit vendor_location_app system_file:dir write;
+
+# Reads ril.cdma.inecmmode and persist.vendor.sys.location.xtra.native_download.
+get_prop(vendor_location_app, radio_cdma_ecm_prop)
+system_internal_prop(vendor_sys_location_prop)
+get_prop(vendor_location_app, vendor_sys_location_prop)
+
+# Stock's system_ext type for com.qualcomm.location.izat.IzatService (also
+# present in stock odm's precompiled_service_contexts).
+type vendor_izat_service, app_api_service, system_api_service, service_manager_type;
+allow system_server vendor_izat_service:service_manager { add find };

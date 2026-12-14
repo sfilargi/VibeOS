@@ -49,3 +49,9 @@ system:/lib64/android.hardware.health-V1-ndk.so  6b6cd37379f8d266db80bfd68687876
 my_product:/etc/vibrator/effect_waveform.xml  bbcf9c06922a17bc188f53042c435812f7937f2fb4dcdce5010d1053e91cc1bb  etc  to=system_ext
 my_product:/etc/vibrator/effect_waveform_override.xml  9e87eaa8f94d77603d29984815a78fe560611c6b5abc3639743e24e892619f4d  etc  to=system_ext
 my_product:/etc/vibrator/vibrator_customized_etc.json  4b780ba61066771892b6d91e765f8186ada001202d3162e292dbb76cf3f3b152  etc  to=system_ext
+
+# --- QTI IZat location stack (location/README): FLP, geofence, Wi-Fi DB, AGPS/SUPL
+# data-conn callbacks, OsAgent (assisted_gps_enabled, Wi-Fi/time/power events).
+# Platform-signed priv-app running in vendor_location_app, plus its client SDK jar.
+system_ext:/priv-app/com.qualcomm.location/com.qualcomm.location.apk  4a670453dd69d68bae3ff402310275d8b8dd3089c721e1b0c968f8a7aff925b0  app  certificate=platform
+system_ext:/framework/com.qti.location.sdk.jar  f8cd8f1012643908477c3d4e214cbb20c88899fdc87d2260fcc61b31d9cf541c  jar

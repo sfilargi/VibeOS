@@ -3,3 +3,5 @@ horae                                        u:object_r:horae_service:s0
 dpmservice                                   u:object_r:vendor_dpmservice:s0
 # Linear motor haptics service (OplusLinearmotorService), as stock.
 linearmotor                                  u:object_r:linearmotor_service:s0
+# The QTI IZat location service (vendor_location_app.te), as stock.
+com.qualcomm.location.izat.IzatService       u:object_r:vendor_izat_service:s0

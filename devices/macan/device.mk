@@ -160,3 +160,6 @@ $(call inherit-product, vendor/vibeos/devices/macan/irremote/irremote.mk)
 
 # Stock vendor telephony/data apps runtime grants and properties (telephony-basics/README).
 $(call inherit-product, vendor/vibeos/devices/macan/telephony-basics/telephony-basics.mk)
+
+# Location stack: AOSP GnssLocationProvider NTP config and QTI IZat (location/README).
+$(call inherit-product, vendor/vibeos/devices/macan/location/location.mk)
