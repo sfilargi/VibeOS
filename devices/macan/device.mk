@@ -151,3 +151,6 @@ $(call inherit-product, vendor/vibeos/devices/macan/aod/aod.mk)
 
 # Audio parameter layer, stepless volume, and audio policies (audio/README).
 $(call inherit-product, vendor/vibeos/devices/macan/audio/audio.mk)
+
+# Wi-Fi SAR v2 index controller (wifi-sar/README).
+$(call inherit-product, vendor/vibeos/devices/macan/wifi-sar/wifi-sar.mk)
