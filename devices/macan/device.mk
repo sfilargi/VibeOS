@@ -144,3 +144,7 @@ $(call inherit-product, vendor/vibeos/devices/macan/lights/lights.mk)
 
 # Linear-motor haptics and vibration settings on macan (haptics/README).
 $(call inherit-product, vendor/vibeos/devices/macan/haptics/haptics.mk)
+
+# Always-on display panel plumbing and auto-brightness virtual light sensor
+# with CWB screen-light compensation (aod/README).
+$(call inherit-product, vendor/vibeos/devices/macan/aod/aod.mk)
