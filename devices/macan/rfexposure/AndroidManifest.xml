@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- System UID (system_app): stock's client identity for these HALs; the vendor
+     policy lets subsys_hal_transfer_client reach them and our system_ext policy
+     puts system_app in it, as stock's does. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="org.vibeos.rfexposure"
+    android:sharedUserId="android.uid.system">
+
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <application
+        android:label="RF exposure"
+        android:allowBackup="false"
+        android:hasCode="true">
+
+        <!-- adb: am broadcast -a org.vibeos.rfexposure.MEASURE -n org.vibeos.rfexposure/.MeasureReceiver
+             (DUMP: the shell has it, ordinary apps do not). -->
+        <receiver
+            android:name=".MeasureReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP">
+            <intent-filter>
+                <action android:name="org.vibeos.rfexposure.MEASURE" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name=".BootReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

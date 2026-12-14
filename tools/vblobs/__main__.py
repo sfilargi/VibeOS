@@ -15,6 +15,7 @@ oemprops <device> (the OEM radio properties the vendor side reads, see oemprops.
 ports <device> (stock system-side files VibeOS carries, see ports.py);
 ports-check <device> <target-files dir|zip> (they are still the stock files);
 vendor-apps <device> (platform permissions the stock vendor apps keep);
+rfconfig <device> (the stock SAR HAL contract for devices/<dev>/rfexposure, see rfconfig.py);
 overlays <device> (stock device configuration as source overlays, see overlays.py);
 policy-check <device> (compile our policy with the stock vendor policy as init will, see policycheck.py).
 """
@@ -22,7 +23,7 @@ policy-check <device> (compile our policy with the stock vendor policy as init w
 import argparse
 import sys
 
-from . import dump, generate, images, inventory, oemprops, overlays, policycheck, ports, propose, release, sepolicy, stock, vendorapps, verify
+from . import dump, generate, images, inventory, oemprops, overlays, policycheck, ports, propose, release, rfconfig, sepolicy, stock, vendorapps, verify
 from .config import load_device
 
 STEPS = {
@@ -46,6 +47,7 @@ STEPS = {
     "ports": ports.ports,
     "ports-check": ports.ports_check,
     "vendor-apps": vendorapps.vendor_apps,
+    "rfconfig": rfconfig.rfconfig,
 }
 ALL = ["expand", "inventory", "propose", "generate", "verify"]
 

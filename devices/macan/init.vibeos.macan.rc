@@ -15,3 +15,13 @@ on property:ro.boot.vendor.qspa.modem=enabled
 
 on property:ro.boot.vendor.qspa.modem=disabled && property:persist.vendor.radio.virtualcomm=1
     setprop persist.oplus.qspa.modem enabled
+
+# USB composition. Stock is a user build; /vendor/bin/init.qcom.usb.sh gives any other
+# build type Qualcomm's debug composition (DIAG, serial, DPL, QDSS: not behind adb's key
+# check) when persist.vendor.usb.config is empty, and init.qcom.usb.rc copies it into
+# persist.sys.usb.config. device.mk sets the default to stock's "adb"; this trigger also
+# corrects phones that persisted the debug value (it fires when persistent properties
+# are loaded in post-fs-data, before the script runs in zygote-start and before
+# `on boot` copies the value into sys.usb.config). adb itself stays on, as before.
+on property:persist.vendor.usb.config=diag,serial_cdev,rmnet,dpl,qdss,adb
+    setprop persist.vendor.usb.config adb

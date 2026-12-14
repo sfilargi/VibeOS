@@ -68,3 +68,11 @@ PRODUCT_COPY_FILES += \
 # The update client and its server; see vendor/vibeos/apps/Updater.
 PRODUCT_PACKAGES += VibeOSUpdater
 PRODUCT_PRODUCT_PROPERTIES += ro.vibeos.device=macan
+
+# Stock's USB composition (adb only) instead of Qualcomm's debug one, which the vendor
+# USB script picks on non-user builds; see init.vibeos.macan.rc.
+PRODUCT_PRODUCT_PROPERTIES += persist.vendor.usb.config=adb
+
+# RF exposure (SAR) client for the stock subsystem HALs; for now it only measures,
+# so debug builds only. See rfexposure/README.
+PRODUCT_PACKAGES_DEBUG += VibeOSRfExposure

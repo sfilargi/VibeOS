@@ -1,0 +1,33 @@
+RF exposure (SAR) on macan
+==========================
+
+On stock, OnePlus's subsystem service (system_ext/framework/
+vendor-subsystem-service.jar, run by the SubsystemApp as the system UID) tells
+the modem the SAR state through the vendor HALs
+vendor.oplus.hardware.subsys_interface.subsys_radio.ISubsysRadio/slot1|slot2
+(setSarState) and reads the SWTP status from ...subsys.ISubsys/default. VibeOS
+does not carry that app; this one replaces it, in steps.
+
+Step 1 (this version): measurement only. It sets nothing. It registers its
+callbacks and logs, per slot, getSarDsiState, getSarRegionCode and
+getSimCardType, and getSwtpStatus:
+
+    ./vos adb shell am broadcast -a org.vibeos.rfexposure.MEASURE \
+        -n org.vibeos.rfexposure/.MeasureReceiver
+    ./vos adb logcat -d -s RfExposure
+
+It also runs once after boot. Take it idle, in an earpiece call and in a
+speaker call; compare with what stock would send (sar_config_FCC.xml: bit 0
+earpiece, bit 22 test SIM, bit 21 not-OTA) before any version sets a state.
+
+SubsysContract.java is generated: ./vos blobs rfconfig macan. The generator
+reads the stock stubs and checks every assumption the hand-written marshalling
+in SubsysHal.java makes (signatures, oneway or synchronous, the
+SubsysResponseInfo layout), and that the vendor's NDK libraries carry the same
+frozen interface hashes.
+
+SELinux: sepolicy/local/private/oem_core.te puts system_app in
+subsys_hal_transfer_client, the stock rule.
+
+Installed only on userdebug/eng builds (PRODUCT_PACKAGES_DEBUG) while it only
+measures.

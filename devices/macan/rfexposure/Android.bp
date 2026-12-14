@@ -1,0 +1,17 @@
+// Copyright (C) 2026 The VibeOS Project
+// SPDX-License-Identifier: Apache-2.0
+//
+// RF exposure (SAR) client for the stock OnePlus subsystem HALs. This first
+// version only measures: it reads what the modem reports and changes nothing.
+// See README.
+
+android_app {
+    name: "VibeOSRfExposure",
+    srcs: ["src/**/*.java"],
+    platform_apis: true,
+    certificate: "platform",
+    system_ext_specific: true,
+    dex_preopt: {
+        enabled: false,
+    },
+}

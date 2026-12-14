@@ -4,3 +4,10 @@
 # init relabels it (stock system_ext has the same rule; AOSP pattern in init.te:
 # "allow init <x>_block_device:lnk_file relabelto").
 allow init oppo_block_device:lnk_file relabelto;
+
+# Stock system_ext: system_app is a client of OnePlus's subsystem HALs
+# (vendor.oplus.hardware.subsys_interface.*, the SAR state among them). The vendor
+# policy declares the attribute too and grants it find on hal_subsys_service and
+# binder call/transfer with subsys_hal_transfer_server. Used by rfexposure/.
+attribute subsys_hal_transfer_client;
+typeattribute system_app subsys_hal_transfer_client;
