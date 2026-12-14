@@ -18,10 +18,10 @@ import androidx.preference.SwitchPreferenceCompat;
 import com.android.settingslib.collapsingtoolbar.CollapsingToolbarBaseActivity;
 
 /**
- * "Touch assist" (stock SmartTouchFragment + UnderwaterCameraFragment + EdgePreventMistouch),
- * injected into Settings > Display and automatically enabled only when the live touch HAL
- * reports support for at least one of its nodes (179 smart touch, 247 rain touch, 195
- * underwater master, or multi-gear edge mistouch XML on node 8).
+ * "Touch assist" (stock SmartTouchFragment + UnderwaterCameraFragment + EdgePreventMistouch).
+ * Hard-coded disabled on macan via {@link TouchModes#ENABLE_SMART_TOUCH},
+ * {@link TouchModes#ENABLE_RAINSTORM}, {@link TouchModes#ENABLE_UNDERWATER_MASTER} and
+ * {@code android:enabled="false"} in the manifest, matching stock OnePlus.
  */
 public final class TouchModesActivity extends CollapsingToolbarBaseActivity {
     @Override

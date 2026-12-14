@@ -142,6 +142,27 @@ final class TouchParamConfig {
             }
             return resetToDefaults();
         }
+        return applyOverrides(overrides);
+    }
+
+    /**
+     * Applies a named synthetic package scene (such as stock's {@code "oplus.inputting_method"}
+     * in {@code vnd_touch_scene_config_main.xml}), matching stock {@code ja/a.java#n(String)}.
+     * Returns null without resetting defaults if the XML has no rule for {@code scenePkg}.
+     */
+    String applyScene(String scenePkg) {
+        if (mActive == null || mActive.defaults.isEmpty()
+                || scenePkg == null || scenePkg.isEmpty()) {
+            return null;
+        }
+        Map<String, String> overrides = mActive.rules.get(scenePkg + "default");
+        if (overrides == null || overrides.isEmpty()) {
+            return null;
+        }
+        return applyOverrides(overrides);
+    }
+
+    private String applyOverrides(Map<String, String> overrides) {
         List<String> newCmds = new ArrayList<>(overrides.size());
         List<String> nextRestore = new ArrayList<>(overrides.size());
         for (Map.Entry<String, String> e : overrides.entrySet()) {

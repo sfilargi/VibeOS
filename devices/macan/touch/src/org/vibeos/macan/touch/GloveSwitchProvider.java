@@ -18,16 +18,15 @@ import com.android.settingslib.drawer.ProviderSwitch;
 import java.util.List;
 
 /**
- * Injects the stock OnePlus "Gloves mode" switch into Settings > Display (stock places it in
- * ColorOS Special features > Gestures, which AOSP does not have). Only system Settings
- * (app id 1000) may query/toggle it, and it is hidden if the touch HAL does not support
- * node 192.
+ * Injects the stock OnePlus "Gloves mode" switch into Settings > System > Gestures (AOSP's
+ * closest match to stock ColorOS Special features > Gestures). Only system Settings (app id
+ * 1000) may query/toggle it, and it is hidden if the touch HAL does not support node 192.
  */
 public final class GloveSwitchProvider extends EntriesProvider {
     static final String AUTHORITY = "org.vibeos.macan.touch.glove";
     static final String KEY = "oplus_glove_mode";
-    /** CategoryKey.CATEGORY_DISPLAY: Settings > Display. */
-    static final String CATEGORY = "com.android.settings.category.ia.display";
+    /** CategoryKey.CATEGORY_GESTURES: Settings > System > Gestures. */
+    static final String CATEGORY = "com.android.settings.category.ia.gestures";
 
     @Override
     protected List<? extends EntryController> createEntryControllers() {

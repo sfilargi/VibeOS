@@ -12,7 +12,8 @@ import android.service.quicksettings.TileService;
 
 /**
  * Quick Settings "Rain touch mode" tile (stock SmartTouchRainstormTileService).
- * Automatically disabled by {@link TouchModes} when the touch HAL does not support node 247.
+ * Hard-coded disabled on macan via {@link TouchModes#ENABLE_RAINSTORM} and
+ * {@code android:enabled="false"} in the manifest, matching stock OnePlus.
  */
 public final class RainstormTileService extends TileService {
     private final ContentObserver mObserver = new ContentObserver(

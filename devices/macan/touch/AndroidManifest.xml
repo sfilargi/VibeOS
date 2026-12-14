@@ -17,6 +17,7 @@
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.REAL_GET_TASKS" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.INTERNAL_SYSTEM_WINDOW" />
 
     <application
         android:name=".TouchApp"
@@ -28,7 +29,7 @@
         android:allowBackup="false"
         android:supportsRtl="true">
 
-        <!-- Settings > Display > "Gloves mode" (stock GloveModeService, node 192). -->
+        <!-- Settings > System > Gestures > "Gloves mode" (stock GloveModeService, node 192). -->
         <provider
             android:name=".GloveSwitchProvider"
             android:authorities="org.vibeos.macan.touch.glove"
@@ -38,11 +39,12 @@
             </intent-filter>
         </provider>
 
-        <!-- Settings > Display > "Touch assist" (auto-enabled only if HAL supports
-             nodes 179, 247, 195, or multi-gear edge mistouch XML on node 8). -->
+        <!-- "Touch assist" (nodes 179, 247, 195). Hard-coded disabled on macan, matching
+             stock OnePlus (isRLMDevice() == false, isSupportUnderwaterCamera() == false). -->
         <activity
             android:name=".TouchModesActivity"
             android:label="@string/touch_mode"
+            android:enabled="false"
             android:exported="true"
             android:launchMode="singleTask"
             android:taskAffinity="org.vibeos.macan.touch.modes">
@@ -50,17 +52,19 @@
                 <action android:name="com.android.settings.action.IA_SETTINGS" />
             </intent-filter>
             <meta-data android:name="com.android.settings.category"
-                android:value="com.android.settings.category.ia.display" />
+                android:value="com.android.settings.category.ia.gestures" />
             <meta-data android:name="com.android.settings.title"
                 android:resource="@string/touch_mode" />
             <meta-data android:name="com.android.settings.order" android:value="101" />
         </activity>
 
-        <!-- Quick Settings "Rain touch mode" tile (auto-enabled only if HAL supports node 247). -->
+        <!-- Quick Settings "Rain touch mode" tile (node 247). Hard-coded disabled on macan,
+             matching stock OnePlus (SmartTouchRainstormUtils.isSupportRainstorm() == false). -->
         <service
             android:name=".RainstormTileService"
             android:label="@string/oplus_smart_touch_rainstorm_new"
             android:icon="@drawable/ic_rainstorm"
+            android:enabled="false"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"
             android:exported="true">
             <intent-filter>

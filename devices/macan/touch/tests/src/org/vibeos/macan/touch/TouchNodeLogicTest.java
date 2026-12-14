@@ -95,4 +95,13 @@ public class TouchNodeLogicTest {
         assertTrue(TouchNodeLogic.isDeadlineExpired(now, now));
         assertTrue(TouchNodeLogic.isDeadlineExpired(now, now - 1L));
     }
+
+    @Test
+    public void imeCommandsMatchStockWindowStateAndEffectTouch() {
+        assertEquals("mod para_V2 set_ime_showing:1",
+                TouchNodeLogic.edgeImeShowingCommand(true));
+        assertEquals("mod para_V2 set_ime_showing:0",
+                TouchNodeLogic.edgeImeShowingCommand(false));
+        assertEquals("oplus.inputting_method", TouchNodeLogic.IME_EFFECT_SCENE_PKG);
+    }
 }

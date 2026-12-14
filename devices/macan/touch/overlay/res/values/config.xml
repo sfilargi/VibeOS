@@ -12,4 +12,10 @@
     <integer name="config_screenOffGestureKeyCode">134</integer>
     <string name="config_screenOffGestureInputDevice" translatable="false">touchpanel</string>
     <string name="config_screenOffGestureHandlerPackage" translatable="false">org.vibeos.macan.touch</string>
+
+    <!-- Forward soft keyboard (IME) show/hide transitions on the default display to
+         VibeOSMacanTouch so it drives node 8 ("mod para_V2 set_ime_showing:1/0") and
+         node 188 ("oplus.inputting_method" scene), matching stock WindowStateExtImpl and
+         EffectTouchService/OplusInputMethodObserver. -->
+    <string name="config_imeVisibilityHandlerPackage" translatable="false">org.vibeos.macan.touch</string>
 </resources>

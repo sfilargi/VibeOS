@@ -28,6 +28,10 @@ public final class TouchActionReceiver extends BroadcastReceiver {
         Log.i(TouchHal.TAG, "touch action: " + action);
         TouchModes modes = TouchModes.get();
         if (ACTION_OPEN_TOUCH_MODES.equals(action)) {
+            if (!TouchModes.ENABLE_SMART_TOUCH && !TouchModes.ENABLE_RAINSTORM
+                    && !TouchModes.ENABLE_UNDERWATER_MASTER) {
+                return;
+            }
             Intent open = new Intent(context, TouchModesActivity.class);
             open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             context.startActivity(open);
@@ -36,11 +40,12 @@ public final class TouchActionReceiver extends BroadcastReceiver {
         if (modes == null) {
             return;
         }
-        if (ACTION_BAG_OFF.equals(action)) {
+        if (ACTION_BAG_OFF.equals(action) && TouchModes.ENABLE_SMART_TOUCH) {
             modes.post(modes::closeSmartTouchBag);
-        } else if (ACTION_RAINSTORM_OFF.equals(action)) {
+        } else if (ACTION_RAINSTORM_OFF.equals(action) && TouchModes.ENABLE_RAINSTORM) {
             modes.post(modes::closeRainstorm);
-        } else if (ACTION_UNDERWATER_MASTER_OFF.equals(action)) {
+        } else if (ACTION_UNDERWATER_MASTER_OFF.equals(action)
+                && TouchModes.ENABLE_UNDERWATER_MASTER) {
             modes.post(modes::closeUnderwaterMaster);
         } else if (ACTION_UNDERWATER_STATUS_OFF.equals(action)) {
             modes.post(modes::closeUnderwaterStatus);

@@ -104,6 +104,12 @@ public class TouchParamConfigTest {
         assertEquals("mod p1:11", cfg.resetToDefaults());
         assertTrue(cfg.selectGear(99, 0));
         assertEquals("mod p1:10;mod p2:20", cfg.resetToDefaults());
+
+        // Unknown synthetic scene does nothing and preserves current rule state
+        assertEquals("mod p1:99", cfg.onForegroundChanged("com.app.a", "com.app.a.Main", true));
+        assertNull(cfg.applyScene("oplus.unknown_scene"));
+        assertEquals("mod p1:10;mod p2:77",
+                cfg.onForegroundChanged("com.app.b", "com.app.b.Main", true));
     }
 
     @Test
@@ -172,5 +178,22 @@ public class TouchParamConfigTest {
                 + "mod para_effect set_package_type:4118", pubg);
 
         assertEquals(defaults, cfg.onForegroundChanged("com.android.settings", "Settings", true));
+
+        // IME shown while in unmatched app (Settings): applies oplus.inputting_method scene
+        assertEquals("mod para_effect sensitive_level:17;mod para_effect set_package_type:20480",
+                cfg.applyScene(TouchNodeLogic.IME_EFFECT_SCENE_PKG));
+        // IME hidden while still in Settings: restores base defaults
+        assertEquals(defaults, cfg.onForegroundChanged("com.android.settings", "Settings", true));
+
+        // IME shown while in matched app (PUBG): restores PUBG override then applies IME scene
+        assertEquals("mod para_effect set_package_type:4118",
+                cfg.onForegroundChanged("com.tencent.ig", "Game", true));
+        assertEquals("mod para_effect set_package_type:0;"
+                + "mod para_effect sensitive_level:17;mod para_effect set_package_type:20480",
+                cfg.applyScene(TouchNodeLogic.IME_EFFECT_SCENE_PKG));
+        // IME hidden while still in PUBG: restores IME defaults then re-applies PUBG override
+        assertEquals("mod para_effect sensitive_level:16;mod para_effect set_package_type:0;"
+                + "mod para_effect set_package_type:4118",
+                cfg.onForegroundChanged("com.tencent.ig", "Game", true));
     }
 }

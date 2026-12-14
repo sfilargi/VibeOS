@@ -1,0 +1,133 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 00:00:00 +0000
+Subject: [PATCH] InputMethodManagerService: forward IME visibility to a device
+ package
+
+Some touch controllers adjust edge mistouch rejection and touch scene
+parameters while the soft keyboard is shown (for example, OnePlus macan
+writes set_ime_showing:1/0 to touch node 8 and activates the
+oplus.inputting_method scene on node 188).
+
+With config_imeVisibilityHandlerPackage set, InputMethodManagerService
+deduplicates soft keyboard visibility transitions on the default display
+(including IME switch, disconnect, user switch, and screen-off hides)
+and asynchronously posts org.vibeos.intent.action.IME_VISIBILITY_CHANGED
+with boolean extra "visible" on mIoHandler to that package (registered
+receivers only, as the system user, gated by INTERNAL_SYSTEM_WINDOW).
+Off by default; other devices are unaffected.
+
+Change-Id: I64d2b7d12507ee63b7840b2823009854c0c1b863
+---
+ core/res/res/values/config.xml                |  9 +++++
+ core/res/res/values/symbols.xml               |  1 +
+ .../InputMethodManagerService.java            | 35 +++++++++++++++++++
+ 3 files changed, 45 insertions(+)
+
+diff --git a/core/res/res/values/config.xml b/core/res/res/values/config.xml
+index 935a029eb08a..238d3861c39c 100644
+--- a/core/res/res/values/config.xml
++++ b/core/res/res/values/config.xml
+@@ -6684,6 +6684,15 @@
+     <string name="config_screenOffGestureInputDevice" translatable="false"></string>
+     <string name="config_screenOffGestureHandlerPackage" translatable="false"></string>
+ 
++    <!-- Optional package to notify when the soft keyboard (IME) becomes visible or hidden
++         on the default display, for device touch tuning (such as edge mistouch and touch scene
++         updates). When non-empty, InputMethodManagerService posts asynchronously on its IO
++         handler and sends ACTION_IME_VISIBILITY_CHANGED
++         ("org.vibeos.intent.action.IME_VISIBILITY_CHANGED") with boolean extra "visible"
++         to this package (registered receivers only, as the system user, gated by
++         android.permission.INTERNAL_SYSTEM_WINDOW). Off by default. -->
++    <string name="config_imeVisibilityHandlerPackage" translatable="false"></string>
++
+     <!-- Screen Wake Keys
+          Determines whether the specified key groups can be used to wake up the device. -->
+     <bool name="config_wakeOnDpadKeyPress">true</bool>
+diff --git a/core/res/res/values/symbols.xml b/core/res/res/values/symbols.xml
+index 997ca1ac00b6..f42334250507 100644
+--- a/core/res/res/values/symbols.xml
++++ b/core/res/res/values/symbols.xml
+@@ -3747,6 +3747,7 @@
+   <java-symbol type="integer" name="config_screenOffGestureKeyCode" />
+   <java-symbol type="string" name="config_screenOffGestureInputDevice" />
+   <java-symbol type="string" name="config_screenOffGestureHandlerPackage" />
++  <java-symbol type="string" name="config_imeVisibilityHandlerPackage" />
+   <java-symbol type="bool" name="config_wakeOnAssistKeyPress" />
+   <java-symbol type="bool" name="config_wakeOnBackKeyPress" />
+ 
+diff --git a/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java b/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
+index 9e8adba15e85..03fd5199ff9c 100644
+--- a/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
++++ b/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
+@@ -363,6 +363,14 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
+     final Resources mRes;
+     private final Handler mHandler;
+ 
++    // Optional IME visibility forwarding (config_imeVisibilityHandlerPackage) for device touch
++    // tuning while the soft keyboard is visible on the default display.
++    private static final String ACTION_IME_VISIBILITY_CHANGED =
++            "org.vibeos.intent.action.IME_VISIBILITY_CHANGED";
++    private final String mImeVisibilityHandlerPackage;
++    @GuardedBy("ImfLock.class")
++    private boolean mLastNotifiedImeVisible;
++
+     private final InputMethodManagerInternal mInputMethodManagerInternal;
+     @NonNull
+     private final Handler mIoHandler;
+@@ -1276,6 +1284,8 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
+             mImePlatformCompatUtils = new ImePlatformCompatUtils();
+             mUserManagerInternal = LocalServices.getService(UserManagerInternal.class);
+             mSlotIme = mContext.getString(com.android.internal.R.string.status_bar_ime);
++            mImeVisibilityHandlerPackage = mContext.getString(
++                    com.android.internal.R.string.config_imeVisibilityHandlerPackage);
+ 
+             ProtoLog.init(ImeProtoLogGroup.values());
+ 
+@@ -1882,6 +1892,10 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
+                 }
+             }
+             userData.mBoundToAccessibility = false;
++            if (reason == UnbindReason.SWITCH_IME || reason == UnbindReason.DISCONNECT_IME
++                    || reason == UnbindReason.SWITCH_USER) {
++                notifyImeVisibilityChangedLocked(false);
++            }
+ 
+             // Since we set active false to current client and set mCurClient to null, let's unbind
+             // all accessibility too. That means, when input method get disconnected (including
+@@ -2993,11 +3007,32 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
+                 mStatusBarManagerInternal.setImeWindowStatus(curDisplayId, vis, backDisposition,
+                         showImeSwitcherButton && isImeSwitcherButtonInNavbarEnabled);
+             }
++            if (curDisplayId == DEFAULT_DISPLAY) {
++                notifyImeVisibilityChangedLocked((vis & InputMethodService.IME_VISIBLE) != 0);
++            }
+         } finally {
+             Binder.restoreCallingIdentity(ident);
+         }
+     }
+ 
++    @GuardedBy("ImfLock.class")
++    private void notifyImeVisibilityChangedLocked(boolean visible) {
++        if (TextUtils.isEmpty(mImeVisibilityHandlerPackage)
++                || mLastNotifiedImeVisible == visible
++                || mActivityManagerInternal == null
++                || !mActivityManagerInternal.isSystemReady()) {
++            return;
++        }
++        mLastNotifiedImeVisible = visible;
++        final Intent intent = new Intent(ACTION_IME_VISIBILITY_CHANGED)
++                .setPackage(mImeVisibilityHandlerPackage)
++                .putExtra("visible", visible)
++                .addFlags(Intent.FLAG_RECEIVER_REGISTERED_ONLY
++                        | Intent.FLAG_RECEIVER_FOREGROUND);
++        mIoHandler.post(() -> mContext.sendBroadcastAsUser(
++                intent, UserHandle.SYSTEM, Manifest.permission.INTERNAL_SYSTEM_WINDOW));
++    }
++
+     @GuardedBy("ImfLock.class")
+     void updateInputMethodsFromSettingsLocked(boolean enabledMayChange, @UserIdInt int userId) {
+         final InputMethodSettings settings = InputMethodSettingsRepository.get(userId);
+-- 
+2.47.3
+

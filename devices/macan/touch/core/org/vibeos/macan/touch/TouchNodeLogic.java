@@ -18,6 +18,18 @@ final class TouchNodeLogic {
     static final int PLUGGED_USB = 2;
     static final int PLUGGED_WIRELESS = 4;
 
+    /** Stock WindowStateExtImpl.setEdgeTouchNode(boolean) payloads for node 8. */
+    static final String IME_EDGE_SHOWING_CMD = "mod para_V2 set_ime_showing:1";
+    static final String IME_EDGE_HIDDEN_CMD = "mod para_V2 set_ime_showing:0";
+
+    /** Stock EffectTouchService / vnd_touch_scene_config_main.xml scene key for node 188. */
+    static final String IME_EFFECT_SCENE_PKG = "oplus.inputting_method";
+
+    /** Returns the stock node 8 command for soft keyboard (IME) visibility. */
+    static String edgeImeShowingCommand(boolean visible) {
+        return visible ? IME_EDGE_SHOWING_CMD : IME_EDGE_HIDDEN_CMD;
+    }
+
     /**
      * Stock OplusEdgeTouchManagerService.updateRotation(int) -> node 5 (oplus_tp_direction):
      * ROTATION_0 (0) -> "0", ROTATION_90 (1) -> "1", ROTATION_180 (2) -> "0",

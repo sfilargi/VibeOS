@@ -54,6 +54,39 @@ final class TouchModes {
     /** Stock EdgeTouchService / EffectTouchService foreground debounce (ms). */
     private static final long FOREGROUND_DEBOUNCE_MS = 100L;
 
+    /**
+     * Broadcast from InputMethodManagerService (frameworks/base patch,
+     * config_imeVisibilityHandlerPackage) whenever the soft keyboard becomes visible or hidden
+     * on the default display. Sent with signature-level INTERNAL_SYSTEM_WINDOW to our package
+     * and received via RECEIVER_NOT_EXPORTED (system UID only).
+     */
+    private static final String ACTION_IME_VISIBILITY_CHANGED =
+            "org.vibeos.intent.action.IME_VISIBILITY_CHANGED";
+    private static final String EXTRA_IME_VISIBLE = "visible";
+
+    /**
+     * Stock OnePlus macan hides Smart touch (node 179), Rain touch (node 247), and Underwater
+     * shutter master (node 195) via static brand/feature checks that are always false on macan:
+     * <ul>
+     * <li>Smart touch (179): stock {@code SmartTouchUtils.isSupportTouchMode()} /
+     *     {@code SmartTouchUtils.isSupportSmartTouch()} require {@code !isFirstApi37()},
+     *     {@code CustomizeFeatureUtils.isRLMDevice()} (hardcoded {@code return false;} on
+     *     OnePlus), and {@code smart_touch_support}/{@code smart_touch_v2_support} (absent).
+     * <li>Rain touch (247): stock {@code SmartTouchRainstormUtils.isSupportRainstorm()}
+     *     requires {@code !isFirstApi37()} and {@code CustomizeFeatureUtils.isRLMDevice()}
+     *     ({@code false} on OnePlus).
+     * <li>Underwater shutter master (195): stock {@code UnderwaterCameraUtils.isSupportUnderwaterCamera()}
+     *     is hardcoded {@code return false;} (and {@code ScreenOffGestureService} requires
+     *     {@code oplus.software.fingerprint.ultrasonic_underwater_shutter}, absent on macan's
+     *     optical UDFPS).
+     * </ul>
+     * The implementation is kept in place behind these constants, unreachable on macan so no
+     * UI, Quick Settings tile, ContentObserver, or 12 h timer is active for these three.
+     */
+    static final boolean ENABLE_SMART_TOUCH = false;
+    static final boolean ENABLE_RAINSTORM = false;
+    static final boolean ENABLE_UNDERWATER_MASTER = false;
+
     /** Stock notification channels and IDs (SmartTouchUtils / SmartTouchRainstormUtils). */
     private static final String CHANNEL_SMART_TOUCH = "SMART_TOUCH";
     private static final String CHANNEL_RAINSTORM = "SMART_TOUCH_RAINSTORM";
@@ -101,6 +134,7 @@ final class TouchModes {
     private String mLastTopPkg = "";
     private String mLastTopAct = "";
     private boolean mLastTopFullscreen = true;
+    private boolean mImeShowing = false;
 
     private final Runnable mApplyForeground = this::applyForegroundTouchParams;
 
@@ -214,9 +248,11 @@ final class TouchModes {
 
     private void probeSupport() {
         mSupportGlove = mHal.isSupported(TouchHal.DEVICE_MAIN, TouchHal.NODE_GLOVE_MODE);
-        mSupportSmartTouch = mHal.isSupported(TouchHal.DEVICE_MAIN, TouchHal.NODE_DIAPHRAGM_TOUCH);
-        mSupportRainstorm = mHal.isSupported(TouchHal.DEVICE_MAIN, TouchHal.NODE_RAINSTORM_MODE);
-        mSupportUnderwaterMaster = mHal.isSupported(TouchHal.DEVICE_MAIN, TouchHal.NODE_UNDER_WATER);
+        // Hard-coded off on macan, matching stock's isRLMDevice() / feature checks (see
+        // ENABLE_* constants above); do not probe or activate nodes 179, 247, 195 on macan.
+        mSupportSmartTouch = ENABLE_SMART_TOUCH;
+        mSupportRainstorm = ENABLE_RAINSTORM;
+        mSupportUnderwaterMaster = ENABLE_UNDERWATER_MASTER;
         mSupportDisableTouch = mHal.isSupported(TouchHal.DEVICE_MAIN, TouchHal.NODE_DISABLE_TOUCH_EVENT);
         mSupportDirection = mHal.isSupported(TouchHal.DEVICE_MAIN, TouchHal.NODE_TP_DIRECTION);
         mSupportEdgeTouch = mHal.isSupported(TouchHal.DEVICE_MAIN, TouchHal.NODE_KERNEL_GRIP_HANDLE);
@@ -292,12 +328,18 @@ final class TouchModes {
         };
         cr.registerContentObserver(Settings.Secure.getUriFor(TouchKeys.SECURE_GLOVE_MODE),
                 false, obs, UserHandle.USER_ALL);
-        cr.registerContentObserver(Settings.Global.getUriFor(TouchKeys.GLOBAL_SMART_TOUCH_VALUE),
-                false, obs, UserHandle.USER_ALL);
-        cr.registerContentObserver(Settings.Global.getUriFor(TouchKeys.GLOBAL_RAINSTORM_SWITCH),
-                false, obs, UserHandle.USER_ALL);
-        cr.registerContentObserver(Settings.System.getUriFor(TouchKeys.SYSTEM_UNDERWATER_MASTER),
-                false, obs, UserHandle.USER_ALL);
+        if (ENABLE_SMART_TOUCH) {
+            cr.registerContentObserver(Settings.Global.getUriFor(TouchKeys.GLOBAL_SMART_TOUCH_VALUE),
+                    false, obs, UserHandle.USER_ALL);
+        }
+        if (ENABLE_RAINSTORM) {
+            cr.registerContentObserver(Settings.Global.getUriFor(TouchKeys.GLOBAL_RAINSTORM_SWITCH),
+                    false, obs, UserHandle.USER_ALL);
+        }
+        if (ENABLE_UNDERWATER_MASTER) {
+            cr.registerContentObserver(Settings.System.getUriFor(TouchKeys.SYSTEM_UNDERWATER_MASTER),
+                    false, obs, UserHandle.USER_ALL);
+        }
         cr.registerContentObserver(Settings.System.getUriFor(TouchKeys.SYSTEM_UNDERWATER_STATUS),
                 false, obs, UserHandle.USER_ALL);
         cr.registerContentObserver(Settings.System.getUriFor(TouchKeys.SYSTEM_EDGE_MISTOUCH),
@@ -323,7 +365,9 @@ final class TouchModes {
                 mHandler.post(() -> {
                     if (Intent.ACTION_USER_SWITCHED.equals(action)) {
                         syncGloveMode("user switched");
-                        syncUnderwaterMaster("user switched");
+                        if (ENABLE_UNDERWATER_MASTER) {
+                            syncUnderwaterMaster("user switched");
+                        }
                         syncUnderwaterStatus("user switched");
                     } else if (Intent.ACTION_SCREEN_ON.equals(action)) {
                         registerRecliningSensor();
@@ -335,6 +379,19 @@ final class TouchModes {
                 });
             }
         }, f, Context.RECEIVER_EXPORTED);
+
+        // From InputMethodManagerService (system_server, our uid). Hand off to mHandler at once
+        // with no debounce, matching stock WindowStateExtImpl and EffectTouchService.
+        mContext.registerReceiver(new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                if (intent == null || !ACTION_IME_VISIBILITY_CHANGED.equals(intent.getAction())) {
+                    return;
+                }
+                final boolean visible = intent.getBooleanExtra(EXTRA_IME_VISIBLE, false);
+                mHandler.post(() -> onImeVisibilityChanged(visible));
+            }
+        }, new IntentFilter(ACTION_IME_VISIBILITY_CHANGED), Context.RECEIVER_NOT_EXPORTED);
     }
 
     // ---- W4.10: Glove mode (node 192, Settings.Secure.oplus_glove_mode) ----
@@ -699,6 +756,12 @@ final class TouchModes {
         }
         if (mEffectConfig != null) {
             applyGearAndDefaults(mEffectConfig, TouchHal.NODE_TOUCH_SCENE_PARA, "effect gear");
+            if (mImeShowing) {
+                String cmds = mEffectConfig.applyScene(TouchNodeLogic.IME_EFFECT_SCENE_PKG);
+                if (cmds != null) {
+                    writeNode(TouchHal.NODE_TOUCH_SCENE_PARA, cmds, "effect ime gear");
+                }
+            }
         }
         mHandler.removeCallbacks(mApplyForeground);
         mHandler.postDelayed(mApplyForeground, FOREGROUND_DEBOUNCE_MS);
@@ -728,7 +791,19 @@ final class TouchModes {
         }
     }
 
-    private void applyForegroundTouchParams() {
+    private static final class TopTask {
+        final String pkg;
+        final String act;
+        final boolean fullscreen;
+
+        TopTask(String pkg, String act, boolean fullscreen) {
+            this.pkg = pkg;
+            this.act = act;
+            this.fullscreen = fullscreen;
+        }
+    }
+
+    private TopTask queryTopTask() {
         String pkg = "";
         String act = "";
         boolean fullscreen = true;
@@ -743,28 +818,72 @@ final class TouchModes {
                 }
                 fullscreen = top.getWindowingMode() == WindowConfiguration.WINDOWING_MODE_FULLSCREEN;
             }
+            return new TopTask(pkg, act, fullscreen);
         } catch (RuntimeException e) {
             Log.w(TAG, "getRunningTasks: " + e);
+            return null;
+        }
+    }
+
+    private void applyForegroundTouchParams() {
+        TopTask top = queryTopTask();
+        if (top == null) {
             return;
         }
-        if (pkg.equals(mLastTopPkg) && act.equals(mLastTopAct)
-                && fullscreen == mLastTopFullscreen) {
+        if (top.pkg.equals(mLastTopPkg) && top.act.equals(mLastTopAct)
+                && top.fullscreen == mLastTopFullscreen) {
             return;
         }
-        mLastTopPkg = pkg;
-        mLastTopAct = act;
-        mLastTopFullscreen = fullscreen;
+        mLastTopPkg = top.pkg;
+        mLastTopAct = top.act;
+        mLastTopFullscreen = top.fullscreen;
 
         if (mEdgeConfig != null) {
-            String cmds = mEdgeConfig.onForegroundChanged(pkg, act, fullscreen);
+            String cmds = mEdgeConfig.onForegroundChanged(top.pkg, top.act, top.fullscreen);
             if (cmds != null) {
-                writeNode(TouchHal.NODE_KERNEL_GRIP_HANDLE, cmds, "edge " + pkg);
+                writeNode(TouchHal.NODE_KERNEL_GRIP_HANDLE, cmds, "edge " + top.pkg);
             }
         }
-        if (mEffectConfig != null) {
-            String cmds = mEffectConfig.onForegroundChanged(pkg, act, fullscreen);
+        if (mEffectConfig != null && !mImeShowing) {
+            String cmds = mEffectConfig.onForegroundChanged(top.pkg, top.act, top.fullscreen);
             if (cmds != null) {
-                writeNode(TouchHal.NODE_TOUCH_SCENE_PARA, cmds, "effect " + pkg);
+                writeNode(TouchHal.NODE_TOUCH_SCENE_PARA, cmds, "effect " + top.pkg);
+            }
+        }
+    }
+
+    /**
+     * Handles soft keyboard (IME) visibility changes forwarded from InputMethodManagerService,
+     * matching stock WindowStateExtImpl (node 8 "mod para_V2 set_ime_showing:1/0") and
+     * EffectTouchService/OplusInputMethodObserver (node 188 "oplus.inputting_method" scene
+     * while visible, restoring the foreground app's effect scene on hide). Dispatched
+     * immediately on {@link #mHandler} with no debounce, as in stock.
+     */
+    private void onImeVisibilityChanged(boolean visible) {
+        if (visible == mImeShowing) {
+            return;
+        }
+        mImeShowing = visible;
+        if (mSupportEdgeTouch) {
+            writeNode(TouchHal.NODE_KERNEL_GRIP_HANDLE,
+                    TouchNodeLogic.edgeImeShowingCommand(visible),
+                    "ime " + (visible ? "show" : "hide"));
+        }
+        if (mEffectConfig != null) {
+            if (visible) {
+                String cmds = mEffectConfig.applyScene(TouchNodeLogic.IME_EFFECT_SCENE_PKG);
+                if (cmds != null) {
+                    writeNode(TouchHal.NODE_TOUCH_SCENE_PARA, cmds, "effect ime show");
+                }
+            } else {
+                TopTask top = queryTopTask();
+                String pkg = top != null ? top.pkg : mLastTopPkg;
+                String act = top != null ? top.act : mLastTopAct;
+                boolean fullscreen = top != null ? top.fullscreen : mLastTopFullscreen;
+                String cmds = mEffectConfig.onForegroundChanged(pkg, act, fullscreen);
+                if (cmds != null) {
+                    writeNode(TouchHal.NODE_TOUCH_SCENE_PARA, cmds, "effect ime hide " + pkg);
+                }
             }
         }
     }
