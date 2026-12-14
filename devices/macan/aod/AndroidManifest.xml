@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- System UID (system_app): vendor policy and oem_core.te grant system_app
+     hal_displaypanelfeature_client (IDisplayPanelFeature/default). Persistent and
+     directBootAware so AOD panel brightness tracking works before first unlock. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="org.vibeos.macan.aod"
+    android:sharedUserId="android.uid.system">
+
+    <application
+        android:name=".AodApp"
+        android:label="VibeOSMacanAod"
+        android:persistent="true"
+        android:directBootAware="true"
+        android:allowBackup="false" />
+</manifest>

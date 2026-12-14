@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- SystemUI doze configuration for macan's DSC command-mode OLED panel and lux_aod sensor. -->
+<resources>
+    <!-- Panel supports both STATE_DOZE and STATE_DOZE_SUSPEND (command-mode self-refresh). -->
+    <bool name="doze_display_state_supported">true</bool>
+    <bool name="doze_suspend_display_state_supported">true</bool>
+
+    <!-- Vendor QSH sensor (type 33171032, thresholds 12/50 lux) reports 0 (dark) or 1 (bright). -->
+    <string name="doze_brightness_sensor_type" translatable="false">qti.sensor.lux_aod</string>
+
+    <!-- Stock OplusWorkShopAODLightController levels: dark = 32 (~10 nit), bright = 71 (~50 nit). -->
+    <integer-array name="config_doze_brightness_sensor_to_brightness">
+        <item>32</item>
+        <item>71</item>
+    </integer-array>
+
+    <!-- Hardware panel DBV (IDisplayPanelFeature id 7) dims the display; no alpha scrim needed. -->
+    <integer-array name="config_doze_brightness_sensor_to_scrim_opacity">
+        <item>0</item>
+        <item>0</item>
+    </integer-array>
+    <integer-array name="config_doze_brightness_sensor_to_wallpaper_scrim_opacity">
+        <item>0</item>
+        <item>0</item>
+    </integer-array>
+
+    <!-- Stock power-saving AOD show duration (AodConstants.getAodDefaultBurnEnergySaveDisplayTime = 10s). -->
+    <integer name="doze_pulse_duration_visible">10000</integer>
+</resources>

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- AOD framework configuration matching stock OplusFeatureAOD.<init> and macan DTBO. -->
+<resources>
+    <!-- Stock OplusFeatureAOD forces ON -> OFF -> DOZE and decouples power HAL modes. -->
+    <bool name="config_dozeAfterScreenOffByDefault">true</bool>
+    <bool name="config_powerDecoupleAutoSuspendModeFromDisplay">true</bool>
+    <bool name="config_powerDecoupleInteractiveModeFromDisplay">true</bool>
+
+    <!-- Always-on display is supported on macan; stock default is off (feature_aod_enable_on absent). -->
+    <bool name="config_dozeAlwaysOnDisplayAvailable">true</bool>
+    <bool name="config_dozeAlwaysOnEnabled">false</bool>
+
+    <!-- Stock dark AOD level (32/255 = 0.125490) as default doze float on the Apollo scale. -->
+    <item name="config_screenBrightnessDozeFloat" format="float" type="dimen">0.125490</item>
+</resources>
