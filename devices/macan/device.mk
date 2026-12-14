@@ -115,6 +115,12 @@ PRODUCT_PRODUCT_PROPERTIES += \
 # panel, guards with the proximity sensor and wakes the device, as stock does.
 PRODUCT_PACKAGES += VibeOSMacanTouch
 
+# Charging and battery features of stock's Battery app and Settings on the OnePlus
+# charger HAL (charging/README): OTG switch, Smart charging, Smart rapid charging, custom
+# charging limit, resume at 95%, bypass charging and its tile, battery health, thermal
+# charge levels and high-temperature protection from horae, screen state to horae.
+PRODUCT_PACKAGES += VibeOSMacanCharging
+
 # Prebuilt apps with their publishers' signatures (prebuilts/apks.txt, staged by
 # `vos apks fetch`): the F-Droid client and Fennec (F-Droid's Firefox build, arm64),
 # installed as user apps at first boot by VibeOSPreinstall.

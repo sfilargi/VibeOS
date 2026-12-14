@@ -1,0 +1,251 @@
+Charging and battery features (VibeOSMacanCharging)
+====================================================
+
+Stock OxygenOS does these in its Battery app (com.oplus.battery), Settings and SystemUI,
+through oplus-services' OplusBatteryManager, on the vendor charger HAL
+vendor.oplus.hardware.charger.ICharger/default (stable AIDL V12, odm). VibeOS keeps
+vendor and odm byte-identical and reimplements the system side in one app, written from
+the stock code (review/oplus-charging-actionkey-spec-2026-12-14.md, sections H, A and C;
+jadx of the stock Battery app under ~/.cache/vibeos/home/stock-src). No OnePlus APK or
+oplus-framework is shipped.
+
+What it is
+----------
+- App org.vibeos.macan.charging, system_ext, platform-signed, sharedUserId
+  android.uid.system (system_app, uid 1000, as stock's Battery app), persistent and
+  direct-boot aware. Everything runs for user 0 only, as stock.
+- ChargerContract.java is generated: `vos blobs chargerconfig macan`
+  (tools/vblobs/chargerconfig.py) reads descriptor, frozen version 12, hash and the
+  transaction code of every method we call from the stock stub
+  system_ext/framework/vendor.oplus.hardware.charger-V12-java.jar, checks each method's
+  signature, Parcel calls and that it is synchronous, and checks that
+  odm/lib64/vendor.oplus.hardware.charger-V12-ndk.so carries the same hash. HalBinder
+  (as in touch/) refuses a HAL of another version or hash. ChargerHal logs every set call
+  (logcat tag VibeOSCharging) with arguments and result. getPsyBatterySN (125) and
+  queryChargeInfo (79), which return identifiers, are not wrapped.
+- Plain-Java logic in core/ (setChgConfig strings, Smart charging schedule, thermal policy
+  tables, bypass decisions, health display, shutdown config) has host tests:
+  tests/run.sh, also run by `./vos test` (tools/vblobs/tests/test_charging_host.py). The
+  thermal test also parses the stock odm file when the stock tree is unpacked.
+- init.vibeos.macan.rc: the `chown system system` lines stock has only in its own system
+  init.rc (/system/etc/init/hw/init.rc lines 885-901, 2095-2096, 2130-2147, 2191-2208,
+  2326-2359) for oplus_chg battery/cool_down, battery/mmi_charging_enable, usb/otg_switch,
+  common/super_endurance_mode_count and _status (on init, on boot,
+  on property:sys.boot_completed=1) and power_supply battery/cool_down and usb/otg_switch
+  (on boot). Stock has no chmod for them.
+- sepolicy/local/private/horae.te: system_app may find horae_service and binder-call horae
+  both ways (tx 1 registers our thermal listener, horae calls it back; tx 12 screen
+  state). Nothing is needed for the charger HAL: the stock vendor policy already lets
+  system_app (system_app_202504) find hal_charger_service and call hal_charger_oplus.
+
+Features, and where they are
+----------------------------
+Settings keys are stock's, verbatim, in Settings.System for user 0 (OTG: Global).
+
+- OTG connection (Otg, OtgSwitchProvider): Settings > Connected devices > Connection
+  preferences, a SettingsLib switch tile. Toggle = setPsyOtgSwitch("1"|"0") then Global
+  persist.sys.oplus.otg_support; checked = getPsyOtgSwitch() == 1 after setOtgRealState;
+  setOtgRealState at BOOT_COMPLETED; 10-minute exact ELAPSED_REALTIME_WAKEUP alarm armed
+  when no device is attached (getPsyOtgOnline() read on every BATTERY_CHANGED, on any
+  change of the setting, and at start if the setting is 1); the alarm turns OTG off only
+  if no device is attached then. Summaries are stock's.
+- Screen state to horae (Horae): tx 12 with 1 on, 2 off during a call, 0 off; horae
+  passes it to ICharger.notifyScreenStatus (78). Also sent once at start [I].
+- Smart charging, fixed schedule (Protection): Settings > Battery > Battery health.
+- Smart rapid charging (SmartRapid): Settings > Battery > Charging settings, shown only if
+  getChgConfig(2) (device_power) >= 80. setCustomSelectChgMode(3, on); at start the switch
+  defaults to 0, single_speed_charge_state = 0 and setCustomSelectChgMode(4, false).
+  Speed mode (switch on, adapter >= 65 W, plugged, not full, no hold, no bypass) adds
+  speedChargeAdd to the thermal cool-down level. The "Turn on Smart rapid charging"
+  notification (36) with stock's limits (3 times, 48 h apart, then the low-battery
+  variant after 7 days at <= 20 %, "Don't show this again").
+- Custom charging limit (Protection, ChargeLimit): Settings > Battery > Battery health >
+  "Custom charging limit", stock's wording, with the "Battery" slider below it (stock's
+  RegularChargePowerLevelPicker: 80 to 100 % in steps of 5, 80 at the left end, saved while
+  dragging). On by default at 80 % on VibeOS (deviation 10).
+  HAL sequence, as x8/k:
+  - flag 14 SET_CHG_UP_LIMIT_STATE "2++<sw>+<lvl>" at every app start (msg 100), on every
+    switch change (msg 117) and on a level change ("2++0+<old>" then "2++<sw>+<new>", g0).
+    The HAL puts it in the arbiter slot callname 10 (enable, value, force 1, recharge
+    value) and saves that slot in its partition, so the kernel limit holds across a reboot
+    even before the app starts; the app writes it again at start as stock does.
+  - flag 5 SET_CHG_UP_LIMIT_VALUE "4++1+<lvl>+1+<lvl>" (slot callname 2, not persisted) once
+    the level reaches the limit on a charger (p0, on every battery event, also the first one
+    after boot), with notification 28 "Charging complete" and its "Charge to full" button;
+    released with "4++0+<lvl>+1+<lvl>" on unplug, switch off or level change. "Charge to
+    full" releases flag 5 and sends "2++0+<lvl>" until the next unplug, which sends
+    "2++<sw>+<lvl>" again (msg 121).
+  - Switch off: notification 28 cancelled, "4++0+<lvl>+1+<lvl>", status key 0, then
+    "2++0+<lvl>": no slot of ours stays enabled, so the phone charges to 100 %.
+  Arbitration (H.5): the kernel arbiter applies the enabled slot with the lowest value.
+  Smart charging (slot 2, 80 %) and the limit exclude each other in the settings: turning
+  one on turns the other off (t6/n M3, c4). Bypass charging does not touch the limit.
+  Also the one-time recommendation notification (32), only while the limit is off; kernel
+  notify-code bit 28 (recommend dialog) and bit 29 (limit turned on at 80 %, dialog).
+- Resume charging at 95% (Protection): Battery health page, only if getChgConfig(8) is
+  "1"; flag 13 "3++1+95" / "3++0+100"; notification 33 when charging resumes at 99 %.
+- Bypass charging and its Quick Settings tile (Bypass, BypassLogic, BypassTileService):
+  Charging settings page, threshold 20/40/60/80 %; flag 25 "1+switch=1|0" with every
+  stock trigger (threshold, screen, plug, 180 s watchdog, kernel timeout status 5, user
+  switch, shutdown, notification 100's "Turn off", reset at BOOT_COMPLETED). The switch
+  and tile are usable only on an AC or USB charger.
+- Battery health page (HealthActivity): getUIsohValue with stock's colours and warnings
+  (macan uses the "_old" warning strings: its app feature one_key_power_save is true),
+  Battery Booster text. Battery information (*#*#588#*#*, BatteryInfoActivity) when
+  getChgConfig(8) is "1": capacity, manufacture date (9), first use (10), cycle count (20).
+  First-use date write: flag 11 "1+<today>:<network date>" on the first network
+  connection, with stock's "YYYY-MM-dd" (week-year) format.
+- Low-temperature charging (BMS heating): notification 27, key
+  oplus_battery_settings_bms_heat_status.
+- Thermal charge levels (Thermal): horae's IThermalStatusListener (codes 6 and 8) gives
+  level D; gear = D + the power-mode offset from the stock odm file
+  (/odm/etc/temperature_profile/sys_thermal_control_config.xml, parsed at run time); the
+  table by stock's order (screen off; <pkg>_scene_102 and scene_102 in a call; the
+  package; its app_type category; common_config), the row at the gear or the nearest lower
+  one, merged onto the same-gear globalPolicy row; then setSmartCoolDown(cool, normal, pkg)
+  exactly as TCU.D1: only while plugged, (0, 0, pkg) at screen off (not in a call) and for
+  15 s after plugging in on the lock screen.
+- High-temperature protection (Thermal): first step (row disWifiHotSpot == 1): if the
+  hotspot is on, 30 s countdown notification (12, "Turn off now") then stopTethering and
+  notification 13; second step (restrict == 5): oplus_settings_hightemp_protect and
+  settings_thermal_high = 1, go Home, notification 18; on exit both 0 and
+  setChargerCycle("user_enable"); third step (D >= high_temp_safety_level_item, 15):
+  oplus_settings_hightemp_safety_state = 1 after 1 s and go Home; final step: battery
+  temperature >= 70.0 °C (odm sys_high_temp_protect_OPPO_24877.xml), re-checked after
+  60 s, then a 15 s shutdown dialog and REQUEST_SHUTDOWN.
+
+Deviations from stock, and why
+------------------------------
+1. Smart charging is a fixed schedule (owner decision). Stock's window comes from
+   DeepThinker's sleep prediction, the next alarm and the next calendar event; VibeOS has
+   one "Charged by" time (default 07:00, key vibeos_smart_charge_ready_by_minute,
+   VibeOS-only). protectEnd = its next occurrence; the window opens 12 h 10 min before it
+   (stock's largest end distance, x8/f I()), the hold is released 90 min before it
+   (RecoveryChargingDuration). Kept from stock: the HAL sequence ("4++1+80+0+80" hold at
+   >= 80 %, "4++0+80+0+80" release, setPsySlowChgEn("60,33,0") when the switch goes off or
+   "Charge normally this time"), the entry and exit cases (x8/f msg 5 cases 1-7), the
+   status keys, notification 24, the toast, notification 23 every third exit, the
+   last-close rule, time-change exit.
+   Differences that follow: the start alarm is set whenever the window opens later while
+   plugged in (stock: only when the predicted start is at most an hour away, and its
+   predictions are refreshed); "Charged by" is a new preference; the switch summary and
+   notification 24's text are VibeOS wording (stock's say the phone learns your habits).
+   Left out with DeepThinker: the long-charge hold and its guide notification 22, AI slow
+   charge ("60,33,1"), charge-history learning, calendar reading.
+2. OTG switch placement: Connected devices > Connection preferences (owner decision;
+   AOSP has no "Accessibility & care"). Stock greys the switch out while a device is
+   attached; a Settings provider switch cannot stay disabled (Settings re-enables it after
+   every refresh), so a change is refused with a toast "Disconnect the USB device first."
+   (VibeOS wording) and the switch flips back.
+3. Inputs stock gets from oplus-services' ADDITIONAL_BATTERY_CHANGED are read from the HAL
+   on every ACTION_BATTERY_CHANGED: getPsyBatteryNotify (notify code), getBmsHeatingStatus,
+   getChgConfig(24) (bypass status, parsed as an int [I]) and getChgConfig(4) (adapter W).
+4. Thermal scenes: VibeOS knows the screen, calls (TelephonyManager call state), the
+   foreground package (task stack listener) and battery saver. It has no OnePlus scene
+   detection, so video, game, live, video-call, backup/restore and float-window scenes and
+   the racing/OTA/game-mode offsets are never chosen; games still get their category_4
+   table through app_type. Battery saver is mapped to stock's power-save mode (+1) [I].
+   category_msg_delay_item (3 s) is not applied. Identical consecutive setSmartCoolDown
+   calls are skipped (stock re-sends; the kernel result is the same).
+5. High-temperature steps: the app cleaning of the second and third steps (athena, Osense)
+   and the third step's dialog are left out: those services are not on VibeOS, and the
+   dialog says apps were disabled, which would not be true. The low-importance
+   temperature notice (level >= 13) is not ported: stock skips it on macan
+   (one_key_power_save, ThermalControlUtils.B()). OplusWifiManager's soft-AP temperature
+   limit is OnePlus framework and not ported.
+6. Notification channels keep stock's ids, names and importance; the small icon is our
+   own glyph. Notification 23's "Turn off" opens the health page directly (stock
+   broadcasts to itself and then opens it; an activity started from a notification's
+   broadcast is a trampoline on current Android). Notification 36's "Turn on" opens the
+   Charging settings page directly (stock: through a transparent activity).
+7. The UI is AOSP Settings' style (SettingsLib), not COUI. Pages are injected into
+   Settings > Battery as two tiles, "Battery health" and "Charging settings". English
+   strings only; they are stock's (charging-re/partA/battery-res-en.tsv) except those
+   marked VibeOS in res/values/strings.xml.
+8. Super endurance is left out: it runs only in OnePlus's "Super power saving mode"
+   (super_powersave_mode_state), which AOSP does not have. Its nodes are still chowned as
+   stock does.
+9. Not ported (owner decisions or not on macan): telemetry, OnePlus cloud, Breeno/AI,
+   RUS overrides (code defaults are used), wireless reverse charging (no coil), power-bank
+   info (not declared on macan), one-key cooling (off on macan), wired reverse charging
+   (AOSP's USB "Supply power" already does it).
+10. Custom charging limit on at 80 % by default (owner decision 2026-12-14, "Make 80% the
+   default"). Stock defaults regular_charge_protection_switch_state to 0 and
+   regular_charge_protection_open_power_level to 90 (80 if the switch is on; x8/k
+   constructor, RegularChargePowerLevelPicker.i()). VibeOS treats a missing key as switch 1
+   and level 80 and writes those values at start only where the key is missing (first
+   boot, or an upgrade from a release without this app); a value already there is never
+   overwritten. Then the normal start sequence applies ("2++1+80", and the hold at 80 % on a
+   charger), so the phone stops at 80 % without anyone opening Settings. If Smart charging
+   is already on, a missing switch stays off, as the two exclude each other. Turning the
+   switch off runs stock's off sequence (above). Host test: ChargeLimitTest.
+
+Inferred, not verified on the phone [I]
+---------------------------------------
+- That the charger nodes above are root-owned without our chown lines (E.1.1).
+- getChgConfig(8) is "1" on this EEA unit (DTBO eco_region_list 0x44) and
+  getChgConfig(2) is 80 (vooc_power_max_w 0x50): they gate Resume at 95 %, the 588 page,
+  the first-use date and Smart rapid charging.
+- That the kernel raises notify-code bits 28/29, and the format of getChgConfig(24).
+- That horae answers tx 1 by calling our listener with the current level soon after;
+  until it does, the level is taken as 0 (no limit).
+- The start-up screen-state send; Battery saver as power-save mode.
+- The exact chg_up_limit line after start (the arbiter is decoded from the HAL and kernel
+  strings, spec H.5, not read on the phone).
+
+On-phone checks (adb root, userdebug)
+-------------------------------------
+HAL, nodes and OTG (spec D.1):
+  service list | grep -i charger
+  ls -lZ /sys/class/oplus_chg/usb/otg_switch /sys/class/power_supply/usb/otg_switch \
+         /sys/class/oplus_chg/battery/cool_down /sys/class/power_supply/battery/cool_down \
+         /sys/class/oplus_chg/battery/mmi_charging_enable \
+         /sys/class/oplus_chg/common/super_endurance_mode_status    # expect system system
+  cat /sys/class/oplus_chg/battery/eco_design_status /sys/class/oplus_chg/common/device_power
+  service call vendor.oplus.hardware.charger.ICharger/default 16777215   # 0x0000000c
+  service call vendor.oplus.hardware.charger.ICharger/default 44        # getPsyOtgSwitch
+  service call vendor.oplus.hardware.charger.ICharger/default 43        # getPsyOtgOnline
+  logcat -s VibeOSCharging        # start-up: HAL version/hash, policy version, horae
+  Settings > Connected devices > Connection preferences > OTG connection: toggle;
+  settings get global persist.sys.oplus.otg_support; cat /sys/class/oplus_chg/usb/otg_switch
+  dumpsys alarm | grep -A3 OTG_AUTO_OFF     # armed for 10 min with no device attached
+  reboot with the switch on: it comes back on after BOOT_COMPLETED.
+Screen state and thermal:
+  logcat -s VibeOSCharging | grep -i horae  # "thermal listener registered", "screen 0/1"
+  logcat -b all | grep -iE 'smart_mode_init|thread (run|stop)'   # the HAL saw it
+  plugged in, screen on: "cool down:" lines and cat /sys/class/oplus_chg/battery/cool_down
+  screen off: setSmartCoolDown(0, 0, ...) in the log
+Charging limit at 80 % (the default):
+  settings get system regular_charge_protection_switch_state    # 1 after first start
+  settings get system regular_charge_protection_open_power_level # 80
+  logcat -s VibeOSCharging | grep setChgConfig   # at start: setChgConfig(14, "2++1+80", 2) = <result>
+  cat /sys/class/oplus_chg/common/chg_up_limit   # enable,value,force,recharge,callname:
+                                                 # expect 1,80,1,80,10 after start
+  charge from below 80 %: at 80 % notification "Charging complete", the log shows
+  setChgConfig(5, "4++1+80+1+80", 2), chg_up_limit then shows the winning slot at 80, and
+  dumpsys battery keeps "level: 80" (status not charging / current near 0):
+    watch -n 30 'dumpsys battery | grep -E "level|status"; cat /sys/class/oplus_chg/common/chg_up_limit'
+  reboot while plugged in at 80 %: still held at 80 before and after BOOT_COMPLETED.
+  "Charge to full" in the notification: charges past 80 until unplugged, then 80 again.
+  Settings > Battery > Battery health > Custom charging limit off: the log shows
+  setChgConfig(5, "4++0+80+1+80", 2) and setChgConfig(14, "2++0+80", 2); chg_up_limit shows
+  enable 0; the phone charges to 100 %.
+  Slider to 90: setChgConfig(14, "2++0+80", 2) then (14, "2++1+90", 2).
+Resume, bypass:
+  cat /sys/class/oplus_chg/battery/rechg_soc        # "1,95" / "0,100"
+  settings get system bypass_charge_state; cat /sys/class/oplus_chg/common/plc
+  Quick Settings: add the "Bypass charging" tile; unavailable off the charger.
+Smart charging:
+  switch on, "Charged by" a few hours ahead, plug in above 80 %: notification 24,
+  chg_up_limit shows the hold; "Charge normally this time" releases it and shows the toast;
+  settings get system smart_charge_protection_status / smart_charge_protection_end_time
+  dumpsys alarm | grep -A3 SMART_            # start and end alarms
+Health and info:
+  Settings > Battery > Battery health: capacity matches
+  service call vendor.oplus.hardware.charger.ICharger/default 58
+  dial *#*#588#*#*: Battery information (only if eco_design_status is 1)
+  cat /sys/class/oplus_chg/battery/battery_ui_cc /sys/class/oplus_chg/battery/battery_manu_date \
+      /sys/class/oplus_chg/battery/battery_first_usage_date
+State:
+  dumpsys notification --noredact | grep -A3 -i charg
+Never run getPsyBatterySN (125) or queryChargeInfo (79) without masking their output.

@@ -1,0 +1,34 @@
+// Copyright (C) 2026 The VibeOS Project
+// SPDX-License-Identifier: Apache-2.0
+//
+// Stock OxygenOS charging and battery features on the OnePlus charger HAL. See README.
+
+android_app {
+    name: "VibeOSMacanCharging",
+    srcs: [
+        "src/**/*.java",
+        ":VibeOSMacanChargingCore",
+    ],
+    resource_dirs: ["res"],
+    platform_apis: true,
+    certificate: "platform",
+    system_ext_specific: true,
+    static_libs: [
+        "androidx.preference_preference",
+        "SettingsLibCollapsingToolbarBaseActivity",
+        "SettingsLibSettingsTheme",
+        "SettingsLibBannerMessagePreference",
+        "SettingsLibFooterPreference",
+        "SettingsLibSliderPreference",
+        "SettingsLibTile",
+    ],
+    optimize: {
+        enabled: false,
+    },
+}
+
+// Plain-Java logic shared with the host tests (tests/run.sh).
+filegroup {
+    name: "VibeOSMacanChargingCore",
+    srcs: ["core/**/*.java"],
+}

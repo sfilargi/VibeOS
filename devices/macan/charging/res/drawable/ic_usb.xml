@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- Our own USB plug glyph for the OTG switch in Settings. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24"
+    android:tint="?android:attr/colorControlNormal">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M9,2h6v5h2v5c0,2.4 -1.7,4.4 -4,4.9V22h-2v-5.1c-2.3,-0.5 -4,-2.5 -4,-4.9V7h2V2zM11,4v3h2V4h-2zM9,9v3c0,1.65 1.35,3 3,3s3,-1.35 3,-3V9H9z" />
+</vector>

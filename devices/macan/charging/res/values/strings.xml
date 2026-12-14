@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- English strings, worded as stock's Battery app and Settings (names are stock's resource
+     names; charging-re/partA/battery-res-en.tsv). Strings marked VibeOS have no stock
+     counterpart or say what VibeOS does differently; README lists them. -->
+<resources>
+    <string name="app_name">Battery</string>
+
+    <!-- Settings > Battery tiles -->
+    <string name="battery_health_title">Battery health</string>
+    <string name="charge_settings">Charging settings</string>
+
+    <!-- Battery health page -->
+    <string name="battery_health_max_capacity">Maximum capacity</string>
+    <string name="battery_health_calculate">Calculating...</string>
+    <string name="battery_health_obtain_fail">Not obtained</string>
+    <string name="battery_health_describe_content_new">The maximum capacity is an estimate of your device\'s current battery capacity compared to when it was new. A lower percentage means less usage time between charges.</string>
+    <string name="charge_health_optimization">Battery Booster</string>
+    <string name="charge_health_optimization_details">Battery Booster combines biomimetic electrolyte technology and an exclusive intelligent battery health algorithm to keep lithium ions active for an extended battery life.</string>
+    <string name="battery_health_value_too_low_old">Your device\'s battery capacity is low. This will impact battery life.</string>
+    <string name="battery_health_obtain_unknown_content_old">Unable to determine the capacity of battery. Please contact customer service.</string>
+    <string name="battery_health_obtain_abnormal_content_old">Battery connection error. Please contact customer service.</string>
+    <string name="battery_health_obtain_fail_content_old">You\'re using a third-party battery. Unable to determine its capacity.</string>
+    <string name="battery_health_calculate_content">Unable to determine the capacity of battery until your device has been in use for some time.</string>
+
+    <!-- Smart charging (fixed schedule) -->
+    <string name="smart_charge_protection_title">Smart charging</string>
+    <!-- VibeOS: stock says the device learns from charging habits; VibeOS uses a set time. -->
+    <string name="smart_charge_protection_content_vibeos" formatted="false">When the battery level reaches 80%, charging pauses and resumes in time to finish charging by the time you set.</string>
+    <!-- VibeOS: the time picker of the fixed schedule. -->
+    <string name="smart_charge_ready_by_title">Charged by</string>
+    <string name="smart_charge_protection_notification_title">Smart charging in progress</string>
+    <!-- VibeOS: stock's text mentions learning from charging habits. -->
+    <string name="smart_charge_protection_notification_content_vibeos">To slow down battery aging, charging pauses at 80%% and finishes by %1$s.</string>
+    <string name="smart_charge_protection_notification_exit">Charge normally this time</string>
+    <string name="smart_charge_protection_recommend_close_title">Turn off Smart charging</string>
+    <string name="smart_charge_protection_recommend_close_content">You can turn off Smart charging if you prefer to charge your device normally.</string>
+    <string name="smart_charge_protection_recommend_button">Turn off</string>
+    <string name="charge_protection_toast">Normal charging resumed</string>
+
+    <!-- Custom charging limit -->
+    <string name="regular_charge_protection_title">Custom charging limit</string>
+    <string name="regular_charge_protection_content" formatted="false">Set a charging limit based on your needs. It\'s recommended to set the charging limit between 80%–90% to slow down battery aging.</string>
+    <string name="regular_charge_protection_level_description">Battery</string>
+    <string name="regular_charge_protection_notification_title">Charging complete</string>
+    <string name="regular_charge_protection_notification_content">The battery has been charged to the set limit.</string>
+    <string name="regular_charge_protection_notification_button">Charge to full</string>
+    <string name="regular_charge_protection_recommend_notication_title">Turn on \"Charging limit\"</string>
+    <string name="regular_charge_protection_recommend_notication_content" formatted="false">To delay battery aging, the battery level will be kept at 80% while charging. This feature will automatically turn on when your device has been charging for too long.</string>
+    <string name="regular_charge_protection_recommend_alert_title" formatted="false">Set charging limit to 80%</string>
+    <string name="regular_charge_protection_recommend_alert_content" formatted="false">The device has been charging for too long while the battery level is still high. Set the charging limit to 80% to slow down battery aging.</string>
+    <string name="regular_charge_protection_recommend_alert_yes">Settings</string>
+    <string name="regular_charge_protection_recommend_alert_no">Cancel</string>
+    <string name="regular_charge_protection_open_alert_title" formatted="false">Charging limit set to 80%</string>
+    <string name="regular_charge_protection_open_alert_content" formatted="false">The device has been charging for too long while the battery level is still high. The charging limit has been automatically set to 80% to protect the battery.</string>
+    <string name="regular_charge_protection_open_alert_know">OK</string>
+    <string name="regular_charge_protection_open_alert_set">Settings</string>
+
+    <!-- Resume charging at 95% -->
+    <string name="resume_charge_function_title" formatted="false">Resume charging at 95%</string>
+    <string name="resume_charge_function_content" formatted="false">Charging automatically stops when the battery is fully charged and resumes when your battery level drops below 95%.</string>
+    <string name="resume_charge_notification_title" formatted="false">Charging resumed at 95%</string>
+
+    <!-- Bypass charging -->
+    <string name="bypass_charge_mode_title">Bypass charging</string>
+    <string name="bypass_charge_mode_summary">Directly supply power to the system when the battery has been charged to the threshold. This will help reduce device heating. This feature will automatically turn off when the device has finished charging.</string>
+    <string name="bypass_charge_mode_footer">Connect your phone to a wired charger before turning on bypass charging.</string>
+    <string name="bypass_charge_seekbar_info">Threshold</string>
+    <string name="bypass_charge_notify_title">Bypass charging turned on</string>
+    <string name="bypass_charge_notify_content">Directly supply power to the system when the battery has been charged to the threshold. This feature will automatically turn off when the device has finished charging.</string>
+    <string name="bypass_charge_notify_action">Turn off</string>
+
+    <!-- Smart rapid charging -->
+    <string name="smart_charge_mode_title">Smart rapid charging</string>
+    <string name="smart_charge_mode_describe">Charge your device faster using a genuine power adapter and cable. The device may get warmer during charging.</string>
+    <string name="smart_charge_recommend_open_title">Turn on Smart rapid charging</string>
+    <string name="smart_charge_recommend_open_content">Your device will charge faster, but may get warmer during charging.</string>
+    <string name="smart_charge_recommend_open_low_power_content">The battery level is low. Turn on this feature to charge your phone quickly.</string>
+    <string name="smart_charge_being_notification_content">Your device will charge faster, but may get warmer during charging.</string>
+    <string name="smart_charge_recommend_button">Turn on</string>
+    <string name="smart_charge_being_notification_no_more">Don\'t show this again</string>
+
+    <!-- Battery information (*#*#588#*#*) -->
+    <string name="battery_health_secret_code_title">Battery information</string>
+    <string name="battery_health_secret_code_info_maximum_battery_capacity">Maximum capacity</string>
+    <string name="battery_health_secret_code_info_battery_manufacture_date">Manufacture date</string>
+    <string name="battery_health_secret_code_info_battery_first_use_date">First use</string>
+    <string name="battery_health_secret_code_info_battery_first_use_date_no_data">Needs to connect to the internet to access your first use date.</string>
+    <string name="battery_health_secret_code_info_battery_cycle_times">Cycle count</string>
+    <string name="battery_health_secret_code_info_obtain_fail">Not obtained</string>
+
+    <!-- Low temperature (BMS heating) -->
+    <string name="extremely_cold_mode_notification_title">Charging at low temperature</string>
+    <string name="extremely_cold_mode_notification_content">Battery is warming up. Charging will start when your device returns to normal temperature.</string>
+
+    <!-- High temperature -->
+    <string name="thermal_channel">Temperature control</string>
+    <string name="notify_screenoff_unrestrict_title">Battery usage control</string>
+    <string name="hightemp_protect_notification_text">Device temperature is too high. Some features may become unavailable.</string>
+    <string name="high_temp_hotspot_closing">Phone too hot. Personal hotspot will turn off in %1$d s.</string>
+    <string name="high_temp_close">Turn off now</string>
+    <string name="high_temp_hotspot_closed">Phone too hot. Personal hotspot turned off.</string>
+    <string name="high_temperature_shutdown_message">\n\nThe device is overheated. It will shut down automatically after %d seconds. Please wait until the device is cooled before rebooting it.\n</string>
+    <string name="high_temperature_shutdown_now">Power Off Now</string>
+    <string name="high_temperature_shutdown_auto">Got it</string>
+
+    <!-- OTG (Settings > Connected devices > Connection preferences) -->
+    <string name="otg_title">OTG connection</string>
+    <string name="otg_summary_on">Automatically turns off if not used for 10 minutes.</string>
+    <string name="otg_summary_off">Get better compatibility with peripheral devices including earphones and USB drives.</string>
+    <!-- VibeOS: stock greys the switch out instead; a provider switch cannot stay disabled. -->
+    <string name="otg_busy_vibeos">Disconnect the USB device first.</string>
+
+    <string name="percent">%1$d%%</string>
+</resources>
