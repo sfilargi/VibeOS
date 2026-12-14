@@ -154,3 +154,6 @@ $(call inherit-product, vendor/vibeos/devices/macan/audio/audio.mk)
 
 # Wi-Fi SAR v2 index controller (wifi-sar/README).
 $(call inherit-product, vendor/vibeos/devices/macan/wifi-sar/wifi-sar.mk)
+
+# Offline TV IR remote app using AOSP ConsumerIrManager (irremote/README).
+$(call inherit-product, vendor/vibeos/devices/macan/irremote/irremote.mk)
