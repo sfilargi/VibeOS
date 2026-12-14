@@ -1,0 +1,25 @@
+// Copyright (C) 2026 The VibeOS Project
+// SPDX-License-Identifier: Apache-2.0
+//
+// Installs the apps VibeOS ships prebuilt (vendor/vibeos/prebuilts/apks.txt) as
+// ordinary user apps, once each, from the read-only /product/etc/preinstall.
+// As user apps they keep their publishers' signatures, unpack their native
+// libraries normally, can be updated by F-Droid and can be uninstalled; an
+// uninstalled app is not installed again.
+
+android_app {
+    name: "VibeOSPreinstall",
+    srcs: ["src/**/*.java"],
+    platform_apis: true,
+    certificate: "platform",
+    privileged: true,
+    system_ext_specific: true,
+    required: ["privapp-permissions-org.vibeos.preinstall.xml"],
+}
+
+prebuilt_etc {
+    name: "privapp-permissions-org.vibeos.preinstall.xml",
+    src: "etc/privapp-permissions-org.vibeos.preinstall.xml",
+    sub_dir: "permissions",
+    system_ext_specific: true,
+}

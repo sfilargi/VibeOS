@@ -81,3 +81,8 @@ PRODUCT_PACKAGES_DEBUG += VibeOSRfExposure
 # the vendor charger, touch and display HALs read. Stock's system_ext
 # build.prop enables it.
 PRODUCT_SYSTEM_EXT_PROPERTIES += persist.sys.horae.enable=1
+
+# Prebuilt apps with their publishers' signatures (prebuilts/apks.txt, staged by
+# `vos apks fetch`): the F-Droid client and Fennec (F-Droid's Firefox build, arm64),
+# installed as user apps at first boot by VibeOSPreinstall.
+PRODUCT_PACKAGES += VibeOSPreinstall preinstall_FDroid preinstall_Fennec
