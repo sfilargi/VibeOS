@@ -26,3 +26,11 @@ typeattribute system_app hal_oplus_touch_aidl_client;
 # find and binder call/transfer to the HAL. Stock does this from surfaceflinger.
 attribute hal_displaypanelfeature_client;
 typeattribute system_app hal_displaypanelfeature_client;
+
+# Virtual light sensor (aod/W5.7): SensorService (system_server) queries optional
+# per-device screen-light leak calibration from
+# vendor.oplus.hardware.oplusSensor.ISensorFeature/default. Stock system_ext policy
+# puts system_server in hal_oplus_sensor_aidl_client; vendor policy grants that
+# attribute find and binder call to hal_oplus_sensor_aidl_default.
+attribute hal_oplus_sensor_aidl_client;
+typeattribute system_server hal_oplus_sensor_aidl_client;
