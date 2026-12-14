@@ -1,0 +1,32 @@
+Data Port Mapper (com.qti.dpmserviceapp) on macan
+=================================================
+
+On stock, QTI's dpmserviceapp (system_ext/priv-app, uid phone, process
+.dataservices) starts at boot when persist.vendor.dpm.vndr.feature is set (11 on
+macan, from the vendor build.prop). It registers "dpmservice" and sends the
+vendor's vendor.dpmd (IDpmService/default) the framework events it acts on:
+screen on/off, tethering, default-data subscription, WWAN info, SUPL, the DDS slot,
+fast-dormancy configuration. Without it vendor.dpmd runs blind; the likely effect
+is on power and fast dormancy, not on whether data works.
+
+The app and its two libraries are ported unchanged (../ports.txt, platform key:
+it shares android.uid.phone). This directory holds what we write ourselves:
+
+  com.qti.dpmframework.xml          the library and READPROC permission
+                                    declarations of stock's file
+  dpmapi.xml                        the same for dpmapi
+  privapp-permissions-vibeos-dpm.xml  stock's privileged-permission entry
+
+SELinux: ../sepolicy/local/private/vendor_dataservice_app.te, seapp_contexts,
+service_contexts.
+
+Checks on the phone:
+
+    adb shell getprop persist.vendor.dpm.vndr.feature   # 11
+    adb shell getprop init.svc.vendor.dpmd              # running
+    adb shell service check dpmservice                  # found
+    adb shell ps -A -Z | grep dataservices              # u:r:vendor_dataservice_app:s0
+    adb logcat -d | grep -i -E 'DpmVndrService|dpmd'
+    adb logcat -d -b all | grep avc | grep vendor_dataservice_app
+
+Spec: review/oplus-telephony-port-spec-2026-12-14.md section 4.

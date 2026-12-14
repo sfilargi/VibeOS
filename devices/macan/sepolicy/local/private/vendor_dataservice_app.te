@@ -1,0 +1,44 @@
+# The QTI Data Port Mapper app (com.qti.dpmserviceapp, ported from stock:
+# devices/macan/ports.txt) runs in process .dataservices as vendor_dataservice_app,
+# as on stock. It registers "dpmservice" and feeds screen, tethering, default-data
+# and fast-dormancy events to the vendor's vendor.dpmd (IDpmService/default). The
+# type comes from the generated oem_types.te and is mapped to the vendor policy's
+# vendor_dataservice_app_202504, which grants the vendor side (the DPM, data
+# factory, MWQEM, QMS and DC HAL clients).
+#
+# These are stock's system_ext rules for the domain (system_ext_sepolicy.cil,
+# CPH2771_17.0.1.200) minus the ones for things VibeOS does not ship or that stock
+# leaves inactive: the legacy system_ext dpmd (vendor_dpmd, its socket and
+# /data/dpm; started only by persist.vendor.dpm.feature, which is 0 on stock) and
+# the services other QTI apps register in this domain on stock (cneservice, uce,
+# vendor.imsdcservice). A transcription, not the result of testing.
+
+# Stock's attributes for it: domain mlstrustedsubject appdomain netdomain coredomain.
+typeattribute vendor_dataservice_app domain;
+typeattribute vendor_dataservice_app coredomain;
+typeattribute vendor_dataservice_app mlstrustedsubject;
+app_domain(vendor_dataservice_app)
+net_domain(vendor_dataservice_app)
+
+# Stock's system_ext type for the service it registers (odm's precompiled
+# service_contexts labels "dpmservice" with it too).
+type vendor_dpmservice, service_manager_type;
+allow vendor_dataservice_app vendor_dpmservice:service_manager { add find };
+allow { platform_app radio vendor_qtelephony } vendor_dpmservice:service_manager find;
+
+hwbinder_use(vendor_dataservice_app)
+binder_use(vendor_dataservice_app)
+allow vendor_dataservice_app {
+    app_api_service
+    system_api_service
+    audioserver_service
+    radio_service
+}:service_manager find;
+
+allow vendor_dataservice_app radio_data_file:dir create_dir_perms;
+allow vendor_dataservice_app radio_data_file:{ file lnk_file } create_file_perms;
+allow vendor_dataservice_app system_app_data_file:dir create_dir_perms;
+
+set_prop(vendor_dataservice_app, vendor_persist_dpm_prop)
+set_prop(vendor_dataservice_app, vendor_persist_ntn_prop)
+set_prop(vendor_dataservice_app, vendor_persist_rcs_prop)

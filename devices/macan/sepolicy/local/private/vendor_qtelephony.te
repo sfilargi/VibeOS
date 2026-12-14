@@ -7,7 +7,8 @@
 # These are stock's system_ext rules for the domain (system_ext_sepolicy.cil,
 # CPH2771_17.0.1.200) minus the ones for things VibeOS does not ship: OnePlus
 # services and labels (criticallog, oplus_binder_proc, system_oplus_radio_prop,
-# vendor_dpmservice), dpmd (vendor_dpmd, vendor_dpmtcm_socket), the system_ext
+# vendor_dpmservice: its find rule lives in vendor_dataservice_app.te), dpmd
+# (vendor_dpmd, vendor_dpmtcm_socket), the system_ext
 # video-telephony HAL (vendor_hal_imsvthal) and vendor_sys_ims_prop. The ported
 # files use none of their properties (checked in their dex strings).
 #

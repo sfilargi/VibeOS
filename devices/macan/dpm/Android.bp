@@ -1,0 +1,23 @@
+// SPDX-License-Identifier: Apache-2.0
+// The QTI Data Port Mapper app: our side of the port. See README.
+
+prebuilt_etc {
+    name: "com.qti.dpmframework.xml",
+    system_ext_specific: true,
+    sub_dir: "permissions",
+    src: "com.qti.dpmframework.xml",
+}
+
+prebuilt_etc {
+    name: "dpmapi.xml",
+    system_ext_specific: true,
+    sub_dir: "permissions",
+    src: "dpmapi.xml",
+}
+
+prebuilt_etc {
+    name: "privapp-permissions-vibeos-dpm.xml",
+    system_ext_specific: true,
+    sub_dir: "permissions",
+    src: "privapp-permissions-vibeos-dpm.xml",
+}

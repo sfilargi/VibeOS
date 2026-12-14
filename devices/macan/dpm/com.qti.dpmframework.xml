@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0
+     The library and permission declarations of stock's com.qti.dpmframework.xml
+     (system_ext), for the ported Data Port Mapper app. Stock's file also declares
+     android.hidl.manager-V1.0-java; AOSP's platform.xml already does. See README. -->
+<permissions>
+    <library name="com.qti.dpmframework"
+             file="/system_ext/framework/com.qti.dpmframework.jar"/>
+    <permission name="com.qualcomm.permission.READPROC">
+        <group gid="readproc"/>
+    </permission>
+</permissions>

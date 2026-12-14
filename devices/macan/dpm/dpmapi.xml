@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0
+     The library declarations of stock's dpmapi.xml (system_ext). See README. -->
+<permissions>
+    <library name="dpmapi"
+             file="/system_ext/framework/dpmapi.jar"/>
+    <library name="com.qti.dpmapi"
+             file="/system_ext/framework/dpmapi.jar"/>
+</permissions>
