@@ -6,4 +6,3 @@
 #
 # <module> <package> <versionCode> <file> <sha256> <signer cert sha256> [abi]
 FDroid  org.fdroid.fdroid  2000053  org.fdroid.fdroid_2000053.apk  dac55a0d17b1edf7e7286b48cfbd70c7c52fbb32a00af062c68830a437c47959  43238d512c1e5eb2d6569f4a3afbf5523418b82e0a3ed1552770abb9a9c9ccab
-Fennec  org.mozilla.fennec_fdroid  1610020  org.mozilla.fennec_fdroid_1610020.apk  e94bac18cc2c4023b26cc093af6f7583bd34fe2454d23ea1ad50bd5dfdd5131a  06665358efd8ba05be236a47a12cb0958d7d75dd939d77c2b31f5398537ebdc5  arm64

@@ -101,6 +101,10 @@ PRODUCT_PRODUCT_PROPERTIES += \
 PRODUCT_PACKAGES += VibeOSMacanTouch
 
 # Prebuilt apps with their publishers' signatures (prebuilts/apks.txt, staged by
-# `vos apks fetch`): the F-Droid client and Fennec (F-Droid's Firefox build, arm64),
-# installed as user apps at first boot by VibeOSPreinstall.
-PRODUCT_PACKAGES += VibeOSPreinstall preinstall_FDroid preinstall_Fennec
+# `vos apks fetch`): the F-Droid client, installed as a user app at first boot by
+# VibeOSPreinstall.
+PRODUCT_PACKAGES += VibeOSPreinstall preinstall_FDroid
+
+# Browser, VibeOS's web browser (prebuilts/browser.txt, staged by `vos browser stage`):
+# a system app signed with its own key, updated with the OS.
+PRODUCT_PACKAGES += VibeOSBrowser

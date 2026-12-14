@@ -29,6 +29,10 @@ $(call inherit-product, $(SRC_TARGET_DIR)/product/gsi_release.mk)
 
 $(call inherit-product, vendor/vibeos/config/common.mk)
 
+# Browser, VibeOS's web browser (prebuilts/browser.txt, staged by `vos browser stage`;
+# arm64 only).
+PRODUCT_PACKAGES += VibeOSBrowser
+
 PRODUCT_NAME := vibeos_gsi_arm64
 PRODUCT_DEVICE := generic_arm64
 PRODUCT_BRAND := VibeOS
