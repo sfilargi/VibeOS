@@ -112,3 +112,38 @@ class Overlays(unittest.TestCase):
         self.assertEqual(value_xml("string", "s", "@string/x"),
                          '    <string name="s" translatable="false">@string/x</string>')
         self.assertIn("<integer-array", value_xml("array", "i", "[1, -2]"))
+
+
+class PortsCheckListing(unittest.TestCase):
+    """ports-check reads the listing it is given (a release's snapshot), not the
+    device's current ports.txt, which may already name files for the next release."""
+
+    def test_snapshot_decides(self):
+        import hashlib
+        import os
+        import tempfile
+        from unittest import mock
+        from vblobs import ports
+        conf = b"x=1\n"
+        sha = hashlib.sha256(conf).hexdigest()
+        with tempfile.TemporaryDirectory() as d:
+            dev = mock.Mock(dir=os.path.join(d, "dev"), oem="oem", codename="dev")
+            os.makedirs(dev.dir)
+            staged = os.path.join(d, "vendor", "oem", "dev", "ports", "system_ext", "etc")
+            os.makedirs(staged)
+            with open(os.path.join(staged, "a.conf"), "wb") as f:
+                f.write(conf)
+            tf = os.path.join(d, "tf", "SYSTEM_EXT", "etc")
+            os.makedirs(tf)
+            with open(os.path.join(tf, "a.conf"), "wb") as f:
+                f.write(conf)
+            old = f"system_ext:/etc/a.conf  {sha}  etc\n"
+            snapshot = os.path.join(d, "snapshot.txt")
+            with open(snapshot, "w") as f:
+                f.write(old)
+            with open(os.path.join(dev.dir, "ports.txt"), "w") as f:   # the tree moved on
+                f.write(old + f"system_ext:/etc/b.conf  {'0' * 64}  etc\n")
+            with mock.patch.object(ports, "SRC", d):
+                self.assertTrue(ports.ports_check(dev, os.path.join(d, "tf"), "-", snapshot))
+                with self.assertRaises(FileNotFoundError):   # b.conf was never staged
+                    ports.ports_check(dev, os.path.join(d, "tf"))

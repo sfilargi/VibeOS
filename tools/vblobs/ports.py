@@ -213,16 +213,20 @@ def _signer(apk: bytes) -> bytes | None:
         return mod.signer_cert(f.name)
 
 
-def ports_check(dev: Device, tf: str, mode: str = "") -> bool:
+def ports_check(dev: Device, tf: str, mode: str = "", listing: str = "") -> bool:
     """The ported files in a target-files (directory or zip) are the stock ones.
 
     mode "if-present" (release signing) accepts a build with none of them, one
-    made before they were added; `vos release build` checks without it."""
+    made before they were added; `vos release build` checks without it. listing
+    is the ports.txt the build was made from (the release's snapshot, taken when
+    `vos release build` starts); default: the device's current one."""
     import zipfile
-    with open(os.path.join(dev.dir, "ports.txt")) as f:
+    with open(listing or os.path.join(dev.dir, "ports.txt")) as f:
         entries = [e for e in parse(f.read()) if e["kind"] != "link"]
     staged = os.path.join(SRC, "vendor", dev.oem, dev.codename, "ports")
     z = zipfile.ZipFile(tf) if os.path.isfile(tf) else None
+    if mode == "-":
+        mode = ""
     if mode not in ("", "if-present"):
         raise SystemExit(f"vblobs: ports-check: unknown mode {mode!r}")
     if mode:

@@ -85,8 +85,11 @@ echo "== no app left on an AOSP dev key"
 python3 -I "$here/check_apk_certs.py" "$dir/tf" /src
 if [ -f "/src/vendor/vibeos/devices/$dev/ports.txt" ]; then
   echo "== ported stock files unchanged, platform apps on our platform key"
+  # Against the ports.txt this build was made from (vos release build snapshots
+  # it), not the current one, which may already list files for the next release.
+  listing=; [ -f "$dir/ports.txt" ] && listing="$dir/ports.txt"
   python3 -I -c 'import sys; sys.path.insert(0, "/src/vendor/vibeos/tools"); from vblobs.__main__ import main; sys.exit(main(sys.argv[1:]))' \
-    ports-check "$dev" "$dir/tf" if-present
+    ports-check "$dev" "$dir/tf" if-present $listing
 fi
 (cd tf && zip -q -0 -r -X ../target_files.zip .)
 # The final images, for fastboot installs (devices/<device>/flash-vibeos.sh).

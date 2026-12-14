@@ -200,6 +200,9 @@ cmd_release() {
       [[ "$n" =~ ^[0-9]{10}$ ]] || die "build number must be YYYYMMDDNN"
       [ ! -e "$rel/$n/unsigned-target_files.zip" ] || die "$rel/$n already built"
       mkdir -p "$rel/$n"
+      # What the build is made from, for the checks run later by `release sign`
+      # (the tree may move on meanwhile).
+      [ ! -f "$VDIR/devices/$dev/ports.txt" ] || cp "$VDIR/devices/$dev/ports.txt" "$rel/$n/ports.txt"
       LUNCH="vibeos_$dev-cp4a-userdebug"
       DOCKER_EXTRA+=(-e "BUILD_NUMBER=$n")
       rm -f "$ROOT"/out/dist/vibeos_"$dev"-target_files*.zip
@@ -221,7 +224,7 @@ cmd_release() {
       # Ported stock files (devices/<dev>/ports.txt) went in unchanged.
       if [ -f "$VDIR/devices/$dev/ports.txt" ]; then
         run python3 -I -c 'import sys; sys.path.insert(0, "/src/vendor/vibeos/tools"); from vblobs.__main__ import main; sys.exit(main(sys.argv[1:]))' \
-          ports-check "$dev" "/src/${tf#"$ROOT"/}" || die "ports-check failed for $dev $n"
+          ports-check "$dev" "/src/${tf#"$ROOT"/}" - "/releases/$dev/$n/ports.txt" || die "ports-check failed for $dev $n"
       fi
       cp "$tf" "$rel/$n/unsigned-target_files.zip"
       echo "vos: built $dev $n -> $rel/$n (next: vos release sign $dev $n)" ;;
