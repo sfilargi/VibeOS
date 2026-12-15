@@ -1,0 +1,80 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 00:00:00 +0000
+Subject: [PATCH] FusedLocation: check current user provider state and re-arm
+ fallback watchdog
+
+Fix two defects in the optional ro.vibeos.location.fused_gps_fallback GPS fallback path (remains a no-op when the property is false):
+
+- Query LocationManager.isProviderEnabledForUser() for ActivityManager.getCurrentUser() instead of isProviderEnabled() (which checks User 0 because FusedLocationService runs in system_server as android.uid.system), so secondary users with Location enabled still get GPS fallback when User 0 has Location off.
+
+- When a late network location fix cancels an active fallback GPS listener in ChildLocationListener.onLocationChanged(), reschedule the fallback watchdog timer (with overflow guard) so continuous fused listeners recover if network location later drops out.
+
+Change-Id: I7e0bad6e0893be1e4aafca267bfe30b24d28e9c9
+---
+ .../location/fused/FusedLocationProvider.java | 19 +++++++++++++++++--
+ 1 file changed, 17 insertions(+), 2 deletions(-)
+
+diff --git a/packages/FusedLocation/src/com/android/location/fused/FusedLocationProvider.java b/packages/FusedLocation/src/com/android/location/fused/FusedLocationProvider.java
+index d1f9b74ebf8c..4195ea58453e 100644
+--- a/packages/FusedLocation/src/com/android/location/fused/FusedLocationProvider.java
++++ b/packages/FusedLocation/src/com/android/location/fused/FusedLocationProvider.java
+@@ -26,6 +26,7 @@ import static android.location.provider.ProviderProperties.POWER_USAGE_LOW;
+ import static com.android.location.provider.ProviderRequestUnbundled.INTERVAL_DISABLED;
+ 
+ import android.annotation.Nullable;
++import android.app.ActivityManager;
+ import android.content.BroadcastReceiver;
+ import android.content.Context;
+ import android.content.Intent;
+@@ -42,6 +43,7 @@ import android.os.Handler;
+ import android.os.Looper;
+ import android.os.SystemClock;
+ import android.os.SystemProperties;
++import android.os.UserHandle;
+ import android.util.Log;
+ import android.util.SparseArray;
+ 
+@@ -250,9 +252,14 @@ public class FusedLocationProvider extends LocationProviderBase {
+         reportLocation(mFusedLocation);
+     }
+ 
++    private boolean isProviderEnabledForCurrentUser(String provider) {
++        return mLocationManager.isProviderEnabledForUser(
++                provider, UserHandle.of(ActivityManager.getCurrentUser()));
++    }
++
+     @GuardedBy("mLock")
+     private boolean isNetworkProviderEnabledLocked() {
+-        return mNlpPresent && mLocationManager.isProviderEnabled(NETWORK_PROVIDER);
++        return mNlpPresent && isProviderEnabledForCurrentUser(NETWORK_PROVIDER);
+     }
+ 
+     @GuardedBy("mLock")
+@@ -355,7 +362,7 @@ public class FusedLocationProvider extends LocationProviderBase {
+             return;
+         }
+         if (!mRequest.isLocationSettingsIgnored()
+-                && !mLocationManager.isProviderEnabled(GPS_PROVIDER)) {
++                && !isProviderEnabledForCurrentUser(GPS_PROVIDER)) {
+             return;
+         }
+ 
+@@ -586,6 +593,14 @@ public class FusedLocationProvider extends LocationProviderBase {
+                     mLastNetworkLocationElapsedMs = SystemClock.elapsedRealtime();
+                     if (mFallbackGpsActive) {
+                         cancelGpsFallbackLocked();
++                        if (mRequest.isActive() && mGpsPresent
++                                && !requestAllowsContinuousGpsLocked()) {
++                            long baseDelay = Math.max(
++                                    mRequest.getIntervalMillis(), MIN_GPS_FALLBACK_RETRY_MS);
++                            long nextDelay = (baseDelay <= Long.MAX_VALUE - NLP_FALLBACK_GRACE_MS)
++                                    ? (baseDelay + NLP_FALLBACK_GRACE_MS) : Long.MAX_VALUE;
++                            scheduleFallbackStartLocked(nextDelay, /* waitingForNlp= */ false);
++                        }
+                     }
+                 }
+                 reportBestLocationLocked();
+-- 
+2.47.3
+

@@ -152,4 +152,27 @@ public final class BeaconDbRequestBuilderTest {
                         + "\"locationAreaCode\":100,\"cellId\":200,\"signalStrength\":-75}]}",
                 json);
     }
+
+    @Test
+    public void needsBlockingWifiScanWhenAllScansAreStaleOrInsufficient() {
+        // Empty or all-stale lists require a blocking refresh.
+        assertTrue(BeaconDbRequestBuilder.needsBlockingWifiScan(Collections.emptyList()));
+        List<WifiObservation> stale = Arrays.asList(
+                new WifiObservation("AA:BB:CC:DD:EE:01", "Office", -60, 121_000),
+                new WifiObservation("AA:BB:CC:DD:EE:02", "Cafe", -65, 300_000));
+        assertTrue(BeaconDbRequestBuilder.needsBlockingWifiScan(stale));
+
+        // Only 1 usable AP (others hidden / _nomap) still requires a blocking refresh.
+        List<WifiObservation> insufficient = Arrays.asList(
+                new WifiObservation("AA:BB:CC:DD:EE:01", "Office", -60, 10_000),
+                new WifiObservation("AA:BB:CC:DD:EE:02", "", -50, 5_000),
+                new WifiObservation("AA:BB:CC:DD:EE:03", "Home_nomap", -50, 5_000));
+        assertTrue(BeaconDbRequestBuilder.needsBlockingWifiScan(insufficient));
+
+        // 2 usable APs within MAX_WIFI_AGE_MS do not need a blocking wait.
+        List<WifiObservation> usable = Arrays.asList(
+                new WifiObservation("AA:BB:CC:DD:EE:01", "Office", -60, 90_000),
+                new WifiObservation("AA:BB:CC:DD:EE:02", "Cafe", -65, 119_000));
+        assertFalse(BeaconDbRequestBuilder.needsBlockingWifiScan(usable));
+    }
 }

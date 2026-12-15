@@ -172,3 +172,15 @@ class MacanLocationPort(unittest.TestCase):
             te = f.read()
         self.assertIn("hal_client_domain(vendor_location_app, hal_gnss)", te)
         self.assertIn("get_prop(vendor_location_app, vendor_sys_location_prop)", te)
+
+    def test_fused_location_fallback_patch_fixes_user_and_watchdog(self):
+        patch = os.path.abspath(os.path.join(
+            MACAN,
+            "../../patches/frameworks/base/"
+            "0040-FusedLocation-check-current-user-provider-state-and-.patch",
+        ))
+        with open(patch) as f:
+            src = f.read()
+        self.assertIn("isProviderEnabledForUser", src)
+        self.assertIn("ActivityManager.getCurrentUser()", src)
+        self.assertIn("scheduleFallbackStartLocked(nextDelay", src)

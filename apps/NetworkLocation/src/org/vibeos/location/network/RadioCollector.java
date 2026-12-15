@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 package org.vibeos.location.network;
 
+import android.content.BroadcastReceiver;
 import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.net.wifi.ScanResult;
 import android.net.wifi.WifiManager;
 import android.net.wifi.WifiSsid;
+import android.os.Looper;
 import android.os.SystemClock;
 import android.telephony.CellIdentityGsm;
 import android.telephony.CellIdentityLte;
@@ -18,6 +22,7 @@ import android.telephony.CellInfoWcdma;
 import android.telephony.CellSignalStrength;
 import android.telephony.TelephonyManager;
 
+import org.vibeos.location.network.core.BeaconDbRequestBuilder;
 import org.vibeos.location.network.core.CellObservation;
 import org.vibeos.location.network.core.WifiObservation;
 
@@ -25,6 +30,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Reads nearby Wi-Fi scan results and cell tower info from Android platform services.
@@ -32,6 +39,7 @@ import java.util.List;
  */
 final class RadioCollector {
     private static final long FRESH_SCAN_AGE_MS = 30 * 1000L;
+    private static final long WIFI_SCAN_WAIT_MS = 4 * 1000L;
 
     static final class Snapshot {
         final List<WifiObservation> wifi;
@@ -55,6 +63,76 @@ final class RadioCollector {
         if (wm == null) {
             return Collections.emptyList();
         }
+        List<WifiObservation> out = readWifiScanResults(wm);
+        boolean canScan = wm.isWifiEnabled() || wm.isScanAlwaysAvailable();
+        if (!canScan) {
+            return out;
+        }
+
+        // If fewer than MIN_WIFI_ONLY_APS usable APs are within MAX_WIFI_AGE_MS, initiate a
+        // fresh scan and wait briefly on the lookup worker thread so stationary devices do not
+        // get stuck in a stale-scan loop or degrade prematurely to cell-only fixes.
+        if (BeaconDbRequestBuilder.needsBlockingWifiScan(out)
+                && Looper.myLooper() != Looper.getMainLooper()) {
+            List<WifiObservation> refreshed = triggerAndAwaitScan(context, wm);
+            if (!refreshed.isEmpty()) {
+                return refreshed;
+            }
+            return out;
+        }
+
+        if (!hasFreshScan(out)) {
+            try {
+                wm.startScan();
+            } catch (SecurityException ignored) {
+                // Best-effort refresh; proceed with available observations.
+            }
+        }
+        return out;
+    }
+
+    @SuppressWarnings("deprecation")
+    private static List<WifiObservation> triggerAndAwaitScan(Context context, WifiManager wm) {
+        CountDownLatch latch = new CountDownLatch(1);
+        BroadcastReceiver receiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context c, Intent intent) {
+                if (intent != null
+                        && WifiManager.SCAN_RESULTS_AVAILABLE_ACTION.equals(intent.getAction())) {
+                    latch.countDown();
+                }
+            }
+        };
+        boolean registered = false;
+        try {
+            // SCAN_RESULTS_AVAILABLE_ACTION is a protected broadcast from system_server (UID 1000),
+            // which can always deliver to RECEIVER_NOT_EXPORTED receivers.
+            context.registerReceiver(
+                    receiver,
+                    new IntentFilter(WifiManager.SCAN_RESULTS_AVAILABLE_ACTION),
+                    Context.RECEIVER_NOT_EXPORTED);
+            registered = true;
+            if (!wm.startScan()) {
+                return Collections.emptyList();
+            }
+            latch.await(WIFI_SCAN_WAIT_MS, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return Collections.emptyList();
+        } catch (RuntimeException ignored) {
+            return Collections.emptyList();
+        } finally {
+            if (registered) {
+                try {
+                    context.unregisterReceiver(receiver);
+                } catch (RuntimeException ignored) {
+                }
+            }
+        }
+        return readWifiScanResults(wm);
+    }
+
+    private static List<WifiObservation> readWifiScanResults(WifiManager wm) {
         List<ScanResult> results;
         try {
             results = wm.getScanResults();
@@ -62,7 +140,6 @@ final class RadioCollector {
             return Collections.emptyList();
         }
         long nowMs = SystemClock.elapsedRealtime();
-        boolean hasFresh = false;
         List<WifiObservation> out = new ArrayList<>();
         if (results != null) {
             for (ScanResult sr : results) {
@@ -71,21 +148,20 @@ final class RadioCollector {
                 }
                 long scanTimeMs = sr.timestamp / 1000L;
                 long ageMs = Math.max(0L, nowMs - scanTimeMs);
-                if (ageMs <= FRESH_SCAN_AGE_MS) {
-                    hasFresh = true;
-                }
                 String ssid = extractSsid(sr);
                 out.add(new WifiObservation(sr.BSSID, ssid, sr.level, ageMs));
             }
         }
-        if (!hasFresh && (wm.isWifiEnabled() || wm.isScanAlwaysAvailable())) {
-            try {
-                wm.startScan();
-            } catch (SecurityException ignored) {
-                // Best-effort refresh; proceed with available observations.
+        return out;
+    }
+
+    private static boolean hasFreshScan(List<WifiObservation> obs) {
+        for (WifiObservation ap : obs) {
+            if (ap.ageMs <= FRESH_SCAN_AGE_MS) {
+                return true;
             }
         }
-        return out;
+        return false;
     }
 
     private static String extractSsid(ScanResult sr) {

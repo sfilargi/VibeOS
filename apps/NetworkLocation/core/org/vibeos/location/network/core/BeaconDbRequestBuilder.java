@@ -141,6 +141,15 @@ public final class BeaconDbRequestBuilder {
         return s;
     }
 
+    /**
+     * Returns true when fewer than {@link #MIN_WIFI_ONLY_APS} usable Wi-Fi APs (valid BSSID,
+     * non-hidden, non-{@code _nomap}, and within {@link #MAX_WIFI_AGE_MS}) are present, so the
+     * caller should trigger and wait for a fresh Wi-Fi scan before querying BeaconDB.
+     */
+    public static boolean needsBlockingWifiScan(List<WifiObservation> rawWifi) {
+        return filter(rawWifi, Collections.emptyList()).wifiAps.size() < MIN_WIFI_ONLY_APS;
+    }
+
     /** Filters, deduplicates, sorts, and caps Wi-Fi and cell observations. */
     public static FilteredQuery filter(
             List<WifiObservation> rawWifi, List<CellObservation> rawCells) {

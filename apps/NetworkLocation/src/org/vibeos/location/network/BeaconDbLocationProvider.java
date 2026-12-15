@@ -127,6 +127,7 @@ final class BeaconDbLocationProvider extends LocationProviderBase {
                 cancelScheduledLocked();
                 mCache.clear();
                 mLastHttpStatus = 0;
+                mLastLookupElapsedMs = 0L;
             } else if (mRequest.isActive()) {
                 scheduleLocked(0L);
             }
@@ -192,7 +193,13 @@ final class BeaconDbLocationProvider extends LocationProviderBase {
                 return;
             }
 
-            LocationCache.LookupResult cached = mCache.lookup(query);
+            LocationCache.LookupResult cached;
+            synchronized (mLock) {
+                if (!mStarted || !isAllowed()) {
+                    return;
+                }
+                cached = mCache.lookup(query);
+            }
             if (cached.hit) {
                 if (cached.fix != null && isAllowed()) {
                     reportLocation(buildLocation(cached.fix));
@@ -212,26 +219,31 @@ final class BeaconDbLocationProvider extends LocationProviderBase {
             }
 
             BeaconDbClient.Response resp = mClient.geolocate(json);
+            BeaconDbFix fixToReport = null;
             synchronized (mLock) {
+                if (!mStarted || !isAllowed()) {
+                    return;
+                }
                 mLastHttpStatus = resp.httpStatus;
                 mLastLookupElapsedMs = SystemClock.elapsedRealtime();
-            }
 
-            if (resp.httpStatus == 200 && resp.fix != null) {
-                mRateLimiter.recordNormalResponse();
-                mCache.putPositive(query, resp.fix);
-                if (isAllowed()) {
-                    reportLocation(buildLocation(resp.fix));
+                if (resp.httpStatus == 200 && resp.fix != null) {
+                    mRateLimiter.recordNormalResponse();
+                    mCache.putPositive(query, resp.fix);
+                    fixToReport = resp.fix;
+                } else if (resp.isNotFound()) {
+                    mRateLimiter.recordNormalResponse();
+                    mCache.putNegative(query);
+                } else if (resp.isBackoffRequired()) {
+                    mRateLimiter.recordServerBackoff(resp.retryAfter);
+                    nextDelayMs = Math.max(nextDelayMs, mRateLimiter.remainingDelayMs());
+                    Log.w(TAG, "geolocate backoff: http " + resp.httpStatus);
+                } else {
+                    Log.w(TAG, "geolocate failed: http " + resp.httpStatus);
                 }
-            } else if (resp.isNotFound()) {
-                mRateLimiter.recordNormalResponse();
-                mCache.putNegative(query);
-            } else if (resp.isBackoffRequired()) {
-                mRateLimiter.recordServerBackoff(resp.retryAfter);
-                nextDelayMs = Math.max(nextDelayMs, mRateLimiter.remainingDelayMs());
-                Log.w(TAG, "geolocate backoff: http " + resp.httpStatus);
-            } else {
-                Log.w(TAG, "geolocate failed: http " + resp.httpStatus);
+            }
+            if (fixToReport != null && isAllowed()) {
+                reportLocation(buildLocation(fixToReport));
             }
         } catch (IOException e) {
             Log.w(TAG, "geolocate I/O error: " + e.getClass().getSimpleName());
