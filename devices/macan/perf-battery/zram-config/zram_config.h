@@ -8,7 +8,10 @@
 
 #include <algorithm>
 #include <array>
+#include <cerrno>
+#include <climits>
 #include <cstdint>
+#include <cstdlib>
 #include <string>
 
 namespace vibeos::zram {
@@ -72,6 +75,18 @@ struct ZramPlan {
     uint64_t writeback_min_free_space_mib = 7168ULL;
     uint64_t writeback_max_bytes_per_day = kDefaultMaxWritebackPerDayBytes;
 };
+
+// Parses a base-10 integer string with overflow/range checking, returning fallback on any error.
+inline int parse_int_or_default(const std::string& s, int fallback) {
+    if (s.empty()) return fallback;
+    errno = 0;
+    char* end = nullptr;
+    long v = std::strtol(s.c_str(), &end, 10);
+    if (errno == ERANGE || end == s.c_str() || *end != '\0' || v < INT_MIN || v > INT_MAX) {
+        return fallback;
+    }
+    return static_cast<int>(v);
+}
 
 // Maps MemTotal (KiB) to marketed RAM tier in GiB, matching stock nandswap_tool.
 inline int classify_ram_gb(uint64_t mem_total_kib) {

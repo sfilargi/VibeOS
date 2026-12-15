@@ -99,7 +99,7 @@ public final class RamExpandCore {
         } catch (NumberFormatException e) {
             return false;
         }
-        if (minGb <= 0L) {
+        if (minGb <= 0L || minGb > Long.MAX_VALUE / BYTES_PER_GIB) {
             return false;
         }
         return minGb * BYTES_PER_GIB <= availableBytes;

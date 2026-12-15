@@ -94,5 +94,17 @@ public class OplusBatterySaverPolicyTest {
         assertTrue(OplusBatterySaverPolicy.shouldRestoreHapticOnExit(true, false));
         assertFalse(OplusBatterySaverPolicy.shouldRestoreHapticOnExit(true, true));
         assertFalse(OplusBatterySaverPolicy.shouldRestoreHapticOnExit(false, false));
+
+        // Persisted -1 sentinel guards reboot and policy refreshes while Battery Saver is active.
+        assertTrue(OplusBatterySaverPolicy.shouldBackupHapticOnEnter(
+                OplusBatterySaverPolicy.BACKUP_FEEDBACK_NONE));
+        assertFalse(OplusBatterySaverPolicy.shouldBackupHapticOnEnter(0));
+        assertFalse(OplusBatterySaverPolicy.shouldBackupHapticOnEnter(1));
+
+        assertTrue(OplusBatterySaverPolicy.shouldRestoreHapticOnExit(1, false));
+        assertFalse(OplusBatterySaverPolicy.shouldRestoreHapticOnExit(1, true));
+        assertFalse(OplusBatterySaverPolicy.shouldRestoreHapticOnExit(0, false));
+        assertFalse(OplusBatterySaverPolicy.shouldRestoreHapticOnExit(
+                OplusBatterySaverPolicy.BACKUP_FEEDBACK_NONE, false));
     }
 }

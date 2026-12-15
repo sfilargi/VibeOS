@@ -55,12 +55,12 @@ bool read_data_space(uint64_t* total_bytes, uint64_t* avail_bytes) {
     return true;
 }
 
-int parse_int_or_default(const std::string& s, int fallback) {
-    if (s.empty()) return fallback;
-    char* end = nullptr;
-    long v = std::strtol(s.c_str(), &end, 10);
-    if (end == s.c_str() || *end != '\0') return fallback;
-    return static_cast<int>(v);
+bool set_prop_checked(const char* name, const std::string& value) {
+    if (!SetProperty(name, value)) {
+        LOG(ERROR) << "Failed to set property " << name << "=" << value;
+        return false;
+    }
+    return true;
 }
 
 }  // namespace
@@ -88,7 +88,8 @@ int main() {
         SetProperty("persist.sys.oplus.nandswap", "true");
     }
 
-    const int user_lvl = parse_int_or_default(GetProperty("persist.sys.oplus.nandswap.lvl", ""), -1);
+    const int user_lvl = vibeos::zram::parse_int_or_default(
+            GetProperty("persist.sys.oplus.nandswap.lvl", ""), -1);
 
     const vibeos::zram::ZramPlan plan = vibeos::zram::compute_zram_plan(
             mem_total_kib, data_total_bytes, data_avail_bytes, user_enabled, user_lvl);
@@ -107,16 +108,20 @@ int main() {
     SetProperty("persist.sys.oplus.nandswap.err", std::to_string(plan.err_code));
 
     // Publish mmd staging properties; init copies these into mmd.zram.* on ready=1.
-    SetProperty("sys.vibeos.zram.size", std::to_string(plan.zram_size_bytes));
-    SetProperty("sys.vibeos.zram.comp_algorithm", plan.comp_algorithm);
-    SetProperty("sys.vibeos.zram.writeback.enabled", plan.writeback_enabled ? "true" : "false");
-    SetProperty("sys.vibeos.zram.writeback.device_size",
-                std::to_string(plan.writeback_device_size_bytes));
-    SetProperty("sys.vibeos.zram.writeback.min_free_space_mib",
-                std::to_string(plan.writeback_min_free_space_mib));
-    SetProperty("sys.vibeos.zram.writeback.max_bytes_per_day",
-                std::to_string(plan.writeback_max_bytes_per_day));
-    SetProperty("sys.vibeos.zram.ready", "1");
+    // Abort before setting ready=1 if any staging write fails so init never copies empty values.
+    if (!set_prop_checked("sys.vibeos.zram.size", std::to_string(plan.zram_size_bytes)) ||
+        !set_prop_checked("sys.vibeos.zram.comp_algorithm", plan.comp_algorithm) ||
+        !set_prop_checked("sys.vibeos.zram.writeback.enabled",
+                          plan.writeback_enabled ? "true" : "false") ||
+        !set_prop_checked("sys.vibeos.zram.writeback.device_size",
+                          std::to_string(plan.writeback_device_size_bytes)) ||
+        !set_prop_checked("sys.vibeos.zram.writeback.min_free_space_mib",
+                          std::to_string(plan.writeback_min_free_space_mib)) ||
+        !set_prop_checked("sys.vibeos.zram.writeback.max_bytes_per_day",
+                          std::to_string(plan.writeback_max_bytes_per_day)) ||
+        !set_prop_checked("sys.vibeos.zram.ready", "1")) {
+        return 1;
+    }
 
     LOG(INFO) << "Configured ZRAM: ram=" << plan.ram_gb << "GB rom=" << plan.rom_gb
               << "GB algo=" << plan.comp_algorithm

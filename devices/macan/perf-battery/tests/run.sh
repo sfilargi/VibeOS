@@ -40,10 +40,12 @@ for cand in clang++ g++ "$top"/prebuilts/clang/host/linux-x86/clang-*/bin/clang+
         break
     fi
 done
-if [ -n "$cxx" ]; then
-    "$cxx" -std=c++17 -Wall -Wextra -Werror \
-        -I "$here/../zram-config" \
-        "$here/../zram-config/zram_config_test.cpp" \
-        -o "$out/zram_config_test"
-    "$out/zram_config_test"
+if [ -z "$cxx" ]; then
+    echo "ERROR: no host C++ compiler found to run zram_config_test.cpp" >&2
+    exit 1
 fi
+"$cxx" -std=c++17 -Wall -Wextra -Werror \
+    -I "$here/../zram-config" \
+    "$here/../zram-config/zram_config_test.cpp" \
+    -o "$out/zram_config_test"
+"$out/zram_config_test"

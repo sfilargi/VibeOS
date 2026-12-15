@@ -7,6 +7,7 @@ package org.vibeos.macan.ramexpand;
 
 import android.content.Context;
 import android.util.AttributeSet;
+import android.view.View;
 import android.widget.SeekBar;
 import android.widget.TextView;
 
@@ -95,16 +96,31 @@ public final class RamExpandSizePreference extends Preference
             mSeekBar.setOnSeekBarChangeListener(this);
         }
 
+        Context c = getContext();
         if (mOptions.size() >= 3) {
-            Context c = getContext();
             if (mLowView != null) {
+                mLowView.setVisibility(View.VISIBLE);
                 mLowView.setText(c.getString(R.string.ram_expand_size_gb, mOptions.get(0)));
             }
             if (mMiddleView != null) {
+                mMiddleView.setVisibility(View.VISIBLE);
                 mMiddleView.setText(c.getString(R.string.ram_expand_size_gb, mOptions.get(1)));
             }
             if (mHighView != null) {
+                mHighView.setVisibility(View.VISIBLE);
                 mHighView.setText(c.getString(R.string.ram_expand_size_gb, mOptions.get(2)));
+            }
+        } else if (mOptions.size() == 2) {
+            if (mLowView != null) {
+                mLowView.setVisibility(View.VISIBLE);
+                mLowView.setText(c.getString(R.string.ram_expand_size_gb, mOptions.get(0)));
+            }
+            if (mMiddleView != null) {
+                mMiddleView.setVisibility(View.GONE);
+            }
+            if (mHighView != null) {
+                mHighView.setVisibility(View.VISIBLE);
+                mHighView.setText(c.getString(R.string.ram_expand_size_gb, mOptions.get(1)));
             }
         }
         applyEnabledState();

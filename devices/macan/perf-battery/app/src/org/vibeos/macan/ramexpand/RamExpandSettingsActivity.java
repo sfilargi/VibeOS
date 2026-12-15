@@ -74,6 +74,7 @@ public final class RamExpandSettingsActivity extends CollapsingToolbarBaseActivi
         private FooterPreference mTipsPreference;
         private boolean mIsDataDirectoryEnough;
         private boolean mBackCallbackRegistered;
+        private AlertDialog mRebootDialog;
 
         private final OnBackInvokedCallback mBackCallback = () -> {
             if (!handleExitRequested()) {
@@ -122,6 +123,10 @@ public final class RamExpandSettingsActivity extends CollapsingToolbarBaseActivi
 
         @Override
         public void onDestroy() {
+            if (mRebootDialog != null) {
+                mRebootDialog.dismiss();
+                mRebootDialog = null;
+            }
             unregisterBackCallback();
             super.onDestroy();
         }
@@ -238,14 +243,17 @@ public final class RamExpandSettingsActivity extends CollapsingToolbarBaseActivi
                     activity.finish();
                 }
             };
-            AlertDialog dialog = new AlertDialog.Builder(activity)
+            if (mRebootDialog != null) {
+                mRebootDialog.dismiss();
+            }
+            mRebootDialog = new AlertDialog.Builder(activity)
                     .setTitle(R.string.oplus_ram_expand_dialog_message)
                     .setNeutralButton(R.string.oplus_ram_expand_dialog_reboot_new, listener)
                     .setPositiveButton(R.string.oplus_ram_expand_dialog_after_new, listener)
                     .setNegativeButton(R.string.oplus_ram_expand_dialog_cancel_new, listener)
                     .create();
-            dialog.setCanceledOnTouchOutside(false);
-            dialog.show();
+            mRebootDialog.setCanceledOnTouchOutside(false);
+            mRebootDialog.show();
         }
     }
 }

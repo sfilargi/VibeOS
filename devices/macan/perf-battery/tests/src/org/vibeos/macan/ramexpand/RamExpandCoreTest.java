@@ -47,6 +47,10 @@ public class RamExpandCoreTest {
         assertTrue(RamExpandCore.isDataDirectoryEnough("19", 100L * gib));
         assertFalse(RamExpandCore.isDataDirectoryEnough("19", 19L * gib - 1L));
         assertFalse(RamExpandCore.isDataDirectoryEnough("", 100L * gib));
+        // Overflow guard: huge storage.min must not wrap around to negative and pass.
+        assertFalse(RamExpandCore.isDataDirectoryEnough(
+                Long.toString(Long.MAX_VALUE / gib + 1L), 100L * gib));
+        assertFalse(RamExpandCore.isDataDirectoryEnough(Long.toString(Long.MAX_VALUE), 100L * gib));
     }
 
     @Test

@@ -112,6 +112,17 @@ int main() {
         assert(p.swapsize_gb == 12);
     }
 
-    std::cout << "OK (6 zram_config tests)\n";
+    // 7. parse_int_or_default handles valid ints, trailing junk, and 64-bit / int overflow
+    {
+        assert(vibeos::zram::parse_int_or_default("0", -1) == 0);
+        assert(vibeos::zram::parse_int_or_default("2", -1) == 2);
+        assert(vibeos::zram::parse_int_or_default("", -1) == -1);
+        assert(vibeos::zram::parse_int_or_default("2abc", -1) == -1);
+        assert(vibeos::zram::parse_int_or_default("99999999999999999999999", -1) == -1);
+        assert(vibeos::zram::parse_int_or_default("4294967296", -1) == -1);
+        assert(vibeos::zram::parse_int_or_default("-4294967296", -1) == -1);
+    }
+
+    std::cout << "OK (7 zram_config tests)\n";
     return 0;
 }

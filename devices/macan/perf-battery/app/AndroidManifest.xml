@@ -41,6 +41,9 @@
             <meta-data
                 android:name="com.android.settings.order"
                 android:value="35" />
+            <meta-data
+                android:name="com.android.settings.profile"
+                android:value="primary_profile_only" />
         </activity>
 
         <provider

@@ -161,4 +161,32 @@ public class OplusAlarmAlignmentPolicyTest {
         assertFalse(OplusAlarmAlignmentPolicy.shouldActivateAcme(false, true, false, 60 * MIN));
         assertFalse(OplusAlarmAlignmentPolicy.shouldActivateAcme(false, false, true, 60 * MIN));
     }
+
+    @Test
+    public void multiUserCoreUidsAreExemptWhileSecondaryUserAppsAreAligned() {
+        final long now = 10 * MIN;
+        final long req = 11 * MIN;
+        final int wakeFlags = OplusAlarmAlignmentPolicy.FLAG_WAKE_FROM_IDLE
+                | OplusAlarmAlignmentPolicy.FLAG_STANDALONE;
+
+        // Secondary user (user 10) core UIDs: system=1001000, phone=1001001, bluetooth=1001002.
+        for (int coreUid : new int[] {1001000, 1001001, 1001002}) {
+            assertTrue(OplusAlarmAlignmentPolicy.isCoreUid(coreUid));
+            assertEquals(wakeFlags, OplusAlarmAlignmentPolicy.adjustWakeFromIdleFlags(
+                    wakeFlags, coreUid, false));
+            assertEquals(0L, OplusAlarmAlignmentPolicy.computeAlignedElapsed(
+                    req, now, false, false, true, coreUid, false, "com.android.phone",
+                    0, false, false, false));
+        }
+
+        // Secondary user third-party app (user 10, appId 10200 -> uid 1010200) is NOT core.
+        final int user10AppUid = 1010200;
+        assertFalse(OplusAlarmAlignmentPolicy.isCoreUid(user10AppUid));
+        final int adjusted = OplusAlarmAlignmentPolicy.adjustWakeFromIdleFlags(
+                wakeFlags, user10AppUid, false);
+        assertEquals(0, adjusted & OplusAlarmAlignmentPolicy.FLAG_WAKE_FROM_IDLE);
+        assertEquals(15 * MIN, OplusAlarmAlignmentPolicy.computeAlignedElapsed(
+                req, now, false, false, false, user10AppUid, false, "com.example.news",
+                0, false, false, false));
+    }
 }

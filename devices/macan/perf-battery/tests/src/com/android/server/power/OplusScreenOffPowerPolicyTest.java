@@ -91,6 +91,11 @@ public class OplusScreenOffPowerPolicyTest {
         assertEquals(-1L, OplusScreenOffPowerPolicy.computeBatterySaverEnterTimeout(
                 false, 60_000L));
 
+        // Backup sentinel guard prevents policy refresh/reboot from overwriting active backup.
+        assertTrue(OplusScreenOffPowerPolicy.shouldBackupBatterySaverTimeout(-1L));
+        assertTrue(OplusScreenOffPowerPolicy.shouldBackupBatterySaverTimeout(0L));
+        assertFalse(OplusScreenOffPowerPolicy.shouldBackupBatterySaverTimeout(60_000L));
+
         // Restore succeeds when user left timeout at 15 s.
         assertEquals(60_000L, OplusScreenOffPowerPolicy.computeBatterySaverExitRestoreTimeout(
                 15_000L, 60_000L));
@@ -148,29 +153,60 @@ public class OplusScreenOffPowerPolicyTest {
                 10203, "com.example.nav", "wl",
                 400_000L, 60_000L, false, false,
                 OplusScreenOffPowerPolicy.PROCESS_STATE_FOREGROUND_SERVICE));
+        assertFalse(policy.noteScreenOffAppWakeLock(
+                10204, "com.example.bound", "wl",
+                400_000L, 60_000L, false, false,
+                OplusScreenOffPowerPolicy.PROCESS_STATE_BOUND_FOREGROUND_SERVICE));
+        // Secondary-user core UIDs (user 10 system=1001000, phone=1001001) are never policed.
+        assertFalse(policy.noteScreenOffAppWakeLock(
+                1001000, "android", "wl", 400_000L, 60_000L, false, false, 10));
+        assertFalse(policy.noteScreenOffAppWakeLock(
+                1001001, "com.android.phone", "wl", 400_000L, 60_000L, false, false, 10));
 
-        // Cumulative 5 scans x 60s = 300s triggers policing on 5th scan for background app.
+        // Brief 100 ms locks observed at 5 consecutive 60 s scans must NOT be over-charged to 300 s.
+        for (int i = 1; i <= 5; i++) {
+            assertFalse(policy.noteScreenOffAppWakeLock(
+                    10250, "com.example.brief", "brief_wl", 100L, 60_000L, false, false, 10));
+        }
+        assertFalse(policy.isUidPoliced(10250));
+
+        // Cumulative 5 scans x 60s continuous hold = 300s triggers policing on 5th scan.
         for (int i = 1; i <= 4; i++) {
             final long delta = policy.advanceCheckInterval(1_000L + i * 60_000L);
             assertEquals(60_000L, delta);
             assertFalse(policy.noteScreenOffAppWakeLock(
-                    10300, "com.example.leaky", "leaky_wl", 30_000L, delta, false, false, 10));
+                    10300, "com.example.leaky", "leaky_wl", 60_000L, delta, false, false, 10));
         }
         final long fifthDelta = policy.advanceCheckInterval(1_000L + 5 * 60_000L);
         assertTrue(policy.noteScreenOffAppWakeLock(
-                10300, "com.example.leaky", "leaky_wl", 30_000L, fifthDelta, false, false, 10));
+                10300, "com.example.leaky", "leaky_wl", 60_000L, fifthDelta, false, false, 10));
+        assertTrue(policy.isUidPoliced(10300));
+        assertTrue(policy.hasPolicedUids());
         assertEquals(1L, policy.getTotalUidsPoliced());
 
         // Suppression active while screen off & unplugged, but immediately bypassed if FGS,
-        // Doze-whitelisted, or charging.
+        // bound FGS, Doze-whitelisted, active audio/location, audio/AOD tag, or charging.
         assertTrue(policy.shouldDisablePartialWakeLock(10300, false, false, 10));
         assertFalse(policy.shouldDisablePartialWakeLock(
                 10300, false, false, OplusScreenOffPowerPolicy.PROCESS_STATE_FOREGROUND_SERVICE));
+        assertFalse(policy.shouldDisablePartialWakeLock(
+                10300, false, false,
+                OplusScreenOffPowerPolicy.PROCESS_STATE_BOUND_FOREGROUND_SERVICE));
         assertFalse(policy.shouldDisablePartialWakeLock(10300, false, true, 10));
         assertFalse(policy.shouldDisablePartialWakeLock(10300, /* powered */ true, false, 10));
+        assertFalse(policy.shouldDisablePartialWakeLock(
+                10300, "com.example.leaky", "android.media.MediaPlayer",
+                false, false, false, 10));
+        assertFalse(policy.shouldDisablePartialWakeLock(
+                10300, "com.example.leaky", "leaky_wl",
+                false, false, /* isAudioOrLocationActiveForUid */ true, 10));
+        assertFalse(policy.shouldDisablePartialWakeLock(
+                10300, "com.android.systemui", "AodService:wakeLock",
+                false, false, false, 10));
 
         // Plugging in clears policed UIDs.
         assertTrue(policy.onPoweredStateChanged(true, false, 400_000L));
+        assertFalse(policy.hasPolicedUids());
         assertFalse(policy.shouldDisablePartialWakeLock(10300, false, false, 10));
     }
 
@@ -183,8 +219,20 @@ public class OplusScreenOffPowerPolicyTest {
         assertTrue(OplusScreenOffPowerPolicy.isAudioWakeLock(1041, "AudioIn"));
         assertFalse(OplusScreenOffPowerPolicy.isAudioOutputWakeLock(10250, "AudioMix"));
 
+        assertTrue(OplusScreenOffPowerPolicy.isLocationWakeLock(1000, "*location*"));
+        assertTrue(OplusScreenOffPowerPolicy.isLocationWakeLock(
+                1000, "*location*:GnssLocationProvider"));
+        assertFalse(OplusScreenOffPowerPolicy.isLocationWakeLock(10250, "*location*"));
+        assertFalse(OplusScreenOffPowerPolicy.isLocationWakeLock(1000, "*alarm*"));
+
         assertTrue(OplusScreenOffPowerPolicy.isAodIgnoredWakeLock(
                 "com.android.systemui", "AodService:wakeLock"));
+        assertTrue(OplusScreenOffPowerPolicy.isLocationWakeLock(1000, "*location*"));
+        assertTrue(OplusScreenOffPowerPolicy.isLocationWakeLock(
+                1000, "*location*:GnssLocationProvider"));
+        assertFalse(OplusScreenOffPowerPolicy.isLocationWakeLock(10250, "*location*"));
+        assertFalse(OplusScreenOffPowerPolicy.isLocationWakeLock(1000, "*alarm*"));
+
         assertTrue(OplusScreenOffPowerPolicy.isAodIgnoredWakeLock(
                 "com.android.systemui", "AODDisplayUtil"));
         assertFalse(OplusScreenOffPowerPolicy.isAodIgnoredWakeLock(

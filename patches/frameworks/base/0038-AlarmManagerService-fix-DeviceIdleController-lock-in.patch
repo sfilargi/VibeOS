@@ -1,0 +1,280 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 00:00:00 +0000
+Subject: [PATCH] AlarmManagerService: fix DeviceIdleController lock inversion,
+ ACME suspend timer, and RTC/multi-user bugs
+
+Fix release 15 review findings for the property-gated Oplus screen-off
+alarm alignment policy (remains a no-op when ro.vibeos.perf.alarm_align
+is off):
+
+- Replace mLocalDeviceIdleController.isAppOnWhitelist() under
+  AlarmManagerService.mLock with mAppStateTracker.isUidPowerSaveExempt(),
+  eliminating the AB-BA deadlock with DeviceIdleController.
+- Replace deprecated mPackageManagerInternal.isSystemPackage() with
+  PackageStateInternal.isSystem(), eliminating SafetyNet EventLog
+  145981139 spam on third-party alarms.
+- Clear and recompute ALIGNMENT_POLICY_INDEX in reevaluateRtcAlarms()
+  so wall-clock jumps cannot strand RTC alarms behind a stale slot.
+- Schedule ACME 30-minute activation with a non-wakeup ELAPSED_REALTIME
+  internal listener alarm (matching stock OplusAcmeAlarmPolicy) plus
+  lazy activation on alarm insertion, so the timer advances across CPU
+  suspend.
+- Classify core UIDs by appId (uid % 100000 < 10000) so secondary-user
+  core UIDs are exempt.
+- Pair a.creatorUid with a.sourcePackage and skip mAlarmStore scans on
+  network transitions while interactive or charging.
+
+Change-Id: Ibb9388430cb6656058cf5712d0a57ce705b29c75
+---
+ .../server/alarm/AlarmManagerService.java     | 99 ++++++++++++++++---
+ .../alarm/OplusAlarmAlignmentPolicy.java      | 12 ++-
+ 2 files changed, 97 insertions(+), 14 deletions(-)
+
+diff --git a/apex/jobscheduler/service/java/com/android/server/alarm/AlarmManagerService.java b/apex/jobscheduler/service/java/com/android/server/alarm/AlarmManagerService.java
+index d87c47b70aa2..595f238f92ed 100644
+--- a/apex/jobscheduler/service/java/com/android/server/alarm/AlarmManagerService.java
++++ b/apex/jobscheduler/service/java/com/android/server/alarm/AlarmManagerService.java
+@@ -176,6 +176,7 @@ import com.android.server.pm.UserManagerInternal;
+ import com.android.server.pm.permission.PermissionManagerService;
+ import com.android.server.pm.permission.PermissionManagerServiceInternal;
+ import com.android.server.pm.pkg.AndroidPackage;
++import com.android.server.pm.pkg.PackageStateInternal;
+ import com.android.server.usage.AppStandbyInternal;
+ import com.android.server.usage.AppStandbyInternal.AppIdleStateChangeListener;
+ 
+@@ -340,6 +341,25 @@ public class AlarmManagerService extends SystemService {
+     /** Property-gated OnePlus screen-off alarm alignment (W7.12). Off on non-macan devices. */
+     private final boolean mOplusAlarmAlignEnabled =
+             SystemProperties.getBoolean("ro.vibeos.perf.alarm_align", false);
++    private static final String OPLUS_ACME_CHECK_TAG = "CheckACME";
++    private final IAlarmListener mOplusAcmeCheckTrigger = new IAlarmListener.Stub() {
++        @Override
++        public void doAlarm(IAlarmCompleteListener callback) {
++            mHandler.post(() -> {
++                synchronized (mLock) {
++                    if (updateAlarmAlignmentStateLocked(mInjector.getElapsedRealtimeMillis())) {
++                        rescheduleKernelAlarmsLocked();
++                        updateNextAlarmClockLocked();
++                    }
++                }
++                try {
++                    callback.alarmComplete(this);
++                } catch (RemoteException e) {
++                    // local method call
++                }
++            });
++        }
++    };
+     @GuardedBy("mLock")
+     private boolean mOplusAcmeActive;
+     @GuardedBy("mLock")
+@@ -1281,7 +1301,12 @@ public class AlarmManagerService extends SystemService {
+                 if (!isRtc(a.type)) {
+                     return false;
+                 }
+-                return restoreRequestedTime(a);
++                boolean updated = restoreRequestedTime(a);
++                if (mOplusAlarmAlignEnabled) {
++                    updated |= a.setPolicyElapsed(ALIGNMENT_POLICY_INDEX, 0L);
++                    updated |= adjustDeliveryTimeBasedOnAlignmentLocked(a);
++                }
++                return updated;
+             });
+ 
+             if (changed && mPendingIdleUntil != null) {
+@@ -2017,6 +2042,9 @@ public class AlarmManagerService extends SystemService {
+                 return;
+             }
+             mOplusHasActiveNetwork = hasActiveNetwork;
++            if (mInteractive || mAppStandbyParole) {
++                return;
++            }
+             if (updateAlarmAlignmentStateLocked(mInjector.getElapsedRealtimeMillis())) {
+                 rescheduleKernelAlarmsLocked();
+                 updateNextAlarmClockLocked();
+@@ -2031,7 +2059,9 @@ public class AlarmManagerService extends SystemService {
+         if (mPackageManagerInternal == null || packageName == null) {
+             return false;
+         }
+-        return mPackageManagerInternal.isSystemPackage(packageName);
++        final PackageStateInternal pkgState =
++                mPackageManagerInternal.getPackageStateInternal(packageName);
++        return pkgState != null && pkgState.isSystem();
+     }
+ 
+     @GuardedBy("mLock")
+@@ -2040,16 +2070,24 @@ public class AlarmManagerService extends SystemService {
+             return false;
+         }
+         final long nowElapsed = mInjector.getElapsedRealtimeMillis();
+-        final boolean whitelisted = mLocalDeviceIdleController != null
+-                && mLocalDeviceIdleController.isAppOnWhitelist(UserHandle.getAppId(a.uid));
++        if (!mOplusAcmeActive && !mInteractive && !mAppStandbyParole && !mOplusHasActiveNetwork
++                && mNonInteractiveStartTime > 0L
++                && (nowElapsed - mNonInteractiveStartTime)
++                        >= OplusAlarmAlignmentPolicy.ACME_SCREEN_OFF_DELAY_MS) {
++            mOplusAcmeActive = true;
++            mHandler.sendEmptyMessage(AlarmHandler.OPLUS_ACME_CHECK);
++        }
++        final int ownerUid = a.creatorUid;
++        final boolean whitelisted = mAppStateTracker != null
++                && mAppStateTracker.isUidPowerSaveExempt(ownerUid);
+         final long aligned = OplusAlarmAlignmentPolicy.computeAlignedElapsed(
+                 a.getRequestedElapsed(),
+                 nowElapsed,
+                 mInteractive,
+                 mAppStandbyParole,
+                 mOplusAcmeActive,
+-                a.uid,
+-                isSystemAppForAlignment(a.uid, a.sourcePackage),
++                ownerUid,
++                isSystemAppForAlignment(ownerUid, a.sourcePackage),
+                 a.sourcePackage,
+                 a.flags,
+                 a.alarmClock != null,
+@@ -2062,6 +2100,33 @@ public class AlarmManagerService extends SystemService {
+         return changed;
+     }
+ 
++    private void scheduleOplusAcmeCheckAlarm() {
++        final long triggerElapsed;
++        synchronized (mLock) {
++            if (!mOplusAlarmAlignEnabled || mInteractive || mAppStandbyParole
++                    || mOplusAcmeActive || mNonInteractiveStartTime <= 0L) {
++                return;
++            }
++            final long nowElapsed = mInjector.getElapsedRealtimeMillis();
++            if ((nowElapsed - mNonInteractiveStartTime)
++                    >= OplusAlarmAlignmentPolicy.ACME_SCREEN_OFF_DELAY_MS) {
++                if (updateAlarmAlignmentStateLocked(nowElapsed)) {
++                    rescheduleKernelAlarmsLocked();
++                    updateNextAlarmClockLocked();
++                }
++                return;
++            }
++            triggerElapsed = mNonInteractiveStartTime
++                    + OplusAlarmAlignmentPolicy.ACME_SCREEN_OFF_DELAY_MS;
++        }
++        // Non-wakeup ELAPSED_REALTIME alarm matching stock OplusAcmeAlarmPolicy: advances across
++        // CPU suspend without waking the device on its own, firing on the first wakeup at >= 30 m.
++        setImpl(ELAPSED_REALTIME, triggerElapsed, 0, 0, null, mOplusAcmeCheckTrigger,
++                OPLUS_ACME_CHECK_TAG,
++                AlarmManager.FLAG_STANDALONE | FLAG_ALLOW_WHILE_IDLE_UNRESTRICTED,
++                null, null, Process.myUid(), "android", null, EXACT_ALLOW_REASON_ALLOW_LIST);
++    }
++
+     @GuardedBy("mLock")
+     private boolean updateAlarmAlignmentStateLocked(long nowElapsed) {
+         if (!mOplusAlarmAlignEnabled) {
+@@ -4123,6 +4188,8 @@ public class AlarmManagerService extends SystemService {
+                 if (mOplusAlarmAlignEnabled) {
+                     mHandler.removeMessages(AlarmHandler.OPLUS_ALIGNMENT_REORDER);
+                     mHandler.removeMessages(AlarmHandler.OPLUS_ACME_CHECK);
++                    mHandler.removeMessages(AlarmHandler.OPLUS_ACME_SCHEDULE);
++                    removeLocked(null, mOplusAcmeCheckTrigger, REMOVE_REASON_ALARM_CANCELLED);
+                     if (updateAlarmAlignmentStateLocked(nowELAPSED)) {
+                         rescheduleKernelAlarmsLocked();
+                         updateNextAlarmClockLocked();
+@@ -4133,11 +4200,12 @@ public class AlarmManagerService extends SystemService {
+                 if (mOplusAlarmAlignEnabled) {
+                     mHandler.removeMessages(AlarmHandler.OPLUS_ALIGNMENT_REORDER);
+                     mHandler.removeMessages(AlarmHandler.OPLUS_ACME_CHECK);
++                    mHandler.removeMessages(AlarmHandler.OPLUS_ACME_SCHEDULE);
++                    removeLocked(null, mOplusAcmeCheckTrigger, REMOVE_REASON_ALARM_CANCELLED);
+                     if (!mAppStandbyParole) {
+                         mHandler.sendEmptyMessageDelayed(AlarmHandler.OPLUS_ALIGNMENT_REORDER,
+                                 OplusAlarmAlignmentPolicy.SCREEN_STATE_DEBOUNCE_MS);
+-                        mHandler.sendEmptyMessageDelayed(AlarmHandler.OPLUS_ACME_CHECK,
+-                                OplusAlarmAlignmentPolicy.ACME_SCREEN_OFF_DELAY_MS);
++                        mHandler.sendEmptyMessage(AlarmHandler.OPLUS_ACME_SCHEDULE);
+                     }
+                 }
+             }
+@@ -4769,6 +4837,7 @@ public class AlarmManagerService extends SystemService {
+         public static final int REMOVE_EXACT_LISTENER_ALARMS_ON_CACHED = 15;
+         public static final int OPLUS_ALIGNMENT_REORDER = 100;
+         public static final int OPLUS_ACME_CHECK = 101;
++        public static final int OPLUS_ACME_SCHEDULE = 102;
+ 
+         AlarmHandler() {
+             super(Looper.myLooper());
+@@ -4831,15 +4900,17 @@ public class AlarmManagerService extends SystemService {
+                         if (mOplusAlarmAlignEnabled) {
+                             mHandler.removeMessages(OPLUS_ALIGNMENT_REORDER);
+                             mHandler.removeMessages(OPLUS_ACME_CHECK);
++                            mHandler.removeMessages(OPLUS_ACME_SCHEDULE);
++                            removeLocked(null, mOplusAcmeCheckTrigger,
++                                    REMOVE_REASON_ALARM_CANCELLED);
+                             if (!mInteractive && !mAppStandbyParole) {
+                                 final long nowEl = mInjector.getElapsedRealtimeMillis();
+                                 final long elapsedOff = mNonInteractiveStartTime > 0L
+                                         ? Math.max(0L, nowEl - mNonInteractiveStartTime)
+                                         : 0L;
+-                                final long remain = OplusAlarmAlignmentPolicy.ACME_SCREEN_OFF_DELAY_MS
+-                                        - elapsedOff;
+-                                if (remain > 0L) {
+-                                    mHandler.sendEmptyMessageDelayed(OPLUS_ACME_CHECK, remain);
++                                if (elapsedOff
++                                        < OplusAlarmAlignmentPolicy.ACME_SCREEN_OFF_DELAY_MS) {
++                                    mHandler.sendEmptyMessage(OPLUS_ACME_SCHEDULE);
+                                 }
+                             }
+                             changed |= updateAlarmAlignmentStateLocked(
+@@ -4852,6 +4923,10 @@ public class AlarmManagerService extends SystemService {
+                     }
+                     break;
+ 
++                case OPLUS_ACME_SCHEDULE:
++                    scheduleOplusAcmeCheckAlarm();
++                    break;
++
+                 case OPLUS_ALIGNMENT_REORDER:
+                 case OPLUS_ACME_CHECK:
+                     synchronized (mLock) {
+diff --git a/apex/jobscheduler/service/java/com/android/server/alarm/OplusAlarmAlignmentPolicy.java b/apex/jobscheduler/service/java/com/android/server/alarm/OplusAlarmAlignmentPolicy.java
+index ed44d204c836..6f2f69a30826 100644
+--- a/apex/jobscheduler/service/java/com/android/server/alarm/OplusAlarmAlignmentPolicy.java
++++ b/apex/jobscheduler/service/java/com/android/server/alarm/OplusAlarmAlignmentPolicy.java
+@@ -55,6 +55,9 @@ final class OplusAlarmAlignmentPolicy {
+     /** Mirrors {@code Process.FIRST_APPLICATION_UID}. */
+     static final int FIRST_APPLICATION_UID = 10000;
+ 
++    /** Mirrors {@code UserHandle.PER_USER_RANGE}. */
++    static final int PER_USER_RANGE = 100000;
++
+     /** Mirrors {@code AlarmManager.FLAG_STANDALONE}. */
+     static final int FLAG_STANDALONE = 1 << 0;
+ 
+@@ -95,13 +98,18 @@ final class OplusAlarmAlignmentPolicy {
+ 
+     private OplusAlarmAlignmentPolicy() {}
+ 
++    /** Mirrors {@code UserHandle.isCore(uid)} / {@code Process.isCoreUid(uid)} across all users. */
++    static boolean isCoreUid(int uid) {
++        return uid < 0 || (uid % PER_USER_RANGE) < FIRST_APPLICATION_UID;
++    }
++
+     /**
+      * Downgrades {@code FLAG_WAKE_FROM_IDLE} to {@code FLAG_ALLOW_WHILE_IDLE_UNRESTRICTED} for
+      * non-core, non-system apps, matching stock {@code OplusAlarmManagerServiceHelper}.
+      */
+     static int adjustWakeFromIdleFlags(int flags, int callingUid, boolean isSystemApp) {
+         if ((flags & FLAG_WAKE_FROM_IDLE) != 0
+-                && callingUid >= FIRST_APPLICATION_UID
++                && !isCoreUid(callingUid)
+                 && !isSystemApp) {
+             return (flags & ~FLAG_WAKE_FROM_IDLE) | FLAG_ALLOW_WHILE_IDLE_UNRESTRICTED;
+         }
+@@ -188,7 +196,7 @@ final class OplusAlarmAlignmentPolicy {
+         if (hasAlarmClock || (flags & FLAG_IDLE_UNTIL) != 0) {
+             return 0L;
+         }
+-        if (uid < FIRST_APPLICATION_UID) {
++        if (isCoreUid(uid)) {
+             return 0L;
+         }
+         if (isEnforcedExemptPackage(packageName)) {
+-- 
+2.47.3
+
