@@ -36,6 +36,12 @@ java_defaults {
 android_library {
     name: "RamsDesignSystem",
     defaults: ["RamsCompose-defaults"],
+    static_libs: [
+        "androidx.customview_customview-poolingcontainer",
+        "androidx.lifecycle_lifecycle-runtime",
+        "androidx.lifecycle_lifecycle-viewmodel",
+        "androidx.savedstate_savedstate",
+    ],
     manifest: "AndroidManifest.xml",
     srcs: ["src/**/*.kt"],
     resource_dirs: ["res"],

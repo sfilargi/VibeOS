@@ -127,10 +127,10 @@ private val canvasMediumTypeface: Typeface by lazy {
 }
 
 /**
- * Text drawn inside canvases (scales, the Calendar glyph date, monograms),
+ * Text drawn inside canvases (scales, the Calendar glyph date, monograms, maps),
  * in the same single neutral grotesque typeface with tabular numerals.
  */
-internal fun DrawScope.drawCenteredText(
+fun DrawScope.drawCenteredText(
     text: String,
     x: Float,
     baseline: Float,

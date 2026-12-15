@@ -209,3 +209,189 @@ enum class TypeStyleSpec(
     Section("section", 13f, 500, tabular = false, quietByDefault = true),
     ScaleFigure("scale-figure", 11f, 400, tabular = true, quietByDefault = true),
 }
+
+/**
+ * Pure-JVM specification for Toggle geometry and touch bounds.
+ * The drawn track is 56 x 32 dp centered inside a 56 x 48 dp touch target.
+ */
+object ToggleSpec {
+    const val WIDTH_DP: Float = 56f
+    const val TRACK_HEIGHT_DP: Float = 32f
+    const val TOUCH_HEIGHT_DP: Float = GridSpec.MIN_TARGET_DP
+    const val INSET_DP: Float = 4f
+    const val THUMB_DIAMETER_DP: Float = TRACK_HEIGHT_DP - 2f * INSET_DP
+}
+
+/**
+ * Resolved static colours for a [HairlineButton] before press inversion.
+ */
+data class ButtonColorSpec(
+    val bodyArgb: Long,
+    val wordArgb: Long,
+    val outlined: Boolean,
+    val filled: Boolean,
+    val idle: Boolean,
+)
+
+/**
+ * Pure-JVM button state colour resolver enforcing DESIGN-RULES.md and the owner's contrast decision:
+ *  - Idle / not ready: Paper body + 1px QuietInk outline + QuietInk word.
+ *  - Filled main act (main = true with Red or Green): solid Red (#B43619) or Green (#3C7A22) body + Paper word.
+ *  - Destructive side act (main = false with Red): LightTone body + RedWordOnTone (#A33015, 5.06:1).
+ *  - Ordinary act: LightTone body + requested ink colour (default Ink #262626).
+ */
+object ButtonSpec {
+    fun resolve(colorArgb: Long, main: Boolean, enabled: Boolean): ButtonColorSpec {
+        val idle = !enabled || colorArgb == RamsSpec.QUIET_INK
+        if (idle) {
+            return ButtonColorSpec(
+                bodyArgb = RamsSpec.PAPER,
+                wordArgb = RamsSpec.QUIET_INK,
+                outlined = true,
+                filled = false,
+                idle = true,
+            )
+        }
+        val filled = main && (colorArgb == RamsSpec.RED || colorArgb == RamsSpec.GREEN)
+        if (filled) {
+            return ButtonColorSpec(
+                bodyArgb = colorArgb,
+                wordArgb = RamsSpec.PAPER,
+                outlined = false,
+                filled = true,
+                idle = false,
+            )
+        }
+        val word = if (colorArgb == RamsSpec.RED || colorArgb == RamsSpec.RED_WORD_ON_TONE) {
+            RamsSpec.RED_WORD_ON_TONE
+        } else {
+            colorArgb
+        }
+        return ButtonColorSpec(
+            bodyArgb = RamsSpec.LIGHT_TONE,
+            wordArgb = word,
+            outlined = false,
+            filled = false,
+            idle = false,
+        )
+    }
+}
+
+/**
+ * Pure-JVM logic for the unified 5-row RamsOS keypad and right-filling large figures.
+ */
+object KeypadSpec {
+    const val ROWS: Int = 5
+    const val COLS: Int = 3
+    const val BOTTOM_CLEARANCE_DP: Float = 24f
+
+    fun rows(starHash: Boolean = false, erase: Boolean = true): List<List<String>> {
+        val row4 = if (starHash) listOf("*", "0", "#") else listOf("", "0", "")
+        val row5 = listOf("", "", if (erase) "Erase" else "")
+        return listOf(
+            listOf("1", "2", "3"),
+            listOf("4", "5", "6"),
+            listOf("7", "8", "9"),
+            row4,
+            row5,
+        )
+    }
+
+    /**
+     * Formats right-filling digit strings (e.g. "1000" for 3 groups of 2 -> ["00", "10", "00"], typed = 2)
+     * so groups not yet reached stay in quiet ink while typed groups render in ink.
+     */
+    fun formatRightFilled(
+        digits: String,
+        groupCount: Int,
+        groupWidth: Int = 2,
+    ): Pair<List<String>, Int> {
+        require(groupCount > 0) { "groupCount must be positive" }
+        require(groupWidth > 0) { "groupWidth must be positive" }
+        val totalSlots = groupCount * groupWidth
+        val clean = digits.filter { it.isDigit() }.takeLast(totalSlots)
+        val padded = clean.padStart(totalSlots, '0')
+        val groups = (0 until groupCount).map { i ->
+            padded.substring(i * groupWidth, (i + 1) * groupWidth)
+        }
+        val typedGroups = if (clean.isEmpty()) 0 else ((clean.length - 1) / groupWidth) + 1
+        return groups to typedGroups
+    }
+}
+
+/**
+ * Pure-JVM calibrated scale coordinate and detent math.
+ */
+object ScaleSpec {
+    const val TRACK_HEIGHT_DP: Float = 48f
+    const val END_PAD_DP: Float = 8f
+    const val BASELINE_Y_DP: Float = 12f
+    const val MINOR_TICK_DP: Float = 5f
+    const val MAJOR_TICK_DP: Float = 10f
+    const val LABEL_OFFSET_DP: Float = 28f
+    const val DEFAULT_MAX: Int = 100
+    const val DEFAULT_MINOR_STEP: Int = 5
+    const val DEFAULT_MAJOR_STEP: Int = 10
+
+    fun valueForX(x: Float, width: Float, padPx: Float, length: Int = DEFAULT_MAX): Int {
+        if (length <= 0) return 0
+        val usable = (width - 2f * padPx).coerceAtLeast(1f)
+        val fraction = ((x - padPx) / usable).coerceIn(0f, 1f)
+        return Math.round(fraction * length).coerceIn(0, length)
+    }
+
+    fun crossedMajorDetent(previous: Int, current: Int, majorStep: Int = DEFAULT_MAJOR_STEP): Boolean {
+        if (majorStep <= 0) return false
+        return (previous / majorStep) != (current / majorStep)
+    }
+}
+
+/**
+ * Pure-JVM StatusLine notice priority and colour rules.
+ */
+object StatusLineSpec {
+    data class Notice(
+        val text: String,
+        val colorArgb: Long,
+        val mediumWeight: Boolean = false,
+    )
+
+    fun connectionNotice(flightMode: Boolean, online: Boolean): Notice? = when {
+        flightMode -> Notice("Flight mode", RamsSpec.INK)
+        !online -> Notice("No connection", RamsSpec.INK)
+        else -> null
+    }
+
+    fun rightNotice(
+        batteryPercent: Int,
+        charging: Boolean,
+        ongoingCallDuration: String?,
+    ): Notice? = when {
+        !ongoingCallDuration.isNullOrEmpty() -> Notice(
+            text = "On a call  $ongoingCallDuration",
+            colorArgb = RamsSpec.GREEN,
+            mediumWeight = true,
+        )
+        !charging && batteryPercent <= 20 -> Notice(
+            text = "Battery $batteryPercent%",
+            colorArgb = if (batteryPercent <= 10) RamsSpec.RED else RamsSpec.QUIET_INK,
+            mediumWeight = false,
+        )
+        else -> null
+    }
+}
+
+/**
+ * Pure-JVM DrawerState settling and halfway-tick rules.
+ */
+object DrawerSpec {
+    fun settleTarget(progress: Float, velocity: Float, flingThreshold: Float): Float = when {
+        velocity < -flingThreshold -> 1f
+        velocity > flingThreshold -> 0f
+        progress >= 0.5f -> 1f
+        else -> 0f
+    }
+
+    fun crossedHalfway(before: Float, after: Float): Boolean =
+        (before < 0.5f) != (after < 0.5f)
+}

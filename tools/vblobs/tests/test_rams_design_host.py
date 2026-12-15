@@ -116,3 +116,63 @@ class RamsDesignHostTests(unittest.TestCase):
         self.assertTrue(corner.text.strip().startswith("135"))
         self.assertIn("-38,0", cutout.text)
         self.assertIn("38,141", cutout.text)
+
+    def test_p1_2_control_files_and_accessibility_semantics(self):
+        src_dir = os.path.join(DESIGN_DIR, "src/org/vibeos/rams/design")
+        expected_files = [
+            "Buttons.kt",
+            "HeaderFooter.kt",
+            "Rows.kt",
+            "Forms.kt",
+            "Instruments.kt",
+            "Keypad.kt",
+            "Screen.kt",
+            "DrawerState.kt",
+            "ComposeViewHost.kt",
+        ]
+        for filename in expected_files:
+            self.assertTrue(
+                os.path.isfile(os.path.join(src_dir, filename)),
+                f"Missing P1.2 control source file: {filename}",
+            )
+
+        def read_src(name: str) -> str:
+            with open(os.path.join(src_dir, name), encoding="utf-8") as f:
+                return f.read()
+
+        # Contrast decision enforcement:
+        # Field / Written empty examples on LightTone use Rams.FieldExampleInk (#5B5B5B),
+        # and destructive words on LightTone buttons use ButtonSpec -> RED_WORD_ON_TONE (#A33015).
+        forms = read_src("Forms.kt")
+        self.assertIn("Rams.FieldExampleInk", forms)
+        self.assertIn("BasicTextField", forms)
+        self.assertIn("RamsTextSelectionColors", forms)
+        self.assertIn("selectableGroup()", forms)
+
+        buttons = read_src("Buttons.kt")
+        self.assertIn("ButtonSpec.resolve(", buttons)
+        self.assertIn('"Back to $destination"', buttons)
+        self.assertIn('description: String = "Close"', buttons)
+        self.assertIn("Role.Switch", buttons)
+
+        instruments = read_src("Instruments.kt")
+        self.assertIn("contentDescription = description", instruments)
+        self.assertIn("contentDescription = label", instruments)
+        self.assertIn("ProgressBarRangeInfo", instruments)
+        self.assertIn("setProgress", instruments)
+        self.assertIn("ToggleSpec.TOUCH_HEIGHT_DP", instruments)
+        self.assertIn("drawPositionScale", instruments)
+
+        screen = read_src("Screen.kt")
+        self.assertIn("WindowInsets.displayCutout", screen)
+        self.assertIn("LiveRegionMode.Polite", screen)
+        self.assertIn("fun RamsScreen(", screen)
+        self.assertIn("fun MockScreen(", screen)
+
+        host = read_src("ComposeViewHost.kt")
+        self.assertIn("LifecycleOwner", host)
+        self.assertIn("ViewModelStoreOwner", host)
+        self.assertIn("SavedStateRegistryOwner", host)
+        self.assertIn("setViewTreeLifecycleOwner", host)
+        self.assertIn("setViewTreeViewModelStoreOwner", host)
+        self.assertIn("setViewTreeSavedStateRegistryOwner", host)

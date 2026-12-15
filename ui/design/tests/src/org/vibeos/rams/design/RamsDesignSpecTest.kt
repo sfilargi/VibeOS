@@ -182,4 +182,140 @@ class RamsDesignSpecTest {
         assertEquals(28f, TypeStyleSpec.Title.sizeSp, 0.001f)
         assertEquals(11f, TypeStyleSpec.ScaleFigure.sizeSp, 0.001f)
     }
+
+    @Test
+    fun buttonStateColorResolutionEnforcesRulesAndContrast() {
+        // Ordinary act: LightTone body, Ink word.
+        val ordinary = ButtonSpec.resolve(RamsSpec.INK, main = false, enabled = true)
+        assertEquals(RamsSpec.LIGHT_TONE, ordinary.bodyArgb)
+        assertEquals(RamsSpec.INK, ordinary.wordArgb)
+        assertEquals(false, ordinary.outlined)
+        assertEquals(false, ordinary.filled)
+        assertEquals(false, ordinary.idle)
+        assertTrue(wcagContrast(ordinary.wordArgb, ordinary.bodyArgb) >= 10.0)
+
+        // Destructive side act: LightTone body, darker RedWordOnTone (#A33015) word.
+        val destructiveSide = ButtonSpec.resolve(RamsSpec.RED, main = false, enabled = true)
+        assertEquals(RamsSpec.LIGHT_TONE, destructiveSide.bodyArgb)
+        assertEquals(RamsSpec.RED_WORD_ON_TONE, destructiveSide.wordArgb)
+        assertEquals(false, destructiveSide.outlined)
+        assertEquals(false, destructiveSide.filled)
+        assertTrue(wcagContrast(destructiveSide.wordArgb, destructiveSide.bodyArgb) >= 4.5)
+
+        // Filled main red act (End call, Decline, step-2 Erase): Red (#B43619) body, Paper word.
+        val mainRed = ButtonSpec.resolve(RamsSpec.RED, main = true, enabled = true)
+        assertEquals(RamsSpec.RED, mainRed.bodyArgb)
+        assertEquals(RamsSpec.PAPER, mainRed.wordArgb)
+        assertEquals(true, mainRed.filled)
+        assertEquals(false, mainRed.outlined)
+        assertTrue(wcagContrast(mainRed.wordArgb, mainRed.bodyArgb) >= 4.5)
+
+        // Filled main green act (Call, Answer, Emergency call): Green (#3C7A22) body, Paper word.
+        val mainGreen = ButtonSpec.resolve(RamsSpec.GREEN, main = true, enabled = true)
+        assertEquals(RamsSpec.GREEN, mainGreen.bodyArgb)
+        assertEquals(RamsSpec.PAPER, mainGreen.wordArgb)
+        assertEquals(true, mainGreen.filled)
+        assertTrue(wcagContrast(mainGreen.wordArgb, mainGreen.bodyArgb) >= 4.5)
+
+        // Idle via QuietInk or enabled = false: Paper body + QuietInk outline + QuietInk word.
+        val idleQuiet = ButtonSpec.resolve(RamsSpec.QUIET_INK, main = false, enabled = true)
+        assertEquals(RamsSpec.PAPER, idleQuiet.bodyArgb)
+        assertEquals(RamsSpec.QUIET_INK, idleQuiet.wordArgb)
+        assertEquals(true, idleQuiet.outlined)
+        assertEquals(true, idleQuiet.idle)
+        assertTrue(wcagContrast(idleQuiet.wordArgb, idleQuiet.bodyArgb) >= 4.5)
+
+        val idleDisabled = ButtonSpec.resolve(RamsSpec.RED, main = true, enabled = false)
+        assertEquals(RamsSpec.PAPER, idleDisabled.bodyArgb)
+        assertEquals(RamsSpec.QUIET_INK, idleDisabled.wordArgb)
+        assertEquals(true, idleDisabled.outlined)
+        assertEquals(false, idleDisabled.filled)
+        assertEquals(true, idleDisabled.idle)
+    }
+
+    @Test
+    fun toggleAndScaleMeetMinimumTouchTargets() {
+        assertTrue(ToggleSpec.WIDTH_DP >= GridSpec.MIN_TARGET_DP)
+        assertTrue(ToggleSpec.TOUCH_HEIGHT_DP >= GridSpec.MIN_TARGET_DP)
+        assertEquals(32f, ToggleSpec.TRACK_HEIGHT_DP, 0.001f)
+        assertEquals(24f, ToggleSpec.THUMB_DIAMETER_DP, 0.001f)
+        assertTrue(ToggleSpec.TOUCH_HEIGHT_DP <= GridSpec.ROW_DP)
+
+        assertTrue(ScaleSpec.TRACK_HEIGHT_DP >= GridSpec.MIN_TARGET_DP)
+        assertTrue(GridSpec.ROW_DP >= GridSpec.MIN_TARGET_DP)
+        assertTrue(GridSpec.ROW_TILE_DP >= GridSpec.MIN_TARGET_DP)
+        assertTrue(GridSpec.ROW_PLACE_DP >= GridSpec.MIN_TARGET_DP)
+    }
+
+    @Test
+    fun keypadLayoutAndRightFilledFigureMath() {
+        val pin = KeypadSpec.rows(starHash = false, erase = true)
+        assertEquals(5, pin.size)
+        assertTrue(pin.all { it.size == 3 })
+        assertEquals(listOf("", "0", ""), pin[3])
+        assertEquals(listOf("", "", "Erase"), pin[4])
+
+        val dial = KeypadSpec.rows(starHash = true, erase = true)
+        assertEquals(listOf("*", "0", "#"), dial[3])
+
+        val dtmf = KeypadSpec.rows(starHash = true, erase = false)
+        assertEquals(listOf("", "", ""), dtmf[4])
+
+        assertEquals(listOf("00", "00") to 0, KeypadSpec.formatRightFilled("", 2))
+        assertEquals(listOf("00", "05") to 1, KeypadSpec.formatRightFilled("5", 2))
+        assertEquals(listOf("06", "45") to 2, KeypadSpec.formatRightFilled("645", 2))
+        assertEquals(listOf("00", "10", "00") to 2, KeypadSpec.formatRightFilled("1000", 3))
+        assertEquals(listOf("23", "45", "67") to 3, KeypadSpec.formatRightFilled("1234567", 3))
+    }
+
+    @Test
+    fun scaleCoordinateMappingAndMajorDetents() {
+        assertEquals(0, ScaleSpec.valueForX(0f, 300f, 10f, 100))
+        assertEquals(0, ScaleSpec.valueForX(10f, 300f, 10f, 100))
+        assertEquals(50, ScaleSpec.valueForX(150f, 300f, 10f, 100))
+        assertEquals(100, ScaleSpec.valueForX(290f, 300f, 10f, 100))
+        assertEquals(100, ScaleSpec.valueForX(400f, 300f, 10f, 100))
+
+        // Arbitrary minute-scale position (e.g. 600s track at midpoint -> 300s).
+        assertEquals(300, ScaleSpec.valueForX(150f, 300f, 10f, 600))
+
+        assertTrue(ScaleSpec.crossedMajorDetent(9, 10, 10))
+        assertTrue(ScaleSpec.crossedMajorDetent(20, 19, 10))
+        assertEquals(false, ScaleSpec.crossedMajorDetent(11, 18, 10))
+        assertTrue(ScaleSpec.crossedMajorDetent(59, 60, 60))
+    }
+
+    @Test
+    fun statusLineNoticePriorityAndColors() {
+        assertEquals(null, StatusLineSpec.connectionNotice(flightMode = false, online = true))
+        assertEquals("Flight mode", StatusLineSpec.connectionNotice(flightMode = true, online = false)?.text)
+        assertEquals("No connection", StatusLineSpec.connectionNotice(flightMode = false, online = false)?.text)
+
+        assertEquals(null, StatusLineSpec.rightNotice(batteryPercent = 80, charging = false, ongoingCallDuration = null))
+        assertEquals(null, StatusLineSpec.rightNotice(batteryPercent = 5, charging = true, ongoingCallDuration = null))
+
+        val warn = StatusLineSpec.rightNotice(batteryPercent = 18, charging = false, ongoingCallDuration = null)
+        assertEquals("Battery 18%", warn?.text)
+        assertEquals(RamsSpec.QUIET_INK, warn?.colorArgb)
+
+        val critical = StatusLineSpec.rightNotice(batteryPercent = 7, charging = false, ongoingCallDuration = null)
+        assertEquals("Battery 7%", critical?.text)
+        assertEquals(RamsSpec.RED, critical?.colorArgb)
+
+        val call = StatusLineSpec.rightNotice(batteryPercent = 7, charging = false, ongoingCallDuration = "06:02")
+        assertEquals("On a call  06:02", call?.text)
+        assertEquals(RamsSpec.GREEN, call?.colorArgb)
+        assertEquals(true, call?.mediumWeight)
+    }
+
+    @Test
+    fun drawerSettleAndHalfwayTickRules() {
+        assertEquals(1f, DrawerSpec.settleTarget(0.2f, velocity = -800f, flingThreshold = 500f), 0.001f)
+        assertEquals(0f, DrawerSpec.settleTarget(0.8f, velocity = 800f, flingThreshold = 500f), 0.001f)
+        assertEquals(1f, DrawerSpec.settleTarget(0.5f, velocity = 0f, flingThreshold = 500f), 0.001f)
+        assertEquals(0f, DrawerSpec.settleTarget(0.49f, velocity = 0f, flingThreshold = 500f), 0.001f)
+        assertTrue(DrawerSpec.crossedHalfway(0.49f, 0.51f))
+        assertTrue(DrawerSpec.crossedHalfway(0.51f, 0.49f))
+        assertEquals(false, DrawerSpec.crossedHalfway(0.1f, 0.4f))
+    }
 }
