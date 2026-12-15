@@ -1,0 +1,10 @@
+// Copyright (C) 2026 The VibeOS Project
+// SPDX-License-Identifier: Apache-2.0
+
+prebuilt_etc {
+    name: "sysconfig-vibeos-rams.xml",
+    src: "sysconfig-vibeos-rams.xml",
+    filename: "sysconfig-vibeos-rams.xml",
+    system_ext_specific: true,
+    relative_install_path: "sysconfig",
+}

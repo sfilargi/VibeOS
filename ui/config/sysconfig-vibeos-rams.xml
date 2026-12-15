@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Copyright (C) 2026 The VibeOS Project
+  SPDX-License-Identifier: Apache-2.0
+
+  System configuration for RamsOS system packages.
+
+  AOSP 17 sets config_stopSystemPackagesByDefault = true, which leaves newly
+  preinstalled system packages in FLAG_STOPPED until first launch. As RamsOS
+  system apps land in Phases 2-6 (Launcher, Keyboard, Clock, Calendar, Phone,
+  Messages, People, Settings, AppStore), add an
+  <initial-package-state package="..." stopped="false" /> entry here so
+  implicit broadcasts, alarms, and role handlers work from first boot.
+-->
+<config>
+</config>
