@@ -69,6 +69,7 @@ final class TapToWake {
     private final SensorManager mSensors;
     private final KeyguardManager mKeyguard;
     private final GestureLogic.SingleTapSynthesizer mSynthesizer;
+    private final DrawnGestures mDrawn;
 
     private Sensor mProx;
     private boolean mProxRegistered;
@@ -128,11 +129,16 @@ final class TapToWake {
                 GestureLogic.TWO_TAP_DISTANCE_MM, context.getResources().getDisplayMetrics());
         float distSq = px > 0f ? px * px : GestureLogic.DEFAULT_SAME_POINT_DISTANCE_SQ;
         mSynthesizer = new GestureLogic.SingleTapSynthesizer(distSq);
+        mDrawn = new DrawnGestures(context, mHandler, this::onSwitchChanged);
         sInstance = this;
     }
 
     static TapToWake get() {
         return sInstance;
+    }
+
+    DrawnGestures getDrawnGestures() {
+        return mDrawn;
     }
 
     void start() {
@@ -202,6 +208,7 @@ final class TapToWake {
         cr.registerContentObserver(
                 Settings.System.getUriFor(TouchKeys.SYSTEM_OEM_BLACKSCREEN_GESTURE),
                 false, observer, UserHandle.USER_ALL);
+        mDrawn.start();
 
         mHandler.post(() -> {
             // AOSP's default is on (def_double_tap_to_wake), applied by a settings upgrade
@@ -212,12 +219,14 @@ final class TapToWake {
                         Settings.Secure.DOUBLE_TAP_TO_WAKE, 1, UserHandle.USER_CURRENT);
                 Log.i(TAG, "tap to wake setting missing, set to on");
             }
+            mDrawn.initDefaultsIfMissing();
             String cap = mHal.read(TouchHal.DEVICE_MAIN, TouchHal.NODE_GESTURE_SUPPORT);
             mPanelSupportsSingleTap = GestureLogic.supportsSingleTapNode39(cap);
             mProbed = true;
             Log.i(TAG, "start: tap to wake " + (enabled() ? "on" : "off")
                     + ", node 39=" + (cap == null ? null : cap.trim())
-                    + ", aodSingleTap=" + isAodSingleTapActive());
+                    + ", aodSingleTap=" + isAodSingleTapActive()
+                    + ", drawnMask=0x" + Integer.toHexString(mDrawn.getDrawnMask()));
             arm("start");
             AodTapSwitchProvider.notifyChanged(mContext);
             if (!mPower.isInteractive()) {
@@ -272,22 +281,33 @@ final class TapToWake {
     }
 
     private boolean anyGestureEnabled() {
-        return GestureLogic.shouldArmGestureEnable(enabled(), isAodSingleTapActive());
+        return GestureLogic.shouldArmGestureEnable(
+                enabled(), isAodSingleTapActive(), mDrawn.getDrawnMask());
     }
 
-    /** Stock SystemUI's arming: the mask, and node 1 from the switch (not at screen-off). */
+    /** Stock SystemUI + OplusGestureUI arming: combined mask, node 1, and state mirror. */
     private void arm(String why) {
-        armMask(why);
-        writeIfDifferent(TouchHal.NODE_DOUBLE_TAP_ENABLE, anyGestureEnabled() ? "1" : "0", why);
+        int drawnMask = mDrawn.getDrawnMask();
+        boolean any = GestureLogic.shouldArmGestureEnable(
+                enabled(), isAodSingleTapActive(), drawnMask);
+        armMask(why, drawnMask);
+        writeIfDifferent(TouchHal.NODE_DOUBLE_TAP_ENABLE, any ? "1" : "0", why);
+        syncGestureStateMirror(any);
+        mDrawn.syncTorchCallback();
     }
 
     private void armMask(String why) {
+        armMask(why, mDrawn.getDrawnMask());
+    }
+
+    private void armMask(String why, int drawnMask) {
         boolean dbl = enabled();
         boolean aod = isAodSingleTapActive();
-        if (!GestureLogic.shouldArmGestureEnable(dbl, aod)) {
+        if (!GestureLogic.shouldArmGestureEnable(dbl, aod, drawnMask)) {
             return;
         }
-        int want = GestureLogic.computeGestureMask(dbl, aod, mKeyguard.isDeviceSecure());
+        int want = GestureLogic.computeGestureMask(
+                dbl, aod, mKeyguard.isDeviceSecure(), drawnMask);
         String raw = mHal.read(TouchHal.DEVICE_MAIN, TouchHal.NODE_GESTURE_MASK);
         Integer mask = parseHex(raw);
         if (mask == null || mask != want) {
@@ -296,7 +316,19 @@ final class TapToWake {
         }
     }
 
+    private void syncGestureStateMirror(boolean anyEnabled) {
+        int want = anyEnabled ? 1 : 0;
+        ContentResolver cr = mContext.getContentResolver();
+        int cur = Settings.System.getIntForUser(cr,
+                TouchKeys.SYSTEM_SCREEN_OFF_GESTURE_STATE, -1, UserHandle.USER_CURRENT);
+        if (cur != want) {
+            Settings.System.putIntForUser(cr,
+                    TouchKeys.SYSTEM_SCREEN_OFF_GESTURE_STATE, want, UserHandle.USER_CURRENT);
+        }
+    }
+
     private void onScreenOff() {
+        mDrawn.onScreenOff();
         if (anyGestureEnabled()) {
             // Stock writes only the mask at screen-off; node 1 stays as armed.
             armMask("screen off");
@@ -325,10 +357,12 @@ final class TapToWake {
     private void onSwitchChanged() {
         boolean dbl = enabled();
         boolean aod = isAodSingleTapActive();
+        int drawnMask = mDrawn.getDrawnMask();
         Log.i(TAG, "gestures switched: doubleTap=" + (dbl ? "on" : "off")
-                + " aodSingleTap=" + (aod ? "on" : "off"));
+                + " aodSingleTap=" + (aod ? "on" : "off")
+                + " drawnMask=0x" + Integer.toHexString(drawnMask));
         arm("switch");
-        if (!GestureLogic.shouldArmGestureEnable(dbl, aod)) {
+        if (!GestureLogic.shouldArmGestureEnable(dbl, aod, drawnMask)) {
             onScreenOn();   // drops the sensor; arm() above wrote node 1 = 0
         } else if (!mPower.isInteractive()) {
             onScreenOff();
@@ -339,7 +373,8 @@ final class TapToWake {
     private void onGesture() {
         boolean dbl = enabled();
         boolean aod = isAodSingleTapActive();
-        if (!GestureLogic.shouldArmGestureEnable(dbl, aod) || mPower.isInteractive()) {
+        int drawnMask = mDrawn.getDrawnMask();
+        if (!GestureLogic.shouldArmGestureEnable(dbl, aod, drawnMask) || mPower.isInteractive()) {
             return;
         }
         if (mNear) {
@@ -352,7 +387,9 @@ final class TapToWake {
         String coord = mHal.read(TouchHal.DEVICE_MAIN, TouchHal.NODE_COORDINATE);
         GestureLogic.GestureEvent ev = GestureLogic.parseGestureEvent(coord);
         Log.i(TAG, "gesture type " + ev.type
-                + (ev.hasPoint ? " (" + ev.x + "," + ev.y + ")" : ""));
+                + (ev.hasPoint ? " (" + ev.x + "," + ev.y + ")" : "")
+                + (ev.pointCount > 1 ? " pts=" + ev.pointCount : "")
+                + (ev.clockwise >= 0 ? " cw=" + ev.clockwise : ""));
         if (ev.type == GestureLogic.GESTURE_DOUBLE_TAP) {
             if (dbl) {
                 wakeWithLock(WAKE_TAG_DOUBLE_TAP);
@@ -365,6 +402,8 @@ final class TapToWake {
             if (aod) {
                 handleSwipeUp();
             }
+        } else if (DrawnGestureLogic.isDrawnGestureType(ev.type)) {
+            mDrawn.handleGesture(ev);
         }
     }
 

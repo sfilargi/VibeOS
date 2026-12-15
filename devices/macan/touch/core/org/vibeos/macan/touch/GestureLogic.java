@@ -103,55 +103,94 @@ final class GestureLogic {
 
     /** Returns true if node 1 (double_tap_enable) should be armed ("1"). */
     static boolean shouldArmGestureEnable(boolean doubleTapOn, boolean aodSingleTapActive) {
-        return doubleTapOn || aodSingleTapActive;
+        return shouldArmGestureEnable(doubleTapOn, aodSingleTapActive, 0);
+    }
+
+    /** Returns true if node 1 (double_tap_enable) should be armed ("1"). */
+    static boolean shouldArmGestureEnable(boolean doubleTapOn, boolean aodSingleTapActive,
+            int drawnMask) {
+        return doubleTapOn || aodSingleTapActive || (drawnMask & DrawnGestureLogic.DRAWN_MASK_ALL) != 0;
     }
 
     /**
-     * Computes the target node 21 bitmask, matching stock
-     * OplusBlackScreenGestureControllExImpl.tryUpdateBlackScreenConfig:
+     * Computes the target node 21 bitmask for SystemUI's bits ({0x2, 0x10000, 0x800000}),
+     * matching stock OplusBlackScreenGestureControllExImpl.tryUpdateBlackScreenConfig.
+     */
+    static int computeGestureMask(boolean doubleTapOn, boolean aodSingleTapActive,
+            boolean lockscreenSecure) {
+        return computeGestureMask(doubleTapOn, aodSingleTapActive, lockscreenSecure, 0);
+    }
+
+    /**
+     * Computes the combined node 21 bitmask merging SystemUI's bits ({0x2, 0x10000, 0x800000})
+     * with OplusGestureUI's drawn-gesture bits ({0x4, 0x8, 0x10, 0x20, 0x40, 0x80, 0x1000, 0x2000}),
+     * matching stock SystemUI BSGC.tryUpdateBlackScreenConfig + OplusGestureUI
+     * ScreenOffGestureService.U0:
      * <ul>
      * <li>When aodSingleTapActive is true: sets bit 0x10000 and clears bit 0x2 (firmware
      *     reports every tap as type 16; software synthesizes double tap). Also sets bit
      *     0x800000 when lockscreenSecure is true, else clears 0x800000.
      * <li>When aodSingleTapActive is false: clears 0x10000 and 0x800000, and sets 0x2 when
-     *     doubleTapOn is true (leaving TapToWake's exact "2" mask unchanged).
+     *     doubleTapOn is true (leaving TapToWake's exact "2" mask unchanged when drawnMask == 0).
+     * <li>Drawn-gesture bits are OR'd in from {@code drawnMask & DrawnGestureLogic.DRAWN_MASK_ALL},
+     *     strictly disjoint from SystemUI's bits and clearing HBP's bogus 0x80 default when music
+     *     control is off.
      * </ul>
-     * Non-SystemUI bits are cleared only if none were present; for macan's current scope
-     * (no drawn letter gestures), starting from 0 or preserving unknown bits:
-     * stock reads node 21 as hex and modifies only {0x2, 0x10000, 0x800000}. However,
-     * HBP's clean-/data default is 128 (0x80, two-finger swipe), which TapToWake replaces
-     * with exact 0x2. Thus we build the exact mask from {0x2, 0x10000, 0x800000} so HBP's
-     * bogus 0x80 default never lingers.
      */
     static int computeGestureMask(boolean doubleTapOn, boolean aodSingleTapActive,
-            boolean lockscreenSecure) {
+            boolean lockscreenSecure, int drawnMask) {
+        int mask;
         if (aodSingleTapActive) {
-            int mask = MASK_SINGLE_TAP;
+            mask = MASK_SINGLE_TAP;
             if (lockscreenSecure) {
                 mask |= MASK_SWIPE_UP;
             }
-            return mask;
+        } else {
+            mask = doubleTapOn ? MASK_DOUBLE_TAP : 0;
         }
-        return doubleTapOn ? MASK_DOUBLE_TAP : 0;
+        return mask | (drawnMask & DrawnGestureLogic.DRAWN_MASK_ALL);
     }
 
-    /** Parsed node 2 ("type,x0:y0,...") coordinate report. */
+    /** Parsed node 2 ("type,x0:y0,x1:y1,...,x5:y5,clockwise,device") coordinate report. */
     static final class GestureEvent {
+        static final int MAX_POINTS = 6;
+
         final int type;
         final int x;
         final int y;
         final boolean hasPoint;
+        final int[] pointsX;
+        final int[] pointsY;
+        final int pointCount;
+        /** 1 = clockwise, 0 = counter-clockwise (O / heart), -1 = absent. */
+        final int clockwise;
+        /** Panel device id (0 = main), -1 = absent. */
+        final int device;
 
         GestureEvent(int type, int x, int y, boolean hasPoint) {
+            this(type, x, y, hasPoint,
+                    hasPoint ? new int[] {x} : new int[0],
+                    hasPoint ? new int[] {y} : new int[0],
+                    hasPoint ? 1 : 0, -1, -1);
+        }
+
+        GestureEvent(int type, int x, int y, boolean hasPoint,
+                int[] pointsX, int[] pointsY, int pointCount, int clockwise, int device) {
             this.type = type;
             this.x = x;
             this.y = y;
             this.hasPoint = hasPoint;
+            this.pointsX = pointsX;
+            this.pointsY = pointsY;
+            this.pointCount = pointCount;
+            this.clockwise = clockwise;
+            this.device = device;
         }
     }
 
     /**
-     * Parses node 2 coordinate output: "type,x0:y0,x1:y1,...".
+     * Parses node 2 coordinate output:
+     * "type,x0:y0,x1:y1,x2:y2,x3:y3,x4:y4,x5:y5,clockwise,device" (or shorter forms).
      * Returns type -1 if coord is null or malformed.
      */
     static GestureEvent parseGestureEvent(String coord) {
@@ -169,22 +208,52 @@ final class GestureLogic {
         } catch (NumberFormatException e) {
             return new GestureEvent(-1, -1, -1, false);
         }
-        int x = -1;
-        int y = -1;
-        boolean hasPoint = false;
-        if (parts.length > 1) {
-            String[] xy = parts[1].trim().split(":");
-            if (xy.length > 1) {
-                try {
-                    x = Integer.parseInt(xy[0].trim());
-                    y = Integer.parseInt(xy[1].trim());
-                    hasPoint = true;
-                } catch (NumberFormatException ignored) {
-                    // Keep hasPoint = false
-                }
+        int[] xs = new int[GestureEvent.MAX_POINTS];
+        int[] ys = new int[GestureEvent.MAX_POINTS];
+        int count = 0;
+        int idx = 1;
+        while (idx < parts.length && count < GestureEvent.MAX_POINTS) {
+            String field = parts[idx].trim();
+            int colon = field.indexOf(':');
+            if (colon < 0) {
+                break;
+            }
+            try {
+                xs[count] = Integer.parseInt(field.substring(0, colon).trim());
+                ys[count] = Integer.parseInt(field.substring(colon + 1).trim());
+                count++;
+                idx++;
+            } catch (NumberFormatException ignored) {
+                idx++;
+                break;
             }
         }
-        return new GestureEvent(type, x, y, hasPoint);
+        int clockwise = -1;
+        int device = -1;
+        if (idx < parts.length) {
+            try {
+                clockwise = Integer.parseInt(parts[idx].trim());
+            } catch (NumberFormatException ignored) {
+                clockwise = -1;
+            }
+            idx++;
+        }
+        if (idx < parts.length) {
+            try {
+                device = Integer.parseInt(parts[idx].trim());
+            } catch (NumberFormatException ignored) {
+                device = -1;
+            }
+        }
+        int[] trimmedX = new int[count];
+        int[] trimmedY = new int[count];
+        System.arraycopy(xs, 0, trimmedX, 0, count);
+        System.arraycopy(ys, 0, trimmedY, 0, count);
+        boolean hasPoint = count > 0;
+        return new GestureEvent(type,
+                hasPoint ? trimmedX[0] : -1,
+                hasPoint ? trimmedY[0] : -1,
+                hasPoint, trimmedX, trimmedY, count, clockwise, device);
     }
 
     /** Result of a single-tap event through stock's software double-tap synthesizer. */

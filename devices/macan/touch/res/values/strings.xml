@@ -39,4 +39,32 @@
     <!-- W4.6: Single tap on AOD / ambient pulse (AOSP Settings > System > Gestures phrasing). -->
     <string name="aod_tap_to_show_title">Tap to check phone</string>
     <string name="aod_tap_to_show_summary">To check time, notifications, and other info, tap your screen.</string>
+
+    <!-- W4.5: Screen-off drawn gestures (stock OplusGestureUI strings). -->
+    <string name="smart_apperceive_category_blank_screen">Screen-off gestures</string>
+    <string name="black_screen_gesture_summary">When the screen is off, use specified gestures on the screen for quick access.</string>
+    <string name="blank_screen_camera_open_title">Draw an O to open camera</string>
+    <string name="blank_screen_flashlight_toggle_title">Draw a V to turn flashlight on or off</string>
+    <string name="smart_blank_screen_music_title">Music control</string>
+    <string name="smart_blank_screen_music_summary_exp">Use two fingers to draw \"||\" on the screen to stop or resume music playback and \"&lt;\" or \"&gt;\" to play previous or next song even when the screen is off.</string>
+    <string name="more_black_gesture">More</string>
+    <string name="gesture_draw_up_v_title">Draw \u2227</string>
+    <string name="gesture_draw_m_title">Draw M</string>
+    <string name="gesture_draw_w_title">Draw W</string>
+    <string name="gesture_unbound_notice">No action added</string>
+    <string name="gesture_custom_off_with_action">Off \u00b7 %1$s</string>
+    <string name="gesture_action_turn_off">Turn off</string>
+    <string name="gesture_action_turn_on">Turn on (%1$s)</string>
+    <string name="system_unlock_tag">Unlock</string>
+    <string name="system_unlock_and_used_tag">Unlock device (in use)</string>
+    <string name="communication_call_tag">Call</string>
+    <string name="open_other_app_select_tag">Open an app</string>
+    <string name="action_tag_call">Making a call to</string>
+    <string name="action_tag_open_app">Launch</string>
+    <string name="action_app_not_found">Failed to open the app. Install it first.</string>
+    <string name="action_number_not_found">Unknown number</string>
+    <string name="action_contact_not_found">Unknown contact</string>
+    <string name="select_uninstall">Unknown app</string>
+    <string name="blank_screen_battery_tip">Battery</string>
+    <string name="blank_screen_high_temperature_notice">Your phone is hot. Flashlight is unavailable.</string>
 </resources>
