@@ -12,6 +12,7 @@ from vblobs.displayconfig import (
     parse_lux_curve,
     parse_thermal_nit_table,
     parse_thermal_policy,
+    parse_thermal_refresh_rate_policy,
     render_overlay,
 )
 
@@ -54,14 +55,14 @@ CFG = {"name": "P", "apollo_max_dbv": 4095, "panel_max": 4094, "curve": "express
        "light_sensor": {"type": "t", "name": "n"}}
 
 THERMAL_POLICY = """<sys_thermal_control_list><thermalPolicyConfigItem><globalPolicy><globalPolicy>
-<gear_config tempGear="0" brightness="0" />
-<gear_config tempGear="4" brightness="12" />
-<gear_config tempGear="6" brightness="2" />
-<gear_config tempGear="8" brightness="3" />
-<gear_config tempGear="10" brightness="6" />
-<gear_config tempGear="13" brightness="11" />
-<gear_config tempGear="15" brightness="11" />
-<gear_config tempGear="19" brightness="11" />
+<gear_config tempGear="0" brightness="0" refreshRate="0" />
+<gear_config tempGear="4" brightness="12" refreshRate="0" />
+<gear_config tempGear="6" brightness="2" refreshRate="0" />
+<gear_config tempGear="8" brightness="3" refreshRate="0" />
+<gear_config tempGear="10" brightness="6" refreshRate="3" />
+<gear_config tempGear="13" brightness="11" refreshRate="1" />
+<gear_config tempGear="15" brightness="11" refreshRate="1" />
+<gear_config tempGear="19" brightness="11" refreshRate="1" />
 </globalPolicy></globalPolicy></thermalPolicyConfigItem></sys_thermal_control_list>"""
 
 THERMAL_NITS = """<root><temperature_limit_nit>
@@ -135,6 +136,11 @@ class DisplayConfig(unittest.TestCase):
         self.assertIn("<thermalThrottling>", xml)
         self.assertIn("<thermalStatus>light</thermalStatus>", xml)
         self.assertNotIn("<thermalStatus>emergency</thermalStatus>", xml)
+        self.assertEqual(parse_thermal_refresh_rate_policy(THERMAL_POLICY)[10], 3)
+        self.assertEqual(ov["thermal_rr"], [("severe", 90), ("critical", 60)])
+        self.assertIn('<refreshRateThrottlingMap id="default">', xml)
+        self.assertIn("<maximum>90</maximum>", xml)
+        self.assertIn("<maximum>60</maximum>", xml)
 
     def test_macan_files_agree(self):
         # The committed files, whatever generated them.
@@ -153,6 +159,13 @@ class DisplayConfig(unittest.TestCase):
         tvals = [f32(b) for _, b in tpts]
         self.assertEqual(tidx, sorted(set(tidx)))
         self.assertTrue(all(tvals[i] > tvals[i + 1] for i in range(len(tvals) - 1)))
+        rrpts = re.findall(
+            r"<refreshRateThrottlingPoint>\s*<thermalStatus>(\w+)</thermalStatus>\s*"
+            r"<refreshRateRange>\s*<minimum>(\d+)</minimum>\s*<maximum>(\d+)</maximum>",
+            xml,
+        )
+        self.assertEqual([(s, int(mn), int(mx)) for s, mn, mx in rrpts],
+                         [("severe", 0, 90), ("critical", 0, 60)])
         # Reduce bright colours overlay matches stock s(p) = (1 - 0.5*p)^(1/2.2) over 10..100%.
         for arr in ("config_reduceBrightColorsCoefficients", "config_reduceBrightColorsCoefficientsNonlinear"):
             m = re.search(rf'name="{arr}"[^>]*>(.*?)</string-array>', other, re.S)
