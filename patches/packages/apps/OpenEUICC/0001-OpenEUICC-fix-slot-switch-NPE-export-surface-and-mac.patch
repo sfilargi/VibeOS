@@ -1,0 +1,177 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 00:00:00 +0000
+Subject: [PATCH] OpenEUICC: fix slot-switch NPE, export surface, and macan SEP
+ slot mapping
+
+Evaluate hasInternalEuicc dynamically in OpenEuiccService.shouldIgnoreSlot()
+using a single uiccCardsInfoCompat snapshot and safe-call ?.isRemovable ?: true
+instead of force-unwrapping !! so switching slot 1 between eSIM and physical
+SIM 2 (or transient/absent slots) never throws NullPointerException or gets
+stuck on a stale lazy boolean (A-4).
+
+Unexport DownloadWizardActivity and DirectProfileDownloadActivity so external
+lpa: links always pass through DeepLinkConfirmationActivity (and system LUI
+flows pass through BIND_EUICC_SERVICE-guarded LuiActivity), and guard
+LPAString.parse() in DownloadWizardActivity.handleDeepLink() with runCatching
+so malformed URIs finish cleanly instead of crashing (A-5).
+
+Disable android:allowBackup on the privileged platform-signed app and hide the
+3-arg SlotMappingFragment menu item on Oplus SEP hardware-muxed devices
+(ro.vendor.oplus.esim.support == "2" without MEP), remaining a no-op on other
+devices (A-9).
+---
+ app-common/src/main/AndroidManifest.xml       |  4 ++--
+ .../ui/wizard/DownloadWizardActivity.kt       | 20 ++++++++++++++-----
+ app/src/main/AndroidManifest.xml              |  2 +-
+ .../openeuicc/service/OpenEuiccService.kt     | 15 +++++++-------
+ .../openeuicc/ui/PrivilegedMainActivity.kt    |  7 ++++++-
+ 5 files changed, 32 insertions(+), 16 deletions(-)
+
+diff --git a/app-common/src/main/AndroidManifest.xml b/app-common/src/main/AndroidManifest.xml
+index 8128f52..b80e863 100644
+--- a/app-common/src/main/AndroidManifest.xml
++++ b/app-common/src/main/AndroidManifest.xml
+@@ -36,7 +36,7 @@
+ 
+         <activity
+             android:name="im.angry.openeuicc.ui.wizard.DownloadWizardActivity"
+-            android:exported="true"
++            android:exported="false"
+             android:label="@string/download_wizard" />
+ 
+         <activity
+@@ -67,7 +67,7 @@
+ 
+         <activity-alias
+             android:name="im.angry.openeuicc.ui.DirectProfileDownloadActivity"
+-            android:exported="true"
++            android:exported="false"
+             android:targetActivity="im.angry.openeuicc.ui.wizard.DownloadWizardActivity" />
+ 
+         <activity
+diff --git a/app-common/src/main/java/im/angry/openeuicc/ui/wizard/DownloadWizardActivity.kt b/app-common/src/main/java/im/angry/openeuicc/ui/wizard/DownloadWizardActivity.kt
+index acd690b..d6f3869 100644
+--- a/app-common/src/main/java/im/angry/openeuicc/ui/wizard/DownloadWizardActivity.kt
++++ b/app-common/src/main/java/im/angry/openeuicc/ui/wizard/DownloadWizardActivity.kt
+@@ -97,12 +97,20 @@ class DownloadWizardActivity : BaseEuiccAccessActivity() {
+             confirmationCodeRequired = false,
+         )
+ 
+-        handleDeepLink()
+-
+         progressBar = requireViewById(R.id.progress)
+         nextButton = requireViewById(R.id.download_wizard_next)
+         prevButton = requireViewById(R.id.download_wizard_back)
+ 
++        if (!handleDeepLink()) {
++            Toast.makeText(
++                this,
++                R.string.deep_link_confirmation_unable_to_read_url,
++                Toast.LENGTH_SHORT
++            ).show()
++            finish()
++            return
++        }
++
+         nextButton.setOnClickListener {
+             onNextPressed()
+         }
+@@ -131,18 +139,20 @@ class DownloadWizardActivity : BaseEuiccAccessActivity() {
+         }
+     }
+ 
+-    private fun handleDeepLink() {
++    private fun handleDeepLink(): Boolean {
+         // If we get an LPA string from deep-link intents, extract from there.
+         // Note that `onRestoreInstanceState` could override this with user input,
+         // but that _is_ the desired behavior.
+-        val uri = intent.data?.normalizeScheme() ?: return
++        val uri = intent.data?.normalizeScheme() ?: return true
+         if (uri.scheme == "lpa") {
+-            val parsed = LPAString.parse(uri.schemeSpecificPart)
++            val parsed = runCatching { LPAString.parse(uri.schemeSpecificPart) }.getOrNull()
++                ?: return false
+             state.smdp = parsed.address
+             state.matchingId = parsed.matchingId
+             state.confirmationCodeRequired = parsed.confirmationCodeRequired
+             state.skipMethodSelect = true
+         }
++        return true
+     }
+ 
+     override fun onProvideAssistContent(outContent: AssistContent?) {
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index b890eab..3ae1d23 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -18,7 +18,7 @@
+ 
+     <application
+         android:name=".PrivilegedOpenEuiccApplication"
+-        android:allowBackup="true"
++        android:allowBackup="false"
+         android:icon="@mipmap/ic_launcher"
+         android:label="@string/app_name"
+         android:localeConfig="@xml/locale_config"
+diff --git a/app/src/main/java/im/angry/openeuicc/service/OpenEuiccService.kt b/app/src/main/java/im/angry/openeuicc/service/OpenEuiccService.kt
+index df42e0f..4e2c5e5 100644
+--- a/app/src/main/java/im/angry/openeuicc/service/OpenEuiccService.kt
++++ b/app/src/main/java/im/angry/openeuicc/service/OpenEuiccService.kt
+@@ -76,20 +76,21 @@ class OpenEuiccService : EuiccService(), OpenEuiccContextMarker {
+ 
+     private val seId = EuiccChannel.SecureElementId.DEFAULT
+ 
+-    private val hasInternalEuicc by lazy {
+-        telephonyManager.uiccCardsInfoCompat.any { it.isEuicc && !it.isRemovable }
+-    }
++    private val hasInternalEuicc: Boolean
++        get() = telephonyManager.uiccCardsInfoCompat.any { it.isEuicc && !it.isRemovable }
+ 
+     // TODO: Should this be configurable?
+-    private fun shouldIgnoreSlot(physicalSlotId: Int) =
+-        if (hasInternalEuicc) {
++    private fun shouldIgnoreSlot(physicalSlotId: Int): Boolean {
++        val cards = telephonyManager.uiccCardsInfoCompat
++        return if (cards.any { it.isEuicc && !it.isRemovable }) {
+             // For devices with an internal eUICC slot, ignore any removable UICC
+-            telephonyManager.uiccCardsInfoCompat.find { it.physicalSlotIndex == physicalSlotId }!!.isRemovable
++            cards.find { it.physicalSlotIndex == physicalSlotId }?.isRemovable ?: true
+         } else {
+             // Otherwise, we can report at least one removable eUICC to the system without confusing
+             // it too much.
+-            telephonyManager.uiccCardsInfoCompat.firstOrNull { it.isEuicc }?.physicalSlotIndex != physicalSlotId
++            cards.firstOrNull { it.isEuicc }?.physicalSlotIndex != physicalSlotId
+         }
++    }
+ 
+     private data class EuiccChannelManagerContext(
+         val euiccChannelManagerService: EuiccChannelManagerService
+diff --git a/app/src/main/java/im/angry/openeuicc/ui/PrivilegedMainActivity.kt b/app/src/main/java/im/angry/openeuicc/ui/PrivilegedMainActivity.kt
+index 90956e1..0b07e5b 100644
+--- a/app/src/main/java/im/angry/openeuicc/ui/PrivilegedMainActivity.kt
++++ b/app/src/main/java/im/angry/openeuicc/ui/PrivilegedMainActivity.kt
+@@ -1,6 +1,8 @@
+ package im.angry.openeuicc.ui
+ 
++import android.content.pm.PackageManager
+ import android.os.Build
++import android.os.SystemProperties
+ import android.view.Menu
+ import android.view.MenuItem
+ import android.widget.Toast
+@@ -12,7 +14,10 @@ class PrivilegedMainActivity : MainActivity() {
+         super.onCreateOptionsMenu(menu)
+         menuInflater.inflate(R.menu.activity_main_privileged, menu)
+ 
+-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
++        val isOplusMuxedSep =
++            SystemProperties.get("ro.vendor.oplus.esim.support", "") == "2" &&
++                !packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY_EUICC_MEP)
++        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || isOplusMuxedSep) {
+             menu.findItem(R.id.slot_mapping).isVisible = false
+         }
+ 
+-- 
+2.47.3
+

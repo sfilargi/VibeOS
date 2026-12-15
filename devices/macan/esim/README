@@ -77,9 +77,13 @@ tree:
    `sync-s="true"` so `repo sync` initializes its `cjson` and `lpac`
    submodules) and `external/zxing-android-embedded` by 40-hex commit SHA.
 2. On a fresh tree, `vos sync` fetches both repos at their pinned commits and
-   `vos patch` applies
-   `vendor/vibeos/patches/external/zxing-android-embedded/0001-Add-Android.bp-for-AOSP-in-tree-build.patch`.
-   No patches to `packages/apps/OpenEUICC` are needed for AOSP 17.
+   `vos patch` applies:
+   - `vendor/vibeos/patches/external/zxing-android-embedded/0001-Add-Android.bp-for-AOSP-in-tree-build.patch`
+   - `vendor/vibeos/patches/packages/apps/OpenEUICC/0001-OpenEUICC-fix-slot-switch-NPE-export-surface-and-mac.patch`
+     (dynamic `shouldIgnoreSlot` without `!!`, unexported `DownloadWizardActivity` /
+     `DirectProfileDownloadActivity` with `runCatching` on `LPAString.parse`,
+     `android:allowBackup="false"`, and hiding 3-arg `SlotMappingFragment` on
+     Oplus SEP hardware-muxed devices).
 3. No prebuilt `.apk`, `.aar`, or `.jar` files are stored in git.
 
 ## Release signing

@@ -208,7 +208,79 @@ class EsimOpenEuiccConfigTest(unittest.TestCase):
             lui_actions,
         )
 
-        # 4. sign.sh signs platform-key apps via -d "$KEYS" and check_apk_certs.py
+        # 4. Hardening patches (A-4, A-5, A-9):
+        #    - allowBackup="false" on privileged platform-signed app
+        #    - DownloadWizardActivity and DirectProfileDownloadActivity not exported
+        #    - DownloadWizardActivity guards LPAString.parse() with runCatching
+        #    - OpenEuiccService.shouldIgnoreSlot() checks internal eUICC dynamically without !!
+        #    - PrivilegedMainActivity hides 3-arg SlotMappingFragment on Oplus muxed SEP
+        self.assertEqual(app.get(f"{ANDROID_NS}allowBackup"), "false")
+
+        common_man = ET.parse(
+            os.path.join(OPENEUICC_DIR, "app-common", "src", "main", "AndroidManifest.xml")
+        ).getroot()
+        common_app = common_man.find("application")
+        self.assertIsNotNone(common_app)
+        common_acts = {
+            a.get(f"{ANDROID_NS}name"): a for a in common_app.findall("activity")
+        }
+        self.assertEqual(
+            common_acts["im.angry.openeuicc.ui.wizard.DownloadWizardActivity"].get(
+                f"{ANDROID_NS}exported"
+            ),
+            "false",
+        )
+        common_aliases = {
+            a.get(f"{ANDROID_NS}name"): a for a in common_app.findall("activity-alias")
+        }
+        self.assertEqual(
+            common_aliases["im.angry.openeuicc.ui.DirectProfileDownloadActivity"].get(
+                f"{ANDROID_NS}exported"
+            ),
+            "false",
+        )
+
+        with open(
+            os.path.join(
+                OPENEUICC_DIR,
+                "app-common/src/main/java/im/angry/openeuicc/ui/wizard/DownloadWizardActivity.kt",
+            )
+        ) as f:
+            wizard_src = f.read()
+        self.assertIn("runCatching { LPAString.parse(", wizard_src)
+
+        with open(
+            os.path.join(
+                OPENEUICC_DIR,
+                "app/src/main/java/im/angry/openeuicc/service/OpenEuiccService.kt",
+            )
+        ) as f:
+            svc_src = f.read()
+        self.assertNotIn("hasInternalEuicc by lazy", svc_src)
+        self.assertNotIn("!!.isRemovable", svc_src)
+        self.assertIn("?.isRemovable ?: true", svc_src)
+
+        with open(
+            os.path.join(
+                OPENEUICC_DIR,
+                "app/src/main/java/im/angry/openeuicc/ui/PrivilegedMainActivity.kt",
+            )
+        ) as f:
+            main_src = f.read()
+        self.assertIn('ro.vendor.oplus.esim.support', main_src)
+        self.assertIn("FEATURE_TELEPHONY_EUICC_MEP", main_src)
+
+        patch_path = os.path.join(
+            VIBEOS,
+            "patches",
+            "packages",
+            "apps",
+            "OpenEUICC",
+            "0001-OpenEUICC-fix-slot-switch-NPE-export-surface-and-mac.patch",
+        )
+        self.assertTrue(os.path.isfile(patch_path), f"missing {patch_path}")
+
+        # 5. sign.sh signs platform-key apps via -d "$KEYS" and check_apk_certs.py
         #    forbids leaving any APK on build/make/target/product/security/platform.
         with open(os.path.join(VIBEOS, "tools", "release", "sign.sh")) as f:
             sign_sh = f.read()
