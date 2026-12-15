@@ -14,3 +14,6 @@ persist.sys.unified_poweroffalarm            u:object_r:vibeos_poweroff_alarm_pr
 # Per-SKU ZRAM and RAM Expansion properties (perf-battery/W7.9).
 persist.sys.oplus.nandswap                   u:object_r:vibeos_zram_prop:s0
 sys.vibeos.zram.                             u:object_r:vibeos_zram_prop:s0
+# Face unlock compat/fill-light and orientation solution properties (face-rotate/, face-filllight/).
+ro.vibeos.face.                              u:object_r:exported_system_prop:s0
+ro.vibeos.sensor.                            u:object_r:exported_system_prop:s0
