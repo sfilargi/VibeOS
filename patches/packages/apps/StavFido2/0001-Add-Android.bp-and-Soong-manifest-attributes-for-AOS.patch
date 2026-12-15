@@ -1,0 +1,89 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 00:00:00 +0000
+Subject: [PATCH] Add Android.bp and Soong manifest attributes for AOSP in-tree
+ build
+
+Build stavfido2 (org.stavkey.fido2, 0.1.1 / versionCode 2) from source as a
+non-privileged product system app against AOSP prebuilts (androidx.credentials,
+appcompat, Material 3, kotlinx.coroutines) with Soong GPL-3.0-only license
+metadata so product/etc/NOTICE.xml.gz and source_bundle.py track its license.
+---
+ Android.bp                       | 50 ++++++++++++++++++++++++++++++++
+ app/src/main/AndroidManifest.xml |  5 +++-
+ 2 files changed, 54 insertions(+), 1 deletion(-)
+ create mode 100644 Android.bp
+
+diff --git a/Android.bp b/Android.bp
+new file mode 100644
+index 0000000..179edf4
+--- /dev/null
++++ b/Android.bp
+@@ -0,0 +1,50 @@
++// Copyright (C) 2026 The VibeOS Project
++// SPDX-License-Identifier: Apache-2.0
++//
++// In-tree AOSP Soong build for stavfido2 (org.stavkey.fido2, GPL-3.0-only).
++// Built from source against AOSP prebuilts (androidx.credentials, appcompat,
++// Material 3, kotlinx.coroutines) with no network fetches or Gradle.
++
++package {
++    default_applicable_licenses: ["packages_apps_StavFido2_license"],
++}
++
++license {
++    name: "packages_apps_StavFido2_license",
++    visibility: [":__subpackages__"],
++    license_kinds: [
++        "SPDX-license-identifier-GPL-3.0-only",
++    ],
++    license_text: [
++        "LICENSE",
++    ],
++}
++
++android_app {
++    name: "StavFido2",
++    srcs: [
++        "app/src/main/java/**/*.kt",
++    ],
++    resource_dirs: [
++        "app/src/main/res",
++    ],
++    manifest: "app/src/main/AndroidManifest.xml",
++    sdk_version: "37",
++    min_sdk_version: "34",
++    target_sdk_version: "37",
++    product_specific: true,
++    optimize: {
++        proguard_flags_files: [
++            "app/proguard-rules.pro",
++        ],
++    },
++    static_libs: [
++        "androidx.activity_activity",
++        "androidx.appcompat_appcompat",
++        "androidx.core_core-ktx",
++        "androidx.credentials_credentials",
++        "com.google.android.material_material",
++        "kotlinx_coroutines",
++        "kotlinx_coroutines_android",
++    ],
++}
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index ec9bf80..353fb5e 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -1,5 +1,8 @@
+ <?xml version="1.0" encoding="utf-8"?>
+-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
++<manifest xmlns:android="http://schemas.android.com/apk/res/android"
++    package="org.stavkey.fido2"
++    android:versionCode="2"
++    android:versionName="0.1.1">
+ 
+     <uses-permission android:name="android.permission.NFC" />
+     <!-- Digital Asset Links check for native-app requests only (README "Decisions"). -->
+-- 
+2.47.3
+

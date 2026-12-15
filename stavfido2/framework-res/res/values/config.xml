@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (C) 2026 The VibeOS Project
+     SPDX-License-Identifier: Apache-2.0 -->
+<resources>
+    <!-- Enable stavfido2 by default as a Credential Manager provider on first
+         boot and for new users (read by SettingsProvider during DB upgrades
+         v216 and v219 when Secure.CREDENTIAL_SERVICE /
+         CREDENTIAL_SERVICE_PRIMARY are null; never overwrites existing user
+         choices on upgrade from release 17).
+
+         Setting both enabled and primary ensures Settings > Passwords,
+         passkeys & accounts shows stavfido2 as the active preferred service
+         out of the box (AOSP 17 hides the Additional services list whenever
+         topProvider is null). Users can still switch to "None" or any
+         installed password manager and toggle stavfido2 independently. -->
+    <string-array name="config_enabledCredentialProviderService" translatable="false">
+        <item>org.stavkey.fido2/org.stavkey.fido2.provider.StavCredentialService</item>
+    </string-array>
+    <string-array name="config_primaryCredentialProviderService" translatable="false">
+        <item>org.stavkey.fido2/org.stavkey.fido2.provider.StavCredentialService</item>
+    </string-array>
+</resources>

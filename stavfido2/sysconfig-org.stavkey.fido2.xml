@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (C) 2026 The VibeOS Project
+     SPDX-License-Identifier: Apache-2.0
+     Exempt stavfido2 from AOSP 17's config_stopSystemPackagesByDefault so
+     StavCredentialService is ready to answer Credential Manager requests on
+     first boot without requiring a prior launcher launch. -->
+<config>
+    <initial-package-state package="org.stavkey.fido2" stopped="false" />
+</config>

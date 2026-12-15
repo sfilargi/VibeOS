@@ -1,0 +1,40 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 00:00:00 +0000
+Subject: [PATCH] Allowlist VibeOS Browser in privileged_apps.json
+
+Add org.vibeos.browser with its pinned OpenBao release signing certificate
+SHA-256 (matching vendor/vibeos/prebuilts/browser.txt) to the bundled
+privileged-apps allowlist so CallerVerifier accepts WebAuthn origins from
+VibeOS Browser while preserving the allowlist security model.
+---
+ app/src/main/res/raw/privileged_apps.json | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+
+diff --git a/app/src/main/res/raw/privileged_apps.json b/app/src/main/res/raw/privileged_apps.json
+index 3e3e101..c53eb46 100644
+--- a/app/src/main/res/raw/privileged_apps.json
++++ b/app/src/main/res/raw/privileged_apps.json
+@@ -975,6 +975,18 @@
+           }
+         ]
+       }
++    },
++    {
++      "type": "android",
++      "info": {
++        "package_name": "org.vibeos.browser",
++        "signatures": [
++          {
++            "build": "release",
++            "cert_fingerprint_sha256": "A1:2D:EB:CB:46:D2:49:F7:AA:A6:69:C9:41:7E:BF:6D:26:00:44:C2:39:53:D5:3F:86:E8:52:49:0C:A5:0D:DD"
++          }
++        ]
++      }
+     }
+   ]
+ }
+\ No newline at end of file
+-- 
+2.47.3
+

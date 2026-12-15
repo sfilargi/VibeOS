@@ -1,0 +1,24 @@
+// Copyright (C) 2026 The VibeOS Project
+// SPDX-License-Identifier: Apache-2.0
+//
+// VibeOS integration for stavfido2 (packages/apps/StavFido2):
+// - Static framework RRO enabling stavfido2 by default as a Credential Manager
+//   provider on first boot and for new users (SettingsProvider v216 / v219).
+// - Sysconfig initial-package-state exempting org.stavkey.fido2 from AOSP 17's
+//   config_stopSystemPackagesByDefault so the provider service is ready on
+//   first boot without opening the launcher icon first.
+
+runtime_resource_overlay {
+    name: "VibeOSStavFido2FrameworkRes",
+    manifest: "framework-res/AndroidManifest.xml",
+    resource_dirs: ["framework-res/res"],
+    product_specific: true,
+    certificate: "platform",
+}
+
+prebuilt_etc {
+    name: "sysconfig-org.stavkey.fido2.xml",
+    src: "sysconfig-org.stavkey.fido2.xml",
+    sub_dir: "sysconfig",
+    product_specific: true,
+}
