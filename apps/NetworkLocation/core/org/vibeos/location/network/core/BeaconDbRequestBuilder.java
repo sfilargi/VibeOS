@@ -150,6 +150,50 @@ public final class BeaconDbRequestBuilder {
         return filter(rawWifi, Collections.emptyList()).wifiAps.size() < MIN_WIFI_ONLY_APS;
     }
 
+    /**
+     * Returns true when at least one raw Wi-Fi observation is newer than or equal to
+     * {@code maxFreshAgeMs}.
+     */
+    public static boolean hasFreshWifiScan(List<WifiObservation> rawWifi, long maxFreshAgeMs) {
+        if (rawWifi == null) {
+            return false;
+        }
+        for (WifiObservation ap : rawWifi) {
+            if (ap != null && ap.ageMs >= 0L && ap.ageMs <= maxFreshAgeMs) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Returns true when enough elapsed time has passed since the last scan attempt (or no scan
+     * has been attempted yet, indicated by {@link Long#MIN_VALUE}).
+     */
+    public static boolean isScanCooldownElapsed(
+            long nowElapsedMs, long lastAttemptElapsedMs, long cooldownMs) {
+        if (lastAttemptElapsedMs == Long.MIN_VALUE) {
+            return true;
+        }
+        return nowElapsedMs - lastAttemptElapsedMs >= cooldownMs;
+    }
+
+    /**
+     * Returns true when the collector should issue a blocking Wi-Fi scan: fewer than
+     * {@link #MIN_WIFI_ONLY_APS} usable APs are present, no fresh scan result is already cached,
+     * and the scan-attempt cooldown has elapsed (preventing 15 s scan loops when 0-1 APs are in
+     * range).
+     */
+    public static boolean shouldTriggerBlockingWifiScan(
+            List<WifiObservation> rawWifi,
+            long nowElapsedMs,
+            long lastAttemptElapsedMs,
+            long freshScanAgeMs) {
+        return needsBlockingWifiScan(rawWifi)
+                && !hasFreshWifiScan(rawWifi, freshScanAgeMs)
+                && isScanCooldownElapsed(nowElapsedMs, lastAttemptElapsedMs, freshScanAgeMs);
+    }
+
     /** Filters, deduplicates, sorts, and caps Wi-Fi and cell observations. */
     public static FilteredQuery filter(
             List<WifiObservation> rawWifi, List<CellObservation> rawCells) {

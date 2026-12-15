@@ -32,6 +32,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Reads nearby Wi-Fi scan results and cell tower info from Android platform services.
@@ -40,6 +41,7 @@ import java.util.concurrent.TimeUnit;
 final class RadioCollector {
     private static final long FRESH_SCAN_AGE_MS = 30 * 1000L;
     private static final long WIFI_SCAN_WAIT_MS = 4 * 1000L;
+    private static final AtomicLong sLastScanAttemptElapsedMs = new AtomicLong(Long.MIN_VALUE);
 
     static final class Snapshot {
         final List<WifiObservation> wifi;
@@ -69,19 +71,28 @@ final class RadioCollector {
             return out;
         }
 
-        // If fewer than MIN_WIFI_ONLY_APS usable APs are within MAX_WIFI_AGE_MS, initiate a
-        // fresh scan and wait briefly on the lookup worker thread so stationary devices do not
-        // get stuck in a stale-scan loop or degrade prematurely to cell-only fixes.
-        if (BeaconDbRequestBuilder.needsBlockingWifiScan(out)
-                && Looper.myLooper() != Looper.getMainLooper()) {
+        // If fewer than MIN_WIFI_ONLY_APS usable APs are within MAX_WIFI_AGE_MS, no fresh scan
+        // result is already cached, and the scan cooldown has elapsed, initiate a fresh scan and
+        // wait briefly on the lookup worker thread so stationary devices break stale-scan loops
+        // without hammering WifiManager in 0-1 AP environments.
+        long nowElapsedMs = SystemClock.elapsedRealtime();
+        long lastAttemptMs = sLastScanAttemptElapsedMs.get();
+        if (Looper.myLooper() != Looper.getMainLooper()
+                && BeaconDbRequestBuilder.shouldTriggerBlockingWifiScan(
+                        out, nowElapsedMs, lastAttemptMs, FRESH_SCAN_AGE_MS)) {
+            sLastScanAttemptElapsedMs.set(nowElapsedMs);
             List<WifiObservation> refreshed = triggerAndAwaitScan(context, wm);
+            sLastScanAttemptElapsedMs.set(SystemClock.elapsedRealtime());
             if (!refreshed.isEmpty()) {
                 return refreshed;
             }
             return out;
         }
 
-        if (!hasFreshScan(out)) {
+        if (!BeaconDbRequestBuilder.hasFreshWifiScan(out, FRESH_SCAN_AGE_MS)
+                && BeaconDbRequestBuilder.isScanCooldownElapsed(
+                        nowElapsedMs, lastAttemptMs, FRESH_SCAN_AGE_MS)) {
+            sLastScanAttemptElapsedMs.set(nowElapsedMs);
             try {
                 wm.startScan();
             } catch (SecurityException ignored) {
@@ -153,15 +164,6 @@ final class RadioCollector {
             }
         }
         return out;
-    }
-
-    private static boolean hasFreshScan(List<WifiObservation> obs) {
-        for (WifiObservation ap : obs) {
-            if (ap.ageMs <= FRESH_SCAN_AGE_MS) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private static String extractSsid(ScanResult sr) {

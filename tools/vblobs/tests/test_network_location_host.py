@@ -26,7 +26,8 @@ class NetworkLocationJavaTests(unittest.TestCase):
             radio = f.read()
         self.assertIn("SCAN_RESULTS_AVAILABLE_ACTION", radio)
         self.assertIn("CountDownLatch", radio)
-        self.assertIn("needsBlockingWifiScan", radio)
+        self.assertIn("shouldTriggerBlockingWifiScan", radio)
+        self.assertIn("sLastScanAttemptElapsedMs", radio)
 
         with open(os.path.join(src_dir, "BeaconDbLocationProvider.java")) as f:
             prov = f.read()

@@ -175,4 +175,41 @@ public final class BeaconDbRequestBuilderTest {
                 new WifiObservation("AA:BB:CC:DD:EE:02", "Cafe", -65, 119_000));
         assertFalse(BeaconDbRequestBuilder.needsBlockingWifiScan(usable));
     }
+
+    @Test
+    public void blockingWifiScanRespectsFreshnessAndCooldownInZeroOrOneApEnvironments() {
+        long cooldownMs = 30_000L;
+
+        // Outdoors (0 APs): first lookup triggers a blocking scan; 15 s later is throttled;
+        // at 30 s cooldown elapses and allows the next scan.
+        assertTrue(BeaconDbRequestBuilder.shouldTriggerBlockingWifiScan(
+                Collections.emptyList(), 100_000L, Long.MIN_VALUE, cooldownMs));
+        assertFalse(BeaconDbRequestBuilder.shouldTriggerBlockingWifiScan(
+                Collections.emptyList(), 115_000L, 100_000L, cooldownMs));
+        assertFalse(BeaconDbRequestBuilder.shouldTriggerBlockingWifiScan(
+                Collections.emptyList(), 129_999L, 100_000L, cooldownMs));
+        assertTrue(BeaconDbRequestBuilder.shouldTriggerBlockingWifiScan(
+                Collections.emptyList(), 130_000L, 100_000L, cooldownMs));
+
+        // Single-router home (1 fresh AP, age <= 30 s): must NOT re-scan even if cooldown elapsed.
+        List<WifiObservation> singleFresh = Collections.singletonList(
+                new WifiObservation("AA:BB:CC:DD:EE:01", "Home", -55, 15_000));
+        assertFalse(BeaconDbRequestBuilder.shouldTriggerBlockingWifiScan(
+                singleFresh, 200_000L, Long.MIN_VALUE, cooldownMs));
+
+        // Single-router home once scan ages past 30 s and cooldown elapsed: allowed to re-scan.
+        List<WifiObservation> singleAged = Collections.singletonList(
+                new WifiObservation("AA:BB:CC:DD:EE:01", "Home", -55, 35_000));
+        assertTrue(BeaconDbRequestBuilder.shouldTriggerBlockingWifiScan(
+                singleAged, 200_000L, 160_000L, cooldownMs));
+        assertFalse(BeaconDbRequestBuilder.shouldTriggerBlockingWifiScan(
+                singleAged, 180_000L, 160_000L, cooldownMs));
+
+        // Stationary stale-scan loop (> 2 min): breaks immediately once cooldown has elapsed.
+        List<WifiObservation> stale = Arrays.asList(
+                new WifiObservation("AA:BB:CC:DD:EE:01", "Office", -60, 125_000),
+                new WifiObservation("AA:BB:CC:DD:EE:02", "Cafe", -65, 130_000));
+        assertTrue(BeaconDbRequestBuilder.shouldTriggerBlockingWifiScan(
+                stale, 300_000L, 160_000L, cooldownMs));
+    }
 }
