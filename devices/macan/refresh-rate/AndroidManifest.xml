@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- System UID (system_app) so the Settings UI writes stock Settings.Secure/Settings.System
+     refresh-rate keys and reads /my_product/etc/refresh_rate_config.xml. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="org.vibeos.macan.refreshrate"
+    android:sharedUserId="android.uid.system">
+
+    <uses-permission android:name="android.permission.WRITE_SETTINGS" />
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+
+    <application
+        android:label="@string/screen_refresh_rate"
+        android:icon="@drawable/ic_refresh_rate"
+        android:theme="@style/Theme.VibeOSRefreshRate"
+        android:allowBackup="false"
+        android:supportsRtl="true">
+
+        <!-- Settings > Display > "Screen refresh rate" -->
+        <activity
+            android:name=".RefreshRateSettingsActivity"
+            android:label="@string/screen_refresh_rate"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:taskAffinity="org.vibeos.macan.refreshrate.settings">
+            <intent-filter>
+                <action android:name="com.android.settings.action.IA_SETTINGS" />
+            </intent-filter>
+            <meta-data
+                android:name="com.android.settings.category"
+                android:value="com.android.settings.category.ia.display" />
+            <meta-data
+                android:name="com.android.settings.title"
+                android:resource="@string/screen_refresh_rate" />
+            <meta-data
+                android:name="com.android.settings.summary"
+                android:resource="@string/screen_refresh_rate_auto_switch" />
+            <meta-data
+                android:name="com.android.settings.summary_uri"
+                android:value="content://org.vibeos.macan.refreshrate.summary/getDynamicSummary/refresh_rate" />
+            <meta-data
+                android:name="com.android.settings.order"
+                android:value="100" />
+        </activity>
+
+        <!-- Sub-page opened from "Screen refresh rate" when High mode is active. -->
+        <activity
+            android:name=".AppRefreshRateActivity"
+            android:label="@string/app_refresh_rate_title"
+            android:exported="false"
+            android:parentActivityName=".RefreshRateSettingsActivity" />
+
+        <provider
+            android:name=".RefreshRateSummaryProvider"
+            android:authorities="org.vibeos.macan.refreshrate.summary"
+            android:exported="true"
+            android:singleUser="true" />
+    </application>
+</manifest>

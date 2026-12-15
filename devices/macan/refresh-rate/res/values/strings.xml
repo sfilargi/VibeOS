@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<resources>
+    <!-- Exact stock English strings from CPH2771_17.0.1.200EX01 Settings.apk -->
+    <string name="screen_refresh_rate">Screen refresh rate</string>
+    <string name="screen_refresh_rate_auto_switch">Auto select</string>
+    <string name="screen_refresh_rate_auto_summary">Automatically select the best screen refresh rate to achieve a balance between battery usage and smoothness.</string>
+    <string name="standard_refresh_rate_title">Standard</string>
+    <string name="standard_refresh_rate_summary">A maximum refresh rate of 60 Hz to conserve battery life</string>
+    <string name="high_refresh_rate_title">High</string>
+    <string name="high_refresh_rate_summary">Uses a refresh rate up to 120 Hz for an optimal visual effect and a smooth experience. This may increase battery usage and cause the device to heat up. You can further specify the refresh rate for individual apps.</string>
+    <string name="refresh_rate_adfr_detail">Dynamic refresh rate switching technology enables the display refresh rate to dynamically switch to lower refresh rates to save power and keep your system running smoothly.</string>
+    <string name="refresh_rate_forced_60_notice">Locked at 60 Hz while Battery Saver or 60 Hz limit is active.</string>
+
+    <!-- App-specific refresh rate sub-page (shown when High mode is selected) -->
+    <string name="app_refresh_rate_title">App-specific refresh rate</string>
+    <string name="app_refresh_rate_summary">Customize refresh rate for individual apps</string>
+    <string name="high_refresh_rate_page_tip">Apps can run at up to 120 Hz. You can customize the refresh rate for each app.</string>
+    <string name="high_refresh_rate_supported_apps_title">Supported apps</string>
+    <string name="refresh_rate_unsupported_category">Apps that don\'t support system settings</string>
+    <string name="refresh_rate_follow_app_setting_hint">Follow in-app settings</string>
+    <string name="refresh_rate_reset_default">Reset to default</string>
+    <string name="refresh_rate_default_hz">Default (%1$d Hz)</string>
+    <string name="refresh_rate_hz_format">%1$d Hz</string>
+</resources>
