@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<resources>
+    <string name="app_name">Screenshot &amp; power-off alarm</string>
+
+    <!-- Settings > System > Gestures entry -->
+    <string name="screenshot_settings_title">Screenshot &amp; screen recording</string>
+    <string name="screenshot_settings_summary">3-finger gesture, screenshot options, and recording privacy</string>
+
+    <!-- Stock Screenshot.apk strings (CPH2771 17.0.1.200EX01) -->
+    <string name="setting_category_gestures">Screenshot gestures</string>
+    <string name="setting_three_fingers_title_capture">3-finger swipe down</string>
+    <string name="setting_three_fingers_summary">Screenshot</string>
+    <string name="setting_physical_keys_title">Power + Volume Down buttons</string>
+    <string name="setting_physical_keys_summary">Screenshot</string>
+
+    <string name="setting_category_privacy_and_notify">Screenshot privacy and reminder</string>
+    <string name="setting_title_hide_system_bar">Hide status bar &amp; navigation bar</string>
+    <string name="setting_screenshot_prompt_sound">Screenshot sound</string>
+    <string name="settings_screenshot_detect_notify_title">Screenshot notifications</string>
+    <string name="settings_screenshot_detect_notify_summary">Notify me when apps detect screenshots.</string>
+
+    <string name="setting_category_preview">Screenshot preview</string>
+    <string name="setting_title_screenshot_preview">Screenshot preview floating window</string>
+    <string name="setting_sub_title_screenshot_preview">After a screenshot is taken, show a preview with options such as scrolling screenshot. You can tap the preview to edit the screenshot.</string>
+
+    <!-- Stock OplusScreenRecorder.apk strings (CPH2771 17.0.1.200EX01) -->
+    <string name="setting_category_screen_recording">Screen recording</string>
+    <string name="record_privacy_protection_title">Privacy protection</string>
+    <string name="record_privacy_protection_summary">Stop notifications, status bar updates, and Quick Settings from appearing in your screen recordings even though they still show up while you record your screen.</string>
+
+    <!-- Power-off alarm (W7.13) -->
+    <string name="power_off_alarm_title">Power-off alarm</string>
+    <string name="power_off_alarm_summary">Automatically power on before scheduled alarms</string>
+    <string name="power_off_alarm_toggle_title">Wake device for alarms</string>
+    <string name="power_off_alarm_toggle_summary">Power on automatically 2 minutes before your next alarm rings so the alarm can sound even when the phone is powered off.</string>
+    <string name="power_off_alarm_status_title">Next scheduled wake</string>
+    <string name="power_off_alarm_status_disabled">Off</string>
+    <string name="power_off_alarm_status_none">No upcoming alarm set</string>
+    <string name="power_off_alarm_status_armed">Scheduled to power on at %1$s</string>
+    <string name="power_off_alarm_footer">Uses the hardware RTC wake alarm. Works both when powered off and while off-mode charging. The phone boots to the lock screen so your Clock alarm rings on time.</string>
+
+    <!-- Alarm-boot notification & confirmation dialog -->
+    <string name="alarm_boot_notif_title">Powered on for alarm</string>
+    <string name="alarm_boot_notif_text">Tap to power off once your alarm is finished, or unlock to keep using your phone.</string>
+    <string name="alarm_boot_action_power_off">Power off</string>
+    <string name="alarm_boot_action_keep_on">Keep on</string>
+    <string name="alarm_boot_power_off_dialog_title">Power off device?</string>
+    <string name="alarm_boot_power_off_dialog_message">Your phone powered on automatically for a scheduled alarm. Power off now or keep the device on?</string>
+</resources>

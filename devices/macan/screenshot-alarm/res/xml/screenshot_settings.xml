@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <PreferenceCategory android:title="@string/setting_category_gestures">
+        <SwitchPreferenceCompat
+            android:key="pref_three_finger_swipe_down"
+            android:title="@string/setting_three_fingers_title_capture"
+            android:summary="@string/setting_three_fingers_summary"
+            android:defaultValue="true" />
+        <SwitchPreferenceCompat
+            android:key="pref_physical_keys_screenshot"
+            android:title="@string/setting_physical_keys_title"
+            android:summary="@string/setting_physical_keys_summary"
+            android:defaultValue="true" />
+    </PreferenceCategory>
+
+    <PreferenceCategory android:title="@string/setting_category_privacy_and_notify">
+        <SwitchPreferenceCompat
+            android:key="pref_hide_system_bar"
+            android:title="@string/setting_title_hide_system_bar"
+            android:defaultValue="false" />
+        <SwitchPreferenceCompat
+            android:key="pref_screenshot_sound"
+            android:title="@string/setting_screenshot_prompt_sound"
+            android:defaultValue="true" />
+        <SwitchPreferenceCompat
+            android:key="pref_screenshot_notify_apps"
+            android:title="@string/settings_screenshot_detect_notify_title"
+            android:summary="@string/settings_screenshot_detect_notify_summary"
+            android:defaultValue="true" />
+    </PreferenceCategory>
+
+    <PreferenceCategory android:title="@string/setting_category_preview">
+        <SwitchPreferenceCompat
+            android:key="pref_screenshot_preview_window"
+            android:title="@string/setting_title_screenshot_preview"
+            android:summary="@string/setting_sub_title_screenshot_preview"
+            android:defaultValue="true" />
+    </PreferenceCategory>
+
+    <PreferenceCategory android:title="@string/setting_category_screen_recording">
+        <SwitchPreferenceCompat
+            android:key="pref_screen_record_privacy"
+            android:title="@string/record_privacy_protection_title"
+            android:summary="@string/record_privacy_protection_summary"
+            android:defaultValue="false" />
+    </PreferenceCategory>
+</PreferenceScreen>

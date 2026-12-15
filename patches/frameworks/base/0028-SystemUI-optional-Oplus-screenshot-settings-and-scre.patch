@@ -1,0 +1,367 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 00:00:00 +0000
+Subject: [PATCH] SystemUI: optional Oplus screenshot settings and screen
+ recorder privacy switch
+
+Gated behind ro.vibeos.screenshot_alarm.enabled (false by default; inert on all other devices), wire stock OnePlus 15R (CPH2771) screenshot and screen recorder privacy controls into AOSP 17 SystemUI:
+
+1. Screenshot preview timeout of 4500 ms (stock CAPTURE_FLOAT_TIMEOUT) and optional floating preview skip via Settings.System.vibeos_screenshot_show_preview_window.
+2. Non-forced screenshot shutter sound toggle honoring stock inverted Settings.Secure.disable_screen_capture_sound (0=ON, 1=OFF; legally forced shutter sound unaffected).
+3. Screenshot detection banner toggle honoring stock Settings.Secure.oplus_screenshot_capture_notify_app_listeners (default 1) while preserving app listener notifications.
+4. Screen recorder Privacy Protection toggle in the Android 17 Compose pre-capture toolbar synced with Settings.System.recording_settings_enable_block_notify (default 0), updating Settings.System.record_notify_touches_state across ScreenRecordingService and legacy RecordingService with automatic reset on stop/error/unbind.
+
+Change-Id: Ie13110fc958da3773b97551c1468dd21b82af8af
+---
+ packages/SystemUI/res/values/strings.xml      |  2 +
+ .../ui/compose/RecordDetailsSettings.kt       | 59 +++++++++++++++++++
+ .../screenrecord/RecordingService.java        |  7 ++-
+ .../ScreenRecordingPreferenceRepository.kt    | 22 +++++++
+ .../service/ScreenRecordingService.kt         | 13 ++++
+ .../screenshot/MessageContainerController.kt  | 15 +++++
+ .../screenshot/ScreenshotController.kt        | 25 +++++++-
+ .../screenshot/ScreenshotSoundController.kt   |  2 +-
+ .../screenshot/ScreenshotSoundProvider.kt     | 18 ++++++
+ 9 files changed, 159 insertions(+), 4 deletions(-)
+
+diff --git a/packages/SystemUI/res/values/strings.xml b/packages/SystemUI/res/values/strings.xml
+index 73539b2f1e0d..96b50d8df8d0 100644
+--- a/packages/SystemUI/res/values/strings.xml
++++ b/packages/SystemUI/res/values/strings.xml
+@@ -507,6 +507,8 @@
+     <string name="screen_record_camera_background_color_enabled">Show camera background</string>
+     <!-- Screen recording should show touches setting [CHAR LIMIT=35] -->
+     <string name="screen_record_should_show_touches_label">Show touches</string>
++    <!-- Screen recording privacy protection switch (hide notifications, status bar & QS from recording) [CHAR LIMIT=35] -->
++    <string name="screen_record_privacy_protection_label">Privacy protection</string>
+     <!-- Header for the carousel to choose an app for screen recording. [CHAR LIMIT=50] -->
+     <string name="screen_record_capture_target_choose_app">Choose an app to record</string>
+     <!-- Label for accessibility action to show the next app to choose. [CHAR LIMIT=NONE] -->
+diff --git a/packages/SystemUI/src/com/android/systemui/screencapture/record/smallscreen/ui/compose/RecordDetailsSettings.kt b/packages/SystemUI/src/com/android/systemui/screencapture/record/smallscreen/ui/compose/RecordDetailsSettings.kt
+index 8a41a2b4efda..a7655fab3dd0 100644
+--- a/packages/SystemUI/src/com/android/systemui/screencapture/record/smallscreen/ui/compose/RecordDetailsSettings.kt
++++ b/packages/SystemUI/src/com/android/systemui/screencapture/record/smallscreen/ui/compose/RecordDetailsSettings.kt
+@@ -17,6 +17,9 @@
+ package com.android.systemui.screencapture.record.smallscreen.ui.compose
+ 
+ import android.content.res.Resources
++import android.os.SystemProperties
++import android.os.UserHandle
++import android.provider.Settings
+ import android.widget.Toast
+ import androidx.compose.animation.AnimatedVisibility
+ import androidx.compose.animation.Crossfade
+@@ -183,6 +186,62 @@ fun RecordDetailsSettings(
+                     onCheckedChange = { parametersViewModel.shouldShowTaps = it },
+                     modifier = Modifier,
+                 )
++                val showPrivacySwitch =
++                    SystemProperties.getBoolean("ro.vibeos.screenshot_alarm.enabled", false) &&
++                        targetViewModel.canShowTouches
++                if (showPrivacySwitch) {
++                    val privacyContext = LocalContext.current
++                    var privacyChecked by
++                        remember(privacyContext) {
++                            mutableStateOf(
++                                Settings.System.getIntForUser(
++                                    privacyContext.contentResolver,
++                                    "recording_settings_enable_block_notify",
++                                    0,
++                                    UserHandle.USER_CURRENT,
++                                ) != 0
++                            )
++                        }
++                    RichSwitch(
++                        visible = true,
++                        icon =
++                            loadIcon(
++                                viewModel = drawableLoaderViewModel,
++                                resId = R.drawable.ic_notifications_off,
++                                contentDescription = null,
++                            ),
++                        label = stringResource(R.string.screen_record_privacy_protection_label),
++                        checked = privacyChecked,
++                        onCheckedChange = { enabled ->
++                            privacyChecked = enabled
++                            Settings.System.putIntForUser(
++                                privacyContext.contentResolver,
++                                "recording_settings_enable_block_notify",
++                                if (enabled) 1 else 0,
++                                UserHandle.USER_CURRENT,
++                            )
++                            val activeState =
++                                Settings.System.getIntForUser(
++                                    privacyContext.contentResolver,
++                                    "record_notify_touches_state",
++                                    0,
++                                    UserHandle.USER_CURRENT,
++                                )
++                            if (activeState != 0 || !parametersViewModel.canChangeAudioSource) {
++                                val nextState =
++                                    (if (parametersViewModel.shouldShowTaps) 1 else 0) or
++                                        (if (enabled) 2 else 0)
++                                Settings.System.putIntForUser(
++                                    privacyContext.contentResolver,
++                                    "record_notify_touches_state",
++                                    nextState,
++                                    UserHandle.USER_CURRENT,
++                                )
++                            }
++                        },
++                        modifier = Modifier,
++                    )
++                }
+             }
+             SettingsRow(visible = true, modifier = Modifier.padding(top = 4.dp)) {
+                 Crossfade(
+diff --git a/packages/SystemUI/src/com/android/systemui/screenrecord/RecordingService.java b/packages/SystemUI/src/com/android/systemui/screenrecord/RecordingService.java
+index 6961280247dd..edd3b0de2dda 100644
+--- a/packages/SystemUI/src/com/android/systemui/screenrecord/RecordingService.java
++++ b/packages/SystemUI/src/com/android/systemui/screenrecord/RecordingService.java
+@@ -205,10 +205,13 @@ public class RecordingService extends Service implements ScreenMediaRecorderList
+ 
+                 int displayId = intent.getIntExtra(EXTRA_DISPLAY_ID, Display.DEFAULT_DISPLAY);
+ 
+-                mRecordingPreferenceRepository.setShouldShowTaps(
+-                        intent.getBooleanExtra(EXTRA_SHOW_TAPS, false));
++                boolean showTaps = intent.getBooleanExtra(EXTRA_SHOW_TAPS, false);
++                mRecordingPreferenceRepository.setShouldShowTaps(showTaps);
+                 mRecordingPreferenceRepository.setShouldShowSeconds(
+                         intent.getBooleanExtra(EXTRA_SHOW_SECONDS, false));
++                boolean privacyActive = captureTarget == null
++                        && mRecordingPreferenceRepository.isPrivacyProtectionEnabled();
++                mRecordingPreferenceRepository.setActiveRecordingState(showTaps, privacyActive);
+ 
+                 mRecorder = new ScreenMediaRecorder(
+                         mUserContextTracker.getUserContext(),
+diff --git a/packages/SystemUI/src/com/android/systemui/screenrecord/data/repository/ScreenRecordingPreferenceRepository.kt b/packages/SystemUI/src/com/android/systemui/screenrecord/data/repository/ScreenRecordingPreferenceRepository.kt
+index c16e76ac38d1..05e357a3275e 100644
+--- a/packages/SystemUI/src/com/android/systemui/screenrecord/data/repository/ScreenRecordingPreferenceRepository.kt
++++ b/packages/SystemUI/src/com/android/systemui/screenrecord/data/repository/ScreenRecordingPreferenceRepository.kt
+@@ -20,6 +20,7 @@ import android.annotation.SuppressLint
+ import android.app.Service.MODE_PRIVATE
+ import android.content.Context
+ import android.content.SharedPreferences
++import android.os.SystemProperties
+ import android.provider.Settings
+ import androidx.core.content.edit
+ import com.android.systemui.statusbar.policy.Clock
+@@ -77,6 +78,21 @@ class ScreenRecordingPreferenceRepository(
+         }
+     }
+ 
++    fun isPrivacyProtectionEnabled(): Boolean {
++        if (!SystemProperties.getBoolean(PROP_SCREENSHOT_ALARM_ENABLED, false)) {
++            return false
++        }
++        return systemSettingsGetInt(SYS_RECORD_PRIVACY_PROTECTION) != 0
++    }
++
++    fun setActiveRecordingState(showTaps: Boolean, privacyActive: Boolean) {
++        if (!SystemProperties.getBoolean(PROP_SCREENSHOT_ALARM_ENABLED, false)) {
++            return
++        }
++        val state = (if (showTaps) 1 else 0) or (if (privacyActive) 2 else 0)
++        systemSettingsPutInt(SYS_RECORD_RUNTIME_STATE, state)
++    }
++
+     fun maybeRestoreSetting(): ScreenRecordingPreferenceRepository = apply {
+         if (sharedPreferences.getBoolean(UPDATE_SHOW_TAPS, false)) {
+             restoreShowTapsSetting()
+@@ -84,6 +100,9 @@ class ScreenRecordingPreferenceRepository(
+         if (sharedPreferences.getBoolean(UPDATE_SHOW_SECONDS, false)) {
+             restoreShowSecondsSetting()
+         }
++        if (SystemProperties.getBoolean(PROP_SCREENSHOT_ALARM_ENABLED, false)) {
++            systemSettingsPutInt(SYS_RECORD_RUNTIME_STATE, 0)
++        }
+     }
+ 
+     private fun restoreShowTapsSetting() {
+@@ -118,5 +137,8 @@ class ScreenRecordingPreferenceRepository(
+         const val UPDATE_SHOW_TAPS = "update_show_taps"
+         const val STORED_SHOW_SECONDS_VALUE = "stored_show_seconds_value"
+         const val UPDATE_SHOW_SECONDS = "update_show_seconds"
++        const val PROP_SCREENSHOT_ALARM_ENABLED = "ro.vibeos.screenshot_alarm.enabled"
++        const val SYS_RECORD_PRIVACY_PROTECTION = "recording_settings_enable_block_notify"
++        const val SYS_RECORD_RUNTIME_STATE = "record_notify_touches_state"
+     }
+ }
+diff --git a/packages/SystemUI/src/com/android/systemui/screenrecord/service/ScreenRecordingService.kt b/packages/SystemUI/src/com/android/systemui/screenrecord/service/ScreenRecordingService.kt
+index 5aa63181e0a3..aa55eb3e05de 100644
+--- a/packages/SystemUI/src/com/android/systemui/screenrecord/service/ScreenRecordingService.kt
++++ b/packages/SystemUI/src/com/android/systemui/screenrecord/service/ScreenRecordingService.kt
+@@ -127,6 +127,9 @@ open class ScreenRecordingService : ComponentService() {
+         if (shouldShowSeconds) {
+             screenRecordingPreferenceRepository.setShouldShowSeconds(shouldShowSeconds)
+         }
++        val privacyActive =
++            captureTarget == null && screenRecordingPreferenceRepository.isPrivacyProtectionEnabled()
++        screenRecordingPreferenceRepository.setActiveRecordingState(shouldShowTaps, privacyActive)
+         try {
+             Slog.d(tag, "Starting screen recording user=$userId $this")
+             val notification = notificationInteractor.createRecordingNotification(audioSource)
+@@ -211,6 +214,16 @@ open class ScreenRecordingService : ComponentService() {
+                     parameters.shouldShowSeconds
+                 )
+             }
++            val current = recordingContext
++            if (current != null) {
++                val privacyActive =
++                    current.captureTarget == null &&
++                        screenRecordingPreferenceRepository.isPrivacyProtectionEnabled()
++                screenRecordingPreferenceRepository.setActiveRecordingState(
++                    parameters.shouldShowTaps,
++                    privacyActive,
++                )
++            }
+         }
+ 
+         override fun startRecording(parameters: ScreenRecordingParameters) {
+diff --git a/packages/SystemUI/src/com/android/systemui/screenshot/MessageContainerController.kt b/packages/SystemUI/src/com/android/systemui/screenshot/MessageContainerController.kt
+index 28bff51dc041..e40e1b63db19 100644
+--- a/packages/SystemUI/src/com/android/systemui/screenshot/MessageContainerController.kt
++++ b/packages/SystemUI/src/com/android/systemui/screenshot/MessageContainerController.kt
+@@ -3,6 +3,9 @@ package com.android.systemui.screenshot
+ import android.animation.Animator
+ import android.animation.AnimatorListenerAdapter
+ import android.animation.ValueAnimator
++import android.os.SystemProperties
++import android.os.UserHandle
++import android.provider.Settings
+ import android.view.View
+ import android.view.ViewGroup
+ import android.view.ViewGroup.MarginLayoutParams
+@@ -52,6 +55,18 @@ constructor(
+             val profileData = profileMessageController.onScreenshotTaken(screenshot.userHandle)
+             var notifiedApps: List<CharSequence> =
+                 screenshotDetectionController.maybeNotifyOfScreenshot(screenshot)
++            if (
++                notifiedApps.isNotEmpty() &&
++                    SystemProperties.getBoolean("ro.vibeos.screenshot_alarm.enabled", false) &&
++                    Settings.Secure.getIntForUser(
++                        detectionNoticeView.context.contentResolver,
++                        "oplus_screenshot_capture_notify_app_listeners",
++                        1,
++                        UserHandle.USER_CURRENT,
++                    ) == 0
++            ) {
++                notifiedApps = emptyList()
++            }
+ 
+             // If profile first run needs to show, bias towards that, otherwise show screenshot
+             // detection notification if needed.
+diff --git a/packages/SystemUI/src/com/android/systemui/screenshot/ScreenshotController.kt b/packages/SystemUI/src/com/android/systemui/screenshot/ScreenshotController.kt
+index db8ec39d9296..48cf368929b1 100644
+--- a/packages/SystemUI/src/com/android/systemui/screenshot/ScreenshotController.kt
++++ b/packages/SystemUI/src/com/android/systemui/screenshot/ScreenshotController.kt
+@@ -28,6 +28,7 @@ import android.graphics.Insets
+ import android.graphics.Rect
+ import android.net.Uri
+ import android.os.Process
++import android.os.SystemProperties
+ import android.os.UserHandle
+ import android.os.UserManager
+ import android.provider.Settings
+@@ -119,7 +120,12 @@ internal constructor(
+         )
+ 
+     init {
+-        screenshotHandler.defaultTimeoutMillis = SCREENSHOT_CORNER_DEFAULT_TIMEOUT_MILLIS
++        screenshotHandler.defaultTimeoutMillis =
++            if (SystemProperties.getBoolean(PROP_SCREENSHOT_ALARM_ENABLED, false)) {
++                SCREENSHOT_CORNER_STOCK_TIMEOUT_MILLIS
++            } else {
++                SCREENSHOT_CORNER_DEFAULT_TIMEOUT_MILLIS
++            }
+ 
+         window = screenshotWindowFactory.create(display)
+         context = window.getContext()
+@@ -185,6 +191,19 @@ internal constructor(
+             requestCallback.onFinish()
+             return
+         }
++        if (
++            SystemProperties.getBoolean(PROP_SCREENSHOT_ALARM_ENABLED, false) &&
++                Settings.System.getIntForUser(
++                    context.contentResolver,
++                    SYS_SHOW_PREVIEW_WINDOW,
++                    1,
++                    UserHandle.USER_CURRENT,
++                ) == 0
++        ) {
++            saveScreenshotAndToast(screenshot, finisher)
++            requestCallback.onFinish()
++            return
++        }
+         currentRequestCallbacks.add(requestCallback)
+ 
+         broadcastSender.sendBroadcast(
+@@ -642,6 +661,10 @@ internal constructor(
+         private const val SETTINGS_SECURE_USER_SETUP_COMPLETE = "user_setup_complete"
+ 
+         const val SCREENSHOT_CORNER_DEFAULT_TIMEOUT_MILLIS: Int = 6000
++        private const val SCREENSHOT_CORNER_STOCK_TIMEOUT_MILLIS: Int = 4500
++        private const val PROP_SCREENSHOT_ALARM_ENABLED: String =
++            "ro.vibeos.screenshot_alarm.enabled"
++        private const val SYS_SHOW_PREVIEW_WINDOW: String = "vibeos_screenshot_show_preview_window"
+ 
+         /** Does the aspect ratio of the bitmap with insets removed match the bounds. */
+         private fun aspectRatiosMatch(
+diff --git a/packages/SystemUI/src/com/android/systemui/screenshot/ScreenshotSoundController.kt b/packages/SystemUI/src/com/android/systemui/screenshot/ScreenshotSoundController.kt
+index d39425006979..978710668052 100644
+--- a/packages/SystemUI/src/com/android/systemui/screenshot/ScreenshotSoundController.kt
++++ b/packages/SystemUI/src/com/android/systemui/screenshot/ScreenshotSoundController.kt
+@@ -86,7 +86,7 @@ constructor(
+             try {
+                 if (soundPolicy.shouldForceShutterSound()) {
+                     forcedShutterSound.await()?.play(MediaActionSound.SHUTTER_CLICK)
+-                } else {
++                } else if (!soundProvider.isSoundDisabledByUser()) {
+                     player.await()?.start()
+                 }
+             } catch (e: IllegalStateException) {
+diff --git a/packages/SystemUI/src/com/android/systemui/screenshot/ScreenshotSoundProvider.kt b/packages/SystemUI/src/com/android/systemui/screenshot/ScreenshotSoundProvider.kt
+index 6955d43eeadc..c5740922c52c 100644
+--- a/packages/SystemUI/src/com/android/systemui/screenshot/ScreenshotSoundProvider.kt
++++ b/packages/SystemUI/src/com/android/systemui/screenshot/ScreenshotSoundProvider.kt
+@@ -22,6 +22,9 @@ import android.media.AudioSystem
+ import android.media.MediaActionSound
+ import android.media.MediaPlayer
+ import android.net.Uri
++import android.os.SystemProperties
++import android.os.UserHandle
++import android.provider.Settings
+ import com.android.internal.R
+ import com.android.systemui.dagger.SysUISingleton
+ import java.io.File
+@@ -37,6 +40,9 @@ interface ScreenshotSoundProvider {
+     fun getScreenshotSound(): MediaPlayer
+ 
+     fun getForcedShutterSound(): MediaActionSound
++
++    /** Returns true when user disabled non-forced screenshot sound (stock macan setting). */
++    fun isSoundDisabledByUser(): Boolean = false
+ }
+ 
+ @SysUISingleton
+@@ -59,4 +65,16 @@ class ScreenshotSoundProviderImpl @Inject constructor(private val context: Conte
+     override fun getForcedShutterSound(): MediaActionSound {
+         return MediaActionSound().apply { load(MediaActionSound.SHUTTER_CLICK) }
+     }
++
++    override fun isSoundDisabledByUser(): Boolean {
++        if (!SystemProperties.getBoolean("ro.vibeos.screenshot_alarm.enabled", false)) {
++            return false
++        }
++        return Settings.Secure.getIntForUser(
++            context.contentResolver,
++            "disable_screen_capture_sound",
++            0,
++            UserHandle.USER_CURRENT,
++        ) != 0
++    }
+ }
+-- 
+2.47.3
+

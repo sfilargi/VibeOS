@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- Runs in isolated SELinux domain vibeos_screenshot_alarm_app (system UID) so
+     only this app gets vendor_hal_alarm_qti_client access to
+     vendor.qti.hardware.alarm.IAlarm/default. Persistent and directBootAware so
+     it tracks AlarmManager changes, programs /dev/rtc0 before shutdown, and
+     handles Direct Boot RTC wakeups before first unlock. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="org.vibeos.macan.screenshotalarm"
+    android:sharedUserId="android.uid.system">
+
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.WRITE_SETTINGS" />
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.REBOOT" />
+    <uses-permission android:name="android.permission.INTERACT_ACROSS_USERS" />
+
+    <application
+        android:name=".ScreenshotAlarmApp"
+        android:label="@string/app_name"
+        android:icon="@drawable/ic_screenshot_alarm"
+        android:theme="@style/Theme.VibeOSScreenshotAlarm"
+        android:persistent="true"
+        android:directBootAware="true"
+        android:allowBackup="false"
+        android:supportsRtl="true">
+
+        <!-- Settings > System > Gestures > "Screenshot & screen recording"
+             + stock oplus.intent.action.SCREENSHOT_SETTINGS action. -->
+        <activity
+            android:name=".ScreenshotSettingsActivity"
+            android:label="@string/screenshot_settings_title"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:taskAffinity="org.vibeos.macan.screenshotalarm.screenshot">
+            <intent-filter>
+                <action android:name="com.android.settings.action.IA_SETTINGS" />
+                <action android:name="oplus.intent.action.SCREENSHOT_SETTINGS" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <meta-data
+                android:name="com.android.settings.category"
+                android:value="com.android.settings.category.ia.gestures" />
+            <meta-data
+                android:name="com.android.settings.title"
+                android:resource="@string/screenshot_settings_title" />
+            <meta-data
+                android:name="com.android.settings.summary"
+                android:resource="@string/screenshot_settings_summary" />
+            <meta-data
+                android:name="com.android.settings.order"
+                android:value="112" />
+        </activity>
+
+        <!-- Settings > System > "Power-off alarm" -->
+        <activity
+            android:name=".PowerOffAlarmSettingsActivity"
+            android:label="@string/power_off_alarm_title"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:taskAffinity="org.vibeos.macan.screenshotalarm.alarm">
+            <intent-filter>
+                <action android:name="com.android.settings.action.IA_SETTINGS" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <meta-data
+                android:name="com.android.settings.category"
+                android:value="com.android.settings.category.ia.system" />
+            <meta-data
+                android:name="com.android.settings.title"
+                android:resource="@string/power_off_alarm_title" />
+            <meta-data
+                android:name="com.android.settings.summary"
+                android:resource="@string/power_off_alarm_summary" />
+            <meta-data
+                android:name="com.android.settings.order"
+                android:value="95" />
+        </activity>
+
+        <!-- Direct-Boot-aware confirmation dialog launched from the "Powered on for alarm"
+             notification's Power off action. -->
+        <activity
+            android:name=".AlarmBootConfirmActivity"
+            android:label="@string/alarm_boot_power_off_dialog_title"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:exported="false"
+            android:directBootAware="true"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:excludeFromRecents="true" />
+
+        <receiver
+            android:name=".PowerOffAlarmReceiver"
+            android:directBootAware="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.app.action.NEXT_ALARM_CLOCK_CHANGED" />
+                <action android:name="android.intent.action.ACTION_SHUTDOWN" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

@@ -1,0 +1,33 @@
+// Copyright (C) 2026 The VibeOS Project
+// SPDX-License-Identifier: Apache-2.0
+//
+// Stock OxygenOS screenshot/scroll-capture settings, screen recorder privacy
+// switch, and power-off alarm controller for OnePlus 15R (macan). See README.
+
+android_app {
+    name: "VibeOSMacanScreenshotAlarm",
+    srcs: [
+        "src/**/*.java",
+        ":VibeOSMacanScreenshotAlarmCore",
+    ],
+    resource_dirs: ["res"],
+    platform_apis: true,
+    certificate: "platform",
+    system_ext_specific: true,
+    static_libs: [
+        "androidx.preference_preference",
+        "SettingsLibCollapsingToolbarBaseActivity",
+        "SettingsLibSettingsTheme",
+        "SettingsLibFooterPreference",
+        "SettingsLibTile",
+    ],
+    optimize: {
+        enabled: false,
+    },
+}
+
+// Plain-Java policy and defaults shared with host unit tests (tests/run.sh).
+filegroup {
+    name: "VibeOSMacanScreenshotAlarmCore",
+    srcs: ["core/**/*.java"],
+}
