@@ -1,0 +1,177 @@
+Fingerprint base (W6.18) and power-button / quick-launch shortcuts (W4.19)
+for OnePlus 15R (macan).
+Spec: ~/.cache/vibeos/home/review/fingerprint-power-spec-2026-12-14.md
+(stock CPH2771_17.0.1.200EX01 + live probe q1.out).
+
+What was ported
+---------------
+1. Ultrasonic UDFPS fingerprint base (W6.18)
+   - Vendor HAL (unchanged): /odm/bin/hw/vendor.oplus.hardware.biometrics.fingerprint@2.1-service_uff
+     serves standard AIDL V3 android.hardware.biometrics.fingerprint.IFingerprint/default ONLY
+     (no HIDL @2.1 service exists on macan). Disassembly of BiometricsFingerprintAidl::getSensorProps()
+     shows it hardcodes sensorId=1, maxEnrollmentsPerUser=5, sensorStrength=STRONG(2),
+     sensorType=POWER_BUTTON(4), and sensorLocations=[(0, 0, 0)] while setting runtime vendor props
+     persist.vendor.fingerprint.sensor_type=ultrasonic, optical.sensorlocation=636::2089, and
+     optical.iconsize=195 (Goodix ultrasonic sensor G_DOLPHIN_GUM_uff on the 1272x2800 panel).
+   - Framework patch 0012-Fingerprint-optional-Oplus-UDFPS-sensor-props-and-HA.patch
+     (gated by ro.vibeos.fingerprint.oplus_udfps_props=true set in fingerprint-power.mk):
+     * Sensor.java: resolves placeholder sensorType=POWER_BUTTON(4) + (0,0,0) using stock vendor
+       props persist.vendor.fingerprint.sensor_type ("ultrasonic" -> UNDER_DISPLAY_ULTRASONIC(2)),
+       persist.vendor.fingerprint.optical.sensorlocation ("636::2089"), and
+       persist.vendor.fingerprint.optical.iconsize ("195" -> radius (195+1)/2 = 98), with
+       fallback to framework config_udfps_sensor_props=[636, 2089, 98]; forces
+       halControlsIllumination=false for ultrasonic (no display HBM needed).
+     * FingerprintProvider.java: bridges stock vendor custom AIDL command transaction 1019
+       (sendFingerprintCmd) on IFingerprint/default for:
+       - cmdId=1011 (SET_SCREEN_STATE, 4-byte LE int 0/1) on DisplayManager display-state changes;
+       - cmdId=1020 (FP_ACTIVE_NODE, 1-byte bool {1}) when odm feature
+         oplus.hardware.fingerprint.unlock_without_icon.support is present, arming the Goodix
+         ultrasonic touch active flag for screen-off unlock.
+     * AidlResponseHandler.java: intercepts stock vendor custom ISessionCallback transactions
+       1001 (onFingerprintCmd, e.g. 1201/1202 touch down/up) and 1002 (onEngineeringInfoUpdated)
+       in onTransact() so binder returns NO_ERROR instead of UNKNOWN_TRANSACTION.
+   - Framework overlay VibeOSMacanFingerprintPowerFrameworkRes (priority 965):
+     * config_udfps_sensor_props = [636, 2089, 98] (canonical macan geometry fallback).
+     * config_udfps_enroll_stage_thresholds = ["0.25", "0.5", "0.75", "0.875"] (exact stock).
+     * config_fingerprintMaxTemplatesPerUser = 5 (exact stock).
+     * config_is_powerbutton_fps = false, config_fingerprintSupportsGestures = false (exact stock).
+     * config_screen_off_udfps_enabled = true (odm unlock_without_icon.support).
+   - SystemUI overlay VibeOSMacanFingerprintPowerSystemUIRes (priority 965):
+     * pixel_pitch = 50 (exact stock product/overlay/SystemUIResCommon_Sys.apk; AOSP
+       UdfpsOverlayInteractor computes udfps_icon_size (6000) / 50 = 120 px). Note: pixel_pitch
+       is denied in generated overlay-keys.txt (priority 900); this track overlay supplies it at
+       priority 965 without touching generated overlays.
+     * config_udfps_illumination_transition_ms = 0 (ultrasonic needs no HBM transition).
+     * config_udfpsDeviceEntryIconLongPress = 0.
+
+2. Power-button and quick-launch shortcuts (W4.19)
+   - Double-press power to open Camera (VibeOSMacanFingerprintPowerFrameworkRes):
+     * config_cameraDoubleTapPowerGestureEnabled = true (stock true).
+     * config_doubleTapPowerGestureMode = 1 (camera-only, enabled by default; see Deviations).
+     * config_doubleTapPowerGestureMultiTargetDefaultAction = 0 (Camera, stock framework-res 0).
+   - Long-press power behaviour (VibeOSMacanFingerprintPowerFrameworkRes):
+     * config_longPressOnPowerBehavior = 1 (Global Actions / Power Menu; matches stock's
+       no-assistant fallback in DefaultVoiceassistPreferenceController when GMS/Gemini is absent;
+       see Deviations / DECISION).
+     * config_longPressOnPowerDurationMs = 500 (exact stock).
+     * config_longPressOnPowerForAssistantSettingAvailable = true (exact stock; users can switch
+       long-press power to any installed assistant in Settings > System > Gestures).
+     * config_veryLongPressOnPowerBehavior = 0 (exact stock).
+     * config_keyChordPowerVolumeUp = 2 (Power + VolUp opens Power Menu, exact stock).
+   - Screen-off volume-key camera quick launch:
+     * Framework patch 0013-PhoneWindowManager-optional-screen-off-volume-key-ca.patch:
+       implements stock StrategyVolumeKeyLaunchCamera behind opt-in framework resources
+       config_volumeKeyQuickLaunchCameraEnabled (true on macan) and
+       config_volumeKeyQuickLaunchInputDevices (stock internal device allow-list: gpio-keys,
+       gpio_keys, qpnp_pon, mtk-kpd, pmic_resin, mtk-pmic-keys, pm8941_resin).
+     * Gated by exact stock Settings.Secure key "com.oplus.camera quick launch" (default 0 = off).
+     * While screen is non-interactive, pressing the same internal volume key (VolUp or VolDown,
+       repeatCount == 0) twice within 500 ms launches STILL_IMAGE_CAMERA_SECURE (when keyguard is
+       secure and locked) or STILL_IMAGE_CAMERA with flags 0x34000000 and extra
+       android_camera_launch_type=quick_launch_from_framework after a 600 ms proximity guard
+       (1000 ms wakelock), unless in a call/ringing, playing music, or proximity is near.
+     * System app VibeOSMacanFingerprintPower (android.uid.system, directBootAware) exposes a
+       "Quick launch camera (Volume keys)" toggle in Settings > System > Gestures via
+       VolumeKeyCameraSwitchProvider (EntriesProvider restricted to system UID).
+
+Deviations from stock
+---------------------
+- Long-press power default (DECISION): stock framework-res.apk sets
+  config_longPressOnPowerBehavior=5 (Assistant), but stock DefaultVoiceassistPreferenceController
+  automatically falls back to Power Menu when no assistant app is installed. Because VibeOS
+  excludes GMS/Gemini (owner rule 3), leaving 5 in AOSP causes long-press power to silently do
+  nothing (AssistManager.java returns early when no voice interaction component exists). VibeOS
+  therefore sets config_longPressOnPowerBehavior=1 (Power Menu) while keeping
+  config_longPressOnPowerForAssistantSettingAvailable=true so installing any assistant allows
+  switching long-press power to Assistant in Settings.
+- Double-press power mode (DECISION): stock framework-res.apk sets
+  config_doubleTapPowerGestureMode=2 (multi-target Camera / Wallet) with default 0 (Camera), and
+  my_region/overlay/dtpb-dw-overlay-signed.apk overrides the default action to 2 (an Oplus-only
+  sentinel so AOSP stays out of DoubleWakeSettingsV2's way). Because VibeOS does not ship a
+  Wallet app, we set config_doubleTapPowerGestureMode=1 (Camera-only, enabled by default) to
+  avoid presenting a broken Wallet target in Settings > System > Gestures.
+- Volume-key camera toggle location: stock places the "Quick launch" switch inside OplusCamera's
+  in-app settings. VibeOS exposes the exact same Settings.Secure key
+  ("com.oplus.camera quick launch", default 0) under Settings > System > Gestures so it works
+  with any camera app.
+- Ultrasonic enrollment UI: stock uses Oplus's custom ultrasonic sliding/pressing enrollment
+  wizard (oplus_fingerprint_enroll_sliding_mode=true). VibeOS uses AOSP Settings' standard UDFPS
+  enrollment flow with stock's exact stage thresholds (0.25, 0.5, 0.75, 0.875) and 5-template cap.
+- Screen-off UDFPS toggle: stock enables blind/screen-off unlock via the Goodix ultrasonic active
+  flag (cmd 1020) and odm feature oplus.hardware.fingerprint.unlock_without_icon.support. VibeOS
+  sets config_screen_off_udfps_enabled=true and arms cmd 1020 automatically on boot/HAL attach.
+
+Left out and why
+----------------
+- vendor.oplus.hardware.biometrics.fingerprint@2.1 HIDL client: not present on macan. Despite the
+  daemon filename, /odm/bin/hw/vendor.oplus.hardware.biometrics.fingerprint@2.1-service_uff does
+  not link or register HIDL @2.1; only AIDL V3 IFingerprint/default is declared and served.
+- Fingerprint-off quick launch (oplus_fingerprint_quick_launch_switch): ColorOS's proprietary
+  SystemUI radial app launcher (QuickLaunchManager) triggered by holding the UDFPS sensor after
+  unlock. It is off by default on stock macan (0), and quick_launch_switch_when_fingerprint_is_turned_off
+  is only an internal backup flag used when fingerprint unlock is toggled off. It has no AOSP
+  equivalent and is deferred.
+- Oplus fingerprint icon animation packs, optical HBM/dimlayer plumbing (unused on ultrasonic),
+  and DCS/OTrack telemetry (excluded per owner rule 3).
+- Power-button Wallet / Emergency SOS customization beyond AOSP defaults, and Breeno/Gemini
+  assistant bindings (excluded per owner rule 3).
+
+On-phone verification checks
+----------------------------
+Run after flashing a vibeos_macan-cp4a-userdebug build (no adb used during build):
+
+1. Verify fingerprint base prop and overlays:
+     adb shell getprop ro.vibeos.fingerprint.oplus_udfps_props
+     adb shell cmd overlay list | grep VibeOSMacanFingerprintPower
+   Expected:
+     true
+     [x] org.vibeos.macan.fp.overlay.framework
+     [x] org.vibeos.macan.fp.overlay.systemui
+
+2. Verify FingerprintService resolved ultrasonic UDFPS sensorType and macan coordinates:
+     adb shell dumpsys fingerprint
+   Expected:
+     - Sensor id=1, Type: 2 (SENSOR_TYPE_UDFPS / UNDER_DISPLAY_ULTRASONIC),
+       not Type: 3 (SENSOR_TYPE_FP_OTHER) or POWER_BUTTON.
+     - sensorLocations contains (636, 2089, r=98) (matching
+       persist.vendor.fingerprint.optical.sensorlocation=636::2089 and iconsize=195).
+     - maxEnrollmentsPerUser=5, halControlsIllumination=false.
+
+3. Verify HAL command bridge (1011 screen state, 1020 active flag) and no callback errors:
+     adb shell logcat -d | grep -E "FingerprintSensor|FingerprintProvider|AidlResponseHandler|fingerprint"
+   Expected:
+     - "Resolved Oplus UDFPS SensorProps: sensorId=1 type=2 loc=(636,2089,r=98)"
+     - No "UNKNOWN_TRANSACTION" or binder transaction 1001/1002 warnings from AidlResponseHandler.
+     - Screen off/on transitions send cmdId=1011 (0/1) with no binder exceptions.
+
+4. Verify UDFPS enrollment and lockscreen / screen-off unlock:
+   - Open Settings > Security & privacy > Device unlock > Fingerprint & Face Unlock > Fingerprint.
+   - Enroll a finger: verify the UDFPS target icon aligns with the ultrasonic sensor (centered
+     horizontally at x=636, ~711 px above bottom edge, icon ~120 px) and completes enrollment.
+   - Lock screen (screen on): touch UDFPS sensor -> unlocks immediately without white HBM flash.
+   - Lock screen (screen off / AOD): place enrolled finger on sensor area -> unlocks cleanly.
+
+5. Verify double-press power opens Camera by default:
+     adb shell settings get secure camera_double_tap_power_gesture_disabled
+   Expected: null or 0 (enabled).
+   - Double-press power button from screen-on and screen-off -> Camera opens.
+   - Settings > System > Gestures > Quickly open camera -> toggle works and persists.
+
+6. Verify long-press power and Power + VolUp chord:
+   - Long-press power button (500 ms) -> Global Actions (Power Menu) opens.
+   - Press Power + Volume Up together -> Global Actions (Power Menu) opens.
+   - Settings > System > Gestures > Press & hold power button -> shows Power menu selected
+     (and Assistant option available if an assistant app is installed).
+
+7. Verify screen-off volume-key camera quick launch:
+     adb shell settings get secure "com.oplus.camera quick launch"
+   Expected: null or 0 (disabled by default, matching stock).
+   - Open Settings > System > Gestures -> verify "Quick launch camera (Volume keys)" is present
+     and OFF by default. Toggle it ON:
+     adb shell settings get secure "com.oplus.camera quick launch"
+     Expected: 1.
+   - Turn screen off, double-press Volume Down within 500 ms -> screen wakes after ~600 ms and
+     launches Camera (secure camera if lockscreen has PIN/pattern/password).
+   - Repeat while covering the top proximity sensor -> Camera must NOT launch.
+   - Repeat while music is playing or in a call -> Volume adjusts normally; Camera must NOT launch.
+   - Toggle it OFF again -> double-pressing Volume Down while screen off does NOT launch Camera.

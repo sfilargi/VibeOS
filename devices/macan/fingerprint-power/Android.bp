@@ -1,0 +1,53 @@
+// Copyright (C) 2026 The VibeOS Project
+// SPDX-License-Identifier: Apache-2.0
+//
+// Fingerprint base (W6.18) overlays and power-button / volume-key camera
+// shortcuts (W4.19) for OnePlus 15R (macan). See README.
+
+android_app {
+    name: "VibeOSMacanFingerprintPower",
+    srcs: [
+        "src/**/*.java",
+        ":VibeOSMacanFingerprintPowerCore",
+    ],
+    resource_dirs: ["res"],
+    platform_apis: true,
+    certificate: "platform",
+    system_ext_specific: true,
+    static_libs: [
+        "SettingsLibTile",
+    ],
+    optimize: {
+        enabled: false,
+    },
+    required: [
+        "VibeOSMacanFingerprintPowerFrameworkRes",
+        "VibeOSMacanFingerprintPowerSystemUIRes",
+    ],
+}
+
+// Plain-Java logic shared with host unit tests (tests/run.sh).
+filegroup {
+    name: "VibeOSMacanFingerprintPowerCore",
+    srcs: ["core/**/*.java"],
+}
+
+// Framework UDFPS sensor geometry, screen-off UDFPS, power-button defaults,
+// and volume-key camera quick launch configuration.
+runtime_resource_overlay {
+    name: "VibeOSMacanFingerprintPowerFrameworkRes",
+    manifest: "overlay/framework-res/AndroidManifest.xml",
+    resource_dirs: ["overlay/framework-res/res"],
+    product_specific: true,
+    certificate: "platform",
+}
+
+// SystemUI UDFPS pixel_pitch (stock SystemUIResCommon_Sys = 50), icon size,
+// and device-entry long-press timing.
+runtime_resource_overlay {
+    name: "VibeOSMacanFingerprintPowerSystemUIRes",
+    manifest: "overlay/systemui-res/AndroidManifest.xml",
+    resource_dirs: ["overlay/systemui-res/res"],
+    product_specific: true,
+    certificate: "platform",
+}

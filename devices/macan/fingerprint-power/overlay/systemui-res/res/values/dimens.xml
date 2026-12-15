@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<resources>
+    <!-- Exact stock product/overlay/SystemUIResCommon_Sys.apk value (50 um/px).
+         Used by UdfpsOverlayInteractor.calculateIconSize(): 6000 / 50 = 120 px. -->
+    <item name="pixel_pitch" format="float" type="dimen">50</item>
+    <!-- Exact stock SystemUI.apk UDFPS icon size (6000 um). -->
+    <dimen name="udfps_icon_size" format="float">6000</dimen>
+</resources>

@@ -1,0 +1,318 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 00:00:00 +0000
+Subject: [PATCH] PhoneWindowManager: optional screen-off volume-key camera
+ quick launch
+
+Implement stock OnePlus StrategyVolumeKeyLaunchCamera behaviour behind an
+opt-in framework resource (config_volumeKeyQuickLaunchCameraEnabled, false
+by default). When enabled and Settings.Secure "com.oplus.camera quick launch"
+is 1, pressing the same internal volume key twice within 500 ms while the
+screen is off wakes the device and launches the camera (secure variant when
+keyguard is secure and locked) after a 600 ms proximity guard, unless in a
+call, playing music, or covered by the proximity sensor.
+
+Trigger keys can be restricted to internal input device names via
+config_volumeKeyQuickLaunchInputDevices.
+
+Change-Id: I45e0706cfa95f19fa132bac29122e7e5f4ab7e91
+---
+ core/res/res/values/config.xml                |  11 +
+ core/res/res/values/symbols.xml               |   2 +
+ .../server/policy/PhoneWindowManager.java     | 196 ++++++++++++++++++
+ 3 files changed, 209 insertions(+)
+
+diff --git a/core/res/res/values/config.xml b/core/res/res/values/config.xml
+index 55d2561ee2a5..907529011c1c 100644
+--- a/core/res/res/values/config.xml
++++ b/core/res/res/values/config.xml
+@@ -6704,6 +6704,17 @@
+     <string-array name="config_palmSleepAllowedPackages" translatable="false">
+     </string-array>
+ 
++    <!-- Optional screen-off double-press volume key to launch camera (stock OnePlus
++         StrategyVolumeKeyLaunchCamera). When config_volumeKeyQuickLaunchCameraEnabled is true
++         and Settings.Secure["com.oplus.camera quick launch"] == 1, pressing the same internal
++         volume key (Volume Up or Volume Down) twice within 500 ms while non-interactive wakes
++         and launches the camera if not in a call, not playing music, and not covered by the
++         proximity sensor. config_volumeKeyQuickLaunchInputDevices restricts trigger keys to
++         internal input device names (empty allows any non-external device). Off by default. -->
++    <bool name="config_volumeKeyQuickLaunchCameraEnabled">false</bool>
++    <string-array name="config_volumeKeyQuickLaunchInputDevices" translatable="false">
++    </string-array>
++
+     <!-- Screen Wake Keys
+          Determines whether the specified key groups can be used to wake up the device. -->
+     <bool name="config_wakeOnDpadKeyPress">true</bool>
+diff --git a/core/res/res/values/symbols.xml b/core/res/res/values/symbols.xml
+index 6f3474621f3a..25d03e1b6803 100644
+--- a/core/res/res/values/symbols.xml
++++ b/core/res/res/values/symbols.xml
+@@ -3750,6 +3750,8 @@
+   <java-symbol type="string" name="config_imeVisibilityHandlerPackage" />
+   <java-symbol type="string" name="config_palmSleepInputDevice" />
+   <java-symbol type="array" name="config_palmSleepAllowedPackages" />
++  <java-symbol type="bool" name="config_volumeKeyQuickLaunchCameraEnabled" />
++  <java-symbol type="array" name="config_volumeKeyQuickLaunchInputDevices" />
+   <java-symbol type="bool" name="config_wakeOnAssistKeyPress" />
+   <java-symbol type="bool" name="config_wakeOnBackKeyPress" />
+ 
+diff --git a/services/core/java/com/android/server/policy/PhoneWindowManager.java b/services/core/java/com/android/server/policy/PhoneWindowManager.java
+index cccd6dc66432..77afdbc9ee66 100644
+--- a/services/core/java/com/android/server/policy/PhoneWindowManager.java
++++ b/services/core/java/com/android/server/policy/PhoneWindowManager.java
+@@ -154,6 +154,10 @@ import android.content.res.Configuration;
+ import android.content.res.Resources;
+ import android.database.ContentObserver;
+ import android.graphics.Rect;
++import android.hardware.Sensor;
++import android.hardware.SensorEvent;
++import android.hardware.SensorEventListener;
++import android.hardware.SensorManager;
+ import android.hardware.SensorPrivacyManager;
+ import android.hardware.display.BrightnessInfo;
+ import android.hardware.display.DisplayManager;
+@@ -718,6 +722,48 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+     private String mPalmSleepInputDevice;
+     private Set<String> mPalmSleepAllowedPackages;
+     private volatile String mDefaultDisplayFocusedPackage;
++    // Screen-off double-press volume key to launch camera (config_volumeKeyQuickLaunchCameraEnabled).
++    private static final String SETTING_VOLUME_KEY_QUICK_LAUNCH =
++            "com.oplus.camera quick launch";
++    private static final long VOLUME_CAMERA_DOUBLE_PRESS_WINDOW_MS = 500L;
++    private static final long VOLUME_CAMERA_PROXIMITY_DELAY_MS = 600L;
++    private static final long VOLUME_CAMERA_WAKELOCK_MS = 1000L;
++    private static final int VOLUME_CAMERA_LAUNCH_FLAGS =
++            Intent.FLAG_ACTIVITY_NEW_TASK
++                    | Intent.FLAG_ACTIVITY_SINGLE_TOP
++                    | Intent.FLAG_ACTIVITY_CLEAR_TOP;
++    private static final String EXTRA_CAMERA_LAUNCH_TYPE = "android_camera_launch_type";
++    private static final String EXTRA_CAMERA_LAUNCH_FROM_FRAMEWORK =
++            "quick_launch_from_framework";
++    private boolean mVolumeKeyQuickLaunchEnabled;
++    private Set<String> mVolumeKeyQuickLaunchInputDevices;
++    private volatile boolean mVolumeKeyQuickLaunchSetting;
++    private PowerManager.WakeLock mVolumeKeyCameraWakeLock;
++    private SensorManager mVolumeKeySensorManager;
++    private Sensor mVolumeKeyProximitySensor;
++    private long mLastVolumeUpCameraPressMs;
++    private long mLastVolumeDownCameraPressMs;
++    private volatile boolean mVolumeCameraProximityNear;
++    private boolean mVolumeCameraProximityRegistered;
++    private final SensorEventListener mVolumeCameraProximityListener = new SensorEventListener() {
++        @Override
++        public void onSensorChanged(SensorEvent event) {
++            if (event != null && event.values != null && event.values.length > 0
++                    && mVolumeKeyProximitySensor != null) {
++                final float distance = event.values[0];
++                mVolumeCameraProximityNear =
++                        distance >= 0f && distance < mVolumeKeyProximitySensor.getMaximumRange();
++            }
++        }
++
++        @Override
++        public void onAccuracyChanged(Sensor sensor, int accuracy) {
++        }
++    };
++    private final Runnable mRegisterVolumeCameraProximity = this::registerVolumeCameraProximity;
++    private final Runnable mUnregisterVolumeCameraProximity =
++            this::unregisterVolumeCameraProximity;
++    private final Runnable mLaunchVolumeKeyCamera = this::launchVolumeKeyCamera;
+     PowerManager.WakeLock mPowerKeyWakeLock;
+     boolean mHavePendingMediaKeyRepeatWithWakeLock;
+ 
+@@ -937,6 +983,11 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+             resolver.registerContentObserver(Settings.Secure.getUriFor(
+                     Settings.Secure.NAV_BAR_KIDS_MODE), false, this,
+                     UserHandle.USER_ALL);
++            if (mVolumeKeyQuickLaunchEnabled) {
++                resolver.registerContentObserver(Settings.Secure.getUriFor(
++                        SETTING_VOLUME_KEY_QUICK_LAUNCH), false, this,
++                        UserHandle.USER_ALL);
++            }
+             updateSettings();
+         }
+ 
+@@ -2315,6 +2366,10 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+                 res.getString(com.android.internal.R.string.config_palmSleepInputDevice);
+         mPalmSleepAllowedPackages = new HashSet<>(Arrays.asList(res.getStringArray(
+                 com.android.internal.R.array.config_palmSleepAllowedPackages)));
++        mVolumeKeyQuickLaunchEnabled = res.getBoolean(
++                com.android.internal.R.bool.config_volumeKeyQuickLaunchCameraEnabled);
++        mVolumeKeyQuickLaunchInputDevices = new HashSet<>(Arrays.asList(res.getStringArray(
++                com.android.internal.R.array.config_volumeKeyQuickLaunchInputDevices)));
+         mWakeOnDpadKeyPress =
+                 res.getBoolean(com.android.internal.R.bool.config_wakeOnDpadKeyPress);
+         mWakeOnAssistKeyPress =
+@@ -2391,6 +2446,8 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+                 "PhoneWindowManager.mPowerKeyWakeLock");
+         mScreenOffGestureWakeLock = mPowerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,
+                 "PhoneWindowManager.mScreenOffGestureWakeLock");
++        mVolumeKeyCameraWakeLock = mPowerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,
++                "PhoneWindowManager.mVolumeKeyCameraWakeLock");
+         mLidKeyboardAccessibility = mContext.getResources().getInteger(
+                 com.android.internal.R.integer.config_lidKeyboardAccessibility);
+         mLidNavigationAccessibility = mContext.getResources().getInteger(
+@@ -2968,6 +3025,12 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+                     .getBoolean(com.android.internal.R.bool.config_volumeHushGestureEnabled)) {
+                 mRingerToggleChord = VOLUME_HUSH_OFF;
+             }
++            if (mVolumeKeyQuickLaunchEnabled) {
++                mVolumeKeyQuickLaunchSetting = Settings.Secure.getIntForUser(resolver,
++                        SETTING_VOLUME_KEY_QUICK_LAUNCH, 0, UserHandle.USER_CURRENT) == 1;
++            } else {
++                mVolumeKeyQuickLaunchSetting = false;
++            }
+ 
+             // Configure wake gesture.
+             boolean wakeGestureEnabledSetting = Settings.Secure.getIntForUser(resolver,
+@@ -4530,6 +4593,136 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+         mHandler.post(() -> mContext.sendBroadcastAsUser(intent, UserHandle.SYSTEM));
+     }
+ 
++    private boolean isAllowedVolumeCameraDevice(KeyEvent event) {
++        final InputDevice device = mInputManager.getInputDevice(event.getDeviceId());
++        if (device == null || device.isExternal()) {
++            return false;
++        }
++        if (mVolumeKeyQuickLaunchInputDevices == null
++                || mVolumeKeyQuickLaunchInputDevices.isEmpty()) {
++            return true;
++        }
++        final String name = device.getName();
++        return name != null && mVolumeKeyQuickLaunchInputDevices.contains(name);
++    }
++
++    private boolean isVolumeCameraBlockedByCallOrAudio() {
++        final TelecomManager telecomManager = getTelecommService();
++        if (telecomManager != null && (telecomManager.isInCall() || telecomManager.isRinging())) {
++            return true;
++        }
++        final AudioManager audioManager = mContext.getSystemService(AudioManager.class);
++        return audioManager != null && audioManager.isMusicActive();
++    }
++
++    private void ensureVolumeCameraProximitySensor() {
++        if (mVolumeKeySensorManager == null) {
++            mVolumeKeySensorManager = mContext.getSystemService(SensorManager.class);
++            if (mVolumeKeySensorManager != null) {
++                mVolumeKeyProximitySensor =
++                        mVolumeKeySensorManager.getDefaultSensor(Sensor.TYPE_PROXIMITY);
++            }
++        }
++    }
++
++    private void registerVolumeCameraProximity() {
++        if (isVolumeCameraBlockedByCallOrAudio()) {
++            return;
++        }
++        ensureVolumeCameraProximitySensor();
++        if (mVolumeKeySensorManager == null || mVolumeKeyProximitySensor == null) {
++            mVolumeCameraProximityNear = false;
++            return;
++        }
++        mHandler.removeCallbacks(mUnregisterVolumeCameraProximity);
++        if (!mVolumeCameraProximityRegistered) {
++            mVolumeCameraProximityNear = false;
++            mVolumeCameraProximityRegistered = mVolumeKeySensorManager.registerListener(
++                    mVolumeCameraProximityListener, mVolumeKeyProximitySensor,
++                    SensorManager.SENSOR_DELAY_FASTEST, mHandler);
++        }
++        mHandler.postDelayed(mUnregisterVolumeCameraProximity, VOLUME_CAMERA_PROXIMITY_DELAY_MS);
++    }
++
++    private void unregisterVolumeCameraProximity() {
++        mHandler.removeCallbacks(mUnregisterVolumeCameraProximity);
++        if (mVolumeCameraProximityRegistered && mVolumeKeySensorManager != null) {
++            mVolumeKeySensorManager.unregisterListener(mVolumeCameraProximityListener);
++            mVolumeCameraProximityRegistered = false;
++        }
++    }
++
++    private void launchVolumeKeyCamera() {
++        final boolean near = mVolumeCameraProximityNear;
++        unregisterVolumeCameraProximity();
++        if (near || isVolumeCameraBlockedByCallOrAudio()) {
++            return;
++        }
++        final boolean secure = isKeyguardSecure(mCurrentUserId) && isKeyguardLocked();
++        final Intent intent = new Intent(secure
++                ? MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA_SECURE
++                : MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA);
++        intent.addFlags(VOLUME_CAMERA_LAUNCH_FLAGS);
++        intent.putExtra(EXTRA_CAMERA_LAUNCH_TYPE, EXTRA_CAMERA_LAUNCH_FROM_FRAMEWORK);
++        mPowerManager.wakeUp(SystemClock.uptimeMillis(), PowerManager.WAKE_REASON_CAMERA_LAUNCH,
++                SETTING_VOLUME_KEY_QUICK_LAUNCH);
++        startActivityAsUser(intent, UserHandle.CURRENT);
++    }
++
++    private boolean handleVolumeKeyQuickLaunchCamera(KeyEvent event, boolean interactive) {
++        if (!mVolumeKeyQuickLaunchEnabled || !mVolumeKeyQuickLaunchSetting) {
++            return false;
++        }
++        final int keyCode = event.getKeyCode();
++        if (keyCode != KeyEvent.KEYCODE_VOLUME_UP && keyCode != KeyEvent.KEYCODE_VOLUME_DOWN) {
++            mLastVolumeUpCameraPressMs = 0L;
++            mLastVolumeDownCameraPressMs = 0L;
++            return false;
++        }
++        if (event.getAction() != KeyEvent.ACTION_DOWN) {
++            return false;
++        }
++        if (interactive || event.getRepeatCount() != 0 || !isAllowedVolumeCameraDevice(event)) {
++            mLastVolumeUpCameraPressMs = 0L;
++            mLastVolumeDownCameraPressMs = 0L;
++            return false;
++        }
++        final long now = event.getEventTime();
++        final boolean isSecondPress;
++        if (keyCode == KeyEvent.KEYCODE_VOLUME_UP) {
++            mLastVolumeDownCameraPressMs = 0L;
++            isSecondPress = mLastVolumeUpCameraPressMs > 0L
++                    && now >= mLastVolumeUpCameraPressMs
++                    && (now - mLastVolumeUpCameraPressMs) <= VOLUME_CAMERA_DOUBLE_PRESS_WINDOW_MS;
++            mLastVolumeUpCameraPressMs = isSecondPress ? 0L : now;
++        } else {
++            mLastVolumeUpCameraPressMs = 0L;
++            isSecondPress = mLastVolumeDownCameraPressMs > 0L
++                    && now >= mLastVolumeDownCameraPressMs
++                    && (now - mLastVolumeDownCameraPressMs) <= VOLUME_CAMERA_DOUBLE_PRESS_WINDOW_MS;
++            mLastVolumeDownCameraPressMs = isSecondPress ? 0L : now;
++        }
++        if (!isSecondPress) {
++            mHandler.post(mRegisterVolumeCameraProximity);
++            return false;
++        }
++        if (mVolumeCameraProximityNear || isVolumeCameraBlockedByCallOrAudio()) {
++            return false;
++        }
++        mVolumeKeyCameraWakeLock.acquire(VOLUME_CAMERA_WAKELOCK_MS);
++        mHandler.post(() -> {
++            mHandler.removeCallbacks(mLaunchVolumeKeyCamera);
++            ensureVolumeCameraProximitySensor();
++            if (mVolumeKeyProximitySensor != null) {
++                registerVolumeCameraProximity();
++                mHandler.postDelayed(mLaunchVolumeKeyCamera, VOLUME_CAMERA_PROXIMITY_DELAY_MS);
++            } else {
++                launchVolumeKeyCamera();
++            }
++        });
++        return true;
++    }
++
+     // TODO(b/117479243): handle it in InputPolicy
+     /** {@inheritDoc} */
+     @Override
+@@ -4602,6 +4795,9 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+         if (shouldIgnorePalmSleepKey(event)) {
+             return 0;
+         }
++        if (handleVolumeKeyQuickLaunchCamera(event, interactive)) {
++            return 0;
++        }
+         final boolean canceled = event.isCanceled();
+         final boolean isInjected = (policyFlags & WindowManagerPolicyConstants.FLAG_INJECTED) != 0;
+         if (DEBUG_INPUT) {
+-- 
+2.47.3
+

@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<resources>
+    <!-- W6.18: Goodix ultrasonic UDFPS geometry on macan (1272x2800 panel).
+         Matches stock vendor props set by vendor.oplus.hardware.biometrics.fingerprint@2.1-service_uff:
+         persist.vendor.fingerprint.optical.sensorlocation = 636::2089 (2800 - iconlocation 711),
+         persist.vendor.fingerprint.optical.iconsize = 195 (radius ceil(195/2) = 98).
+         Used as canonical fallback by Sensor.java when vendor props are not yet populated. -->
+    <integer-array name="config_udfps_sensor_props" translatable="false">
+        <item>636</item>
+        <item>2089</item>
+        <item>98</item>
+    </integer-array>
+
+    <!-- Exact stock framework-res.apk UDFPS enrollment thresholds and template cap. -->
+    <string-array name="config_udfps_enroll_stage_thresholds" translatable="false">
+        <item>0.25</item>
+        <item>0.5</item>
+        <item>0.75</item>
+        <item>0.875</item>
+    </string-array>
+    <integer name="config_fingerprintMaxTemplatesPerUser">5</integer>
+    <bool name="config_is_powerbutton_fps">false</bool>
+    <bool name="config_fingerprintSupportsGestures">false</bool>
+
+    <!-- Ultrasonic sensor supports screen-off unlock (odm feature
+         oplus.hardware.fingerprint.unlock_without_icon.support). -->
+    <bool name="config_screen_off_udfps_enabled">true</bool>
+
+    <!-- W4.19: Double-press power opens Camera by default (stock framework-res.apk
+         config_cameraDoubleTapPowerGestureEnabled=true, multiTargetDefault=0).
+         Mode 1 (camera-only) exposes the AOSP "Quickly open camera" switch enabled
+         by default without a non-functional Wallet option (no GMS/Wallet app shipped). -->
+    <bool name="config_cameraDoubleTapPowerGestureEnabled">true</bool>
+    <integer name="config_doubleTapPowerGestureMode">1</integer>
+    <integer name="config_doubleTapPowerGestureMultiTargetDefaultAction">0</integer>
+
+    <!-- W4.19: Long-press power opens Global Actions (Power Menu, 1) out of the box,
+         matching stock's no-assistant fallback (DefaultVoiceassistPreferenceController)
+         because GMS/Gemini is excluded. Users can still switch long-press power to an
+         installed assistant in Settings > System > Gestures > Press & hold power button
+         (config_longPressOnPowerForAssistantSettingAvailable=true). Power + VolUp also
+         opens Power Menu (config_keyChordPowerVolumeUp=2), matching stock. -->
+    <integer name="config_longPressOnPowerBehavior">1</integer>
+    <integer name="config_longPressOnPowerDurationMs">500</integer>
+    <bool name="config_longPressOnPowerForAssistantSettingAvailable">true</bool>
+    <integer name="config_veryLongPressOnPowerBehavior">0</integer>
+    <integer name="config_keyChordPowerVolumeUp">2</integer>
+
+    <!-- W4.19: Screen-off double-press Volume Up or Volume Down to launch camera
+         (stock StrategyVolumeKeyLaunchCamera, gated by Settings.Secure
+         "com.oplus.camera quick launch", default 0 = off). -->
+    <bool name="config_volumeKeyQuickLaunchCameraEnabled">true</bool>
+    <string-array name="config_volumeKeyQuickLaunchInputDevices" translatable="false">
+        <item>gpio-keys</item>
+        <item>gpio_keys</item>
+        <item>qpnp_pon</item>
+        <item>mtk-kpd</item>
+        <item>pmic_resin</item>
+        <item>mtk-pmic-keys</item>
+        <item>pm8941_resin</item>
+    </string-array>
+</resources>

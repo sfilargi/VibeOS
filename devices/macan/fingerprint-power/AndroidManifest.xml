@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="org.vibeos.macan.fp"
+    android:sharedUserId="android.uid.system">
+
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
+    <uses-permission android:name="android.permission.INTERACT_ACROSS_USERS" />
+
+    <application
+        android:label="@string/app_name"
+        android:directBootAware="true"
+        android:allowBackup="false"
+        android:supportsRtl="true">
+
+        <!-- Settings > System > Gestures > "Quick launch camera (Volume keys)"
+             (W4.19, stock StrategyVolumeKeyLaunchCamera, Settings.Secure
+             "com.oplus.camera quick launch", default 0 = off). -->
+        <provider
+            android:name=".VolumeKeyCameraSwitchProvider"
+            android:authorities="org.vibeos.macan.fp.volumecamera"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.android.settings.action.IA_SETTINGS" />
+            </intent-filter>
+        </provider>
+    </application>
+</manifest>

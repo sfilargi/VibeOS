@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<resources>
+    <!-- Exact stock SystemUI.apk UDFPS device-entry icon long-press threshold (ms). -->
+    <integer name="config_udfpsDeviceEntryIconLongPress" translatable="false">100</integer>
+</resources>
