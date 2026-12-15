@@ -96,7 +96,7 @@ class MacanLocationPort(unittest.TestCase):
         arr = res.find("string-array[@name='config_ntpServers']")
         self.assertIsNotNone(arr)
         self.assertEqual([i.text for i in arr.findall("item")],
-                         ["ntp://time.android.com", "ntp://pool.ntp.org"])
+                         ["ntp://pool.ntp.org"])
 
     def test_sepolicy_files(self):
         with open(os.path.join(SEPOL, "seapp_contexts")) as f:

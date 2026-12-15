@@ -10,7 +10,8 @@ What was ported
      `vendor.qti.gnss.ILocAidlGnss/default` (V8), plus `xtra-daemon`,
      `loc_launcher`, `lowi-server`, `mlid`, and `CACertService`.
    - `VibeOSMacanLocationFrameworkRes` overlays `android:array/config_ntpServers`
-     to stock's list (`ntp://time.android.com`, `ntp://pool.ntp.org`), feeding
+     to `ntp://pool.ntp.org` only. Deviation, an owner decision (2026-12-14): stock
+     lists `ntp://time.android.com` first, and VibeOS uses no Google time server. It feeds
      AOSP `TimeDetectorNetworkTimeHelper` -> `IGnss.injectTime()`.
    - Vendor reads `/odm/etc/gps.conf`, `/odm/etc/izat.conf`, `/odm/etc/sap.conf`
      (byte-identical on stock `/odm` and `/vendor`), and `VibeOSCarrierConfig`
@@ -57,7 +58,7 @@ Servers contacted
 - Qualcomm XTRA time (via `xtra-daemon`):
   `time.xtracloud.net` (from `/odm/etc/gps.conf`), `nts.xtracloud.net`.
 - Platform NTP (via `NetworkTimeUpdateService` -> `TimeDetectorNetworkTimeHelper`):
-  `ntp://time.android.com`, fallback `ntp://pool.ntp.org`.
+  `ntp://pool.ntp.org` only (stock: `ntp://time.android.com`, fallback `ntp://pool.ntp.org`).
 - A-GPS SUPL (via `CarrierConfigManager.Gps` default / carrier overrides):
   `supl.google.com:7275` (SUPL 2.0 MSB & E911 emergency SUPL).
 
@@ -134,7 +135,7 @@ On-phone verification checks
     #   gps provider enabled, GnssNative AIDL version 4, capabilities populated
     #   fused provider bound (com.qualcomm.location/.izatprovider.FusedLocationService@1 after unlock)
     adb shell cmd overlay lookup android android:array/config_ntpServers
-    # Expect: ntp://time.android.com and ntp://pool.ntp.org
+    # Expect: ntp://pool.ntp.org only
 
 4. Verify `xtra-daemon` native download and GNSS time/XTRA injection (with internet enabled):
 
