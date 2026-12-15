@@ -52,3 +52,15 @@ on property:sys.boot_completed=1
     chown system system /sys/class/oplus_chg/usb/otg_switch
     chown system system /sys/class/oplus_chg/common/super_endurance_mode_count
     chown system system /sys/class/oplus_chg/common/super_endurance_mode_status
+
+# Qualcomm QMS telemetry/data-collection kill switch. Stock /vendor/bin/qms reads
+# persist.vendor.data.qms.qhcp.dcdisable once at startup in DCImpl::_DeferredInitialize
+# via property_get(..., "0") + atoi; non-zero disables Episteme/debug telemetry collection
+# and uploads (qsd.qualcomm.com / baseUploadUrl) and sends QHDC_CB_CMD_DEBUG_LOG_DISABLE
+# to TxPwrAdmin without touching SmartTxManager or SAR tables. Runs right after persist
+# props load (before class main starts vendor.qms) and only writes when unset or 0.
+on load_persist_props_action && property:persist.vendor.data.qms.qhcp.dcdisable=""
+    setprop persist.vendor.data.qms.qhcp.dcdisable 1
+
+on load_persist_props_action && property:persist.vendor.data.qms.qhcp.dcdisable=0
+    setprop persist.vendor.data.qms.qhcp.dcdisable 1
