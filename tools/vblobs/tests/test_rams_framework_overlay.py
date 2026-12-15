@@ -254,17 +254,20 @@ class RamsFrameworkOverlayTest(unittest.TestCase):
 
     def test_overlaid_styles_preserve_all_aosp_attributes(self) -> None:
         aosp_day = _collect_styles(FRAMEWORK_TARGET_RES, "values")
+        aosp_night_only = _collect_styles(FRAMEWORK_TARGET_RES, "values-night")
         aosp_night = dict(aosp_day)
-        aosp_night.update(_collect_styles(FRAMEWORK_TARGET_RES, "values-night"))
+        aosp_night.update(aosp_night_only)
 
         rro_day = _collect_styles(FRAMEWORK_RRO / "res", "values")
         rro_night = _collect_styles(FRAMEWORK_RRO / "res", "values-night")
 
-        # Simulate Android RRO style replacement (entire ResTable_map_entry replaced per config).
+        # Simulate Android RRO style replacement (entire ResTable_map_entry replaced per config,
+        # with config specificity beating overlay layering: OV(night) > FW(night) > OV() > FW()).
         merged_day = dict(aosp_day)
         merged_day.update(rro_day)
-        merged_night = dict(aosp_night)
+        merged_night = dict(aosp_day)
         merged_night.update(rro_day)
+        merged_night.update(aosp_night_only)
         merged_night.update(rro_night)
 
         for style_name in sorted(rro_day):
@@ -313,6 +316,18 @@ class RamsFrameworkOverlayTest(unittest.TestCase):
                         attrs,
                         f"{critical_theme} ({config_name}) missing required attribute {req}",
                     )
+
+    def test_no_overlay_resource_shadowed_by_aosp_night(self) -> None:
+        aosp_night = set(_collect_resources(FRAMEWORK_TARGET_RES, ("values-night",)))
+        rro_day = set(_collect_resources(FRAMEWORK_RRO / "res", ("values",)))
+        rro_night = set(_collect_resources(FRAMEWORK_RRO / "res", ("values-night",)))
+        shadowed = sorted((rro_day & aosp_night) - rro_night)
+        self.assertEqual(
+            shadowed,
+            [],
+            "VibeOSRamsFrameworkRes values/ resources shadowed by AOSP values-night/ "
+            f"without a matching values-night/ override: {shadowed}",
+        )
 
     def test_schema_matches_aosp_framework_res(self) -> None:
         target = _collect_resources(FRAMEWORK_TARGET_RES, ("values", "values-night"))
