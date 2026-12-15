@@ -55,3 +55,19 @@ my_product:/etc/vibrator/vibrator_customized_etc.json  4b780ba61066771892b6d91e7
 # Platform-signed priv-app running in vendor_location_app, plus its client SDK jar.
 system_ext:/priv-app/com.qualcomm.location/com.qualcomm.location.apk  4a670453dd69d68bae3ff402310275d8b8dd3089c721e1b0c968f8a7aff925b0  app  certificate=platform
 system_ext:/framework/com.qti.location.sdk.jar  f8cd8f1012643908477c3d4e214cbb20c88899fdc87d2260fcc61b31d9cf541c  jar
+
+# --- Camera2 Extensions & CameraUnit SDK APS stack (camera-ext/README, W3.33-W3.35) ---
+# Byte-identical stock APS JNI bridges (system_ext, exposed via public.libraries-oplus.txt),
+# OpenCL sphal wrapper, real androidx.camera.extensions.impl forwarder (renamed to avoid AOSP's
+# sample module name while keeping stem androidx.camera.extensions.impl), CameraUnit SDK jar
+# (stock my_product overlay moved to system_ext), and platform-signed ExtensionsService.apk
+# (renamed to avoid AOSP's service_based_sample module name). HEIF writers (liboplusheifwriter
+# chain) are omitted because liboplusheifwriter references two pre-AOSP-17 MediaCodec/Surface
+# C++ symbols and loadAPSAdapterLib treats HEIF libs as optional; extensions only output JPEG/YUV.
+system_ext:/lib64/libAPSClient-cmd-jni-extension.oplus.so  91eb27cbeec32fdc606a635e76736bea92cbad7a3cb36bc13c27f7c9d980dc87  lib
+system_ext:/lib64/libOplusStringJNI-extension.oplus.so  e72defa961afd8828aa40f9acd936a77c1ff8b722a98baacdfd44dddc55f2633  lib
+system_ext:/lib64/libapssuspend-jni.oplus.so  f972b23e9ded5f8e62a2117832a8df02f134aec968dbc903c5526bd9dc9ab0c3  lib
+system_ext:/lib64/libOpenCL_system.so  e082fca98995f10159aeae37ca9ca06fbd534ae4653d880492ee4b34bd4d74be  lib
+system_ext:/framework/androidx.camera.extensions.impl.jar  68e124565aa36e4dfb86b4345d02ec38bf5455dcd36cd278223ccad5d8dc2fc6  jar  name=port_androidx.camera.extensions.impl
+my_product:/product_overlay/framework/com.oplus.camera.unit.sdk.jar  e1354cb85f6157cf5f094c2617f2e87c2936c5b4f5f40758581fb8878b276215  jar  to=system_ext
+system:/app/ExtensionsService/ExtensionsService.apk  4ce6eec567d3f78bd612ef8f2de06eee416b55c1f087a4c2e4bd194f287dd79b  app  to=system_ext  certificate=platform  name=port_ExtensionsService
