@@ -5,3 +5,9 @@
 # (system_ext_sepolicy.cil: allow cameraserver exported_system_prop:property_service
 # set), so the grant covers every exported_system_prop, as on stock.
 set_prop(cameraserver, exported_system_prop)
+
+# Stock face HAL (hal_face_oplus, member of hal_face_server) opens the front
+# RGB camera directly through libcamera2ndk_vendor.so. Stock policy grants
+# cameraserver callback binder and fd access back to hal_face_server.
+allow cameraserver hal_face_server:binder { call transfer };
+allow cameraserver hal_face_server:fd use;
