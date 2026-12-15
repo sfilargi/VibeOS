@@ -103,3 +103,30 @@ class RamsKeyboardHostTests(unittest.TestCase):
             self.assertEqual(lines, 40000, f"Expected 40,000 entries in {lang_file}")
 
         self.assertTrue(os.path.isfile(os.path.join(KB_DIR, "README.md")))
+
+    def test_p22_tray_numeric_and_robotests(self):
+        self.assertTrue(
+            os.path.isfile(os.path.join(KB_DIR, "src/org/vibeos/keyboard/NumericKeyboard.kt")),
+        )
+        with open(os.path.join(KB_DIR, "src/org/vibeos/keyboard/RamsKeyboard.kt"), encoding="utf-8") as f:
+            kb_src = f.read()
+        self.assertIn("Rams.KeyboardTray", kb_src)
+        self.assertIn("NumericKeyboard(", kb_src)
+        self.assertIn('"Erase recent"', kb_src)
+
+        robo_bp = os.path.join(KB_DIR, "robotests/Android.bp")
+        with open(robo_bp, encoding="utf-8") as f:
+            bp = f.read()
+        self.assertIn('name: "RamsKeyboardRoboTests"', bp)
+        self.assertIn('"RamsScreenshotRuleLib"', bp)
+        self.assertIn('"RamsStorybookCatalog"', bp)
+
+        props_path = os.path.join(KB_DIR, "robotests/config/robolectric.properties")
+        with open(props_path, encoding="utf-8") as f:
+            props = f.read()
+        self.assertIn("sdk=36", props)
+        self.assertIn("graphicsMode=NATIVE", props)
+
+        run_sh = os.path.join(KB_DIR, "robotests/run.sh")
+        self.assertTrue(os.path.isfile(run_sh))
+        self.assertTrue(os.access(run_sh, os.X_OK))

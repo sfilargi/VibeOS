@@ -15,7 +15,6 @@ import android.view.inputmethod.ExtractedTextRequest
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
 import android.view.inputmethod.InputMethodSubtype
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -102,7 +101,7 @@ class RamsImeService : InputMethodService() {
                 onText = { commit(it) },
                 onDelete = { delete() },
                 onEnter = { enter() },
-                modifier = Modifier.navigationBarsPadding(),
+                modifier = Modifier,
                 clipboard = if (clipboardAllowed) clipboard else null,
                 hasSelection = hasSelection,
                 hasText = hasText,

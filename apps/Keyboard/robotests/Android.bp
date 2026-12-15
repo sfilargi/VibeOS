@@ -1,0 +1,50 @@
+// Copyright (C) 2026 The VibeOS Project
+// SPDX-License-Identifier: Apache-2.0
+//
+// Host Robolectric Native Graphics (RNG) screenshot and interaction tests for RamsKeyboard.
+// Renders all 11 keyboard-* storybook states at exact OnePlus 15R (macan) geometry
+// (424 x 933 dp, 1272 x 2800 px @ 480 dpi) and verifies numeric/phone Keypad modes.
+
+android_app {
+    name: "RamsKeyboardRoboApp",
+    defaults: ["RamsCompose-defaults"],
+    srcs: [],
+    static_libs: [
+        "RamsDesignSystem",
+        "RamsKeyboardLib",
+        "RamsStorybookCatalog",
+        "androidx.activity_activity",
+        "androidx.compose.ui_ui-test",
+        "androidx.compose.ui_ui-test-junit4",
+        "androidx.compose.ui_ui-test-manifest",
+    ],
+    manifest: "AndroidManifest.xml",
+    dont_merge_manifests: true,
+    sdk_version: "current",
+    min_sdk_version: "35",
+}
+
+android_robolectric_test {
+    name: "RamsKeyboardRoboTests",
+    defaults: ["RamsCompose-defaults"],
+    srcs: ["src/**/*.kt"],
+    static_libs: [
+        "RamsDesignSystem",
+        "RamsKeyboardLib",
+        "RamsStorybookCatalog",
+        "RamsScreenshotRuleLib",
+        "platform-screenshot-diff-core",
+        "androidx.compose.ui_ui-test",
+        "androidx.compose.ui_ui-test-junit4",
+        "androidx.test.core",
+        "androidx.test.ext.junit",
+    ],
+    libs: [
+        "android.test.runner.stubs.system",
+        "android.test.base.stubs.system",
+        "android.test.mock.stubs.system",
+    ],
+    java_resource_dirs: ["config"],
+    instrumentation_for: "RamsKeyboardRoboApp",
+    strict_mode: false,
+}

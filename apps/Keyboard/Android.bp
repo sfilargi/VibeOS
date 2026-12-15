@@ -3,18 +3,32 @@
 //
 // RamsKeyboard: standalone RamsOS system input method replacing LatinIME.
 // Direct-Boot aware (DE preferences, CE clipboard deferred until FBE unlock),
-// English (US) and Greek (EL) subtypes, and fast offline suggestion dictionaries
-// with zero autocorrect and zero learning.
+// English (US) and Greek (EL) subtypes, fast offline suggestion dictionaries
+// with zero autocorrect and zero learning, Dec 14 warm-grey tray UI, and
+// numeric/phone Keypad mode.
+
+android_library {
+    name: "RamsKeyboardLib",
+    defaults: ["RamsCompose-defaults"],
+    srcs: ["src/**/*.kt"],
+    manifest: "lib-manifest.xml",
+    static_libs: [
+        "RamsDesignSystem",
+        "kotlinx_coroutines_android",
+    ],
+    sdk_version: "current",
+    min_sdk_version: "35",
+}
 
 android_app {
     name: "RamsKeyboard",
     defaults: ["RamsCompose-defaults"],
     overrides: ["LatinIME"],
-    srcs: ["src/**/*.kt"],
     manifest: "AndroidManifest.xml",
     resource_dirs: ["res"],
     asset_dirs: ["assets"],
     static_libs: [
+        "RamsKeyboardLib",
         "RamsDesignSystem",
         "kotlinx_coroutines_android",
     ],
