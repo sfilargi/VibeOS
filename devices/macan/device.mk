@@ -182,3 +182,6 @@ $(call inherit-product, vendor/vibeos/devices/macan/flashlight/flashlight.mk)
 
 # Oplus thermal policy service (IOplusThermalService) and thermal broadcasts (thermal-w211/README).
 $(call inherit-product, vendor/vibeos/devices/macan/thermal-w211/thermal-w211.mk)
+
+# Embedded SIM (eUICC) support via privileged OpenEUICC LPA (esim/README).
+$(call inherit-product, vendor/vibeos/devices/macan/esim/esim.mk)
