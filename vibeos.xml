@@ -4,8 +4,21 @@
      Changes to AOSP projects live in vendor/vibeos/patches (see README). -->
 <manifest>
   <remote name="github" fetch="https://github.com/sfilargi" />
+  <remote name="angry" fetch="https://gitea.angry.im" />
+  <remote name="github-upstream" fetch="https://github.com" />
 
   <project path="vendor/vibeos" name="VibeOS" remote="github" revision="main">
     <linkfile src="vos" dest="vos" />
   </project>
+
+  <!-- OpenEUICC privileged eSIM LPA (GPLv3; libs/lpac-jni LGPL-2.1) and its
+       QR scanner library zxing-android-embedded (Apache-2.0), both built
+       from source at pinned revisions. sync-s pulls cjson and lpac submodules. -->
+  <project path="packages/apps/OpenEUICC" name="PeterCxy/OpenEUICC" remote="angry"
+           revision="a7287a3fb1402e55d07eb16ac23879f7c96f4a5e"
+           upstream="refs/heads/master" sync-s="true" />
+  <project path="external/zxing-android-embedded" name="journeyapps/zxing-android-embedded"
+           remote="github-upstream"
+           revision="24d02945fec5f2c5a65b24ea7848cb5ca18f9f81"
+           upstream="refs/tags/v4.3.0" />
 </manifest>
