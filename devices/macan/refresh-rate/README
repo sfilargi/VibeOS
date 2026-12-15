@@ -184,7 +184,7 @@ On-phone verification (adb shell)
    #   ...
    #   hwNitLimit=110.0 idleTimeoutMs=2500 (when brightness >= 110 nits)
    #   horaeConnected=true thermalGear=<N> thermalCapHz=0.0 skinTempC=<T>
-   #   config: pkgItems=... actItems=... idleBlacklist=103 thermalGlobalGears=20 thermalSpecificPkgs=7
+   #   config: pkgItems=... actItems=... idleBlacklist=103 thermalGlobalGears=20 thermalSpecificPkgs=198
    adb shell settings get secure oplus_customize_screen_refresh_rate
    # Expected: null or 0 (Auto select)
    adb shell settings get system peak_refresh_rate

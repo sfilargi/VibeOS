@@ -282,8 +282,11 @@ public final class RefreshRatePolicyTest {
         assertEquals(90f, policy.resolveCapHz(tracker.getCurrentGear(), "com.unknown.app"), 0.01f);
         assertEquals(9, tracker.updateTempC(42.9f));
         assertEquals(90f, policy.resolveCapHz(tracker.getCurrentGear(), "com.unknown.app"), 0.01f);
-        assertEquals(8, tracker.updateTempC(40.9f));
-        assertEquals(0f, policy.resolveCapHz(tracker.getCurrentGear(), "com.unknown.app"), 0.01f);
+        // Hysteresis reset on horae disconnect clears prior falling-edge state.
+        assertEquals(9, tracker.updateTempC(43.0f));
+        tracker.reset();
+        assertEquals(-1, tracker.getCurrentGear());
+        assertEquals(8, tracker.updateTempC(41.5f));
     }
 
     @Test
@@ -378,6 +381,11 @@ public final class RefreshRatePolicyTest {
         Map<String, Integer> uiNorm =
                 RefreshRatePolicyHelper.parseOverrideMap(uiCat.migrateOverrideMap(legacy));
         assertEquals(fwNorm, uiNorm);
+
+        // Non-extreme game packages passed via extraUnsupportedPackages are dropped on migration.
+        String legacyWithGame = legacy + ";com.example.game90=3";
+        assertEquals(expectedMigrated, uiCat.migrateOverrideMap(
+                legacyWithGame, Collections.singleton("com.example.game90")));
     }
 
     @Test

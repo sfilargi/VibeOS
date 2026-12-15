@@ -17,3 +17,39 @@ class RefreshRateJavaTests(unittest.TestCase):
         r = subprocess.run(["bash", RUN], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("OK (", r.stdout)
+
+    def test_framework_and_manifest_regression_invariants(self):
+        rrp_path = os.path.join(
+            TOP,
+            "frameworks/base/services/core/java/com/android/server/wm/RefreshRatePolicy.java",
+        )
+        with open(rrp_path, "r", encoding="utf-8") as f:
+            rrp = f.read()
+        # B-2: traversal callback must bounce through mWmService.mH with mGlobalLock.
+        self.assertNotIn("setRequestTraversalCallback(mWmService::requestTraversal)", rrp)
+        self.assertIn("synchronized (mWmService.mGlobalLock)", rrp)
+        # B-14: occluded keyguard activities must not be forced to 60 Hz.
+        self.assertNotIn("mPolicy.isKeyguardShowing()", rrp)
+        self.assertIn("isKeyguardShowingAndNotOccluded()", rrp)
+
+        ctrl_path = os.path.join(
+            TOP,
+            "frameworks/base/services/core/java/com/android/server/display/mode/"
+            "OplusRefreshRateController.java",
+        )
+        with open(ctrl_path, "r", encoding="utf-8") as f:
+            ctrl = f.read()
+        # B-12: horae IPCs must run on BackgroundThread, not DisplayThread.
+        self.assertIn("BackgroundThread.getHandler()", ctrl)
+        # B-15: observe Settings.Global.LOW_POWER_MODE for LTPS 60 Hz physical lock.
+        self.assertIn("Settings.Global.LOW_POWER_MODE", ctrl)
+        # B-31: reset fallback gear tracker when horae disconnects.
+        self.assertIn("mFallbackGearTracker.reset()", ctrl)
+
+        manifest_path = os.path.join(
+            TOP, "vendor/vibeos/devices/macan/refresh-rate/AndroidManifest.xml"
+        )
+        with open(manifest_path, "r", encoding="utf-8") as f:
+            manifest = f.read()
+        # B-29: RefreshRateSummaryProvider must not be singleUser=true.
+        self.assertNotIn('android:singleUser="true"', manifest)

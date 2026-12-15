@@ -70,6 +70,8 @@ public final class AppRefreshRateActivity extends CollapsingToolbarBaseActivity 
 
         private RefreshRatePolicyHelper.AppConfigCatalog mCatalog =
                 RefreshRatePolicyHelper.AppConfigCatalog.empty();
+        private int mLoadGeneration;
+        private AlertDialog mResetDialog;
 
         private static final class AppEntry {
             final String pkg;
@@ -123,41 +125,52 @@ public final class AppRefreshRateActivity extends CollapsingToolbarBaseActivity 
             return super.onOptionsItemSelected(item);
         }
 
+        @Override
+        public void onDestroyView() {
+            mLoadGeneration++;
+            if (mResetDialog != null) {
+                mResetDialog.dismiss();
+                mResetDialog = null;
+            }
+            super.onDestroyView();
+        }
+
         private void showResetDialog() {
             Context ctx = getContext();
             if (ctx == null) {
                 return;
             }
-            new AlertDialog.Builder(ctx)
+            if (mResetDialog != null) {
+                mResetDialog.dismiss();
+            }
+            mResetDialog = new AlertDialog.Builder(ctx)
                     .setTitle(R.string.custom_app_refresh_rate_reset_dialog_title)
                     .setPositiveButton(R.string.confirm, (dialog, which) -> {
-                        ContentResolver cr = requireContext().getContentResolver();
+                        Context cbCtx = getContext();
+                        if (cbCtx == null) {
+                            return;
+                        }
+                        ContentResolver cr = cbCtx.getContentResolver();
                         Settings.Secure.putString(
                                 cr, RefreshRatePolicyHelper.SETTING_APP_OVERRIDE_MAP, "");
                         loadAppsAsync();
                     })
                     .setNegativeButton(R.string.edit_list_cancel, null)
-                    .show();
+                    .create();
+            mResetDialog.show();
         }
 
         private void loadAppsAsync() {
-            Context appCtx = requireContext().getApplicationContext();
+            Context ctx = getContext();
+            if (ctx == null) {
+                return;
+            }
+            final Context appCtx = ctx.getApplicationContext();
+            final int gen = ++mLoadGeneration;
             IO.execute(() -> {
                 RefreshRatePolicyHelper.AppConfigCatalog catalog =
                         RefreshRatePolicyHelper.loadCatalogFromFile(
                                 RefreshRatePolicyHelper.CONFIG_XML_PATH);
-
-                ContentResolver cr = appCtx.getContentResolver();
-                String rawOverrides = Settings.Secure.getString(
-                        cr, RefreshRatePolicyHelper.SETTING_APP_OVERRIDE_MAP);
-                String migratedOverrides = catalog.migrateOverrideMap(rawOverrides);
-                if (rawOverrides != null && !rawOverrides.equals(migratedOverrides)) {
-                    Settings.Secure.putString(
-                            cr, RefreshRatePolicyHelper.SETTING_APP_OVERRIDE_MAP,
-                            migratedOverrides);
-                }
-                Map<String, Integer> overrides =
-                        RefreshRatePolicyHelper.parseOverrideMap(migratedOverrides);
 
                 PackageManager pm = appCtx.getPackageManager();
                 Intent mainIntent = new Intent(Intent.ACTION_MAIN);
@@ -165,6 +178,7 @@ public final class AppRefreshRateActivity extends CollapsingToolbarBaseActivity 
                 List<ResolveInfo> resolved = pm.queryIntentActivities(mainIntent, 0);
 
                 Set<String> seen = new HashSet<>();
+                Set<String> gamePackages = new HashSet<>();
                 List<AppEntry> entries = new ArrayList<>();
                 for (ResolveInfo ri : resolved) {
                     if (ri.activityInfo == null || ri.activityInfo.packageName == null) {
@@ -178,6 +192,9 @@ public final class AppRefreshRateActivity extends CollapsingToolbarBaseActivity 
                     boolean isGame = ai != null
                             && (ai.category == ApplicationInfo.CATEGORY_GAME
                                     || (ai.flags & ApplicationInfo.FLAG_IS_GAME) != 0);
+                    if (isGame) {
+                        gamePackages.add(pkg);
+                    }
                     if (catalog.isUnsupportedForOverride(pkg, isGame)) {
                         continue;
                     }
@@ -193,10 +210,22 @@ public final class AppRefreshRateActivity extends CollapsingToolbarBaseActivity 
                 entries.sort((a, b) -> collator.compare(a.label, b.label));
 
                 mMain.post(() -> {
-                    if (!isAdded()) {
+                    if (!isAdded() || gen != mLoadGeneration) {
                         return;
                     }
                     mCatalog = catalog;
+                    ContentResolver cr = requireContext().getContentResolver();
+                    String rawOverrides = Settings.Secure.getString(
+                            cr, RefreshRatePolicyHelper.SETTING_APP_OVERRIDE_MAP);
+                    String migratedOverrides =
+                            catalog.migrateOverrideMap(rawOverrides, gamePackages);
+                    if (rawOverrides != null && !rawOverrides.equals(migratedOverrides)) {
+                        Settings.Secure.putString(
+                                cr, RefreshRatePolicyHelper.SETTING_APP_OVERRIDE_MAP,
+                                migratedOverrides);
+                    }
+                    Map<String, Integer> overrides =
+                            RefreshRatePolicyHelper.parseOverrideMap(migratedOverrides);
                     populateApps(entries, overrides);
                 });
             });

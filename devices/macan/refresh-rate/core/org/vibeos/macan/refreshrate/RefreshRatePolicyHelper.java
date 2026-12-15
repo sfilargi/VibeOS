@@ -147,6 +147,15 @@ public final class RefreshRatePolicyHelper {
          * 4-option picker) to stock's binary switch targets, dropping unsupported packages.
          */
         public String migrateOverrideMap(String raw) {
+            return migrateOverrideMap(raw, Collections.emptySet());
+        }
+
+        /**
+         * Migrates any legacy {@code oplus_refreshrate_app_override_map} to stock's binary switch
+         * targets, also dropping any packages in {@code extraUnsupportedPackages} (such as
+         * non-extreme game apps discovered via {@code PackageManager}).
+         */
+        public String migrateOverrideMap(String raw, Set<String> extraUnsupportedPackages) {
             Map<String, Integer> parsed = parseOverrideMap(raw);
             if (parsed.isEmpty()) {
                 return "";
@@ -155,7 +164,9 @@ public final class RefreshRatePolicyHelper {
             for (Map.Entry<String, Integer> e : parsed.entrySet()) {
                 String pkg = e.getKey();
                 Integer rawId = e.getValue();
-                if (rawId == null || isUnsupportedForOverride(pkg, false)) {
+                boolean isExtraUnsupported =
+                        extraUnsupportedPackages != null && extraUnsupportedPackages.contains(pkg);
+                if (rawId == null || isUnsupportedForOverride(pkg, isExtraUnsupported)) {
                     continue;
                 }
                 int rawHz = rateIdToHz(rawId);
