@@ -208,3 +208,7 @@ $(call inherit-product, vendor/vibeos/devices/macan/call-voice/call-voice.mk)
 
 # Face unlock (W6.20, Class 1 2D RGB) and smart auto-rotate orientation solution (W6.23) (face-rotate/README).
 $(call inherit-product, vendor/vibeos/devices/macan/face-rotate/face-rotate.mk)
+
+# Screenshot & scroll capture settings, 3-finger swipe-down gesture (W7.29/W4.18),
+# screen recorder privacy switch (W7.30), and power-off alarm (W7.13) (screenshot-alarm/README).
+$(call inherit-product, vendor/vibeos/devices/macan/screenshot-alarm/screenshot-alarm.mk)
