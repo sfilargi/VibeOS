@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<resources>
+    <!-- Suppress stock ClipboardOverlayController confirmation chip (ClipboardListener.java:127).
+         RamsKeyboard surfaces "Copied" / Paste in its own strip instead. -->
+    <bool name="config_showClipboardConfirmation">false</bool>
+
+    <!-- Disable wallpaper zoom animation behind bouncer/shade (RamsOS has no wallpaper). -->
+    <bool name="config_wallpaperZoomEnabled">false</bool>
+</resources>
