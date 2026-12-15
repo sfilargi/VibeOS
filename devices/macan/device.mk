@@ -172,3 +172,6 @@ $(call inherit-product, vendor/vibeos/devices/macan/camera-ext/camera-ext.mk)
 
 # Ultrasonic UDFPS fingerprint base (W6.18) and power/volume shortcuts (W4.19) (fingerprint-power/README).
 $(call inherit-product, vendor/vibeos/devices/macan/fingerprint-power/fingerprint-power.mk)
+
+# NFC vendor extensions, Secure Element OMAPI access, and Multi-SE UI (nfc-se/README).
+$(call inherit-product, vendor/vibeos/devices/macan/nfc-se/nfc-se.mk)
