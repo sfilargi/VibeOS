@@ -1,0 +1,94 @@
+// Copyright (C) 2026 The VibeOS Project
+// SPDX-License-Identifier: Apache-2.0
+//
+// Host Robolectric Native Graphics (RNG) screenshot harness and 165-screen
+// storybook golden suite for RamsOS (OnePlus 15R macan: 424 x 933 dp, 1272 x 2800 px @ 480 dpi).
+//
+// Note: intentionally links platform-screenshot-diff-core (MSSIMMatcher, PixelPerfectMatcher,
+// ViewCapture, HardwareRenderingRule) directly instead of ScreenshotComposeUtilsLib, because
+// ScreenshotComposeUtilsLib pulls in androidx.compose.material3_material3 and SystemUI-res
+// and wraps content in Material3 PlatformTheme/Surface, which violates RamsOS's zero-Material
+// Paper-surface contract.
+
+package {
+    default_applicable_licenses: ["Android-Apache-2.0"],
+}
+
+// Test-only catalog of all 165 non-study RamsOS storybook mockups
+// (9 core Screens + 6 Four-Places screens + 150 app screens across 16 apps).
+android_library {
+    name: "RamsStorybookCatalog",
+    defaults: ["RamsCompose-defaults"],
+    srcs: ["catalog/src/**/*.kt"],
+    manifest: "catalog/AndroidManifest.xml",
+    static_libs: [
+        "RamsDesignSystem",
+    ],
+    sdk_version: "current",
+    min_sdk_version: "35",
+}
+
+// Reusable JUnit screenshot test rule for P1.3 and all Phase 2-6 RamsOS app suites.
+android_library {
+    name: "RamsScreenshotRuleLib",
+    defaults: ["RamsCompose-defaults"],
+    srcs: ["src/org/vibeos/rams/screenshot/RamsScreenshotRule.kt"],
+    manifest: "rule-manifest.xml",
+    platform_apis: true,
+    static_libs: [
+        "RamsDesignSystem",
+        "RamsStorybookCatalog",
+        "platform-screenshot-diff-core",
+        "androidx.activity_activity",
+        "androidx.compose.ui_ui-test",
+        "androidx.compose.ui_ui-test-junit4",
+        "androidx.compose.ui_ui-test-manifest",
+        "androidx.test.core",
+        "androidx.test.ext.junit",
+    ],
+}
+
+android_app {
+    name: "RamsScreenshotStubApp",
+    defaults: ["RamsCompose-defaults"],
+    srcs: [],
+    static_libs: [
+        "RamsDesignSystem",
+        "RamsStorybookCatalog",
+        "androidx.activity_activity",
+        "androidx.compose.ui_ui-test",
+        "androidx.compose.ui_ui-test-junit4",
+        "androidx.compose.ui_ui-test-manifest",
+    ],
+    manifest: "AndroidManifest.xml",
+    dont_merge_manifests: true,
+    sdk_version: "current",
+    min_sdk_version: "35",
+}
+
+android_robolectric_test {
+    name: "RamsDesignSystemRoboTests",
+    defaults: ["RamsCompose-defaults"],
+    srcs: [
+        "src/org/vibeos/rams/screenshot/StorybookGoldenTest.kt",
+        "src/org/vibeos/rams/screenshot/FullStorybookRenderTest.kt",
+    ],
+    static_libs: [
+        "RamsDesignSystem",
+        "RamsStorybookCatalog",
+        "RamsScreenshotRuleLib",
+        "platform-screenshot-diff-core",
+        "androidx.compose.ui_ui-test",
+        "androidx.compose.ui_ui-test-junit4",
+        "androidx.test.core",
+        "androidx.test.ext.junit",
+    ],
+    libs: [
+        "android.test.runner.stubs.system",
+        "android.test.base.stubs.system",
+        "android.test.mock.stubs.system",
+    ],
+    java_resource_dirs: ["config"],
+    instrumentation_for: "RamsScreenshotStubApp",
+    strict_mode: false,
+}
