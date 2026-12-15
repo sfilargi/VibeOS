@@ -72,8 +72,10 @@ final class TouchKeys {
 
     /** Settings.System (per-user int 0/1): mirrored state, 1 iff any screen-off gesture is enabled. */
     static final String SYSTEM_SCREEN_OFF_GESTURE_STATE = "oplus_screen_off_gesture_state";
-    /** Settings.System (per-user int 0/1): high-temperature protection blocking torch turn-on. */
-    static final String SYSTEM_HIGH_TEMP_PROTECTION = "oplus_high_temperature_protection_status";
+    /** Settings.System (user 0, int 0/1): hard high-temperature protection (written by VibeOSMacanCharging). */
+    static final String SYSTEM_HIGHTEMP_PROTECT = "oplus_settings_hightemp_protect";
+    /** Settings.System (user 0, int 0/1): flashlight blocked by hard high-temp tier (written by TorchHeat). */
+    static final String SYSTEM_FLASHLIGHT_HIDE_ICON = "flashlight_hide_icon";
     /** Settings.Secure (per-user int 1..4): persisted flashlight torch strength level (W7.35). */
     static final String SECURE_FLASHLIGHT_STRENGTH_LEVEL = "flashlight_strength_level";
 }

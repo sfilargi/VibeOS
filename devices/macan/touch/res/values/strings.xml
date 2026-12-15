@@ -65,6 +65,4 @@
     <string name="action_number_not_found">Unknown number</string>
     <string name="action_contact_not_found">Unknown contact</string>
     <string name="select_uninstall">Unknown app</string>
-    <string name="blank_screen_battery_tip">Battery</string>
-    <string name="blank_screen_high_temperature_notice">Your phone is hot. Flashlight is unavailable.</string>
 </resources>

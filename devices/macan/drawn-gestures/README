@@ -59,10 +59,12 @@ What was ported
      tracks rear flash camera (`LENS_FACING_BACK` + `FLASH_INFO_AVAILABLE`) via
      `CameraManager.TorchCallback`; toggles torch using the user's persisted
      strength level (`Settings.Secure.flashlight_strength_level`, W7.35,
-     1..4 default 2 on macan). Blocks torch turn-on when
-     `Settings.System.oplus_high_temperature_protection_status == 1`, waking the
-     screen and posting stock's `"Battery"` / `"Your phone is hot. Flashlight is
-     unavailable."` notification (auto-cancelled when thermal state clears).
+     1..4 default 2 on macan). Blocks torch turn-on when user 0's
+     `Settings.System.oplus_settings_hightemp_protect == 1` or
+     `flashlight_hide_icon == 1` (the hard thermal tier owned by
+     `VibeOSMacanCharging`'s `TorchHeat`), waking the screen so the user sees
+     `TorchHeat`'s ongoing unavailable notification without posting a second
+     alert.
    - **Music control (`||` type 7, `<` type 5, `>` type 4)**: keeps screen off;
      dispatches `KEYCODE_MEDIA_PLAY_PAUSE` (85), `KEYCODE_MEDIA_PREVIOUS` (88),
      and `KEYCODE_MEDIA_NEXT` (87) via `MediaSessionLegacyHelper` with
@@ -114,7 +116,8 @@ Settings keys
   - `oplus_customize_w_black_gesture_action` (String): encoded `W` action
 - `Settings.System`:
   - `oplus_screen_off_gesture_state` (int `0`/`1`, mirrored)
-  - `oplus_high_temperature_protection_status` (int `0`/`1`, read for torch guard)
+  - `oplus_settings_hightemp_protect` (user 0 int `0`/`1`, read for torch hard-tier guard)
+  - `flashlight_hide_icon` (user 0 int `0`/`1`, read for torch hard-tier guard)
 
 Deviations from stock, and why
 ------------------------------
@@ -152,6 +155,13 @@ Deviations from stock, and why
 7. Haptics: stock calls Oplus `LinearmotorVibrator` effect 1; VibeOS calls
    standard AOSP `Vibrator.vibrate(EFFECT_CLICK, USAGE_TOUCH)`, which
    `devices/macan/haptics` maps onto the stock linear motor waveform.
+8. Thermal flashlight guard: stock `OplusGestureUI` reads
+   `oplus_high_temperature_protection_status` (which has no writer on macan)
+   and posts its own notification. VibeOS reads user 0's
+   `oplus_settings_hightemp_protect` and `flashlight_hide_icon` (written by
+   `VibeOSMacanCharging` / `TorchHeat` in the hard thermal tier) and wakes the
+   screen without posting a duplicate notification, leaving notification
+   ownership to `TorchHeat`.
 
 Left out, and why
 -----------------
@@ -247,12 +257,17 @@ On-phone checks (macan)
      wakes and prompts unlock; verify **Draw ∧** shows `"Unlock device (in use)"`.
 
 6. Verify thermal flashlight guard:
-     adb shell settings put system oplus_high_temperature_protection_status 1
+     adb shell settings put system --user 0 oplus_settings_hightemp_protect 1
      (turn screen off, draw V)
-     adb shell settings put system oplus_high_temperature_protection_status 0
-   Expected: torch stays off, screen wakes with notification `"Battery"` /
-   `"Your phone is hot. Flashlight is unavailable."`, which auto-dismisses when
-   `oplus_high_temperature_protection_status` returns to `0`.
+     adb shell settings put system --user 0 oplus_settings_hightemp_protect 0
+     adb shell settings put system --user 0 flashlight_hide_icon 1
+     (turn screen off, draw V)
+     adb shell settings put system --user 0 flashlight_hide_icon 0
+   Expected: torch stays off (no brief flash), screen wakes, and
+   `VibeOSTouch` logs `drawn gesture flashlight blocked by high temperature protection`
+   without posting a duplicate notification (only `VibeOSMacanCharging`
+   `TorchHeat` posts the unavailable alert during real thermal hard-tier
+   protection).
 
 7. Verify turning off all gestures cleanly disarms node 1:
      adb shell settings put secure double_tap_to_wake 0

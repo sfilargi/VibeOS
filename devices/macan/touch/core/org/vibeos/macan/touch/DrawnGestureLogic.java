@@ -357,15 +357,18 @@ final class DrawnGestureLogic {
             }
         }
 
-        /** Returns true if one of the OTHER custom gestures (3, 12, 13) is bound to UNLOCK. */
+        /**
+         * Returns true if one of the OTHER custom gestures (3, 12, 13) is currently enabled
+         * and bound to UNLOCK.
+         */
         boolean isUnlockUsedByOther(int customType) {
-            if (customType != TYPE_UP_V && upVAction.kind == ActionKind.UNLOCK) {
+            if (customType != TYPE_UP_V && upVEnabled && upVAction.kind == ActionKind.UNLOCK) {
                 return true;
             }
-            if (customType != TYPE_M && mAction.kind == ActionKind.UNLOCK) {
+            if (customType != TYPE_M && mEnabled && mAction.kind == ActionKind.UNLOCK) {
                 return true;
             }
-            if (customType != TYPE_W && wAction.kind == ActionKind.UNLOCK) {
+            if (customType != TYPE_W && wEnabled && wAction.kind == ActionKind.UNLOCK) {
                 return true;
             }
             return false;
@@ -404,5 +407,14 @@ final class DrawnGestureLogic {
             return defaultLevel;
         }
         return 1;
+    }
+
+    /**
+     * Returns true when VibeOSMacanCharging / TorchHeat has activated hard thermal flashlight
+     * protection ({@code oplus_settings_hightemp_protect == 1} or
+     * {@code flashlight_hide_icon == 1} on user 0).
+     */
+    static boolean isTorchBlockedByHighTemp(int highTempProtect, int flashlightHideIcon) {
+        return highTempProtect == 1 || flashlightHideIcon == 1;
     }
 }

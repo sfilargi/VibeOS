@@ -235,7 +235,26 @@ public final class DrawnGestureLogicTest {
         assertTrue(cfg.isUnlockUsedByOther(DrawnGestureLogic.TYPE_M));
         assertTrue(cfg.isUnlockUsedByOther(DrawnGestureLogic.TYPE_W));
 
+        // Turning off the gesture bound to UNLOCK frees UNLOCK for other custom gestures (B-11).
+        DrawnGestureLogic.GestureConfig disabledUnlock = new DrawnGestureLogic.GestureConfig(
+                true, false, false, false,
+                false, DrawnGestureLogic.ActionSpec.UNLOCK,
+                false, DrawnGestureLogic.ActionSpec.NONE,
+                false, DrawnGestureLogic.ActionSpec.NONE);
+        assertFalse(disabledUnlock.isUnlockUsedByOther(DrawnGestureLogic.TYPE_UP_V));
+        assertFalse(disabledUnlock.isUnlockUsedByOther(DrawnGestureLogic.TYPE_M));
+        assertFalse(disabledUnlock.isUnlockUsedByOther(DrawnGestureLogic.TYPE_W));
+
         assertFalse(emptyConfig(true).isUnlockUsedByOther(DrawnGestureLogic.TYPE_M));
+    }
+
+    @Test
+    public void highTempTorchBlockMatchesTorchHeatHardTier() {
+        assertFalse(DrawnGestureLogic.isTorchBlockedByHighTemp(0, 0));
+        assertTrue(DrawnGestureLogic.isTorchBlockedByHighTemp(1, 0));
+        assertTrue(DrawnGestureLogic.isTorchBlockedByHighTemp(0, 1));
+        assertTrue(DrawnGestureLogic.isTorchBlockedByHighTemp(1, 1));
+        assertFalse(DrawnGestureLogic.isTorchBlockedByHighTemp(2, 0));
     }
 
     @Test

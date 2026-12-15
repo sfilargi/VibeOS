@@ -3,9 +3,6 @@ package org.vibeos.macan.touch;
 
 import android.app.ActivityManager;
 import android.app.KeyguardManager;
-import android.app.Notification;
-import android.app.NotificationChannel;
-import android.app.NotificationManager;
 import android.content.ActivityNotFoundException;
 import android.content.BroadcastReceiver;
 import android.content.ComponentName;
@@ -51,8 +48,6 @@ import android.widget.Toast;
  */
 final class DrawnGestures {
     private static final String TAG = TouchHal.TAG;
-    private static final String HIGH_TEMP_CHANNEL_ID = "TORCH_HIGH_TEMPERATURE_PROTECT_IN";
-    private static final int HIGH_TEMP_NOTIFICATION_ID = 10;
 
     /** Stock OplusGestureUI intent flags for camera launch (NEW_TASK | CLEAR_TOP | SINGLE_TOP). */
     private static final int CAMERA_INTENT_FLAGS =
@@ -73,14 +68,12 @@ final class DrawnGestures {
     private final CameraManager mCamera;
     private final UserManager mUserManager;
     private final Vibrator mVibrator;
-    private final NotificationManager mNotifications;
 
     private volatile boolean mTorchOn;
     private boolean mTorchCallbackRegistered;
     private String mTorchCameraId;
     private int mTorchMaxLevel = 1;
     private int mTorchDefaultLevel = 1;
-    private boolean mHighTempObserverRegistered;
     private DrawnGestureLogic.ActionSpec mPendingAction;
 
     private final CameraManager.TorchCallback mTorchCallback = new CameraManager.TorchCallback() {
@@ -94,8 +87,6 @@ final class DrawnGestures {
             }
         }
     };
-
-    private final ContentObserver mHighTempObserver;
 
     private final BroadcastReceiver mUserPresentReceiver = new BroadcastReceiver() {
         @Override
@@ -118,19 +109,6 @@ final class DrawnGestures {
         mCamera = context.getSystemService(CameraManager.class);
         mUserManager = context.getSystemService(UserManager.class);
         mVibrator = context.getSystemService(Vibrator.class);
-        mNotifications = context.getSystemService(NotificationManager.class);
-
-        mHighTempObserver = new ContentObserver(mHandler) {
-            @Override
-            public void onChange(boolean selfChange) {
-                if (!isHighTemperatureBlocked()) {
-                    if (mNotifications != null) {
-                        mNotifications.cancel(HIGH_TEMP_NOTIFICATION_ID);
-                    }
-                    unregisterHighTempObserver();
-                }
-            }
-        };
     }
 
     /** Registers observers and receivers; call once from TapToWake.start(). */
@@ -163,13 +141,6 @@ final class DrawnGestures {
         IntentFilter userPresentFilter = new IntentFilter(Intent.ACTION_USER_PRESENT);
         mContext.registerReceiver(mUserPresentReceiver, userPresentFilter,
                 Context.RECEIVER_NOT_EXPORTED);
-
-        if (mNotifications != null) {
-            NotificationChannel channel = new NotificationChannel(
-                    HIGH_TEMP_CHANNEL_ID, "Flashlight", NotificationManager.IMPORTANCE_HIGH);
-            channel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
-            mNotifications.createNotificationChannel(channel);
-        }
     }
 
     /** Seeds default bindings on first boot (switches remain off, matching stock). */
@@ -308,12 +279,13 @@ final class DrawnGestures {
             return;
         }
 
-        // Stock high-temperature guard before turning torch ON (I0 / R0).
+        // Thermal hard-tier guard before turning torch ON (shared with VibeOSMacanCharging
+        // TorchHeat): wake the screen so the user sees TorchHeat's ongoing unavailable
+        // notification without posting a duplicate notification from this package.
         if (action.kind == DrawnGestureLogic.ActionKind.FLASHLIGHT
                 && !mTorchOn && isHighTemperatureBlocked()) {
             Log.i(TAG, "drawn gesture flashlight blocked by high temperature protection");
             wakeForGesture();
-            notifyHighTemperature();
             return;
         }
 
@@ -552,40 +524,12 @@ final class DrawnGestures {
     }
 
     private boolean isHighTemperatureBlocked() {
-        return Settings.System.getIntForUser(mContext.getContentResolver(),
-                TouchKeys.SYSTEM_HIGH_TEMP_PROTECTION, 0, UserHandle.USER_CURRENT) == 1;
-    }
-
-    private void notifyHighTemperature() {
-        if (mNotifications == null) {
-            return;
-        }
-        String title = mContext.getString(R.string.blank_screen_battery_tip);
-        String body = mContext.getString(R.string.blank_screen_high_temperature_notice);
-        Notification n = new Notification.Builder(mContext, HIGH_TEMP_CHANNEL_ID)
-                .setContentTitle(title)
-                .setContentText(body)
-                .setStyle(new Notification.BigTextStyle().bigText(body))
-                .setWhen(System.currentTimeMillis())
-                .setShowWhen(true)
-                .setSmallIcon(R.drawable.ic_touch_mode)
-                .setVisibility(Notification.VISIBILITY_PUBLIC)
-                .setAutoCancel(true)
-                .build();
-        mNotifications.notify(HIGH_TEMP_NOTIFICATION_ID, n);
-        if (!mHighTempObserverRegistered) {
-            mContext.getContentResolver().registerContentObserver(
-                    Settings.System.getUriFor(TouchKeys.SYSTEM_HIGH_TEMP_PROTECTION),
-                    false, mHighTempObserver, UserHandle.USER_ALL);
-            mHighTempObserverRegistered = true;
-        }
-    }
-
-    private void unregisterHighTempObserver() {
-        if (mHighTempObserverRegistered) {
-            mContext.getContentResolver().unregisterContentObserver(mHighTempObserver);
-            mHighTempObserverRegistered = false;
-        }
+        ContentResolver cr = mContext.getContentResolver();
+        int highTemp = Settings.System.getIntForUser(cr,
+                TouchKeys.SYSTEM_HIGHTEMP_PROTECT, 0, UserHandle.USER_SYSTEM);
+        int hideIcon = Settings.System.getIntForUser(cr,
+                TouchKeys.SYSTEM_FLASHLIGHT_HIDE_ICON, 0, UserHandle.USER_SYSTEM);
+        return DrawnGestureLogic.isTorchBlockedByHighTemp(highTemp, hideIcon);
     }
 
     private void showToast(int stringResId) {

@@ -306,7 +306,9 @@ public final class ScreenOffGesturesActivity extends CollapsingToolbarBaseActivi
             if (enabled) {
                 labels.add(ctx.getString(R.string.gesture_action_turn_off));
                 actions.add(() -> setCustomEnabled(gestureType, false));
-            } else if (current.isBound()) {
+            } else if (current.isBound()
+                    && !(current.kind == DrawnGestureLogic.ActionKind.UNLOCK
+                            && unlockUsedByOther)) {
                 labels.add(ctx.getString(R.string.gesture_action_turn_on,
                         describeAction(ctx, current)));
                 actions.add(() -> setCustomEnabled(gestureType, true));
