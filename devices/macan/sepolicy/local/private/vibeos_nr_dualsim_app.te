@@ -1,0 +1,25 @@
+# Dedicated SELinux domain for VibeOSMacanNrDualSim (nr-dualsim: W1.13 + W1.14)
+# so only it — not every system_app — receives hal_telephony_client access to
+# IOplusRadio (IRadioStable/OplusRadio0,1), IQtiRadio (IQtiRadioStable/slot1,2),
+# and IQtiRadioConfig/default.
+type vibeos_nr_dualsim_app, domain, coredomain, mlstrustedsubject;
+
+app_domain(vibeos_nr_dualsim_app)
+binder_use(vibeos_nr_dualsim_app)
+
+# Runs as android.uid.system; allow access to its own data directory.
+allow vibeos_nr_dualsim_app system_app_data_file:dir create_dir_perms;
+allow vibeos_nr_dualsim_app system_app_data_file:file create_file_perms;
+
+# Vendor/ODM telephony HAL client: grants hal_radio_service (IOplusRadio) via
+# AOSP hal_telephony.te and vendor_hal_telephony_service2 (IQtiRadio /
+# IQtiRadioConfig) + binder call to rild/qcrilNrd via stock vendor_sepolicy.cil.
+hal_client_domain(vibeos_nr_dualsim_app, hal_telephony)
+
+# Core framework services used by NrDualSimController and NrDualSimSettingsActivity.
+allow vibeos_nr_dualsim_app {
+    app_api_service
+    system_api_service
+    radio_service
+    surfaceflinger_service
+}:service_manager find;

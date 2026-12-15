@@ -1,0 +1,32 @@
+// Copyright (C) 2026 The VibeOS Project
+// SPDX-License-Identifier: Apache-2.0
+//
+// 5G/NR (W1.13) and Dual-SIM (W1.14) controller and Settings UI for OnePlus 15R (macan).
+// See README.
+
+android_app {
+    name: "VibeOSMacanNrDualSim",
+    srcs: [
+        "src/**/*.java",
+        ":VibeOSMacanNrDualSimCore",
+    ],
+    resource_dirs: ["res"],
+    platform_apis: true,
+    certificate: "platform",
+    system_ext_specific: true,
+    static_libs: [
+        "androidx.preference_preference",
+        "SettingsLibCollapsingToolbarBaseActivity",
+        "SettingsLibSettingsTheme",
+        "SettingsLibFooterPreference",
+    ],
+    optimize: {
+        enabled: false,
+    },
+}
+
+// Plain-Java policy and state machines shared with host tests (tests/run.sh).
+filegroup {
+    name: "VibeOSMacanNrDualSimCore",
+    srcs: ["core/**/*.java"],
+}

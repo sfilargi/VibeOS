@@ -1,0 +1,141 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 00:00:00 +0000
+Subject: [PATCH] DisplayInfoController: optional Oplus NR icon override bridge
+
+Stock OxygenOS computes carrier-specific 5G icon overrides (30 s smooth
+delay, 50-cell LTE anchor memory, ConfigA connected-only, ConfigAD
+modem IQtiRadio nrIconType for 5G/5G+/5G UC/5G UW, and 5Ge) on top of
+raw ServiceState and modem indications.
+
+When ro.vibeos.telephony.oplus_nr_icon=true, observe the per-slot
+Settings.Global key vibeos_nr_icon_override_slot<phoneId> and apply
+non-negative overrides that are valid for the current data network type
+(validated against VALID_DISPLAY_INFO_SET so transient RAT switches
+never trigger anomaly reports).
+
+Off by default; other devices are unaffected.
+
+Change-Id: Ifc23a6678cddd6f4d29aab89e92d1c029637cda8
+---
+ .../telephony/DisplayInfoController.java      | 58 ++++++++++++++++++-
+ 1 file changed, 56 insertions(+), 2 deletions(-)
+
+diff --git a/src/java/com/android/internal/telephony/DisplayInfoController.java b/src/java/com/android/internal/telephony/DisplayInfoController.java
+index b1fe5a81e2..cd317ab738 100644
+--- a/src/java/com/android/internal/telephony/DisplayInfoController.java
++++ b/src/java/com/android/internal/telephony/DisplayInfoController.java
+@@ -17,11 +17,15 @@
+ package com.android.internal.telephony;
+ 
+ import android.annotation.NonNull;
++import android.content.ContentResolver;
++import android.database.ContentObserver;
+ import android.os.Handler;
+ import android.os.Message;
+ import android.os.PersistableBundle;
+ import android.os.Registrant;
+ import android.os.RegistrantList;
++import android.os.SystemProperties;
++import android.provider.Settings;
+ import android.telephony.AnomalyReporter;
+ import android.telephony.CarrierConfigManager;
+ import android.telephony.ServiceState;
+@@ -71,6 +75,12 @@ public class DisplayInfoController extends Handler {
+     private static final int EVENT_SERVICE_STATE_CHANGED = 1;
+     /** Event for carrier config changed. */
+     private static final int EVENT_CARRIER_CONFIG_CHANGED = 2;
++    /** Event for optional Oplus NR icon override changed. */
++    private static final int EVENT_OPLUS_NR_ICON_CHANGED = 3;
++
++    private static final String PROP_OPLUS_NR_ICON = "ro.vibeos.telephony.oplus_nr_icon";
++    private static final String SETTING_OPLUS_NR_ICON_PREFIX = "vibeos_nr_icon_override_slot";
++    private static final int OVERRIDE_PASS_THROUGH = -1;
+ 
+     @NonNull private final Phone mPhone;
+     @NonNull private final NetworkTypeController mNetworkTypeController;
+@@ -80,11 +90,14 @@ public class DisplayInfoController extends Handler {
+     @NonNull private TelephonyDisplayInfo mTelephonyDisplayInfo;
+     @NonNull private ServiceState mServiceState;
+     @NonNull private PersistableBundle mConfigs;
++    private final boolean mOplusNrIconEnabled;
++    private int mOplusNrIconOverride = OVERRIDE_PASS_THROUGH;
+ 
+     public DisplayInfoController(@NonNull Phone phone, @NonNull FeatureFlags featureFlags) {
+         mPhone = phone;
+         mFeatureFlags = featureFlags;
+         mLogTag = "DIC-" + mPhone.getPhoneId();
++        mOplusNrIconEnabled = SystemProperties.getBoolean(PROP_OPLUS_NR_ICON, false);
+         mServiceState = mPhone.getServiceStateTracker().getServiceState();
+         mConfigs = new PersistableBundle();
+         CarrierConfigManager ccm = mPhone.getContext().getSystemService(CarrierConfigManager.class);
+@@ -126,6 +139,37 @@ public class DisplayInfoController extends Handler {
+         // display info
+         log("register for satellite network callback");
+         mNetworkTypeController.registerForSatelliteNetwork();
++
++        if (mOplusNrIconEnabled) {
++            registerOplusNrIconObserver();
++        }
++    }
++
++    private void registerOplusNrIconObserver() {
++        ContentResolver cr = mPhone.getContext().getContentResolver();
++        if (cr == null) return;
++        String key = SETTING_OPLUS_NR_ICON_PREFIX + mPhone.getPhoneId();
++        mOplusNrIconOverride = Settings.Global.getInt(cr, key, OVERRIDE_PASS_THROUGH);
++        try {
++            cr.registerContentObserver(
++                    Settings.Global.getUriFor(key),
++                    false,
++                    new ContentObserver(this) {
++                        @Override
++                        public void onChange(boolean selfChange) {
++                            mOplusNrIconOverride = Settings.Global.getInt(
++                                    cr, key, OVERRIDE_PASS_THROUGH);
++                            obtainMessage(EVENT_OPLUS_NR_ICON_CHANGED).sendToTarget();
++                        }
++                    });
++        } catch (RuntimeException e) {
++            loge("Failed to register Oplus NR icon observer: " + e);
++        }
++    }
++
++    private static boolean isValidOplusOverride(int networkType, int overrideType) {
++        return overrideType == TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_NONE
++                || VALID_DISPLAY_INFO_SET.contains(Pair.create(networkType, overrideType));
+     }
+ 
+     /**
+@@ -141,9 +185,15 @@ public class DisplayInfoController extends Handler {
+      */
+     public void updateTelephonyDisplayInfo() {
+         if (mNetworkTypeController != null && mServiceState != null) {
++            int dataNetworkType = mNetworkTypeController.getDataNetworkType();
++            int overrideNetworkType = mNetworkTypeController.getOverrideNetworkType();
++            if (mOplusNrIconEnabled && mOplusNrIconOverride >= 0
++                    && isValidOplusOverride(dataNetworkType, mOplusNrIconOverride)) {
++                overrideNetworkType = mOplusNrIconOverride;
++            }
+             TelephonyDisplayInfo newDisplayInfo = new TelephonyDisplayInfo(
+-                    mNetworkTypeController.getDataNetworkType(),
+-                    mNetworkTypeController.getOverrideNetworkType(),
++                    dataNetworkType,
++                    overrideNetworkType,
+                     isRoaming(),
+                     mServiceState.isUsingNonTerrestrialNetwork(),
+                     mNetworkTypeController.getSatelliteConstrainedData());
+@@ -243,6 +293,10 @@ public class DisplayInfoController extends Handler {
+                 log("Carrier configs updated: " + mConfigs);
+                 updateTelephonyDisplayInfo();
+                 break;
++            case EVENT_OPLUS_NR_ICON_CHANGED:
++                log("Oplus NR icon override updated: " + mOplusNrIconOverride);
++                updateTelephonyDisplayInfo();
++                break;
+         }
+     }
+ 
+-- 
+2.47.3
+
