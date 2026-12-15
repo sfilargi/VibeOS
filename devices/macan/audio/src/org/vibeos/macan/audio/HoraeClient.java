@@ -87,7 +87,17 @@ final class HoraeClient {
         try {
             data.writeInterfaceToken(DESCRIPTOR);
             data.writeStrongBinder(mListener);
-            b.transact(TX_REGISTER, data, reply, 0);
+            if (!b.transact(TX_REGISTER, data, reply, 0)) {
+                Log.w(TAG, "horae register transact returned false");
+                return false;
+            }
+            // Native /system_ext/bin/horae BBinder::onTransact writes a raw int32 status
+            // (1 = ok, -1 = error) without an AIDL exception header; do not call readException().
+            int status = reply.readInt();
+            if (status != 1) {
+                Log.w(TAG, "horae register returned status=" + status);
+                return false;
+            }
             Log.i(TAG, "horae thermal listener registered");
             return true;
         } catch (RemoteException | RuntimeException e) {

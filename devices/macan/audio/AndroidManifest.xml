@@ -8,6 +8,8 @@
     package="org.vibeos.macan.audio"
     android:sharedUserId="android.uid.system">
 
+    <protected-broadcast android:name="android.media.ACTION_AUDIO_NCSTATE_UPDATE" />
+
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
