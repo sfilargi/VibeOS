@@ -30,3 +30,6 @@ PRODUCT_PRODUCT_PROPERTIES += \
 ifneq ($(VIBEOS_ADB_KEYS),)
 PRODUCT_ADB_KEYS := $(VIBEOS_ADB_KEYS)
 endif
+
+# NFC FIDO2 security-key Credential Manager provider (stavfido2/README.md).
+$(call inherit-product, vendor/vibeos/stavfido2/stavfido2.mk)

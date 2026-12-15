@@ -21,4 +21,11 @@
            remote="github-upstream"
            revision="24d02945fec5f2c5a65b24ea7848cb5ca18f9f81"
            upstream="refs/tags/v4.3.0" />
+
+  <!-- stavfido2 NFC FIDO2 Credential Manager provider (GPL-3.0-only), built
+       from source at a pinned revision; VibeOS build/allowlist changes live in
+       vendor/vibeos/patches/packages/apps/StavFido2/. -->
+  <project path="packages/apps/StavFido2" name="stavfido2" remote="github"
+           revision="82973b012b15cb0995a868eecbc23390c82cbcc2"
+           upstream="refs/heads/main" />
 </manifest>
