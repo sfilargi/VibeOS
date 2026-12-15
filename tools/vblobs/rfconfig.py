@@ -36,6 +36,7 @@ SUBSYS = f"L{PKG.replace('.', '/')}/subsys/"
 METHODS = {
     "subsys_radio.ISubsysRadio": {
         "setCallback": f"({RADIO}ISubsysRadioResponse;{RADIO}ISubsysRadioIndication;)V",
+        "getMsimSubModeState": "(I)V",
         "getSarDsiState": "(I)V",
         "getSarRegionCode": "(I)V",
         "getSimCardType": "(I)V",
@@ -44,6 +45,7 @@ METHODS = {
         "setSarState": "(III)V",
     },
     "subsys_radio.ISubsysRadioResponse": {
+        "getMsimSubModeStateResponse": f"({INFO}II)V",
         "getSarDsiStateResponse": f"({INFO}I)V",
         "getSarRegionCodeResponse": f"({INFO}I)V",
         "getSimCardTypeResponse": f"({INFO}B)V",
@@ -53,6 +55,7 @@ METHODS = {
     },
     "subsys_radio.ISubsysRadioIndication": {
         "radioStateChanged": "(II)V",
+        "radioMsimSubModeInd": "(III)V",
         "radioMccChangeInd": f"(I{MCC_INFO})V",
     },
     "subsys.ISubsys": {

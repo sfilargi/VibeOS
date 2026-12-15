@@ -14,6 +14,7 @@ final class SubsysContract {
         static final int VERSION = 2;
         static final String HASH = "507c5696808c6f2221968dbf619c00cc1ea5c1af";
         static final int TX_SET_CALLBACK = 81;
+        static final int TX_GET_MSIM_SUB_MODE_STATE = 200;
         static final int TX_GET_SAR_DSI_STATE = 46;
         static final int TX_GET_SAR_REGION_CODE = 47;
         static final int TX_GET_SIM_CARD_TYPE = 50;
@@ -26,6 +27,7 @@ final class SubsysContract {
         static final String DESCRIPTOR = "vendor.oplus.hardware.subsys_interface.subsys_radio.ISubsysRadioResponse";
         static final int VERSION = 2;
         static final String HASH = "507c5696808c6f2221968dbf619c00cc1ea5c1af";
+        static final int TX_GET_MSIM_SUB_MODE_STATE_RESPONSE = 199;
         static final int TX_GET_SAR_DSI_STATE_RESPONSE = 46;
         static final int TX_GET_SAR_REGION_CODE_RESPONSE = 47;
         static final int TX_GET_SIM_CARD_TYPE_RESPONSE = 50;
@@ -39,6 +41,7 @@ final class SubsysContract {
         static final int VERSION = 2;
         static final String HASH = "507c5696808c6f2221968dbf619c00cc1ea5c1af";
         static final int TX_RADIO_STATE_CHANGED = 14;
+        static final int TX_RADIO_MSIM_SUB_MODE_IND = 23;
         static final int TX_RADIO_MCC_CHANGE_IND = 27;
     }
 
