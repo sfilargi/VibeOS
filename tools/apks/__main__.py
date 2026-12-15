@@ -27,6 +27,7 @@ import zipfile
 
 SRC = os.environ.get("VIBEOS_SRC", "/src")
 LOCK = os.path.join(SRC, "vendor", "vibeos", "prebuilts", "apks.txt")
+SRC_LOCK = os.path.join(SRC, "vendor", "vibeos", "tools", "release", "prebuilt-sources.txt")
 CACHE = os.path.join(os.environ.get("HOME", "/home/builder"), "apks")
 STAGE = os.path.join(SRC, "vendor", "vibeos-apks")
 REPO = "https://f-droid.org/repo/"
@@ -110,6 +111,33 @@ def fetch() -> bool:
             ok = False
             continue
         print(f"apks: {e['module']}: {e['file']} sha256 and signer as pinned")
+    if ok and os.path.exists(SRC_LOCK):
+        with open(SRC_LOCK) as f:
+            for raw in f.read().splitlines():
+                line = raw.split("#", 1)[0].strip()
+                if not line:
+                    continue
+                sf = line.split(None, 6)
+                if len(sf) != 7:
+                    continue
+                mod, pkg, vc, sfile, ssha, surl = sf[0], sf[1], int(sf[2]), sf[3], sf[4], sf[5]
+                matched = [e for e in entries if e["module"] == mod]
+                if not matched:
+                    continue
+                if matched[0]["package"] != pkg or matched[0]["versionCode"] != vc:
+                    print(f"apks: prebuilt-sources.txt {mod} ({pkg} {vc}) does not match apks.txt")
+                    ok = False
+                    continue
+                spath = os.path.join(CACHE, sfile)
+                if not os.path.exists(spath) or _sha256(spath) != ssha:
+                    print(f"apks: downloading {sfile}")
+                    _download(surl, spath)
+                sgot = _sha256(spath)
+                if sgot != ssha:
+                    print(f"apks: {sfile} is {sgot}, prebuilt-sources.txt says {ssha}")
+                    ok = False
+                    continue
+                print(f"apks: {mod}: source {sfile} sha256 as pinned")
     if not ok:
         return False
     if os.path.isdir(STAGE):

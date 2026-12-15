@@ -1,0 +1,6 @@
+# Corresponding upstream source tarballs for copyleft prebuilt APKs pinned in
+# vendor/vibeos/prebuilts/apks.txt. Verified by sha256 during `vos apks fetch`
+# and bundled into <device>-source-<build>.tar.gz by tools/release/source-bundle.sh.
+#
+# <module> <package> <versionCode> <src_file> <src_sha256> <src_url> <license>
+FDroid  org.fdroid.fdroid  2000053  org.fdroid.fdroid_2000053_src.tar.gz  1206e264d0385fd06e53b0ad6b3cd9991057ec44e16d29cdb8f37b79d93aa1b1  https://f-droid.org/repo/org.fdroid.fdroid_2000053_src.tar.gz  GPL-3.0-or-later

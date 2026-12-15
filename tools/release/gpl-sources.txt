@@ -1,6 +1,6 @@
-# Copyleft components that VibeOS builds from source and ships in its releases.
-# source-bundle.sh puts each tree (exactly as built, our patches applied,
-# submodules included) into <device>-source-<build>.tar.gz next to the updates.
+# Additional trees always bundled into <device>-source-<build>.tar.gz alongside
+# every shipped AOSP GPL/LGPL component derived automatically from NOTICE.xml.gz
+# by tools/release/source_bundle.py.
 #   <tree path>  <licences>
 packages/apps/OpenEUICC  GPL-3.0-only; libs/lpac-jni and lpac LGPL-2.1-only; cJSON MIT
 external/zxing-android-embedded  Apache-2.0 (built from source with our Android.bp patch)

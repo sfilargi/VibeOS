@@ -1,34 +1,136 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 #
-# Corresponding-source bundle for a release (owner decision 2026-12-15): the
-# copyleft trees listed in gpl-sources.txt exactly as built, every VibeOS patch
-# to an upstream project, the pinned repo manifest, and a README that says
-# where the rest comes from (AOSP at the manifest's revisions; the unmodified
-# stock OnePlus kernel). Written to <device>-source-<build>.tar.gz in the
-# release dir, so sign.sh lists it in SHA256SUMS and publish.sh uploads it.
+# Corresponding-source bundle for a release (owner decisions 2026-12-15):
+#   - manifest.xml with fetchable upstream revisions (before VibeOS patches)
+#     and all VibeOS-added projects (OpenEUICC, zxing-android-embedded);
+#   - patches/ holding every VibeOS change to upstream projects;
+#   - trees/ holding every shipped GPL/LGPL source tree derived from the
+#     built NOTICE.xml.gz files (plus gpl-sources.txt), failing if any
+#     shipped copyleft component's source is missing;
+#   - prebuilts/ holding exact upstream source for copyleft prebuilt APKs
+#     (F-Droid GPL-3.0-or-later);
+#   - browser/ holding VibeOSBrowser's patch set, build config, upstream
+#     Chromium version/commit, and shipped LGPL/MPL third_party sources;
+#   - README.txt documenting every component and upstream location.
 #
-#   source-bundle.sh <device> <build> <release dir>
+# Written to <device>-source-<build>.tar.gz in the release dir (or optional
+# 4th argument <out_tarball>), so sign.sh lists it in SHA256SUMS and
+# publish.sh uploads it.
+#
+#   source-bundle.sh <device> <build> <release dir> [out_tarball]
 set -euo pipefail
 dev=$1 n=$2 dir=$3
 here=$(dirname "$(readlink -f "$0")")
 name=$dev-source-$n
-w=$(mktemp -d "$dir/.tmp/src.XXXXXX")
+out=${4:-"$dir/$name.tar.gz"}
+
+# Guard against build-vs-sign tree skew when release build snapshotted HEAD.
+if [ -f "$dir/source-rev.txt" ] && [ "${ALLOW_SOURCE_SKEW:-0}" != "1" ]; then
+  built_rev=$(cat "$dir/source-rev.txt")
+  cur_rev=$(git -C /src/vendor/vibeos rev-parse HEAD)
+  if [ "$built_rev" != "$cur_rev" ]; then
+    echo "source-bundle: vendor/vibeos HEAD ($cur_rev) differs from release build snapshot ($built_rev); set ALLOW_SOURCE_SKEW=1 to override" >&2
+    exit 1
+  fi
+fi
+
+tmpbase="$dir/.tmp"
+mkdir -p "$tmpbase"
+w=$(mktemp -d "$tmpbase/src.XXXXXX")
+trap 'rm -rf "$w"; rmdir "$tmpbase" 2>/dev/null || true' EXIT
 mkdir -p "$w/$name/trees"
+
 cd /src
-repo manifest -r -o "$w/$name/manifest.xml" >/dev/null
+
+# 1. Generate pinned manifest.xml with fetchable upstream base revisions and
+#    all VibeOS-added projects (OpenEUICC, zxing-android-embedded).
+repo manifest -r -o "$w/raw-manifest.xml" >/dev/null
+python3 -I "$here/source_bundle.py" fix-manifest \
+  "$w/raw-manifest.xml" \
+  /src/vendor/vibeos/vibeos.xml \
+  /src \
+  /src/vendor/vibeos/patches \
+  "$w/$name/manifest.xml"
+
 cp -r vendor/vibeos/patches "$w/$name/patches"
+
+# 2. Derive every shipped GPL/LGPL source tree from the built NOTICE.xml.gz files.
+tf="-"
+if [ -f "$dir/target_files.zip" ]; then
+  tf="$dir/target_files.zip"
+elif [ -f "$dir/unsigned-target_files.zip" ]; then
+  tf="$dir/unsigned-target_files.zip"
+fi
+out_prod="/src/out/target/product/$dev"
+python3 -I "$here/source_bundle.py" derive-trees \
+  "$tf" "$out_prod" /src "$here/gpl-sources.txt" > "$w/derived-trees.tsv"
+
+# 3. Verify copyleft prebuilts (F-Droid) and VibeOSBrowser source archives.
+apks_cache="${VIBEOS_APKS_CACHE:-$HOME/apks}"
+browser_cache="${VIBEOS_BROWSER_CACHE:-$HOME/browser}"
+python3 -I "$here/source_bundle.py" check-prebuilts \
+  "$tf" \
+  /src/vendor/vibeos/prebuilts/apks.txt \
+  "$here/prebuilt-sources.txt" \
+  /src/vendor/vibeos/prebuilts/browser.txt \
+  "$apks_cache" \
+  "$browser_cache" > "$w/prebuilts.tsv"
+
+# 4. Copy all derived source trees (excluding .git).
+while IFS=$'\t' read -r path _; do
+  [ -d "/src/$path" ] || { echo "source-bundle: missing $path" >&2; exit 1; }
+  mkdir -p "$w/$name/trees/$(dirname "$path")"
+  tar -C "/src/$(dirname "$path")" --exclude=.git --exclude='.git/*' -cf - "$(basename "$path")" \
+    | tar -C "$w/$name/trees/$(dirname "$path")" -xf -
+done < "$w/derived-trees.tsv"
+
+# 5. Bundle copyleft prebuilts (F-Droid exact upstream tarball) and VibeOSBrowser
+#    (patch set, build config, upstream commit metadata, and LGPL/MPL sources).
+while IFS=$'\t' read -r kind mod src_path sha desc; do
+  if [ "$kind" = "apk" ]; then
+    mkdir -p "$w/$name/prebuilts/$mod"
+    cp "$src_path" "$w/$name/prebuilts/$mod/$(basename "$src_path")"
+  elif [ "$kind" = "browser" ]; then
+    mkdir -p "$w/$name/browser"
+    tar -C "$w/$name/browser" -xzf "$src_path"
+  fi
+done < "$w/prebuilts.tsv"
+
+# 6. Write README.txt summarizing every bundled source and upstream pointer.
 {
   echo "VibeOS $dev release $n: corresponding source"
   echo
-  echo "trees/ holds the copyleft components VibeOS builds from source, exactly as"
-  echo "built for this release (VibeOS patches applied, submodules included):"
+  echo "trees/ holds every shipped GPL/LGPL source tree built from this tree"
+  echo "(derived automatically from the release's NOTICE.xml.gz files plus"
+  echo "tools/release/gpl-sources.txt, exactly as built with VibeOS patches"
+  echo "and submodules included):"
   echo
-  grep -v '^#' "$here/gpl-sources.txt" | sed '/^$/d; s/^/  /'
+  while IFS=$'\t' read -r path note; do
+    echo "  $path  -- $note"
+  done < "$w/derived-trees.tsv"
   echo
+  if [ -s "$w/prebuilts.tsv" ]; then
+    echo "Copyleft prebuilt apps and VibeOSBrowser corresponding source:"
+    echo
+    while IFS=$'\t' read -r kind mod src_path sha desc; do
+      if [ "$kind" = "apk" ]; then
+        echo "  prebuilts/$mod/$(basename "$src_path")"
+        echo "    $desc"
+        echo "    sha256: $sha"
+      elif [ "$kind" = "browser" ]; then
+        echo "  browser/"
+        echo "    $desc"
+        if [ -f "$w/$name/browser/METADATA.txt" ]; then
+          sed 's/^/    /' "$w/$name/browser/METADATA.txt"
+        fi
+      fi
+    done < "$w/prebuilts.tsv"
+    echo
+  fi
   echo "patches/ holds every VibeOS change to an upstream project, applied on top"
-  echo "of the revisions pinned in manifest.xml (AOSP and the other upstream"
-  echo "projects listed there)."
+  echo "of the fetchable upstream revisions pinned in manifest.xml (AOSP,"
+  echo "OpenEUICC, and zxing-android-embedded)."
   echo
   echo "The kernel and the vendor, odm and firmware images are OnePlus's"
   echo "unmodified stock binaries from CPH2771_17.0.1.200EX01. OnePlus publishes"
@@ -37,12 +139,6 @@ cp -r vendor/vibeos/patches "$w/$name/patches"
 if [ -f "$dir/images/boot.img" ]; then
   echo "Stock boot.img in this release: sha256 $(sha256sum < "$dir/images/boot.img" | cut -d' ' -f1)" >> "$w/$name/README.txt"
 fi
-grep -v '^#' "$here/gpl-sources.txt" | sed '/^$/d' | while read -r path _; do
-  [ -d "/src/$path" ] || { echo "source-bundle: missing $path" >&2; exit 1; }
-  mkdir -p "$w/$name/trees/$(dirname "$path")"
-  tar -C "/src/$(dirname "$path")" --exclude=.git --exclude='.git/*' -cf - "$(basename "$path")" \
-    | tar -C "$w/$name/trees/$(dirname "$path")" -xf -
-done
-tar -C "$w" --sort=name --owner=0 --group=0 --numeric-owner -czf "$dir/$name.tar.gz" "$name"
-rm -rf "$w"
-echo "source bundle: $name.tar.gz ($(du -h "$dir/$name.tar.gz" | cut -f1))"
+
+tar -C "$w" --sort=name --owner=0 --group=0 --numeric-owner -czf "$out" "$name"
+echo "source bundle: $(basename "$out") ($(du -h "$out" | cut -f1))"
