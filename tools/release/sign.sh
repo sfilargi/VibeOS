@@ -5,7 +5,8 @@
 #   sign_target_files_apks (VibeOS keys, otacerts, vbmeta keys)
 #   -> vblobs assemble (stock images byte-identical, our vbmeta/vbmeta_system)
 #   -> ota_from_target_files: full update + incrementals from the last two releases
-#   -> <zip>.properties sidecars for the Updater, SHA256SUMS
+#   -> <zip>.properties sidecars for the Updater
+#   -> <device>-source-<build>.tar.gz (source-bundle.sh), SHA256SUMS
 # Runs in the build container; the key set comes from OpenBao on stdin
 # (load-keys.sh) and lives only in /dev/shm.
 #
@@ -28,7 +29,7 @@ export TMPDIR=$dir/.tmp
 rm -rf "$TMPDIR" && mkdir -p "$TMPDIR"
 trap 'rm -rf "$TMPDIR" "$KEYS"' EXIT   # also the keys (replaces load-keys.sh's trap)
 [ -f unsigned-target_files.zip ] || { echo "no $dir/unsigned-target_files.zip" >&2; exit 1; }
-rm -rf tf images signing-input.zip signed-target_files.zip target_files.zip ./*-ota_update-*.zip* ./*-incremental-*.zip* SHA256SUMS
+rm -rf tf images signing-input.zip signed-target_files.zip target_files.zip ./*-ota_update-*.zip* ./*-incremental-*.zip* ./*-source-*.tar.gz SHA256SUMS
 
 echo "== sign_target_files_apks"
 sec=build/make/target/product/security
@@ -127,5 +128,7 @@ with open(z + ".properties", "w") as out:
 print(f"{z}: payload at {offset}, {info.file_size} bytes")
 PY
 done
-sha256sum ./*-ota_update-*.zip* ./*-incremental-*.zip* 2>/dev/null | sed 's#  \./#  #' > SHA256SUMS
+echo "== corresponding source"
+bash "$here/source-bundle.sh" "$dev" "$n" "$dir"
+sha256sum ./*-ota_update-*.zip* ./*-incremental-*.zip* ./*-source-*.tar.gz 2>/dev/null | sed 's#  \./#  #' > SHA256SUMS
 cat SHA256SUMS
