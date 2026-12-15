@@ -13,3 +13,7 @@ user=_app seinfo=platform name=com.qualcomm.location isPrivApp=true domain=vendo
 # Runs in opluscamera_app (as stock) so libAlgoProcess.so gets IOfflineCameraService and QDSP/XDSP.
 user=_app seinfo=platform name=com.android.cameraextensions domain=opluscamera_app type=opluscamera_app_data_file
 user=_app seinfo=platform name=com.android.oemextensions domain=opluscamera_app type=opluscamera_app_data_file
+# VibeOS Camera app (com.oplus.camera, option 3b) runs in opluscamera_app so
+# com.oplus.camera.unit.sdk / libAlgoProcess.so get IOfflineCameraService, QDSP/XDSP,
+# and cameraserver RT I/O priority (cmd 16).
+user=_app seinfo=platform name=com.oplus.camera domain=opluscamera_app type=opluscamera_app_data_file
