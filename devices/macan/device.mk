@@ -195,3 +195,6 @@ $(call inherit-product, vendor/vibeos/devices/macan/nr-dualsim/nr-dualsim.mk)
 
 # Refresh-rate policy, per-app/scene rates, touch-idle drop, and Settings UI (refresh-rate/README).
 $(call inherit-product, vendor/vibeos/devices/macan/refresh-rate/refresh-rate.mk)
+
+# RamsOS UI Phase 1 overlays, property, and sysconfig skeleton (ui/README.md).
+$(call inherit-product, vendor/vibeos/ui/rams.mk)
