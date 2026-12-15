@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- Matches stock /my_stock/etc/permissions/com.oplus.android-features.xml -->
+<permissions>
+    <feature name="android.hardware.biometrics.face" />
+</permissions>

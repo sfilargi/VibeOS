@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<resources>
+    <string name="security_settings_face_enroll_education_message">Hold your phone at eye level in a well-lit area and look directly at the screen.</string>
+    <string name="security_settings_face_enroll_introduction_info_title">Keep in mind</string>
+    <string name="security_settings_face_enroll_introduction_info_glasses">2D face unlock is less secure than a PIN, pattern, password, or fingerprint. Someone who looks like you or a photo could unlock your phone. Face unlock can only unlock the screen, not authenticate in apps or payments.</string>
+    <string name="security_settings_face_enroll_introduction_how_title">How it works</string>
+    <string name="security_settings_face_enroll_introduction_control_title">You\u2019re in control</string>
+    <string name="security_settings_face_description">Use 2D face unlock to quickly unlock your screen. Your face data is stored securely in the device TEE and never leaves this phone.</string>
+</resources>

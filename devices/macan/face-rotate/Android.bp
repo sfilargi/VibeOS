@@ -1,0 +1,20 @@
+// Copyright (C) 2026 The VibeOS Project
+// SPDX-License-Identifier: Apache-2.0
+//
+// Face unlock (W6.20) and smart auto-rotate (W6.23) overlays for OnePlus 15R (macan).
+
+runtime_resource_overlay {
+    name: "VibeOSMacanFaceRotateFrameworkRes",
+    manifest: "overlay/framework-res/AndroidManifest.xml",
+    resource_dirs: ["overlay/framework-res/res"],
+    product_specific: true,
+    certificate: "platform",
+}
+
+runtime_resource_overlay {
+    name: "VibeOSMacanFaceRotateSettingsRes",
+    manifest: "overlay/settings-res/AndroidManifest.xml",
+    resource_dirs: ["overlay/settings-res/res"],
+    product_specific: true,
+    certificate: "platform",
+}

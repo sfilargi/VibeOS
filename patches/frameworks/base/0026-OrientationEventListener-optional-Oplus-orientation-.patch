@@ -1,0 +1,425 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 00:00:00 +0000
+Subject: [PATCH] OrientationEventListener: optional Oplus orientation solution
+ filtering
+
+Port stock OxygenOS camera-free smart auto-rotate (OrientationEventListenerConfig
+and OrientationEventListenerExtImpl) behind ro.vibeos.sensor.oplus_orientation_solution
+(false by default; inert on all other devices).
+
+When enabled, OrientationEventListener loads /system_ext/etc/sensor/oplus_sys_sensor_config.xml
+once per process, resolves per-package overrides (such as com.tencent.mm and com.youku.phone),
+selects accelerometer or gravity sensor (when a physical gyroscope is present), applies
+configured sample-rate overrides, and for solution=1 resamples accelerometer events with a
+single-pole low-pass filter and 1-second gap reset.
+
+Change-Id: I570467495604ae85085363b4031abb237cdd92df
+---
+ .../view/OplusOrientationSolution.java        | 336 ++++++++++++++++++
+ .../view/OrientationEventListener.java        |  18 +-
+ 2 files changed, 350 insertions(+), 4 deletions(-)
+ create mode 100644 core/java/android/view/OplusOrientationSolution.java
+
+diff --git a/core/java/android/view/OplusOrientationSolution.java b/core/java/android/view/OplusOrientationSolution.java
+new file mode 100644
+index 000000000000..2a75880dbc1c
+--- /dev/null
++++ b/core/java/android/view/OplusOrientationSolution.java
+@@ -0,0 +1,336 @@
++/*
++ * Copyright (C) 2026 The VibeOS Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package android.view;
++
++import android.annotation.NonNull;
++import android.annotation.Nullable;
++import android.content.Context;
++import android.hardware.Sensor;
++import android.hardware.SensorEvent;
++import android.hardware.SensorManager;
++import android.os.SystemProperties;
++import android.text.TextUtils;
++import android.util.Log;
++import android.util.Xml;
++
++import org.xmlpull.v1.XmlPullParser;
++import org.xmlpull.v1.XmlPullParserException;
++
++import java.io.File;
++import java.io.FileInputStream;
++import java.io.IOException;
++import java.io.InputStreamReader;
++import java.io.Reader;
++import java.nio.charset.StandardCharsets;
++import java.util.Arrays;
++import java.util.Collections;
++import java.util.HashMap;
++import java.util.Map;
++
++/**
++ * Optional per-app orientation sensor policy and low-pass resampling filter
++ * matching OnePlus/Oplus OrientationEventListenerConfig and
++ * OrientationEventListenerExtImpl.
++ *
++ * Gated off on all devices unless {@code ro.vibeos.sensor.oplus_orientation_solution}
++ * is true.
++ *
++ * @hide
++ */
++final class OplusOrientationSolution {
++    private static final String TAG = "OplusOrientationSolution";
++    static final String PROP_ENABLED = "ro.vibeos.sensor.oplus_orientation_solution";
++    static final String CONFIG_PATH = "/system_ext/etc/sensor/oplus_sys_sensor_config.xml";
++
++    static final int SOLUTION_DEFAULT_ACC = 0;
++    static final int SOLUTION_ACC_FILTER_RESAMPLE = 1;
++    static final int SOLUTION_GRAVITY = 2;
++
++    static final int INVALID_SAMPLE_DELAY = -1;
++    static final float INVALID_FILTER_PARAM = -1.0f;
++    static final long INVALID_RESAMPLE_DELAY_MS = -1L;
++
++    private static final float DEFAULT_OVERRIDE_FILTER_PARAM = 0.8f;
++    private static final long DEFAULT_OVERRIDE_RESAMPLE_DELAY_MS = 100L;
++    private static final float INVALID_SENSOR_VALUE = -1.0f;
++    private static final long MS_TO_NS = 1_000_000L;
++    private static final long MAX_FILTER_DELTA_NS = 1_000_000_000L;
++
++    private static final Solution DEFAULT_SOLUTION = new Solution(
++            SOLUTION_DEFAULT_ACC, INVALID_SAMPLE_DELAY,
++            INVALID_FILTER_PARAM, INVALID_RESAMPLE_DELAY_MS);
++
++    private static volatile Config sCachedConfig;
++
++    static final class Solution {
++        final int solution;
++        final int sampleDelay;
++        final float filterParam;
++        final long resampleDelayMs;
++
++        Solution(int solution, int sampleDelay, float filterParam, long resampleDelayMs) {
++            this.solution = solution;
++            this.sampleDelay = sampleDelay;
++            this.filterParam = filterParam;
++            this.resampleDelayMs = resampleDelayMs;
++        }
++
++        boolean isValid() {
++            if (solution < SOLUTION_DEFAULT_ACC || solution > SOLUTION_GRAVITY) {
++                return false;
++            }
++            if (sampleDelay < 0 && sampleDelay != INVALID_SAMPLE_DELAY) {
++                return false;
++            }
++            if ((Float.compare(filterParam, 0.0f) < 0
++                    && Float.compare(filterParam, INVALID_FILTER_PARAM) != 0)
++                    || Float.compare(filterParam, 1.0f) > 0) {
++                return false;
++            }
++            if (resampleDelayMs < 0 && resampleDelayMs != INVALID_RESAMPLE_DELAY_MS) {
++                return false;
++            }
++            return true;
++        }
++    }
++
++    static final class Config {
++        final int version;
++        final Solution defaultSolution;
++        final Map<String, Solution> appOverrides;
++
++        Config(int version, @NonNull Solution defaultSolution,
++                @NonNull Map<String, Solution> appOverrides) {
++            this.version = version;
++            this.defaultSolution = defaultSolution;
++            this.appOverrides = appOverrides;
++        }
++
++        @NonNull
++        Solution getForPackage(@Nullable String packageName) {
++            if (!TextUtils.isEmpty(packageName)) {
++                final Solution override = appOverrides.get(packageName);
++                if (override != null) {
++                    return override;
++                }
++            }
++            return defaultSolution;
++        }
++    }
++
++    private final Solution mSolution;
++    private final float[] mFilteredValues = new float[] {
++            INVALID_SENSOR_VALUE, INVALID_SENSOR_VALUE, INVALID_SENSOR_VALUE
++    };
++    private long mLastSampleTimestampNs = 0L;
++
++    private OplusOrientationSolution(@NonNull Solution solution) {
++        mSolution = solution;
++    }
++
++    static boolean isEnabled() {
++        return SystemProperties.getBoolean(PROP_ENABLED, false);
++    }
++
++    @Nullable
++    static OplusOrientationSolution createIfEnabled(@Nullable Context context) {
++        if (!isEnabled() || context == null) {
++            return null;
++        }
++        final Config config = getConfig();
++        final Solution solution = config.getForPackage(context.getPackageName());
++        return new OplusOrientationSolution(solution);
++    }
++
++    int getSensorType(@Nullable SensorManager sensorManager) {
++        if (mSolution.solution == SOLUTION_GRAVITY && sensorManager != null) {
++            final Sensor gyro = sensorManager.getDefaultSensor(Sensor.TYPE_GYROSCOPE);
++            if (gyro != null && (gyro.getName() == null || !gyro.getName().contains("pseudo"))) {
++                return Sensor.TYPE_GRAVITY;
++            }
++        }
++        return Sensor.TYPE_ACCELEROMETER;
++    }
++
++    int getSampleDelay(int defaultDelay) {
++        return mSolution.sampleDelay != INVALID_SAMPLE_DELAY
++                ? mSolution.sampleDelay
++                : defaultDelay;
++    }
++
++    void resetFilter() {
++        Arrays.fill(mFilteredValues, INVALID_SENSOR_VALUE);
++        mLastSampleTimestampNs = 0L;
++    }
++
++    @NonNull
++    float[] preProcess(@NonNull SensorEvent event) {
++        return preProcess(event.values, event.timestamp);
++    }
++
++    @NonNull
++    float[] preProcess(@NonNull float[] rawValues, long timestampNs) {
++        if (mSolution.solution != SOLUTION_ACC_FILTER_RESAMPLE || rawValues.length < 3) {
++            return rawValues;
++        }
++        if (mFilteredValues[0] == INVALID_SENSOR_VALUE
++                && mFilteredValues[1] == INVALID_SENSOR_VALUE
++                && mFilteredValues[2] == INVALID_SENSOR_VALUE) {
++            mFilteredValues[0] = rawValues[0];
++            mFilteredValues[1] = rawValues[1];
++            mFilteredValues[2] = rawValues[2];
++            mLastSampleTimestampNs = timestampNs;
++            return mFilteredValues;
++        }
++        if (mSolution.resampleDelayMs != INVALID_RESAMPLE_DELAY_MS) {
++            final long deltaNs = timestampNs - mLastSampleTimestampNs;
++            if (mLastSampleTimestampNs != 0L) {
++                if (deltaNs < mSolution.resampleDelayMs * MS_TO_NS) {
++                    return mFilteredValues;
++                }
++                if (deltaNs > MAX_FILTER_DELTA_NS) {
++                    mFilteredValues[0] = rawValues[0];
++                    mFilteredValues[1] = rawValues[1];
++                    mFilteredValues[2] = rawValues[2];
++                }
++            }
++            mLastSampleTimestampNs = timestampNs;
++        }
++        if (Float.compare(mSolution.filterParam, INVALID_FILTER_PARAM) != 0) {
++            for (int i = 0; i < 3; i++) {
++                mFilteredValues[i] = mFilteredValues[i]
++                        + mSolution.filterParam * (rawValues[i] - mFilteredValues[i]);
++            }
++        } else {
++            mFilteredValues[0] = rawValues[0];
++            mFilteredValues[1] = rawValues[1];
++            mFilteredValues[2] = rawValues[2];
++        }
++        return mFilteredValues;
++    }
++
++    @NonNull
++    private static Config getConfig() {
++        Config cached = sCachedConfig;
++        if (cached != null) {
++            return cached;
++        }
++        final Config parsed = loadConfigFromFile(new File(CONFIG_PATH));
++        sCachedConfig = parsed;
++        return parsed;
++    }
++
++    @NonNull
++    static Config loadConfigFromFile(@NonNull File file) {
++        if (!file.exists() || !file.isFile()) {
++            return new Config(-1, DEFAULT_SOLUTION, Collections.emptyMap());
++        }
++        try (Reader reader = new InputStreamReader(
++                new FileInputStream(file), StandardCharsets.UTF_8)) {
++            return parseConfig(reader);
++        } catch (IOException e) {
++            Log.w(TAG, "Failed reading " + file.getPath() + ": " + e.getMessage());
++            return new Config(-1, DEFAULT_SOLUTION, Collections.emptyMap());
++        }
++    }
++
++    @NonNull
++    static Config parseConfig(@NonNull Reader reader) {
++        int version = -1;
++        int solution = SOLUTION_DEFAULT_ACC;
++        int sampleRate = INVALID_SAMPLE_DELAY;
++        float filterParam = INVALID_FILTER_PARAM;
++        long resampleDelay = INVALID_RESAMPLE_DELAY_MS;
++        final Map<String, Solution> overrides = new HashMap<>();
++
++        try {
++            final XmlPullParser parser = Xml.newPullParser();
++            parser.setInput(reader);
++            int eventType = parser.getEventType();
++            boolean inSection = false;
++            while (eventType != XmlPullParser.END_DOCUMENT) {
++                if (eventType == XmlPullParser.START_TAG) {
++                    final String tag = parser.getName();
++                    if ("OrientationEventListener".equals(tag)) {
++                        inSection = true;
++                    } else if (inSection) {
++                        if ("version".equals(tag)) {
++                            version = Integer.parseInt(parser.nextText().trim());
++                        } else if ("solution".equals(tag)) {
++                            solution = Integer.parseInt(parser.nextText().trim());
++                        } else if ("sample_rate".equals(tag)) {
++                            sampleRate = Integer.parseInt(parser.nextText().trim());
++                        } else if ("filter_param".equals(tag)) {
++                            filterParam = Float.parseFloat(parser.nextText().trim());
++                        } else if ("resample_delay".equals(tag)) {
++                            resampleDelay = Long.parseLong(parser.nextText().trim());
++                        } else if ("solutions_override".equals(tag)) {
++                            parseOverrides(parser, overrides);
++                        }
++                    }
++                } else if (eventType == XmlPullParser.END_TAG
++                        && "OrientationEventListener".equals(parser.getName())) {
++                    break;
++                }
++                eventType = parser.next();
++            }
++        } catch (XmlPullParserException | IOException | NumberFormatException e) {
++            Log.w(TAG, "Failed parsing orientation config: " + e.getMessage());
++            return new Config(-1, DEFAULT_SOLUTION, Collections.emptyMap());
++        }
++
++        final Solution parsedDefault = new Solution(
++                solution, sampleRate, filterParam, resampleDelay);
++        return new Config(
++                version,
++                parsedDefault.isValid() ? parsedDefault : DEFAULT_SOLUTION,
++                Collections.unmodifiableMap(overrides));
++    }
++
++    private static void parseOverrides(
++            @NonNull XmlPullParser parser, @NonNull Map<String, Solution> overrides)
++            throws XmlPullParserException, IOException {
++        int eventType = parser.next();
++        while (eventType != XmlPullParser.END_DOCUMENT) {
++            if (eventType == XmlPullParser.START_TAG && "item".equals(parser.getName())) {
++                final String app = parser.getAttributeValue(null, "app");
++                final String solStr = parser.getAttributeValue(null, "solution");
++                if (!TextUtils.isEmpty(app) && solStr != null) {
++                    final int sol = Integer.parseInt(solStr.trim());
++                    final String rateStr = parser.getAttributeValue(null, "sample_rate");
++                    final int rate = rateStr != null
++                            ? Integer.parseInt(rateStr.trim()) : INVALID_SAMPLE_DELAY;
++                    final String filterStr = parser.getAttributeValue(null, "filter_param");
++                    final float filter = filterStr != null
++                            ? Float.parseFloat(filterStr.trim()) : DEFAULT_OVERRIDE_FILTER_PARAM;
++                    final String resampleStr = parser.getAttributeValue(null, "resample_delay");
++                    final long resample = resampleStr != null
++                            ? Long.parseLong(resampleStr.trim())
++                            : DEFAULT_OVERRIDE_RESAMPLE_DELAY_MS;
++                    final Solution item = new Solution(sol, rate, filter, resample);
++                    if (item.isValid()) {
++                        overrides.put(app, item);
++                    }
++                }
++            } else if (eventType == XmlPullParser.END_TAG
++                    && "solutions_override".equals(parser.getName())) {
++                return;
++            }
++            eventType = parser.next();
++        }
++    }
++}
+diff --git a/core/java/android/view/OrientationEventListener.java b/core/java/android/view/OrientationEventListener.java
+index 8bd576c96a8b..fc675907f8a2 100644
+--- a/core/java/android/view/OrientationEventListener.java
++++ b/core/java/android/view/OrientationEventListener.java
+@@ -42,6 +42,7 @@ public abstract class OrientationEventListener {
+     private Sensor mSensor;
+     private SensorEventListener mSensorEventListener;
+     private OrientationListener mOldListener;
++    private final OplusOrientationSolution mOplusSolution;
+     
+     /**
+      * Returned from onOrientationChanged when the device orientation cannot be determined
+@@ -71,8 +72,12 @@ public abstract class OrientationEventListener {
+      */
+     public OrientationEventListener(Context context, int rate) {
+         mSensorManager = (SensorManager)context.getSystemService(Context.SENSOR_SERVICE);
+-        mRate = rate;
+-        mSensor = mSensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
++        mOplusSolution = OplusOrientationSolution.createIfEnabled(context);
++        mRate = mOplusSolution != null ? mOplusSolution.getSampleDelay(rate) : rate;
++        final int sensorType = mOplusSolution != null
++                ? mOplusSolution.getSensorType(mSensorManager)
++                : Sensor.TYPE_ACCELEROMETER;
++        mSensor = mSensorManager.getDefaultSensor(sensorType);
+         if (mSensor != null) {
+             // Create listener only if sensors do exist.
+             mSensorEventListener = new CompatSensorEventListenerImpl(new SensorEventListenerImpl());
+@@ -94,6 +99,9 @@ public abstract class OrientationEventListener {
+         }
+         if (mEnabled == false) {
+             if (localLOGV) Log.d(TAG, "OrientationEventListener enabled");
++            if (mOplusSolution != null) {
++                mOplusSolution.resetFilter();
++            }
+             mSensorManager.registerListener(mSensorEventListener, mSensor, mRate);
+             mEnabled = true;
+         }
+@@ -120,7 +128,9 @@ public abstract class OrientationEventListener {
+         private static final int _DATA_Z = 2;
+ 
+         public void onSensorChanged(SensorEvent event) {
+-            float[] values = event.values;
++            float[] values = mOplusSolution != null
++                    ? mOplusSolution.preProcess(event)
++                    : event.values;
+             int orientation = ORIENTATION_UNKNOWN;
+             float X = -values[_DATA_X];
+             float Y = -values[_DATA_Y];
+@@ -140,7 +150,7 @@ public abstract class OrientationEventListener {
+                 }
+             }
+             if (mOldListener != null) {
+-                mOldListener.onSensorChanged(Sensor.TYPE_ACCELEROMETER, event.values);
++                mOldListener.onSensorChanged(mSensor.getType(), event.values);
+             }
+             if (orientation != mOrientation) {
+                 mOrientation = orientation;
+-- 
+2.47.3
+

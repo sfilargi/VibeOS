@@ -1,0 +1,496 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 00:00:00 +0000
+Subject: [PATCH] Settings: support HAL-controlled face enrollment preview
+ surface
+
+When FaceSensorPropertiesInternal.halControlsPreview is true (as reported by
+2D RGB face HALs such as OnePlus macan UFF IFace/default), the HAL opens the
+front camera itself and requires a valid Surface in FaceEnrollOptions.
+Unmodified AOSP Settings opens Camera2 directly in FaceEnrollPreviewFragment
+and passes previewSurface=null in FaceEnrollSidecar, causing HAL enrollment
+to fail immediately.
+
+Gate on props.halControlsPreview (zero change on other devices):
+- Display a circular-clipped SurfaceView with keep-screen-on instead of
+  opening Camera2 in FaceEnrollPreviewFragment, keeping the enrollment ring
+  animation intact.
+- Pass SurfaceHolder.getSurface() through FaceEnrollSidecar to FaceUpdater.enroll.
+- Map stock Oplus HAL vendor acquired codes to clear guidance strings with a
+  2000 ms duplicate-message debounce and display clean percentage progress.
+
+Change-Id: I4110e578e8aca1ac2157e26f21f847fa5cc1e773
+---
+ res/layout/face_enroll_enrolling.xml          |   6 +
+ res/values/strings.xml                        |  17 ++
+ .../biometrics/face/FaceEnrollEnrolling.java  | 237 ++++++++++++++++--
+ .../face/FaceEnrollPreviewFragment.java       |  16 +-
+ .../biometrics/face/FaceEnrollSidecar.java    |  21 +-
+ 5 files changed, 276 insertions(+), 21 deletions(-)
+
+diff --git a/res/layout/face_enroll_enrolling.xml b/res/layout/face_enroll_enrolling.xml
+index 7e1863b8b6a..7581a3273c4 100644
+--- a/res/layout/face_enroll_enrolling.xml
++++ b/res/layout/face_enroll_enrolling.xml
+@@ -48,6 +48,12 @@
+                     android:layout_height="wrap_content"
+                     android:contentDescription="@null" />
+ 
++                <SurfaceView
++                    android:id="@+id/hal_preview_surface_view"
++                    android:layout_width="match_parent"
++                    android:layout_height="match_parent"
++                    android:visibility="gone" />
++
+                 <ImageView
+                     android:id="@+id/circle_view"
+                     android:layout_width="match_parent"
+diff --git a/res/values/strings.xml b/res/values/strings.xml
+index 3eb8dbdb95f..dbc0366848f 100644
+--- a/res/values/strings.xml
++++ b/res/values/strings.xml
+@@ -1018,6 +1018,23 @@
+     <string name="security_settings_face_enroll_error_generic_dialog_message">Face enrollment didn\'t work.</string>
+     <!-- Message shown in face enrollment dialog once enrollment is completed -->
+     <string name="security_settings_face_enroll_finish_title">All set. Looking good.</string>
++    <!-- Guidance strings for HAL-controlled face enrollment preview (halControlsPreview=true). -->
++    <string name="vibeos_face_enroll_progress">Enrolling\u2026 <xliff:g id="percent" example="50">%1$d</xliff:g>%%</string>
++    <string name="vibeos_face_enroll_help_blurry">Keep your phone steady</string>
++    <string name="vibeos_face_enroll_help_too_bright">Too bright. Move to an area with softer light.</string>
++    <string name="vibeos_face_enroll_help_too_dark">Too dark. Move to a brighter area.</string>
++    <string name="vibeos_face_enroll_help_too_close">Move your phone slightly farther away</string>
++    <string name="vibeos_face_enroll_help_too_far">Move your phone slightly closer</string>
++    <string name="vibeos_face_enroll_help_move_down">Raise your phone slightly</string>
++    <string name="vibeos_face_enroll_help_move_up">Lower your phone slightly</string>
++    <string name="vibeos_face_enroll_help_move_left">Move your face slightly to the right</string>
++    <string name="vibeos_face_enroll_help_move_right">Move your face slightly to the left</string>
++    <string name="vibeos_face_enroll_help_no_face">Center your face in the circle</string>
++    <string name="vibeos_face_enroll_help_hold_still">Hold still</string>
++    <string name="vibeos_face_enroll_help_look_at_screen">Look directly at the screen</string>
++    <string name="vibeos_face_enroll_help_uncover_face">Keep your face uncovered</string>
++    <string name="vibeos_face_enroll_help_face_straight">Face the camera straight ahead</string>
++    <string name="vibeos_face_enroll_help_already_exists">This face is already enrolled</string>
+     <!-- Button text to exit face wizard after everything is done [CHAR LIMIT=15] -->
+     <string name="security_settings_face_enroll_done">Done</string>
+     <!-- Settings suggestion subtitle text for mandatory re-enrolling of a face. [CHAR LIMIT=40] -->
+diff --git a/src/com/android/settings/biometrics/face/FaceEnrollEnrolling.java b/src/com/android/settings/biometrics/face/FaceEnrollEnrolling.java
+index d520cd64f43..797429cef75 100644
+--- a/src/com/android/settings/biometrics/face/FaceEnrollEnrolling.java
++++ b/src/com/android/settings/biometrics/face/FaceEnrollEnrolling.java
+@@ -23,14 +23,27 @@ import static android.hardware.biometrics.BiometricFaceConstants.FEATURE_REQUIRE
+ 
+ import android.app.settings.SettingsEnums;
+ import android.content.Intent;
++import android.graphics.Outline;
++import android.hardware.face.FaceManager;
++import android.hardware.face.FaceSensorPropertiesInternal;
+ import android.os.Bundle;
++import android.os.SystemClock;
++import android.os.SystemProperties;
+ import android.text.TextUtils;
+ import android.util.Log;
++import android.view.Surface;
++import android.view.SurfaceHolder;
++import android.view.SurfaceView;
+ import android.view.View;
++import android.view.ViewOutlineProvider;
+ import android.view.animation.AnimationUtils;
+ import android.view.animation.Interpolator;
+ import android.widget.TextView;
+ 
++import androidx.annotation.Nullable;
++
++import java.util.List;
++
+ import com.android.settings.R;
+ import com.android.settings.biometrics.BiometricEnrollBase;
+ import com.android.settings.biometrics.BiometricEnrollSidecar;
+@@ -51,11 +64,20 @@ public class FaceEnrollEnrolling extends BiometricsEnrollEnrolling {
+     private static final String TAG = "FaceEnrollEnrolling";
+     private static final boolean DEBUG = false;
+     private static final String TAG_FACE_PREVIEW = "tag_preview";
++    private static final String PROP_OPLUS_HAL_COMPAT = "ro.vibeos.face.oplus_hal_compat";
++    private static final long MIN_HELP_REPEAT_INTERVAL_MS = 2000L;
+ 
+     private TextView mErrorText;
+     private Interpolator mLinearOutSlowInInterpolator;
+     private FaceEnrollPreviewFragment mPreviewFragment;
+ 
++    private boolean mHalControlsPreview;
++    private boolean mHalEnrollmentStarted;
++    @Nullable
++    private Surface mHalPreviewSurface;
++    private int mLastHelpMsgId = -1;
++    private long mLastHelpMsgTimeMs;
++
+     private ArrayList<Integer> mDisabledFeatures = new ArrayList<>();
+     private ParticleCollection.Listener mListener = new ParticleCollection.Listener() {
+         @Override
+@@ -120,7 +142,101 @@ public class FaceEnrollEnrolling extends BiometricsEnrollEnrolling {
+             mDisabledFeatures.add(FEATURE_REQUIRE_ATTENTION);
+         }
+ 
+-        startEnrollment();
++        mHalControlsPreview = isHalControlsPreview();
++        if (mHalControlsPreview) {
++            setupHalControlledPreview();
++        } else {
++            startEnrollment();
++        }
++    }
++
++    private boolean isHalControlsPreview() {
++        if (!SystemProperties.getBoolean(PROP_OPLUS_HAL_COMPAT, false)) {
++            return false;
++        }
++        final FaceManager faceManager = getSystemService(FaceManager.class);
++        if (faceManager == null) {
++            return false;
++        }
++        final List<FaceSensorPropertiesInternal> props = faceManager.getSensorPropertiesInternal();
++        // AOSP Face Sensor.java maps AIDL SensorProps.halControlsPreview into
++        // FaceSensorPropertiesInternal.supportsSelfIllumination.
++        return props != null && !props.isEmpty() && props.get(0).supportsSelfIllumination;
++    }
++
++    private void setupHalControlledPreview() {
++        final View textureView = findViewById(R.id.texture_view);
++        if (textureView != null) {
++            textureView.setVisibility(View.GONE);
++        }
++        final SurfaceView surfaceView = findViewById(R.id.hal_preview_surface_view);
++        if (surfaceView == null) {
++            startEnrollment();
++            return;
++        }
++        surfaceView.setVisibility(View.VISIBLE);
++        surfaceView.setOutlineProvider(new ViewOutlineProvider() {
++            @Override
++            public void getOutline(View view, Outline outline) {
++                final int size = Math.min(view.getWidth(), view.getHeight());
++                final int left = (view.getWidth() - size) / 2;
++                final int top = (view.getHeight() - size) / 2;
++                outline.setOval(left, top, left + size, top + size);
++            }
++        });
++        surfaceView.setClipToOutline(true);
++
++        attachPreviewFragment();
++
++        final SurfaceHolder holder = surfaceView.getHolder();
++        holder.addCallback(new SurfaceHolder.Callback() {
++            @Override
++            public void surfaceCreated(SurfaceHolder surfaceHolder) {
++                surfaceHolder.setKeepScreenOn(true);
++                mHalPreviewSurface = surfaceHolder.getSurface();
++                if (!mHalEnrollmentStarted && !isFinishing()) {
++                    mHalEnrollmentStarted = true;
++                    startEnrollment();
++                }
++            }
++
++            @Override
++            public void surfaceChanged(SurfaceHolder surfaceHolder, int format, int w, int h) {
++            }
++
++            @Override
++            public void surfaceDestroyed(SurfaceHolder surfaceHolder) {
++                surfaceHolder.setKeepScreenOn(false);
++                mHalPreviewSurface = null;
++                if (mHalEnrollmentStarted) {
++                    cancelEnrollment();
++                    mHalEnrollmentStarted = false;
++                }
++            }
++        });
++        final Surface existing = holder.getSurface();
++        if (existing != null && existing.isValid() && !mHalEnrollmentStarted) {
++            holder.setKeepScreenOn(true);
++            mHalPreviewSurface = existing;
++            mHalEnrollmentStarted = true;
++            startEnrollment();
++        }
++    }
++
++    private void attachPreviewFragment() {
++        mPreviewFragment = (FaceEnrollPreviewFragment) getSupportFragmentManager()
++                .findFragmentByTag(TAG_FACE_PREVIEW);
++        if (mPreviewFragment == null) {
++            mPreviewFragment = new FaceEnrollPreviewFragment();
++            if (mHalControlsPreview) {
++                final Bundle args = new Bundle();
++                args.putBoolean(FaceEnrollPreviewFragment.ARG_HAL_CONTROLS_PREVIEW, true);
++                mPreviewFragment.setArguments(args);
++            }
++            getSupportFragmentManager().beginTransaction().add(mPreviewFragment, TAG_FACE_PREVIEW)
++                    .commitAllowingStateLoss();
++        }
++        mPreviewFragment.setListener(mListener);
+     }
+ 
+     @Override
+@@ -145,14 +261,7 @@ public class FaceEnrollEnrolling extends BiometricsEnrollEnrolling {
+     @Override
+     protected void startEnrollmentInternal() {
+         super.startEnrollmentInternal();
+-        mPreviewFragment = (FaceEnrollPreviewFragment) getSupportFragmentManager()
+-                .findFragmentByTag(TAG_FACE_PREVIEW);
+-        if (mPreviewFragment == null) {
+-            mPreviewFragment = new FaceEnrollPreviewFragment();
+-            getSupportFragmentManager().beginTransaction().add(mPreviewFragment, TAG_FACE_PREVIEW)
+-                    .commitAllowingStateLoss();
+-        }
+-        mPreviewFragment.setListener(mListener);
++        attachPreviewFragment();
+     }
+ 
+     @Override
+@@ -167,7 +276,8 @@ public class FaceEnrollEnrolling extends BiometricsEnrollEnrolling {
+             disabledFeatures[i] = mDisabledFeatures.get(i);
+         }
+ 
+-        return new FaceEnrollSidecar(disabledFeatures, getIntent());
++        return new FaceEnrollSidecar(disabledFeatures, getIntent(),
++                mHalControlsPreview ? mHalPreviewSurface : null);
+     }
+ 
+     @Override
+@@ -182,10 +292,94 @@ public class FaceEnrollEnrolling extends BiometricsEnrollEnrolling {
+ 
+     @Override
+     public void onEnrollmentHelp(int helpMsgId, CharSequence helpString) {
+-        if (!TextUtils.isEmpty(helpString)) {
+-            showError(helpString);
++        CharSequence displayHelp = helpString;
++        if (mHalControlsPreview) {
++            if (isDuplicateHelpMsg(helpMsgId)) {
++                return;
++            }
++            if (TextUtils.isEmpty(displayHelp)) {
++                displayHelp = resolveHalEnrollHelpString(helpMsgId);
++            }
++        }
++        if (!TextUtils.isEmpty(displayHelp)) {
++            showError(displayHelp);
++        }
++        if (mPreviewFragment != null) {
++            mPreviewFragment.onEnrollmentHelp(helpMsgId, displayHelp);
++        }
++    }
++
++    private boolean isDuplicateHelpMsg(int helpMsgId) {
++        final long now = SystemClock.uptimeMillis();
++        if (helpMsgId != mLastHelpMsgId) {
++            mLastHelpMsgId = helpMsgId;
++            mLastHelpMsgTimeMs = now;
++            return false;
++        }
++        if (now - mLastHelpMsgTimeMs < MIN_HELP_REPEAT_INTERVAL_MS) {
++            return true;
+         }
+-        mPreviewFragment.onEnrollmentHelp(helpMsgId, helpString);
++        mLastHelpMsgTimeMs = now;
++        return false;
++    }
++
++    @Nullable
++    private CharSequence resolveHalEnrollHelpString(int helpMsgId) {
++        final int resId;
++        switch (helpMsgId) {
++            case 1:
++            case 21:
++                resId = R.string.vibeos_face_enroll_help_blurry;
++                break;
++            case 2:
++                resId = R.string.vibeos_face_enroll_help_too_bright;
++                break;
++            case 3:
++                resId = R.string.vibeos_face_enroll_help_too_dark;
++                break;
++            case 4:
++                resId = R.string.vibeos_face_enroll_help_too_close;
++                break;
++            case 5:
++                resId = R.string.vibeos_face_enroll_help_too_far;
++                break;
++            case 6:
++                resId = R.string.vibeos_face_enroll_help_move_down;
++                break;
++            case 7:
++                resId = R.string.vibeos_face_enroll_help_move_up;
++                break;
++            case 8:
++                resId = R.string.vibeos_face_enroll_help_move_left;
++                break;
++            case 9:
++                resId = R.string.vibeos_face_enroll_help_move_right;
++                break;
++            case 11:
++            case 101:
++            case 104:
++                resId = R.string.vibeos_face_enroll_help_no_face;
++                break;
++            case 12:
++                resId = R.string.vibeos_face_enroll_help_hold_still;
++                break;
++            case 112:
++                resId = R.string.vibeos_face_enroll_help_look_at_screen;
++                break;
++            case 113:
++            case 115:
++                resId = R.string.vibeos_face_enroll_help_uncover_face;
++                break;
++            case 114:
++                resId = R.string.vibeos_face_enroll_help_face_straight;
++                break;
++            case 119:
++                resId = R.string.vibeos_face_enroll_help_already_exists;
++                break;
++            default:
++                return null;
++        }
++        return getString(resId);
+     }
+ 
+     @Override
+@@ -199,7 +393,9 @@ public class FaceEnrollEnrolling extends BiometricsEnrollEnrolling {
+                 msgId = R.string.security_settings_face_enroll_error_generic_dialog_message;
+                 break;
+         }
+-        mPreviewFragment.onEnrollmentError(errMsgId, errString);
++        if (mPreviewFragment != null) {
++            mPreviewFragment.onEnrollmentError(errMsgId, errString);
++        }
+         showErrorDialog(getText(msgId), errMsgId);
+     }
+ 
+@@ -208,10 +404,17 @@ public class FaceEnrollEnrolling extends BiometricsEnrollEnrolling {
+         if (DEBUG) {
+             Log.v(TAG, "Steps: " + steps + " Remaining: " + remaining);
+         }
+-        mPreviewFragment.onEnrollmentProgressChange(steps, remaining);
++        if (mPreviewFragment != null) {
++            mPreviewFragment.onEnrollmentProgressChange(steps, remaining);
++        }
+ 
+-        // TODO: Update the actual animation
+-        showError("Steps: " + steps + " Remaining: " + remaining);
++        if (mHalControlsPreview && steps > 0) {
++            final int pct = Math.max(0, Math.min(100, ((steps - remaining) * 100) / steps));
++            showError(getString(R.string.vibeos_face_enroll_progress, pct));
++        } else {
++            // TODO: Update the actual animation
++            showError("Steps: " + steps + " Remaining: " + remaining);
++        }
+ 
+         // TODO: Have this match any animations that UX comes up with
+         if (remaining == 0) {
+diff --git a/src/com/android/settings/biometrics/face/FaceEnrollPreviewFragment.java b/src/com/android/settings/biometrics/face/FaceEnrollPreviewFragment.java
+index 38f01f14597..dbd9db9d530 100644
+--- a/src/com/android/settings/biometrics/face/FaceEnrollPreviewFragment.java
++++ b/src/com/android/settings/biometrics/face/FaceEnrollPreviewFragment.java
+@@ -52,10 +52,13 @@ public class FaceEnrollPreviewFragment extends InstrumentedPreferenceFragment
+         implements BiometricEnrollSidecar.Listener {
+ 
+     private static final String TAG = "FaceEnrollPreviewFragment";
++    public static final String ARG_HAL_CONTROLS_PREVIEW = "hal_controls_preview";
+ 
+     private static final int MAX_PREVIEW_WIDTH = 1920;
+     private static final int MAX_PREVIEW_HEIGHT = 1080;
+ 
++    private boolean mHalControlsPreview;
++
+     private Handler mHandler = new Handler(Looper.getMainLooper());
+     private CameraManager mCameraManager;
+     private String mCameraId;
+@@ -187,6 +190,8 @@ public class FaceEnrollPreviewFragment extends InstrumentedPreferenceFragment
+     @Override
+     public void onCreate(Bundle savedInstanceState) {
+         super.onCreate(savedInstanceState);
++        mHalControlsPreview = getArguments() != null
++                && getArguments().getBoolean(ARG_HAL_CONTROLS_PREVIEW, false);
+         mTextureView = getActivity().findViewById(R.id.texture_view);
+         mCircleView = getActivity().findViewById(R.id.circle_view);
+ 
+@@ -196,12 +201,17 @@ public class FaceEnrollPreviewFragment extends InstrumentedPreferenceFragment
+         mAnimationDrawable = new FaceEnrollAnimationDrawable(getContext(), mAnimationListener);
+         mCircleView.setImageDrawable(mAnimationDrawable);
+ 
+-        mCameraManager = (CameraManager) getContext().getSystemService(Context.CAMERA_SERVICE);
++        if (!mHalControlsPreview) {
++            mCameraManager = (CameraManager) getContext().getSystemService(Context.CAMERA_SERVICE);
++        }
+     }
+ 
+     @Override
+     public void onResume() {
+         super.onResume();
++        if (mHalControlsPreview) {
++            return;
++        }
+ 
+         // When the screen is turned off and turned back on, the SurfaceTexture is already
+         // available, and "onSurfaceTextureAvailable" will not be called. In that case, we can open
+@@ -217,7 +227,9 @@ public class FaceEnrollPreviewFragment extends InstrumentedPreferenceFragment
+     @Override
+     public void onPause() {
+         super.onPause();
+-        closeCamera();
++        if (!mHalControlsPreview) {
++            closeCamera();
++        }
+     }
+ 
+     @Override
+diff --git a/src/com/android/settings/biometrics/face/FaceEnrollSidecar.java b/src/com/android/settings/biometrics/face/FaceEnrollSidecar.java
+index b7ba1b52508..4dbb642d762 100644
+--- a/src/com/android/settings/biometrics/face/FaceEnrollSidecar.java
++++ b/src/com/android/settings/biometrics/face/FaceEnrollSidecar.java
+@@ -20,6 +20,9 @@ import android.app.Activity;
+ import android.app.settings.SettingsEnums;
+ import android.content.Intent;
+ import android.hardware.face.FaceManager;
++import android.view.Surface;
++
++import androidx.annotation.Nullable;
+ 
+ import com.android.settings.biometrics.BiometricEnrollSidecar;
+ 
+@@ -36,9 +39,18 @@ public class FaceEnrollSidecar extends BiometricEnrollSidecar {
+ 
+     private Intent mIntent;
+ 
++    @Nullable
++    private final Surface mPreviewSurface;
++
+     public FaceEnrollSidecar(int[] disabledFeatures, Intent intent) {
++        this(disabledFeatures, intent, null /* previewSurface */);
++    }
++
++    public FaceEnrollSidecar(int[] disabledFeatures, Intent intent,
++            @Nullable Surface previewSurface) {
+         mDisabledFeatures = Arrays.copyOf(disabledFeatures, disabledFeatures.length);
+         mIntent = intent;
++        mPreviewSurface = previewSurface;
+     }
+ 
+     @Override
+@@ -50,8 +62,13 @@ public class FaceEnrollSidecar extends BiometricEnrollSidecar {
+     @Override
+     public void startEnrollment() {
+         super.startEnrollment();
+-        mFaceUpdater.enroll(mUserId, mToken, mEnrollmentCancel,
+-                mEnrollmentCallback, mDisabledFeatures, mIntent);
++        if (mPreviewSurface != null) {
++            mFaceUpdater.enroll(mUserId, mToken, mEnrollmentCancel,
++                    mEnrollmentCallback, mDisabledFeatures, mPreviewSurface, false, mIntent);
++        } else {
++            mFaceUpdater.enroll(mUserId, mToken, mEnrollmentCancel,
++                    mEnrollmentCallback, mDisabledFeatures, mIntent);
++        }
+     }
+ 
+     private FaceManager.EnrollmentCallback mEnrollmentCallback
+-- 
+2.47.3
+

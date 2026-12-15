@@ -1,0 +1,374 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 00:00:00 +0000
+Subject: [PATCH] FaceService: optional Oplus face HAL command bridge and
+ eye-open sync
+
+OnePlus UFF face AIDL V4 HALs (such as vendor.oplus.hardware.biometrics.face@1.0-service_uff
+on macan) implement standard IFace/ISession at SensorStrength::CONVENIENCE (Class 1) while
+relying on three Oplus-specific binder conventions:
+- ISessionCallback transaction 1001 (onFaceCmd) sent from the HAL back to system_server;
+- IFace transaction 1002 (sendFaceCmd) with cmdId 1011 (4-byte LE int 0/1) for screen state;
+- IFace transaction 1001 (updateSettingSwitchStatus, switchType=1) for require-eyes-open,
+  because ISession::setFeature is a no-op stub and ISession::getFeatures always reports
+  REQUIRE_ATTENTION as enabled.
+
+When ro.vibeos.face.oplus_hal_compat is true (false by default; inert on other devices):
+- AidlResponseHandler consumes callback transaction 1001 safely so binder returns NO_ERROR.
+- FaceProvider pushes screen state (1011) on screen on/off and session start, synchronises
+  oplus_customize_face_unlock_eyes_condition with face_unlock_attention_required (default 1),
+  and pushes switchType=1 via transaction 1001 on session start, observer change, and
+  scheduleSetFeature(FEATURE_REQUIRE_ATTENTION).
+- FaceGetFeatureClient reports the persisted require-eyes-open state rather than the HAL stub.
+
+Sensor strength is never modified; the sensor remains strictly at the HAL-reported class.
+
+Change-Id: Ic2420ccbd647feac46cfc947512cf1381a02fb0b
+---
+ .../face/aidl/AidlResponseHandler.java        |  35 +++
+ .../face/aidl/FaceGetFeatureClient.java       |   5 +
+ .../sensors/face/aidl/FaceProvider.java       | 207 ++++++++++++++++++
+ .../biometrics/sensors/face/aidl/Sensor.java  |   1 +
+ 4 files changed, 248 insertions(+)
+
+diff --git a/services/core/java/com/android/server/biometrics/sensors/face/aidl/AidlResponseHandler.java b/services/core/java/com/android/server/biometrics/sensors/face/aidl/AidlResponseHandler.java
+index 5f16fe66549e..fb5203984861 100644
+--- a/services/core/java/com/android/server/biometrics/sensors/face/aidl/AidlResponseHandler.java
++++ b/services/core/java/com/android/server/biometrics/sensors/face/aidl/AidlResponseHandler.java
+@@ -26,6 +26,9 @@ import android.hardware.biometrics.face.Error;
+ import android.hardware.biometrics.face.ISessionCallback;
+ import android.hardware.face.Face;
+ import android.hardware.keymaster.HardwareAuthToken;
++import android.os.Parcel;
++import android.os.RemoteException;
++import android.os.SystemProperties;
+ import android.util.Slog;
+ 
+ import com.android.server.biometrics.HardwareAuthTokenUtils;
+@@ -345,6 +348,38 @@ public class AidlResponseHandler extends ISessionCallback.Stub {
+         });
+     }
+ 
++    private static final String PROP_OPLUS_HAL_COMPAT =
++            "ro.vibeos.face.oplus_hal_compat";
++    private static final int OPLUS_TX_ON_FACE_CMD = 1001;
++
++    @Override
++    public boolean onTransact(int code, Parcel data, Parcel reply, int flags)
++            throws RemoteException {
++        if (super.onTransact(code, data, reply, flags)) {
++            return true;
++        }
++        if (!SystemProperties.getBoolean(PROP_OPLUS_HAL_COMPAT, false)) {
++            return false;
++        }
++        if (code == OPLUS_TX_ON_FACE_CMD) {
++            try {
++                final int cmdId = data.readInt();
++                final int resultLen = data.readInt();
++                final byte[] result = data.createByteArray();
++                Slog.d(TAG, "Oplus onFaceCmd callback handled: cmdId=" + cmdId
++                        + " len=" + resultLen
++                        + " actual=" + (result != null ? result.length : -1));
++            } catch (RuntimeException e) {
++                Slog.w(TAG, "Oplus onFaceCmd callback malformed parcel", e);
++            }
++            if (reply != null) {
++                reply.writeNoException();
++            }
++            return true;
++        }
++        return false;
++    }
++
+     @Override
+     public void onSessionClosed() {
+         mScheduler.getHandler().post(mScheduler::onUserStopped);
+diff --git a/services/core/java/com/android/server/biometrics/sensors/face/aidl/FaceGetFeatureClient.java b/services/core/java/com/android/server/biometrics/sensors/face/aidl/FaceGetFeatureClient.java
+index 8d1336f21ccf..84ca2e4a5e1b 100644
+--- a/services/core/java/com/android/server/biometrics/sensors/face/aidl/FaceGetFeatureClient.java
++++ b/services/core/java/com/android/server/biometrics/sensors/face/aidl/FaceGetFeatureClient.java
+@@ -103,6 +103,11 @@ public class FaceGetFeatureClient extends HalClientMonitor<AidlSession> implemen
+                         true);
+             }
+ 
++            if (FaceProvider.isOplusHalCompatEnabled()) {
++                featureMap.put(BiometricFaceConstants.FEATURE_REQUIRE_ATTENTION,
++                        FaceProvider.isOplusEyesOpenRequired(getContext(), mUserId));
++            }
++
+             int i = 0;
+             for (Map.Entry<Integer, Boolean> entry : featureMap.entrySet()) {
+                 featuresToSend[i] = entry.getKey();
+diff --git a/services/core/java/com/android/server/biometrics/sensors/face/aidl/FaceProvider.java b/services/core/java/com/android/server/biometrics/sensors/face/aidl/FaceProvider.java
+index a70664cfe76b..1c3b11e5e58f 100644
+--- a/services/core/java/com/android/server/biometrics/sensors/face/aidl/FaceProvider.java
++++ b/services/core/java/com/android/server/biometrics/sensors/face/aidl/FaceProvider.java
+@@ -24,8 +24,14 @@ import android.app.ActivityManager;
+ import android.app.ActivityTaskManager;
+ import android.app.SynchronousUserSwitchObserver;
+ import android.app.TaskStackListener;
++import android.content.BroadcastReceiver;
++import android.content.ContentResolver;
+ import android.content.Context;
++import android.content.Intent;
++import android.content.IntentFilter;
+ import android.content.pm.UserInfo;
++import android.database.ContentObserver;
++import android.net.Uri;
+ import android.hardware.biometrics.BiometricAuthenticator;
+ import android.hardware.biometrics.BiometricFaceConstants;
+ import android.hardware.biometrics.BiometricsProtoEnums;
+@@ -44,10 +50,14 @@ import android.os.Binder;
+ import android.os.Build;
+ import android.os.Handler;
+ import android.os.IBinder;
++import android.os.Parcel;
++import android.os.PowerManager;
+ import android.os.RemoteException;
+ import android.os.ServiceManager;
++import android.os.SystemProperties;
+ import android.os.UserHandle;
+ import android.os.UserManager;
++import android.provider.Settings;
+ import android.util.Slog;
+ import android.util.proto.ProtoOutputStream;
+ import android.view.Surface;
+@@ -98,6 +108,12 @@ public class FaceProvider implements IBinder.DeathRecipient, ServiceProvider {
+ 
+     private static final String TAG = "FaceProvider";
+     private static final int ENROLL_TIMEOUT_SEC = 75;
++    static final String PROP_OPLUS_HAL_COMPAT = "ro.vibeos.face.oplus_hal_compat";
++    static final String SETTING_OPLUS_EYES_OPEN = "oplus_customize_face_unlock_eyes_condition";
++    private static final int OPLUS_TX_UPDATE_SETTING_SWITCH = 1001;
++    private static final int OPLUS_TX_SEND_FACE_CMD = 1002;
++    private static final int OPLUS_SWITCH_CLOSE_EYE_DETECT = 1;
++    private static final int OPLUS_CMD_SET_SCREEN_STATE = 1011;
+ 
+     private boolean mTestHalEnabled;
+ 
+@@ -212,6 +228,7 @@ public class FaceProvider implements IBinder.DeathRecipient, ServiceProvider {
+         initAuthenticationBroadcastReceiver();
+         initFaceDanglingBroadcastReceiver();
+         initSensors(resetLockoutRequiresChallenge, props);
++        initOplusHalCompatIfEnabled();
+     }
+ 
+     private void initAuthenticationBroadcastReceiver() {
+@@ -708,6 +725,10 @@ public class FaceProvider implements IBinder.DeathRecipient, ServiceProvider {
+                 Slog.w(getTag(), "Ignoring setFeature, no templates enrolled for user: " + userId);
+                 return;
+             }
++            if (isOplusHalCompatEnabled()
++                    && feature == BiometricFaceConstants.FEATURE_REQUIRE_ATTENTION) {
++                persistAndPushOplusEyesOpen(userId, enabled);
++            }
+             final FaceSetFeatureClient client = new FaceSetFeatureClient(mContext,
+                     mFaceSensors.get(sensorId).getLazySession(), token,
+                     new ClientMonitorCallbackConverter(receiver), userId,
+@@ -916,4 +937,190 @@ public class FaceProvider implements IBinder.DeathRecipient, ServiceProvider {
+         }
+         return mVhal;
+     }
++
++    static boolean isOplusHalCompatEnabled() {
++        return SystemProperties.getBoolean(PROP_OPLUS_HAL_COMPAT, false);
++    }
++
++    static boolean isOplusEyesOpenRequired(@NonNull Context context, int userId) {
++        final ContentResolver resolver = context.getContentResolver();
++        if (resolver == null) {
++            return true;
++        }
++        final int oplusVal = Settings.Secure.getIntForUser(
++                resolver, SETTING_OPLUS_EYES_OPEN, -1, userId);
++        if (oplusVal != -1) {
++            return oplusVal != 0;
++        }
++        return Settings.Secure.getIntForUser(
++                resolver, Settings.Secure.FACE_UNLOCK_ATTENTION_REQUIRED, 1, userId) != 0;
++    }
++
++    private void initOplusHalCompatIfEnabled() {
++        if (!isOplusHalCompatEnabled() || mTestHalEnabled) {
++            return;
++        }
++        final IntentFilter screenFilter = new IntentFilter();
++        screenFilter.addAction(Intent.ACTION_SCREEN_ON);
++        screenFilter.addAction(Intent.ACTION_SCREEN_OFF);
++        mContext.registerReceiver(new BroadcastReceiver() {
++            @Override
++            public void onReceive(Context context, Intent intent) {
++                if (intent == null) {
++                    return;
++                }
++                final boolean screenOn = Intent.ACTION_SCREEN_ON.equals(intent.getAction());
++                mHandler.post(() -> sendOplusScreenState(screenOn));
++            }
++        }, screenFilter, null /* broadcastPermission */, mHandler);
++
++        final ContentResolver resolver = mContext.getContentResolver();
++        if (resolver != null) {
++            final ContentObserver eyesObserver = new ContentObserver(mHandler) {
++                @Override
++                public void onChange(boolean selfChange, @Nullable Uri uri) {
++                    final int userId = ActivityManager.getCurrentUser();
++                    final String changedKey = uri != null ? uri.getLastPathSegment() : null;
++                    final boolean enabled;
++                    if (Settings.Secure.FACE_UNLOCK_ATTENTION_REQUIRED.equals(changedKey)) {
++                        enabled = Settings.Secure.getIntForUser(
++                                resolver, Settings.Secure.FACE_UNLOCK_ATTENTION_REQUIRED,
++                                1, userId) != 0;
++                    } else {
++                        enabled = isOplusEyesOpenRequired(mContext, userId);
++                    }
++                    syncOplusEyesOpenSettings(userId, enabled);
++                    sendOplusSettingSwitchStatus(OPLUS_SWITCH_CLOSE_EYE_DETECT, enabled);
++                }
++            };
++            resolver.registerContentObserver(
++                    Settings.Secure.getUriFor(SETTING_OPLUS_EYES_OPEN),
++                    false, eyesObserver, UserHandle.USER_ALL);
++            resolver.registerContentObserver(
++                    Settings.Secure.getUriFor(Settings.Secure.FACE_UNLOCK_ATTENTION_REQUIRED),
++                    false, eyesObserver, UserHandle.USER_ALL);
++        }
++    }
++
++    void onOplusSessionStarted(int userId) {
++        if (!isOplusHalCompatEnabled() || mTestHalEnabled) {
++            return;
++        }
++        mHandler.post(() -> {
++            final PowerManager pm = mContext.getSystemService(PowerManager.class);
++            if (pm != null) {
++                sendOplusScreenState(pm.isInteractive());
++            }
++            final boolean eyesOpen = isOplusEyesOpenRequired(mContext, userId);
++            syncOplusEyesOpenSettings(userId, eyesOpen);
++            sendOplusSettingSwitchStatus(OPLUS_SWITCH_CLOSE_EYE_DETECT, eyesOpen);
++        });
++    }
++
++    private void persistAndPushOplusEyesOpen(int userId, boolean enabled) {
++        syncOplusEyesOpenSettings(userId, enabled);
++        sendOplusSettingSwitchStatus(OPLUS_SWITCH_CLOSE_EYE_DETECT, enabled);
++    }
++
++    private void syncOplusEyesOpenSettings(int userId, boolean enabled) {
++        final ContentResolver resolver = mContext.getContentResolver();
++        if (resolver == null) {
++            return;
++        }
++        final int target = enabled ? 1 : 0;
++        final long token = Binder.clearCallingIdentity();
++        try {
++            if (Settings.Secure.getIntForUser(
++                    resolver, SETTING_OPLUS_EYES_OPEN, -1, userId) != target) {
++                Settings.Secure.putIntForUser(resolver, SETTING_OPLUS_EYES_OPEN, target, userId);
++            }
++            if (Settings.Secure.getIntForUser(
++                    resolver, Settings.Secure.FACE_UNLOCK_ATTENTION_REQUIRED,
++                    -1, userId) != target) {
++                Settings.Secure.putIntForUser(
++                        resolver, Settings.Secure.FACE_UNLOCK_ATTENTION_REQUIRED, target, userId);
++            }
++        } finally {
++            Binder.restoreCallingIdentity(token);
++        }
++    }
++
++    private void sendOplusScreenState(boolean screenOn) {
++        final int state = screenOn ? 1 : 0;
++        final byte[] payload = new byte[] {
++                (byte) (state & 0xff),
++                (byte) ((state >> 8) & 0xff),
++                (byte) ((state >> 16) & 0xff),
++                (byte) ((state >> 24) & 0xff),
++        };
++        sendOplusFaceCmd(OPLUS_CMD_SET_SCREEN_STATE, payload);
++    }
++
++    @Nullable
++    private IBinder getOplusFaceHalBinder() {
++        if (mTestHalEnabled) {
++            return null;
++        }
++        final IFace daemon;
++        synchronized (this) {
++            daemon = mDaemon;
++        }
++        return daemon != null
++                ? daemon.asBinder()
++                : ServiceManager.checkService(IFace.DESCRIPTOR + "/" + mHalInstanceName);
++    }
++
++    private void sendOplusSettingSwitchStatus(int switchType, boolean isOn) {
++        final IBinder binder = getOplusFaceHalBinder();
++        if (binder == null) {
++            Slog.w(getTag(), "sendOplusSettingSwitchStatus(" + switchType + "): HAL binder null");
++            return;
++        }
++        final Parcel data = Parcel.obtain();
++        final Parcel reply = Parcel.obtain();
++        try {
++            data.writeInterfaceToken(IFace.DESCRIPTOR);
++            data.writeInt(switchType);
++            data.writeBoolean(isOn);
++            final boolean ok = binder.transact(OPLUS_TX_UPDATE_SETTING_SWITCH, data, reply, 0);
++            if (!ok) {
++                Slog.w(getTag(), "sendOplusSettingSwitchStatus(" + switchType
++                        + ") returned false");
++            } else {
++                reply.readException();
++            }
++        } catch (RemoteException | RuntimeException e) {
++            Slog.w(getTag(), "sendOplusSettingSwitchStatus(" + switchType + ") failed", e);
++        } finally {
++            data.recycle();
++            reply.recycle();
++        }
++    }
++
++    private void sendOplusFaceCmd(int cmdId, @NonNull byte[] inBuffer) {
++        final IBinder binder = getOplusFaceHalBinder();
++        if (binder == null) {
++            Slog.w(getTag(), "sendOplusFaceCmd(" + cmdId + "): HAL binder null");
++            return;
++        }
++        final Parcel data = Parcel.obtain();
++        final Parcel reply = Parcel.obtain();
++        try {
++            data.writeInterfaceToken(IFace.DESCRIPTOR);
++            data.writeInt(cmdId);
++            data.writeInt(inBuffer.length);
++            data.writeByteArray(inBuffer);
++            final boolean ok = binder.transact(OPLUS_TX_SEND_FACE_CMD, data, reply, 0);
++            if (!ok) {
++                Slog.w(getTag(), "sendOplusFaceCmd(" + cmdId + ") returned false");
++            } else {
++                reply.readException();
++            }
++        } catch (RemoteException | RuntimeException e) {
++            Slog.w(getTag(), "sendOplusFaceCmd(" + cmdId + ") failed", e);
++        } finally {
++            data.recycle();
++            reply.recycle();
++        }
++    }
+ }
+diff --git a/services/core/java/com/android/server/biometrics/sensors/face/aidl/Sensor.java b/services/core/java/com/android/server/biometrics/sensors/face/aidl/Sensor.java
+index 35659018cd67..662277dd9da3 100644
+--- a/services/core/java/com/android/server/biometrics/sensors/face/aidl/Sensor.java
++++ b/services/core/java/com/android/server/biometrics/sensors/face/aidl/Sensor.java
+@@ -177,6 +177,7 @@ public class Sensor {
+                             + halInterfaceVersion);
+                     mCurrentSession = new AidlSession(halInterfaceVersion,
+                             newSession, userIdStarted, resultController);
++                    provider.onOplusSessionStarted(userIdStarted);
+                     if (FaceUtils.getLegacyInstance(sensorId)
+                             .isInvalidationInProgress(mContext, userIdStarted)) {
+                         Slog.w(TAG,
+-- 
+2.47.3
+

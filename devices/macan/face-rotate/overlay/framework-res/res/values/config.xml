@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<resources>
+    <!-- Stock ODM IFace/default reports maxEnrollmentsPerUser=5. -->
+    <integer name="config_faceMaxTemplatesPerUser">5</integer>
+
+    <!-- Matches stock oplus_customize_face_unlock_remain_unlock_switch default=0
+         (enter home screen directly after face unlock). -->
+    <bool name="config_faceAuthDismissesKeyguard">true</bool>
+
+    <!-- 2D RGB front camera; no IR flood illuminator. -->
+    <bool name="config_faceAuthSupportsSelfIllumination">false</bool>
+
+    <!-- Suppress Oplus HAL internal vendor acquired codes:
+         1001=fail reason tally, 1002=retry counter, 1003=preview frame sequence. -->
+    <integer-array name="config_face_acquire_enroll_ignorelist" translatable="false" />
+    <integer-array name="config_face_acquire_vendor_enroll_ignorelist" translatable="false">
+        <item>1001</item>
+        <item>1002</item>
+        <item>1003</item>
+    </integer-array>
+    <integer-array name="config_face_acquire_vendor_keyguard_ignorelist" translatable="false">
+        <item>1001</item>
+        <item>1002</item>
+        <item>1003</item>
+    </integer-array>
+    <integer-array name="config_face_acquire_vendor_biometricprompt_ignorelist" translatable="false">
+        <item>1001</item>
+        <item>1002</item>
+        <item>1003</item>
+    </integer-array>
+</resources>
