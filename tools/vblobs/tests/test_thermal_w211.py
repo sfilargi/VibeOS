@@ -58,6 +58,21 @@ class ThermalW211Test(unittest.TestCase):
             {"oplus.permission.OPLUS_COMPONENT_SAFE": "signature"},
         )
 
+    def test_charging_manifest_declares_thermal_protected_broadcasts(self) -> None:
+        manifest = MACAN_DIR / "charging" / "AndroidManifest.xml"
+        root = ET.parse(manifest).getroot()
+        protected = {
+            el.attrib[ANDROID_NS + "name"]
+            for el in root.findall("protected-broadcast")
+        }
+        self.assertTrue(
+            {
+                "oplus.intent.action.THERMAL_LEVEL_CHANGE",
+                "oplus.intent.action.THERMAL_THROTTLING_PW",
+            }.issubset(protected),
+            f"missing protected thermal broadcasts: {protected}",
+        )
+
     def test_device_mk_and_thermal_mk_wiring(self) -> None:
         thermal_mk = (THERMAL_DIR / "thermal-w211.mk").read_text(encoding="utf-8")
         self.assertIn("PRODUCT_PACKAGES += VibeOSOplusThermalPermissions", thermal_mk)
