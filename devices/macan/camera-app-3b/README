@@ -110,7 +110,8 @@ On-phone checks (userdebug; no adb used during build):
 
 2. Launch VibeOS Camera and verify SELinux domain and W3.31 client-info (10005):
    adb shell am start -n com.oplus.camera/org.vibeos.camera.CameraActivity
-   (Grant Camera and Microphone permissions when prompted.)
+   (No prompt expected: Camera and Microphone are granted by default as stock, from
+   /system_ext/etc/default-permissions/vibeos-camera-default-permissions.xml.)
    adb shell ps -AZ | grep com.oplus.camera
    Expected: process labeled `u:r:opluscamera_app:s0` (not `untrusted_app` or `platform_app`).
 

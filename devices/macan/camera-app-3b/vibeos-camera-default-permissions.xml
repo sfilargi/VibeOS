@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0
+     Default runtime grants for VibeOS Camera (com.oplus.camera), as stock:
+     my_product/product_overlay/etc/permissions/oplus_camera_default_grant_permissions_list.xml
+     (CPH2771_17.0.1.200EX01) grants CAMERA, RECORD_AUDIO, storage and READ_PHONE_STATE.
+     Our app requests only CAMERA and RECORD_AUDIO (it saves through MediaStore and does
+     not read phone state), so only those two are granted. Not fixed: the user can revoke. -->
+<exceptions>
+    <exception package="com.oplus.camera">
+        <permission name="android.permission.CAMERA" fixed="false"/>
+        <permission name="android.permission.RECORD_AUDIO" fixed="false"/>
+    </exception>
+</exceptions>

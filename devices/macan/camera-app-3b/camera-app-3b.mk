@@ -7,4 +7,5 @@
 
 PRODUCT_PACKAGES += \
     VibeOSCamera \
-    vibeos-camera-app-sysconfig.xml
+    vibeos-camera-app-sysconfig.xml \
+    vibeos-camera-default-permissions.xml

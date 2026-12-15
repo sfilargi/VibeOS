@@ -51,6 +51,13 @@ android_app {
 }
 
 prebuilt_etc {
+    name: "vibeos-camera-default-permissions.xml",
+    system_ext_specific: true,
+    sub_dir: "default-permissions",
+    src: "vibeos-camera-default-permissions.xml",
+}
+
+prebuilt_etc {
     name: "vibeos-camera-app-sysconfig.xml",
     system_ext_specific: true,
     sub_dir: "sysconfig",

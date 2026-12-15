@@ -69,6 +69,20 @@ class MacanCameraApp3bTest(unittest.TestCase):
         self.assertNotIn("VibeOSCameraUnitSdkStubs", static_match.group(1))
         self.assertNotIn("vibeos-oplus-camera-compat", static_match.group(1))
 
+    def test_default_permissions_match_requested_stock_grants(self):
+        root = ET.parse(os.path.join(CAM3B, "vibeos-camera-default-permissions.xml")).getroot()
+        exc = root.findall("exception")
+        self.assertEqual([e.attrib["package"] for e in exc], ["com.oplus.camera"])
+        perms = {p.attrib["name"]: p.attrib.get("fixed") for p in exc[0].findall("permission")}
+        self.assertEqual(perms, {"android.permission.CAMERA": "false",
+                                 "android.permission.RECORD_AUDIO": "false"})
+        with open(os.path.join(CAM3B, "AndroidManifest.xml")) as f:
+            manifest = f.read()
+        for p in perms:
+            self.assertIn('android:name="%s"' % p, manifest)
+        with open(os.path.join(CAM3B, "camera-app-3b.mk")) as f:
+            self.assertIn("vibeos-camera-default-permissions.xml", f.read())
+
     def test_sysconfig_and_seapp_contexts(self):
         root = ET.parse(os.path.join(CAM3B, "vibeos-camera-app-sysconfig.xml")).getroot()
         hidden = {e.attrib["package"] for e in root.findall("hidden-api-whitelisted-app")}
