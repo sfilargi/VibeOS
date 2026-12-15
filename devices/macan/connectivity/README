@@ -1,0 +1,172 @@
+# Connectivity Base on OnePlus 15R (macan)
+
+System-side configuration matching stock OxygenOS (`CPH2771_17.0.1.200EX01`)
+for the Bluetooth base stack (W6.11) and NFC base stack (W6.13) on top of
+AOSP 17 (`com.android.bt` and `com.android.nfcservices`) and the byte-identical
+stock vendor/odm HALs.
+
+See `~/.cache/vibeos/home/review/connectivity-spec-2026-12-14.md` for the full
+stock-vs-VibeOS audit and evidence.
+
+## What was ported
+
+### Bluetooth base (W6.11)
+Configured in `connectivity.mk` (`PRODUCT_SYSTEM_EXT_PROPERTIES`) to match
+stock `system_ext/etc/build.prop` and `OplusBluetoothResource.apk`:
+
+- **Profile enablement**: A2DP source, AVRCP target (`controller=false`),
+  HFP AG, GATT, HID host & device, MAP server, OPP, PBAP server (`sim=false`),
+  BAS client, PAN NAP & PANU, SAP server (`false`). LE Audio profiles
+  (`bap.unicast.client`, `bap.broadcast.source`, `bap.broadcast.assist`,
+  `vcp.controller`, `csip.set_coordinator`, `mcp.server`, `ccp.server`,
+  `hap.client`) and ASHA (`asha.central`) are already enabled in stock
+  `vendor/build.prop`.
+- **A2DP codecs & hardware offload**:
+  - Hardware offload (`ro.bluetooth.a2dp_offload.supported=true`,
+    `persist.bluetooth.a2dp_offload.disabled=false`,
+    `persist.bluetooth.a2dp_offload.cap=sbc-aac-aptx-aptxhd-ldac`,
+    `persist.vendor.qcom.bluetooth.a2dp_offload_cap=sbc-aptx-aptxtws-aptxhd-aac-ldac-aptxadaptiver2`,
+    `persist.vendor.qcom.bluetooth.a2dp_offload_codec_extensibility=true`) is
+    already set in stock `vendor/build.prop` and discovered by AOSP 17
+    `HardwareCodecManager` via `IBluetoothAudioProviderFactory/default` (AIDL v5).
+  - Source codec priorities set via `bluetooth.a2dp.source.*_priority.config`
+    to match stock `OplusBluetoothResource.apk`: aptX (`3001`), aptX HD
+    (`4001`), LDAC (`8001`), LHDCv5 (`9002`), with SBC (`1001`), Opus (`1501`),
+    and AAC (`2001`) at AOSP defaults.
+- **LE Audio & hardware offload**:
+  - `ro.bluetooth.leaudio_offload.supported=true`,
+    `persist.bluetooth.leaudio_offload.disabled=false`,
+    `persist.bluetooth.leaudio.bypass_allow_list=true`,
+    `bluetooth.leaudio.dual_bidirection_swb.supported=true`,
+    `persist.bluetooth.leaudio.notify.idle.during.call=true`.
+  - `bluetooth.core.le_audio.codec_extension_aidl.enabled=true` and QTI AIDL
+    LE Audio configuration tables (`vendor/etc/aidl/le_audio/`) ship on stock
+    `vendor`.
+- **HFP**: `bluetooth.hfp.codec_aptx_voice.enabled=true`,
+  `bluetooth.hfp.swb.aptx.power_management.enabled=true`,
+  `persist.bluetooth.disableinbandringing=false` (paired with
+  `config_bluetooth_hfp_inband_ringing_support=true` already in
+  `VibeOSMacanFrameworkRes`).
+- **Device identity & BLE/ISO link parameters**:
+  `bluetooth.device_id.vendor_id=0x001D`,
+  `bluetooth.device.class_of_device=90,2,12`,
+  `bluetooth.core.le.max_number_of_concurrent_connections=10`,
+  `bluetooth.ble.iso_min_connection_interval=24`,
+  `bluetooth.ble.iso_max_connection_interval=40`.
+- **HCI snoop log privacy filters**:
+  `persist.bluetooth.snooplogfilter.profiles.a2dp.enabled=true`,
+  `persist.bluetooth.snooplogfilter.profiles.map=fullfilter`,
+  `persist.bluetooth.snooplogfilter.profiles.pbap=fullfilter`,
+  `persist.bluetooth.snooplogfilter.profiles.rfcomm.enabled=true`.
+
+### NFC base (W6.13)
+- `ro.nfc.port=I2C` and `persist.nfc.secure_nfc=true` (stock
+  `system/system/build.prop`) added in `connectivity.mk`.
+- Verified existing VibeOS NFC base configuration matches stock:
+  - AOSP 17 `com.android.nfcservices.capex` (`com.android.nfc`) binds to stock
+    `odm`'s `android.hardware.nfc.INfc/default` (AIDL v2) and loads routing
+    defaults (`DEFAULT_ROUTE`, `DEFAULT_ISODEP_ROUTE`, `DEFAULT_OFFHOST_ROUTE`,
+    etc.) via `INfc.getConfig()`.
+  - `libnfc-nci` searches `/odm/etc/` before `/etc/`, automatically loading
+    stock `/odm/etc/libnfc-nci.conf` (`HOST_LISTEN_TECH_MASK=0x07`,
+    `POLLING_TECH_MASK=0xEF`, `AID_MATCHING_MODE=0x01`,
+    `SCREEN_OFF_POWER_STATE=1`).
+  - `odm/etc/permissions/com.oplus.nfc_feature.xml` and
+    `android.hardware.nfc.uicc.xml` declare all NFC/HCE/HCE-F/UICC/eSE
+    hardware features; `Tag.apk` and `com.android.nfc_extras.jar` are present.
+  - `VibeOSMacanNfcRes` already carries all 20 resources from stock
+    `product/overlay/NfcResCommon_Sys.apk` (antenna `x=34,y=48`, device
+    `68x146`, observe mode, proprietary getcaps, secure NFC, reader option,
+    eUICC, NFCC always-on, category-other HCE, unknown-tag polling delays).
+
+## Deviations from stock
+
+- **A2DP codec priorities via sysprop instead of RRO**: Stock sets
+  `a2dp_source_codec_priority_*` in `system_ext/overlay/OplusBluetoothResource.apk`.
+  AOSP 17 `com.android.bt` is a mainline APEX without an overlayable for those
+  integers, and instead reads `bluetooth.a2dp.source.<codec>_priority.config`
+  directly in `A2dpCodecConfig.java`. Setting the sysprops produces the exact
+  same runtime priorities.
+- **No `bt_did.conf`**: Stock ships `/system/etc/bluetooth/bt_did.conf`
+  (`vendorId=0x079A`), which AOSP 17 `com.android.bt` does not read; AOSP 17
+  reads `bluetooth.device_id.vendor_id` (`0x001D`, matching stock
+  `system_ext/etc/build.prop`).
+- **NFC properties placed in `system_ext`**: `ro.nfc.port` and
+  `persist.nfc.secure_nfc` are set via `PRODUCT_SYSTEM_EXT_PROPERTIES` rather
+  than `system/build.prop`; init loads both before `com.android.nfc` starts.
+
+## Left out and why
+
+- **Bluetooth BQR diagnostics (`persist.bluetooth.bqr.*`)**: Excluded as
+  diagnostics/telemetry (backlog W6.12, owner rule 3).
+- **Powered-Off Finding (`ro.bluetooth.finder.supported=true`)**: Only read by
+  `NearbyManager` for Google Find My Device (GMS-only, owner rule 3).
+- **Oplus Bluetooth extensions (W6.12)**: Audio sharing, LE Audio switcher UI,
+  wear check, BLE scan quota, delay report, AirPods/Melody hooks, dynamic
+  SAR/TDD (`persist.sys.oplus.bt.*`, `ro.bluetooth.library_name=libbluetooth_qti.so`).
+  These depend on stock's forked `Bluetooth.apk` and `libbluetooth_jni.so`.
+- **NFC vendor extensions & Secure Element (W6.14–W6.16)**: Out of scope here.
+  Porting them later would require:
+  - W6.14: reimplementing `oplus_nfc_service` (`VendorNfcAdapter`),
+    `vendor.oplus.hardware.nfc.IOplusNfc/default`,
+    `vendor.oplus.hardware.nfcExtns.INfcExtns/default`, and NXP/TMS routing
+    extension adapters (and enabling `enable_oem_extension`).
+  - W6.15: adding eSE SWP activation (`activateEseSwp`) and Oplus eSE access
+    control allow-list on top of AOSP `SecureElement.apk` (`com.android.se`,
+    which already ships and binds to AIDL v1
+    `android.hardware.secure_element.ISecureElement/{eSE1,SIM1,SIM2}`).
+  - W6.16: Settings UI for multi-SE selector (`nfc_multise_list`), smart card
+    switching, and antenna illustration, depending on W6.14 and W6.15.
+
+## On-phone verification
+
+1. **Verify Bluetooth & NFC system properties**:
+   ```sh
+   adb shell getprop bluetooth.profile.a2dp.source.enabled
+   # true
+   adb shell getprop bluetooth.profile.hfp.ag.enabled
+   # true
+   adb shell getprop ro.bluetooth.a2dp_offload.supported
+   # true
+   adb shell getprop ro.bluetooth.leaudio_offload.supported
+   # true
+   adb shell getprop bluetooth.core.le_audio.codec_extension_aidl.enabled
+   # true
+   adb shell getprop bluetooth.a2dp.source.ldac_priority.config
+   # 8001
+   adb shell getprop bluetooth.a2dp.source.lhdcv5_priority.config
+   # 9002
+   adb shell getprop ro.nfc.port
+   # I2C
+   adb shell getprop persist.nfc.secure_nfc
+   # true
+   ```
+
+2. **Verify Bluetooth profiles, A2DP offload codecs, HFP, and LE Audio**:
+   ```sh
+   adb shell dumpsys bluetooth_manager | grep -E "enabled:|A2dpService|HeadsetService|LeAudioService|AvrcpTargetService"
+   # Adapter enabled: true; A2dpService, HeadsetService, LeAudioService, AvrcpTargetService active
+   adb shell logcat -d -s bluetooth-a2dp | grep "registered hardware source codec"
+   # Hardware offload codecs registered from IBluetoothAudioProviderFactory/default
+   # (SBC, AAC, aptX, aptX HD, LDAC, LHDCv5, and any QTI extensible codecs)
+   ```
+   Pair an A2DP headset (verify audio playback and Developer Options ->
+   Bluetooth Audio Codec lists offloaded vendor codecs), an HFP headset (verify
+   voice call audio and in-band ringing), and an LE Audio headset (verify
+   unicast playback and offload active in `dumpsys bluetooth_manager`).
+
+3. **Verify NFC overlay, HAL binding, tag reading, and HCE routing**:
+   ```sh
+   adb shell cmd overlay list com.android.nfc
+   # [x] org.vibeos.overlay.macan.nfcres
+   adb shell dumpsys nfc | grep -E "mState=|mIsSecureNfcCapable|mIsObserveModeSupported|Default route|Default IsoDep route|AvailableNfcAntenna"
+   # mState=on
+   # mIsSecureNfcCapable=true
+   # mIsObserveModeSupported=true
+   # Antenna coordinates (34, 48) on 68x146 device
+   # Default route / IsoDep route populated from NXP HAL
+   ```
+   Tap an NDEF NFC tag (verify `Tag` or handler app reads it) and test a
+   contactless HCE payment app in Settings -> Connected devices -> Connection
+   preferences -> NFC -> Contactless payments (verify default payment service
+   selection and tap-to-pay AID routing in `dumpsys nfc`).
