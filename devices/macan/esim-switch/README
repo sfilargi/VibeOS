@@ -11,35 +11,47 @@ Full reverse-engineering evidence:
 
 - **`VibeOSMacanEsimSwitch`** (`/system_ext/app/VibeOSMacanEsimSwitch`,
   package `org.vibeos.macan.esimswitch`, `android.uid.system`, platform-signed,
-  `directBootAware`):
+  `directBootAware`, dedicated SELinux domain `vibeos_esim_switch_app`):
   - **HAL client (`HalBinder.java`, `OplusEsimHal.java`)**:
     - Binds to stock `vendor.oplus.hardware.esim.IOplusEsim/default` (AIDL V1,
-      frozen hash `25f581889ad232f1a3732488f67a91515d2f7aa0`) with interface
-      version and hash verification and binder death recovery.
-    - Implements `getEsimGpio()` (tx 1), `setEsimGpio(int)` (tx 3), and
-      `setUimPower(int)` (tx 5).
+      frozen hash `25f581889ad232f1a3732488f67a91515d2f7aa0`) via non-blocking
+      `ServiceManager.checkService()` with interface version and hash
+      verification and binder death recovery.
+    - Implements `getEsimGpio()` (tx 1) and `setEsimGpio(int)` (tx 3).
     - Sends best-effort oneway modem notification via stock
       `vendor.oplus.hardware.subsys_interface.subsys_radio.ISubsysRadio/slot1`
       (AIDL V2, hash `507c5696808c6f2221968dbf619c00cc1ea5c1af`,
-      `setEsimStatus` tx 262) without disturbing any existing callback owner.
+      `setEsimStatus` tx 262) without disturbing any existing callback owner
+      or blocking if unavailable.
   - **Stock switch sequence (`EsimSwitchPolicy.java`, `EsimSwitchController.java`,
-    `Sn220uWakeHelper.java`)**:
+    `EsimSwitchService.java`, `Sn220uWakeHelper.java`)**:
+    - Every hardware switch runs inside a short-lived `shortService` foreground
+      service (`EsimSwitchService`) with a bounded partial wake lock (60 s) so
+      the process cannot be frozen or killed mid-switch, and re-validates call
+      and Airplane mode guards on the worker thread right before mutating
+      hardware.
     - **eSIM -> SIM 2 (`1 -> 0`)**:
       1. Disables any active embedded (eSIM) subscription via
          `EuiccManager.switchToSubscription(INVALID_SUBSCRIPTION_ID, portIndex, pi)`
-         (matching `EsimTaskImpl$handleESimMasterSwitchDisable$1`).
+         with a 35 s timeout (exceeding OpenEUICC's 30 s switch timeout;
+         matching `EsimTaskImpl$handleESimMasterSwitchDisable$1`). Aborts before
+         touching hardware if disabling fails or times out.
       2. Opens an OMAPI `SEService` logical channel on reader `"eSE1"` to wake
          the NXP SN220U chip out of DPD (`OplusEsimController.openChannel()`).
       3. Sends best-effort `ISubsysRadio.setEsimStatus(0)`.
       4. Calls `IOplusEsim.setEsimGpio(0)` — the stock ODM daemon sets
          `/dev/esim-gpio=0`, `/dev/esim-det=1`, `/dev/esim-en=1`, pulses
          `/dev/nfc-gpio0` for 20 ms, persists `0` to `oplusreserve1`, and sets
-         `persist.vendor.oplus.radio.esim.gpio.status=0`.
+         `persist.vendor.oplus.radio.esim.gpio.status=0`. On failure, rolls back
+         `ISubsysRadio.setEsimStatus(1)`.
       5. Calls `TelephonyManager.setSimSlotMapping()` with stock's
          `SEP_TWO_PSIM_UICC_SLOT_MAPPINGS` (`[(0,0,0,PHYSICAL), (0,1,1,PHYSICAL)]`),
          which AOSP 17 `UiccController.switchSlots()` dispatches to Qualcomm
-         `IRadioConfig` V4 `setSimType([1, 1])` (falls back to `setUimPower(0/1)`
-         with 200 ms delays if `setSimSlotMapping` fails).
+         `IRadioConfig` V4 `setSimType([1, 1])`. On failure, rolls back
+         `IOplusEsim.setEsimGpio(1)` and `ISubsysRadio.setEsimStatus(1)` while
+         the SN220U wake channel is still open and leaves
+         `Settings.System.esim_switch_status` unchanged (macan has
+         `support_set_simtype=true`, so stock never uses `setUimPower`).
       6. Closes the OMAPI `"eSE1"` channel and writes
          `Settings.System.esim_switch_status=0`.
       7. Polls up to 5 s (500 ms interval) for physical SIM 2 enumeration.
@@ -53,7 +65,8 @@ Full reverse-engineering evidence:
       3. Calls `ISubsysRadio.setEsimStatus(1)`, `IOplusEsim.setEsimGpio(1)`, and
          `TelephonyManager.setSimSlotMapping()` with stock's
          `SEP_PSIM_AND_EUICC_SLOT_MAPPINGS` (`[(0,0,0,PHYSICAL), (0,1,1,EMBEDDED)]`),
-         dispatching `IRadioConfig` V4 `setSimType([1, 2])`.
+         dispatching `IRadioConfig` V4 `setSimType([1, 2])` (rolling back GPIO
+         and modem status on failure).
       4. Closes `"eSE1"` and writes `Settings.System.esim_switch_status=1`.
   - **Settings UI (`EsimSwitchActivity.java`)**:
     - Injected into **Settings > Network & internet** (`com.android.settings.category.ia.wireless`,
@@ -64,22 +77,28 @@ Full reverse-engineering evidence:
     - Enforces stock's guards: system user only, 500 ms click debounce, blocked
       while in a call (toast `"Call in progress. Please try again later."`),
       disabled in Airplane mode, hidden if `ro.vendor.oplus.esim.support != "2"`
-      or `ro.vendor.oplus.radio.esim.feature == 1`.
+      or `ro.vendor.oplus.radio.esim.feature == 1`. Click-time IPC checks run off
+      the UI thread, and protected system broadcasts are registered with
+      `RECEIVER_NOT_EXPORTED`.
   - **Boot persistence & reconciliation (`BootReceiver.java`)**:
     - Stock `/odm/bin/hw/vendor.oplus.hardware.esim@1.0-service` already persists
       and restores `persist.vendor.oplus.radio.esim.gpio.status` and the GPIO
       lines at boot (default `1` on first boot from `ro.vendor.oplus.radio.esim.default.on=1`).
-    - 5 s after boot (`BOOT_COMPLETED` / `LOCKED_BOOT_COMPLETED`), `BootReceiver`
-      syncs `Settings.System.esim_switch_status` with live `IOplusEsim.getEsimGpio()`
-      and reconciles modem slot mapping if it disagrees (matching stock
-      `OplusEsimController.checkEsimStateWithModem()`).
-- **SELinux (`devices/macan/sepolicy/local/private/oem_core.te`)**:
-  - Adds `system_app` to vendor-declared `hal_esim_client` (already exempted
-    from the vendor `hal_esim_service` neverallow).
+    - Marked `android:singleUser="true"` and guarded on `UserHandle.USER_SYSTEM`,
+      using `goAsync()` with a bounded partial wake lock (20 s) so boot
+      reconciliation is not frozen during the 5 s delay before syncing
+      `Settings.System.esim_switch_status` and reconciling modem slot mapping
+      (matching stock `OplusEsimController.checkEsimStateWithModem()`).
+- **SELinux (`devices/macan/sepolicy/local/private/vibeos_esim_switch_app.te`, `seapp_contexts`)**:
+  - Isolates `VibeOSMacanEsimSwitch` into its own `vibeos_esim_switch_app`
+    domain and grants `hal_esim_client` only to that domain (not to all
+    `system_app` processes).
 - **Host tests (`tests/run.sh`, `tools/vblobs/tests/test_esim_switch_host.py`)**:
-  - 15 JUnit 4 tests covering slot mappings, support detection, pre-switch guards,
-    confirmation dialog selection, disable/enable sequences, SN220U wake failure
-    handling, UIM power fallback, and boot reconciliation.
+  - JUnit 4 + Python regression tests covering slot mappings, support detection,
+    pre-switch and pre-execute guards, confirmation dialog selection,
+    disable/enable sequences, profile-disable failure abort, SN220U wake failure,
+    HAL/slot-mapping rollback, boot reconciliation, manifest hardening, and
+    SELinux scoping.
 
 ## Deviations from stock
 

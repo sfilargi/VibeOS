@@ -32,6 +32,10 @@ public final class EsimSwitchPolicy {
     public enum SwitchResult {
         SUCCESS,
         INVALID_TARGET,
+        BLOCKED_BUSY,
+        BLOCKED_IN_CALL,
+        BLOCKED_AIRPLANE_MODE,
+        FAILED_DISABLE_PROFILE,
         FAILED_SE_WAKE,
         FAILED_HAL_GPIO,
         FAILED_SLOT_MAPPING,
@@ -51,7 +55,6 @@ public final class EsimSwitchPolicy {
     public interface SwitchOps {
         int getEsimGpio();
         int setEsimGpio(int value);
-        int setUimPower(int value);
         void notifyModemEsimStatus(int value);
         boolean openEseWakeChannel();
         void closeEseWakeChannel();
@@ -124,8 +127,28 @@ public final class EsimSwitchPolicy {
     }
 
     /**
+     * Re-validates transient runtime guards on the worker thread right before executing a switch
+     * (catches call start or Airplane mode toggle while a confirmation dialog was open).
+     *
+     * @return {@link SwitchResult#BLOCKED_IN_CALL}, {@link SwitchResult#BLOCKED_AIRPLANE_MODE},
+     *         or {@code null} if the switch may proceed.
+     */
+    public static SwitchResult checkPreExecuteGuards(boolean isInCall, boolean isAirplaneMode) {
+        if (isInCall) {
+            return SwitchResult.BLOCKED_IN_CALL;
+        }
+        if (isAirplaneMode) {
+            return SwitchResult.BLOCKED_AIRPLANE_MODE;
+        }
+        return null;
+    }
+
+    /**
      * Executes the end-to-end switch sequence matching stock EsimTaskImpl +
      * OplusEsimController.normalChangeEsimStatusFlow() on macan (SN220U + support_set_simtype).
+     *
+     * Never switches GPIO or modem SIM type out from under an active eSIM profile, and rolls back
+     * GPIO + modem status on any HAL or slot-mapping failure so hardware and modem stay in sync.
      */
     public static SwitchResult executeSwitch(int targetGpio, SwitchOps ops) {
         if (targetGpio != EsimSwitchContract.GPIO_PSIM2
@@ -133,25 +156,35 @@ public final class EsimSwitchPolicy {
             return SwitchResult.INVALID_TARGET;
         }
 
-        // Stock EsimTaskImpl$handleESimMasterSwitchDisable$1: disable active eSIM profiles first.
-        if (targetGpio == EsimSwitchContract.GPIO_PSIM2) {
-            List<ActiveProfile> activeProfiles = ops.getActiveEmbeddedSubscriptions();
-            if (activeProfiles != null) {
-                for (ActiveProfile profile : activeProfiles) {
-                    ops.disableEmbeddedSubscription(profile.subscriptionId, profile.portIndex);
-                }
-            }
+        int currentGpio = ops.getEsimGpio();
+        if (currentGpio != EsimSwitchContract.GPIO_PSIM2
+                && currentGpio != EsimSwitchContract.GPIO_ESIM) {
+            return SwitchResult.FAILED_HAL_GPIO;
         }
 
-        int currentGpio = ops.getEsimGpio();
         if (currentGpio == targetGpio) {
             // Hardware already matches; reconcile modem slot mapping if needed and sync setting.
             Collection<SlotMappingSpec.Entry> currentMapping = ops.getSimSlotMapping();
             if (!SlotMappingSpec.isConsistentWithGpio(currentMapping, targetGpio)) {
-                ops.setSimSlotMapping(SlotMappingSpec.forGpio(targetGpio));
+                if (!ops.setSimSlotMapping(SlotMappingSpec.forGpio(targetGpio))) {
+                    return SwitchResult.FAILED_SLOT_MAPPING;
+                }
             }
             ops.writeSwitchStatusSetting(targetGpio);
             return SwitchResult.SUCCESS;
+        }
+
+        // Stock EsimTaskImpl$handleESimMasterSwitchDisable$1: disable active eSIM profiles first.
+        // Abort before touching hardware if disabling any active profile fails or times out.
+        if (targetGpio == EsimSwitchContract.GPIO_PSIM2) {
+            List<ActiveProfile> activeProfiles = ops.getActiveEmbeddedSubscriptions();
+            if (activeProfiles != null) {
+                for (ActiveProfile profile : activeProfiles) {
+                    if (!ops.disableEmbeddedSubscription(profile.subscriptionId, profile.portIndex)) {
+                        return SwitchResult.FAILED_DISABLE_PROFILE;
+                    }
+                }
+            }
         }
 
         // Stock OplusEsimController.normalChangeEsimStatusFlow() for SN220U (mIs220Series=true):
@@ -163,7 +196,6 @@ public final class EsimSwitchPolicy {
             return SwitchResult.FAILED_SE_WAKE;
         }
 
-        boolean mapped;
         try {
             // 1. Best-effort modem feature notification (ISubsysRadio.setEsimStatus).
             ops.notifyModemEsimStatus(targetGpio);
@@ -171,18 +203,18 @@ public final class EsimSwitchPolicy {
             // 2. Drive hardware mux via IOplusEsim.setEsimGpio (also persists property + oplusreserve1).
             int halRet = ops.setEsimGpio(targetGpio);
             if (halRet != targetGpio) {
+                ops.notifyModemEsimStatus(currentGpio);
                 return SwitchResult.FAILED_HAL_GPIO;
             }
 
             // 3. Switch modem slot mapping / SIM type (IRadioConfig V4 setSimType via TelephonyManager).
-            mapped = ops.setSimSlotMapping(SlotMappingSpec.forGpio(targetGpio));
-            if (!mapped) {
-                // Fallback for non-setSimType path: cycle UIM power so the modem re-enumerates slot 1.
-                int downRet = ops.setUimPower(0);
-                ops.sleepMs(EsimSwitchContract.UIM_POWER_DELAY_MS);
-                int upRet = ops.setUimPower(1);
-                ops.sleepMs(EsimSwitchContract.UIM_POWER_DELAY_MS);
-                mapped = (downRet >= 0 && upRet >= 0);
+            //    Macan has support_set_simtype=true, where stock never calls setUimPower and UIM
+            //    power cycling cannot change QCRIL SIM type. Roll back GPIO + modem status on failure
+            //    while the SN220U wake channel is still open.
+            if (!ops.setSimSlotMapping(SlotMappingSpec.forGpio(targetGpio))) {
+                ops.setEsimGpio(currentGpio);
+                ops.notifyModemEsimStatus(currentGpio);
+                return SwitchResult.FAILED_SLOT_MAPPING;
             }
         } finally {
             if (seOpened) {
@@ -190,12 +222,8 @@ public final class EsimSwitchPolicy {
             }
         }
 
-        // Persist Settings.System.esim_switch_status to match the hardware GPIO.
+        // Persist Settings.System.esim_switch_status only after hardware and modem both succeeded.
         ops.writeSwitchStatusSetting(targetGpio);
-
-        if (!mapped) {
-            return SwitchResult.FAILED_SLOT_MAPPING;
-        }
 
         // Stock EsimTaskImpl$handleESimMasterSwitchDisable$1$2: wait up to 5 s for SIM 2 to appear.
         if (targetGpio == EsimSwitchContract.GPIO_PSIM2) {

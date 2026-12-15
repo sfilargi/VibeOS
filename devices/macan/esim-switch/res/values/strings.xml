@@ -29,6 +29,8 @@
     <string name="esim_unavailable_airplane_mode">Turn off Airplane mode to switch between eSIM and SIM 2.</string>
     <string name="esim_only_system_user">Only the device owner can change SIM &amp; eSIM settings.</string>
     <string name="esim_switch_failed">Could not switch slot 2 mode. Please try again.</string>
+    <string name="esim_switch_failed_disable_profile">Could not disable the active eSIM profile. Please try again.</string>
     <string name="esim_switch_failed_se_wake">Could not wake the eSIM chip. Please try again.</string>
+    <string name="esim_switch_channel_name">SIM &amp; eSIM switching</string>
     <string name="esim_footer_description">Physical SIM 2 and eSIM share slot 2 on this device. Turning eSIM off disables any active eSIM profile and routes slot 2 to the physical SIM 2 tray.</string>
 </resources>

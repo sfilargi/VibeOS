@@ -139,7 +139,7 @@ public final class EsimSwitchActivity extends CollapsingToolbarBaseActivity {
             IntentFilter filter = new IntentFilter();
             filter.addAction(Intent.ACTION_AIRPLANE_MODE_CHANGED);
             filter.addAction(TelephonyManager.ACTION_SIM_SLOT_STATUS_CHANGED);
-            ctx.registerReceiver(mStateReceiver, filter, Context.RECEIVER_EXPORTED);
+            ctx.registerReceiver(mStateReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
             mReceiverRegistered = true;
             refreshAsync();
         }
@@ -196,22 +196,50 @@ public final class EsimSwitchActivity extends CollapsingToolbarBaseActivity {
             if (ctx == null) {
                 return;
             }
-            UserManager um = ctx.getSystemService(UserManager.class);
-            boolean isSystemUser = um != null && um.isSystemUser();
             int targetGpio = enableEsim
                     ? EsimSwitchContract.GPIO_ESIM : EsimSwitchContract.GPIO_PSIM2;
             long now = SystemClock.elapsedRealtime();
-            EsimSwitchPolicy.GuardResult guard = EsimSwitchPolicy.checkCanSwitch(
-                    isSystemUser,
-                    mController.isInCall(),
-                    mController.isAirplaneModeOn(),
-                    mController.isBusy(),
-                    now,
-                    mLastClickElapsedMs,
-                    mCurrentGpio,
-                    targetGpio);
+            long prevClick = mLastClickElapsedMs;
             mLastClickElapsedMs = now;
+            if (prevClick > 0
+                    && Math.abs(now - prevClick) <= EsimSwitchContract.CLICK_DEBOUNCE_MS) {
+                return;
+            }
+            if (mController.isBusy() || mCurrentGpio == targetGpio) {
+                return;
+            }
 
+            final Context appCtx = ctx.getApplicationContext();
+            final int currentGpioSnapshot = mCurrentGpio;
+            mController.post(() -> {
+                UserManager um = appCtx.getSystemService(UserManager.class);
+                boolean isSystemUser = um != null && um.isSystemUser();
+                boolean inCall = mController.isInCall();
+                boolean airplane = mController.isAirplaneModeOn();
+                boolean busy = mController.isBusy();
+                EsimSwitchPolicy.GuardResult guard = EsimSwitchPolicy.checkCanSwitch(
+                        isSystemUser,
+                        inCall,
+                        airplane,
+                        busy,
+                        now,
+                        prevClick,
+                        currentGpioSnapshot,
+                        targetGpio);
+                mMain.post(() -> {
+                    if (!isAdded()) {
+                        return;
+                    }
+                    handleGuardResult(guard, enableEsim);
+                });
+            });
+        }
+
+        private void handleGuardResult(EsimSwitchPolicy.GuardResult guard, boolean enableEsim) {
+            Context ctx = getContext();
+            if (ctx == null) {
+                return;
+            }
             switch (guard) {
                 case BLOCKED_IN_CALL:
                     Toast.makeText(ctx.getApplicationContext(),
@@ -277,15 +305,36 @@ public final class EsimSwitchActivity extends CollapsingToolbarBaseActivity {
                 if (!isAdded()) {
                     return;
                 }
-                if (result != EsimSwitchPolicy.SwitchResult.SUCCESS) {
-                    int errRes = result == EsimSwitchPolicy.SwitchResult.FAILED_SE_WAKE
-                            ? R.string.esim_switch_failed_se_wake
-                            : R.string.esim_switch_failed;
-                    Toast.makeText(requireContext().getApplicationContext(),
-                            errRes, Toast.LENGTH_LONG).show();
-                }
+                showSwitchOutcomeToast(result);
                 refreshAsync();
             }));
+        }
+
+        private void showSwitchOutcomeToast(EsimSwitchPolicy.SwitchResult result) {
+            if (result == EsimSwitchPolicy.SwitchResult.SUCCESS
+                    || result == EsimSwitchPolicy.SwitchResult.BLOCKED_BUSY) {
+                return;
+            }
+            int msgRes;
+            switch (result) {
+                case BLOCKED_IN_CALL:
+                    msgRes = R.string.sim_enabler_in_call;
+                    break;
+                case BLOCKED_AIRPLANE_MODE:
+                    msgRes = R.string.esim_unavailable_airplane_mode;
+                    break;
+                case FAILED_DISABLE_PROFILE:
+                    msgRes = R.string.esim_switch_failed_disable_profile;
+                    break;
+                case FAILED_SE_WAKE:
+                    msgRes = R.string.esim_switch_failed_se_wake;
+                    break;
+                default:
+                    msgRes = R.string.esim_switch_failed;
+                    break;
+            }
+            Toast.makeText(requireContext().getApplicationContext(),
+                    msgRes, Toast.LENGTH_LONG).show();
         }
 
         private void launchEsimManager() {

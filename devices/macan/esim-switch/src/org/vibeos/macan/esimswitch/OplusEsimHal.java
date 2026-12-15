@@ -88,34 +88,6 @@ final class OplusEsimHal {
         }
     }
 
-    /** QMI UIM power control fallback (0 = power down, 1 = power up). */
-    int setUimPower(int value) {
-        IBinder b = mEsimHal.get();
-        if (b == null) {
-            return -1;
-        }
-        Parcel data = Parcel.obtain(b);
-        Parcel reply = Parcel.obtain();
-        try {
-            data.writeInterfaceToken(EsimSwitchContract.IOplusEsim.DESCRIPTOR);
-            data.writeInt(value);
-            if (!b.transact(EsimSwitchContract.IOplusEsim.TX_SET_UIM_POWER, data, reply, 0)) {
-                Log.w(TAG, "setUimPower: unimplemented");
-                return -1;
-            }
-            reply.readException();
-            int ret = reply.readInt();
-            Log.i(TAG, "setUimPower(" + value + ") -> " + ret);
-            return ret;
-        } catch (RemoteException | RuntimeException e) {
-            Log.w(TAG, "setUimPower(" + value + ") failed: " + e);
-            return -1;
-        } finally {
-            reply.recycle();
-            data.recycle();
-        }
-    }
-
     /**
      * Best-effort oneway ISubsysRadio/slot1.setEsimStatus(serial, status) matching
      * stock OplusEsimController.updateModemFeature(). Does not call setCallback() so any

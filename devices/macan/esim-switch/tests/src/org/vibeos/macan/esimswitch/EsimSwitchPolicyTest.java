@@ -3,6 +3,7 @@ package org.vibeos.macan.esimswitch;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
@@ -20,7 +21,7 @@ public class EsimSwitchPolicyTest {
         boolean seOpenResult = true;
         boolean halSetSucceeds = true;
         boolean slotMappingSucceeds = true;
-        boolean uimPowerSucceeds = true;
+        boolean disableProfileSucceeds = true;
         int sim2ReadyAfterPolls = 1;
         int polls = 0;
         Collection<SlotMappingSpec.Entry> currentMapping = SlotMappingSpec.SEP_PSIM_AND_EUICC;
@@ -40,12 +41,6 @@ public class EsimSwitchPolicyTest {
             }
             gpio = value;
             return value;
-        }
-
-        @Override
-        public int setUimPower(int value) {
-            log.add("setUimPower:" + value);
-            return uimPowerSucceeds ? 0 : -1;
         }
 
         @Override
@@ -89,7 +84,7 @@ public class EsimSwitchPolicyTest {
         @Override
         public boolean disableEmbeddedSubscription(int subscriptionId, int portIndex) {
             log.add("disableSub:" + subscriptionId + ":" + portIndex);
-            return true;
+            return disableProfileSucceeds;
         }
 
         @Override
@@ -164,6 +159,22 @@ public class EsimSwitchPolicyTest {
     }
 
     @Test
+    public void profileDisableTimeoutExceedsOpenEuiccSwitchTimeout() {
+        assertTrue(EsimSwitchContract.PROFILE_DISABLE_TIMEOUT_MS >= 35000L);
+    }
+
+    @Test
+    public void preExecuteGuardsCatchInCallAndAirplaneMode() {
+        assertEquals(EsimSwitchPolicy.SwitchResult.BLOCKED_IN_CALL,
+                EsimSwitchPolicy.checkPreExecuteGuards(true, false));
+        assertEquals(EsimSwitchPolicy.SwitchResult.BLOCKED_IN_CALL,
+                EsimSwitchPolicy.checkPreExecuteGuards(true, true));
+        assertEquals(EsimSwitchPolicy.SwitchResult.BLOCKED_AIRPLANE_MODE,
+                EsimSwitchPolicy.checkPreExecuteGuards(false, true));
+        assertNull(EsimSwitchPolicy.checkPreExecuteGuards(false, false));
+    }
+
+    @Test
     public void disableEsimDeactivatesActiveProfileThenSwitchesGpioAndMapping() {
         FakeOps ops = new FakeOps();
         ops.gpio = EsimSwitchContract.GPIO_ESIM;
@@ -177,9 +188,9 @@ public class EsimSwitchPolicyTest {
         assertEquals(0, ops.gpio);
         assertEquals(0, ops.setting);
         assertEquals(List.of(
+                "getEsimGpio",
                 "getActiveEmbedded",
                 "disableSub:42:0",
-                "getEsimGpio",
                 "openEse",
                 "notifyModem:0",
                 "setEsimGpio:0",
@@ -190,6 +201,40 @@ public class EsimSwitchPolicyTest {
                 "sleep:500",
                 "pollSim2:2"
         ), ops.log);
+    }
+
+    @Test
+    public void disableEsimAbortsBeforeHardwareTouchIfProfileDisableFails() {
+        FakeOps ops = new FakeOps();
+        ops.gpio = EsimSwitchContract.GPIO_ESIM;
+        ops.setting = EsimSwitchContract.GPIO_ESIM;
+        ops.activeProfiles = List.of(new EsimSwitchPolicy.ActiveProfile(42, 0));
+        ops.disableProfileSucceeds = false;
+
+        EsimSwitchPolicy.SwitchResult res =
+                EsimSwitchPolicy.executeSwitch(EsimSwitchContract.GPIO_PSIM2, ops);
+
+        assertEquals(EsimSwitchPolicy.SwitchResult.FAILED_DISABLE_PROFILE, res);
+        assertEquals(1, ops.gpio);
+        assertEquals(1, ops.setting);
+        assertEquals(List.of(
+                "getEsimGpio",
+                "getActiveEmbedded",
+                "disableSub:42:0"
+        ), ops.log);
+    }
+
+    @Test
+    public void unknownInitialGpioFailsBeforeDisablingActiveProfile() {
+        FakeOps ops = new FakeOps();
+        ops.gpio = EsimSwitchContract.GPIO_UNKNOWN;
+        ops.activeProfiles = List.of(new EsimSwitchPolicy.ActiveProfile(42, 0));
+
+        EsimSwitchPolicy.SwitchResult res =
+                EsimSwitchPolicy.executeSwitch(EsimSwitchContract.GPIO_PSIM2, ops);
+
+        assertEquals(EsimSwitchPolicy.SwitchResult.FAILED_HAL_GPIO, res);
+        assertEquals(List.of("getEsimGpio"), ops.log);
     }
 
     @Test
@@ -248,33 +293,51 @@ public class EsimSwitchPolicyTest {
     }
 
     @Test
-    public void slotMappingFailureFallsBackToUimPowerCycle() {
+    public void slotMappingFailureRollsBackGpioAndModemWhileWakeChannelOpen() {
         FakeOps ops = new FakeOps();
         ops.gpio = EsimSwitchContract.GPIO_PSIM2;
+        ops.setting = EsimSwitchContract.GPIO_PSIM2;
+        ops.currentMapping = SlotMappingSpec.SEP_TWO_PSIM;
         ops.slotMappingSucceeds = false;
-        ops.uimPowerSucceeds = true;
 
         EsimSwitchPolicy.SwitchResult res =
                 EsimSwitchPolicy.executeSwitch(EsimSwitchContract.GPIO_ESIM, ops);
 
-        assertEquals(EsimSwitchPolicy.SwitchResult.SUCCESS, res);
-        assertTrue(ops.log.contains("setUimPower:0"));
-        assertTrue(ops.log.contains("setUimPower:1"));
-        assertEquals(1, ops.setting);
+        assertEquals(EsimSwitchPolicy.SwitchResult.FAILED_SLOT_MAPPING, res);
+        assertEquals(EsimSwitchContract.GPIO_PSIM2, ops.gpio);
+        assertEquals(EsimSwitchContract.GPIO_PSIM2, ops.setting);
+        assertEquals(List.of(
+                "getEsimGpio",
+                "openEse",
+                "notifyModem:1",
+                "setEsimGpio:1",
+                "setSlotMapping:1",
+                "setEsimGpio:0",
+                "notifyModem:0",
+                "closeEse"
+        ), ops.log);
     }
 
     @Test
-    public void halGpioFailureStopsBeforeSlotMapping() {
+    public void halGpioFailureRollsBackModemNotificationAndStopsBeforeSlotMapping() {
         FakeOps ops = new FakeOps();
         ops.gpio = EsimSwitchContract.GPIO_PSIM2;
+        ops.setting = EsimSwitchContract.GPIO_PSIM2;
         ops.halSetSucceeds = false;
 
         EsimSwitchPolicy.SwitchResult res =
                 EsimSwitchPolicy.executeSwitch(EsimSwitchContract.GPIO_ESIM, ops);
 
         assertEquals(EsimSwitchPolicy.SwitchResult.FAILED_HAL_GPIO, res);
-        assertTrue(ops.log.contains("closeEse"));
-        assertFalse(ops.log.contains("setSlotMapping:1"));
+        assertEquals(EsimSwitchContract.GPIO_PSIM2, ops.setting);
+        assertEquals(List.of(
+                "getEsimGpio",
+                "openEse",
+                "notifyModem:1",
+                "setEsimGpio:1",
+                "notifyModem:0",
+                "closeEse"
+        ), ops.log);
     }
 
     @Test

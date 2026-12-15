@@ -46,8 +46,14 @@ public final class EsimSwitchContract {
     /** Boot reconciliation delay after boot completed (OplusEsimController:317). */
     public static final long BOOT_RECONCILE_DELAY_MS = 5000L;
 
-    /** Timeout waiting for EuiccManager.switchToSubscription(-1) when disabling an active eSIM. */
-    public static final long PROFILE_DISABLE_TIMEOUT_MS = 15000L;
+    /** Timeout waiting for EuiccManager.switchToSubscription(-1) when disabling an active eSIM.
+     *  Exceeds OpenEuiccService's 30 s launchProfileSwitchTask timeout so hardware is never cut
+     *  out from under an in-flight ES10c DisableProfile transaction. */
+    public static final long PROFILE_DISABLE_TIMEOUT_MS = 35000L;
+
+    /** Bounded partial wake-lock timeouts for in-flight switches and boot reconciliation. */
+    public static final long SWITCH_WAKELOCK_TIMEOUT_MS = 60000L;
+    public static final long BOOT_RECONCILE_WAKELOCK_TIMEOUT_MS = 20000L;
 
     /** Frozen vendor.oplus.hardware.esim.IOplusEsim AIDL V1 contract. */
     public static final class IOplusEsim {

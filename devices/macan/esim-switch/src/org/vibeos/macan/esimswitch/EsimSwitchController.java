@@ -7,6 +7,7 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.os.PowerManager;
 import android.os.SystemProperties;
 import android.provider.Settings;
 import android.telecom.TelecomManager;
@@ -51,7 +52,25 @@ final class EsimSwitchController implements EsimSwitchPolicy.SwitchOps {
         t.setDaemon(true);
         return t;
     });
+    private static final class PendingSwitch {
+        final int targetGpio;
+        final Consumer<EsimSwitchPolicy.SwitchResult> callback;
+        final PowerManager.WakeLock wakeLock;
+
+        PendingSwitch(int targetGpio, Consumer<EsimSwitchPolicy.SwitchResult> callback,
+                PowerManager.WakeLock wakeLock) {
+            this.targetGpio = targetGpio;
+            this.callback = callback;
+            this.wakeLock = wakeLock;
+        }
+    }
+
     private final AtomicBoolean mBusy = new AtomicBoolean(false);
+    private final Object mSwitchLock = new Object();
+    private PendingSwitch mPendingSwitch;
+    private final Object mBootLock = new Object();
+    private boolean mBootReconcileQueued = false;
+    private final List<Runnable> mBootCallbacks = new ArrayList<>();
 
     static EsimSwitchController get(Context context) {
         if (sInstance == null) {
@@ -123,33 +142,104 @@ final class EsimSwitchController implements EsimSwitchPolicy.SwitchOps {
     void switchToAsync(int targetGpio, Consumer<EsimSwitchPolicy.SwitchResult> callback) {
         if (!mBusy.compareAndSet(false, true)) {
             if (callback != null) {
-                callback.accept(EsimSwitchPolicy.SwitchResult.INVALID_TARGET);
+                callback.accept(EsimSwitchPolicy.SwitchResult.BLOCKED_BUSY);
             }
             return;
+        }
+        PowerManager pm = mContext.getSystemService(PowerManager.class);
+        PowerManager.WakeLock wakeLock = null;
+        if (pm != null) {
+            wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "VibeOSEsimSwitch:Switch");
+            wakeLock.setReferenceCounted(false);
+            wakeLock.acquire(EsimSwitchContract.SWITCH_WAKELOCK_TIMEOUT_MS);
+        }
+        synchronized (mSwitchLock) {
+            mPendingSwitch = new PendingSwitch(targetGpio, callback, wakeLock);
+        }
+        try {
+            EsimSwitchService.start(mContext, targetGpio);
+        } catch (RuntimeException e) {
+            Log.w(TAG, "Failed to start EsimSwitchService, running with wake lock only: " + e);
+            runForegroundSwitch(targetGpio, null);
+        }
+    }
+
+    boolean runForegroundSwitch(int targetGpio, Runnable onServiceDone) {
+        PendingSwitch pending;
+        synchronized (mSwitchLock) {
+            pending = mPendingSwitch;
+            mPendingSwitch = null;
+        }
+        if (pending == null) {
+            return false;
         }
         mExecutor.execute(() -> {
             EsimSwitchPolicy.SwitchResult result = EsimSwitchPolicy.SwitchResult.FAILED_HAL_GPIO;
             try {
-                Log.i(TAG, "Starting slot-1 switch to target=" + targetGpio);
-                result = EsimSwitchPolicy.executeSwitch(targetGpio, this);
-                Log.i(TAG, "Finished slot-1 switch to target=" + targetGpio + " -> " + result);
+                EsimSwitchPolicy.SwitchResult blocked = EsimSwitchPolicy.checkPreExecuteGuards(
+                        isInCall(), isAirplaneModeOn());
+                if (blocked != null) {
+                    Log.i(TAG, "Slot-1 switch to target=" + pending.targetGpio
+                            + " blocked by runtime guard: " + blocked);
+                    result = blocked;
+                } else {
+                    Log.i(TAG, "Starting slot-1 switch to target=" + pending.targetGpio);
+                    result = EsimSwitchPolicy.executeSwitch(pending.targetGpio, this);
+                    Log.i(TAG, "Finished slot-1 switch to target=" + pending.targetGpio
+                            + " -> " + result);
+                }
             } finally {
-                mBusy.set(false);
-                if (callback != null) {
-                    callback.accept(result);
+                try {
+                    if (pending.wakeLock != null && pending.wakeLock.isHeld()) {
+                        pending.wakeLock.release();
+                    }
+                } finally {
+                    mBusy.set(false);
+                    if (onServiceDone != null) {
+                        onServiceDone.run();
+                    }
+                    if (pending.callback != null) {
+                        pending.callback.accept(result);
+                    }
                 }
             }
         });
+        return true;
     }
 
-    void reconcileAtBootAsync() {
-        mExecutor.execute(() -> {
-            sleepMs(EsimSwitchContract.BOOT_RECONCILE_DELAY_MS);
-            if (mBusy.get()) {
+    void reconcileAtBootAsync(Runnable onComplete) {
+        synchronized (mBootLock) {
+            if (onComplete != null) {
+                mBootCallbacks.add(onComplete);
+            }
+            if (mBootReconcileQueued) {
                 return;
             }
-            boolean reconciled = EsimSwitchPolicy.reconcileAtBoot(this);
-            Log.i(TAG, "Boot reconciliation complete, mappingReapplied=" + reconciled);
+            mBootReconcileQueued = true;
+        }
+        mExecutor.execute(() -> {
+            try {
+                sleepMs(EsimSwitchContract.BOOT_RECONCILE_DELAY_MS);
+                if (mBusy.get()) {
+                    return;
+                }
+                boolean reconciled = EsimSwitchPolicy.reconcileAtBoot(this);
+                Log.i(TAG, "Boot reconciliation complete, mappingReapplied=" + reconciled);
+            } finally {
+                List<Runnable> callbacks;
+                synchronized (mBootLock) {
+                    mBootReconcileQueued = false;
+                    callbacks = new ArrayList<>(mBootCallbacks);
+                    mBootCallbacks.clear();
+                }
+                for (Runnable r : callbacks) {
+                    try {
+                        r.run();
+                    } catch (RuntimeException e) {
+                        Log.w(TAG, "Boot reconciliation completion callback failed: " + e);
+                    }
+                }
+            }
         });
     }
 
@@ -163,11 +253,6 @@ final class EsimSwitchController implements EsimSwitchPolicy.SwitchOps {
     @Override
     public int setEsimGpio(int value) {
         return mHal.setEsimGpio(value);
-    }
-
-    @Override
-    public int setUimPower(int value) {
-        return mHal.setUimPower(value);
     }
 
     @Override
@@ -254,8 +339,9 @@ final class EsimSwitchController implements EsimSwitchPolicy.SwitchOps {
     public boolean disableEmbeddedSubscription(int subscriptionId, int portIndex) {
         EuiccManager em = mContext.getSystemService(EuiccManager.class);
         if (em == null || !em.isEnabled()) {
-            Log.i(TAG, "disableEmbeddedSubscription: EuiccManager not enabled");
-            return true;
+            Log.w(TAG, "disableEmbeddedSubscription: EuiccManager not enabled for active subId="
+                    + subscriptionId);
+            return false;
         }
         int token = sRequestCode.getAndIncrement();
         String action = ACTION_DISABLE_PROFILE_DONE + "." + token;

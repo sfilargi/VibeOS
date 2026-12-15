@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: Apache-2.0 -->
-<!-- System UID (system_app), platform-signed: oem_core.te puts system_app in
-     hal_esim_client (for vendor.oplus.hardware.esim.IOplusEsim/default) and
-     subsys_hal_transfer_client (for ISubsysRadio/slot1). Signature-level telephony,
-     eUICC, and Secure Element permissions allow calling TelephonyManager.setSimSlotMapping,
+<!-- System UID (dedicated SELinux domain vibeos_esim_switch_app), platform-signed:
+     vibeos_esim_switch_app.te puts only this app in hal_esim_client (for
+     vendor.oplus.hardware.esim.IOplusEsim/default) and subsys_hal_transfer_client
+     (for ISubsysRadio/slot1). Signature-level telephony, eUICC, and Secure Element
+     permissions allow calling TelephonyManager.setSimSlotMapping,
      EuiccManager.switchToSubscription, and OMAPI eSE1 wake on NXP SN220U. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="org.vibeos.macan.esimswitch"
@@ -15,6 +16,9 @@
     <uses-permission android:name="android.permission.WRITE_EMBEDDED_SUBSCRIPTIONS" />
     <uses-permission android:name="android.permission.WRITE_SETTINGS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.INTERACT_ACROSS_USERS" />
     <uses-permission android:name="android.permission.SECURE_ELEMENT_PRIVILEGED_OPERATION" />
     <uses-permission android:name="com.oplus.permission.ACCESS_ESE" />
 
@@ -53,9 +57,16 @@
                 android:value="-14" />
         </activity>
 
+        <service
+            android:name=".EsimSwitchService"
+            android:exported="false"
+            android:directBootAware="true"
+            android:foregroundServiceType="shortService" />
+
         <receiver
             android:name=".BootReceiver"
             android:exported="false"
+            android:singleUser="true"
             android:directBootAware="true">
             <intent-filter>
                 <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />

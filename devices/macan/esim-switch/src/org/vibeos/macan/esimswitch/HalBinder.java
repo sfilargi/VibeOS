@@ -50,7 +50,9 @@ final class HalBinder {
             Log.w(TAG, mInstance + ": not declared");
             return null;
         }
-        IBinder b = ServiceManager.waitForDeclaredService(mInstance);
+        // Non-blocking lookup so a crashed/slow HAL (or best-effort ISubsysRadio)
+        // never wedges the single-threaded switch executor or leaves eSE1 open.
+        IBinder b = ServiceManager.checkService(mInstance);
         if (b == null) {
             Log.w(TAG, mInstance + ": not available");
             return null;
