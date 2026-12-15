@@ -26,9 +26,9 @@ VibeOS:
 - Contract (descriptor, version, hash, codes) generated from the stock stub by
   `vos blobs touchconfig macan` into TouchContract.java.
 
-Not done, unlike stock: the other drawn gestures, single tap / swipe up on AOD, lift to
-wake, the pocket "prevent mode", palm over the lock screen to sleep (node 167), Oplus face
-unlock's wake variant.
+Not done, unlike stock: the other drawn gestures, the pocket "prevent mode", and Oplus
+face unlock's wake variant. (AOD single tap/swipe up W4.6, lift to wake W4.7, and palm
+over lock screen to sleep W4.9 are ported in this app; see ../gestures/README.)
 
 Panel seed (the same app, PanelSeed.java; see display/README):
 - Stock SurfaceFlinger sets the panel's DDIC colour register set (panel feature 4,

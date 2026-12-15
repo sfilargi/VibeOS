@@ -32,4 +32,11 @@
     <string name="edge_prevent_mistouch_level_weak">Weak</string>
     <string name="edge_prevent_mistouch_level_default">Default</string>
     <string name="edge_prevent_mistouch_level_strong">Strong</string>
+
+    <!-- W4.7: Lift to wake (stock OplusGestureUI string/wake_up_arouse_title). -->
+    <string name="wake_up_arouse_title">Raise to wake</string>
+
+    <!-- W4.6: Single tap on AOD / ambient pulse (AOSP Settings > System > Gestures phrasing). -->
+    <string name="aod_tap_to_show_title">Tap to check phone</string>
+    <string name="aod_tap_to_show_summary">To check time, notifications, and other info, tap your screen.</string>
 </resources>

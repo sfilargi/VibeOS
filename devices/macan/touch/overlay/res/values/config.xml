@@ -18,4 +18,18 @@
          node 188 ("oplus.inputting_method" scene), matching stock WindowStateExtImpl and
          EffectTouchService/OplusInputMethodObserver. -->
     <string name="config_imeVisibilityHandlerPackage" translatable="false">org.vibeos.macan.touch</string>
+
+    <!-- Palm over the lock screen turns the screen off (W4.9, touch node 167): the panel
+         emits KEY_SLEEP (KEYCODE_SLEEP) on "touchpanel". PhoneWindowManager drops it unless
+         the default display's focused window belongs to stock StrategyIgnoreSleepKey.LIST
+         (plus AOSP camera2 for lockscreen camera parity). -->
+    <string name="config_palmSleepInputDevice" translatable="false">touchpanel</string>
+    <string-array name="config_palmSleepAllowedPackages" translatable="false">
+        <item>com.android.systemui</item>
+        <item>com.heytap.pictorial</item>
+        <item>com.oplus.camera</item>
+        <item>com.oplus.secondaryhome</item>
+        <item>android.server.wm.app</item>
+        <item>com.android.camera2</item>
+    </string-array>
 </resources>

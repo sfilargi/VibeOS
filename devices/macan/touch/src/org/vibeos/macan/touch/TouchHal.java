@@ -33,6 +33,10 @@ final class TouchHal {
     static final int NODE_GESTURE_MASK = 21;
     /** Preset edge-touch XML (kernel_grip_default_para; HBP 0x1055), read-only. */
     static final int NODE_KERNEL_GRIP_DEFAULT_PARA = 23;
+    /** Gesture capability report (sportify_aod / gesture_support; HBP 0x100d), e.g. "65536,". */
+    static final int NODE_GESTURE_SUPPORT = 39;
+    /** Palm over lock screen turns screen off (palm_to_sleep_enable; HBP 0x1009): "1" / "0". */
+    static final int NODE_PALM_TO_SLEEP = 167;
     /** Reclining anti-mistouch mode (reclining_mode; HBP 0x1011), from lay_detect 33171082. */
     static final int NODE_RECLINING_MODE = 171;
     /** Smart touch: waterproof pouch & screen protector (diaphragm_touch), decimal "0".."3". */

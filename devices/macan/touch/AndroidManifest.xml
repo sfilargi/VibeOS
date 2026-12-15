@@ -18,6 +18,9 @@
     <uses-permission android:name="android.permission.REAL_GET_TASKS" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.INTERNAL_SYSTEM_WINDOW" />
+    <uses-permission android:name="android.permission.SUBSCRIBE_TO_KEYGUARD_LOCKED_STATE" />
+    <uses-permission android:name="android.permission.CONTROL_KEYGUARD" />
+    <uses-permission android:name="android.permission.INTERACT_ACROSS_USERS" />
 
     <application
         android:name=".TouchApp"
@@ -33,6 +36,26 @@
         <provider
             android:name=".GloveSwitchProvider"
             android:authorities="org.vibeos.macan.touch.glove"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.android.settings.action.IA_SETTINGS" />
+            </intent-filter>
+        </provider>
+
+        <!-- Settings > System > Gestures > "Raise to wake" (W4.7, stock OplusGestureUI). -->
+        <provider
+            android:name=".LiftToWakeSwitchProvider"
+            android:authorities="org.vibeos.macan.touch.lifttowake"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.android.settings.action.IA_SETTINGS" />
+            </intent-filter>
+        </provider>
+
+        <!-- Settings > System > Gestures > "Tap to check phone" (W4.6, AOD single tap type 16). -->
+        <provider
+            android:name=".AodTapSwitchProvider"
+            android:authorities="org.vibeos.macan.touch.aodtap"
             android:exported="true">
             <intent-filter>
                 <action android:name="com.android.settings.action.IA_SETTINGS" />

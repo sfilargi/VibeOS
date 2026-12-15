@@ -1,0 +1,135 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 00:00:00 +0000
+Subject: [PATCH] PhoneWindowManager: optional window allow-list for
+ palm-to-sleep key
+
+Some touch panels emit KEY_SLEEP (KEYCODE_SLEEP) when a palm covers the
+screen while palm-to-sleep mode is armed on the lock screen (for example,
+OnePlus macan touch node 167 on input device "touchpanel"). If a palm
+event arrives after the user has unlocked or switched to a normal app,
+stock StrategyIgnoreSleepKey swallows KEYCODE_SLEEP unless the focused
+window belongs to an allow-list (SystemUI, lockscreen camera, pictorial,
+secondary home, WM test app).
+
+With config_palmSleepInputDevice set, PhoneWindowManager tracks the
+default display focused package in onDefaultDisplayFocusChangedLw and
+swallows KEYCODE_SLEEP from that input device whenever the focused
+package is not in config_palmSleepAllowedPackages. Off by default; other
+devices and non-matching input devices are unaffected.
+
+Change-Id: I0db84b77a2bba79faea176e88716706cd1f36d6b
+---
+ core/res/res/values/config.xml                | 11 +++++++
+ core/res/res/values/symbols.xml               |  2 ++
+ .../server/policy/PhoneWindowManager.java     | 30 +++++++++++++++++--
+ 3 files changed, 41 insertions(+), 2 deletions(-)
+
+diff --git a/core/res/res/values/config.xml b/core/res/res/values/config.xml
+index 238d3861c39c..55d2561ee2a5 100644
+--- a/core/res/res/values/config.xml
++++ b/core/res/res/values/config.xml
+@@ -6693,6 +6693,17 @@
+          android.permission.INTERNAL_SYSTEM_WINDOW). Off by default. -->
+     <string name="config_imeVisibilityHandlerPackage" translatable="false"></string>
+ 
++    <!-- Optional palm-to-sleep key filter. Some touch panels emit KEY_SLEEP (KEYCODE_SLEEP)
++         when a palm covers the screen while armed on the lock screen (e.g. OnePlus macan
++         touch node 167, input device "touchpanel"). When config_palmSleepInputDevice is
++         non-empty, PhoneWindowManager swallows KEYCODE_SLEEP from that input device unless
++         the default display's focused window belongs to one of the packages in
++         config_palmSleepAllowedPackages (matching stock StrategyIgnoreSleepKey).
++         Off by default. -->
++    <string name="config_palmSleepInputDevice" translatable="false"></string>
++    <string-array name="config_palmSleepAllowedPackages" translatable="false">
++    </string-array>
++
+     <!-- Screen Wake Keys
+          Determines whether the specified key groups can be used to wake up the device. -->
+     <bool name="config_wakeOnDpadKeyPress">true</bool>
+diff --git a/core/res/res/values/symbols.xml b/core/res/res/values/symbols.xml
+index f42334250507..6f3474621f3a 100644
+--- a/core/res/res/values/symbols.xml
++++ b/core/res/res/values/symbols.xml
+@@ -3748,6 +3748,8 @@
+   <java-symbol type="string" name="config_screenOffGestureInputDevice" />
+   <java-symbol type="string" name="config_screenOffGestureHandlerPackage" />
+   <java-symbol type="string" name="config_imeVisibilityHandlerPackage" />
++  <java-symbol type="string" name="config_palmSleepInputDevice" />
++  <java-symbol type="array" name="config_palmSleepAllowedPackages" />
+   <java-symbol type="bool" name="config_wakeOnAssistKeyPress" />
+   <java-symbol type="bool" name="config_wakeOnBackKeyPress" />
+ 
+diff --git a/services/core/java/com/android/server/policy/PhoneWindowManager.java b/services/core/java/com/android/server/policy/PhoneWindowManager.java
+index 6af5be43996c..cccd6dc66432 100644
+--- a/services/core/java/com/android/server/policy/PhoneWindowManager.java
++++ b/services/core/java/com/android/server/policy/PhoneWindowManager.java
+@@ -713,6 +713,11 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+     private String mScreenOffGestureInputDevice;
+     private String mScreenOffGestureHandlerPackage;
+     private PowerManager.WakeLock mScreenOffGestureWakeLock;
++    // Palm-to-sleep key filter (config_palmSleepInputDevice): swallow KEYCODE_SLEEP from
++    // that touch input device unless the focused window is in the allow-list.
++    private String mPalmSleepInputDevice;
++    private Set<String> mPalmSleepAllowedPackages;
++    private volatile String mDefaultDisplayFocusedPackage;
+     PowerManager.WakeLock mPowerKeyWakeLock;
+     boolean mHavePendingMediaKeyRepeatWithWakeLock;
+ 
+@@ -2306,6 +2311,10 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+                 res.getString(com.android.internal.R.string.config_screenOffGestureInputDevice);
+         mScreenOffGestureHandlerPackage = res.getString(
+                 com.android.internal.R.string.config_screenOffGestureHandlerPackage);
++        mPalmSleepInputDevice =
++                res.getString(com.android.internal.R.string.config_palmSleepInputDevice);
++        mPalmSleepAllowedPackages = new HashSet<>(Arrays.asList(res.getStringArray(
++                com.android.internal.R.array.config_palmSleepAllowedPackages)));
+         mWakeOnDpadKeyPress =
+                 res.getBoolean(com.android.internal.R.bool.config_wakeOnDpadKeyPress);
+         mWakeOnAssistKeyPress =
+@@ -4084,9 +4093,10 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+ 
+     @Override
+     public void onDefaultDisplayFocusChangedLw(WindowState newFocus) {
++        final String focusedPkg = newFocus != null ? newFocus.getOwningPackage() : null;
++        mDefaultDisplayFocusedPackage = focusedPkg;
+         if (mDisplayFoldController != null) {
+-            mDisplayFoldController.onDefaultDisplayFocusChanged(
+-                    newFocus != null ? newFocus.getOwningPackage() : null);
++            mDisplayFoldController.onDefaultDisplayFocusChanged(focusedPkg);
+         }
+     }
+ 
+@@ -4497,6 +4507,19 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+         return device != null && mScreenOffGestureInputDevice.equals(device.getName());
+     }
+ 
++    private boolean shouldIgnorePalmSleepKey(KeyEvent event) {
++        if (mPalmSleepInputDevice == null || mPalmSleepInputDevice.isEmpty()
++                || event.getKeyCode() != KeyEvent.KEYCODE_SLEEP) {
++            return false;
++        }
++        final InputDevice device = mInputManager.getInputDevice(event.getDeviceId());
++        if (device == null || !mPalmSleepInputDevice.equals(device.getName())) {
++            return false;
++        }
++        final String focusedPkg = mDefaultDisplayFocusedPackage;
++        return focusedPkg == null || !mPalmSleepAllowedPackages.contains(focusedPkg);
++    }
++
+     private void sendScreenOffGesture(KeyEvent event) {
+         // Keep the device awake until the handler has decided (it takes its own wakelock).
+         mScreenOffGestureWakeLock.acquire(1000);
+@@ -4576,6 +4599,9 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+             }
+             return 0;
+         }
++        if (shouldIgnorePalmSleepKey(event)) {
++            return 0;
++        }
+         final boolean canceled = event.isCanceled();
+         final boolean isInjected = (policyFlags & WindowManagerPolicyConstants.FLAG_INJECTED) != 0;
+         if (DEBUG_INPUT) {
+-- 
+2.47.3
+

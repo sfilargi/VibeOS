@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 package org.vibeos.macan.touch;
 
+import android.app.KeyguardManager;
 import android.content.BroadcastReceiver;
+import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
@@ -13,47 +15,68 @@ import android.hardware.SensorManager;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.PowerManager;
+import android.os.RemoteException;
+import android.os.SystemClock;
 import android.os.UserHandle;
 import android.provider.Settings;
 import android.util.Log;
+import android.util.TypedValue;
+import android.view.IWindowManager;
+import android.view.WindowManagerGlobal;
 
 /**
- * Double tap to wake, as stock OnePlus does it (review/oplus-taptowake-2026-12-13.md,
- * section 8.1), following AOSP's switch (Settings.Secure.DOUBLE_TAP_TO_WAKE):
+ * Screen-off touch gestures on macan:
  * <ul>
- * <li>Arming (stock SystemUI): node 21, the panel's gesture mask, is double tap only (2);
- * node 1 (gesture mode) is "1" while the switch is on, written at start, switch-on and
- * every screen-on; "0" when the switch turns off.
- * <li>Proximity (stock system_server): from screen-off to screen-on, the gesture proximity
- * sensor; near (or face down) drops gestures at once and after 10 s turns gesture mode
- * off; far turns it back on at once.
- * <li>Gesture (stock system_server + SystemUI): PhoneWindowManager hands the panel's
- * gesture key to us (config_screenOffGestureKeyCode); a type 1 gesture (double tap) wakes
- * the device with a full wake lock that causes wake-up, as stock's SystemUI does.
+ * <li>Double tap to wake (review/oplus-taptowake-2026-12-13.md, section 8.1), following
+ *     AOSP's switch ({@code Settings.Secure.DOUBLE_TAP_TO_WAKE}): when AOD single-tap is
+ *     inactive, node 21 is armed with {@code 2} (double tap only) and node 1 with {@code "1"},
+ *     unchanged from stock TapToWake.
+ * <li>AOD single tap (type 16) and swipe up (type 23) (W4.6, review/gestures-spec-2026-12-14.md,
+ *     section 1): probed via node 39 ({@code sportify_aod}, bit {@code 0x10000}). Active when
+ *     AOD ({@code doze_always_on}) is on with stock {@code oem_acc_blackscreen_gestrue_enable}
+ *     bit {@code 0x800} (default on), or when AOSP {@code doze_tap_screen_gesture} is on.
+ *     Arms node 21 with {@code 0x10000} (clearing {@code 0x2}) plus {@code 0x800000} when
+ *     lockscreen is secure. Type 16 pulses AOSP SystemUI ambient display immediately and runs
+ *     stock's 500 ms / 5 mm software double-tap synthesizer; type 23 wakes and dismisses
+ *     keyguard (matching stock {@code PanoramicAodGestureCallback}).
+ * <li>Proximity guard (stock system_server): from screen-off to screen-on, {@code gesture_prox}
+ *     (33171066, fallback {@code TYPE_PROXIMITY}) drops gestures while near/face-down and turns
+ *     node 1 off after 10 s; far turns it back on at once.
  * </ul>
  */
 final class TapToWake {
     private static final String TAG = TouchHal.TAG;
     private static final String ACTION_SCREEN_OFF_GESTURE =
             "org.vibeos.intent.action.SCREEN_OFF_GESTURE";
+    /** AOSP SystemUI DozeTriggers.PULSE_ACTION (registered on UserHandle.SYSTEM). */
+    private static final String ACTION_DOZE_PULSE = "com.android.systemui.doze.pulse";
+    private static final String PKG_SYSTEMUI = "com.android.systemui";
+    private static final String WAKE_TAG_DOUBLE_TAP =
+            "OplusBlackScreenGestureDoubleTapController:blackGestureWake";
+    private static final String WAKE_TAG_SWIPE_UP =
+            "oplus.wakeup.gesture:SWIPE_UP_ON_PANORAMIC";
 
-    /** Node 21 bits (gesture database): 0x2 = double tap. Stock settles on 2 for double tap only. */
-    private static final int MASK_DOUBLE_TAP = 0x2;
-    /** Node 2's first field: the gesture type; 1 = double tap. */
-    private static final int GESTURE_DOUBLE_TAP = 1;
     /** qti.sensor.gesture_prox (wakeup); stock falls back to the proximity sensor. */
     private static final int SENSOR_GESTURE_PROX = 33171066;
     private static final long NEAR_DISABLE_DELAY_MS = 10_000;
+
+    private static volatile TapToWake sInstance;
 
     private final Context mContext;
     private final TouchHal mHal = new TouchHal();
     private final Handler mHandler;
     private final PowerManager mPower;
     private final SensorManager mSensors;
+    private final KeyguardManager mKeyguard;
+    private final GestureLogic.SingleTapSynthesizer mSynthesizer;
+
     private Sensor mProx;
     private boolean mProxRegistered;
     /** Last proximity state while the screen is off; false = far (or unknown). */
     private boolean mNear;
+    private volatile boolean mProbed;
+    private volatile boolean mPanelSupportsSingleTap;
+    private Runnable mTapExpiry;
 
     private final Runnable mNearDisable = new Runnable() {
         @Override
@@ -84,7 +107,7 @@ final class TapToWake {
             mHandler.removeCallbacks(mNearDisable);
             if (mNear) {
                 mHandler.postDelayed(mNearDisable, NEAR_DISABLE_DELAY_MS);
-            } else if (enabled()) {
+            } else if (anyGestureEnabled()) {
                 write(TouchHal.NODE_DOUBLE_TAP_ENABLE, "1", "far");
             }
         }
@@ -100,6 +123,16 @@ final class TapToWake {
         mHandler = new Handler(t.getLooper());
         mPower = context.getSystemService(PowerManager.class);
         mSensors = context.getSystemService(SensorManager.class);
+        mKeyguard = context.getSystemService(KeyguardManager.class);
+        float px = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_MM,
+                GestureLogic.TWO_TAP_DISTANCE_MM, context.getResources().getDisplayMetrics());
+        float distSq = px > 0f ? px * px : GestureLogic.DEFAULT_SAME_POINT_DISTANCE_SQ;
+        mSynthesizer = new GestureLogic.SingleTapSynthesizer(distSq);
+        sInstance = this;
+    }
+
+    static TapToWake get() {
+        return sInstance;
     }
 
     void start() {
@@ -149,15 +182,26 @@ final class TapToWake {
             }
         }, new IntentFilter(ACTION_SCREEN_OFF_GESTURE), Context.RECEIVER_NOT_EXPORTED);
 
+        ContentObserver observer = new ContentObserver(mHandler) {
+            @Override
+            public void onChange(boolean selfChange) {
+                onSwitchChanged();
+            }
+        };
+        ContentResolver cr = mContext.getContentResolver();
         // PowerManagerService reads the current user's setting; so do we.
-        mContext.getContentResolver().registerContentObserver(
-                Settings.Secure.getUriFor(Settings.Secure.DOUBLE_TAP_TO_WAKE), false,
-                new ContentObserver(mHandler) {
-                    @Override
-                    public void onChange(boolean selfChange) {
-                        onSwitchChanged();
-                    }
-                }, UserHandle.USER_ALL);
+        cr.registerContentObserver(
+                Settings.Secure.getUriFor(Settings.Secure.DOUBLE_TAP_TO_WAKE),
+                false, observer, UserHandle.USER_ALL);
+        cr.registerContentObserver(
+                Settings.Secure.getUriFor(Settings.Secure.DOZE_ALWAYS_ON),
+                false, observer, UserHandle.USER_ALL);
+        cr.registerContentObserver(
+                Settings.Secure.getUriFor(Settings.Secure.DOZE_TAP_SCREEN_GESTURE),
+                false, observer, UserHandle.USER_ALL);
+        cr.registerContentObserver(
+                Settings.System.getUriFor(TouchKeys.SYSTEM_OEM_BLACKSCREEN_GESTURE),
+                false, observer, UserHandle.USER_ALL);
 
         mHandler.post(() -> {
             // AOSP's default is on (def_double_tap_to_wake), applied by a settings upgrade
@@ -168,12 +212,41 @@ final class TapToWake {
                         Settings.Secure.DOUBLE_TAP_TO_WAKE, 1, UserHandle.USER_CURRENT);
                 Log.i(TAG, "tap to wake setting missing, set to on");
             }
-            Log.i(TAG, "start: tap to wake " + (enabled() ? "on" : "off"));
+            String cap = mHal.read(TouchHal.DEVICE_MAIN, TouchHal.NODE_GESTURE_SUPPORT);
+            mPanelSupportsSingleTap = GestureLogic.supportsSingleTapNode39(cap);
+            mProbed = true;
+            Log.i(TAG, "start: tap to wake " + (enabled() ? "on" : "off")
+                    + ", node 39=" + (cap == null ? null : cap.trim())
+                    + ", aodSingleTap=" + isAodSingleTapActive());
             arm("start");
+            AodTapSwitchProvider.notifyChanged(mContext);
             if (!mPower.isInteractive()) {
                 onScreenOff();
             }
         });
+    }
+
+    boolean isProbed() {
+        return mProbed;
+    }
+
+    boolean isAodSingleTapSupported() {
+        return mPanelSupportsSingleTap;
+    }
+
+    boolean isAodSingleTapActive() {
+        return GestureLogic.isAodSingleTapActive(
+                aodAlwaysOn(), oemGestureBitfield(), dozeTapGesture(), mPanelSupportsSingleTap);
+    }
+
+    void setAodSingleTapEnabled(boolean enabled) {
+        ContentResolver cr = mContext.getContentResolver();
+        Settings.Secure.putIntForUser(cr, Settings.Secure.DOZE_TAP_SCREEN_GESTURE,
+                enabled ? 1 : 0, UserHandle.USER_CURRENT);
+        int updatedBitfield = GestureLogic.withOemAodSingleTapBit(oemGestureBitfield(), enabled);
+        Settings.System.putIntForUser(cr, TouchKeys.SYSTEM_OEM_BLACKSCREEN_GESTURE,
+                updatedBitfield, UserHandle.USER_CURRENT);
+        mHandler.post(this::onSwitchChanged);
     }
 
     private boolean enabled() {
@@ -182,25 +255,49 @@ final class TapToWake {
                 Settings.Secure.DOUBLE_TAP_TO_WAKE, 0, UserHandle.USER_CURRENT) != 0;
     }
 
+    private boolean aodAlwaysOn() {
+        return Settings.Secure.getIntForUser(mContext.getContentResolver(),
+                Settings.Secure.DOZE_ALWAYS_ON, 0, UserHandle.USER_CURRENT) != 0;
+    }
+
+    private boolean dozeTapGesture() {
+        return Settings.Secure.getIntForUser(mContext.getContentResolver(),
+                Settings.Secure.DOZE_TAP_SCREEN_GESTURE, 0, UserHandle.USER_CURRENT) != 0;
+    }
+
+    private int oemGestureBitfield() {
+        return Settings.System.getIntForUser(mContext.getContentResolver(),
+                TouchKeys.SYSTEM_OEM_BLACKSCREEN_GESTURE,
+                GestureLogic.OEM_AOD_SINGLE_TAP_DEFAULT, UserHandle.USER_CURRENT);
+    }
+
+    private boolean anyGestureEnabled() {
+        return GestureLogic.shouldArmGestureEnable(enabled(), isAodSingleTapActive());
+    }
+
     /** Stock SystemUI's arming: the mask, and node 1 from the switch (not at screen-off). */
     private void arm(String why) {
         armMask(why);
-        writeIfDifferent(TouchHal.NODE_DOUBLE_TAP_ENABLE, enabled() ? "1" : "0", why);
+        writeIfDifferent(TouchHal.NODE_DOUBLE_TAP_ENABLE, anyGestureEnabled() ? "1" : "0", why);
     }
 
     private void armMask(String why) {
-        if (enabled()) {
-            String raw = mHal.read(TouchHal.DEVICE_MAIN, TouchHal.NODE_GESTURE_MASK);
-            Integer mask = parseHex(raw);
-            if (mask == null || mask != MASK_DOUBLE_TAP) {
-                write(TouchHal.NODE_GESTURE_MASK, Integer.toString(MASK_DOUBLE_TAP),
-                        why + ", mask was " + (raw == null ? null : raw.trim()));
-            }
+        boolean dbl = enabled();
+        boolean aod = isAodSingleTapActive();
+        if (!GestureLogic.shouldArmGestureEnable(dbl, aod)) {
+            return;
+        }
+        int want = GestureLogic.computeGestureMask(dbl, aod, mKeyguard.isDeviceSecure());
+        String raw = mHal.read(TouchHal.DEVICE_MAIN, TouchHal.NODE_GESTURE_MASK);
+        Integer mask = parseHex(raw);
+        if (mask == null || mask != want) {
+            write(TouchHal.NODE_GESTURE_MASK, Integer.toString(want),
+                    why + ", mask was " + (raw == null ? null : raw.trim()));
         }
     }
 
     private void onScreenOff() {
-        if (enabled()) {
+        if (anyGestureEnabled()) {
             // Stock writes only the mask at screen-off; node 1 stays as armed.
             armMask("screen off");
             if (mProx != null && !mProxRegistered) {
@@ -214,6 +311,8 @@ final class TapToWake {
     }
 
     private void onScreenOn() {
+        clearTapExpiry();
+        mSynthesizer.clear();
         mHandler.removeCallbacks(mNearDisable);
         if (mProxRegistered) {
             mSensors.unregisterListener(mProxListener);
@@ -224,17 +323,23 @@ final class TapToWake {
     }
 
     private void onSwitchChanged() {
-        Log.i(TAG, "tap to wake switched " + (enabled() ? "on" : "off"));
+        boolean dbl = enabled();
+        boolean aod = isAodSingleTapActive();
+        Log.i(TAG, "gestures switched: doubleTap=" + (dbl ? "on" : "off")
+                + " aodSingleTap=" + (aod ? "on" : "off"));
         arm("switch");
-        if (!enabled()) {
+        if (!GestureLogic.shouldArmGestureEnable(dbl, aod)) {
             onScreenOn();   // drops the sensor; arm() above wrote node 1 = 0
         } else if (!mPower.isInteractive()) {
             onScreenOff();
         }
+        AodTapSwitchProvider.notifyChanged(mContext);
     }
 
     private void onGesture() {
-        if (!enabled() || mPower.isInteractive()) {
+        boolean dbl = enabled();
+        boolean aod = isAodSingleTapActive();
+        if (!GestureLogic.shouldArmGestureEnable(dbl, aod) || mPower.isInteractive()) {
             return;
         }
         if (mNear) {
@@ -245,38 +350,88 @@ final class TapToWake {
             return;
         }
         String coord = mHal.read(TouchHal.DEVICE_MAIN, TouchHal.NODE_COORDINATE);
-        int type = gestureType(coord);
-        Log.i(TAG, "gesture type " + type);
-        if (type != GESTURE_DOUBLE_TAP) {
+        GestureLogic.GestureEvent ev = GestureLogic.parseGestureEvent(coord);
+        Log.i(TAG, "gesture type " + ev.type
+                + (ev.hasPoint ? " (" + ev.x + "," + ev.y + ")" : ""));
+        if (ev.type == GestureLogic.GESTURE_DOUBLE_TAP) {
+            if (dbl) {
+                wakeWithLock(WAKE_TAG_DOUBLE_TAP);
+            }
+        } else if (ev.type == GestureLogic.GESTURE_SINGLE_TAP) {
+            if (aod) {
+                handleSingleTap(ev, dbl);
+            }
+        } else if (ev.type == GestureLogic.GESTURE_SWIPE_UP) {
+            if (aod) {
+                handleSwipeUp();
+            }
+        }
+    }
+
+    private void handleSingleTap(GestureLogic.GestureEvent ev, boolean dbl) {
+        final long now = SystemClock.elapsedRealtime();
+        GestureLogic.TapOutcome outcome =
+                mSynthesizer.onSingleTap(ev.x, ev.y, ev.hasPoint, now, dbl);
+        if (outcome == GestureLogic.TapOutcome.DOUBLE_TAP) {
+            clearTapExpiry();
+            Log.i(TAG, "synthesized double tap from single-tap mode");
+            wakeWithLock(WAKE_TAG_DOUBLE_TAP);
             return;
         }
-        // Stock SystemUI (OplusBlackScreenGestureDoubleTapController.onDoubleClick).
+        if (dbl) {
+            clearTapExpiry();
+            mTapExpiry = () -> {
+                mSynthesizer.expire(now);
+                mTapExpiry = null;
+            };
+            mHandler.postDelayed(mTapExpiry, GestureLogic.DOUBLE_TAP_WINDOW_MS);
+        }
+        pulseAod();
+    }
+
+    private void pulseAod() {
+        Intent intent = new Intent(ACTION_DOZE_PULSE)
+                .setPackage(PKG_SYSTEMUI)
+                .addFlags(Intent.FLAG_RECEIVER_REGISTERED_ONLY
+                        | Intent.FLAG_RECEIVER_FOREGROUND);
+        mContext.sendBroadcastAsUser(intent, UserHandle.SYSTEM);
+    }
+
+    private void handleSwipeUp() {
+        // Stock SystemUI PanoramicAodGestureController$PanoramicAodGestureCallback.onSwipeUp.
+        wakeWithLock(WAKE_TAG_SWIPE_UP);
+        try {
+            IWindowManager wm = WindowManagerGlobal.getWindowManagerService();
+            if (wm != null) {
+                wm.dismissKeyguard(null, null);
+            }
+        } catch (RemoteException | RuntimeException e) {
+            Log.w(TAG, "swipe up dismissKeyguard failed: " + e);
+        }
+    }
+
+    private void wakeWithLock(String tag) {
         PowerManager.WakeLock wl = mPower.newWakeLock(PowerManager.FULL_WAKE_LOCK
-                | PowerManager.ACQUIRE_CAUSES_WAKEUP | PowerManager.ON_AFTER_RELEASE,
-                "OplusBlackScreenGestureDoubleTapController:blackGestureWake");   // stock's tag
+                | PowerManager.ACQUIRE_CAUSES_WAKEUP | PowerManager.ON_AFTER_RELEASE, tag);
         wl.acquire(5000);
         wl.release();
         if (!mPower.isInteractive()) {
             // The wake lock did not wake the device (TURN_SCREEN_ON denied?): wake directly.
-            Log.w(TAG, "wake lock did not wake the device; waking directly");
-            mPower.wakeUp(android.os.SystemClock.uptimeMillis(),
-                    PowerManager.WAKE_REASON_GESTURE,
-                    "OplusBlackScreenGestureDoubleTapController:blackGestureWake");
+            Log.w(TAG, "wake lock did not wake the device (" + tag + "); waking directly");
+            mPower.wakeUp(SystemClock.uptimeMillis(), PowerManager.WAKE_REASON_GESTURE, tag);
+        }
+    }
+
+    private void clearTapExpiry() {
+        if (mTapExpiry != null) {
+            mHandler.removeCallbacks(mTapExpiry);
+            mTapExpiry = null;
         }
     }
 
     /** The first field of node 2 ("type,x:y,..."), or -1. */
     static int gestureType(String coord) {
-        if (coord == null) {
-            return -1;
-        }
-        String s = coord.trim();
-        int comma = s.indexOf(',');
-        try {
-            return Integer.parseInt(comma < 0 ? s : s.substring(0, comma).trim());
-        } catch (NumberFormatException e) {
-            return -1;
-        }
+        return GestureLogic.parseGestureEvent(coord).type;
     }
 
     /** Node 21 reads as hex (stock parses it base 16), or null. */

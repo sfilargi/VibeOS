@@ -32,4 +32,13 @@ final class TouchKeys {
 
     /** Settings.System (int 0/1, default 0): Developer options pointer location (node 249). */
     static final String SYSTEM_POINTER_LOCATION = "pointer_location";
+
+    /** Settings.Secure (per-user int 0/1, default 0): Raise to wake (stock OplusGestureUI). */
+    static final String SECURE_WAKE_UP_AROUSE = "oplus_customize_gesture_wake_up_arouse";
+
+    /**
+     * Settings.System (per-user int bitfield, default 0x800): stock screen-off gesture bitfield;
+     * bit 0x800 enables AOD single-tap (gesture type 16) when AOD is enabled.
+     */
+    static final String SYSTEM_OEM_BLACKSCREEN_GESTURE = "oem_acc_blackscreen_gestrue_enable";
 }
