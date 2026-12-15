@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<resources>
+    <!-- Enable Oplus flashlight strength persistence, QS tile long-press, and
+         high-temperature tile unavailable state (Settings.System flashlight_hide_icon). -->
+    <bool name="config_flashlightOplusCompat" translatable="false">true</bool>
+</resources>

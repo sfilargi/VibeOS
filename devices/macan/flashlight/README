@@ -48,21 +48,32 @@ What was ported on VibeOS:
   - Uses FlashlightRepositoryImpl + FlashlightTileWithLevel + FlashlightDialogDelegate
     (VerticalFlashlightSlider, range 0..4, default 2) backed by
     CameraManager.turnOnTorchWithStrengthLevel and getTorchStrengthLevel.
-- frameworks/base patch
-  0009-SystemUI-persist-flashlight-strength-level-and-suppo.patch:
+- frameworks/base patches
+  0009-SystemUI-persist-flashlight-strength-level-and-suppo.patch and follow-up
+  config-gate/torch-heat patch, gated by SystemUI boolean resource
+  config_flashlightOplusCompat (default false, enabled on macan by
+  VibeOSMacanFlashlightSystemUIRes):
   1. Long-press on the QS Flashlight tile: adds QSTileState.UserAction.LONG_CLICK when
-     adjustable levels are supported, sets handlesLongClick on FlashlightTileWithLevel,
-     and handles QSTileUserAction.LongClick in FlashlightTileUserActionInteractor by
-     enabling the torch (at the remembered/default level) and opening
-     FlashlightDialogDelegate, matching stock's long-press-to-adjust UX alongside AOSP's
-     dual-target click/toggle.
-  2. Persistence of user-selected strength level: persists the committed level in
-     Settings.Secure (flashlight_strength_level) and restores it on SystemUI startup /
-     reboot (validated against 1..maxLevel, falling back to HAL default 2).
+     adjustable levels are supported and config_flashlightOplusCompat is true, sets
+     handlesLongClick on FlashlightTileWithLevel, and handles QSTileUserAction.LongClick
+     in FlashlightTileUserActionInteractor by enabling the torch (at the remembered/default
+     level) and opening FlashlightDialogDelegate, matching stock's long-press-to-adjust UX
+     alongside AOSP's dual-target click/toggle.
+  2. Per-user persistence of user-selected strength level: persists the committed level in
+     Settings.Secure (flashlight_strength_level) per user via SecureSettings.putIntForUser
+     and restores each user's saved level on SystemUI startup / reboot and on user switch
+     (validated against 1..maxLevel, falling back to HAL default 2).
   3. Sliding from Off (0) to the remembered level: fixes FlashlightRepositoryImpl.setLevel
      to call turnOnTorchWithStrengthLevel whenever !currentState.enabled || level !=
      currentState.level (AOSP skipped the HAL call when off and level equaled the
      remembered level).
+  4. High-temperature protection tile state (torch-heat hard tier): observes
+     Settings.System "flashlight_hide_icon" on user 0 (written by VibeOSMacanCharging
+     TorchHeat at horae gear >= 14 / restrict == 5). While 1, emits
+     FlashlightModel.Unavailable.Temporarily.HighTemperature, greying out the QS tile
+     (STATE_UNAVAILABLE, no actions, subtitle "Device too hot"), blocking setEnabled/setLevel,
+     and disabling the slider; when cleared back to 0, immediately restores the live camera
+     torch state.
 
 Deviations from stock:
 - Slider UI: uses AOSP 17's native FlashlightDialogDelegate (VerticalFlashlightSlider
@@ -74,12 +85,17 @@ Deviations from stock:
   "key_memory_flashlight_level"). Both are per-user; Settings.Secure is also inspectable
   via `settings get secure flashlight_strength_level`.
 
+- High-temperature tile subtitle: stock OplusFlashlightTile sets state = 0 (unavailable)
+  with secondaryLabel = quick_settings_flashlight_camera_in_use ("Camera in use", hidden on
+  OxygenOS 1x1 tiles) and shows a tap tip "Flashlight unavailable (device too hot)"
+  (qs_flashlight_unavailable_when_high_temperature). On AOSP's 2x1 pill tiles where
+  secondaryLabel is always visible, VibeOS displays "Device too hot"
+  (quick_settings_flashlight_unavailable_high_temp) so the tile clearly indicates thermal
+  protection rather than falsely saying "Camera in use". Also observes user 0's
+  Settings.System flashlight_hide_icon so thermal protection applies across secondary users
+  (matching VibeOSMacanCharging TorchHeat's user-0 writer).
+
 Left out and why:
-- TorchManagerService high-temperature protection (Settings.System
-  oplus_settings_hightemp_protect, oplus.camera.torch, flashlight_hide_icon): stock's
-  Battery.apk writes those keys; VibeOS does not ship stock Battery.apk, so no thermal
-  writer sets them yet. Deferred until a VibeOS thermal policy writes torch-limit state
-  (marked DECISION in report).
 - OplusScreenOffTorchHelper (long-press volume-down screen-off torch,
   volume_down_operate_torch) and oplus.software.powerkey_disbale_turnoff_torch: part of
   screen-off key/gesture handling, outside W7.35.
@@ -121,3 +137,11 @@ On-phone checks (userdebug; no adb used during build):
    (after boot, toggle Flashlight on and check:)
    adb shell dumpsys activity service com.android.systemui/.SystemUIService FlashlightRepositoryImpl
    Expected: level=3 preserved after reboot.
+
+5. Verify high-temperature QS tile disable (flashlight_hide_icon):
+   adb shell settings put --user 0 system flashlight_hide_icon 1
+   Expected: QS Flashlight tile grays out (unavailable) with subtitle "Device too hot",
+   tapping/long-pressing does nothing, and FlashlightRepositoryImpl dump shows
+   state=HighTemperature.
+   adb shell settings put --user 0 system flashlight_hide_icon 0
+   Expected: QS Flashlight tile immediately becomes available again.

@@ -176,3 +176,6 @@ $(call inherit-product, vendor/vibeos/devices/macan/nfc-se/nfc-se.mk)
 
 # VibeOS Camera app (option 3b, replacing AOSP Camera2) on CameraUnit SDK (camera-app-3b/README).
 $(call inherit-product, vendor/vibeos/devices/macan/camera-app-3b/camera-app-3b.mk)
+
+# Flashlight strength persistence, QS long-press, and high-temp tile state (flashlight/README).
+$(call inherit-product, vendor/vibeos/devices/macan/flashlight/flashlight.mk)
