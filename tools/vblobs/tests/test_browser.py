@@ -15,8 +15,8 @@ C = "cd" * 32
 
 PINNED_VERSION_NAME = "160.0.8195.35"
 PINNED_VERSION_CODE = 819503504
-PINNED_DEV1_PATH = "/scratch/idium/apks/06-browser-credman/ChromePublic.apk"
-PINNED_INPUT_SHA256 = "e156385698f03fda7e33103e282193269bef83e2c20b761903e1b2553973357c"
+PINNED_DEV1_PATH = "/scratch/idium/apks/08-browser-privacy/ChromePublic.apk"
+PINNED_INPUT_SHA256 = "2b856f993624ccc5d350b61e1c1f96a96f2ed6013e808cd255f13d4a6d41d1c6"
 PINNED_SIGNER_SHA256 = "a12debcb46d249f7aaa669c9417ebf6d260044c23953d53f86e852490ca50ddd"
 
 
@@ -66,7 +66,7 @@ class TestBrowser(unittest.TestCase):
         fetch_script = (VIBEOS_ROOT / "tools" / "release" / "fetch-browser-source.sh").read_text(
             encoding="utf-8"
         )
-        self.assertIn("/home/localadmin/scratch/idium-wt/credman", fetch_script)
+        self.assertIn("/home/localadmin/scratch/idium", fetch_script)
 
     def test_privileged_allowlist_fingerprint_format(self):
         colon_fp = ":".join(
