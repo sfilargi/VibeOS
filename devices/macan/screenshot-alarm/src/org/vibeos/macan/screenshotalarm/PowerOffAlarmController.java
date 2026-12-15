@@ -2,13 +2,8 @@
 package org.vibeos.macan.screenshotalarm;
 
 import android.app.AlarmManager;
-import android.app.Notification;
-import android.app.NotificationChannel;
-import android.app.NotificationManager;
-import android.app.PendingIntent;
 import android.content.ContentResolver;
 import android.content.Context;
-import android.content.Intent;
 import android.database.ContentObserver;
 import android.os.Handler;
 import android.os.HandlerThread;
@@ -25,9 +20,9 @@ import org.vibeos.macan.screenshotalarm.core.PowerOffAlarmPolicy.ScheduleDecisio
  * alarm app using AlarmManager.setAlarmClock) into the Qualcomm PMIC /dev/rtc0 wake alarm
  * through vendor.qti.hardware.alarm.IAlarm/default.
  *
- * Mirrors stock CPH2771 debug properties (sys.power_off_alarm, persist.sys.poweralarm.time)
- * and posts a Direct-Boot-aware notification with a quick "Power off" action when the
- * device boots from an RTC alarm wakeup.
+ * Mirrors stock CPH2771 debug properties (sys.power_off_alarm, persist.sys.poweralarm.time).
+ * On RTC alarm wake, stock boots directly into normal Direct Boot lockscreen 120 s early so
+ * Clock rings over the lockscreen with no extra prompt or notification.
  */
 final class PowerOffAlarmController {
     private static final String TAG = "VibeOSPowerOffAlarm";
@@ -37,9 +32,6 @@ final class PowerOffAlarmController {
     private static final String PROP_VIBEOS_ALARM_BOOT = "sys.vibeos.alarm_boot";
     private static final String PROP_SYS_BOOT_REASON = "sys.boot.reason";
 
-    private static final String CHANNEL_ID = "vibeos_power_off_alarm";
-    private static final int NOTIFICATION_ID = 7130;
-
     private static volatile PowerOffAlarmController sInstance;
 
     private final Context mContext;
@@ -48,7 +40,7 @@ final class PowerOffAlarmController {
     private final Handler mWorker;
     private volatile long mLastWakeWallMs;
     private volatile long mLastRtcTargetSec;
-    private boolean mAlarmBootNotified;
+    private boolean mAlarmBootLogged;
 
     static synchronized PowerOffAlarmController get(Context context) {
         if (sInstance == null) {
@@ -79,7 +71,7 @@ final class PowerOffAlarmController {
 
     void onBoot(String reason) {
         syncAsync(reason, false);
-        mWorker.post(this::maybePostAlarmBootNotification);
+        mWorker.post(this::logIfAlarmBoot);
     }
 
     void syncAsync(String reason, boolean isShutdown) {
@@ -175,8 +167,8 @@ final class PowerOffAlarmController {
         }
     }
 
-    private synchronized void maybePostAlarmBootNotification() {
-        if (mAlarmBootNotified) {
+    private synchronized void logIfAlarmBoot() {
+        if (mAlarmBootLogged) {
             return;
         }
         String alarmBoot = SystemProperties.get(PROP_VIBEOS_ALARM_BOOT, "");
@@ -184,40 +176,8 @@ final class PowerOffAlarmController {
         if (!PowerOffAlarmPolicy.isAlarmBoot(alarmBoot, "", sysBootReason)) {
             return;
         }
-        mAlarmBootNotified = true;
+        mAlarmBootLogged = true;
         Log.i(TAG, "Detected RTC alarm boot (alarmBoot=" + alarmBoot
                 + ", sysBootReason=" + sysBootReason + ")");
-
-        NotificationManager nm = mContext.getSystemService(NotificationManager.class);
-        if (nm == null) {
-            return;
-        }
-        NotificationChannel ch = new NotificationChannel(
-                CHANNEL_ID,
-                mContext.getString(R.string.power_off_alarm_title),
-                NotificationManager.IMPORTANCE_HIGH);
-        ch.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
-        nm.createNotificationChannel(ch);
-
-        Intent powerOffIntent = new Intent(mContext, AlarmBootConfirmActivity.class)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-        PendingIntent powerOffPi = PendingIntent.getActivity(
-                mContext, 1, powerOffIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-
-        Notification notif = new Notification.Builder(mContext, CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_power_off_alarm)
-                .setContentTitle(mContext.getString(R.string.alarm_boot_notif_title))
-                .setContentText(mContext.getString(R.string.alarm_boot_notif_text))
-                .setVisibility(Notification.VISIBILITY_PUBLIC)
-                .setCategory(Notification.CATEGORY_ALARM)
-                .setAutoCancel(true)
-                .setContentIntent(powerOffPi)
-                .addAction(new Notification.Action.Builder(
-                        null,
-                        mContext.getString(R.string.alarm_boot_action_power_off),
-                        powerOffPi).build())
-                .build();
-        nm.notify(NOTIFICATION_ID, notif);
     }
 }

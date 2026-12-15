@@ -1,0 +1,2407 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 00:00:00 +0000
+Subject: [PATCH 33/33] SystemUI: optional OplusLongshot touch-scroll fallback
+ when ScrollCapture is unavailable
+
+Reproduce stock OnePlus 15R (CPH2771) Screenshot.apk hybrid scrolling screenshot
+pipeline, gated behind ro.vibeos.screenshot_alarm.enabled (inert on all other
+devices). AOSP ScrollCapture is always preferred; only when ScrollCapture is
+unavailable or fails on the target app does SystemUI fall back to touch-scroll
+injection and bitmap overlap stitching.
+
+Implements stock limits (36 pages, 78.64M pixels, 65,000 px max height), upward
+swipe across [0.78..0.32] usable height at x=0.60 with PathInterpolator
+(0.133, 0, 0.3, 1) and 16 anti-fling hold moves at 9 ms pacing, sticky
+header/footer detection, 3-band luma overlap matching (>=20 dp overlap, <=10 px
+bottom detection, 3 retries with +5 dp offset), stock stop conditions (tap to
+stop, Cancel/Done, top-activity change, screen off, orientation, Home/Recents),
+stock English strings, and tiled software-slice handoff into
+LongScreenshotActivity so tall stitched screenshots crop and save without
+hitting GPU texture limits.
+
+Change-Id: Ic6a0b4b039ae31b615a4a2502161403794f372c5
+---
+ packages/SystemUI/res/values/strings.xml      |  15 +
+ .../screenshot/ScreenshotController.kt        |  83 +-
+ .../scroll/LongScreenshotActivity.java        |   4 +-
+ .../scroll/OplusLongshotController.kt         | 832 ++++++++++++++++++
+ .../scroll/OplusLongshotPolicy.java           | 334 +++++++
+ .../scroll/OplusLongshotStitcher.java         | 679 ++++++++++++++
+ .../scroll/OplusTiledSlicesDrawable.java      | 141 +++
+ .../scroll/ScrollCaptureController.java       |  65 +-
+ .../scroll/ScrollCaptureExecutor.kt           |  21 +-
+ 9 files changed, 2162 insertions(+), 12 deletions(-)
+ create mode 100644 packages/SystemUI/src/com/android/systemui/screenshot/scroll/OplusLongshotController.kt
+ create mode 100644 packages/SystemUI/src/com/android/systemui/screenshot/scroll/OplusLongshotPolicy.java
+ create mode 100644 packages/SystemUI/src/com/android/systemui/screenshot/scroll/OplusLongshotStitcher.java
+ create mode 100644 packages/SystemUI/src/com/android/systemui/screenshot/scroll/OplusTiledSlicesDrawable.java
+
+diff --git a/packages/SystemUI/res/values/strings.xml b/packages/SystemUI/res/values/strings.xml
+index 96b50d8df8d0..fc340d0c809c 100644
+--- a/packages/SystemUI/res/values/strings.xml
++++ b/packages/SystemUI/res/values/strings.xml
+@@ -509,6 +509,21 @@
+     <string name="screen_record_should_show_touches_label">Show touches</string>
+     <!-- Screen recording privacy protection switch (hide notifications, status bar & QS from recording) [CHAR LIMIT=35] -->
+     <string name="screen_record_privacy_protection_label">Privacy protection</string>
++    <!-- Stock OplusLongshot scrolling screenshot fallback strings (CPH2771 Screenshot.apk) -->
++    <string name="oplus_longshot_auto_scrolling">Taking a scrolling screenshot\u2026</string>
++    <string name="oplus_longshot_auto_scrolling_pages">Taking a scrolling screenshot\u2026 (%1$d)</string>
++    <string name="oplus_longshot_tap_to_stop">Tap screen to stop</string>
++    <string name="oplus_longshot_done">Done</string>
++    <string name="oplus_longshot_cancel">Cancel</string>
++    <string name="oplus_longshot_reach_bottom">Already at the bottom of the page</string>
++    <string name="oplus_longshot_reached_limit">Scrolling screenshot length limit reached</string>
++    <string name="oplus_longshot_stitch_error">Some Content of the Current Page Will Affect Image Stitching</string>
++    <string name="oplus_longshot_top_activity_changed">Screenshot does not support page switching</string>
++    <string name="oplus_longshot_unsupported">This screen does not support scrolling screenshots</string>
++    <string name="oplus_longshot_reject_keyguard">Scrolling screenshots are not supported on the Lock screen</string>
++    <string name="oplus_longshot_reject_multi_window">Scrolling screenshots are not supported in Split View</string>
++    <string name="oplus_longshot_reject_one_handed">Scrolling screenshots are not supported in one-handed mode</string>
++    <string name="oplus_longshot_reject_secure">Screenshots restricted for privacy and copyright</string>
+     <!-- Header for the carousel to choose an app for screen recording. [CHAR LIMIT=50] -->
+     <string name="screen_record_capture_target_choose_app">Choose an app to record</string>
+     <!-- Label for accessibility action to show the next app to choose. [CHAR LIMIT=NONE] -->
+diff --git a/packages/SystemUI/src/com/android/systemui/screenshot/ScreenshotController.kt b/packages/SystemUI/src/com/android/systemui/screenshot/ScreenshotController.kt
+index 48cf368929b1..992074389858 100644
+--- a/packages/SystemUI/src/com/android/systemui/screenshot/ScreenshotController.kt
++++ b/packages/SystemUI/src/com/android/systemui/screenshot/ScreenshotController.kt
+@@ -51,6 +51,8 @@ import com.android.systemui.clipboardoverlay.ClipboardOverlayController
+ import com.android.systemui.dagger.qualifiers.Main
+ import com.android.systemui.res.R
+ import com.android.systemui.screenshot.ScreenshotShelfViewProxy.ScreenshotViewCallback
++import com.android.systemui.screenshot.scroll.OplusLongshotController
++import com.android.systemui.screenshot.scroll.OplusLongshotPolicy
+ import com.android.systemui.screenshot.scroll.ScrollCaptureController.LongScreenshot
+ import com.android.systemui.screenshot.scroll.ScrollCaptureExecutor
+ import com.android.systemui.util.Assert
+@@ -107,6 +109,7 @@ internal constructor(
+     private var screenshotTakenInPortrait = false
+     private var screenshotAnimation: Animator? = null
+     private var screenshotData: ScreenshotData? = null
++    private val oplusLongshotController: OplusLongshotController?
+ 
+     /** Tracks config changes that require re-creating UI */
+     private val configChanges =
+@@ -129,6 +132,12 @@ internal constructor(
+ 
+         window = screenshotWindowFactory.create(display)
+         context = window.getContext()
++        oplusLongshotController =
++            if (SystemProperties.getBoolean(PROP_SCREENSHOT_ALARM_ENABLED, false)) {
++                OplusLongshotController(context, display, imageCapture, mainExecutor)
++            } else {
++                null
++            }
+ 
+         viewProxy = viewProxyFactory.getProxy(window, display.displayId)
+ 
+@@ -323,6 +332,7 @@ internal constructor(
+ 
+     // Any cleanup needed when the service is being destroyed.
+     override fun onDestroy() {
++        oplusLongshotController?.destroy()
+         removeWindow()
+         screenshotSoundController.releaseScreenshotSoundAsync()
+         releaseContext()
+@@ -406,8 +416,30 @@ internal constructor(
+     }
+ 
+     private fun requestScrollCapture(requestId: UUID, owner: UserHandle) {
+-        scrollCaptureExecutor.requestScrollCapture(display.displayId, window.getWindowToken()) {
+-            response: ScrollCaptureResponse ->
++        val fallbackOnUnavailable: (() -> Unit)? =
++            if (oplusLongshotController != null) {
++                {
++                    val current = screenshotData
++                    val isFullscreen =
++                        current == null || current.type != TAKE_SCREENSHOT_PROVIDED_IMAGE
++                    val isSuppressed = current?.suppressLongScreenshot == true
++                    val eligibility =
++                        oplusLongshotController.checkEligibility(isFullscreen, isSuppressed)
++                    if (eligibility == OplusLongshotPolicy.RejectionReason.NONE) {
++                        Log.i(TAG, "ScrollCapture unavailable; enabling OplusLongshot fallback")
++                        actionsController.onScrollChipReady(requestId) { uri ->
++                            onFallbackLongshotClicked(owner, uri, initialDelayMs = 0L)
++                        }
++                    }
++                }
++            } else {
++                null
++            }
++        scrollCaptureExecutor.requestScrollCapture(
++            display.displayId,
++            window.getWindowToken(),
++            onUnavailable = fallbackOnUnavailable,
++        ) { response: ScrollCaptureResponse ->
+             Log.i(TAG, "Scroll capture response: $response")
+             screenshotLogger.log(
+                 ScreenshotEvent.SCREENSHOT_LONG_SCREENSHOT_IMPRESSION,
+@@ -420,6 +452,40 @@ internal constructor(
+         }
+     }
+ 
++    private fun onFallbackLongshotClicked(
++        owner: UserHandle,
++        originalBitmapUri: Uri,
++        initialDelayMs: Long,
++    ) {
++        val controller = oplusLongshotController ?: return
++        val current = screenshotData
++        val isFullscreen = current == null || current.type != TAKE_SCREENSHOT_PROVIDED_IMAGE
++        val isSuppressed = current?.suppressLongScreenshot == true
++        screenshotHandler.cancelTimeout()
++        removeWindow()
++        controller.start(
++            isFullscreen = isFullscreen,
++            isSecureOrSuppressed = isSuppressed,
++            initialDelayMs = initialDelayMs,
++            callbacks =
++                object : OplusLongshotController.Callbacks {
++                    override fun onLongshotComplete(longScreenshot: LongScreenshot) {
++                        scrollCaptureExecutor.publishFallbackLongScreenshot(longScreenshot)
++                        val intent =
++                            actionIntentCreator.createLongScreenshotIntent(owner, originalBitmapUri)
++                        val options = ActivityOptions.makeBasic()
++                        options.setLaunchDisplayId(context.displayId)
++                        context.startActivity(intent, options.toBundle())
++                        finishDismiss()
++                    }
++
++                    override fun onLongshotAborted() {
++                        finishDismiss()
++                    }
++                },
++        )
++    }
++
+     private fun onScrollButtonClicked(
+         owner: UserHandle,
+         response: ScrollCaptureResponse,
+@@ -464,8 +530,17 @@ internal constructor(
+                 context.startActivity(intent, options.toBundle())
+             },
+             {
+-                actionsController.onScrollChipInvalidated(remove = true)
+-                viewProxy.restoreNonScrollingUi()
++                if (oplusLongshotController != null) {
++                    Log.i(TAG, "AOSP ScrollCapture failed; switching to OplusLongshot fallback")
++                    onFallbackLongshotClicked(
++                        owner,
++                        originalBitmapUri,
++                        initialDelayMs = OplusLongshotPolicy.AOSP_FALLBACK_DELAY_MS,
++                    )
++                } else {
++                    actionsController.onScrollChipInvalidated(remove = true)
++                    viewProxy.restoreNonScrollingUi()
++                }
+             },
+             { transitionDestination: Rect, onTransitionEnd: Runnable, longScreenshot: LongScreenshot
+                 ->
+diff --git a/packages/SystemUI/src/com/android/systemui/screenshot/scroll/LongScreenshotActivity.java b/packages/SystemUI/src/com/android/systemui/screenshot/scroll/LongScreenshotActivity.java
+index 66c2e376f0dc..32c2c98b0d4d 100644
+--- a/packages/SystemUI/src/com/android/systemui/screenshot/scroll/LongScreenshotActivity.java
++++ b/packages/SystemUI/src/com/android/systemui/screenshot/scroll/LongScreenshotActivity.java
+@@ -445,7 +445,9 @@ public class LongScreenshotActivity extends Activity {
+ 
+         updateImageDimensions();
+ 
+-        mOutputBitmap = renderBitmap(drawable, bounds);
++        mOutputBitmap = (mLongScreenshot != null && mLongScreenshot.isSoftwareBacked())
++                ? mLongScreenshot.toBitmap(bounds)
++                : renderBitmap(drawable, bounds);
+         // TODO(b/298931528): Add support for long screenshot on external displays.
+         ListenableFuture<ImageExporter.Result> exportFuture = mImageExporter.export(
+                 mBackgroundExecutor, UUID.randomUUID(), mOutputBitmap, ZonedDateTime.now(),
+diff --git a/packages/SystemUI/src/com/android/systemui/screenshot/scroll/OplusLongshotController.kt b/packages/SystemUI/src/com/android/systemui/screenshot/scroll/OplusLongshotController.kt
+new file mode 100644
+index 000000000000..023bdab0584a
+--- /dev/null
++++ b/packages/SystemUI/src/com/android/systemui/screenshot/scroll/OplusLongshotController.kt
+@@ -0,0 +1,832 @@
++/*
++ * Copyright (C) 2026 The VibeOS Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.systemui.screenshot.scroll
++
++import android.app.ActivityTaskManager
++import android.app.KeyguardManager
++import android.app.WindowConfiguration
++import android.content.BroadcastReceiver
++import android.content.ComponentName
++import android.content.Context
++import android.content.Intent
++import android.content.IntentFilter
++import android.graphics.Bitmap
++import android.graphics.Color
++import android.graphics.PixelFormat
++import android.graphics.Rect
++import android.graphics.drawable.GradientDrawable
++import android.hardware.display.DisplayManager
++import android.hardware.input.InputManager
++import android.hardware.input.InputManagerGlobal
++import android.os.Handler
++import android.os.Looper
++import android.os.SystemClock
++import android.os.UserHandle
++import android.provider.Settings
++import android.util.Log
++import android.util.TypedValue
++import android.view.Display
++import android.view.Gravity
++import android.view.InputDevice
++import android.view.InputEvent
++import android.view.InputEventReceiver
++import android.view.InputMonitor
++import android.view.MotionEvent
++import android.view.SurfaceControl
++import android.view.View
++import android.view.ViewGroup
++import android.view.ViewTreeObserver
++import android.view.WindowInsets
++import android.view.WindowManager
++import android.widget.Button
++import android.widget.LinearLayout
++import android.widget.TextView
++import android.widget.Toast
++import android.window.ScreenCapture.ScreenCaptureParams.FLAG_SCREENSHOT_UI
++import com.android.systemui.res.R
++import com.android.systemui.screenshot.ImageCapture
++import com.android.systemui.screenshot.scroll.OplusLongshotPolicy.RejectionReason
++import com.android.systemui.screenshot.scroll.OplusLongshotPolicy.StopReason
++import com.android.systemui.screenshot.scroll.OplusLongshotStitcher.FramePixels
++import com.android.systemui.screenshot.scroll.OplusLongshotStitcher.StepStatus
++import com.android.systemui.screenshot.scroll.OplusTiledSlicesDrawable.BitmapSlice
++import com.android.systemui.screenshot.scroll.ScrollCaptureController.LongScreenshot
++import java.util.concurrent.Executor
++import java.util.concurrent.ExecutorService
++import java.util.concurrent.Executors
++import java.util.concurrent.atomic.AtomicBoolean
++
++/**
++ * Touch-injection + bitmap-stitching long screenshot fallback reproducing stock OnePlus 15R
++ * (CPH2771) OplusLongshotService when AOSP ScrollCapture is unavailable or fails.
++ *
++ * Gated behind {@code ro.vibeos.screenshot_alarm.enabled}; never invoked when AOSP ScrollCapture
++ * succeeds. Contains no telemetry.
++ */
++internal class OplusLongshotController(
++    private val context: Context,
++    private val display: Display,
++    private val imageCapture: ImageCapture,
++    private val mainExecutor: Executor,
++) {
++    interface Callbacks {
++        fun onLongshotComplete(longScreenshot: LongScreenshot)
++        fun onLongshotAborted()
++    }
++
++    private val windowManager: WindowManager =
++        context.getSystemService(WindowManager::class.java)!!
++    private val displayManager: DisplayManager? =
++        context.getSystemService(DisplayManager::class.java)
++    private val inputManager: InputManager? =
++        context.getSystemService(InputManager::class.java)
++    private val keyguardManager: KeyguardManager? =
++        context.getSystemService(KeyguardManager::class.java)
++
++    private val worker: ExecutorService = Executors.newSingleThreadExecutor()
++    private val active = AtomicBoolean(false)
++    private val userStopped = AtomicBoolean(false)
++    private val cancelled = AtomicBoolean(false)
++    private val systemInterrupted = AtomicBoolean(false)
++
++    @Volatile private var overlayView: View? = null
++    @Volatile private var statusTextView: TextView? = null
++    @Volatile private var overlayScreenRect: Rect = Rect()
++    @Volatile private var inputMonitor: InputMonitor? = null
++    @Volatile private var inputReceiver: InputEventReceiver? = null
++    @Volatile private var interruptReceiver: BroadcastReceiver? = null
++    @Volatile private var displayListener: DisplayManager.DisplayListener? = null
++    @Volatile private var initialRotation: Int = 0
++
++    fun isActive(): Boolean = active.get()
++
++    /** Checks stock pre-capture eligibility (keyguard, split-screen, one-handed mode). */
++    fun checkEligibility(isFullscreen: Boolean, isSecureOrSuppressed: Boolean): RejectionReason {
++        val isKeyguard = keyguardManager?.isKeyguardLocked == true
++        val isMultiWindow = isTopTaskMultiWindow()
++        val isOneHanded =
++            try {
++                Settings.Secure.getIntForUser(
++                    context.contentResolver,
++                    "one_handed_mode_activated",
++                    0,
++                    UserHandle.USER_CURRENT,
++                ) != 0
++            } catch (e: RuntimeException) {
++                false
++            }
++        return OplusLongshotPolicy.checkPreCaptureEligibility(
++            isKeyguard,
++            isMultiWindow,
++            isOneHanded,
++            isSecureOrSuppressed,
++            isFullscreen,
++        )
++    }
++
++    fun start(
++        isFullscreen: Boolean,
++        isSecureOrSuppressed: Boolean,
++        initialDelayMs: Long,
++        callbacks: Callbacks,
++    ) {
++        val rejection = checkEligibility(isFullscreen, isSecureOrSuppressed)
++        if (rejection != RejectionReason.NONE) {
++            showRejectionToast(rejection)
++            callbacks.onLongshotAborted()
++            return
++        }
++        if (!active.compareAndSet(false, true)) {
++            Log.w(TAG, "Longshot fallback already running")
++            callbacks.onLongshotAborted()
++            return
++        }
++
++        userStopped.set(false)
++        cancelled.set(false)
++        systemInterrupted.set(false)
++        initialRotation = display.rotation
++
++        mainExecutor.execute {
++            attachOverlay()
++            registerInterruptGuards()
++        }
++
++        worker.execute {
++            runCaptureLoop(initialDelayMs, callbacks)
++        }
++    }
++
++    fun cancel() {
++        if (active.get()) {
++            cancelled.set(true)
++        }
++    }
++
++    fun destroy() {
++        cancel()
++        mainExecutor.execute { cleanupUiAndGuards() }
++        worker.shutdownNow()
++    }
++
++    private fun runCaptureLoop(initialDelayMs: Long, callbacks: Callbacks) {
++        var stopReason = StopReason.NONE
++        val finalizedSlices = ArrayList<BitmapSlice>()
++        var dstTop = 0
++        var pendingPrevBitmap: Bitmap? = null
++        var pendingStartY = 0
++        var pendingEndY = 0
++        var pendingFooterStartY = 0
++        var frameWidth = 0
++        var frameHeight = 0
++
++        try {
++            if (initialDelayMs > 0L) {
++                sleepInterruptible(initialDelayMs)
++            }
++            if (shouldAbortImmediately()) {
++                stopReason = currentAbortReason()
++                return
++            }
++
++            val initialTopActivity = getTopActivityComponent()
++            val windowMetrics = windowManager.currentWindowMetrics
++            val insets = windowMetrics.windowInsets.getInsetsIgnoringVisibility(
++                WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars()
++            )
++            val statusBarH = insets.top
++            val navBarH = insets.bottom
++            val density = context.resources.displayMetrics.density
++
++            // Capture initial page (page 1).
++            val firstBitmap = captureSoftwareFrame()
++            if (firstBitmap == null) {
++                Log.w(TAG, "Failed to capture initial display frame")
++                stopReason = StopReason.STITCH_ERROR
++                return
++            }
++
++            frameWidth = firstBitmap.width
++            frameHeight = firstBitmap.height
++            val stitcher =
++                OplusLongshotStitcher(frameWidth, frameHeight, statusBarH, navBarH, density)
++            val firstRes = stitcher.addFrame(bitmapToPixels(firstBitmap))
++            pendingPrevBitmap = firstBitmap
++            pendingStartY = firstRes.currSliceStartY
++            pendingEndY = firstRes.currSliceEndY
++            pendingFooterStartY = firstRes.footerStartY
++            updateStatusUi(firstRes.pageCount)
++
++            var retryIndex = 0
++            var isFirstScroll = true
++
++            while (!shouldStopLoop()) {
++                // Stop if user/app switched away from the initial page.
++                val currentTop = getTopActivityComponent()
++                if (initialTopActivity != null && currentTop != null &&
++                    currentTop != initialTopActivity
++                ) {
++                    Log.i(TAG, "Top activity changed ($initialTopActivity -> $currentTop); stopping")
++                    stopReason = StopReason.TOP_ACTIVITY_CHANGED
++                    break
++                }
++
++                // Inject stock upward scroll gesture with anti-fling hold.
++                val trajectory = OplusLongshotPolicy.computeSwipeTrajectory(
++                    frameWidth,
++                    frameHeight,
++                    statusBarH,
++                    navBarH,
++                    density,
++                    retryIndex,
++                    isFirstScroll,
++                )
++                isFirstScroll = false
++                if (!injectSwipe(trajectory)) {
++                    stopReason = currentAbortReason()
++                    break
++                }
++
++                // Short post-scroll settle before capturing next frame.
++                sleepInterruptible(OplusLongshotPolicy.POST_SCROLL_SETTLE_MS)
++                if (shouldStopLoop()) {
++                    stopReason = currentAbortReason()
++                    break
++                }
++
++                // Re-check top activity after scroll (e.g., if swipe triggered navigation).
++                val afterTop = getTopActivityComponent()
++                if (initialTopActivity != null && afterTop != null &&
++                    afterTop != initialTopActivity
++                ) {
++                    Log.i(TAG, "Top activity changed after scroll; stopping")
++                    stopReason = StopReason.TOP_ACTIVITY_CHANGED
++                    break
++                }
++
++                val nextBitmap = captureSoftwareFrame()
++                if (nextBitmap == null) {
++                    stopReason = StopReason.STITCH_ERROR
++                    break
++                }
++
++                val step = stitcher.addFrame(bitmapToPixels(nextBitmap))
++                when (step.status) {
++                    StepStatus.STITCHED, StepStatus.REACHED_LIMIT -> {
++                        retryIndex = 0
++                        // Finalize previous slice up to step.prevSliceEndY and recycle prev bitmap.
++                        pendingPrevBitmap?.let { prevBmp ->
++                            val sliceH = step.prevSliceEndY - pendingStartY
++                            if (sliceH > 0) {
++                                val cropped =
++                                    Bitmap.createBitmap(prevBmp, 0, pendingStartY, frameWidth, sliceH)
++                                finalizedSlices.add(BitmapSlice(cropped, dstTop))
++                                dstTop += sliceH
++                            }
++                            prevBmp.recycle()
++                        }
++                        pendingPrevBitmap = nextBitmap
++                        pendingStartY = step.currSliceStartY
++                        pendingEndY = step.currSliceEndY
++                        pendingFooterStartY = step.footerStartY
++                        updateStatusUi(step.pageCount)
++
++                        if (step.status == StepStatus.REACHED_LIMIT) {
++                            stopReason = StopReason.REACHED_LIMIT
++                            break
++                        }
++                    }
++
++                    StepStatus.IDENTICAL_NO_SCROLL -> {
++                        nextBitmap.recycle()
++                        retryIndex++
++                        if (retryIndex >= OplusLongshotPolicy.MAX_SCROLL_RETRIES) {
++                            stopReason = StopReason.REACHED_BOTTOM
++                            break
++                        }
++                    }
++
++                    StepStatus.REACHED_BOTTOM -> {
++                        nextBitmap.recycle()
++                        stopReason = StopReason.REACHED_BOTTOM
++                        break
++                    }
++
++                    StepStatus.STITCH_ERROR -> {
++                        nextBitmap.recycle()
++                        stopReason = StopReason.STITCH_ERROR
++                        break
++                    }
++
++                    StepStatus.FIRST_FRAME -> {
++                        nextBitmap.recycle()
++                    }
++                }
++            }
++
++            if (stopReason == StopReason.NONE) {
++                stopReason = currentAbortReason()
++            }
++
++            if (stopReason == StopReason.USER_CANCELLED) {
++                pendingPrevBitmap?.recycle()
++                pendingPrevBitmap = null
++                recycleSlices(finalizedSlices)
++                mainExecutor.execute {
++                    cleanupUiAndGuards()
++                    callbacks.onLongshotAborted()
++                }
++                return
++            }
++
++            // Append final pending body slice and footer from the last accepted frame.
++            pendingPrevBitmap?.let { lastBmp ->
++                val bodyH = pendingEndY - pendingStartY
++                if (bodyH > 0) {
++                    val croppedBody =
++                        Bitmap.createBitmap(lastBmp, 0, pendingStartY, frameWidth, bodyH)
++                    finalizedSlices.add(BitmapSlice(croppedBody, dstTop))
++                    dstTop += bodyH
++                }
++                val footerH = frameHeight - pendingFooterStartY
++                if (footerH > 0) {
++                    val croppedFooter =
++                        Bitmap.createBitmap(lastBmp, 0, pendingFooterStartY, frameWidth, footerH)
++                    finalizedSlices.add(BitmapSlice(croppedFooter, dstTop))
++                    dstTop += footerH
++                }
++                lastBmp.recycle()
++                pendingPrevBitmap = null
++            }
++
++            val totalHeight = dstTop
++            val pageCount = stitcher.pageCount
++            Log.i(
++                TAG,
++                "Longshot fallback finished: pages=$pageCount height=$totalHeight reason=$stopReason",
++            )
++
++            if (pageCount <= 1 || totalHeight <= frameHeight) {
++                recycleSlices(finalizedSlices)
++                val toastRes =
++                    when (stopReason) {
++                        StopReason.TOP_ACTIVITY_CHANGED -> R.string.oplus_longshot_top_activity_changed
++                        StopReason.STITCH_ERROR -> R.string.oplus_longshot_stitch_error
++                        StopReason.REACHED_BOTTOM -> R.string.oplus_longshot_unsupported
++                        else -> 0
++                    }
++                mainExecutor.execute {
++                    cleanupUiAndGuards()
++                    if (toastRes != 0) {
++                        Toast.makeText(context, toastRes, Toast.LENGTH_SHORT).show()
++                    }
++                    callbacks.onLongshotAborted()
++                }
++                return
++            }
++
++            val drawable = OplusTiledSlicesDrawable(finalizedSlices, frameWidth, totalHeight)
++            val longScreenshot = LongScreenshot.fromSoftwareDrawable(drawable)
++            val endToastRes =
++                when (stopReason) {
++                    StopReason.REACHED_BOTTOM -> R.string.oplus_longshot_reach_bottom
++                    StopReason.REACHED_LIMIT -> R.string.oplus_longshot_reached_limit
++                    StopReason.STITCH_ERROR -> R.string.oplus_longshot_stitch_error
++                    StopReason.TOP_ACTIVITY_CHANGED -> R.string.oplus_longshot_top_activity_changed
++                    else -> 0
++                }
++
++            mainExecutor.execute {
++                cleanupUiAndGuards()
++                if (endToastRes != 0) {
++                    Toast.makeText(context, endToastRes, Toast.LENGTH_SHORT).show()
++                }
++                callbacks.onLongshotComplete(longScreenshot)
++            }
++        } catch (t: Throwable) {
++            Log.e(TAG, "Longshot fallback failed unexpectedly", t)
++            pendingPrevBitmap?.recycle()
++            recycleSlices(finalizedSlices)
++            mainExecutor.execute {
++                cleanupUiAndGuards()
++                callbacks.onLongshotAborted()
++            }
++        } finally {
++            active.set(false)
++        }
++    }
++
++    private fun captureSoftwareFrame(): Bitmap? {
++        val raw = imageCapture.captureDisplay(display.displayId, null, FLAG_SCREENSHOT_UI)
++            ?: return null
++        if (raw.config == Bitmap.Config.ARGB_8888 && !raw.isMutable) {
++            return raw
++        }
++        val sw = raw.copy(Bitmap.Config.ARGB_8888, false)
++        raw.recycle()
++        return sw
++    }
++
++    private fun bitmapToPixels(bitmap: Bitmap): FramePixels {
++        val w = bitmap.width
++        val h = bitmap.height
++        val pixels = IntArray(w * h)
++        bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
++        return FramePixels(w, h, pixels)
++    }
++
++    private fun injectSwipe(trajectory: OplusLongshotPolicy.SwipeTrajectory): Boolean {
++        val im = InputManagerGlobal.getInstance()
++        val downTime = SystemClock.uptimeMillis()
++        val x = trajectory.x
++        var lastEventTime = downTime
++
++        if (!injectMotion(im, downTime, downTime, MotionEvent.ACTION_DOWN, x, trajectory.startY)) {
++            return false
++        }
++
++        for (i in trajectory.moveYs.indices) {
++            if (shouldStopLoop()) {
++                injectMotion(
++                    im,
++                    downTime,
++                    SystemClock.uptimeMillis(),
++                    MotionEvent.ACTION_CANCEL,
++                    x,
++                    trajectory.moveYs[i],
++                )
++                return false
++            }
++            val now = SystemClock.uptimeMillis()
++            val waitMs = OplusLongshotPolicy.MOTION_INTERVAL_MS - (now - lastEventTime)
++            if (waitMs > 0L) {
++                sleepInterruptible(waitMs)
++            }
++            lastEventTime = SystemClock.uptimeMillis()
++            if (!injectMotion(
++                    im,
++                    downTime,
++                    lastEventTime,
++                    MotionEvent.ACTION_MOVE,
++                    x,
++                    trajectory.moveYs[i],
++                )
++            ) {
++                return false
++            }
++        }
++
++        val upTime = SystemClock.uptimeMillis()
++        return injectMotion(im, downTime, upTime, MotionEvent.ACTION_UP, x, trajectory.endY)
++    }
++
++    private fun injectMotion(
++        im: InputManagerGlobal,
++        downTime: Long,
++        eventTime: Long,
++        action: Int,
++        x: Float,
++        y: Float,
++    ): Boolean {
++        val event = MotionEvent.obtain(downTime, eventTime, action, x, y, 0)
++        event.source = OplusLongshotPolicy.INJECTED_TOUCH_SOURCE
++        event.displayId = display.displayId
++        return try {
++            im.injectInputEvent(event, InputManager.INJECT_INPUT_EVENT_MODE_WAIT_FOR_FINISH)
++        } catch (e: RuntimeException) {
++            Log.w(TAG, "injectInputEvent failed: $e")
++            false
++        } finally {
++            event.recycle()
++        }
++    }
++
++    private fun shouldAbortImmediately(): Boolean = cancelled.get() || systemInterrupted.get()
++
++    private fun shouldStopLoop(): Boolean =
++        cancelled.get() || userStopped.get() || systemInterrupted.get()
++
++    private fun currentAbortReason(): StopReason =
++        when {
++            cancelled.get() -> StopReason.USER_CANCELLED
++            systemInterrupted.get() -> StopReason.SYSTEM_INTERRUPTED
++            userStopped.get() -> StopReason.USER_STOPPED
++            else -> StopReason.NONE
++        }
++
++    private fun sleepInterruptible(ms: Long) {
++        val end = SystemClock.uptimeMillis() + ms
++        while (SystemClock.uptimeMillis() < end && !shouldStopLoop()) {
++            val remaining = end - SystemClock.uptimeMillis()
++            if (remaining <= 0L) break
++            try {
++                Thread.sleep(minOf(remaining, 20L))
++            } catch (_: InterruptedException) {
++                break
++            }
++        }
++    }
++
++    private fun attachOverlay() {
++        if (overlayView != null) {
++            return
++        }
++        val density = context.resources.displayMetrics.density
++        fun dp(v: Int): Int = (v * density).toInt()
++
++        val root = LinearLayout(context).apply {
++            orientation = LinearLayout.VERTICAL
++            gravity = Gravity.CENTER_HORIZONTAL
++            setPadding(dp(20), dp(14), dp(20), dp(14))
++            background = GradientDrawable().apply {
++                setColor(Color.argb(232, 28, 28, 30))
++                cornerRadius = dp(24).toFloat()
++            }
++            elevation = dp(8).toFloat()
++        }
++
++        val statusTv = TextView(context).apply {
++            text = context.getString(R.string.oplus_longshot_auto_scrolling)
++            setTextColor(Color.WHITE)
++            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
++            gravity = Gravity.CENTER
++        }
++        statusTextView = statusTv
++        root.addView(statusTv)
++
++        val hintTv = TextView(context).apply {
++            text = context.getString(R.string.oplus_longshot_tap_to_stop)
++            setTextColor(Color.argb(180, 255, 255, 255))
++            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
++            gravity = Gravity.CENTER
++            setPadding(0, dp(2), 0, dp(10))
++        }
++        root.addView(hintTv)
++
++        val buttonRow = LinearLayout(context).apply {
++            orientation = LinearLayout.HORIZONTAL
++            gravity = Gravity.CENTER
++        }
++
++        val cancelBtn = Button(context).apply {
++            text = context.getString(R.string.oplus_longshot_cancel)
++            setAllCaps(false)
++            setTextColor(Color.WHITE)
++            background = GradientDrawable().apply {
++                setColor(Color.argb(70, 255, 255, 255))
++                cornerRadius = dp(18).toFloat()
++            }
++            setPadding(dp(22), dp(6), dp(22), dp(6))
++            minHeight = dp(36)
++            minimumHeight = dp(36)
++            setOnClickListener { cancelled.set(true) }
++        }
++        val doneBtn = Button(context).apply {
++            text = context.getString(R.string.oplus_longshot_done)
++            setAllCaps(false)
++            setTextColor(Color.BLACK)
++            background = GradientDrawable().apply {
++                setColor(Color.WHITE)
++                cornerRadius = dp(18).toFloat()
++            }
++            setPadding(dp(24), dp(6), dp(24), dp(6))
++            minHeight = dp(36)
++            minimumHeight = dp(36)
++            setOnClickListener { userStopped.set(true) }
++        }
++
++        val btnParams = LinearLayout.LayoutParams(
++            ViewGroup.LayoutParams.WRAP_CONTENT,
++            ViewGroup.LayoutParams.WRAP_CONTENT,
++        ).apply {
++            marginStart = dp(8)
++            marginEnd = dp(8)
++        }
++        buttonRow.addView(cancelBtn, btnParams)
++        buttonRow.addView(doneBtn, btnParams)
++        root.addView(buttonRow)
++
++        val navInset = windowManager.currentWindowMetrics.windowInsets
++            .getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars()).bottom
++
++        val params = WindowManager.LayoutParams(
++            ViewGroup.LayoutParams.WRAP_CONTENT,
++            ViewGroup.LayoutParams.WRAP_CONTENT,
++            WindowManager.LayoutParams.TYPE_SCREENSHOT,
++            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
++                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
++                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
++            PixelFormat.TRANSLUCENT,
++        ).apply {
++            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
++            y = navInset + dp(20)
++            privateFlags = privateFlags or WindowManager.LayoutParams.PRIVATE_FLAG_TRUSTED_OVERLAY
++            title = "VibeOSLongshotOverlay"
++        }
++
++        try {
++            windowManager.addView(root, params)
++            overlayView = root
++            root.viewTreeObserver.addOnPreDrawListener(
++                object : ViewTreeObserver.OnPreDrawListener {
++                    override fun onPreDraw(): Boolean {
++                        root.viewTreeObserver.removeOnPreDrawListener(this)
++                        root.viewRootImpl?.surfaceControl?.let { sc ->
++                            SurfaceControl.Transaction()
++                                .setSkipScreenshot(sc, true)
++                                .setCompositionFilterFlag(sc, FLAG_SCREENSHOT_UI)
++                                .apply()
++                        }
++                        val loc = IntArray(2)
++                        root.getLocationOnScreen(loc)
++                        overlayScreenRect =
++                            Rect(loc[0], loc[1], loc[0] + root.width, loc[1] + root.height)
++                        return true
++                    }
++                }
++            )
++        } catch (e: RuntimeException) {
++            Log.w(TAG, "Failed to attach longshot overlay: $e")
++        }
++    }
++
++    private fun updateStatusUi(pageCount: Int) {
++        mainExecutor.execute {
++            val tv = statusTextView ?: return@execute
++            tv.text =
++                if (pageCount > 1) {
++                    context.getString(R.string.oplus_longshot_auto_scrolling_pages, pageCount)
++                } else {
++                    context.getString(R.string.oplus_longshot_auto_scrolling)
++                }
++        }
++    }
++
++    private fun registerInterruptGuards() {
++        val filter = IntentFilter().apply {
++            addAction(Intent.ACTION_SCREEN_OFF)
++            addAction(Intent.ACTION_CLOSE_SYSTEM_DIALOGS)
++        }
++        val rx = object : BroadcastReceiver() {
++            override fun onReceive(ctx: Context, intent: Intent) {
++                val action = intent.action ?: return
++                if (Intent.ACTION_SCREEN_OFF == action) {
++                    systemInterrupted.set(true)
++                } else if (Intent.ACTION_CLOSE_SYSTEM_DIALOGS == action) {
++                    val reason = intent.getStringExtra("reason")
++                    if (!"longshot".equals(reason, ignoreCase = true)) {
++                        systemInterrupted.set(true)
++                    }
++                }
++            }
++        }
++        try {
++            context.registerReceiver(rx, filter, Context.RECEIVER_EXPORTED)
++            interruptReceiver = rx
++        } catch (e: RuntimeException) {
++            Log.w(TAG, "Failed to register interrupt receiver: $e")
++        }
++
++        val dl = object : DisplayManager.DisplayListener {
++            override fun onDisplayAdded(displayId: Int) {}
++            override fun onDisplayRemoved(displayId: Int) {
++                if (displayId == display.displayId) {
++                    systemInterrupted.set(true)
++                }
++            }
++            override fun onDisplayChanged(displayId: Int) {
++                if (displayId == display.displayId && display.rotation != initialRotation) {
++                    systemInterrupted.set(true)
++                }
++            }
++        }
++        displayManager?.registerDisplayListener(dl, Handler(Looper.getMainLooper()))
++        displayListener = dl
++
++        try {
++            val monitor = inputManager?.monitorGestureInput("VibeOSLongshot", display.displayId)
++            if (monitor != null) {
++                inputMonitor = monitor
++                inputReceiver = object : InputEventReceiver(
++                    monitor.inputChannel,
++                    Looper.getMainLooper(),
++                ) {
++                    override fun onInputEvent(event: InputEvent) {
++                        try {
++                            if (event is MotionEvent &&
++                                event.actionMasked == MotionEvent.ACTION_DOWN &&
++                                (event.source and InputDevice.SOURCE_TOUCHSCREEN) != 0 &&
++                                event.source != OplusLongshotPolicy.INJECTED_TOUCH_SOURCE
++                            ) {
++                                val x = event.rawX.toInt()
++                                val y = event.rawY.toInt()
++                                if (!overlayScreenRect.contains(x, y)) {
++                                    Log.i(TAG, "User tapped screen during longshot; stopping")
++                                    userStopped.set(true)
++                                }
++                            }
++                        } finally {
++                            finishInputEvent(event, false)
++                        }
++                    }
++                }
++            }
++        } catch (e: RuntimeException) {
++            Log.w(TAG, "Failed to register longshot InputMonitor: $e")
++        }
++    }
++
++    private fun cleanupUiAndGuards() {
++        inputReceiver?.dispose()
++        inputReceiver = null
++        inputMonitor?.dispose()
++        inputMonitor = null
++
++        interruptReceiver?.let {
++            try {
++                context.unregisterReceiver(it)
++            } catch (_: RuntimeException) {}
++        }
++        interruptReceiver = null
++
++        displayListener?.let { displayManager?.unregisterDisplayListener(it) }
++        displayListener = null
++
++        overlayView?.let { v ->
++            try {
++                if (v.isAttachedToWindow) {
++                    windowManager.removeViewImmediate(v)
++                }
++            } catch (_: RuntimeException) {}
++        }
++        overlayView = null
++        statusTextView = null
++        overlayScreenRect = Rect()
++    }
++
++    private fun getTopActivityComponent(): ComponentName? {
++        return try {
++            val tasks = ActivityTaskManager.getService().getTasks(1, false, false, display.displayId)
++            tasks?.firstOrNull()?.topActivity
++        } catch (_: Exception) {
++            null
++        }
++    }
++
++    private fun isTopTaskMultiWindow(): Boolean {
++        return try {
++            val task =
++                ActivityTaskManager.getService().getTasks(1, false, false, display.displayId)
++                    ?.firstOrNull() ?: return false
++            val mode = task.configuration.windowConfiguration.windowingMode
++            mode == WindowConfiguration.WINDOWING_MODE_MULTI_WINDOW ||
++                mode == WindowConfiguration.WINDOWING_MODE_FREEFORM ||
++                mode == WindowConfiguration.WINDOWING_MODE_PINNED
++        } catch (_: Exception) {
++            false
++        }
++    }
++
++    private fun showRejectionToast(reason: RejectionReason) {
++        val resId = when (reason) {
++            RejectionReason.KEYGUARD -> R.string.oplus_longshot_reject_keyguard
++            RejectionReason.MULTI_WINDOW -> R.string.oplus_longshot_reject_multi_window
++            RejectionReason.ONE_HANDED -> R.string.oplus_longshot_reject_one_handed
++            RejectionReason.SECURE -> R.string.oplus_longshot_reject_secure
++            RejectionReason.UNSUPPORTED -> R.string.oplus_longshot_unsupported
++            RejectionReason.NONE -> 0
++        }
++        if (resId != 0) {
++            mainExecutor.execute {
++                Toast.makeText(context, resId, Toast.LENGTH_SHORT).show()
++            }
++        }
++    }
++
++    private fun recycleSlices(slices: MutableList<BitmapSlice>) {
++        for (s in slices) {
++            if (!s.bitmap.isRecycled) {
++                s.bitmap.recycle()
++            }
++        }
++        slices.clear()
++    }
++
++    companion object {
++        private const val TAG = "OplusLongshot"
++    }
++}
+diff --git a/packages/SystemUI/src/com/android/systemui/screenshot/scroll/OplusLongshotPolicy.java b/packages/SystemUI/src/com/android/systemui/screenshot/scroll/OplusLongshotPolicy.java
+new file mode 100644
+index 000000000000..2cc09b0559b6
+--- /dev/null
++++ b/packages/SystemUI/src/com/android/systemui/screenshot/scroll/OplusLongshotPolicy.java
+@@ -0,0 +1,334 @@
++/*
++ * Copyright (C) 2026 The VibeOS Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.systemui.screenshot.scroll;
++
++/**
++ * Plain-Java policy, limits, pre-capture eligibility, and scroll swipe trajectory math for
++ * stock OnePlus 15R (CPH2771 17.0.1.200EX01) Long Screenshot (OplusLongshot) fallback when
++ * AOSP ScrollCapture is unavailable.
++ *
++ * All constants and formulas match stock Screenshot.apk (ScrollCaptureConfigs,
++ * DefaultSceneConfigsImpl, StitchLimitUtils, StitchRectConfigs, PageScroller, MotionInjector,
++ * PixelStitchExecutor, PixelStitchHelper).
++ *
++ * Kept free of Android framework imports so host JUnit tests compile and run it directly.
++ */
++public final class OplusLongshotPolicy {
++    /** Gate property enabling macan screenshot/longshot/privacy hooks (false by default). */
++    public static final String PROP_ENABLED = "ro.vibeos.screenshot_alarm.enabled";
++
++    /** Stock R.integer.scroll_configs_max_captured_pages = 36. */
++    public static final int MAX_CAPTURED_PAGES = 36;
++
++    /** Stock R.integer.scroll_configs_max_captured_pixels = 78,643,200 px. */
++    public static final long MAX_CAPTURED_PIXELS = 78_643_200L;
++
++    /** Stock hard stitched height cap (StitchLimitUtils.java:24). */
++    public static final int MAX_STITCHED_HEIGHT_PX = 65_000;
++
++    /** Stock default scrollRange [0.32f, 0.78f] of usable screen height. */
++    public static final float SCROLL_RANGE_TOP = 0.32f;
++    public static final float SCROLL_RANGE_BOTTOM = 0.78f;
++
++    /** Stock default scrollAtX = 0.60f of screen width. */
++    public static final float SCROLL_AT_X = 0.60f;
++
++    /** Stock scroll step sizes in dp (PageScroller.java / resources.arsc). */
++    public static final float FIRST_SCROLL_STEP_DP = 56.0f;
++    public static final float SCROLL_STEP_DP = 28.0f;
++
++    /** Stock minScrollStepCount = 5 (PageScroller.java:340). */
++    public static final int MIN_SCROLL_STEP_COUNT = 5;
++
++    /** Stock scrollKeepCount = 16 stationary anti-fling moves at endY (PageScroller.java:341). */
++    public static final int SCROLL_KEEP_COUNT = 16;
++
++    /** Stock MotionInjector event pacing interval in ms (MotionInjector.java:39-50). */
++    public static final long MOTION_INTERVAL_MS = 9L;
++
++    /** Stock scrollAgainOffset = 5 dp shifted per identical-frame retry. */
++    public static final float SCROLL_AGAIN_OFFSET_DP = 5.0f;
++
++    /** Stock max consecutive identical-frame scroll retries (PixelStitchExecutor.java:145,256). */
++    public static final int MAX_SCROLL_RETRIES = 3;
++
++    /** Stock scrollInsetTop = 105 dp, scrollInsetBottom = 60 dp. */
++    public static final float SCROLL_INSET_TOP_DP = 105.0f;
++    public static final float SCROLL_INSET_BOTTOM_DP = 60.0f;
++
++    /** Stock stitchMinDup = 20 dp minimum vertical overlap required to accept a stitch. */
++    public static final float STITCH_MIN_DUP_DP = 20.0f;
++
++    /** Stock stitchOutset = 90 px. */
++    public static final int STITCH_OUTSET_PX = 90;
++
++    /** Stock bottom net-advance threshold <= 10 px (PixelStitchHelper.java:194-198). */
++    public static final int BOTTOM_NET_ADVANCE_THRESHOLD_PX = 10;
++
++    /** Stock AOSP->OS fallback delay (DefaultSceneConfigsImpl.java:145). */
++    public static final long AOSP_FALLBACK_DELAY_MS = 200L;
++
++    /** Post-ACTION_UP frame commit settle wait in ms before capturing the next frame. */
++    public static final long POST_SCROLL_SETTLE_MS = 80L;
++
++    /**
++     * Stock MotionEvent source tag (SOURCE_TOUCHSCREEN 0x1002 | 0x10000000) so our InputMonitor
++     * can ignore our own injected scroll events while stopping immediately on real user touches.
++     */
++    public static final int INJECTED_TOUCH_SOURCE = 0x10001002;
++
++    /** Stock horizontal X-band search fractions (BitmapStitchHelper.java:1256-1396). */
++    public static final float[][] HORIZONTAL_MATCH_BANDS = {
++            {0.10f, 0.70f},
++            {0.20f, 0.60f},
++            {0.05f, 0.95f},
++    };
++
++    // Stock cubic-bezier control points: PathInterpolator(0.133f, 0.0f, 0.3f, 1.0f).
++    private static final float BEZIER_X1 = 0.133f;
++    private static final float BEZIER_Y1 = 0.0f;
++    private static final float BEZIER_X2 = 0.3f;
++    private static final float BEZIER_Y2 = 1.0f;
++
++    private OplusLongshotPolicy() {}
++
++    /** Simple immutable integer rectangle for host-testable geometry calculations. */
++    public static final class RectI {
++        public final int left;
++        public final int top;
++        public final int right;
++        public final int bottom;
++
++        public RectI(int left, int top, int right, int bottom) {
++            this.left = left;
++            this.top = top;
++            this.right = right;
++            this.bottom = bottom;
++        }
++
++        public int width() {
++            return Math.max(0, right - left);
++        }
++
++        public int height() {
++            return Math.max(0, bottom - top);
++        }
++    }
++
++    /** Pre-capture rejection reasons matching stock Reject*.java. */
++    public enum RejectionReason {
++        NONE,
++        KEYGUARD,
++        MULTI_WINDOW,
++        ONE_HANDED,
++        SECURE,
++        UNSUPPORTED,
++    }
++
++    /** Capture loop termination reasons matching stock ScrollStateText. */
++    public enum StopReason {
++        NONE,
++        REACHED_BOTTOM,
++        REACHED_LIMIT,
++        STITCH_ERROR,
++        TOP_ACTIVITY_CHANGED,
++        USER_STOPPED,
++        USER_CANCELLED,
++        SYSTEM_INTERRUPTED,
++    }
++
++    /** Precomputed touch trajectory for one scroll step (move points + anti-fling hold points). */
++    public static final class SwipeTrajectory {
++        public final float x;
++        public final float startY;
++        public final float endY;
++        public final int moveSteps;
++        public final int holdSteps;
++        /** All Y coordinates for ACTION_MOVE events: moveSteps followed by holdSteps at endY. */
++        public final float[] moveYs;
++
++        SwipeTrajectory(float x, float startY, float endY, int moveSteps, int holdSteps,
++                float[] moveYs) {
++            this.x = x;
++            this.startY = startY;
++            this.endY = endY;
++            this.moveSteps = moveSteps;
++            this.holdSteps = holdSteps;
++            this.moveYs = moveYs;
++        }
++    }
++
++    /**
++     * Computes stock maximum stitched image height for a given display width:
++     * {@code min(MAX_CAPTURED_PIXELS / widthPx, MAX_STITCHED_HEIGHT_PX)}.
++     */
++    public static int computeMaxStitchedHeight(int widthPx) {
++        if (widthPx <= 0) {
++            return MAX_STITCHED_HEIGHT_PX;
++        }
++        long byPixels = MAX_CAPTURED_PIXELS / widthPx;
++        return (int) Math.min(byPixels, MAX_STITCHED_HEIGHT_PX);
++    }
++
++    /** Returns stock minimum overlap height in pixels (20 dp, minimum 16 px). */
++    public static int computeMinOverlapPx(float density) {
++        float d = Math.max(1.0f, density);
++        return Math.max(16, Math.round(STITCH_MIN_DUP_DP * d));
++    }
++
++    /** Returns stock horizontal sampling stride {@code max(1, round(density))}. */
++    public static int computeSampleStepX(float density) {
++        return Math.max(1, Math.round(Math.max(1.0f, density)));
++    }
++
++    /**
++     * Checks stock pre-capture rejections (keyguard, multi-window/split view, one-handed mode,
++     * secure/suppressed window, or non-fullscreen capture).
++     */
++    public static RejectionReason checkPreCaptureEligibility(
++            boolean isKeyguardLocked,
++            boolean isMultiWindow,
++            boolean isOneHandedMode,
++            boolean isSecureOrSuppressed,
++            boolean isFullscreenCapture) {
++        if (isKeyguardLocked) {
++            return RejectionReason.KEYGUARD;
++        }
++        if (isMultiWindow) {
++            return RejectionReason.MULTI_WINDOW;
++        }
++        if (isOneHandedMode) {
++            return RejectionReason.ONE_HANDED;
++        }
++        if (isSecureOrSuppressed) {
++            return RejectionReason.SECURE;
++        }
++        if (!isFullscreenCapture) {
++            return RejectionReason.UNSUPPORTED;
++        }
++        return RejectionReason.NONE;
++    }
++
++    /**
++     * Computes the usable vertical scroll area excluding status bar and navigation bar.
++     */
++    public static RectI computeUsableRect(
++            int screenW, int screenH, int statusBarH, int navBarH) {
++        int top = Math.max(0, Math.min(statusBarH, screenH / 3));
++        int bottom = Math.max(top + 1, screenH - Math.max(0, Math.min(navBarH, screenH / 3)));
++        return new RectI(0, top, Math.max(1, screenW), bottom);
++    }
++
++    /**
++     * Computes stock's default comparison/scroll rect inside the usable screen area, applying
++     * {@code scrollInsetTop} (105 dp) and {@code scrollInsetBottom} (60 dp), dividing both by 3
++     * if their sum exceeds half of the usable height (matching stock configs/a.java:15-22).
++     */
++    public static RectI computeScrollRect(
++            int screenW, int screenH, int statusBarH, int navBarH, float density) {
++        RectI usable = computeUsableRect(screenW, screenH, statusBarH, navBarH);
++        float d = Math.max(1.0f, density);
++        int insetTop = Math.round(SCROLL_INSET_TOP_DP * d);
++        int insetBottom = Math.round(SCROLL_INSET_BOTTOM_DP * d);
++        int usableH = usable.height();
++        if (insetTop + insetBottom > usableH / 2) {
++            insetTop /= 3;
++            insetBottom /= 3;
++        }
++        int top = Math.min(usable.bottom - 1, usable.top + insetTop);
++        int bottom = Math.max(top + 1, usable.bottom - insetBottom);
++        return new RectI(usable.left, top, usable.right, bottom);
++    }
++
++    /**
++     * Computes stock's upward touch swipe trajectory with PathInterpolator(0.133, 0, 0.3, 1)
++     * interpolation and 16 stationary anti-fling hold moves at endY.
++     */
++    public static SwipeTrajectory computeSwipeTrajectory(
++            int screenW,
++            int screenH,
++            int statusBarH,
++            int navBarH,
++            float density,
++            int retryIndex,
++            boolean isFirstScroll) {
++        RectI usable = computeUsableRect(screenW, screenH, statusBarH, navBarH);
++        float d = Math.max(1.0f, density);
++        float usableH = usable.height();
++
++        float x = screenW * SCROLL_AT_X;
++        float retryShift = Math.max(0, retryIndex) * (SCROLL_AGAIN_OFFSET_DP * d);
++        float startY = usable.top + usableH * SCROLL_RANGE_BOTTOM - retryShift;
++        float endY = usable.top + usableH * SCROLL_RANGE_TOP + retryShift;
++
++        // Clamp safely inside usable bounds while keeping startY > endY.
++        float minSpan = Math.max(40.0f * d, usableH * 0.20f);
++        if (startY - endY < minSpan) {
++            startY = usable.top + usableH * SCROLL_RANGE_BOTTOM;
++            endY = usable.top + usableH * SCROLL_RANGE_TOP;
++        }
++
++        float stepPx = Math.max(1.0f, (isFirstScroll ? FIRST_SCROLL_STEP_DP : SCROLL_STEP_DP) * d);
++        int moveSteps = Math.max(
++                MIN_SCROLL_STEP_COUNT,
++                (int) Math.ceil(Math.abs(startY - endY) / stepPx));
++        int holdSteps = SCROLL_KEEP_COUNT;
++
++        float[] moveYs = new float[moveSteps + holdSteps];
++        for (int i = 0; i < moveSteps; i++) {
++            float fraction = (float) (i + 1) / (float) moveSteps;
++            float eased = evaluateCubicBezierY(fraction);
++            moveYs[i] = startY + (endY - startY) * eased;
++        }
++        for (int i = 0; i < holdSteps; i++) {
++            moveYs[moveSteps + i] = endY;
++        }
++        return new SwipeTrajectory(x, startY, endY, moveSteps, holdSteps, moveYs);
++    }
++
++    /**
++     * Evaluates stock's PathInterpolator(0.133f, 0.0f, 0.3f, 1.0f) at input fraction {@code x}
++     * using Newton/bisection inversion of the cubic Bezier X curve.
++     */
++    public static float evaluateCubicBezierY(float x) {
++        if (x <= 0.0f) {
++            return 0.0f;
++        }
++        if (x >= 1.0f) {
++            return 1.0f;
++        }
++        // Binary search parameter t in [0, 1] such that bezierX(t) == x.
++        float lo = 0.0f;
++        float hi = 1.0f;
++        float t = x;
++        for (int i = 0; i < 16; i++) {
++            t = 0.5f * (lo + hi);
++            float bx = cubicBezier(t, BEZIER_X1, BEZIER_X2);
++            if (bx < x) {
++                lo = t;
++            } else {
++                hi = t;
++            }
++        }
++        return cubicBezier(t, BEZIER_Y1, BEZIER_Y2);
++    }
++
++    private static float cubicBezier(float t, float p1, float p2) {
++        float u = 1.0f - t;
++        return 3.0f * u * u * t * p1 + 3.0f * u * t * t * p2 + t * t * t;
++    }
++}
+diff --git a/packages/SystemUI/src/com/android/systemui/screenshot/scroll/OplusLongshotStitcher.java b/packages/SystemUI/src/com/android/systemui/screenshot/scroll/OplusLongshotStitcher.java
+new file mode 100644
+index 000000000000..0207f35c37bc
+--- /dev/null
++++ b/packages/SystemUI/src/com/android/systemui/screenshot/scroll/OplusLongshotStitcher.java
+@@ -0,0 +1,679 @@
++/*
++ * Copyright (C) 2026 The VibeOS Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.systemui.screenshot.scroll;
++
++import com.android.systemui.screenshot.scroll.OplusLongshotPolicy.RectI;
++
++import java.util.ArrayList;
++import java.util.Collections;
++import java.util.List;
++
++/**
++ * Plain-Java two-stage pixel overlap matcher and slice stitcher reproducing stock OnePlus 15R
++ * (CPH2771) OplusLongshot fallback (PixelStitchExecutor, PixelStitchHelper, BitmapStitchHelper,
++ * StitchLimitUtils, ScrollSaveMerger).
++ *
++ * Algorithm:
++ * 1. Detects invariant sticky headers (top) and sticky footers (bottom) inside the usable display
++ *    area between consecutive frames so fixed bars never pollute matching or duplicate in output.
++ * 2. Stage 1 (Fast RGB Identity Check): checks if the scrollable region is >= 98% identical
++ *    between prev and curr frames -> returns IDENTICAL_NO_SCROLL (caller retries up to 3x).
++ * 3. Stage 2 (Multi-Band Luma Overlap Search): searches overlap height dup >= 20 dp across stock's
++ *    horizontal bands [0.10..0.70], [0.20..0.60], [0.05..0.95] at stride stepX = round(density),
++ *    preferring high-texture low-error overlaps.
++ * 4. Bottom & limit checks: net advance <= 10 px -> REACHED_BOTTOM; pages >= 36 or totalHeight >=
++ *    min(78,643,200 / width, 65,000) -> trim overflow and return REACHED_LIMIT.
++ * 5. Tracks non-overlapping slice intervals lazily so Android runtime can crop Bitmap slices on
++ *    the fly without holding 36 full-screen int[] buffers in RAM.
++ *
++ * Kept free of Android framework imports so host JUnit tests compile and run it directly.
++ */
++public final class OplusLongshotStitcher {
++
++    /** Row-major ARGB_8888 frame pixels. */
++    public static final class FramePixels {
++        public final int width;
++        public final int height;
++        public final int[] pixels;
++
++        public FramePixels(int width, int height, int[] pixels) {
++            if (width <= 0 || height <= 0 || pixels == null || pixels.length < width * height) {
++                throw new IllegalArgumentException("Invalid frame dimensions or pixel buffer");
++            }
++            this.width = width;
++            this.height = height;
++            this.pixels = pixels;
++        }
++    }
++
++    /** Status returned after evaluating a newly captured frame. */
++    public enum StepStatus {
++        /** First frame recorded cleanly. */
++        FIRST_FRAME,
++        /** Frame matched and appended; capture may continue. */
++        STITCHED,
++        /** Scroll region unchanged; caller may retry with scrollAgainOffset up to 3 times. */
++        IDENTICAL_NO_SCROLL,
++        /** Reached bottom (net advance <= 10 px or inverted overlap). */
++        REACHED_BOTTOM,
++        /** Reached stock page limit (36) or pixel/height limit (78.64 MP / 65,000 px). */
++        REACHED_LIMIT,
++        /** Unable to find a reliable overlap across all horizontal bands. */
++        STITCH_ERROR,
++    }
++
++    /** Metadata for one vertical slice [srcTop, srcBottom) taken from frameIndex. */
++    public static final class SliceSpec {
++        public final int frameIndex;
++        public final int srcTop;
++        public int srcBottom;
++
++        SliceSpec(int frameIndex, int srcTop, int srcBottom) {
++            this.frameIndex = frameIndex;
++            this.srcTop = srcTop;
++            this.srcBottom = srcBottom;
++        }
++
++        public int height() {
++            return Math.max(0, srcBottom - srcTop);
++        }
++    }
++
++    /** Detailed result of {@link #addFrame(FramePixels)}. */
++    public static final class StepResult {
++        public final StepStatus status;
++        /** Vertical scroll advance in pixels (0 if not stitched). */
++        public final int scrollAdvancePx;
++        /** Matched overlap height in pixels (0 if not stitched). */
++        public final int overlapPx;
++        /** Current stitched height including footer. */
++        public final int totalHeightPx;
++        /** Number of accepted pages so far (1..MAX_CAPTURED_PAGES). */
++        public final int pageCount;
++        /** Updated endY for the previous body slice (caller trims pending previous frame). */
++        public final int prevSliceEndY;
++        /** New slice [currSliceStartY, currSliceEndY) contributed by the new frame. */
++        public final int currSliceStartY;
++        public final int currSliceEndY;
++        /** Footer [footerStartY, frameHeight) to keep from the latest accepted frame. */
++        public final int footerStartY;
++
++        StepResult(
++                StepStatus status,
++                int scrollAdvancePx,
++                int overlapPx,
++                int totalHeightPx,
++                int pageCount,
++                int prevSliceEndY,
++                int currSliceStartY,
++                int currSliceEndY,
++                int footerStartY) {
++            this.status = status;
++            this.scrollAdvancePx = scrollAdvancePx;
++            this.overlapPx = overlapPx;
++            this.totalHeightPx = totalHeightPx;
++            this.pageCount = pageCount;
++            this.prevSliceEndY = prevSliceEndY;
++            this.currSliceStartY = currSliceStartY;
++            this.currSliceEndY = currSliceEndY;
++            this.footerStartY = footerStartY;
++        }
++    }
++
++    // Matching tolerances tuned to stock RGB (60..80 total) and YUV (50..80) thresholds.
++    private static final int RGB_CHANNEL_TOL = 20;
++    private static final int RGB_SUM_TOL = 60;
++    private static final float IDENTITY_MATCH_RATIO = 0.98f;
++
++    private static final int LUMA_PIXEL_TOL = 18;
++    private static final float OVERLAP_MIN_PIXEL_RATIO = 0.92f;
++    private static final float OVERLAP_RELAXED_PIXEL_RATIO = 0.88f;
++    private static final float OVERLAP_MAX_MEAN_ERR = 12.0f;
++    private static final int ROW_TEXTURE_EDGE_TOL = 10;
++    private static final int STICKY_ROW_MEAN_TOL = 4;
++
++    private final int mWidth;
++    private final int mHeight;
++    private final RectI mUsableRect;
++    private final RectI mScrollRect;
++    private final int mStepX;
++    private final int mMinDupPx;
++    private final int mMaxHeightPx;
++    private final int mMaxPages;
++
++    private final List<SliceSpec> mBodySlices = new ArrayList<>();
++    private FramePixels mPrevFrame;
++    private int mPrevFrameIndex = -1;
++    private int mFooterFrameIndex = -1;
++    private int mFooterStartY;
++    private int mBodyHeight;
++    private int mNextFrameIndex;
++
++    public OplusLongshotStitcher(
++            int screenW, int screenH, int statusBarH, int navBarH, float density) {
++        this(
++                screenW,
++                screenH,
++                statusBarH,
++                navBarH,
++                density,
++                OplusLongshotPolicy.MAX_CAPTURED_PAGES,
++                OplusLongshotPolicy.computeMaxStitchedHeight(screenW));
++    }
++
++    /** Constructor allowing custom page/height limits (useful for fast host unit tests). */
++    public OplusLongshotStitcher(
++            int screenW,
++            int screenH,
++            int statusBarH,
++            int navBarH,
++            float density,
++            int maxPages,
++            int maxHeightPx) {
++        mWidth = screenW;
++        mHeight = screenH;
++        mUsableRect = OplusLongshotPolicy.computeUsableRect(screenW, screenH, statusBarH, navBarH);
++        mScrollRect = OplusLongshotPolicy.computeScrollRect(
++                screenW, screenH, statusBarH, navBarH, density);
++        mStepX = OplusLongshotPolicy.computeSampleStepX(density);
++        mMinDupPx = OplusLongshotPolicy.computeMinOverlapPx(density);
++        mMaxPages = Math.max(1, maxPages);
++        mMaxHeightPx = Math.max(screenH, maxHeightPx);
++        mFooterStartY = screenH;
++    }
++
++    public int getPageCount() {
++        return mBodySlices.size();
++    }
++
++    public int getTotalHeightPx() {
++        if (mBodySlices.isEmpty()) {
++            return 0;
++        }
++        int footerH = Math.max(0, mHeight - mFooterStartY);
++        return mBodyHeight + footerH;
++    }
++
++    public int getMaxHeightPx() {
++        return mMaxHeightPx;
++    }
++
++    public List<SliceSpec> getBodySlices() {
++        return Collections.unmodifiableList(mBodySlices);
++    }
++
++    public int getFooterFrameIndex() {
++        return mFooterFrameIndex;
++    }
++
++    public int getFooterStartY() {
++        return mFooterStartY;
++    }
++
++    /**
++     * Evaluates the next captured frame against the previous accepted frame.
++     */
++    public StepResult addFrame(FramePixels curr) {
++        if (curr == null || curr.width != mWidth || curr.height != mHeight) {
++            return new StepResult(
++                    StepStatus.STITCH_ERROR, 0, 0, getTotalHeightPx(), getPageCount(),
++                    0, 0, 0, mFooterStartY);
++        }
++
++        if (mPrevFrame == null) {
++            int frameIdx = mNextFrameIndex++;
++            SliceSpec first = new SliceSpec(frameIdx, 0, mHeight);
++            mBodySlices.add(first);
++            mBodyHeight = mHeight;
++            mPrevFrame = curr;
++            mPrevFrameIndex = frameIdx;
++            mFooterFrameIndex = frameIdx;
++            mFooterStartY = mHeight;
++            return new StepResult(
++                    StepStatus.FIRST_FRAME, 0, 0, mHeight, 1,
++                    mHeight, 0, mHeight, mHeight);
++        }
++
++        if (mBodySlices.size() >= mMaxPages || getTotalHeightPx() >= mMaxHeightPx) {
++            return new StepResult(
++                    StepStatus.REACHED_LIMIT, 0, 0, getTotalHeightPx(), getPageCount(),
++                    mBodySlices.get(mBodySlices.size() - 1).srcBottom, 0, 0, mFooterStartY);
++        }
++
++        // Stage 1: Fast RGB identity check on stock scrollRect.
++        if (isRegionIdenticalRgb(mPrevFrame, curr, mScrollRect.top, mScrollRect.bottom)) {
++            return new StepResult(
++                    StepStatus.IDENTICAL_NO_SCROLL, 0, 0, getTotalHeightPx(), getPageCount(),
++                    mBodySlices.get(mBodySlices.size() - 1).srcBottom, 0, 0, mFooterStartY);
++        }
++
++        // Detect invariant sticky header / footer inside usable display area.
++        int fixedTop = detectStickyHeaderBottom(mPrevFrame, curr, mUsableRect.top, mUsableRect.bottom);
++        int fixedBottom = detectStickyFooterTop(mPrevFrame, curr, mUsableRect.top, mUsableRect.bottom);
++
++        int contentTop = Math.max(mUsableRect.top, fixedTop);
++        int contentBottom = Math.min(mUsableRect.bottom, fixedBottom);
++        if (contentBottom - contentTop < mMinDupPx + OplusLongshotPolicy.BOTTOM_NET_ADVANCE_THRESHOLD_PX + 2) {
++            // Fall back to stock scrollRect if sticky detection shrank the window too far.
++            contentTop = mScrollRect.top;
++            contentBottom = mScrollRect.bottom;
++        }
++        int contentH = contentBottom - contentTop;
++        if (contentH <= mMinDupPx) {
++            return new StepResult(
++                    StepStatus.STITCH_ERROR, 0, 0, getTotalHeightPx(), getPageCount(),
++                    mBodySlices.get(mBodySlices.size() - 1).srcBottom, 0, 0, mFooterStartY);
++        }
++
++        // Also re-check identity on the trimmed active content window (catches pages with small
++        // animated elements in a sticky bar outside the real scroll area).
++        if (isRegionIdenticalRgb(mPrevFrame, curr, contentTop, contentBottom)) {
++            return new StepResult(
++                    StepStatus.IDENTICAL_NO_SCROLL, 0, 0, getTotalHeightPx(), getPageCount(),
++                    mBodySlices.get(mBodySlices.size() - 1).srcBottom, 0, 0, mFooterStartY);
++        }
++
++        // Stage 2: Multi-band luma overlap search across stock horizontal bands.
++        MatchCandidate best = findBestOverlap(mPrevFrame, curr, contentTop, contentBottom);
++        if (best == null) {
++            return new StepResult(
++                    StepStatus.STITCH_ERROR, 0, 0, getTotalHeightPx(), getPageCount(),
++                    mBodySlices.get(mBodySlices.size() - 1).srcBottom, 0, 0, mFooterStartY);
++        }
++
++        int dy = best.shiftY;
++        int dup = best.overlapPx;
++        if (dy <= OplusLongshotPolicy.BOTTOM_NET_ADVANCE_THRESHOLD_PX) {
++            return new StepResult(
++                    StepStatus.REACHED_BOTTOM, dy, dup, getTotalHeightPx(), getPageCount(),
++                    mBodySlices.get(mBodySlices.size() - 1).srcBottom, 0, 0, mFooterStartY);
++        }
++
++        // Compute slice boundaries seamlessly at seamPrevY.
++        SliceSpec prevSlice = mBodySlices.get(mBodySlices.size() - 1);
++        int seamPrevY = Math.min(prevSlice.srcBottom, contentBottom);
++        if (seamPrevY <= prevSlice.srcTop) {
++            return new StepResult(
++                    StepStatus.STITCH_ERROR, 0, 0, getTotalHeightPx(), getPageCount(),
++                    prevSlice.srcBottom, 0, 0, mFooterStartY);
++        }
++        int currStartY = seamPrevY - dy;
++        int currEndY = contentBottom;
++        if (currStartY < 0 || currEndY <= currStartY) {
++            return new StepResult(
++                    StepStatus.REACHED_BOTTOM, dy, dup, getTotalHeightPx(), getPageCount(),
++                    prevSlice.srcBottom, 0, 0, mFooterStartY);
++        }
++
++        int trimmedPrevDelta = prevSlice.srcBottom - seamPrevY;
++        int newFooterStartY = currEndY;
++        int newFooterH = Math.max(0, mHeight - newFooterStartY);
++        int projectedBodyH = (mBodyHeight - trimmedPrevDelta) + (currEndY - currStartY);
++        int projectedTotalH = projectedBodyH + newFooterH;
++
++        boolean hitLimit = false;
++        if (projectedTotalH > mMaxHeightPx) {
++            int overflow = projectedTotalH - mMaxHeightPx;
++            currEndY = Math.max(currStartY, currEndY - overflow);
++            projectedBodyH = (mBodyHeight - trimmedPrevDelta) + (currEndY - currStartY);
++            hitLimit = true;
++        }
++
++        // Guard against shrinking below single frame height (stock AbsLongshotStitchImpl).
++        if (projectedBodyH + newFooterH < mHeight) {
++            return new StepResult(
++                    StepStatus.REACHED_BOTTOM, dy, dup, getTotalHeightPx(), getPageCount(),
++                    prevSlice.srcBottom, 0, 0, mFooterStartY);
++        }
++
++        // Commit slice updates.
++        prevSlice.srcBottom = seamPrevY;
++        int frameIdx = mNextFrameIndex++;
++        SliceSpec currSlice = new SliceSpec(frameIdx, currStartY, currEndY);
++        mBodySlices.add(currSlice);
++        mBodyHeight = projectedBodyH;
++        mPrevFrame = curr;
++        mPrevFrameIndex = frameIdx;
++        mFooterFrameIndex = frameIdx;
++        mFooterStartY = newFooterStartY;
++
++        if (mBodySlices.size() >= mMaxPages || getTotalHeightPx() >= mMaxHeightPx) {
++            hitLimit = true;
++        }
++
++        return new StepResult(
++                hitLimit ? StepStatus.REACHED_LIMIT : StepStatus.STITCHED,
++                dy,
++                dup,
++                getTotalHeightPx(),
++                getPageCount(),
++                seamPrevY,
++                currStartY,
++                currEndY,
++                newFooterStartY);
++    }
++
++    /**
++     * Assembles all accepted body slices plus the trailing footer from the provided list of all
++     * accepted frames (index matches {@link SliceSpec#frameIndex}). Used by host unit tests.
++     */
++    public FramePixels assembleFromFrames(List<FramePixels> acceptedFrames) {
++        int totalH = getTotalHeightPx();
++        if (totalH <= 0 || mBodySlices.isEmpty()) {
++            throw new IllegalStateException("No frames stitched");
++        }
++        int[] out = new int[mWidth * totalH];
++        int dstY = 0;
++        for (int i = 0; i < mBodySlices.size(); i++) {
++            SliceSpec s = mBodySlices.get(i);
++            FramePixels f = acceptedFrames.get(s.frameIndex);
++            int h = s.height();
++            if (h > 0) {
++                System.arraycopy(f.pixels, s.srcTop * mWidth, out, dstY * mWidth, h * mWidth);
++                dstY += h;
++            }
++        }
++        int footerH = Math.max(0, mHeight - mFooterStartY);
++        if (footerH > 0 && mFooterFrameIndex >= 0 && mFooterFrameIndex < acceptedFrames.size()) {
++            FramePixels f = acceptedFrames.get(mFooterFrameIndex);
++            System.arraycopy(f.pixels, mFooterStartY * mWidth, out, dstY * mWidth, footerH * mWidth);
++        }
++        return new FramePixels(mWidth, totalH, out);
++    }
++
++    private boolean isRegionIdenticalRgb(FramePixels a, FramePixels b, int top, int bottom) {
++        int left = Math.max(0, Math.round(mWidth * 0.05f));
++        int right = Math.min(mWidth, Math.round(mWidth * 0.95f));
++        int stepY = Math.max(1, (bottom - top) / 120);
++        int total = 0;
++        int matched = 0;
++        for (int y = top; y < bottom; y += stepY) {
++            int rowOff = y * mWidth;
++            for (int x = left; x < right; x += mStepX) {
++                int p1 = a.pixels[rowOff + x];
++                int p2 = b.pixels[rowOff + x];
++                int dr = Math.abs(((p1 >> 16) & 0xff) - ((p2 >> 16) & 0xff));
++                int dg = Math.abs(((p1 >> 8) & 0xff) - ((p2 >> 8) & 0xff));
++                int db = Math.abs((p1 & 0xff) - (p2 & 0xff));
++                if (dr <= RGB_CHANNEL_TOL && dg <= RGB_CHANNEL_TOL && db <= RGB_CHANNEL_TOL
++                        && (dr + dg + db) <= RGB_SUM_TOL) {
++                    matched++;
++                }
++                total++;
++            }
++        }
++        return total > 0 && ((float) matched / (float) total) >= IDENTITY_MATCH_RATIO;
++    }
++
++    private int detectStickyHeaderBottom(FramePixels a, FramePixels b, int usableTop, int usableBottom) {
++        int maxTop = usableTop + (usableBottom - usableTop) / 2;
++        int left = Math.max(0, Math.round(mWidth * 0.10f));
++        int right = Math.min(mWidth, Math.round(mWidth * 0.85f));
++        int y = usableTop;
++        while (y < maxTop) {
++            if (!isRowIdentical(a, b, y, left, right)) {
++                break;
++            }
++            y++;
++        }
++        // Only treat as a real sticky header if at least 4 rows are invariant, and leave 2px guard
++        // if header ends right on a solid background transition.
++        return (y - usableTop >= 4) ? y : usableTop;
++    }
++
++    private int detectStickyFooterTop(FramePixels a, FramePixels b, int usableTop, int usableBottom) {
++        int minBottom = usableBottom - (usableBottom - usableTop) / 2;
++        int left = Math.max(0, Math.round(mWidth * 0.10f));
++        int right = Math.min(mWidth, Math.round(mWidth * 0.85f));
++        int y = usableBottom - 1;
++        while (y >= minBottom) {
++            if (!isRowIdentical(a, b, y, left, right)) {
++                break;
++            }
++            y--;
++        }
++        int footerTop = y + 1;
++        return (usableBottom - footerTop >= 4) ? footerTop : usableBottom;
++    }
++
++    private boolean isRowIdentical(FramePixels a, FramePixels b, int y, int left, int right) {
++        int rowOff = y * mWidth;
++        int sumErr = 0;
++        int count = 0;
++        for (int x = left; x < right; x += mStepX) {
++            int l1 = luma(a.pixels[rowOff + x]);
++            int l2 = luma(b.pixels[rowOff + x]);
++            sumErr += Math.abs(l1 - l2);
++            count++;
++        }
++        return count > 0 && (sumErr / count) <= STICKY_ROW_MEAN_TOL;
++    }
++
++    private static final class MatchCandidate {
++        final int shiftY;
++        final int overlapPx;
++        final float meanError;
++        final float score;
++
++        MatchCandidate(int shiftY, int overlapPx, float meanError, float score) {
++            this.shiftY = shiftY;
++            this.overlapPx = overlapPx;
++            this.meanError = meanError;
++            this.score = score;
++        }
++    }
++
++    private MatchCandidate findBestOverlap(
++            FramePixels prev, FramePixels curr, int contentTop, int contentBottom) {
++        int contentH = contentBottom - contentTop;
++        int maxShift = contentH - mMinDupPx;
++        if (maxShift < 1) {
++            return null;
++        }
++        int expectedShift = Math.round(
++                mUsableRect.height() * (OplusLongshotPolicy.SCROLL_RANGE_BOTTOM
++                        - OplusLongshotPolicy.SCROLL_RANGE_TOP));
++
++        for (float[] band : OplusLongshotPolicy.HORIZONTAL_MATCH_BANDS) {
++            int left = Math.max(0, Math.round(mWidth * band[0]));
++            int right = Math.min(mWidth, Math.round(mWidth * band[1]));
++            if (right - left < mStepX * 4) {
++                continue;
++            }
++            MatchCandidate cand = searchBand(
++                    prev, curr, contentTop, contentH, left, right, maxShift, expectedShift);
++            if (cand != null) {
++                return cand;
++            }
++        }
++        return null;
++    }
++
++    private MatchCandidate searchBand(
++            FramePixels prev,
++            FramePixels curr,
++            int contentTop,
++            int contentH,
++            int left,
++            int right,
++            int maxShift,
++            int expectedShift) {
++        int cols = ((right - left - 1) / mStepX) + 1;
++        byte[] prevLuma = new byte[contentH * cols];
++        byte[] currLuma = new byte[contentH * cols];
++        int[] prevRowSum = new int[contentH];
++        int[] currRowSum = new int[contentH];
++        boolean[] currTextured = new boolean[contentH];
++
++        for (int r = 0; r < contentH; r++) {
++            int py = (contentTop + r) * mWidth;
++            int outOff = r * cols;
++            int sumP = 0;
++            int sumC = 0;
++            int edgeCount = 0;
++            int prevSampleC = -1;
++            int x = left;
++            for (int c = 0; c < cols; c++, x += mStepX) {
++                int lp = luma(prev.pixels[py + x]);
++                int lc = luma(curr.pixels[py + x]);
++                prevLuma[outOff + c] = (byte) lp;
++                currLuma[outOff + c] = (byte) lc;
++                sumP += lp;
++                sumC += lc;
++                if (prevSampleC >= 0 && Math.abs(lc - prevSampleC) >= ROW_TEXTURE_EDGE_TOL) {
++                    edgeCount++;
++                }
++                prevSampleC = lc;
++            }
++            prevRowSum[r] = sumP;
++            currRowSum[r] = sumC;
++            currTextured[r] = edgeCount >= 2;
++        }
++
++        // Coarse pass: evaluate every shiftY using fast row-sum prefilter, then full pixel check
++        // on candidates that pass the row-sum bound.
++        int maxRowSumDiff = cols * (LUMA_PIXEL_TOL + 4);
++        MatchCandidate best = null;
++
++        for (int dy = 1; dy <= maxShift; dy++) {
++            int dup = contentH - dy;
++            // Fast 1D row-sum prefilter over sampled rows of the overlap.
++            int rowStride = Math.max(1, dup / 40);
++            int badRows = 0;
++            int checkedRows = 0;
++            for (int r = 0; r < dup; r += rowStride) {
++                checkedRows++;
++                if (Math.abs(prevRowSum[dy + r] - currRowSum[r]) > maxRowSumDiff) {
++                    badRows++;
++                    if (badRows * 8 > checkedRows + 2) {
++                        break;
++                    }
++                }
++            }
++            if (checkedRows == 0 || badRows * 8 > checkedRows + 2) {
++                continue;
++            }
++
++            // Full overlap verification (stepY = 1 when dup <= 240, else stride 2 then refine).
++            int verifyStride = (dup > 240) ? 2 : 1;
++            MatchCandidate cand = evaluateShift(
++                    prevLuma, currLuma, currTextured, cols, dy, dup, verifyStride, expectedShift);
++            if (cand != null && (best == null || cand.score > best.score)) {
++                best = cand;
++            }
++        }
++
++        if (best == null) {
++            return null;
++        }
++
++        // Exact stepY=1 refinement around the winning shift.
++        int lo = Math.max(1, best.shiftY - 3);
++        int hi = Math.min(maxShift, best.shiftY + 3);
++        MatchCandidate refined = null;
++        for (int dy = lo; dy <= hi; dy++) {
++            int dup = contentH - dy;
++            MatchCandidate cand = evaluateShift(
++                    prevLuma, currLuma, currTextured, cols, dy, dup, 1, expectedShift);
++            if (cand != null && (refined == null || cand.score > refined.score)) {
++                refined = cand;
++            }
++        }
++        return (refined != null) ? refined : best;
++    }
++
++    private MatchCandidate evaluateShift(
++            byte[] prevLuma,
++            byte[] currLuma,
++            boolean[] currTextured,
++            int cols,
++            int dy,
++            int dup,
++            int rowStride,
++            int expectedShift) {
++        long totalErr = 0;
++        long totalSamples = 0;
++        long matchedSamples = 0;
++        int texturedRows = 0;
++        long texturedMatched = 0;
++        long texturedSamples = 0;
++
++        for (int r = 0; r < dup; r += rowStride) {
++            int pOff = (dy + r) * cols;
++            int cOff = r * cols;
++            boolean textured = currTextured[r];
++            if (textured) {
++                texturedRows++;
++            }
++            for (int c = 0; c < cols; c++) {
++                int diff = Math.abs((prevLuma[pOff + c] & 0xff) - (currLuma[cOff + c] & 0xff));
++                totalErr += diff;
++                totalSamples++;
++                boolean ok = diff <= LUMA_PIXEL_TOL;
++                if (ok) {
++                    matchedSamples++;
++                }
++                if (textured) {
++                    texturedSamples++;
++                    if (ok) {
++                        texturedMatched++;
++                    }
++                }
++            }
++        }
++        if (totalSamples == 0) {
++            return null;
++        }
++
++        float meanErr = (float) totalErr / (float) totalSamples;
++        float matchRatio = (float) matchedSamples / (float) totalSamples;
++        boolean passesRatio = (matchRatio >= OVERLAP_MIN_PIXEL_RATIO)
++                || (matchRatio >= OVERLAP_RELAXED_PIXEL_RATIO && meanErr <= OVERLAP_MAX_MEAN_ERR);
++        if (!passesRatio || meanErr > OVERLAP_MAX_MEAN_ERR * 1.5f) {
++            return null;
++        }
++
++        // If textured rows exist in the overlap, require textured rows themselves to match well
++        // so uniform background margins cannot mask mismatched text lines.
++        if (texturedSamples > 0) {
++            float texRatio = (float) texturedMatched / (float) texturedSamples;
++            if (texRatio < 0.85f) {
++                return null;
++            }
++        }
++
++        // Rank candidates: prioritize low pixel error + strong textured-row support + larger
++        // overlap, with a gentle prior toward expected scroll step to break ties on blank pages.
++        float texWeight = Math.min(1.0f, (texturedRows * rowStride) / 40.0f);
++        float overlapBonus = Math.min(1.0f, (float) dup / (float) Math.max(1, mMinDupPx * 4));
++        float distPenalty = Math.abs(dy - expectedShift) / (float) Math.max(1, mHeight) * 0.08f;
++        float score = (matchRatio * 2.0f)
++                - (meanErr / 25.0f)
++                + (texWeight * 0.6f)
++                + (overlapBonus * 0.25f)
++                - distPenalty;
++        return new MatchCandidate(dy, dup, meanErr, score);
++    }
++
++    private static int luma(int argb) {
++        int r = (argb >> 16) & 0xff;
++        int g = (argb >> 8) & 0xff;
++        int b = argb & 0xff;
++        // BT.601 integer luma approximation.
++        return (77 * r + 150 * g + 29 * b) >> 8;
++    }
++}
+diff --git a/packages/SystemUI/src/com/android/systemui/screenshot/scroll/OplusTiledSlicesDrawable.java b/packages/SystemUI/src/com/android/systemui/screenshot/scroll/OplusTiledSlicesDrawable.java
+new file mode 100644
+index 000000000000..9759093480f0
+--- /dev/null
++++ b/packages/SystemUI/src/com/android/systemui/screenshot/scroll/OplusTiledSlicesDrawable.java
+@@ -0,0 +1,141 @@
++/*
++ * Copyright (C) 2026 The VibeOS Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.systemui.screenshot.scroll;
++
++import android.graphics.Bitmap;
++import android.graphics.Canvas;
++import android.graphics.ColorFilter;
++import android.graphics.PixelFormat;
++import android.graphics.Rect;
++import android.graphics.drawable.Drawable;
++
++import androidx.annotation.NonNull;
++import androidx.annotation.Nullable;
++
++import java.util.ArrayList;
++import java.util.List;
++
++/**
++ * Drawable backed by a vertical stack of cropped software {@link Bitmap} slices produced by the
++ * OplusLongshot touch-scroll fallback.
++ *
++ * Drawing slice-by-slice avoids GPU {@code GL_MAX_TEXTURE_SIZE} failures on tall (up to 36-page /
++ * 65,000 px) scrolling screenshots inside {@link LongScreenshotActivity}'s preview and magnifier.
++ */
++public final class OplusTiledSlicesDrawable extends Drawable {
++
++    public static final class BitmapSlice {
++        public final Bitmap bitmap;
++        public final int dstTop;
++
++        public BitmapSlice(@NonNull Bitmap bitmap, int dstTop) {
++            this.bitmap = bitmap;
++            this.dstTop = dstTop;
++        }
++
++        public int dstBottom() {
++            return dstTop + bitmap.getHeight();
++        }
++    }
++
++    private final List<BitmapSlice> mSlices;
++    private final int mWidth;
++    private final int mHeight;
++    private final Rect mClipRect = new Rect();
++    private boolean mReleased;
++
++    public OplusTiledSlicesDrawable(@NonNull List<BitmapSlice> slices, int width, int height) {
++        mSlices = new ArrayList<>(slices);
++        mWidth = width;
++        mHeight = height;
++        setBounds(0, 0, width, height);
++    }
++
++    @Override
++    public void draw(@NonNull Canvas canvas) {
++        if (mReleased) {
++            return;
++        }
++        boolean hasClip = canvas.getClipBounds(mClipRect);
++        for (int i = 0; i < mSlices.size(); i++) {
++            BitmapSlice slice = mSlices.get(i);
++            if (slice.bitmap.isRecycled()) {
++                continue;
++            }
++            if (hasClip && (slice.dstBottom() <= mClipRect.top || slice.dstTop >= mClipRect.bottom)) {
++                continue;
++            }
++            canvas.drawBitmap(slice.bitmap, 0f, slice.dstTop, null);
++        }
++    }
++
++    @NonNull
++    public Bitmap toBitmap() {
++        return toBitmap(new Rect(0, 0, mWidth, mHeight));
++    }
++
++    @NonNull
++    public Bitmap toBitmap(@NonNull Rect bounds) {
++        int left = Math.max(0, Math.min(bounds.left, mWidth));
++        int top = Math.max(0, Math.min(bounds.top, mHeight));
++        int right = Math.max(left + 1, Math.min(bounds.right, mWidth));
++        int bottom = Math.max(top + 1, Math.min(bounds.bottom, mHeight));
++        int outW = right - left;
++        int outH = bottom - top;
++
++        Bitmap out = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888);
++        Canvas canvas = new Canvas(out);
++        canvas.translate(-left, -top);
++        draw(canvas);
++        return out;
++    }
++
++    public void release() {
++        if (mReleased) {
++            return;
++        }
++        mReleased = true;
++        for (int i = 0; i < mSlices.size(); i++) {
++            Bitmap b = mSlices.get(i).bitmap;
++            if (!b.isRecycled()) {
++                b.recycle();
++            }
++        }
++        mSlices.clear();
++    }
++
++    @Override
++    public int getIntrinsicWidth() {
++        return mWidth;
++    }
++
++    @Override
++    public int getIntrinsicHeight() {
++        return mHeight;
++    }
++
++    @Override
++    public void setAlpha(int alpha) {}
++
++    @Override
++    public void setColorFilter(@Nullable ColorFilter colorFilter) {}
++
++    @Override
++    public int getOpacity() {
++        return PixelFormat.OPAQUE;
++    }
++}
+diff --git a/packages/SystemUI/src/com/android/systemui/screenshot/scroll/ScrollCaptureController.java b/packages/SystemUI/src/com/android/systemui/screenshot/scroll/ScrollCaptureController.java
+index 19d7980d4676..2bde6ad60920 100644
+--- a/packages/SystemUI/src/com/android/systemui/screenshot/scroll/ScrollCaptureController.java
++++ b/packages/SystemUI/src/com/android/systemui/screenshot/scroll/ScrollCaptureController.java
+@@ -84,69 +84,122 @@ public class ScrollCaptureController {
+     private volatile boolean mCancelled;
+ 
+     public static class LongScreenshot {
++        @Nullable
+         private final ImageTileSet mImageTileSet;
++        @Nullable
+         private final Session mSession;
++        @Nullable
++        private final OplusTiledSlicesDrawable mSoftwareDrawable;
+         // TODO: Add UserHandle so LongScreenshots can adhere to work profile screenshot policy
+ 
+         LongScreenshot(Session session, ImageTileSet imageTileSet) {
+             mSession = session;
+             mImageTileSet = imageTileSet;
++            mSoftwareDrawable = null;
++        }
++
++        private LongScreenshot(@NonNull OplusTiledSlicesDrawable softwareDrawable) {
++            mSession = null;
++            mImageTileSet = null;
++            mSoftwareDrawable = softwareDrawable;
++        }
++
++        /** Creates a software-slice-backed LongScreenshot for the OplusLongshot fallback. */
++        public static LongScreenshot fromSoftwareDrawable(
++                @NonNull OplusTiledSlicesDrawable drawable) {
++            return new LongScreenshot(drawable);
++        }
++
++        /** Returns true if backed by tiled software slices instead of ImageTileSet. */
++        public boolean isSoftwareBacked() {
++            return mSoftwareDrawable != null;
+         }
+ 
+         /** Returns a bitmap containing the combined result. */
+         public Bitmap toBitmap() {
++            if (mSoftwareDrawable != null) {
++                return mSoftwareDrawable.toBitmap();
++            }
+             return mImageTileSet.toBitmap();
+         }
+ 
+         public Bitmap toBitmap(Rect bounds) {
++            if (mSoftwareDrawable != null) {
++                return mSoftwareDrawable.toBitmap(bounds);
++            }
+             return mImageTileSet.toBitmap(bounds);
+         }
+ 
+         /** Releases image resources from the screenshot. */
+         public void release() {
+             Log.d(TAG, "LongScreenshot :: release()");
++            if (mSoftwareDrawable != null) {
++                mSoftwareDrawable.release();
++                return;
++            }
+             mImageTileSet.clear();
+             mSession.release();
+         }
+ 
+         public int getLeft() {
++            if (mSoftwareDrawable != null) {
++                return 0;
++            }
+             return mImageTileSet.getLeft();
+         }
+ 
+         public int getTop() {
++            if (mSoftwareDrawable != null) {
++                return 0;
++            }
+             return mImageTileSet.getTop();
+         }
+ 
+         public int getBottom() {
++            if (mSoftwareDrawable != null) {
++                return mSoftwareDrawable.getIntrinsicHeight();
++            }
+             return mImageTileSet.getBottom();
+         }
+ 
+         public int getWidth() {
++            if (mSoftwareDrawable != null) {
++                return mSoftwareDrawable.getIntrinsicWidth();
++            }
+             return mImageTileSet.getWidth();
+         }
+ 
+         public int getHeight() {
++            if (mSoftwareDrawable != null) {
++                return mSoftwareDrawable.getIntrinsicHeight();
++            }
+             return mImageTileSet.getHeight();
+         }
+ 
+         /** @return the height of the visible area of the scrolling page, in pixels */
+         public int getPageHeight() {
++            if (mSoftwareDrawable != null) {
++                return mSoftwareDrawable.getIntrinsicHeight();
++            }
+             return mSession.getPageHeight();
+         }
+ 
+         @Override
+         public String toString() {
+             return "LongScreenshot{"
+-                    + "l=" + mImageTileSet.getLeft() + ", "
+-                    + "t=" + mImageTileSet.getTop() + ", "
+-                    + "r=" + mImageTileSet.getRight() + ", "
+-                    + "b=" + mImageTileSet.getBottom() + ", "
+-                    + "w=" + mImageTileSet.getWidth() + ", "
+-                    + "h=" + mImageTileSet.getHeight()
++                    + "l=" + getLeft() + ", "
++                    + "t=" + getTop() + ", "
++                    + "r=" + (getLeft() + getWidth()) + ", "
++                    + "b=" + getBottom() + ", "
++                    + "w=" + getWidth() + ", "
++                    + "h=" + getHeight()
+                     + "}";
+         }
+ 
+         public Drawable getDrawable() {
++            if (mSoftwareDrawable != null) {
++                return mSoftwareDrawable;
++            }
+             return mImageTileSet.getDrawable();
+         }
+     }
+diff --git a/packages/SystemUI/src/com/android/systemui/screenshot/scroll/ScrollCaptureExecutor.kt b/packages/SystemUI/src/com/android/systemui/screenshot/scroll/ScrollCaptureExecutor.kt
+index dc2e35578d01..6eafff40d262 100644
+--- a/packages/SystemUI/src/com/android/systemui/screenshot/scroll/ScrollCaptureExecutor.kt
++++ b/packages/SystemUI/src/com/android/systemui/screenshot/scroll/ScrollCaptureExecutor.kt
+@@ -49,6 +49,7 @@ constructor(
+     fun requestScrollCapture(
+         displayId: Int,
+         token: IBinder,
++        onUnavailable: (() -> Unit)? = null,
+         callback: (ScrollCaptureResponse) -> Unit,
+     ) {
+         if (!allowLongScreenshots()) {
+@@ -60,13 +61,31 @@ constructor(
+         val scrollRequest =
+             scrollCaptureClient.request(displayId).apply {
+                 addListener(
+-                    { onScrollCaptureResponseReady(this)?.let { callback.invoke(it) } },
++                    {
++                        val ready = onScrollCaptureResponseReady(this)
++                        if (ready != null) {
++                            callback.invoke(ready)
++                        } else if (!this.isCancelled) {
++                            onUnavailable?.invoke()
++                        }
++                    },
+                     mainExecutor,
+                 )
+             }
+         lastScrollCaptureRequest = scrollRequest
+     }
+ 
++    /**
++     * Publishes a software-stitched LongScreenshot from the OplusLongshot fallback so
++     * LongScreenshotActivity can display, crop, edit, share, and save it directly.
++     */
++    fun publishFallbackLongScreenshot(longScreenshot: LongScreenshot) {
++        longScreenshotHolder.setLongScreenshot(longScreenshot)
++        longScreenshotHolder.setTransitionDestinationCallback { _, onTransitionEnd ->
++            onTransitionEnd.run()
++        }
++    }
++
+     fun interface ScrollTransitionReady {
+         fun onTransitionReady(
+             destRect: Rect,
+-- 
+2.47.3
+

@@ -6,7 +6,8 @@ Ports stock OxygenOS 17.0.1 (`CPH2771_17.0.1.200EX01`) features for backlog item
 swipe-down screenshot gesture), **W7.30** (screen recorder privacy protection switch),
 and **W7.13** (power-off alarm) onto AOSP 17 without modifying vendor, odm, or
 firmware images. Full reverse-engineering evidence is in
-`~/.cache/vibeos/home/review/screenshot-alarm-spec-2026-12-14.md`.
+`~/.cache/vibeos/home/review/screenshot-alarm-spec-2026-12-14.md` and
+`~/.cache/vibeos/home/review/screenshot-stock-spec-2026-12-14.md`.
 
 All framework and SystemUI behavior changes are gated behind
 `ro.vibeos.screenshot_alarm.enabled=true` (set in `screenshot-alarm.mk`; false
@@ -52,13 +53,10 @@ What was ported
    - **Settings → System → Power-off alarm** (`PowerOffAlarmSettingsActivity`):
      - Toggle `Settings.System.vibeos_power_off_alarm_enabled` (default `1` = ON)
        and live next scheduled hardware wake time display.
-   - **Alarm boot UX:** Matches stock CPH2771 by booting directly into Android
-     Direct Boot lockscreen 2 minutes early so `DeskClock` (`directBootAware="true"`)
-     receives `LOCKED_BOOT_COMPLETED` and rings full-screen over the lockscreen.
-     When an RTC alarm boot is detected (`sys.vibeos.alarm_boot=1` or `rtc` boot
-     reason), posts a public lockscreen notification ("Powered on for alarm") with
-     a **"Power off"** action opening a confirmation dialog (`AlarmBootConfirmActivity`)
-     so the user can either power back off or unlock for full use.
+   - **Alarm boot UX:** Matches stock CPH2771 exactly by booting directly into
+     Android Direct Boot lockscreen 2 minutes early so `DeskClock`
+     (`directBootAware="true"`) receives `LOCKED_BOOT_COMPLETED` and rings
+     full-screen over the lockscreen, with no extra notification or power-off prompt.
 
 2. **Screenshot, Long Screenshot / Scroll Capture (W7.29) & Three-Finger Swipe-Down Gesture (W4.18)**
    - **Three-finger swipe-down screenshot gesture (`OplusThreeFingerGestureDetector` +
@@ -101,8 +99,29 @@ What was ported
        (default `0` = OFF; `1` excludes `TYPE_STATUS_BAR`, `TYPE_NAVIGATION_BAR`,
        `TYPE_NAVIGATION_BAR_PANEL`, and `OplusPrivacyIconTopRight` layers via copied
        `SurfaceControl` handles in `WindowManagerService.getCaptureArgs()`).
-     - Scroll capture / long screenshot: uses AOSP 17's built-in `ScrollCaptureExecutor`
-       and `LongScreenshotActivity` ("Capture more" action on the preview floating window).
+     - Scroll capture / long screenshot (`ScrollCaptureExecutor.kt`,
+       `OplusLongshotController.kt`, `OplusLongshotPolicy.java`,
+       `OplusLongshotStitcher.java`, `OplusTiledSlicesDrawable.java`,
+       `ScrollCaptureController.java`, `LongScreenshotActivity.java`):
+       - Hybrid dispatch matching stock `Screenshot.apk`: prefers AOSP 17's built-in
+         `ScrollCapture` API first; falls back to touch-injection + bitmap-stitching
+         (`OplusLongshotController`) **only** when `ScrollCapture` is unavailable or
+         fails on the target app (e.g. WebViews, custom scroll engines, legacy views).
+       - Exact stock limits and parameters: up to `36` pages (`MAX_CAPTURED_PAGES`)
+         or `78,643,200` pixels (capped at `65,000` px height), upward swipe across
+         `[0.78 -> 0.32]` usable height at `x = 0.60 * width` with cubic-bezier
+         `PathInterpolator(0.133, 0, 0.3, 1)`, `16` stationary anti-fling hold moves
+         at `9 ms` pacing, `3` identical-frame retries (`+5 dp` offset), sticky
+         header/footer detection, 3-band luma overlap search (`>= 20 dp` overlap),
+         and `<= 10 px` bottom detection.
+       - Stock stop conditions and UI: floating bottom overlay bar (excluded from
+         capture via `SKIP_SCREENSHOT` + `FLAG_SCREENSHOT_UI`) showing stock
+         `"Taking a scrolling screenshot…"` status, `"Tap screen to stop"` hint,
+         `Cancel` and `Done` buttons; stops on tap anywhere on screen, top-activity
+         change, screen off, orientation change, Home/Recents, bottom, or limit.
+       - Stitched slices are rendered tile-by-tile (`OplusTiledSlicesDrawable`) into
+         `LongScreenshotActivity` for cropping, magnifier, saving, editing, and
+         sharing without hitting GPU `GL_MAX_TEXTURE_SIZE` limits. No telemetry.
    - **Settings → System → Gestures → Screenshot & screen recording**
      (`ScreenshotSettingsActivity`, also handling stock `oplus.intent.action.SCREENSHOT_SETTINGS`):
      - Exposes all screenshot & screen recording privacy toggles with stock's exact
@@ -121,14 +140,16 @@ What was ported
         (`RecordDetailsSettings.kt`, visible for full-screen recording, synced live with
         `recording_settings_enable_block_notify` and supporting mid-recording toggling).
    - Wired into both Android 17 `ScreenRecordingService.kt` and legacy `RecordingService.java`.
-   - Enforced in `WindowManagerService` (`OplusScreenshotPrivacyController` +
-     `OplusScreenRecordPrivacyPolicy` + `WindowState.setInitialSurfaceControlProperties()`):
-     applies `SurfaceControl.Transaction.setSkipScreenshot(sc, true)` (`eLayerSkipScreenshot = 0x40`)
-     to `TYPE_STATUS_BAR`, `TYPE_NAVIGATION_BAR`, `TYPE_NAVIGATION_BAR_PANEL`,
-     `TYPE_NOTIFICATION_SHADE`, `TYPE_STATUS_BAR_ADDITIONAL`, `TYPE_STATUS_BAR_SUB_PANEL`,
-     and stock's notification/banner window tags (excluding `NavigationBarSettingsActivity`),
-     keeping notifications, status bar updates, and Quick Settings visible on the physical
-     screen while omitting them from the recorded video.
+   - Enforced in `WindowManagerService` + `SurfaceFlinger` (`OplusScreenshotPrivacyController` +
+     `OplusScreenRecordPrivacyPolicy` + `WindowState.setInitialSurfaceControlProperties()` +
+     `SurfaceControl.Transaction.setSkipVirtualDisplay()` + gated `frameworks/native`
+     `layer_state_t::eLayerSkipVirtualDisplay = 0x20`):
+     applies stock bit `0x20` to `TYPE_STATUS_BAR`, `TYPE_NAVIGATION_BAR`,
+     `TYPE_NAVIGATION_BAR_PANEL`, `TYPE_NOTIFICATION_SHADE`, `TYPE_STATUS_BAR_ADDITIONAL`,
+     `TYPE_STATUS_BAR_SUB_PANEL`, and stock's notification/banner window tags (excluding
+     `NavigationBarSettingsActivity`), omitting them **only** on virtual-display capture
+     (screen recording) while keeping them visible on the physical screen **and** in
+     screenshots taken during an active protected recording.
 
 Deviations from stock
 ---------------------
@@ -146,24 +167,13 @@ Deviations from stock
    `AlarmManager.setAlarmClock()`, not OnePlus's private `AlarmManager` type `7`. Observing
    `ACTION_NEXT_ALARM_CLOCK_CHANGED` automatically enables power-off alarms for AOSP
    `DeskClock` and all standard alarm apps without patching `DeskClock` or `AlarmManager`.
-3. **Optional "Powered on for alarm" lockscreen notification with Power off action:**
-   Stock CPH2771 boots directly into normal Direct Boot lockscreen with no post-dismiss
-   power-off prompt (`AlarmAlert.java:848-852` disables MTK alarm-only mode). VibeOS
-   keeps stock's exact Direct Boot full-Android wake flow so `DeskClock` rings normally
-   on the lockscreen, and adds a non-intrusive lockscreen notification offering a
-   confirmed "Power off" action for users who want to shut back down after their alarm.
-4. **AOSP `SurfaceControl.SKIP_SCREENSHOT` (`0x40`) instead of OPLUS SurfaceFlinger cast flag (`0x20`):**
-   Stock uses a proprietary SurfaceFlinger bit (`0x20`) via `OplusMirageWindowManager` so
-   hidden overlays are skipped on virtual-display capture only. VibeOS uses AOSP's built-in
-   `SKIP_SCREENSHOT` (`0x40`) via `WindowManagerService` without patching SurfaceFlinger C++;
-   the sole behavioral difference is that taking a screenshot *while* actively screen
-   recording with Privacy Protection ON will also omit the status/nav/notification bars
-   until recording stops.
-5. **AOSP 17 `ScrollCapture` instead of `OplusLongshotService`:**
-   AOSP 17's built-in `ScrollCaptureExecutor` + `LongScreenshotActivity` ("Capture more")
-   provides scroll capture across scrollable views without porting OPLUS's proprietary
-   touch-injection stitching engine (`OplusLongshotService`).
-6. **`Settings.System` keys for two stock `SharedPreferences`-only toggles:**
+3. **AOSP `LongScreenshotActivity` crop/edit/save UI after fallback stitching:**
+   Stock `Screenshot.apk` includes its own live scrolling preview + manual drag-trim
+   UI and proprietary editor. VibeOS reproduces stock's floating scrolling progress bar
+   (`Cancel` / `Done` / tap-to-stop) and exact stock stitching/limits/strings, then hands
+   the stitched slices into AOSP 17's `LongScreenshotActivity` for cropping, magnifier,
+   saving, sharing, and editing.
+4. **`Settings.System` keys for two stock `SharedPreferences`-only toggles:**
    Stock stores `pref_key_screenshot_hide_system_bar` and
    `pref_key_screenshot_show_preview_window` in `Screenshot.apk`'s private
    `SharedPreferences`. Because VibeOS splits Settings UI (`VibeOSMacanScreenshotAlarm`)
@@ -219,9 +229,9 @@ On-phone verification checks
 
    # Power off the phone (unplugged, and separately test plugged in to enter charger mode).
    # Expected: Phone automatically powers on ~2 minutes before the alarm (and reboots
-   # out of charger mode via /vendor/bin/power_off_alarm), reaches the Direct Boot
-   # lockscreen, DeskClock rings at the scheduled time, and the "Powered on for alarm"
-   # notification offers a "Power off" button.
+   # out of charger mode via /vendor/bin/power_off_alarm), reaches the normal Direct Boot
+   # lockscreen with NO extra alarm-boot notification/prompt, and DeskClock rings at the
+   # scheduled time.
 
    # Cancel the alarm in Clock and verify RTC clears:
    adb shell getprop sys.power_off_alarm
@@ -275,4 +285,21 @@ On-phone verification checks
    # Play back the saved recording in Movies/:
    # Expected: Notifications, status bar, navigation bar, and Quick Settings were visible
    # on screen during recording, but do NOT appear in the recorded video file.
+   # Take a screenshot WHILE the privacy-protected screen recording is active:
+   # Expected: The saved screenshot STILL includes the status bar, navigation bar, and
+   # notifications (unless "Hide status bar & navigation bar" is separately enabled).
+   ```
+
+5. **Long screenshot fallback (W7.29 — non-ScrollCapture apps):**
+   ```sh
+   # Open an app that does NOT support AOSP ScrollCapture (e.g. a WebView or browser page),
+   # take a screenshot, and tap "Capture more":
+   adb logcat -d -s Screenshot OplusLongshot
+   # Expected: "ScrollCapture unavailable; enabling OplusLongshot fallback"
+   # Expected: Bottom floating bar shows "Taking a scrolling screenshot…" with Cancel / Done
+   # and "Tap screen to stop"; page scrolls smoothly upward without flinging past overlap.
+   # Tap screen or wait for bottom -> opens LongScreenshotActivity with full stitched image
+   # ready to crop, edit, share, or save (and deletes original single screenshot on save).
+   # Expected (on ScrollCapture-capable app like Settings): uses AOSP ScrollCapture directly,
+   # NOT the fallback.
    ```

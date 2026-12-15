@@ -39,12 +39,4 @@
     <string name="power_off_alarm_status_none">No upcoming alarm set</string>
     <string name="power_off_alarm_status_armed">Scheduled to power on at %1$s</string>
     <string name="power_off_alarm_footer">Uses the hardware RTC wake alarm. Works both when powered off and while off-mode charging. The phone boots to the lock screen so your Clock alarm rings on time.</string>
-
-    <!-- Alarm-boot notification & confirmation dialog -->
-    <string name="alarm_boot_notif_title">Powered on for alarm</string>
-    <string name="alarm_boot_notif_text">Tap to power off once your alarm is finished, or unlock to keep using your phone.</string>
-    <string name="alarm_boot_action_power_off">Power off</string>
-    <string name="alarm_boot_action_keep_on">Keep on</string>
-    <string name="alarm_boot_power_off_dialog_title">Power off device?</string>
-    <string name="alarm_boot_power_off_dialog_message">Your phone powered on automatically for a scheduled alarm. Power off now or keep the device on?</string>
 </resources>

@@ -1,0 +1,128 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 00:00:00 +0000
+Subject: [PATCH 32/33] WindowManager: use SurfaceControl SKIP_VIRTUAL_DISPLAY
+ (0x20) for recording privacy
+
+Expose SurfaceControl.SKIP_VIRTUAL_DISPLAY (0x20) and
+SurfaceControl.Transaction.setSkipVirtualDisplay() matching stock CPH2771
+setCastFlags(0x20), and switch OplusScreenshotPrivacyController and WindowState
+from setSkipScreenshot() to setSkipVirtualDisplay().
+
+With the companion gated SurfaceFlinger patch, protected status bar, navigation
+bar, and notification layers are omitted only from virtual-display screen
+recordings while remaining visible on screen and preserved in screenshots taken
+during a protected recording.
+
+Change-Id: Ib62b1ddad54cf736bbc72da9aeb258e30b678eb9
+---
+ core/java/android/view/SurfaceControl.java    | 26 +++++++++++++++++++
+ .../wm/OplusScreenRecordPrivacyPolicy.java    |  6 ++---
+ .../wm/OplusScreenshotPrivacyController.java  |  9 ++++---
+ .../com/android/server/wm/WindowState.java    |  2 +-
+ 4 files changed, 35 insertions(+), 8 deletions(-)
+
+diff --git a/core/java/android/view/SurfaceControl.java b/core/java/android/view/SurfaceControl.java
+index 155e0583dc6c..3a0b3a766975 100644
+--- a/core/java/android/view/SurfaceControl.java
++++ b/core/java/android/view/SurfaceControl.java
+@@ -985,6 +985,14 @@ public final class SurfaceControl implements Parcelable {
+     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
+     public static final int HIDDEN = 0x00000004;
+ 
++    /**
++     * Surface transaction flag: Skip this layer and its children on virtual-display capture
++     * (such as screen recording) while keeping it visible on physical displays and in
++     * screenshots. Gated behind ro.vibeos.screenshot_alarm.enabled in SurfaceFlinger.
++     */
++    @Hide
++    public static final int SKIP_VIRTUAL_DISPLAY = 0x00000020;
++
+     /**
+      * Surface creation flag: Skip this layer and its children when taking a screenshot. This
+      * also includes mirroring and screen recording, so the layers with flag SKIP_SCREENSHOT
+@@ -5220,6 +5228,24 @@ public final class SurfaceControl implements Parcelable {
+             return this;
+         }
+ 
++        /**
++         * Adds or removes the flag SKIP_VIRTUAL_DISPLAY (0x20) of the surface so the layer is
++         * omitted from virtual-display capture (screen recording) while remaining visible on
++         * physical displays and in screenshots.
++         */
++        @Hide
++        public Transaction setSkipVirtualDisplay(SurfaceControl sc, boolean skipVirtualDisplay) {
++            checkPreconditions(sc);
++            if (skipVirtualDisplay) {
++                nativeSetFlags(
++                        mNativeObject, sc.mNativeObject, SKIP_VIRTUAL_DISPLAY,
++                        SKIP_VIRTUAL_DISPLAY);
++            } else {
++                nativeSetFlags(mNativeObject, sc.mNativeObject, 0, SKIP_VIRTUAL_DISPLAY);
++            }
++            return this;
++        }
++
+         /**
+          * Adds or removes the flag SKIP_SCREENSHOT of the surface.  Setting the flag is equivalent
+          * to creating the Surface with the {@link #SKIP_SCREENSHOT} flag.
+diff --git a/services/core/java/com/android/server/wm/OplusScreenRecordPrivacyPolicy.java b/services/core/java/com/android/server/wm/OplusScreenRecordPrivacyPolicy.java
+index e1803762e4e4..2da80f5fb6de 100644
+--- a/services/core/java/com/android/server/wm/OplusScreenRecordPrivacyPolicy.java
++++ b/services/core/java/com/android/server/wm/OplusScreenRecordPrivacyPolicy.java
+@@ -63,9 +63,9 @@ public final class OplusScreenRecordPrivacyPolicy {
+     }
+ 
+     /**
+-     * Returns true if the given window should have SKIP_SCREENSHOT applied during active
+-     * screen recording with Privacy Protection enabled so it stays visible on the physical
+-     * screen while omitted from the recorded video.
++     * Returns true if the given window should have SKIP_VIRTUAL_DISPLAY (0x20) applied during
++     * active screen recording with Privacy Protection enabled so it stays visible on the physical
++     * screen and in screenshots while omitted from virtual-display recordings.
+      */
+     public static boolean shouldHideWindowFromRecording(int windowType, CharSequence windowTag) {
+         String tag = (windowTag != null) ? windowTag.toString() : "";
+diff --git a/services/core/java/com/android/server/wm/OplusScreenshotPrivacyController.java b/services/core/java/com/android/server/wm/OplusScreenshotPrivacyController.java
+index 8213ead91888..8252ef0d2cf4 100644
+--- a/services/core/java/com/android/server/wm/OplusScreenshotPrivacyController.java
++++ b/services/core/java/com/android/server/wm/OplusScreenshotPrivacyController.java
+@@ -52,9 +52,10 @@ import java.util.List;
+ /**
+  * Coordinates stock OnePlus 15R (CPH2771) WindowManager-side screenshot and screen recorder
+  * behaviors when gated on via ro.vibeos.screenshot_alarm.enabled:
+- * 1. Screen recorder Privacy Protection (W7.30): applies SurfaceControl SKIP_SCREENSHOT to
+- *    SystemUI status/navigation/notification/heads-up windows while record_notify_touches_state
+- *    has bit 1 set, keeping them visible on the physical screen but omitted from recordings.
++ * 1. Screen recorder Privacy Protection (W7.30): applies SurfaceControl SKIP_VIRTUAL_DISPLAY
++ *    (0x20, gated in SurfaceFlinger) to SystemUI status/navigation/notification/heads-up windows
++ *    while record_notify_touches_state has bit 1 set, keeping them visible on the physical screen
++ *    and in screenshots while omitting them from virtual-display screen recordings.
+  * 2. Screenshot "Hide status bar & navigation bar" (W7.29): appends system bar SurfaceControl
+  *    copies to captureDisplay() excludeLayers when vibeos_screenshot_hide_system_bar == 1.
+  * 3. Three-finger swipe-down screenshot gesture (W4.18): runs OplusThreeFingerGestureDetector
+@@ -222,7 +223,7 @@ final class OplusScreenshotPrivacyController {
+                 if (w.mAttrs != null && w.mSurfaceControl != null && w.mSurfaceControl.isValid()
+                         && OplusScreenRecordPrivacyPolicy.shouldHideWindowFromRecording(
+                                 w.mAttrs.type, w.getWindowTag())) {
+-                    t.setSkipScreenshot(w.mSurfaceControl, hide);
++                    t.setSkipVirtualDisplay(w.mSurfaceControl, hide);
+                     changed[0] = true;
+                 }
+             }, true);
+diff --git a/services/core/java/com/android/server/wm/WindowState.java b/services/core/java/com/android/server/wm/WindowState.java
+index 012730a889c2..f56493da8d02 100644
+--- a/services/core/java/com/android/server/wm/WindowState.java
++++ b/services/core/java/com/android/server/wm/WindowState.java
+@@ -1256,7 +1256,7 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
+         if (mWmService.mOplusScreenshotPrivacyController != null
+                 && mWmService.mOplusScreenshotPrivacyController
+                         .shouldHideWindowFromRecording(this)) {
+-            getPendingTransaction().setSkipScreenshot(mSurfaceControl, true);
++            getPendingTransaction().setSkipVirtualDisplay(mSurfaceControl, true);
+         }
+         // All apps should be considered as occluding when computing TrustedPresentation Thresholds.
+         getPendingTransaction().setCanOccludePresentation(mSurfaceControl,
+-- 
+2.47.3
+

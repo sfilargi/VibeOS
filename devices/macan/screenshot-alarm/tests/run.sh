@@ -16,10 +16,13 @@ cp=$top/prebuilts/metalava/junit/junit/4.13.2/junit-4.13.2.jar
 cp=$cp:$top/prebuilts/metalava/org/hamcrest/hamcrest-core/1.3/hamcrest-core-1.3.jar
 
 wm_dir="$top/frameworks/base/services/core/java/com/android/server/wm"
+scroll_dir="$top/frameworks/base/packages/SystemUI/src/com/android/systemui/screenshot/scroll"
 "$jdk/javac" -Xlint:-options -d "$out/classes" -cp "$cp" \
     $(find "$here/../core" "$here/src" -name '*.java' | sort) \
     "$wm_dir/OplusThreeFingerGestureDetector.java" \
-    "$wm_dir/OplusScreenRecordPrivacyPolicy.java"
+    "$wm_dir/OplusScreenRecordPrivacyPolicy.java" \
+    "$scroll_dir/OplusLongshotPolicy.java" \
+    "$scroll_dir/OplusLongshotStitcher.java"
 
 tests=$(cd "$here/src" && find . -name '*Test.java' | sed 's|^\./||; s|\.java$||; s|/|.|g' | sort)
 "$jdk/java" -cp "$out/classes:$cp" \

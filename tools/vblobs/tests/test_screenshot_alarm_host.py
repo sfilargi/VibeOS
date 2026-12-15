@@ -33,7 +33,7 @@ class ScreenshotAlarmHostTests(unittest.TestCase):
         activities = {a.get(ANDROID_NS + "name"): a for a in app.findall("activity")}
         self.assertIn(".ScreenshotSettingsActivity", activities)
         self.assertIn(".PowerOffAlarmSettingsActivity", activities)
-        self.assertIn(".AlarmBootConfirmActivity", activities)
+        self.assertNotIn(".AlarmBootConfirmActivity", activities)
 
         ss_actions = {
             el.get(ANDROID_NS + "name")
@@ -68,3 +68,31 @@ class ScreenshotAlarmHostTests(unittest.TestCase):
             mk = f.read()
         self.assertIn("ro.vibeos.screenshot_alarm.enabled=true", mk)
         self.assertIn("VibeOSMacanScreenshotAlarm", mk)
+
+    def test_surfaceflinger_virtual_display_privacy_flag_and_gating(self):
+        sf_layer_state = os.path.join(
+            TOP, "frameworks/native/libs/gui/include/gui/LayerState.h"
+        )
+        sf_header = os.path.join(
+            TOP, "frameworks/native/services/surfaceflinger/SurfaceFlinger.h"
+        )
+        sc_java = os.path.join(
+            TOP, "frameworks/base/core/java/android/view/SurfaceControl.java"
+        )
+        wm_ctrl = os.path.join(
+            TOP,
+            "frameworks/base/services/core/java/com/android/server/wm/"
+            "OplusScreenshotPrivacyController.java",
+        )
+        with open(sf_layer_state) as f:
+            self.assertIn("eLayerSkipVirtualDisplay = 0x20", f.read())
+        with open(sf_header) as f:
+            sf_h = f.read()
+        self.assertIn("ro.vibeos.screenshot_alarm.enabled", sf_h)
+        self.assertIn("isVirtualDisplayId(displayId)", sf_h)
+        with open(sc_java) as f:
+            self.assertIn("SKIP_VIRTUAL_DISPLAY = 0x00000020", f.read())
+        with open(wm_ctrl) as f:
+            ctrl = f.read()
+        self.assertIn("setSkipVirtualDisplay", ctrl)
+        self.assertNotIn("setSkipScreenshot", ctrl)
