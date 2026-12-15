@@ -10,7 +10,13 @@ prebuilt_etc {
     filename: "vibeos-removed-apps.txt",
     product_specific: true,
     overrides: [
+        "BasicDreams",
         "Browser2",
+        "EasterEgg",
+        "LiveWallpapersPicker",
+        "PhotoTable",
         "QuickSearchBox",
+        "ThemePicker",
+        "WallpaperCropper",
     ],
 }

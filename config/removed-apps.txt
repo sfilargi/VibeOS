@@ -2,6 +2,12 @@
 # list and, through Soong's `overrides`, keeps the modules below out of the image
 # although the AOSP product makefiles we inherit list them.
 #
-# <module>          <package>                    why
-Browser2            org.chromium.webview_shell   "WebView Browser Tester", a WebView demo, not a browser
-QuickSearchBox      com.android.quicksearchbox   "Search", AOSP's search app
+# <module>            <package>                         why
+BasicDreams           com.android.dreams.basic          AOSP screen saver, unused in RamsOS
+Browser2              org.chromium.webview_shell        "WebView Browser Tester", a WebView demo, not a browser
+EasterEgg             com.android.egg                   AOSP version easter egg, unused decorative app
+LiveWallpapersPicker  com.android.wallpaper.livepicker  Live wallpaper picker, unused on flat Paper surface
+PhotoTable            com.android.dreams.phototable     AOSP photo screensaver, unused in RamsOS
+QuickSearchBox        com.android.quicksearchbox        "Search", AOSP's search app
+ThemePicker           com.android.wallpaper             Wallpaper and Monet theme picker, unused on flat Paper surface
+WallpaperCropper      com.android.wallpapercropper      Wallpaper cropper, unused on flat Paper surface
