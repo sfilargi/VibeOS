@@ -202,3 +202,6 @@ $(call inherit-product, vendor/vibeos/ui/rams.mk)
 # Performance and battery tuning: Doze/AppStandby, mmd ZRAM/writeback,
 # screen-off alarm alignment, and lockscreen/wakelock policy (perf-battery/README).
 $(call inherit-product, vendor/vibeos/devices/macan/perf-battery/perf-battery.mk)
+
+# Clear Voice / Voice Isolation v2 (W1.5) controller, Settings UI, and QS tile (call-voice/README).
+$(call inherit-product, vendor/vibeos/devices/macan/call-voice/call-voice.mk)
