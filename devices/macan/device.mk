@@ -212,3 +212,6 @@ $(call inherit-product, vendor/vibeos/devices/macan/face-rotate/face-rotate.mk)
 # Screenshot & scroll capture settings, 3-finger swipe-down gesture (W7.29/W4.18),
 # screen recorder privacy switch (W7.30), and power-off alarm (W7.13) (screenshot-alarm/README).
 $(call inherit-product, vendor/vibeos/devices/macan/screenshot-alarm/screenshot-alarm.mk)
+
+# Face-unlock screen fill light (follow-up to face-rotate) (face-filllight/README).
+$(call inherit-product, vendor/vibeos/devices/macan/face-filllight/face-filllight.mk)
