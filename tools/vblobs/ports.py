@@ -52,6 +52,17 @@ def installed(e: dict) -> str:
     return e.get("to", e["image"])
 
 
+def installed_path(e: dict) -> str:
+    """The entry's path inside its installed partition (as Soong installs it)."""
+    base = os.path.basename(e["path"])
+    if e["kind"] == "jar":
+        return f"/framework/{os.path.splitext(base)[0]}.jar"
+    if e["kind"] == "app" and e.get("name"):
+        sub = "priv-app" if "/priv-app/" in e["path"] else "app"
+        return f"/{sub}/{e['name']}/{e['name']}.apk"
+    return e["path"]
+
+
 def image_path(e: dict) -> str:
     """The entry's path inside the stock image (system.img is system-as-root)."""
     return ("/system" if e["image"] == "system" else "") + e["path"]
@@ -115,8 +126,12 @@ def module(e: dict) -> tuple[str, str]:
             props["sub_dir"] = sub[len("/etc/"):]
         return name, _bp_module("prebuilt_etc", props)
     if e["kind"] == "jar":
-        name = e.get("name") or os.path.splitext(base)[0]
-        return name, _bp_module("dex_import", {"name": name, **flag, "jars": [rel]})
+        stem = os.path.splitext(base)[0]
+        name = e.get("name") or stem
+        props = {"name": name, **flag, "jars": [rel]}
+        if name != stem:
+            props["stem"] = stem
+        return name, _bp_module("dex_import", props)
     name = "port_" + e["path"].strip("/").replace("/", "_")
     return name, _bp_module("install_symlink", {
         "name": name, **flag, "installed_location": e["path"].lstrip("/"), "symlink_target": e["target"]})
@@ -235,13 +250,13 @@ def ports_check(dev: Device, tf: str, mode: str = "", listing: str = "") -> bool
     if mode:
         def there(name):
             return name in z.namelist() if z else os.path.exists(os.path.join(tf, name))
-        present = [e for e in entries if there(TF_DIR[installed(e)] + e["path"])]
+        present = [e for e in entries if there(TF_DIR[installed(e)] + installed_path(e))]
         if not present:
             print(f"ports-check: none of the {len(entries)} ported files is in this build (made before them)")
             return True
     bad = 0
     for e in entries:
-        name = TF_DIR[installed(e)] + e["path"]
+        name = TF_DIR[installed(e)] + installed_path(e)
         with open(os.path.join(staged, e["image"] + e["path"]), "rb") as f:
             stock = f.read()
         if hashlib.sha256(stock).hexdigest() != e["sha256"]:

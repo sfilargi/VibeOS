@@ -4,7 +4,7 @@ import unittest
 import zipfile
 
 from vblobs.overlays import parse_dump, value_xml
-from vblobs.ports import compare, image_path, installed, module, parse
+from vblobs.ports import compare, image_path, installed, installed_path, module, parse
 
 
 def _zip(entries: dict, stored=()) -> bytes:
@@ -91,6 +91,29 @@ class Ports(unittest.TestCase):
         self.assertEqual(compare("jar", a, _zip({"classes.dex": b"d"})), [])
         self.assertTrue(compare("jar", a, _zip({"classes.dex": b"e"})))
         self.assertTrue(compare("jar", _zip({"x": b""}), _zip({"x": b""})))   # no dex at all
+
+
+    def test_renamed_jar_and_my_product_overlay_jar(self):
+        e = parse("system_ext:/framework/androidx.camera.extensions.impl.jar ab jar "
+                  "name=port_androidx.camera.extensions.impl\n")[0]
+        name, bp = module(e)
+        self.assertEqual(name, "port_androidx.camera.extensions.impl")
+        self.assertIn('stem: "androidx.camera.extensions.impl"', bp)
+        self.assertEqual(installed_path(e), "/framework/androidx.camera.extensions.impl.jar")
+
+        e2 = parse("my_product:/product_overlay/framework/com.oplus.camera.unit.sdk.jar ab jar "
+                   "to=system_ext\n")[0]
+        name2, bp2 = module(e2)
+        self.assertEqual(name2, "com.oplus.camera.unit.sdk")
+        self.assertNotIn("stem:", bp2)
+        self.assertIn("system_ext_specific: true", bp2)
+        self.assertEqual(installed_path(e2), "/framework/com.oplus.camera.unit.sdk.jar")
+
+        e3 = parse("system:/app/ExtensionsService/ExtensionsService.apk ab app to=system_ext "
+                   "certificate=platform name=port_ExtensionsService\n")[0]
+        name3, bp3 = module(e3)
+        self.assertEqual(name3, "port_ExtensionsService")
+        self.assertEqual(installed_path(e3), "/app/port_ExtensionsService/port_ExtensionsService.apk")
 
     def test_lib_exact(self):
         self.assertEqual(compare("lib", b"x", b"x"), [])
