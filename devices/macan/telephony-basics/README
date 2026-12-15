@@ -82,6 +82,23 @@ What was ported / fixed
 Deviations from stock
 ---------------------
 
+- Qualcomm QMS data collection disabled (devices/macan/init.vibeos.macan.rc):
+  Stock leaves persist.vendor.data.qms.qhcp.dcdisable unset (default 0).
+  Disassembly of stock /vendor/bin/qms shows DCImpl hosts Episteme/debug
+  telemetry collection and uploads to qsd.qualcomm.com and dynamic
+  baseUploadUrl endpoints, which can be enabled at runtime by modem QMC
+  indications (DEBUG_LOG_CONFIG or a CONSENT_TYPE_NOT_REQUIRED campaign) even
+  with empty AP consent. Setting persist.vendor.data.qms.qhcp.dcdisable=1 on
+  load_persist_props_action (only when unset or 0, before class main starts
+  vendor.qms) unconditionally disables DCImpl and broadcasts
+  QHDC_CB_CMD_DEBUG_LOG_DISABLE to TxPwrAdmin's DmapLoggingMgr while leaving
+  SmartTxManager and SAR tables completely untouched (zero call-graph
+  dependency across all 177 SmartTx functions). No new SELinux rules are
+  needed because init (/system_ext/etc/init/) already holds
+  property_type:property_service set covering vendor_qms_prop.
+  persist.vendor.data.qms.dmaplog (default 12) and
+  persist.vendor.data.qms.qhcp.logs (default 0) control local diagnostic log
+  routing/verbosity only (not cloud uploads) and are left at stock defaults.
 - ro.vendor.qti.va_aosp.support is intentionally left unset (stock sets 1 in
   system/build.prop). Over 80 vendor libraries (camera, audio, Bluetooth, IMS,
   CNE, location) link libqti_vndfwk_detect, which inspects this property to
@@ -97,17 +114,21 @@ Deviations from stock
   are not carried over because binary string search across /vendor/bin and
   /vendor/lib64 on macan confirms zero readers.
 
-Left out / Owner decisions
---------------------------
+Left out / Decisions resolved
+-----------------------------
 
-- Stock /vendor/bin/qms (immutable vendor partition) hosts both Smart Transmit
-  (SmartTxManager) and Qualcomm QMS data-collection/DMAP upload logic gated by
-  persist.vendor.data.qms.qhcp.dcdisable. TxPwrAdmin's ConsentMonitor also
-  requests android.permission.OBSERVE_GRANT_REVOKE_PERMISSIONS (currently
-  granted by vendor-platform-apps.xml, matching stock). Per owner rules we keep
-  stock defaults and flag whether to set persist.vendor.data.qms.qhcp.dcdisable=1
-  and/or drop OBSERVE_GRANT_REVOKE_PERMISSIONS as an explicit DECISION in the
-  track report.
+- TxPwrAdmin OBSERVE_GRANT_REVOKE_PERMISSIONS grant kept
+  (devices/macan/vendor-platform-apps.xml): static audit of TxPwrAdmin.apk
+  confirms this permission is used only by ConsentMonitor.startConsentMonitoring()
+  and stopConsentMonitoring() (ConsentMonitor.java:1665,1694) and is not needed
+  for Smart Transmit. However, ConsentMonitor calls
+  PackageManager.addOnPermissionsChangeListener() with no try/catch, and AOSP
+  PermissionService throws SecurityException without the permission. Because
+  dcdisable=1 does not disable QHCMManager::ConsentStore, removing the grant
+  could crash the persistent .qms process (breaking Smart Transmit) if the
+  modem or a vendor client ever sends START_MONITOR_PKG_LIST. With no packages
+  monitored, addOnPermissionsChangeListener() is never called at runtime, so
+  keeping the stock grant is both safe and silent.
 - No OnePlus/QTI carrier or OEM cloud/telemetry services are added.
 
 On-phone verification checks
@@ -201,9 +222,29 @@ On-phone verification checks
     # Expected: registerNetworkStatsProvider succeeds (no SecurityException),
     #           no hidden-API denials
 
-7. SELinux audit check:
+7. QMS telemetry kill switch (qms-telemetry) and Smart Transmit unaffected:
+
+    adb shell getprop persist.vendor.data.qms.qhcp.dcdisable
+    # Expected: 1 (persisted after first boot; unchanged across reboots)
+
+    adb shell dumpsys package vendor.qti.data.txpwradmin | grep OBSERVE_GRANT_REVOKE_PERMISSIONS
+    # Expected: android.permission.OBSERVE_GRANT_REVOKE_PERMISSIONS: granted=true
+
+    adb shell ls -la /data/vendor/qms/qhcp/
+    # Expected: no Episteme/DC telemetry archive files queued for upload
+
+    adb logcat -d | grep -iE "dcdisable|user_override_disable_dc|QHDC_CB_CMD_DEBUG_LOG_DISABLE|DmapLoggingMgr" | head -n 40
+    # Expected: TxPwrAdmin DmapLoggingMgr receives loggingEnabled=false;
+    #           no outbound connections to qsd.qualcomm.com
+
+    adb logcat -d -b all | grep "avc:  denied" | grep "vendor_qms_prop"
+    # Expected: empty (init sets persist.vendor.data.qms.qhcp.dcdisable cleanly)
+
+8. SELinux audit check:
 
     adb logcat -d -b all | grep "avc:  denied" | grep -E "vendor_qtidataservices_app|vendor_cacert_app|vendor_timeservice_app|vendor_qms|vendor_cnd|iwlan"
     # Expected: empty (no denials)
 
-Spec: ~/.cache/vibeos/home/review/telephony-basics-spec-2026-12-14.md
+Specs:
+  ~/.cache/vibeos/home/review/telephony-basics-spec-2026-12-14.md
+  ~/.cache/vibeos/home/review/qms-telemetry-spec-2026-12-14.md
