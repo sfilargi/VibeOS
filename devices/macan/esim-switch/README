@@ -1,0 +1,223 @@
+# eSIM / SIM 2 Hardware Mux Switch on OnePlus 15R (macan)
+
+System-side port of stock OxygenOS (`CPH2771_17.0.1.200EX01`) slot-2 hardware mux
+switching between physical SIM 2 (`pSIM2`) and the built-in NXP SN220U eUICC
+(backlog W1.15 switch track). Vendor and ODM partitions remain byte-identical to stock.
+
+Full reverse-engineering evidence:
+`~/.cache/vibeos/home/review/esim-switch-spec-2026-12-14.md`.
+
+## What was ported
+
+- **`VibeOSMacanEsimSwitch`** (`/system_ext/app/VibeOSMacanEsimSwitch`,
+  package `org.vibeos.macan.esimswitch`, `android.uid.system`, platform-signed,
+  `directBootAware`):
+  - **HAL client (`HalBinder.java`, `OplusEsimHal.java`)**:
+    - Binds to stock `vendor.oplus.hardware.esim.IOplusEsim/default` (AIDL V1,
+      frozen hash `25f581889ad232f1a3732488f67a91515d2f7aa0`) with interface
+      version and hash verification and binder death recovery.
+    - Implements `getEsimGpio()` (tx 1), `setEsimGpio(int)` (tx 3), and
+      `setUimPower(int)` (tx 5).
+    - Sends best-effort oneway modem notification via stock
+      `vendor.oplus.hardware.subsys_interface.subsys_radio.ISubsysRadio/slot1`
+      (AIDL V2, hash `507c5696808c6f2221968dbf619c00cc1ea5c1af`,
+      `setEsimStatus` tx 262) without disturbing any existing callback owner.
+  - **Stock switch sequence (`EsimSwitchPolicy.java`, `EsimSwitchController.java`,
+    `Sn220uWakeHelper.java`)**:
+    - **eSIM -> SIM 2 (`1 -> 0`)**:
+      1. Disables any active embedded (eSIM) subscription via
+         `EuiccManager.switchToSubscription(INVALID_SUBSCRIPTION_ID, portIndex, pi)`
+         (matching `EsimTaskImpl$handleESimMasterSwitchDisable$1`).
+      2. Opens an OMAPI `SEService` logical channel on reader `"eSE1"` to wake
+         the NXP SN220U chip out of DPD (`OplusEsimController.openChannel()`).
+      3. Sends best-effort `ISubsysRadio.setEsimStatus(0)`.
+      4. Calls `IOplusEsim.setEsimGpio(0)` — the stock ODM daemon sets
+         `/dev/esim-gpio=0`, `/dev/esim-det=1`, `/dev/esim-en=1`, pulses
+         `/dev/nfc-gpio0` for 20 ms, persists `0` to `oplusreserve1`, and sets
+         `persist.vendor.oplus.radio.esim.gpio.status=0`.
+      5. Calls `TelephonyManager.setSimSlotMapping()` with stock's
+         `SEP_TWO_PSIM_UICC_SLOT_MAPPINGS` (`[(0,0,0,PHYSICAL), (0,1,1,PHYSICAL)]`),
+         which AOSP 17 `UiccController.switchSlots()` dispatches to Qualcomm
+         `IRadioConfig` V4 `setSimType([1, 1])` (falls back to `setUimPower(0/1)`
+         with 200 ms delays if `setSimSlotMapping` fails).
+      6. Closes the OMAPI `"eSE1"` channel and writes
+         `Settings.System.esim_switch_status=0`.
+      7. Polls up to 5 s (500 ms interval) for physical SIM 2 enumeration.
+    - **SIM 2 -> eSIM (`0 -> 1`)**:
+      1. Displays stock's `"Enable eSIM?"` confirmation dialog, selecting the
+         slot-1 migration tip message when physical SIM 2 is present and slot 1
+         is empty (`dialog_slot2_unavailable_with_migration_tip`), or the default
+         SIM 2 unavailable warning (`dialog_slot2_unavailable`).
+      2. Opens OMAPI `"eSE1"` wake channel (aborts with rollback safety if
+         SN220U wake fails, matching stock `normalChangeEsimStatusFlow` line 2144).
+      3. Calls `ISubsysRadio.setEsimStatus(1)`, `IOplusEsim.setEsimGpio(1)`, and
+         `TelephonyManager.setSimSlotMapping()` with stock's
+         `SEP_PSIM_AND_EUICC_SLOT_MAPPINGS` (`[(0,0,0,PHYSICAL), (0,1,1,EMBEDDED)]`),
+         dispatching `IRadioConfig` V4 `setSimType([1, 2])`.
+      4. Closes `"eSE1"` and writes `Settings.System.esim_switch_status=1`.
+  - **Settings UI (`EsimSwitchActivity.java`)**:
+    - Injected into **Settings > Network & internet** (`com.android.settings.category.ia.wireless`,
+      order `-14`, immediately below **SIMs**) as **"SIM & eSIM settings"**.
+    - Exposes stock's **"eSIM"** toggle (`enable_esim_profile`), current slot 2
+      mode indicator, and a **"Manage eSIM profiles"** shortcut to OpenEUICC
+      (`EuiccManager.ACTION_MANAGE_EMBEDDED_SUBSCRIPTIONS`) when eSIM is active.
+    - Enforces stock's guards: system user only, 500 ms click debounce, blocked
+      while in a call (toast `"Call in progress. Please try again later."`),
+      disabled in Airplane mode, hidden if `ro.vendor.oplus.esim.support != "2"`
+      or `ro.vendor.oplus.radio.esim.feature == 1`.
+  - **Boot persistence & reconciliation (`BootReceiver.java`)**:
+    - Stock `/odm/bin/hw/vendor.oplus.hardware.esim@1.0-service` already persists
+      and restores `persist.vendor.oplus.radio.esim.gpio.status` and the GPIO
+      lines at boot (default `1` on first boot from `ro.vendor.oplus.radio.esim.default.on=1`).
+    - 5 s after boot (`BOOT_COMPLETED` / `LOCKED_BOOT_COMPLETED`), `BootReceiver`
+      syncs `Settings.System.esim_switch_status` with live `IOplusEsim.getEsimGpio()`
+      and reconciles modem slot mapping if it disagrees (matching stock
+      `OplusEsimController.checkEsimStateWithModem()`).
+- **SELinux (`devices/macan/sepolicy/local/private/oem_core.te`)**:
+  - Adds `system_app` to vendor-declared `hal_esim_client` (already exempted
+    from the vendor `hal_esim_service` neverallow).
+- **Host tests (`tests/run.sh`, `tools/vblobs/tests/test_esim_switch_host.py`)**:
+  - 15 JUnit 4 tests covering slot mappings, support detection, pre-switch guards,
+    confirmation dialog selection, disable/enable sequences, SN220U wake failure
+    handling, UIM power fallback, and boot reconciliation.
+
+## Deviations from stock
+
+1. **Settings entry point in Network & internet instead of inside stock `TeleService`**:
+   Stock embeds the eSIM switch inside OnePlus's proprietary `TeleService`
+   `EsimSettingsActivity`, whereas VibeOS ships AOSP Settings + OpenEUICC.
+   Injecting **SIM & eSIM settings** at **Settings > Network & internet**
+   (order `-14`, directly below **SIMs**) keeps the toggle always reachable even
+   when slot 1 is in SIM 2 mode and no SIM is inserted (when AOSP greys out
+   **SIMs**).
+2. **No `frameworks/opt/telephony` patch for `EuiccConnector` / `SubscriptionManagerService`**:
+   Stock patches `EuiccConnector.isVendorEuiccGpioAssertedForPassiveWork()` and
+   `SubscriptionManagerService.getIccIdsOfInsertedPhysicalSims()` to inspect
+   `persist.vendor.oplus.radio.esim.gpio.status`. On AOSP 17 with stock
+   `IRadioConfig` V4 `setSimType`, switching to `SEP_TWO_PSIM_UICC_SLOT_MAPPINGS`
+   causes the modem to report slot 1 with `isEuicc = false` and empty EID; AOSP
+   `UiccController.onGetSlotStatusDone()` resets `mDefaultEuiccCardId` to
+   `UNINITIALIZED_CARD_ID` (`-2`), `EuiccManager.isEnabled()` returns `false`,
+   `SubscriptionManagerService` already classifies slot 1 as physical, and
+   OpenEUICC ignores non-eUICC slots and shows its `NoEuiccPlaceholderFragment`.
+3. **Live GPIO read via `IOplusEsim.getEsimGpio()` instead of reading `persist.vendor.oplus.radio.esim.gpio.status`**:
+   Stock labels `persist.vendor.oplus.radio.esim.gpio.status` as
+   `vendor_oplus_radio_prop` (`vendor_restricted_property_type`). Reading live
+   state via `IOplusEsim.getEsimGpio()` (with `Settings.System.esim_switch_status`
+   fallback) matches stock `OplusEsimController.getEsimGpio()` without weakening
+   vendor property SELinux restrictions.
+4. **Best-effort `ISubsysRadio.setEsimStatus` without `IOplusRadio.setModemEsimStatus` fallback**:
+   `system_app` already has `subsys_hal_transfer_client` access to
+   `ISubsysRadio/slot1`; stock only falls back to `IOplusRadio` if subsystem
+   fails. Omitting an `IOplusRadio` client avoids extra vendor radio SELinux
+   surface while still notifying the modem via `ISubsysRadio` and switching the
+   slot via standard AOSP `IRadioConfig` V4 `setSimType`.
+5. **Airplane mode disables the toggle instead of closing the activity**:
+   Stock finishes `EsimSettingsActivity` when Airplane mode turns on. Disabling
+   the switch with an explanatory summary lets the user see why switching is
+   unavailable without an abrupt screen exit.
+
+## Left out and why
+
+- **ORoaming / Redtea soft-SIM integration (`SoftsimRedteaRoaming`)**:
+  Excluded per Owner Rule 3; not shipped on VibeOS.
+- **MEP (`android.hardware.telephony.euicc.mep`) & eSIM OTA (`OplusEsimOTAController`)**:
+  Macan does not declare `android.hardware.telephony.euicc.mep` on stock; OTA
+  COS updates depend on OnePlus cloud services (Owner Rule 3).
+- **`EsimSwitchTelemetryReporter` / `OplusNecManager` / `OplusPhoneUserActionStatistics`**:
+  Telemetry/analytics excluded per Owner Rule 3.
+- **Google Quickstart broadcast (`com.android.euicc.service.SIM_TYPE_UPDATE_ACTION`)**:
+  GMS SetupWizard/EuiccGoogle-specific (Owner Rule 3).
+- **OnePlus reserve-partition EID caching (`OplusEngineerManager`)**:
+  Factory/engineer partition persistence outside switch scope.
+
+## On-phone checks
+
+1. Verify app installation, SELinux domain, and default boot state (eSIM active):
+   ```sh
+   adb shell dumpsys package org.vibeos.macan.esimswitch | grep -E "codePath=|sharedUser=|granted=true"
+   # Expected: codePath=/system_ext/app/VibeOSMacanEsimSwitch, sharedUser=android.uid.system,
+   #   MODIFY_PHONE_STATE, READ_PRIVILEGED_PHONE_STATE, WRITE_EMBEDDED_SUBSCRIPTIONS,
+   #   SECURE_ELEMENT_PRIVILEGED_OPERATION, com.oplus.permission.ACCESS_ESE all granted=true
+
+   adb shell getprop ro.vendor.oplus.esim.support
+   # Expected: 2
+
+   adb shell getprop persist.vendor.oplus.radio.esim.gpio.status
+   # Expected: 1
+
+   adb shell settings get system esim_switch_status
+   # Expected: 1 (after boot reconciliation)
+   ```
+
+2. Verify Settings UI entry and HAL binding:
+   - Open **Settings > Network & internet**.
+   - Confirm **SIM & eSIM settings** appears directly below **SIMs**.
+   - Open **SIM & eSIM settings**: **eSIM** switch is **ON**, **Slot 2 mode**
+     shows **eSIM (built-in eUICC)**, and **Manage eSIM profiles** opens OpenEUICC.
+   ```sh
+   adb logcat -d -s VibeOSEsimSwitch:*
+   # Expected: vendor.oplus.hardware.esim.IOplusEsim/default: version 1,
+   #           hash 25f581889ad232f1a3732488f67a91515d2f7aa0
+   #           getEsimGpio -> 1
+   ```
+
+3. Switch from eSIM to physical SIM 2 (toggling **eSIM** OFF):
+   - Toggle **eSIM** OFF in **Settings > Network & internet > SIM & eSIM settings**.
+   - Expected: any active eSIM profile is disabled, switch settles OFF, **Slot 2 mode**
+     shows **SIM 2 (physical SIM tray)**, and **Manage eSIM profiles** hides.
+   ```sh
+   adb shell getprop persist.vendor.oplus.radio.esim.gpio.status
+   # Expected: 0
+
+   adb shell settings get system esim_switch_status
+   # Expected: 0
+
+   adb shell dumpsys isub | grep -iE "mDefaultEuiccCardId|isEuicc"
+   # Expected: mDefaultEuiccCardId=-2 (UNINITIALIZED_CARD_ID); slot 1 isEuicc=false
+   ```
+   - Insert a physical SIM into slot 2 (or check an already-inserted SIM 2):
+     expected to register normally in **Settings > Network & internet > SIMs**.
+   - Open **OpenEUICC** from the launcher: expected to show its "No eUICC"
+     placeholder cleanly with zero crashes (`adb logcat -d | grep -i openeuicc`).
+
+4. Verify reboot persistence in SIM 2 mode:
+   - Reboot the phone (`adb reboot`).
+   - After boot completes, wait 10 s and check:
+   ```sh
+   adb shell getprop persist.vendor.oplus.radio.esim.gpio.status
+   # Expected: 0
+
+   adb shell settings get system esim_switch_status
+   # Expected: 0
+   ```
+
+5. Switch back from physical SIM 2 to eSIM (toggling **eSIM** ON):
+   - Open **Settings > Network & internet > SIM & eSIM settings** and toggle **eSIM** ON.
+   - Expected confirmation dialog **"Enable eSIM?"**:
+     - With a physical SIM in slot 2 and slot 1 empty: shows the migration tip
+       message (`"Any SIM card in slot 2 will be unavailable. To use an eSIM and a SIM card at the same time, move your SIM card to slot 1."`).
+     - Otherwise: shows `"Any SIM card in slot 2 will be unavailable."`.
+   - Tap **Enable**.
+   ```sh
+   adb shell getprop persist.vendor.oplus.radio.esim.gpio.status
+   # Expected: 1
+
+   adb shell settings get system esim_switch_status
+   # Expected: 1
+
+   adb shell dumpsys isub | grep -iE "mDefaultEuiccCardId|isEuicc"
+   # Expected: non-negative mDefaultEuiccCardId; slot 1 isEuicc=true
+   ```
+   - Open **OpenEUICC** (or tap **Manage eSIM profiles**): built-in eUICC
+     reappears with its EID and profiles intact.
+
+6. Verify guards & zero SELinux denials:
+   - Enable Airplane mode: **eSIM** toggle becomes disabled with the Airplane
+     mode summary.
+   - Place a call and tap the **eSIM** toggle: blocked with toast
+     `"Call in progress. Please try again later."`.
+   ```sh
+   adb shell dmesg | grep -E "avc:.*(esim|esimswitch)" || echo "no denials"
+   # Expected: no denials
+   ```

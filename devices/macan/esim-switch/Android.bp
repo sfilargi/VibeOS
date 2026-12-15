@@ -1,0 +1,32 @@
+// Copyright (C) 2026 The VibeOS Project
+// SPDX-License-Identifier: Apache-2.0
+//
+// Physical SIM 2 <-> built-in eUICC hardware mux switch on OnePlus 15R (macan).
+// See README.
+
+android_app {
+    name: "VibeOSMacanEsimSwitch",
+    srcs: [
+        "src/**/*.java",
+        ":VibeOSMacanEsimSwitchCore",
+    ],
+    resource_dirs: ["res"],
+    platform_apis: true,
+    certificate: "platform",
+    system_ext_specific: true,
+    static_libs: [
+        "androidx.preference_preference",
+        "SettingsLibCollapsingToolbarBaseActivity",
+        "SettingsLibSettingsTheme",
+        "SettingsLibFooterPreference",
+    ],
+    optimize: {
+        enabled: false,
+    },
+}
+
+// Plain-Java state, gating, and switch-orchestration logic shared with host tests (tests/run.sh).
+filegroup {
+    name: "VibeOSMacanEsimSwitchCore",
+    srcs: ["core/**/*.java"],
+}

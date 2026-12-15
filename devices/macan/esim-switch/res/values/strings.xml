@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- Exact English strings verified from stock CPH2771_17.0.1.200EX01 TeleService.apk,
+     plus minimal VibeOS status/footer strings for the Settings entry. -->
+<resources>
+    <string name="app_name">eSIM Switch</string>
+
+    <!-- Stock TeleService strings (res/values/strings.xml in TeleService.apk) -->
+    <string name="esim_setting_title">SIM &amp; eSIM settings</string>
+    <string name="esim_title">eSIM</string>
+    <string name="esim_switch_summary">Download an eSIM profile and enable it to use eSIM.</string>
+    <string name="dialog_title_enable_sim">Enable eSIM?</string>
+    <string name="dialog_slot2_unavailable">Any SIM card in slot 2 will be unavailable.</string>
+    <string name="dialog_slot2_unavailable_with_migration_tip">Any SIM card in slot 2 will be unavailable. To use an eSIM and a SIM card at the same time, move your SIM card to slot 1.</string>
+    <string name="esim_enable">Enable</string>
+    <string name="cancel">Cancel</string>
+    <string name="sim_enabler_enabling">Enabling...</string>
+    <string name="sim_enabler_disabling">Disabling...</string>
+    <string name="sim_enabler_in_call">Call in progress. Please try again later.</string>
+
+    <!-- Settings entry summary, status indicator, OpenEUICC shortcut, and error feedback -->
+    <string name="esim_entry_summary">Switch slot 2 between eSIM and physical SIM 2</string>
+    <string name="esim_slot2_mode_title">Slot 2 mode</string>
+    <string name="esim_slot2_mode_esim">eSIM (built-in eUICC)</string>
+    <string name="esim_slot2_mode_psim2">SIM 2 (physical SIM tray)</string>
+    <string name="esim_manage_profiles_title">Manage eSIM profiles</string>
+    <string name="esim_manage_profiles_summary">Download, switch, or delete eSIM profiles</string>
+    <string name="esim_manage_unavailable">eSIM profile manager is not available</string>
+    <string name="esim_unavailable_airplane_mode">Turn off Airplane mode to switch between eSIM and SIM 2.</string>
+    <string name="esim_only_system_user">Only the device owner can change SIM &amp; eSIM settings.</string>
+    <string name="esim_switch_failed">Could not switch slot 2 mode. Please try again.</string>
+    <string name="esim_switch_failed_se_wake">Could not wake the eSIM chip. Please try again.</string>
+    <string name="esim_footer_description">Physical SIM 2 and eSIM share slot 2 on this device. Turning eSIM off disables any active eSIM profile and routes slot 2 to the physical SIM 2 tray.</string>
+</resources>
