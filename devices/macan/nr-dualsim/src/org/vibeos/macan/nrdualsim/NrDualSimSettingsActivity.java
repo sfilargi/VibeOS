@@ -2,6 +2,10 @@
 package org.vibeos.macan.nrdualsim;
 
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.UserManager;
+import android.widget.Toast;
 
 import androidx.preference.ListPreference;
 import androidx.preference.PreferenceCategory;
@@ -21,6 +25,13 @@ public final class NrDualSimSettingsActivity extends CollapsingToolbarBaseActivi
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        UserManager um = getSystemService(UserManager.class);
+        if (um == null || !um.isSystemUser()) {
+            Toast.makeText(getApplicationContext(),
+                    R.string.only_system_user, Toast.LENGTH_LONG).show();
+            finish();
+            return;
+        }
         if (savedInstanceState == null) {
             getSupportFragmentManager()
                     .beginTransaction()
@@ -33,6 +44,8 @@ public final class NrDualSimSettingsActivity extends CollapsingToolbarBaseActivi
     public static final class NrDualSimFragment extends PreferenceFragmentCompat
             implements NrDualSimController.StateListener {
 
+        private final Handler mMainHandler = new Handler(Looper.getMainLooper());
+        private final Runnable mRefreshRunnable = this::requestRefresh;
         private ListPreference mNrModePref;
         private SwitchPreferenceCompat mSmart5gPref;
         private final SwitchPreferenceCompat[] mVoNrPrefs =
@@ -142,11 +155,12 @@ public final class NrDualSimSettingsActivity extends CollapsingToolbarBaseActivi
             if (c != null) {
                 c.addListener(this);
             }
-            refreshUi();
+            requestRefresh();
         }
 
         @Override
         public void onStop() {
+            mMainHandler.removeCallbacks(mRefreshRunnable);
             NrDualSimController c = NrDualSimApp.getController();
             if (c != null) {
                 c.removeListener(this);
@@ -156,17 +170,23 @@ public final class NrDualSimSettingsActivity extends CollapsingToolbarBaseActivi
 
         @Override
         public void onStateChanged() {
-            if (isAdded()) {
-                requireActivity().runOnUiThread(this::refreshUi);
-            }
+            // Invoked on the controller worker thread; never touch fragment/activity state here.
+            mMainHandler.removeCallbacks(mRefreshRunnable);
+            mMainHandler.post(mRefreshRunnable);
         }
 
-        private void refreshUi() {
+        private void requestRefresh() {
             NrDualSimController c = NrDualSimApp.getController();
             if (c == null || !isAdded()) {
                 return;
             }
-            NrDualSimController.UiSnapshot s = c.snapshot();
+            c.requestSnapshot(this::applySnapshot);
+        }
+
+        private void applySnapshot(NrDualSimController.UiSnapshot s) {
+            if (!isAdded() || s == null) {
+                return;
+            }
             mBinding = true;
             try {
                 int selectedMode = (s.userAutoMode == NrModePolicy.AUTO_MODE_ON

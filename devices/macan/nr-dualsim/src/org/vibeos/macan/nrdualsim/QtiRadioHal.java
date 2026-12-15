@@ -234,9 +234,10 @@ final class QtiRadioHal {
         @Override
         protected boolean onTransact(int code, Parcel data, Parcel reply, int flags)
                 throws RemoteException {
-            if (code >= FIRST_CALL_TRANSACTION && code <= LAST_CALL_TRANSACTION) {
-                data.enforceInterface(QTI_RADIO_RESPONSE_DESCRIPTOR);
+            if (code < FIRST_CALL_TRANSACTION || code > LAST_CALL_TRANSACTION) {
+                return super.onTransact(code, data, reply, flags);
             }
+            data.enforceInterface(QTI_RADIO_RESPONSE_DESCRIPTOR);
             if (code == HalBinder.TX_GET_INTERFACE_VERSION) {
                 reply.writeNoException();
                 reply.writeInt(QTI_RADIO_VERSION);
@@ -247,60 +248,66 @@ final class QtiRadioHal {
                 reply.writeString(QTI_RADIO_HASH);
                 return true;
             }
-            switch (code) {
-                case QTI_RADIO_RESP_ON_NR_ICON_TYPE: {
-                    int serial = data.readInt();
-                    int errorCode = data.readInt();
-                    int iconType = data.readInt();
-                    if (errorCode == 0 && mListener != null) {
-                        mListener.onNrIconTypeChanged(mSlotId, iconType);
+            try {
+                switch (code) {
+                    case QTI_RADIO_RESP_ON_NR_ICON_TYPE: {
+                        int serial = data.readInt();
+                        int errorCode = data.readInt();
+                        int iconType = data.readInt();
+                        if (errorCode == 0 && mListener != null) {
+                            mListener.onNrIconTypeChanged(mSlotId, iconType);
+                        }
+                        return true;
                     }
-                    return true;
-                }
-                case QTI_RADIO_RESP_ON_NR_ICON: {
-                    int serial = data.readInt();
-                    int errorCode = data.readInt();
-                    int[] nrIcon = HalBinder.readTypedIntParcelable(data, 2);
-                    if (errorCode == 0 && nrIcon != null && mListener != null) {
-                        mListener.onNrIconTypeChanged(mSlotId, nrIcon[0]);
+                    case QTI_RADIO_RESP_ON_NR_ICON: {
+                        int serial = data.readInt();
+                        int errorCode = data.readInt();
+                        int[] nrIcon = HalBinder.readTypedIntParcelable(data, 2);
+                        if (errorCode == 0 && nrIcon != null && mListener != null) {
+                            mListener.onNrIconTypeChanged(mSlotId, nrIcon[0]);
+                        }
+                        return true;
                     }
-                    return true;
-                }
-                case QTI_RADIO_RESP_ON_ENABLE_ENDC: {
-                    int serial = data.readInt();
-                    int errorCode = data.readInt();
-                    int status = data.readInt();
-                    Log.i(TAG, "QtiRadio slot" + (mSlotId + 1) + " onEnableEndcResponse err="
-                            + errorCode + " status=" + status);
-                    return true;
-                }
-                case QTI_RADIO_RESP_ON_ENDC_STATUS: {
-                    int serial = data.readInt();
-                    int errorCode = data.readInt();
-                    int endcStatus = data.readInt();
-                    if (mListener != null) {
-                        mListener.onEndcStatusResponse(mSlotId, errorCode, endcStatus);
+                    case QTI_RADIO_RESP_ON_ENABLE_ENDC: {
+                        int serial = data.readInt();
+                        int errorCode = data.readInt();
+                        int status = data.readInt();
+                        Log.i(TAG, "QtiRadio slot" + (mSlotId + 1) + " onEnableEndcResponse err="
+                                + errorCode + " status=" + status);
+                        return true;
                     }
-                    return true;
-                }
-                case QTI_RADIO_RESP_GET_DDS_SWITCH_CAP: {
-                    int serial = data.readInt();
-                    int errorCode = data.readInt();
-                    boolean support = data.readBoolean();
-                    if (errorCode == 0 && mListener != null) {
-                        mListener.onDdsSwitchCapability(mSlotId, support);
+                    case QTI_RADIO_RESP_ON_ENDC_STATUS: {
+                        int serial = data.readInt();
+                        int errorCode = data.readInt();
+                        int endcStatus = data.readInt();
+                        if (mListener != null) {
+                            mListener.onEndcStatusResponse(mSlotId, errorCode, endcStatus);
+                        }
+                        return true;
                     }
-                    return true;
+                    case QTI_RADIO_RESP_GET_DDS_SWITCH_CAP: {
+                        int serial = data.readInt();
+                        int errorCode = data.readInt();
+                        boolean support = data.readBoolean();
+                        if (errorCode == 0 && mListener != null) {
+                            mListener.onDdsSwitchCapability(mSlotId, support);
+                        }
+                        return true;
+                    }
+                    case QTI_RADIO_RESP_SEND_DATA_DURING_CALL: {
+                        int serial = data.readInt();
+                        int errorCode = data.readInt();
+                        Log.i(TAG, "QtiRadio slot" + (mSlotId + 1)
+                                + " sendUserPreferenceForDataDuringVoiceCall err=" + errorCode);
+                        return true;
+                    }
+                    default:
+                        return true;
                 }
-                case QTI_RADIO_RESP_SEND_DATA_DURING_CALL: {
-                    int serial = data.readInt();
-                    int errorCode = data.readInt();
-                    Log.i(TAG, "QtiRadio slot" + (mSlotId + 1)
-                            + " sendUserPreferenceForDataDuringVoiceCall err=" + errorCode);
-                    return true;
-                }
-                default:
-                    return true;
+            } catch (RuntimeException e) {
+                Log.w(TAG, "QtiRadio slot" + (mSlotId + 1) + " response callback " + code
+                        + ": " + e);
+                return true;
             }
         }
     }
@@ -314,9 +321,10 @@ final class QtiRadioHal {
         @Override
         protected boolean onTransact(int code, Parcel data, Parcel reply, int flags)
                 throws RemoteException {
-            if (code >= FIRST_CALL_TRANSACTION && code <= LAST_CALL_TRANSACTION) {
-                data.enforceInterface(QTI_RADIO_INDICATION_DESCRIPTOR);
+            if (code < FIRST_CALL_TRANSACTION || code > LAST_CALL_TRANSACTION) {
+                return super.onTransact(code, data, reply, flags);
             }
+            data.enforceInterface(QTI_RADIO_INDICATION_DESCRIPTOR);
             if (code == HalBinder.TX_GET_INTERFACE_VERSION) {
                 reply.writeNoException();
                 reply.writeInt(QTI_RADIO_VERSION);
@@ -327,36 +335,42 @@ final class QtiRadioHal {
                 reply.writeString(QTI_RADIO_HASH);
                 return true;
             }
-            switch (code) {
-                case QTI_RADIO_IND_ON_NR_ICON_TYPE_CHANGE: {
-                    int iconType = data.readInt();
-                    if (mListener != null) {
-                        mListener.onNrIconTypeChanged(mSlotId, iconType);
+            try {
+                switch (code) {
+                    case QTI_RADIO_IND_ON_NR_ICON_TYPE_CHANGE: {
+                        int iconType = data.readInt();
+                        if (mListener != null) {
+                            mListener.onNrIconTypeChanged(mSlotId, iconType);
+                        }
+                        return true;
                     }
-                    return true;
-                }
-                case QTI_RADIO_IND_ON_NR_ICON_CHANGE: {
-                    int[] nrIcon = HalBinder.readTypedIntParcelable(data, 2);
-                    if (nrIcon != null && mListener != null) {
-                        mListener.onNrIconTypeChanged(mSlotId, nrIcon[0]);
+                    case QTI_RADIO_IND_ON_NR_ICON_CHANGE: {
+                        int[] nrIcon = HalBinder.readTypedIntParcelable(data, 2);
+                        if (nrIcon != null && mListener != null) {
+                            mListener.onNrIconTypeChanged(mSlotId, nrIcon[0]);
+                        }
+                        return true;
                     }
-                    return true;
-                }
-                case QTI_RADIO_IND_ON_DDS_SWITCH_CRITERIA: {
-                    boolean telephonyUse = data.readBoolean();
-                    Log.d(TAG, "QtiRadio slot" + (mSlotId + 1)
-                            + " onDdsSwitchCriteriaChange=" + telephonyUse);
-                    return true;
-                }
-                case QTI_RADIO_IND_ON_DDS_SWITCH_REC: {
-                    int recSlot = data.readInt();
-                    if (mListener != null) {
-                        mListener.onDdsSwitchRecommendation(mSlotId, recSlot);
+                    case QTI_RADIO_IND_ON_DDS_SWITCH_CRITERIA: {
+                        boolean telephonyUse = data.readBoolean();
+                        Log.d(TAG, "QtiRadio slot" + (mSlotId + 1)
+                                + " onDdsSwitchCriteriaChange=" + telephonyUse);
+                        return true;
                     }
-                    return true;
+                    case QTI_RADIO_IND_ON_DDS_SWITCH_REC: {
+                        int recSlot = data.readInt();
+                        if (mListener != null) {
+                            mListener.onDdsSwitchRecommendation(mSlotId, recSlot);
+                        }
+                        return true;
+                    }
+                    default:
+                        return true;
                 }
-                default:
-                    return true;
+            } catch (RuntimeException e) {
+                Log.w(TAG, "QtiRadio slot" + (mSlotId + 1) + " indication callback " + code
+                        + ": " + e);
+                return true;
             }
         }
     }

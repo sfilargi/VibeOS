@@ -152,12 +152,14 @@ final class HalBinder {
         }
         int startPos = data.dataPosition();
         int size = data.readInt();
-        if (size < 4) {
+        if (!NrDualSimContract.isValidParcelableSize(startPos, size, data.dataSize())) {
+            Log.w(TAG, "invalid parcelable size=" + size + " startPos=" + startPos
+                    + " dataSize=" + data.dataSize());
             return null;
         }
         int[] out = new int[intCount];
         for (int i = 0; i < intCount; i++) {
-            if (data.dataPosition() - startPos < size) {
+            if (data.dataPosition() - startPos + 4 <= size) {
                 out[i] = data.readInt();
             }
         }

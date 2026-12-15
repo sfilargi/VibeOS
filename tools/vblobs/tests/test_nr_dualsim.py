@@ -60,6 +60,7 @@ class NrDualSimTests(unittest.TestCase):
             te = f.read()
         self.assertIn("type vibeos_nr_dualsim_app", te)
         self.assertIn("hal_client_domain(vibeos_nr_dualsim_app, hal_telephony)", te)
+        self.assertIn("get_prop(vibeos_nr_dualsim_app, oplus_nw_exported_system_prop)", te)
 
         with open(os.path.join(SEPOLICY, "seapp_contexts")) as f:
             self.assertIn(
@@ -129,3 +130,47 @@ class NrDualSimTests(unittest.TestCase):
         ):
             self.assertIn(token, rf_src)
             self.assertIn(token, nr_src)
+
+    def test_release16_hardening_invariants(self):
+        # A-4: DisplayInfoController boot patch clears stale persisted override
+        patch2 = os.path.join(
+            VIBEOS,
+            "patches/frameworks/opt/telephony/"
+            "0002-DisplayInfoController-do-not-load-stale-persisted-Op.patch",
+        )
+        with open(patch2) as f:
+            p2 = f.read()
+        self.assertIn("mOplusNrIconOverride = OVERRIDE_PASS_THROUGH;", p2)
+
+        src_dir = os.path.join(NR_DUALSIM, "src/org/vibeos/macan/nrdualsim")
+        with open(os.path.join(src_dir, "NrDualSimController.java")) as f:
+            ctrl = f.read()
+        # A-4: sentinel init so boot reset always clears stale Settings.Global
+        self.assertIn("Integer.MIN_VALUE, Integer.MIN_VALUE", ctrl)
+        # A-5: async worker snapshot/dump APIs
+        self.assertIn("void requestSnapshot(", ctrl)
+        self.assertIn("void requestDumpStatus(", ctrl)
+        # A-6: skip vendor property read once forwarded MsimSubMode arrived
+        self.assertIn("mMsimTracker.hasForwarded()", ctrl)
+
+        # A-5: Settings activity checks system user, avoids worker-thread requireActivity()
+        with open(os.path.join(src_dir, "NrDualSimSettingsActivity.java")) as f:
+            act = f.read()
+        self.assertIn("um.isSystemUser()", act)
+        self.assertNotIn("requireActivity().runOnUiThread", act)
+        self.assertIn("requestSnapshot", act)
+
+        with open(os.path.join(src_dir, "DumpReceiver.java")) as f:
+            dump = f.read()
+        self.assertIn("goAsync()", dump)
+        self.assertIn("requestDumpStatus", dump)
+
+        # A-7: all 3 HAL classes delegate non-app binder transactions to super.onTransact
+        for hal in ("OplusRadioHal.java", "QtiRadioHal.java", "QtiRadioConfigHal.java"):
+            with open(os.path.join(src_dir, hal)) as f:
+                hsrc = f.read()
+            self.assertEqual(
+                hsrc.count("super.onTransact(code, data, reply, flags)"),
+                2,
+                f"{hal} must delegate system transactions in both ResponseStub and IndicationStub",
+            )

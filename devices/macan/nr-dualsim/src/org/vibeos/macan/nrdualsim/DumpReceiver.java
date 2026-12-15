@@ -14,10 +14,20 @@ public final class DumpReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context context, Intent intent) {
         NrDualSimController controller = NrDualSimApp.getController();
-        String dump = (controller != null)
-                ? controller.dumpStatus()
-                : "VibeOSMacanNrDualSim: controller not initialized\n";
-        Log.i(HalBinder.TAG, dump);
-        setResultData(dump);
+        if (controller == null) {
+            String dump = "VibeOSMacanNrDualSim: controller not initialized\n";
+            Log.i(HalBinder.TAG, dump);
+            setResultData(dump);
+            return;
+        }
+        PendingResult pending = goAsync();
+        controller.requestDumpStatus(dump -> {
+            try {
+                Log.i(HalBinder.TAG, dump);
+                pending.setResultData(dump);
+            } finally {
+                pending.finish();
+            }
+        });
     }
 }

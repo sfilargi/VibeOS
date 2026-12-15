@@ -37,4 +37,5 @@
     <string name="status_ready">Supported</string>
     <string name="status_unavailable">Unavailable</string>
     <string name="status_footer_format">Dual-PS: %1$s\n%2$s</string>
+    <string name="only_system_user">5G &amp; Dual-SIM settings can only be changed by the device owner.</string>
 </resources>

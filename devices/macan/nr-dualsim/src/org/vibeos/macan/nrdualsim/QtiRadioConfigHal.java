@@ -210,9 +210,10 @@ final class QtiRadioConfigHal {
         @Override
         protected boolean onTransact(int code, Parcel data, Parcel reply, int flags)
                 throws RemoteException {
-            if (code >= FIRST_CALL_TRANSACTION && code <= LAST_CALL_TRANSACTION) {
-                data.enforceInterface(QTI_RADIO_CONFIG_RESPONSE_DESCRIPTOR);
+            if (code < FIRST_CALL_TRANSACTION || code > LAST_CALL_TRANSACTION) {
+                return super.onTransact(code, data, reply, flags);
             }
+            data.enforceInterface(QTI_RADIO_CONFIG_RESPONSE_DESCRIPTOR);
             if (code == HalBinder.TX_GET_INTERFACE_VERSION) {
                 reply.writeNoException();
                 reply.writeInt(QTI_RADIO_CONFIG_VERSION);
@@ -223,44 +224,49 @@ final class QtiRadioConfigHal {
                 reply.writeString(QTI_RADIO_CONFIG_HASH);
                 return true;
             }
-            switch (code) {
-                case QTI_CFG_RESP_GET_DUAL_DATA_CAP: {
-                    int[] info = HalBinder.readTypedIntParcelable(data, 2);
-                    boolean support = data.readBoolean();
-                    int err = (info != null) ? info[1] : -1;
-                    Log.i(TAG, "QtiRadioConfig getDualDataCapabilityResponse err=" + err
-                            + " support=" + support);
-                    if (err == 0 && mListener != null) {
-                        mListener.onDualDataCapabilityChanged(support);
+            try {
+                switch (code) {
+                    case QTI_CFG_RESP_GET_DUAL_DATA_CAP: {
+                        int[] info = HalBinder.readTypedIntParcelable(data, 2);
+                        boolean support = data.readBoolean();
+                        int err = (info != null) ? info[1] : -1;
+                        Log.i(TAG, "QtiRadioConfig getDualDataCapabilityResponse err=" + err
+                                + " support=" + support);
+                        if (err == 0 && mListener != null) {
+                            mListener.onDualDataCapabilityChanged(support);
+                        }
+                        return true;
                     }
-                    return true;
-                }
-                case QTI_CFG_RESP_SET_DUAL_DATA_PREF: {
-                    int[] info = HalBinder.readTypedIntParcelable(data, 2);
-                    int err = (info != null) ? info[1] : -1;
-                    Log.i(TAG, "QtiRadioConfig setDualDataUserPreferenceResponse err=" + err);
-                    return true;
-                }
-                case QTI_CFG_RESP_GET_DDS_SWITCH_CAP: {
-                    int[] info = HalBinder.readTypedIntParcelable(data, 2);
-                    boolean support = data.readBoolean();
-                    int err = (info != null) ? info[1] : -1;
-                    Log.i(TAG, "QtiRadioConfig getDdsSwitchCapabilityResponse err=" + err
-                            + " support=" + support);
-                    if (err == 0 && mListener != null) {
-                        mListener.onDdsSwitchCapabilityChanged(support);
+                    case QTI_CFG_RESP_SET_DUAL_DATA_PREF: {
+                        int[] info = HalBinder.readTypedIntParcelable(data, 2);
+                        int err = (info != null) ? info[1] : -1;
+                        Log.i(TAG, "QtiRadioConfig setDualDataUserPreferenceResponse err=" + err);
+                        return true;
                     }
-                    return true;
+                    case QTI_CFG_RESP_GET_DDS_SWITCH_CAP: {
+                        int[] info = HalBinder.readTypedIntParcelable(data, 2);
+                        boolean support = data.readBoolean();
+                        int err = (info != null) ? info[1] : -1;
+                        Log.i(TAG, "QtiRadioConfig getDdsSwitchCapabilityResponse err=" + err
+                                + " support=" + support);
+                        if (err == 0 && mListener != null) {
+                            mListener.onDdsSwitchCapabilityChanged(support);
+                        }
+                        return true;
+                    }
+                    case QTI_CFG_RESP_SEND_DATA_DURING_CALL: {
+                        int[] info = HalBinder.readTypedIntParcelable(data, 2);
+                        int err = (info != null) ? info[1] : -1;
+                        Log.i(TAG, "QtiRadioConfig sendUserPreferenceForDataDuringVoiceCallResponse"
+                                + " err=" + err);
+                        return true;
+                    }
+                    default:
+                        return true;
                 }
-                case QTI_CFG_RESP_SEND_DATA_DURING_CALL: {
-                    int[] info = HalBinder.readTypedIntParcelable(data, 2);
-                    int err = (info != null) ? info[1] : -1;
-                    Log.i(TAG, "QtiRadioConfig sendUserPreferenceForDataDuringVoiceCallResponse"
-                            + " err=" + err);
-                    return true;
-                }
-                default:
-                    return true;
+            } catch (RuntimeException e) {
+                Log.w(TAG, "QtiRadioConfig response callback " + code + ": " + e);
+                return true;
             }
         }
     }
@@ -274,9 +280,10 @@ final class QtiRadioConfigHal {
         @Override
         protected boolean onTransact(int code, Parcel data, Parcel reply, int flags)
                 throws RemoteException {
-            if (code >= FIRST_CALL_TRANSACTION && code <= LAST_CALL_TRANSACTION) {
-                data.enforceInterface(QTI_RADIO_CONFIG_INDICATION_DESCRIPTOR);
+            if (code < FIRST_CALL_TRANSACTION || code > LAST_CALL_TRANSACTION) {
+                return super.onTransact(code, data, reply, flags);
             }
+            data.enforceInterface(QTI_RADIO_CONFIG_INDICATION_DESCRIPTOR);
             if (code == HalBinder.TX_GET_INTERFACE_VERSION) {
                 reply.writeNoException();
                 reply.writeInt(QTI_RADIO_CONFIG_VERSION);
@@ -287,42 +294,47 @@ final class QtiRadioConfigHal {
                 reply.writeString(QTI_RADIO_CONFIG_HASH);
                 return true;
             }
-            switch (code) {
-                case QTI_CFG_IND_ON_DUAL_DATA_CAP_CHANGED: {
-                    boolean support = data.readBoolean();
-                    if (mListener != null) {
-                        mListener.onDualDataCapabilityChanged(support);
+            try {
+                switch (code) {
+                    case QTI_CFG_IND_ON_DUAL_DATA_CAP_CHANGED: {
+                        boolean support = data.readBoolean();
+                        if (mListener != null) {
+                            mListener.onDualDataCapabilityChanged(support);
+                        }
+                        return true;
                     }
-                    return true;
-                }
-                case QTI_CFG_IND_ON_DUAL_DATA_REC: {
-                    int[] rec = HalBinder.readTypedIntParcelable(data, 2);
-                    if (rec != null && mListener != null) {
-                        mListener.onDualDataRecommendation(rec[0], rec[1]);
+                    case QTI_CFG_IND_ON_DUAL_DATA_REC: {
+                        int[] rec = HalBinder.readTypedIntParcelable(data, 2);
+                        if (rec != null && mListener != null) {
+                            mListener.onDualDataRecommendation(rec[0], rec[1]);
+                        }
+                        return true;
                     }
-                    return true;
-                }
-                case QTI_CFG_IND_ON_DDS_SWITCH_CAP_CHANGED: {
-                    boolean support = data.readBoolean();
-                    if (mListener != null) {
-                        mListener.onDdsSwitchCapabilityChanged(support);
+                    case QTI_CFG_IND_ON_DDS_SWITCH_CAP_CHANGED: {
+                        boolean support = data.readBoolean();
+                        if (mListener != null) {
+                            mListener.onDdsSwitchCapabilityChanged(support);
+                        }
+                        return true;
                     }
-                    return true;
-                }
-                case QTI_CFG_IND_ON_DDS_SWITCH_CRITERIA: {
-                    boolean telephonyUse = data.readBoolean();
-                    Log.d(TAG, "QtiRadioConfig onDdsSwitchCriteriaChanged=" + telephonyUse);
-                    return true;
-                }
-                case QTI_CFG_IND_ON_DDS_SWITCH_REC: {
-                    int recSlot = data.readInt();
-                    if (mListener != null) {
-                        mListener.onDdsSwitchRecommendation(recSlot);
+                    case QTI_CFG_IND_ON_DDS_SWITCH_CRITERIA: {
+                        boolean telephonyUse = data.readBoolean();
+                        Log.d(TAG, "QtiRadioConfig onDdsSwitchCriteriaChanged=" + telephonyUse);
+                        return true;
                     }
-                    return true;
+                    case QTI_CFG_IND_ON_DDS_SWITCH_REC: {
+                        int recSlot = data.readInt();
+                        if (mListener != null) {
+                            mListener.onDdsSwitchRecommendation(recSlot);
+                        }
+                        return true;
+                    }
+                    default:
+                        return true;
                 }
-                default:
-                    return true;
+            } catch (RuntimeException e) {
+                Log.w(TAG, "QtiRadioConfig indication callback " + code + ": " + e);
+                return true;
             }
         }
     }

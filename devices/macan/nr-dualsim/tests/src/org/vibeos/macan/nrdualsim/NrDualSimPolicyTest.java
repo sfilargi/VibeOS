@@ -367,4 +367,60 @@ public final class NrDualSimPolicyTest {
         assertEquals("MsimSubMode:INVALID;DsdaTxMode:INVALID", afterRemove.formatted);
         assertTrue(tracker.onSimOrServiceAvailabilityChanged(2, true));
     }
+
+    @Test
+    public void smart5gScreenOffMonitorMeasuresScreenOffTrafficOnlyAndStopsWhenIdle() {
+        Smart5gPolicy.ScreenOffThroughputMonitor mon =
+                new Smart5gPolicy.ScreenOffThroughputMonitor();
+
+        // Scenario 1: Heavy streaming while screen-on (100 MB already transferred), then screen off
+        // and idle -> 5 s sample measures 0 B/s, disables EN-DC, and stops polling (returns 0).
+        long delay1 = mon.onScreenOff(100_000_000L, 10_000L);
+        assertEquals(Smart5gPolicy.SCREEN_OFF_INITIAL_SAMPLE_MS, delay1);
+        assertTrue(mon.isSamplePending());
+        assertTrue(Smart5gPolicy.shouldEnableEndc(new Smart5gPolicy.EndcInput(
+                true, false, false, 0, false, mon.effectiveBytesPerSec())));
+
+        long nextIdle = mon.onSampleWindowElapsed(100_000_000L, 15_000L);
+        assertEquals(0L, nextIdle);
+        assertFalse(mon.isSamplePending());
+        assertEquals(0L, mon.lastMeasuredBytesPerSec());
+        assertFalse(Smart5gPolicy.shouldEnableEndc(new Smart5gPolicy.EndcInput(
+                true, false, false, 0, false, mon.effectiveBytesPerSec())));
+
+        // Scenario 2: Active background download starts right at screen-off (2 MB in 5 s = ~400 KB/s)
+        // -> keeps EN-DC enabled and schedules 30 s follow-up; once transfer finishes -> disables EN-DC
+        // and stops polling.
+        mon.onScreenOn();
+        assertEquals(Smart5gPolicy.SCREEN_OFF_INITIAL_SAMPLE_MS,
+                mon.onScreenOff(100_000_000L, 20_000L));
+        long nextActive = mon.onSampleWindowElapsed(102_000_000L, 25_000L);
+        assertEquals(Smart5gPolicy.SCREEN_OFF_FOLLOWUP_SAMPLE_MS, nextActive);
+        assertTrue(Smart5gPolicy.shouldEnableEndc(new Smart5gPolicy.EndcInput(
+                true, false, false, 0, false, mon.effectiveBytesPerSec())));
+
+        // 30 s later, only 10 KB transferred (~333 B/s) -> disables EN-DC and stops checking.
+        long nextDone = mon.onSampleWindowElapsed(102_010_000L, 55_000L);
+        assertEquals(0L, nextDone);
+        assertFalse(Smart5gPolicy.shouldEnableEndc(new Smart5gPolicy.EndcInput(
+                true, false, false, 0, false, mon.effectiveBytesPerSec())));
+
+        // Scenario 3: TrafficStats UNSUPPORTED (-1) -> safely treats as idle and stops polling.
+        mon.onScreenOff(-1L, 60_000L);
+        assertEquals(0L, mon.onSampleWindowElapsed(-1L, 65_000L));
+        assertEquals(0L, mon.effectiveBytesPerSec());
+    }
+
+    @Test
+    public void parcelableSizeValidationRejectsMalformedBounds() {
+        assertTrue(NrDualSimContract.isValidParcelableSize(8, 4, 12));
+        assertTrue(NrDualSimContract.isValidParcelableSize(8, 16, 32));
+        assertFalse(NrDualSimContract.isValidParcelableSize(8, 3, 32));
+        assertFalse(NrDualSimContract.isValidParcelableSize(8, 0, 32));
+        assertFalse(NrDualSimContract.isValidParcelableSize(8, -4, 32));
+        assertFalse(NrDualSimContract.isValidParcelableSize(8, 25, 32));
+        assertFalse(NrDualSimContract.isValidParcelableSize(8, Integer.MAX_VALUE, 32));
+        assertFalse(NrDualSimContract.isValidParcelableSize(-1, 8, 32));
+        assertFalse(NrDualSimContract.isValidParcelableSize(40, 4, 32));
+    }
 }

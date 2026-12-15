@@ -16,6 +16,10 @@ allow vibeos_nr_dualsim_app system_app_data_file:file create_file_perms;
 # IQtiRadioConfig) + binder call to rild/qcrilNrd via stock vendor_sepolicy.cil.
 hal_client_domain(vibeos_nr_dualsim_app, hal_telephony)
 
+# Startup fallback read of vendor.oplus.radio.msim_sub_dsda_tx_mode before the
+# first forwarded ISubsysRadio MsimSubMode value arrives from VibeOSRfExposure.
+get_prop(vibeos_nr_dualsim_app, oplus_nw_exported_system_prop)
+
 # Core framework services used by NrDualSimController and NrDualSimSettingsActivity.
 allow vibeos_nr_dualsim_app {
     app_api_service

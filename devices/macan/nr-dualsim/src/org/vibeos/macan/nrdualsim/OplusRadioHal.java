@@ -206,9 +206,10 @@ final class OplusRadioHal {
         @Override
         protected boolean onTransact(int code, Parcel data, Parcel reply, int flags)
                 throws RemoteException {
-            if (code >= FIRST_CALL_TRANSACTION && code <= LAST_CALL_TRANSACTION) {
-                data.enforceInterface(OPLUS_RADIO_RESPONSE_DESCRIPTOR);
+            if (code < FIRST_CALL_TRANSACTION || code > LAST_CALL_TRANSACTION) {
+                return super.onTransact(code, data, reply, flags);
             }
+            data.enforceInterface(OPLUS_RADIO_RESPONSE_DESCRIPTOR);
             if (code == HalBinder.TX_GET_INTERFACE_VERSION) {
                 reply.writeNoException();
                 reply.writeInt(OPLUS_RADIO_VERSION);
@@ -219,42 +220,47 @@ final class OplusRadioHal {
                 reply.writeString(OPLUS_RADIO_HASH);
                 return true;
             }
-            switch (code) {
-                case OPLUS_RADIO_RESP_SET_NR_MODE: {
-                    int[] info = HalBinder.readTypedIntParcelable(data, 3);
-                    int result = data.readInt();
-                    int err = (info != null) ? info[2] : -1;
-                    Log.i(TAG, "OplusRadio" + mSlotId + " setNrModeResponse err=" + err
-                            + " result=" + result);
-                    return true;
-                }
-                case OPLUS_RADIO_RESP_GET_NR_MODE: {
-                    int[] info = HalBinder.readTypedIntParcelable(data, 3);
-                    int mode = data.readInt();
-                    int err = (info != null) ? info[2] : -1;
-                    if (mListener != null) {
-                        mListener.onNrModeResponse(mSlotId, err, mode);
+            try {
+                switch (code) {
+                    case OPLUS_RADIO_RESP_SET_NR_MODE: {
+                        int[] info = HalBinder.readTypedIntParcelable(data, 3);
+                        int result = data.readInt();
+                        int err = (info != null) ? info[2] : -1;
+                        Log.i(TAG, "OplusRadio" + mSlotId + " setNrModeResponse err=" + err
+                                + " result=" + result);
+                        return true;
                     }
-                    return true;
-                }
-                case OPLUS_RADIO_RESP_SET_VONR_ENABLED: {
-                    int[] info = HalBinder.readTypedIntParcelable(data, 3);
-                    int err = (info != null) ? info[2] : -1;
-                    Log.i(TAG, "OplusRadio" + mSlotId + " setVoNrEnabledResponse err=" + err);
-                    return true;
-                }
-                case OPLUS_RADIO_RESP_GET_VONR_ENABLED: {
-                    int[] info = HalBinder.readTypedIntParcelable(data, 3);
-                    boolean enabled = data.readBoolean();
-                    int err = (info != null) ? info[2] : -1;
-                    if (mListener != null) {
-                        mListener.onVoNrEnabledResponse(mSlotId, err, enabled);
+                    case OPLUS_RADIO_RESP_GET_NR_MODE: {
+                        int[] info = HalBinder.readTypedIntParcelable(data, 3);
+                        int mode = data.readInt();
+                        int err = (info != null) ? info[2] : -1;
+                        if (mListener != null) {
+                            mListener.onNrModeResponse(mSlotId, err, mode);
+                        }
+                        return true;
                     }
-                    return true;
+                    case OPLUS_RADIO_RESP_SET_VONR_ENABLED: {
+                        int[] info = HalBinder.readTypedIntParcelable(data, 3);
+                        int err = (info != null) ? info[2] : -1;
+                        Log.i(TAG, "OplusRadio" + mSlotId + " setVoNrEnabledResponse err=" + err);
+                        return true;
+                    }
+                    case OPLUS_RADIO_RESP_GET_VONR_ENABLED: {
+                        int[] info = HalBinder.readTypedIntParcelable(data, 3);
+                        boolean enabled = data.readBoolean();
+                        int err = (info != null) ? info[2] : -1;
+                        if (mListener != null) {
+                            mListener.onVoNrEnabledResponse(mSlotId, err, enabled);
+                        }
+                        return true;
+                    }
+                    default:
+                        // Ignore other IOplusRadioResponse methods cleanly.
+                        return true;
                 }
-                default:
-                    // Ignore other IOplusRadioResponse methods cleanly.
-                    return true;
+            } catch (RuntimeException e) {
+                Log.w(TAG, "OplusRadio" + mSlotId + " response callback " + code + ": " + e);
+                return true;
             }
         }
     }
@@ -268,9 +274,10 @@ final class OplusRadioHal {
         @Override
         protected boolean onTransact(int code, Parcel data, Parcel reply, int flags)
                 throws RemoteException {
-            if (code >= FIRST_CALL_TRANSACTION && code <= LAST_CALL_TRANSACTION) {
-                data.enforceInterface(OPLUS_RADIO_INDICATION_DESCRIPTOR);
+            if (code < FIRST_CALL_TRANSACTION || code > LAST_CALL_TRANSACTION) {
+                return super.onTransact(code, data, reply, flags);
             }
+            data.enforceInterface(OPLUS_RADIO_INDICATION_DESCRIPTOR);
             if (code == HalBinder.TX_GET_INTERFACE_VERSION) {
                 reply.writeNoException();
                 reply.writeInt(OPLUS_RADIO_VERSION);

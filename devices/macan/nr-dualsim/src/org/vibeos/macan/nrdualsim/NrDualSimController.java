@@ -50,6 +50,7 @@ import android.net.TrafficStats;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.HandlerThread;
+import android.os.Looper;
 import android.os.PersistableBundle;
 import android.os.PowerManager;
 import android.os.SystemClock;
@@ -70,6 +71,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Consumer;
 
 /**
  * Single-process controller for macan's 5G/NR (W1.13) and Dual-SIM (W1.14) features.
@@ -80,7 +82,6 @@ import java.util.concurrent.CopyOnWriteArrayList;
 final class NrDualSimController {
     private static final String TAG = HalBinder.TAG;
     private static final long HAL_RETRY_DELAY_MS = 3_000L;
-    private static final long THROUGHPUT_WINDOW_MS = 2_000L;
     // Matches stock MsimSubModeManager.EVENT_SCREEN_ON_GET_MSIM_SUB_MODE_DELAY_TIMER
     private static final long SCREEN_ON_MSIM_QUERY_DELAY_MS = 3_000L;
 
@@ -166,6 +167,7 @@ final class NrDualSimController {
 
     private final HandlerThread mWorkerThread;
     private final Handler mHandler;
+    private final Handler mMainHandler = new Handler(Looper.getMainLooper());
 
     private final OplusRadioHal[] mOplusHals = new OplusRadioHal[SLOT_COUNT];
     private final QtiRadioHal[] mQtiHals = new QtiRadioHal[SLOT_COUNT];
@@ -192,7 +194,7 @@ final class NrDualSimController {
     private final Boolean[] mAppliedVoNrBySlot = new Boolean[SLOT_COUNT];
     private final Boolean[] mAppliedEndcBySlot = new Boolean[SLOT_COUNT];
     private final int[] mAppliedNrIconOverrideBySlot = new int[] {
-            NrIconPolicy.OVERRIDE_PASS_THROUGH, NrIconPolicy.OVERRIDE_PASS_THROUGH
+            Integer.MIN_VALUE, Integer.MIN_VALUE
     };
     private final boolean[] mNrModeDeferredBySlot = new boolean[SLOT_COUNT];
 
@@ -210,15 +212,15 @@ final class NrDualSimController {
     private boolean[] mAppliedTempDdsPerSlot;
     private String mLastMsimSubModeStr = "";
     private int mThermalStatus = PowerManager.THERMAL_STATUS_NONE;
-    private long mLastTrafficBytes = -1L;
-    private long mLastTrafficTimeMs = 0L;
-    private long mLastMobileBytesPerSec = 0L;
+    private final Smart5gPolicy.ScreenOffThroughputMonitor mScreenOffMonitor =
+            new Smart5gPolicy.ScreenOffThroughputMonitor();
     private boolean mStarted;
 
     private final Runnable mReconcileAllTask = this::reconcileAllOnWorker;
     private final Runnable mConnectHalsTask = this::connectAndQueryHalsOnWorker;
     private final Runnable mScreenOnMsimRequestTask =
             () -> requestMsimSubModeFromRfExposure(true, "screen_on");
+    private final Runnable mScreenOffThroughputTask = this::onScreenOffThroughputSample;
     private final Runnable[] mSmoothTimerTasks = new Runnable[SLOT_COUNT];
 
     NrDualSimController(Context context) {
@@ -386,6 +388,11 @@ final class NrDualSimController {
             }
             mStarted = true;
             Log.i(TAG, "Starting VibeOS macan 5G/NR + Dual-SIM controller");
+            // Clear any stale persisted NR icon overrides from a previous boot before
+            // subscriptions/ServiceState reconcile.
+            for (int slot = 0; slot < SLOT_COUNT; slot++) {
+                writeNrIconOverride(slot, NrIconPolicy.OVERRIDE_PASS_THROUGH);
+            }
             seedDefaultSystemSettings();
             registerSystemListeners();
             refreshSubscriptions();
@@ -519,6 +526,8 @@ final class NrDualSimController {
                 String action = (intent != null) ? intent.getAction() : null;
                 mHandler.post(() -> {
                     if (Intent.ACTION_SCREEN_ON.equals(action)) {
+                        mHandler.removeCallbacks(mScreenOffThroughputTask);
+                        mScreenOffMonitor.onScreenOn();
                         mHandler.removeCallbacks(mScreenOnMsimRequestTask);
                         if (countActiveSubs() >= 2 && areAllActiveSlotsDataInService()) {
                             mHandler.postDelayed(
@@ -526,8 +535,11 @@ final class NrDualSimController {
                         }
                     } else if (Intent.ACTION_SCREEN_OFF.equals(action)) {
                         mHandler.removeCallbacks(mScreenOnMsimRequestTask);
+                        mHandler.removeCallbacks(mScreenOffThroughputTask);
+                        long delayMs = mScreenOffMonitor.onScreenOff(
+                                readMobileTotalBytes(), SystemClock.elapsedRealtime());
+                        mHandler.postDelayed(mScreenOffThroughputTask, delayMs);
                     }
-                    sampleMobileThroughput();
                     reconcileSmart5g();
                     notifyListeners();
                 });
@@ -838,7 +850,7 @@ final class NrDualSimController {
             boolean smart5gOn = isSmart5gEnabledForSub(subId);
             boolean enableEndc = Smart5gPolicy.shouldEnableEndc(new Smart5gPolicy.EndcInput(
                     smart5gOn, inCall, batterySaver, mThermalStatus,
-                    screenOn, mLastMobileBytesPerSec));
+                    screenOn, mScreenOffMonitor.effectiveBytesPerSec()));
             if (mAppliedEndcBySlot[slot] == null || mAppliedEndcBySlot[slot] != enableEndc) {
                 if (mQtiHals[slot].enableEndc(enableEndc)) {
                     mAppliedEndcBySlot[slot] = enableEndc;
@@ -865,21 +877,28 @@ final class NrDualSimController {
         return Smart5gPolicy.resolveEnabled(persisted, ccStatus);
     }
 
-    private void sampleMobileThroughput() {
-        long now = SystemClock.elapsedRealtime();
-        long rx = TrafficStats.getMobileRxBytes();
-        long tx = TrafficStats.getMobileTxBytes();
-        if (rx < 0 || tx < 0) {
+    private void onScreenOffThroughputSample() {
+        if (mPowerManager == null || mPowerManager.isInteractive()) {
+            mScreenOffMonitor.onScreenOn();
             return;
         }
-        long total = rx + tx;
-        if (mLastTrafficBytes >= 0 && now - mLastTrafficTimeMs >= THROUGHPUT_WINDOW_MS) {
-            long deltaBytes = Math.max(0L, total - mLastTrafficBytes);
-            long deltaMs = now - mLastTrafficTimeMs;
-            mLastMobileBytesPerSec = (deltaBytes * 1000L) / deltaMs;
+        long nextDelayMs = mScreenOffMonitor.onSampleWindowElapsed(
+                readMobileTotalBytes(), SystemClock.elapsedRealtime());
+        reconcileSmart5g();
+        notifyListeners();
+        if (nextDelayMs > 0L) {
+            mHandler.removeCallbacks(mScreenOffThroughputTask);
+            mHandler.postDelayed(mScreenOffThroughputTask, nextDelayMs);
         }
-        mLastTrafficBytes = total;
-        mLastTrafficTimeMs = now;
+    }
+
+    private static long readMobileTotalBytes() {
+        long rx = TrafficStats.getMobileRxBytes();
+        long tx = TrafficStats.getMobileTxBytes();
+        if (rx < 0L || tx < 0L) {
+            return -1L;
+        }
+        return rx + tx;
     }
 
     // -------------------------------------------------------------------------
@@ -1049,7 +1068,9 @@ final class NrDualSimController {
     }
 
     private DualSimPolicy.MsimResolution resolveCurrentMsimSubMode(int activeSubs) {
-        String vendorProp = SystemProperties.get(PROP_VENDOR_MSIM_DSDA_TX_MODE, "");
+        String vendorProp = mMsimTracker.hasForwarded()
+                ? ""
+                : SystemProperties.get(PROP_VENDOR_MSIM_DSDA_TX_MODE, "");
         boolean concurrent = (mTelephonyManager != null)
                 && mTelephonyManager.isConcurrentVoiceAndDataSupported();
         return mMsimTracker.resolve(
@@ -1162,7 +1183,20 @@ final class NrDualSimController {
         });
     }
 
-    UiSnapshot snapshot() {
+    /** Collects a thread-safe UI snapshot on the worker thread and delivers it on the main thread. */
+    void requestSnapshot(Consumer<UiSnapshot> callback) {
+        mHandler.post(() -> {
+            UiSnapshot snap = snapshotOnWorker();
+            mMainHandler.post(() -> callback.accept(snap));
+        });
+    }
+
+    /** Collects a diagnostic status dump on the worker thread and delivers it to {@code callback}. */
+    void requestDumpStatus(Consumer<String> callback) {
+        mHandler.post(() -> callback.accept(dumpStatusOnWorker()));
+    }
+
+    private UiSnapshot snapshotOnWorker() {
         int activeSubs = countActiveSubs();
         int ddsSlot = getDdsSlot();
         int userAuto = Settings.System.getInt(mResolver, SYS_USER_AUTO_MODE,
@@ -1206,8 +1240,8 @@ final class NrDualSimController {
                 mDdsSwitchCapable, mLastMsimSubModeStr, slots);
     }
 
-    String dumpStatus() {
-        UiSnapshot s = snapshot();
+    private String dumpStatusOnWorker() {
+        UiSnapshot s = snapshotOnWorker();
         StringBuilder sb = new StringBuilder();
         sb.append("VibeOSMacanNrDualSim status:\n");
         sb.append("  HALs: ")

@@ -223,4 +223,12 @@ public final class NrDualSimContract {
     public static String nrIconOverrideKeyForSlot(int slotId) {
         return GLOBAL_VIBEOS_NR_ICON_OVERRIDE_PREFIX + slotId;
     }
+
+    /**
+     * Validates the length prefix of a VINTF-stable AIDL typed parcelable against the
+     * remaining parcel payload so malformed vendor parcels cannot seek past the buffer.
+     */
+    public static boolean isValidParcelableSize(int startPos, int size, int dataSize) {
+        return startPos >= 0 && dataSize >= startPos && size >= 4 && size <= dataSize - startPos;
+    }
 }
