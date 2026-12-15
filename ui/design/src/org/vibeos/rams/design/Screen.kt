@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -197,6 +198,8 @@ fun StatusLine(
         ongoingCallDuration = state.ongoingCallDuration,
     )
 
+    val hasCallTarget = right != null && !state.ongoingCallDuration.isNullOrEmpty() && onCallClick != null
+
     val clickModifier = if (onStatusClick != null) {
         Modifier.clickable(
             interactionSource = remember { MutableInteractionSource() },
@@ -208,15 +211,35 @@ fun StatusLine(
         Modifier
     }
 
-    Row(
+    // When a clickable "Return to call" target sits on the right, keep click +
+    // mergeDescendants on the left status container only so TalkBack can focus
+    // and activate "Return to call" independently instead of absorbing it.
+    val rowModifier = if (hasCallTarget) {
+        modifier
+            .fillMaxWidth()
+            .height(Device.HoleCentre * 2)
+    } else {
         modifier
             .fillMaxWidth()
             .height(Device.HoleCentre * 2)
             .then(clickModifier)
-            .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+            .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }
+    }
+
+    Row(
+        rowModifier,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        BoxWithConstraints(Modifier.weight(1f)) {
+        val leftModifier = if (hasCallTarget) {
+            Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .then(clickModifier)
+                .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }
+        } else {
+            Modifier.weight(1f)
+        }
+        BoxWithConstraints(leftModifier, contentAlignment = Alignment.CenterStart) {
             val measurer = rememberTextMeasurer()
             fun measurePx(text: String, weight: FontWeight = FontWeight.Normal): Int =
                 measurer.measure(
@@ -266,29 +289,46 @@ fun StatusLine(
             }
         }
         Spacer(Modifier.width(gap))
-        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.weight(1f).fillMaxHeight(),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             if (right != null) {
-                val isCall = !state.ongoingCallDuration.isNullOrEmpty()
-                val rightModifier = if (isCall && onCallClick != null) {
-                    Modifier.clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        role = Role.Button,
-                        onClickLabel = "Return to call",
-                    ) { onCallClick() }
+                if (hasCallTarget) {
+                    Box(
+                        Modifier
+                            .fillMaxHeight()
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                role = Role.Button,
+                                onClickLabel = "Return to call",
+                            ) { onCallClick!!() }
+                            .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+                        contentAlignment = Alignment.CenterEnd,
+                    ) {
+                        Label(
+                            text = right.text,
+                            size = 14.sp,
+                            weight = if (right.mediumWeight) FontWeight.Medium else FontWeight.Normal,
+                            color = Color(right.colorArgb),
+                            tabular = true,
+                            maxLines = 1,
+                            ellipsis = true,
+                        )
+                    }
                 } else {
-                    Modifier
+                    Label(
+                        text = right.text,
+                        size = 14.sp,
+                        weight = if (right.mediumWeight) FontWeight.Medium else FontWeight.Normal,
+                        color = Color(right.colorArgb),
+                        tabular = true,
+                        maxLines = 1,
+                        ellipsis = true,
+                    )
                 }
-                Label(
-                    text = right.text,
-                    modifier = rightModifier,
-                    size = 14.sp,
-                    weight = if (right.mediumWeight) FontWeight.Medium else FontWeight.Normal,
-                    color = Color(right.colorArgb),
-                    tabular = true,
-                    maxLines = 1,
-                    ellipsis = true,
-                )
             }
         }
     }

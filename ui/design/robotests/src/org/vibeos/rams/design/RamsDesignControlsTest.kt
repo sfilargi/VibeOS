@@ -295,4 +295,45 @@ class RamsDesignControlsTest {
         owner.onDestroy()
         assertEquals(Lifecycle.State.DESTROYED, owner.lifecycle.currentState)
     }
+
+    @Test
+    fun statusLineKeepsCallReturnTargetIndependentlyFocusableAndClickable() {
+        var statusClicks = 0
+        var callClicks = 0
+        composeRule.setContent {
+            StatusLine(
+                state = StatusLineState(
+                    time = "09:41",
+                    date = "Sun 13 Dec",
+                    ongoingCallDuration = "06:02",
+                ),
+                onStatusClick = { statusClicks++ },
+                onCallClick = { callClicks++ },
+            )
+        }
+
+        val callNode = composeRule.onNodeWithText("On a call  06:02")
+        callNode.assertHeightIsAtLeast(Device.HoleCentre * 2)
+        callNode.assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+        callNode.assert(
+            SemanticsMatcher("OnClick label is Return to call") { node ->
+                node.config.getOrElseNullable(SemanticsActions.OnClick) { null }?.label == "Return to call"
+            },
+        )
+        callNode.performClick()
+        assertEquals(1, callClicks)
+        assertEquals(0, statusClicks)
+
+        val statusNode = composeRule.onNodeWithText("09:41", substring = true)
+        statusNode.assertHeightIsAtLeast(Device.HoleCentre * 2)
+        statusNode.assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+        statusNode.assert(
+            SemanticsMatcher("OnClick label is Open Controls") { node ->
+                node.config.getOrElseNullable(SemanticsActions.OnClick) { null }?.label == "Open Controls"
+            },
+        )
+        statusNode.performClick()
+        assertEquals(1, statusClicks)
+        assertEquals(1, callClicks)
+    }
 }
