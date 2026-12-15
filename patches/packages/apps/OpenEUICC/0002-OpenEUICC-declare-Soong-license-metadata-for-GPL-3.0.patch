@@ -1,0 +1,108 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 00:00:00 +0000
+Subject: [PATCH] OpenEUICC: declare Soong license metadata for GPL-3.0,
+ LGPL-2.1, and cJSON MIT
+
+Declare package default_applicable_licenses and license modules in
+Android.bp and libs/lpac-jni/src/main/jni/Android.bp so Soong includes
+OpenEUICC GPL-3.0-only, lpac-jni/lpac LGPL-2.1-only, and cJSON MIT
+license texts in system_ext/etc/NOTICE.xml.gz (C-4).
+---
+ Android.bp                            | 27 +++++++++++++++++++++++
+ libs/lpac-jni/src/main/jni/Android.bp | 31 +++++++++++++++++++++++++++
+ 2 files changed, 58 insertions(+)
+
+diff --git a/Android.bp b/Android.bp
+index 3b610e9..b6ade0e 100644
+--- a/Android.bp
++++ b/Android.bp
+@@ -1,5 +1,32 @@
++package {
++    default_applicable_licenses: ["packages_apps_OpenEUICC_license"],
++}
++
++license {
++    name: "packages_apps_OpenEUICC_license",
++    visibility: [":__subpackages__"],
++    license_kinds: [
++        "SPDX-license-identifier-GPL-3.0-only",
++    ],
++    license_text: [
++        "LICENSE",
++    ],
++}
++
++license {
++    name: "packages_apps_OpenEUICC_lpac_jni_license",
++    visibility: [":__subpackages__"],
++    license_kinds: [
++        "SPDX-license-identifier-LGPL-2.1-only",
++    ],
++    license_text: [
++        "libs/lpac-jni/LICENSE",
++    ],
++}
++
+ java_library {
+     name: "net.typeblog.lpac_jni",
++    licenses: ["packages_apps_OpenEUICC_lpac_jni_license"],
+     srcs: [
+         "libs/lpac-jni/src/main/**/*.kt",
+     ],
+diff --git a/libs/lpac-jni/src/main/jni/Android.bp b/libs/lpac-jni/src/main/jni/Android.bp
+index bd5abd7..82f5c36 100644
+--- a/libs/lpac-jni/src/main/jni/Android.bp
++++ b/libs/lpac-jni/src/main/jni/Android.bp
+@@ -1,3 +1,29 @@
++package {
++    default_applicable_licenses: ["packages_apps_OpenEUICC_lpac_jni_native_license"],
++}
++
++license {
++    name: "packages_apps_OpenEUICC_lpac_jni_native_license",
++    visibility: [":__subpackages__"],
++    license_kinds: [
++        "SPDX-license-identifier-LGPL-2.1-only",
++    ],
++    license_text: [
++        "lpac/euicc/LICENSE",
++    ],
++}
++
++license {
++    name: "packages_apps_OpenEUICC_cjson_license",
++    visibility: [":__subpackages__"],
++    license_kinds: [
++        "SPDX-license-identifier-MIT",
++    ],
++    license_text: [
++        "cjson/cjson/LICENSE",
++    ],
++}
++
+ cc_defaults {
+     name: "lpac-jni-defaults",
+     local_include_dirs: [
+@@ -12,6 +38,7 @@ cc_defaults {
+ cc_library_static {
+     name: "liblpac-cjson",
+     defaults: ["lpac-jni-defaults"],
++    licenses: ["packages_apps_OpenEUICC_cjson_license"],
+     srcs: [
+         "cjson/cjson/*.c",
+         "lpac/cjson-ext/cjson-ext/*.c",
+@@ -32,6 +59,10 @@ cc_library_static {
+ cc_library_shared {
+     name: "liblpac-jni",
+     defaults: ["lpac-jni-defaults"],
++    licenses: [
++        "packages_apps_OpenEUICC_lpac_jni_native_license",
++        "//packages/apps/OpenEUICC:packages_apps_OpenEUICC_lpac_jni_license",
++    ],
+     header_libs: ["jni_headers"],
+     srcs: [
+         "lpac-jni/*.c",
+-- 
+2.47.3
+
