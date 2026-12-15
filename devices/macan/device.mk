@@ -88,9 +88,9 @@ PRODUCT_PRODUCT_PROPERTIES += ro.vibeos.device=macan
 # USB script picks on non-user builds; see init.vibeos.macan.rc.
 PRODUCT_PRODUCT_PROPERTIES += persist.vendor.usb.config=adb
 
-# RF exposure (SAR) client for the stock subsystem HALs; for now it only measures,
-# so debug builds only. See rfexposure/README.
-PRODUCT_PACKAGES_DEBUG += VibeOSRfExposure
+# Cellular SAR controller for the stock subsystem HALs (cellular-sar/README);
+# regulatory feature shipped in both user and userdebug builds.
+$(call inherit-product, vendor/vibeos/devices/macan/cellular-sar/cellular-sar.mk)
 
 # horae, OnePlus's thermal daemon (ported in ports.txt): the shell temperature
 # the vendor charger, touch and display HALs read. Stock's system_ext
