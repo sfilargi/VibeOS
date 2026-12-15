@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0
+     Stock framework-res.apk NTP server list for macan (CPH2771_17.0.1.200EX01):
+     adds pool.ntp.org fallback behind AOSP's time.android.com for
+     TimeDetectorNetworkTimeHelper -> IGnss.injectTime(). -->
+<resources>
+    <string-array translatable="false" name="config_ntpServers">
+        <item>ntp://time.android.com</item>
+        <item>ntp://pool.ntp.org</item>
+    </string-array>
+</resources>

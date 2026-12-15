@@ -1,0 +1,42 @@
+// Copyright (C) 2026 The VibeOS Project
+// SPDX-License-Identifier: Apache-2.0
+//
+// Location stack on macan (W6.5 GNSS base + W6.6 QTI IZat). See README.
+
+prebuilt_etc {
+    name: "com.qti.location.sdk.xml",
+    system_ext_specific: true,
+    sub_dir: "permissions",
+    src: "com.qti.location.sdk.xml",
+}
+
+prebuilt_etc {
+    name: "com.qualcomm.location.xml",
+    system_ext_specific: true,
+    sub_dir: "permissions",
+    src: "com.qualcomm.location.xml",
+}
+
+prebuilt_etc {
+    name: "privapp-permissions-vibeos-location.xml",
+    system_ext_specific: true,
+    sub_dir: "permissions",
+    src: "privapp-permissions-vibeos-location.xml",
+}
+
+prebuilt_etc {
+    name: "vibeos-location-sysconfig.xml",
+    system_ext_specific: true,
+    sub_dir: "sysconfig",
+    src: "vibeos-location-sysconfig.xml",
+}
+
+// Stock framework NTP servers (time.android.com + pool.ntp.org fallback) for
+// TimeDetectorNetworkTimeHelper -> IGnss.injectTime().
+runtime_resource_overlay {
+    name: "VibeOSMacanLocationFrameworkRes",
+    manifest: "framework-res/AndroidManifest.xml",
+    resource_dirs: ["framework-res/res"],
+    product_specific: true,
+    certificate: "platform",
+}

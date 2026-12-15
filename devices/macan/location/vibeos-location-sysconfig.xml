@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0
+     com.qualcomm.location sysconfig: stock's system_ext
+     qti_whitelist_system_ext.xml entries (power-save exemption and hidden-API
+     allowlist), plus disabling the OnePlus-only OplusLbsConnection service
+     (in-memory stats/dump hook used only by stock's unshipped
+     oplus-lbs-services.jar). -->
+<config>
+    <allow-in-power-save package="com.qualcomm.location" />
+    <hidden-api-whitelisted-app package="com.qualcomm.location" />
+
+    <component-override package="com.qualcomm.location">
+        <component class=".oplus.OplusLbsConnection" enabled="false" />
+    </component-override>
+</config>

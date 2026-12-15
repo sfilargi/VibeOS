@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0
+     Shared library declaration for Qualcomm's IZat SDK jar (ported via
+     devices/macan/ports.txt), matching stock's com.qti.location.sdk.xml. -->
+<permissions>
+    <library name="com.qti.location.sdk"
+             file="/system_ext/framework/com.qti.location.sdk.jar" />
+</permissions>

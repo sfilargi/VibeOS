@@ -1,0 +1,162 @@
+Location stack on macan (W6.5 GNSS base + W6.6 Qualcomm IZat)
+=============================================================
+
+What was ported
+---------------
+
+1. W6.5 — GNSS base (AOSP GnssLocationProvider on stock GNSS HAL):
+   - Stock vendor runs `gnss_service` (`/vendor/bin/hw/android.hardware.gnss-aidl-service-qti`)
+     serving `android.hardware.gnss.IGnss/default` (V4) and
+     `vendor.qti.gnss.ILocAidlGnss/default` (V8), plus `xtra-daemon`,
+     `loc_launcher`, `lowi-server`, `mlid`, and `CACertService`.
+   - `VibeOSMacanLocationFrameworkRes` overlays `android:array/config_ntpServers`
+     to stock's list (`ntp://time.android.com`, `ntp://pool.ntp.org`), feeding
+     AOSP `TimeDetectorNetworkTimeHelper` -> `IGnss.injectTime()`.
+   - Vendor reads `/odm/etc/gps.conf`, `/odm/etc/izat.conf`, `/odm/etc/sap.conf`
+     (byte-identical on stock `/odm` and `/vendor`), and `VibeOSCarrierConfig`
+     provides stock's carrier-specific `gps.*` overrides (SUPL/LPP) on top of
+     AOSP's `CarrierConfigManager.Gps.getDefaults()`.
+
+2. W6.6 — Qualcomm IZat stack (FLP, XTRA, geofence, Wi-Fi DB):
+   - Byte-identical ports in `../ports.txt` (staged by `vos blobs ports macan`):
+     - `system_ext:/priv-app/com.qualcomm.location/com.qualcomm.location.apk`
+       (re-signed with VibeOS's platform key; 715 classes, 0 missing ABI symbols
+       against AOSP 17 boot classpath):
+       - `LocationServiceReceiver` / `LocationService`: AGPS/SUPL data connection
+         callbacks (`ILocAidlAGnss`) and `GeocoderProxy` (`ILocAidlGeocoder`).
+       - `IzatService` (v12.0.0): `FlpServiceProvider`, `GeofenceServiceProvider`,
+         `GnssConfigService`, `DebugReportService`, `WiFiDBProvider`,
+         `WiFiDBReceiver`, `WWanAdReceiver`, `AltitudeReceiver`,
+         `GtpServiceProvider`, `PrecisePositionServiceProvider`.
+       - `OsAgent`: forwards `assisted_gps_enabled`, GPS provider state, Wi-Fi
+         scan/supplicant state, power connect state, time/timezone changes, and
+         MCC/MNC to `ILocAidlIzatSubscription`.
+       - `FusedLocationService` (`serviceVersion=1`): serves AOSP's
+         `FUSED_PROVIDER` after unlock via Qualcomm hardware FLP
+         (`ILocAidlFlpService`).
+     - `system_ext:/framework/com.qti.location.sdk.jar` (309 classes, 0 missing
+       ABI symbols): `com.qti.location.sdk.IZatManager` (v12.0.1) client SDK.
+   - Clean-room system_ext declarations here:
+     - `com.qti.location.sdk.xml` — shared library declaration.
+     - `com.qualcomm.location.xml` — `com.qualcomm.permission.IZAT` gid mapping.
+     - `privapp-permissions-vibeos-location.xml` — stock's 10 privileged
+       permissions for `com.qualcomm.location`.
+     - `vibeos-location-sysconfig.xml` — power-save exemption, hidden-API
+       allowlist, and disabling `.oplus.OplusLbsConnection`.
+   - SELinux (`../sepolicy/local/private/`):
+     - `vendor_location_app.te` (uses `vendor_location_app` from generated
+       `oem_types.te`, mapped to vendor's `vendor_location_app_202504`),
+       `seapp_contexts`, `service_contexts`, `property_contexts`.
+
+Servers contacted
+-----------------
+- Qualcomm XTRA3 assistance data (via `xtra-daemon` native HTTPS downloader):
+  `https://path1.xtracloud.net/xtra3Mgrbeji.bin`, `path2.xtracloud.net`,
+  `path3.xtracloud.net` (and `xtra3grcej.bin` / `xtra3Mint.bin` /
+  `xtra3Mi_eph.bin`; `pathcf.prod.xtracloud.cn` only in China MCC).
+- Qualcomm XTRA time (via `xtra-daemon`):
+  `time.xtracloud.net` (from `/odm/etc/gps.conf`), `nts.xtracloud.net`.
+- Platform NTP (via `NetworkTimeUpdateService` -> `TimeDetectorNetworkTimeHelper`):
+  `ntp://time.android.com`, fallback `ntp://pool.ntp.org`.
+- A-GPS SUPL (via `CarrierConfigManager.Gps` default / carrier overrides):
+  `supl.google.com:7275` (SUPL 2.0 MSB & E911 emergency SUPL).
+
+Deviations from stock
+---------------------
+1. **Native XTRA download instead of QCC-V**: On stock, `/system/build.prop` sets
+   `ro.vendor.qti.va_aosp.support=1`, causing `xtra-daemon` to route XTRA
+   downloads through `qcc-vendor` -> `qccsyshal_aidl-service` -> Qualcomm's QCC
+   analytics app (`QtiQcc`). On VibeOS, `ro.vendor.qti.va_aosp.support` is unset,
+   so `xtra-daemon` automatically selects its built-in `XtraNativeClient`
+   ("Launching native.") with `XTRA_DEFAULT_USER_CONSENT=1`, downloading XTRA3
+   ephemeris and NTP/NTS directly over HTTPS/SNTP using `CACertService` without
+   any QCC telemetry stack.
+2. **`loc_sys_service` omitted**: Stock runs `/system_ext/bin/loc_sys_service`
+   at `early-boot` solely to inspect `izat.conf` for `APS2` and set
+   `persist.vendor.sys.location.xtra.native_download` (`false` on stock macan).
+   `com.qualcomm.location` only uses `"true".equals(...)` to enable the legacy
+   `com.qti.smq.Feedback.provider` QCC opt-in provider; omitting `loc_sys_service`
+   keeps that provider disabled while `xtra-daemon` runs natively.
+3. **`.oplus.OplusLbsConnection` disabled**: Disabled via
+   `vibeos-location-sysconfig.xml` (`<component-override>`) because it is an
+   OnePlus-only binder hook consumed only by unshipped `oplus-lbs-services.jar`.
+4. **Legacy `services.core` library line omitted** from `com.qualcomm.location.xml`
+   (unused legacy QTI entry pointing at `/system/framework/services.jar`).
+5. **Fused/Network provider binding without GMS**: On stock, GMS wins
+   `FUSED_PROVIDER` and `NETWORK_PROVIDER` (`serviceVersion` > 100). Without GMS,
+   AOSP `FusedLocation.apk` (`@0`, `directBootAware=true`) handles Direct Boot
+   and `com.qualcomm.location/.izatprovider.FusedLocationService` (`@1`) takes
+   over after unlock for hardware FLP. `NetworkLocationService` binds
+   `ILocAidlIzatProvider`, which performs no cloud GTP lookups because
+   `xtwifi-client` and `xtwifi-inet-agent` are `PROCESS_STATE=DISABLED` in
+   stock's `/odm/etc/izat.conf` and `/vendor/etc/izat.conf` and device user
+   consent defaults to `false`.
+
+Left out
+--------
+- **W6.7 (`OplusLocationService`, `oplus-lbs-services.jar`,
+  `IOplusLocation/default`)**: separate backlog track (OnePlus Wi-Fi/cell
+  fences, BDS-only switch, location freeze).
+- **Google GMS location services** (`com.google.android.gms`,
+  `GoogleLocationHistory.apk`, `GmsConfigOverlayCommonEx.apk`): excluded
+  (owner rule 3).
+- **Qualcomm QCC / SMQ telemetry** (`qccsyshal_aidl-service`, `QtiQcc`):
+  excluded (owner rule 3).
+- **SELinux rules for unshipped QTI system_ext daemons** (`vendor_dpmd`,
+  `vendor_tcmd`, `vendor_seempd`).
+
+On-phone verification checks
+----------------------------
+
+1. Verify vendor GNSS/IZat daemons and `com.qualcomm.location` process & SELinux domain:
+
+    adb shell getprop ro.boot.vendor.qspa.nav                       # enabled
+    adb shell getprop init.svc.gnss_service                         # running
+    adb shell getprop init.svc.xtra-daemon                          # running
+    adb shell getprop init.svc.loc_launcher                         # running
+    adb shell getprop init.svc.lowi-server                          # running
+    adb shell ps -A -Z | grep -E 'qualcomm\.location|gnss|xtra|cacert'
+    # Expect com.qualcomm.location in u:r:vendor_location_app:s0:...
+    # Expect android.hardware.gnss-aidl-service-qti in u:r:vendor_hal_gnss_qti:s0
+    # Expect xtra-daemon in u:r:vendor_location_xtra_daemon:s0
+
+2. Verify `com.qualcomm.location` package, permissions, shared library, and disabled Oplus hook:
+
+    adb shell pm list packages | grep com.qualcomm.location         # package:com.qualcomm.location
+    adb shell pm list libraries | grep com.qti.location.sdk         # library:com.qti.location.sdk
+    adb shell dumpsys package com.qualcomm.location | grep -E 'granted=true|OplusLbsConnection'
+    # Expect all 10 privapp permissions granted=true; OplusLbsConnection disabled
+
+3. Verify `LocationManagerService`, GNSS HAL V4, NTP overlay, and providers:
+
+    adb shell dumpsys location | head -n 60
+    # Expect:
+    #   gps provider enabled, GnssNative AIDL version 4, capabilities populated
+    #   fused provider bound (com.qualcomm.location/.izatprovider.FusedLocationService@1 after unlock)
+    adb shell cmd overlay lookup android android:array/config_ntpServers
+    # Expect: ntp://time.android.com and ntp://pool.ntp.org
+
+4. Verify `xtra-daemon` native download and GNSS time/XTRA injection (with internet enabled):
+
+    adb logcat -d | grep -i -E 'LocSvc_xtra2|Launching native|XTRA|injectXtraData|injectNtpTime'
+    # Expect: "vndkFwkIsVendorEnhancedFwk = 0", "Launching native.",
+    #         HTTP 200 OK from path{1,2,3}.xtracloud.net, "injectXtraData"
+    adb shell ls -la /data/vendor/location/xtra/
+    # Expect xtra.sqlite present
+
+5. Verify `com.qualcomm.location` HAL connection and zero SELinux denials:
+
+    adb logcat -d | grep -i -E 'LocIDLClientBase|IzatService|OsAgent|FlpServiceProvider|LocationService'
+    # Expect: "LOCAIDL service available", "get aidl interface version - 8"
+    adb logcat -d -b all | grep avc | grep -E 'vendor_location_app|vendor_hal_gnss_qti|vendor_location_xtra_daemon'
+    # Expect: empty (no denials)
+
+6. Verify outdoor GNSS fix & TTFF (clear sky view):
+
+    adb shell cmd location set-location-enabled true
+    adb shell cmd location providers test-location --help >/dev/null 2>&1 || true
+    # Open a GPS test app or run:
+    adb shell dumpsys location | grep -A 25 'Last Known Locations:'
+    # Expect fresh gps/fused fix with <15 m accuracy; TTFF <15 s once XTRA is cached.
+
+Spec: ~/.cache/vibeos/home/review/location-spec-2026-12-14.md

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0
+     Permission group mapping for com.qualcomm.permission.IZAT, matching stock's
+     system_ext/etc/permissions/com.qualcomm.location.xml (omitting stock's
+     legacy services.core library declaration, which nothing uses). -->
+<permissions>
+    <permission name="com.qualcomm.permission.IZAT">
+        <group gid="gps" />
+        <group gid="system" />
+        <group gid="diag" />
+        <group gid="sdcard_rw" />
+        <group gid="media_rw" />
+        <group gid="wifi" />
+    </permission>
+</permissions>
