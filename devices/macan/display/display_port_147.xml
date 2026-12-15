@@ -656,22 +656,6 @@
                 <brightness>0.344317</brightness>
             </brightnessThrottlingPoint>
         </brightnessThrottlingMap>
-        <refreshRateThrottlingMap id="default">
-            <refreshRateThrottlingPoint>
-                <thermalStatus>severe</thermalStatus>
-                <refreshRateRange>
-                    <minimum>0</minimum>
-                    <maximum>90</maximum>
-                </refreshRateRange>
-            </refreshRateThrottlingPoint>
-            <refreshRateThrottlingPoint>
-                <thermalStatus>critical</thermalStatus>
-                <refreshRateRange>
-                    <minimum>0</minimum>
-                    <maximum>60</maximum>
-                </refreshRateRange>
-            </refreshRateThrottlingPoint>
-        </refreshRateThrottlingMap>
     </thermalThrottling>
     <autoBrightness enabled="true">
         <luxToBrightnessMapping>
