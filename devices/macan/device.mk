@@ -198,3 +198,7 @@ $(call inherit-product, vendor/vibeos/devices/macan/refresh-rate/refresh-rate.mk
 
 # RamsOS UI Phase 1 overlays, property, and sysconfig skeleton (ui/README.md).
 $(call inherit-product, vendor/vibeos/ui/rams.mk)
+
+# Performance and battery tuning: Doze/AppStandby, mmd ZRAM/writeback,
+# screen-off alarm alignment, and lockscreen/wakelock policy (perf-battery/README).
+$(call inherit-product, vendor/vibeos/devices/macan/perf-battery/perf-battery.mk)
