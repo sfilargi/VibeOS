@@ -20,3 +20,6 @@ user=_app seinfo=platform name=com.oplus.camera domain=opluscamera_app type=oplu
 # eSIM / SIM 2 hardware mux switch (esim-switch/W1.15): isolate IOplusEsim access
 # to VibeOSMacanEsimSwitch instead of granting hal_esim_client to all system_app.
 user=system seinfo=platform name=org.vibeos.macan.esimswitch domain=vibeos_esim_switch_app type=system_app_data_file
+# 5G/NR + Dual-SIM controller (nr-dualsim: W1.13 + W1.14): isolate hal_telephony_client
+# access to VibeOSMacanNrDualSim instead of granting it to all system_app.
+user=system seinfo=platform name=org.vibeos.macan.nrdualsim domain=vibeos_nr_dualsim_app type=system_app_data_file
