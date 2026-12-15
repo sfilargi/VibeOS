@@ -1,0 +1,135 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 00:00:00 +0000
+Subject: [PATCH] Launcher3: support headless QuickStep mode for RamsOS
+
+Keep Launcher3QuickStep providing TouchInteractionService (QUICKSTEP_SERVICE) and RecentsActivity for gesture navigation while letting RamsLauncher hold ROLE_HOME.
+
+Lower QuickstepLauncher HOME intent-filter priority to -500 so RamsLauncher (priority 10) wins ROLE_HOME automatically while Launcher3QuickStep still outranks Settings/.FallbackHome (-1000) when no other launcher is installed, and keep QuickstepLauncher enabled so OverviewComponentObserver never hits a null ResolveInfo.
+
+Add opt-in boolean config_rams_headless_quickstep (default false so non-RamsOS targets are unchanged). When overlaid true by VibeOSRamsLauncher3Res, Recents stays on light AppTheme.DarkText regardless of dark mode or wallpaper hints, keeps wallpaper depth and window blur disabled, and hides split-screen and app-pair task shortcuts.
+
+Change-Id: I1d02a31bb317a533cb210607cf521da21c5e1d1c
+---
+ AndroidManifest.xml                                  |  2 +-
+ .../com/android/quickstep/TaskShortcutFactory.java   |  8 ++++++++
+ .../com/android/quickstep/fallback/RecentsState.kt   | 12 +++++++++---
+ .../quickstep/window/RecentsSurfaceManager.kt        |  3 ++-
+ res/values/config.xml                                |  3 +++
+ src/com/android/launcher3/util/Themes.java           |  3 +++
+ 6 files changed, 26 insertions(+), 5 deletions(-)
+
+diff --git a/AndroidManifest.xml b/AndroidManifest.xml
+index 359db450a1..8003ca1556 100644
+--- a/AndroidManifest.xml
++++ b/AndroidManifest.xml
+@@ -64,7 +64,7 @@
+             android:taskAffinity=""
+             android:exported="true"
+             android:enabled="true">
+-            <intent-filter>
++            <intent-filter android:priority="-500">
+                 <action android:name="android.intent.action.MAIN" />
+                 <action android:name="android.intent.action.SHOW_WORK_APPS" />
+                 <action android:name="android.intent.action.ALL_APPS" />
+diff --git a/quickstep/src/com/android/quickstep/TaskShortcutFactory.java b/quickstep/src/com/android/quickstep/TaskShortcutFactory.java
+index e4a4b2cc25..3962624068 100644
+--- a/quickstep/src/com/android/quickstep/TaskShortcutFactory.java
++++ b/quickstep/src/com/android/quickstep/TaskShortcutFactory.java
+@@ -231,6 +231,10 @@ public interface TaskShortcutFactory {
+         @Override
+         public List<SystemShortcut> getShortcuts(RecentsViewContainer container,
+                 TaskContainer taskContainer) {
++            if (container.asContext().getResources()
++                    .getBoolean(R.bool.config_rams_headless_quickstep)) {
++                return null;
++            }
+             DeviceProfile deviceProfile = container.getDeviceProfile();
+             final Task task = taskContainer.getTask();
+             final int intentFlags = task.key.baseIntent.getFlags();
+@@ -267,6 +271,10 @@ public interface TaskShortcutFactory {
+         @Override
+         public List<SystemShortcut> getShortcuts(RecentsViewContainer container,
+                 TaskContainer taskContainer) {
++            if (container.asContext().getResources()
++                    .getBoolean(R.bool.config_rams_headless_quickstep)) {
++                return null;
++            }
+             DeviceProfile deviceProfile = container.getDeviceProfile();
+             final TaskView taskView = taskContainer.getTaskView();
+             final RecentsView recentsView = taskView.getRecentsView();
+diff --git a/quickstep/src/com/android/quickstep/fallback/RecentsState.kt b/quickstep/src/com/android/quickstep/fallback/RecentsState.kt
+index 199a1f8a77..9644e2c552 100644
+--- a/quickstep/src/com/android/quickstep/fallback/RecentsState.kt
++++ b/quickstep/src/com/android/quickstep/fallback/RecentsState.kt
+@@ -193,7 +193,12 @@ open class RecentsState(@JvmField val ordinal: Int, private val mFlags: Int) :
+     }
+ 
+     override fun getDepth(context: ActivityContext) =
+-        if (SYSTEM_OVERVIEW_BLUR_ENABLED) DEPTH_70_PERCENT else DEPTH_0_PERCENT
++        if (
++            !context.asContext().resources.getBoolean(R.bool.config_rams_headless_quickstep) &&
++                SYSTEM_OVERVIEW_BLUR_ENABLED
++        )
++            DEPTH_70_PERCENT
++        else DEPTH_0_PERCENT
+ 
+     private class ModalState(id: Int, flags: Int) : RecentsState(id, flags) {
+         override fun onBackInvoked(container: RecentsViewContainer) {
+@@ -226,8 +231,9 @@ open class RecentsState(@JvmField val ordinal: Int, private val mFlags: Int) :
+ 
+         override fun getDepth(context: ActivityContext) =
+             if (
+-                DesktopVisibilityController.INSTANCE.get(context.asContext())
+-                    .isInDesktopMode(context.asContext().displayId)
++                context.asContext().resources.getBoolean(R.bool.config_rams_headless_quickstep) ||
++                    DesktopVisibilityController.INSTANCE.get(context.asContext())
++                        .isInDesktopMode(context.asContext().displayId)
+             )
+                 DEPTH_0_PERCENT
+             else DEPTH_70_PERCENT
+diff --git a/quickstep/src/com/android/quickstep/window/RecentsSurfaceManager.kt b/quickstep/src/com/android/quickstep/window/RecentsSurfaceManager.kt
+index 63118a2b49..afe5d85dfc 100644
+--- a/quickstep/src/com/android/quickstep/window/RecentsSurfaceManager.kt
++++ b/quickstep/src/com/android/quickstep/window/RecentsSurfaceManager.kt
+@@ -479,7 +479,8 @@ constructor(
+                 /* force= */ true,
+             )
+         }
+-        if (enableRecentsWindowBlur()) {
++        val ramsHeadless = resources.getBoolean(R.bool.config_rams_headless_quickstep)
++        if (!ramsHeadless && enableRecentsWindowBlur()) {
+             applyStyle(blurState.value)
+             closeOnDestroy(blurState.forEach(uiExecutor) { blurEnabled -> applyStyle(blurEnabled) })
+         } else {
+diff --git a/res/values/config.xml b/res/values/config.xml
+index 587f8b95ed..13d5667211 100644
+--- a/res/values/config.xml
++++ b/res/values/config.xml
+@@ -18,6 +18,9 @@
+     <bool name="config_largeHeap">false</bool>
+     <bool name="config_widgets_enabled">true</bool>
+     <bool name="config_notification_dots_enabled">true</bool>
++    <!-- Opt-in headless QuickStep mode (overridden by VibeOSRamsLauncher3Res):
++         keeps Recents on flat light Paper with no wallpaper tint/blur and no split actions. -->
++    <bool name="config_rams_headless_quickstep">false</bool>
+ 
+     <!-- A string pointer to the original app name string. This allows derived projects to
+      easily override the app name without providing all translations -->
+diff --git a/src/com/android/launcher3/util/Themes.java b/src/com/android/launcher3/util/Themes.java
+index 68dd376f70..aac90b4fb9 100644
+--- a/src/com/android/launcher3/util/Themes.java
++++ b/src/com/android/launcher3/util/Themes.java
+@@ -47,6 +47,9 @@ public class Themes {
+     }
+ 
+     public static int getActivityThemeRes(Context context, int wallpaperColorHints) {
++        if (context.getResources().getBoolean(R.bool.config_rams_headless_quickstep)) {
++            return R.style.AppTheme_DarkText;
++        }
+         boolean supportsDarkText = (wallpaperColorHints & HINT_SUPPORTS_DARK_TEXT) != 0;
+         boolean isMainColorDark = (wallpaperColorHints & HINT_SUPPORTS_DARK_THEME) != 0;
+ 
+-- 
+2.47.3
+
