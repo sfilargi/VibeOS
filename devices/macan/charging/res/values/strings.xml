@@ -104,6 +104,12 @@
     <string name="high_temperature_shutdown_now">Power Off Now</string>
     <string name="high_temperature_shutdown_auto">Got it</string>
 
+    <!-- Torch high-temperature protection (stock oplus-framework-res TorchManagerService) -->
+    <string name="torch_protect_high_temp_alert_flashlight_title">Phone too hot. Flashlight will turn off in %1$d s.</string>
+    <string name="torch_protect_high_temp_alert_flashlight_closed_now">Turn off now</string>
+    <string name="torch_protect_high_temp_alert_flashlight_closed_title">Phone too hot. Flashlight turned off.</string>
+    <string name="torch_protect_high_temp_notification">Your phone temperature is too high. Flashlight is unavailable.</string>
+
     <!-- OTG (Settings > Connected devices > Connection preferences) -->
     <string name="otg_title">OTG connection</string>
     <string name="otg_summary_on">Automatically turns off if not used for 10 minutes.</string>

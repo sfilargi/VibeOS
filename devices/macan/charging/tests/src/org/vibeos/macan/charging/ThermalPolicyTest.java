@@ -33,14 +33,16 @@ public class ThermalPolicyTest {
             "</feature>",
             "<thermalPolicyConfigItem>",
             "  <globalPolicy><globalPolicy>",
-            "    <gear_config tempGear=\"10\" charge=\"0\" speedChargeAdd=\"0\" restrict=\"0\"/>",
-            "    <gear_config tempGear=\"11\" charge=\"2\" speedChargeAdd=\"1\" restrict=\"0\"/>",
+            "    <gear_config tempGear=\"10\" charge=\"0\" speedChargeAdd=\"0\" restrict=\"0\" disTorch=\"0\"/>",
+            "    <gear_config tempGear=\"11\" charge=\"2\" speedChargeAdd=\"1\" restrict=\"0\" disTorch=\"0\"/>",
+            "    <gear_config tempGear=\"12\" charge=\"2\" speedChargeAdd=\"0\" restrict=\"0\" disTorch=\"1\"/>",
             "    <gear_config tempGear=\"14\" charge=\"5\" speedChargeAdd=\"0\" restrict=\"0\""
-                    + " disWifiHotSpot=\"1\"/>",
-            "    <gear_config tempGear=\"15\" charge=\"7\" restrict=\"5\" disWifiHotSpot=\"1\"/>",
+                    + " disWifiHotSpot=\"1\" disTorch=\"1\"/>",
+            "    <gear_config tempGear=\"15\" charge=\"7\" restrict=\"5\" disWifiHotSpot=\"1\" disTorch=\"1\"/>",
             "  </globalPolicy></globalPolicy>",
             "  <screenOff><screen_off>",
             "    <gear_config tempGear=\"11\" charge=\"0\"/>",
+            "    <gear_config tempGear=\"12\" charge=\"0\" disTorch=\"0\"/>",
             "  </screen_off></screenOff>",
             "  <specific><com.a-com.b>",
             "    <gear_config tempGear=\"11\" charge=\"3\"/>",
@@ -95,9 +97,13 @@ public class ThermalPolicyTest {
         d = t.decide(14, true, false, "com.x");
         assertEquals(5, d.charge);
         assertEquals(1, d.disWifiHotSpot);
+        assertEquals(1, d.disTorch);
         d = t.decide(15, true, false, "com.x");
         assertEquals(5, d.restrict);
+        assertEquals(1, d.disTorch);
         assertEquals(0, d.speedAdd); // unset in both: 0
+        // screen_off gear 12 overrides globalPolicy's disTorch=1 back to 0.
+        assertEquals(0, t.decide(12, false, false, "com.x").disTorch);
         // complexscene: no charge means 0, not the global value.
         assertEquals(0, t.lookup("complexscene", "x", 11).charge);
     }
@@ -155,9 +161,16 @@ public class ThermalPolicyTest {
         assertTrue(t.hasTable("screenOff", ThermalPolicy.SCREEN_OFF));
         assertTrue(t.hasTable("scene", ThermalPolicy.SCENE_CALL));
         assertNotNull(t.lookup("globalPolicy", "globalPolicy", 15));
-        // The hotspot and restrict steps key on these attributes of the default table.
+        // The hotspot, torch and restrict steps key on these attributes of the default table.
+        assertEquals(0, t.decide(11, true, false, null).disTorch);
+        assertEquals(1, t.decide(12, true, false, null).disTorch);
         assertEquals(1, t.decide(14, true, false, null).disWifiHotSpot);
+        assertEquals(1, t.decide(14, true, false, null).disTorch);
         assertEquals(5, t.decide(15, true, false, null).restrict);
+        // Section overrides in stock XML: screen_off keeps torch at gear 12, call disables at 10.
+        assertEquals(0, t.decide(12, false, false, null).disTorch);
+        assertEquals(1, t.decide(14, false, false, null).disTorch);
+        assertEquals(1, t.decide(10, true, true, null).disTorch);
         // A cool device does not limit charging.
         assertEquals(0, t.decide(0, true, false, null).charge);
     }

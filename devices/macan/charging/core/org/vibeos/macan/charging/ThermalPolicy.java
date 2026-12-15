@@ -38,6 +38,7 @@ final class ThermalPolicy {
         int speedAdd = UNSET;
         int restrict = UNSET;
         int disWifiHotSpot = UNSET;
+        int disTorch = UNSET;
     }
 
     /** What applies now. */
@@ -50,6 +51,7 @@ final class ThermalPolicy {
         final int speedAdd;
         final int restrict;
         final int disWifiHotSpot;
+        final int disTorch;
 
         Decision(String table, Row r) {
             this.table = table;
@@ -58,12 +60,14 @@ final class ThermalPolicy {
             speedAdd = r == null ? 0 : orZero(r.speedAdd);
             restrict = r == null ? 0 : orZero(r.restrict);
             disWifiHotSpot = r == null ? 0 : orZero(r.disWifiHotSpot);
+            disTorch = r == null ? 0 : orZero(r.disTorch);
         }
 
         @Override
         public String toString() {
             return table + "@" + rowGear + " charge=" + charge + " speedAdd=" + speedAdd
-                    + " restrict=" + restrict + " disWifiHotSpot=" + disWifiHotSpot;
+                    + " restrict=" + restrict + " disWifiHotSpot=" + disWifiHotSpot
+                    + " disTorch=" + disTorch;
         }
     }
 
@@ -246,6 +250,7 @@ final class ThermalPolicy {
         r.speedAdd = orUnset(attr(p, "speedChargeAdd"));
         r.restrict = orUnset(attr(p, "restrict"));
         r.disWifiHotSpot = orUnset(attr(p, "disWifiHotSpot"));
+        r.disTorch = orUnset(attr(p, "disTorch"));
         return r;
     }
 
@@ -256,6 +261,7 @@ final class ThermalPolicy {
         c.speedAdd = r.speedAdd;
         c.restrict = r.restrict;
         c.disWifiHotSpot = r.disWifiHotSpot;
+        c.disTorch = r.disTorch;
         return c;
     }
 
@@ -282,6 +288,9 @@ final class ThermalPolicy {
                     }
                     if (r.disWifiHotSpot == UNSET && base != null) {
                         r.disWifiHotSpot = base.disWifiHotSpot;
+                    }
+                    if (r.disTorch == UNSET && base != null) {
+                        r.disTorch = base.disTorch;
                     }
                 }
             }

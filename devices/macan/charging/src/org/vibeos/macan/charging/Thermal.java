@@ -236,6 +236,7 @@ final class Thermal {
                 Keys.put(mCtx, Keys.HIGHTEMP_SAFETY, 0);
             }
         }
+        mC.torchHeat.onPolicy(d.disTorch, second);
     }
 
     private boolean hotspotOn() {

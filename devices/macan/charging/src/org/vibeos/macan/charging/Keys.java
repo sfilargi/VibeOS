@@ -48,10 +48,12 @@ final class Keys {
     static final String BMS_HEAT = "oplus_battery_settings_bms_heat_status";
     static final String FIRST_INTERNET = "phone_first_internet_time";
 
-    // High-temperature protection (A.5).
+    // High-temperature protection (A.5; torch-heat).
     static final String HIGHTEMP_PROTECT = "oplus_settings_hightemp_protect";
     static final String THERMAL_HIGH = "settings_thermal_high";
     static final String HIGHTEMP_SAFETY = "oplus_settings_hightemp_safety_state";
+    static final String CAMERA_TORCH = "oplus.camera.torch";
+    static final String FLASHLIGHT_HIDE_ICON = "flashlight_hide_icon";
 
     // OTG (A.12): a Global setting despite its name.
     static final String GLOBAL_OTG = "persist.sys.oplus.otg_support";

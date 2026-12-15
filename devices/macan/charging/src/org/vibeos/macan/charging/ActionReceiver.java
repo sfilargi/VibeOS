@@ -25,6 +25,8 @@ public final class ActionReceiver extends BroadcastReceiver {
     static final String BYPASS_CLOSE = P + "BYPASS_CLOSE";
     /** "Turn off now" in notification 12 (stock ACTION_THERMAL_NOTIFY_FIRST). */
     static final String THERMAL_NOTIFY_FIRST = P + "THERMAL_NOTIFY_FIRST";
+    /** "Turn off now" in notification 10 (stock TorchManagerService flashlight_close). */
+    static final String TORCH_CLOSE_NOW = P + "TORCH_CLOSE_NOW";
     /** The OTG idle alarm (stock SystemUI OtgHelper). */
     static final String OTG_AUTO_OFF = P + "OTG_AUTO_OFF";
 

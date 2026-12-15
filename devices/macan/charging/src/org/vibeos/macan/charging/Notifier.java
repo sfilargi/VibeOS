@@ -14,6 +14,8 @@ import android.content.Intent;
  * has lights in 0xFF00FF00 and vibration. The small icon is our own battery glyph.
  */
 final class Notifier {
+    static final int ID_TORCH_IN = 10;
+    static final int ID_TORCH_OUT = 11;
     static final int ID_HOTSPOT_CLOSING = 12;
     static final int ID_HOTSPOT_CLOSED = 13;
     static final int ID_HIGHTEMP = 18;
@@ -300,5 +302,56 @@ final class Notifier {
                 .setAutoCancel(false)
                 .build();
         mNm.notify(ID_HIGHTEMP, n);
+    }
+
+    // --- Torch high-temperature protection (stock TorchManagerService) ---
+
+    private void torchChannel(String id, CharSequence name, int importance) {
+        NotificationChannel ch = new NotificationChannel(id, name, importance);
+        ch.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+        mNm.createNotificationChannel(ch);
+    }
+
+    /** Notification 10: 30 s torch warning (TorchManagerService.handleNotifyIn). */
+    void torchCountdown(int seconds) {
+        torchChannel("TORCH_HIGH_TEMPERATURE_PROTECT_IN", "flashlight_in",
+                NotificationManager.IMPORTANCE_HIGH);
+        String title = mContext.getString(R.string.torch_protect_high_temp_alert_flashlight_title, seconds);
+        String closeNow = s(R.string.torch_protect_high_temp_alert_flashlight_closed_now);
+        PendingIntent pi = action(ActionReceiver.TORCH_CLOSE_NOW, PI_IMMUTABLE_CANCEL);
+        Notification n = builder("TORCH_HIGH_TEMPERATURE_PROTECT_IN", null, title + "\n" + closeNow)
+                .setContentIntent(pi)
+                .addAction(button(R.string.torch_protect_high_temp_alert_flashlight_closed_now, pi))
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setOngoing(true)
+                .setAutoCancel(false)
+                .build();
+        mNm.notify(ID_TORCH_IN, n);
+    }
+
+    /** Notification 10: hard high-temp block (TorchManagerService.handleHighProtectNotifyIn). */
+    void torchUnavailable() {
+        torchChannel("TORCH_HIGH_TEMPERATURE_PROTECT_IN", "flashlight_in",
+                NotificationManager.IMPORTANCE_HIGH);
+        Notification n = builder("TORCH_HIGH_TEMPERATURE_PROTECT_IN", null,
+                s(R.string.torch_protect_high_temp_notification))
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setOngoing(true)
+                .setAutoCancel(false)
+                .build();
+        mNm.notify(ID_TORCH_IN, n);
+    }
+
+    /** Notification 11: torch turned off after 30 s (TorchManagerService.handleNotifyOut). */
+    void torchTurnedOff() {
+        torchChannel("TORCH_HIGH_TEMPERATURE_PROTECT_OUT", "flashlight_out",
+                NotificationManager.IMPORTANCE_DEFAULT);
+        Notification n = builder("TORCH_HIGH_TEMPERATURE_PROTECT_OUT", null,
+                s(R.string.torch_protect_high_temp_alert_flashlight_closed_title))
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setOngoing(false)
+                .setAutoCancel(false)
+                .build();
+        mNm.notify(ID_TORCH_OUT, n);
     }
 }

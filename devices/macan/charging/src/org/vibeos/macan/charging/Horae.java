@@ -30,6 +30,7 @@ final class Horae {
     static final int TX_REGISTER = 1;
     static final int TX_UNREGISTER = 2;
     static final int TX_SCREEN = 12;
+    static final int TX_TORCH = 19;
 
     static final int SCREEN_OFF = 0;
     static final int SCREEN_ON = 1;
@@ -42,6 +43,7 @@ final class Horae {
     private final Charging mC;
     private IBinder mService;
     private int mRetries;
+    private boolean mTorchOn;
     private final Listener mListener = new Listener();
     private final Runnable mConnect = this::connect;
 
@@ -77,6 +79,9 @@ final class Horae {
         mRetries = 0;
         mService = b;
         screen(mC.interactive);
+        if (mTorchOn) {
+            torch(true);
+        }
         try {
             final IBinder dead = b;
             b.linkToDeath(() -> mC.post(() -> {
@@ -128,6 +133,28 @@ final class Horae {
             Log.i(TAG, "horae: screen " + state);
         } catch (RemoteException | RuntimeException e) {
             Log.w(TAG, "horae: screen " + state + ": " + e);
+        } finally {
+            reply.recycle();
+            data.recycle();
+        }
+    }
+
+    /** Torch on/off to horae: ThermalControlUtils.q1() (tx 19). */
+    void torch(boolean on) {
+        mTorchOn = on;
+        IBinder b = mService;
+        if (b == null) {
+            return;
+        }
+        Parcel data = Parcel.obtain();
+        Parcel reply = Parcel.obtain();
+        try {
+            data.writeInterfaceToken(DESCRIPTOR);
+            data.writeInt(on ? 1 : 0);
+            b.transact(TX_TORCH, data, reply, 0);
+            Log.i(TAG, "horae: torch " + (on ? 1 : 0));
+        } catch (RemoteException | RuntimeException e) {
+            Log.w(TAG, "horae: torch " + (on ? 1 : 0) + ": " + e);
         } finally {
             reply.recycle();
             data.recycle();

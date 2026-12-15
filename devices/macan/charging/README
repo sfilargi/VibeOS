@@ -116,6 +116,27 @@ Settings keys are stock's, verbatim, in Settings.System for user 0 (OTG: Global)
   oplus_settings_hightemp_safety_state = 1 after 1 s and go Home; final step: battery
   temperature >= 70.0 °C (odm sys_high_temp_protect_OPPO_24877.xml), re-checked after
   60 s, then a 15 s shutdown dialog and REQUEST_SHUTDOWN.
+- Flashlight high-temperature protection (TorchHeat, TorchHeatLogic; spec
+  review/torch-heat-spec-2026-12-14.md): replaces stock Battery.apk's TorchControl
+  (rb/r.java) + ThermalControlMonitor (lb/n.java) + oplus-services' TorchManagerService.
+  Tracks active torch camera IDs via CameraManager.TorchCallback and reports torch on/off
+  to horae (tx 19). Driven by the same horae policy row (disTorch and restrict == 5):
+  - Soft tier (disTorch == 1 -> oplus.camera.torch = 1; gear >= 12 on common_config, >= 10
+    in calls, >= 11 in many games, 0 at gear 12 with screen off): if the torch is on, posts
+    ongoing notification 10 on channel TORCH_HIGH_TEMPERATURE_PROTECT_IN (importance HIGH,
+    stock text "Phone too hot. Flashlight will turn off in 30 s.\nTurn off now") with a
+    30 s timer (held by a partial wake lock) and a "Turn off now" action; after 30 s calls
+    CameraManager.setTorchMode(id, false), cancels notification 10, and posts notification
+    11 on channel TORCH_HIGH_TEMPERATURE_PROTECT_OUT ("Phone too hot. Flashlight turned
+    off."). Cooling below disTorch == 1 or manually turning the torch off cancels the
+    countdown and notification 10 without touching the torch.
+  - Hard tier (restrict == 5 -> oplus_settings_hightemp_protect = 1; gear >= 14): sets
+    flashlight_hide_icon = 1, posts ongoing notification 10 ("Your phone temperature is too
+    high. Flashlight is unavailable."), cancels any 30 s timer, and immediately turns the
+    torch off. Re-enabling the torch while still in hard protection immediately turns it
+    back off; exiting hard protection clears flashlight_hide_icon = 0 and notification 10.
+  - Startup resets oplus.camera.torch = 0 and flashlight_hide_icon = 0 so a crash or
+    reboot never leaves the torch blocked. Host test: TorchHeatLogicTest, ThermalPolicyTest.
 
 Deviations from stock, and why
 ------------------------------
@@ -216,6 +237,28 @@ Deviations from stock, and why
    8. The Health page reads eco on the handler thread (queued behind Protection.start())
       and then shows or hides "Resume at 95 %".
 
+12. Flashlight high-temperature protection (torch-heat, 2026-12-14):
+    - Stock runs TorchManagerService in system_server (oplus-services.jar) observing
+      Settings.System keys written by Battery.apk; VibeOS runs it directly inside
+      VibeOSMacanCharging (TorchHeat/TorchHeatLogic) while still writing the stock keys
+      (oplus.camera.torch, oplus_settings_hightemp_protect, flashlight_hide_icon) so any
+      observer sees the same values.
+    - Re-enable while hot: AOSP SystemUI does not read flashlight_hide_icon to disable the
+      QS tile. When the user turns the torch on while restrict == 5 (hard protection),
+      TorchHeat immediately turns it back off via CameraManager.setTorchMode(id, false) and
+      keeps the unavailable notice up; when turned on while disTorch == 1 (soft tier), it
+      starts a fresh 30 s countdown (stock TorchManagerService did not re-trigger on
+      onTorchModeChanged(true)).
+    - WakeLock: stock uses SCREEN_BRIGHT_WAKE_LOCK | ACQUIRE_CAUSES_WAKEUP for 30 s; VibeOS
+      uses a PARTIAL_WAKE_LOCK (35 s timeout, released on cancel/expiry) so the 30 s timer
+      fires reliably with the screen off without waking the display.
+    - Notification 10 adds an explicit "Turn off now" action button alongside stock's
+      contentIntent so tapping either the body or button turns the torch off immediately.
+    - Omitted stock-only hooks: com.oplus.caseflash.service.CaseFlashService (cameraId "-1"),
+      OplusCameraManager.setRIOClientInfo() (RIO torch codes are no-ops on macan), RUS
+      query for sys_high_temp_protect (built-in 30 s default used), and stock's unreached
+      mTorchAlertDialog dead code.
+
 Inferred, not verified on the phone [I]
 ---------------------------------------
 - That the charger nodes above are root-owned without our chown lines (E.1.1).
@@ -247,10 +290,23 @@ HAL, nodes and OTG (spec D.1):
   dumpsys alarm | grep -A3 OTG_AUTO_OFF     # armed for 10 min with no device attached
   reboot with the switch on: it comes back on after BOOT_COMPLETED.
 Screen state and thermal:
-  logcat -s VibeOSCharging | grep -i horae  # "thermal listener registered", "screen 0/1"
+  logcat -s VibeOSCharging | grep -i horae  # "thermal listener registered", "screen 0/1", "torch 0/1"
   logcat -b all | grep -iE 'smart_mode_init|thread (run|stop)'   # the HAL saw it
   plugged in, screen on: "cool down:" lines and cat /sys/class/oplus_chg/battery/cool_down
   screen off: setSmartCoolDown(0, 0, ...) in the log
+Torch high-temperature protection (torch-heat):
+  logcat -s VibeOSCharging | grep -i torch-heat   # "callback registered", "changed(0=true) -> on=true"
+  settings get system oplus.camera.torch          # 0 when cool, 1 at gear >= 12 (or >= 10 in call)
+  settings get system flashlight_hide_icon        # 0 when cool, 1 at gear >= 14 (restrict == 5)
+  Toggle flashlight on and off: logcat shows "torch-heat: changed(0=true) -> on=true" and
+  "horae: torch 1", then "on=false" and "horae: torch 0".
+  Under thermal load (horae level >= 12, torch on): notification 10 appears ("Phone too hot.
+  Flashlight will turn off in 30 s."), tapping "Turn off now" turns torch off immediately;
+  letting 30 s elapse turns torch off via CameraManager.setTorchMode and posts notification 11
+  ("Phone too hot. Flashlight turned off."). At level >= 14 (restrict == 5): torch turns off
+  immediately, flashlight_hide_icon=1, notification 10 shows "Your phone temperature is too
+  high. Flashlight is unavailable."; cooling below level 14 clears flashlight_hide_icon=0 and
+  notification 10 and allows turning the flashlight back on normally.
 Charging limit at 80 % (the default):
   settings get system regular_charge_protection_switch_state    # 1 after first start
   settings get system regular_charge_protection_open_power_level # 80

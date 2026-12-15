@@ -39,6 +39,7 @@ final class Charging {
     final Protection protection;
     final SmartRapid rapid;
     final Thermal thermal;
+    final TorchHeat torchHeat;
     final Horae horae;
 
     // The inputs, as last seen.
@@ -74,6 +75,7 @@ final class Charging {
         protection = new Protection(this);
         rapid = new SmartRapid(this);
         thermal = new Thermal(this);
+        torchHeat = new TorchHeat(this);
         horae = new Horae(this);
     }
 
@@ -123,6 +125,7 @@ final class Charging {
         rapid.start();
         bypass.start();
         thermal.start();
+        torchHeat.start();
         horae.start();
         otg.start();
 
@@ -246,6 +249,8 @@ final class Charging {
             bypass.logic.onNotificationClose();
         } else if (ActionReceiver.THERMAL_NOTIFY_FIRST.equals(action)) {
             thermal.onHotspotCloseNow();
+        } else if (ActionReceiver.TORCH_CLOSE_NOW.equals(action)) {
+            torchHeat.onCloseNow();
         } else if (ActionReceiver.OTG_AUTO_OFF.equals(action)) {
             otg.onAlarm();
         }
