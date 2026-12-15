@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!--
+    RamsOS DeviceDefault themes for android (framework-res).
+    Enforces the single Paper surface (#F2F2F0), Ink primary text/accent (#262626),
+    QuietInk secondary text (#6B6B6B), 10dp dialog corners, 24dp round-ended
+    button corners, zero elevation shadows, light system bars, and
+    android:forceDarkAllowed="false" across all DeviceDefault theme variants.
+-->
+<resources>
+    <style name="Theme.DeviceDefault" parent="@*android:style/Theme.DeviceDefaultBase">
+        <item name="android:windowBackground">#FFF2F2F0</item>
+        <item name="android:colorBackground">#FFF2F2F0</item>
+        <item name="android:colorBackgroundFloating">#FFF2F2F0</item>
+        <item name="android:colorPrimary">#FFF2F2F0</item>
+        <item name="android:colorPrimaryDark">#FFF2F2F0</item>
+        <item name="android:colorAccent">#FF262626</item>
+        <item name="android:colorError">#FFB43619</item>
+        <item name="android:colorForeground">#FF262626</item>
+        <item name="android:colorControlNormal">#FF6B6B6B</item>
+        <item name="android:colorControlActivated">#FF262626</item>
+        <item name="android:colorEdgeEffect">#FF262626</item>
+        <item name="android:textColorPrimary">#FF262626</item>
+        <item name="android:textColorSecondary">#FF6B6B6B</item>
+        <item name="android:textColorTertiary">#FF6B6B6B</item>
+        <item name="android:dialogCornerRadius">@*android:dimen/config_dialogCornerRadius</item>
+        <item name="android:buttonCornerRadius">@*android:dimen/config_buttonCornerRadius</item>
+        <item name="android:alertDialogTheme">@android:style/Theme.DeviceDefault.Light.Dialog.Alert</item>
+        <item name="android:alertDialogStyle">@*android:style/AlertDialog.DeviceDefault</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:forceDarkAllowed">false</item>
+    </style>
+
+    <style name="Theme.DeviceDefault.Light" parent="@android:style/Theme.Material.Light">
+        <item name="android:windowBackground">#FFF2F2F0</item>
+        <item name="android:colorBackground">#FFF2F2F0</item>
+        <item name="android:colorBackgroundFloating">#FFF2F2F0</item>
+        <item name="android:colorPrimary">#FFF2F2F0</item>
+        <item name="android:colorPrimaryDark">#FFF2F2F0</item>
+        <item name="android:colorAccent">#FF262626</item>
+        <item name="android:colorError">#FFB43619</item>
+        <item name="android:colorForeground">#FF262626</item>
+        <item name="android:colorControlNormal">#FF6B6B6B</item>
+        <item name="android:colorControlActivated">#FF262626</item>
+        <item name="android:colorEdgeEffect">#FF262626</item>
+        <item name="android:textColorPrimary">#FF262626</item>
+        <item name="android:textColorSecondary">#FF6B6B6B</item>
+        <item name="android:textColorTertiary">#FF6B6B6B</item>
+        <item name="android:dialogCornerRadius">@*android:dimen/config_dialogCornerRadius</item>
+        <item name="android:buttonCornerRadius">@*android:dimen/config_buttonCornerRadius</item>
+        <item name="android:dialogTheme">@android:style/Theme.DeviceDefault.Light.Dialog</item>
+        <item name="android:alertDialogTheme">@android:style/Theme.DeviceDefault.Light.Dialog.Alert</item>
+        <item name="android:alertDialogStyle">@*android:style/AlertDialog.DeviceDefault.Light</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:forceDarkAllowed">false</item>
+    </style>
+
+    <style name="Theme.DeviceDefault.DayNight" parent="@android:style/Theme.DeviceDefault.Light">
+        <item name="android:forceDarkAllowed">false</item>
+    </style>
+
+    <style name="Theme.DeviceDefault.Dialog.Alert" parent="@android:style/Theme.Material.Light.Dialog.Alert">
+        <item name="android:windowBackground">@*android:drawable/dialog_background_material</item>
+        <item name="android:colorBackground">#FFF2F2F0</item>
+        <item name="android:colorBackgroundFloating">#FFF2F2F0</item>
+        <item name="android:colorPrimary">#FFF2F2F0</item>
+        <item name="android:colorPrimaryDark">#FFF2F2F0</item>
+        <item name="android:colorAccent">#FF262626</item>
+        <item name="android:colorError">#FFB43619</item>
+        <item name="android:colorForeground">#FF262626</item>
+        <item name="android:colorControlNormal">#FF6B6B6B</item>
+        <item name="android:colorControlActivated">#FF262626</item>
+        <item name="android:textColorPrimary">#FF262626</item>
+        <item name="android:textColorSecondary">#FF6B6B6B</item>
+        <item name="android:textColorTertiary">#FF6B6B6B</item>
+        <item name="android:dialogCornerRadius">@*android:dimen/config_dialogCornerRadius</item>
+        <item name="android:buttonCornerRadius">@*android:dimen/config_buttonCornerRadius</item>
+        <item name="android:alertDialogTheme">@android:style/Theme.DeviceDefault.Light.Dialog.Alert</item>
+        <item name="android:alertDialogStyle">@*android:style/AlertDialog.DeviceDefault</item>
+        <item name="android:windowElevation">0dp</item>
+        <item name="android:backgroundDimAmount">0.22</item>
+        <item name="android:forceDarkAllowed">false</item>
+    </style>
+
+    <style name="Theme.DeviceDefault.Light.Dialog.Alert" parent="@android:style/Theme.Material.Light.Dialog.Alert">
+        <item name="android:windowBackground">@*android:drawable/dialog_background_material</item>
+        <item name="android:colorBackground">#FFF2F2F0</item>
+        <item name="android:colorBackgroundFloating">#FFF2F2F0</item>
+        <item name="android:colorPrimary">#FFF2F2F0</item>
+        <item name="android:colorPrimaryDark">#FFF2F2F0</item>
+        <item name="android:colorAccent">#FF262626</item>
+        <item name="android:colorError">#FFB43619</item>
+        <item name="android:colorForeground">#FF262626</item>
+        <item name="android:colorControlNormal">#FF6B6B6B</item>
+        <item name="android:colorControlActivated">#FF262626</item>
+        <item name="android:textColorPrimary">#FF262626</item>
+        <item name="android:textColorSecondary">#FF6B6B6B</item>
+        <item name="android:textColorTertiary">#FF6B6B6B</item>
+        <item name="android:dialogCornerRadius">@*android:dimen/config_dialogCornerRadius</item>
+        <item name="android:buttonCornerRadius">@*android:dimen/config_buttonCornerRadius</item>
+        <item name="android:alertDialogTheme">@android:style/Theme.DeviceDefault.Light.Dialog.Alert</item>
+        <item name="android:alertDialogStyle">@*android:style/AlertDialog.DeviceDefault.Light</item>
+        <item name="android:windowElevation">0dp</item>
+        <item name="android:backgroundDimAmount">0.22</item>
+        <item name="android:forceDarkAllowed">false</item>
+    </style>
+
+    <style name="Theme.DeviceDefault.Dialog.Alert.DayNight" parent="@android:style/Theme.DeviceDefault.Light.Dialog.Alert">
+        <item name="android:forceDarkAllowed">false</item>
+    </style>
+</resources>

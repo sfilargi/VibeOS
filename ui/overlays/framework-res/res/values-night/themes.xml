@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!--
+    Night-mode theme parity for android (framework-res).
+    Prevents DayNight, Settings, and SystemUI DeviceDefault themes from
+    switching to dark surfaces when `cmd uimode night yes` is active.
+-->
+<resources>
+    <style name="Theme.DeviceDefault.DayNight" parent="@android:style/Theme.DeviceDefault.Light">
+        <item name="android:forceDarkAllowed">false</item>
+    </style>
+
+    <style name="Theme.DeviceDefault.Dialog.Alert.DayNight" parent="@android:style/Theme.DeviceDefault.Light.Dialog.Alert">
+        <item name="android:forceDarkAllowed">false</item>
+    </style>
+
+    <style name="Theme.DeviceDefault.Settings" parent="@android:style/Theme.DeviceDefault.Light">
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:navigationBarColor">#FFF2F2F0</item>
+        <item name="android:colorPrimary">#FFF2F2F0</item>
+        <item name="android:colorPrimaryDark">#FFF2F2F0</item>
+        <item name="android:colorBackground">#FFF2F2F0</item>
+        <item name="android:colorEdgeEffect">#FF262626</item>
+        <item name="android:forceDarkAllowed">false</item>
+    </style>
+
+    <style name="Theme.DeviceDefault.SystemUI" parent="@android:style/Theme.DeviceDefault.Light">
+        <item name="android:colorPrimaryDark">#FFF2F2F0</item>
+        <item name="android:colorAccent">#FF262626</item>
+        <item name="android:colorError">#FFB43619</item>
+        <item name="android:alertDialogTheme">@android:style/Theme.DeviceDefault.Light.Dialog.Alert</item>
+        <item name="android:forceDarkAllowed">false</item>
+    </style>
+</resources>
