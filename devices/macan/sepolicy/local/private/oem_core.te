@@ -45,11 +45,3 @@ typeattribute system_app hal_oplus_nfc_client;
 
 attribute hal_nfcextns_client;
 typeattribute system_app hal_nfcextns_client;
-
-# eSIM / SIM 2 hardware mux switch (esim-switch/W1.15): VibeOSMacanEsimSwitch
-# (system_app) queries and switches physical slot 1 between pSIM2 and SN220U eUICC
-# via vendor.oplus.hardware.esim.IOplusEsim/default. Vendor policy declares
-# hal_esim_client and grants it find on hal_esim_service and binder call/transfer
-# with hal_esim_server; system_app is already exempted from the vendor neverallow.
-attribute hal_esim_client;
-typeattribute system_app hal_esim_client;

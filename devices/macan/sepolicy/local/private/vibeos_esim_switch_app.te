@@ -1,0 +1,29 @@
+# Dedicated SELinux domain for VibeOSMacanEsimSwitch (esim-switch/W1.15) so only
+# it — not every system_app — receives hal_esim_client access to
+# vendor.oplus.hardware.esim.IOplusEsim/default.
+type vibeos_esim_switch_app, domain, coredomain, mlstrustedsubject;
+
+app_domain(vibeos_esim_switch_app)
+binder_use(vibeos_esim_switch_app)
+
+# Runs as android.uid.system; allow access to its own data directory.
+allow vibeos_esim_switch_app system_app_data_file:dir create_dir_perms;
+allow vibeos_esim_switch_app system_app_data_file:file create_file_perms;
+
+# Vendor HAL clients: IOplusEsim/default and best-effort ISubsysRadio/slot1.
+# Vendor policy declares both attributes, grants service_manager find and binder
+# call/transfer to their HAL servers, and excludes both client attributes from
+# the corresponding vendor neverallows.
+attribute hal_esim_client;
+typeattribute vibeos_esim_switch_app hal_esim_client;
+typeattribute vibeos_esim_switch_app subsys_hal_transfer_client;
+
+# Core services used by EsimSwitchActivity, EsimSwitchController,
+# EsimSwitchService, and Sn220uWakeHelper (Telephony/Euicc/Telecom/OMAPI/UI).
+allow vibeos_esim_switch_app {
+    app_api_service
+    system_api_service
+    radio_service
+    secure_element_service
+    surfaceflinger_service
+}:service_manager find;
