@@ -8,6 +8,8 @@
     package="org.vibeos.macan.wifisar"
     android:sharedUserId="android.uid.system">
 
+    <protected-broadcast android:name="oplus.sar.action.wifi.state.changed" />
+
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.NETWORK_SETTINGS" />

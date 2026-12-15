@@ -3,6 +3,7 @@
 
 package org.vibeos.macan.wifisar;
 
+import android.Manifest;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothManager;
 import android.content.BroadcastReceiver;
@@ -20,6 +21,7 @@ import android.net.wifi.WifiManager;
 import android.net.wifi.WifiUsabilityStatsEntry;
 import android.net.wifi.p2p.WifiP2pGroup;
 import android.net.wifi.p2p.WifiP2pManager;
+import android.os.Build;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Message;
@@ -276,17 +278,7 @@ public final class WifiSarController {
     }
 
     private void registerBroadcastReceivers() {
-        IntentFilter filter = new IntentFilter();
-        filter.addAction(WifiManager.WIFI_STATE_CHANGED_ACTION);
-        filter.addAction(WifiManager.NETWORK_STATE_CHANGED_ACTION);
-        filter.addAction(WifiManager.WIFI_AP_STATE_CHANGED_ACTION);
-        filter.addAction(WifiP2pManager.WIFI_P2P_CONNECTION_CHANGED_ACTION);
-        filter.addAction(TelephonyManager.ACTION_NETWORK_COUNTRY_CHANGED);
-        filter.addAction(BluetoothAdapter.ACTION_STATE_CHANGED);
-        filter.addAction(ACTION_BT_SAR_TX_STATUS);
-        filter.addAction(ACTION_WIFI_SAR_TEST_CONFIG);
-
-        mContext.registerReceiver(new BroadcastReceiver() {
+        BroadcastReceiver systemReceiver = new BroadcastReceiver() {
             @Override
             public void onReceive(Context context, Intent intent) {
                 if (intent == null || intent.getAction() == null) {
@@ -294,7 +286,53 @@ public final class WifiSarController {
                 }
                 handleBroadcast(intent);
             }
-        }, filter, null, mHandler, Context.RECEIVER_EXPORTED);
+        };
+
+        IntentFilter systemFilter = new IntentFilter();
+        systemFilter.addAction(WifiManager.WIFI_STATE_CHANGED_ACTION);
+        systemFilter.addAction(WifiManager.NETWORK_STATE_CHANGED_ACTION);
+        systemFilter.addAction(WifiManager.WIFI_AP_STATE_CHANGED_ACTION);
+        systemFilter.addAction(WifiP2pManager.WIFI_P2P_CONNECTION_CHANGED_ACTION);
+        systemFilter.addAction(TelephonyManager.ACTION_NETWORK_COUNTRY_CHANGED);
+        systemFilter.addAction(BluetoothAdapter.ACTION_STATE_CHANGED);
+        mContext.registerReceiver(
+                systemReceiver, systemFilter, null, mHandler, Context.RECEIVER_EXPORTED);
+
+        // Guard OEM Bluetooth SAR TX broadcasts behind signature|privileged BLUETOOTH_PRIVILEGED
+        // so unprivileged apps cannot clear ISBTTXING and defeat regulatory SAR backoff.
+        IntentFilter btSarFilter = new IntentFilter(ACTION_BT_SAR_TX_STATUS);
+        mContext.registerReceiver(
+                new BroadcastReceiver() {
+                    @Override
+                    public void onReceive(Context context, Intent intent) {
+                        if (intent != null && ACTION_BT_SAR_TX_STATUS.equals(intent.getAction())) {
+                            handleBroadcast(intent);
+                        }
+                    }
+                },
+                btSarFilter,
+                Manifest.permission.BLUETOOTH_PRIVILEGED,
+                mHandler,
+                Context.RECEIVER_EXPORTED);
+
+        // Guard test-only DC SAR override behind DUMP and debuggable builds only.
+        if (Build.IS_DEBUGGABLE) {
+            IntentFilter testFilter = new IntentFilter(ACTION_WIFI_SAR_TEST_CONFIG);
+            mContext.registerReceiver(
+                    new BroadcastReceiver() {
+                        @Override
+                        public void onReceive(Context context, Intent intent) {
+                            if (intent != null
+                                    && ACTION_WIFI_SAR_TEST_CONFIG.equals(intent.getAction())) {
+                                handleBroadcast(intent);
+                            }
+                        }
+                    },
+                    testFilter,
+                    Manifest.permission.DUMP,
+                    mHandler,
+                    Context.RECEIVER_EXPORTED);
+        }
     }
 
     private void handleBroadcast(Intent intent) {
