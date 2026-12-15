@@ -89,6 +89,60 @@ public final class VoiceIsolationPolicy {
         }
     }
 
+    /** Sentinel user id indicating no user currently holds a posted notification. */
+    public static final int USER_NONE = -10000;
+
+    /** Result of evaluating a per-user notification transition. */
+    public static final class NotificationAction {
+        public final int cancelUserId;
+        public final int showUserId;
+
+        public NotificationAction(int cancelUserId, int showUserId) {
+            this.cancelUserId = cancelUserId;
+            this.showUserId = showUserId;
+        }
+    }
+
+    /**
+     * Tracks which user currently has a Clear Voice notification posted so
+     * multi-user switches cancel the previous user's notification and re-post
+     * to the active foreground user cleanly.
+     */
+    public static final class UserNotificationTracker {
+        private int mPostedUserId = USER_NONE;
+
+        public NotificationAction update(boolean shouldShow, int currentUserId) {
+            if (shouldShow) {
+                if (mPostedUserId == currentUserId) {
+                    return new NotificationAction(USER_NONE, USER_NONE);
+                }
+                int prev = mPostedUserId;
+                mPostedUserId = currentUserId;
+                return new NotificationAction(prev, currentUserId);
+            }
+            if (mPostedUserId == USER_NONE) {
+                return new NotificationAction(USER_NONE, USER_NONE);
+            }
+            int prev = mPostedUserId;
+            mPostedUserId = USER_NONE;
+            return new NotificationAction(prev, USER_NONE);
+        }
+
+        public int clear() {
+            int prev = mPostedUserId;
+            mPostedUserId = USER_NONE;
+            return prev;
+        }
+
+        public void markPosted(int userId) {
+            mPostedUserId = userId;
+        }
+
+        public int postedUserId() {
+            return mPostedUserId;
+        }
+    }
+
     /**
      * Stateful deduplicator matching stock AudioServiceExtImpl's mLastVocalProminenceHalState
      * and mLastVocalProminenceDbState, with clean reset on audioserver restart.

@@ -266,4 +266,45 @@ public class VoiceIsolationPolicyTest {
         assertEquals(2_000L, VoiceIsolationPolicy.SWITCH_HAL_SYNC_DELAY_MS);
         assertEquals(3_000L, VoiceIsolationPolicy.DEACTIVATE_REBROADCAST_DELAY_MS);
     }
+
+    @Test
+    public void userNotificationTrackerHandlesSecondaryUsersAndSwitches() {
+        VoiceIsolationPolicy.UserNotificationTracker tracker =
+                new VoiceIsolationPolicy.UserNotificationTracker();
+        assertEquals(VoiceIsolationPolicy.USER_NONE, tracker.postedUserId());
+
+        // Inactive initially produces no action.
+        VoiceIsolationPolicy.NotificationAction idle = tracker.update(false, 10);
+        assertEquals(VoiceIsolationPolicy.USER_NONE, idle.cancelUserId);
+        assertEquals(VoiceIsolationPolicy.USER_NONE, idle.showUserId);
+
+        // Activating on secondary user 10 posts only to user 10 (never user 0).
+        VoiceIsolationPolicy.NotificationAction show10 = tracker.update(true, 10);
+        assertEquals(VoiceIsolationPolicy.USER_NONE, show10.cancelUserId);
+        assertEquals(10, show10.showUserId);
+        assertEquals(10, tracker.postedUserId());
+
+        // Repeating active on user 10 is a no-op.
+        VoiceIsolationPolicy.NotificationAction same10 = tracker.update(true, 10);
+        assertEquals(VoiceIsolationPolicy.USER_NONE, same10.cancelUserId);
+        assertEquals(VoiceIsolationPolicy.USER_NONE, same10.showUserId);
+
+        // Switching to user 0 while still active cancels user 10 and posts to user 0.
+        VoiceIsolationPolicy.NotificationAction switchTo0 = tracker.update(true, 0);
+        assertEquals(10, switchTo0.cancelUserId);
+        assertEquals(0, switchTo0.showUserId);
+        assertEquals(0, tracker.postedUserId());
+
+        // Explicit clear on user switch returns user 0 and resets state.
+        assertEquals(0, tracker.clear());
+        assertEquals(VoiceIsolationPolicy.USER_NONE, tracker.postedUserId());
+        assertEquals(VoiceIsolationPolicy.USER_NONE, tracker.clear());
+
+        // markPosted + deactivate cancels that exact user.
+        tracker.markPosted(11);
+        VoiceIsolationPolicy.NotificationAction off11 = tracker.update(false, 11);
+        assertEquals(11, off11.cancelUserId);
+        assertEquals(VoiceIsolationPolicy.USER_NONE, off11.showUserId);
+        assertEquals(VoiceIsolationPolicy.USER_NONE, tracker.postedUserId());
+    }
 }

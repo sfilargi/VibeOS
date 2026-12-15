@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package org.vibeos.macan.callvoice;
 
+import android.app.ActivityManager;
 import android.app.KeyguardManager;
 import android.app.Notification;
 import android.app.NotificationChannel;
@@ -67,10 +68,13 @@ final class CallVoiceController {
     private final Executor mWorkerExecutor;
     private final VoiceIsolationPolicy.HalSyncTracker mTracker =
             new VoiceIsolationPolicy.HalSyncTracker();
+    private final VoiceIsolationPolicy.UserNotificationTracker mActiveNoticeTracker =
+            new VoiceIsolationPolicy.UserNotificationTracker();
+    private final VoiceIsolationPolicy.UserNotificationTracker mHeadsetNoticeTracker =
+            new VoiceIsolationPolicy.UserNotificationTracker();
 
     private boolean mStarted;
     private int mCallState = VoiceIsolationPolicy.CALL_STATE_IDLE;
-    private boolean mHeadsetNoticeActive;
 
     private final Runnable mEvalTask = this::evaluateNow;
     private final Runnable mSwitchSyncTask = this::syncSwitchToHalNow;
@@ -213,6 +217,8 @@ final class CallVoiceController {
                     public void onReceive(Context context, Intent intent) {
                         String action = intent.getAction();
                         if (Intent.ACTION_USER_SWITCHED.equals(action)) {
+                            cancelActiveNotification();
+                            cancelHeadsetNotice();
                             syncSwitchToHalNow();
                             scheduleEvaluate();
                         } else if (AudioManager.STREAM_DEVICES_CHANGED_ACTION.equals(action)) {
@@ -279,14 +285,13 @@ final class CallVoiceController {
             sendParam(stateKv);
         }
 
+        int currentUserId = ActivityManager.getCurrentUser();
+
         if (mTracker.consumeDbStateChange(eval.uiActive)) {
             writeGlobalNcState(eval.uiActive ? 1 : 0);
             sendNcStateBroadcast(eval.uiActive);
             mHandler.removeCallbacks(mOffRebroadcastTask);
-            if (eval.uiActive) {
-                showActiveNotification();
-            } else {
-                cancelActiveNotification();
+            if (!eval.uiActive) {
                 // Stock AudioServiceExtImpl.java:3936-3938 (MSG 171): 3000 ms follow-up broadcast.
                 mHandler.postDelayed(
                         mOffRebroadcastTask,
@@ -294,9 +299,25 @@ final class CallVoiceController {
             }
         }
 
+        VoiceIsolationPolicy.NotificationAction activeAction =
+                mActiveNoticeTracker.update(eval.uiActive, currentUserId);
+        if (activeAction.cancelUserId != VoiceIsolationPolicy.USER_NONE) {
+            cancelActiveNotificationForUser(activeAction.cancelUserId);
+        }
+        if (activeAction.showUserId != VoiceIsolationPolicy.USER_NONE) {
+            showActiveNotificationForUser(activeAction.showUserId);
+        }
+
         if (eval.unsupportedHeadsetInCall) {
-            maybeShowFirstHeadsetNotice();
-        } else if (mHeadsetNoticeActive) {
+            int postedHeadsetUser = mHeadsetNoticeTracker.postedUserId();
+            if (postedHeadsetUser != VoiceIsolationPolicy.USER_NONE
+                    && postedHeadsetUser != currentUserId) {
+                cancelHeadsetNotice();
+            }
+            if (mHeadsetNoticeTracker.postedUserId() != currentUserId) {
+                maybeShowFirstHeadsetNoticeForUser(currentUserId);
+            }
+        } else if (mHeadsetNoticeTracker.postedUserId() != VoiceIsolationPolicy.USER_NONE) {
             cancelHeadsetNotice();
         }
     }
@@ -364,27 +385,36 @@ final class CallVoiceController {
         }
     }
 
-    private void showActiveNotification() {
-        NotificationManager nm = mContext.getSystemService(NotificationManager.class);
+    private Context contextForUser(int userId) {
+        if (userId == UserHandle.USER_SYSTEM) {
+            return mContext;
+        }
+        return mContext.createContextAsUser(UserHandle.of(userId), 0);
+    }
+
+    private void showActiveNotificationForUser(int userId) {
+        Context userContext = contextForUser(userId);
+        NotificationManager nm = userContext.getSystemService(NotificationManager.class);
         if (nm == null) {
             return;
         }
         NotificationChannel ch = new NotificationChannel(
                 CHANNEL_ACTIVE_ID,
-                mContext.getString(R.string.clear_voice_title),
+                userContext.getString(R.string.clear_voice_title),
                 NotificationManager.IMPORTANCE_LOW);
         ch.setShowBadge(false);
         nm.createNotificationChannel(ch);
 
-        Intent openIntent = new Intent(mContext, ClearVoiceSettingsActivity.class);
+        Intent openIntent = new Intent(userContext, ClearVoiceSettingsActivity.class);
         openIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        PendingIntent pi = PendingIntent.getActivity(
-                mContext, 0, openIntent,
-                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        PendingIntent pi = PendingIntent.getActivityAsUser(
+                userContext, 0, openIntent,
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT,
+                null, UserHandle.of(userId));
 
-        Notification n = new Notification.Builder(mContext, CHANNEL_ACTIVE_ID)
+        Notification n = new Notification.Builder(userContext, CHANNEL_ACTIVE_ID)
                 .setSmallIcon(R.drawable.ic_clear_voice_on)
-                .setContentTitle(mContext.getString(R.string.clear_voice_working))
+                .setContentTitle(userContext.getString(R.string.clear_voice_working))
                 .setContentIntent(pi)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
@@ -393,54 +423,66 @@ final class CallVoiceController {
     }
 
     private void cancelActiveNotification() {
-        NotificationManager nm = mContext.getSystemService(NotificationManager.class);
+        int prevUser = mActiveNoticeTracker.clear();
+        if (prevUser != VoiceIsolationPolicy.USER_NONE) {
+            cancelActiveNotificationForUser(prevUser);
+        }
+    }
+
+    private void cancelActiveNotificationForUser(int userId) {
+        NotificationManager nm = contextForUser(userId).getSystemService(NotificationManager.class);
         if (nm != null) {
             nm.cancel(NOTIFICATION_ACTIVE_ID);
         }
     }
 
-    private void maybeShowFirstHeadsetNotice() {
+    private void maybeShowFirstHeadsetNoticeForUser(int userId) {
         UserManager um = mContext.getSystemService(UserManager.class);
-        if (um != null && !um.isUserUnlocked()) {
+        if (um != null && !um.isUserUnlocked(userId)) {
             return;
         }
         KeyguardManager km = mContext.getSystemService(KeyguardManager.class);
         if (km != null && km.isKeyguardLocked()) {
             return;
         }
-        SharedPreferences prefs = mContext.getSharedPreferences(Keys.PREFS_NAME, Context.MODE_PRIVATE);
+        Context userContext = contextForUser(userId);
+        SharedPreferences prefs =
+                userContext.getSharedPreferences(Keys.PREFS_NAME, Context.MODE_PRIVATE);
         if (!prefs.getBoolean(Keys.PREF_FIRST_HEADSET_SHOW, true)) {
             return;
         }
         prefs.edit().putBoolean(Keys.PREF_FIRST_HEADSET_SHOW, false).apply();
 
-        NotificationManager nm = mContext.getSystemService(NotificationManager.class);
+        NotificationManager nm = userContext.getSystemService(NotificationManager.class);
         if (nm == null) {
             return;
         }
         NotificationChannel ch = new NotificationChannel(
                 CHANNEL_NOTICE_ID,
-                mContext.getString(R.string.clear_voice_title),
+                userContext.getString(R.string.clear_voice_title),
                 NotificationManager.IMPORTANCE_DEFAULT);
         nm.createNotificationChannel(ch);
 
-        Notification n = new Notification.Builder(mContext, CHANNEL_NOTICE_ID)
+        Notification n = new Notification.Builder(userContext, CHANNEL_NOTICE_ID)
                 .setSmallIcon(R.drawable.ic_clear_voice_off)
-                .setContentTitle(mContext.getString(R.string.clear_voice_title))
-                .setContentText(mContext.getString(R.string.clear_voice_headset_not_supported))
+                .setContentTitle(userContext.getString(R.string.clear_voice_title))
+                .setContentText(userContext.getString(R.string.clear_voice_headset_not_supported))
                 .setStyle(new Notification.BigTextStyle()
-                        .bigText(mContext.getString(R.string.clear_voice_headset_not_supported)))
+                        .bigText(userContext.getString(R.string.clear_voice_headset_not_supported)))
                 .setAutoCancel(true)
                 .build();
         nm.notify(NOTIFICATION_HEADSET_ID, n);
-        mHeadsetNoticeActive = true;
+        mHeadsetNoticeTracker.markPosted(userId);
     }
 
     private void cancelHeadsetNotice() {
-        NotificationManager nm = mContext.getSystemService(NotificationManager.class);
-        if (nm != null) {
-            nm.cancel(NOTIFICATION_HEADSET_ID);
+        int prevUser = mHeadsetNoticeTracker.clear();
+        if (prevUser != VoiceIsolationPolicy.USER_NONE) {
+            NotificationManager nm =
+                    contextForUser(prevUser).getSystemService(NotificationManager.class);
+            if (nm != null) {
+                nm.cancel(NOTIFICATION_HEADSET_ID);
+            }
         }
-        mHeadsetNoticeActive = false;
     }
 }
