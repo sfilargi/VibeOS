@@ -179,3 +179,6 @@ $(call inherit-product, vendor/vibeos/devices/macan/camera-app-3b/camera-app-3b.
 
 # Flashlight strength persistence, QS long-press, and high-temp tile state (flashlight/README).
 $(call inherit-product, vendor/vibeos/devices/macan/flashlight/flashlight.mk)
+
+# Oplus thermal policy service (IOplusThermalService) and thermal broadcasts (thermal-w211/README).
+$(call inherit-product, vendor/vibeos/devices/macan/thermal-w211/thermal-w211.mk)
