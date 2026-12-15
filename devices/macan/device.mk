@@ -169,3 +169,6 @@ $(call inherit-product, vendor/vibeos/devices/macan/connectivity/connectivity.mk
 
 # Stock Camera2/CameraX Extensions stack and CameraUnit SDK shim (camera-ext/README).
 $(call inherit-product, vendor/vibeos/devices/macan/camera-ext/camera-ext.mk)
+
+# Ultrasonic UDFPS fingerprint base (W6.18) and power/volume shortcuts (W4.19) (fingerprint-power/README).
+$(call inherit-product, vendor/vibeos/devices/macan/fingerprint-power/fingerprint-power.mk)
