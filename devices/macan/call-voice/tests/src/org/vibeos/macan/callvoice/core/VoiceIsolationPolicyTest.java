@@ -307,4 +307,17 @@ public class VoiceIsolationPolicyTest {
         assertEquals(VoiceIsolationPolicy.USER_NONE, off11.showUserId);
         assertEquals(VoiceIsolationPolicy.USER_NONE, tracker.postedUserId());
     }
+
+    @Test
+    public void firstHeadsetPrefKeyKeepsStockKeyForUser0AndIsolatesSecondaryUsers() {
+        assertEquals(
+                "first_headset_show",
+                VoiceIsolationPolicy.firstHeadsetPrefKey("first_headset_show", 0));
+        assertEquals(
+                "first_headset_show_10",
+                VoiceIsolationPolicy.firstHeadsetPrefKey("first_headset_show", 10));
+        assertEquals(
+                "first_headset_show_11",
+                VoiceIsolationPolicy.firstHeadsetPrefKey("first_headset_show", 11));
+    }
 }

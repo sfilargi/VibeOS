@@ -393,33 +393,39 @@ final class CallVoiceController {
     }
 
     private void showActiveNotificationForUser(int userId) {
-        Context userContext = contextForUser(userId);
-        NotificationManager nm = userContext.getSystemService(NotificationManager.class);
-        if (nm == null) {
-            return;
+        try {
+            Context userContext = contextForUser(userId);
+            NotificationManager nm = userContext.getSystemService(NotificationManager.class);
+            if (nm == null) {
+                mActiveNoticeTracker.clear();
+                return;
+            }
+            NotificationChannel ch = new NotificationChannel(
+                    CHANNEL_ACTIVE_ID,
+                    userContext.getString(R.string.clear_voice_title),
+                    NotificationManager.IMPORTANCE_LOW);
+            ch.setShowBadge(false);
+            nm.createNotificationChannel(ch);
+
+            Intent openIntent = new Intent(userContext, ClearVoiceSettingsActivity.class);
+            openIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            PendingIntent pi = PendingIntent.getActivityAsUser(
+                    userContext, 0, openIntent,
+                    PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT,
+                    null, UserHandle.of(userId));
+
+            Notification n = new Notification.Builder(userContext, CHANNEL_ACTIVE_ID)
+                    .setSmallIcon(R.drawable.ic_clear_voice_on)
+                    .setContentTitle(userContext.getString(R.string.clear_voice_working))
+                    .setContentIntent(pi)
+                    .setOngoing(true)
+                    .setOnlyAlertOnce(true)
+                    .build();
+            nm.notify(NOTIFICATION_ACTIVE_ID, n);
+        } catch (RuntimeException e) {
+            mActiveNoticeTracker.clear();
+            Log.w(TAG, "showActiveNotificationForUser(" + userId + ") failed: " + e);
         }
-        NotificationChannel ch = new NotificationChannel(
-                CHANNEL_ACTIVE_ID,
-                userContext.getString(R.string.clear_voice_title),
-                NotificationManager.IMPORTANCE_LOW);
-        ch.setShowBadge(false);
-        nm.createNotificationChannel(ch);
-
-        Intent openIntent = new Intent(userContext, ClearVoiceSettingsActivity.class);
-        openIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        PendingIntent pi = PendingIntent.getActivityAsUser(
-                userContext, 0, openIntent,
-                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT,
-                null, UserHandle.of(userId));
-
-        Notification n = new Notification.Builder(userContext, CHANNEL_ACTIVE_ID)
-                .setSmallIcon(R.drawable.ic_clear_voice_on)
-                .setContentTitle(userContext.getString(R.string.clear_voice_working))
-                .setContentIntent(pi)
-                .setOngoing(true)
-                .setOnlyAlertOnce(true)
-                .build();
-        nm.notify(NOTIFICATION_ACTIVE_ID, n);
     }
 
     private void cancelActiveNotification() {
@@ -430,58 +436,78 @@ final class CallVoiceController {
     }
 
     private void cancelActiveNotificationForUser(int userId) {
-        NotificationManager nm = contextForUser(userId).getSystemService(NotificationManager.class);
-        if (nm != null) {
-            nm.cancel(NOTIFICATION_ACTIVE_ID);
+        try {
+            NotificationManager nm =
+                    contextForUser(userId).getSystemService(NotificationManager.class);
+            if (nm != null) {
+                nm.cancel(NOTIFICATION_ACTIVE_ID);
+            }
+        } catch (RuntimeException e) {
+            Log.w(TAG, "cancelActiveNotificationForUser(" + userId + ") failed: " + e);
         }
     }
 
     private void maybeShowFirstHeadsetNoticeForUser(int userId) {
         UserManager um = mContext.getSystemService(UserManager.class);
-        if (um != null && !um.isUserUnlocked(userId)) {
+        if (um != null && (!um.isUserUnlocked(UserHandle.USER_SYSTEM)
+                || !um.isUserUnlocked(userId))) {
             return;
         }
         KeyguardManager km = mContext.getSystemService(KeyguardManager.class);
         if (km != null && km.isKeyguardLocked()) {
             return;
         }
-        Context userContext = contextForUser(userId);
-        SharedPreferences prefs =
-                userContext.getSharedPreferences(Keys.PREFS_NAME, Context.MODE_PRIVATE);
-        if (!prefs.getBoolean(Keys.PREF_FIRST_HEADSET_SHOW, true)) {
-            return;
-        }
-        prefs.edit().putBoolean(Keys.PREF_FIRST_HEADSET_SHOW, false).apply();
+        try {
+            // Persist per-user state in user 0's own CE SharedPreferences (UID 1000) so
+            // Linux DAC never denies writes to secondary users' 0700 data directories.
+            SharedPreferences prefs =
+                    mContext.getSharedPreferences(Keys.PREFS_NAME, Context.MODE_PRIVATE);
+            String prefKey = VoiceIsolationPolicy.firstHeadsetPrefKey(
+                    Keys.PREF_FIRST_HEADSET_SHOW, userId);
+            if (!prefs.getBoolean(prefKey, true)) {
+                return;
+            }
 
-        NotificationManager nm = userContext.getSystemService(NotificationManager.class);
-        if (nm == null) {
-            return;
-        }
-        NotificationChannel ch = new NotificationChannel(
-                CHANNEL_NOTICE_ID,
-                userContext.getString(R.string.clear_voice_title),
-                NotificationManager.IMPORTANCE_DEFAULT);
-        nm.createNotificationChannel(ch);
+            Context userContext = contextForUser(userId);
+            NotificationManager nm = userContext.getSystemService(NotificationManager.class);
+            if (nm == null) {
+                return;
+            }
+            NotificationChannel ch = new NotificationChannel(
+                    CHANNEL_NOTICE_ID,
+                    userContext.getString(R.string.clear_voice_title),
+                    NotificationManager.IMPORTANCE_DEFAULT);
+            nm.createNotificationChannel(ch);
 
-        Notification n = new Notification.Builder(userContext, CHANNEL_NOTICE_ID)
-                .setSmallIcon(R.drawable.ic_clear_voice_off)
-                .setContentTitle(userContext.getString(R.string.clear_voice_title))
-                .setContentText(userContext.getString(R.string.clear_voice_headset_not_supported))
-                .setStyle(new Notification.BigTextStyle()
-                        .bigText(userContext.getString(R.string.clear_voice_headset_not_supported)))
-                .setAutoCancel(true)
-                .build();
-        nm.notify(NOTIFICATION_HEADSET_ID, n);
-        mHeadsetNoticeTracker.markPosted(userId);
+            Notification n = new Notification.Builder(userContext, CHANNEL_NOTICE_ID)
+                    .setSmallIcon(R.drawable.ic_clear_voice_off)
+                    .setContentTitle(userContext.getString(R.string.clear_voice_title))
+                    .setContentText(
+                            userContext.getString(R.string.clear_voice_headset_not_supported))
+                    .setStyle(new Notification.BigTextStyle()
+                            .bigText(userContext.getString(
+                                    R.string.clear_voice_headset_not_supported)))
+                    .setAutoCancel(true)
+                    .build();
+            nm.notify(NOTIFICATION_HEADSET_ID, n);
+            prefs.edit().putBoolean(prefKey, false).apply();
+            mHeadsetNoticeTracker.markPosted(userId);
+        } catch (RuntimeException e) {
+            Log.w(TAG, "maybeShowFirstHeadsetNoticeForUser(" + userId + ") failed: " + e);
+        }
     }
 
     private void cancelHeadsetNotice() {
         int prevUser = mHeadsetNoticeTracker.clear();
         if (prevUser != VoiceIsolationPolicy.USER_NONE) {
-            NotificationManager nm =
-                    contextForUser(prevUser).getSystemService(NotificationManager.class);
-            if (nm != null) {
-                nm.cancel(NOTIFICATION_HEADSET_ID);
+            try {
+                NotificationManager nm =
+                        contextForUser(prevUser).getSystemService(NotificationManager.class);
+                if (nm != null) {
+                    nm.cancel(NOTIFICATION_HEADSET_ID);
+                }
+            } catch (RuntimeException e) {
+                Log.w(TAG, "cancelHeadsetNotice(" + prevUser + ") failed: " + e);
             }
         }
     }

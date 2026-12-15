@@ -78,3 +78,13 @@ class CallVoiceHostTests(unittest.TestCase):
 
         with open(os.path.join(AUDIO, "src/org/vibeos/macan/audio/AudioController.java")) as f:
             self.assertIn("ro.vibeos.audio.call_voice_controller", f.read())
+
+    def test_controller_persists_headset_prefs_in_system_user_and_guards_notifications(self):
+        with open(
+            os.path.join(CALL_VOICE, "src/org/vibeos/macan/callvoice/CallVoiceController.java")
+        ) as f:
+            src = f.read()
+        self.assertNotIn("userContext.getSharedPreferences", src)
+        self.assertIn("mContext.getSharedPreferences(Keys.PREFS_NAME", src)
+        self.assertIn("VoiceIsolationPolicy.firstHeadsetPrefKey", src)
+        self.assertGreaterEqual(src.count("catch (RuntimeException e)"), 7)

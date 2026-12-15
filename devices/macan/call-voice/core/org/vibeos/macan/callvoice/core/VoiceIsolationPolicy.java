@@ -206,6 +206,15 @@ public final class VoiceIsolationPolicy {
     }
 
     /**
+     * Returns the SharedPreferences key in user 0's CE storage used to persist the
+     * per-user one-time unsupported-headset notice flag without crossing Linux DAC
+     * boundaries into secondary users' 0700 data directories.
+     */
+    public static String firstHeadsetPrefKey(String baseKey, int userId) {
+        return userId == 0 ? baseKey : baseKey + "_" + userId;
+    }
+
+    /**
      * Stock AudioService.onUpdateAudioMode (DEX pc 01fb..021f): mode transitions to
      * MODE_NORMAL or MODE_RINGTONE deactivate Voice Isolation immediately (0 ms).
      */
