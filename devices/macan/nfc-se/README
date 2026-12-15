@@ -1,0 +1,189 @@
+# NFC Vendor Extensions & Secure Element on OnePlus 15R (macan)
+
+System-side port of stock OxygenOS (`CPH2771_17.0.1.200EX01`) NFC vendor
+extensions (W6.14), Secure Element / OMAPI access policy (W6.15), and NFC user
+features (W6.16) on top of AOSP 17 (`com.android.nfcservices`, `SecureElement`,
+`Settings`) and the byte-identical stock vendor/odm HALs.
+
+See `~/.cache/vibeos/home/review/nfc-se-spec-2026-12-14.md` for the full reverse
+engineering specification and verified evidence.
+
+## What was ported
+
+### W6.14 — NFC vendor extensions
+- **NXP `libnfc_vendor_extn.so` (byte-identical port via `devices/macan/ports.txt`)**:
+  - Stock `system:/lib64/libnfc_vendor_extn.so` (pure NXP AOSP `NfcVendorExtn`
+    library, zero OnePlus code) staged into `/system_ext/lib64/libnfc_vendor_extn.so`.
+  - Handles NXP vendor NCI extensions (SRD, MPOS, QTag, LxDebug, TransitConfig,
+    RF config) over stock `odm`'s `vendor.nxp.nxpnfc_aidl.INxpNfc/default` (AIDL v1).
+  - Patch `patches/packages/modules/Nfc/0001-NfcVendorExtn-search-system_ext-for-vendor-extension.patch`
+    adds `/system_ext/lib64/` (and `/system_ext/lib/`) as fallback search paths
+    in `NfcVendorExtn.cc`. If `libnfc_vendor_extn.so` fails to load for any
+    reason, `NfcExtn_LibSetup()` returns `false` and basic NFC runs unimpaired.
+- **`IOplusNfc` chip detection (`OplusNfcHal.java`)**:
+  - Connects to `vendor.oplus.hardware.nfc.IOplusNfc/default` (AIDL V3, hash
+    `fa68fb84c45376427b58e6a6e8bfd98c5b6dee5a`) with version and hash verification,
+    calls `getChipVersion()` (tx 1), maps the byte via stock's `NfcChipManager`
+    table (`13 -> SN220T`), and caches `persist.sys.nfc.chip_name`.
+- **`oplus_nfc_service` (`OplusNfcAdapterService.java`)**:
+  - Reimplemented in `VibeOSMacanNfcSe` (`android.uid.system`, platform-signed,
+    persistent, `directBootAware`) using stock's `com.oplus.nfc.IVendorNfcAdapter`
+    descriptor and exact transaction codes for non-excluded operations:
+    - `getNfcc()` (tx 2) -> chip name from `IOplusNfc` (`SN220T`)
+    - `getCplc()` (tx 1) -> eSE1 CPLC via OMAPI `SEService` (`80CA9F7F00`)
+    - `hasFeature(name)` (tx 4) -> `SECURE_ELEMENT_LIST`, `HCE_ACCESSCARD`,
+      `SYSTEM_HCE_ACCESSCARD`
+    - `setHceTypeAConfig(...)` (tx 13) & `setDH85Config(...)` (tx 21) -> NXP
+      SN220T NCI `CORE_SET_CONFIG_CMD` via `NfcAdapter.sendVendorNciMessage`
+    - `activateSeInterface()` (tx 25) & `deactivateSeInterface()` (tx 26) -> NXP
+      `UtilsHandler.setSeMode` (`gid=0x22, oid=0x03/0x01`, NFCEE ID `0xC0`)
+    - `dumpsys oplus_nfc_service` diagnostics
+- **`INfcExtns` probe (`NfcExtnsHal.java`)**:
+  - Non-blocking version+hash probe for `vendor.oplus.hardware.nfcExtns.INfcExtns/default`
+    (V1, hash `7315cc2a1bd9a2d5ad60fc9763adc46e0734a15d`); the factory PNSCR HAL
+    stays `disabled` in stock init rc as on stock.
+
+### W6.15 — Secure Element & OMAPI access
+- **AOSP 17 `SecureElement.apk` + `OplusSeCompat` patch**
+  (`patches/packages/apps/SecureElement/0001-SecureElement-add-optional-Oplus-eSE-allowlist-and-.patch`,
+  gated by `ro.vibeos.se.oplus_compat=true`):
+  - Binds to stock AIDL v1 `android.hardware.secure_element.ISecureElement/{eSE1,SIM1,SIM2}`
+    and registers both `secure_element` and VINTF `android.se.omapi.ISecureElementService/default`
+    (enabled by stock `vendor/overlay/SecureElementResTarget_Vendor.apk`).
+  - Enforces stock's `OplusSeAccessController` eSE reader allow-list on
+    `getReaders()` (controlled by `persist.vibeos.se.ese_allowlist_enforce`,
+    default `true` as stock; never filters `SIM1`/`SIM2`).
+  - Declares and honors `com.oplus.permission.ACCESS_ESE` (`signature|privileged`).
+  - Falls back to `/system_ext/etc/nfcee_access.xml` (containing stock public
+    signing certificates for `com.unionpay.tsmservice` and `com.umpay.qingdaonfc`)
+    when GPAC ARA-M rules are absent on the SE.
+  - Preserves stock eSIM system-app access (`com.android.phone`/uid 1001),
+    `android.nfc.seservice.intent.action.SERVICE_UP` broadcast, and async eSE1
+    CPLC query/caching (`Settings.Global.EseCplc`) + `dumpsys secure_element`.
+
+### W6.16 — NFC user features
+- **Multi-SE list & payment routing (`MultiSeController.java` + `NfcSeSettingsActivity.java`)**:
+  - Populates `Settings.Global.nfc_multise_list` from `NfcOemExtension.getActiveNfceeList()`
+    (`HCE`, `Embedded SE`, `SIM1`, `SIM2`), observes `nfc_multise_active` and
+    NFC/SIM state changes, applies routing via `NfcOemExtension.overwriteRoutingTable(...)`,
+    and handles stock's SIM1 removal fallback / restore behavior.
+  - Settings page injected at **Settings -> Connected devices -> Connection
+    preferences -> Secure element & card routing** (`IA_SETTINGS`
+    `com.android.settings.category.ia.device`) lets users pick HCE / Embedded SE /
+    SIM1 / SIM2 directly.
+- **HCE access-card region control**:
+  - Declares `/system_ext/etc/permissions/com.oplus.nfc.hce_accesscard_region.xml`
+    (`com.oplus.nfc.HceAccesscardRegionControl`) and sets `ro.oplus.nfc.hce_accesscard=true`
+    (stock EX01 default).
+  - Settings toggle & reset button in `NfcSeSettingsActivity` allow enabling,
+    disabling, or resetting custom Type-A ATQA/SAK/UID NCI parameters.
+- **NFC antenna area hint in Settings**:
+  - `VibeOSMacanNfcSettingsRes` RRO enables AOSP Settings' native
+    `config_nfc_detection_point=true` and overlays `nfc_detection_point.png` with
+    a macan-proportioned (`68x146mm`, tap center `x=34mm, y=48mm`) rear NFC
+    antenna graphic on **Settings -> Connected devices -> Connection preferences -> NFC**.
+  - Sets `persist.sys.oplus.nfc.antenna_area=top` and shows antenna guidance in
+    `NfcSeSettingsActivity`.
+
+## Deviations from stock
+
+1. **`oplus_nfc_service` hosted in `VibeOSMacanNfcSe` (`system_app`) instead of `NfcNci`**:
+   VibeOS uses the mainline AOSP `com.android.nfcservices` APEX. Hosting
+   `oplus_nfc_service` and `MultiSeController` in a dedicated platform-signed
+   `system_app` keeps `packages/modules/Nfc` virtually unmodified (a 2-line search
+   path patch only) and guarantees that any vendor-extension failure cannot crash
+   or disrupt basic AOSP NFC.
+2. **`libnfc_vendor_extn.so` installed in `/system_ext/lib64/` instead of `/system/lib64/`**:
+   VibeOS keeps the generic `system` image free of device files; a 2-line patch
+   in `NfcVendorExtn.cc` adds `/system_ext/lib64/` as a fallback search path.
+3. **`nfcee_access.xml` trimmed to non-OnePlus payment/transit signers**:
+   Stock's OnePlus/HeyTap/Finshell wallet and car-key signer entries are omitted
+   per Owner Rule 3; `com.android.nfc` uses `ACCESS_ESE` / privileged SE access.
+4. **NFC antenna graphic is a purpose-drawn PNG instead of stock's 403 KB Lottie JSON**:
+   Matches stock's verified `(34mm, 48mm)` on `(68mm x 146mm)` geometry and
+   integrates cleanly with AOSP Settings' `NfcDetectionPointController` +
+   `IllustrationPreference`.
+5. **No legacy `activateEseSwp` call from `SecureElement.apk`**:
+   Verified that stock Android 17 `NfcNci.apk` already removed `activateEseSwp`;
+   stock `odm/bin/hw/android.hardware.secure_element-service.qti` manages eSE
+   power and cold-reset protection directly via `android.hardware.nfc.INfc/default`,
+   and explicit NXP NFCEE activation is exposed via `oplus_nfc_service`
+   `activateSeInterface()` / `deactivateSeInterface()`.
+6. **eSE allow-list enforcement is runtime-toggleable (`persist.vibeos.se.ese_allowlist_enforce`)**:
+   Defaults to `true` (exact stock behavior); can be set to `false` to rely
+   strictly on GPAC ARA-M rules on the eSE without hiding `eSE1` from unlisted apps.
+
+## Left out and why
+
+- **TMS NFC adapter (`TmsNfcAdapter`, `tms` service, `WiredSeTerminal` `eSE2`)**:
+  Macan has an NXP **SN220T** controller, not a TMS chip (`/dev/tms_nfc` does not exist).
+- **`vendor.oplus.hardware.secure_element.ISecureElement/default`**:
+  Does not exist on macan's `odm` or `vendor` partitions (absent from VINTF and binaries).
+- **Smart card switching (`AidSwitchManager`)**:
+  Disabled on stock EX01 (`isRegionCN() == false`) and depends entirely on China-region
+  HeyTap/Finshell Wallet and DeepThinker user profiling (excluded by Owner Rule 3).
+- **Digital Car Key (CCC/DCK), AMSD SEMS provisioning, Alipay Touch, Tap-to-Share,
+  Mifare key optimization, magnetic NFC wireless charging**:
+  Excluded per backlog W6.16 and Owner Rule 3 (GMS/OnePlus Wallet/China-region/no accessory).
+- **OnePlus telemetry (`OmaRecorderManager`, `OplusTrack`), cloud RUS (`OmaRomUpdateHelper`),
+  and factory PNSCR engineer app (`NfcEngineerTest`)**:
+  Excluded per Owner Rule 3.
+
+## On-phone verification
+
+1. **Verify properties, ported NXP lib, and permissions**:
+   ```sh
+   adb shell ls -l /system_ext/lib64/libnfc_vendor_extn.so /system_ext/etc/nfcee_access.xml /system_ext/etc/permissions/com.oplus.nfc.hce_accesscard_region.xml
+   # All three files present
+   adb shell getprop persist.sys.nfc.chip_name
+   # SN220T
+   adb shell getprop ro.vibeos.se.oplus_compat
+   # true
+   adb shell getprop persist.sys.oplus.nfc.antenna_area
+   # top
+   adb shell getprop ro.oplus.nfc.hce_accesscard
+   # true
+   ```
+
+2. **Verify NXP `libnfc_vendor_extn.so` loaded cleanly without breaking basic NFC**:
+   ```sh
+   adb shell logcat -d | grep -iE "NfcVendorExtn|libnfc_vendor_extn|VibeOSNfcSe"
+   # NfcExtn_LibSetup opens /system_ext/lib64/libnfc_vendor_extn.so (or logs failure cleanly)
+   # VibeOSNfcSe: Detected NFC controller: SN220T
+   # VibeOSNfcSe: Registered binder service: oplus_nfc_service
+   adb shell dumpsys nfc | grep -E "mState=|Default route|Default IsoDep route"
+   # mState=on
+   ```
+
+3. **Verify `oplus_nfc_service` and Multi-SE routing**:
+   ```sh
+   adb shell dumpsys oplus_nfc_service
+   # chipVersion: SN220T (byte=13)
+   # ioplusNfcHalReachable: true
+   # nfc_multise_list: HCE,Embedded SE,... (includes SIM1 if NFC-SIM inserted)
+   # nfc_multise_active: HCE (or SIM1/Embedded SE)
+   adb shell settings get global nfc_multise_list
+   adb shell settings get global nfc_multise_active
+   ```
+   Open **Settings -> Connected devices -> Connection preferences -> Secure element & card routing**,
+   switch between **HCE Wallet**, **Embedded SE**, and **SIM 1** (when present), and verify
+   `dumpsys nfc` reflects the updated default route.
+
+4. **Verify Secure Element / OMAPI (`eSE1`, `SIM1`, `SIM2`) and allow-list**:
+   ```sh
+   adb shell dumpsys secure_element
+   # Lists eSE1 (mIsConnected:true), SIM1, SIM2
+   # Shows OplusSeCompat: eseAllowlistEnforced: true, nfceeAccessSigners: 2, mEseCplcTag: 9F7F2A4750...
+   adb shell service check android.se.omapi.ISecureElementService/default
+   # Service android.se.omapi.ISecureElementService/default: found
+   ```
+   Install or run an OMAPI payment/transit app (or CTS `android.omapi.cts`) and confirm
+   SIM/eSE reader discovery and channel open/APDU transceive succeed.
+
+5. **Verify NFC antenna area illustration in Settings**:
+   ```sh
+   adb shell cmd overlay list com.android.settings | grep nfcsettingsres
+   # [x] org.vibeos.overlay.macan.nfcsettingsres
+   ```
+   Open **Settings -> Connected devices -> Connection preferences -> NFC** and confirm
+   the macan rear NFC antenna detection-point illustration is displayed below the NFC toggle.

@@ -1,0 +1,57 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Runs the nfc-se Java host tests and validates static nfc-se config assets."""
+import os
+import struct
+import subprocess
+import unittest
+import xml.etree.ElementTree as ET
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+TOP = os.path.abspath(os.path.join(HERE, "../../../../.."))
+NFC_SE = os.path.join(TOP, "vendor/vibeos/devices/macan/nfc-se")
+RUN = os.path.join(NFC_SE, "tests/run.sh")
+JAVAC = os.path.join(TOP, "prebuilts/jdk/jdk21/linux-x86/bin/javac")
+NFCEE_XML = os.path.join(NFC_SE, "nfcee_access.xml")
+DETECTION_PNG = os.path.join(
+    NFC_SE, "overlay/settings-res/res/drawable-nodpi/nfc_detection_point.png"
+)
+PORTS_TXT = os.path.join(TOP, "vendor/vibeos/devices/macan/ports.txt")
+
+
+class NfcSeHostTests(unittest.TestCase):
+    @unittest.skipUnless(os.path.exists(JAVAC) and os.path.exists(RUN),
+                         "needs the source tree's JDK")
+    def test_junit(self):
+        r = subprocess.run(["bash", RUN], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("OK (", r.stdout)
+
+    def test_nfcee_access_xml_well_formed_and_clean(self):
+        tree = ET.parse(NFCEE_XML)
+        root = tree.getroot()
+        self.assertEqual(root.tag, "resources")
+        ns = "{http://schemas.android.com/apk/res/android}"
+        signers = root.findall("signer")
+        self.assertEqual(len(signers), 2)
+        pkgs = []
+        for s in signers:
+            sig = s.attrib.get(ns + "signature", "")
+            self.assertGreater(len(sig), 100)
+            self.assertEqual(len(sig) % 2, 0)
+            int(sig, 16)
+            for p in s.findall("package"):
+                pkgs.append(p.attrib.get(ns + "name", ""))
+        self.assertEqual(sorted(pkgs), ["com.umpay.qingdaonfc", "com.unionpay.tsmservice"])
+
+    def test_nfc_detection_point_png_valid(self):
+        with open(DETECTION_PNG, "rb") as f:
+            header = f.read(24)
+        self.assertEqual(header[:8], b"\x89PNG\r\n\x1a\n")
+        width, height = struct.unpack(">II", header[16:24])
+        self.assertEqual((width, height), (720, 540))
+
+    def test_ports_txt_has_libnfc_vendor_extn(self):
+        with open(PORTS_TXT, "r", encoding="utf-8") as f:
+            text = f.read()
+        self.assertIn("system:/lib64/libnfc_vendor_extn.so", text)
+        self.assertIn("to=system_ext", text)

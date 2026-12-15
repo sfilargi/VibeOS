@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<resources>
+    <!-- Enable AOSP Settings' NFC antenna detection-point illustration on macan
+         (Settings > Connected devices > Connection preferences > NFC). -->
+    <bool name="config_nfc_detection_point">true</bool>
+</resources>

@@ -1,0 +1,59 @@
+// Copyright (C) 2026 The VibeOS Project
+// SPDX-License-Identifier: Apache-2.0
+//
+// NFC vendor extensions (W6.14), Secure Element OMAPI access policy (W6.15),
+// and Multi-SE / HCE region / NFC antenna hint features (W6.16) on OnePlus 15R (macan).
+// See README.
+
+android_app {
+    name: "VibeOSMacanNfcSe",
+    srcs: [
+        "src/**/*.java",
+        ":VibeOSMacanNfcSeCore",
+    ],
+    resource_dirs: ["res"],
+    platform_apis: true,
+    certificate: "platform",
+    system_ext_specific: true,
+    optimize: {
+        enabled: false,
+    },
+    required: [
+        "VibeOSMacanNfcSettingsRes",
+        "vibeos_nfcee_access.xml",
+        "com.oplus.nfc.hce_accesscard_region.xml",
+    ],
+}
+
+// Plain-Java logic shared with host unit tests (tests/run.sh).
+filegroup {
+    name: "VibeOSMacanNfcSeCore",
+    srcs: ["core/**/*.java"],
+}
+
+// Enables Settings' native NFC antenna detection-point illustration and provides
+// a macan-proportioned rear tap-area graphic (x=34mm, y=48mm on 68x146mm).
+runtime_resource_overlay {
+    name: "VibeOSMacanNfcSettingsRes",
+    manifest: "overlay/settings-res/AndroidManifest.xml",
+    resource_dirs: ["overlay/settings-res/res"],
+    product_specific: true,
+    certificate: "platform",
+}
+
+// Certificate-pinned fallback OMAPI/NFCEE access list for non-OnePlus payment and
+// transit apps (UnionPay TSM, UMPay Qingdao) when GPAC ARA-M rules are absent on eSE.
+prebuilt_etc {
+    name: "vibeos_nfcee_access.xml",
+    src: "nfcee_access.xml",
+    filename: "nfcee_access.xml",
+    system_ext_specific: true,
+}
+
+// Declares stock's HCE access-card region-control feature flag.
+prebuilt_etc {
+    name: "com.oplus.nfc.hce_accesscard_region.xml",
+    src: "com.oplus.nfc.hce_accesscard_region.xml",
+    sub_dir: "permissions",
+    system_ext_specific: true,
+}

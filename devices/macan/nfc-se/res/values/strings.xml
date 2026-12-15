@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<resources>
+    <string name="app_name">VibeOS NFC &amp; Secure Element</string>
+    <string name="nfc_se_settings_title">Secure element &amp; card routing</string>
+    <string name="nfc_se_settings_summary">Choose HCE, eSE, or SIM routing and view NFC antenna area</string>
+
+    <string name="multise_section_title">Default payment secure element</string>
+    <string name="multise_section_summary">Select which secure element handles default contactless payment and card emulation routing.</string>
+    <string name="multise_nfc_off_summary">Turn on NFC in Connection preferences to change secure element routing.</string>
+    <string name="multise_applied_toast">Active secure element set to %1$s</string>
+
+    <string name="se_name_hce">HCE Wallet (Host card emulation)</string>
+    <string name="se_name_ese">Embedded SE (eSE1)</string>
+    <string name="se_name_sim1">SIM 1</string>
+    <string name="se_name_sim2">SIM 2</string>
+
+    <string name="hce_region_title">HCE access-card region control</string>
+    <string name="hce_region_summary">Controls whether privileged HCE Type-A access card emulation configuration (ATQA/SAK/UID) is permitted for this region.</string>
+    <string name="hce_region_switch_label">Allow HCE access-card Type-A configuration</string>
+    <string name="hce_reset_button">Reset HCE Type-A configuration</string>
+    <string name="hce_reset_done">HCE Type-A configuration reset to default</string>
+
+    <string name="antenna_hint_title">NFC antenna area</string>
+    <string name="antenna_hint_body">Hold the upper back of the phone near the NFC reader (centered horizontally, about one-third down from the top edge; 34 mm x 48 mm on 68 mm x 146 mm).</string>
+
+    <string name="smart_switch_title">Smart card switching</string>
+    <string name="smart_switch_summary">Not enabled on global firmware. Stock smart card switching depends on China-region HeyTap Wallet and DeepThinker profiling, which are excluded on VibeOS.</string>
+
+    <string name="diagnostics_title">Hardware &amp; OMAPI status</string>
+</resources>
