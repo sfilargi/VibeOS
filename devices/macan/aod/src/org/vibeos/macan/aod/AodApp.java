@@ -11,6 +11,7 @@ import android.hardware.display.DisplayManager;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.HandlerThread;
+import android.os.PowerManager;
 import android.os.UserHandle;
 import android.provider.Settings;
 import android.util.Log;
@@ -24,11 +25,13 @@ import android.view.Display;
  */
 public final class AodApp extends Application {
     private static final String TAG = HalBinder.TAG;
+    private static final long DEBOUNCE_WAKELOCK_EXTRA_MS = 500L;
 
     private HandlerThread mThread;
     private Handler mHandler;
     private DisplayManager mDisplayManager;
     private SensorManager mSensorManager;
+    private PowerManager.WakeLock mDebounceWakeLock;
     private Sensor mLuxAodSensor;
     private PanelHal mPanelHal;
     private AodPanelLogic mLogic;
@@ -65,12 +68,22 @@ public final class AodApp extends Application {
     @Override
     public void onCreate() {
         super.onCreate();
+        if (UserHandle.myUserId() != UserHandle.USER_SYSTEM) {
+            Log.i(TAG, "user " + UserHandle.myUserId() + ": AOD daemon runs for user 0 only");
+            return;
+        }
         mThread = new HandlerThread("VibeOSAod");
         mThread.start();
         mHandler = new Handler(mThread.getLooper());
 
         mDisplayManager = getSystemService(DisplayManager.class);
         mSensorManager = getSystemService(SensorManager.class);
+        PowerManager pm = getSystemService(PowerManager.class);
+        if (pm != null) {
+            mDebounceWakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,
+                    "VibeOSAod:debounce");
+            mDebounceWakeLock.setReferenceCounted(false);
+        }
         mPanelHal = new PanelHal();
         mLuxAodSensor = findLuxAodSensor();
 
@@ -88,14 +101,39 @@ public final class AodApp extends Application {
         };
 
         AodPanelLogic.Scheduler scheduler = new AodPanelLogic.Scheduler() {
+            private Runnable mScheduledAction;
+            private Runnable mScheduledWrapper;
+
             @Override
             public void schedule(Runnable action, long delayMs) {
-                mHandler.postDelayed(action, delayMs);
+                cancel(action);
+                Runnable wrapper = () -> {
+                    if (mScheduledAction == action) {
+                        mScheduledAction = null;
+                        mScheduledWrapper = null;
+                    }
+                    try {
+                        action.run();
+                    } finally {
+                        if (mScheduledWrapper == null) {
+                            releaseDebounceWakeLock();
+                        }
+                    }
+                };
+                mScheduledAction = action;
+                mScheduledWrapper = wrapper;
+                acquireDebounceWakeLock(delayMs + DEBOUNCE_WAKELOCK_EXTRA_MS);
+                mHandler.postDelayed(wrapper, delayMs);
             }
 
             @Override
             public void cancel(Runnable action) {
-                mHandler.removeCallbacks(action);
+                if (mScheduledWrapper != null && (action == null || action == mScheduledAction)) {
+                    mHandler.removeCallbacks(mScheduledWrapper);
+                    mScheduledAction = null;
+                    mScheduledWrapper = null;
+                    releaseDebounceWakeLock();
+                }
             }
         };
 
@@ -166,6 +204,26 @@ public final class AodApp extends Application {
         Display display = mDisplayManager.getDisplay(Display.DEFAULT_DISPLAY);
         if (display != null) {
             mLogic.onDisplayStateChanged(display.getState());
+        }
+    }
+
+    private void acquireDebounceWakeLock(long timeoutMs) {
+        if (mDebounceWakeLock != null) {
+            try {
+                mDebounceWakeLock.acquire(timeoutMs);
+            } catch (RuntimeException e) {
+                Log.w(TAG, "debounce wakelock acquire failed: " + e);
+            }
+        }
+    }
+
+    private void releaseDebounceWakeLock() {
+        if (mDebounceWakeLock != null && mDebounceWakeLock.isHeld()) {
+            try {
+                mDebounceWakeLock.release();
+            } catch (RuntimeException e) {
+                Log.w(TAG, "debounce wakelock release failed: " + e);
+            }
         }
     }
 

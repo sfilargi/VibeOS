@@ -7,6 +7,8 @@
     package="org.vibeos.macan.aod"
     android:sharedUserId="android.uid.system">
 
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
     <application
         android:name=".AodApp"
         android:label="VibeOSMacanAod"

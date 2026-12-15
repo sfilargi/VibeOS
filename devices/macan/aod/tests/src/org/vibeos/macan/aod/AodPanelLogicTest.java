@@ -155,4 +155,35 @@ public class AodPanelLogicTest {
         assertEquals(List.of(true, false), sink.sensorStates);
         assertEquals(List.of("7=0"), sink.writes);
     }
+
+    @Test
+    public void scheduledDebounceIsAlwaysBalancedByFireOrCancel() {
+        FakeSink sink = new FakeSink();
+        FakeScheduler sched = new FakeScheduler();
+        AodPanelLogic logic = new AodPanelLogic(sink, sched);
+
+        logic.onDisplayStateChanged(AodPanelLogic.DISPLAY_STATE_DOZE_SUSPEND);
+        logic.onLuxAodEvent(1.0f); // immediate 7=0
+        assertEquals(null, sched.pending);
+
+        // Schedule dark, duplicate dark does not reschedule.
+        logic.onLuxAodEvent(0.0f);
+        Runnable first = sched.pending;
+        assertTrue(first != null);
+        logic.onLuxAodEvent(0.0f);
+        assertEquals(first, sched.pending);
+        assertEquals(0, sched.cancels);
+
+        // Fire completes debounce cleanly.
+        sched.fire();
+        assertEquals(null, sched.pending);
+        assertEquals(List.of("7=0", "7=1"), sink.writes);
+
+        // Schedule bright, then leave doze -> cancelled cleanly.
+        logic.onLuxAodEvent(1.0f);
+        assertTrue(sched.pending != null);
+        logic.onDisplayStateChanged(AodPanelLogic.DISPLAY_STATE_ON);
+        assertEquals(null, sched.pending);
+        assertEquals(1, sched.cancels);
+    }
 }
