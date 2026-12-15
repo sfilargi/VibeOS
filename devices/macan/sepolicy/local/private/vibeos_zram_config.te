@@ -7,10 +7,14 @@ type vibeos_zram_config_exec, system_file_type, exec_type, file_type;
 
 init_daemon_domain(vibeos_zram_config)
 
-# Dedicated property type for persist.sys.oplus.nandswap* and sys.vibeos.zram.*.
+# Split property types so vibeos_ramexpand_app can only write persist.sys.oplus.nandswap*
+# (vibeos_zram_prop) and cannot touch init-staging sys.vibeos.zram.* (vibeos_zram_boot_prop).
 system_internal_prop(vibeos_zram_prop)
+system_internal_prop(vibeos_zram_boot_prop)
 set_prop(vibeos_zram_config, vibeos_zram_prop)
+set_prop(vibeos_zram_config, vibeos_zram_boot_prop)
 get_prop(shell, vibeos_zram_prop)
+get_prop(shell, vibeos_zram_boot_prop)
 
 # Read physical RAM size and /data available storage.
 allow vibeos_zram_config proc_meminfo:file r_file_perms;
