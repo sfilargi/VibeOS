@@ -82,7 +82,13 @@ What was ported
        handler execution so CPU suspend never races ahead of tilt-sensor registration or
        PowerManager.wakeUp().
      * Enabling the switch registers immediately (matching stock $x.onChange -> u0 -> a1)
-       and screen-off ensures registration while the setting is on.
+       and screen-off ensures registration while the setting is on. On boot (stock l0())
+       and user switch (stock $s.onUserSwitching -> B() + l1()), the sensor is only
+       registered when enabled and screen is off, and explicitly unregistered when the
+       screen is on (matching macan's mHasWakeupUnloadAlgDisableFeature == false).
+     * On registerListener() failure (e.g. sensor HAL restart), LiftToWake clears the
+       stale Sensor handle and re-probes immediately; non-wakeup fallback caches are also
+       re-probed on registration so a transient early-boot fallback cannot latch.
      * values[0] == 0.0f (lifted): calls PowerManager.wakeUp(uptime,
        WAKE_REASON_APPLICATION, "oplus.wakeup.gesture:LIFT_HAND"), with a
        FULL_WAKE_LOCK | ACQUIRE_CAUSES_WAKEUP | ON_AFTER_RELEASE fallback if the device is

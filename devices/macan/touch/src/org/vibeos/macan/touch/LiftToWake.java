@@ -185,8 +185,9 @@ final class LiftToWake {
                         } else if (Intent.ACTION_SCREEN_ON.equals(action)) {
                             mStateMachine.onScreenOn();
                         } else if (Intent.ACTION_USER_SWITCHED.equals(action)) {
-                            Log.i(TAG, "lift to wake: user switched enabled=" + isEnabled());
-                            mStateMachine.onSettingChanged();
+                            Log.i(TAG, "lift to wake: user switched enabled=" + isEnabled()
+                                    + " interactive=" + mPower.isInteractive());
+                            mStateMachine.onUserSwitched();
                             LiftToWakeSwitchProvider.notifyChanged(mContext);
                         }
                     } finally {
@@ -324,18 +325,39 @@ final class LiftToWake {
             if (mRegistered) {
                 return;
             }
-            if (mTiltSensor == null) {
-                resolveTiltSensor("register");
+            boolean usedCachedWakeup = false;
+            if (GestureLogic.shouldReprobeTiltSensor(
+                    mTiltSensor != null, mTiltSensor != null && mTiltSensor.isWakeUpSensor())) {
+                resolveTiltSensor(mTiltSensor == null ? "register" : "reprobe");
+            } else {
+                usedCachedWakeup = true;
             }
             if (mTiltSensor == null) {
                 Log.w(TAG, "lift to wake: register skipped (no usable tilt sensor)");
                 return;
             }
-            mRegistered = mSensors.registerListener(mTiltListener, mTiltSensor,
+            Sensor attempted = mTiltSensor;
+            mRegistered = mSensors.registerListener(mTiltListener, attempted,
                     SensorManager.SENSOR_DELAY_NORMAL, 0, mHandler);
             Log.i(TAG, "lift to wake: register result=" + mRegistered
-                    + " sensor=" + describeSensor(mTiltSensor)
+                    + " sensor=" + describeSensor(attempted)
                     + " delay=NORMAL latencyUs=0");
+            if (!mRegistered) {
+                // Clear potentially stale Sensor handle (e.g. after sensor HAL restart); if we
+                // just tried a cached handle, re-resolve and retry once immediately.
+                mTiltSensor = null;
+                if (usedCachedWakeup && resolveTiltSensor("retry") != null) {
+                    attempted = mTiltSensor;
+                    mRegistered = mSensors.registerListener(mTiltListener, attempted,
+                            SensorManager.SENSOR_DELAY_NORMAL, 0, mHandler);
+                    Log.i(TAG, "lift to wake: retry register result=" + mRegistered
+                            + " sensor=" + describeSensor(attempted)
+                            + " delay=NORMAL latencyUs=0");
+                    if (!mRegistered) {
+                        mTiltSensor = null;
+                    }
+                }
+            }
         } else if (mRegistered) {
             mSensors.unregisterListener(mTiltListener);
             mRegistered = false;

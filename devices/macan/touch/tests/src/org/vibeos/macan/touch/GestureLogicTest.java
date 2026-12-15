@@ -387,6 +387,78 @@ public final class GestureLogicTest {
     }
 
     @Test
+    public void liftToWakeUserSwitchMatchesStockL1SyncWithScreenState() {
+        FakeLiftEnv env = new FakeLiftEnv();
+        GestureLogic.LiftToWakeStateMachine sm =
+                new GestureLogic.LiftToWakeStateMachine(env, env, env);
+
+        // User switch while screen is ON with setting enabled: stock $s.onUserSwitching -> l1()
+        // explicitly unregisters (r0(false) -> r1()) because unload_algorithm.disable is false.
+        env.interactive = true;
+        env.settingEnabled = true;
+        sm.onSettingChanged();
+        assertTrue(env.tiltRegistered);
+
+        sm.onUserSwitched();
+        assertFalse(env.tiltRegistered);
+
+        // Subsequent screen-off arms the tilt sensor for the newly active user.
+        env.interactive = false;
+        sm.onScreenOff();
+        assertTrue(env.tiltRegistered);
+
+        // User switch while screen is OFF to a user with setting disabled -> unregisters.
+        env.settingEnabled = false;
+        sm.onUserSwitched();
+        assertFalse(env.tiltRegistered);
+
+        // User switch while screen is OFF to a user with setting enabled -> registers.
+        env.settingEnabled = true;
+        sm.onUserSwitched();
+        assertTrue(env.tiltRegistered);
+
+        // User switch while screen is ON during 4 s post-lift window cancels pending put-down
+        // sleep and unregisters immediately (matching stock $s.B() + l1()).
+        assertTrue(sm.onTiltEvent(0.0f));
+        env.interactive = true;
+        env.keyguardLockedInFront = true;
+        sm.onScreenOn();
+        assertTrue(env.tiltRegistered);
+        assertTrue(sm.onTiltEvent(1.0f));
+        sm.onUserSwitched();
+        assertFalse(env.tiltRegistered);
+        env.advanceMs(1000L);
+        assertEquals(0, env.sleepCount);
+    }
+
+    @Test
+    public void liftToWakePutDownWhileScreenOffDoesNotSleepLaterPowerButtonWake() {
+        FakeLiftEnv env = new FakeLiftEnv();
+        GestureLogic.LiftToWakeStateMachine sm =
+                new GestureLogic.LiftToWakeStateMachine(env, env, env);
+        env.settingEnabled = true;
+        env.interactive = false;
+        sm.onStart();
+        assertTrue(env.tiltRegistered);
+
+        // Put-down event while screen is already off must not schedule a sleep timer.
+        assertTrue(sm.onTiltEvent(1.0f));
+        env.interactive = true;
+        env.keyguardLockedInFront = true;
+        sm.onScreenOn();
+        env.advanceMs(600L);
+        assertEquals(0, env.sleepCount);
+        assertFalse(env.tiltRegistered);
+    }
+
+    @Test
+    public void shouldReprobeTiltSensorTriggersOnMissingOrNonWakeupCache() {
+        assertTrue(GestureLogic.shouldReprobeTiltSensor(false, false));
+        assertTrue(GestureLogic.shouldReprobeTiltSensor(true, false));
+        assertFalse(GestureLogic.shouldReprobeTiltSensor(true, true));
+    }
+
+    @Test
     public void selectTiltSensorPriorityAndFallbacks() {
         GestureLogic.TiltSensorInfo accel = new GestureLogic.TiltSensorInfo(
                 1, "android.sensor.accelerometer", "lsm6dsv Accelerometer", false, 0);

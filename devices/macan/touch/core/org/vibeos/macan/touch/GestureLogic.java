@@ -146,6 +146,15 @@ final class GestureLogic {
                 || lower.contains("tilt");
     }
 
+    /**
+     * Returns true if the cached tilt sensor handle should be re-resolved before registering:
+     * either no sensor is cached yet, or the cached sensor is a non-wakeup fallback (so a
+     * transient early-boot fallback cannot permanently prevent selecting wakeup type 22/65611).
+     */
+    static boolean shouldReprobeTiltSensor(boolean hasCachedSensor, boolean cachedIsWakeUp) {
+        return !hasCachedSensor || !cachedIsWakeUp;
+    }
+
     /** Formats a single-line summary of the available sensor list for diagnostic logging. */
     static String formatSensorSummary(List<TiltSensorInfo> sensors) {
         if (sensors == null || sensors.isEmpty()) {
@@ -529,9 +538,29 @@ final class GestureLogic {
         }
 
         /**
-         * Stock $x.onChange(): setting toggled or user switched. Registers immediately on enable
-         * (matching stock u0() -> a1()) so the sensor is already armed before the next screen-off;
-         * unregisters immediately on disable.
+         * Stock {@code ScreenOffGestureService$s.onUserSwitching}: outgoing user calls {@code B()}
+         * (cancels pending runnables and unregisters via {@code r0(true) -> r1()}), and incoming
+         * user calls {@code A() -> Y() -> l1()} ({@code syncWakeUpArouseWithScreenState}):
+         * registers only when enabled and screen is off; when screen is on and
+         * {@code mHasWakeupUnloadAlgDisableFeature == false} (macan), explicitly unregisters via
+         * {@code r0(false) -> r1()}.
+         */
+        void onUserSwitched() {
+            mScheduler.cancel(mPutDownSleepRunnable);
+            mScheduler.cancel(mUnregisterTiltRunnable);
+            mScreenOnByLiftHand = false;
+            if (mSink.isSettingEnabled() && !mSink.isInteractive()) {
+                mEnableWakeUpArouse = true;
+                mSink.setTiltSensorRegistered(true);
+            } else {
+                mSink.setTiltSensorRegistered(false);
+            }
+        }
+
+        /**
+         * Stock {@code ScreenOffGestureService$x.onChange()} ({@code 0df66c}): setting toggled.
+         * Registers immediately on enable (matching stock {@code u0() -> a1()}) and unregisters
+         * immediately on disable (matching stock {@code r0(true) -> r1()}).
          */
         void onSettingChanged() {
             if (mSink.isSettingEnabled()) {
@@ -575,6 +604,7 @@ final class GestureLogic {
                 mScheduler.cancel(mUnregisterTiltRunnable);
                 mScheduler.schedule(mUnregisterTiltRunnable, LIFT_UNREGISTER_AFTER_WAKE_MS);
             } else if (!mHasLiftWake || now - mLastLiftWakeMs > LIFT_SCREEN_ON_DEBOUNCE_MS) {
+                mScheduler.cancel(mPutDownSleepRunnable);
                 mScheduler.cancel(mUnregisterTiltRunnable);
                 mScheduler.schedule(mUnregisterTiltRunnable, 0L);
             }
@@ -595,7 +625,7 @@ final class GestureLogic {
                 return true;
             }
             if (Float.compare(value, 1.0f) == 0) {
-                if (mEnableWakeUpArouse && mSink.isSettingEnabled()) {
+                if (mEnableWakeUpArouse && mSink.isSettingEnabled() && mSink.isInteractive()) {
                     mScheduler.schedule(mPutDownSleepRunnable, LIFT_PUT_DOWN_SLEEP_DELAY_MS);
                 }
                 return true;
