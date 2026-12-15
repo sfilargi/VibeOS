@@ -1,0 +1,47 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 00:00:00 +0000
+Subject: [PATCH] Add Android.bp for AOSP in-tree build
+
+Build journeyapps/zxing-android-embedded (v4.3.0) from source against
+AOSP external/zxing (zxing-core) as module
+OpenEUICC_com.journeyapps_zxing-android-embedded so packages/apps/OpenEUICC
+compiles cleanly in-tree with no prebuilt AARs or JARs.
+---
+ Android.bp | 24 ++++++++++++++++++++++++
+ 1 file changed, 24 insertions(+)
+ create mode 100644 Android.bp
+
+diff --git a/Android.bp b/Android.bp
+new file mode 100644
+index 00000000..6ea38253
+--- /dev/null
++++ b/Android.bp
+@@ -0,0 +1,24 @@
++// Copyright (C) 2026 The VibeOS Project
++// SPDX-License-Identifier: Apache-2.0
++//
++// In-tree AOSP Soong build for journeyapps/zxing-android-embedded (v4.3.0),
++// built from source against AOSP external/zxing (zxing-core).
++
++android_library {
++    name: "OpenEUICC_com.journeyapps_zxing-android-embedded",
++    srcs: [
++        "zxing-android-embedded/src/**/*.java",
++    ],
++    resource_dirs: [
++        "zxing-android-embedded/res-orig",
++        "zxing-android-embedded/res",
++    ],
++    manifest: "zxing-android-embedded/AndroidManifest.xml",
++    static_libs: [
++        "zxing-core",
++        "androidx.core_core",
++        "androidx.fragment_fragment",
++    ],
++    min_sdk_version: "24",
++    system_ext_specific: true,
++}
+-- 
+2.47.3
+

@@ -1,0 +1,190 @@
+# Embedded SIM (eUICC) on OnePlus 15R (macan) — OpenEUICC
+
+## What was ported
+
+VibeOS replaces stock OxygenOS's GMS-dependent `EuiccGoogle`
+(`my_product/priv-app/EuiccGoogle`) with **OpenEUICC**, a free and open-source
+privileged Local Profile Assistant (LPA) built from source inside the AOSP 17
+tree:
+
+- **Pinned upstream sources** (`vendor/vibeos/vibeos.xml`):
+  - `packages/apps/OpenEUICC`: `https://gitea.angry.im/PeterCxy/OpenEUICC`
+    at commit `a7287a3fb1402e55d07eb16ac23879f7c96f4a5e` (`sync-s="true"` pulls
+    its `cjson` and `lpac` submodules).
+    - Licences: **GPL-3.0-only** (`OpenEUICC` app/common), **LGPL-2.1-only**
+      (`libs/lpac-jni` and `lpac`), **MIT** (`cjson`). Upstream `art/`
+      (CC-BY-NC-SA 4.0) is not compiled into the APK (`OpenEUICC` uses a
+      Material vector SIM icon in `app/src/main/res`).
+  - `external/zxing-android-embedded`:
+    `https://github.com/journeyapps/zxing-android-embedded` at tag `v4.3.0`
+    (`24d02945fec5f2c5a65b24ea7848cb5ca18f9f81`), **Apache-2.0**, built from
+    source against AOSP `external/zxing` (`zxing-core`) via
+    `vendor/vibeos/patches/external/zxing-android-embedded/0001-Add-Android.bp-for-AOSP-in-tree-build.patch`.
+- **Installed artifacts** (`system_ext` only; `/vendor` and `/odm` are untouched):
+  - `/system_ext/priv-app/OpenEUICC/OpenEUICC.apk` (`im.angry.openeuicc`,
+    `privileged: true`, `platform_apis: true`, `certificate: "platform"`,
+    `targetSdkVersion=37`, SELinux domain `platform_app`) and
+    `/system_ext/lib64/liblpac-jni.so`.
+  - `/system_ext/etc/permissions/privapp_whitelist_im.angry.openeuicc.xml`
+    (from upstream `OpenEUICC`, allowlisting `READ_PRIVILEGED_PHONE_STATE`,
+    `WRITE_EMBEDDED_SUBSCRIPTIONS`, `MODIFY_PHONE_STATE`,
+    `SECURE_ELEMENT_PRIVILEGED_OPERATION`).
+  - `/system_ext/etc/permissions/android.hardware.telephony.euicc.xml`
+    (matches stock `my_product/etc/permissions/com.oplus.android-features.xml`
+    so AOSP `PhoneFactory` initializes `EuiccController` and
+    `EuiccCardController` and `EuiccManager.isEnabled()` succeeds).
+  - `/system_ext/etc/default-permissions/default-permissions-im.angry.openeuicc.xml`
+    (grants `READ_PHONE_STATE`, `POST_NOTIFICATIONS`, `CAMERA` with
+    `fixed="false"` so direct launcher launches work without blocking while
+    keeping permissions user-revocable).
+  - `/system_ext/etc/sysconfig/sysconfig-im.angry.openeuicc.xml`
+    (`<initial-package-state package="im.angry.openeuicc" stopped="false"/>`
+    exempting OpenEUICC from AOSP 17 `config_stopSystemPackagesByDefault`, plus
+    `<allow-in-power-save package="im.angry.openeuicc"/>`).
+
+## Hardware path on macan
+
+- Stock `system_ext/etc/build.prop` sets `ro.telephony.sim_slots.count=2` and
+  `telephony.active_modems.max_count=2` (already carried by
+  `devices/macan/telephony-basics/telephony-basics.mk`) with
+  `persist.radio.multisim.config=dsds` from stock `/vendor/build.prop`.
+- Physical slot 0 is physical SIM1; physical slot 1 is hardware-muxed between
+  physical SIM2 and the built-in NXP SN220U eUICC via `/dev/esim-gpio`,
+  controlled by stock `/odm/bin/hw/vendor.oplus.hardware.esim@1.0-service`
+  (`IOplusEsim/default`).
+- With `oem-radio.prop` (`ro.vendor.oplus.radio.esim.feature=2`,
+  `ro.vendor.oplus.radio.esim.default.on=1`), stock `oplus.esim-1-0` already
+  runs on VibeOS and sets `persist.vendor.oplus.radio.esim.gpio.status=1` and
+  `ro.vendor.oplus.esim.support=2` at boot, routing physical slot 1 to the
+  built-in eUICC. The modem exposes the eUICC and its EID over standard AOSP
+  `IRadioConfig` / `IRadioSim`.
+- OpenEUICC talks to the eUICC via `TelephonyManagerApduInterface`
+  (`TelephonyManager.iccOpenLogicalChannelByPort` /
+  `iccTransmitApduLogicalChannelByPort` / `iccCloseLogicalChannelByPort`), with
+  OMAPI (`OmapiApduInterface`) and USB CCID available for removable eUICCs.
+- `OpenEuiccService` (`android.service.euicc.EuiccService`), `LuiActivity`
+  (`MANAGE_EMBEDDED_SUBSCRIPTIONS` / `PROVISION_EMBEDDED_SUBSCRIPTION`), and
+  `EuiccResolutionActivity` (`RESOLVE_*`) all require
+  `android.permission.BIND_EUICC_SERVICE` and declare `priority="100"`, so AOSP
+  `EuiccConnector` and `EuiccUiDispatcherActivity` bind them directly from
+  Settings > Network & internet > SIMs ("Add a network" / "Add SIM").
+
+## How a fresh `vos sync` fetches the sources
+
+1. `vendor/vibeos/default.xml` includes `vibeos.xml`, which declares remotes
+   `angry` (`https://gitea.angry.im`) and `github-upstream`
+   (`https://github.com`) and pins both `packages/apps/OpenEUICC` (with
+   `sync-s="true"` so `repo sync` initializes its `cjson` and `lpac`
+   submodules) and `external/zxing-android-embedded` by 40-hex commit SHA.
+2. On a fresh tree, `vos sync` fetches both repos at their pinned commits and
+   `vos patch` applies
+   `vendor/vibeos/patches/external/zxing-android-embedded/0001-Add-Android.bp-for-AOSP-in-tree-build.patch`.
+   No patches to `packages/apps/OpenEUICC` are needed for AOSP 17.
+3. No prebuilt `.apk`, `.aar`, or `.jar` files are stored in git.
+
+## Release signing
+
+- `OpenEUICC` declares `certificate: "platform"` in `Android.bp`, so unsigned
+  builds sign it with `build/make/target/product/security/platform`.
+- During `vos release sign`, `sign_target_files_apks -o -d "$KEYS"` remaps
+  `platform` to VibeOS's release `platform` key from OpenBao, and
+  `check_apk_certs.py` enforces that no APK remains on an AOSP dev key.
+- SELinux: signed with the platform key and `targetSdkVersion=37`, OpenEUICC
+  runs in `platform_app`, which already has access to `radio_service`,
+  `secure_element_service`, `cameraserver_service`, and network sockets. No
+  custom SELinux rules are needed.
+
+## Deviations from stock and exclusions
+
+- **LPA replacement**: Google's `EuiccGoogle` requires GMS and is excluded by
+  owner policy; OpenEUICC is shipped instead (owner-approved for release 14).
+  Network traffic is strictly limited to user-initiated SM-DP+/SM-DS HTTPS
+  endpoints (`HttpInterfaceImpl.kt`); `onGetDefaultDownloadableSubscriptionList`
+  is a no-op stub (no GSMA phone-home, no analytics/telemetry).
+- **MEP not declared**: Stock `my_product/etc/permissions/com.oplus.android-features.xml`
+  declares only `android.hardware.telephony.euicc` (not `.mep`), and VibeOS
+  matches stock.
+- **Physical SIM2 <-> eSIM GPIO mux toggle (`IOplusEsim`)**: Deferred. Because
+  macan boots with `persist.vendor.oplus.radio.esim.gpio.status=1` (eSIM
+  connected on slot 1), eSIM works out of the box without toggling
+  `IOplusEsim/default`. Users who want to switch physical slot 1 from eSIM back
+  to physical SIM2 would need an `IOplusEsim` toggle (separate decision/track).
+- **AOSP Settings country check with no SIM in Airplane mode**: AOSP
+  `EuiccRepository.showEuiccSettings()` requires either `EUICC_PROVISIONED=1`,
+  Developer Options enabled, or a non-empty `getNetworkCountryIso()` from a
+  nearby cell tower. With cellular radio on (even with no SIM inserted),
+  `LocaleTracker` populates the country ISO and Settings > Network > SIMs is
+  enabled. In Airplane mode with no prior eSIM and Developer Options off,
+  OpenEUICC can still be opened directly from the app launcher.
+
+## On-phone checks
+
+Run these checks with no physical SIM inserted (cellular radio on, not in
+Airplane mode):
+
+1. Feature flag and eSIM daemon state:
+   ```sh
+   adb shell pm has-feature android.hardware.telephony.euicc
+   # Expected: true
+
+   adb shell getprop init.svc.oplus.esim-1-0
+   # Expected: running
+
+   adb shell getprop persist.vendor.oplus.radio.esim.gpio.status
+   # Expected: 1
+
+   adb shell getprop ro.telephony.sim_slots.count
+   # Expected: 2
+   ```
+
+2. OpenEUICC installed as privileged system_ext app, non-stopped, with
+   required permissions and `platform_app` SELinux context:
+   ```sh
+   adb shell dumpsys package im.angry.openeuicc | grep -E "codePath=|pkgFlags=|stopped=|granted=true"
+   # Expected:
+   #   codePath=/system_ext/priv-app/OpenEUICC
+   #   pkgFlags=[ SYSTEM ... PRIVILEGED ... ]
+   #   stopped=false
+   #   WRITE_EMBEDDED_SUBSCRIPTIONS, READ_PRIVILEGED_PHONE_STATE,
+   #   MODIFY_PHONE_STATE, SECURE_ELEMENT_PRIVILEGED_OPERATION,
+   #   READ_PHONE_STATE, POST_NOTIFICATIONS, CAMERA all granted=true
+   ```
+
+3. `EuiccController` and `EuiccConnector` bound to `OpenEuiccService`, and
+   default eUICC card ID initialized:
+   ```sh
+   adb shell dumpsys isub | grep -iE "euicc|mDefaultEuiccCardId|cardId"
+   # Expected: non-negative default eUICC cardId (not -2 / UNINITIALIZED)
+
+   adb shell dumpsys phone | grep -A 8 "EuiccConnector"
+   # Expected: mSelectedComponent=ComponentInfo{im.angry.openeuicc/im.angry.openeuicc.service.OpenEuiccService}
+   ```
+
+4. Settings > Network & internet > SIMs UI flow (with no SIM inserted):
+   - Open **Settings > Network & internet**.
+   - **SIMs** must be enabled (not greyed out) with summary **"Add a network"**
+     (or **"Add SIM"**).
+   - Tap **SIMs** (or tap **+ Add SIM** if a physical SIM is in slot 0).
+   - Expected: `com.android.phone/.euicc.EuiccUiDispatcherActivity` resolves
+     `im.angry.openeuicc/.ui.LuiActivity` and opens OpenEUICC's eSIM download
+     flow ("Download" opens `DownloadWizardActivity` with QR scanner and manual
+     LPA activation code entry).
+
+5. Verify direct intent dispatch and zero SELinux denials:
+   ```sh
+   adb shell cmd package resolve-service -a android.service.euicc.EuiccService
+   # Expected: im.angry.openeuicc/.service.OpenEuiccService (priority=100)
+
+   adb shell cmd package resolve-activity -a android.service.euicc.action.PROVISION_EMBEDDED_SUBSCRIPTION -c android.service.euicc.category.EUICC_UI
+   # Expected: im.angry.openeuicc/.ui.LuiActivity (priority=100)
+
+   adb shell dmesg | grep "avc:.*openeuicc" || echo "no denials"
+   # Expected: no denials
+   ```
+
+6. Verify OpenEUICC reads the built-in eUICC chip (slot 1):
+   - Open **OpenEUICC** from the launcher (or Settings > Network > SIMs).
+   - Expected: built-in eUICC slot appears (channel type `TelephonyManager`),
+     **eUICC Info** displays the chip's EID and firmware details without error,
+     and scanning/entering a test carrier LPA activation code downloads,
+     enables, switches, and deletes an eSIM profile cleanly.

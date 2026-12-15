@@ -1,0 +1,24 @@
+// Copyright (C) 2026 The VibeOS Project
+// SPDX-License-Identifier: Apache-2.0
+
+prebuilt_etc {
+    name: "vibeos-macan-euicc-feature.xml",
+    src: "android.hardware.telephony.euicc.xml",
+    filename: "android.hardware.telephony.euicc.xml",
+    system_ext_specific: true,
+    relative_install_path: "permissions",
+}
+
+prebuilt_etc {
+    name: "default-permissions-im.angry.openeuicc.xml",
+    src: "default-permissions-im.angry.openeuicc.xml",
+    system_ext_specific: true,
+    relative_install_path: "default-permissions",
+}
+
+prebuilt_etc {
+    name: "sysconfig-im.angry.openeuicc.xml",
+    src: "sysconfig-im.angry.openeuicc.xml",
+    system_ext_specific: true,
+    relative_install_path: "sysconfig",
+}

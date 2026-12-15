@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (C) 2026 The VibeOS Project
+     SPDX-License-Identifier: Apache-2.0
+     Matches stock my_product/etc/permissions/com.oplus.android-features.xml:
+     declares built-in eUICC hardware so AOSP PhoneFactory initializes
+     EuiccController and EuiccCardController and EuiccManager.isEnabled() can
+     succeed. Stock does not declare android.hardware.telephony.euicc.mep. -->
+<permissions>
+    <feature name="android.hardware.telephony.euicc" />
+</permissions>
