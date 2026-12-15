@@ -1,0 +1,275 @@
+OnePlus 15R (macan) Call Voice Features (W1.5 + W1.4 context)
+=============================================================
+
+Ports stock OxygenOS 17.0.1 (`CPH2771_17.0.1.200EX01`) call-voice noise
+cancellation — **Voice Isolation v2 ("Clear Voice")** (backlog **W1.5**) — onto
+AOSP 17 without modifying vendor, odm, or firmware images, and documents the
+**W1.4** in-call audio steering context. Full reverse-engineering evidence is
+in `~/.cache/vibeos/home/review/call-voice-spec-2026-12-14.md`.
+
+What was ported
+---------------
+
+1. **Voice Isolation v2 ("Clear Voice") Runtime Controller (`VibeOSMacanCallVoice`)**
+   - Persistent, direct-boot-aware `system_app` (`org.vibeos.macan.callvoice`,
+     `android.uid.system`, controller guarded to `UserHandle.USER_SYSTEM` so
+     secondary users do not spawn duplicate HAL controllers).
+   - Drives stock vendor `libaudiocorehal.qti.so` (`OplusModulePrimary::processSetVendorParameters`)
+     through our `frameworks/av` QTI `VString` `ParameterParser` bridge
+     (`ro.vibeos.audio.qti_vendor_params=true`), activating macan's stock ODM
+     `voice_isolation` ACDB graphs (`handset-mic-isolation` /
+     `speaker-mic-isolation`, `DEVICEPP_TX_VOICE_ISOLATION=0xAD000109` and
+     `DEVICEPP_TX_VOIP_ISOLATION=0xAD000108`).
+   - Exact stock Settings keys, defaults, and broadcast:
+     - `Settings.System.op_voice_call_nc_enabled` (per-user `USER_CURRENT`,
+       default `0` = off, `1` = on)
+     - `Settings.Global.op_voice_call_nc_state` (default `0` = inactive,
+       `1` = active; stale `1` cleared to `0` at boot)
+     - `Settings.System.has_show_voice_call_nc_detail` (per-user `USER_CURRENT`,
+       default `0`; set to `1` on first visit to Clear Voice settings)
+     - `Settings.System.super_powersave_mode_state` (user `0`, suppresses Clear
+       Voice when `1`)
+     - Protected broadcast `android.media.ACTION_AUDIO_NCSTATE_UPDATE`
+       (`FLAG_RECEIVER_INCLUDE_BACKGROUND`, sent to `UserHandle.CURRENT`, plus
+       stock's `3000 ms` follow-up broadcast on deactivation)
+   - Exact stock HAL parameters and timings:
+     - `op_voice_call_nc_enabled=<0|1>`: sent at boot, on `audioserver` restart
+       (`onAudioServerUp()`), on `ACTION_USER_SWITCHED`, and `2000 ms` after
+       the user switch changes (deduplicated; cache reset on audioserver restart).
+     - `update_voice_call_nc_state=<0|1>`:
+       - Deactivated **immediately (`0 ms`)** when audio mode returns to
+         `MODE_NORMAL` or `MODE_RINGTONE`.
+       - Evaluated after stock's **`500 ms` debounce** on `MODE_IN_CALL`,
+         `MODE_IN_COMMUNICATION`, `STREAM_VOICE_CALL` device-route changes
+         (`getDevicesForStream(STREAM_VOICE_CALL)` + `STREAM_DEVICES_CHANGED_ACTION`),
+         communication device changes, active mic recording changes, cellular
+         `TelephonyCallback.CallStateListener` changes, setting changes, and
+         user switch.
+       - Enabled only when `op_voice_call_nc_enabled == 1`,
+         `super_powersave_mode_state == 0`, and `STREAM_VOICE_CALL` is routed
+         strictly to earpiece (`0x1`) or speaker (`0x2`) — disabled on wired,
+         USB, Bluetooth SCO, and BLE headsets.
+       - In `MODE_IN_CALL`: HAL activates as soon as mode enters `IN_CALL` on
+         earpiece/speaker; `op_voice_call_nc_state=1` and UI indicator wait for
+         `CALL_STATE_OFFHOOK` (matching stock `AudioServiceExtImpl`).
+       - In `MODE_IN_COMMUNICATION` (VoIP): requires an active non-silenced mic
+         recording (`AudioManager.getActiveRecordingConfigurations()`) whose
+         package matches stock's exact 45-package
+         `my_product/etc/vocalprominence-whitelist.xml` (`VoiceIsolationWhitelist`).
+   - Clean handoff from `VibeOSMacanAudio`: `call-voice.mk` sets
+     `ro.vibeos.audio.call_voice_controller=true`, telling `VibeOSMacanAudio`
+     to skip its earlier simplified Voice Isolation calls and hide its
+     duplicate toggle inside *Audio features* so only `VibeOSMacanCallVoice`
+     owns W1.5.
+
+2. **Stock Settings UI & Quick Settings Tile**
+   - **Settings → Sound & vibration → Clear Voice**
+     (`ClearVoiceSettingsActivity`, also handling stock action
+     `oplus.intent.action.voice_nc_page_detail` and Quick Settings long-press
+     `android.service.quicksettings.action.QS_TILE_PREFERENCES`), using exact
+     stock strings:
+     - Title: `"Clear Voice"`
+     - Summary: `"Filter out background noise while you're on a call."`
+     - Footer: stock `vocal_prominence_describe_v5` copy.
+   - **Settings → Privacy → Clear Voice**
+     (`ClearVoicePrivacyActivity` alias, matching stock `VoiceCallNCDetailPrivacyActivity`):
+     - Summary: `"Filter out background noise to protect your privacy."`
+   - **Quick Settings tile (`ClearVoiceTileService`)**:
+     - Label `"Clear Voice"`, toggleable tile with active/inactive mic icons
+       and live subtitle (`"Off"` / `"On"` / `"Clear Voice working"`).
+     - Exact stock first-tap behavior: if `has_show_voice_call_nc_detail == 0`,
+       opens the Clear Voice detail page; on subsequent taps, toggles
+       `op_voice_call_nc_enabled` directly. Long-press opens the detail page.
+   - **In-call active indicator & one-time headset notice**:
+     - Silent ongoing low-importance notification `"Clear Voice working"` while
+       `op_voice_call_nc_state == 1`, auto-cancelled on `0` or call end.
+     - One-time notice `"\"Clear Voice\" does not support calls using headphones."`
+       (persisted in `voice_call_nc_preferences` / `first_headset_show`) on the
+       first unlocked active call over a headset while Clear Voice is enabled.
+
+3. **W1.4 In-Call Audio Steering Context (Verified Complete on Macan)**
+   - `vsid`, `call_state`, `call_type`, `crs_call`: driven by ported stock
+     `QtiTelephonyService` (`devices/macan/ims/`) → `ParameterParser` QTI
+     `VString` bridge (`frameworks/av` patch `0002`).
+   - `CRS_volume=`: driven by AOSP `Telecomm` `CrsAudioController` via
+     `VibeOSMacanTelecomRes` (`config_audio_parameter_key_crs_volume=CRS_volume=`).
+   - `config_speed_up_audio_on_mt_calls=true`: already active in
+     `VibeOSMacanFrameworkRes`.
+   - `HACSetting` & `tty_mode`: already mapped natively by AOSP `DeviceHalAidl`
+     to `ITelephony::setTelecomConfig` (`isHACSupported=true` in ODM).
+   - `op_voice_call_nc_enabled` & `update_voice_call_nc_state`: owned by this
+     module (`VibeOSMacanCallVoice`).
+
+Deviations from stock
+---------------------
+
+1. **System app (`VibeOSMacanCallVoice`) instead of `AudioServiceExtImpl` + `PhoneManager.apk`**:
+   Stock splits Voice Isolation across `oplus-services.jar` (`AudioServiceExtImpl`),
+   `OplusAtlasService.apk` (`ACTION_AUDIO_CALLSTATE_UPDATE`), and
+   `PhoneManager.apk` (UI, QS tile, status-bar tip). Consolidating both the
+   state machine and UI in our own `android.uid.system` app avoids adding a
+   framework patch to `AudioService` while reproducing the exact same Settings
+   keys, HAL parameter writes, timings, whitelist, and UI entry points.
+2. **AOSP low-importance ongoing notification instead of proprietary `OplusSystemInfoProvider` status-bar capsule**:
+   Stock `PhoneManager` calls `content://com.oplus.systemui.OplusSystemInfoProvider`
+   (`updateStatusBarTip`) to draw an Oplus status-bar pill (`"Clear Voice working"`),
+   and launches a background dialog Activity (`VoiceCallNcDialogActivity`) for
+   the first-time unsupported-headset notice. AOSP SystemUI has no
+   `OplusSystemInfoProvider` and restricts background Activity launches; we use
+   a silent ongoing low-importance notification for `"Clear Voice working"` and
+   a one-time auto-cancel notification for the unsupported-headset message.
+3. **VoIP recording package detection via `AudioManager.getActiveRecordingConfigurations()`**:
+   Stock `AudioServiceExtImpl` inspects the private audio mode owner package
+   and `AudioSystem.getParameters("get_record_pid")` (a stock `system_ext`
+   AudioFlinger extension). Holding `MODIFY_AUDIO_ROUTING`, we read active
+   non-silenced recording package names directly from AOSP's
+   `AudioManager.getActiveRecordingConfigurations()`.
+4. **VoIP 45-package whitelist kept as stock default (DECISION)**:
+   We ship stock's exact 45-package `my_product/etc/vocalprominence-whitelist.xml`
+   list. Modern third-party VoIP apps not in OnePlus's list (e.g. Signal,
+   Telegram, Discord) will not activate Clear Voice unless the owner approves
+   relaxing the whitelist in a follow-up (marked DECISION in the track report).
+
+Left out and why
+----------------
+
+- **Hardware Call Privacy Mode (`dipole_speaker_support`, `oplus_call_privacy_mode`, `update_privacy_call_state`)**:
+  Not declared on stock macan; macan has no dipole earpiece hardware, and
+  `update_privacy_call_state` does not exist in macan's vendor audio HALs.
+- **Software Privacy Call / "Sound-Sealed Call" (`privacy_call_software_mode_support`, `privacy_call_software_mode_setting_enable`, `privacy_call_software_mode_on`)**:
+  Not declared on stock macan; `odm/etc/resourcemanager.xml` does not enable
+  `privacy_call_software_mode_support`, and stock TeleService/InCallUI/Contacts
+  hide the UI completely on macan.
+- **Downlink Call Noise Cancellation (`voice_isolation_support_v3`, `update_voice_call_downlink_nc_state`)**:
+  Not declared on stock macan (`mVocalProminenceSupportV3 = false`).
+- **Adaptive Voice Gain / Smart Call Volume (`ro.oplus.audio.voice_gain_adaptive`, `voice_gain_adaptive`)**:
+  Unset on stock macan (`VOICE_GAIN_ADAPTIVE_SUPPORT = false`); no LPVC config
+  in `odm/etc/resourcemanager.xml`.
+- **Realme floating control (`voice_isolation_for_voip_only_earpiece_support`, `op_voice_call_nc_fc_enabled`, `op_voice_call_nc_switch`)**:
+  Realme-only; disabled on OnePlus macan.
+- **Per-app Clear Voice sub-switches (`op_voice_call_controll_list`)**:
+  Hidden and bypassed on stock OxygenOS >= 15.0.1 (`mSystemVersion >= 35`).
+- **RiderMode auto-enable (`com.oplus.riderMode.have_voice_isolation`)**:
+  RiderMode is not ported.
+- **W1.4 excluded/N/A keys**: `OPLUS_VC_DOWNLINK_MUTE_MODE` and `transfer_mode`
+  (cross-device `com.oplus.vdc`/`com.oplus.ocar`, excluded by owner rule #3);
+  `Set_SpeechCall_UL_Mute` (MTK-only); `MuteBackMic` (pop-up camera motor);
+  `SwitchMicConfig` and `speaker_reverse_channel` (stock `system_ext` only;
+  vendor HAL uses `rotation` and `vendor_audiorecord_orientation`).
+- **Analytics/statistics (`VoiceCallNCStatisticsUtils`)**: excluded by owner rule #3.
+
+On-phone verification checks
+----------------------------
+
+Run each check via `adb shell` after flashing a macan build:
+
+1. **Verify property, persistent app startup, and clean handoff from `VibeOSMacanAudio`**
+   ```sh
+   getprop ro.vibeos.audio.call_voice_controller
+   # Expected: true
+
+   pidof org.vibeos.macan.callvoice
+   # Expected: non-empty PID
+
+   logcat -d -s VibeOSMacanCallVoice
+   # Expected:
+   # starting macan Clear Voice (Voice Isolation v2) controller
+   # setParameters(op_voice_call_nc_enabled=0)
+   # setParameters(update_voice_call_nc_state=0)
+
+   logcat -d -s VibeOSMacanAudio | grep voice_call_nc
+   # Expected: no output (delegated cleanly to VibeOSMacanCallVoice)
+   ```
+
+2. **Verify Settings UI entry points and exact stock strings**
+   ```sh
+   # Open Settings -> Sound & vibration
+   # Expected: "Clear Voice" ("Filter out background noise while you're on a call.")
+   # appears at top level of Sound & vibration, and is NOT duplicated inside "Audio features".
+
+   # Open Settings -> Privacy
+   # Expected: "Clear Voice" ("Filter out background noise to protect your privacy.") appears.
+
+   # Launch directly via stock action:
+   am start -a oplus.intent.action.voice_nc_page_detail
+   # Expected: Clear Voice detail page opens with switch, live Status, and stock footer copy.
+
+   settings get system has_show_voice_call_nc_detail
+   # Expected: 1
+   ```
+
+3. **Verify Quick Settings tile**
+   ```sh
+   # Reset first-seen flag to test stock first-tap flow:
+   settings put system has_show_voice_call_nc_detail 0
+   # Add the "Clear Voice" tile in Quick Settings edit mode and tap it once:
+   # Expected: opens the Clear Voice detail page (sets has_show_voice_call_nc_detail=1).
+   # Return to Quick Settings and tap the "Clear Voice" tile again:
+   # Expected: tile switches to Active ("On") and writes op_voice_call_nc_enabled=1.
+
+   settings get system op_voice_call_nc_enabled
+   # Expected: 1
+
+   # Wait ~2 s and verify HAL switch sync in logcat:
+   logcat -d -s VibeOSMacanCallVoice AHAL_ModulePrimary_OPLUS | tail -n 10
+   # Expected:
+   # VibeOSMacanCallVoice: setParameters(op_voice_call_nc_enabled=1)
+   # AHAL_ModulePrimary_OPLUS: Open Voice isolation switch, mIsolationSwitchState: 1
+   ```
+
+4. **Verify cellular call activation on earpiece/speaker and deactivation on headset/hang-up**
+   ```sh
+   settings put system op_voice_call_nc_enabled 1
+   # Place or answer a cellular voice call on earpiece or speaker:
+   sleep 1
+   settings get global op_voice_call_nc_state
+   # Expected: 1
+   # Expected notification: silent ongoing "Clear Voice working".
+   # Expected vendor HAL log (logcat -d -s AHAL_ModulePrimary_OPLUS):
+   # Enable voice isolation, mVoiceIsolationEnable: 1
+
+   # Plug in USB/wired headphones or switch call audio to Bluetooth SCO headset:
+   sleep 1
+   settings get global op_voice_call_nc_state
+   # Expected: 0
+   # Expected HAL log: Disable voice isolation, mVoiceIsolationEnable: 0
+   # Expected one-time notification (unlocked):
+   # '"Clear Voice" does not support calls using headphones.'
+
+   # Switch back to speaker/earpiece -> op_voice_call_nc_state returns to 1.
+   # End the call -> op_voice_call_nc_state drops immediately (0 ms) to 0 and
+   # "Clear Voice working" notification disappears.
+   ```
+
+5. **Verify VoIP (MODE_IN_COMMUNICATION) whitelist gating**
+   ```sh
+   # With op_voice_call_nc_enabled=1, place a voice call in WhatsApp (com.whatsapp)
+   # or Zoom (us.zoom.videomeetings) on earpiece or speaker:
+   sleep 1
+   settings get global op_voice_call_nc_state
+   # Expected: 1 (and AHAL_ModulePrimary_OPLUS enables voice isolation).
+   # End the VoIP call:
+   settings get global op_voice_call_nc_state
+   # Expected: 0
+   ```
+
+6. **Verify super power-save suppression and audioserver restart recovery**
+   ```sh
+   # During an active call with Clear Voice active (op_voice_call_nc_state=1):
+   settings put system super_powersave_mode_state 1
+   sleep 1
+   settings get global op_voice_call_nc_state
+   # Expected: 0
+   settings put system super_powersave_mode_state 0
+   sleep 1
+   settings get global op_voice_call_nc_state
+   # Expected: 1
+
+   # Audioserver restart recovery:
+   killall audioserver
+   sleep 2
+   logcat -d -s VibeOSMacanCallVoice | tail -n 10
+   # Expected: "audioserver restarted; re-applying Clear Voice HAL parameters"
+   # followed by setParameters(op_voice_call_nc_enabled=1) and
+   # setParameters(update_voice_call_nc_state=<0|1>).
+   ```

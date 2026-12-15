@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<resources>
+    <string name="app_name">Macan Call Voice</string>
+
+    <!-- Exact stock OxygenOS 17.0.1 PhoneManager strings (CPH2771_17.0.1.200EX01) -->
+    <string name="clear_voice_title">Clear Voice</string>
+    <string name="clear_voice_summary">Filter out background noise while you\'re on a call.</string>
+    <string name="clear_voice_privacy_summary">Filter out background noise to protect your privacy.</string>
+    <string name="clear_voice_description">While you\'re on a voice or video call, \"Clear Voice\" filters out background noise to ensure crystal-clear communication. You can also turn it on or off in Quick Settings. Calls using headphones are currently not supported.</string>
+    <string name="clear_voice_working">Clear Voice working</string>
+    <string name="clear_voice_headset_not_supported">\"Clear Voice\" does not support calls using headphones.</string>
+    <string name="clear_voice_on">On</string>
+    <string name="clear_voice_off">Off</string>
+    <string name="clear_voice_status_title">Status</string>
+</resources>

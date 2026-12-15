@@ -3,6 +3,7 @@ package org.vibeos.macan.audio;
 
 import android.content.ContentResolver;
 import android.os.Bundle;
+import android.os.SystemProperties;
 import android.os.UserHandle;
 import android.provider.Settings;
 
@@ -50,7 +51,14 @@ public final class AudioSettingsActivity extends CollapsingToolbarBaseActivity {
             }
 
             bindSystemSwitch(cr, "multi_sounds_play", Keys.SYS_MULTI_SOUNDS_PLAY, 0);
-            bindSystemSwitch(cr, "voice_isolation", Keys.SYS_VOICE_CALL_NC_ENABLED, 0);
+            if (SystemProperties.getBoolean("ro.vibeos.audio.call_voice_controller", false)) {
+                SwitchPreferenceCompat sw = findPreference("voice_isolation");
+                if (sw != null) {
+                    sw.setVisible(false);
+                }
+            } else {
+                bindSystemSwitch(cr, "voice_isolation", Keys.SYS_VOICE_CALL_NC_ENABLED, 0);
+            }
             bindGlobalSwitch(cr, "ring_bt_only", Keys.GLOBAL_RING_NOT_DUPLICATE_OUTPUT, 0);
             bindSystemSwitch(cr, "mute_on_call", Keys.SYS_MUTE_ON_CALL, 1);
             bindSecureSwitch(cr, "thermal_safety_mode", Keys.SECURE_THERMAL_SAFETY_MODE, 0);

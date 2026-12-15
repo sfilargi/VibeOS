@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
+    android:title="@string/clear_voice_title">
+
+    <SwitchPreferenceCompat
+        android:key="clear_voice_switch"
+        android:title="@string/clear_voice_title"
+        android:summary="@string/clear_voice_summary"
+        android:persistent="false" />
+
+    <Preference
+        android:key="clear_voice_status"
+        android:title="@string/clear_voice_status_title"
+        android:selectable="false"
+        android:persistent="false" />
+
+    <com.android.settingslib.widget.FooterPreference
+        android:key="clear_voice_footer"
+        android:title="@string/clear_voice_description"
+        android:selectable="false" />
+
+</PreferenceScreen>

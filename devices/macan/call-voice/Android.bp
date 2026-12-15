@@ -1,0 +1,33 @@
+// Copyright (C) 2026 The VibeOS Project
+// SPDX-License-Identifier: Apache-2.0
+//
+// Stock OxygenOS Clear Voice / Voice Isolation v2 (W1.5) controller, Settings UI,
+// and Quick Settings tile for OnePlus 15R (macan). See README.
+
+android_app {
+    name: "VibeOSMacanCallVoice",
+    srcs: [
+        "src/**/*.java",
+        ":VibeOSMacanCallVoiceCore",
+    ],
+    resource_dirs: ["res"],
+    platform_apis: true,
+    certificate: "platform",
+    system_ext_specific: true,
+    static_libs: [
+        "androidx.preference_preference",
+        "SettingsLibCollapsingToolbarBaseActivity",
+        "SettingsLibSettingsTheme",
+        "SettingsLibFooterPreference",
+        "SettingsLibTile",
+    ],
+    optimize: {
+        enabled: false,
+    },
+}
+
+// Plain-Java state machine and stock whitelist shared with host tests (tests/run.sh).
+filegroup {
+    name: "VibeOSMacanCallVoiceCore",
+    srcs: ["core/**/*.java"],
+}

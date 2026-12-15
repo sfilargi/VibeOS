@@ -19,6 +19,7 @@ import android.os.HandlerThread;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.os.SystemClock;
+import android.os.SystemProperties;
 import android.os.UserHandle;
 import android.provider.Settings;
 import android.telephony.TelephonyCallback;
@@ -69,6 +70,11 @@ final class AudioController {
     private OrientationEventListener mOrientationListener;
     private HoraeClient mHorae;
 
+    private static final String PROP_EXTERNAL_CALL_VOICE_CONTROLLER =
+            "ro.vibeos.audio.call_voice_controller";
+
+    private final boolean mDelegateVoiceIsolation =
+            SystemProperties.getBoolean(PROP_EXTERNAL_CALL_VOICE_CONTROLLER, false);
     private boolean mStarted;
     private boolean mLastVoiceIsolationActive;
     private int mPendingThermalSteps;
@@ -141,7 +147,9 @@ final class AudioController {
         applyBootParameters();
         registerSettingsObservers();
         registerAudioServerCallback();
-        registerVoiceIsolationListeners();
+        if (!mDelegateVoiceIsolation) {
+            registerVoiceIsolationListeners();
+        }
         registerCallStateListener();
         registerScreenAndUserReceivers();
         registerCamcorderOrientationTracker();
@@ -166,20 +174,33 @@ final class AudioController {
     private void applyBootParameters() {
         AudioParamsPolicy.Snapshot snap = currentSnapshot();
         for (String kv : AudioParamsPolicy.bootParameters(snap)) {
+            if (mDelegateVoiceIsolation && isVoiceIsolationParam(kv)) {
+                continue;
+            }
             sendParam(kv);
         }
-        publishVoiceIsolationState(snap.voiceIsolationActive, /*broadcast=*/false);
+        if (!mDelegateVoiceIsolation) {
+            publishVoiceIsolationState(snap.voiceIsolationActive, /*broadcast=*/false);
+        }
     }
 
     private void onAudioServerRestarted() {
         Log.i(TAG, "audioserver restarted; re-applying HAL parameters");
         AudioParamsPolicy.Snapshot snap = currentSnapshot();
         for (String kv : AudioParamsPolicy.audioServerRestartImmediateParameters(snap)) {
+            if (mDelegateVoiceIsolation && isVoiceIsolationParam(kv)) {
+                continue;
+            }
             sendParam(kv);
         }
         mHandler.removeCallbacks(mDelayedAudioDetectSync);
         mHandler.postDelayed(
                 mDelayedAudioDetectSync, AudioParamsPolicy.AUDIO_SERVER_RESTART_DETECT_DELAY_MS);
+    }
+
+    private static boolean isVoiceIsolationParam(String kv) {
+        return kv.startsWith(AudioParamsPolicy.KEY_VOICE_CALL_NC_ENABLED + "=")
+                || kv.startsWith(AudioParamsPolicy.KEY_VOICE_CALL_NC_STATE + "=");
     }
 
     private void registerAudioServerCallback() {
@@ -208,12 +229,14 @@ final class AudioController {
         mResolver.registerContentObserver(
                 Settings.System.getUriFor(Keys.SYS_UNDER_WATER_CAMERA_STATUS),
                 false, observer, UserHandle.USER_ALL);
-        mResolver.registerContentObserver(
-                Settings.System.getUriFor(Keys.SYS_VOICE_CALL_NC_ENABLED),
-                false, observer, UserHandle.USER_ALL);
-        mResolver.registerContentObserver(
-                Settings.System.getUriFor(Keys.SYS_SUPER_POWERSAVE_MODE),
-                false, observer, UserHandle.USER_ALL);
+        if (!mDelegateVoiceIsolation) {
+            mResolver.registerContentObserver(
+                    Settings.System.getUriFor(Keys.SYS_VOICE_CALL_NC_ENABLED),
+                    false, observer, UserHandle.USER_ALL);
+            mResolver.registerContentObserver(
+                    Settings.System.getUriFor(Keys.SYS_SUPER_POWERSAVE_MODE),
+                    false, observer, UserHandle.USER_ALL);
+        }
         mResolver.registerContentObserver(
                 Settings.Global.getUriFor(Keys.GLOBAL_RING_NOT_DUPLICATE_OUTPUT),
                 false, observer);
@@ -227,7 +250,9 @@ final class AudioController {
                 mResolver, Keys.GLOBAL_RING_NOT_DUPLICATE_OUTPUT, 0) == 1;
         sendParam(AudioParamsPolicy.ringNotDuplicateOutputParam(btOnlyRing));
 
-        evaluateVoiceIsolation();
+        if (!mDelegateVoiceIsolation) {
+            evaluateVoiceIsolation();
+        }
     }
 
     private void registerVoiceIsolationListeners() {
