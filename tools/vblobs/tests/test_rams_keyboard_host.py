@@ -1,0 +1,105 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Host tests for RamsKeyboard (vendor/vibeos/apps/Keyboard)."""
+import os
+import subprocess
+import unittest
+import xml.etree.ElementTree as ET
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+TOP = os.path.abspath(os.path.join(HERE, "../../../../.."))
+KB_DIR = os.path.join(TOP, "vendor/vibeos/apps/Keyboard")
+RUN = os.path.join(KB_DIR, "tests/run.sh")
+JAVA = os.path.join(TOP, "prebuilts/jdk/jdk21/linux-x86/bin/java")
+KOTLINC_JAR = os.path.join(TOP, "external/kotlinc/lib/kotlin-compiler.jar")
+ANDROID_NS = "{http://schemas.android.com/apk/res/android}"
+
+
+class RamsKeyboardHostTests(unittest.TestCase):
+    @unittest.skipUnless(
+        os.path.exists(JAVA) and os.path.exists(KOTLINC_JAR) and os.path.exists(RUN),
+        "needs the source tree's JDK and kotlinc",
+    )
+    def test_jvm_engine_junit(self):
+        r = subprocess.run(["bash", RUN], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("OK (", r.stdout)
+
+    def test_manifest_direct_boot_and_ime_contract(self):
+        manifest_path = os.path.join(KB_DIR, "AndroidManifest.xml")
+        root = ET.parse(manifest_path).getroot()
+        self.assertEqual(root.attrib.get("package"), "org.vibeos.keyboard")
+
+        app = root.find("application")
+        self.assertIsNotNone(app)
+        self.assertEqual(app.attrib.get(f"{ANDROID_NS}directBootAware"), "true")
+        # Must NOT blanket-switch default storage to DE; ClipboardHistory stays in CE.
+        self.assertNotEqual(
+            app.attrib.get(f"{ANDROID_NS}defaultToDeviceProtectedStorage"),
+            "true",
+        )
+        self.assertEqual(app.attrib.get(f"{ANDROID_NS}theme"), "@style/Theme.RamsOS")
+
+        service = app.find("service")
+        self.assertIsNotNone(service)
+        self.assertEqual(service.attrib.get(f"{ANDROID_NS}name"), ".RamsImeService")
+        self.assertEqual(service.attrib.get(f"{ANDROID_NS}directBootAware"), "true")
+        self.assertEqual(service.attrib.get(f"{ANDROID_NS}exported"), "true")
+        self.assertEqual(
+            service.attrib.get(f"{ANDROID_NS}permission"),
+            "android.permission.BIND_INPUT_METHOD",
+        )
+
+    def test_method_xml_subtypes(self):
+        method_path = os.path.join(KB_DIR, "res/xml/method.xml")
+        root = ET.parse(method_path).getroot()
+        self.assertEqual(root.tag, "input-method")
+        self.assertEqual(root.attrib.get(f"{ANDROID_NS}isDefault"), "true")
+
+        subtypes = root.findall("subtype")
+        self.assertEqual(len(subtypes), 2)
+        locales = {s.attrib.get(f"{ANDROID_NS}imeSubtypeLocale"): s for s in subtypes}
+        self.assertIn("en_US", locales)
+        self.assertIn("el_GR", locales)
+        self.assertEqual(locales["en_US"].attrib.get(f"{ANDROID_NS}isAsciiCapable"), "true")
+        self.assertEqual(locales["en_US"].attrib.get(f"{ANDROID_NS}imeSubtypeMode"), "keyboard")
+        self.assertEqual(locales["el_GR"].attrib.get(f"{ANDROID_NS}imeSubtypeMode"), "keyboard")
+
+    def test_android_bp_and_zero_material(self):
+        bp_path = os.path.join(KB_DIR, "Android.bp")
+        with open(bp_path, encoding="utf-8") as f:
+            bp = f.read()
+        self.assertIn('name: "RamsKeyboard"', bp)
+        self.assertIn('defaults: ["RamsCompose-defaults"]', bp)
+        self.assertIn('overrides: ["LatinIME"]', bp)
+        self.assertIn('"RamsDesignSystem"', bp)
+        self.assertIn('sdk_version: "current"', bp)
+        self.assertIn('min_sdk_version: "35"', bp)
+
+        forbidden = (
+            "androidx.compose.material",
+            "com.google.android.material",
+            "Theme.Material",
+        )
+        for root_dir, _, files in os.walk(KB_DIR):
+            for name in files:
+                if not name.endswith((".kt", ".bp", ".xml")):
+                    continue
+                path = os.path.join(root_dir, name)
+                with open(path, encoding="utf-8") as f:
+                    text = f.read()
+                for token in forbidden:
+                    self.assertNotIn(token, text, f"Forbidden {token!r} in {path}")
+
+    def test_bundled_dictionaries_and_readme(self):
+        dict_dir = os.path.join(KB_DIR, "assets/dict")
+        for filename in ("en.txt", "el.txt", "NOTICE.txt"):
+            path = os.path.join(dict_dir, filename)
+            self.assertTrue(os.path.isfile(path), f"Missing {path}")
+            self.assertGreater(os.path.getsize(path), 0)
+
+        for lang_file in ("en.txt", "el.txt"):
+            with open(os.path.join(dict_dir, lang_file), encoding="utf-8") as f:
+                lines = sum(1 for _ in f)
+            self.assertEqual(lines, 40000, f"Expected 40,000 entries in {lang_file}")
+
+        self.assertTrue(os.path.isfile(os.path.join(KB_DIR, "README.md")))

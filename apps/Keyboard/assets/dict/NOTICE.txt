@@ -1,0 +1,8 @@
+The keyboard's word lists, en.txt and el.txt, are adapted from FrequencyWords by Hermit Dave
+(https://github.com/hermitdave/FrequencyWords), content/2018, which is derived from OpenSubtitles
+(http://www.opensubtitles.org/). They are licensed under the Creative Commons Attribution-ShareAlike 4.0
+International licence (https://creativecommons.org/licenses/by-sa/4.0/), and so are these adapted lists.
+
+Changes: words limited to letters (and, in English, an inner apostrophe); English contractions added and
+"I" capitalised; rare unaccented or unapostrophised variants of a common word removed; the 40,000 most frequent
+words kept. The build is tools/build_dictionaries.py.

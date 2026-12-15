@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Copyright (C) 2026 The VibeOS Project
+  SPDX-License-Identifier: Apache-2.0
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="org.vibeos.keyboard">
+
+    <!--
+      directBootAware="true" on both <application> and <service> so RamsKeyboard
+      can type passwords on the Lockscreen Bouncer before FBE CE storage unlocks.
+      defaultToDeviceProtectedStorage is intentionally NOT set: KeyboardSettings
+      explicitly uses Device-Protected (DE) storage while ClipboardHistory keeps
+      pinned clips in Credential-Encrypted (CE) storage and defers loading until
+      UserManager.isUserUnlocked / ACTION_USER_UNLOCKED.
+    -->
+    <application
+        android:allowBackup="false"
+        android:directBootAware="true"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.RamsOS">
+
+        <service
+            android:name=".RamsImeService"
+            android:directBootAware="true"
+            android:exported="true"
+            android:label="@string/ime_name"
+            android:permission="android.permission.BIND_INPUT_METHOD"
+            android:visibleToInstantApps="true">
+            <intent-filter>
+                <action android:name="android.view.InputMethod" />
+            </intent-filter>
+            <meta-data
+                android:name="android.view.im"
+                android:resource="@xml/method" />
+        </service>
+    </application>
+</manifest>
