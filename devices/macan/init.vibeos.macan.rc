@@ -76,3 +76,9 @@ on property:ro.boot.alarmboot=true
 
 on property:ro.vendor.alarm_boot=true
     setprop sys.vibeos.alarm_boot 1
+
+on property:ro.boot.bootreason=rtc
+    setprop sys.vibeos.alarm_boot 1
+
+on property:ro.boot.bootreason=reboot,rtc
+    setprop sys.vibeos.alarm_boot 1

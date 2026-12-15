@@ -23,7 +23,6 @@ typeattribute vibeos_screenshot_alarm_app vendor_hal_alarm_qti_client;
 system_internal_prop(vibeos_poweroff_alarm_prop)
 set_prop(vibeos_screenshot_alarm_app, vibeos_poweroff_alarm_prop)
 get_prop(shell, vibeos_poweroff_alarm_prop)
-get_prop(vibeos_screenshot_alarm_app, bootloader_boot_reason_prop)
 get_prop(vibeos_screenshot_alarm_app, system_boot_reason_prop)
 
 # Core framework services used by PowerOffAlarmController and Settings UI.
