@@ -163,3 +163,6 @@ $(call inherit-product, vendor/vibeos/devices/macan/telephony-basics/telephony-b
 
 # Location stack: AOSP GnssLocationProvider NTP config and QTI IZat (location/README).
 $(call inherit-product, vendor/vibeos/devices/macan/location/location.mk)
+
+# Bluetooth base (W6.11) and NFC base (W6.13) configuration (connectivity/README).
+$(call inherit-product, vendor/vibeos/devices/macan/connectivity/connectivity.mk)
