@@ -71,3 +71,11 @@ system_ext:/lib64/libOpenCL_system.so  e082fca98995f10159aeae37ca9ca06fbd534ae46
 system_ext:/framework/androidx.camera.extensions.impl.jar  68e124565aa36e4dfb86b4345d02ec38bf5455dcd36cd278223ccad5d8dc2fc6  jar  name=port_androidx.camera.extensions.impl
 my_product:/product_overlay/framework/com.oplus.camera.unit.sdk.jar  e1354cb85f6157cf5f094c2617f2e87c2936c5b4f5f40758581fb8878b276215  jar  to=system_ext
 system:/app/ExtensionsService/ExtensionsService.apk  4ce6eec567d3f78bd612ef8f2de06eee416b55c1f087a4c2e4bd194f287dd79b  app  to=system_ext  certificate=platform  name=port_ExtensionsService
+
+# --- NXP NFC vendor extension library (nfc-se/README, W6.14) ---
+# Pure NXP AOSP NfcVendorExtn shared library (no OnePlus code): handles NXP
+# vendor NCI extensions (SRD, MPOS, QTag, LxDebug, TransitConfig, RF config)
+# over vendor.nxp.nxpnfc_aidl.INxpNfc/default. Moved to system_ext (to=system_ext)
+# to keep the generic system image clean; packages/modules/Nfc patch adds
+# /system_ext/lib64/ as a fallback search path in NfcVendorExtn.cc.
+system:/lib64/libnfc_vendor_extn.so  0c8edc6b9c793860649cc0fdce1bc57bf470d94788096c38d1b38de48934af11  lib  to=system_ext
