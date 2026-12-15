@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (C) 2026 The VibeOS Project
+     SPDX-License-Identifier: Apache-2.0 -->
+<resources>
+    <!-- Neutrals (one paper palette, day and night) -->
+    <color name="rams_paper">#F2F2F0</color>
+    <color name="rams_ink">#262626</color>
+    <color name="rams_quiet_ink">#6B6B6B</color>
+    <color name="rams_field_example_ink">#5B5B5B</color>
+    <color name="rams_hairline">#D2D2D0</color>
+    <color name="rams_light_tone">#DBDBD9</color>
+    <color name="rams_dark_tone">#C5C5C3</color>
+    <color name="rams_keyboard_tray">#E5E1D8</color>
+
+    <!-- Three functional signals -->
+    <color name="rams_orange">#F08A1D</color>
+    <color name="rams_on_orange">#1E1E1E</color>
+    <color name="rams_green">#3C7A22</color>
+    <color name="rams_red">#B43619</color>
+    <color name="rams_red_word_on_tone">#A33015</color>
+
+    <!-- Four Places tints (Home and All apps tiles only) -->
+    <color name="rams_place_communication">#A9BBA1</color>
+    <color name="rams_place_entertainment">#CBAAB3</color>
+    <color name="rams_place_tools">#A9BACA</color>
+    <color name="rams_place_machine">#4A4946</color>
+</resources>

@@ -1,0 +1,211 @@
+/*
+ * Copyright (C) 2026 The VibeOS Project
+ * SPDX-License-Identifier: Apache-2.0
+ */
+package org.vibeos.rams.design
+
+/**
+ * Pure-JVM numeric specification for RamsOS tokens, geometry, motion, and typography.
+ *
+ * Kept free of Android and Compose imports so host JVM unit tests verify the exact
+ * constants consumed by [Rams], [Device], [Grid], [Motion], and [RamsType].
+ */
+object RamsSpec {
+    // Neutrals: one calm matte paper surface day and night.
+    const val PAPER: Long = 0xFFF2F2F0L
+    const val INK: Long = 0xFF262626L
+    const val QUIET_INK: Long = 0xFF6B6B6BL
+
+    /**
+     * Darker neutral ink used ONLY for example text inside LightTone input fields
+     * (4.90:1 on LightTone vs 3.84:1 for QUIET_INK; owner contrast decision).
+     * QUIET_INK stays #6B6B6B everywhere else.
+     */
+    const val FIELD_EXAMPLE_INK: Long = 0xFF5B5B5BL
+
+    const val HAIRLINE: Long = 0xFFD2D2D0L
+
+    /** Paper lerped 10% toward Ink in Oklab (#DBDBD9). */
+    const val LIGHT_TONE: Long = 0xFFDBDBD9L
+
+    /** Paper lerped 20% toward Ink in Oklab (#C5C5C3). */
+    const val DARK_TONE: Long = 0xFFC5C5C3L
+
+    /** Warm grey plate reserved strictly for the keyboard tray. */
+    const val KEYBOARD_TRAY: Long = 0xFFE5E1D8L
+
+    // Three functional signals, one meaning each.
+    const val ORANGE: Long = 0xFFF08A1DL
+    const val ON_ORANGE: Long = 0xFF1E1E1EL
+    const val GREEN: Long = 0xFF3C7A22L
+    const val RED: Long = 0xFFB43619L
+
+    /**
+     * Darker signal red used ONLY for destructive words on LightTone button bodies
+     * (5.06:1 on LightTone vs 4.35:1 for RED; owner contrast decision).
+     * RED stays #B43619 everywhere else (text on Paper, and filled main bodies).
+     */
+    const val RED_WORD_ON_TONE: Long = 0xFFA33015L
+
+    // Four Places tints (Home and All apps tiles only).
+    const val PLACE_COMMUNICATION: Long = 0xFFA9BBA1L
+    const val PLACE_ENTERTAINMENT: Long = 0xFFCBAAB3L
+    const val PLACE_TOOLS: Long = 0xFFA9BACAL
+    const val PLACE_MACHINE: Long = 0xFF4A4946L
+
+    /** Mockup-only glass occlusion mask (corners and camera hole). */
+    const val GLASS: Long = 0xFF000000L
+}
+
+/**
+ * Verified display geometry of the OnePlus 15R (CPH2771, macan):
+ * 1272 x 2800 px at 480 dpi (3.0x density), sourced from
+ * vendor/vibeos/devices/macan/overlay/VibeOSMacanFrameworkRes.
+ */
+object DeviceSpec {
+    const val WIDTH_PX: Int = 1272
+    const val HEIGHT_PX: Int = 2800
+    const val DENSITY_DPI: Int = 480
+    const val DENSITY: Float = 3.0f
+
+    const val WIDTH_DP: Float = 424f
+    const val HEIGHT_DP: Float = 933f
+
+    /** rounded_corner_radius = 135px / 3.0 = 45.0dp. */
+    const val CORNER_PX: Float = 135f
+    const val CORNER_DP: Float = 45f
+
+    /** config_mainBuiltInDisplayCutout: M -38,0 L -38,141 L 38,141 L 38,0 Z (76 x 141 px). */
+    const val HOLE_WIDTH_PX: Float = 76f
+    const val HOLE_HEIGHT_PX: Float = 141f
+    const val HOLE_WIDTH_DP: Float = 25.33f
+    const val HOLE_HEIGHT_DP: Float = 47f
+
+    /** Vertical centre of the 47dp cutout band (HoleCentre * 2 == HoleHeight == 47dp). */
+    const val HOLE_CENTRE_DP: Float = 23.5f
+
+    /** Nothing is drawn within 8dp of either side of the camera hole. */
+    const val HOLE_CLEARANCE_DP: Float = 8f
+
+    /** Ultrasonic UDFPS sensor location [636, 2089, 98] px at 3.0x density. */
+    const val UDFPS_CENTER_X_DP: Float = 212f
+    const val UDFPS_CENTER_Y_DP: Float = 696.33f
+    const val UDFPS_RADIUS_DP: Float = 32.67f
+}
+
+/**
+ * The fixed RamsOS layout grid (all values in dp except 64-unit tile grid constants).
+ */
+object GridSpec {
+    const val MARGIN_DP: Float = 24f
+    const val TILE_DP: Float = 44f
+    const val TILE_GAP_DP: Float = 17f
+
+    /** Text column offset from margin: 44dp tile + 17dp gap = 61dp (85dp from screen edge). */
+    const val TEXT_OFFSET_DP: Float = 61f
+    const val TEXT_COLUMN_DP: Float = 85f
+
+    /** Header band, footer band, every button, and every single-line field. */
+    const val BAND_DP: Float = 48f
+
+    /** Top of the header band (clears macan's 47dp cutout with 12dp to spare). */
+    const val TOP_DP: Float = 59f
+
+    /** Space below the footer band to the bottom glass edge. */
+    const val BOTTOM_DP: Float = 34f
+
+    /** Where page content begins under the header band (no bottom rule). */
+    const val CONTENT_TOP_DP: Float = 108f
+
+    /** Top edge of the footer band on the 933dp screen (933 - 34 - 48 = 851). */
+    const val FOOTER_TOP_DP: Float = 851f
+
+    /** Corner radius of surfaces that show (fields, tiles, windows). */
+    const val CORNER_DP: Float = 10f
+
+    /** Round-ended radius for 68dp keypad keys (half their height). */
+    const val KEY_CORNER_DP: Float = 34f
+
+    /** Width of a field's kind beside its value (e.g. "Mobile", "Work"). */
+    const val PAIR_DP: Float = 112f
+
+    /** Keypad key height (5 rows, ending 24dp above the footer). */
+    const val KEY_HEIGHT_DP: Float = 68f
+
+    /** Gap between keypad keys and between paired buttons. */
+    const val KEY_GAP_DP: Float = 9f
+
+    /** Fixed width of every button: (424 - 2*24 - 9) / 2 = 183.5dp. */
+    const val BUTTON_WIDTH_DP: Float = 183.5f
+
+    /** Standard row heights: 62dp without tile, 64dp with tile, 72dp for a Place on Home. */
+    const val ROW_DP: Float = 62f
+    const val ROW_TILE_DP: Float = 64f
+    const val ROW_PLACE_DP: Float = 72f
+
+    /** Vertical spacing rhythm. */
+    const val SECTION_TOP_DP: Float = 28f
+    const val FORM_TOP_DP: Float = 16f
+    const val LABEL_GAP_DP: Float = 8f
+    const val FIELD_GAP_DP: Float = 20f
+
+    /** Keyboard tray spacing. */
+    const val KEYBOARD_GAP_DP: Float = 6f
+    const val KEYBOARD_LOW_DP: Float = 22f
+
+    /** Indicator light socket and lit orange lamp diameters. */
+    const val LIGHT_DP: Float = 8f
+    const val LAMP_DP: Float = 5f
+
+    /** Minimum accessible touch target size. */
+    const val MIN_TARGET_DP: Float = 48f
+
+    /** Monoline glyph drawing grid and stroke weights. */
+    const val TILE_GRID_UNITS: Float = 64f
+    const val TILE_CORNER_UNITS: Float = 14.5f
+    const val GLYPH_STROKE_UNITS: Float = 2.5f
+    const val MARK_STROKE_DP: Float = 1.5f
+    const val NEEDLE_STROKE_DP: Float = 2f
+}
+
+/**
+ * Motion timing and easing curve (zero bounce, zero overshoot, 2D only).
+ */
+object MotionSpec {
+    const val PRESS_MS: Int = 0
+    const val RELEASE_MS: Int = 120
+    const val STANDARD_MS: Int = 200
+    const val EMPHASIZED_MS: Int = 250
+
+    const val EASE_OUT_X1: Float = 0.2f
+    const val EASE_OUT_Y1: Float = 0f
+    const val EASE_OUT_X2: Float = 0f
+    const val EASE_OUT_Y2: Float = 1f
+}
+
+/**
+ * All 15 named typographic styles from guidelines/tokens.json.
+ */
+enum class TypeStyleSpec(
+    val tokenName: String,
+    val sizeSp: Float,
+    val weight: Int,
+    val tabular: Boolean,
+    val quietByDefault: Boolean = false,
+) {
+    Clock("clock", 88f, 300, tabular = true),
+    ThingName("thing-name", 34f, 300, tabular = false),
+    PadDigit("pad-digit", 32f, 300, tabular = false),
+    Title("title", 28f, 500, tabular = false),
+    AppName("app-name", 18f, 400, tabular = false),
+    Body("body", 17f, 400, tabular = false),
+    RowTitleStrong("row-title-strong", 17f, 500, tabular = false),
+    Button("button", 16f, 400, tabular = false),
+    Secondary("secondary", 15f, 400, tabular = false),
+    KeyCommand("key-command", 15f, 500, tabular = false),
+    StatusTime("status-time", 14f, 500, tabular = true),
+    Status("status", 14f, 400, tabular = false),
+    State("state", 13f, 400, tabular = false, quietByDefault = true),
+    Section("section", 13f, 500, tabular = false, quietByDefault = true),
+    ScaleFigure("scale-figure", 11f, 400, tabular = true, quietByDefault = true),
+}

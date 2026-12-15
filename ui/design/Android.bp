@@ -1,0 +1,44 @@
+// Copyright (C) 2026 The VibeOS Project
+// SPDX-License-Identifier: Apache-2.0
+//
+// RamsOS shared Compose design system and build defaults.
+//
+// Soong attaches kotlin-compose-compiler-plugin only when
+// "androidx.compose.runtime_runtime" appears directly in a module's static_libs
+// (or inherited java_defaults), never transitively through an android_library.
+// Every RamsOS Compose library, app, and test module inherits
+// RamsCompose-defaults so Compose compilation stays consistent and zero
+// Material dependencies enter the graph.
+
+java_defaults {
+    name: "RamsCompose-defaults",
+    static_libs: [
+        "androidx.compose.animation_animation",
+        "androidx.compose.animation_animation-core",
+        "androidx.compose.foundation_foundation",
+        "androidx.compose.foundation_foundation-layout",
+        "androidx.compose.runtime_runtime",
+        "androidx.compose.runtime_runtime-saveable",
+        "androidx.compose.ui_ui",
+        "androidx.compose.ui_ui-geometry",
+        "androidx.compose.ui_ui-graphics",
+        "androidx.compose.ui_ui-text",
+        "androidx.compose.ui_ui-tooling-preview",
+        "androidx.compose.ui_ui-unit",
+        "androidx.compose.ui_ui-util",
+    ],
+    kotlincflags: [
+        "-Xjvm-default=all",
+    ],
+    use_resource_processor: true,
+}
+
+android_library {
+    name: "RamsDesignSystem",
+    defaults: ["RamsCompose-defaults"],
+    manifest: "AndroidManifest.xml",
+    srcs: ["src/**/*.kt"],
+    resource_dirs: ["res"],
+    sdk_version: "current",
+    min_sdk_version: "35",
+}
