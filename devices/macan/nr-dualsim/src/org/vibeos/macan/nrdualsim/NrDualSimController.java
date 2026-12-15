@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package org.vibeos.macan.nrdualsim;
 
+import static org.vibeos.macan.nrdualsim.NrDualSimContract.ACTION_REQUEST_MSIM_SUB_MODE;
 import static org.vibeos.macan.nrdualsim.NrDualSimContract.CC_AUTO_NR_MODE;
 import static org.vibeos.macan.nrdualsim.NrDualSimContract.CC_AUTO_NR_MODE_SUB;
 import static org.vibeos.macan.nrdualsim.NrDualSimContract.CC_CELL_MEMORY_DISABLED;
@@ -16,14 +17,17 @@ import static org.vibeos.macan.nrdualsim.NrDualSimContract.CC_SMOOTH_DELAY_DISAB
 import static org.vibeos.macan.nrdualsim.NrDualSimContract.CC_VONR_ENABLED;
 import static org.vibeos.macan.nrdualsim.NrDualSimContract.CC_VONR_SETTING_VISIBILITY;
 import static org.vibeos.macan.nrdualsim.NrDualSimContract.CC_WFC_DISABLE_SA;
+import static org.vibeos.macan.nrdualsim.NrDualSimContract.EXTRA_REFRESH;
 import static org.vibeos.macan.nrdualsim.NrDualSimContract.GLOBAL_DUAL_DATA_PREFERENCE;
 import static org.vibeos.macan.nrdualsim.NrDualSimContract.GLOBAL_ENABLE_TEMP_DDS;
 import static org.vibeos.macan.nrdualsim.NrDualSimContract.GLOBAL_MSIM_SUB_DSDA_TX_MODE;
 import static org.vibeos.macan.nrdualsim.NrDualSimContract.GLOBAL_NR_ICON;
+import static org.vibeos.macan.nrdualsim.NrDualSimContract.PERMISSION_MSIM_SUB_MODE;
 import static org.vibeos.macan.nrdualsim.NrDualSimContract.PROP_5GE_TYPE;
 import static org.vibeos.macan.nrdualsim.NrDualSimContract.PROP_SUB_SLOT_SUPPORT_SA;
 import static org.vibeos.macan.nrdualsim.NrDualSimContract.PROP_VENDOR_MSIM_DSDA_TX_MODE;
 import static org.vibeos.macan.nrdualsim.NrDualSimContract.PROP_VONR_STATUS;
+import static org.vibeos.macan.nrdualsim.NrDualSimContract.RF_EXPOSURE_PACKAGE;
 import static org.vibeos.macan.nrdualsim.NrDualSimContract.SLOT_COUNT;
 import static org.vibeos.macan.nrdualsim.NrDualSimContract.SUB_PROP_NR_ADVANCED_CALLING;
 import static org.vibeos.macan.nrdualsim.NrDualSimContract.SYS_DATA_SERVICE_ENABLED;
@@ -77,6 +81,8 @@ final class NrDualSimController {
     private static final String TAG = HalBinder.TAG;
     private static final long HAL_RETRY_DELAY_MS = 3_000L;
     private static final long THROUGHPUT_WINDOW_MS = 2_000L;
+    // Matches stock MsimSubModeManager.EVENT_SCREEN_ON_GET_MSIM_SUB_MODE_DELAY_TIMER
+    private static final long SCREEN_ON_MSIM_QUERY_DELAY_MS = 3_000L;
 
     interface StateListener {
         void onStateChanged();
@@ -195,6 +201,8 @@ final class NrDualSimController {
 
     private final CopyOnWriteArrayList<StateListener> mListeners = new CopyOnWriteArrayList<>();
 
+    private final DualSimPolicy.MsimSubModeTracker mMsimTracker =
+            new DualSimPolicy.MsimSubModeTracker(SLOT_COUNT);
     private boolean mDualDataCapable;
     private boolean mDualDataActiveNow;
     private boolean mDdsSwitchCapable;
@@ -209,6 +217,8 @@ final class NrDualSimController {
 
     private final Runnable mReconcileAllTask = this::reconcileAllOnWorker;
     private final Runnable mConnectHalsTask = this::connectAndQueryHalsOnWorker;
+    private final Runnable mScreenOnMsimRequestTask =
+            () -> requestMsimSubModeFromRfExposure(true, "screen_on");
     private final Runnable[] mSmoothTimerTasks = new Runnable[SLOT_COUNT];
 
     NrDualSimController(Context context) {
@@ -380,7 +390,22 @@ final class NrDualSimController {
             registerSystemListeners();
             refreshSubscriptions();
             connectAndQueryHalsOnWorker();
+            requestMsimSubModeFromRfExposure(true, "startup");
             reconcileAllOnWorker();
+        });
+    }
+
+    /** Called by {@link MsimSubModeReceiver} when {@code VibeOSRfExposure} forwards modem mode. */
+    void onForwardedMsimSubMode(int slot, int msimSubMode, int dsdaTxMode, int indicationType,
+            String source, long timestampMs) {
+        mHandler.post(() -> {
+            Log.i(TAG, "Received forwarded MsimSubMode slot=" + slot
+                    + " msimSubMode=" + msimSubMode + " dsdaTxMode=" + dsdaTxMode
+                    + " indType=" + indicationType + " source=" + source);
+            mMsimTracker.onForwarded(slot, msimSubMode, dsdaTxMode, indicationType,
+                    source, timestampMs);
+            reconcileDualSim();
+            notifyListeners();
         });
     }
 
@@ -491,7 +516,17 @@ final class NrDualSimController {
         mContext.registerReceiver(new BroadcastReceiver() {
             @Override
             public void onReceive(Context context, Intent intent) {
+                String action = (intent != null) ? intent.getAction() : null;
                 mHandler.post(() -> {
+                    if (Intent.ACTION_SCREEN_ON.equals(action)) {
+                        mHandler.removeCallbacks(mScreenOnMsimRequestTask);
+                        if (countActiveSubs() >= 2 && areAllActiveSlotsDataInService()) {
+                            mHandler.postDelayed(
+                                    mScreenOnMsimRequestTask, SCREEN_ON_MSIM_QUERY_DELAY_MS);
+                        }
+                    } else if (Intent.ACTION_SCREEN_OFF.equals(action)) {
+                        mHandler.removeCallbacks(mScreenOnMsimRequestTask);
+                    }
                     sampleMobileThroughput();
                     reconcileSmart5g();
                     notifyListeners();
@@ -654,7 +689,6 @@ final class NrDualSimController {
             reconcileNrIconForSlot(slot);
         }
         reconcileDualSim();
-        updateMsimSubModeStatus();
         notifyListeners();
     }
 
@@ -920,6 +954,15 @@ final class NrDualSimController {
         boolean tempDds = Settings.Global.getInt(mResolver, GLOBAL_ENABLE_TEMP_DDS, 0) != 0;
         String dualPsCfg = Settings.System.getString(mResolver, SYS_DUAL_PS_CONFIG);
 
+        // Track dual-SIM service availability and resolve exact forwarded modem DSDA/MSIM mode
+        // (falling back to property/capability estimate only until first forwarded value arrives).
+        boolean allDataInService = areAllActiveSlotsDataInService();
+        if (mMsimTracker.onSimOrServiceAvailabilityChanged(activeSubs, allDataInService)) {
+            requestMsimSubModeFromRfExposure(true, "all_in_service");
+        }
+        DualSimPolicy.MsimResolution msim = resolveCurrentMsimSubMode(activeSubs);
+        publishMsimSubModeStatus(msim);
+
         // 1. Smart DDS Switch -> AOSP MOBILE_DATA_POLICY_AUTO_DATA_SWITCH (3)
         boolean autoSwitch = DualSimPolicy.computeAutoDataSwitchEnabled(activeSubs, smartDds);
         if (mTelephonyManager != null) {
@@ -936,8 +979,12 @@ final class NrDualSimController {
                     Log.w(TAG, "setMobileDataPolicyEnabled(AUTO_DATA_SWITCH) sub=" + subId
                             + ": " + e);
                 }
-                // 2. Data during calls on non-default SIM -> AOSP policy (1)
-                boolean nonDdsCallData = (activeSubs >= 2) && tempDds && (slot != ddsSlot);
+                // 2. Data during calls on non-default SIM -> AOSP policy (1), respecting stock
+                //    OplusPhoneSwitcherImpl DSDA TX_FULL / TX_FASTSTREAM_GAIN suppression when
+                //    QTI smart temp-DDS is not supported.
+                boolean nonDdsCallData = DualSimPolicy.computeNonDdsCallDataPolicyEnabled(
+                        activeSubs, tempDds, slot == ddsSlot, mDdsSwitchCapable,
+                        msim.msimSubMode, msim.dsdaTxMode);
                 try {
                     tm.setMobileDataPolicyEnabled(
                             TelephonyManager.MOBILE_DATA_POLICY_DATA_ON_NON_DEFAULT_DURING_VOICE_CALL,
@@ -999,31 +1046,54 @@ final class NrDualSimController {
                 mAppliedTempDdsPerSlot = Arrays.copyOf(allowedPerSlot, allowedPerSlot.length);
             }
         }
+    }
 
-        updateMsimSubModeStatus();
+    private DualSimPolicy.MsimResolution resolveCurrentMsimSubMode(int activeSubs) {
+        String vendorProp = SystemProperties.get(PROP_VENDOR_MSIM_DSDA_TX_MODE, "");
+        boolean concurrent = (mTelephonyManager != null)
+                && mTelephonyManager.isConcurrentVoiceAndDataSupported();
+        return mMsimTracker.resolve(
+                activeSubs, mDualDataCapable, concurrent, mDualDataActiveNow, vendorProp);
     }
 
     private void updateMsimSubModeStatus() {
-        String vendorProp = SystemProperties.get(PROP_VENDOR_MSIM_DSDA_TX_MODE, "");
-        String formatted;
-        if (!vendorProp.isEmpty()) {
-            formatted = vendorProp;
-        } else {
-            boolean concurrent = (mTelephonyManager != null)
-                    && mTelephonyManager.isConcurrentVoiceAndDataSupported();
-            int subMode = DualSimPolicy.deriveMsimSubMode(
-                    countActiveSubs(), mDualDataCapable, concurrent, mDualDataActiveNow);
-            int txMode = (subMode == DualSimPolicy.MSIM_SUB_MODE_DSDA
-                    || subMode == DualSimPolicy.MSIM_SUB_MODE_DSDA_ONGOING)
-                    ? DualSimPolicy.DSDA_TX_MODE_TX_SHARING
-                    : DualSimPolicy.DSDA_TX_MODE_NONE;
-            formatted = DualSimPolicy.formatMsimSubMode(subMode, txMode);
+        publishMsimSubModeStatus(resolveCurrentMsimSubMode(countActiveSubs()));
+    }
+
+    private void publishMsimSubModeStatus(DualSimPolicy.MsimResolution msim) {
+        if (!msim.formatted.equals(mLastMsimSubModeStr)) {
+            mLastMsimSubModeStr = msim.formatted;
+            Settings.System.putString(mResolver, SYS_MSIM_SUB_DSDA_TX_MODE, msim.formatted);
+            Settings.Global.putString(mResolver, GLOBAL_MSIM_SUB_DSDA_TX_MODE, msim.formatted);
+            Log.i(TAG, "Updated MSIM status=" + msim.formatted
+                    + " source=" + msim.source + " slot=" + msim.lastSlot);
         }
-        if (!formatted.equals(mLastMsimSubModeStr)) {
-            mLastMsimSubModeStr = formatted;
-            Settings.System.putString(mResolver, SYS_MSIM_SUB_DSDA_TX_MODE, formatted);
-            Settings.Global.putString(mResolver, GLOBAL_MSIM_SUB_DSDA_TX_MODE, formatted);
+    }
+
+    private void requestMsimSubModeFromRfExposure(boolean refresh, String reason) {
+        Intent intent = new Intent(ACTION_REQUEST_MSIM_SUB_MODE);
+        intent.setPackage(RF_EXPOSURE_PACKAGE);
+        intent.putExtra(EXTRA_REFRESH, refresh);
+        try {
+            mContext.sendBroadcast(intent, PERMISSION_MSIM_SUB_MODE);
+            Log.d(TAG, "Requested MsimSubMode from " + RF_EXPOSURE_PACKAGE
+                    + " (refresh=" + refresh + ", reason=" + reason + ")");
+        } catch (RuntimeException e) {
+            Log.w(TAG, "Failed to request MsimSubMode from " + RF_EXPOSURE_PACKAGE + ": " + e);
         }
+    }
+
+    private boolean areAllActiveSlotsDataInService() {
+        for (int slot = 0; slot < SLOT_COUNT; slot++) {
+            if (!SubscriptionManager.isValidSubscriptionId(mSubIdBySlot[slot])) {
+                return false;
+            }
+            ServiceState ss = mServiceStateBySlot[slot];
+            if (ss == null || ss.getDataRegistrationState() != ServiceState.STATE_IN_SERVICE) {
+                return false;
+            }
+        }
+        return true;
     }
 
     // -------------------------------------------------------------------------
@@ -1157,7 +1227,8 @@ final class NrDualSimController {
                 .append(" dualDataCap=").append(s.dualDataCapable)
                 .append(" dualPsActive=").append(s.dualPsActive)
                 .append(" ddsSwitchCap=").append(s.ddsSwitchCapable).append('\n');
-        sb.append("  MSIM: ").append(s.msimSubModeString).append('\n');
+        sb.append("  MSIM: ").append(s.msimSubModeString)
+                .append(" [").append(mMsimTracker.describeState()).append("]\n");
         for (SlotSnapshot sl : s.slots) {
             sb.append("  slot").append(sl.slotId)
                     .append("(sub=").append(sl.subId)

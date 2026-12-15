@@ -273,13 +273,98 @@ public final class NrDualSimPolicyTest {
         assertTrue(DualSimPolicy.computeDualPsEnabled(true, 2, false, "1,test"));
 
         // MSIM format matches stock MsimSubModeManager
+        assertEquals("MsimSubMode:DSDA;DsdaTxMode:TX_FULL",
+                DualSimPolicy.formatMsimSubMode(
+                        DualSimPolicy.MSIM_SUB_MODE_DSDA,
+                        DualSimPolicy.DSDA_TX_MODE_TX_FULL));
         assertEquals("MsimSubMode:DSDA;DsdaTxMode:TX_SHARING",
                 DualSimPolicy.formatMsimSubMode(
                         DualSimPolicy.MSIM_SUB_MODE_DSDA,
                         DualSimPolicy.DSDA_TX_MODE_TX_SHARING));
+        assertEquals("MsimSubMode:DSDA;DsdaTxMode:TX_FASTSTREAM_GAIN",
+                DualSimPolicy.formatMsimSubMode(
+                        DualSimPolicy.MSIM_SUB_MODE_DSDA,
+                        DualSimPolicy.DSDA_TX_MODE_TX_FASTSTREAM_GAIN));
+        assertEquals("MsimSubMode:DSDA;DsdaTxMode:INVALID",
+                DualSimPolicy.formatMsimSubMode(
+                        DualSimPolicy.MSIM_SUB_MODE_DSDA,
+                        DualSimPolicy.DSDA_TX_MODE_NONE));
         assertEquals("MsimSubMode:DSDS;DsdaTxMode:NONE",
                 DualSimPolicy.formatMsimSubMode(
                         DualSimPolicy.MSIM_SUB_MODE_DSDS,
-                        DualSimPolicy.DSDA_TX_MODE_NONE));
+                        DualSimPolicy.DSDA_TX_MODE_INVALID_STOCK));
+        assertEquals("MsimSubMode:DSDA ONGOING;DsdaTxMode:TX_FULL",
+                DualSimPolicy.formatMsimSubMode(
+                        DualSimPolicy.MSIM_SUB_MODE_DSDA_ONGOING,
+                        DualSimPolicy.DSDA_TX_MODE_TX_FULL));
+        assertEquals("MsimSubMode:DSDA ONGOING;DsdaTxMode:INVALID",
+                DualSimPolicy.formatMsimSubMode(
+                        DualSimPolicy.MSIM_SUB_MODE_DSDA_ONGOING,
+                        DualSimPolicy.DSDA_TX_MODE_TX_FASTSTREAM_GAIN));
+        assertEquals("MsimSubMode:INVALID;DsdaTxMode:INVALID",
+                DualSimPolicy.formatMsimSubMode(
+                        DualSimPolicy.MSIM_SUB_MODE_INVALID_STOCK,
+                        DualSimPolicy.DSDA_TX_MODE_INVALID_STOCK));
+    }
+
+    @Test
+    public void forwardedDsdaTxModeOverridesFallbackAndDrivesTempDdsPolicy() {
+        DualSimPolicy.MsimSubModeTracker tracker = new DualSimPolicy.MsimSubModeTracker(2);
+        assertFalse(tracker.hasForwarded());
+
+        // Before first forward: falls back to vendor property ("<subMode>:<txMode>")
+        DualSimPolicy.MsimResolution propRes = tracker.resolve(2, true, true, false, "1:2");
+        assertFalse(propRes.fromModemForward);
+        assertEquals("fallback_prop", propRes.source);
+        assertEquals("MsimSubMode:DSDA;DsdaTxMode:TX_SHARING", propRes.formatted);
+
+        // Before first forward with empty prop: falls back to capability estimate
+        DualSimPolicy.MsimResolution estRes = tracker.resolve(2, true, true, false, "");
+        assertFalse(estRes.fromModemForward);
+        assertEquals("fallback_estimate", estRes.source);
+        assertEquals("MsimSubMode:DSDA;DsdaTxMode:TX_SHARING", estRes.formatted);
+
+        // Entering dual-SIM data service triggers an initial refresh request
+        assertTrue(tracker.onSimOrServiceAvailabilityChanged(2, true));
+        assertFalse(tracker.onSimOrServiceAvailabilityChanged(2, true));
+
+        // Forwarded TX_FULL from VibeOSRfExposure overrides property & estimate
+        tracker.onForwarded(0, DualSimPolicy.MSIM_SUB_MODE_DSDA,
+                DualSimPolicy.DSDA_TX_MODE_TX_FULL, -1, "response", 1000L);
+        assertTrue(tracker.hasForwarded());
+        DualSimPolicy.MsimResolution fwdFull = tracker.resolve(2, false, false, false, "0:0");
+        assertTrue(fwdFull.fromModemForward);
+        assertEquals(0, fwdFull.lastSlot);
+        assertEquals(DualSimPolicy.DSDA_TX_MODE_TX_FULL, fwdFull.dsdaTxMode);
+        assertEquals("MsimSubMode:DSDA;DsdaTxMode:TX_FULL", fwdFull.formatted);
+
+        // OplusPhoneSwitcherImpl:822-828 — without QTI smart temp-DDS, TX_FULL and
+        // TX_FASTSTREAM_GAIN suppress telephony temp-DDS switch, while TX_SHARING/DSDS allow it
+        assertFalse(DualSimPolicy.computeNonDdsCallDataPolicyEnabled(
+                2, true, false, false, fwdFull.msimSubMode, fwdFull.dsdaTxMode));
+        assertTrue(DualSimPolicy.computeNonDdsCallDataPolicyEnabled(
+                2, true, false, true, fwdFull.msimSubMode, fwdFull.dsdaTxMode));
+
+        tracker.onForwarded(1, DualSimPolicy.MSIM_SUB_MODE_DSDA,
+                DualSimPolicy.DSDA_TX_MODE_TX_FASTSTREAM_GAIN, 0, "indication", 2000L);
+        DualSimPolicy.MsimResolution fwdFast = tracker.resolve(2, false, false, false, "");
+        assertEquals("MsimSubMode:DSDA;DsdaTxMode:TX_FASTSTREAM_GAIN", fwdFast.formatted);
+        assertFalse(DualSimPolicy.computeNonDdsCallDataPolicyEnabled(
+                2, true, false, false, fwdFast.msimSubMode, fwdFast.dsdaTxMode));
+
+        tracker.onForwarded(0, DualSimPolicy.MSIM_SUB_MODE_DSDA,
+                DualSimPolicy.DSDA_TX_MODE_TX_SHARING, 0, "indication", 3000L);
+        DualSimPolicy.MsimResolution fwdShare = tracker.resolve(2, false, false, false, "");
+        assertEquals("MsimSubMode:DSDA;DsdaTxMode:TX_SHARING", fwdShare.formatted);
+        assertTrue(DualSimPolicy.computeNonDdsCallDataPolicyEnabled(
+                2, true, false, false, fwdShare.msimSubMode, fwdShare.dsdaTxMode));
+
+        // Removing a SIM invalidates published state (matching stock MsimSubModeManager)
+        // and re-arms refresh when 2 SIMs return to data service
+        assertFalse(tracker.onSimOrServiceAvailabilityChanged(1, false));
+        DualSimPolicy.MsimResolution afterRemove = tracker.resolve(1, true, true, false, "1:2");
+        assertTrue(afterRemove.fromModemForward);
+        assertEquals("MsimSubMode:INVALID;DsdaTxMode:INVALID", afterRemove.formatted);
+        assertTrue(tracker.onSimOrServiceAvailabilityChanged(2, true));
     }
 }

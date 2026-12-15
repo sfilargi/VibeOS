@@ -81,3 +81,51 @@ class NrDualSimTests(unittest.TestCase):
         self.assertIn('PROP_OPLUS_NR_ICON = "ro.vibeos.telephony.oplus_nr_icon"', patch)
         self.assertIn("SystemProperties.getBoolean(PROP_OPLUS_NR_ICON, false)", patch)
         self.assertIn("VALID_DISPLAY_INFO_SET.contains", patch)
+
+    def test_dsda_forwarding_ipc_contract_matches_rfexposure(self):
+        root = ET.parse(os.path.join(NR_DUALSIM, "AndroidManifest.xml")).getroot()
+        uses = {p.get(ANDROID_NS + "name") for p in root.findall("uses-permission")}
+        self.assertIn("org.vibeos.rfexposure.permission.MSIM_SUB_MODE", uses)
+
+        app = root.find("application")
+        recvs = [
+            r for r in app.findall("receiver")
+            if r.get(ANDROID_NS + "name") == ".MsimSubModeReceiver"
+        ]
+        self.assertEqual(len(recvs), 1)
+        self.assertEqual(
+            recvs[0].get(ANDROID_NS + "permission"),
+            "org.vibeos.rfexposure.permission.MSIM_SUB_MODE",
+        )
+        actions = [
+            a.get(ANDROID_NS + "name")
+            for f in recvs[0].findall("intent-filter")
+            for a in f.findall("action")
+        ]
+        self.assertIn("org.vibeos.rfexposure.action.MSIM_SUB_MODE_CHANGED", actions)
+
+        # Ensure IPC string constants stay in lockstep between VibeOSRfExposure and NrDualSim
+        with open(os.path.join(
+            VIBEOS,
+            "devices/macan/rfexposure/core/org/vibeos/rfexposure/MsimSubModeForwarder.java",
+        )) as f:
+            rf_src = f.read()
+        with open(os.path.join(
+            NR_DUALSIM,
+            "core/org/vibeos/macan/nrdualsim/NrDualSimContract.java",
+        )) as f:
+            nr_src = f.read()
+        for token in (
+            '"org.vibeos.rfexposure.permission.MSIM_SUB_MODE"',
+            '"org.vibeos.rfexposure.action.MSIM_SUB_MODE_CHANGED"',
+            '"org.vibeos.rfexposure.action.REQUEST_MSIM_SUB_MODE"',
+            '"slot"',
+            '"msim_sub_mode"',
+            '"dsda_tx_mode"',
+            '"indication_type"',
+            '"source"',
+            '"timestamp_ms"',
+            '"refresh"',
+        ):
+            self.assertIn(token, rf_src)
+            self.assertIn(token, nr_src)

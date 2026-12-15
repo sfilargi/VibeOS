@@ -178,6 +178,24 @@ public final class NrDualSimContract {
             "vendor.oplus.radio.msim_sub_dsda_tx_mode";
     public static final String PROP_OPLUS_NR_ICON_GATE = "ro.vibeos.telephony.oplus_nr_icon";
 
+    // -------------------------------------------------------------------------
+    // Protected IPC with VibeOSRfExposure for modem DSDA / MSIM sub-mode
+    // -------------------------------------------------------------------------
+    public static final String RF_EXPOSURE_PACKAGE = "org.vibeos.rfexposure";
+    public static final String PERMISSION_MSIM_SUB_MODE =
+            "org.vibeos.rfexposure.permission.MSIM_SUB_MODE";
+    public static final String ACTION_MSIM_SUB_MODE_CHANGED =
+            "org.vibeos.rfexposure.action.MSIM_SUB_MODE_CHANGED";
+    public static final String ACTION_REQUEST_MSIM_SUB_MODE =
+            "org.vibeos.rfexposure.action.REQUEST_MSIM_SUB_MODE";
+    public static final String EXTRA_SLOT = "slot";
+    public static final String EXTRA_MSIM_SUB_MODE = "msim_sub_mode";
+    public static final String EXTRA_DSDA_TX_MODE = "dsda_tx_mode";
+    public static final String EXTRA_INDICATION_TYPE = "indication_type";
+    public static final String EXTRA_SOURCE = "source";
+    public static final String EXTRA_TIMESTAMP_MS = "timestamp_ms";
+    public static final String EXTRA_REFRESH = "refresh";
+
     public static String oplusRadioService(int slotId) {
         return OPLUS_RADIO_SERVICE_PREFIX + slotId;
     }

@@ -16,6 +16,7 @@
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.INTERACT_ACROSS_USERS" />
+    <uses-permission android:name="org.vibeos.rfexposure.permission.MSIM_SUB_MODE" />
 
     <application
         android:name=".NrDualSimApp"
@@ -61,6 +62,17 @@
             android:permission="android.permission.DUMP">
             <intent-filter>
                 <action android:name="org.vibeos.macan.nrdualsim.DUMP" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Receives exact modem DSDA / MSIM sub-mode forwarded by VibeOSRfExposure. -->
+        <receiver
+            android:name=".MsimSubModeReceiver"
+            android:exported="true"
+            android:directBootAware="true"
+            android:permission="org.vibeos.rfexposure.permission.MSIM_SUB_MODE">
+            <intent-filter>
+                <action android:name="org.vibeos.rfexposure.action.MSIM_SUB_MODE_CHANGED" />
             </intent-filter>
         </receiver>
     </application>
