@@ -202,10 +202,13 @@ cmd_browser() {
         || { rm -f "$dir/$sha.apk.part"; die "$BROWSER_HOST:$path is not the pinned build"; }
       mv "$dir/$sha.apk.part" "$dir/$sha.apk"
       echo "vos: Browser $name ($code) fetched" ;;
+    fetch-source)
+      bash "$VDIR/tools/release/fetch-browser-source.sh" "$VDIR/prebuilts/browser.txt" "$CACHE/home/browser" ;;
     stage)
       cmd_browser fetch
+      cmd_browser fetch-source
       bao "$BROWSER_KEY" | run python3 -I -c "$py" stage || die "Browser staging failed" ;;
-    *) die "usage: vos browser key-init|fetch|stage" ;;
+    *) die "usage: vos browser key-init|fetch|fetch-source|stage" ;;
   esac
 }
 
@@ -243,6 +246,7 @@ cmd_release() {
       # What the build is made from, for the checks run later by `release sign`
       # (the tree may move on meanwhile).
       [ ! -f "$VDIR/devices/$dev/ports.txt" ] || cp "$VDIR/devices/$dev/ports.txt" "$rel/$n/ports.txt"
+      git -C "$VDIR" rev-parse HEAD > "$rel/$n/source-rev.txt"
       LUNCH="vibeos_$dev-cp4a-userdebug"
       DOCKER_EXTRA+=(-e "BUILD_NUMBER=$n")
       rm -f "$ROOT"/out/dist/vibeos_"$dev"-target_files*.zip
