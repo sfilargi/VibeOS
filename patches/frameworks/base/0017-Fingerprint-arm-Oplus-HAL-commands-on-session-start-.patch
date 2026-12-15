@@ -1,0 +1,119 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 00:00:00 +0000
+Subject: [PATCH] Fingerprint: arm Oplus HAL commands on session start and use
+ safe parcel reads
+
+Send Oplus screen-off ultrasonic active-flag (1020) and screen-state
+(1011) commands from Sensor userStartedCallback after createSession
+completes (covering boot, user switch, and HAL restart after death)
+instead of racing in FingerprintProvider constructor, and use the live
+mDaemon binder or non-blocking ServiceManager.checkService instead of
+blocking ServiceManager.getService (A-3 / B-7).
+
+Use Parcel.createByteArray/createIntArray/createStringArray with
+exception handling in AidlResponseHandler.onTransact for custom Oplus
+callbacks 1001/1002 so length mismatches cannot throw (A-11 / B-7).
+
+Change-Id: Ib07ffa10c0845a3f9236308ec58a582adbe9082d
+---
+ .../fingerprint/aidl/AidlResponseHandler.java | 26 ++++++++++++-------
+ .../fingerprint/aidl/FingerprintProvider.java | 17 ++++++++++--
+ .../sensors/fingerprint/aidl/Sensor.java      |  1 +
+ 3 files changed, 32 insertions(+), 12 deletions(-)
+
+diff --git a/services/core/java/com/android/server/biometrics/sensors/fingerprint/aidl/AidlResponseHandler.java b/services/core/java/com/android/server/biometrics/sensors/fingerprint/aidl/AidlResponseHandler.java
+index 61c28379c92f..81e0495136f0 100644
+--- a/services/core/java/com/android/server/biometrics/sensors/fingerprint/aidl/AidlResponseHandler.java
++++ b/services/core/java/com/android/server/biometrics/sensors/fingerprint/aidl/AidlResponseHandler.java
+@@ -328,23 +328,29 @@ public class AidlResponseHandler extends ISessionCallback.Stub {
+             return false;
+         }
+         if (code == OPLUS_TX_ON_FINGERPRINT_CMD) {
+-            final int cmdId = data.readInt();
+-            final int resultLen = data.readInt();
+-            if (resultLen > 0 && resultLen <= 65536) {
+-                data.readByteArray(new byte[resultLen]);
++            try {
++                final int cmdId = data.readInt();
++                final int resultLen = data.readInt();
++                final byte[] result = data.createByteArray();
++                Slog.d(TAG, "Oplus onFingerprintCmd callback handled: cmdId=" + cmdId
++                        + " len=" + resultLen
++                        + " actual=" + (result != null ? result.length : -1));
++            } catch (RuntimeException e) {
++                Slog.w(TAG, "Oplus onFingerprintCmd callback malformed parcel", e);
+             }
+             if (reply != null) {
+                 reply.writeNoException();
+             }
+-            Slog.d(TAG, "Oplus onFingerprintCmd callback handled: cmdId=" + cmdId
+-                    + " len=" + resultLen);
+             return true;
+         }
+         if (code == OPLUS_TX_ON_ENGINEERING_INFO) {
+-            final int length = data.readInt();
+-            if (length > 0 && length <= 4096) {
+-                data.readIntArray(new int[length]);
+-                data.readStringArray(new String[length]);
++            try {
++                final int length = data.readInt();
++                data.createIntArray();
++                data.createStringArray();
++                Slog.d(TAG, "Oplus onEngineeringInfoUpdated callback handled: len=" + length);
++            } catch (RuntimeException e) {
++                Slog.w(TAG, "Oplus onEngineeringInfoUpdated callback malformed parcel", e);
+             }
+             if (reply != null) {
+                 reply.writeNoException();
+diff --git a/services/core/java/com/android/server/biometrics/sensors/fingerprint/aidl/FingerprintProvider.java b/services/core/java/com/android/server/biometrics/sensors/fingerprint/aidl/FingerprintProvider.java
+index f823d45bb52b..a2ebe1c35444 100644
+--- a/services/core/java/com/android/server/biometrics/sensors/fingerprint/aidl/FingerprintProvider.java
++++ b/services/core/java/com/android/server/biometrics/sensors/fingerprint/aidl/FingerprintProvider.java
+@@ -240,7 +240,12 @@ public class FingerprintProvider implements IBinder.DeathRecipient, ServiceProvi
+                 mHandler.post(() -> sendOplusScreenState(screenOn));
+             }
+         }, filter, null /* broadcastPermission */, mHandler);
++    }
+ 
++    void onOplusSessionStarted() {
++        if (!SystemProperties.getBoolean(PROP_OPLUS_UDFPS_PROPS, false)) {
++            return;
++        }
+         mHandler.post(() -> {
+             if (mContext.getPackageManager().hasSystemFeature(FEATURE_OPLUS_UNLOCK_WITHOUT_ICON)) {
+                 sendOplusFingerprintCmd(OPLUS_CMD_SET_FP_ACTIVE_FLAG, new byte[] { 1 });
+@@ -264,8 +269,16 @@ public class FingerprintProvider implements IBinder.DeathRecipient, ServiceProvi
+     }
+ 
+     private void sendOplusFingerprintCmd(int cmdId, @NonNull byte[] inBuffer) {
+-        final IBinder binder = ServiceManager.getService(
+-                IFingerprint.DESCRIPTOR + "/" + mHalInstanceName);
++        if (mTestHalEnabled) {
++            return;
++        }
++        final IFingerprint daemon;
++        synchronized (this) {
++            daemon = mDaemon;
++        }
++        final IBinder binder = daemon != null
++                ? daemon.asBinder()
++                : ServiceManager.checkService(IFingerprint.DESCRIPTOR + "/" + mHalInstanceName);
+         if (binder == null) {
+             Slog.w(getTag(), "sendOplusFingerprintCmd(" + cmdId + "): HAL binder null");
+             return;
+diff --git a/services/core/java/com/android/server/biometrics/sensors/fingerprint/aidl/Sensor.java b/services/core/java/com/android/server/biometrics/sensors/fingerprint/aidl/Sensor.java
+index aac3495e5ec0..6229831d9daf 100644
+--- a/services/core/java/com/android/server/biometrics/sensors/fingerprint/aidl/Sensor.java
++++ b/services/core/java/com/android/server/biometrics/sensors/fingerprint/aidl/Sensor.java
+@@ -193,6 +193,7 @@ public class Sensor {
+                             + halInterfaceVersion);
+                     mCurrentSession = new AidlSession(halInterfaceVersion,
+                             newSession, userIdStarted, resultController);
++                    mProvider.onOplusSessionStarted();
+                     if (getFingerprintUtilsInstance()
+                             .isInvalidationInProgress(mContext, userIdStarted)) {
+                         Slog.w(TAG,
+-- 
+2.47.3
+

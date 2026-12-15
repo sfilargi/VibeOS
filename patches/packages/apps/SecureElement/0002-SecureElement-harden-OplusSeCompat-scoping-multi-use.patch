@@ -1,0 +1,328 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 00:00:00 +0000
+Subject: [PATCH] SecureElement: harden OplusSeCompat scoping, multi-user PM,
+ getReader check, and CPLC sync
+
+Scope OplusSeCompat.hasAccessEsePermission and nfcee_access.xml fallback
+strictly to eSE terminals (and require isNoRuleFound() for
+nfcee_access.xml so explicit GPAC ARA-M DENY rules are never
+overridden), and scope isEsimUpgradeSystemApp to UICC terminals after
+AOSP basic-channel and restricted-AID guards (A-5).
+
+Enforce the eSE reader allow-list in SecureElementService.getReader() in
+addition to getReaders(), and pass the calling user PackageManager into
+all OplusSeCompat checks instead of user-0 Context (A-6).
+
+Declare WRITE_SECURE_SETTINGS matching stock SecureElement.apk so
+Settings.Global.EseCplc persists, and trigger queryEseCplcAsync from
+Terminal.stateChange(true) instead of racing in addTerminals() (A-14 /
+C-10).
+
+Change-Id: I1862793ff05e191871e540749af9060b84481ee9
+---
+ AndroidManifest.xml                          |  1 +
+ src/com/android/se/OplusSeCompat.java        | 58 ++++++++++++++------
+ src/com/android/se/SecureElementService.java | 26 +++++++--
+ src/com/android/se/Terminal.java             | 24 +++++---
+ 4 files changed, 80 insertions(+), 29 deletions(-)
+
+diff --git a/AndroidManifest.xml b/AndroidManifest.xml
+index 9e3a75b..160d6b6 100755
+--- a/AndroidManifest.xml
++++ b/AndroidManifest.xml
+@@ -5,6 +5,7 @@
+      android:sharedUserId="android.uid.se">
+     <uses-permission android:name="android.permission.INTERACT_ACROSS_USERS_FULL"/>
+     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"/>
++    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS"/>
+     <application android:name=".SEApplication"
+          android:label="SecureElementApplication"
+          android:persistent="true"
+diff --git a/src/com/android/se/OplusSeCompat.java b/src/com/android/se/OplusSeCompat.java
+index 644e6b5..ebe9d75 100644
+--- a/src/com/android/se/OplusSeCompat.java
++++ b/src/com/android/se/OplusSeCompat.java
+@@ -14,6 +14,7 @@ import android.content.pm.PackageManager;
+ import android.content.pm.Signature;
+ import android.os.Process;
+ import android.os.SystemProperties;
++import android.os.UserHandle;
+ import android.provider.Settings;
+ import android.util.Log;
+ 
+@@ -37,6 +38,7 @@ import java.util.List;
+ import java.util.Locale;
+ import java.util.Map;
+ import java.util.Set;
++import java.util.concurrent.atomic.AtomicBoolean;
+ 
+ /**
+  * Optional stock OnePlus/Oplus SecureElement compatibility layer, enabled only when
+@@ -98,6 +100,7 @@ public final class OplusSeCompat {
+ 
+     private static volatile Map<Signature, Set<String>> sNfceeAccess;
+     private static volatile String sCachedCplc;
++    private static final AtomicBoolean sCplcQueryInFlight = new AtomicBoolean(false);
+ 
+     private OplusSeCompat() {}
+ 
+@@ -120,7 +123,7 @@ public final class OplusSeCompat {
+      * Filters eSE readers according to stock OplusSeAccessController rules when enabled.
+      * SIM1/SIM2 readers are never hidden by this filter.
+      */
+-    public static String[] filterReaders(Context context, String packageName, String[] readers) {
++    public static String[] filterReaders(PackageManager pm, String packageName, String[] readers) {
+         if (!isEnabled() || readers == null || readers.length == 0) {
+             return readers;
+         }
+@@ -128,7 +131,7 @@ public final class OplusSeCompat {
+                 || !SystemProperties.getBoolean(PROP_ENFORCE_ALLOWLIST, true)) {
+             return readers;
+         }
+-        if (isAppAllowedToAccessEse(context, packageName)) {
++        if (isAppAllowedToAccessEse(pm, packageName)) {
+             return readers;
+         }
+         List<String> filtered = new ArrayList<>(readers.length);
+@@ -140,17 +143,29 @@ public final class OplusSeCompat {
+         return filtered.toArray(new String[0]);
+     }
+ 
+-    public static boolean isAppAllowedToAccessEse(Context context, String packageName) {
++    /**
++     * Checks whether the calling app is allowed to obtain {@code reader} via {@code getReader()}.
++     * Non-eSE readers (e.g. SIM1/SIM2) are always permitted here.
++     */
++    public static boolean isReaderAllowed(PackageManager pm, String packageName, String reader) {
++        if (!isEnabled() || reader == null
++                || !reader.startsWith(SecureElementService.ESE_TERMINAL)) {
++            return true;
++        }
++        if (SystemProperties.getBoolean(PROP_GPFELICA, false)
++                || !SystemProperties.getBoolean(PROP_ENFORCE_ALLOWLIST, true)) {
++            return true;
++        }
++        return isAppAllowedToAccessEse(pm, packageName);
++    }
++
++    public static boolean isAppAllowedToAccessEse(PackageManager pm, String packageName) {
+         if (packageName == null || packageName.isEmpty()) {
+             return false;
+         }
+         if (ESE_ALLOWLIST.contains(packageName)) {
+             return true;
+         }
+-        if (context == null) {
+-            return false;
+-        }
+-        PackageManager pm = context.getPackageManager();
+         if (pm == null) {
+             return false;
+         }
+@@ -168,18 +183,17 @@ public final class OplusSeCompat {
+                 == PackageManager.PERMISSION_GRANTED;
+     }
+ 
+-    public static boolean isEsimUpgradeSystemApp(Context context, String packageName, int uid) {
+-        if (!isEnabled() || context == null || packageName == null) {
++    public static boolean isEsimUpgradeSystemApp(PackageManager pm, String packageName, int uid) {
++        if (!isEnabled() || pm == null || packageName == null) {
+             return false;
+         }
+         boolean match = "com.android.phone".equals(packageName)
+                 || "com.oplus.euicc".equals(packageName)
+-                || uid == Process.PHONE_UID;
++                || UserHandle.getAppId(uid) == Process.PHONE_UID;
+         if (!match) {
+             return false;
+         }
+-        PackageManager pm = context.getPackageManager();
+-        if (pm == null || !pm.hasSystemFeature(PackageManager.FEATURE_TELEPHONY_EUICC)) {
++        if (!pm.hasSystemFeature(PackageManager.FEATURE_TELEPHONY_EUICC)) {
+             return false;
+         }
+         try {
+@@ -202,8 +216,8 @@ public final class OplusSeCompat {
+         return ca;
+     }
+ 
+-    public static boolean checkNfceeAccess(Context context, String packageName) {
+-        if (!isEnabled() || context == null || packageName == null || packageName.isEmpty()) {
++    public static boolean checkNfceeAccess(PackageManager pm, String packageName) {
++        if (!isEnabled() || pm == null || packageName == null || packageName.isEmpty()) {
+             return false;
+         }
+         Map<Signature, Set<String>> rules = getNfceeAccessRules();
+@@ -211,7 +225,7 @@ public final class OplusSeCompat {
+             return false;
+         }
+         try {
+-            PackageInfo info = context.getPackageManager().getPackageInfo(
++            PackageInfo info = pm.getPackageInfo(
+                     packageName, PackageManager.GET_SIGNING_CERTIFICATES);
+             if (info == null || info.signingInfo == null) {
+                 return false;
+@@ -238,10 +252,20 @@ public final class OplusSeCompat {
+     }
+ 
+     public static void queryEseCplcAsync(Terminal terminal) {
+-        if (!isEnabled() || terminal == null || !"eSE1".equals(terminal.getName())) {
++        if (!isEnabled() || terminal == null || !"eSE1".equals(terminal.getName())
++                || sCachedCplc != null) {
+             return;
+         }
+-        new Thread(() -> queryEseCplc(terminal), "OplusSE-Cplc").start();
++        if (!sCplcQueryInFlight.compareAndSet(false, true)) {
++            return;
++        }
++        new Thread(() -> {
++            try {
++                queryEseCplc(terminal);
++            } finally {
++                sCplcQueryInFlight.set(false);
++            }
++        }, "OplusSE-Cplc").start();
+     }
+ 
+     private static void queryEseCplc(Terminal terminal) {
+diff --git a/src/com/android/se/SecureElementService.java b/src/com/android/se/SecureElementService.java
+index a81659f..685fc1f 100644
+--- a/src/com/android/se/SecureElementService.java
++++ b/src/com/android/se/SecureElementService.java
+@@ -90,12 +90,13 @@ public final class SecureElementService extends Service {
+             waitForInitialization();
+             try {
+                 // This determines calling process is application/framework
+-                String packageName = getPackageNameFromCallingUid(Binder.getCallingUid());
++                int callingUid = Binder.getCallingUid();
++                String packageName = getPackageNameFromCallingUid(callingUid);
++                PackageManager callingPm = getPackageManagerForUid(callingUid);
+                 Log.d(mTag, "getReaders() for " + packageName);
+                 synchronized (SecureElementService.this) {
+                     String[] readers = mTerminals.keySet().toArray(new String[mTerminals.size()]);
+-                    return OplusSeCompat.filterReaders(
+-                            SecureElementService.this, packageName, readers);
++                    return OplusSeCompat.filterReaders(callingPm, packageName, readers);
+                 }
+             } catch (AccessControlException e) {
+                 // since packagename not found, UUID might be used to access
+@@ -121,8 +122,14 @@ public final class SecureElementService extends Service {
+             Terminal terminal = null;
+             try {
+                 // This determines calling process is application/framework
+-                String packageName = getPackageNameFromCallingUid(Binder.getCallingUid());
++                int callingUid = Binder.getCallingUid();
++                String packageName = getPackageNameFromCallingUid(callingUid);
+                 Log.d(mTag, "getReader() for " + packageName);
++                if (!OplusSeCompat.isReaderAllowed(
++                        getPackageManagerForUid(callingUid), packageName, reader)) {
++                    Log.w(mTag, "getReader() denied for " + packageName + " on " + reader);
++                    throw new IllegalArgumentException("Reader: " + reader + " not supported");
++                }
+                 terminal = getTerminal(reader);
+             } catch (AccessControlException e) {
+                 // since packagename not found, UUID might be used to access
+@@ -207,6 +214,16 @@ public final class SecureElementService extends Service {
+         this.registerReceiver(mMultiSimConfigChangedReceiver, intentFilter);
+     }
+ 
++    private PackageManager getPackageManagerForUid(int uid) {
++        UserHandle user = UserHandle.getUserHandleForUid(uid);
++        try {
++            return createContextAsUser(user, /* flags= */ 0).getPackageManager();
++        } catch (Exception e) {
++            Log.e(mTag, "Failed to get PackageManager for user " + user, e);
++            return getPackageManager();
++        }
++    }
++
+     /** Returns the terminal from the Reader name. */
+     private Terminal getTerminal(String reader) {
+         if (reader == null) {
+@@ -335,7 +352,6 @@ public final class SecureElementService extends Service {
+                         mActiveSimCount = index;
+                     }
+                 }
+-                OplusSeCompat.queryEseCplcAsync(terminal);
+             } while (++index > 0);
+         } catch (NoSuchElementException e) {
+             Log.i(mTag, "No HAL implementation for " + name + ". Stopping " + terminalName
+diff --git a/src/com/android/se/Terminal.java b/src/com/android/se/Terminal.java
+index e5c761f..5c64b7a 100644
+--- a/src/com/android/se/Terminal.java
++++ b/src/com/android/se/Terminal.java
+@@ -173,6 +173,9 @@ public class Terminal {
+                             mName);
+                 }
+             }
++            if (state) {
++                OplusSeCompat.queryEseCplcAsync(this);
++            }
+             sendStateChangedBroadcast(state);
+         });
+     }
+@@ -906,12 +909,13 @@ public class Terminal {
+         }
+         // Return if the access control enforcer failed in previous attempt or no rule was found.
+         if (mAccessControlEnforcer == null || mAccessControlEnforcer.isNoRuleFound()) {
+-            if (OplusSeCompat.isEnabled()) {
++            if (OplusSeCompat.isEnabled()
++                    && getName().startsWith(SecureElementService.ESE_TERMINAL)) {
+                 boolean[] fallback = new boolean[packageNames.length];
+                 boolean anyAllowed = false;
+                 for (int i = 0; i < packageNames.length; i++) {
+                     if (OplusSeCompat.hasAccessEsePermission(packageManager, packageNames[i])
+-                            || OplusSeCompat.checkNfceeAccess(mContext, packageNames[i])) {
++                            || OplusSeCompat.checkNfceeAccess(packageManager, packageNames[i])) {
+                         fallback[i] = true;
+                         anyAllowed = true;
+                     }
+@@ -1010,10 +1014,10 @@ public class Terminal {
+         if (packageName != null && isPrivilegedApplication(packageName)) {
+             return ChannelAccess.getPrivilegeAccess(packageName, pid);
+         }
++        PackageManager pm = getPackageManagerForCallingUid();
+         if (packageName != null
+-                && (OplusSeCompat.hasAccessEsePermission(getPackageManagerForCallingUid(), packageName)
+-                        || OplusSeCompat.isEsimUpgradeSystemApp(
+-                                mContext, packageName, Binder.getCallingUid()))) {
++                && getName().startsWith(SecureElementService.ESE_TERMINAL)
++                && OplusSeCompat.hasAccessEsePermission(pm, packageName)) {
+             return OplusSeCompat.buildFullAccess(packageName, pid, "oplus-se-compat");
+         }
+         // Attempt to initialize the access control enforcer if it failed
+@@ -1026,7 +1030,6 @@ public class Terminal {
+             // It is too much to check the refresh tag in this case.
+             checkRefreshTag = false;
+         }
+-        PackageManager pm = getPackageManagerForCallingUid();
+ 
+         List<byte[]> appCertHashes = null;
+         if (packageName != null) {
+@@ -1056,6 +1059,10 @@ public class Terminal {
+                 throw new SecurityException("Restricted AID is not allowed in UICC terminal.");
+             }
+ 
++            if (OplusSeCompat.isEsimUpgradeSystemApp(pm, packageName, Binder.getCallingUid())) {
++                return OplusSeCompat.buildFullAccess(packageName, pid, "oplus-esim-upgrade");
++            }
++
+             try {
+                 if (pm != null) {
+                     PackageInfo pkgInfo = pm.getPackageInfo(packageName, 0);
+@@ -1083,7 +1090,10 @@ public class Terminal {
+             } catch (IOException | MissingResourceException e) {
+                 throw e;
+             } catch (Exception e) {
+-                if (packageName != null && OplusSeCompat.checkNfceeAccess(mContext, packageName)) {
++                if (packageName != null
++                        && getName().startsWith(SecureElementService.ESE_TERMINAL)
++                        && (mAccessControlEnforcer == null || mAccessControlEnforcer.isNoRuleFound())
++                        && OplusSeCompat.checkNfceeAccess(pm, packageName)) {
+                     return OplusSeCompat.buildFullAccess(packageName, pid, "nfcee_access.xml");
+                 }
+                 throw new SecurityException("Exception in setUpChannelAccess()" + e);
+-- 
+2.47.3
+

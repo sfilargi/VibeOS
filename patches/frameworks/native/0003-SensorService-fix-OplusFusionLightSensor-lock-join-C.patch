@@ -1,0 +1,286 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 00:00:00 +0000
+Subject: [PATCH] SensorService: fix OplusFusionLightSensor lock/join, CWB
+ wakeup, AOD backoff, and cal retry
+
+Keep a single lazily-started persistent CWB worker thread parked on
+mCwbCv when inactive instead of calling std::thread::join() inside
+activate(..., false) while SensorService::mLock is held (A-4 / B-4).
+
+Add an mCwbWakeRequested flag checked by wait_for so screen-on
+transitions immediately trigger CWB capture, back off CWB polling on
+consecutive errors (such as AOD where CWB is forbidden) with immediate
+wakeup on brightness changes, and retry early-boot ISensorFeature
+calibration lookups up to 20 times until the HAL registers (A-13 / B-9).
+
+Change-Id: I1001ca5ca3c2edd04375759627de3932404f7dcf
+---
+ .../sensorservice/OplusFusionLightMath.cpp    |  10 ++
+ services/sensorservice/OplusFusionLightMath.h |   4 +
+ .../sensorservice/OplusFusionLightSensor.cpp  | 108 ++++++++++++------
+ .../sensorservice/OplusFusionLightSensor.h    |  10 +-
+ 4 files changed, 91 insertions(+), 41 deletions(-)
+
+diff --git a/services/sensorservice/OplusFusionLightMath.cpp b/services/sensorservice/OplusFusionLightMath.cpp
+index 124a0f494f..e16ae7e34a 100644
+--- a/services/sensorservice/OplusFusionLightMath.cpp
++++ b/services/sensorservice/OplusFusionLightMath.cpp
+@@ -647,4 +647,14 @@ float LuxMedianFilter::filter(float lux, int64_t timestampNs) {
+     return 0.5f * (sorted[n / 2 - 1] + sorted[n / 2]);
+ }
+ 
++int32_t computeCwbPollDelayMs(int32_t basePeriodMs, int consecutiveFailures) {
++    const int32_t clampedBase = std::clamp(basePeriodMs, 50, 2000);
++    if (consecutiveFailures <= 0) {
++        return clampedBase;
++    }
++    const int shift = std::min(consecutiveFailures, 4);
++    const int32_t backedOff = clampedBase << shift;
++    return std::min(backedOff, 3000);
++}
++
+ }  // namespace android
+diff --git a/services/sensorservice/OplusFusionLightMath.h b/services/sensorservice/OplusFusionLightMath.h
+index 1f0beca008..2af62321a0 100644
+--- a/services/sensorservice/OplusFusionLightMath.h
++++ b/services/sensorservice/OplusFusionLightMath.h
+@@ -115,6 +115,10 @@ void computeScreenLeakage(const FusionLightProfile& profile, int brightness,
+ double computeCompensatedLux(const FusionLightProfile& profile, int brightness,
+                              const double rawRgbc[4], const int cwbRgb[3]);
+ 
++// Computes CWB polling interval in milliseconds with exponential backoff on
++// consecutive failures (e.g. during AOD when CWB is forbidden).
++int32_t computeCwbPollDelayMs(int32_t basePeriodMs, int consecutiveFailures);
++
+ // Sliding-window median filter matching stock LuxMedianFiltering::getNextLux:
+ // resets the window on >2s timestamp gaps, non-increasing timestamps, or jumps
+ // exceeding |deltaMax| lux; clamps negative inputs to 0.
+diff --git a/services/sensorservice/OplusFusionLightSensor.cpp b/services/sensorservice/OplusFusionLightSensor.cpp
+index 546ce33cb4..d89c375acf 100644
+--- a/services/sensorservice/OplusFusionLightSensor.cpp
++++ b/services/sensorservice/OplusFusionLightSensor.cpp
+@@ -198,6 +198,7 @@ OplusFusionLightSensor::~OplusFusionLightSensor() {
+     {
+         std::lock_guard<std::mutex> lock(mStateLock);
+         mCwbThreadStop = true;
++        mCwbActive = false;
+         mCwbCv.notify_all();
+     }
+     if (mCwbThread.joinable()) {
+@@ -205,17 +206,28 @@ OplusFusionLightSensor::~OplusFusionLightSensor() {
+     }
+ }
+ 
+-void OplusFusionLightSensor::tryLoadDeviceCalibrationOnce() {
+-    if (mDeviceCalAttempted || !mProfileLoaded) return;
+-    mDeviceCalAttempted = true;
++void OplusFusionLightSensor::tryLoadDeviceCalibration() {
++    constexpr int kMaxDeviceCalRetries = 20;
++    if (mDeviceCalDone || !mProfileLoaded || mDeviceCalRetries >= kMaxDeviceCalRetries) {
++        return;
++    }
+ 
+     ndk::SpAIBinder binder = connectHal(kSensorFeatureInstance, getSensorFeatureClass(),
+                                         kSensorFeatureVersion, kSensorFeatureHash);
+     if (binder.get() == nullptr) {
+-        ALOGI("OplusFusionLight: ISensorFeature unavailable; using Golden calibration");
++        ++mDeviceCalRetries;
++        if (mDeviceCalRetries == 1) {
++            ALOGI("OplusFusionLight: ISensorFeature not ready yet; will retry");
++        } else if (mDeviceCalRetries >= kMaxDeviceCalRetries) {
++            ALOGI("OplusFusionLight: ISensorFeature unavailable after %d attempts; using Golden "
++                  "calibration",
++                  mDeviceCalRetries);
++        }
+         return;
+     }
+ 
++    mDeviceCalDone = true;
++
+     ndk::ScopedAParcel in;
+     ndk::ScopedAParcel out;
+     if (AIBinder_prepareTransaction(binder.get(), in.getR()) != STATUS_OK ||
+@@ -306,37 +318,60 @@ bool OplusFusionLightSensor::queryCwbLocked(int outRgb[3]) {
+ }
+ 
+ void OplusFusionLightSensor::cwbLoop() {
+-    tryLoadDeviceCalibrationOnce();
+-
+     const int32_t periodMs = std::clamp(mProfile.cwbPeriodMs, 50, 2000);
++    int consecutiveFailures = 0;
++
+     while (true) {
+         {
+             std::unique_lock<std::mutex> lock(mStateLock);
++            mCwbCv.wait(lock, [this] { return mCwbThreadStop || mCwbActive; });
+             if (mCwbThreadStop) break;
++            mCwbWakeRequested = false;
+         }
+ 
++        tryLoadDeviceCalibration();
++
+         const int32_t bri = mLastBrightness.load(std::memory_order_relaxed);
+         if (mProfileLoaded && bri > 0) {
+             int rgb[3] = {0, 0, 0};
+             if (queryCwbLocked(rgb)) {
++                consecutiveFailures = 0;
++                mCwbInBackoff.store(false, std::memory_order_relaxed);
+                 std::lock_guard<std::mutex> dl(mCwbDataLock);
+                 mCwbRgb[0] = rgb[0];
+                 mCwbRgb[1] = rgb[1];
+                 mCwbRgb[2] = rgb[2];
+                 mCwbTimestampNs = elapsedRealtimeNano();
+                 mCwbValid = true;
++            } else {
++                ++consecutiveFailures;
++                mCwbInBackoff.store(true, std::memory_order_relaxed);
+             }
+         } else if (bri <= 0) {
++            consecutiveFailures = 0;
++            mCwbInBackoff.store(false, std::memory_order_relaxed);
+             std::lock_guard<std::mutex> dl(mCwbDataLock);
+             mCwbRgb[0] = mCwbRgb[1] = mCwbRgb[2] = 0;
+             mCwbTimestampNs = elapsedRealtimeNano();
+             mCwbValid = true;
+         }
+ 
++        const int32_t waitMs = computeCwbPollDelayMs(periodMs, consecutiveFailures);
+         std::unique_lock<std::mutex> lock(mStateLock);
+-        mCwbCv.wait_for(lock, std::chrono::milliseconds(periodMs),
+-                        [this] { return mCwbThreadStop; });
+         if (mCwbThreadStop) break;
++        if (!mCwbActive) {
++            consecutiveFailures = 0;
++            mCwbInBackoff.store(false, std::memory_order_relaxed);
++            continue;
++        }
++        mCwbCv.wait_for(lock, std::chrono::milliseconds(waitMs),
++                        [this] { return mCwbThreadStop || !mCwbActive || mCwbWakeRequested; });
++        if (mCwbThreadStop) break;
++        if (mCwbWakeRequested) {
++            mCwbWakeRequested = false;
++            consecutiveFailures = 0;
++            mCwbInBackoff.store(false, std::memory_order_relaxed);
++        }
+     }
+ }
+ 
+@@ -355,7 +390,10 @@ bool OplusFusionLightSensor::process(sensors_event_t* outEvent, const sensors_ev
+     };
+ 
+     const int32_t prevBri = mLastBrightness.exchange(bri, std::memory_order_relaxed);
+-    if (prevBri <= 0 && bri > 0) {
++    if ((prevBri <= 0 && bri > 0) ||
++        (mCwbInBackoff.load(std::memory_order_relaxed) && bri > 0 && bri != prevBri)) {
++        std::lock_guard<std::mutex> lock(mStateLock);
++        mCwbWakeRequested = true;
+         mCwbCv.notify_one();
+     }
+ 
+@@ -411,38 +449,32 @@ status_t OplusFusionLightSensor::activate(void* ident, bool enabled) {
+         return err;
+     }
+ 
+-    bool shouldJoin = false;
+-    std::thread threadToJoin;
+-    {
+-        std::lock_guard<std::mutex> lock(mStateLock);
+-        if (enabled) {
+-            const bool wasEmpty = mActiveIdents.empty();
+-            mActiveIdents.insert(ident);
+-            if (wasEmpty && !mCwbThreadRunning) {
+-                {
+-                    std::lock_guard<std::mutex> pl(mProcessLock);
+-                    mMedianFilter.reset();
+-                    mHasEmitted = false;
+-                    mLastEmittedLux = -1.0f;
+-                    mLastEmittedTs = 0;
+-                }
+-                mCwbThreadStop = false;
+-                mCwbThreadRunning = true;
+-                mCwbThread = std::thread(&OplusFusionLightSensor::cwbLoop, this);
++    std::lock_guard<std::mutex> lock(mStateLock);
++    if (enabled) {
++        const bool wasEmpty = mActiveIdents.empty();
++        mActiveIdents.insert(ident);
++        if (wasEmpty) {
++            {
++                std::lock_guard<std::mutex> pl(mProcessLock);
++                mMedianFilter.reset();
++                mHasEmitted = false;
++                mLastEmittedLux = -1.0f;
++                mLastEmittedTs = 0;
+             }
+-        } else {
+-            mActiveIdents.erase(ident);
+-            if (mActiveIdents.empty() && mCwbThreadRunning) {
+-                mCwbThreadStop = true;
+-                mCwbCv.notify_all();
+-                mCwbThreadRunning = false;
+-                threadToJoin = std::move(mCwbThread);
+-                shouldJoin = true;
++            mCwbActive = true;
++            mCwbWakeRequested = true;
++            if (!mCwbThreadStarted) {
++                mCwbThreadStarted = true;
++                mCwbThread = std::thread(&OplusFusionLightSensor::cwbLoop, this);
+             }
++            mCwbCv.notify_all();
++        }
++    } else {
++        mActiveIdents.erase(ident);
++        if (mActiveIdents.empty()) {
++            mCwbActive = false;
++            mCwbCv.notify_all();
+         }
+-    }
+-    if (shouldJoin && threadToJoin.joinable()) {
+-        threadToJoin.join();
+     }
+     return NO_ERROR;
+ }
+diff --git a/services/sensorservice/OplusFusionLightSensor.h b/services/sensorservice/OplusFusionLightSensor.h
+index 6cebe52f9c..962be7b1ca 100644
+--- a/services/sensorservice/OplusFusionLightSensor.h
++++ b/services/sensorservice/OplusFusionLightSensor.h
+@@ -55,7 +55,7 @@ public:
+ private:
+     void cwbLoop();
+     bool queryCwbLocked(int outRgb[3]);
+-    void tryLoadDeviceCalibrationOnce();
++    void tryLoadDeviceCalibration();
+ 
+     Sensor mRawLightSensor;
+     FusionLightProfile mProfile;
+@@ -63,13 +63,16 @@ private:
+ 
+     std::mutex mStateLock;
+     std::unordered_set<void*> mActiveIdents;
+-    bool mCwbThreadRunning = false;
++    bool mCwbThreadStarted = false;
++    bool mCwbActive = false;
+     bool mCwbThreadStop = false;
++    bool mCwbWakeRequested = false;
+     std::condition_variable mCwbCv;
+     std::thread mCwbThread;
+ 
+     // Shared between CWB worker thread and SensorService poll thread.
+     std::atomic<int32_t> mLastBrightness{0};
++    std::atomic<bool> mCwbInBackoff{false};
+     std::mutex mCwbDataLock;
+     int mCwbRgb[3] = {0, 0, 0};
+     int64_t mCwbTimestampNs = 0;
+@@ -84,7 +87,8 @@ private:
+ 
+     // Binder handles used only on the CWB worker thread.
+     ndk::SpAIBinder mCwbBinder;
+-    bool mDeviceCalAttempted = false;
++    bool mDeviceCalDone = false;
++    int mDeviceCalRetries = 0;
+ };
+ 
+ }  // namespace android
+-- 
+2.47.3
+
