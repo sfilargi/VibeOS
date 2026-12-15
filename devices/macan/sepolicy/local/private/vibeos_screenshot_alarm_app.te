@@ -1,0 +1,34 @@
+# Dedicated SELinux domain for VibeOSMacanScreenshotAlarm (W7.13 power-off alarm,
+# W7.29/W4.18 screenshot settings, W7.30 screen recorder privacy settings) so only
+# this app — not all system_app — receives vendor_hal_alarm_qti_client access to
+# vendor.qti.hardware.alarm.IAlarm/default.
+type vibeos_screenshot_alarm_app, domain, coredomain, mlstrustedsubject;
+
+app_domain(vibeos_screenshot_alarm_app)
+binder_use(vibeos_screenshot_alarm_app)
+
+# Runs as android.uid.system; allow access to its own data directory.
+allow vibeos_screenshot_alarm_app system_app_data_file:dir create_dir_perms;
+allow vibeos_screenshot_alarm_app system_app_data_file:file create_file_perms;
+
+# Vendor QTI Alarm AIDL HAL client: stock vendor_sepolicy.cil declares
+# vendor_hal_alarm_qti_client and grants it service_manager find on
+# vendor_hal_alarm_qti_aidl_service plus bidirectional binder call/transfer and
+# fd use with vendor_hal_alarm_qti_server (vendor.qti.hardware.alarm-service).
+attribute vendor_hal_alarm_qti_client;
+typeattribute vibeos_screenshot_alarm_app vendor_hal_alarm_qti_client;
+
+# Read/write stock debug power-off alarm properties (sys.power_off_alarm,
+# persist.sys.poweralarm.time) and read boot reason properties.
+system_internal_prop(vibeos_poweroff_alarm_prop)
+set_prop(vibeos_screenshot_alarm_app, vibeos_poweroff_alarm_prop)
+get_prop(shell, vibeos_poweroff_alarm_prop)
+get_prop(vibeos_screenshot_alarm_app, bootloader_boot_reason_prop)
+get_prop(vibeos_screenshot_alarm_app, system_boot_reason_prop)
+
+# Core framework services used by PowerOffAlarmController and Settings UI.
+allow vibeos_screenshot_alarm_app {
+    app_api_service
+    system_api_service
+    surfaceflinger_service
+}:service_manager find;

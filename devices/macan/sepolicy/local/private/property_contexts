@@ -5,3 +5,9 @@ persist.vendor.sys.location.                 u:object_r:vendor_sys_location_prop
 ro.oplus.nfc.hce_accesscard                  u:object_r:exported_system_prop:s0
 ro.vibeos.se.                                u:object_r:vibeos_se_prop:s0
 persist.vibeos.se.                           u:object_r:vibeos_se_prop:s0
+# Screenshot, screen recorder privacy, and power-off alarm (screenshot-alarm/).
+ro.vibeos.screenshot_alarm.                  u:object_r:exported_system_prop:s0
+sys.vibeos.alarm_boot                        u:object_r:vibeos_poweroff_alarm_prop:s0
+sys.power_off_alarm                          u:object_r:vibeos_poweroff_alarm_prop:s0
+persist.sys.poweralarm.time                  u:object_r:vibeos_poweroff_alarm_prop:s0
+persist.sys.unified_poweroffalarm            u:object_r:vibeos_poweroff_alarm_prop:s0

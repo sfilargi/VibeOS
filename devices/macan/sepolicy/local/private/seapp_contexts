@@ -23,3 +23,6 @@ user=system seinfo=platform name=org.vibeos.macan.esimswitch domain=vibeos_esim_
 # 5G/NR + Dual-SIM controller (nr-dualsim: W1.13 + W1.14): isolate hal_telephony_client
 # access to VibeOSMacanNrDualSim instead of granting it to all system_app.
 user=system seinfo=platform name=org.vibeos.macan.nrdualsim domain=vibeos_nr_dualsim_app type=system_app_data_file
+# Screenshot, screen recorder privacy, and power-off alarm (W7.13/W7.29/W7.30):
+# isolate vendor_hal_alarm_qti_client access to VibeOSMacanScreenshotAlarm.
+user=system seinfo=platform name=org.vibeos.macan.screenshotalarm domain=vibeos_screenshot_alarm_app type=system_app_data_file
