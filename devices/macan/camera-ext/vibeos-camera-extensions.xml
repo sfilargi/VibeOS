@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0
+     Overrides /odm/etc/permissions/fake_camera_extensions.xml (W3.35).
+     AOSP SystemConfig.readAllPermissionsFromXml() reads odm before system_ext
+     and executes mSharedLibraries.put(lname, entry), so this system_ext entry
+     unconditionally wins over the odm stub with no framework or odm changes.
+
+     dependency="com.oplus.camera.unit.sdk" is required because inside AOSP
+     CameraExtensionsProxy (process com.android.cameraextensions),
+     CallPackageUtil.IS_FROM_CAMERA2_EXTENSION is true and the stock impl jar
+     takes the in-process LocalAdvancedExtenderImpl -> ExtensionClient /
+     UnitInitializerImpl path (which AOSP CameraExtensionsProxy's manifest does
+     not list in uses-library). Third-party CameraX apps take the remote
+     ServiceManager -> com.android.oemextensions/.ExtensionsService path. -->
+<permissions>
+    <library name="androidx.camera.extensions.impl"
+             file="/system_ext/framework/androidx.camera.extensions.impl.jar"
+             dependency="com.oplus.camera.unit.sdk"/>
+</permissions>

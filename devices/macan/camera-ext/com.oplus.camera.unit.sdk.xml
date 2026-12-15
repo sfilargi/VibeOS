@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0
+     CameraUnit SDK shared library and its VibeOS oplus-framework compat shim
+     (W3.34). Placed in /system_ext/framework/ so ART puts both in the platform
+     hidden-API domain. Declaring dependency="vibeos-oplus-camera-compat" lets
+     every client of com.oplus.camera.unit.sdk (ExtensionsService, CameraExtensionsProxy,
+     or a future VibeOS Camera app) resolve the 14 shimmed oplus-framework classes
+     without modifying manifests or BOOTCLASSPATH. -->
+<permissions>
+    <library name="vibeos-oplus-camera-compat"
+             file="/system_ext/framework/vibeos-oplus-camera-compat.jar"/>
+    <library name="com.oplus.camera.unit.sdk"
+             file="/system_ext/framework/com.oplus.camera.unit.sdk.jar"
+             dependency="vibeos-oplus-camera-compat"/>
+    <library name="com.oppo.camera.unit.sdk"
+             file="/system_ext/framework/com.oplus.camera.unit.sdk.jar"
+             dependency="vibeos-oplus-camera-compat"/>
+</permissions>

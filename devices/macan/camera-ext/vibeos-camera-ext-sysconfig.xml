@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0
+     Hidden-API exemptions and user-type installation for the Camera2/CameraX
+     extensions processes (com.android.cameraextensions = AOSP CameraExtensionsProxy,
+     com.android.oemextensions = ported stock ExtensionsService.apk). Stock marks
+     both with android:usesNonSdkApi="true" and installs ExtensionsService for
+     system and full users. -->
+<config>
+    <install-in-user-type package="com.android.oemextensions">
+        <install-in user-type="SYSTEM" />
+        <install-in user-type="FULL" />
+    </install-in-user-type>
+
+    <hidden-api-whitelisted-app package="com.android.cameraextensions" />
+    <hidden-api-whitelisted-app package="com.android.oemextensions" />
+</config>

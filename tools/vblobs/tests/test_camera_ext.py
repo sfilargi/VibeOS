@@ -1,0 +1,154 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Host tests for the macan Camera2 Extensions stack (W3.32-W3.35)."""
+import os
+import subprocess
+import unittest
+import xml.etree.ElementTree as ET
+
+from vblobs.ports import installed, installed_path, module, parse
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+TOP = os.path.abspath(os.path.join(HERE, "../../../../.."))
+MACAN = os.path.abspath(os.path.join(HERE, "../../../devices/macan"))
+CAMEXT = os.path.join(MACAN, "camera-ext")
+SEPOL = os.path.join(MACAN, "sepolicy/local/private")
+RUN_JAVA = os.path.join(CAMEXT, "tests/run.sh")
+JAVAC = os.path.join(TOP, "prebuilts/jdk/jdk21/linux-x86/bin/javac")
+
+
+class MacanCameraExtPort(unittest.TestCase):
+    def test_ports_txt_entries(self):
+        with open(os.path.join(MACAN, "ports.txt")) as f:
+            entries = {e["path"]: e for e in parse(f.read())}
+
+        for lib in (
+            "/lib64/libAPSClient-cmd-jni-extension.oplus.so",
+            "/lib64/libOplusStringJNI-extension.oplus.so",
+            "/lib64/libapssuspend-jni.oplus.so",
+            "/lib64/libOpenCL_system.so",
+        ):
+            e = entries[lib]
+            self.assertEqual(e["image"], "system_ext")
+            self.assertEqual(installed(e), "system_ext")
+            self.assertEqual(e["kind"], "lib")
+            self.assertEqual(len(e["sha256"]), 64)
+
+        ext_jar = entries["/framework/androidx.camera.extensions.impl.jar"]
+        self.assertEqual(ext_jar["kind"], "jar")
+        self.assertEqual(installed(ext_jar), "system_ext")
+        self.assertEqual(installed_path(ext_jar), "/framework/androidx.camera.extensions.impl.jar")
+        name, bp = module(ext_jar)
+        self.assertEqual(name, "port_androidx.camera.extensions.impl")
+        self.assertIn('stem: "androidx.camera.extensions.impl"', bp)
+
+        sdk_jar = entries["/product_overlay/framework/com.oplus.camera.unit.sdk.jar"]
+        self.assertEqual(sdk_jar["image"], "my_product")
+        self.assertEqual(installed(sdk_jar), "system_ext")
+        self.assertEqual(installed_path(sdk_jar), "/framework/com.oplus.camera.unit.sdk.jar")
+        name, bp = module(sdk_jar)
+        self.assertEqual(name, "com.oplus.camera.unit.sdk")
+        self.assertIn("system_ext_specific: true", bp)
+
+        svc_apk = entries["/app/ExtensionsService/ExtensionsService.apk"]
+        self.assertEqual(svc_apk["image"], "system")
+        self.assertEqual(installed(svc_apk), "system_ext")
+        self.assertEqual(svc_apk["certificate"], "platform")
+        name, bp = module(svc_apk)
+        self.assertEqual(name, "port_ExtensionsService")
+        self.assertIn('certificate: "platform"', bp)
+        self.assertNotIn("privileged: true", bp)
+        self.assertEqual(
+            installed_path(svc_apk),
+            "/app/port_ExtensionsService/port_ExtensionsService.apk",
+        )
+
+    def test_public_libraries_oplus_txt(self):
+        with open(os.path.join(CAMEXT, "public.libraries-oplus.txt")) as f:
+            libs = [line.strip() for line in f if line.strip()]
+        self.assertEqual(
+            libs,
+            [
+                "libAPSClient-cmd-jni-extension.oplus.so",
+                "libOplusStringJNI-extension.oplus.so",
+                "libapssuspend-jni.oplus.so",
+            ],
+        )
+        # libnativeloader requires every entry in public.libraries-oplus.txt to end in .oplus.so.
+        for lib in libs:
+            self.assertTrue(lib.endswith(".oplus.so"), lib)
+
+    def test_unit_sdk_library_xml(self):
+        root = ET.parse(os.path.join(CAMEXT, "com.oplus.camera.unit.sdk.xml")).getroot()
+        libs = {e.attrib["name"]: e.attrib for e in root.findall("library")}
+        self.assertEqual(
+            set(libs),
+            {
+                "vibeos-oplus-camera-compat",
+                "com.oplus.camera.unit.sdk",
+                "com.oppo.camera.unit.sdk",
+            },
+        )
+        self.assertEqual(
+            libs["vibeos-oplus-camera-compat"]["file"],
+            "/system_ext/framework/vibeos-oplus-camera-compat.jar",
+        )
+        for alias in ("com.oplus.camera.unit.sdk", "com.oppo.camera.unit.sdk"):
+            self.assertEqual(
+                libs[alias]["file"],
+                "/system_ext/framework/com.oplus.camera.unit.sdk.jar",
+            )
+            self.assertEqual(libs[alias]["dependency"], "vibeos-oplus-camera-compat")
+
+    def test_extensions_override_xml(self):
+        root = ET.parse(os.path.join(CAMEXT, "vibeos-camera-extensions.xml")).getroot()
+        libs = root.findall("library")
+        self.assertEqual(len(libs), 1)
+        self.assertEqual(libs[0].attrib["name"], "androidx.camera.extensions.impl")
+        self.assertEqual(
+            libs[0].attrib["file"],
+            "/system_ext/framework/androidx.camera.extensions.impl.jar",
+        )
+        self.assertEqual(libs[0].attrib["dependency"], "com.oplus.camera.unit.sdk")
+
+    def test_sysconfig_xml(self):
+        root = ET.parse(os.path.join(CAMEXT, "vibeos-camera-ext-sysconfig.xml")).getroot()
+        hidden = {e.attrib["package"] for e in root.findall("hidden-api-whitelisted-app")}
+        self.assertEqual(hidden, {"com.android.cameraextensions", "com.android.oemextensions"})
+        installs = {e.attrib["package"]: e for e in root.findall("install-in-user-type")}
+        self.assertIn("com.android.oemextensions", installs)
+        users = {
+            u.attrib["user-type"]
+            for u in installs["com.android.oemextensions"].findall("install-in")
+        }
+        self.assertEqual(users, {"SYSTEM", "FULL"})
+
+    def test_sepolicy_opluscamera_app(self):
+        with open(os.path.join(SEPOL, "opluscamera_app.te")) as f:
+            te = f.read()
+        self.assertIn("app_domain(opluscamera_app)", te)
+        self.assertIn("type opluscamera_app_data_file", te)
+        self.assertIn("binder_call(opluscamera_app, system_suspend_server)", te)
+        self.assertIn("hal_system_suspend_service:service_manager find", te)
+        self.assertIn("get_prop(opluscamera_app, vendor_persist_camera_prop)", te)
+
+        with open(os.path.join(SEPOL, "seapp_contexts")) as f:
+            seapp = f.read()
+        self.assertIn(
+            "user=_app seinfo=platform name=com.android.cameraextensions "
+            "domain=opluscamera_app type=opluscamera_app_data_file",
+            seapp,
+        )
+        self.assertIn(
+            "user=_app seinfo=platform name=com.android.oemextensions "
+            "domain=opluscamera_app type=opluscamera_app_data_file",
+            seapp,
+        )
+
+    @unittest.skipUnless(
+        os.path.exists(JAVAC) and os.path.exists(RUN_JAVA),
+        "needs the source tree's JDK",
+    )
+    def test_compat_shim_junit(self):
+        r = subprocess.run(["bash", RUN_JAVA], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("OK (", r.stdout)

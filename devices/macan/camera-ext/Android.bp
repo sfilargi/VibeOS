@@ -1,0 +1,41 @@
+// Copyright (C) 2026 The VibeOS Project
+// SPDX-License-Identifier: Apache-2.0
+//
+// Camera2/CameraX Extensions & CameraUnit SDK support on macan (W3.33-W3.35).
+// See README.
+
+java_library {
+    name: "vibeos-oplus-camera-compat",
+    system_ext_specific: true,
+    installable: true,
+    srcs: ["compat/src/**/*.java"],
+    platform_apis: true,
+    dex_preopt: { enabled: false },
+}
+
+prebuilt_etc {
+    name: "public.libraries-oplus.txt",
+    system_ext_specific: true,
+    src: "public.libraries-oplus.txt",
+}
+
+prebuilt_etc {
+    name: "com.oplus.camera.unit.sdk.xml",
+    system_ext_specific: true,
+    sub_dir: "permissions",
+    src: "com.oplus.camera.unit.sdk.xml",
+}
+
+prebuilt_etc {
+    name: "vibeos-camera-extensions.xml",
+    system_ext_specific: true,
+    sub_dir: "permissions",
+    src: "vibeos-camera-extensions.xml",
+}
+
+prebuilt_etc {
+    name: "vibeos-camera-ext-sysconfig.xml",
+    system_ext_specific: true,
+    sub_dir: "sysconfig",
+    src: "vibeos-camera-ext-sysconfig.xml",
+}
