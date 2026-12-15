@@ -57,6 +57,26 @@ def _collect_resources(
     return found
 
 
+def _normalize_style_parent(name: str, parent: str | None) -> str | None:
+    """Resolve explicit or implicit dot-notation parent to a bare framework style name."""
+    if parent is None:
+        return name.rsplit(".", 1)[0] if "." in name else None
+    if parent == "":
+        return None
+    for prefix in ("@*android:style/", "@android:style/", "@style/", "android:"):
+        if parent.startswith(prefix):
+            return parent[len(prefix):]
+    return parent
+
+
+def _normalize_attr_name(attr_name: str) -> str:
+    """Strip android: / *android: / androidprv: prefix so AOSP and RRO item keys match."""
+    for prefix in ("*android:", "androidprv:", "android:"):
+        if attr_name.startswith(prefix):
+            return attr_name[len(prefix):]
+    return attr_name
+
+
 def _collect_styles(res_dir: pathlib.Path, subdir: str) -> dict[str, tuple[str | None, dict[str, str]]]:
     """Return {style_name: (parent, {item_name: item_value})} for a values* dir."""
     styles: dict[str, tuple[str | None, dict[str, str]]] = {}
@@ -78,6 +98,28 @@ def _collect_styles(res_dir: pathlib.Path, subdir: str) -> dict[str, tuple[str |
             }
             styles[name] = (parent, items)
     return styles
+
+
+def _resolve_style_attrs(
+    styles: dict[str, tuple[str | None, dict[str, str]]],
+    style_name: str,
+) -> dict[str, str]:
+    """Walk the parent chain of style_name and return {bare_attr_name: value}."""
+    resolved: dict[str, str] = {}
+    cur: str | None = style_name
+    seen: set[str] = set()
+    while cur and cur not in seen:
+        seen.add(cur)
+        entry = styles.get(cur)
+        if entry is None:
+            break
+        parent, items = entry
+        for attr_name, val in items.items():
+            bare = _normalize_attr_name(attr_name)
+            if bare not in resolved:
+                resolved[bare] = val
+        cur = _normalize_style_parent(cur, parent)
+    return resolved
 
 
 class RamsFrameworkOverlayTest(unittest.TestCase):
@@ -155,20 +197,42 @@ class RamsFrameworkOverlayTest(unittest.TestCase):
         day_styles = _collect_styles(FRAMEWORK_RRO / "res", "values")
         night_styles = _collect_styles(FRAMEWORK_RRO / "res", "values-night")
 
+        # Theme.DeviceDefault.Light must not be stripped by an overlay; its palette
+        # and radii come from values/colors.xml and values/dimens.xml.
+        self.assertNotIn("Theme.DeviceDefault.Light", day_styles)
+
+        self.assertEqual(
+            day_styles["Theme.DeviceDefault"][0],
+            "@android:style/Theme.DeviceDefault.Light",
+        )
+        self.assertEqual(
+            day_styles["Theme.DeviceDefault"][1].get("android:forceDarkAllowed"),
+            "false",
+        )
+        self.assertEqual(
+            day_styles["Theme.DeviceDefault"][1].get("android:windowLightStatusBar"),
+            "true",
+        )
+        self.assertEqual(
+            day_styles["Theme.DeviceDefault"][1].get("android:windowLightNavigationBar"),
+            "true",
+        )
+
         for theme_name in (
-            "Theme.DeviceDefault",
-            "Theme.DeviceDefault.Light",
             "Theme.DeviceDefault.Dialog.Alert",
             "Theme.DeviceDefault.Light.Dialog.Alert",
         ):
             self.assertIn(theme_name, day_styles, f"Missing {theme_name} in values/themes.xml")
             _, items = day_styles[theme_name]
-            self.assertEqual(items.get("android:colorBackground"), "#FFF2F2F0")
-            self.assertEqual(items.get("android:colorBackgroundFloating"), "#FFF2F2F0")
-            self.assertEqual(items.get("android:colorAccent"), "#FF262626")
-            self.assertEqual(items.get("android:textColorPrimary"), "#FF262626")
-            self.assertEqual(items.get("android:textColorSecondary"), "#FF6B6B6B")
             self.assertEqual(items.get("android:forceDarkAllowed"), "false")
+
+        alert_light_items = day_styles["Theme.DeviceDefault.Light.Dialog.Alert"][1]
+        self.assertEqual(alert_light_items.get("android:windowElevation"), "0dp")
+        self.assertEqual(alert_light_items.get("android:backgroundDimAmount"), "0.22")
+        self.assertEqual(
+            day_styles["Theme.DeviceDefault.Dialog.Alert"][0],
+            "@android:style/Theme.DeviceDefault.Light.Dialog.Alert",
+        )
 
         for theme_name in ("Theme.DeviceDefault.DayNight", "Theme.DeviceDefault.Dialog.Alert.DayNight"):
             self.assertIn(theme_name, day_styles)
@@ -187,6 +251,68 @@ class RamsFrameworkOverlayTest(unittest.TestCase):
 
         self.assertIn("AlertDialog.DeviceDefault", day_styles)
         self.assertIn("AlertDialog.DeviceDefault.Light", day_styles)
+
+    def test_overlaid_styles_preserve_all_aosp_attributes(self) -> None:
+        aosp_day = _collect_styles(FRAMEWORK_TARGET_RES, "values")
+        aosp_night = dict(aosp_day)
+        aosp_night.update(_collect_styles(FRAMEWORK_TARGET_RES, "values-night"))
+
+        rro_day = _collect_styles(FRAMEWORK_RRO / "res", "values")
+        rro_night = _collect_styles(FRAMEWORK_RRO / "res", "values-night")
+
+        # Simulate Android RRO style replacement (entire ResTable_map_entry replaced per config).
+        merged_day = dict(aosp_day)
+        merged_day.update(rro_day)
+        merged_night = dict(aosp_night)
+        merged_night.update(rro_day)
+        merged_night.update(rro_night)
+
+        for style_name in sorted(rro_day):
+            expected = set(_resolve_style_attrs(aosp_day, style_name))
+            actual = set(_resolve_style_attrs(merged_day, style_name))
+            missing = sorted(expected - actual)
+            self.assertEqual(
+                missing,
+                [],
+                f"Overlaid day style {style_name} lost AOSP attributes: {missing}",
+            )
+
+        for style_name in sorted(set(rro_day) | set(rro_night)):
+            expected = set(_resolve_style_attrs(aosp_night, style_name))
+            actual = set(_resolve_style_attrs(merged_night, style_name))
+            missing = sorted(expected - actual)
+            self.assertEqual(
+                missing,
+                [],
+                f"Overlaid night style {style_name} lost AOSP attributes: {missing}",
+            )
+
+        # Verify critical light-mode & Settings/SystemUI theme attributes resolve after overlay.
+        self.assertEqual(
+            _resolve_style_attrs(merged_day, "Theme.DeviceDefault").get("isLightTheme"),
+            "true",
+        )
+        self.assertEqual(
+            _resolve_style_attrs(merged_day, "Theme.DeviceDefault.Dialog.Alert").get("isLightTheme"),
+            "true",
+        )
+        for critical_theme in ("Theme.DeviceDefault.Settings", "Theme.DeviceDefault.SystemUI"):
+            for config_name, style_map in (("day", merged_day), ("night", merged_night)):
+                attrs = _resolve_style_attrs(style_map, critical_theme)
+                for req in (
+                    "colorAccentPrimary",
+                    "colorSurface",
+                    "colorSecondary",
+                    "colorControlNormal",
+                    "toolbarStyle",
+                    "buttonBarButtonStyle",
+                    "progressBarCornerRadius",
+                ):
+                    self.assertIn(
+                        req,
+                        attrs,
+                        f"{critical_theme} ({config_name}) missing required attribute {req}",
+                    )
 
     def test_schema_matches_aosp_framework_res(self) -> None:
         target = _collect_resources(FRAMEWORK_TARGET_RES, ("values", "values-night"))

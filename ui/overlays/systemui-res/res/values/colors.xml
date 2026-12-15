@@ -4,10 +4,9 @@
      Paper #F2F2F0, Ink #262626, QuietInk #6B6B6B, Hairline #D2D2D0,
      LightTone #DBDBD9, DarkTone #C5C5C3, Green #3C7A22, Red #B43619. -->
 <resources>
-    <!-- Shade & scrim surfaces -->
+    <!-- Shade & scrim surfaces (leave shade_scrim_background_dark black for AOD/OFF/PULSING/KEYGUARD) -->
     <color name="shade_header_text_color">#FF262626</color>
     <color name="shade_header_text_color_bg">#FFF2F2F0</color>
-    <color name="shade_scrim_background_dark">#FFF2F2F0</color>
     <color name="notification_scrim_base">#FFF2F2F0</color>
     <color name="shade_panel_fallback">#FFF2F2F0</color>
     <color name="notification_scrim_fallback">#FFF2F2F0</color>

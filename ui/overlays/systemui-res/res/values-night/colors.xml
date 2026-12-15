@@ -3,10 +3,9 @@
 <!-- RamsOS has no dark mode: mirror every values-night SystemUI surface/text override
      back to the identical Paper (#F2F2F0) palette so night mode changes nothing. -->
 <resources>
-    <!-- Shade & scrim surfaces -->
+    <!-- Shade & scrim surfaces (leave shade_scrim_background_dark black for AOD/OFF/PULSING/KEYGUARD) -->
     <color name="shade_header_text_color">#FF262626</color>
     <color name="shade_header_text_color_bg">#FFF2F2F0</color>
-    <color name="shade_scrim_background_dark">#FFF2F2F0</color>
     <color name="notification_scrim_base">#FFF2F2F0</color>
     <color name="shade_panel_fallback">#FFF2F2F0</color>
     <color name="notification_scrim_fallback">#FFF2F2F0</color>
