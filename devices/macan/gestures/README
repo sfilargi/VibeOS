@@ -61,23 +61,40 @@ What was ported
 
 2. Lift to wake ("Raise to wake") — W4.7 (LiftToWake.java, LiftToWakeSwitchProvider.java,
    GestureLogic.java)
+   - Feature gate & UI: stock macan declares oplus.software.wake_up_arouse_support in
+     my_product/etc/permissions/oplus.feature.android.xml, and stock GestureMainFragment
+     shows "Raise to wake" solely based on that feature (never hiding on a boot-time
+     sensor probe). LiftToWakeSwitchProvider always injects "Raise to wake"
+     (OplusGestureUI string/wake_up_arouse_title) into Settings > System > Gestures.
    - Settings key & default: Settings.Secure "oplus_customize_gesture_wake_up_arouse"
      (int 0/1, default 0, matching stock OplusGestureUI GestureUtil).
-   - Injected into Settings > System > Gestures with stock title "Raise to wake"
-     (OplusGestureUI string/wake_up_arouse_title; hidden if no wakeup tilt sensor exists).
-   - Sensor: wakeup Sensor.TYPE_TILT_DETECTOR (22), fallback 65611 (0x1004b), at
-     SENSOR_DELAY_NORMAL.
-   - Lifecycle & timings (matching stock ScreenOffGestureService on macan, where
-     oplus.gesture.wakeup.unload_algorithm.disable is absent):
-     * Registered while screen is off and setting is on.
+   - Sensor: vendor sensors.qsh.so registers oplus_pick_up_motion (ADSP datatype
+     "pick_up_motion", sns_pickup_detect_sensor) as Sensor.TYPE_TILT_DETECTOR (22,
+     stringType "android.sensor.tilt_detector", SENSOR_FLAG_SPECIAL_REPORTING_MODE |
+     SENSOR_FLAG_WAKE_UP). LiftToWake resolves lazily via GestureLogic.selectTiltSensor
+     (priority: wakeup type 22 -> wakeup 65611 -> non-wakeup type 22 -> non-wakeup 65611
+     -> android.sensor.tilt_detector -> non-one-shot pickup/tilt name) and registers at
+     SENSOR_DELAY_NORMAL with maxReportLatencyUs=0 on its HandlerThread. If no usable
+     sensor is found, it logs one clear summary line of all sensors instead of hiding UI.
+   - Lifecycle, wakelocks & timings (matching stock ScreenOffGestureService on macan,
+     where oplus.gesture.wakeup.unload_algorithm.disable is absent):
+     * Screen-off/on broadcasts and sensor events hold a short PARTIAL_WAKE_LOCK across
+       handler execution so CPU suspend never races ahead of tilt-sensor registration or
+       PowerManager.wakeUp().
+     * Enabling the switch registers immediately (matching stock $x.onChange -> u0 -> a1)
+       and screen-off ensures registration while the setting is on.
      * values[0] == 0.0f (lifted): calls PowerManager.wakeUp(uptime,
-       WAKE_REASON_APPLICATION, "oplus.wakeup.gesture:LIFT_HAND").
+       WAKE_REASON_APPLICATION, "oplus.wakeup.gesture:LIFT_HAND"), with a
+       FULL_WAKE_LOCK | ACQUIRE_CAUSES_WAKEUP | ON_AFTER_RELEASE fallback if the device is
+       still non-interactive.
      * Screen on after lift: keeps tilt sensor registered for 4000 ms (protected by
        750 ms screen-on debounce) so immediate put-down can turn the screen off; non-lift
        screen-on unregisters immediately (0 ms).
      * values[0] == 1.0f (put down): posts a 500 ms timer; if still interactive and
        keyguard is locked and unoccluded (no visible non-SystemUI task on top), calls
        PowerManager.goToSleep(uptime).
+     * Pocket/proximity suppression is handled inside ADSP sns_pickup_detect_sensor (no
+       extra AP-side proximity gate or vendor sysfs/property enable step is required).
 
 3. Palm over the lock screen turns the screen off — W4.9 (PalmToSleep.java,
    GestureLogic.java, patches/frameworks/base/0010, VibeOSMacanTouchFrameworkRes)
@@ -185,17 +202,41 @@ On-phone checks (macan)
      Expected: reverts cleanly to "node 21 <- 2".
 
 4. Verify W4.7 — Lift to wake ("Raise to wake") and put-down sleep:
-     adb shell settings put secure oplus_customize_gesture_wake_up_arouse 1
-     adb shell input keyevent KEYCODE_SLEEP
-     adb logcat -d -s VibeOSTouch | grep "lift to wake"
-   Expected:
-     - On screen off: "lift to wake: tilt sensor registered=true".
-     - Pick up phone: "lift to wake: waking device"; screen wakes with reason
-       "oplus.wakeup.gesture:LIFT_HAND" (verify in `adb shell dumpsys power | grep mLastWakeReason`).
-     - Wait > 4 s without putting down: "lift to wake: tilt sensor unregistered".
-     - Repeat, then put phone flat on table within 4 s while still on lock screen:
-       after 500 ms, "lift to wake: put down on lock screen, sleeping" and screen turns off.
-     - Repeat, wake via power button (non-lift): tilt sensor unregisters immediately.
+   - Inspect sensor HAL exposure (verify type 22 / pick_up_motion is present and wakeUp):
+       adb shell dumpsys sensorservice | grep -i -A2 -E "tilt|pick_up|pickup|65611|type=22"
+       adb logcat -d -s VibeOSTouch | grep "lift to wake"
+     Expected:
+       - dumpsys sensorservice lists android.sensor.tilt_detector (type 22, special-trigger,
+         wakeUp) backed by QSH pick_up_motion.
+       - VibeOSTouch logs:
+         "lift to wake: sensor choice (start): {name=..., type=22, stringType=android.sensor.tilt_detector, wakeUp=true, mode=3}"
+         (or if missing, one warning line with "no usable tilt sensor found (start); sensors(N)=[...]").
+   - Verify Settings > System > Gestures shows "Raise to wake" (always visible on macan) and
+     enable it (either in UI or via adb):
+       adb shell settings put secure oplus_customize_gesture_wake_up_arouse 1
+       adb shell settings get secure oplus_customize_gesture_wake_up_arouse
+     Expected: returns 1, and VibeOSTouch logs:
+       "lift to wake: setting changed enabled=true ..."
+       "lift to wake: register result=true sensor={...} delay=NORMAL latencyUs=0"
+   - Verify active registration while screen is off and live lift wake:
+       adb shell input keyevent KEYCODE_SLEEP
+       adb shell dumpsys sensorservice | grep -A5 -E "Active sensors|org.vibeos.macan.touch"
+     (Pick up phone from flat table, then inspect logcat and power state:)
+       adb logcat -d -s VibeOSTouch | grep "lift to wake"
+       adb shell dumpsys power | grep -E "mLastWakeReason|mWakefulness="
+     Expected:
+       - Active sensors list shows org.vibeos.macan.touch holding the tilt sensor while
+         screen is off.
+       - Pick up phone:
+         "lift to wake: event value=0.0 len=... ts=... interactive=false enabled=true"
+         "lift to wake: wake reason=oplus.wakeup.gesture:LIFT_HAND interactive=false->true"
+       - mLastWakeReason shows WAKE_REASON_APPLICATION / oplus.wakeup.gesture:LIFT_HAND.
+       - Wait > 4 s without putting down:
+         "lift to wake: unregister sensor=..."
+       - Repeat, then put phone flat on table within 4 s while still on lock screen:
+         "lift to wake: event value=1.0 ..." followed 500 ms later by
+         "lift to wake: put down sleep interactive=true->false" and screen turns off.
+       - Repeat, wake via power button (non-lift): tilt sensor unregisters immediately.
 
 5. Verify W4.9 — Palm over the lock screen turns the screen off:
    - Lock phone and wake onto the lock screen (do not unlock):

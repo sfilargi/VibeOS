@@ -19,7 +19,8 @@ import java.util.List;
 /**
  * Injects stock OnePlus "Raise to wake" (W4.7, {@code oplus_customize_gesture_wake_up_arouse})
  * into Settings > System > Gestures ({@code com.android.settings.category.ia.gestures}).
- * Hidden if no wakeup tilt sensor is present; restricted to system UID callers.
+ * Always shown on macan (matching stock {@code oplus.software.wake_up_arouse_support});
+ * restricted to system UID callers.
  */
 public final class LiftToWakeSwitchProvider extends EntriesProvider {
     static final String AUTHORITY = "org.vibeos.macan.touch.lifttowake";
@@ -38,6 +39,7 @@ public final class LiftToWakeSwitchProvider extends EntriesProvider {
         }
         LiftToWake ltw = LiftToWake.get();
         if (ltw == null || !ltw.isSupported()) {
+            Log.w(TouchHal.TAG, "liftToWake: call " + method + " skipped (instance=" + ltw + ")");
             return null;
         }
         return super.call(method, uri, extras);

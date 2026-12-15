@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package org.vibeos.macan.touch;
 
+import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 
 /**
@@ -48,12 +50,129 @@ final class GestureLogic {
 
     // --- W4.7: Lift to wake ("Raise to wake") ---
 
+    /** Standard Android tilt detector type (22), backed by oplus_pick_up_motion on macan. */
+    static final int SENSOR_TYPE_TILT_DETECTOR = 22;
+    /** Stock Oplus fallback tilt sensor type (0x1004b, used on non-QSH platforms). */
+    static final int SENSOR_TYPE_OPLUS_TILT_FALLBACK = 65611;
+    /** Standard string type assigned by oplus_pick_up_motion::oplus_pick_up_motion. */
+    static final String SENSOR_STRING_TYPE_TILT_DETECTOR = "android.sensor.tilt_detector";
+    /** Matches Sensor.REPORTING_MODE_ONE_SHOT (rejected by SensorManager.registerListener). */
+    static final int SENSOR_REPORTING_MODE_ONE_SHOT = 2;
+
     /** Stock ScreenOffGestureService$t put-down sleep delay (ms) on values[0] == 1.0f. */
     static final long LIFT_PUT_DOWN_SLEEP_DELAY_MS = 500L;
     /** Stock ScreenOffGestureService.A0 delay (ms) before unregistering tilt sensor after lift wake. */
     static final long LIFT_UNREGISTER_AFTER_WAKE_MS = 4_000L;
     /** Stock ScreenOffGestureService.A0 screen-on debounce (ms) protecting the 4 s put-down window. */
     static final long LIFT_SCREEN_ON_DEBOUNCE_MS = 750L;
+
+    /** Plain-Java projection of android.hardware.Sensor for host-testable tilt selection. */
+    static final class TiltSensorInfo {
+        final int type;
+        final String stringType;
+        final String name;
+        final boolean wakeUp;
+        final int reportingMode;
+
+        TiltSensorInfo(int type, String stringType, String name, boolean wakeUp,
+                int reportingMode) {
+            this.type = type;
+            this.stringType = stringType;
+            this.name = name;
+            this.wakeUp = wakeUp;
+            this.reportingMode = reportingMode;
+        }
+    }
+
+    /**
+     * Selects the best usable tilt/lift sensor index from {@code sensors}, or {@code -1} if none
+     * can be registered with {@code SensorManager.registerListener}.
+     *
+     * <p>Matches stock {@code ScreenOffGestureService.a1} priority (wakeup type 22, then wakeup
+     * type 65611) and extends it to handle non-wakeup variants, matching
+     * {@code android.sensor.tilt_detector} string type, or pickup/tilt sensor names, while
+     * excluding one-shot sensors (e.g. {@code TYPE_PICK_UP_GESTURE}) that
+     * {@code registerListener} rejects.
+     */
+    static int selectTiltSensor(List<TiltSensorInfo> sensors) {
+        if (sensors == null || sensors.isEmpty()) {
+            return -1;
+        }
+        int bestIdx = -1;
+        int bestRank = Integer.MAX_VALUE;
+        for (int i = 0; i < sensors.size(); i++) {
+            TiltSensorInfo s = sensors.get(i);
+            if (s == null || s.reportingMode == SENSOR_REPORTING_MODE_ONE_SHOT) {
+                continue;
+            }
+            int rank = tiltSensorRank(s);
+            if (rank >= 0 && rank < bestRank) {
+                bestRank = rank;
+                bestIdx = i;
+                if (bestRank == 0) {
+                    break;
+                }
+            }
+        }
+        return bestIdx;
+    }
+
+    private static int tiltSensorRank(TiltSensorInfo s) {
+        if (s.type == SENSOR_TYPE_TILT_DETECTOR) {
+            return s.wakeUp ? 0 : 2;
+        }
+        if (s.type == SENSOR_TYPE_OPLUS_TILT_FALLBACK) {
+            return s.wakeUp ? 1 : 3;
+        }
+        if (SENSOR_STRING_TYPE_TILT_DETECTOR.equals(s.stringType)) {
+            return s.wakeUp ? 4 : 5;
+        }
+        if (isPickupOrTiltName(s.name)) {
+            return s.wakeUp ? 6 : 7;
+        }
+        return -1;
+    }
+
+    private static boolean isPickupOrTiltName(String name) {
+        if (name == null || name.isEmpty()) {
+            return false;
+        }
+        String lower = name.toLowerCase(Locale.ROOT);
+        if (lower.contains("wrist")) {
+            return false;
+        }
+        return lower.contains("pick_up")
+                || lower.contains("pickup")
+                || lower.contains("tilt");
+    }
+
+    /** Formats a single-line summary of the available sensor list for diagnostic logging. */
+    static String formatSensorSummary(List<TiltSensorInfo> sensors) {
+        if (sensors == null || sensors.isEmpty()) {
+            return "sensors(0)=[]";
+        }
+        StringBuilder sb = new StringBuilder();
+        sb.append("sensors(").append(sensors.size()).append(")=[");
+        for (int i = 0; i < sensors.size(); i++) {
+            if (i > 0) {
+                sb.append(", ");
+            }
+            TiltSensorInfo s = sensors.get(i);
+            if (s == null) {
+                sb.append("null");
+                continue;
+            }
+            sb.append(s.type)
+                    .append(':')
+                    .append(s.name == null ? "?" : s.name)
+                    .append(':')
+                    .append(s.wakeUp ? "wakeup" : "non-wakeup")
+                    .append(":m")
+                    .append(s.reportingMode);
+        }
+        sb.append(']');
+        return sb.toString();
+    }
 
     /**
      * Parses node 39 (sportify_aod / gesture_support), matching stock
@@ -409,14 +528,16 @@ final class GestureLogic {
             }
         }
 
-        /** Stock $x.onChange(): setting toggled or user switched. */
+        /**
+         * Stock $x.onChange(): setting toggled or user switched. Registers immediately on enable
+         * (matching stock u0() -> a1()) so the sensor is already armed before the next screen-off;
+         * unregisters immediately on disable.
+         */
         void onSettingChanged() {
             if (mSink.isSettingEnabled()) {
                 mEnableWakeUpArouse = true;
-                if (!mSink.isInteractive()) {
-                    mScheduler.cancel(mUnregisterTiltRunnable);
-                    mSink.setTiltSensorRegistered(true);
-                }
+                mScheduler.cancel(mUnregisterTiltRunnable);
+                mSink.setTiltSensorRegistered(true);
             } else {
                 mScheduler.cancel(mPutDownSleepRunnable);
                 mScheduler.cancel(mUnregisterTiltRunnable);

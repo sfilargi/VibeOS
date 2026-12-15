@@ -356,6 +356,99 @@ public final class GestureLogicTest {
         assertFalse(env.tiltRegistered);
     }
 
+    @Test
+    public void liftToWakeRegistersImmediatelyWhenEnabledWhileInteractive() {
+        FakeLiftEnv env = new FakeLiftEnv();
+        GestureLogic.LiftToWakeStateMachine sm =
+                new GestureLogic.LiftToWakeStateMachine(env, env, env);
+
+        // User enables "Raise to wake" in Settings while screen is ON (stock $x.onChange).
+        env.interactive = true;
+        env.settingEnabled = true;
+        sm.onSettingChanged();
+        assertTrue(env.tiltRegistered);
+
+        // Lift event while already interactive must not trigger wake or set lift-wake flag.
+        assertTrue(sm.onTiltEvent(0.0f));
+        assertEquals(0, env.wakeCount);
+
+        // Put down while unlocked (keyguard not locked) must not sleep.
+        env.keyguardLockedInFront = false;
+        assertTrue(sm.onTiltEvent(1.0f));
+        env.advanceMs(600L);
+        assertEquals(0, env.sleepCount);
+
+        // Screen off keeps tilt sensor armed; lift wakes device.
+        env.interactive = false;
+        sm.onScreenOff();
+        assertTrue(env.tiltRegistered);
+        assertTrue(sm.onTiltEvent(0.0f));
+        assertEquals(1, env.wakeCount);
+    }
+
+    @Test
+    public void selectTiltSensorPriorityAndFallbacks() {
+        GestureLogic.TiltSensorInfo accel = new GestureLogic.TiltSensorInfo(
+                1, "android.sensor.accelerometer", "lsm6dsv Accelerometer", false, 0);
+        GestureLogic.TiltSensorInfo oneShotPickup = new GestureLogic.TiltSensorInfo(
+                25, "android.sensor.pick_up_gesture", "pickup", true,
+                GestureLogic.SENSOR_REPORTING_MODE_ONE_SHOT);
+        GestureLogic.TiltSensorInfo wristTilt = new GestureLogic.TiltSensorInfo(
+                26, "android.sensor.wrist_tilt_gesture", "wrist_tilt", true, 3);
+        GestureLogic.TiltSensorInfo nonWakeTilt22 = new GestureLogic.TiltSensorInfo(
+                22, "android.sensor.tilt_detector", "tilt_nonwake", false, 3);
+        GestureLogic.TiltSensorInfo wakeOplus65611 = new GestureLogic.TiltSensorInfo(
+                65611, "oplus.sensor.pickup", "oplus_pickup", true, 3);
+        GestureLogic.TiltSensorInfo wakeTilt22 = new GestureLogic.TiltSensorInfo(
+                22, "android.sensor.tilt_detector", "pick_up_motion", true, 3);
+        GestureLogic.TiltSensorInfo nonWakeOplus65611 = new GestureLogic.TiltSensorInfo(
+                65611, "oplus.sensor.pickup", "oplus_pickup_nw", false, 3);
+        GestureLogic.TiltSensorInfo byStringType = new GestureLogic.TiltSensorInfo(
+                33171099, "android.sensor.tilt_detector", "custom_sensor", true, 3);
+        GestureLogic.TiltSensorInfo byName = new GestureLogic.TiltSensorInfo(
+                33171098, "qti.sensor.custom", "oplus_pick_up_motion", false, 1);
+
+        // Prefers wakeup type 22 over wakeup 65611 and non-wakeup 22.
+        assertEquals(5, GestureLogic.selectTiltSensor(List.of(
+                accel, oneShotPickup, wristTilt, nonWakeTilt22, wakeOplus65611, wakeTilt22)));
+
+        // Prefers wakeup 65611 over non-wakeup 22.
+        assertEquals(2, GestureLogic.selectTiltSensor(List.of(
+                accel, nonWakeTilt22, wakeOplus65611)));
+
+        // Falls back to non-wakeup type 22 when no wakeup 22/65611 exists.
+        assertEquals(1, GestureLogic.selectTiltSensor(List.of(
+                accel, nonWakeTilt22, nonWakeOplus65611)));
+
+        // Falls back to non-wakeup 65611 over string-type match.
+        assertEquals(1, GestureLogic.selectTiltSensor(List.of(
+                accel, nonWakeOplus65611, byStringType)));
+
+        // Falls back to android.sensor.tilt_detector stringType over name match.
+        assertEquals(1, GestureLogic.selectTiltSensor(List.of(
+                accel, byStringType, byName)));
+
+        // Falls back to pickup/tilt name match (excluding one-shot and wrist_tilt).
+        assertEquals(3, GestureLogic.selectTiltSensor(List.of(
+                accel, oneShotPickup, wristTilt, byName)));
+
+        // Never selects one-shot sensors or wrist_tilt.
+        assertEquals(-1, GestureLogic.selectTiltSensor(List.of(
+                accel, oneShotPickup, wristTilt)));
+        assertEquals(-1, GestureLogic.selectTiltSensor(List.of()));
+        assertEquals(-1, GestureLogic.selectTiltSensor(null));
+    }
+
+    @Test
+    public void formatSensorSummaryProducesSingleLine() {
+        assertEquals("sensors(0)=[]", GestureLogic.formatSensorSummary(List.of()));
+        String summary = GestureLogic.formatSensorSummary(List.of(
+                new GestureLogic.TiltSensorInfo(1, "android.sensor.accelerometer", "lsm6dsv", false, 0),
+                new GestureLogic.TiltSensorInfo(22, "android.sensor.tilt_detector", "pick_up_motion", true, 3)));
+        assertEquals("sensors(2)=[1:lsm6dsv:non-wakeup:m0, 22:pick_up_motion:wakeup:m3]", summary);
+        assertFalse(summary.contains("\n"));
+    }
+
     // --- W4.9 tests ---
 
     @Test
