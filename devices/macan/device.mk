@@ -166,3 +166,6 @@ $(call inherit-product, vendor/vibeos/devices/macan/location/location.mk)
 
 # Bluetooth base (W6.11) and NFC base (W6.13) configuration (connectivity/README).
 $(call inherit-product, vendor/vibeos/devices/macan/connectivity/connectivity.mk)
+
+# Stock Camera2/CameraX Extensions stack and CameraUnit SDK shim (camera-ext/README).
+$(call inherit-product, vendor/vibeos/devices/macan/camera-ext/camera-ext.mk)
