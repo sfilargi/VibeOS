@@ -17,6 +17,9 @@
 
     <protected-broadcast android:name="org.vibeos.rfexposure.action.MSIM_SUB_MODE_CHANGED" />
     <protected-broadcast android:name="org.vibeos.rfexposure.action.REQUEST_MSIM_SUB_MODE" />
+    <!-- Restrict stock SAR/MCC broadcasts to core system UIDs (phone/bluetooth/system/root). -->
+    <protected-broadcast android:name="oplus.intent.action.MCC_CHANGE" />
+    <protected-broadcast android:name="oplus.bluetooth.sar.TX_STATUS" />
 
     <uses-permission android:name="android.permission.MODIFY_AUDIO_ROUTING" />
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />

@@ -80,3 +80,21 @@ class CellularSarJavaTests(unittest.TestCase):
         self.assertIn("TX_GET_MSIM_SUB_MODE_STATE = 200;", contract_src)
         self.assertIn("TX_GET_MSIM_SUB_MODE_STATE_RESPONSE = 199;", contract_src)
         self.assertIn("TX_RADIO_MSIM_SUB_MODE_IND = 23;", contract_src)
+
+    def test_sar_broadcast_receivers_are_guarded(self):
+        root = ET.parse(os.path.join(RFEXPOSURE, "AndroidManifest.xml")).getroot()
+        protected = {
+            pb.get(ANDROID_NS + "name")
+            for pb in root.findall("protected-broadcast")
+        }
+        self.assertIn("oplus.intent.action.MCC_CHANGE", protected)
+        self.assertIn("oplus.bluetooth.sar.TX_STATUS", protected)
+
+        with open(os.path.join(
+            RFEXPOSURE, "src/org/vibeos/rfexposure/CellularSarController.java"
+        )) as f:
+            src = f.read()
+        self.assertIn("Manifest.permission.MODIFY_PHONE_STATE", src)
+        self.assertIn("Manifest.permission.BLUETOOTH_PRIVILEGED", src)
+        self.assertIn("ACTION_WIFI_SAR_STATE_CHANGED, null, Context.RECEIVER_NOT_EXPORTED", src)
+        self.assertIn("ACTION_SIM_STATE_CHANGED, null, Context.RECEIVER_EXPORTED", src)

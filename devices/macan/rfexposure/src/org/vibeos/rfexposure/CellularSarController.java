@@ -3,6 +3,7 @@
 
 package org.vibeos.rfexposure;
 
+import android.Manifest;
 import android.content.BroadcastReceiver;
 import android.content.ContentResolver;
 import android.content.Context;
@@ -807,25 +808,48 @@ final class CellularSarController {
     }
 
     private void registerBroadcastReceivers() {
-        IntentFilter filter = new IntentFilter();
-        filter.addAction(ACTION_SIM_STATE_CHANGED);
-        filter.addAction(ACTION_MCC_CHANGE);
+        // 1. AOSP protected broadcast sent by com.android.phone (PHONE_UID=1001).
+        //    Must be RECEIVER_EXPORTED so PHONE_UID can deliver to SYSTEM_UID (1000);
+        //    non-system senders are blocked by <protected-broadcast> in framework-res.
+        registerGuardedReceiver(ACTION_SIM_STATE_CHANGED, null, Context.RECEIVER_EXPORTED);
+
+        // 2. Stock MCC change broadcast (sent by com.android.phone on stock, also declared
+        //    <protected-broadcast> in our manifest). Guarded by MODIFY_PHONE_STATE matching stock
+        //    TeleService so unprivileged apps cannot trigger binder IPCs.
+        registerGuardedReceiver(
+                ACTION_MCC_CHANGE, Manifest.permission.MODIFY_PHONE_STATE, Context.RECEIVER_EXPORTED);
+
         if (mEngine.getProfile() != CellularSarEngine.RegionProfile.FCC) {
-            filter.addAction(ACTION_WIFI_SAR_STATE_CHANGED);
-            filter.addAction(ACTION_BT_SAR_TX_STATUS);
+            // 3. Protected broadcast sent by VibeOSMacanWifiSar (also android.uid.system /
+            //    SYSTEM_UID=1000). RECEIVER_NOT_EXPORTED restricts delivery to ROOT/SYSTEM UID.
+            registerGuardedReceiver(
+                    ACTION_WIFI_SAR_STATE_CHANGED, null, Context.RECEIVER_NOT_EXPORTED);
+
+            // 4. Stock BT SAR TX status (sent by com.android.bluetooth / BLUETOOTH_UID=1002 on
+            //    stock with OPLUS_COMPONENT_SAFE, also declared <protected-broadcast> in our
+            //    manifest). Guarded by signature|privileged BLUETOOTH_PRIVILEGED matching
+            //    WifiSarController so unprivileged apps cannot spoof BIT_BT.
+            registerGuardedReceiver(
+                    ACTION_BT_SAR_TX_STATUS,
+                    Manifest.permission.BLUETOOTH_PRIVILEGED,
+                    Context.RECEIVER_EXPORTED);
         }
+    }
+
+    private void registerGuardedReceiver(String expectedAction, String permission, int flags) {
+        IntentFilter filter = new IntentFilter(expectedAction);
         try {
             mContext.registerReceiver(new BroadcastReceiver() {
                 @Override
                 public void onReceive(Context context, Intent intent) {
-                    if (intent == null || intent.getAction() == null) {
+                    if (intent == null || !expectedAction.equals(intent.getAction())) {
                         return;
                     }
-                    mHandler.post(() -> handleBroadcast(intent));
+                    handleBroadcast(intent);
                 }
-            }, filter, Context.RECEIVER_EXPORTED);
+            }, filter, permission, mHandler, flags);
         } catch (RuntimeException e) {
-            Log.w(TAG, "failed to register broadcast receivers", e);
+            Log.w(TAG, "failed to register broadcast receiver for " + expectedAction, e);
         }
     }
 
