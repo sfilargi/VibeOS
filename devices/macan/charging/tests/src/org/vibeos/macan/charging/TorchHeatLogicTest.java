@@ -13,6 +13,7 @@ import org.junit.Test;
 public class TorchHeatLogicTest {
     private static final class FakeHost implements TorchHeatLogic.Host {
         final List<String> events = new ArrayList<>();
+        final List<Boolean> horaeCalls = new ArrayList<>();
         boolean setTorchOffResult = true;
         int cameraTorch = -1;
         int hideIcon = -1;
@@ -24,6 +25,11 @@ public class TorchHeatLogicTest {
             setTorchOffCalls++;
             events.add("setTorchOff");
             return setTorchOffResult;
+        }
+
+        @Override
+        public void reportHoraeTorch(boolean on) {
+            horaeCalls.add(on);
         }
 
         @Override
@@ -258,13 +264,20 @@ public class TorchHeatLogicTest {
         l.onTorchOffFailed();
         assertFalse(l.isTorchOn());
         assertFalse(l.isCountdownActive());
+        // horae must be told the torch is off even when setTorchMode(false) threw (B-10).
+        assertEquals(List.of(true, false), h.horaeCalls);
 
-        // Cooling down and turning torch on later works cleanly.
+        // A late onTorchChanged(false) must not emit a duplicate horae(false).
+        l.onTorchChanged(false);
+        assertEquals(List.of(true, false), h.horaeCalls);
+
+        // Cooling down and turning torch on later works cleanly and reports horae(true) again.
         l.onPolicy(0, false);
         h.setTorchOffResult = true;
         h.events.clear();
         l.onTorchChanged(true);
         assertTrue(l.isTorchOn());
         assertTrue(h.events.isEmpty());
+        assertEquals(List.of(true, false, true), h.horaeCalls);
     }
 }

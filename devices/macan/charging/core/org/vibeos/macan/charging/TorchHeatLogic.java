@@ -24,6 +24,8 @@ final class TorchHeatLogic {
     interface Host {
         /** Turn off any active torch via CameraManager.setTorchMode(id, false). Returns true if a call was attempted. */
         boolean setTorchOff();
+        /** Notify horae (IHoraeService tx 19) of the aggregate torch on/off state. */
+        void reportHoraeTorch(boolean on);
         void putCameraTorch(int value);
         void putFlashlightHideIcon(int value);
         void notifyCountdown(int seconds);
@@ -38,6 +40,7 @@ final class TorchHeatLogic {
     private final Host mHost;
     private int mLastCameraTorch = -1;
     private boolean mTorchOn;
+    private boolean mHoraeTorchOn;
     private boolean mDisTorch;
     private boolean mHighTempProtect;
     private boolean mCountdownActive;
@@ -96,6 +99,7 @@ final class TorchHeatLogic {
     /** Called when CameraManager.TorchCallback reports a torch on/off transition. */
     void onTorchChanged(boolean enabled) {
         mTorchOn = enabled;
+        setHoraeTorch(enabled);
         if (!enabled) {
             if (mTurnedOffByUs) {
                 mTurnedOffByUs = false;
@@ -123,6 +127,7 @@ final class TorchHeatLogic {
     void onTorchOffFailed() {
         mTurnedOffByUs = false;
         mTorchOn = false;
+        setHoraeTorch(false);
     }
 
     /** 30 s timer fired (stock MSG_NOTIFY_OUT -> handleNotifyOut). */
@@ -188,6 +193,13 @@ final class TorchHeatLogic {
     private void turnOffTorch() {
         if (mHost.setTorchOff()) {
             mTurnedOffByUs = true;
+        }
+    }
+
+    private void setHoraeTorch(boolean on) {
+        if (on != mHoraeTorchOn) {
+            mHoraeTorchOn = on;
+            mHost.reportHoraeTorch(on);
         }
     }
 

@@ -116,7 +116,6 @@ final class TorchHeat {
         }
         mAnyTorchOn = now;
         Log.i(TAG, "torch-heat: " + why + " -> on=" + now);
-        mC.horae.torch(now);
         mLogic.onTorchChanged(now);
     }
 
@@ -168,6 +167,11 @@ final class TorchHeat {
                 mLogic.onTorchOffFailed();
             }
             return anySucceeded;
+        }
+
+        @Override
+        public void reportHoraeTorch(boolean on) {
+            mC.horae.torch(on);
         }
 
         @Override
