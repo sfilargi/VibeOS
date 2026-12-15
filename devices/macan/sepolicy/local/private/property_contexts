@@ -2,8 +2,6 @@
 vendor.sys.location.                         u:object_r:vendor_sys_location_prop:s0
 persist.vendor.sys.location.                 u:object_r:vendor_sys_location_prop:s0
 # NFC vendor extension and Secure Element compat properties (nfc-se/W6.14-W6.16).
-persist.nfc_vendor_extn.lib_file_name        u:object_r:nfc_prop:s0
-ro.oplus.nfc.gpfelica.support                u:object_r:exported_system_prop:s0
 ro.oplus.nfc.hce_accesscard                  u:object_r:exported_system_prop:s0
 ro.vibeos.se.                                u:object_r:vibeos_se_prop:s0
 persist.vibeos.se.                           u:object_r:vibeos_se_prop:s0
