@@ -37,12 +37,12 @@ What was ported
      * config_is_powerbutton_fps = false, config_fingerprintSupportsGestures = false (exact stock).
      * config_screen_off_udfps_enabled = true (odm unlock_without_icon.support).
    - SystemUI overlay VibeOSMacanFingerprintPowerSystemUIRes (priority 965):
-     * pixel_pitch = 50 (exact stock product/overlay/SystemUIResCommon_Sys.apk; AOSP
-       UdfpsOverlayInteractor computes udfps_icon_size (6000) / 50 = 120 px). Note: pixel_pitch
-       is denied in generated overlay-keys.txt (priority 900); this track overlay supplies it at
-       priority 965 without touching generated overlays.
-     * config_udfps_illumination_transition_ms = 0 (ultrasonic needs no HBM transition).
-     * config_udfpsDeviceEntryIconLongPress = 0.
+     * pixel_pitch = 50 (exact stock product/overlay/SystemUIResCommon_Sys.apk) and
+       udfps_icon_size = 6000 (exact stock SystemUI.apk; AOSP UdfpsOverlayInteractor computes
+       6000 / 50 = 120 px). Note: pixel_pitch is denied in generated overlay-keys.txt
+       (priority 900); this track overlay supplies it at priority 965 without touching
+       generated overlays.
+     * config_udfpsDeviceEntryIconLongPress = 100 (exact stock SystemUI.apk).
 
 2. Power-button and quick-launch shortcuts (W4.19)
    - Double-press power to open Camera (VibeOSMacanFingerprintPowerFrameworkRes):
@@ -122,11 +122,11 @@ Run after flashing a vibeos_macan-cp4a-userdebug build (no adb used during build
 
 1. Verify fingerprint base prop and overlays:
      adb shell getprop ro.vibeos.fingerprint.oplus_udfps_props
-     adb shell cmd overlay list | grep VibeOSMacanFingerprintPower
+     adb shell cmd overlay list | grep fingerprintpower
    Expected:
      true
-     [x] org.vibeos.macan.fp.overlay.framework
-     [x] org.vibeos.macan.fp.overlay.systemui
+     [x] org.vibeos.overlay.macan.fingerprintpower.frameworkres
+     [x] org.vibeos.overlay.macan.fingerprintpower.systemuires
 
 2. Verify FingerprintService resolved ultrasonic UDFPS sensorType and macan coordinates:
      adb shell dumpsys fingerprint
