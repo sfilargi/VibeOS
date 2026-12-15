@@ -1,0 +1,42 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 00:00:00 +0000
+Subject: [PATCH] NfcVendorExtn: search system_ext for vendor extension library
+
+VibeOS keeps the generic system image free of device-specific vendor
+libraries and installs ported stock libraries such as NXP
+libnfc_vendor_extn.so under /system_ext/lib64/.
+
+Add /system_ext/lib64/ (and /system_ext/lib/ on 32-bit) as a fallback
+search path after /system/lib64/ in NfcVendorExtn.cc. If no library is
+present or dlopen fails, NfcExtn_LibSetup returns false and basic NFC
+continues normally.
+
+Change-Id: I901d815b19d142682e882b5a416acdfcec7c6a9a
+---
+ libnfc-nci/src/nfc_vendor_extn/NfcVendorExtn.cc | 6 ++++--
+ 1 file changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/libnfc-nci/src/nfc_vendor_extn/NfcVendorExtn.cc b/libnfc-nci/src/nfc_vendor_extn/NfcVendorExtn.cc
+index 3b7ff3759..f35867bb1 100644
+--- a/libnfc-nci/src/nfc_vendor_extn/NfcVendorExtn.cc
++++ b/libnfc-nci/src/nfc_vendor_extn/NfcVendorExtn.cc
+@@ -57,11 +57,13 @@ namespace {
+   std::string searchLibPath(std::string file_name) {
+ #if (defined(__arm64__) || defined(__aarch64__) || defined(_M_ARM64))
+     const std::vector<std::string> search_path = {
+-        "/system/lib64/"
++        "/system/lib64/",
++        "/system_ext/lib64/"
+     };
+ #else
+     const std::vector<std::string> search_path = {
+-        "/system/lib/"
++        "/system/lib/",
++        "/system_ext/lib/"
+     };
+ #endif
+     for (std::string path : search_path) {
+-- 
+2.47.3
+
