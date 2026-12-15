@@ -125,7 +125,8 @@ Settings keys are stock's, verbatim, in Settings.System for user 0 (OTG: Global)
     in calls, >= 11 in many games, 0 at gear 12 with screen off): if the torch is on, posts
     ongoing notification 10 on channel TORCH_HIGH_TEMPERATURE_PROTECT_IN (importance HIGH,
     stock text "Phone too hot. Flashlight will turn off in 30 s.\nTurn off now") with a
-    30 s timer (held by a partial wake lock) and a "Turn off now" action; after 30 s calls
+    30 s timer (held by a screen-bright wake lock that wakes the display, as stock) and a
+    "Turn off now" action; after 30 s calls
     CameraManager.setTorchMode(id, false), cancels notification 10, and posts notification
     11 on channel TORCH_HIGH_TEMPERATURE_PROTECT_OUT ("Phone too hot. Flashlight turned
     off."). Cooling below disTorch == 1 or manually turning the torch off cancels the
@@ -249,9 +250,9 @@ Deviations from stock, and why
       keeps the unavailable notice up; when turned on while disTorch == 1 (soft tier), it
       starts a fresh 30 s countdown (stock TorchManagerService did not re-trigger on
       onTorchModeChanged(true)).
-    - WakeLock: stock uses SCREEN_BRIGHT_WAKE_LOCK | ACQUIRE_CAUSES_WAKEUP for 30 s; VibeOS
-      uses a PARTIAL_WAKE_LOCK (35 s timeout, released on cancel/expiry) so the 30 s timer
-      fires reliably with the screen off without waking the display.
+    - WakeLock: as stock, SCREEN_BRIGHT_WAKE_LOCK | ACQUIRE_CAUSES_WAKEUP, so the warning
+      wakes the display; held 35 s (stock 30 s; the 5 s margin covers the cutoff), released
+      on cancel/expiry.
     - Notification 10 adds an explicit "Turn off now" action button alongside stock's
       contentIntent so tapping either the body or button turns the torch off immediately.
     - Omitted stock-only hooks: com.oplus.caseflash.service.CaseFlashService (cameraId "-1"),

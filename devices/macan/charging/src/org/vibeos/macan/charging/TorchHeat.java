@@ -24,7 +24,8 @@ final class TorchHeat {
     private static final String DEFAULT_CAMERA_ID = "0";
     /** Stock ignores cameraId "-1" (case-flash accessory hook). */
     private static final String IGNORED_CAMERA_ID = "-1";
-    /** Partial wake lock ensures the 30 s countdown fires even while the screen is off. */
+    /** As stock TorchManagerService: the warning wakes the screen and holds it bright for the
+     *  30 s countdown (plus a margin so the cutoff runs before the lock times out). */
     private static final long WAKELOCK_EXTRA_MS = 5_000L;
 
     private final Charging mC;
@@ -43,7 +44,8 @@ final class TorchHeat {
         mHasFlash = mCtx.getPackageManager().hasSystemFeature(PackageManager.FEATURE_CAMERA_FLASH);
         PowerManager pm = mCtx.getSystemService(PowerManager.class);
         PowerManager.WakeLock wl = pm == null ? null
-                : pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "VibeOSCharging:torch-heat");
+                : pm.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK
+                        | PowerManager.ACQUIRE_CAUSES_WAKEUP, "VibeOSCharging:torch-heat");
         if (wl != null) {
             wl.setReferenceCounted(false);
         }
