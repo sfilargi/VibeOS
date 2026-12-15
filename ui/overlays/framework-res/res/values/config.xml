@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<resources>
+    <!-- Pre-grant NotificationListenerService access to RamsLauncher LedgerNotificationService (P3.1). -->
+    <string name="config_defaultListenerAccessPackages" translatable="false">org.vibeos.launcher</string>
+</resources>
