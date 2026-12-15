@@ -30,6 +30,7 @@ OUT = ("rfexposure", "src", "org", "vibeos", "rfexposure", "SubsysContract.java"
 
 # interface -> {method: the proxy signature the app's marshalling assumes}
 INFO = f"L{PKG.replace('.', '/')}/subsys/SubsysResponseInfo;"
+MCC_INFO = f"L{PKG.replace('.', '/')}/subsys_radio/MccChangeIndInfo;"
 RADIO = f"L{PKG.replace('.', '/')}/subsys_radio/"
 SUBSYS = f"L{PKG.replace('.', '/')}/subsys/"
 METHODS = {
@@ -38,13 +39,22 @@ METHODS = {
         "getSarDsiState": "(I)V",
         "getSarRegionCode": "(I)V",
         "getSimCardType": "(I)V",
+        "setRtSarMode": "(II)V",
+        "setSarControlState": "(II)V",
+        "setSarState": "(III)V",
     },
     "subsys_radio.ISubsysRadioResponse": {
         "getSarDsiStateResponse": f"({INFO}I)V",
         "getSarRegionCodeResponse": f"({INFO}I)V",
         "getSimCardTypeResponse": f"({INFO}B)V",
+        "setRtSarModeResponse": f"({INFO})V",
+        "setSarControlStateResponse": f"({INFO})V",
+        "setSarStateResponse": f"({INFO})V",
     },
-    "subsys_radio.ISubsysRadioIndication": {},
+    "subsys_radio.ISubsysRadioIndication": {
+        "radioStateChanged": "(II)V",
+        "radioMccChangeInd": f"(I{MCC_INFO})V",
+    },
     "subsys.ISubsys": {
         "setCallback": f"({SUBSYS}ISubsysResponse;{SUBSYS}ISubsysIndication;)V",
         "getSwtpStatus": "(I)V",
@@ -131,6 +141,11 @@ def contract(dump: str) -> dict:
     order = re.findall(r"iput v\d+, v\d+, L[^;]+/SubsysResponseInfo;\.(\w+):I", rd[1]) if rd else []
     if order != ["type", "serial", "error"]:
         raise SystemExit(f"rfconfig: SubsysResponseInfo field order {order}, expected type, serial, error")
+    mcc = cls.get(MCC_INFO)
+    mrd = mcc and _method(mcc, f"{PKG}.subsys_radio.MccChangeIndInfo", "readFromParcel")
+    morder = re.findall(r"iput v\d+, v\d+, L[^;]+/MccChangeIndInfo;\.(\w+):I", mrd[1]) if mrd else []
+    if morder != ["mcc", "roaming"]:
+        raise SystemExit(f"rfconfig: MccChangeIndInfo field order {morder}, expected mcc, roaming")
     return out
 
 

@@ -22,7 +22,7 @@ def _proxy_method(cls, name, sig, code, sync):
     return f"0000:                                        |[000000] {cls}.{name}:{sig}\n" + "\n".join(body) + "\n\n"
 
 
-def _dump(override=None, info_order=("type", "serial", "error")):
+def _dump(override=None, info_order=("type", "serial", "error"), mcc_order=("mcc", "roaming")):
     parts = []
     for iface, methods in METHODS.items():
         dotted = f"{PKG}.{iface}"
@@ -45,6 +45,12 @@ def _dump(override=None, info_order=("type", "serial", "error")):
     parts.append(f"Class #3 header:\n  Class descriptor  : 'L{info.replace('.', '/')};'\n"
                  f"0000:                                        |[000000] {info}.readFromParcel:(Landroid/os/Parcel;)V\n"
                  f"{lines}\n\n")
+    mcc = f"{PKG}.subsys_radio.MccChangeIndInfo"
+    mlines = "\n".join(f"|00{i}0: iput v2, v6, L{mcc.replace('.', '/')};.{f}:I // field@09b4"
+                       for i, f in enumerate(mcc_order))
+    parts.append(f"Class #4 header:\n  Class descriptor  : 'L{mcc.replace('.', '/')};'\n"
+                 f"0000:                                        |[000000] {mcc}.readFromParcel:(Landroid/os/Parcel;)V\n"
+                 f"{mlines}\n\n")
     return "".join(parts)
 
 
@@ -56,8 +62,15 @@ class RfConfig(unittest.TestCase):
         self.assertEqual(radio["version"], 2)
         self.assertEqual(radio["codes"]["setCallback"], 41)
         self.assertEqual(radio["codes"]["getSarDsiState"], 42)
+        self.assertIn("setSarState", radio["codes"])
+        self.assertIn("setSarControlState", radio["codes"])
+        self.assertIn("setRtSarMode", radio["codes"])
+        ind = c["subsys_radio.ISubsysRadioIndication"]
+        self.assertIn("radioStateChanged", ind["codes"])
+        self.assertIn("radioMccChangeInd", ind["codes"])
         java = render("B", "0" * 64, c)
         self.assertIn("static final int TX_GET_SAR_DSI_STATE = 42;", java)
+        self.assertIn("static final int TX_SET_SAR_STATE =", java)
         self.assertIn('DESCRIPTOR = "vendor.oplus.hardware.subsys_interface.subsys.ISubsys";', java)
 
     def test_signature_change_refused(self):
@@ -67,6 +80,10 @@ class RfConfig(unittest.TestCase):
     def test_info_layout_refused(self):
         with self.assertRaises(SystemExit):
             contract(_dump(info_order=("serial", "type", "error")))
+
+    def test_mcc_info_layout_refused(self):
+        with self.assertRaises(SystemExit):
+            contract(_dump(mcc_order=("roaming", "mcc")))
 
     def test_flags(self):
         oneway = _proxy_method("C", "m", "(I)V", 1, False)
