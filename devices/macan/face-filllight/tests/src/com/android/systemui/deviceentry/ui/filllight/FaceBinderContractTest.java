@@ -149,6 +149,23 @@ public class FaceBinderContractTest {
         assertEquals(11, 11 >= 1000 ? 11 - 1000 : 11);
     }
 
+    @Test
+    public void faceFillLightControllerUsesStockWindowFlagsAndGuardsOcclusion() throws Exception {
+        Path top = findTreeTop();
+        String ctrl = Files.readString(
+                top.resolve("frameworks/base/packages/SystemUI/src/com/android/systemui/"
+                        + "deviceentry/ui/filllight/FaceFillLightController.java"),
+                StandardCharsets.UTF_8);
+
+        assertTrue("FaceFillLightController must apply stock WINDOW_FLAGS_STOCK",
+                ctrl.contains("lp.flags |= FaceFillLightPolicy.WINDOW_FLAGS_STOCK;"));
+        assertTrue("onKeyguardShowingChanged must resolve showing+occluded action",
+                ctrl.contains("FaceFillLightPolicy.resolveKeyguardStateAction("));
+        int occludedChecks = ctrl.split("mKeyguardStateController\\.isOccluded\\(\\)", -1).length - 1;
+        assertTrue("FaceFillLightController must guard isOccluded in callback, listen, start, and show",
+                occludedChecks >= 4);
+    }
+
     private static Path findTreeTop() {
         Path cur = Paths.get("").toAbsolutePath();
         for (int i = 0; i < 8 && cur != null; i++) {

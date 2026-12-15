@@ -119,4 +119,12 @@ public class OplusLongshotPolicyTest {
         assertTrue("Must shift X outside overlay when vertical clearance is insufficient",
                 shifted.x > tallOverlay.right || shifted.x < tallOverlay.left);
     }
+
+    @Test
+    public void secureLayersSuppressLongScreenshot() {
+        assertTrue(OplusLongshotPolicy.shouldSuppressLongScreenshot(false, true));
+        assertTrue(OplusLongshotPolicy.shouldSuppressLongScreenshot(true, false));
+        assertTrue(OplusLongshotPolicy.shouldSuppressLongScreenshot(true, true));
+        assertTrue(!OplusLongshotPolicy.shouldSuppressLongScreenshot(false, false));
+    }
 }

@@ -1,0 +1,185 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 00:00:00 +0000
+Subject: [PATCH] WindowManager: restrict hide_system_bar exclusion to SystemUI
+ screenshot path
+
+Stock OxygenOS never excludes system bars in WindowManagerService.getCaptureArgs()
+or OplusWindowManagerServiceEnhance.captureDisplay(); system-bar exclusion is
+private to stock Screenshot.apk (ImplCapture/WindowExcludeUtils and
+OplusScrollCaptureV).
+
+Restrict WindowManagerService.getCaptureArgs() system-bar exclusion when
+vibeos_screenshot_hide_system_bar == 1 to callers matching com.android.systemui
+appId (across all users) whose process is com.android.systemui:screenshot or
+com.android.systemui with FLAG_SCREENSHOT_UI set. Resolve the SystemUI appId
+outside mGlobalLock to avoid package-manager lock inversion.
+
+Shell/adb/CTS (UiAutomation), system_server, non-screenshot SystemUI captures
+(FeedbackLauncher, display thumbnails), and other apps are no longer affected.
+Remains a no-op when ro.vibeos.screenshot_alarm.enabled is false.
+
+Change-Id: I351e1e7fa309e4def7fbec24686c2e5130cd5f9f
+---
+ .../wm/OplusScreenRecordPrivacyPolicy.java    | 30 ++++++++++++
+ .../wm/OplusScreenshotPrivacyController.java  | 47 ++++++++++++++++++-
+ .../server/wm/WindowManagerService.java       | 17 +++++--
+ 3 files changed, 89 insertions(+), 5 deletions(-)
+
+diff --git a/services/core/java/com/android/server/wm/OplusScreenRecordPrivacyPolicy.java b/services/core/java/com/android/server/wm/OplusScreenRecordPrivacyPolicy.java
+index cc49c18961f1..13eb55ccb006 100644
+--- a/services/core/java/com/android/server/wm/OplusScreenRecordPrivacyPolicy.java
++++ b/services/core/java/com/android/server/wm/OplusScreenRecordPrivacyPolicy.java
+@@ -36,6 +36,12 @@ public final class OplusScreenRecordPrivacyPolicy {
+     /** Settings.System key for "Hide status bar & navigation bar" in screenshots (default 0). */
+     public static final String SYS_HIDE_SYSTEM_BAR = "vibeos_screenshot_hide_system_bar";
+ 
++    /** SystemUI package and screenshot service process allowed to apply hide_system_bar. */
++    public static final String SYSTEMUI_PACKAGE = "com.android.systemui";
++    public static final String SYSTEMUI_SCREENSHOT_PROCESS = "com.android.systemui:screenshot";
++    private static final int FIRST_APPLICATION_UID = 10000;
++    private static final int PER_USER_RANGE = 100000;
++
+     // WindowManager.LayoutParams.TYPE_* numeric constants (stable Android API values).
+     public static final int TYPE_STATUS_BAR = 2000;
+     public static final int TYPE_STATUS_BAR_SUB_PANEL = 2017;
+@@ -112,4 +118,28 @@ public final class OplusScreenRecordPrivacyPolicy {
+         }
+         return false;
+     }
++
++    /**
++     * Returns true only when a captureDisplay() caller belongs to SystemUI's screenshot path:
++     * matches stock Screenshot.apk's private WindowExcludeUtils scope so hide_system_bar never
++     * strips system bars for system_server, shell/adb/CTS (UiAutomation), non-screenshot SystemUI
++     * captures (FeedbackLauncher / display thumbnails), or other apps.
++     */
++    public static boolean isSystemUiScreenshotCaller(
++            int callingUid,
++            int systemUiAppId,
++            String processName,
++            boolean hasScreenshotUiExclusion) {
++        if (callingUid < 0 || systemUiAppId < FIRST_APPLICATION_UID) {
++            return false;
++        }
++        int callingAppId = callingUid % PER_USER_RANGE;
++        if (callingAppId != systemUiAppId) {
++            return false;
++        }
++        if (SYSTEMUI_SCREENSHOT_PROCESS.equals(processName)) {
++            return true;
++        }
++        return SYSTEMUI_PACKAGE.equals(processName) && hasScreenshotUiExclusion;
++    }
+ }
+diff --git a/services/core/java/com/android/server/wm/OplusScreenshotPrivacyController.java b/services/core/java/com/android/server/wm/OplusScreenshotPrivacyController.java
+index 3fa64b951407..b792e440e1bb 100644
+--- a/services/core/java/com/android/server/wm/OplusScreenshotPrivacyController.java
++++ b/services/core/java/com/android/server/wm/OplusScreenshotPrivacyController.java
+@@ -80,6 +80,7 @@ final class OplusScreenshotPrivacyController {
+     private volatile boolean mGameModeActive;
+     private volatile boolean mTouchExplorationEnabled;
+     private volatile boolean mUserSetupComplete;
++    private volatile int mSystemUiAppId = -1;
+ 
+     private int mDisplayWidth;
+     private int mDisplayHeight;
+@@ -169,15 +170,57 @@ final class OplusScreenshotPrivacyController {
+                 w.mAttrs.type, w.getWindowTag());
+     }
+ 
++    /**
++     * Resolves and caches the SystemUI package appId outside mGlobalLock so captureDisplay() can
++     * restrict hide_system_bar to SystemUI's screenshot path without taking PM locks under WM lock.
++     */
++    int resolveSystemUiAppId() {
++        int appId = mSystemUiAppId;
++        if (appId >= Process.FIRST_APPLICATION_UID) {
++            return appId;
++        }
++        if (mWms.mPmInternal == null) {
++            return -1;
++        }
++        int uid = mWms.mPmInternal.getPackageUid(
++                OplusScreenRecordPrivacyPolicy.SYSTEMUI_PACKAGE,
++                0,
++                UserHandle.USER_SYSTEM);
++        if (uid >= Process.FIRST_APPLICATION_UID) {
++            appId = UserHandle.getAppId(uid);
++            mSystemUiAppId = appId;
++            return appId;
++        }
++        return -1;
++    }
++
+     /**
+      * Collects copied SurfaceControls of status/navigation bars to exclude from display
+-     * screenshots when "Hide status bar & navigation bar" is enabled. Caller holds mGlobalLock.
++     * screenshots when "Hide status bar & navigation bar" is enabled, strictly limited to
++     * SystemUI's screenshot path (matching stock Screenshot.apk's private WindowExcludeUtils).
++     * Caller holds mGlobalLock.
+      */
+     @Nullable
+-    SurfaceControl[] collectExcludedSystemBarLayersLocked(DisplayContent dc) {
++    SurfaceControl[] collectExcludedSystemBarLayersLocked(
++            DisplayContent dc,
++            int callingUid,
++            int callingPid,
++            int systemUiAppId,
++            boolean hasScreenshotUiExclusion) {
+         if (!mHideSystemBar || dc == null) {
+             return null;
+         }
++        String processName = null;
++        if (mWms.mAtmService != null) {
++            WindowProcessController wpc = mWms.mAtmService.mProcessMap.getProcess(callingPid);
++            if (wpc != null) {
++                processName = wpc.mName;
++            }
++        }
++        if (!OplusScreenRecordPrivacyPolicy.isSystemUiScreenshotCaller(
++                callingUid, systemUiAppId, processName, hasScreenshotUiExclusion)) {
++            return null;
++        }
+         List<SurfaceControl> excluded = new ArrayList<>();
+         dc.forAllWindows(w -> {
+             if (w.mAttrs != null && w.mSurfaceControl != null && w.mSurfaceControl.isValid()
+diff --git a/services/core/java/com/android/server/wm/WindowManagerService.java b/services/core/java/com/android/server/wm/WindowManagerService.java
+index c04e2daa1231..3f070510114f 100644
+--- a/services/core/java/com/android/server/wm/WindowManagerService.java
++++ b/services/core/java/com/android/server/wm/WindowManagerService.java
+@@ -11673,6 +11673,11 @@ public class WindowManagerService extends IWindowManager.Stub
+             int displayId, @Nullable ScreenCaptureInternal.CaptureArgs captureArgs) {
+         final SurfaceControl displaySurfaceControl;
+         SurfaceControl[] extraExcluded = null;
++        final int callingUid = Binder.getCallingUid();
++        final int callingPid = Binder.getCallingPid();
++        final int systemUiAppId = (mOplusScreenshotPrivacyController != null)
++                ? mOplusScreenshotPrivacyController.resolveSystemUiAppId()
++                : -1;
+         synchronized (mGlobalLock) {
+             DisplayContent displayContent = mRoot.getDisplayContent(displayId);
+             if (displayContent == null) {
+@@ -11692,10 +11697,16 @@ public class WindowManagerService extends IWindowManager.Stub
+             } else {
+                 mTmpRect.set(captureArgs.mSourceCrop);
+             }
+-            if (mOplusScreenshotPrivacyController != null
+-                    && Binder.getCallingUid() != SYSTEM_UID) {
++            if (mOplusScreenshotPrivacyController != null) {
++                final boolean hasScreenshotUiExclusion = (captureArgs.mExclusionMask
++                        & ScreenCapture.ScreenCaptureParams.FLAG_SCREENSHOT_UI) != 0;
+                 extraExcluded = mOplusScreenshotPrivacyController
+-                        .collectExcludedSystemBarLayersLocked(displayContent);
++                        .collectExcludedSystemBarLayersLocked(
++                                displayContent,
++                                callingUid,
++                                callingPid,
++                                systemUiAppId,
++                                hasScreenshotUiExclusion);
+             }
+         }
+ 
+-- 
+2.47.3
+

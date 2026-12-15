@@ -98,11 +98,21 @@ What was ported
      - Hide status bar & navigation bar: `Settings.System.vibeos_screenshot_hide_system_bar`
        (default `0` = OFF; `1` excludes `TYPE_STATUS_BAR`, `TYPE_NAVIGATION_BAR`,
        `TYPE_NAVIGATION_BAR_PANEL`, and `OplusPrivacyIconTopRight` layers via copied
-       `SurfaceControl` handles in `WindowManagerService.getCaptureArgs()`).
+       `SurfaceControl` handles in `WindowManagerService.getCaptureArgs()`, strictly
+       scoped to SystemUI's screenshot path — `com.android.systemui:screenshot` or
+       `com.android.systemui` with `FLAG_SCREENSHOT_UI` — matching stock `Screenshot.apk`'s
+       private `WindowExcludeUtils` so `shell`/`adb`/CTS/`UiAutomation`, `system_server`,
+       and other apps are unaffected).
      - Scroll capture / long screenshot (`ScrollCaptureExecutor.kt`,
        `OplusLongshotController.kt`, `OplusLongshotPolicy.java`,
        `OplusLongshotStitcher.java`, `OplusTiledSlicesDrawable.java`,
        `ScrollCaptureController.java`, `LongScreenshotActivity.java`):
+       - Rejects `FLAG_SECURE` windows before any touch injection: `PolicyRequestProcessor`
+         sets `suppressLongScreenshot = true` when `ScreenshotHardwareBuffer.containsSecureLayers()`
+         is true, and `OplusLongshotController` re-verifies `containsSecureLayers` on page 1
+         (and every subsequent frame) before calling `injectSwipe()`, aborting with stock
+         `"Screenshots restricted for privacy and copyright"` so zero swipes are injected
+         into secure apps.
        - Hybrid dispatch matching stock `Screenshot.apk`: prefers AOSP 17's built-in
          `ScrollCapture` API first; falls back to touch-injection + bitmap-stitching
          (`OplusLongshotController`) **only** when `ScrollCapture` is unavailable or
@@ -257,6 +267,8 @@ On-phone verification checks
 
    adb shell settings put system vibeos_screenshot_hide_system_bar 1
    # Expected: Saved PNG in /sdcard/Pictures/Screenshots/ omits status bar and navigation bar.
+   # Expected: `adb shell screencap -p /sdcard/test.png` and CTS/UiAutomation screenshots
+   # STILL include status bar and navigation bar (exclusion is restricted to SystemUI screenshot).
 
    adb shell settings put system oplus_customize_screenshot_enable_physical_keys 0
    # Expected: Power + Volume Down no longer triggers a screenshot; restore to 1 afterwards.
@@ -302,4 +314,8 @@ On-phone verification checks
    # ready to crop, edit, share, or save (and deletes original single screenshot on save).
    # Expected (on ScrollCapture-capable app like Settings): uses AOSP ScrollCapture directly,
    # NOT the fallback.
+   # Open a FLAG_SECURE app (e.g., incognito browser tab or banking app) and take a screenshot:
+   # Expected: "Capture more" chip is suppressed; if OplusLongshot is triggered on a secure
+   # window, it aborts on page 1 with "Screenshots restricted for privacy and copyright" and
+   # injects zero touch swipes.
    ```

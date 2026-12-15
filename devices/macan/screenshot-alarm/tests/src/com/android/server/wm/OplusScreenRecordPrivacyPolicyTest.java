@@ -67,4 +67,41 @@ public class OplusScreenRecordPrivacyPolicyTest {
         assertTrue(OplusScreenRecordPrivacyPolicy.isRecordPrivacyActive(2));
         assertTrue(OplusScreenRecordPrivacyPolicy.isRecordPrivacyActive(3));
     }
+
+    @Test
+    public void systemBarExclusionRestrictedToSystemUiScreenshotCaller() {
+        final int sysUiAppId = 10123;
+
+        // SystemUI :screenshot process (TakeScreenshotService / PolicyRequestProcessor / Longshot)
+        assertTrue(OplusScreenRecordPrivacyPolicy.isSystemUiScreenshotCaller(
+                sysUiAppId, sysUiAppId, "com.android.systemui:screenshot", false));
+        assertTrue(OplusScreenRecordPrivacyPolicy.isSystemUiScreenshotCaller(
+                sysUiAppId, sysUiAppId, "com.android.systemui:screenshot", true));
+        // Secondary user SystemUI :screenshot process (user 10 -> 1010123)
+        assertTrue(OplusScreenRecordPrivacyPolicy.isSystemUiScreenshotCaller(
+                10 * 100000 + sysUiAppId, sysUiAppId, "com.android.systemui:screenshot", false));
+        // Main SystemUI process with FLAG_SCREENSHOT_UI (ScreenshotInteractor)
+        assertTrue(OplusScreenRecordPrivacyPolicy.isSystemUiScreenshotCaller(
+                sysUiAppId, sysUiAppId, "com.android.systemui", true));
+
+        // Main SystemUI non-screenshot captures (FeedbackLauncher, display thumbnails)
+        assertFalse(OplusScreenRecordPrivacyPolicy.isSystemUiScreenshotCaller(
+                sysUiAppId, sysUiAppId, "com.android.systemui", false));
+        assertFalse(OplusScreenRecordPrivacyPolicy.isSystemUiScreenshotCaller(
+                sysUiAppId, sysUiAppId, null, true));
+
+        // Shell / adb / CTS (UiAutomation), root, system_server, and other apps must NEVER match
+        assertFalse(OplusScreenRecordPrivacyPolicy.isSystemUiScreenshotCaller(
+                2000 /* SHELL_UID */, sysUiAppId, "com.android.systemui:screenshot", true));
+        assertFalse(OplusScreenRecordPrivacyPolicy.isSystemUiScreenshotCaller(
+                0 /* ROOT_UID */, sysUiAppId, "com.android.systemui:screenshot", true));
+        assertFalse(OplusScreenRecordPrivacyPolicy.isSystemUiScreenshotCaller(
+                1000 /* SYSTEM_UID */, sysUiAppId, "com.android.systemui:screenshot", true));
+        assertFalse(OplusScreenRecordPrivacyPolicy.isSystemUiScreenshotCaller(
+                10250 /* other app */, sysUiAppId, "com.example.other", true));
+        assertFalse(OplusScreenRecordPrivacyPolicy.isSystemUiScreenshotCaller(
+                sysUiAppId, -1 /* unresolved */, "com.android.systemui:screenshot", true));
+        assertFalse(OplusScreenRecordPrivacyPolicy.isSystemUiScreenshotCaller(
+                -1, sysUiAppId, "com.android.systemui:screenshot", true));
+    }
 }

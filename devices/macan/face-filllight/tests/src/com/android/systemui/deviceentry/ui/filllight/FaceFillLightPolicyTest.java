@@ -96,17 +96,32 @@ public class FaceFillLightPolicyTest {
 
     @Test
     public void startPreconditionsAndErrorTeardownRules() {
-        // Happy path
+        // Happy path (keyguard showing, not occluded, not in bouncer, face auth running, awake)
         assertTrue(FaceFillLightPolicy.canStartFillLight(
-                true, true, true, false, false, true));
+                true, true, true, false, false, false, true));
 
-        // Any single violated precondition blocks start
-        assertFalse(FaceFillLightPolicy.canStartFillLight(false, true, true, false, false, true));
-        assertFalse(FaceFillLightPolicy.canStartFillLight(true, false, true, false, false, true));
-        assertFalse(FaceFillLightPolicy.canStartFillLight(true, true, false, false, false, true));
-        assertFalse(FaceFillLightPolicy.canStartFillLight(true, true, true, true, false, true));
-        assertFalse(FaceFillLightPolicy.canStartFillLight(true, true, true, false, true, true));
-        assertFalse(FaceFillLightPolicy.canStartFillLight(true, true, true, false, false, false));
+        // Any single violated precondition blocks start (including keyguardOccluded = true)
+        assertFalse(FaceFillLightPolicy.canStartFillLight(false, true, true, false, false, false, true));
+        assertFalse(FaceFillLightPolicy.canStartFillLight(true, false, true, false, false, false, true));
+        assertFalse(FaceFillLightPolicy.canStartFillLight(true, true, false, false, false, false, true));
+        assertFalse(FaceFillLightPolicy.canStartFillLight(true, true, true, true, false, false, true));
+        assertFalse(FaceFillLightPolicy.canStartFillLight(true, true, true, false, true, false, true));
+        assertFalse(FaceFillLightPolicy.canStartFillLight(true, true, true, false, false, true, true));
+        assertFalse(FaceFillLightPolicy.canStartFillLight(true, true, true, false, false, false, false));
+
+        // Stock window flags: FLAG_LAYOUT_IN_SCREEN | FLAG_FULLSCREEN (0x500), no FLAG_NOT_FOCUSABLE (0x8)
+        assertEquals(0x500, FaceFillLightPolicy.WINDOW_FLAGS_STOCK);
+        assertEquals(0, FaceFillLightPolicy.WINDOW_FLAGS_STOCK & 0x8);
+
+        // Keyguard state action: occlusion stops immediately; dismissal uses stock delayed stop
+        assertEquals(FaceFillLightPolicy.KEYGUARD_ACTION_KEEP,
+                FaceFillLightPolicy.resolveKeyguardStateAction(true, false));
+        assertEquals(FaceFillLightPolicy.KEYGUARD_ACTION_STOP_IMMEDIATE,
+                FaceFillLightPolicy.resolveKeyguardStateAction(true, true));
+        assertEquals(FaceFillLightPolicy.KEYGUARD_ACTION_STOP_IMMEDIATE,
+                FaceFillLightPolicy.resolveKeyguardStateAction(false, true));
+        assertEquals(FaceFillLightPolicy.KEYGUARD_ACTION_STOP_DELAYED,
+                FaceFillLightPolicy.resolveKeyguardStateAction(false, false));
 
         // On FACE_ERROR_CANCELED (5), defer only when fingerprint unlocked or keyguard going away
         assertTrue(FaceFillLightPolicy.shouldDeferStopOnError(5, true, false));

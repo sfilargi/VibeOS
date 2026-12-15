@@ -29,11 +29,19 @@ public class OplusLongshotLifecycleTest {
         assertTrue("finally must dispatch finishOnMain if !dispatched",
                 controller.contains("if (!dispatched)") && controller.contains("finishOnMain(0, null)"));
 
-        // B-11: overlayReadyLatch must be awaited before capturing firstBitmap.
+        // B-11: overlayReadyLatch must be awaited before capturing firstCapture.
         int awaitIdx = controller.indexOf("overlayReadyLatch.await(");
-        int firstCapIdx = controller.indexOf("val firstBitmap = captureSoftwareFrame()");
-        assertTrue("overlayReadyLatch.await must precede firstBitmap capture",
+        int firstCapIdx = controller.indexOf("val firstCapture = captureSoftwareFrameWithMetadata()");
+        assertTrue("overlayReadyLatch.await must precede firstCapture",
                 awaitIdx > 0 && awaitIdx < firstCapIdx);
+
+        // Decision 1: FLAG_SECURE check must reject before entering the swipe loop.
+        int firstSecureIdx = controller.indexOf("if (firstCapture.containsSecureLayers)");
+        int swipeLoopIdx = controller.indexOf("while (!shouldStopLoop())");
+        assertTrue("firstCapture.containsSecureLayers must reject before swipe loop",
+                firstSecureIdx > firstCapIdx && firstSecureIdx < swipeLoopIdx);
+        assertTrue("Mid-capture secure layer check must also reject",
+                controller.contains("if (nextCapture.containsSecureLayers)"));
 
         // B-11: active.set(false) must run inside mainExecutor after cleanupUiAndGuards().
         int cleanupIdx = controller.indexOf("cleanupUiAndGuards()\n                    active.set(false)");
@@ -74,6 +82,32 @@ public class OplusLongshotLifecycleTest {
                 StandardCharsets.UTF_8);
         assertTrue("ScreenshotSoundController must allow sound loading when user toggle is enabled",
                 soundCtrl.contains("!screenshotRemoveNonforcedSound() || soundProvider.isUserSoundToggleEnabled()"));
+    }
+
+    @Test
+    public void policyRequestProcessorSuppressesLongshotOnSecureLayersAndWmsRestrictsHideBars()
+            throws Exception {
+        Path top = findTreeTop();
+        String prp = Files.readString(
+                top.resolve("frameworks/base/packages/SystemUI/src/com/android/systemui/"
+                        + "screenshot/policy/PolicyRequestProcessor.kt"),
+                StandardCharsets.UTF_8);
+        assertTrue("PolicyRequestProcessor must gate metadata capture on PROP_ENABLED",
+                prp.contains("SystemProperties.getBoolean(OplusLongshotPolicy.PROP_ENABLED, false)"));
+        assertTrue("PolicyRequestProcessor must suppress long screenshot when secure layers present",
+                prp.contains("OplusLongshotPolicy.shouldSuppressLongScreenshot("));
+
+        String wms = Files.readString(
+                top.resolve("frameworks/base/services/core/java/com/android/server/wm/"
+                        + "WindowManagerService.java"),
+                StandardCharsets.UTF_8);
+        int resolveIdx = wms.indexOf("mOplusScreenshotPrivacyController.resolveSystemUiAppId()");
+        int getCaptureIdx = wms.indexOf("ScreenCaptureInternal.LayerCaptureArgs getCaptureArgs(");
+        int lockIdx = wms.indexOf("synchronized (mGlobalLock)", getCaptureIdx);
+        assertTrue("resolveSystemUiAppId must run outside mGlobalLock",
+                resolveIdx > getCaptureIdx && resolveIdx < lockIdx);
+        assertTrue("getCaptureArgs must pass caller identity into collectExcludedSystemBarLayersLocked",
+                wms.contains("collectExcludedSystemBarLayersLocked(\n"));
     }
 
     private static Path findTreeTop() {

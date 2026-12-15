@@ -40,13 +40,19 @@ What was ported
        stale dark reading from a pocket cannot flash the screen on uncover.
      * Unregisters sensors immediately before displaying the overlay.
    - Preconditions:
-     * Requires setting enabled, face auth running, keyguard showing, face not
-       yet authenticated, primary bouncer not showing, and device awake or
-       waking (not asleep / going to sleep).
+     * Requires setting enabled, face auth running, keyguard showing, keyguard
+       NOT occluded (!isOccluded(), preventing appearance over lock-screen
+       Camera, incoming calls, or any other occluding activity), face not yet
+       authenticated, primary bouncer not showing, and device awake or waking
+       (not asleep / going to sleep). Re-verified right before addView(), and
+       entering an occluded state immediately tears down any active overlay or
+       sensor listener.
    - Overlay window, shape, colour, and layout (FaceFillLightView +
      vibeos_face_fill_light_view.xml):
-     * Full-screen rectangular pure-white (#FFFFFFFF) overlay with
-       FLAG_LAYOUT_IN_SCREEN | FLAG_FULLSCREEN,
+     * Full-screen rectangular pure-white (#FFFFFFFF) overlay with exact stock
+       window flags FLAG_LAYOUT_IN_SCREEN | FLAG_FULLSCREEN (0x500, without
+       FLAG_NOT_FOCUSABLE, matching stock KeyguardFaceUnlockFillLightCtrl:284
+       and OplusFakeImageLayerExtImpl:533),
        LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS (covers punch-hole camera cutout),
        SYSTEM_FLAG_SHOW_FOR_ALL_USERS, windowAnimations = -1,
        screenOrientation = SCREEN_ORIENTATION_NOSENSOR,
@@ -216,6 +222,9 @@ Run after flashing a vibeos_macan-cp4a-userdebug build (no adb used during build
      "Skip lock screen" is on, immediately when off), and turning off the
      screen or failing face auth / hitting the 10 s timeout tears it down with
      normal brightness restored.
+   - Confirm launching lock-screen Camera (double-press Power) or receiving an
+     incoming call in a dark room NEVER shows the fill-light overlay over the
+     occluding activity, and immediately dismisses it if already showing.
 
 5. Verify HAL ambient-lux bridge and absence of SELinux/binder errors:
      adb shell logcat -d | grep -E "FaceFillLightController|FaceProvider|avc:.*face"

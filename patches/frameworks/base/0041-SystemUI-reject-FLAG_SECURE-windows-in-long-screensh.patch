@@ -1,0 +1,294 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 00:00:00 +0000
+Subject: [PATCH] SystemUI: reject FLAG_SECURE windows in long screenshot
+ before touch injection
+
+Match stock Screenshot.apk secure-layer rejection (SurfaceControlImpl checking
+ScreenshotHardwareBuffer.containsSecureLayers() and TaskCapture aborting with
+reject_on_secure_window_v3) so long screenshot never injects touch swipes into
+FLAG_SECURE windows.
+
+- Expose captureDisplayWithMetadata() on ImageCapture/ImageCaptureImpl returning
+  both the bitmap and buffer.containsSecureLayers() (set by SurfaceFlinger even
+  under SECURE_CONTENT_POLICY_REDACT).
+- In PolicyRequestProcessor, gated on ro.vibeos.screenshot_alarm.enabled, set
+  suppressLongScreenshot when containsSecureLayers is true so the Capture more
+  chip is not offered on secure windows.
+- In OplusLongshotController, check containsSecureLayers on page 1 before the
+  swipe loop (and on each subsequent frame) and abort with
+  oplus_longshot_reject_secure so zero swipes are injected into secure apps.
+
+Remains a no-op when ro.vibeos.screenshot_alarm.enabled is false.
+
+Change-Id: Ied71418816142302baed8a7608287184cfb52e48
+---
+ .../systemui/screenshot/ImageCapture.kt       | 16 +++++++
+ .../systemui/screenshot/ImageCaptureImpl.kt   | 13 +++++-
+ .../policy/PolicyRequestProcessor.kt          | 31 +++++++++++--
+ .../scroll/OplusLongshotController.kt         | 46 +++++++++++++++----
+ .../scroll/OplusLongshotPolicy.java           | 10 ++++
+ 5 files changed, 102 insertions(+), 14 deletions(-)
+
+diff --git a/packages/SystemUI/src/com/android/systemui/screenshot/ImageCapture.kt b/packages/SystemUI/src/com/android/systemui/screenshot/ImageCapture.kt
+index 6057e0706e54..6993d957897a 100644
+--- a/packages/SystemUI/src/com/android/systemui/screenshot/ImageCapture.kt
++++ b/packages/SystemUI/src/com/android/systemui/screenshot/ImageCapture.kt
+@@ -20,7 +20,23 @@ import android.graphics.Rect
+ 
+ interface ImageCapture {
+ 
++    /**
++     * Result of a display capture together with whether SurfaceFlinger observed any visible
++     * FLAG_SECURE layer during the capture.
++     */
++    data class DisplayCaptureResult(
++        val bitmap: Bitmap?,
++        val containsSecureLayers: Boolean,
++    )
++
+     fun captureDisplay(displayId: Int, crop: Rect? = null, exclusionMask: Int = 0): Bitmap?
+ 
++    fun captureDisplayWithMetadata(
++        displayId: Int,
++        crop: Rect? = null,
++        exclusionMask: Int = 0,
++    ): DisplayCaptureResult =
++        DisplayCaptureResult(captureDisplay(displayId, crop, exclusionMask), false)
++
+     suspend fun captureTask(taskId: Int): Bitmap?
+ }
+diff --git a/packages/SystemUI/src/com/android/systemui/screenshot/ImageCaptureImpl.kt b/packages/SystemUI/src/com/android/systemui/screenshot/ImageCaptureImpl.kt
+index ba2efa9a2ac0..12f8459c1cca 100644
+--- a/packages/SystemUI/src/com/android/systemui/screenshot/ImageCaptureImpl.kt
++++ b/packages/SystemUI/src/com/android/systemui/screenshot/ImageCaptureImpl.kt
+@@ -40,13 +40,22 @@ constructor(
+     @Background private val bgContext: CoroutineDispatcher,
+ ) : ImageCapture {
+ 
+-    override fun captureDisplay(displayId: Int, crop: Rect?, exclusionMask: Int): Bitmap? {
++    override fun captureDisplayWithMetadata(
++        displayId: Int,
++        crop: Rect?,
++        exclusionMask: Int,
++    ): ImageCapture.DisplayCaptureResult {
+         val captureArgs =
+             CaptureArgs.Builder().setSourceCrop(crop).setExclusionMask(exclusionMask).build()
+         val syncScreenCapture = ScreenCaptureInternal.createSyncCaptureListener()
+         windowManager.captureDisplay(displayId, captureArgs, syncScreenCapture)
+         val buffer = syncScreenCapture.getBuffer()
+-        return buffer?.asBitmap()
++        val containsSecure = buffer?.containsSecureLayers() == true
++        return ImageCapture.DisplayCaptureResult(buffer?.asBitmap(), containsSecure)
++    }
++
++    override fun captureDisplay(displayId: Int, crop: Rect?, exclusionMask: Int): Bitmap? {
++        return captureDisplayWithMetadata(displayId, crop, exclusionMask).bitmap
+     }
+ 
+     override suspend fun captureTask(taskId: Int): Bitmap? {
+diff --git a/packages/SystemUI/src/com/android/systemui/screenshot/policy/PolicyRequestProcessor.kt b/packages/SystemUI/src/com/android/systemui/screenshot/policy/PolicyRequestProcessor.kt
+index af77f3f8a2e2..691ca27e9daa 100644
+--- a/packages/SystemUI/src/com/android/systemui/screenshot/policy/PolicyRequestProcessor.kt
++++ b/packages/SystemUI/src/com/android/systemui/screenshot/policy/PolicyRequestProcessor.kt
+@@ -22,6 +22,7 @@ import android.content.ComponentName
+ import android.graphics.Bitmap
+ import android.graphics.Rect
+ import android.os.Process.myUserHandle
++import android.os.SystemProperties
+ import android.os.UserHandle
+ import android.util.Log
+ import android.view.WindowManager.TAKE_SCREENSHOT_FULLSCREEN
+@@ -37,6 +38,7 @@ import com.android.systemui.screenshot.ScreenshotRequestProcessor
+ import com.android.systemui.screenshot.data.repository.DisplayContentRepository
+ import com.android.systemui.screenshot.policy.CaptureType.FullScreen
+ import com.android.systemui.screenshot.policy.CaptureType.IsolatedTask
++import com.android.systemui.screenshot.scroll.OplusLongshotPolicy
+ import kotlinx.coroutines.CoroutineDispatcher
+ import kotlinx.coroutines.withContext
+ 
+@@ -107,8 +109,9 @@ class PolicyRequestProcessor(
+             is FullScreen -> {
+                 Log.i(TAG, "Capturing screenshot: $params")
+ 
++                val captureResult = captureDisplayWithMetadata(type.displayId)
+                 val screenshot =
+-                    captureDisplay(type.displayId) ?: error("Failed to capture screenshot")
++                    captureResult.bitmap ?: error("Failed to capture screenshot")
+                 return original.copy(
+                     type = TAKE_SCREENSHOT_FULLSCREEN,
+                     bitmap = screenshot,
+@@ -116,6 +119,11 @@ class PolicyRequestProcessor(
+                     topComponent = params.contentTask.component,
+                     originalScreenBounds = Rect(0, 0, screenshot.width, screenshot.height),
+                     taskId = params.contentTask.taskId,
++                    suppressLongScreenshot =
++                        OplusLongshotPolicy.shouldSuppressLongScreenshot(
++                            original.suppressLongScreenshot,
++                            captureResult.containsSecureLayers,
++                        ),
+                 )
+             }
+         }
+@@ -174,7 +182,8 @@ class PolicyRequestProcessor(
+         taskId: Int? = null,
+     ): ScreenshotData {
+         Log.i(TAG, "Capturing screenshot: $componentName / $owner")
+-        val screenshot = captureDisplay(displayId) ?: error("Failed to capture screenshot")
++        val captureResult = captureDisplayWithMetadata(displayId)
++        val screenshot = captureResult.bitmap ?: error("Failed to capture screenshot")
+         return original.copy(
+             type = TAKE_SCREENSHOT_FULLSCREEN,
+             bitmap = screenshot,
+@@ -182,6 +191,11 @@ class PolicyRequestProcessor(
+             topComponent = componentName,
+             originalScreenBounds = Rect(0, 0, screenshot.width, screenshot.height),
+             taskId = taskId ?: -1,
++            suppressLongScreenshot =
++                OplusLongshotPolicy.shouldSuppressLongScreenshot(
++                    original.suppressLongScreenshot,
++                    captureResult.containsSecureLayers,
++                ),
+         )
+     }
+ 
+@@ -196,7 +210,9 @@ class PolicyRequestProcessor(
+     }
+ 
+     /** TODO: Move to ImageCapture (existing function is non-suspending) */
+-    private suspend fun captureDisplay(displayId: Int): Bitmap? {
++    private suspend fun captureDisplayWithMetadata(
++        displayId: Int
++    ): ImageCapture.DisplayCaptureResult {
+         val exclusionMask =
+             if (screenshotExcludeLayers()) {
+                 FLAG_SCREENSHOT_UI or FLAG_MOUSE_CURSOR
+@@ -204,7 +220,14 @@ class PolicyRequestProcessor(
+                 0
+             }
+         return withContext(background) {
+-            capture.captureDisplay(displayId, exclusionMask = exclusionMask)
++            if (SystemProperties.getBoolean(OplusLongshotPolicy.PROP_ENABLED, false)) {
++                capture.captureDisplayWithMetadata(displayId, exclusionMask = exclusionMask)
++            } else {
++                ImageCapture.DisplayCaptureResult(
++                    capture.captureDisplay(displayId, exclusionMask = exclusionMask),
++                    false,
++                )
++            }
+         }
+     }
+ }
+diff --git a/packages/SystemUI/src/com/android/systemui/screenshot/scroll/OplusLongshotController.kt b/packages/SystemUI/src/com/android/systemui/screenshot/scroll/OplusLongshotController.kt
+index a528aa529b3b..1a71f3202399 100644
+--- a/packages/SystemUI/src/com/android/systemui/screenshot/scroll/OplusLongshotController.kt
++++ b/packages/SystemUI/src/com/android/systemui/screenshot/scroll/OplusLongshotController.kt
+@@ -257,8 +257,15 @@ internal class OplusLongshotController(
+             val navBarH = insets.bottom
+             val density = context.resources.displayMetrics.density
+ 
+-            // Capture initial page (page 1).
+-            val firstBitmap = captureSoftwareFrame()
++            // Capture initial page (page 1) and reject FLAG_SECURE windows before injecting
++            // any touch events (matching stock Screenshot.apk SurfaceControlImpl/TaskCapture).
++            val firstCapture = captureSoftwareFrameWithMetadata()
++            if (firstCapture.containsSecureLayers) {
++                Log.i(TAG, "Secure window detected before longshot scroll; aborting")
++                finishOnMain(R.string.oplus_longshot_reject_secure, null)
++                return
++            }
++            val firstBitmap = firstCapture.bitmap
+             if (firstBitmap == null) {
+                 Log.w(TAG, "Failed to capture initial display frame")
+                 stopReason = StopReason.STITCH_ERROR
+@@ -336,7 +343,16 @@ internal class OplusLongshotController(
+                     break
+                 }
+ 
+-                val nextBitmap = captureSoftwareFrame()
++                val nextCapture = captureSoftwareFrameWithMetadata()
++                if (nextCapture.containsSecureLayers) {
++                    Log.i(TAG, "Secure window appeared during longshot; aborting")
++                    pendingPrevBitmap?.recycle()
++                    pendingPrevBitmap = null
++                    recycleSlices(finalizedSlices)
++                    finishOnMain(R.string.oplus_longshot_reject_secure, null)
++                    return
++                }
++                val nextBitmap = nextCapture.bitmap
+                 if (nextBitmap == null) {
+                     stopReason = StopReason.STITCH_ERROR
+                     break
+@@ -442,6 +458,7 @@ internal class OplusLongshotController(
+                         StopReason.TOP_ACTIVITY_CHANGED -> R.string.oplus_longshot_top_activity_changed
+                         StopReason.STITCH_ERROR -> R.string.oplus_longshot_stitch_error
+                         StopReason.REACHED_BOTTOM -> R.string.oplus_longshot_unsupported
++                        StopReason.SECURE_REJECTED -> R.string.oplus_longshot_reject_secure
+                         else -> 0
+                     }
+                 finishOnMain(toastRes, null)
+@@ -475,15 +492,28 @@ internal class OplusLongshotController(
+         }
+     }
+ 
+-    private fun captureSoftwareFrame(): Bitmap? {
+-        val raw = imageCapture.captureDisplay(display.displayId, null, FLAG_SCREENSHOT_UI)
+-            ?: return null
++    private data class CapturedFrame(
++        val bitmap: Bitmap?,
++        val containsSecureLayers: Boolean,
++    )
++
++    private fun captureSoftwareFrameWithMetadata(): CapturedFrame {
++        val result = imageCapture.captureDisplayWithMetadata(
++            display.displayId,
++            null,
++            FLAG_SCREENSHOT_UI,
++        )
++        if (result.containsSecureLayers) {
++            result.bitmap?.recycle()
++            return CapturedFrame(null, true)
++        }
++        val raw = result.bitmap ?: return CapturedFrame(null, false)
+         if (raw.config == Bitmap.Config.ARGB_8888 && !raw.isMutable) {
+-            return raw
++            return CapturedFrame(raw, false)
+         }
+         val sw = raw.copy(Bitmap.Config.ARGB_8888, false)
+         raw.recycle()
+-        return sw
++        return CapturedFrame(sw, false)
+     }
+ 
+     private fun bitmapToPixels(bitmap: Bitmap): FramePixels {
+diff --git a/packages/SystemUI/src/com/android/systemui/screenshot/scroll/OplusLongshotPolicy.java b/packages/SystemUI/src/com/android/systemui/screenshot/scroll/OplusLongshotPolicy.java
+index 4dbadafd1695..dff4724e07be 100644
+--- a/packages/SystemUI/src/com/android/systemui/screenshot/scroll/OplusLongshotPolicy.java
++++ b/packages/SystemUI/src/com/android/systemui/screenshot/scroll/OplusLongshotPolicy.java
+@@ -149,6 +149,7 @@ public final class OplusLongshotPolicy {
+         USER_STOPPED,
+         USER_CANCELLED,
+         SYSTEM_INTERRUPTED,
++        SECURE_REJECTED,
+     }
+ 
+     /** Precomputed touch trajectory for one scroll step (move points + anti-fling hold points). */
+@@ -223,6 +224,15 @@ public final class OplusLongshotPolicy {
+         return RejectionReason.NONE;
+     }
+ 
++    /**
++     * Suppresses long screenshot when the captured display contains any visible FLAG_SECURE
++     * layer (matching stock Screenshot.apk SurfaceControlImpl/TaskCapture secure-window reject).
++     */
++    public static boolean shouldSuppressLongScreenshot(
++            boolean alreadySuppressed, boolean containsSecureLayers) {
++        return alreadySuppressed || containsSecureLayers;
++    }
++
+     /**
+      * Computes the usable vertical scroll area excluding status bar and navigation bar.
+      */
+-- 
+2.47.3
+
