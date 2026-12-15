@@ -13,4 +13,7 @@
   implicit broadcasts, alarms, and role handlers work from first boot.
 -->
 <config>
+    <!-- Phase 2: Launcher (ROLE_HOME) and Keyboard (IME) -->
+    <initial-package-state package="org.vibeos.launcher" stopped="false" />
+    <initial-package-state package="org.vibeos.keyboard" stopped="false" />
 </config>

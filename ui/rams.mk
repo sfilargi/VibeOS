@@ -9,12 +9,18 @@ PRODUCT_PRODUCT_PROPERTIES += \
     ro.vibeos.ui.rams=true
 
 # Phase 1: Paper framework/dialog theme, SystemUI clipboard/Monet suppression,
-# SettingsProvider defaults, and system_ext sysconfig skeleton.
+# SettingsProvider defaults, and system_ext sysconfig.
+# Phase 2: RamsKeyboard (overrides LatinIME), RamsLauncher (ROLE_HOME), and
+# VibeOSRamsLauncher3Res (headless QuickStep / Paper Recents).
 # Host/test-only modules (RamsDesignSystemRoboTests, RamsStorybookCatalog,
-# RamsScreenshotRuleLib, RamsScreenshotStubApp, RamsDesignControlsRoboTests)
-# must never be listed here.
+# RamsScreenshotRuleLib, RamsScreenshotStubApp, RamsDesignControlsRoboTests,
+# RamsKeyboardRoboApp, RamsKeyboardRoboTests, RamsLauncherRoboApp,
+# RamsLauncherRoboTests) must never be listed here.
 PRODUCT_PACKAGES += \
     VibeOSRamsFrameworkRes \
     VibeOSRamsSystemUIRes \
     VibeOSRamsSettingsProviderRes \
+    VibeOSRamsLauncher3Res \
+    RamsKeyboard \
+    RamsLauncher \
     sysconfig-vibeos-rams.xml

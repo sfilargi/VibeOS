@@ -1,4 +1,4 @@
-"""Host verification for Phase 1 RamsOS product wiring (P1.6)."""
+"""Host verification for RamsOS product wiring (P1.6, P2.6)."""
 
 import pathlib
 import re
@@ -14,16 +14,23 @@ SYSCONFIG_BP = CONFIG_DIR / "Android.bp"
 SYSCONFIG_XML = CONFIG_DIR / "sysconfig-vibeos-rams.xml"
 UI_README = UI_DIR / "README.md"
 MACAN_DEVICE_MK = REPO / "devices" / "macan" / "device.mk"
+KEYBOARD_BP = REPO / "apps" / "Keyboard" / "Android.bp"
+KEYBOARD_METHOD_XML = REPO / "apps" / "Keyboard" / "res" / "xml" / "method.xml"
+LAUNCHER_BP = REPO / "apps" / "Launcher" / "Android.bp"
+LAUNCHER3_RRO_BP = UI_DIR / "overlays" / "launcher3-res" / "Android.bp"
 
 
 class RamsProductWiringTests(unittest.TestCase):
-    def test_rams_mk_sets_property_and_phase1_packages(self):
+    def test_rams_mk_sets_property_and_shipped_packages(self):
         text = RAMS_MK.read_text(encoding="utf-8")
         self.assertIn("ro.vibeos.ui.rams=true", text)
         for pkg in (
             "VibeOSRamsFrameworkRes",
             "VibeOSRamsSystemUIRes",
             "VibeOSRamsSettingsProviderRes",
+            "VibeOSRamsLauncher3Res",
+            "RamsKeyboard",
+            "RamsLauncher",
             "sysconfig-vibeos-rams.xml",
         ):
             self.assertRegex(
@@ -45,6 +52,10 @@ class RamsProductWiringTests(unittest.TestCase):
             "RamsScreenshotRuleLib",
             "RamsScreenshotStubApp",
             "RamsDesignControlsRoboTests",
+            "RamsKeyboardRoboApp",
+            "RamsKeyboardRoboTests",
+            "RamsLauncherRoboApp",
+            "RamsLauncherRoboTests",
         ):
             self.assertNotIn(
                 forbidden,
@@ -52,7 +63,7 @@ class RamsProductWiringTests(unittest.TestCase):
                 f"Host/test-only module {forbidden} must not be added to rams.mk",
             )
 
-    def test_sysconfig_prebuilt_etc_and_valid_xml(self):
+    def test_sysconfig_prebuilt_etc_and_phase2_unstopped_packages(self):
         bp = SYSCONFIG_BP.read_text(encoding="utf-8")
         self.assertIn("prebuilt_etc", bp)
         self.assertIn('name: "sysconfig-vibeos-rams.xml"', bp)
@@ -63,6 +74,32 @@ class RamsProductWiringTests(unittest.TestCase):
 
         root = ET.parse(SYSCONFIG_XML).getroot()
         self.assertEqual(root.tag, "config")
+        unstopped = {
+            elem.attrib.get("package"): elem.attrib.get("stopped")
+            for elem in root.findall("initial-package-state")
+        }
+        for pkg in ("org.vibeos.launcher", "org.vibeos.keyboard"):
+            self.assertEqual(
+                unstopped.get(pkg),
+                "false",
+                f"Expected <initial-package-state package=\"{pkg}\" stopped=\"false\" /> in sysconfig-vibeos-rams.xml",
+            )
+
+    def test_phase2_modules_use_platform_cert_and_override_latinime(self):
+        for bp_path in (KEYBOARD_BP, LAUNCHER_BP, LAUNCHER3_RRO_BP):
+            bp = bp_path.read_text(encoding="utf-8")
+            self.assertIn(
+                'certificate: "platform"',
+                bp,
+                f"Expected certificate: \"platform\" in {bp_path}",
+            )
+
+        kb_bp = KEYBOARD_BP.read_text(encoding="utf-8")
+        self.assertRegex(kb_bp, r'overrides:\s*\[\s*"LatinIME"\s*\]')
+
+        method_root = ET.parse(KEYBOARD_METHOD_XML).getroot()
+        android_ns = "{http://schemas.android.com/apk/res/android}"
+        self.assertEqual(method_root.attrib.get(f"{android_ns}isDefault"), "true")
 
     def test_macan_device_mk_inherits_rams_mk(self):
         text = MACAN_DEVICE_MK.read_text(encoding="utf-8")
