@@ -205,3 +205,6 @@ $(call inherit-product, vendor/vibeos/devices/macan/perf-battery/perf-battery.mk
 
 # Clear Voice / Voice Isolation v2 (W1.5) controller, Settings UI, and QS tile (call-voice/README).
 $(call inherit-product, vendor/vibeos/devices/macan/call-voice/call-voice.mk)
+
+# Face unlock (W6.20, Class 1 2D RGB) and smart auto-rotate orientation solution (W6.23) (face-rotate/README).
+$(call inherit-product, vendor/vibeos/devices/macan/face-rotate/face-rotate.mk)
