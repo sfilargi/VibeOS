@@ -106,5 +106,17 @@ public class OplusBatterySaverPolicyTest {
         assertFalse(OplusBatterySaverPolicy.shouldRestoreHapticOnExit(0, false));
         assertFalse(OplusBatterySaverPolicy.shouldRestoreHapticOnExit(
                 OplusBatterySaverPolicy.BACKUP_FEEDBACK_NONE, false));
+
+        // backupValueOnEnter only stores 1 when Battery Saver actually disables haptics;
+        // if power_save_haptic_state == 0 (customizeSwitch == false), stores 0 so manually
+        // turning haptics off during Battery Saver is never undone on exit.
+        assertEquals(1, OplusBatterySaverPolicy.backupValueOnEnter(true, true));
+        assertEquals(0, OplusBatterySaverPolicy.backupValueOnEnter(true, false));
+        assertEquals(0, OplusBatterySaverPolicy.backupValueOnEnter(false, true));
+        assertEquals(0, OplusBatterySaverPolicy.backupValueOnEnter(false, false));
+        assertFalse(OplusBatterySaverPolicy.shouldRestoreHapticOnExit(
+                OplusBatterySaverPolicy.backupValueOnEnter(true, false), false));
+        assertFalse(OplusBatterySaverPolicy.shouldBackupHapticOnEnter(
+                OplusBatterySaverPolicy.backupValueOnEnter(true, false)));
     }
 }

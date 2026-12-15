@@ -1,0 +1,130 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 00:00:00 +0000
+Subject: [PATCH] DisplayModeDirector: aggregate non-shell TYPE_SKIN thermal
+ fallback per sensor
+
+When horae is disconnected and shell_skin has not yet reported, track
+critical throttling status per non-shell TYPE_SKIN sensor name in
+OplusRefreshRateConfig.NonShellThermalFallbackTracker instead of
+overwriting mThermalGear directly from each individual callback.
+
+This prevents mThermalGear from oscillating between 11 (60 Hz) and -1
+(uncapped) when multiple board skin sensors disagree, and resets the
+fallback map when shell_skin reports or when horae connects/disconnects.
+
+Remains a no-op when ro.vibeos.refresh_rate.enabled is false.
+
+Change-Id: Ifd72dd96f8823b9539b889afc747f842bb795dc9
+---
+ .../display/mode/OplusRefreshRateConfig.java  | 30 +++++++++++++++++++
+ .../mode/OplusRefreshRateController.java      | 17 ++++++++---
+ 2 files changed, 43 insertions(+), 4 deletions(-)
+
+diff --git a/services/core/java/com/android/server/display/mode/OplusRefreshRateConfig.java b/services/core/java/com/android/server/display/mode/OplusRefreshRateConfig.java
+index 55924103b8db..8abc394cd73b 100644
+--- a/services/core/java/com/android/server/display/mode/OplusRefreshRateConfig.java
++++ b/services/core/java/com/android/server/display/mode/OplusRefreshRateConfig.java
+@@ -859,6 +859,36 @@ public final class OplusRefreshRateConfig {
+         }
+     }
+ 
++    /**
++     * Aggregates critical throttling state across non-shell {@code TYPE_SKIN} board sensors when
++     * {@code horae} is disconnected and {@code shell_skin} has not reported yet.
++     *
++     * <p>Tracking per sensor name prevents {@code mThermalGear} from oscillating between
++     * {@code 11} (60 Hz) and {@code -1} (uncapped) when multiple board skin sensors disagree.
++     */
++    public static final class NonShellThermalFallbackTracker {
++        private final Map<String, Boolean> mCriticalBySensor = new HashMap<>();
++
++        public synchronized int updateSensor(String sensorName, boolean critical) {
++            String key = sensorName != null ? sensorName : "";
++            mCriticalBySensor.put(key, critical);
++            return getCurrentGear();
++        }
++
++        public synchronized int getCurrentGear() {
++            for (Boolean critical : mCriticalBySensor.values()) {
++                if (Boolean.TRUE.equals(critical)) {
++                    return 11;
++                }
++            }
++            return -1;
++        }
++
++        public synchronized void reset() {
++            mCriticalBySensor.clear();
++        }
++    }
++
+     /**
+      * Exact stock refresh-rate thermal policy parsed from
+      * {@code /odm/etc/temperature_profile/sys_thermal_control_config.xml}
+diff --git a/services/core/java/com/android/server/display/mode/OplusRefreshRateController.java b/services/core/java/com/android/server/display/mode/OplusRefreshRateController.java
+index f5f48153bdd3..2872a50d8f05 100644
+--- a/services/core/java/com/android/server/display/mode/OplusRefreshRateController.java
++++ b/services/core/java/com/android/server/display/mode/OplusRefreshRateController.java
+@@ -104,6 +104,9 @@ public final class OplusRefreshRateController {
+     @GuardedBy("mLock")
+     private boolean mFallbackSawShellSkin = false;
+     @GuardedBy("mLock")
++    private final OplusRefreshRateConfig.NonShellThermalFallbackTracker mNonShellFallbackTracker =
++            new OplusRefreshRateConfig.NonShellThermalFallbackTracker();
++    @GuardedBy("mLock")
+     private String mForegroundPackage = null;
+     @GuardedBy("mLock")
+     private boolean mForegroundCameraActive = false;
+@@ -141,6 +144,7 @@ public final class OplusRefreshRateController {
+                                 return;
+                             }
+                             mFallbackSawShellSkin = true;
++                            mNonShellFallbackTracker.reset();
+                             mSkinTempC = tempC;
+                             int gear = mFallbackGearTracker.updateTempC(tempC);
+                             if (gear != mThermalGear) {
+@@ -149,10 +153,12 @@ public final class OplusRefreshRateController {
+                             }
+                         } else if (!mFallbackSawShellSkin) {
+                             // Non-shell TYPE_SKIN sensors (e.g. board sys-therm-0) run 10-15 C
+-                            // hotter than shell; never feed them into HoraeGearTracker. Fall back
+-                            // only on critical throttling status -> gear 11 (60 Hz).
+-                            int fallbackGear =
+-                                    temp.getStatus() >= Temperature.THROTTLING_CRITICAL ? 11 : -1;
++                            // hotter than shell; never feed them into HoraeGearTracker. Aggregate
++                            // critical throttling status per sensor -> gear 11 (60 Hz) if any
++                            // non-shell skin sensor is critical, preventing oscillation.
++                            int fallbackGear = mNonShellFallbackTracker.updateSensor(
++                                    temp.getName(),
++                                    temp.getStatus() >= Temperature.THROTTLING_CRITICAL);
+                             if (fallbackGear != mThermalGear) {
+                                 mThermalGear = fallbackGear;
+                                 voteChanged = updateThermalCapLocked();
+@@ -287,6 +293,7 @@ public final class OplusRefreshRateController {
+         mHoraeService = b;
+         synchronized (mLock) {
+             mHoraeConnected = true;
++            mNonShellFallbackTracker.reset();
+         }
+         seedInitialHoraeState();
+         try {
+@@ -299,6 +306,7 @@ public final class OplusRefreshRateController {
+                         mHoraeConnected = false;
+                         mFallbackSawShellSkin = false;
+                         mFallbackGearTracker.reset();
++                        mNonShellFallbackTracker.reset();
+                     }
+                     connectHorae();
+                 }
+@@ -309,6 +317,7 @@ public final class OplusRefreshRateController {
+                 mHoraeConnected = false;
+                 mFallbackSawShellSkin = false;
+                 mFallbackGearTracker.reset();
++                mNonShellFallbackTracker.reset();
+             }
+             mBgHandler.postDelayed(mConnectHoraeRunnable, HORAE_RETRY_FAST_MS);
+         }
+-- 
+2.47.3
+

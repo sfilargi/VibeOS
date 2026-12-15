@@ -1,0 +1,199 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 00:00:00 +0000
+Subject: [PATCH] SystemUI: synchronize ScreenRecordingService privacy state
+ lifecycle
+
+Guard all reads and writes of recordingContext and screen-recording
+privacy runtime-state Settings writes (record_notify_touches_state) with
+a private lock so main-looper privacySettingObserver.onChange() cannot
+race against Binder-thread stopRecording() or updateParameters().
+
+Also ensure failed startRecording() clears recordingContext and restores
+the runtime state instead of leaving a stale recordingContext assigned,
+and clear recordingContext plus restore runtime state in stopRecording()
+before recorder.getRecordingUri() so an exception there cannot leave
+record_notify_touches_state stuck at 2 outside an active recording.
+
+Remains a no-op when ro.vibeos.screenshot_alarm.enabled is false.
+
+Change-Id: Ic59ac95232514bad5f361349567e229e1af7d2e2
+---
+ .../service/ScreenRecordingService.kt         | 91 +++++++++++++------
+ 1 file changed, 61 insertions(+), 30 deletions(-)
+
+diff --git a/packages/SystemUI/src/com/android/systemui/screenrecord/service/ScreenRecordingService.kt b/packages/SystemUI/src/com/android/systemui/screenrecord/service/ScreenRecordingService.kt
+index f73c63620356..cf322694120e 100644
+--- a/packages/SystemUI/src/com/android/systemui/screenrecord/service/ScreenRecordingService.kt
++++ b/packages/SystemUI/src/com/android/systemui/screenrecord/service/ScreenRecordingService.kt
+@@ -94,7 +94,8 @@ open class ScreenRecordingService : ComponentService() {
+     private lateinit var notificationInteractor: NotificationInteractor
+     private lateinit var screenRecordingPreferenceRepository: ScreenRecordingPreferenceRepository
+ 
+-    @Volatile private var recordingContext: RecordingContext? = null
++    private val privacyStateLock = Any()
++    private var recordingContext: RecordingContext? = null
+     private var callback: IScreenRecordingServiceCallback? = null
+     private var privacySettingObserver: ContentObserver? = null
+ 
+@@ -106,14 +107,17 @@ open class ScreenRecordingService : ComponentService() {
+             val observer =
+                 object : ContentObserver(Handler(Looper.getMainLooper())) {
+                     override fun onChange(selfChange: Boolean) {
+-                        val current = recordingContext ?: return
+-                        if (current.captureTarget == null) {
+-                            val privacyActive =
+-                                screenRecordingPreferenceRepository.isPrivacyProtectionEnabled()
+-                            screenRecordingPreferenceRepository.setActiveRecordingState(
+-                                current.shouldShowTaps,
+-                                privacyActive,
+-                            )
++                        synchronized(privacyStateLock) {
++                            val current = recordingContext ?: return
++                            if (current.captureTarget == null) {
++                                val privacyActive =
++                                    screenRecordingPreferenceRepository
++                                        .isPrivacyProtectionEnabled()
++                                screenRecordingPreferenceRepository.setActiveRecordingState(
++                                    current.shouldShowTaps,
++                                    privacyActive,
++                                )
++                            }
+                         }
+                     }
+                 }
+@@ -128,6 +132,12 @@ open class ScreenRecordingService : ComponentService() {
+     }
+ 
+     override fun onDestroy() {
++        synchronized(privacyStateLock) {
++            if (recordingContext != null) {
++                recordingContext = null
++                screenRecordingPreferenceRepository.maybeRestoreSetting()
++            }
++        }
+         privacySettingObserver?.let {
+             contentResolver.unregisterContentObserver(it)
+             privacySettingObserver = null
+@@ -154,30 +164,45 @@ open class ScreenRecordingService : ComponentService() {
+     override fun onUnbind(intent: Intent?): Boolean {
+         // System UI has likely crashed because we don't expect it to willingly unbind from this
+         // service
+-        recordingContext?.stopRecording(StopReason.STOP_ERROR)
++        val current = synchronized(privacyStateLock) { recordingContext }
++        current?.stopRecording(StopReason.STOP_ERROR)
+         return super.onUnbind(intent)
+     }
+ 
+-    private fun RecordingContext.startRecording() {
++    private fun RecordingContext.startRecording(): Boolean {
+         screenRecordingPreferenceRepository.setShouldShowTaps(shouldShowTaps)
+         if (shouldShowSeconds) {
+             screenRecordingPreferenceRepository.setShouldShowSeconds(shouldShowSeconds)
+         }
+-        val privacyActive =
+-            captureTarget == null && screenRecordingPreferenceRepository.isPrivacyProtectionEnabled()
+-        screenRecordingPreferenceRepository.setActiveRecordingState(shouldShowTaps, privacyActive)
+-        try {
++        synchronized(privacyStateLock) {
++            recordingContext = this
++            val privacyActive =
++                captureTarget == null &&
++                    screenRecordingPreferenceRepository.isPrivacyProtectionEnabled()
++            screenRecordingPreferenceRepository.setActiveRecordingState(
++                shouldShowTaps,
++                privacyActive,
++            )
++        }
++        return try {
+             Slog.d(tag, "Starting screen recording user=$userId $this")
+             val notification = notificationInteractor.createRecordingNotification(audioSource)
+             startForeground(notificationId, notification)
+             recorder.start()
++            true
+         } catch (e: Exception) {
+-            screenRecordingPreferenceRepository.maybeRestoreSetting()
++            synchronized(privacyStateLock) {
++                if (recordingContext?.recorder === recorder) {
++                    recordingContext = null
++                    screenRecordingPreferenceRepository.maybeRestoreSetting()
++                }
++            }
+             Slog.e(tag, "Error starting screen recording", e)
+             notificationInteractor.notifyErrorStarting(notificationId)
+             showToast(R.string.screenrecord_start_error)
+             stopForeground(STOP_FOREGROUND_DETACH)
+             stopSelf()
++            false
+         }
+     }
+ 
+@@ -210,12 +235,16 @@ open class ScreenRecordingService : ComponentService() {
+     }
+ 
+     private fun RecordingContext.stopRecording(@StopReason reason: Int) {
++        synchronized(privacyStateLock) {
++            if (recordingContext?.recorder === recorder) {
++                recordingContext = null
++                screenRecordingPreferenceRepository.maybeRestoreSetting()
++            }
++        }
+         var recordingUri: Uri? = null
+         try {
+             recordingUri = recorder.getRecordingUri()
+             Slog.d(tag, "Stopping screen recording reason=$reason")
+-            recordingContext = null
+-            screenRecordingPreferenceRepository.maybeRestoreSetting()
+             recorder.end(reason)
+             coroutineScope.launch { saveRecording(recordingUri) }
+         } catch (e: Exception) {
+@@ -240,7 +269,8 @@ open class ScreenRecordingService : ComponentService() {
+         }
+ 
+         override fun stopRecording(@StopReason reason: Int) {
+-            recordingContext?.stopRecording(reason)
++            val current = synchronized(privacyStateLock) { recordingContext }
++            current?.stopRecording(reason)
+         }
+ 
+         override fun updateParameters(parameters: ScreenRecordingParameters) {
+@@ -250,16 +280,18 @@ open class ScreenRecordingService : ComponentService() {
+                     parameters.shouldShowSeconds
+                 )
+             }
+-            val current = recordingContext
+-            if (current != null) {
+-                recordingContext = current.copy(shouldShowTaps = parameters.shouldShowTaps)
+-                val privacyActive =
+-                    current.captureTarget == null &&
+-                        screenRecordingPreferenceRepository.isPrivacyProtectionEnabled()
+-                screenRecordingPreferenceRepository.setActiveRecordingState(
+-                    parameters.shouldShowTaps,
+-                    privacyActive,
+-                )
++            synchronized(privacyStateLock) {
++                val current = recordingContext
++                if (current != null) {
++                    recordingContext = current.copy(shouldShowTaps = parameters.shouldShowTaps)
++                    val privacyActive =
++                        current.captureTarget == null &&
++                            screenRecordingPreferenceRepository.isPrivacyProtectionEnabled()
++                    screenRecordingPreferenceRepository.setActiveRecordingState(
++                        parameters.shouldShowTaps,
++                        privacyActive,
++                    )
++                }
+             }
+         }
+ 
+@@ -294,7 +326,6 @@ open class ScreenRecordingService : ComponentService() {
+                         ),
+                 )
+             context.startRecording()
+-            recordingContext = context
+         }
+     }
+ 
+-- 
+2.47.3
+

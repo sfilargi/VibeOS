@@ -290,6 +290,29 @@ public final class RefreshRatePolicyTest {
     }
 
     @Test
+    public void testNonShellThermalFallbackAggregatesWithoutOscillation() {
+        OplusRefreshRateConfig.NonShellThermalFallbackTracker fallback =
+                new OplusRefreshRateConfig.NonShellThermalFallbackTracker();
+        assertEquals(-1, fallback.getCurrentGear());
+
+        // Sensor A goes critical -> gear 11 (60 Hz).
+        assertEquals(11, fallback.updateSensor("sys-therm-0", true));
+        // Sensor B reports non-critical -> must stay at gear 11 (no oscillation).
+        assertEquals(11, fallback.updateSensor("sys-therm-1", false));
+        // Sensor B also goes critical -> still gear 11.
+        assertEquals(11, fallback.updateSensor("sys-therm-1", true));
+        // Sensor A cools down while sensor B is still critical -> stays gear 11.
+        assertEquals(11, fallback.updateSensor("sys-therm-0", false));
+        // Sensor B cools down -> all non-shell sensors non-critical -> releases to -1.
+        assertEquals(-1, fallback.updateSensor("sys-therm-1", false));
+
+        // Reset on horae connect/disconnect clears tracked sensors.
+        assertEquals(11, fallback.updateSensor("sys-therm-0", true));
+        fallback.reset();
+        assertEquals(-1, fallback.getCurrentGear());
+    }
+
+    @Test
     public void testThermalPolicyGlobalAndSpecificOverrides() throws Exception {
         OplusRefreshRateConfig.ThermalPolicy tp =
                 OplusRefreshRateConfig.ThermalPolicy.parse(new StringReader(SAMPLE_THERMAL_XML));
