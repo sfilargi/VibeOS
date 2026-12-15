@@ -16,6 +16,22 @@ enforcement, shipping in both `user` and `userdebug` builds via
 `devices/macan/cellular-sar/README` for the full feature summary, deviations,
 and on-phone verification steps.
 
+DSDA / MSIM sub-mode forwarding (`dsda-forward`): because `VibeOSRfExposure`
+exclusively owns the `ISubsysRadio` callbacks on `slot1` and `slot2`, it also
+queries `ISubsysRadio.getMsimSubModeState` (`tx 200`) after completing the SAR
+ready sequence on connect / `radioStateChanged(AVAILABLE)`, handles
+`getMsimSubModeStateResponse` (`tx 199`) and `radioMsimSubModeInd` (`tx 23`),
+caches the per-slot `(msimSubMode, dsdaTxMode)` values in
+`MsimSubModeForwarder`, and forwards them to `VibeOSMacanNrDualSim`
+(`org.vibeos.macan.nrdualsim`) via the explicit-package `<protected-broadcast>`
+`org.vibeos.rfexposure.action.MSIM_SUB_MODE_CHANGED` guarded by signature
+permission `org.vibeos.rfexposure.permission.MSIM_SUB_MODE`. It also answers
+startup / refresh requests from `VibeOSMacanNrDualSim` on
+`org.vibeos.rfexposure.action.REQUEST_MSIM_SUB_MODE` (replaying cached per-slot
+state immediately and re-querying connected slots when `refresh=true`). Cellular
+SAR sequencing and callbacks are strictly unchanged and verified by host tests
+in `tests/src/org/vibeos/rfexposure/CellularSarTest.java`.
+
 Diagnostic measurement broadcast (preserved from step 1, running over the
 live HAL connections without disturbing registered callbacks):
 
@@ -27,7 +43,9 @@ live HAL connections without disturbing registered callbacks):
 generator reads the stock stubs and verifies every assumption the
 hand-written marshalling in `SubsysHal.java` makes (transaction codes,
 signatures, oneway/sync flags, `SubsysResponseInfo` and `MccChangeIndInfo`
-parcelable layouts, and frozen odm NDK interface hashes).
+parcelable layouts, and frozen odm NDK interface hashes — including
+`getMsimSubModeState`, `getMsimSubModeStateResponse`, and
+`radioMsimSubModeInd`).
 
 Host unit tests live in `tests/` (`./vos test` runs them automatically via
 `tools/vblobs/tests/test_cellular_sar_host.py`).

@@ -48,6 +48,17 @@ to full regulatory enforcement in both `user` and `userdebug` builds
     and calling `setRtSarMode` (`2 = DISABLE`, `0 = ENABLE`) only when
     `persist.vibeos.sar.fcc_disable_dc_sar` is `true` (default `false`, matching
     stock CPH2771EX01 where `oplus.software.radio.fcc_disable_dc_sar` is false).
+  - **DSDA / MSIM sub-mode forwarding (`MsimSubModeForwarder.java`,
+    `SubsysRadioRouter.java`, `MsimSubModeRequestReceiver.java`)**:
+    Queries `ISubsysRadio.getMsimSubModeState` (`tx 200`) strictly after the
+    cellular SAR connect / `radio_available` sequence completes, handles
+    `getMsimSubModeStateResponse` (`tx 199`) and `radioMsimSubModeInd` (`tx 23`),
+    forwards exact `(slot, msimSubMode, dsdaTxMode, indicationType)` to
+    `VibeOSMacanNrDualSim` via explicit-package `<protected-broadcast>`
+    `org.vibeos.rfexposure.action.MSIM_SUB_MODE_CHANGED` guarded by signature
+    permission `org.vibeos.rfexposure.permission.MSIM_SUB_MODE`, and answers
+    startup / refresh requests on `org.vibeos.rfexposure.action.REQUEST_MSIM_SUB_MODE`.
+    Cellular SAR state, callbacks, and HAL command order are completely unchanged.
 - **SELinux**: No policy changes needed; `sepolicy/local/private/oem_core.te`
   already places `system_app` in `subsys_hal_transfer_client`.
 - **W2.14 (`TxPwrAdmin` / Smart Transmit) context**:
@@ -131,7 +142,7 @@ under tag `RfExposure`).
    adb shell logcat -d -s RfExposure | tail -n 25
    ```
    Expected:
-   - Broadcast result data prints `region=FCC profile=FCC head=false(...) ota=true(swtp=0) testCard=false[false, false] sarState=0(0x0) lastSent=0 expectedDsi=4 | fccDisableDcSar=false ...`.
+   - Broadcast result data prints `region=FCC profile=FCC head=false(...) ota=true(swtp=0) testCard=false[false, false] sarState=0(0x0) lastSent=0 expectedDsi=4 | fccDisableDcSar=false ... | msim=[slot0:..., slot1:...]`.
    - `getSarDsiState = 4`, `getSimCardType = 0`, `getSwtpStatus = 0`, all `error=0`, `measure: done, all answered`.
 
 3. **Earpiece voice call -> speaker toggle**:
@@ -190,3 +201,11 @@ under tag `RfExposure`).
    Expected:
    - `persist.vendor.data.qms.qhcp.dcdisable` is `1`.
    - `TxPwrAdmin` package is installed with platform permissions granted and no `SecurityException` in logcat.
+
+8. **DSDA / MSIM sub-mode forwarding check (verify SAR unchanged)**:
+   ```sh
+   adb shell logcat -d -s RfExposure | grep -E 'setSarControlState|setSarState|getMsimSubModeState|radioMsimSubModeInd|forwarded MsimSubMode'
+   ```
+   Expected:
+   - On connect and `radio_available`, `setSarControlState(0=ENABLE)` and `setSarState(src=0, ...)` always appear before `getMsimSubModeState`.
+   - Modem responses/indications log `getMsimSubModeStateResponse msimSubMode=... dsdaTxMode=...` / `radioMsimSubModeInd ...` followed by `forwarded MsimSubMode to org.vibeos.macan.nrdualsim: ...`.

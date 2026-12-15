@@ -46,3 +46,37 @@ class CellularSarJavaTests(unittest.TestCase):
             dmk = f.read()
         self.assertIn("devices/macan/cellular-sar/cellular-sar.mk", dmk)
         self.assertNotIn("PRODUCT_PACKAGES_DEBUG += VibeOSRfExposure", dmk)
+
+    def test_msim_sub_mode_forwarding_manifest_and_contract(self):
+        root = ET.parse(os.path.join(RFEXPOSURE, "AndroidManifest.xml")).getroot()
+        perms = {
+            p.get(ANDROID_NS + "name"): p.get(ANDROID_NS + "protectionLevel")
+            for p in root.findall("permission")
+        }
+        self.assertEqual(
+            perms.get("org.vibeos.rfexposure.permission.MSIM_SUB_MODE"),
+            "signature",
+        )
+        protected = {
+            pb.get(ANDROID_NS + "name")
+            for pb in root.findall("protected-broadcast")
+        }
+        self.assertIn("org.vibeos.rfexposure.action.MSIM_SUB_MODE_CHANGED", protected)
+        self.assertIn("org.vibeos.rfexposure.action.REQUEST_MSIM_SUB_MODE", protected)
+
+        app = root.find("application")
+        req_recvs = [
+            r for r in app.findall("receiver")
+            if r.get(ANDROID_NS + "name") == ".MsimSubModeRequestReceiver"
+        ]
+        self.assertEqual(len(req_recvs), 1)
+        self.assertEqual(
+            req_recvs[0].get(ANDROID_NS + "permission"),
+            "org.vibeos.rfexposure.permission.MSIM_SUB_MODE",
+        )
+
+        with open(os.path.join(RFEXPOSURE, "src/org/vibeos/rfexposure/SubsysContract.java")) as f:
+            contract_src = f.read()
+        self.assertIn("TX_GET_MSIM_SUB_MODE_STATE = 200;", contract_src)
+        self.assertIn("TX_GET_MSIM_SUB_MODE_STATE_RESPONSE = 199;", contract_src)
+        self.assertIn("TX_RADIO_MSIM_SUB_MODE_IND = 23;", contract_src)

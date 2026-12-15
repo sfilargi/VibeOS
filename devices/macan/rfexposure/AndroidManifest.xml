@@ -9,9 +9,19 @@
     package="org.vibeos.rfexposure"
     android:sharedUserId="android.uid.system">
 
+    <!-- Signature permission and protected broadcasts for forwarding modem DSDA/MSIM
+         sub-mode from VibeOSRfExposure (ISubsysRadio owner) to VibeOSMacanNrDualSim. -->
+    <permission
+        android:name="org.vibeos.rfexposure.permission.MSIM_SUB_MODE"
+        android:protectionLevel="signature" />
+
+    <protected-broadcast android:name="org.vibeos.rfexposure.action.MSIM_SUB_MODE_CHANGED" />
+    <protected-broadcast android:name="org.vibeos.rfexposure.action.REQUEST_MSIM_SUB_MODE" />
+
     <uses-permission android:name="android.permission.MODIFY_AUDIO_ROUTING" />
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
     <uses-permission android:name="android.permission.READ_PRIVILEGED_PHONE_STATE" />
+    <uses-permission android:name="org.vibeos.rfexposure.permission.MSIM_SUB_MODE" />
 
     <application
         android:name=".RfExposureApp"
@@ -29,6 +39,17 @@
             android:permission="android.permission.DUMP">
             <intent-filter>
                 <action android:name="org.vibeos.rfexposure.MEASURE" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Startup/refresh request from VibeOSMacanNrDualSim for cached/live modem DSDA mode. -->
+        <receiver
+            android:name=".MsimSubModeRequestReceiver"
+            android:exported="true"
+            android:directBootAware="true"
+            android:permission="org.vibeos.rfexposure.permission.MSIM_SUB_MODE">
+            <intent-filter>
+                <action android:name="org.vibeos.rfexposure.action.REQUEST_MSIM_SUB_MODE" />
             </intent-filter>
         </receiver>
     </application>

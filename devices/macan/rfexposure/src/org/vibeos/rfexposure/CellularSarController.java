@@ -18,6 +18,7 @@ import android.os.IBinder;
 import android.os.Message;
 import android.os.Parcel;
 import android.os.RemoteException;
+import android.os.SystemClock;
 import android.os.SystemProperties;
 import android.provider.Settings;
 import android.telephony.ServiceState;
@@ -105,6 +106,9 @@ final class CellularSarController {
     private final Context mContext;
     private final CellularSarEngine mEngine;
     private final FccRoamingTracker mFccRoaming;
+    private final MsimSubModeForwarder mMsimForwarder;
+    private final SubsysRadioRouter mRadioRouter;
+    private final SubsysRadioRouter.RadioTransport mRadioTransport;
     private final HandlerThread mThread;
     private final Handler mHandler;
     private final Executor mExecutor;
@@ -137,6 +141,9 @@ final class CellularSarController {
         boolean fccDisableDcSar = SystemProperties.getBoolean(PROP_FCC_DISABLE_DC_SAR, false);
         mEngine = new CellularSarEngine(region, SLOTS.length);
         mFccRoaming = new FccRoamingTracker(SLOTS.length, fccDisableDcSar);
+        mMsimForwarder = new MsimSubModeForwarder(SLOTS.length);
+        mRadioRouter = new SubsysRadioRouter(mEngine, mFccRoaming, mMsimForwarder, SLOTS.length);
+        mRadioTransport = new ControllerRadioTransport();
 
         mThread = new HandlerThread("VibeOSCellularSar");
         mThread.start();
@@ -154,6 +161,18 @@ final class CellularSarController {
     }
 
     /**
+     * Answers a startup or refresh request from {@code VibeOSMacanNrDualSim}: replays any
+     * cached per-slot DSDA/MSIM sub-mode immediately and, when {@code refresh} is true,
+     * queries {@code ISubsysRadio.getMsimSubModeState} on connected slots.
+     */
+    void requestMsimSubModeState(boolean refresh) {
+        mHandler.post(() -> {
+            Log.d(TAG, "msimSubMode state requested by dual-SIM app (refresh=" + refresh + ")");
+            mRadioRouter.onMsimSubModeStateRequested(refresh, mRadioTransport);
+        });
+    }
+
+    /**
      * Runs a diagnostic measurement (matching step 1's {@code org.vibeos.rfexposure.MEASURE}
      * broadcast) over the live HAL connections without disrupting registered callbacks.
      */
@@ -167,7 +186,8 @@ final class CellularSarController {
                     refreshAudioHeadState();
                     readAudioRouteSetting();
                     connectMissingHals();
-                    snapshot[0] = mEngine.describeState() + " | " + mFccRoaming.describeState();
+                    snapshot[0] = mEngine.describeState() + " | " + mFccRoaming.describeState()
+                            + " | " + mMsimForwarder.describeState();
                     Log.i(TAG, "measure: start (" + reason + "), " + snapshot[0]
                             + ", build " + SystemProperties.get("ro.build.version.incremental", ""));
 
@@ -381,11 +401,9 @@ final class CellularSarController {
         mRadioDeath[slotIndex] = death;
         Log.i(TAG, slotName + ": HAL connected and callbacks registered");
 
-        // Exact stock order: setSarControlState(0 /* ENABLE */) first, then setSarState(0, state)
-        applySlotReadySequence(slotIndex, "connect");
-        if (mTestCardInitialized) {
-            queryTestCardForSlot(slotIndex);
-        }
+        // Exact stock order: setSarControlState(0 /* ENABLE */) first, then setSarState(0, state),
+        // followed by optional test-card query and finally getMsimSubModeState for DSDA forwarding.
+        mRadioRouter.onSlotConnected(slotIndex, mTestCardInitialized, mRadioTransport);
         return true;
     }
 
@@ -462,44 +480,108 @@ final class CellularSarController {
         }
         Log.i(TAG, SLOTS[slotIndex] + ": radioStateChanged state=" + state
                 + (state != SubsysHal.SERVICE_STATE_UNAVAILABLE ? " (AVAILABLE)" : " (UNAVAILABLE)"));
-        if (state != SubsysHal.SERVICE_STATE_UNAVAILABLE) {
-            applySlotReadySequence(slotIndex, "radio_available");
-            queryTestCardForSlot(slotIndex);
-            querySwtpStatus("radio_available");
-        }
+        mRadioRouter.onRadioStateChanged(slotIndex, state, mRadioTransport);
     }
 
-    /**
-     * Runs the exact radio-available / connect sequence on one slot:
-     * 1. {@code setSarControlState(serial, SAR_BACKOFF_ENABLE=0)}
-     * 2. {@code setSarState(serial, SET_SAR_STATE_SRC_AP=0, state)}
-     * 3. If {@code fccDisableDcSar} is enabled and evaluated, {@code setRtSarMode(serial, mode)}
-     * 4. Schedule diagnostic {@code getSarDsiState} readback.
-     */
-    private void applySlotReadySequence(int slotIndex, String reason) {
+    private void sendSarControlStateToSlot(int slotIndex, int controlState, String reason) {
         IBinder b = mRadio[slotIndex];
         if (b == null || !b.isBinderAlive()) {
             return;
         }
-        int state = mEngine.computeSarState();
-        mEngine.recordSentState(state);
-
         int ctrlSerial = SubsysHal.nextSerial();
         boolean ctrlSent = SubsysHal.requestInt(b, ISubsysRadio.DESCRIPTOR,
-                ISubsysRadio.TX_SET_SAR_CONTROL_STATE, ctrlSerial,
-                CellularSarEngine.SAR_BACKOFF_ENABLE);
-        Log.i(TAG, SLOTS[slotIndex] + ": setSarControlState(0=ENABLE) reason=" + reason
+                ISubsysRadio.TX_SET_SAR_CONTROL_STATE, ctrlSerial, controlState);
+        Log.i(TAG, SLOTS[slotIndex] + ": setSarControlState(" + controlState
+                + "=ENABLE) reason=" + reason
                 + " serial=0x" + Integer.toHexString(ctrlSerial)
                 + (ctrlSent ? " sent" : " NOT SENT"));
+    }
 
-        sendSarStateToSlot(slotIndex, state, reason);
+    private void queryMsimSubModeStateForSlot(int slotIndex, String reason) {
+        IBinder b = mRadio[slotIndex];
+        if (b == null || !b.isBinderAlive()) {
+            return;
+        }
+        int serial = SubsysHal.nextSerial();
+        boolean sent = SubsysHal.request(b, ISubsysRadio.DESCRIPTOR,
+                ISubsysRadio.TX_GET_MSIM_SUB_MODE_STATE, serial);
+        Log.d(TAG, SLOTS[slotIndex] + ": getMsimSubModeState reason=" + reason
+                + " serial=0x" + Integer.toHexString(serial)
+                + (sent ? " sent" : " NOT SENT"));
+    }
 
-        if (mFccRoaming.isFccDisableDcSarEnabled() && mFccRoaming.hasTransitioned()) {
-            sendRtSarModeToSlot(slotIndex, mFccRoaming.currentRtSarMode(), reason);
+    private void emitMsimSubModeBroadcast(MsimSubModeForwarder.SlotState state) {
+        Intent intent = new Intent(MsimSubModeForwarder.ACTION_MSIM_SUB_MODE_CHANGED);
+        intent.setPackage(MsimSubModeForwarder.TARGET_PACKAGE_NR_DUALSIM);
+        intent.putExtra(MsimSubModeForwarder.EXTRA_SLOT, state.slot);
+        intent.putExtra(MsimSubModeForwarder.EXTRA_MSIM_SUB_MODE, state.msimSubMode);
+        intent.putExtra(MsimSubModeForwarder.EXTRA_DSDA_TX_MODE, state.dsdaTxMode);
+        intent.putExtra(MsimSubModeForwarder.EXTRA_INDICATION_TYPE, state.indicationType);
+        intent.putExtra(MsimSubModeForwarder.EXTRA_SOURCE, state.source);
+        intent.putExtra(MsimSubModeForwarder.EXTRA_TIMESTAMP_MS, state.timestampMs);
+        try {
+            mContext.sendBroadcast(intent, MsimSubModeForwarder.PERMISSION_MSIM_SUB_MODE);
+            Log.i(TAG, "forwarded MsimSubMode to " + MsimSubModeForwarder.TARGET_PACKAGE_NR_DUALSIM
+                    + ": " + state);
+        } catch (RuntimeException e) {
+            Log.w(TAG, "failed to forward MsimSubMode broadcast: " + e);
+        }
+    }
+
+    private final class ControllerRadioTransport implements SubsysRadioRouter.RadioTransport {
+        @Override
+        public boolean isRadioConnected(int slotIndex) {
+            if (slotIndex < 0 || slotIndex >= SLOTS.length) {
+                return false;
+            }
+            IBinder b = mRadio[slotIndex];
+            return b != null && b.isBinderAlive();
         }
 
-        updateInCallRefreshTimer();
-        scheduleDiagnosticReadback();
+        @Override
+        public void sendSetSarControlState(int slotIndex, int controlState, String reason) {
+            sendSarControlStateToSlot(slotIndex, controlState, reason);
+        }
+
+        @Override
+        public void sendSetSarState(int slotIndex, int src, int state, String reason) {
+            sendSarStateToSlot(slotIndex, src, state, reason);
+        }
+
+        @Override
+        public void sendSetRtSarMode(int slotIndex, int mode, String reason) {
+            sendRtSarModeToSlot(slotIndex, mode, reason);
+        }
+
+        @Override
+        public void updateInCallRefreshTimer() {
+            CellularSarController.this.updateInCallRefreshTimer();
+        }
+
+        @Override
+        public void scheduleDiagnosticReadback() {
+            CellularSarController.this.scheduleDiagnosticReadback();
+        }
+
+        @Override
+        public void queryTestCard(int slotIndex) {
+            queryTestCardForSlot(slotIndex);
+        }
+
+        @Override
+        public void querySwtpStatus(String reason) {
+            CellularSarController.this.querySwtpStatus(reason);
+        }
+
+        @Override
+        public void queryMsimSubModeState(int slotIndex, String reason) {
+            queryMsimSubModeStateForSlot(slotIndex, reason);
+        }
+
+        @Override
+        public void emitMsimSubMode(MsimSubModeForwarder.SlotState state) {
+            emitMsimSubModeBroadcast(state);
+        }
     }
 
     private void onInputsChanged(String reason) {
@@ -521,15 +603,18 @@ final class CellularSarController {
     }
 
     private void sendSarStateToSlot(int slotIndex, int state, String reason) {
+        sendSarStateToSlot(slotIndex, CellularSarEngine.SET_SAR_STATE_SRC_AP, state, reason);
+    }
+
+    private void sendSarStateToSlot(int slotIndex, int src, int state, String reason) {
         IBinder b = mRadio[slotIndex];
         if (b == null || !b.isBinderAlive()) {
             return;
         }
         int serial = SubsysHal.nextSerial();
         boolean sent = SubsysHal.requestTwoInts(b, ISubsysRadio.DESCRIPTOR,
-                ISubsysRadio.TX_SET_SAR_STATE, serial,
-                CellularSarEngine.SET_SAR_STATE_SRC_AP, state);
-        Log.i(TAG, SLOTS[slotIndex] + ": setSarState(src=0, state=" + state
+                ISubsysRadio.TX_SET_SAR_STATE, serial, src, state);
+        Log.i(TAG, SLOTS[slotIndex] + ": setSarState(src=" + src + ", state=" + state
                 + "/0x" + Integer.toHexString(state) + ") reason=" + reason
                 + " serial=0x" + Integer.toHexString(serial)
                 + (sent ? " sent" : " NOT SENT"));
@@ -895,6 +980,19 @@ final class CellularSarController {
             countDownMeasure(info);
             boolean ok = (info != null && info.error == 0);
             mHandler.post(() -> handleSimCardTypeResult(slotIndex, ok, cardType));
+        } else if (code == ISubsysRadioResponse.TX_GET_MSIM_SUB_MODE_STATE_RESPONSE) {
+            int msimSubMode = data.readInt();
+            int dsdaTxMode = data.readInt();
+            boolean ok = (info != null && info.error == 0);
+            long nowMs = SystemClock.elapsedRealtime();
+            if (!ok) {
+                Log.w(TAG, slot + ": getMsimSubModeStateResponse failed (" + info + ")");
+            } else {
+                Log.i(TAG, slot + ": getMsimSubModeStateResponse msimSubMode=" + msimSubMode
+                        + " dsdaTxMode=" + dsdaTxMode + " (" + info + ")");
+            }
+            mHandler.post(() -> mRadioRouter.onMsimSubModeResponse(
+                    slotIndex, ok, msimSubMode, dsdaTxMode, nowMs, mRadioTransport));
         } else {
             Log.d(TAG, slot + ": radio response code=" + code + " (" + info + ")");
         }
@@ -942,6 +1040,15 @@ final class CellularSarController {
                     }
                 });
             }
+        } else if (code == ISubsysRadioIndication.TX_RADIO_MSIM_SUB_MODE_IND) {
+            int type = data.readInt();
+            int msimSubMode = data.readInt();
+            int dsdaTxMode = data.readInt();
+            long nowMs = SystemClock.elapsedRealtime();
+            Log.i(TAG, SLOTS[slotIndex] + ": radioMsimSubModeInd type=" + type
+                    + " msimSubMode=" + msimSubMode + " dsdaTxMode=" + dsdaTxMode);
+            mHandler.post(() -> mRadioRouter.onMsimSubModeIndication(
+                    slotIndex, type, msimSubMode, dsdaTxMode, nowMs, mRadioTransport));
         } else {
             Log.v(TAG, SLOTS[slotIndex] + ": radio indication code=" + code);
         }
