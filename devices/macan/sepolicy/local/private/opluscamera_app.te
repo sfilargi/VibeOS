@@ -1,0 +1,64 @@
+# Camera app and Camera2/CameraX extensions domain (W3.32).
+# `type opluscamera_app;` comes from the generated oem_types.te and maps to
+# opluscamera_app_202504 in vendor policy, which supplies the vendor/odm side
+# (hal_camera_client / IOfflineCameraService, QDSP/XDSP for QNN/HTP,
+# hal_cameraextension_hwservice, hal_sendextcamcmd_hwservice, osense hwservices,
+# vendor_camera_data_file, and cameraserver process:setsched).
+#
+# Because stock vendor policy adds opluscamera_app_202504 to mlstrustedsubject,
+# AOSP app.te excludes it from app_data_file create/rw rules; we therefore
+# declare opluscamera_app_data_file and assign it in seapp_contexts, matching
+# stock system_ext_sepolicy.cil. Unshipped OnePlus services (osense, onetrace,
+# cabc, linearmotor, oplus_resource_manager, oplus_sensor, etc.) are omitted.
+
+typeattribute opluscamera_app domain;
+typeattribute opluscamera_app coredomain;
+typeattribute opluscamera_app mlstrustedsubject;
+app_domain(opluscamera_app)
+net_domain(opluscamera_app)
+
+type opluscamera_app_data_file, file_type, data_file_type, core_data_file_type, app_data_file_type;
+allow opluscamera_app opluscamera_app_data_file:dir create_dir_perms;
+allow opluscamera_app opluscamera_app_data_file:file create_file_perms;
+allow mediaserver opluscamera_app_data_file:dir search;
+allow mediaserver opluscamera_app_data_file:file { ioctl read write getattr lock append map };
+
+binder_use(opluscamera_app)
+hwbinder_use(opluscamera_app)
+get_prop(opluscamera_app, hwservicemanager_prop)
+
+# APS suspend wake-lock bridge (libapssuspend-jni.oplus.so -> ISystemSuspend).
+binder_call(opluscamera_app, system_suspend_server)
+allow opluscamera_app system_suspend_server:fd use;
+allow opluscamera_app hal_system_suspend_service:service_manager find;
+
+# GPU service and thermal (horae) lookups.
+binder_call(opluscamera_app, gpuservice)
+allow opluscamera_app horae_service:service_manager find;
+
+# Core Android services (matching stock opluscamera_app.te).
+allow opluscamera_app {
+    app_api_service
+    audioserver_service
+    cameraserver_service
+    gpu_service
+    mediaextractor_service
+    mediametrics_service
+    mediaserver_service
+    radio_service
+    sensorservice_service
+    surfaceflinger_service
+    thermal_service
+}:service_manager find;
+
+# Cgroup thread placement, camera config/update data, and persist camera props.
+allow opluscamera_app { cgroup cgroup_v2 }:dir search;
+allow opluscamera_app { cgroup cgroup_v2 }:file rw_file_perms;
+allow opluscamera_app vendor_camera_update_data_file:dir create_dir_perms;
+allow opluscamera_app vendor_camera_update_data_file:file create_file_perms;
+get_prop(opluscamera_app, vendor_persist_camera_prop)
+
+# Audio/media server /proc inspection of camera client process (matching stock).
+allow audioserver opluscamera_app:dir { getattr search };
+allow mediaserver opluscamera_app:dir r_dir_perms;
+allow mediaserver opluscamera_app:file r_file_perms;

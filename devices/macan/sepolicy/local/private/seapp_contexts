@@ -8,3 +8,8 @@ user=_app seinfo=platform name=com.qti.phone domain=vendor_qtelephony type=app_d
 user=radio seinfo=platform name=.dataservices domain=vendor_dataservice_app type=radio_data_file
 # The QTI IZat location service (com.qualcomm.location, ports.txt), as stock.
 user=_app seinfo=platform name=com.qualcomm.location isPrivApp=true domain=vendor_location_app type=app_data_file levelFrom=all
+# Camera2/CameraX extensions (com.android.cameraextensions = AOSP CameraExtensionsProxy,
+# com.android.oemextensions = ported ExtensionsService.apk, both platform-signed).
+# Runs in opluscamera_app (as stock) so libAlgoProcess.so gets IOfflineCameraService and QDSP/XDSP.
+user=_app seinfo=platform name=com.android.cameraextensions domain=opluscamera_app type=opluscamera_app_data_file
+user=_app seinfo=platform name=com.android.oemextensions domain=opluscamera_app type=opluscamera_app_data_file
