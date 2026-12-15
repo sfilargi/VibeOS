@@ -10,6 +10,7 @@ import android.net.wifi.WifiManager;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.os.UserHandle;
 import android.util.Log;
 import android.util.Xml;
 import android.view.WindowManager;
@@ -44,9 +45,11 @@ final class Thermal {
     private final Charging mC;
     private final Context mCtx;
     private final Handler mMain = new Handler(Looper.getMainLooper());
+    private final ThermalBroadcastLogic mBroadcasts;
     private ThermalPolicy mPolicy;
     private HighTempConfig mShutdown = HighTempConfig.DEFAULTS;
 
+    private boolean mHasLevel;
     private int mLevel;                  // D, from horae
     private String mPkg = "";
     private boolean mKeyguardWindow;     // f14029d0
@@ -62,7 +65,39 @@ final class Thermal {
     Thermal(Charging c) {
         mC = c;
         mCtx = c.context;
+        mBroadcasts = new ThermalBroadcastLogic(mBroadcastHost);
     }
+
+    private final ThermalBroadcastLogic.Host mBroadcastHost = new ThermalBroadcastLogic.Host() {
+        @Override
+        public void sendThermalLevelChange(int level, int tempC, int cpuHeatContribution) {
+            Intent intent = new Intent(ThermalBroadcastLogic.ACTION_THERMAL_LEVEL_CHANGE)
+                    .putExtra(ThermalBroadcastLogic.EXTRA_THERMAL_LEVEL, level)
+                    .putExtra(ThermalBroadcastLogic.EXTRA_CURRENT_TEMPERATURE, tempC)
+                    .putExtra(ThermalBroadcastLogic.EXTRA_CPU_HEAT_CONTRIBUTION, cpuHeatContribution);
+            try {
+                mCtx.sendBroadcastAsUser(intent, UserHandle.ALL,
+                        ThermalBroadcastLogic.PERMISSION_OPLUS_COMPONENT_SAFE);
+                Log.i(TAG, "broadcast THERMAL_LEVEL_CHANGE: level=" + level
+                        + " temp=" + tempC + " cpuHeat=" + cpuHeatContribution);
+            } catch (RuntimeException e) {
+                Log.w(TAG, "broadcast THERMAL_LEVEL_CHANGE: " + e);
+            }
+        }
+
+        @Override
+        public void sendThermalThrottlingPw(String state) {
+            Intent intent = new Intent(ThermalBroadcastLogic.ACTION_THERMAL_THROTTLING_PW)
+                    .putExtra(ThermalBroadcastLogic.EXTRA_THERMAL_THROTTLING, state);
+            try {
+                mCtx.sendBroadcastAsUser(intent, UserHandle.ALL,
+                        ThermalBroadcastLogic.PERMISSION_OPLUS_COMPONENT_SAFE);
+                Log.i(TAG, "broadcast THERMAL_THROTTLING_PW: ThermalThrottling=" + state);
+            } catch (RuntimeException e) {
+                Log.w(TAG, "broadcast THERMAL_THROTTLING_PW: " + e);
+            }
+        }
+    };
 
     void start() {
         try (InputStream in = new FileInputStream(ThermalPolicy.PATH)) {
@@ -112,13 +147,21 @@ final class Thermal {
         return "";
     }
 
-    /** horae's listener, codes 6 and 8. */
-    void onLevel(int level, int tempMilliC) {
-        if (level == mLevel) {
+    boolean isAtLevel(int level) {
+        return mHasLevel && mLevel == level;
+    }
+
+    /** horae's listener (codes 3, 6, 8) and initial state query. */
+    void onLevel(int level, int tempMilliC, String heatInfo) {
+        if (mHasLevel && level == mLevel) {
             return;
         }
-        Log.i(TAG, "thermal level " + mLevel + " -> " + level + " (shell " + tempMilliC + " m°C)");
+        Log.i(TAG, "thermal level " + (mHasLevel ? String.valueOf(mLevel) : "unset")
+                + " -> " + level + " (shell " + tempMilliC + " m°C)");
+        mHasLevel = true;
         mLevel = level;
+        boolean enabled = mPolicy == null || mPolicy.enabled();
+        mBroadcasts.onLevel(enabled, level, tempMilliC, heatInfo);
         apply("level");
     }
 
@@ -168,6 +211,7 @@ final class Thermal {
         }
         boolean inCall = mC.inCall();
         ThermalPolicy.Decision d = mPolicy.decide(gear(), mC.interactive, inCall, mPkg);
+        mBroadcasts.onPolicy(mPolicy.enabled(), d.disFrameInsert);
         steps(d);
 
         int level = d.charge;

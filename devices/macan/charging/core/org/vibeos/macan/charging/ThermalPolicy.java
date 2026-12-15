@@ -39,6 +39,7 @@ final class ThermalPolicy {
         int restrict = UNSET;
         int disWifiHotSpot = UNSET;
         int disTorch = UNSET;
+        int disFrameInsert = UNSET;
     }
 
     /** What applies now. */
@@ -52,6 +53,7 @@ final class ThermalPolicy {
         final int restrict;
         final int disWifiHotSpot;
         final int disTorch;
+        final int disFrameInsert;
 
         Decision(String table, Row r) {
             this.table = table;
@@ -61,13 +63,14 @@ final class ThermalPolicy {
             restrict = r == null ? 0 : orZero(r.restrict);
             disWifiHotSpot = r == null ? 0 : orZero(r.disWifiHotSpot);
             disTorch = r == null ? 0 : orZero(r.disTorch);
+            disFrameInsert = r == null ? 0 : orZero(r.disFrameInsert);
         }
 
         @Override
         public String toString() {
             return table + "@" + rowGear + " charge=" + charge + " speedAdd=" + speedAdd
                     + " restrict=" + restrict + " disWifiHotSpot=" + disWifiHotSpot
-                    + " disTorch=" + disTorch;
+                    + " disTorch=" + disTorch + " disFrameInsert=" + disFrameInsert;
         }
     }
 
@@ -251,6 +254,7 @@ final class ThermalPolicy {
         r.restrict = orUnset(attr(p, "restrict"));
         r.disWifiHotSpot = orUnset(attr(p, "disWifiHotSpot"));
         r.disTorch = orUnset(attr(p, "disTorch"));
+        r.disFrameInsert = orUnset(attr(p, "disFrameInsert"));
         return r;
     }
 
@@ -262,6 +266,7 @@ final class ThermalPolicy {
         c.restrict = r.restrict;
         c.disWifiHotSpot = r.disWifiHotSpot;
         c.disTorch = r.disTorch;
+        c.disFrameInsert = r.disFrameInsert;
         return c;
     }
 
@@ -291,6 +296,9 @@ final class ThermalPolicy {
                     }
                     if (r.disTorch == UNSET && base != null) {
                         r.disTorch = base.disTorch;
+                    }
+                    if (r.disFrameInsert == UNSET && base != null) {
+                        r.disFrameInsert = base.disFrameInsert;
                     }
                 }
             }

@@ -37,8 +37,8 @@ public class ThermalPolicyTest {
             "    <gear_config tempGear=\"11\" charge=\"2\" speedChargeAdd=\"1\" restrict=\"0\" disTorch=\"0\"/>",
             "    <gear_config tempGear=\"12\" charge=\"2\" speedChargeAdd=\"0\" restrict=\"0\" disTorch=\"1\"/>",
             "    <gear_config tempGear=\"14\" charge=\"5\" speedChargeAdd=\"0\" restrict=\"0\""
-                    + " disWifiHotSpot=\"1\" disTorch=\"1\"/>",
-            "    <gear_config tempGear=\"15\" charge=\"7\" restrict=\"5\" disWifiHotSpot=\"1\" disTorch=\"1\"/>",
+                    + " disWifiHotSpot=\"1\" disTorch=\"1\" disFrameInsert=\"1\"/>",
+            "    <gear_config tempGear=\"15\" charge=\"7\" restrict=\"5\" disWifiHotSpot=\"1\" disTorch=\"1\" disFrameInsert=\"1\"/>",
             "  </globalPolicy></globalPolicy>",
             "  <screenOff><screen_off>",
             "    <gear_config tempGear=\"11\" charge=\"0\"/>",
@@ -98,9 +98,11 @@ public class ThermalPolicyTest {
         assertEquals(5, d.charge);
         assertEquals(1, d.disWifiHotSpot);
         assertEquals(1, d.disTorch);
+        assertEquals(1, d.disFrameInsert);
         d = t.decide(15, true, false, "com.x");
         assertEquals(5, d.restrict);
         assertEquals(1, d.disTorch);
+        assertEquals(1, d.disFrameInsert);
         assertEquals(0, d.speedAdd); // unset in both: 0
         // screen_off gear 12 overrides globalPolicy's disTorch=1 back to 0.
         assertEquals(0, t.decide(12, false, false, "com.x").disTorch);
@@ -173,6 +175,8 @@ public class ThermalPolicyTest {
         assertEquals(1, t.decide(10, true, true, null).disTorch);
         // A cool device does not limit charging.
         assertEquals(0, t.decide(0, true, false, null).charge);
+        // Stock macan sys_thermal_control_config.xml keeps disFrameInsert=0 across gears.
+        assertEquals(0, t.decide(14, true, false, null).disFrameInsert);
     }
 
     @Test

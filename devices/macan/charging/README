@@ -138,6 +138,18 @@ Settings keys are stock's, verbatim, in Settings.System for user 0 (OTG: Global)
     back off; exiting hard protection clears flashlight_hide_icon = 0 and notification 10.
   - Startup resets oplus.camera.torch = 0 and flashlight_hide_icon = 0 so a crash or
     reboot never leaves the torch blocked. Host test: TorchHeatLogicTest, ThermalPolicyTest.
+- Thermal broadcasts and horae listener sync (Horae, Thermal, ThermalBroadcastLogic;
+  devices/macan/thermal-w211/README, W2.11):
+  - Horae checks tx 1 registration reply == 1, queries initial gear/temp on connect (tx 4
+    getThermalStatus and tx 17 getCurrentThermal), handles code 3 (notifyThermalStatus)
+    with stock's 1 s fallback, and forwards code 6 heatInfo JSON.
+  - Thermal emits stock's `oplus.intent.action.THERMAL_LEVEL_CHANGE` (extras `thermallevel`,
+    `currenttemperature` in whole °C, `cpuheatcontribution` parsed from `cpu.keyVal`) on raw
+    horae level transitions, and `oplus.intent.action.THERMAL_THROTTLING_PW` (extra
+    `ThermalThrottling` = `"1"`/`"0"`, driven by `disFrameInsert` from the same
+    ThermalPolicy decision), both to `UserHandle.ALL` guarded by
+    `oplus.permission.OPLUS_COMPONENT_SAFE` (defined by VibeOSOplusThermalPermissions).
+    Host test: ThermalBroadcastLogicTest, ThermalPolicyTest.
 
 Deviations from stock, and why
 ------------------------------
