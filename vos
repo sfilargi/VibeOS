@@ -99,9 +99,14 @@ cmd_patch() {
     set -e; cd /src
     for d in $(cd vendor/vibeos/patches && find . -name "*.patch" -printf "%h\n" | sort -u); do
       p="${d#./}"
+      # Patch ids of the commits on top of the tree, to recognise a patch that a later
+      # patch has touched again (its reverse no longer applies on its own).
+      ids=$(git -C "$p" log -p -n 200 HEAD | git patch-id --stable | cut -d" " -f1)
       for f in vendor/vibeos/patches/"$p"/*.patch; do
         # Already in the tree (an earlier run): skip. Otherwise it must apply.
-        if git -C "$p" apply --reverse --check "/src/$f" 2>/dev/null; then
+        id=$(git patch-id --stable < "/src/$f" | cut -d" " -f1)
+        if printf "%s\n" "$ids" | grep -qx "$id" ||
+           git -C "$p" apply --reverse --check "/src/$f" 2>/dev/null; then
           echo "== $p: $(basename "$f") already applied"
         else
           echo "== $p: $(basename "$f")"
