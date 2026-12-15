@@ -27,6 +27,7 @@ import java.io.PrintWriter;
 import java.util.Collections;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
@@ -240,11 +241,12 @@ final class OplusNfcAdapterService extends Binder {
 
     private String queryCplcViaOmapi() {
         CountDownLatch latch = new CountDownLatch(1);
+        ExecutorService executor = Executors.newSingleThreadExecutor();
         SEService seService = null;
         Session session = null;
         Channel channel = null;
         try {
-            seService = new SEService(mContext, Executors.newSingleThreadExecutor(), latch::countDown);
+            seService = new SEService(mContext, executor, latch::countDown);
             if (!latch.await(OMAPI_CONNECT_TIMEOUT_MS, TimeUnit.MILLISECONDS)
                     || !seService.isConnected()) {
                 return "";
@@ -290,6 +292,7 @@ final class OplusNfcAdapterService extends Binder {
                 } catch (Throwable ignored) {
                 }
             }
+            executor.shutdownNow();
         }
     }
 

@@ -55,3 +55,19 @@ class NfcSeHostTests(unittest.TestCase):
             text = f.read()
         self.assertIn("system:/lib64/libnfc_vendor_extn.so", text)
         self.assertIn("to=system_ext", text)
+
+    def test_multise_filters_sim1_slot_and_executors_shutdown(self):
+        with open(os.path.join(NFC_SE, "src/org/vibeos/macan/nfcse/MultiSeController.java")) as f:
+            multise = f.read()
+        self.assertIn("EXTRA_SLOT_INDEX", multise)
+        self.assertIn("if (slot != 0)", multise)
+
+        with open(os.path.join(NFC_SE, "src/org/vibeos/macan/nfcse/OplusNfcAdapterService.java")) as f:
+            svc = f.read()
+        self.assertIn("executor.shutdownNow()", svc)
+
+        with open(os.path.join(NFC_SE, "src/org/vibeos/macan/nfcse/NfcSeSettingsActivity.java")) as f:
+            act = f.read()
+        self.assertIn("mSuppressSwitchCallback", act)
+        self.assertIn("mOmapiExecutor.shutdownNow()", act)
+        self.assertIn("mBgExecutor.shutdownNow()", act)

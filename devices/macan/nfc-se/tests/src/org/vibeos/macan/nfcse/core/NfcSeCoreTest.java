@@ -153,6 +153,19 @@ public class NfcSeCoreTest {
     // ---- HceAccessCardCodec ----
 
     @Test
+    public void nciHeaderConstantsUseUnshiftedFourBitGid() {
+        assertEquals(1, HceAccessCardCodec.NCI_MT_CMD);
+        assertEquals(0x00, HceAccessCardCodec.NCI_GID_CORE);
+        assertEquals(0x02, HceAccessCardCodec.NCI_GID_NFCEE_CTRL);
+        assertTrue(HceAccessCardCodec.NCI_GID_CORE >= 0 && HceAccessCardCodec.NCI_GID_CORE <= 15);
+        assertTrue(HceAccessCardCodec.NCI_GID_NFCEE_CTRL >= 0
+                && HceAccessCardCodec.NCI_GID_NFCEE_CTRL <= 15);
+        assertEquals(0x20, (HceAccessCardCodec.NCI_MT_CMD << 5) | HceAccessCardCodec.NCI_GID_CORE);
+        assertEquals(0x22,
+                (HceAccessCardCodec.NCI_MT_CMD << 5) | HceAccessCardCodec.NCI_GID_NFCEE_CTRL);
+    }
+
+    @Test
     public void hceRegionGateHonorsCnPropAndUserToggle() {
         assertTrue(HceAccessCardCodec.isRegionSupported(true, false, true));
         assertTrue(HceAccessCardCodec.isRegionSupported(false, true, true));

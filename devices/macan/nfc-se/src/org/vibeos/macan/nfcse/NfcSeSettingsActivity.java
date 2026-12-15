@@ -25,7 +25,9 @@ import org.vibeos.macan.nfcse.core.HceAccessCardCodec;
 import org.vibeos.macan.nfcse.core.MultiSeRouter;
 
 import java.util.List;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 
 /**
  * Settings -> Connected devices -> Connection preferences -> "Secure element & card routing".
@@ -43,12 +45,16 @@ public final class NfcSeSettingsActivity extends Activity {
     private Switch mHceRegionSwitch;
     private Button mResetHceButton;
     private TextView mStatusText;
-    private SEService mSeService;
+    private volatile SEService mSeService;
+    private ExecutorService mOmapiExecutor;
+    private ExecutorService mBgExecutor;
     private boolean mSuppressRadioCallback;
+    private boolean mSuppressSwitchCallback;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        mBgExecutor = Executors.newSingleThreadExecutor();
         ActionBar ab = getActionBar();
         if (ab != null) {
             ab.setDisplayHomeAsUpEnabled(true);
@@ -101,21 +107,20 @@ public final class NfcSeSettingsActivity extends Activity {
         mHceRegionSwitch.setText(R.string.hce_region_switch_label);
         mHceRegionSwitch.setPadding(0, dp(8), 0, dp(8));
         mHceRegionSwitch.setOnCheckedChangeListener((btn, isChecked) -> {
+            if (mSuppressSwitchCallback) return;
             Settings.Global.putInt(getContentResolver(),
                     "vibeos_hce_accesscard_region_enabled", isChecked ? 1 : 0);
             if (!isChecked) {
-                resetHceTypeAConfig();
+                resetHceTypeAConfigAsync(false);
+            } else {
+                updateStatusAsync();
             }
-            updateStatus();
         });
         root.addView(mHceRegionSwitch);
 
         mResetHceButton = new Button(this);
         mResetHceButton.setText(R.string.hce_reset_button);
-        mResetHceButton.setOnClickListener(v -> {
-            resetHceTypeAConfig();
-            Toast.makeText(this, R.string.hce_reset_done, Toast.LENGTH_SHORT).show();
-        });
+        mResetHceButton.setOnClickListener(v -> resetHceTypeAConfigAsync(true));
         root.addView(mResetHceButton);
 
         // Section 3: NFC antenna position hint
@@ -140,32 +145,44 @@ public final class NfcSeSettingsActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        NfcSeApp app = NfcSeApp.get();
-        if (app != null && app.getMultiSeController() != null) {
-            NfcAdapter adapter = NfcAdapter.getDefaultAdapter(this);
-            if (adapter != null && adapter.isEnabled()) {
-                app.getMultiSeController().refreshSupportedSeList(adapter);
-            }
-        }
-        populateMultiSeOptions();
+        populateMultiSeOptions(false);
         boolean regionOn = Settings.Global.getInt(
                 getContentResolver(), "vibeos_hce_accesscard_region_enabled", 1) == 1
                 && SystemProperties.getBoolean(HceAccessCardCodec.PROP_HCE_ACCESSCARD, true);
-        mHceRegionSwitch.setChecked(regionOn);
+        mSuppressSwitchCallback = true;
+        try {
+            mHceRegionSwitch.setChecked(regionOn);
+        } finally {
+            mSuppressSwitchCallback = false;
+        }
         connectOmapiForStatus();
-        updateStatus();
+        refreshMultiSeAndStatusAsync();
     }
 
     @Override
     protected void onPause() {
         super.onPause();
-        if (mSeService != null && mSeService.isConnected()) {
+        SEService se = mSeService;
+        mSeService = null;
+        if (se != null && se.isConnected()) {
             try {
-                mSeService.shutdown();
+                se.shutdown();
             } catch (Throwable ignored) {
             }
         }
-        mSeService = null;
+        if (mOmapiExecutor != null) {
+            mOmapiExecutor.shutdownNow();
+            mOmapiExecutor = null;
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        if (mBgExecutor != null) {
+            mBgExecutor.shutdownNow();
+            mBgExecutor = null;
+        }
     }
 
     @Override
@@ -177,7 +194,7 @@ public final class NfcSeSettingsActivity extends Activity {
         return super.onOptionsItemSelected(item);
     }
 
-    private void populateMultiSeOptions() {
+    private void populateMultiSeOptions(boolean nfcOn) {
         mSuppressRadioCallback = true;
         try {
             mSeGroup.removeAllViews();
@@ -189,8 +206,6 @@ public final class NfcSeSettingsActivity extends Activity {
                 active = MultiSeRouter.SE_HCE;
             }
             List<String> items = MultiSeRouter.parseSeList(rawList);
-            NfcAdapter adapter = NfcAdapter.getDefaultAdapter(this);
-            boolean nfcOn = adapter != null && adapter.isEnabled();
             mSeSummary.setText(nfcOn
                     ? R.string.multise_section_summary
                     : R.string.multise_nfc_off_summary);
@@ -212,26 +227,82 @@ public final class NfcSeSettingsActivity extends Activity {
         }
     }
 
-    private void resetHceTypeAConfig() {
-        NfcSeApp app = NfcSeApp.get();
-        if (app != null && app.getAdapterService() != null) {
-            app.getAdapterService().setHceTypeAConfig(false, null, null, null);
+    private void runBg(Runnable task) {
+        ExecutorService exec = mBgExecutor;
+        if (exec == null || exec.isShutdown()) {
+            return;
         }
-        Settings.Global.putInt(getContentResolver(), HceAccessCardCodec.SETTING_MODE, 0);
-        Settings.Global.putString(getContentResolver(), HceAccessCardCodec.SETTING_ATQA, "");
-        Settings.Global.putString(getContentResolver(), HceAccessCardCodec.SETTING_SAK, "");
-        Settings.Global.putString(getContentResolver(), HceAccessCardCodec.SETTING_UID, "");
+        try {
+            exec.execute(task);
+        } catch (RejectedExecutionException ignored) {
+        }
+    }
+
+    private void refreshMultiSeAndStatusAsync() {
+        runBg(() -> {
+            NfcAdapter adapter = NfcAdapter.getDefaultAdapter(this);
+            boolean nfcOn = adapter != null && adapter.isEnabled();
+            NfcSeApp app = NfcSeApp.get();
+            if (nfcOn && app != null && app.getMultiSeController() != null) {
+                app.getMultiSeController().refreshSupportedSeList(adapter);
+            }
+            String status = buildStatusText();
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) {
+                    return;
+                }
+                populateMultiSeOptions(nfcOn);
+                mStatusText.setText(status);
+            });
+        });
+    }
+
+    private void resetHceTypeAConfigAsync(boolean showToast) {
+        runBg(() -> {
+            NfcSeApp app = NfcSeApp.get();
+            if (app != null && app.getAdapterService() != null) {
+                app.getAdapterService().setHceTypeAConfig(false, null, null, null);
+            }
+            Settings.Global.putInt(getContentResolver(), HceAccessCardCodec.SETTING_MODE, 0);
+            Settings.Global.putString(getContentResolver(), HceAccessCardCodec.SETTING_ATQA, "");
+            Settings.Global.putString(getContentResolver(), HceAccessCardCodec.SETTING_SAK, "");
+            Settings.Global.putString(getContentResolver(), HceAccessCardCodec.SETTING_UID, "");
+            String status = buildStatusText();
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) {
+                    return;
+                }
+                mStatusText.setText(status);
+                if (showToast) {
+                    Toast.makeText(this, R.string.hce_reset_done, Toast.LENGTH_SHORT).show();
+                }
+            });
+        });
     }
 
     private void connectOmapiForStatus() {
+        if (mOmapiExecutor != null) {
+            mOmapiExecutor.shutdownNow();
+        }
+        mOmapiExecutor = Executors.newSingleThreadExecutor();
         try {
-            mSeService = new SEService(this, Executors.newSingleThreadExecutor(),
-                    () -> runOnUiThread(this::updateStatus));
+            mSeService = new SEService(this, mOmapiExecutor, this::updateStatusAsync);
         } catch (Throwable ignored) {
         }
     }
 
-    private void updateStatus() {
+    private void updateStatusAsync() {
+        runBg(() -> {
+            String status = buildStatusText();
+            runOnUiThread(() -> {
+                if (!isFinishing() && !isDestroyed()) {
+                    mStatusText.setText(status);
+                }
+            });
+        });
+    }
+
+    private String buildStatusText() {
         StringBuilder sb = new StringBuilder();
         NfcSeApp app = NfcSeApp.get();
         String chip = (app != null && app.getOplusNfcHal() != null)
@@ -246,21 +317,27 @@ public final class NfcSeSettingsActivity extends Activity {
                         getContentResolver(), HceAccessCardCodec.SETTING_MODE, 0))
                 .append('\n');
         sb.append("OMAPI readers: ");
-        if (mSeService != null && mSeService.isConnected()) {
-            Reader[] readers = mSeService.getReaders();
-            if (readers.length == 0) {
-                sb.append("none");
-            } else {
-                for (int i = 0; i < readers.length; i++) {
-                    if (i > 0) sb.append(", ");
-                    sb.append(readers[i].getName())
-                            .append(readers[i].isSecureElementPresent() ? " (present)" : " (absent)");
+        SEService se = mSeService;
+        if (se != null && se.isConnected()) {
+            try {
+                Reader[] readers = se.getReaders();
+                if (readers.length == 0) {
+                    sb.append("none");
+                } else {
+                    for (int i = 0; i < readers.length; i++) {
+                        if (i > 0) sb.append(", ");
+                        sb.append(readers[i].getName())
+                                .append(readers[i].isSecureElementPresent()
+                                        ? " (present)" : " (absent)");
+                    }
                 }
+            } catch (Throwable t) {
+                sb.append("unavailable");
             }
         } else {
             sb.append("connecting...");
         }
-        mStatusText.setText(sb.toString());
+        return sb.toString();
     }
 
     private String displayName(String token) {

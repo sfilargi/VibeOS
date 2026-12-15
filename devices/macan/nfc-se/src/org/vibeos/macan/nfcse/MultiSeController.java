@@ -38,6 +38,8 @@ final class MultiSeController {
     private static final String ACTION_SIM_STATE_CHANGED =
             "android.intent.action.SIM_STATE_CHANGED";
     private static final String EXTRA_SIM_STATE = "ss";
+    private static final String EXTRA_PHONE_ID = "phone";
+    private static final String EXTRA_SLOT_INDEX = "android.telephony.extra.SLOT_INDEX";
     private static final String PROP_GPFELICA = "ro.oplus.nfc.gpfelica.support";
 
     private final Context mContext;
@@ -86,6 +88,11 @@ final class MultiSeController {
             @Override
             public void onReceive(Context context, Intent intent) {
                 if (intent == null) return;
+                int slot = intent.getIntExtra(EXTRA_PHONE_ID,
+                        intent.getIntExtra(EXTRA_SLOT_INDEX, -1));
+                if (slot != 0) {
+                    return;
+                }
                 String state = intent.getStringExtra(EXTRA_SIM_STATE);
                 if ("ABSENT".equals(state)) {
                     mWorker.post(() -> onSim1Removed());

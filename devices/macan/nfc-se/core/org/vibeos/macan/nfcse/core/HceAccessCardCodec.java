@@ -20,11 +20,11 @@ public final class HceAccessCardCodec {
 
     /** NCI CORE_SET_CONFIG_CMD header parameters for sendVendorNciMessage(mt, gid, oid, payload). */
     public static final int NCI_MT_CMD = 1;
-    public static final int NCI_GID_CORE = 0x20;
+    public static final int NCI_GID_CORE = 0x00;
     public static final int NCI_OID_SET_CONFIG = 0x02;
 
     /** NXP NFCEE_MODE_SET / power-link control vendor NCI command constants (UtilsHandler). */
-    public static final int NCI_GID_NFCEE_CTRL = 0x22;
+    public static final int NCI_GID_NFCEE_CTRL = 0x02;
     public static final int NCI_OID_NFCEE_POWER_LINK = 0x03;
     public static final int NCI_OID_NFCEE_MODE_SET = 0x01;
     public static final byte NXP_ESE1_NFCEE_ID = (byte) 0xC0;
