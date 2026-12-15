@@ -171,4 +171,50 @@ class LauncherCatalogSpecTest {
         assertEquals(HomeLayoutMode.FiveTools, HomeLayoutMode.fromStorage("five_tools"))
         assertEquals(HomeLayoutMode.FourPlaces, HomeLayoutMode.fromStorage("four_places"))
     }
+
+    @Test
+    fun allAppsSearchOrdersPrefixMatchesFirstAndGroupsByLetterSection() {
+        val apps = LauncherCatalogSpec.sortAllApps(
+            listOf(
+                AppEntrySpec("org.vibeos.appstore", ".Main", 0L, "App store", false),
+                AppEntrySpec("org.vibeos.browser", ".Main", 0L, "Browser", false),
+                AppEntrySpec("org.vibeos.calculator", ".Main", 0L, "Calculator", false),
+                AppEntrySpec("org.vibeos.calendar", ".Main", 0L, "Calendar", false),
+                AppEntrySpec("com.oplus.camera", ".Main", 0L, "Camera", false),
+                AppEntrySpec("com.example.art", ".Main", 0L, "Art", false),
+                AppEntrySpec("com.example.one", ".Main", 0L, "1Password", false),
+            ),
+        )
+
+        // Unfiltered browse groups alphabetically with "#" for leading digits.
+        val allSections = AllAppsSearchSpec.groupIntoSections(apps) { it.label }
+        assertEquals(listOf("#", "A", "B", "C"), allSections.map { it.letter })
+        assertEquals(listOf("Calculator", "Calendar", "Camera"), allSections[3].apps.map { it.label })
+
+        // "ca" matches Calculator, Calendar, Camera in a single "C" section (KeyboardSearchMockup).
+        val caResults = AllAppsSearchSpec.filterAndOrder(apps, "ca") { it.label }
+        assertEquals(listOf("Calculator", "Calendar", "Camera"), caResults.map { it.label })
+        val caSections = AllAppsSearchSpec.groupIntoSections(caResults) { it.label }
+        assertEquals(1, caSections.size)
+        assertEquals("C", caSections[0].letter)
+
+        // Prefix match ("Art") ranks strictly before non-prefix match ("Calendar") for "ar".
+        val arResults = AllAppsSearchSpec.filterAndOrder(apps, "ar") { it.label }
+        assertEquals(listOf("Art", "Calendar"), arResults.map { it.label })
+        val arSections = AllAppsSearchSpec.groupIntoSections(arResults) { it.label }
+        assertEquals(listOf("A", "C"), arSections.map { it.letter })
+    }
+
+    @Test
+    fun allAppsSearchEmptyMessageAndQueryEditing() {
+        assertEquals("No apps installed.", AllAppsSearchSpec.emptyMessage(""))
+        assertEquals("No apps installed.", AllAppsSearchSpec.emptyMessage("   "))
+        assertEquals("No app called “xyz”.", AllAppsSearchSpec.emptyMessage("xyz"))
+        assertEquals("No app called “ca”.", AllAppsSearchSpec.emptyMessage("  ca  "))
+
+        assertEquals("ca", AllAppsSearchSpec.appendQuery("c", "a"))
+        assertEquals("app store", AllAppsSearchSpec.appendQuery("app", " \t\n store"))
+        assertEquals("c", AllAppsSearchSpec.backspaceQuery("ca"))
+        assertEquals("", AllAppsSearchSpec.backspaceQuery(""))
+    }
 }

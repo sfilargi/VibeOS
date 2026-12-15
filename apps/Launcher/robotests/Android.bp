@@ -34,6 +34,7 @@ android_robolectric_test {
     srcs: ["src/**/*.kt"],
     static_libs: [
         "RamsDesignSystem",
+        "RamsKeyboardLib",
         "RamsLauncherLib",
         "RamsScreenshotRuleLib",
         "RamsStorybookCatalog",

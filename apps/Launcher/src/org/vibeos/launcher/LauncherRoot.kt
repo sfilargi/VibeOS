@@ -11,12 +11,8 @@ import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -28,30 +24,20 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import kotlin.coroutines.cancellation.CancellationException
-import kotlin.math.roundToInt
-import org.vibeos.rams.design.AppRow
 import org.vibeos.rams.design.DrawerState
-import org.vibeos.rams.design.Grid
-import org.vibeos.rams.design.Header
-import org.vibeos.rams.design.Label
 import org.vibeos.rams.design.Place
 import org.vibeos.rams.design.Rams
-import org.vibeos.rams.design.RamsScreen
-import org.vibeos.rams.design.StatusLineState
 
 /**
  * Root layer coordinator for `RamsLauncher`:
  *  - Base layer: [HomeScreen] (Five-Tools Index by default; Four Places when toggled).
- *  - Upward sheet: All apps drawer driven by [DrawerState] (`P2.4` plugs full `AllAppsDrawer`
- *    into [allAppsSheet]; a clean alphabetical fallback list runs out of the box in `P2.3`).
+ *  - Upward sheet: Full [AllAppsDrawer] driven by [DrawerState] (filled search, letter sections,
+ *    embedded keyboard), overridable via [allAppsSheet] for tests or Phase 6 Four Places.
  *  - Downward sheet: Optional in-launcher [ledgerSheet] (`P3.1` plugs `RamsLedgerLib` here;
  *    until then [onExpandNotifications] delegates to SystemUI's notifications panel).
  *  - [homePresses]: incremented by [MainActivity.onNewIntent] on `CATEGORY_HOME`; immediately
@@ -223,10 +209,14 @@ fun LauncherRoot(
                     { drawer.animateTo(0f) },
                 )
             } else {
-                BasicAllAppsSheet(
+                AllAppsDrawer(
                     drawer = drawer,
                     apps = allApps,
                     listState = listState,
+                    query = query,
+                    onQuery = { query = it },
+                    keyboardVisible = keyboardVisible,
+                    onKeyboard = { keyboardVisible = it },
                     timeText = timeText,
                     dayOfMonth = dayOfMonth,
                     onLaunchApp = onLaunchApp,
@@ -252,65 +242,6 @@ private fun SheetBackHandler(state: DrawerState, enabled: Boolean) {
         } catch (cancelled: CancellationException) {
             state.animateTo(start)
             throw cancelled
-        }
-    }
-}
-
-/**
- * Minimal alphabetical All apps sheet included in `P2.3` so tapping `All apps ↑` or swiping up
- * immediately lists and launches real installed apps; replaced with full search & embedded
- * keyboard (`AllAppsDrawer.kt`) in `P2.4`.
- */
-@Composable
-private fun BasicAllAppsSheet(
-    drawer: DrawerState,
-    apps: List<InstalledApp>,
-    listState: LazyListState,
-    timeText: String,
-    dayOfMonth: Int?,
-    onLaunchApp: (InstalledApp, Rect?) -> Unit,
-    onClose: () -> Unit,
-) {
-    val view = LocalView.current
-    val tileSizePx = with(LocalDensity.current) { Grid.Tile.roundToPx() }
-
-    RamsScreen(
-        status = StatusLineState(time = timeText),
-        modifier = Modifier.graphicsLayer {
-            translationY = (1f - drawer.progress) * drawer.travelPx
-        },
-    ) {
-        Header(title = "All apps", close = true, onClose = onClose)
-        Spacer(Modifier.height(16.dp))
-        if (apps.isEmpty()) {
-            Label("No apps installed.", color = Rams.QuietInk)
-        } else {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.weight(1f),
-            ) {
-                items(apps, key = { it.storageKey }) { app ->
-                    var tileBounds by remember(app.storageKey) { mutableStateOf<Rect?>(null) }
-                    AppRow(
-                        name = app.label,
-                        glyph = app.glyph,
-                        monogram = app.monogram,
-                        badgeText = app.profileWord,
-                        line = true,
-                        day = dayOfMonth,
-                        modifier = Modifier.onGloballyPositioned { coords ->
-                            val windowPos = coords.positionInWindow()
-                            val origin = IntArray(2)
-                            view.getLocationOnScreen(origin)
-                            val left = origin[0] + windowPos.x.roundToInt()
-                            val top = origin[1] + windowPos.y.roundToInt() +
-                                ((coords.size.height - tileSizePx) / 2).coerceAtLeast(0)
-                            tileBounds = Rect(left, top, left + tileSizePx, top + tileSizePx)
-                        },
-                        onClick = { onLaunchApp(app, tileBounds) },
-                    )
-                }
-            }
         }
     }
 }

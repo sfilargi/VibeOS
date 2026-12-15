@@ -289,3 +289,96 @@ object HomeIntentClassifier {
     fun isAllAppsIntent(action: String?): Boolean =
         action == ACTION_ALL_APPS
 }
+
+/** A contiguous alphabetical letter group displayed in the All apps drawer. */
+data class AllAppsSection<T>(
+    val letter: String,
+    val apps: List<T>,
+)
+
+/**
+ * Pure-Kotlin search, prefix-first ordering, and letter-sectioning specification for
+ * `AllAppsDrawer`, executed directly by `./vos test` on the host JVM.
+ */
+object AllAppsSearchSpec {
+    private val WHITESPACE = Regex("\\s+")
+
+    /** Uppercase leading letter for section headers ("A".."Z", or "#" for digits/symbols). */
+    fun sectionLetter(label: String): String {
+        val first = label.trim().firstOrNull()
+        return if (first != null && first.isLetter()) {
+            first.uppercaseChar().toString()
+        } else {
+            "#"
+        }
+    }
+
+    /**
+     * Filters [apps] by case-insensitive substring match against [query], placing prefix matches
+     * strictly ahead of non-prefix matches while preserving the input's alphabetical order within
+     * each tier.
+     */
+    fun <T> filterAndOrder(
+        apps: List<T>,
+        query: String,
+        labelOf: (T) -> String,
+    ): List<T> {
+        val q = query.trim()
+        if (q.isEmpty()) return apps
+        val prefix = mutableListOf<T>()
+        val substring = mutableListOf<T>()
+        for (app in apps) {
+            val label = labelOf(app)
+            if (label.startsWith(q, ignoreCase = true)) {
+                prefix.add(app)
+            } else if (label.contains(q, ignoreCase = true)) {
+                substring.add(app)
+            }
+        }
+        return if (substring.isEmpty()) prefix else prefix + substring
+    }
+
+    /**
+     * Groups [orderedApps] into contiguous [AllAppsSection]s keyed by [sectionLetter].
+     * Preserves the exact input order (alphabetical when browsing, prefix-first when searching).
+     */
+    fun <T> groupIntoSections(
+        orderedApps: List<T>,
+        labelOf: (T) -> String,
+    ): List<AllAppsSection<T>> {
+        if (orderedApps.isEmpty()) return emptyList()
+        val sections = mutableListOf<AllAppsSection<T>>()
+        var currentLetter = sectionLetter(labelOf(orderedApps.first()))
+        var currentApps = mutableListOf(orderedApps.first())
+        for (i in 1 until orderedApps.size) {
+            val app = orderedApps[i]
+            val letter = sectionLetter(labelOf(app))
+            if (letter == currentLetter) {
+                currentApps.add(app)
+            } else {
+                sections.add(AllAppsSection(currentLetter, currentApps))
+                currentLetter = letter
+                currentApps = mutableListOf(app)
+            }
+        }
+        sections.add(AllAppsSection(currentLetter, currentApps))
+        return sections
+    }
+
+    /** Plain-sentence empty state per DESIGN-RULES.md ("No app called “<q>”."). */
+    fun emptyMessage(query: String): String {
+        val q = query.trim()
+        return if (q.isEmpty()) "No apps installed." else "No app called “$q”."
+    }
+
+    /** Appends typed text from the embedded keyboard, collapsing whitespace runs to a single space. */
+    fun appendQuery(current: String, input: String): String =
+        current + input.replace(WHITESPACE, " ")
+
+    /** Removes the last Unicode code point from [current]. */
+    fun backspaceQuery(current: String): String {
+        if (current.isEmpty()) return current
+        val prevIndex = Character.offsetByCodePoints(current, current.length, -1)
+        return current.substring(0, prevIndex)
+    }
+}

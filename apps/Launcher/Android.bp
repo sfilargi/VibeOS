@@ -18,6 +18,7 @@ android_library {
     resource_dirs: ["res"],
     static_libs: [
         "RamsDesignSystem",
+        "RamsKeyboardLib",
         "androidx.activity_activity",
         "androidx.activity_activity-compose",
         "androidx.core_core",
