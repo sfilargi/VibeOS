@@ -8,8 +8,8 @@
     <fraction name="def_window_animation_scale">100%</fraction>
     <fraction name="def_window_transition_scale">100%</fraction>
 
-    <!-- RamsOS uses manual brightness (Controls calibrated scale) and tactile haptics. -->
-    <bool name="def_screen_brightness_automatic_mode">false</bool>
+    <!-- Tactile haptics. The brightness mode default is not set here: the owner chose
+         auto-brightness on, as stock (devices/macan/display/settingsprovider-res). -->
     <bool name="def_haptic_feedback">true</bool>
 
     <!-- RamsOS forbids floating notification bubbles. -->

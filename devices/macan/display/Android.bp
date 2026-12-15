@@ -22,6 +22,15 @@ runtime_resource_overlay {
     certificate: "platform",
 }
 
+// Auto-brightness on by default, as stock (AOSP's default is off).
+runtime_resource_overlay {
+    name: "VibeOSMacanDisplaySettingsProviderRes",
+    manifest: "settingsprovider-res/AndroidManifest.xml",
+    resource_dirs: ["settingsprovider-res/res"],
+    product_specific: true,
+    certificate: "platform",
+}
+
 // The Settings colour-mode picker's labels for the three stock modes.
 runtime_resource_overlay {
     name: "VibeOSMacanDisplaySettingsRes",

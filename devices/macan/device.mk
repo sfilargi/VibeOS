@@ -104,6 +104,7 @@ PRODUCT_SYSTEM_EXT_PROPERTIES += persist.sys.horae.enable=1
 PRODUCT_PACKAGES += \
     display_port_147.xml \
     VibeOSMacanDisplayFrameworkRes \
+    VibeOSMacanDisplaySettingsProviderRes \
     VibeOSMacanDisplaySettingsRes
 PRODUCT_PRODUCT_PROPERTIES += \
     ro.vibeos.sf.oplus_intent_pairing=true \

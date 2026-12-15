@@ -19,6 +19,8 @@ Brightness
   display_port_147.xml (generated: vos blobs displayconfig macan) tells AOSP what
   the floats mean in nits, and carries the rest of stock's behaviour:
     - the manual slider stops at level 4095 (784 nit), the HBM transition point;
+    - auto-brightness is on by default for new installs, as stock (AOSP defaults it off;
+      VibeOSMacanDisplaySettingsProviderRes sets def_screen_brightness_automatic_mode);
     - auto-brightness follows stock's lux -> nits curve ("expressiveness"), and
       goes past 784 nit (up to 1772) only above 11667 lux, without a time limit;
     - the ambient light sensor is the vendor's tcs3720 (qti.sensor.high_pwm_rgb).
