@@ -34,6 +34,13 @@ public class OplusScreenRecordPrivacyPolicyTest {
                 1, "com.android.settings/com.android.settings.Settings"));
         assertFalse(OplusScreenRecordPrivacyPolicy.shouldHideWindowFromRecording(
                 1, "com.android.settings/.NavigationBarSettingsActivity"));
+        // Regular app windows (windowType < 2000) must never match PRIVACY_WINDOW_TAGS.
+        assertFalse(OplusScreenRecordPrivacyPolicy.shouldHideWindowFromRecording(
+                1, "com.example.app/.StatusBarDemoActivity"));
+        assertFalse(OplusScreenRecordPrivacyPolicy.shouldHideWindowFromRecording(
+                2, "com.example.app/.NotificationShadePreview"));
+        assertFalse(OplusScreenRecordPrivacyPolicy.shouldHideWindowFromRecording(
+                1999, "com.example.app/SeedlingCardDialog"));
     }
 
     @Test

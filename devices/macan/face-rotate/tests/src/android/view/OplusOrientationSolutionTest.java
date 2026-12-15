@@ -15,6 +15,7 @@ import static org.junit.Assert.assertTrue;
 import android.content.Context;
 import android.hardware.Sensor;
 import android.hardware.SensorManager;
+import android.os.StrictMode;
 import android.os.SystemProperties;
 
 import org.junit.Test;
@@ -22,6 +23,7 @@ import org.junit.Test;
 import java.io.File;
 import java.io.StringReader;
 import java.lang.reflect.Constructor;
+import java.lang.reflect.Field;
 
 public class OplusOrientationSolutionTest {
 
@@ -130,10 +132,56 @@ public class OplusOrientationSolutionTest {
         pseudoGyro.putSensor(new Sensor(Sensor.TYPE_GYROSCOPE, "qti pseudo gyro"));
         assertEquals(Sensor.TYPE_ACCELEROMETER, impl.getSensorType(pseudoGyro));
 
-        SensorManager realGyro = new SensorManager();
-        realGyro.putSensor(new Sensor(Sensor.TYPE_GYROSCOPE, "icm42607 Gyroscope"));
-        assertEquals(Sensor.TYPE_GRAVITY, impl.getSensorType(realGyro));
+        SensorManager realGyroNoGravity = new SensorManager();
+        realGyroNoGravity.putSensor(new Sensor(Sensor.TYPE_GYROSCOPE, "icm42607 Gyroscope"));
+        assertEquals(Sensor.TYPE_ACCELEROMETER, impl.getSensorType(realGyroNoGravity));
+
+        SensorManager realGyroAndGravity = new SensorManager();
+        realGyroAndGravity.putSensor(new Sensor(Sensor.TYPE_GYROSCOPE, "icm42607 Gyroscope"));
+        realGyroAndGravity.putSensor(new Sensor(Sensor.TYPE_GRAVITY, "qti gravity"));
+        assertEquals(Sensor.TYPE_GRAVITY, impl.getSensorType(realGyroAndGravity));
         assertEquals(3, impl.getSampleDelay(0));
+    }
+
+    @Test
+    public void malformedOverrideItemDoesNotAbortValidOverrides() {
+        String xml = "<filter-conf><OrientationEventListener>"
+                + "<version>20251024</version><solution>0</solution>"
+                + "<solutions_override>"
+                + "<item app=\"bad.parse\" solution=\"notanint\" sample_rate=\"3\"/>"
+                + "<item app=\"com.tencent.mm\" solution=\"1\" sample_rate=\"3\" filter_param=\"0.6\" resample_delay=\"100\"/>"
+                + "</solutions_override>"
+                + "</OrientationEventListener></filter-conf>";
+        OplusOrientationSolution.Config cfg =
+                OplusOrientationSolution.parseConfig(new StringReader(xml));
+        assertEquals(0, cfg.getForPackage("bad.parse").solution);
+        OplusOrientationSolution.Solution mm = cfg.getForPackage("com.tencent.mm");
+        assertEquals(1, mm.solution);
+        assertEquals(3, mm.sampleDelay);
+        assertEquals(0.6f, mm.filterParam, 1e-6f);
+        assertEquals(100L, mm.resampleDelayMs);
+    }
+
+    @Test
+    public void createIfEnabledGuardsDiskReadWithStrictMode() throws Exception {
+        Field cacheField = OplusOrientationSolution.class.getDeclaredField("sCachedConfig");
+        cacheField.setAccessible(true);
+        cacheField.set(null, null);
+        StrictMode.resetCounters();
+        SystemProperties.BOOLS.put(OplusOrientationSolution.PROP_ENABLED, true);
+        try {
+            assertNotNull(OplusOrientationSolution.createIfEnabled(new Context("com.example.app")));
+            assertEquals(1, StrictMode.sAllowDiskReadsCount);
+            assertEquals(1, StrictMode.sRestorePolicyCount);
+            assertNotNull(StrictMode.sLastRestoredPolicy);
+            // Second call uses cached config without touching disk or StrictMode again.
+            assertNotNull(OplusOrientationSolution.createIfEnabled(new Context("com.example.app")));
+            assertEquals(1, StrictMode.sAllowDiskReadsCount);
+            assertEquals(1, StrictMode.sRestorePolicyCount);
+        } finally {
+            SystemProperties.BOOLS.clear();
+            cacheField.set(null, null);
+        }
     }
 
     @Test

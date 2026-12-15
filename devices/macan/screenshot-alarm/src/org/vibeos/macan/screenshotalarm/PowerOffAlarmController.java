@@ -2,11 +2,13 @@
 package org.vibeos.macan.screenshotalarm;
 
 import android.app.AlarmManager;
+import android.content.BroadcastReceiver;
 import android.content.ContentResolver;
 import android.content.Context;
 import android.database.ContentObserver;
 import android.os.Handler;
 import android.os.HandlerThread;
+import android.os.Looper;
 import android.os.SystemProperties;
 import android.os.UserHandle;
 import android.provider.Settings;
@@ -14,6 +16,8 @@ import android.util.Log;
 
 import org.vibeos.macan.screenshotalarm.core.PowerOffAlarmPolicy;
 import org.vibeos.macan.screenshotalarm.core.PowerOffAlarmPolicy.ScheduleDecision;
+
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * User-0 controller synchronizing Android's next AlarmClock (e.g. AOSP DeskClock or any
@@ -74,13 +78,37 @@ final class PowerOffAlarmController {
         mWorker.post(this::logIfAlarmBoot);
     }
 
+    private static final long SHUTDOWN_SYNC_TIMEOUT_MS = 2500L;
+
     void syncAsync(String reason, boolean isShutdown) {
-        if (isShutdown) {
-            // Execute synchronously on shutdown so /dev/rtc0 is updated before power-off.
-            syncLocked(reason, true);
-        } else {
-            mWorker.post(() -> syncLocked(reason, false));
+        mWorker.post(() -> syncLocked(reason, isShutdown));
+    }
+
+    void syncForShutdown(String reason, BroadcastReceiver.PendingResult pending) {
+        if (pending == null) {
+            syncAsync(reason, true);
+            return;
         }
+        final AtomicBoolean finished = new AtomicBoolean(false);
+        final Handler mainHandler = new Handler(Looper.getMainLooper());
+        final Runnable timeoutTask = () -> {
+            if (finished.compareAndSet(false, true)) {
+                Log.w(TAG, "ACTION_SHUTDOWN RTC sync timed out after "
+                        + SHUTDOWN_SYNC_TIMEOUT_MS + " ms");
+                pending.finish();
+            }
+        };
+        mainHandler.postDelayed(timeoutTask, SHUTDOWN_SYNC_TIMEOUT_MS);
+        mWorker.post(() -> {
+            try {
+                syncLocked(reason, true);
+            } finally {
+                mainHandler.removeCallbacks(timeoutTask);
+                if (finished.compareAndSet(false, true)) {
+                    pending.finish();
+                }
+            }
+        });
     }
 
     long getLastWakeWallMs() {

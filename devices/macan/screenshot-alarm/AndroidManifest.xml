@@ -74,6 +74,9 @@
             <meta-data
                 android:name="com.android.settings.order"
                 android:value="95" />
+            <meta-data
+                android:name="com.android.settings.profile"
+                android:value="primary_profile_only" />
         </activity>
 
         <receiver

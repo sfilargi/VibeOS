@@ -1,0 +1,832 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 00:00:00 +0000
+Subject: [PATCH] SystemUI: fix OplusLongshot cleanup, OOM exports, landscape
+ overlay avoidance, and concurrency races
+
+Address Release 15 review findings for screenshot-stock:
+- Guarantee overlay/guard cleanup and onLongshotAborted() dispatch on all early
+  returns in OplusLongshotController via a single main-thread completion path,
+  and clear active only after cleanupUiAndGuards() finishes on mainExecutor.
+- Wait on an overlay pre-draw latch before initial frame capture so
+  SKIP_SCREENSHOT and overlayScreenRect are ready before page 1 is captured.
+- Cancel running longshot on new ScreenshotController.handleScreenshot() and
+  guard callbacks with a session counter so stale aborts never dismiss new
+  screenshots.
+- Avoid tapping the floating Done/Cancel overlay in landscape by keeping
+  computed swipe trajectories strictly outside overlayScreenRect.
+- Re-check shouldStopLoop() after sleep and before ACTION_UP in injectSwipe()
+  and emit ACTION_CANCEL on abort or failed move injection.
+- Move software LongScreenshotActivity cache-save and export compositing off
+  the UI thread onto mBackgroundExecutor with serialization, prompt bitmap
+  recycling, OOM toast recovery, thread-safe OplusTiledSlicesDrawable, and
+  tiled slicing for tall cached image reloads.
+
+Change-Id: I9621eee834efe07d0593fa0062ebd0e924619c9f
+---
+ .../screenshot/ScreenshotController.kt        |  12 ++
+ .../scroll/LongScreenshotActivity.java        | 144 ++++++++++++++---
+ .../scroll/OplusLongshotController.kt         | 148 ++++++++++++++----
+ .../scroll/OplusLongshotPolicy.java           |  49 ++++++
+ .../scroll/OplusTiledSlicesDrawable.java      |  96 +++++++++---
+ 5 files changed, 375 insertions(+), 74 deletions(-)
+
+diff --git a/packages/SystemUI/src/com/android/systemui/screenshot/ScreenshotController.kt b/packages/SystemUI/src/com/android/systemui/screenshot/ScreenshotController.kt
+index 992074389858..bd51bce5c17f 100644
+--- a/packages/SystemUI/src/com/android/systemui/screenshot/ScreenshotController.kt
++++ b/packages/SystemUI/src/com/android/systemui/screenshot/ScreenshotController.kt
+@@ -108,6 +108,7 @@ internal constructor(
+     private var screenBitmap: Bitmap? = null
+     private var screenshotTakenInPortrait = false
+     private var screenshotAnimation: Animator? = null
++    private var longshotSessionId: Int = 0
+     private var screenshotData: ScreenshotData? = null
+     private val oplusLongshotController: OplusLongshotController?
+ 
+@@ -178,6 +179,8 @@ internal constructor(
+         requestCallback: TakeScreenshotService.RequestCallback,
+     ) {
+         Assert.isMainThread()
++        longshotSessionId++
++        oplusLongshotController?.cancel()
+         screenshotHandler.resetTimeout()
+ 
+         val currentBitmap = screenshot.bitmap
+@@ -209,6 +212,7 @@ internal constructor(
+                     UserHandle.USER_CURRENT,
+                 ) == 0
+         ) {
++            messageContainerController.notifyScreenshotWithoutUi(screenshot)
+             saveScreenshotAndToast(screenshot, finisher)
+             requestCallback.onFinish()
+             return
+@@ -461,6 +465,7 @@ internal constructor(
+         val current = screenshotData
+         val isFullscreen = current == null || current.type != TAKE_SCREENSHOT_PROVIDED_IMAGE
+         val isSuppressed = current?.suppressLongScreenshot == true
++        val sessionId = ++longshotSessionId
+         screenshotHandler.cancelTimeout()
+         removeWindow()
+         controller.start(
+@@ -470,6 +475,10 @@ internal constructor(
+             callbacks =
+                 object : OplusLongshotController.Callbacks {
+                     override fun onLongshotComplete(longScreenshot: LongScreenshot) {
++                        if (sessionId != longshotSessionId) {
++                            longScreenshot.release()
++                            return
++                        }
+                         scrollCaptureExecutor.publishFallbackLongScreenshot(longScreenshot)
+                         val intent =
+                             actionIntentCreator.createLongScreenshotIntent(owner, originalBitmapUri)
+@@ -480,6 +489,9 @@ internal constructor(
+                     }
+ 
+                     override fun onLongshotAborted() {
++                        if (sessionId != longshotSessionId) {
++                            return
++                        }
+                         finishDismiss()
+                     }
+                 },
+diff --git a/packages/SystemUI/src/com/android/systemui/screenshot/scroll/LongScreenshotActivity.java b/packages/SystemUI/src/com/android/systemui/screenshot/scroll/LongScreenshotActivity.java
+index 32c2c98b0d4d..46c448603678 100644
+--- a/packages/SystemUI/src/com/android/systemui/screenshot/scroll/LongScreenshotActivity.java
++++ b/packages/SystemUI/src/com/android/systemui/screenshot/scroll/LongScreenshotActivity.java
+@@ -40,7 +40,9 @@ import android.view.ScrollCaptureResponse;
+ import android.view.View;
+ import android.view.WindowInsets;
+ import android.widget.ImageView;
++import android.widget.Toast;
+ 
++import androidx.concurrent.futures.CallbackToFutureAdapter;
+ import androidx.constraintlayout.widget.ConstraintLayout;
+ import androidx.core.view.WindowCompat;
+ 
+@@ -61,6 +63,8 @@ import com.android.systemui.screenshot.scroll.ScrollCaptureController.LongScreen
+ import com.google.common.util.concurrent.ListenableFuture;
+ 
+ import java.io.File;
++import java.io.FileOutputStream;
++import java.io.IOException;
+ import java.time.ZonedDateTime;
+ import java.util.UUID;
+ import java.util.concurrent.CancellationException;
+@@ -80,7 +84,10 @@ public class LongScreenshotActivity extends Activity {
+     public static final String EXTRA_SCREENSHOT_USER_HANDLE = "screenshot-userhandle";
+     public static final String EXTRA_ORIGINAL_SCREENSHOT_URI = "original-screenshot";
+     private static final String KEY_SAVED_IMAGE_PATH = "saved-image-path";
++    private static final int MAX_SINGLE_TEXTURE_HEIGHT_PX = 8192;
++    private static final int CACHED_SLICE_HEIGHT_PX = 4096;
+ 
++    private final Object mSoftwareExportLock = new Object();
+     private final UiEventLogger mUiEventLogger;
+     private final Executor mUiExecutor;
+     private final Executor mBackgroundExecutor;
+@@ -108,6 +115,7 @@ public class LongScreenshotActivity extends Activity {
+ 
+     private Bitmap mOutputBitmap;
+     private LongScreenshot mLongScreenshot;
++    private OplusTiledSlicesDrawable mCachedTiledDrawable;
+     private boolean mTransitionStarted;
+ 
+     private enum PendingAction {
+@@ -265,27 +273,74 @@ public class LongScreenshotActivity extends Activity {
+         });
+ 
+         // Immediately export to temp image file for saved state
+-        mCacheSaveFuture = mImageExporter.exportToRawFile(mBackgroundExecutor,
+-                mLongScreenshot.toBitmap(), new File(getCacheDir(), "long_screenshot_cache.png"));
+-        mCacheSaveFuture.addListener(() -> {
+-            try {
+-                // Get the temp file path to persist, used in onSavedInstanceState
+-                mSavedImagePath = mCacheSaveFuture.get();
+-            } catch (CancellationException | InterruptedException | ExecutionException e) {
+-                Log.e(TAG, "Error saving temp image file", e);
+-                finishAndRemoveTask();
+-            }
+-        }, mUiExecutor);
++        if (mLongScreenshot.isSoftwareBacked()) {
++            final File cacheFile = new File(getCacheDir(), "long_screenshot_cache.png");
++            mCacheSaveFuture = CallbackToFutureAdapter.getFuture(completer -> {
++                mBackgroundExecutor.execute(() -> {
++                    Bitmap temp = null;
++                    try {
++                        synchronized (mSoftwareExportLock) {
++                            temp = mLongScreenshot.toBitmap();
++                        }
++                        try (FileOutputStream out = new FileOutputStream(cacheFile)) {
++                            if (!temp.compress(Bitmap.CompressFormat.PNG, 100, out)) {
++                                throw new IOException("PNG compress returned false");
++                            }
++                        }
++                        completer.set(cacheFile);
++                    } catch (IOException | OutOfMemoryError | IllegalStateException e) {
++                        if (cacheFile.exists()) {
++                            //noinspection ResultOfMethodCallIgnored
++                            cacheFile.delete();
++                        }
++                        completer.setException(e);
++                    } finally {
++                        if (temp != null && !temp.isRecycled()) {
++                            temp.recycle();
++                        }
++                    }
++                });
++                return "OplusLongshot#cacheSave";
++            });
++            mCacheSaveFuture.addListener(() -> {
++                try {
++                    mSavedImagePath = mCacheSaveFuture.get();
++                } catch (CancellationException | InterruptedException | ExecutionException e) {
++                    Log.w(TAG, "Skipping temp cache save for software long screenshot", e);
++                }
++            }, mUiExecutor);
++        } else {
++            mCacheSaveFuture = mImageExporter.exportToRawFile(mBackgroundExecutor,
++                    mLongScreenshot.toBitmap(), new File(getCacheDir(), "long_screenshot_cache.png"));
++            mCacheSaveFuture.addListener(() -> {
++                try {
++                    // Get the temp file path to persist, used in onSavedInstanceState
++                    mSavedImagePath = mCacheSaveFuture.get();
++                } catch (CancellationException | InterruptedException | ExecutionException e) {
++                    Log.e(TAG, "Error saving temp image file", e);
++                    finishAndRemoveTask();
++                }
++            }, mUiExecutor);
++        }
+     }
+ 
+     private void onCachedImageLoaded(ImageLoader.Result imageResult) {
+         mUiEventLogger.log(ScreenshotEvent.SCREENSHOT_LONG_SCREENSHOT_ACTIVITY_CACHED_IMAGE_LOADED);
+ 
+-        BitmapDrawable drawable = new BitmapDrawable(getResources(), imageResult.mBitmap);
++        final int width = imageResult.mBitmap.getWidth();
++        final int height = imageResult.mBitmap.getHeight();
++        final Drawable drawable;
++        if (height > MAX_SINGLE_TEXTURE_HEIGHT_PX) {
++            OplusTiledSlicesDrawable tiled =
++                    OplusTiledSlicesDrawable.fromBitmap(imageResult.mBitmap, CACHED_SLICE_HEIGHT_PX);
++            mCachedTiledDrawable = tiled;
++            drawable = tiled;
++        } else {
++            drawable = new BitmapDrawable(getResources(), imageResult.mBitmap);
++        }
+         mPreview.setImageDrawable(drawable);
+         mPreview.setAlpha(1f);
+-        mMagnifierView.setDrawable(drawable, imageResult.mBitmap.getWidth(),
+-                imageResult.mBitmap.getHeight());
++        mMagnifierView.setDrawable(drawable, width, height);
+         mCropView.setVisibility(View.VISIBLE);
+         mSavedImagePath = imageResult.mFilename;
+ 
+@@ -328,6 +383,14 @@ public class LongScreenshotActivity extends Activity {
+             if (mLongScreenshot != null) {
+                 mLongScreenshot.release();
+             }
++            if (mCachedTiledDrawable != null) {
++                mCachedTiledDrawable.release();
++                mCachedTiledDrawable = null;
++            }
++            if (!mTransitionStarted && mOutputBitmap != null && !mOutputBitmap.isRecycled()) {
++                mOutputBitmap.recycle();
++                mOutputBitmap = null;
++            }
+         }
+     }
+ 
+@@ -362,7 +425,8 @@ public class LongScreenshotActivity extends Activity {
+             mActionIntentCreator.createEdit(uri, intent -> {
+                 Bundle options = null;
+ 
+-                if (intent.getComponent() != null) {
++                if (intent.getComponent() != null && mOutputBitmap != null
++                        && !mOutputBitmap.isRecycled()) {
+                     // Modify intent for shared transition if we're opening a specific editor.
+                     intent.removeFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                     intent.removeFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK);
+@@ -445,9 +509,53 @@ public class LongScreenshotActivity extends Activity {
+ 
+         updateImageDimensions();
+ 
+-        mOutputBitmap = (mLongScreenshot != null && mLongScreenshot.isSoftwareBacked())
+-                ? mLongScreenshot.toBitmap(bounds)
+-                : renderBitmap(drawable, bounds);
++        final boolean useSoftwareExport =
++                (mLongScreenshot != null && mLongScreenshot.isSoftwareBacked())
++                        || drawable instanceof OplusTiledSlicesDrawable;
++        if (useSoftwareExport) {
++            if (mCacheSaveFuture != null) {
++                mCacheSaveFuture.cancel(false);
++            }
++            mBackgroundExecutor.execute(() -> {
++                final Bitmap cropped;
++                try {
++                    synchronized (mSoftwareExportLock) {
++                        if (mLongScreenshot != null && mLongScreenshot.isSoftwareBacked()) {
++                            cropped = mLongScreenshot.toBitmap(bounds);
++                        } else {
++                            cropped = ((OplusTiledSlicesDrawable) drawable).toBitmap(bounds);
++                        }
++                    }
++                } catch (OutOfMemoryError | IllegalStateException e) {
++                    Log.e(TAG, "Failed to composite software long screenshot for export", e);
++                    mUiExecutor.execute(() -> {
++                        Toast.makeText(LongScreenshotActivity.this,
++                                R.string.screenshot_failed_to_save_text,
++                                Toast.LENGTH_SHORT).show();
++                        setButtonsEnabled(true);
++                    });
++                    return;
++                }
++                ListenableFuture<ImageExporter.Result> exportFuture = mImageExporter.export(
++                        mBackgroundExecutor, UUID.randomUUID(), cropped, ZonedDateTime.now(),
++                        mScreenshotUserHandle, Display.DEFAULT_DISPLAY);
++                exportFuture.addListener(() -> {
++                    if (action == PendingAction.EDIT
++                            && cropped.getHeight() <= MAX_SINGLE_TEXTURE_HEIGHT_PX) {
++                        mOutputBitmap = cropped;
++                    } else {
++                        if (!cropped.isRecycled()) {
++                            cropped.recycle();
++                        }
++                        mOutputBitmap = null;
++                    }
++                    onExportCompleted(action, exportFuture);
++                }, mUiExecutor);
++            });
++            return;
++        }
++
++        mOutputBitmap = renderBitmap(drawable, bounds);
+         // TODO(b/298931528): Add support for long screenshot on external displays.
+         ListenableFuture<ImageExporter.Result> exportFuture = mImageExporter.export(
+                 mBackgroundExecutor, UUID.randomUUID(), mOutputBitmap, ZonedDateTime.now(),
+diff --git a/packages/SystemUI/src/com/android/systemui/screenshot/scroll/OplusLongshotController.kt b/packages/SystemUI/src/com/android/systemui/screenshot/scroll/OplusLongshotController.kt
+index 023bdab0584a..a528aa529b3b 100644
+--- a/packages/SystemUI/src/com/android/systemui/screenshot/scroll/OplusLongshotController.kt
++++ b/packages/SystemUI/src/com/android/systemui/screenshot/scroll/OplusLongshotController.kt
+@@ -65,9 +65,11 @@ import com.android.systemui.screenshot.scroll.OplusLongshotStitcher.FramePixels
+ import com.android.systemui.screenshot.scroll.OplusLongshotStitcher.StepStatus
+ import com.android.systemui.screenshot.scroll.OplusTiledSlicesDrawable.BitmapSlice
+ import com.android.systemui.screenshot.scroll.ScrollCaptureController.LongScreenshot
++import java.util.concurrent.CountDownLatch
+ import java.util.concurrent.Executor
+ import java.util.concurrent.ExecutorService
+ import java.util.concurrent.Executors
++import java.util.concurrent.TimeUnit
+ import java.util.concurrent.atomic.AtomicBoolean
+ 
+ /**
+@@ -106,6 +108,7 @@ internal class OplusLongshotController(
+     @Volatile private var overlayView: View? = null
+     @Volatile private var statusTextView: TextView? = null
+     @Volatile private var overlayScreenRect: Rect = Rect()
++    @Volatile private var pendingOverlayReadyLatch: CountDownLatch? = null
+     @Volatile private var inputMonitor: InputMonitor? = null
+     @Volatile private var inputReceiver: InputEventReceiver? = null
+     @Volatile private var interruptReceiver: BroadcastReceiver? = null
+@@ -161,29 +164,39 @@ internal class OplusLongshotController(
+         systemInterrupted.set(false)
+         initialRotation = display.rotation
+ 
++        val overlayReadyLatch = CountDownLatch(1)
++        pendingOverlayReadyLatch = overlayReadyLatch
+         mainExecutor.execute {
+-            attachOverlay()
++            attachOverlay(overlayReadyLatch)
+             registerInterruptGuards()
+         }
+ 
+         worker.execute {
+-            runCaptureLoop(initialDelayMs, callbacks)
++            runCaptureLoop(initialDelayMs, overlayReadyLatch, callbacks)
+         }
+     }
+ 
+     fun cancel() {
+         if (active.get()) {
+             cancelled.set(true)
++            pendingOverlayReadyLatch?.countDown()
+         }
+     }
+ 
+     fun destroy() {
+         cancel()
+-        mainExecutor.execute { cleanupUiAndGuards() }
++        mainExecutor.execute {
++            cleanupUiAndGuards()
++            active.set(false)
++        }
+         worker.shutdownNow()
+     }
+ 
+-    private fun runCaptureLoop(initialDelayMs: Long, callbacks: Callbacks) {
++    private fun runCaptureLoop(
++        initialDelayMs: Long,
++        overlayReadyLatch: CountDownLatch,
++        callbacks: Callbacks,
++    ) {
+         var stopReason = StopReason.NONE
+         val finalizedSlices = ArrayList<BitmapSlice>()
+         var dstTop = 0
+@@ -193,8 +206,40 @@ internal class OplusLongshotController(
+         var pendingFooterStartY = 0
+         var frameWidth = 0
+         var frameHeight = 0
++        var dispatched = false
++
++        fun finishOnMain(toastRes: Int, result: LongScreenshot?) {
++            if (dispatched) {
++                result?.release()
++                return
++            }
++            dispatched = true
++            try {
++                mainExecutor.execute {
++                    cleanupUiAndGuards()
++                    active.set(false)
++                    if (toastRes != 0) {
++                        Toast.makeText(context, toastRes, Toast.LENGTH_SHORT).show()
++                    }
++                    if (result != null) {
++                        callbacks.onLongshotComplete(result)
++                    } else {
++                        callbacks.onLongshotAborted()
++                    }
++                }
++            } catch (e: RuntimeException) {
++                Log.w(TAG, "Failed to post longshot completion to main executor: $e")
++                result?.release()
++                active.set(false)
++            }
++        }
+ 
+         try {
++            try {
++                overlayReadyLatch.await(OVERLAY_READY_TIMEOUT_MS, TimeUnit.MILLISECONDS)
++            } catch (_: InterruptedException) {
++                // Proceed to abort check below.
++            }
+             if (initialDelayMs > 0L) {
+                 sleepInterruptible(initialDelayMs)
+             }
+@@ -245,7 +290,19 @@ internal class OplusLongshotController(
+                     break
+                 }
+ 
+-                // Inject stock upward scroll gesture with anti-fling hold.
++                // Inject stock upward scroll gesture with anti-fling hold, avoiding overlay pill.
++                val ovRect = overlayScreenRect
++                val overlayExclusion =
++                    if (!ovRect.isEmpty) {
++                        OplusLongshotPolicy.RectI(
++                            ovRect.left,
++                            ovRect.top,
++                            ovRect.right,
++                            ovRect.bottom,
++                        )
++                    } else {
++                        null
++                    }
+                 val trajectory = OplusLongshotPolicy.computeSwipeTrajectory(
+                     frameWidth,
+                     frameHeight,
+@@ -254,6 +311,7 @@ internal class OplusLongshotController(
+                     density,
+                     retryIndex,
+                     isFirstScroll,
++                    overlayExclusion,
+                 )
+                 isFirstScroll = false
+                 if (!injectSwipe(trajectory)) {
+@@ -346,10 +404,7 @@ internal class OplusLongshotController(
+                 pendingPrevBitmap?.recycle()
+                 pendingPrevBitmap = null
+                 recycleSlices(finalizedSlices)
+-                mainExecutor.execute {
+-                    cleanupUiAndGuards()
+-                    callbacks.onLongshotAborted()
+-                }
++                finishOnMain(0, null)
+                 return
+             }
+ 
+@@ -389,13 +444,7 @@ internal class OplusLongshotController(
+                         StopReason.REACHED_BOTTOM -> R.string.oplus_longshot_unsupported
+                         else -> 0
+                     }
+-                mainExecutor.execute {
+-                    cleanupUiAndGuards()
+-                    if (toastRes != 0) {
+-                        Toast.makeText(context, toastRes, Toast.LENGTH_SHORT).show()
+-                    }
+-                    callbacks.onLongshotAborted()
+-                }
++                finishOnMain(toastRes, null)
+                 return
+             }
+ 
+@@ -409,24 +458,20 @@ internal class OplusLongshotController(
+                     StopReason.TOP_ACTIVITY_CHANGED -> R.string.oplus_longshot_top_activity_changed
+                     else -> 0
+                 }
+-
+-            mainExecutor.execute {
+-                cleanupUiAndGuards()
+-                if (endToastRes != 0) {
+-                    Toast.makeText(context, endToastRes, Toast.LENGTH_SHORT).show()
+-                }
+-                callbacks.onLongshotComplete(longScreenshot)
+-            }
++            finishOnMain(endToastRes, longScreenshot)
+         } catch (t: Throwable) {
+             Log.e(TAG, "Longshot fallback failed unexpectedly", t)
+             pendingPrevBitmap?.recycle()
++            pendingPrevBitmap = null
+             recycleSlices(finalizedSlices)
+-            mainExecutor.execute {
+-                cleanupUiAndGuards()
+-                callbacks.onLongshotAborted()
+-            }
++            finishOnMain(0, null)
+         } finally {
+-            active.set(false)
++            if (!dispatched) {
++                pendingPrevBitmap?.recycle()
++                pendingPrevBitmap = null
++                recycleSlices(finalizedSlices)
++                finishOnMain(0, null)
++            }
+         }
+     }
+ 
+@@ -454,6 +499,7 @@ internal class OplusLongshotController(
+         val downTime = SystemClock.uptimeMillis()
+         val x = trajectory.x
+         var lastEventTime = downTime
++        var lastY = trajectory.startY
+ 
+         if (!injectMotion(im, downTime, downTime, MotionEvent.ACTION_DOWN, x, trajectory.startY)) {
+             return false
+@@ -467,7 +513,7 @@ internal class OplusLongshotController(
+                     SystemClock.uptimeMillis(),
+                     MotionEvent.ACTION_CANCEL,
+                     x,
+-                    trajectory.moveYs[i],
++                    lastY,
+                 )
+                 return false
+             }
+@@ -476,20 +522,52 @@ internal class OplusLongshotController(
+             if (waitMs > 0L) {
+                 sleepInterruptible(waitMs)
+             }
++            if (shouldStopLoop()) {
++                injectMotion(
++                    im,
++                    downTime,
++                    SystemClock.uptimeMillis(),
++                    MotionEvent.ACTION_CANCEL,
++                    x,
++                    lastY,
++                )
++                return false
++            }
+             lastEventTime = SystemClock.uptimeMillis()
++            val moveY = trajectory.moveYs[i]
+             if (!injectMotion(
+                     im,
+                     downTime,
+                     lastEventTime,
+                     MotionEvent.ACTION_MOVE,
+                     x,
+-                    trajectory.moveYs[i],
++                    moveY,
+                 )
+             ) {
++                injectMotion(
++                    im,
++                    downTime,
++                    SystemClock.uptimeMillis(),
++                    MotionEvent.ACTION_CANCEL,
++                    x,
++                    lastY,
++                )
+                 return false
+             }
++            lastY = moveY
+         }
+ 
++        if (shouldStopLoop()) {
++            injectMotion(
++                im,
++                downTime,
++                SystemClock.uptimeMillis(),
++                MotionEvent.ACTION_CANCEL,
++                x,
++                lastY,
++            )
++            return false
++        }
+         val upTime = SystemClock.uptimeMillis()
+         return injectMotion(im, downTime, upTime, MotionEvent.ACTION_UP, x, trajectory.endY)
+     }
+@@ -541,8 +619,9 @@ internal class OplusLongshotController(
+         }
+     }
+ 
+-    private fun attachOverlay() {
++    private fun attachOverlay(readyLatch: CountDownLatch) {
+         if (overlayView != null) {
++            readyLatch.countDown()
+             return
+         }
+         val density = context.resources.displayMetrics.density
+@@ -655,12 +734,14 @@ internal class OplusLongshotController(
+                         root.getLocationOnScreen(loc)
+                         overlayScreenRect =
+                             Rect(loc[0], loc[1], loc[0] + root.width, loc[1] + root.height)
++                        readyLatch.countDown()
+                         return true
+                     }
+                 }
+             )
+         } catch (e: RuntimeException) {
+             Log.w(TAG, "Failed to attach longshot overlay: $e")
++            readyLatch.countDown()
+         }
+     }
+ 
+@@ -776,6 +857,8 @@ internal class OplusLongshotController(
+         overlayView = null
+         statusTextView = null
+         overlayScreenRect = Rect()
++        pendingOverlayReadyLatch?.countDown()
++        pendingOverlayReadyLatch = null
+     }
+ 
+     private fun getTopActivityComponent(): ComponentName? {
+@@ -828,5 +911,6 @@ internal class OplusLongshotController(
+ 
+     companion object {
+         private const val TAG = "OplusLongshot"
++        private const val OVERLAY_READY_TIMEOUT_MS = 250L
+     }
+ }
+diff --git a/packages/SystemUI/src/com/android/systemui/screenshot/scroll/OplusLongshotPolicy.java b/packages/SystemUI/src/com/android/systemui/screenshot/scroll/OplusLongshotPolicy.java
+index 2cc09b0559b6..4dbadafd1695 100644
+--- a/packages/SystemUI/src/com/android/systemui/screenshot/scroll/OplusLongshotPolicy.java
++++ b/packages/SystemUI/src/com/android/systemui/screenshot/scroll/OplusLongshotPolicy.java
+@@ -254,6 +254,9 @@ public final class OplusLongshotPolicy {
+         return new RectI(usable.left, top, usable.right, bottom);
+     }
+ 
++    /** Margin in dp kept between injected scroll swipes and the floating longshot overlay. */
++    public static final float OVERLAY_AVOID_MARGIN_DP = 16.0f;
++
+     /**
+      * Computes stock's upward touch swipe trajectory with PathInterpolator(0.133, 0, 0.3, 1)
+      * interpolation and 16 stationary anti-fling hold moves at endY.
+@@ -266,6 +269,24 @@ public final class OplusLongshotPolicy {
+             float density,
+             int retryIndex,
+             boolean isFirstScroll) {
++        return computeSwipeTrajectory(
++                screenW, screenH, statusBarH, navBarH, density, retryIndex, isFirstScroll, null);
++    }
++
++    /**
++     * Computes stock's upward touch swipe trajectory while ensuring the swipe start/path never
++     * lands inside {@code overlayExclusionRect} (preventing landscape swipes from tapping the
++     * floating Done/Cancel pill).
++     */
++    public static SwipeTrajectory computeSwipeTrajectory(
++            int screenW,
++            int screenH,
++            int statusBarH,
++            int navBarH,
++            float density,
++            int retryIndex,
++            boolean isFirstScroll,
++            RectI overlayExclusionRect) {
+         RectI usable = computeUsableRect(screenW, screenH, statusBarH, navBarH);
+         float d = Math.max(1.0f, density);
+         float usableH = usable.height();
+@@ -282,6 +303,34 @@ public final class OplusLongshotPolicy {
+             endY = usable.top + usableH * SCROLL_RANGE_TOP;
+         }
+ 
++        if (overlayExclusionRect != null
++                && overlayExclusionRect.width() > 0
++                && overlayExclusionRect.height() > 0) {
++            float margin = OVERLAY_AVOID_MARGIN_DP * d;
++            boolean xOverlaps = x >= (overlayExclusionRect.left - margin)
++                    && x <= (overlayExclusionRect.right + margin);
++            boolean yOverlaps = startY >= (overlayExclusionRect.top - margin)
++                    && endY <= (overlayExclusionRect.bottom + margin);
++            if (xOverlaps && yOverlaps) {
++                float safeStartY = overlayExclusionRect.top - margin;
++                if (safeStartY - endY >= minSpan) {
++                    startY = safeStartY;
++                } else {
++                    float edgePad = 24.0f * d;
++                    float rightCandidate = overlayExclusionRect.right + margin + edgePad;
++                    float leftCandidate = overlayExclusionRect.left - margin - edgePad;
++                    if (rightCandidate <= screenW - edgePad) {
++                        x = rightCandidate;
++                    } else if (leftCandidate >= edgePad) {
++                        x = leftCandidate;
++                    } else {
++                        startY = Math.max(usable.top + minSpan, safeStartY);
++                        endY = Math.max(usable.top + edgePad, startY - minSpan);
++                    }
++                }
++            }
++        }
++
+         float stepPx = Math.max(1.0f, (isFirstScroll ? FIRST_SCROLL_STEP_DP : SCROLL_STEP_DP) * d);
+         int moveSteps = Math.max(
+                 MIN_SCROLL_STEP_COUNT,
+diff --git a/packages/SystemUI/src/com/android/systemui/screenshot/scroll/OplusTiledSlicesDrawable.java b/packages/SystemUI/src/com/android/systemui/screenshot/scroll/OplusTiledSlicesDrawable.java
+index 9759093480f0..32f69073eb0f 100644
+--- a/packages/SystemUI/src/com/android/systemui/screenshot/scroll/OplusTiledSlicesDrawable.java
++++ b/packages/SystemUI/src/com/android/systemui/screenshot/scroll/OplusTiledSlicesDrawable.java
+@@ -52,10 +52,10 @@ public final class OplusTiledSlicesDrawable extends Drawable {
+         }
+     }
+ 
++    private final Object mLock = new Object();
+     private final List<BitmapSlice> mSlices;
+     private final int mWidth;
+     private final int mHeight;
+-    private final Rect mClipRect = new Rect();
+     private boolean mReleased;
+ 
+     public OplusTiledSlicesDrawable(@NonNull List<BitmapSlice> slices, int width, int height) {
+@@ -65,18 +65,59 @@ public final class OplusTiledSlicesDrawable extends Drawable {
+         setBounds(0, 0, width, height);
+     }
+ 
++    /**
++     * Splits a tall software {@link Bitmap} into vertical slices of at most
++     * {@code maxSliceHeightPx} pixels so HWUI preview/magnifier drawing stays below
++     * {@code GL_MAX_TEXTURE_SIZE}, then recycles {@code source}.
++     */
++    @NonNull
++    public static OplusTiledSlicesDrawable fromBitmap(
++            @NonNull Bitmap source, int maxSliceHeightPx) {
++        final int w = source.getWidth();
++        final int h = source.getHeight();
++        final int step = Math.max(256, maxSliceHeightPx);
++        final List<BitmapSlice> slices = new ArrayList<>();
++        try {
++            for (int y = 0; y < h; y += step) {
++                final int sliceH = Math.min(step, h - y);
++                Bitmap slice = Bitmap.createBitmap(source, 0, y, w, sliceH);
++                slices.add(new BitmapSlice(slice, y));
++            }
++        } catch (RuntimeException | OutOfMemoryError e) {
++            for (int i = 0; i < slices.size(); i++) {
++                Bitmap b = slices.get(i).bitmap;
++                if (!b.isRecycled()) {
++                    b.recycle();
++                }
++            }
++            throw e;
++        } finally {
++            if (!source.isRecycled()) {
++                source.recycle();
++            }
++        }
++        return new OplusTiledSlicesDrawable(slices, w, h);
++    }
++
+     @Override
+     public void draw(@NonNull Canvas canvas) {
++        synchronized (mLock) {
++            drawLocked(canvas);
++        }
++    }
++
++    private void drawLocked(@NonNull Canvas canvas) {
+         if (mReleased) {
+             return;
+         }
+-        boolean hasClip = canvas.getClipBounds(mClipRect);
++        final Rect clipRect = new Rect();
++        boolean hasClip = canvas.getClipBounds(clipRect);
+         for (int i = 0; i < mSlices.size(); i++) {
+             BitmapSlice slice = mSlices.get(i);
+             if (slice.bitmap.isRecycled()) {
+                 continue;
+             }
+-            if (hasClip && (slice.dstBottom() <= mClipRect.top || slice.dstTop >= mClipRect.bottom)) {
++            if (hasClip && (slice.dstBottom() <= clipRect.top || slice.dstTop >= clipRect.bottom)) {
+                 continue;
+             }
+             canvas.drawBitmap(slice.bitmap, 0f, slice.dstTop, null);
+@@ -90,32 +131,39 @@ public final class OplusTiledSlicesDrawable extends Drawable {
+ 
+     @NonNull
+     public Bitmap toBitmap(@NonNull Rect bounds) {
+-        int left = Math.max(0, Math.min(bounds.left, mWidth));
+-        int top = Math.max(0, Math.min(bounds.top, mHeight));
+-        int right = Math.max(left + 1, Math.min(bounds.right, mWidth));
+-        int bottom = Math.max(top + 1, Math.min(bounds.bottom, mHeight));
+-        int outW = right - left;
+-        int outH = bottom - top;
+-
+-        Bitmap out = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888);
+-        Canvas canvas = new Canvas(out);
+-        canvas.translate(-left, -top);
+-        draw(canvas);
+-        return out;
++        synchronized (mLock) {
++            if (mReleased) {
++                throw new IllegalStateException("OplusTiledSlicesDrawable already released");
++            }
++            int left = Math.max(0, Math.min(bounds.left, mWidth));
++            int top = Math.max(0, Math.min(bounds.top, mHeight));
++            int right = Math.max(left + 1, Math.min(bounds.right, mWidth));
++            int bottom = Math.max(top + 1, Math.min(bounds.bottom, mHeight));
++            int outW = right - left;
++            int outH = bottom - top;
++
++            Bitmap out = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888);
++            Canvas canvas = new Canvas(out);
++            canvas.translate(-left, -top);
++            drawLocked(canvas);
++            return out;
++        }
+     }
+ 
+     public void release() {
+-        if (mReleased) {
+-            return;
+-        }
+-        mReleased = true;
+-        for (int i = 0; i < mSlices.size(); i++) {
+-            Bitmap b = mSlices.get(i).bitmap;
+-            if (!b.isRecycled()) {
+-                b.recycle();
++        synchronized (mLock) {
++            if (mReleased) {
++                return;
++            }
++            mReleased = true;
++            for (int i = 0; i < mSlices.size(); i++) {
++                Bitmap b = mSlices.get(i).bitmap;
++                if (!b.isRecycled()) {
++                    b.recycle();
++                }
+             }
++            mSlices.clear();
+         }
+-        mSlices.clear();
+     }
+ 
+     @Override
+-- 
+2.47.3
+

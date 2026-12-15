@@ -1,0 +1,605 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 00:00:00 +0000
+Subject: [PATCH] WindowManager/SystemUI: fix 3-finger touch locking,
+ screenshot sound, excludeLayers merge, and recording privacy state
+
+Address Release 15 review findings for screenshot-alarm:
+- Fast-path non-tracking MOVE events and refresh cached display bounds under
+  mGlobalLock only on 3-finger POINTER_DOWN in OplusScreenshotPrivacyController,
+  eliminating per-touch global lock contention.
+- Suppress 3-finger screenshot gesture during Setup Wizard (user_setup_complete).
+- Allow loading non-forced screenshot shutter audio when macan user sound toggle
+  is enabled so Settings.Secure.disable_screen_capture_sound works under cp3a.
+- Append rather than replace caller mExcludeLayers in WindowManagerService
+  getCaptureArgs() via ScreenCaptureInternal.CaptureArgs.Builder.addExcludeLayers()
+  so caller exclusions are preserved and native handles do not leak.
+- Keep record_notify_touches_state exclusively on USER_SYSTEM, gate toolbar
+  runtime updates on actual Started recording status, restore state on legacy
+  RecordingService start failure, and observe recording_settings_enable_block_notify
+  in both ScreenRecordingService and RecordDetailsSettings for two-way sync.
+- Restrict PRIVACY_WINDOW_TAGS substring matching to system window types (>= 2000),
+  notify screenshot detection listeners even when preview window is disabled, and
+  move SurfaceControl.SKIP_VIRTUAL_DISPLAY into the setFlags() constant section.
+
+Change-Id: Ic06dcdac9204487d1886ba89bb41fa07899252e1
+---
+ core/java/android/view/SurfaceControl.java    | 16 +++---
+ .../android/window/ScreenCaptureInternal.java | 21 ++++++++
+ .../ui/compose/RecordDetailsSettings.kt       | 37 ++++++++++----
+ .../ScreenCaptureRecordParametersViewModel.kt |  4 ++
+ .../screenrecord/RecordingService.java        |  1 +
+ .../ScreenRecordingPreferenceRepository.kt    | 20 ++++++--
+ .../service/ScreenRecordingService.kt         | 41 ++++++++++++++-
+ .../screenshot/MessageContainerController.kt  |  6 +++
+ .../screenshot/ScreenshotSoundController.kt   |  2 +-
+ .../screenshot/ScreenshotSoundProvider.kt     |  7 +++
+ .../wm/OplusScreenRecordPrivacyPolicy.java    |  8 +--
+ .../wm/OplusScreenshotPrivacyController.java  | 50 +++++++++++--------
+ .../wm/OplusThreeFingerGestureDetector.java   | 22 +++++++-
+ .../server/wm/WindowManagerService.java       |  2 +-
+ 14 files changed, 190 insertions(+), 47 deletions(-)
+
+diff --git a/core/java/android/view/SurfaceControl.java b/core/java/android/view/SurfaceControl.java
+index 3a0b3a766975..ff43e7782ab0 100644
+--- a/core/java/android/view/SurfaceControl.java
++++ b/core/java/android/view/SurfaceControl.java
+@@ -985,14 +985,6 @@ public final class SurfaceControl implements Parcelable {
+     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
+     public static final int HIDDEN = 0x00000004;
+ 
+-    /**
+-     * Surface transaction flag: Skip this layer and its children on virtual-display capture
+-     * (such as screen recording) while keeping it visible on physical displays and in
+-     * screenshots. Gated behind ro.vibeos.screenshot_alarm.enabled in SurfaceFlinger.
+-     */
+-    @Hide
+-    public static final int SKIP_VIRTUAL_DISPLAY = 0x00000020;
+-
+     /**
+      * Surface creation flag: Skip this layer and its children when taking a screenshot. This
+      * also includes mirroring and screen recording, so the layers with flag SKIP_SCREENSHOT
+@@ -1179,6 +1171,14 @@ public final class SurfaceControl implements Parcelable {
+      */
+     private static final int SURFACE_OPAQUE = 0x02;
+ 
++    /**
++     * Surface transaction flag: Skip this layer and its children on virtual-display capture
++     * (such as screen recording) while keeping it visible on physical displays and in
++     * screenshots. Gated behind ro.vibeos.screenshot_alarm.enabled in SurfaceFlinger.
++     */
++    @Hide
++    public static final int SKIP_VIRTUAL_DISPLAY = 0x00000020;
++
+     /**
+      * Surface flag: The surface would be opaque if not for client-drawn rounded corners.
+      */
+diff --git a/core/java/android/window/ScreenCaptureInternal.java b/core/java/android/window/ScreenCaptureInternal.java
+index 7e82ae17da42..2d88ad068cee 100644
+--- a/core/java/android/window/ScreenCaptureInternal.java
++++ b/core/java/android/window/ScreenCaptureInternal.java
+@@ -566,6 +566,27 @@ public class ScreenCaptureInternal {
+                 return getThis();
+             }
+ 
++            /**
++             * Appends additional {@link SurfaceControl} layer handles to exclude without
++             * discarding any layers already configured on this builder.
++             */
++            public T addExcludeLayers(@Nullable SurfaceControl[] extraExcludeLayers) {
++                if (extraExcludeLayers == null || extraExcludeLayers.length == 0) {
++                    return getThis();
++                }
++                if (mExcludeLayers == null || mExcludeLayers.length == 0) {
++                    mExcludeLayers = extraExcludeLayers;
++                } else {
++                    SurfaceControl[] merged = new SurfaceControl[
++                            mExcludeLayers.length + extraExcludeLayers.length];
++                    System.arraycopy(mExcludeLayers, 0, merged, 0, mExcludeLayers.length);
++                    System.arraycopy(extraExcludeLayers, 0, merged, mExcludeLayers.length,
++                            extraExcludeLayers.length);
++                    mExcludeLayers = merged;
++                }
++                return getThis();
++            }
++
+             /**
+              * Sets whether the screenshot should attempt to preserve the colors as they are
+              * currently rendered on the display.
+diff --git a/packages/SystemUI/src/com/android/systemui/screencapture/record/smallscreen/ui/compose/RecordDetailsSettings.kt b/packages/SystemUI/src/com/android/systemui/screencapture/record/smallscreen/ui/compose/RecordDetailsSettings.kt
+index a7655fab3dd0..f7659cd2a54e 100644
+--- a/packages/SystemUI/src/com/android/systemui/screencapture/record/smallscreen/ui/compose/RecordDetailsSettings.kt
++++ b/packages/SystemUI/src/com/android/systemui/screencapture/record/smallscreen/ui/compose/RecordDetailsSettings.kt
+@@ -17,6 +17,9 @@
+ package com.android.systemui.screencapture.record.smallscreen.ui.compose
+ 
+ import android.content.res.Resources
++import android.database.ContentObserver
++import android.os.Handler
++import android.os.Looper
+ import android.os.SystemProperties
+ import android.os.UserHandle
+ import android.provider.Settings
+@@ -46,6 +49,7 @@ import androidx.compose.material3.Surface
+ import androidx.compose.material3.Switch
+ import androidx.compose.material3.Text
+ import androidx.compose.runtime.Composable
++import androidx.compose.runtime.DisposableEffect
+ import androidx.compose.runtime.LaunchedEffect
+ import androidx.compose.runtime.State
+ import androidx.compose.runtime.getValue
+@@ -202,6 +206,28 @@ fun RecordDetailsSettings(
+                                 ) != 0
+                             )
+                         }
++                    DisposableEffect(privacyContext) {
++                        val cr = privacyContext.contentResolver
++                        val observer =
++                            object : ContentObserver(Handler(Looper.getMainLooper())) {
++                                override fun onChange(selfChange: Boolean) {
++                                    privacyChecked =
++                                        Settings.System.getIntForUser(
++                                            cr,
++                                            "recording_settings_enable_block_notify",
++                                            0,
++                                            UserHandle.USER_CURRENT,
++                                        ) != 0
++                                }
++                            }
++                        cr.registerContentObserver(
++                            Settings.System.getUriFor("recording_settings_enable_block_notify"),
++                            false,
++                            observer,
++                            UserHandle.USER_ALL,
++                        )
++                        onDispose { cr.unregisterContentObserver(observer) }
++                    }
+                     RichSwitch(
+                         visible = true,
+                         icon =
+@@ -220,14 +246,7 @@ fun RecordDetailsSettings(
+                                 if (enabled) 1 else 0,
+                                 UserHandle.USER_CURRENT,
+                             )
+-                            val activeState =
+-                                Settings.System.getIntForUser(
+-                                    privacyContext.contentResolver,
+-                                    "record_notify_touches_state",
+-                                    0,
+-                                    UserHandle.USER_CURRENT,
+-                                )
+-                            if (activeState != 0 || !parametersViewModel.canChangeAudioSource) {
++                            if (parametersViewModel.isRecording) {
+                                 val nextState =
+                                     (if (parametersViewModel.shouldShowTaps) 1 else 0) or
+                                         (if (enabled) 2 else 0)
+@@ -235,7 +254,7 @@ fun RecordDetailsSettings(
+                                     privacyContext.contentResolver,
+                                     "record_notify_touches_state",
+                                     nextState,
+-                                    UserHandle.USER_CURRENT,
++                                    UserHandle.USER_SYSTEM,
+                                 )
+                             }
+                         },
+diff --git a/packages/SystemUI/src/com/android/systemui/screencapture/record/ui/viewmodel/ScreenCaptureRecordParametersViewModel.kt b/packages/SystemUI/src/com/android/systemui/screencapture/record/ui/viewmodel/ScreenCaptureRecordParametersViewModel.kt
+index 3b176fef3a89..4594a6885a48 100644
+--- a/packages/SystemUI/src/com/android/systemui/screencapture/record/ui/viewmodel/ScreenCaptureRecordParametersViewModel.kt
++++ b/packages/SystemUI/src/com/android/systemui/screencapture/record/ui/viewmodel/ScreenCaptureRecordParametersViewModel.kt
+@@ -32,6 +32,7 @@ import com.android.systemui.screencapture.record.smallscreen.domain.interactor.R
+ import com.android.systemui.screencapture.record.smallscreen.shared.model.currentTargetModel
+ import com.android.systemui.screenrecord.ScreenRecordingAudioSource
+ import com.android.systemui.screenrecord.domain.interactor.ScreenRecordingServiceInteractor
++import com.android.systemui.screenrecord.shared.model.ScreenRecordingStatus
+ import dagger.assisted.AssistedFactory
+ import dagger.assisted.AssistedInject
+ import kotlinx.coroutines.flow.combine
+@@ -60,6 +61,9 @@ constructor(
+             "ScreenCaptureAudioSourceViewModel#canChangeAudioSource"
+         )
+ 
++    val isRecording: Boolean
++        get() = screenRecordingServiceInteractor.status.value is ScreenRecordingStatus.Started
++
+     var shouldShowTaps: Boolean
+         get() = interactor.shouldShowTaps
+         set(value) {
+diff --git a/packages/SystemUI/src/com/android/systemui/screenrecord/RecordingService.java b/packages/SystemUI/src/com/android/systemui/screenrecord/RecordingService.java
+index edd3b0de2dda..3f9ac0d1059b 100644
+--- a/packages/SystemUI/src/com/android/systemui/screenrecord/RecordingService.java
++++ b/packages/SystemUI/src/com/android/systemui/screenrecord/RecordingService.java
+@@ -229,6 +229,7 @@ public class RecordingService extends Service implements ScreenMediaRecorderList
+                     createRecordingNotification();
+                     mUiEventLogger.log(Events.ScreenRecordEvent.SCREEN_RECORD_START);
+                 } else {
++                    mRecordingPreferenceRepository.maybeRestoreSetting();
+                     updateState(false);
+                     createErrorStartingNotification(currentUser);
+                     stopForeground(STOP_FOREGROUND_DETACH);
+diff --git a/packages/SystemUI/src/com/android/systemui/screenrecord/data/repository/ScreenRecordingPreferenceRepository.kt b/packages/SystemUI/src/com/android/systemui/screenrecord/data/repository/ScreenRecordingPreferenceRepository.kt
+index 05e357a3275e..d330f967af18 100644
+--- a/packages/SystemUI/src/com/android/systemui/screenrecord/data/repository/ScreenRecordingPreferenceRepository.kt
++++ b/packages/SystemUI/src/com/android/systemui/screenrecord/data/repository/ScreenRecordingPreferenceRepository.kt
+@@ -21,6 +21,7 @@ import android.app.Service.MODE_PRIVATE
+ import android.content.Context
+ import android.content.SharedPreferences
+ import android.os.SystemProperties
++import android.os.UserHandle
+ import android.provider.Settings
+ import androidx.core.content.edit
+ import com.android.systemui.statusbar.policy.Clock
+@@ -34,6 +35,8 @@ class ScreenRecordingPreferenceRepository(
+     private val secureSettingsGetInt: (String) -> Int,
+     private val systemSettingsPutInt: (String, Int) -> Unit,
+     private val systemSettingsGetInt: (String) -> Int,
++    private val privacySettingGetInt: (String) -> Int = systemSettingsGetInt,
++    private val runtimeStatePutInt: (String, Int) -> Unit = systemSettingsPutInt,
+ ) {
+ 
+     constructor(
+@@ -50,6 +53,17 @@ class ScreenRecordingPreferenceRepository(
+             Settings.System.putInt(context.contentResolver, name, value)
+         },
+         systemSettingsGetInt = { name -> Settings.System.getInt(context.contentResolver, name, 0) },
++        privacySettingGetInt = { name ->
++            Settings.System.getIntForUser(context.contentResolver, name, 0, UserHandle.USER_CURRENT)
++        },
++        runtimeStatePutInt = { name, value ->
++            Settings.System.putIntForUser(
++                context.contentResolver,
++                name,
++                value,
++                UserHandle.USER_SYSTEM,
++            )
++        },
+     )
+ 
+     private val sharedPreferences by lazy { getSharedPreferences() }
+@@ -82,7 +96,7 @@ class ScreenRecordingPreferenceRepository(
+         if (!SystemProperties.getBoolean(PROP_SCREENSHOT_ALARM_ENABLED, false)) {
+             return false
+         }
+-        return systemSettingsGetInt(SYS_RECORD_PRIVACY_PROTECTION) != 0
++        return privacySettingGetInt(SYS_RECORD_PRIVACY_PROTECTION) != 0
+     }
+ 
+     fun setActiveRecordingState(showTaps: Boolean, privacyActive: Boolean) {
+@@ -90,7 +104,7 @@ class ScreenRecordingPreferenceRepository(
+             return
+         }
+         val state = (if (showTaps) 1 else 0) or (if (privacyActive) 2 else 0)
+-        systemSettingsPutInt(SYS_RECORD_RUNTIME_STATE, state)
++        runtimeStatePutInt(SYS_RECORD_RUNTIME_STATE, state)
+     }
+ 
+     fun maybeRestoreSetting(): ScreenRecordingPreferenceRepository = apply {
+@@ -101,7 +115,7 @@ class ScreenRecordingPreferenceRepository(
+             restoreShowSecondsSetting()
+         }
+         if (SystemProperties.getBoolean(PROP_SCREENSHOT_ALARM_ENABLED, false)) {
+-            systemSettingsPutInt(SYS_RECORD_RUNTIME_STATE, 0)
++            runtimeStatePutInt(SYS_RECORD_RUNTIME_STATE, 0)
+         }
+     }
+ 
+diff --git a/packages/SystemUI/src/com/android/systemui/screenrecord/service/ScreenRecordingService.kt b/packages/SystemUI/src/com/android/systemui/screenrecord/service/ScreenRecordingService.kt
+index aa55eb3e05de..f73c63620356 100644
+--- a/packages/SystemUI/src/com/android/systemui/screenrecord/service/ScreenRecordingService.kt
++++ b/packages/SystemUI/src/com/android/systemui/screenrecord/service/ScreenRecordingService.kt
+@@ -18,6 +18,7 @@ package com.android.systemui.screenrecord.service
+ import android.app.NotificationManager
+ import android.content.Context
+ import android.content.Intent
++import android.database.ContentObserver
+ import android.media.MediaRecorder
+ import android.media.projection.StopReason
+ import android.net.Uri
+@@ -25,6 +26,9 @@ import android.os.Handler
+ import android.os.IBinder
+ import android.os.Looper
+ import android.os.Process
++import android.os.SystemProperties
++import android.os.UserHandle
++import android.provider.Settings
+ import android.util.Slog
+ import android.widget.Toast
+ import androidx.annotation.StringRes
+@@ -90,13 +94,45 @@ open class ScreenRecordingService : ComponentService() {
+     private lateinit var notificationInteractor: NotificationInteractor
+     private lateinit var screenRecordingPreferenceRepository: ScreenRecordingPreferenceRepository
+ 
+-    private var recordingContext: RecordingContext? = null
++    @Volatile private var recordingContext: RecordingContext? = null
+     private var callback: IScreenRecordingServiceCallback? = null
++    private var privacySettingObserver: ContentObserver? = null
+ 
+     override fun onCreate() {
+         super.onCreate()
+         notificationInteractor = createNotificationInteractor()
+         screenRecordingPreferenceRepository = ScreenRecordingPreferenceRepository(this)
++        if (SystemProperties.getBoolean(PROP_SCREENSHOT_ALARM_ENABLED, false)) {
++            val observer =
++                object : ContentObserver(Handler(Looper.getMainLooper())) {
++                    override fun onChange(selfChange: Boolean) {
++                        val current = recordingContext ?: return
++                        if (current.captureTarget == null) {
++                            val privacyActive =
++                                screenRecordingPreferenceRepository.isPrivacyProtectionEnabled()
++                            screenRecordingPreferenceRepository.setActiveRecordingState(
++                                current.shouldShowTaps,
++                                privacyActive,
++                            )
++                        }
++                    }
++                }
++            contentResolver.registerContentObserver(
++                Settings.System.getUriFor(SYS_RECORD_PRIVACY_PROTECTION),
++                false,
++                observer,
++                UserHandle.USER_ALL,
++            )
++            privacySettingObserver = observer
++        }
++    }
++
++    override fun onDestroy() {
++        privacySettingObserver?.let {
++            contentResolver.unregisterContentObserver(it)
++            privacySettingObserver = null
++        }
++        super.onDestroy()
+     }
+ 
+     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+@@ -216,6 +252,7 @@ open class ScreenRecordingService : ComponentService() {
+             }
+             val current = recordingContext
+             if (current != null) {
++                recordingContext = current.copy(shouldShowTaps = parameters.shouldShowTaps)
+                 val privacyActive =
+                     current.captureTarget == null &&
+                         screenRecordingPreferenceRepository.isPrivacyProtectionEnabled()
+@@ -278,6 +315,8 @@ open class ScreenRecordingService : ComponentService() {
+             "com.android.systemui.screenrecord.ScreenRecordingService.ACTION_STOP"
+         const val EXTRA_STOP_REASON =
+             "com.android.systemui.screenrecord.ScreenRecordingService.EXTRA_STOP_REASON"
++        private const val PROP_SCREENSHOT_ALARM_ENABLED = "ro.vibeos.screenshot_alarm.enabled"
++        private const val SYS_RECORD_PRIVACY_PROTECTION = "recording_settings_enable_block_notify"
+     }
+ }
+ 
+diff --git a/packages/SystemUI/src/com/android/systemui/screenshot/MessageContainerController.kt b/packages/SystemUI/src/com/android/systemui/screenshot/MessageContainerController.kt
+index e40e1b63db19..2662b7e00741 100644
+--- a/packages/SystemUI/src/com/android/systemui/screenshot/MessageContainerController.kt
++++ b/packages/SystemUI/src/com/android/systemui/screenshot/MessageContainerController.kt
+@@ -50,6 +50,12 @@ constructor(
+         detectionNoticeView.visibility = View.GONE
+     }
+ 
++    fun notifyScreenshotWithoutUi(screenshot: ScreenshotData) {
++        mainScope.launch {
++            screenshotDetectionController.maybeNotifyOfScreenshot(screenshot)
++        }
++    }
++
+     fun onScreenshotTaken(screenshot: ScreenshotData) {
+         mainScope.launch {
+             val profileData = profileMessageController.onScreenshotTaken(screenshot.userHandle)
+diff --git a/packages/SystemUI/src/com/android/systemui/screenshot/ScreenshotSoundController.kt b/packages/SystemUI/src/com/android/systemui/screenshot/ScreenshotSoundController.kt
+index 978710668052..94782b1aaab9 100644
+--- a/packages/SystemUI/src/com/android/systemui/screenshot/ScreenshotSoundController.kt
++++ b/packages/SystemUI/src/com/android/systemui/screenshot/ScreenshotSoundController.kt
+@@ -65,7 +65,7 @@ constructor(
+     private val player: Deferred<MediaPlayer?> =
+         coroutineScope.async("loadScreenshotSound", bgDispatcher) {
+             try {
+-                if (!screenshotRemoveNonforcedSound()) {
++                if (!screenshotRemoveNonforcedSound() || soundProvider.isUserSoundToggleEnabled()) {
+                     soundProvider.getScreenshotSound()
+                 } else {
+                     null
+diff --git a/packages/SystemUI/src/com/android/systemui/screenshot/ScreenshotSoundProvider.kt b/packages/SystemUI/src/com/android/systemui/screenshot/ScreenshotSoundProvider.kt
+index c5740922c52c..d1026159ad46 100644
+--- a/packages/SystemUI/src/com/android/systemui/screenshot/ScreenshotSoundProvider.kt
++++ b/packages/SystemUI/src/com/android/systemui/screenshot/ScreenshotSoundProvider.kt
+@@ -43,6 +43,9 @@ interface ScreenshotSoundProvider {
+ 
+     /** Returns true when user disabled non-forced screenshot sound (stock macan setting). */
+     fun isSoundDisabledByUser(): Boolean = false
++
++    /** Returns true when macan's user-controlled screenshot sound toggle is enabled. */
++    fun isUserSoundToggleEnabled(): Boolean = false
+ }
+ 
+ @SysUISingleton
+@@ -66,6 +69,10 @@ class ScreenshotSoundProviderImpl @Inject constructor(private val context: Conte
+         return MediaActionSound().apply { load(MediaActionSound.SHUTTER_CLICK) }
+     }
+ 
++    override fun isUserSoundToggleEnabled(): Boolean {
++        return SystemProperties.getBoolean("ro.vibeos.screenshot_alarm.enabled", false)
++    }
++
+     override fun isSoundDisabledByUser(): Boolean {
+         if (!SystemProperties.getBoolean("ro.vibeos.screenshot_alarm.enabled", false)) {
+             return false
+diff --git a/services/core/java/com/android/server/wm/OplusScreenRecordPrivacyPolicy.java b/services/core/java/com/android/server/wm/OplusScreenRecordPrivacyPolicy.java
+index 2da80f5fb6de..cc49c18961f1 100644
+--- a/services/core/java/com/android/server/wm/OplusScreenRecordPrivacyPolicy.java
++++ b/services/core/java/com/android/server/wm/OplusScreenRecordPrivacyPolicy.java
+@@ -83,9 +83,11 @@ public final class OplusScreenRecordPrivacyPolicy {
+             default:
+                 break;
+         }
+-        for (int i = 0; i < PRIVACY_WINDOW_TAGS.length; i++) {
+-            if (tag.contains(PRIVACY_WINDOW_TAGS[i])) {
+-                return true;
++        if (windowType >= TYPE_STATUS_BAR) {
++            for (int i = 0; i < PRIVACY_WINDOW_TAGS.length; i++) {
++                if (tag.contains(PRIVACY_WINDOW_TAGS[i])) {
++                    return true;
++                }
+             }
+         }
+         return false;
+diff --git a/services/core/java/com/android/server/wm/OplusScreenshotPrivacyController.java b/services/core/java/com/android/server/wm/OplusScreenshotPrivacyController.java
+index 8252ef0d2cf4..3fa64b951407 100644
+--- a/services/core/java/com/android/server/wm/OplusScreenshotPrivacyController.java
++++ b/services/core/java/com/android/server/wm/OplusScreenshotPrivacyController.java
+@@ -79,6 +79,11 @@ final class OplusScreenshotPrivacyController {
+     private volatile boolean mGamePreventThreeFinger;
+     private volatile boolean mGameModeActive;
+     private volatile boolean mTouchExplorationEnabled;
++    private volatile boolean mUserSetupComplete;
++
++    private int mDisplayWidth;
++    private int mDisplayHeight;
++    private boolean mDisplayIsLandscape;
+ 
+     private final float[] mTmpX = new float[3];
+     private final float[] mTmpY = new float[3];
+@@ -134,6 +139,9 @@ final class OplusScreenshotPrivacyController {
+         cr.registerContentObserver(
+                 Settings.Global.getUriFor(OplusThreeFingerGestureDetector.GLOBAL_MINI_GAME_MODE),
+                 false, observer, UserHandle.USER_ALL);
++        cr.registerContentObserver(
++                Settings.Secure.getUriFor(Settings.Secure.USER_SETUP_COMPLETE),
++                false, observer, UserHandle.USER_ALL);
+ 
+         AccessibilityManager am = mWms.mContext.getSystemService(AccessibilityManager.class);
+         if (am != null) {
+@@ -187,12 +195,8 @@ final class OplusScreenshotPrivacyController {
+         int userId = mWms.mCurrentUserId;
+ 
+         int runtimeState = Settings.System.getIntForUser(
+-                cr, OplusScreenRecordPrivacyPolicy.SYS_RECORD_RUNTIME_STATE, 0, userId);
+-        if (runtimeState == 0 && userId != UserHandle.USER_SYSTEM) {
+-            runtimeState = Settings.System.getIntForUser(
+-                    cr, OplusScreenRecordPrivacyPolicy.SYS_RECORD_RUNTIME_STATE, 0,
+-                    UserHandle.USER_SYSTEM);
+-        }
++                cr, OplusScreenRecordPrivacyPolicy.SYS_RECORD_RUNTIME_STATE, 0,
++                UserHandle.USER_SYSTEM);
+         boolean privacyActive = OplusScreenRecordPrivacyPolicy.isRecordPrivacyActive(runtimeState);
+ 
+         mHideSystemBar = Settings.System.getIntForUser(
+@@ -206,6 +210,8 @@ final class OplusScreenshotPrivacyController {
+                 Settings.Global.getInt(cr, OplusThreeFingerGestureDetector.GLOBAL_GAME_MODE, 0) == 1
+                 || Settings.Global.getInt(
+                         cr, OplusThreeFingerGestureDetector.GLOBAL_MINI_GAME_MODE, 0) == 1;
++        mUserSetupComplete = Settings.Secure.getIntForUser(
++                cr, Settings.Secure.USER_SETUP_COMPLETE, 0, userId) != 0;
+ 
+         if (privacyActive != mRecordPrivacyActive) {
+             mRecordPrivacyActive = privacyActive;
+@@ -242,7 +248,8 @@ final class OplusScreenshotPrivacyController {
+                 mTouchExplorationEnabled,
+                 false /* lockTask checked on trigger */,
+                 mGameModeActive,
+-                mGamePreventThreeFinger);
++                mGamePreventThreeFinger,
++                mUserSetupComplete);
+         if (shouldMonitor && mInputMonitor == null) {
+             InputManager im = mWms.mContext.getSystemService(InputManager.class);
+             if (im == null) {
+@@ -314,6 +321,9 @@ final class OplusScreenshotPrivacyController {
+             if (action == null) {
+                 return false;
+             }
++            if (action == OplusThreeFingerGestureDetector.Action.MOVE && !mDetector.isTracking()) {
++                return false;
++            }
+             int count = ev.getPointerCount();
+             if (count >= 3) {
+                 for (int i = 0; i < 3; i++) {
+@@ -321,23 +331,23 @@ final class OplusScreenshotPrivacyController {
+                     mTmpY[i] = ev.getRawY(i);
+                 }
+             }
+-            int width;
+-            int height;
+-            boolean isLandscape;
+-            synchronized (mWms.mGlobalLock) {
+-                DisplayContent dc = mWms.mRoot.getDisplayContent(Display.DEFAULT_DISPLAY);
+-                if (dc == null) {
+-                    return false;
++            if (count == 3 && action == OplusThreeFingerGestureDetector.Action.POINTER_DOWN) {
++                synchronized (mWms.mGlobalLock) {
++                    DisplayContent dc = mWms.mRoot.getDisplayContent(Display.DEFAULT_DISPLAY);
++                    if (dc == null) {
++                        return false;
++                    }
++                    android.graphics.Rect bounds = dc.getBounds();
++                    mDisplayWidth = bounds.width();
++                    mDisplayHeight = bounds.height();
++                    mDisplayIsLandscape = dc.getConfiguration().orientation
++                            == Configuration.ORIENTATION_LANDSCAPE;
+                 }
+-                android.graphics.Rect bounds = dc.getBounds();
+-                width = bounds.width();
+-                height = bounds.height();
+-                isLandscape = dc.getConfiguration().orientation
+-                        == Configuration.ORIENTATION_LANDSCAPE;
+             }
+ 
+             OplusThreeFingerGestureDetector.Result result = mDetector.onPointerEvent(
+-                    action, ev.getEventTime(), count, mTmpX, mTmpY, width, height, isLandscape);
++                    action, ev.getEventTime(), count, mTmpX, mTmpY,
++                    mDisplayWidth, mDisplayHeight, mDisplayIsLandscape);
+             if (result == OplusThreeFingerGestureDetector.Result.PILFER_AND_COLLAPSE) {
+                 String focusedPkg = getFocusedPackageName();
+                 if (!OplusThreeFingerGestureDetector.shouldSkipPilfer(focusedPkg)
+diff --git a/services/core/java/com/android/server/wm/OplusThreeFingerGestureDetector.java b/services/core/java/com/android/server/wm/OplusThreeFingerGestureDetector.java
+index 065b430de787..2ef7eac170f9 100644
+--- a/services/core/java/com/android/server/wm/OplusThreeFingerGestureDetector.java
++++ b/services/core/java/com/android/server/wm/OplusThreeFingerGestureDetector.java
+@@ -124,12 +124,32 @@ public final class OplusThreeFingerGestureDetector {
+             boolean lockTaskLocked,
+             boolean gameModeActive,
+             boolean gameModePreventThreeFinger) {
+-        if (!settingEnabled || touchExplorationEnabled || lockTaskLocked) {
++        return shouldAllowThreeFingerGesture(
++                settingEnabled,
++                touchExplorationEnabled,
++                lockTaskLocked,
++                gameModeActive,
++                gameModePreventThreeFinger,
++                true /* userSetupComplete */);
++    }
++
++    public static boolean shouldAllowThreeFingerGesture(
++            boolean settingEnabled,
++            boolean touchExplorationEnabled,
++            boolean lockTaskLocked,
++            boolean gameModeActive,
++            boolean gameModePreventThreeFinger,
++            boolean userSetupComplete) {
++        if (!settingEnabled || touchExplorationEnabled || lockTaskLocked || !userSetupComplete) {
+             return false;
+         }
+         return !(gameModeActive && gameModePreventThreeFinger);
+     }
+ 
++    public boolean isTracking() {
++        return mTracking;
++    }
++
+     public static boolean shouldSkipPilfer(String focusedPackage) {
+         return focusedPackage != null && NO_PILFER_PACKAGES.contains(focusedPackage);
+     }
+diff --git a/services/core/java/com/android/server/wm/WindowManagerService.java b/services/core/java/com/android/server/wm/WindowManagerService.java
+index ecbb45c2d143..c04e2daa1231 100644
+--- a/services/core/java/com/android/server/wm/WindowManagerService.java
++++ b/services/core/java/com/android/server/wm/WindowManagerService.java
+@@ -11704,7 +11704,7 @@ public class WindowManagerService extends IWindowManager.Stub
+                         displaySurfaceControl, captureArgs)
+                         .setSourceCrop(mTmpRect);
+         if (extraExcluded != null) {
+-            builder.setExcludeLayers(extraExcluded);
++            builder.addExcludeLayers(extraExcluded);
+         }
+         return builder.build();
+     }
+-- 
+2.47.3
+

@@ -88,4 +88,35 @@ public class OplusLongshotPolicyTest {
         assertEquals(RejectionReason.NONE,
                 OplusLongshotPolicy.checkPreCaptureEligibility(false, false, false, false, true));
     }
+
+    @Test
+    public void landscapeSwipeAvoidsCenteredBottomOverlayPill() {
+        // Macan landscape: 2780 x 1264, density=3.0, statusBar=72, navBar=72.
+        // Floating Done/Cancel pill centered at bottom: ~[1030, 802, 1750, 1132].
+        RectI overlay = new RectI(1030, 802, 1750, 1132);
+        SwipeTrajectory traj = OplusLongshotPolicy.computeSwipeTrajectory(
+                2780, 1264, 72, 72, 3.0f, 0, true, overlay);
+
+        boolean hitsOverlayX = traj.x >= overlay.left && traj.x <= overlay.right;
+        if (hitsOverlayX) {
+            assertTrue("Swipe startY must stay strictly above overlay pill in landscape",
+                    traj.startY < overlay.top);
+        }
+        assertTrue("Swipe must still scroll upward with meaningful span",
+                traj.startY - traj.endY >= 120.0f);
+        for (float y : traj.moveYs) {
+            boolean pointInsideOverlay =
+                    traj.x >= overlay.left && traj.x <= overlay.right
+                            && y >= overlay.top && y <= overlay.bottom;
+            assertTrue("No swipe move point may land inside the overlay pill",
+                    !pointInsideOverlay);
+        }
+
+        // Extreme short landscape where clamping startY would leave < minSpan shifts X outside.
+        RectI tallOverlay = new RectI(1000, 350, 1780, 1180);
+        SwipeTrajectory shifted = OplusLongshotPolicy.computeSwipeTrajectory(
+                2780, 1264, 72, 72, 3.0f, 0, true, tallOverlay);
+        assertTrue("Must shift X outside overlay when vertical clearance is insufficient",
+                shifted.x > tallOverlay.right || shifted.x < tallOverlay.left);
+    }
 }

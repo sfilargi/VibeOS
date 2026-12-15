@@ -30,7 +30,8 @@ public final class PowerOffAlarmReceiver extends BroadcastReceiver {
             controller.onBoot(action);
         } else if (Intent.ACTION_SHUTDOWN.equals(action)) {
             Log.i(TAG, "ACTION_SHUTDOWN: syncing hardware RTC alarm");
-            controller.syncAsync(action, true);
+            PendingResult pending = goAsync();
+            controller.syncForShutdown(action, pending);
         } else if (AlarmManager.ACTION_NEXT_ALARM_CLOCK_CHANGED.equals(action)
                 || Intent.ACTION_TIME_CHANGED.equals(action)
                 || Intent.ACTION_TIMEZONE_CHANGED.equals(action)) {

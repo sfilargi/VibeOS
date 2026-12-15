@@ -8,6 +8,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.os.Bundle;
+import android.os.Process;
 import android.os.UserHandle;
 import android.provider.Settings;
 import android.text.format.DateFormat;
@@ -32,6 +33,10 @@ public final class PowerOffAlarmSettingsActivity extends CollapsingToolbarBaseAc
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (!Process.myUserHandle().isSystem()) {
+            finish();
+            return;
+        }
         if (savedInstanceState == null) {
             getSupportFragmentManager()
                     .beginTransaction()

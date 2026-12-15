@@ -127,9 +127,32 @@ public class OplusThreeFingerGestureDetectorTest {
                 true, false, false, true, false));
         assertFalse(OplusThreeFingerGestureDetector.shouldAllowThreeFingerGesture(
                 true, false, false, true, true));
+        // Suppressed during Setup Wizard (user_setup_complete == 0)
+        assertFalse(OplusThreeFingerGestureDetector.shouldAllowThreeFingerGesture(
+                true, false, false, false, false, false));
+        assertTrue(OplusThreeFingerGestureDetector.shouldAllowThreeFingerGesture(
+                true, false, false, false, false, true));
 
         assertTrue(OplusThreeFingerGestureDetector.shouldSkipPilfer("com.PigeonGames.Phigros"));
         assertTrue(OplusThreeFingerGestureDetector.shouldSkipPilfer("com.tencent.ig"));
         assertFalse(OplusThreeFingerGestureDetector.shouldSkipPilfer("com.android.settings"));
+    }
+
+    @Test
+    public void isTrackingReflectsThreeFingerSessionState() {
+        OplusThreeFingerGestureDetector d = new OplusThreeFingerGestureDetector();
+        float[] xs = {300f, 600f, 900f};
+        float[] ysDown = {600f, 620f, 610f};
+        float[] ysUp = {950f, 970f, 960f};
+
+        assertFalse(d.isTracking());
+        d.onPointerEvent(Action.DOWN, 100L, 1, xs, ysDown, PORTRAIT_W, PORTRAIT_H, false);
+        assertFalse(d.isTracking());
+        d.onPointerEvent(Action.POINTER_DOWN, 140L, 2, xs, ysDown, PORTRAIT_W, PORTRAIT_H, false);
+        assertFalse(d.isTracking());
+        d.onPointerEvent(Action.POINTER_DOWN, 180L, 3, xs, ysDown, PORTRAIT_W, PORTRAIT_H, false);
+        assertTrue(d.isTracking());
+        d.onPointerEvent(Action.POINTER_UP, 260L, 3, xs, ysUp, PORTRAIT_W, PORTRAIT_H, false);
+        assertFalse(d.isTracking());
     }
 }

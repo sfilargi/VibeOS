@@ -1,0 +1,149 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 00:00:00 +0000
+Subject: [PATCH] Settings: fix FaceEnrollEnrolling vendor help code offset,
+ preview guard, and debounce
+
+Subtract FACE_ACQUIRED_VENDOR_BASE (1000) before switching on Oplus vendor
+acquired codes (101..119) so enrollment guidance strings are reachable, guard
+attachPreviewFragment() against duplicate synchronous attachment, and run the
+2000 ms duplicate-help debounce only after resolving non-empty guidance text.
+
+Change-Id: I177ad6982381f118861caced95b6de8517cda575
+---
+ .../biometrics/face/FaceEnrollEnrolling.java  | 74 +++++++++----------
+ 1 file changed, 37 insertions(+), 37 deletions(-)
+
+diff --git a/src/com/android/settings/biometrics/face/FaceEnrollEnrolling.java b/src/com/android/settings/biometrics/face/FaceEnrollEnrolling.java
+index 797429cef75..2035f112ad9 100644
+--- a/src/com/android/settings/biometrics/face/FaceEnrollEnrolling.java
++++ b/src/com/android/settings/biometrics/face/FaceEnrollEnrolling.java
+@@ -17,6 +17,7 @@
+ package com.android.settings.biometrics.face;
+ 
+ import static android.hardware.biometrics.BiometricAuthenticator.TYPE_FACE;
++import static android.hardware.biometrics.BiometricFaceConstants.FACE_ACQUIRED_VENDOR_BASE;
+ import static android.hardware.biometrics.BiometricFaceConstants.FACE_ERROR_TIMEOUT;
+ import static android.hardware.biometrics.BiometricFaceConstants.FEATURE_REQUIRE_ATTENTION;
+ import static android.hardware.biometrics.BiometricFaceConstants.FEATURE_REQUIRE_REQUIRE_DIVERSITY;
+@@ -224,6 +225,10 @@ public class FaceEnrollEnrolling extends BiometricsEnrollEnrolling {
+     }
+ 
+     private void attachPreviewFragment() {
++        if (mPreviewFragment != null) {
++            mPreviewFragment.setListener(mListener);
++            return;
++        }
+         mPreviewFragment = (FaceEnrollPreviewFragment) getSupportFragmentManager()
+                 .findFragmentByTag(TAG_FACE_PREVIEW);
+         if (mPreviewFragment == null) {
+@@ -294,12 +299,12 @@ public class FaceEnrollEnrolling extends BiometricsEnrollEnrolling {
+     public void onEnrollmentHelp(int helpMsgId, CharSequence helpString) {
+         CharSequence displayHelp = helpString;
+         if (mHalControlsPreview) {
+-            if (isDuplicateHelpMsg(helpMsgId)) {
+-                return;
+-            }
+             if (TextUtils.isEmpty(displayHelp)) {
+                 displayHelp = resolveHalEnrollHelpString(helpMsgId);
+             }
++            if (!TextUtils.isEmpty(displayHelp) && isDuplicateHelpMsg(helpMsgId)) {
++                return;
++            }
+         }
+         if (!TextUtils.isEmpty(displayHelp)) {
+             showError(displayHelp);
+@@ -325,61 +330,56 @@ public class FaceEnrollEnrolling extends BiometricsEnrollEnrolling {
+ 
+     @Nullable
+     private CharSequence resolveHalEnrollHelpString(int helpMsgId) {
+-        final int resId;
+-        switch (helpMsgId) {
++        final int resId = resolveHalEnrollHelpResId(helpMsgId);
++        return resId != 0 ? getString(resId) : null;
++    }
++
++    static int normalizeHalEnrollHelpCode(int helpMsgId) {
++        return helpMsgId >= FACE_ACQUIRED_VENDOR_BASE
++                ? helpMsgId - FACE_ACQUIRED_VENDOR_BASE
++                : helpMsgId;
++    }
++
++    private static int resolveHalEnrollHelpResId(int helpMsgId) {
++        final int code = normalizeHalEnrollHelpCode(helpMsgId);
++        switch (code) {
+             case 1:
+             case 21:
+-                resId = R.string.vibeos_face_enroll_help_blurry;
+-                break;
++                return R.string.vibeos_face_enroll_help_blurry;
+             case 2:
+-                resId = R.string.vibeos_face_enroll_help_too_bright;
+-                break;
++                return R.string.vibeos_face_enroll_help_too_bright;
+             case 3:
+-                resId = R.string.vibeos_face_enroll_help_too_dark;
+-                break;
++                return R.string.vibeos_face_enroll_help_too_dark;
+             case 4:
+-                resId = R.string.vibeos_face_enroll_help_too_close;
+-                break;
++                return R.string.vibeos_face_enroll_help_too_close;
+             case 5:
+-                resId = R.string.vibeos_face_enroll_help_too_far;
+-                break;
++                return R.string.vibeos_face_enroll_help_too_far;
+             case 6:
+-                resId = R.string.vibeos_face_enroll_help_move_down;
+-                break;
++                return R.string.vibeos_face_enroll_help_move_down;
+             case 7:
+-                resId = R.string.vibeos_face_enroll_help_move_up;
+-                break;
++                return R.string.vibeos_face_enroll_help_move_up;
+             case 8:
+-                resId = R.string.vibeos_face_enroll_help_move_left;
+-                break;
++                return R.string.vibeos_face_enroll_help_move_left;
+             case 9:
+-                resId = R.string.vibeos_face_enroll_help_move_right;
+-                break;
++                return R.string.vibeos_face_enroll_help_move_right;
+             case 11:
+             case 101:
+             case 104:
+-                resId = R.string.vibeos_face_enroll_help_no_face;
+-                break;
++                return R.string.vibeos_face_enroll_help_no_face;
+             case 12:
+-                resId = R.string.vibeos_face_enroll_help_hold_still;
+-                break;
++                return R.string.vibeos_face_enroll_help_hold_still;
+             case 112:
+-                resId = R.string.vibeos_face_enroll_help_look_at_screen;
+-                break;
++                return R.string.vibeos_face_enroll_help_look_at_screen;
+             case 113:
+             case 115:
+-                resId = R.string.vibeos_face_enroll_help_uncover_face;
+-                break;
++                return R.string.vibeos_face_enroll_help_uncover_face;
+             case 114:
+-                resId = R.string.vibeos_face_enroll_help_face_straight;
+-                break;
++                return R.string.vibeos_face_enroll_help_face_straight;
+             case 119:
+-                resId = R.string.vibeos_face_enroll_help_already_exists;
+-                break;
++                return R.string.vibeos_face_enroll_help_already_exists;
+             default:
+-                return null;
++                return 0;
+         }
+-        return getString(resId);
+     }
+ 
+     @Override
+-- 
+2.47.3
+
