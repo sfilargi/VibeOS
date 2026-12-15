@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<resources>
+    <string name="app_name">Camera</string>
+    <string name="take_photo">Take photo</string>
+    <string name="start_recording">Start recording</string>
+    <string name="stop_recording">Stop recording</string>
+    <string name="switch_camera">Switch camera</string>
+    <string name="open_gallery">Open latest photo</string>
+    <string name="flash_off">Flash off</string>
+    <string name="flash_auto">Flash auto</string>
+    <string name="flash_on">Flash on</string>
+    <string name="hdr_active">HDR</string>
+    <string name="pro_auto">Auto</string>
+    <string name="permission_needed">Camera permission is required to capture photos and video.</string>
+    <string name="grant_permission">Grant permission</string>
+    <string name="error_save_failed">Failed to save photo</string>
+</resources>

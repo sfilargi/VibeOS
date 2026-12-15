@@ -1,0 +1,159 @@
+VibeOS Camera App for OnePlus 15R (macan) — Option 3b (CameraUnit SDK + Clean-Room UI)
+
+Track: camera-app-3b (owner decision 2026-12-14: Option 3b).
+RE spec: ~/.cache/vibeos/home/review/camera-app-3b-spec-2026-12-14.md
+Companion specs:
+- ~/.cache/vibeos/home/review/camera-app-spec-2026-12-14.md (W3.30 ExtCamCmd 10015, per-mode HAL tags, W3.31)
+- ~/.cache/vibeos/home/review/camera-ext-spec-2026-12-14.md (W3.32-W3.35 CameraUnit SDK, APS libs, compat shim)
+- vendor/vibeos/devices/macan/camera/README (cameraserver contract, VibeOSOplusCameraPermissions)
+- vendor/vibeos/devices/macan/camera-ext/README (opluscamera_app domain, unit SDK, compat shim)
+
+What was ported / implemented:
+- Clean-room Material 3 VibeOS Camera app (`VibeOSCamera`, `/system_ext/app/VibeOSCamera/VibeOSCamera.apk`),
+  replacing AOSP `packages/apps/Camera2` (`overrides: ["Camera2"]`) as the default camera on macan.
+- Package identity & permissions:
+  - Package name `com.oplus.camera`, platform-signed (`certificate: "platform"`), requesting
+    `com.oplus.permission.safe.CAMERA` (defined as `signature|privileged` by
+    `VibeOSOplusCameraPermissions`, granted automatically to platform-signed apps with no
+    `priv-app` or `privapp-permissions` whitelist required).
+  - Why `com.oplus.camera` is required: byte-identical `com.oplus.camera.unit.sdk.jar`
+    (`Util.isSystemCamera`, `JsonParser`, `ApsUtils`, `CameraUnitImpl`), immutable ODM HAL
+    (`camera.oemlayer.uilayer.so` `InitPackageName`), and VibeOS cameraserver
+    (`ro.oplus.system.camera.name=com.oplus.camera`) all require this literal package name to
+    load `/odm/etc/camera/config/camera_unit_config`, bypass 3rd-party SDK restrictions, enter
+    full OEM HAL usecases, and run full T3 APS processing. Stock `OplusCamera.apk` is not shipped.
+  - SELinux (`devices/macan/sepolicy/local/private/seapp_contexts`): assigns platform-signed
+    `com.oplus.camera` to `domain=opluscamera_app type=opluscamera_app_data_file` (W3.32),
+    granting `IOfflineCameraService`, QNN/HTP DSP (`vendor_qdsp_device`/`vendor_xdsp_device`),
+    `hal_sendextcamcmd_hwservice`, `system_suspend_server`, and `cameraserver` `process:setsched`.
+  - Hidden-API exemption (`vibeos-camera-app-sysconfig.xml`): `<hidden-api-whitelisted-app>`
+    and `<install-in-user-type>` (`SYSTEM`, `FULL`) for `com.oplus.camera`.
+  - Runtime SDK linking: `<uses-library android:name="com.oplus.camera.unit.sdk" android:required="false" />`.
+    Compile-time linking uses non-installed `VibeOSCameraUnitSdkStubs` + `vibeos-oplus-camera-compat`
+    (`libs:`, never bundled into the APK); all 80 stubbed method/constructor signatures across 17
+    SDK classes are verified against the real stock `com.oplus.camera.unit.sdk.jar`.
+- Modes & HAL operating modes (matching `/odm/etc/camera/config/camera_unit_config`):
+  - Photo (`photo_mode`, rear `rear_sat` / front `front_main`, op mode `0x8001`): full APS
+    pipeline (`turbo_hdr`, `merge_hdr`, `mfnr`, `ice_ainr`, `ai_sr`, UltraHDR), HDR toggle,
+    flash Auto/On/Off, tap-to-focus, SAT zoom (`0.6x`, `1x`, `2x`, `5x` + pinch up to `10x`).
+  - Night (`night_mode`, rear `rear_sat` / front `front_main`, op mode `0x8019`): APS
+    `couple_hdr`/`turbo_hdr`/`mfnr` with `CMD_PRE_EVLIST` ZSL pre-collection and SAT zoom.
+  - Portrait (`portrait_mode`, rear `rear_sat` op mode `0x8011` with `full_body` 1x /
+    `half_body` 2x; front `front_main` op mode `0x8026` with `single_bokeh`): APS `bokeh` +
+    blur slider (`com.oplus.bokeh.level`, index 1..100, default 60 -> `0.60f`).
+  - Video (`video_mode`, rear `rear_sat` / front `front_main`): stock op modes `0x800b` (30fps),
+    `0x8021` (60fps), `0x8028` (rear Super EIS), `0x802B` (front Super EIS), 1080p/4K toggle,
+    torch toggle, SAT zoom (`0.6x..6x`), persistent `MediaCodec` input surface + `MediaRecorder`
+    (records video-only cleanly if `RECORD_AUDIO` was denied), HAL start/stop recording lifecycle
+    (`com.oplus.eis.record.state`, `com.oplus.stoprecording`, `org.quic.camera.recording.endOfStream`).
+  - Pro (`professional_mode`, rear `rear_main` / `rear_wide` 0.6x/1x lens switch, op mode `0x8009`):
+    manual ISO, shutter speed, EV compensation, and Auto reset.
+- Stock ExtCamCmd `media.camera` code 10015 sequences (`ExtCamCmdDispatcher` on dedicated
+  `HandlerThread`, gated by stock macan `com.oplus.cam.cmd.support.value = 7`):
+  - `CMD_PRE_OPEN` (ord 2, `{0}` / `{3}`) on launch.
+  - `CMD_OPLUS_IO_PRIORITY` (ord 16, `{pid}`) for RT I/O priority.
+  - `CMD_UI_EVENT` (ord 6, ordinals `0..13`, zoom scaled by `10000`) on zoom preset tap and
+    pinch-to-zoom (`ZOOM_RATIO`, `TAPZOOM_DOWN/UP`, `DOUBLEFINGERZOOM_DOWN/UP`).
+  - `CMD_PRE_EVLIST` (ord 3, exact `8 + k` int layout matching `BaseMode.java:10843-10871` and
+    `camera.oemlayer.v2.so` `set_pre_capture_info`) + `CameraUnitInterface.setPreCaptureParams(Bundle)`
+    (all 12 stock keys) before shutter press in Photo, Night, and Portrait.
+- Zero-copy APS preview presentation (`HardwareBufferPresenter`):
+  - When `Util.isSystemCamera() == true`, `com.oplus.camera.unit.sdk` delivers APS-processed
+    preview frames as `HardwareBuffer`s in `onPreviewReceived` (`PREVIEW_IMAGE = 5`).
+    `HardwareBufferPresenter` attaches a child `SurfaceControl` to the viewfinder `SurfaceView`
+    and presents each `HardwareBuffer` via `SurfaceControl.Transaction.setBuffer` with hardware
+    rotation/mirror (`setBufferTransform`) and deterministic `SyncFence` release back to the SDK.
+- Graceful Camera2 fallback (`PlainCamera2Engine` + `CameraEngineFactory`):
+  - If `com.oplus.camera.unit.sdk.jar` is absent or fails to load/init/open/configure, the app
+    switches transparently to plain AOSP Camera2 (`SESSION_REGULAR`) without crashing
+    `cameraserver` or the app.
+- Host tests: `devices/macan/camera-app-3b/tests/` (JUnit tests for `CameraMode`,
+  `ModeConfigBuilder`, `ExtCamCmdProtocol`, `PreviewTransformMath`) wired into `./vos test`
+  via `tools/vblobs/tests/test_camera_app_3b.py`.
+
+Deviations from stock, with reason:
+- Clean-room AOSP Material 3 dark UI with custom vector drawables instead of OnePlus assets
+  (Owner Rule 1).
+- Zero-copy `SurfaceControl.Transaction.setBuffer` preview presenter instead of stock's
+  custom native GLES compositor (avoids native JNI code while supporting vendor UBWC/YUV
+  `HardwareBuffer` formats directly through SurfaceFlinger/HWC).
+- Persistent `MediaCodec.createPersistentInputSurface()` for `MediaRecorder` in Video mode so
+  no empty `.mp4` entry is created in MediaStore until the user starts recording.
+- `Settings.System` key `under_water_camera_status` is NOT driven: verified in stock
+  `OplusCamera.apk` (`dl/b.java`, `UnderWaterFeatureModel`) that it is written exclusively by
+  `under_water_mode` (`0x80AD`/`0x80BD`), which is not shipped in this release.
+- Video recording outputs H.264/AAC MP4; still capture outputs JPEG (not APS HEIF, since
+  `liboplusheifwriter.so` is omitted per `camera-ext/README`).
+
+Left out and why:
+- Telemetry/statistics (`OplusTrack`, `DiagnosisTools`), OnePlus cloud/RUS updates, Breeno
+  Scan / AI composition / AI unit features, and OnePlus watermarks: excluded per Owner Rule 3.
+- Secondary modes (Panorama, Slow Motion 120/240/480fps, Time-lapse, Dual-View Video, XPAN,
+  Long Exposure, Underwater, High-Pixel 50MP, Tilt-Shift, ID Photo, Microscope, Log/Dolby video,
+  Live Photo, DNG RAW saving): out of scope for this release; can be added incrementally on top
+  of the same `OplusCameraUnitEngine` and `ModeConfigBuilder`.
+- Video HAL watermark (`CMD_OPLUS_HCS` `v[0]=0`) and Hmbird frequency hints (`v[0]=1`):
+  unnecessary without OnePlus watermark branding or stock thermal/boost profiles.
+
+On-phone checks (userdebug; no adb used during build):
+1. Verify VibeOSCamera replaced AOSP Camera2, has package `com.oplus.camera`, platform signature,
+   `com.oplus.permission.safe.CAMERA`, and optional `com.oplus.camera.unit.sdk`:
+   adb shell pm list packages | grep -E "camera2|oplus\.camera"
+   Expected: `package:com.oplus.camera` present; `com.android.camera2` absent.
+
+   adb shell dumpsys package com.oplus.camera | grep -E "codePath|seInfo|usesOptionalLibraries|safe\.CAMERA"
+   Expected:
+     codePath=/system_ext/app/VibeOSCamera
+     seInfo=platform:targetSdkVersion=37
+     usesOptionalLibraries: com.oplus.camera.unit.sdk
+     com.oplus.permission.safe.CAMERA: granted=true
+
+2. Launch VibeOS Camera and verify SELinux domain and W3.31 client-info (10005):
+   adb shell am start -n com.oplus.camera/org.vibeos.camera.CameraActivity
+   (Grant Camera and Microphone permissions when prompted.)
+   adb shell ps -AZ | grep com.oplus.camera
+   Expected: process labeled `u:r:opluscamera_app:s0` (not `untrusted_app` or `platform_app`).
+
+   adb shell getprop oplus.camera.packname
+   Expected: `com.oplus.camera`
+
+   adb shell service call media.camera 10025
+   Expected: UTF-16 string `"com.oplus.camera"`.
+
+3. Verify T3 APS engine init (NOT Camera2 fallback) and HAL operating modes per UI mode:
+   adb logcat -d | grep -E "VibeOSOplusEngine|VibeOSCamera|libAlgoProcess|OplusCameraService|avc:.*opluscamera_app"
+   Expected:
+     - `CameraUnit SDK version=7.006.28 auth=true`
+     - `APS connected` and `libAlgoProcess.so dlopen success`
+     - Zero `Switching from CameraUnit SDK to plain Camera2 fallback` lines
+     - Zero blocking `avc: denied` lines for `opluscamera_app`
+
+   Switch through each mode in the UI and inspect `dumpsys media.camera`:
+   adb shell dumpsys media.camera | grep -E "Client|Operating mode|Stream"
+   Expected:
+     - Photo (rear):    Operating mode `0x8001` (32769), badge `APS 0x8001`, multi-stream SAT/RAW10/DOL
+     - Night (rear):    Operating mode `0x8019` (32793), badge `APS 0x8019`
+     - Portrait (rear): Operating mode `0x8011` (32785), badge `APS 0x8011`
+     - Portrait (front):Operating mode `0x8026` (32806), badge `APS 0x8026`
+     - Video 30fps:     Operating mode `0x800b` (32779), badge `APS 0x800B`
+     - Video 60fps:     Operating mode `0x8021` (32801), badge `APS 0x8021`
+     - Video Super EIS: Operating mode `0x8028` (32808), badge `APS 0x8028`
+     - Pro (rear):      Operating mode `0x8009` (32777), badge `APS 0x8009`
+
+4. Verify ExtCamCmd 10015 (`PRE_OPEN`, `IO_PRIORITY`, `UI_EVENT`, `PRE_EVLIST`):
+   adb shell setprop persist.camera.assert.panic true
+   adb logcat -c
+   (Tap 0.6x -> 1x -> 2x -> 5x zoom pills, then take a photo in Photo and Night modes.)
+   adb logcat -d -s OplusCameraService | grep -E "sendOplusExtCamCmd|setProcessIOPriority"
+   Expected:
+     - cmd 2 (`CMD_PRE_OPEN`), cmd 16 (`CMD_OPLUS_IO_PRIORITY`), cmd 6 (`CMD_UI_EVENT`),
+       and cmd 3 (`CMD_PRE_EVLIST`) logged without permission errors.
+
+5. Verify capture output, video recording, and front/rear orientation:
+   - Take photos in Photo (0.6x, 1x, 2x, 5x), Night, Portrait (rear 1x/2x + front), and Pro;
+     verify upright JPEGs appear in `DCIM/Camera/IMG_*.jpg` via `adb shell ls -l /sdcard/DCIM/Camera/`.
+   - Record a short video in 1080p30, 1080p60, 4K30, and Super EIS; verify playable
+     `DCIM/Camera/VID_*.mp4` files with audio and smooth stabilization.
+   - Verify `under_water_camera_status` remains untouched:
+     adb shell settings get system under_water_camera_status
+     Expected: `null` (or unchanged from before opening Camera).

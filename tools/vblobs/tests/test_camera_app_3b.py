@@ -1,0 +1,103 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Host tests for the macan VibeOS Camera app (option 3b, CameraUnit SDK)."""
+import os
+import re
+import subprocess
+import unittest
+import xml.etree.ElementTree as ET
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+TOP = os.path.abspath(os.path.join(HERE, "../../../../.."))
+MACAN = os.path.abspath(os.path.join(HERE, "../../../devices/macan"))
+CAM3B = os.path.join(MACAN, "camera-app-3b")
+SEPOL = os.path.join(MACAN, "sepolicy/local/private")
+RUN_JAVA = os.path.join(CAM3B, "tests/run.sh")
+JAVAC = os.path.join(TOP, "prebuilts/jdk/jdk21/linux-x86/bin/javac")
+ANDROID_NS = "{http://schemas.android.com/apk/res/android}"
+
+
+class MacanCameraApp3bTest(unittest.TestCase):
+    def test_manifest_identity_permissions_and_intents(self):
+        root = ET.parse(os.path.join(CAM3B, "AndroidManifest.xml")).getroot()
+        self.assertEqual(root.attrib["package"], "com.oplus.camera")
+
+        perms = {
+            e.attrib[ANDROID_NS + "name"]
+            for e in root.findall("uses-permission")
+        }
+        self.assertIn("android.permission.CAMERA", perms)
+        self.assertIn("android.permission.RECORD_AUDIO", perms)
+        self.assertIn("com.oplus.permission.safe.CAMERA", perms)
+
+        app = root.find("application")
+        self.assertIsNotNone(app)
+        libs = {
+            e.attrib[ANDROID_NS + "name"]: e.attrib.get(ANDROID_NS + "required", "true")
+            for e in app.findall("uses-library")
+        }
+        # Must be optional (required="false") so plain Camera2 fallback works if SDK is absent.
+        self.assertEqual(libs.get("com.oplus.camera.unit.sdk"), "false")
+
+        actions = {
+            a.attrib[ANDROID_NS + "name"]
+            for act in app.findall("activity")
+            for flt in act.findall("intent-filter")
+            for a in flt.findall("action")
+        }
+        for required_action in (
+            "android.intent.action.MAIN",
+            "android.media.action.STILL_IMAGE_CAMERA",
+            "android.media.action.STILL_IMAGE_CAMERA_SECURE",
+            "android.media.action.VIDEO_CAMERA",
+            "android.media.action.IMAGE_CAPTURE",
+            "android.media.action.IMAGE_CAPTURE_SECURE",
+            "android.media.action.VIDEO_CAPTURE",
+        ):
+            self.assertIn(required_action, actions)
+
+    def test_android_bp_replaces_camera2_and_does_not_bundle_stubs(self):
+        with open(os.path.join(CAM3B, "Android.bp")) as f:
+            bp = f.read()
+        self.assertIn('name: "VibeOSCamera"', bp)
+        self.assertIn('overrides: ["Camera2"]', bp)
+        self.assertIn('certificate: "platform"', bp)
+        self.assertIn("system_ext_specific: true", bp)
+        self.assertIn("enforce_uses_libs: false", bp)
+        # Stubs must be compile-only (libs), never packaged in APK (static_libs).
+        static_match = re.search(r"static_libs:\s*\[([^\]]*)\]", bp, re.DOTALL)
+        self.assertIsNotNone(static_match)
+        self.assertNotIn("VibeOSCameraUnitSdkStubs", static_match.group(1))
+        self.assertNotIn("vibeos-oplus-camera-compat", static_match.group(1))
+
+    def test_sysconfig_and_seapp_contexts(self):
+        root = ET.parse(os.path.join(CAM3B, "vibeos-camera-app-sysconfig.xml")).getroot()
+        hidden = {e.attrib["package"] for e in root.findall("hidden-api-whitelisted-app")}
+        self.assertEqual(hidden, {"com.oplus.camera"})
+
+        with open(os.path.join(SEPOL, "seapp_contexts")) as f:
+            seapp = f.read()
+        self.assertIn(
+            "user=_app seinfo=platform name=com.oplus.camera "
+            "domain=opluscamera_app type=opluscamera_app_data_file",
+            seapp,
+        )
+
+    def test_under_water_camera_status_not_driven(self):
+        # Verified in stock OplusCamera (dl/b.java) that under_water_camera_status is only
+        # written by under_water_mode, which is not shipped in this release.
+        for subdir in ("src", "core"):
+            base = os.path.join(CAM3B, subdir)
+            for dirpath, _, filenames in os.walk(base):
+                for fn in filenames:
+                    if fn.endswith(".java"):
+                        with open(os.path.join(dirpath, fn)) as f:
+                            self.assertNotIn("under_water_camera_status", f.read(), fn)
+
+    @unittest.skipUnless(
+        os.path.exists(JAVAC) and os.path.exists(RUN_JAVA),
+        "needs the source tree's JDK",
+    )
+    def test_core_junit(self):
+        r = subprocess.run(["bash", RUN_JAVA], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("OK (", r.stdout)

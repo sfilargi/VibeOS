@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0
+     Hidden-API exemption and user-type installation for VibeOS Camera (com.oplus.camera),
+     required so com.oplus.camera.unit.sdk.jar and vibeos-oplus-camera-compat.jar can
+     access hidden Camera2 metadata APIs in-process. -->
+<config>
+    <install-in-user-type package="com.oplus.camera">
+        <install-in user-type="SYSTEM" />
+        <install-in user-type="FULL" />
+    </install-in-user-type>
+
+    <hidden-api-whitelisted-app package="com.oplus.camera" />
+</config>

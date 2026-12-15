@@ -1,0 +1,58 @@
+// Copyright (C) 2026 The VibeOS Project
+// SPDX-License-Identifier: Apache-2.0
+//
+// VibeOS Camera app for OnePlus 15R (macan), option 3b: clean-room Material UI backed
+// by stock com.oplus.camera.unit.sdk + vibeos-oplus-camera-compat, replacing AOSP Camera2.
+// See README.
+
+// Pure-Java protocol, mode config, and geometry logic shared with host tests (tests/run.sh).
+filegroup {
+    name: "VibeOSCameraCore",
+    srcs: ["core/**/*.java"],
+}
+
+// Compile-time-only stubs matching stock com.oplus.camera.unit.sdk.jar.
+// Never installed or packaged into the APK; runtime resolves /system_ext/framework/com.oplus.camera.unit.sdk.jar
+// via <uses-library android:name="com.oplus.camera.unit.sdk" android:required="false" />.
+java_library {
+    name: "VibeOSCameraUnitSdkStubs",
+    srcs: ["stubs/src/**/*.java"],
+    sdk_version: "current",
+    installable: false,
+}
+
+android_app {
+    name: "VibeOSCamera",
+    srcs: [
+        "src/**/*.java",
+        ":VibeOSCameraCore",
+    ],
+    resource_dirs: ["res"],
+    manifest: "AndroidManifest.xml",
+    platform_apis: true,
+    certificate: "platform",
+    system_ext_specific: true,
+    overrides: ["Camera2"],
+    libs: [
+        "VibeOSCameraUnitSdkStubs",
+        "vibeos-oplus-camera-compat",
+    ],
+    enforce_uses_libs: false,
+    static_libs: [
+        "androidx.appcompat_appcompat",
+        "com.google.android.material_material",
+    ],
+    optimize: {
+        enabled: false,
+    },
+    dex_preopt: {
+        enabled: false,
+    },
+}
+
+prebuilt_etc {
+    name: "vibeos-camera-app-sysconfig.xml",
+    system_ext_specific: true,
+    sub_dir: "sysconfig",
+    src: "vibeos-camera-app-sysconfig.xml",
+}
