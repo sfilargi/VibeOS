@@ -87,9 +87,16 @@ class MacanLocationPort(unittest.TestCase):
         self.assertEqual(len(overrides), 1)
         self.assertEqual(overrides[0].attrib["package"], "com.qualcomm.location")
         comps = {c.attrib["class"]: c.attrib["enabled"] for c in overrides[0].findall("component")}
-        self.assertEqual(comps, {".oplus.OplusLbsConnection": "false"})
+        self.assertEqual(
+            comps,
+            {
+                ".oplus.OplusLbsConnection": "false",
+                ".izatprovider.FusedLocationService": "false",
+                ".izatprovider.NetworkLocationService": "false",
+            },
+        )
 
-    def test_ntp_overlay(self):
+    def test_location_overlay_and_network_provider_binding(self):
         manifest = ET.parse(os.path.join(LOC, "framework-res/AndroidManifest.xml")).getroot()
         self.assertEqual(manifest.attrib["package"], "org.vibeos.overlay.macan.location.android")
         res = ET.parse(os.path.join(LOC, "framework-res/res/values/config.xml")).getroot()
@@ -97,6 +104,53 @@ class MacanLocationPort(unittest.TestCase):
         self.assertIsNotNone(arr)
         self.assertEqual([i.text for i in arr.findall("item")],
                          ["ntp://pool.ntp.org"])
+        en = res.find("bool[@name='config_enableNetworkLocationOverlay']")
+        self.assertIsNotNone(en)
+        self.assertEqual(en.text, "false")
+        pkg = res.find("string[@name='config_networkLocationProviderPackageName']")
+        self.assertIsNotNone(pkg)
+        self.assertEqual(pkg.text, "org.vibeos.location.network")
+        pkgs = res.find("string-array[@name='config_locationProviderPackageNames']")
+        self.assertIsNotNone(pkgs)
+        self.assertEqual(
+            [i.text for i in pkgs.findall("item")],
+            ["com.android.location.fused", "org.vibeos.location.network"],
+        )
+
+    def test_location_mk_and_network_location_app(self):
+        with open(os.path.join(LOC, "location.mk")) as f:
+            mk = f.read()
+        self.assertIn("VibeOSNetworkLocation", mk)
+        self.assertIn("ro.vibeos.location.fused_gps_fallback=true", mk)
+
+        app = os.path.abspath(os.path.join(MACAN, "../../apps/NetworkLocation"))
+        priv = ET.parse(os.path.join(
+            app, "etc/privapp-permissions-org.vibeos.location.network.xml")).getroot()
+        priv_perms = {p.attrib["name"] for p in priv.findall("privapp-permissions/permission")}
+        self.assertEqual(
+            priv_perms,
+            {
+                "android.permission.INSTALL_LOCATION_PROVIDER",
+                "android.permission.WRITE_SECURE_SETTINGS",
+            },
+        )
+        dflt = ET.parse(os.path.join(
+            app, "etc/default-permissions-org.vibeos.location.network.xml")).getroot()
+        dflt_perms = {p.attrib["name"] for p in dflt.findall("exception/permission")}
+        self.assertEqual(
+            dflt_perms,
+            {
+                "android.permission.ACCESS_FINE_LOCATION",
+                "android.permission.ACCESS_COARSE_LOCATION",
+                "android.permission.ACCESS_BACKGROUND_LOCATION",
+            },
+        )
+        # Ensure lookup-only: no geosubmit endpoint anywhere in NetworkLocation sources.
+        for dirpath, _, filenames in os.walk(app):
+            for fn in filenames:
+                if fn.endswith(".java"):
+                    with open(os.path.join(dirpath, fn)) as fh:
+                        self.assertNotIn("geosubmit", fh.read().lower())
 
     def test_sepolicy_files(self):
         with open(os.path.join(SEPOL, "seapp_contexts")) as f:

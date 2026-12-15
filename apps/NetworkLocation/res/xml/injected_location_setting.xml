@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<injected-location-setting xmlns:android="http://schemas.android.com/apk/res/android"
+    android:title="@string/network_location_title"
+    android:icon="@drawable/ic_network_location"
+    android:settingsActivity="org.vibeos.location.network.NetworkLocationSettingsActivity" />

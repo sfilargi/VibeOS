@@ -1,0 +1,411 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 00:00:00 +0000
+Subject: [PATCH] FusedLocation: optional bounded GPS fallback when network
+ provider is unavailable
+
+AOSP FusedLocationProvider only activates GPS for QUALITY_HIGH_ACCURACY requests with intervals <= 5 s. On devices without GMS (or when the optional network location provider is disabled or cannot resolve a fix), apps holding ACCESS_COARSE_LOCATION (whose requests LocationProviderManager downgrades to QUALITY_LOW_POWER and >= 10 min interval) and apps requesting balanced or slower fused updates wait indefinitely with no fix.
+
+With ro.vibeos.location.fused_gps_fallback=true, low-power, balanced, and slow-interval fused requests fall back to a bounded one-shot GPS acquisition (1 fix, max 25 s window) immediately when NETWORK_PROVIDER is absent or disabled, or after a 5 s grace period when NETWORK_PROVIDER is enabled without delivering a fix. The fallback listener stops as soon as a GPS or network fix arrives or the 25 s window expires, and retries at most once per max(requestInterval, 60 s) after a fix or max(requestInterval, 5 min) after a timeout, so GNSS is never left running continuously.
+
+Off by default; other devices are unaffected.
+
+Change-Id: I8ce81ef79859ed22be4df6aaaaf166f36fc8a3a8
+---
+ .../location/fused/FusedLocationProvider.java | 289 ++++++++++++++++++
+ 1 file changed, 289 insertions(+)
+
+diff --git a/packages/FusedLocation/src/com/android/location/fused/FusedLocationProvider.java b/packages/FusedLocation/src/com/android/location/fused/FusedLocationProvider.java
+index 485c86a55a08..d1f9b74ebf8c 100644
+--- a/packages/FusedLocation/src/com/android/location/fused/FusedLocationProvider.java
++++ b/packages/FusedLocation/src/com/android/location/fused/FusedLocationProvider.java
+@@ -38,6 +38,10 @@ import android.location.provider.LocationProviderBase;
+ import android.location.provider.ProviderProperties;
+ import android.location.provider.ProviderRequest;
+ import android.os.Bundle;
++import android.os.Handler;
++import android.os.Looper;
++import android.os.SystemClock;
++import android.os.SystemProperties;
+ import android.util.Log;
+ import android.util.SparseArray;
+ 
+@@ -66,14 +70,33 @@ public class FusedLocationProvider extends LocationProviderBase {
+     // excessive power with large intervals).
+     private static final long MAX_GPS_INTERVAL_MS = 5 * 1000; // 5 seconds
+ 
++    /**
++     * When true, low-power, balanced, or slow-interval fused requests fall back to a bounded
++     * one-shot GPS acquisition when no network location provider fix is available, so coarse and
++     * balanced clients still get fixes without keeping GNSS running continuously. Off by default
++     * so other devices keep stock AOSP behaviour.
++     */
++    private static final boolean GPS_FALLBACK_ENABLED =
++            SystemProperties.getBoolean("ro.vibeos.location.fused_gps_fallback", false);
++    private static final long NLP_FALLBACK_GRACE_MS = 5 * 1000L;
++    private static final long GPS_FALLBACK_TIMEOUT_MS = 25 * 1000L;
++    private static final long GPS_FALLBACK_FIX_INTERVAL_MS = 1000L;
++    private static final long MIN_GPS_FALLBACK_RETRY_MS = 60 * 1000L;
++    private static final long GPS_FALLBACK_NO_FIX_BACKOFF_MS = 5 * 60 * 1000L;
++
+     private final Object mLock = new Object();
+ 
+     private final Context mContext;
+     private final LocationManager mLocationManager;
++    private final Handler mHandler;
+     private final ChildLocationListener mGpsListener;
+     private final ChildLocationListener mNetworkListener;
++    private final FallbackGpsListener mGpsFallbackListener;
+     private final BroadcastReceiver mUserChangeReceiver;
+ 
++    private final Runnable mFallbackStartRunnable = this::onFallbackStartTimer;
++    private final Runnable mFallbackTimeoutRunnable = this::onFallbackTimeoutTimer;
++
+     @GuardedBy("mLock")
+     boolean mGpsPresent;
+ 
+@@ -86,13 +109,36 @@ public class FusedLocationProvider extends LocationProviderBase {
+     @GuardedBy("mLock")
+     private @Nullable Location mFusedLocation;
+ 
++    @GuardedBy("mLock")
++    private boolean mFallbackGpsActive;
++
++    @GuardedBy("mLock")
++    private boolean mFallbackScheduled;
++
++    @GuardedBy("mLock")
++    private boolean mFallbackWaitingForNlp;
++
++    @GuardedBy("mLock")
++    private long mFallbackTriggerAtMs;
++
++    @GuardedBy("mLock")
++    private long mLastFallbackEndMs;
++
++    @GuardedBy("mLock")
++    private boolean mLastFallbackSucceeded;
++
++    @GuardedBy("mLock")
++    private long mLastNetworkLocationElapsedMs;
++
+     public FusedLocationProvider(Context context) {
+         super(context, TAG, PROPERTIES);
+         mContext = context.createAttributionContext(ATTRIBUTION_TAG);
+         mLocationManager = Objects.requireNonNull(mContext.getSystemService(LocationManager.class));
++        mHandler = new Handler(Looper.getMainLooper());
+ 
+         mGpsListener = new ChildLocationListener(GPS_PROVIDER);
+         mNetworkListener = new ChildLocationListener(NETWORK_PROVIDER);
++        mGpsFallbackListener = new FallbackGpsListener();
+ 
+         mUserChangeReceiver = new BroadcastReceiver() {
+             @Override
+@@ -117,6 +163,9 @@ public class FusedLocationProvider extends LocationProviderBase {
+ 
+         synchronized (mLock) {
+             mRequest = ProviderRequest.EMPTY_REQUEST;
++            if (GPS_FALLBACK_ENABLED) {
++                cancelGpsFallbackLocked();
++            }
+             updateRequirementsLocked();
+         }
+     }
+@@ -124,8 +173,13 @@ public class FusedLocationProvider extends LocationProviderBase {
+     @Override
+     public void onSetRequest(ProviderRequest request) {
+         synchronized (mLock) {
++            boolean wasActive = mRequest.isActive();
++            long prevInterval = mRequest.getIntervalMillis();
+             mRequest = request;
+             updateRequirementsLocked();
++            if (GPS_FALLBACK_ENABLED) {
++                updateGpsFallbackLocked(wasActive, prevInterval);
++            }
+         }
+     }
+ 
+@@ -196,12 +250,196 @@ public class FusedLocationProvider extends LocationProviderBase {
+         reportLocation(mFusedLocation);
+     }
+ 
++    @GuardedBy("mLock")
++    private boolean isNetworkProviderEnabledLocked() {
++        return mNlpPresent && mLocationManager.isProviderEnabled(NETWORK_PROVIDER);
++    }
++
++    @GuardedBy("mLock")
++    private boolean requestAllowsContinuousGpsLocked() {
++        return mRequest.getQuality() == QUALITY_HIGH_ACCURACY
++                && mRequest.getIntervalMillis() <= MAX_GPS_INTERVAL_MS;
++    }
++
++    @GuardedBy("mLock")
++    private void updateGpsFallbackLocked(boolean wasActive, long prevInterval) {
++        if (!mRequest.isActive() || !mGpsPresent || requestAllowsContinuousGpsLocked()) {
++            cancelGpsFallbackLocked();
++            if (!mRequest.isActive()) {
++                mLastFallbackEndMs = 0;
++                mLastFallbackSucceeded = false;
++            }
++            return;
++        }
++
++        if (mFallbackGpsActive) {
++            return;
++        }
++
++        boolean nlpEnabled = isNetworkProviderEnabledLocked();
++        boolean waitingForNlp = false;
++        long delayMs;
++        if (!wasActive || mRequest.getIntervalMillis() < prevInterval) {
++            delayMs = nlpEnabled ? NLP_FALLBACK_GRACE_MS : 0L;
++            waitingForNlp = nlpEnabled;
++        } else {
++            if (mFallbackScheduled) {
++                return;
++            }
++            long minSpacing = mLastFallbackSucceeded
++                    ? MIN_GPS_FALLBACK_RETRY_MS : GPS_FALLBACK_NO_FIX_BACKOFF_MS;
++            long period = Math.max(mRequest.getIntervalMillis(), minSpacing);
++            long now = SystemClock.elapsedRealtime();
++            long elapsed = (mLastFallbackEndMs > 0) ? Math.max(0L, now - mLastFallbackEndMs)
++                    : period;
++            delayMs = Math.max(0L, period - elapsed);
++            if (nlpEnabled && delayMs == 0L) {
++                delayMs = NLP_FALLBACK_GRACE_MS;
++                waitingForNlp = true;
++            }
++        }
++
++        scheduleFallbackStartLocked(delayMs, waitingForNlp);
++    }
++
++    @GuardedBy("mLock")
++    private void scheduleFallbackStartLocked(long delayMs, boolean waitingForNlp) {
++        if (delayMs <= 0L) {
++            mHandler.removeCallbacks(mFallbackStartRunnable);
++            mFallbackScheduled = false;
++            mFallbackWaitingForNlp = false;
++            mFallbackTriggerAtMs = 0;
++            startGpsFallbackLocked();
++            return;
++        }
++
++        long now = SystemClock.elapsedRealtime();
++        long targetMs = (delayMs <= Long.MAX_VALUE - now) ? (now + delayMs) : Long.MAX_VALUE;
++        if (!mFallbackScheduled || targetMs < mFallbackTriggerAtMs) {
++            mHandler.removeCallbacks(mFallbackStartRunnable);
++            mFallbackScheduled = true;
++            mFallbackWaitingForNlp = waitingForNlp;
++            mFallbackTriggerAtMs = targetMs;
++            mHandler.postDelayed(mFallbackStartRunnable, delayMs);
++        }
++    }
++
++    private void onFallbackStartTimer() {
++        synchronized (mLock) {
++            mFallbackScheduled = false;
++            mFallbackWaitingForNlp = false;
++            mFallbackTriggerAtMs = 0;
++            if (!mRequest.isActive() || !mGpsPresent || mFallbackGpsActive
++                    || requestAllowsContinuousGpsLocked()) {
++                return;
++            }
++            if (isNetworkProviderEnabledLocked() && mLastNetworkLocationElapsedMs > 0) {
++                long ageMs = SystemClock.elapsedRealtime() - mLastNetworkLocationElapsedMs;
++                long freshWindowMs = Math.max(
++                        mRequest.getIntervalMillis(), MIN_GPS_FALLBACK_RETRY_MS);
++                if (ageMs >= 0 && ageMs < freshWindowMs) {
++                    long remaining = freshWindowMs - ageMs;
++                    long nextDelay = (remaining <= Long.MAX_VALUE - NLP_FALLBACK_GRACE_MS)
++                            ? (remaining + NLP_FALLBACK_GRACE_MS) : Long.MAX_VALUE;
++                    scheduleFallbackStartLocked(nextDelay, /* waitingForNlp= */ false);
++                    return;
++                }
++            }
++            startGpsFallbackLocked();
++        }
++    }
++
++    @GuardedBy("mLock")
++    private void startGpsFallbackLocked() {
++        if (!mGpsPresent || mFallbackGpsActive || !mRequest.isActive()) {
++            return;
++        }
++        if (!mRequest.isLocationSettingsIgnored()
++                && !mLocationManager.isProviderEnabled(GPS_PROVIDER)) {
++            return;
++        }
++
++        LocationRequest request = new LocationRequest.Builder(GPS_FALLBACK_FIX_INTERVAL_MS)
++                .setQuality(LocationRequest.QUALITY_HIGH_ACCURACY)
++                .setMaxUpdates(1)
++                .setDurationMillis(GPS_FALLBACK_TIMEOUT_MS)
++                .setLowPower(mRequest.isLowPower())
++                .setLocationSettingsIgnored(mRequest.isLocationSettingsIgnored())
++                .setWorkSource(mRequest.getWorkSource())
++                .setHiddenFromAppOps(true)
++                .build();
++        try {
++            mLocationManager.requestLocationUpdates(
++                    GPS_PROVIDER, request, mContext.getMainExecutor(), mGpsFallbackListener);
++            mFallbackGpsActive = true;
++            mHandler.removeCallbacks(mFallbackTimeoutRunnable);
++            mHandler.postDelayed(mFallbackTimeoutRunnable, GPS_FALLBACK_TIMEOUT_MS);
++        } catch (IllegalArgumentException e) {
++            Log.e(TAG, "Failed to request fallback GPS updates");
++        }
++    }
++
++    private void onFallbackTimeoutTimer() {
++        synchronized (mLock) {
++            if (!mFallbackGpsActive) {
++                return;
++            }
++            stopGpsFallbackLocked(/* succeeded= */ false);
++            schedulePostFallbackRetryLocked();
++        }
++    }
++
++    @GuardedBy("mLock")
++    private void stopGpsFallbackLocked(boolean succeeded) {
++        mHandler.removeCallbacks(mFallbackTimeoutRunnable);
++        if (mFallbackGpsActive) {
++            mFallbackGpsActive = false;
++            mLocationManager.removeUpdates(mGpsFallbackListener);
++            mLastFallbackEndMs = SystemClock.elapsedRealtime();
++            mLastFallbackSucceeded = succeeded;
++        }
++    }
++
++    @GuardedBy("mLock")
++    private void cancelGpsFallbackLocked() {
++        mHandler.removeCallbacks(mFallbackStartRunnable);
++        mFallbackScheduled = false;
++        mFallbackWaitingForNlp = false;
++        mFallbackTriggerAtMs = 0;
++        mHandler.removeCallbacks(mFallbackTimeoutRunnable);
++        if (mFallbackGpsActive) {
++            mFallbackGpsActive = false;
++            mLocationManager.removeUpdates(mGpsFallbackListener);
++        }
++    }
++
++    @GuardedBy("mLock")
++    private void schedulePostFallbackRetryLocked() {
++        if (!mRequest.isActive() || !mGpsPresent || requestAllowsContinuousGpsLocked()) {
++            return;
++        }
++        long minSpacing = mLastFallbackSucceeded
++                ? MIN_GPS_FALLBACK_RETRY_MS : GPS_FALLBACK_NO_FIX_BACKOFF_MS;
++        long delayMs = Math.max(mRequest.getIntervalMillis(), minSpacing);
++        if (isNetworkProviderEnabledLocked()
++                && delayMs <= Long.MAX_VALUE - NLP_FALLBACK_GRACE_MS) {
++            delayMs += NLP_FALLBACK_GRACE_MS;
++        }
++        scheduleFallbackStartLocked(delayMs, /* waitingForNlp= */ false);
++    }
++
+     void onUserChanged() {
+         // clear cached locations when the user changes to prevent leaking user information
+         synchronized (mLock) {
+             mFusedLocation = null;
+             mGpsListener.clearLocation();
+             mNetworkListener.clearLocation();
++            if (GPS_FALLBACK_ENABLED) {
++                cancelGpsFallbackLocked();
++                mLastFallbackEndMs = 0;
++                mLastFallbackSucceeded = false;
++                mLastNetworkLocationElapsedMs = 0;
++            }
+         }
+     }
+ 
+@@ -214,6 +452,10 @@ public class FusedLocationProvider extends LocationProviderBase {
+             if (mNetworkListener.getInterval() != INTERVAL_DISABLED) {
+                 writer.println("  network interval: " + mNetworkListener.getInterval());
+             }
++            if (GPS_FALLBACK_ENABLED) {
++                writer.println("  gps fallback: enabled, active=" + mFallbackGpsActive
++                        + ", scheduled=" + mFallbackScheduled);
++            }
+             if (mGpsListener.getLocation() != null) {
+                 writer.println("  last gps location: " + mGpsListener.getLocation());
+             }
+@@ -287,6 +529,11 @@ public class FusedLocationProvider extends LocationProviderBase {
+             }
+         }
+ 
++        @GuardedBy("mLock")
++        void setLocationLocked(Location location) {
++            mLocation = location;
++        }
++
+         private void resetProviderRequest(long newInterval) {
+             synchronized (mLock) {
+                 if (newInterval == mInterval) {
+@@ -335,6 +582,12 @@ public class FusedLocationProvider extends LocationProviderBase {
+         public void onLocationChanged(Location location) {
+             synchronized (mLock) {
+                 mLocation = location;
++                if (GPS_FALLBACK_ENABLED && NETWORK_PROVIDER.equals(mProvider)) {
++                    mLastNetworkLocationElapsedMs = SystemClock.elapsedRealtime();
++                    if (mFallbackGpsActive) {
++                        cancelGpsFallbackLocked();
++                    }
++                }
+                 reportBestLocationLocked();
+             }
+         }
+@@ -348,6 +601,15 @@ public class FusedLocationProvider extends LocationProviderBase {
+                 }
+ 
+                 mLocation = null;
++                if (GPS_FALLBACK_ENABLED && NETWORK_PROVIDER.equals(mProvider)
++                        && mRequest.isActive() && mGpsPresent && !mFallbackGpsActive
++                        && !requestAllowsContinuousGpsLocked() && mFallbackWaitingForNlp) {
++                    mHandler.removeCallbacks(mFallbackStartRunnable);
++                    mFallbackScheduled = false;
++                    mFallbackWaitingForNlp = false;
++                    mFallbackTriggerAtMs = 0;
++                    startGpsFallbackLocked();
++                }
+             }
+         }
+ 
+@@ -361,4 +623,31 @@ public class FusedLocationProvider extends LocationProviderBase {
+             }
+         }
+     }
++
++    private final class FallbackGpsListener implements LocationListener {
++        @Override
++        public void onLocationChanged(Location location) {
++            synchronized (mLock) {
++                if (!mFallbackGpsActive) {
++                    return;
++                }
++                stopGpsFallbackLocked(/* succeeded= */ true);
++                mGpsListener.setLocationLocked(location);
++                reportBestLocationLocked();
++                schedulePostFallbackRetryLocked();
++            }
++        }
++
++        @Override
++        public void onProviderDisabled(String provider) {
++            synchronized (mLock) {
++                if (mRequest.isActive() && mRequest.isLocationSettingsIgnored()) {
++                    return;
++                }
++                if (mFallbackGpsActive) {
++                    stopGpsFallbackLocked(/* succeeded= */ false);
++                }
++            }
++        }
++    }
+ }
+-- 
+2.47.3
+

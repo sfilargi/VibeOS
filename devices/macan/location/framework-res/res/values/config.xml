@@ -1,11 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: Apache-2.0
-     NTP servers for macan. Stock (CPH2771_17.0.1.200EX01) lists
-     time.android.com then pool.ntp.org; owner decision 2026-12-14: pool.ntp.org
-     only, no Google time server. Feeds TimeDetectorNetworkTimeHelper ->
-     IGnss.injectTime(). -->
+     Location framework overlay for macan:
+     - NTP servers: pool.ntp.org only (owner decision 2026-12-14, no Google time server).
+       Feeds TimeDetectorNetworkTimeHelper -> IGnss.injectTime().
+     - Network location provider: pinned to VibeOSNetworkLocation (BeaconDB, off by default)
+       and listed in config_locationProviderPackageNames for default location grants. -->
 <resources>
     <string-array translatable="false" name="config_ntpServers">
         <item>ntp://pool.ntp.org</item>
+    </string-array>
+
+    <bool translatable="false" name="config_enableNetworkLocationOverlay">false</bool>
+    <string translatable="false" name="config_networkLocationProviderPackageName">org.vibeos.location.network</string>
+
+    <string-array translatable="false" name="config_locationProviderPackageNames">
+        <item>com.android.location.fused</item>
+        <item>org.vibeos.location.network</item>
     </string-array>
 </resources>

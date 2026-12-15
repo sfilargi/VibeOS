@@ -1,0 +1,51 @@
+// Copyright (C) 2026 The VibeOS Project
+// SPDX-License-Identifier: Apache-2.0
+//
+// VibeOS network location provider backed by BeaconDB (lookup-only, off by default).
+
+android_app {
+    name: "VibeOSNetworkLocation",
+    srcs: [
+        "src/**/*.java",
+        ":VibeOSNetworkLocationCore",
+    ],
+    resource_dirs: ["res"],
+    platform_apis: true,
+    certificate: "platform",
+    privileged: true,
+    system_ext_specific: true,
+    static_libs: [
+        "androidx.preference_preference",
+        "SettingsLibCollapsingToolbarBaseActivity",
+        "SettingsLibFooterPreference",
+        "SettingsLibSettingsTheme",
+    ],
+    optimize: {
+        enabled: false,
+    },
+    required: [
+        "privapp-permissions-org.vibeos.location.network.xml",
+        "default-permissions-org.vibeos.location.network.xml",
+    ],
+}
+
+// Plain-Java BeaconDB request/response, filtering, cache, and rate-limit logic
+// shared with the host tests (tests/run.sh).
+filegroup {
+    name: "VibeOSNetworkLocationCore",
+    srcs: ["core/**/*.java"],
+}
+
+prebuilt_etc {
+    name: "privapp-permissions-org.vibeos.location.network.xml",
+    src: "etc/privapp-permissions-org.vibeos.location.network.xml",
+    sub_dir: "permissions",
+    system_ext_specific: true,
+}
+
+prebuilt_etc {
+    name: "default-permissions-org.vibeos.location.network.xml",
+    src: "etc/default-permissions-org.vibeos.location.network.xml",
+    sub_dir: "default-permissions",
+    system_ext_specific: true,
+}

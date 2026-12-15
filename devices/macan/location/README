@@ -32,9 +32,13 @@ What was ported
        - `OsAgent`: forwards `assisted_gps_enabled`, GPS provider state, Wi-Fi
          scan/supplicant state, power connect state, time/timezone changes, and
          MCC/MNC to `ILocAidlIzatSubscription`.
-       - `FusedLocationService` (`serviceVersion=1`): serves AOSP's
-         `FUSED_PROVIDER` after unlock via Qualcomm hardware FLP
-         (`ILocAidlFlpService`).
+       - `FusedLocationService` and `NetworkLocationService` are disabled in
+         `vibeos-location-sysconfig.xml` (release 15, `location-fix`): without GMS
+         or Qualcomm's disabled cloud GTP daemons, they routed coarse/balanced
+         requests into a dead network provider. AOSP `FusedLocation` (with bounded
+         GPS fallback) now serves `FUSED_PROVIDER` and `VibeOSNetworkLocation`
+         (BeaconDB, off by default) serves `NETWORK_PROVIDER`. See
+         `../location-fix/README`.
      - `system_ext:/framework/com.qti.location.sdk.jar` (309 classes, 0 missing
        ABI symbols): `com.qti.location.sdk.IZatManager` (v12.0.1) client SDK.
    - Clean-room system_ext declarations here:
@@ -43,7 +47,12 @@ What was ported
      - `privapp-permissions-vibeos-location.xml` — stock's 10 privileged
        permissions for `com.qualcomm.location`.
      - `vibeos-location-sysconfig.xml` — power-save exemption, hidden-API
-       allowlist, and disabling `.oplus.OplusLbsConnection`.
+       allowlist, and disabling `.oplus.OplusLbsConnection`,
+       `.izatprovider.FusedLocationService`, and
+       `.izatprovider.NetworkLocationService`.
+     - `VibeOSNetworkLocation` (`vendor/vibeos/apps/NetworkLocation/`) — optional
+       BeaconDB network location provider (off by default); see
+       `../location-fix/README`.
    - SELinux (`../sepolicy/local/private/`):
      - `vendor_location_app.te` (uses `vendor_location_app` from generated
        `oem_types.te`, mapped to vendor's `vendor_location_app_202504`),
@@ -83,15 +92,15 @@ Deviations from stock
    OnePlus-only binder hook consumed only by unshipped `oplus-lbs-services.jar`.
 4. **Legacy `services.core` library line omitted** from `com.qualcomm.location.xml`
    (unused legacy QTI entry pointing at `/system/framework/services.jar`).
-5. **Fused/Network provider binding without GMS**: On stock, GMS wins
-   `FUSED_PROVIDER` and `NETWORK_PROVIDER` (`serviceVersion` > 100). Without GMS,
-   AOSP `FusedLocation.apk` (`@0`, `directBootAware=true`) handles Direct Boot
-   and `com.qualcomm.location/.izatprovider.FusedLocationService` (`@1`) takes
-   over after unlock for hardware FLP. `NetworkLocationService` binds
-   `ILocAidlIzatProvider`, which performs no cloud GTP lookups because
-   `xtwifi-client` and `xtwifi-inet-agent` are `PROCESS_STATE=DISABLED` in
-   stock's `/odm/etc/izat.conf` and `/vendor/etc/izat.conf` and device user
-   consent defaults to `false`.
+5. **Fused/Network provider binding without GMS (updated in release 15, `location-fix`)**:
+   On stock, GMS wins `FUSED_PROVIDER` and `NETWORK_PROVIDER` (`serviceVersion` > 100).
+   Without GMS, `com.qualcomm.location/.izatprovider.FusedLocationService` and
+   `.izatprovider.NetworkLocationService` are disabled in
+   `vibeos-location-sysconfig.xml`, so AOSP `FusedLocation` (with bounded one-shot
+   GPS fallback enabled by `ro.vibeos.location.fused_gps_fallback=true`) serves
+   `FUSED_PROVIDER`, and `VibeOSNetworkLocation` (`org.vibeos.location.network`,
+   BeaconDB, lookup-only, off by default) serves `NETWORK_PROVIDER`. See
+   `../location-fix/README`.
 
 Left out
 --------

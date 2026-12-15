@@ -2,14 +2,22 @@
 <!-- SPDX-License-Identifier: Apache-2.0
      com.qualcomm.location sysconfig: stock's system_ext
      qti_whitelist_system_ext.xml entries (power-save exemption and hidden-API
-     allowlist), plus disabling the OnePlus-only OplusLbsConnection service
-     (in-memory stats/dump hook used only by stock's unshipped
-     oplus-lbs-services.jar). -->
+     allowlist), plus disabling:
+     - .oplus.OplusLbsConnection (OnePlus-only hook for unshipped oplus-lbs-services.jar);
+     - .izatprovider.FusedLocationService (routes balanced/low-power fused requests to
+       Qualcomm's disabled cloud GTP provider; disabling lets AOSP FusedLocation serve
+       FUSED_PROVIDER with GPS fallback);
+     - .izatprovider.NetworkLocationService (dead without Qualcomm xtwifi-client / GTP;
+       disabling lets VibeOSNetworkLocation serve NETWORK_PROVIDER).
+     IzatService, LocationService, LocationServiceReceiver and OsAgent stay enabled for
+     GNSS assistance and XTRA. -->
 <config>
     <allow-in-power-save package="com.qualcomm.location" />
     <hidden-api-whitelisted-app package="com.qualcomm.location" />
 
     <component-override package="com.qualcomm.location">
         <component class=".oplus.OplusLbsConnection" enabled="false" />
+        <component class=".izatprovider.FusedLocationService" enabled="false" />
+        <component class=".izatprovider.NetworkLocationService" enabled="false" />
     </component-override>
 </config>

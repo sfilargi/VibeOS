@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<resources>
+    <string name="app_name">Network Location</string>
+    <string name="network_location_title">Wi-Fi &amp; mobile network location</string>
+    <string name="network_location_summary_off">Off · Uses BeaconDB (sends nearby Wi-Fi BSSIDs and cell IDs when on)</string>
+    <string name="network_location_summary_on">On · Uses BeaconDB (sends nearby Wi-Fi BSSIDs and cell IDs)</string>
+    <string name="network_location_switch_title">Use Wi-Fi &amp; mobile network location</string>
+    <string name="network_location_switch_summary">Estimate approximate location using BeaconDB by sending nearby Wi-Fi access point BSSIDs, signal strength, and cell tower IDs</string>
+    <string name="network_location_privacy_footer">When enabled, VibeOS queries BeaconDB (api.beacondb.net) to estimate your location indoors or before GPS acquires a fix.\n\n• Lookup only: never contributes or uploads measurements.\n• Sends only nearby Wi-Fi BSSIDs, signal strength, and cell tower IDs with a generic client name (no device or user identifiers, no IP fallback).\n• Skips hidden Wi-Fi networks and networks ending in _nomap.\n• Results are cached in memory only and rate-limited. Positions and network IDs are never logged.\n• When off, the network location provider is disabled and apps fall back to GPS.</string>
+</resources>

@@ -1,0 +1,192 @@
+Location fix on macan (FusedLocation GPS fallback + BeaconDB network location)
+==============================================================================
+
+Problem fixed
+-------------
+Release 13 left Qualcomm's `com.qualcomm.location/.izatprovider.FusedLocationService`
+and `.izatprovider.NetworkLocationService` active as the system `FUSED_PROVIDER` and
+`NETWORK_PROVIDER`. Because Qualcomm's cloud GTP daemons (`xtwifi-client`,
+`xtwifi-inet-agent`) are disabled and stock GMS is not shipped, the network provider
+appeared enabled but never delivered a fix, causing apps requesting coarse, network,
+or balanced fused location (such as F-Droid weather apps) to wait forever.
+
+What was implemented
+--------------------
+
+1. **Always-on GPS fallback (AOSP FusedLocation)**:
+   - Disabled `com.qualcomm.location/.izatprovider.FusedLocationService` and
+     `.izatprovider.NetworkLocationService` in
+     `devices/macan/location/vibeos-location-sysconfig.xml`, while keeping
+     `IzatService`, `LocationService`, `LocationServiceReceiver`, and `OsAgent`
+     enabled for GNSS assistance, SUPL, and XTRA.
+   - AOSP `FusedLocation` (`com.android.location.fused`) now serves `FUSED_PROVIDER`
+     both during Direct Boot and after unlock.
+   - Added a gated framework patch
+     (`patches/frameworks/base/0021-FusedLocation-optional-bounded-GPS-fallback-when-net.patch`,
+     enabled via `ro.vibeos.location.fused_gps_fallback=true` in
+     `devices/macan/location/location.mk`):
+     - High-accuracy fast requests (`QUALITY_HIGH_ACCURACY`, interval <= 5 s) use
+       continuous GPS exactly as stock AOSP.
+     - Coarse (`ACCESS_COARSE_LOCATION`, downgraded by `LocationProviderManager` to
+       `QUALITY_LOW_POWER` and >= 10 min interval), balanced, and slower fused
+       requests fall back to a bounded one-shot GPS acquisition (`maxUpdates=1`,
+       `durationMillis=25 s`, `interval=1 s`):
+       - Immediately when `NETWORK_PROVIDER` is disabled or absent;
+       - After a 5 s grace period when `NETWORK_PROVIDER` is enabled without
+         delivering a fix (or immediately if it disables during that window).
+     - The fallback GPS listener stops as soon as a GPS or network fix arrives or
+       the 25 s window expires, and retries at most once per `max(interval, 60 s)`
+       after a fix or `max(interval, 5 min)` after a timeout, so GNSS is never kept
+       on permanently.
+     - `LocationProviderManager` automatically coarsens GPS fixes via
+       `LocationFudger` before delivering them to `ACCESS_COARSE_LOCATION`-only apps.
+
+2. **Optional BeaconDB network location (`VibeOSNetworkLocation`, off by default)**:
+   - New privileged, platform-signed system_ext app at
+     `vendor/vibeos/apps/NetworkLocation/` (`org.vibeos.location.network`), bound as
+     `NETWORK_PROVIDER` via `VibeOSMacanLocationFrameworkRes`
+     (`config_enableNetworkLocationOverlay=false`,
+     `config_networkLocationProviderPackageName=org.vibeos.location.network`, and
+     added to `config_locationProviderPackageNames`).
+   - Implements AOSP 17 `android.location.provider.LocationProviderBase`.
+   - Controlled by `Settings.Secure` key `vibeos_network_location_enabled`
+     (default `0`, off).
+   - Injected into **Settings > Location > Location services** via AOSP's
+     `SettingInjectorService` as **"Wi-Fi & mobile network location"** with a dynamic
+     summary naming BeaconDB and what is sent, opening a Settings page with the
+     toggle and privacy disclosure.
+   - When off: calls `setAllowed(false)`, clears the in-memory cache, and cancels any
+     pending lookup. Apps querying `LocationManager.NETWORK_PROVIDER` directly see
+     `isProviderEnabled(NETWORK_PROVIDER) == false`, receive `onProviderDisabled`
+     immediately on `requestLocationUpdates`, and receive `null` immediately on
+     `getCurrentLocation` (never hang).
+
+Privacy behaviour (VibeOSNetworkLocation)
+-----------------------------------------
+- **Off by default**: zero network requests are ever made until the user explicitly
+  enables the switch in Settings > Location > Location services.
+- **Lookup only**: queries `POST https://api.beacondb.net/v1/geolocate` only. No
+  submission/contribution (`/v2/geosubmit`) code exists anywhere in the app.
+- **Wi-Fi filtering**: skips hidden networks (null, empty, whitespace-only, or
+  NUL-only SSID), skips any SSID ending in `_nomap` (case-insensitive), skips
+  invalid/zero/broadcast/multicast BSSIDs, skips scans older than 2 minutes, and
+  never sends SSIDs. Requires >= 2 valid Wi-Fi APs (or >= 1 valid cell tower) before
+  making any request.
+- **Minimum fields**: sends `"considerIp": false` (disabling IP geolocation
+  fallback), up to 20 Wi-Fi entries (`macAddress`, `signalStrength`), and up to 10
+  cell tower entries (`radioType`, `mobileCountryCode`, `mobileNetworkCode`,
+  `locationAreaCode`, `cellId`, optional `signalStrength`).
+- **Generic User-Agent**: sends `User-Agent: VibeOS-NetworkLocation/1.0` with no
+  device model, build ID, Android version, or user identifiers.
+- **Transport hardening**: HTTPS only (`usesCleartextTraffic="false"`), HTTP
+  redirects disabled (`setInstanceFollowRedirects(false)`) so captive portals cannot
+  intercept/redirect BSSIDs or cell IDs, 5 s connect/read timeouts, 64 KiB response
+  cap.
+- **In-memory cache & rate limiting**: caches up to 32 results in RAM only (5 min
+  positive TTL, 60 s negative 404 TTL; never written to flash; wiped immediately on
+  toggle off). Rate-limits outbound lookups to at least 15 s spacing, at most 20
+  requests per 10 minutes, and backs off on HTTP 429 / 5xx (`Retry-After` or
+  exponential 60 s..15 min).
+- **No sensitive logging**: coordinates, BSSIDs, SSIDs, and cell IDs are never
+  written to logcat or `dumpsys`.
+
+Deviations from stock
+---------------------
+1. **AOSP FusedLocation + GPS fallback instead of GMS / QTI FLP**: Stock routes
+   `FUSED_PROVIDER` and `NETWORK_PROVIDER` through Google Play Services (`GMS`),
+   which VibeOS excludes (owner rule 3). Disabling QTI's dead `.izatprovider.*`
+   services and adding bounded GPS fallback to AOSP `FusedLocation` ensures
+   out-of-the-box fixes for coarse and balanced apps without GMS.
+2. **BeaconDB instead of GMS NLP**: Optional user-controlled replacement for
+   network positioning, off by default, lookup-only, no IP fallback.
+3. **Settings location**: AOSP 17's top-level `LocationSettings` has no
+   `DashboardFragmentRegistry` category for `IA_SETTINGS` injection; the switch is
+   injected via AOSP's standard `SettingInjectorService` under
+   **Settings > Location > Location services** (the same screen where AOSP places
+   Wi-Fi scanning, Bluetooth scanning, and stock Google Location Accuracy).
+
+Left out
+--------
+- BeaconDB measurement contribution (`/v2/geosubmit`): explicitly excluded by owner
+  rule (lookup only).
+- Geocoder (`ProxyGeocodeProvider` / reverse geocoding): separate scope; not part of
+  location fix acquisition.
+- QTI hardware FLP (`com.qualcomm.location/.izatprovider.FusedLocationService`):
+  disabled because it routes balanced/low-power requests to Qualcomm's disabled GTP
+  provider.
+
+On-phone verification checks
+----------------------------
+
+1. Verify Qualcomm dead providers are disabled and AOSP FusedLocation +
+   VibeOSNetworkLocation are bound:
+
+    adb shell dumpsys package com.qualcomm.location | grep -E 'FusedLocationService|NetworkLocationService|OplusLbsConnection'
+    # Expect all three disabled
+
+    adb shell getprop ro.vibeos.location.fused_gps_fallback
+    # Expect: true
+
+    adb shell dumpsys location | head -n 90
+    # Expect:
+    #   network provider: enabled=false, bound to org.vibeos.location.network/.NetworkLocationService@10
+    #   fused provider: enabled=true, bound to com.android.location.fused/.FusedLocationService@0
+    #     with "gps fallback: enabled, active=..., scheduled=..."
+    #   gps provider: enabled=true
+
+2. Verify `VibeOSNetworkLocation` permissions and default OFF state:
+
+    adb shell settings get secure vibeos_network_location_enabled
+    # Expect: null or 0 (off by default)
+
+    adb shell dumpsys package org.vibeos.location.network | grep -E 'INSTALL_LOCATION_PROVIDER|WRITE_SECURE_SETTINGS|ACCESS_FINE_LOCATION|ACCESS_COARSE_LOCATION|ACCESS_BACKGROUND_LOCATION'
+    # Expect all granted=true
+
+    adb shell dumpsys activity service org.vibeos.location.network/.NetworkLocationService
+    # Expect: allowed: false, cache entries: 0, last http status: 0
+
+3. Verify coarse fix with GPS-only fallback (BeaconDB OFF):
+
+    adb shell cmd location set-location-enabled true
+    adb shell settings put secure vibeos_network_location_enabled 0
+    # Open an F-Droid weather app granted "Approximate" (ACCESS_COARSE_LOCATION)
+    # permission outdoors or near a window and tap Refresh/Locate.
+    # While acquiring, verify bounded fallback is active, then stops after fix:
+    adb shell dumpsys location | grep -A 25 'fused provider:'
+    # Expect:
+    #   During acquisition: "gps fallback: enabled, active=true, scheduled=false"
+    #   After fix (<25 s): "last location=Location[gps ...]" and "active=false"
+    #   Coarse app receives a ~2 km fudged location; GNSS turns off after the fix.
+
+    # Also test indoors with no sky view: after 25 s, verify GNSS stops:
+    adb shell dumpsys location | grep -A 15 'gps provider:'
+    # Expect: ProviderRequest[OFF] after the 25 s timeout (GNSS not stuck on).
+
+4. Verify Settings injection and BeaconDB network location ON:
+
+    # Open Settings > Location > Location services:
+    # Expect "Wi-Fi & mobile network location" with summary
+    #   "Off · Uses BeaconDB (sends nearby Wi-Fi BSSIDs and cell IDs when on)"
+    # Tap it, read privacy footer, and toggle ON (or via adb):
+    adb shell settings put secure vibeos_network_location_enabled 1
+
+    adb shell dumpsys location | grep -A 15 'network provider:'
+    # Expect: enabled=true
+
+    # Trigger location in the F-Droid weather app indoors (with Wi-Fi + internet on):
+    adb shell dumpsys location | grep -A 15 'network provider:'
+    adb shell dumpsys activity service org.vibeos.location.network/.NetworkLocationService
+    # Expect:
+    #   network provider last location=Location[network ...]
+    #   allowed: true, last http status: 200, cache entries >= 1
+    #   Zero coordinates, BSSIDs, or cell IDs in dumpsys or logcat:
+    adb logcat -d | grep VibeOSNetworkLocation
+    # Expect no coordinates, MACs, SSIDs, or cell IDs anywhere in logcat.
+
+    # Toggle back OFF and verify clean disable + cache wipe:
+    adb shell settings put secure vibeos_network_location_enabled 0
+    adb shell dumpsys location | grep -A 10 'network provider:'
+    adb shell dumpsys activity service org.vibeos.location.network/.NetworkLocationService
+    # Expect: enabled=false, allowed: false, cache entries: 0
+
+Spec: ~/.cache/vibeos/home/review/location-fix-spec-2026-12-14.md
