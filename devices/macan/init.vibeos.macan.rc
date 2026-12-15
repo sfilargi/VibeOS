@@ -82,3 +82,18 @@ on property:ro.boot.bootreason=rtc
 
 on property:ro.boot.bootreason=reboot,rtc
     setprop sys.vibeos.alarm_boot 1
+
+# Per-SKU ZRAM and RAM Expansion setup (perf-battery/W7.9).
+# Runs synchronously on early-boot (after post-fs-data loads persist.* props and
+# mounts /data, strictly before boot_completed starts mmd_setup). init itself
+# copies the computed values into mmd.zram.* because mmd_prop is init-only.
+on early-boot
+    exec - root system -- /system_ext/bin/vibeos_zram_config
+
+on property:sys.vibeos.zram.ready=1
+    setprop mmd.zram.size ${sys.vibeos.zram.size}
+    setprop mmd.zram.comp_algorithm ${sys.vibeos.zram.comp_algorithm}
+    setprop mmd.zram.writeback.enabled ${sys.vibeos.zram.writeback.enabled}
+    setprop mmd.zram.writeback.device_size ${sys.vibeos.zram.writeback.device_size}
+    setprop mmd.zram.writeback.min_free_space_mib ${sys.vibeos.zram.writeback.min_free_space_mib}
+    setprop mmd.zram.writeback.max_bytes_per_day ${sys.vibeos.zram.writeback.max_bytes_per_day}

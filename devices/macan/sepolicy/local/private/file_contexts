@@ -4,3 +4,6 @@
 # vendor side reads, labelled as stock's plat_file_contexts labels them.
 /my_product(/.*)?                 u:object_r:system_file:s0
 /my_product/vendor/etc(/.*)?      u:object_r:vendor_configs_file:s0
+
+# Per-SKU ZRAM and RAM Expansion boot helper (perf-battery/W7.9).
+/(system_ext|system/system_ext)/bin/vibeos_zram_config u:object_r:vibeos_zram_config_exec:s0

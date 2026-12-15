@@ -11,3 +11,6 @@ sys.vibeos.alarm_boot                        u:object_r:vibeos_poweroff_alarm_pr
 sys.power_off_alarm                          u:object_r:vibeos_poweroff_alarm_prop:s0
 persist.sys.poweralarm.time                  u:object_r:vibeos_poweroff_alarm_prop:s0
 persist.sys.unified_poweroffalarm            u:object_r:vibeos_poweroff_alarm_prop:s0
+# Per-SKU ZRAM and RAM Expansion properties (perf-battery/W7.9).
+persist.sys.oplus.nandswap                   u:object_r:vibeos_zram_prop:s0
+sys.vibeos.zram.                             u:object_r:vibeos_zram_prop:s0
