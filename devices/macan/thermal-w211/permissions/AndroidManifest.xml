@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (C) 2026 The VibeOS Project
+     SPDX-License-Identifier: Apache-2.0
+
+     Stock permission guarding oplus.intent.action.THERMAL_LEVEL_CHANGE and
+     oplus.intent.action.THERMAL_THROTTLING_PW (../README). Stock defines it with
+     protectionLevel="signature" (0x02) in system_ext/framework/oplus-framework-res.apk
+     (signed with the platform key). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="org.vibeos.oplus.thermal.permissions">
+
+    <permission android:name="oplus.permission.OPLUS_COMPONENT_SAFE"
+        android:protectionLevel="signature" />
+
+    <application android:hasCode="false" />
+</manifest>
