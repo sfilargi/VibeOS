@@ -9,6 +9,11 @@ import android.view.SurfaceView;
 
 import org.vibeos.camera.core.PreviewTransformMath;
 
+import java.time.Duration;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+
 /**
  * Zero-copy {@link HardwareBuffer} preview presenter backed by a child {@link SurfaceControl}
  * parented to our viewfinder {@link SurfaceView}.
@@ -22,8 +27,14 @@ import org.vibeos.camera.core.PreviewTransformMath;
  */
 public final class HardwareBufferPresenter {
     private static final String TAG = "VibeOSPreviewPresenter";
+    private static final Duration FENCE_AWAIT_TIMEOUT = Duration.ofSeconds(1);
 
     private final Object mLock = new Object();
+    private final ExecutorService mReleaseExecutor = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "VibeOSFenceRelease");
+        t.setDaemon(true);
+        return t;
+    });
     private SurfaceControl mChildSc;
     private SurfaceControl mParentSc;
     private int mLastBufW = -1;
@@ -123,10 +134,7 @@ public final class HardwareBufferPresenter {
                         mChildSc,
                         buffer,
                         null,
-                        releaseFence -> {
-                            awaitAndClose(releaseFence);
-                            safeRun(onReleased);
-                        });
+                        releaseFence -> dispatchRelease(releaseFence, onReleased));
                 tx.apply();
             } catch (Throwable t) {
                 Log.w(TAG, "Failed to present HardwareBuffer frame", t);
@@ -181,13 +189,35 @@ public final class HardwareBufferPresenter {
         mLastTransform = -1;
     }
 
+    /** Detaches the SurfaceControl and shuts down the fence-release worker. */
+    public void release() {
+        detach();
+        mReleaseExecutor.shutdown();
+    }
+
+    private void dispatchRelease(SyncFence releaseFence, Runnable onReleased) {
+        Runnable task = () -> {
+            awaitAndClose(releaseFence);
+            safeRun(onReleased);
+        };
+        if (mReleaseExecutor.isShutdown()) {
+            task.run();
+            return;
+        }
+        try {
+            mReleaseExecutor.execute(task);
+        } catch (RejectedExecutionException e) {
+            task.run();
+        }
+    }
+
     private static void awaitAndClose(SyncFence fence) {
         if (fence == null) {
             return;
         }
         try {
             if (fence.isValid()) {
-                fence.awaitForever();
+                fence.await(FENCE_AWAIT_TIMEOUT);
             }
         } catch (Throwable ignored) {
         } finally {

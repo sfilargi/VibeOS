@@ -13,6 +13,14 @@ import org.junit.Test;
 public class ExtCamCmdProtocolTest {
 
     @Test
+    public void cmdOrdinalsMatchOplusCameraManagerEnum() {
+        assertEquals(2, ExtCamCmdProtocol.CMD_PRE_OPEN);
+        assertEquals(3, ExtCamCmdProtocol.CMD_PRE_EVLIST);
+        assertEquals(6, ExtCamCmdProtocol.CMD_UI_EVENT);
+        assertEquals(16, ExtCamCmdProtocol.CMD_OPLUS_IO_PRIORITY);
+    }
+
+    @Test
     public void macanSupportBitmaskMatchesStockValue7() {
         assertTrue(ExtCamCmdProtocol.isCmdSupported(7, 1)); // PRE_CAPTURE
         assertTrue(ExtCamCmdProtocol.isCmdSupported(7, 2)); // PRE_OPEN

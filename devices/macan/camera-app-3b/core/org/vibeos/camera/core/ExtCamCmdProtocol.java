@@ -14,6 +14,12 @@ public final class ExtCamCmdProtocol {
     // ---- Stock macan com.oplus.cam.cmd.support.value = 7 (bits 0..2) ----
     public static final int MACAN_SUPPORT_MASK = 7;
 
+    // ---- IOplusCameraManager.Cmd ordinals (matching vendor/vibeos camera-ext compat shim) ----
+    public static final int CMD_PRE_OPEN = 2;
+    public static final int CMD_PRE_EVLIST = 3;
+    public static final int CMD_UI_EVENT = 6;
+    public static final int CMD_OPLUS_IO_PRIORITY = 16;
+
     // ---- CMD_PRE_OPEN (ordinal 2) launch modes ----
     public static final int PRE_OPEN_DEFAULT_MODE = 0;
     public static final int PRE_OPEN_MEMORY_MODE = 1;

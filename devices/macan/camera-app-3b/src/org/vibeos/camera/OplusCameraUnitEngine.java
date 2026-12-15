@@ -118,6 +118,7 @@ public final class OplusCameraUnitEngine implements CameraEngine {
     private MediaStoreSaver.VideoTarget mVideoTarget;
     private boolean mIsRecording = false;
     private int mSessionGeneration = 0;
+    private CameraPreviewCallbackAdapter mActivePreviewCallback;
 
     public OplusCameraUnitEngine(
             Context context, ExtCamCmdDispatcher extCamCmd, Listener listener) {
@@ -150,9 +151,7 @@ public final class OplusCameraUnitEngine implements CameraEngine {
             mExtCamCmd.sendUiEventZoom(ExtCamCmdProtocol.UI_EVENT_ZOOM_RATIO, clamped);
             try {
                 mDevice.setParameter(ModeConfigBuilder.KEY_ZOOM_RATIO, clamped);
-                if (!mIsRecording) {
-                    reapplyPreviewRepeatingLocked();
-                }
+                reapplyPreviewRepeatingLocked();
             } catch (Throwable t) {
                 Log.w(TAG, "setZoom failed", t);
             }
@@ -277,6 +276,7 @@ public final class OplusCameraUnitEngine implements CameraEngine {
         mHandler.post(() -> {
             mReleased = true;
             closeSessionLocked();
+            mPresenter.release();
             releasePersistentVideoSurfaceLocked();
             if (mCameraUnit != null) {
                 try {
@@ -581,7 +581,8 @@ public final class OplusCameraUnitEngine implements CameraEngine {
             };
 
             // For PREVIEW_IMAGE (5), preview frames arrive in onPreviewReceived; pass empty map.
-            mDevice.startPreview(Collections.emptyMap(), previewCallback, mHandler);
+            mActivePreviewCallback = previewCallback;
+            mDevice.startPreview(Collections.emptyMap(), mActivePreviewCallback, mHandler);
         } catch (Throwable t) {
             Log.e(TAG, "startPreviewLocked failed", t);
             if (gen == mSessionGeneration && !mFirstPreviewNotified) {
@@ -591,61 +592,18 @@ public final class OplusCameraUnitEngine implements CameraEngine {
     }
 
     private void reapplyPreviewRepeatingLocked() {
-        if (mDevice == null || mActiveRequest == null) {
+        if (mDevice == null || mActiveRequest == null || mActivePreviewCallback == null) {
             return;
         }
         try {
-            // Re-submit repeating request with updated parameters.
-            mDevice.startPreview(Collections.emptyMap(), mRepeatingRefreshNoopCallback, mHandler);
+            // Camera2Impl.startPreview() updates the shared mPreviewBuilder (preserving
+            // surface_key_recording during active recording) and resubmits the repeating
+            // request using the active session's generation-bound callback.
+            mDevice.startPreview(Collections.emptyMap(), mActivePreviewCallback, mHandler);
         } catch (Throwable t) {
             Log.w(TAG, "reapplyPreviewRepeatingLocked failed", t);
         }
     }
-
-    private final CameraPreviewCallbackAdapter mRepeatingRefreshNoopCallback =
-            new CameraPreviewCallbackAdapter() {
-                @Override
-                public void onPreviewReceived(PreviewResult previewResult) {
-                    if (previewResult == null) {
-                        return;
-                    }
-                    SessionRequest req = mActiveRequest;
-                    if (req == null || mReleased) {
-                        safeClosePreviewResult(previewResult);
-                        return;
-                    }
-                    Long ts = previewResult.get(KEY_RESULT_TIMESTAMP, Long.class, 0L);
-                    if (ts != null && ts > 0L) {
-                        mLatestPreviewTimestampNs = ts;
-                    }
-                    HardwareBuffer hb =
-                            previewResult.get(KEY_RESULT_HW_BUFFER, HardwareBuffer.class, null);
-                    int transform = PreviewTransformMath.computeBufferTransform(
-                            mSensorOrientation, req.displayRotationDegrees, req.frontFacing);
-                    if (hb != null) {
-                        final AtomicBoolean closed = new AtomicBoolean(false);
-                        mPresenter.present(
-                                req.previewView,
-                                hb,
-                                transform,
-                                () -> {
-                                    if (closed.compareAndSet(false, true)) {
-                                        safeClosePreviewResult(previewResult);
-                                    }
-                                });
-                    } else {
-                        safeClosePreviewResult(previewResult);
-                    }
-                }
-
-                @Override
-                public void onCaptureCompleted(
-                        CaptureRequest captureRequest, PreviewResult previewResult) {
-                    if (previewResult != null) {
-                        updateDecisionFromPreviewResult(previewResult);
-                    }
-                }
-            };
 
     private void updateDecisionFromPreviewResult(
             CameraPreviewCallbackAdapter.PreviewResult pr) {
@@ -716,11 +674,15 @@ public final class OplusCameraUnitEngine implements CameraEngine {
                     ModeConfigBuilder.KEY_DEVICE_ORIENTATION,
                     ModeConfigBuilder.normalizeOrientation(deviceOrientationDegrees));
 
+            final int captureGen = mSessionGeneration;
             mListener.onCaptureStarted();
             mDevice.takePicture(
                     new CameraPictureCallbackAdapter() {
                         @Override
                         public void onImageReceived(CameraImage cameraImage) {
+                            if (captureGen != mSessionGeneration || mReleased) {
+                                return;
+                            }
                             if (cameraImage == null || cameraImage.getImage() == null) {
                                 mListener.onCaptureError("Empty image returned by APS");
                                 return;
@@ -732,6 +694,9 @@ public final class OplusCameraUnitEngine implements CameraEngine {
                         @Override
                         public void onCaptureFailed(
                                 CaptureRequest captureRequest, PictureResult pictureResult) {
+                            if (captureGen != mSessionGeneration || mReleased) {
+                                return;
+                            }
                             mListener.onCaptureError("APS capture failed");
                         }
                     },
@@ -906,6 +871,7 @@ public final class OplusCameraUnitEngine implements CameraEngine {
         if (mIsRecording) {
             stopRecordingLocked();
         }
+        mActivePreviewCallback = null;
         mPresenter.clearBuffer();
         if (mDevice != null) {
             safeCloseDevice(mDevice);

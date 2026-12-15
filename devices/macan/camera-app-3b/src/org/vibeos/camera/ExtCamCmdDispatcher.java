@@ -2,8 +2,6 @@
 package org.vibeos.camera;
 
 import android.content.Context;
-import android.hardware.camera2.IOplusCameraManager;
-import android.hardware.camera2.OplusCameraManager;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Process;
@@ -41,7 +39,7 @@ public final class ExtCamCmdDispatcher {
             return;
         }
         enqueue(
-                IOplusCameraManager.Cmd.CMD_PRE_OPEN,
+                ExtCamCmdProtocol.CMD_PRE_OPEN,
                 ExtCamCmdProtocol.buildPreOpenPayload(launchMode));
     }
 
@@ -49,7 +47,7 @@ public final class ExtCamCmdDispatcher {
     public void sendIoPriority() {
         int[] payload = ExtCamCmdProtocol.buildIoPriorityPayload(Process.myPid());
         if (payload != null) {
-            enqueue(IOplusCameraManager.Cmd.CMD_OPLUS_IO_PRIORITY, payload);
+            enqueue(ExtCamCmdProtocol.CMD_OPLUS_IO_PRIORITY, payload);
         }
     }
 
@@ -57,7 +55,7 @@ public final class ExtCamCmdDispatcher {
     public void sendUiEvent(int uiEventOrdinal) {
         int[] payload = ExtCamCmdProtocol.buildUiEventPayload(uiEventOrdinal);
         if (payload != null) {
-            enqueue(IOplusCameraManager.Cmd.CMD_UI_EVENT, payload);
+            enqueue(ExtCamCmdProtocol.CMD_UI_EVENT, payload);
         }
     }
 
@@ -65,7 +63,7 @@ public final class ExtCamCmdDispatcher {
     public void sendUiEventZoom(int uiEventOrdinal, float zoomRatio) {
         int[] payload = ExtCamCmdProtocol.buildUiEventZoomPayload(uiEventOrdinal, zoomRatio);
         if (payload != null) {
-            enqueue(IOplusCameraManager.Cmd.CMD_UI_EVENT, payload);
+            enqueue(ExtCamCmdProtocol.CMD_UI_EVENT, payload);
         }
     }
 
@@ -83,28 +81,28 @@ public final class ExtCamCmdDispatcher {
         if (payload == null) {
             return false;
         }
-        dispatchNow(IOplusCameraManager.Cmd.CMD_PRE_EVLIST, payload);
+        dispatchNow(ExtCamCmdProtocol.CMD_PRE_EVLIST, payload);
         return true;
     }
 
-    private void enqueue(IOplusCameraManager.Cmd cmd, int[] payload) {
+    private void enqueue(int cmdOrdinal, int[] payload) {
         if (mReleased || !mCompatAvailable) {
             return;
         }
-        mHandler.post(() -> dispatchNow(cmd, payload));
+        mHandler.post(() -> dispatchNow(cmdOrdinal, payload));
     }
 
-    private void dispatchNow(IOplusCameraManager.Cmd cmd, int[] payload) {
+    private void dispatchNow(int cmdOrdinal, int[] payload) {
         if (mReleased || !mCompatAvailable) {
             return;
         }
         try {
-            OplusCameraManager.getInstance().sendOplusExtCamCmd(mAppContext, cmd, payload);
+            ExtCamCmdCompatBridge.send(mAppContext, cmdOrdinal, payload);
         } catch (LinkageError e) {
             mCompatAvailable = false;
             Log.w(TAG, "OplusCameraManager compat library unavailable; disabling ExtCamCmd", e);
         } catch (Throwable t) {
-            Log.w(TAG, "sendOplusExtCamCmd(" + cmd + ") failed", t);
+            Log.w(TAG, "sendOplusExtCamCmd(" + cmdOrdinal + ") failed", t);
         }
     }
 

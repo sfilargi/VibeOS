@@ -55,6 +55,54 @@ class MacanCameraApp3bTest(unittest.TestCase):
         ):
             self.assertIn(required_action, actions)
 
+        # Normal CameraActivity must NOT declare showWhenLocked; only SecureCameraActivity may.
+        activities = {act.attrib[ANDROID_NS + "name"]: act for act in app.findall("activity")}
+        cam_act = activities["org.vibeos.camera.CameraActivity"]
+        sec_act = activities["org.vibeos.camera.SecureCameraActivity"]
+        self.assertNotEqual(cam_act.attrib.get(ANDROID_NS + "showWhenLocked"), "true")
+        self.assertEqual(sec_act.attrib.get(ANDROID_NS + "showWhenLocked"), "true")
+        sec_actions = {
+            a.attrib[ANDROID_NS + "name"]
+            for flt in sec_act.findall("intent-filter")
+            for a in flt.findall("action")
+        }
+        self.assertEqual(
+            sec_actions,
+            {
+                "android.media.action.STILL_IMAGE_CAMERA_SECURE",
+                "android.media.action.IMAGE_CAPTURE_SECURE",
+            },
+        )
+
+    def test_sdk_optional_isolation_and_lifecycle_guards(self):
+        # C-3: ExtCamCmdDispatcher must not reference IOplusCameraManager directly.
+        with open(os.path.join(CAM3B, "src/org/vibeos/camera/ExtCamCmdDispatcher.java")) as f:
+            disp = f.read()
+        self.assertNotIn("IOplusCameraManager", disp)
+        self.assertNotIn("OplusCameraManager.getInstance", disp)
+        self.assertIn("ExtCamCmdCompatBridge.send", disp)
+
+        # C-5: OplusCameraUnitEngine reuses generation-bound preview callback and allows zoom while recording.
+        with open(os.path.join(CAM3B, "src/org/vibeos/camera/OplusCameraUnitEngine.java")) as f:
+            eng = f.read()
+        self.assertNotIn("mRepeatingRefreshNoopCallback", eng)
+        self.assertIn("mActivePreviewCallback", eng)
+
+        # C-11: HardwareBufferPresenter must not call awaitForever() on SF release callback thread.
+        with open(os.path.join(CAM3B, "src/org/vibeos/camera/HardwareBufferPresenter.java")) as f:
+            pres = f.read()
+        self.assertNotIn("awaitForever", pres)
+        self.assertIn("fence.await(", pres)
+
+        # C-4, C-5, C-12: onNewIntent, keyguard dismissal, capture reset, and executor guard.
+        with open(os.path.join(CAM3B, "src/org/vibeos/camera/CameraActivity.java")) as f:
+            act = f.read()
+        self.assertIn("void onNewIntent(Intent", act)
+        self.assertIn("requestDismissKeyguard", act)
+        self.assertIn("mAutoRequestedPermissions", act)
+        self.assertIn("RejectedExecutionException", act)
+        self.assertIn("resetCaptureState()", act)
+
     def test_android_bp_replaces_camera2_and_does_not_bundle_stubs(self):
         with open(os.path.join(CAM3B, "Android.bp")) as f:
             bp = f.read()

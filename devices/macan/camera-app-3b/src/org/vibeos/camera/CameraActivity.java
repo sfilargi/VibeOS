@@ -3,7 +3,11 @@ package org.vibeos.camera;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.KeyguardManager;
+import android.content.BroadcastReceiver;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.hardware.Sensor;
@@ -42,12 +46,14 @@ import com.oplus.camera.R;
 import org.vibeos.camera.core.CameraMode;
 import org.vibeos.camera.core.ExtCamCmdProtocol;
 import org.vibeos.camera.core.ModeConfigBuilder;
+import org.vibeos.camera.core.SecureSessionPolicy;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 
 /**
  * Clean-room Material 3 VibeOS Camera activity for OnePlus 15R (macan).
@@ -58,7 +64,7 @@ import java.util.concurrent.Executors;
  * Night, Portrait bokeh, Pro, and Video op modes). Automatically degrades to plain
  * Camera2 if the SDK fails.
  */
-public final class CameraActivity extends AppCompatActivity implements CameraEngine.Listener {
+public class CameraActivity extends AppCompatActivity implements CameraEngine.Listener {
     private static final String TAG = "VibeOSCamera";
     private static final int REQ_PERMISSIONS = 1001;
 
@@ -137,8 +143,12 @@ public final class CameraActivity extends AppCompatActivity implements CameraEng
     private boolean mSurfaceReady = false;
     private boolean mIsCapturing = false;
     private boolean mIsRecording = false;
+    private boolean mAutoRequestedPermissions = false;
     private long mRecordingStartElapsedMs = 0L;
-    private Uri mLatestMediaUri;
+
+    private final SecureSessionPolicy mSecureSession = new SecureSessionPolicy();
+    private KeyguardManager mKeyguardManager;
+    private BroadcastReceiver mScreenOffReceiver;
 
     private boolean mIsImageCaptureIntent = false;
     private boolean mIsVideoCaptureIntent = false;
@@ -175,14 +185,23 @@ public final class CameraActivity extends AppCompatActivity implements CameraEng
         }
     };
 
+    protected boolean isSecureCameraActivity() {
+        return false;
+    }
+
+    private boolean isKeyguardLocked() {
+        return mKeyguardManager != null && mKeyguardManager.isKeyguardLocked();
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        mKeyguardManager = getSystemService(KeyguardManager.class);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        setShowWhenLocked(true);
-        setContentView(R.layout.activity_camera);
-
         parseLaunchIntent(getIntent());
+        setShowWhenLocked(mSecureSession.isSecureIntent());
+        updateScreenOffReceiver();
+        setContentView(R.layout.activity_camera);
 
         mExtCamCmd = new ExtCamCmdDispatcher(this);
         mExtCamCmd.sendPreOpen(
@@ -197,14 +216,44 @@ public final class CameraActivity extends AppCompatActivity implements CameraEng
         setupGestures();
         setupSensors();
         refreshAllUi();
-        loadLatestThumbnailAsync();
+        if (!mSecureSession.shouldRestrictToSessionMedia(isKeyguardLocked())) {
+            loadLatestThumbnailAsync();
+        }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        resetCaptureState();
+        parseLaunchIntent(intent);
+        setShowWhenLocked(mSecureSession.isSecureIntent());
+        updateScreenOffReceiver();
+        if (mSecureSession.shouldRestrictToSessionMedia(isKeyguardLocked())) {
+            clearGalleryThumbUi();
+        }
+        buildModeStrip();
+        refreshAllUi();
+        if (!mSecureSession.shouldRestrictToSessionMedia(isKeyguardLocked())
+                && mSecureSession.latestUri() == null) {
+            loadLatestThumbnailAsync();
+        }
+        openCameraIfReady();
     }
 
     private void parseLaunchIntent(Intent intent) {
+        mIsImageCaptureIntent = false;
+        mIsVideoCaptureIntent = false;
+        mExplicitOutputUri = null;
+        mMode = CameraMode.PHOTO;
+        mFrontFacing = false;
+        mProUltraWide = false;
+
+        String action = intent != null ? intent.getAction() : null;
+        mSecureSession.onLaunchIntent(action, isSecureCameraActivity(), isKeyguardLocked());
         if (intent == null) {
             return;
         }
-        String action = intent.getAction();
         if (MediaStore.ACTION_IMAGE_CAPTURE.equals(action)
                 || MediaStore.ACTION_IMAGE_CAPTURE_SECURE.equals(action)) {
             mIsImageCaptureIntent = true;
@@ -216,6 +265,47 @@ public final class CameraActivity extends AppCompatActivity implements CameraEng
             mExplicitOutputUri = intent.getParcelableExtra(MediaStore.EXTRA_OUTPUT, Uri.class);
         } else if (MediaStore.INTENT_ACTION_VIDEO_CAMERA.equals(action)) {
             mMode = CameraMode.VIDEO;
+        }
+        mZoomRatio = ModeConfigBuilder.clampZoom(mMode, mFrontFacing, 1.0f);
+    }
+
+    private void updateScreenOffReceiver() {
+        if (mSecureSession.isSecureIntent()) {
+            if (mScreenOffReceiver == null) {
+                mScreenOffReceiver = new BroadcastReceiver() {
+                    @Override
+                    public void onReceive(Context context, Intent intent) {
+                        if (Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) {
+                            mSecureSession.clearSessionMedia();
+                            clearGalleryThumbUi();
+                            finish();
+                        }
+                    }
+                };
+                registerReceiver(
+                        mScreenOffReceiver,
+                        new IntentFilter(Intent.ACTION_SCREEN_OFF),
+                        Context.RECEIVER_NOT_EXPORTED);
+            }
+        } else if (mScreenOffReceiver != null) {
+            try {
+                unregisterReceiver(mScreenOffReceiver);
+            } catch (IllegalArgumentException ignored) {
+            }
+            mScreenOffReceiver = null;
+        }
+    }
+
+    private void clearGalleryThumbUi() {
+        if (mGalleryThumb != null) {
+            mGalleryThumb.setImageDrawable(null);
+        }
+    }
+
+    private void resetCaptureState() {
+        mIsCapturing = false;
+        if (mShutterButton != null) {
+            mShutterButton.setEnabled(true);
         }
     }
 
@@ -270,6 +360,7 @@ public final class CameraActivity extends AppCompatActivity implements CameraEng
             @Override
             public void surfaceDestroyed(@NonNull SurfaceHolder holder) {
                 mSurfaceReady = false;
+                resetCaptureState();
                 if (mEngine != null) {
                     mEngine.closeSession();
                 }
@@ -533,18 +624,29 @@ public final class CameraActivity extends AppCompatActivity implements CameraEng
             mSensorManager.registerListener(
                     mLightListener, mLightSensor, SensorManager.SENSOR_DELAY_UI);
         }
+        if (mSecureSession.syncKeyguardState(isKeyguardLocked())) {
+            clearGalleryThumbUi();
+        } else if (!mSecureSession.shouldRestrictToSessionMedia(isKeyguardLocked())
+                && mSecureSession.latestUri() == null) {
+            loadLatestThumbnailAsync();
+        }
         if (hasCameraPermission()) {
+            mAutoRequestedPermissions = false;
             mPermissionOverlay.setVisibility(View.GONE);
             openCameraIfReady();
         } else {
             mPermissionOverlay.setVisibility(View.VISIBLE);
-            requestCameraPermissions();
+            if (!mAutoRequestedPermissions) {
+                mAutoRequestedPermissions = true;
+                requestCameraPermissions();
+            }
         }
     }
 
     @Override
     protected void onPause() {
         super.onPause();
+        resetCaptureState();
         if (mOrientationListener != null) {
             mOrientationListener.disable();
         }
@@ -562,6 +664,13 @@ public final class CameraActivity extends AppCompatActivity implements CameraEng
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        if (mScreenOffReceiver != null) {
+            try {
+                unregisterReceiver(mScreenOffReceiver);
+            } catch (IllegalArgumentException ignored) {
+            }
+            mScreenOffReceiver = null;
+        }
         if (mEngine != null) {
             mEngine.release();
             mEngine = null;
@@ -621,6 +730,7 @@ public final class CameraActivity extends AppCompatActivity implements CameraEng
         if (!mSurfaceReady || !hasCameraPermission() || mEngine == null) {
             return;
         }
+        resetCaptureState();
         int displayRot = getDisplay() != null ? getDisplay().getRotation() * 90 : 0;
         CameraEngine.SessionRequest req = new CameraEngine.SessionRequest(
                 mMode,
@@ -834,22 +944,78 @@ public final class CameraActivity extends AppCompatActivity implements CameraEng
                 .start();
     }
 
+    private void executeIo(Runnable task) {
+        if (mIoExecutor.isShutdown()) {
+            return;
+        }
+        try {
+            mIoExecutor.execute(task);
+        } catch (RejectedExecutionException ignored) {
+        }
+    }
+
     private void loadLatestThumbnailAsync() {
-        mIoExecutor.execute(() -> {
+        if (mSecureSession.shouldRestrictToSessionMedia(isKeyguardLocked())) {
+            return;
+        }
+        executeIo(() -> {
             Uri uri = MediaStoreSaver.queryLatestImageUri(this);
-            if (uri != null) {
-                mLatestMediaUri = uri;
+            if (uri == null) {
+                return;
             }
+            String mime = null;
+            try {
+                mime = getContentResolver().getType(uri);
+            } catch (Throwable ignored) {
+            }
+            final String resolvedMime = mime;
+            mUiHandler.post(() -> {
+                if (isFinishing() || isDestroyed()) {
+                    return;
+                }
+                mSecureSession.onExistingGalleryLoaded(
+                        uri.toString(), resolvedMime, isKeyguardLocked());
+            });
         });
     }
 
     private void openLatestMedia() {
-        if (mLatestMediaUri == null) {
+        boolean locked = isKeyguardLocked();
+        if (!mSecureSession.canOpenLatestMedia(locked)) {
             return;
         }
+        Uri uri = Uri.parse(mSecureSession.latestUri());
+        String mime = mSecureSession.latestMimeType();
+        if (mime == null) {
+            try {
+                mime = getContentResolver().getType(uri);
+            } catch (Throwable ignored) {
+            }
+        }
+        if (mime == null) {
+            mime = "image/*";
+        }
+        final String finalMime = mime;
+        if (mSecureSession.requiresKeyguardDismissalToOpen(locked) && mKeyguardManager != null) {
+            mKeyguardManager.requestDismissKeyguard(
+                    this,
+                    new KeyguardManager.KeyguardDismissCallback() {
+                        @Override
+                        public void onDismissSucceeded() {
+                            if (!isFinishing() && !isDestroyed()) {
+                                launchGalleryView(uri, finalMime);
+                            }
+                        }
+                    });
+            return;
+        }
+        launchGalleryView(uri, finalMime);
+    }
+
+    private void launchGalleryView(Uri uri, String mimeType) {
         try {
             Intent view = new Intent(Intent.ACTION_VIEW);
-            view.setDataAndType(mLatestMediaUri, mMode.isVideo ? "video/*" : "image/*");
+            view.setDataAndType(uri, mimeType);
             view.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             startActivity(view);
         } catch (Throwable t) {
@@ -885,20 +1051,24 @@ public final class CameraActivity extends AppCompatActivity implements CameraEng
 
     @Override
     public void onPhotoCaptured(byte[] jpegBytes, int orientationDegrees) {
-        mIoExecutor.execute(() -> {
-            Uri saved = MediaStoreSaver.saveJpeg(this, jpegBytes, mExplicitOutputUri);
+        final Uri outputUri = mExplicitOutputUri;
+        executeIo(() -> {
+            Uri saved = MediaStoreSaver.saveJpeg(this, jpegBytes, outputUri);
             Bitmap thumb = MediaStoreSaver.decodeThumbnail(jpegBytes, orientationDegrees, 144);
             mUiHandler.post(() -> {
-                mIsCapturing = false;
-                mShutterButton.setEnabled(true);
+                if (isFinishing() || isDestroyed()) {
+                    return;
+                }
+                resetCaptureState();
                 if (saved != null) {
-                    mLatestMediaUri = saved;
+                    mSecureSession.onMediaCaptured(
+                            saved.toString(), "image/jpeg", isKeyguardLocked());
                     if (thumb != null) {
                         mGalleryThumb.setImageBitmap(thumb);
                     }
                     if (mIsImageCaptureIntent) {
                         Intent res = new Intent();
-                        if (mExplicitOutputUri == null && thumb != null) {
+                        if (outputUri == null && thumb != null) {
                             res.putExtra("data", thumb);
                         }
                         setResult(Activity.RESULT_OK, res);
@@ -915,8 +1085,10 @@ public final class CameraActivity extends AppCompatActivity implements CameraEng
     public void onCaptureError(String message) {
         Log.e(TAG, "Capture error: " + message);
         mUiHandler.post(() -> {
-            mIsCapturing = false;
-            mShutterButton.setEnabled(true);
+            if (isFinishing() || isDestroyed()) {
+                return;
+            }
+            resetCaptureState();
             Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
         });
     }
@@ -937,12 +1109,16 @@ public final class CameraActivity extends AppCompatActivity implements CameraEng
     @Override
     public void onRecordingStopped(Uri savedVideoUri) {
         mUiHandler.post(() -> {
+            if (isFinishing() || isDestroyed()) {
+                return;
+            }
             mIsRecording = false;
             mRecordingTimer.setVisibility(View.GONE);
             mModeStrip.setEnabled(true);
             updateShutterAppearance();
             if (savedVideoUri != null) {
-                mLatestMediaUri = savedVideoUri;
+                mSecureSession.onMediaCaptured(
+                        savedVideoUri.toString(), "video/mp4", isKeyguardLocked());
                 if (mIsVideoCaptureIntent) {
                     Intent res = new Intent();
                     res.setData(savedVideoUri);
@@ -957,9 +1133,10 @@ public final class CameraActivity extends AppCompatActivity implements CameraEng
     public void onSdkFallbackNeeded(String reason) {
         Log.w(TAG, "Switching from CameraUnit SDK to plain Camera2 fallback: " + reason);
         mUiHandler.post(() -> {
-            if (mForcedFallback) {
+            if (mForcedFallback || isFinishing() || isDestroyed()) {
                 return;
             }
+            resetCaptureState();
             mForcedFallback = true;
             if (mEngine != null) {
                 mEngine.release();
