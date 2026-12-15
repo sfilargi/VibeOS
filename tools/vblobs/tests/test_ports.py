@@ -38,6 +38,12 @@ class Ports(unittest.TestCase):
         self.assertEqual(name, "horae")
         self.assertIn("cc_prebuilt_binary", bp)
         self.assertIn("strip: { none: true }", bp)
+        self.assertNotIn("stem:", bp)
+        renamed = parse("system_ext:/bin/horae ab bin name=port_horae\n")[0]
+        name, bp = module(renamed)
+        self.assertEqual(name, "port_horae")
+        self.assertIn('stem: "horae"', bp)
+        self.assertEqual(installed_path(renamed), "/bin/horae")
         name, bp = module({"image": "system_ext", "path": "/etc/init/horae.rc", "kind": "etc"})
         self.assertEqual(name, "port_etc_init_horae.rc")
         self.assertIn('sub_dir: "init"', bp)

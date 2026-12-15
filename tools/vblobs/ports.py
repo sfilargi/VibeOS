@@ -113,9 +113,11 @@ def module(e: dict) -> tuple[str, str]:
         if os.path.dirname(e["path"]) != "/bin":
             raise SystemExit(f"vblobs: ports.txt: {rel}: binaries must be in /bin")
         name = e.get("name") or base
-        return name, _bp_module("cc_prebuilt_binary", {
-            "name": name, **flag, **OPAQUE_CC, "target": {"android_arm64": {"srcs": [rel]}},
-            "compile_multilib": "64"})
+        props = {"name": name, **flag, **OPAQUE_CC, "target": {"android_arm64": {"srcs": [rel]}},
+                 "compile_multilib": "64"}
+        if name != base:
+            props["stem"] = base
+        return name, _bp_module("cc_prebuilt_binary", props)
     if e["kind"] == "etc":
         sub = os.path.dirname(e["path"])
         if not (sub == "/etc" or sub.startswith("/etc/")):
