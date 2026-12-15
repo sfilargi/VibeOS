@@ -14,7 +14,7 @@ set -euo pipefail
 lock=$1
 cache_dir=$2
 host="${VIBEOS_BROWSER_HOST:-dev1}"
-repo_dir="${VIBEOS_BROWSER_REPO_DIR:-/home/localadmin/scratch/idium-wt/dev1-build}"
+repo_dir="${VIBEOS_BROWSER_REPO_DIR:-/home/localadmin/scratch/idium-wt/credman}"
 chromium_dir="${VIBEOS_BROWSER_CHROMIUM_DIR:-/scratch/idium/chromium/src}"
 
 line=$(grep -v '^[[:space:]]*#' "$lock" | grep -v '^[[:space:]]*$' || true)
