@@ -16,9 +16,25 @@ TREE = os.path.abspath(os.path.join(VIBEOS, "..", ".."))
 STAVFIDO2_DIR = os.path.join(TREE, "packages", "apps", "StavFido2")
 INTEGRATION_DIR = os.path.join(VIBEOS, "stavfido2")
 PATCH_DIR = os.path.join(VIBEOS, "patches", "packages", "apps", "StavFido2")
+FW_PATCH_DIR = os.path.join(VIBEOS, "patches", "frameworks", "base")
 RUN_KOTLIN_TESTS = os.path.join(INTEGRATION_DIR, "tests", "run.sh")
+RUN_UPGRADE_TESTS = os.path.join(INTEGRATION_DIR, "tests", "run_upgrade_tests.sh")
+UPGRADE_PROD_SRC = os.path.join(
+    TREE,
+    "frameworks",
+    "base",
+    "packages",
+    "SettingsProvider",
+    "src",
+    "com",
+    "android",
+    "providers",
+    "settings",
+    "CredentialServiceDefaultUpgrade.java",
+)
 KOTLINC = os.path.join(TREE, "external", "kotlinc", "bin", "kotlinc")
 JDK = os.path.join(TREE, "prebuilts", "jdk", "jdk21", "linux-x86", "bin", "java")
+JAVAC = os.path.join(TREE, "prebuilts", "jdk", "jdk21", "linux-x86", "bin", "javac")
 
 EXPECTED_REV = "82973b012b15cb0995a868eecbc23390c82cbcc2"
 EXPECTED_COMPONENT = "org.stavkey.fido2/org.stavkey.fido2.provider.StavCredentialService"
@@ -121,8 +137,28 @@ class StavFido2IntegrationTest(unittest.TestCase):
             "StavFido2",
             "VibeOSStavFido2FrameworkRes",
             "sysconfig-org.stavkey.fido2.xml",
+            "ro.vibeos.credman.default_upgrade=true",
         ):
             self.assertIn(mod, stav_mk)
+
+    def test_settings_provider_upgrade_patch(self) -> None:
+        patches = sorted(
+            f
+            for f in os.listdir(FW_PATCH_DIR)
+            if "default-credentia" in f and f.endswith(".patch")
+        )
+        self.assertEqual(
+            len(patches), 1, f"expected 1 credman upgrade patch in {FW_PATCH_DIR}, got {patches}"
+        )
+        text = _read(os.path.join(FW_PATCH_DIR, patches[0]))
+        self.assertIn("ro.vibeos.credman.default_upgrade", text)
+        self.assertIn("vibeos_credman_default_upgrade_v1", text)
+        self.assertIn("CredentialServiceDefaultUpgrade", text)
+        self.assertIn("insertSettingOverrideableByRestoreLocked", text)
+        self.assertIn("config_enabledCredentialProviderService", text)
+        self.assertIn("config_primaryCredentialProviderService", text)
+        # Must never bump AOSP SETTINGS_VERSION (avoids collision with upstream AOSP upgrades).
+        self.assertNotIn("SETTINGS_VERSION =", text)
 
     def test_checkout_manifest_and_browser_allowlist_sync(self) -> None:
         if not os.path.isdir(STAVFIDO2_DIR):
@@ -193,6 +229,24 @@ class StavFido2IntegrationTest(unittest.TestCase):
         )
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertRegex(r.stdout, r"OK \(6[7-9] tests\)|OK \([7-9]\d tests\)")
+
+
+    @unittest.skipUnless(
+        os.path.exists(UPGRADE_PROD_SRC)
+        and os.path.exists(JAVAC)
+        and os.path.exists(JDK)
+        and os.path.exists(RUN_UPGRADE_TESTS),
+        "needs SettingsProvider CredentialServiceDefaultUpgrade.java and JDK in tree",
+    )
+    def test_credential_service_default_upgrade_unit_tests(self) -> None:
+        r = subprocess.run(
+            ["bash", RUN_UPGRADE_TESTS],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertRegex(r.stdout, r"OK \(1[3-9] tests\)|OK \([2-9]\d tests\)")
 
 
 if __name__ == "__main__":

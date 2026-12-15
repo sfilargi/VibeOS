@@ -1,0 +1,362 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 00:00:00 +0000
+Subject: [PATCH] SettingsProvider: optional one-time default credential
+ provider upgrade
+
+On an OTA upgrade from a release that did not overlay
+config_enabledCredentialProviderService /
+config_primaryCredentialProviderService, existing users already have
+their SettingsProvider databases past AOSP upgrade steps v216 and v219,
+so the first-boot defaults never apply to them.
+
+When ro.vibeos.credman.default_upgrade is true, run a one-time per-user
+upgrade step in UpgradeController.upgradeIfNeededLocked() without
+bumping AOSP SETTINGS_VERSION. For each user whose Settings.Secure
+credential_service and credential_service_primary are both null or
+empty, initialize both from the framework resource arrays using the
+same insertSettingOverrideableByRestoreLocked path as v216/v219. Users
+who already chose any provider are left untouched. Record the per-user
+Secure marker vibeos_credman_default_upgrade_v1=1 so the migration
+never runs again and never overrides a later user choice, including
+disabling the provider.
+
+Remains a complete no-op when ro.vibeos.credman.default_upgrade is
+false.
+
+Change-Id: I907602531115d2679097a8c13457bccfa3c6dc7d
+---
+ .../CredentialServiceDefaultUpgrade.java      | 124 +++++++++++++
+ .../providers/settings/SettingsProvider.java  | 175 ++++++++++++++----
+ 2 files changed, 263 insertions(+), 36 deletions(-)
+ create mode 100644 packages/SettingsProvider/src/com/android/providers/settings/CredentialServiceDefaultUpgrade.java
+
+diff --git a/packages/SettingsProvider/src/com/android/providers/settings/CredentialServiceDefaultUpgrade.java b/packages/SettingsProvider/src/com/android/providers/settings/CredentialServiceDefaultUpgrade.java
+new file mode 100644
+index 000000000000..f9a914f2ab79
+--- /dev/null
++++ b/packages/SettingsProvider/src/com/android/providers/settings/CredentialServiceDefaultUpgrade.java
+@@ -0,0 +1,124 @@
++/*
++ * Copyright (C) 2026 The VibeOS Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.providers.settings;
++
++import java.util.ArrayList;
++import java.util.List;
++
++/**
++ * Pure decision logic for VibeOS's gated one-time Credential Manager default provider
++ * upgrade step.
++ *
++ * <p>On an OTA upgrade from a release that did not ship default Credential Manager
++ * provider overlays, existing users' Settings databases are already past AOSP upgrade
++ * steps v216/v219. When {@link #GATE_PROPERTY} is enabled, this step runs once per user
++ * and populates {@code credential_service} and {@code credential_service_primary} from
++ * the framework default arrays if and only if both settings are currently null or empty.
++ * A per-user marker ({@link #MARKER_SETTING}) is recorded in Secure settings so the
++ * migration never runs again and never overrides a later user choice (including turning
++ * the provider off).
++ */
++final class CredentialServiceDefaultUpgrade {
++    static final String GATE_PROPERTY = "ro.vibeos.credman.default_upgrade";
++    static final String MARKER_SETTING = "vibeos_credman_default_upgrade_v1";
++    static final String MARKER_DONE = "1";
++
++    static final class Decision {
++        final boolean recordMarker;
++        final String enabledServices;
++        final String primaryServices;
++
++        Decision(boolean recordMarker, String enabledServices, String primaryServices) {
++            this.recordMarker = recordMarker;
++            this.enabledServices = enabledServices;
++            this.primaryServices = primaryServices;
++        }
++
++        boolean shouldWriteEnabled() {
++            return enabledServices != null;
++        }
++
++        boolean shouldWritePrimary() {
++            return primaryServices != null;
++        }
++    }
++
++    private CredentialServiceDefaultUpgrade() {}
++
++    static String joinProviders(String[] providers) {
++        if (providers == null || providers.length == 0) {
++            return null;
++        }
++        final List<String> nonEmpty = new ArrayList<>(providers.length);
++        for (String provider : providers) {
++            if (provider != null) {
++                final String trimmed = provider.trim();
++                if (!trimmed.isEmpty()) {
++                    nonEmpty.add(trimmed);
++                }
++            }
++        }
++        return nonEmpty.isEmpty() ? null : String.join(":", nonEmpty);
++    }
++
++    static boolean isBlank(String value) {
++        return value == null || value.trim().isEmpty();
++    }
++
++    /**
++     * Evaluates what the one-time upgrade should write for a single user.
++     *
++     * @param gateEnabled value of {@link #GATE_PROPERTY}
++     * @param markerValue current value of {@link #MARKER_SETTING} (null if unset)
++     * @param currentEnabled current value of Settings.Secure.CREDENTIAL_SERVICE (null if unset)
++     * @param currentPrimary current value of Settings.Secure.CREDENTIAL_SERVICE_PRIMARY
++     *     (null if unset)
++     * @param defaultEnabledProviders config_enabledCredentialProviderService resource array
++     * @param defaultPrimaryProviders config_primaryCredentialProviderService resource array
++     */
++    static Decision evaluate(
++            boolean gateEnabled,
++            String markerValue,
++            String currentEnabled,
++            String currentPrimary,
++            String[] defaultEnabledProviders,
++            String[] defaultPrimaryProviders) {
++        if (!gateEnabled) {
++            return new Decision(false, null, null);
++        }
++        if (MARKER_DONE.equals(markerValue)) {
++            return new Decision(false, null, null);
++        }
++
++        final String defaultEnabled = joinProviders(defaultEnabledProviders);
++        final String defaultPrimary = joinProviders(defaultPrimaryProviders);
++        if (defaultEnabled == null && defaultPrimary == null) {
++            // No default providers are configured in resources; do not burn the one-shot
++            // marker if the overlay is absent.
++            return new Decision(false, null, null);
++        }
++
++        if (isBlank(currentEnabled) && isBlank(currentPrimary)) {
++            return new Decision(true, defaultEnabled, defaultPrimary);
++        }
++
++        // The user already chose a provider (or first-boot v216/v219 already populated
++        // defaults): leave both settings untouched and record the marker so a later
++        // user choice to disable all providers is never overridden.
++        return new Decision(true, null, null);
++    }
++}
+diff --git a/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java b/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
+index 4d656039d4ae..3984ad64ac29 100644
+--- a/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
++++ b/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
+@@ -4500,52 +4500,155 @@ public class SettingsProvider extends ContentProvider {
+                 final int oldVersion = secureSettings.getVersionLocked();
+                 final int newVersion = SETTINGS_VERSION;
+ 
+-                // If up do date - done.
+-                if (oldVersion == newVersion) {
+-                    return;
+-                }
+-
+-                // Try to upgrade.
+-                final int curVersion = onUpgradeLocked(mUserId, mDeviceId, oldVersion, newVersion);
++                // If up do date - done with AOSP versioned upgrades; still check gated
++                // per-user VibeOS one-time upgrades tracked by their own markers.
++                if (oldVersion != newVersion) {
++                    // Try to upgrade.
++                    final int curVersion = onUpgradeLocked(mUserId, mDeviceId, oldVersion, newVersion);
++
++                    // If upgrade failed start from scratch and upgrade.
++                    if (curVersion != newVersion) {
++                        // Drop state we have for this user.
++                        removeUserAndDeviceStateLocked(mUserId, mDeviceId, true);
++
++                        // Recreate the database.
++                        DatabaseHelper dbHelper = new DatabaseHelper(getContext(), mUserId);
++                        SQLiteDatabase database = dbHelper.getWritableDatabase();
++                        dbHelper.recreateDatabase(database, newVersion, curVersion, oldVersion);
++
++                        // Migrate the settings for this user.
++                        migrateLegacySettingsForUserLocked(dbHelper, database, mUserId, mDeviceId);
++
++                        // Now upgrade should work fine.
++                        onUpgradeLocked(mUserId, mDeviceId, oldVersion, newVersion);
++
++                        // Make a note what happened, so we don't wonder why data was lost
++                        String reason = "Settings rebuilt! Current version: "
++                                + curVersion + " while expected: " + newVersion;
++                        getGlobalSettingsLocked().insertSettingLocked(
++                                Settings.Global.DATABASE_DOWNGRADE_REASON,
++                                reason, null, true, SettingsState.SYSTEM_PACKAGE_NAME);
++                    }
+ 
+-                // If upgrade failed start from scratch and upgrade.
+-                if (curVersion != newVersion) {
+-                    // Drop state we have for this user.
+-                    removeUserAndDeviceStateLocked(mUserId, mDeviceId, true);
++                    // Set the global settings version if owner.
++                    if (mUserId == UserHandle.USER_SYSTEM) {
++                        SettingsState globalSettings = getSettingsLocked(
++                                SETTINGS_TYPE_GLOBAL, mUserId, mDeviceId);
++                        globalSettings.setVersionLocked(newVersion);
++                    }
+ 
+-                    // Recreate the database.
+-                    DatabaseHelper dbHelper = new DatabaseHelper(getContext(), mUserId);
+-                    SQLiteDatabase database = dbHelper.getWritableDatabase();
+-                    dbHelper.recreateDatabase(database, newVersion, curVersion, oldVersion);
++                    // Set the secure settings version.
++                    secureSettings.setVersionLocked(newVersion);
+ 
+-                    // Migrate the settings for this user.
+-                    migrateLegacySettingsForUserLocked(dbHelper, database, mUserId, mDeviceId);
++                    // Set the system settings version.
++                    SettingsState systemSettings = getSettingsLocked(
++                            SETTINGS_TYPE_SYSTEM, mUserId, mDeviceId);
++                    systemSettings.setVersionLocked(newVersion);
++                }
+ 
+-                    // Now upgrade should work fine.
+-                    onUpgradeLocked(mUserId, mDeviceId, oldVersion, newVersion);
++                maybeUpgradeDefaultCredentialServiceLocked(
++                        getSettingsLocked(SETTINGS_TYPE_SECURE, mUserId, mDeviceId));
++            }
+ 
+-                    // Make a note what happened, so we don't wonder why data was lost
+-                    String reason = "Settings rebuilt! Current version: "
+-                            + curVersion + " while expected: " + newVersion;
+-                    getGlobalSettingsLocked().insertSettingLocked(
+-                            Settings.Global.DATABASE_DOWNGRADE_REASON,
+-                            reason, null, true, SettingsState.SYSTEM_PACKAGE_NAME);
++            @SuppressWarnings("GuardedBy")
++            private void maybeUpgradeDefaultCredentialServiceLocked(
++                    @Nullable SettingsState secureSettings) {
++                if (secureSettings == null) {
++                    return;
++                }
++                final boolean gateEnabled = SystemProperties.getBoolean(
++                        CredentialServiceDefaultUpgrade.GATE_PROPERTY, false);
++                if (!gateEnabled) {
++                    return;
+                 }
+ 
+-                // Set the global settings version if owner.
+-                if (mUserId == UserHandle.USER_SYSTEM) {
+-                    SettingsState globalSettings = getSettingsLocked(
+-                            SETTINGS_TYPE_GLOBAL, mUserId, mDeviceId);
+-                    globalSettings.setVersionLocked(newVersion);
++                final Setting markerSetting = secureSettings.getSettingLocked(
++                        CredentialServiceDefaultUpgrade.MARKER_SETTING);
++                final String markerValue =
++                        (markerSetting == null || markerSetting.isNull())
++                                ? null
++                                : markerSetting.getValue();
++                if (CredentialServiceDefaultUpgrade.MARKER_DONE.equals(markerValue)) {
++                    return;
+                 }
+ 
+-                // Set the secure settings version.
+-                secureSettings.setVersionLocked(newVersion);
++                final Setting enabledSetting =
++                        secureSettings.getSettingLocked(Settings.Secure.CREDENTIAL_SERVICE);
++                final String currentEnabled =
++                        (enabledSetting == null || enabledSetting.isNull())
++                                ? null
++                                : enabledSetting.getValue();
++                final Setting primarySetting =
++                        secureSettings.getSettingLocked(
++                                Settings.Secure.CREDENTIAL_SERVICE_PRIMARY);
++                final String currentPrimary =
++                        (primarySetting == null || primarySetting.isNull())
++                                ? null
++                                : primarySetting.getValue();
++
++                final Resources resources = getContext().getResources();
++                final String[] defaultEnabled = readStringArrayOrNull(
++                        resources,
++                        com.android.internal.R.array.config_enabledCredentialProviderService);
++                final String[] defaultPrimary = readStringArrayOrNull(
++                        resources,
++                        com.android.internal.R.array.config_primaryCredentialProviderService);
++
++                final CredentialServiceDefaultUpgrade.Decision decision =
++                        CredentialServiceDefaultUpgrade.evaluate(
++                                gateEnabled,
++                                markerValue,
++                                currentEnabled,
++                                currentPrimary,
++                                defaultEnabled,
++                                defaultPrimary);
++
++                if (decision.shouldWriteEnabled()) {
++                    Slog.i(
++                            LOG_TAG,
++                            "VibeOS upgrade: setting ["
++                                    + decision.enabledServices
++                                    + "] as CredMan Service for user "
++                                    + mUserId);
++                    secureSettings.insertSettingOverrideableByRestoreLocked(
++                            Settings.Secure.CREDENTIAL_SERVICE,
++                            decision.enabledServices,
++                            null,
++                            true,
++                            SettingsState.SYSTEM_PACKAGE_NAME);
++                }
++                if (decision.shouldWritePrimary()) {
++                    Slog.i(
++                            LOG_TAG,
++                            "VibeOS upgrade: setting ["
++                                    + decision.primaryServices
++                                    + "] as primary CredMan Service for user "
++                                    + mUserId);
++                    secureSettings.insertSettingOverrideableByRestoreLocked(
++                            Settings.Secure.CREDENTIAL_SERVICE_PRIMARY,
++                            decision.primaryServices,
++                            null,
++                            true,
++                            SettingsState.SYSTEM_PACKAGE_NAME);
++                }
++                if (decision.recordMarker) {
++                    secureSettings.insertSettingLocked(
++                            CredentialServiceDefaultUpgrade.MARKER_SETTING,
++                            CredentialServiceDefaultUpgrade.MARKER_DONE,
++                            null,
++                            true,
++                            SettingsState.SYSTEM_PACKAGE_NAME);
++                }
++            }
+ 
+-                // Set the system settings version.
+-                SettingsState systemSettings = getSettingsLocked(
+-                        SETTINGS_TYPE_SYSTEM, mUserId, mDeviceId);
+-                systemSettings.setVersionLocked(newVersion);
++            @Nullable
++            private static String[] readStringArrayOrNull(Resources resources, int resId) {
++                try {
++                    return resources.getStringArray(resId);
++                } catch (Resources.NotFoundException e) {
++                    Slog.w(LOG_TAG, "Get default array Cred Provider not found: " + e);
++                    return null;
++                }
+             }
+ 
+             private SettingsState getGlobalSettingsLocked() {
+-- 
+2.47.3
+
