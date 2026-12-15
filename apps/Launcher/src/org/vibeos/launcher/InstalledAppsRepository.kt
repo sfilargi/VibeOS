@@ -1,0 +1,319 @@
+/*
+ * Copyright (C) 2026 The VibeOS Project
+ * SPDX-License-Identifier: Apache-2.0
+ */
+package org.vibeos.launcher
+
+import android.content.ComponentName
+import android.content.Context
+import android.content.SharedPreferences
+import android.content.pm.LauncherActivityInfo
+import android.content.pm.LauncherApps
+import android.graphics.Rect
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.Process
+import android.os.UserHandle
+import android.os.UserManager
+import androidx.compose.runtime.Immutable
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import org.vibeos.rams.design.Glyph
+
+/** Maps pure-Kotlin [KnownTool] identities 1-to-1 onto [RamsDesignSystem]'s [Glyph]. */
+fun KnownTool.toGlyph(): Glyph = when (this) {
+    KnownTool.Phone -> Glyph.Phone
+    KnownTool.Messages -> Glyph.Messages
+    KnownTool.People -> Glyph.People
+    KnownTool.Mail -> Glyph.Mail
+    KnownTool.Camera -> Glyph.Camera
+    KnownTool.Photos -> Glyph.Photos
+    KnownTool.Listen -> Glyph.Listen
+    KnownTool.Calendar -> Glyph.Calendar
+    KnownTool.Notes -> Glyph.Notes
+    KnownTool.Clock -> Glyph.Clock
+    KnownTool.Calculator -> Glyph.Calculator
+    KnownTool.Maps -> Glyph.Maps
+    KnownTool.Browser -> Glyph.Browser
+    KnownTool.Files -> Glyph.Files
+    KnownTool.Settings -> Glyph.Settings
+    KnownTool.AppStore -> Glyph.AppStore
+    KnownTool.Monogram -> Glyph.Monogram
+}
+
+/**
+ * A launchable activity discovered through [LauncherApps] across all profiles in the user's
+ * profile group. System apps wear their drawn [Glyph]; third-party apps always wear
+ * [Glyph.Monogram] (never vendor icons).
+ */
+@Immutable
+data class InstalledApp(
+    val componentName: ComponentName,
+    val userHandle: UserHandle,
+    val userSerialNumber: Long,
+    val label: String,
+    val tool: KnownTool,
+    val glyph: Glyph,
+    val monogram: Char,
+    val isWorkProfile: Boolean,
+) {
+    val packageName: String get() = componentName.packageName
+    val className: String get() = componentName.className
+
+    /** Stable storage key for DeviceProtectedStorage primary-tool persistence. */
+    val storageKey: String
+        get() = LauncherCatalogSpec.formatStorageKey(userSerialNumber, packageName, className)
+
+    /** Spoken/printed word suffix beside work-profile apps ("Work"), never a badge. */
+    val profileWord: String?
+        get() = LauncherCatalogSpec.profileWord(isWorkProfile)
+
+    fun toSpec(): AppEntrySpec = AppEntrySpec(
+        packageName = packageName,
+        className = className,
+        userSerialNumber = userSerialNumber,
+        label = label,
+        isWorkProfile = isWorkProfile,
+        tool = tool,
+        monogram = monogram,
+    )
+}
+
+/**
+ * Abstraction over [LauncherApps] and [UserManager] so [InstalledAppsRepository] runs real
+ * query, callback, and launch logic on device and in Robolectric tests alike.
+ */
+interface LauncherAppsSource {
+    fun loadInstalledApps(): List<InstalledApp>
+    fun registerCallback(onChanged: () -> Unit): AutoCloseable
+    fun startMainActivity(
+        componentName: ComponentName,
+        userHandle: UserHandle,
+        sourceBounds: Rect?,
+        activityOptions: Bundle?,
+    )
+}
+
+/**
+ * Production [LauncherAppsSource] backed by AOSP's [LauncherApps] and [UserManager].
+ *
+ * Uses the provided [context] (pass the host [android.app.Activity] when launching so
+ * [LauncherApps.startMainActivity] forwards the activity token for smooth window transitions).
+ */
+class SystemLauncherAppsSource(
+    private val context: Context,
+    private val callbackHandler: Handler = Handler(Looper.getMainLooper()),
+) : LauncherAppsSource {
+
+    private val launcherApps: LauncherApps =
+        context.getSystemService(LauncherApps::class.java)
+            ?: error("LauncherApps system service unavailable")
+    private val userManager: UserManager =
+        context.getSystemService(UserManager::class.java)
+            ?: error("UserManager system service unavailable")
+
+    override fun loadInstalledApps(): List<InstalledApp> {
+        val profiles = runCatching { userManager.userProfiles }
+            .getOrElse { listOf(Process.myUserHandle()) }
+            .ifEmpty { listOf(Process.myUserHandle()) }
+
+        val entries = mutableListOf<InstalledApp>()
+        for (profile in profiles) {
+            val serial = runCatching { userManager.getSerialNumberForUser(profile) }
+                .getOrDefault(profile.identifier.toLong())
+            val isWork = isManagedProfile(profile)
+            val activities: List<LauncherActivityInfo> =
+                runCatching { launcherApps.getActivityList(null, profile) }
+                    .getOrDefault(emptyList())
+
+            for (info in activities) {
+                val component = info.componentName
+                if (component.packageName == LauncherCatalogSpec.LAUNCHER_PACKAGE) continue
+                val label = info.label?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: component.packageName
+                val tool = LauncherCatalogSpec.resolveTool(component.packageName)
+                entries.add(
+                    InstalledApp(
+                        componentName = component,
+                        userHandle = profile,
+                        userSerialNumber = serial,
+                        label = label,
+                        tool = tool,
+                        glyph = tool.toGlyph(),
+                        monogram = LauncherCatalogSpec.monogramChar(label),
+                        isWorkProfile = isWork,
+                    ),
+                )
+            }
+        }
+        return entries
+    }
+
+    override fun registerCallback(onChanged: () -> Unit): AutoCloseable {
+        val callback = object : LauncherApps.Callback() {
+            override fun onPackageRemoved(packageName: String, user: UserHandle) = onChanged()
+            override fun onPackageAdded(packageName: String, user: UserHandle) = onChanged()
+            override fun onPackageChanged(packageName: String, user: UserHandle) = onChanged()
+            override fun onPackagesAvailable(
+                packageNames: Array<out String>,
+                user: UserHandle,
+                replacing: Boolean,
+            ) = onChanged()
+
+            override fun onPackagesUnavailable(
+                packageNames: Array<out String>,
+                user: UserHandle,
+                replacing: Boolean,
+            ) = onChanged()
+
+            override fun onPackagesSuspended(
+                packageNames: Array<out String>?,
+                user: UserHandle?,
+            ) = onChanged()
+
+            override fun onPackagesUnsuspended(
+                packageNames: Array<out String>?,
+                user: UserHandle?,
+            ) = onChanged()
+        }
+        launcherApps.registerCallback(callback, callbackHandler)
+        return AutoCloseable {
+            runCatching { launcherApps.unregisterCallback(callback) }
+        }
+    }
+
+    override fun startMainActivity(
+        componentName: ComponentName,
+        userHandle: UserHandle,
+        sourceBounds: Rect?,
+        activityOptions: Bundle?,
+    ) {
+        launcherApps.startMainActivity(componentName, userHandle, sourceBounds, activityOptions)
+    }
+
+    private fun isManagedProfile(profile: UserHandle): Boolean {
+        val infoType = runCatching { launcherApps.getLauncherUserInfo(profile)?.userType }.getOrNull()
+        if (infoType != null) {
+            return infoType == UserManager.USER_TYPE_PROFILE_MANAGED
+        }
+        if (profile == Process.myUserHandle()) return false
+        return runCatching { userManager.isManagedProfile(profile.identifier) }.getOrDefault(false)
+    }
+}
+
+/**
+ * Direct-Boot-safe preference store backed by [Context.createDeviceProtectedStorageContext]
+ * for the user's chosen 5 primary Home tools and the [HomeLayoutMode] toggle (`DECISION-1`).
+ */
+class PrimaryToolsStore(context: Context) {
+
+    private val prefs: SharedPreferences =
+        context.createDeviceProtectedStorageContext()
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    fun readPrimaryKeys(): List<String> =
+        LauncherCatalogSpec.decodePrimaryKeys(prefs.getString(KEY_PRIMARY_TOOLS, null))
+
+    fun writePrimaryKeys(keys: List<String>) {
+        val encoded = LauncherCatalogSpec.encodePrimaryKeys(keys)
+        prefs.edit().apply {
+            if (encoded.isEmpty()) remove(KEY_PRIMARY_TOOLS) else putString(KEY_PRIMARY_TOOLS, encoded)
+        }.apply()
+    }
+
+    fun clearPrimaryKeys() {
+        prefs.edit().remove(KEY_PRIMARY_TOOLS).apply()
+    }
+
+    fun readLayoutMode(): HomeLayoutMode =
+        HomeLayoutMode.fromStorage(prefs.getString(KEY_HOME_LAYOUT_MODE, null))
+
+    fun writeLayoutMode(mode: HomeLayoutMode) {
+        prefs.edit().putString(KEY_HOME_LAYOUT_MODE, mode.storageValue).apply()
+    }
+
+    companion object {
+        const val PREFS_NAME = "rams_launcher_prefs"
+        const val KEY_PRIMARY_TOOLS = "primary_tools"
+        const val KEY_HOME_LAYOUT_MODE = "home_layout_mode"
+    }
+}
+
+/**
+ * Reactive catalog of installed apps and resolved primary Home tools.
+ *
+ * Wraps [LauncherAppsSource] + [PrimaryToolsStore], keeping [allApps] alphabetically sorted
+ * and [primaryApps] aligned to the user's saved tools (or the fixed 5-tool default order).
+ */
+class InstalledAppsRepository(
+    private val source: LauncherAppsSource,
+    private val store: PrimaryToolsStore,
+) {
+    private val _allApps = MutableStateFlow<List<InstalledApp>>(emptyList())
+    val allApps: StateFlow<List<InstalledApp>> = _allApps.asStateFlow()
+
+    private val _primaryApps = MutableStateFlow<List<InstalledApp>>(emptyList())
+    val primaryApps: StateFlow<List<InstalledApp>> = _primaryApps.asStateFlow()
+
+    private val _layoutMode = MutableStateFlow(store.readLayoutMode())
+    val layoutMode: StateFlow<HomeLayoutMode> = _layoutMode.asStateFlow()
+
+    private var callbackHandle: AutoCloseable? = null
+
+    /** Starts listening to [LauncherApps.Callback] and performs an immediate load. */
+    fun start() {
+        if (callbackHandle == null) {
+            callbackHandle = source.registerCallback { refresh() }
+        }
+        refresh()
+    }
+
+    /** Unregisters [LauncherApps.Callback]. */
+    fun stop() {
+        callbackHandle?.close()
+        callbackHandle = null
+    }
+
+    /** Re-queries installed apps across all profiles and updates [allApps] and [primaryApps]. */
+    fun refresh() {
+        val raw = source.loadInstalledApps()
+        val byKey = raw.associateBy { it.storageKey }
+        val sortedSpecs = LauncherCatalogSpec.sortAllApps(raw.map { it.toSpec() })
+        val sortedApps = sortedSpecs.mapNotNull { byKey[it.storageKey] }
+
+        val configuredKeys = store.readPrimaryKeys()
+        val resolvedSpecs = LauncherCatalogSpec.resolvePrimaryEntries(sortedSpecs, configuredKeys)
+        val resolvedPrimary = resolvedSpecs.mapNotNull { byKey[it.storageKey] }
+
+        _allApps.value = sortedApps
+        _primaryApps.value = resolvedPrimary
+        _layoutMode.value = store.readLayoutMode()
+    }
+
+    /** Persists user-chosen primary Home tools in DeviceProtectedStorage and refreshes. */
+    fun setPrimaryTools(storageKeys: List<String>) {
+        store.writePrimaryKeys(storageKeys)
+        refresh()
+    }
+
+    /** Resets primary Home tools back to the default 5-tool order. */
+    fun resetPrimaryTools() {
+        store.clearPrimaryKeys()
+        refresh()
+    }
+
+    /** Switches between [HomeLayoutMode.FiveTools] (default) and [HomeLayoutMode.FourPlaces]. */
+    fun setLayoutMode(mode: HomeLayoutMode) {
+        store.writeLayoutMode(mode)
+        _layoutMode.value = mode
+    }
+
+    /** Launches [app] via [LauncherApps.startMainActivity] using the tapped tile's bounds. */
+    fun launch(app: InstalledApp, sourceBounds: Rect? = null, activityOptions: Bundle? = null): Boolean =
+        runCatching {
+            source.startMainActivity(app.componentName, app.userHandle, sourceBounds, activityOptions)
+            true
+        }.getOrDefault(false)
+}

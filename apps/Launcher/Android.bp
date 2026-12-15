@@ -1,0 +1,61 @@
+// Copyright (C) 2026 The VibeOS Project
+// SPDX-License-Identifier: Apache-2.0
+//
+// RamsLauncher: privileged system Home app for RamsOS (org.vibeos.launcher).
+// Installed in /system_ext/priv-app/RamsLauncher and wired into rams.mk in P2.6.
+
+package {
+    default_applicable_licenses: ["Android-Apache-2.0"],
+}
+
+// Reusable implementation library linked by both the shipped RamsLauncher APK
+// and the host Robolectric test suite (RamsLauncherRoboTests).
+android_library {
+    name: "RamsLauncherLib",
+    defaults: ["RamsCompose-defaults"],
+    manifest: "lib-manifest.xml",
+    srcs: ["src/**/*.kt"],
+    resource_dirs: ["res"],
+    static_libs: [
+        "RamsDesignSystem",
+        "androidx.activity_activity",
+        "androidx.activity_activity-compose",
+        "androidx.core_core",
+        "androidx.core_core-ktx",
+        "androidx.lifecycle_lifecycle-runtime-compose",
+    ],
+    platform_apis: true,
+}
+
+android_app {
+    name: "RamsLauncher",
+    defaults: ["RamsCompose-defaults"],
+    manifest: "AndroidManifest.xml",
+    srcs: [],
+    static_libs: [
+        "RamsDesignSystem",
+        "RamsLauncherLib",
+    ],
+    platform_apis: true,
+    certificate: "platform",
+    privileged: true,
+    system_ext_specific: true,
+    required: [
+        "privapp-permissions-org.vibeos.launcher.xml",
+        "default-permissions-org.vibeos.launcher.xml",
+    ],
+}
+
+prebuilt_etc {
+    name: "privapp-permissions-org.vibeos.launcher.xml",
+    src: "etc/privapp-permissions-org.vibeos.launcher.xml",
+    sub_dir: "permissions",
+    system_ext_specific: true,
+}
+
+prebuilt_etc {
+    name: "default-permissions-org.vibeos.launcher.xml",
+    src: "etc/default-permissions-org.vibeos.launcher.xml",
+    sub_dir: "default-permissions",
+    system_ext_specific: true,
+}
