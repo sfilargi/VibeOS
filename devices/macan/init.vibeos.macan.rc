@@ -57,10 +57,11 @@ on property:sys.boot_completed=1
 # persist.vendor.data.qms.qhcp.dcdisable once at startup in DCImpl::_DeferredInitialize
 # via property_get(..., "0") + atoi; non-zero disables Episteme/debug telemetry collection
 # and uploads (qsd.qualcomm.com / baseUploadUrl) and sends QHDC_CB_CMD_DEBUG_LOG_DISABLE
-# to TxPwrAdmin without touching SmartTxManager or SAR tables. Runs right after persist
-# props load (before class main starts vendor.qms) and only writes when unset or 0.
-on load_persist_props_action && property:persist.vendor.data.qms.qhcp.dcdisable=""
+# to TxPwrAdmin without touching SmartTxManager or SAR tables. Runs on early-boot
+# (after post-fs-data synchronously runs load_persist_props and strictly before
+# on nonencrypted runs class_start main to launch vendor.qms) and only writes when unset or 0.
+on early-boot && property:persist.vendor.data.qms.qhcp.dcdisable=""
     setprop persist.vendor.data.qms.qhcp.dcdisable 1
 
-on load_persist_props_action && property:persist.vendor.data.qms.qhcp.dcdisable=0
+on early-boot && property:persist.vendor.data.qms.qhcp.dcdisable=0
     setprop persist.vendor.data.qms.qhcp.dcdisable 1

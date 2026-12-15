@@ -62,8 +62,8 @@ class QmsTelemetryConfigTest(unittest.TestCase):
         self.assertEqual(
             triggers,
             {
-                f'on load_persist_props_action && property:{DCDISABLE_PROP}=""',
-                f"on load_persist_props_action && property:{DCDISABLE_PROP}=0",
+                f'on early-boot && property:{DCDISABLE_PROP}=""',
+                f"on early-boot && property:{DCDISABLE_PROP}=0",
             },
         )
         for trig, cmds in dc_actions:

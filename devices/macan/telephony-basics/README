@@ -89,8 +89,9 @@ Deviations from stock
   baseUploadUrl endpoints, which can be enabled at runtime by modem QMC
   indications (DEBUG_LOG_CONFIG or a CONSENT_TYPE_NOT_REQUIRED campaign) even
   with empty AP consent. Setting persist.vendor.data.qms.qhcp.dcdisable=1 on
-  load_persist_props_action (only when unset or 0, before class main starts
-  vendor.qms) unconditionally disables DCImpl and broadcasts
+  early-boot (after post-fs-data synchronously loads persist props and strictly
+  before on nonencrypted runs class_start main to start vendor.qms, writing only
+  when unset or 0) unconditionally disables DCImpl and broadcasts
   QHDC_CB_CMD_DEBUG_LOG_DISABLE to TxPwrAdmin's DmapLoggingMgr while leaving
   SmartTxManager and SAR tables completely untouched (zero call-graph
   dependency across all 177 SmartTx functions). No new SELinux rules are
