@@ -190,5 +190,8 @@ $(call inherit-product, vendor/vibeos/devices/macan/esim/esim.mk)
 # Physical SIM 2 <-> built-in eUICC hardware mux switch (esim-switch/README).
 $(call inherit-product, vendor/vibeos/devices/macan/esim-switch/esim-switch.mk)
 
+# 5G/NR (W1.13) and Dual-SIM (W1.14) controller and Settings UI (nr-dualsim/README).
+$(call inherit-product, vendor/vibeos/devices/macan/nr-dualsim/nr-dualsim.mk)
+
 # Refresh-rate policy, per-app/scene rates, touch-idle drop, and Settings UI (refresh-rate/README).
 $(call inherit-product, vendor/vibeos/devices/macan/refresh-rate/refresh-rate.mk)
