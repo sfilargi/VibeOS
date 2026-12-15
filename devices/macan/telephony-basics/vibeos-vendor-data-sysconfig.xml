@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0
+     System-side runtime grants for stock vendor data-stack apps on macan
+     (W1.9 IWlanService, W1.10 CneApp/CACertService/TimeService/TrustZoneAccessService,
+     W2.14 TxPwrAdmin).
+
+     All six APKs ship unchanged on /vendor and are signed with OnePlus's stock
+     platform certificate (e49802409584ce53...100bf9e). On stock, platform signing
+     implicitly exempts them from hidden-API enforcement and grants all signature
+     permissions including those defined by other system packages. On VibeOS:
+
+     1. Without hidden-api whitelisting, parent-first PathClassLoader resolves
+        2,940 android.hardware.radio.* members in IWlanService against the
+        bootclasspath copies in framework.jar/telephony-common.jar (marked
+        blocked in hiddenapi-flags.csv), breaking IWlanProxy/IWlanAidlClient.
+        Because CneApp starts the shared .qtidataservices process first, both
+        CneApp and IWlanService (plus the other four stock-platform-signed
+        vendor apps, including TxPwrAdmin's protobuf-lite sun.misc.Unsafe
+        references) must be exempted here.
+
+     2. CneApp and TxPwrAdmin request android.permission.MAINLINE_NETWORK_STACK
+        (defined by com.android.networkstack). Merged with the framework-defined
+        grants in vibeos-vendor-platform-apps.xml by SystemConfig.readVendorPlatformApp
+        and granted by PermissionPolicy.isVendorPlatformAppPermission. -->
+<config>
+    <hidden-api-whitelisted-app package="com.qualcomm.qti.cne" />
+    <hidden-api-whitelisted-app package="com.qualcomm.qti.qms.service.trustzoneaccess" />
+    <hidden-api-whitelisted-app package="com.qualcomm.timeservice" />
+    <hidden-api-whitelisted-app package="vendor.qti.data.txpwradmin" />
+    <hidden-api-whitelisted-app package="vendor.qti.hardware.cacert.server" />
+    <hidden-api-whitelisted-app package="vendor.qti.iwlan" />
+
+    <vendor-platform-app package="com.qualcomm.qti.cne"
+            certificate="e49802409584ce53152a9000820a51e4fa8a723b7bcc263e335240acf100bf9e">
+        <permission name="android.permission.MAINLINE_NETWORK_STACK" />
+    </vendor-platform-app>
+    <vendor-platform-app package="vendor.qti.data.txpwradmin"
+            certificate="e49802409584ce53152a9000820a51e4fa8a723b7bcc263e335240acf100bf9e">
+        <permission name="android.permission.MAINLINE_NETWORK_STACK" />
+    </vendor-platform-app>
+</config>

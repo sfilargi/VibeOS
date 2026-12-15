@@ -1,0 +1,209 @@
+Telephony Basics on macan (W1.9, W1.10, W2.14)
+==============================================
+
+Covers three backlog items whose APKs and native daemons already live unchanged
+on the stock /vendor partition, but needed system-side fixes to run on VibeOS
+as they do on stock OxygenOS (CPH2771 17.0.1.200EX01):
+
+  - W1.9:  IWlanService (vendor.qti.iwlan) — VoWiFi data path
+  - W1.10: Vendor data stack apps — CneApp (com.qualcomm.qti.cne),
+           CACertService (vendor.qti.hardware.cacert.server),
+           TimeService (com.qualcomm.timeservice),
+           TrustZoneAccessService (com.qualcomm.qti.qms.service.trustzoneaccess)
+  - W2.14: Smart Transmit inputs — TxPwrAdmin (vendor.qti.data.txpwradmin)
+
+All six APKs are signed with OnePlus's stock platform certificate
+(SHA-256 e49802409584ce53...100bf9e), carry stock vendor SELinux contexts
+(vendor_seapp_contexts, vendor_mac_permissions.xml, vendor_sepolicy.cil),
+and ship with stock vendor default-permissions and oem-defined UIDs
+(android.uid.datacacert = 2918). No new APKs are added to ports.txt and no
+new SELinux rules are needed on the system side.
+
+What was ported / fixed
+-----------------------
+
+1. Hidden-API exemption for all six stock-platform-signed vendor apps
+   (vibeos-vendor-data-sysconfig.xml -> /system_ext/etc/sysconfig/):
+   On stock, platform-signed apps run with hidden-API enforcement disabled
+   (ApplicationInfo.isAllowedToUseHiddenApis). On VibeOS they are signed with
+   OnePlus's key rather than VibeOS's platform key, so Android enables hidden-
+   API enforcement for them. IWlanService references 2,940 android.hardware.radio.*
+   fields and methods whose bootclasspath copies in framework.jar and
+   telephony-common.jar are marked blocked; parent-first PathClassLoader hits
+   those blocked copies and fails in IWlanProxy/IWlanAidlClient. Because CneApp
+   (persistent) starts the shared .qtidataservices process first, both CneApp
+   and IWlanService — plus TxPwrAdmin (protobuf-lite sun.misc.Unsafe calls) and
+   the remaining three stock-platform-signed vendor apps — are listed in
+   <hidden-api-whitelisted-app>.
+
+2. MAINLINE_NETWORK_STACK signature permission for CneApp and TxPwrAdmin
+   (patches/frameworks/base/0011-permission-allow-vendor-platform-app-to-keep-system-.patch
+    and vibeos-vendor-data-sysconfig.xml):
+   On stock, PermissionPolicy.shouldGrantPermissionBySignature grants any
+   signature permission to platform-signed apps via
+   hasAncestorOrSelf(platformSigningDetails), even when the permission is
+   defined by another system package (com.android.networkstack). VibeOS's
+   original vendor-platform-app patch only allowed permissions defined by
+   package "android", leaving CneApp and TxPwrAdmin without
+   MAINLINE_NETWORK_STACK. Without it:
+     - TxPwrAdmin ByteCounter.registerNetworkStatsProvider throws SecurityException;
+     - TxPwrAdmin NetworkStatsInfoRelay and CneApp WlanStaInfoRelay drop from
+       NetworkStatsAccess Level.DEVICE to Level.DEVICESUMMARY;
+     - CneApp WlanStaInfoRelay calls to WifiManager.stopSoftAp throw
+       SecurityException.
+   Patch 0011 widens PermissionPolicy.isVendorPlatformAppPermission to accept
+   signature permissions defined by any system package
+   (sourcePackageState.isSystem) when explicitly listed under
+   <vendor-platform-app> in system_ext sysconfig with the matching SHA-256
+   certificate. SystemConfig.readVendorPlatformApp merges these entries with
+   devices/macan/vendor-platform-apps.xml.
+
+3. Stock telephony properties (telephony-basics.mk):
+   - ro.com.android.dataroaming=false (PRODUCT_PRODUCT_PROPERTIES): overrides
+     AOSP aosp_product.mk's ?=true, which loads after odm/build.prop and
+     otherwise flips default data roaming to true for both AOSP
+     DataSettingsManager and CneApp's WwanInfoRelay.
+   - ro.telephony.sim_slots.count=2 and telephony.active_modems.max_count=2
+     (PRODUCT_SYSTEM_EXT_PROPERTIES): matches stock system_ext/etc/build.prop.
+
+4. Already in place before this track (verified against stock):
+   - Framework overlays in VibeOSMacanFrameworkRes:
+     config_wlan_data_service_package, config_wlan_network_service_package,
+     config_qualified_networks_service_package = "vendor.qti.iwlan";
+     config_enable_iwlan_handover_policy = false;
+     config_enhanced_iwlan_handover_check = false;
+     config_device_wfc_ims_available = true.
+   - AOSP Iwlan is not installed on macan.
+   - oem-radio.prop sets persist.vendor.cne.feature=1 and
+     persist.vendor.data.mode=concurrent.
+   - devices/macan/vendor-platform-apps.xml grants the framework-defined
+     signature permissions for CneApp and TxPwrAdmin.
+
+Deviations from stock
+---------------------
+
+- ro.vendor.qti.va_aosp.support is intentionally left unset (stock sets 1 in
+  system/build.prop). Over 80 vendor libraries (camera, audio, Bluetooth, IMS,
+  CNE, location) link libqti_vndfwk_detect, which inspects this property to
+  decide whether the system image is QSSI. Setting it globally would change
+  unrelated vendor HAL behavior; in CneApp it only gates an optional Geocoder
+  reverse-lookup fallback that requires a GMS geocoder anyway.
+- Legacy QSSI build.prop keys from stock system/build.prop
+  (persist.data.df.iwlan_mux, persist.data.df.agg.dl_pkt,
+  persist.data.df.agg.dl_size, persist.data.df.dev_name,
+  persist.data.df.dl_mode, persist.data.df.mux_count,
+  persist.data.df.ul_mode, persist.data.iwlan.enable,
+  persist.data.wda.enable, ro.vendor.use_data_netmgrd, persist.timed.enable)
+  are not carried over because binary string search across /vendor/bin and
+  /vendor/lib64 on macan confirms zero readers.
+
+Left out / Owner decisions
+--------------------------
+
+- Stock /vendor/bin/qms (immutable vendor partition) hosts both Smart Transmit
+  (SmartTxManager) and Qualcomm QMS data-collection/DMAP upload logic gated by
+  persist.vendor.data.qms.qhcp.dcdisable. TxPwrAdmin's ConsentMonitor also
+  requests android.permission.OBSERVE_GRANT_REVOKE_PERMISSIONS (currently
+  granted by vendor-platform-apps.xml, matching stock). Per owner rules we keep
+  stock defaults and flag whether to set persist.vendor.data.qms.qhcp.dcdisable=1
+  and/or drop OBSERVE_GRANT_REVOKE_PERMISSIONS as an explicit DECISION in the
+  track report.
+- No OnePlus/QTI carrier or OEM cloud/telemetry services are added.
+
+On-phone verification checks
+----------------------------
+
+1. Properties and sysconfig installed:
+
+    adb shell getprop ro.com.android.dataroaming
+    # Expected: false
+
+    adb shell getprop ro.telephony.sim_slots.count
+    # Expected: 2
+
+    adb shell getprop telephony.active_modems.max_count
+    # Expected: 2
+
+    adb shell ls -l /system_ext/etc/sysconfig/vibeos-vendor-data-sysconfig.xml
+    # Expected: file present, readable
+
+2. Hidden-API exemption active for all six packages:
+
+    adb shell dumpsys package | grep -A 20 "Hidden API whitelist"
+    # Expected: includes vendor.qti.iwlan, com.qualcomm.qti.cne,
+    # vendor.qti.data.txpwradmin, vendor.qti.hardware.cacert.server,
+    # com.qualcomm.timeservice, com.qualcomm.qti.qms.service.trustzoneaccess
+
+    adb shell dumpsys activity processes | grep -A 5 -E "qtidataservices|txpwradmin|cacert|timeservice|trustzoneaccess"
+    # Expected: no hidden-API denial warnings in logcat for these packages
+
+3. MAINLINE_NETWORK_STACK granted to CneApp and TxPwrAdmin:
+
+    adb shell dumpsys package com.qualcomm.qti.cne | grep -E "MAINLINE_NETWORK_STACK|CONNECTIVITY_USE_RESTRICTED_NETWORKS|PACKAGE_USAGE_STATS|READ_PRIVILEGED_PHONE_STATE"
+    # Expected: each shows granted=true
+
+    adb shell dumpsys package vendor.qti.data.txpwradmin | grep -E "MAINLINE_NETWORK_STACK|UPDATE_DEVICE_STATS|WRITE_SECURE_SETTINGS|READ_PRIVILEGED_PHONE_STATE|PACKAGE_USAGE_STATS"
+    # Expected: each shows granted=true
+
+4. W1.9 — IWlanService bound by Telephony and talking to IIWlan HAL:
+
+    adb shell ps -A -Z | grep -E "qtidataservices|qcrilNrd"
+    # Expected: .qtidataservices running as u:r:vendor_qtidataservices_app:s0,
+    #           qcrilNrd running
+
+    adb shell dumpsys telephony.registry | grep -i -E "iwlan|DataService|QualifiedNetworks"
+    adb shell dumpsys activity services vendor.qti.iwlan
+    # Expected: IWlanDataService, IWlanNetworkService, and
+    #           QualifiedNetworksService bound by com.android.phone (no crashes)
+
+    adb logcat -d | grep -i -E "IWlan|IIWlan" | head -n 60
+    # Expected: IWlanAidlClient connects to vendor.qti.hardware.radio.iwlan.IIWlan,
+    #           no NoSuchFieldError/NoSuchMethodError/Accessing hidden field errors
+
+    # With a VoWiFi-capable SIM and Wi-Fi calling enabled:
+    adb shell dumpsys ims | grep -i -E "wfc|iwlan|registration"
+    adb shell ip addr show | grep -E "rmnet_data|r_rmnet_data"
+    # Expected: IMS registered over IWLAN, epdg/ims PDN interface brought up
+
+5. W1.10 — Vendor data stack apps running cleanly:
+
+    adb shell getprop persist.vendor.cne.feature
+    # Expected: 1
+
+    adb shell getprop init.svc.vendor.cnd init.svc.vendor.time_daemon init.svc.vendor.qms
+    # Expected: running (cnd, time_daemon, qms)
+
+    adb shell ps -A -Z | grep -E "qtidataservices|cacert|timeservice|trustzoneaccess"
+    # Expected:
+    #   .qtidataservices   u:r:vendor_qtidataservices_app:s0
+    #   cacert_service     u:r:vendor_cacert_app:s0  (uid 2918)
+    #   timeservice        u:r:vendor_timeservice_app:s0
+    #   trustzoneaccess    (starts on demand when qms binds it)
+
+    adb shell dumpsys activity services com.qualcomm.qti.cne
+    adb shell dumpsys activity services vendor.qti.hardware.cacert.server
+    adb shell dumpsys activity services com.qualcomm.timeservice
+    # Expected: CneApp and CACertService active; TimeService receiver registered
+    #           and no SecurityException/UnsatisfiedLinkError in logcat
+
+    adb logcat -d | grep -i -E "CneApp|WlanStaInfoRelay|WwanInfoRelay|CACert|TimeService|TrustZoneAccess" | head -n 60
+    # Expected: no SecurityException on stopSoftAp/NetworkStats, no hidden-API errors
+
+6. W2.14 — TxPwrAdmin (Smart Transmit) running without SecurityException:
+
+    adb shell ps -A -Z | grep txpwradmin
+    # Expected: vendor.qti.data.txpwradmin running as u:r:vendor_qtidataservices_app:s0
+
+    adb shell dumpsys activity services vendor.qti.data.txpwradmin
+    # Expected: TxPwrAdmin service active and bound to qms AIDL service
+
+    adb logcat -d | grep -i -E "TxPwrAdmin|ByteCounter|NetworkStatsInfoRelay|SmartTx" | head -n 60
+    # Expected: registerNetworkStatsProvider succeeds (no SecurityException),
+    #           no hidden-API denials
+
+7. SELinux audit check:
+
+    adb logcat -d -b all | grep "avc:  denied" | grep -E "vendor_qtidataservices_app|vendor_cacert_app|vendor_timeservice_app|vendor_qms|vendor_cnd|iwlan"
+    # Expected: empty (no denials)
+
+Spec: ~/.cache/vibeos/home/review/telephony-basics-spec-2026-12-14.md

@@ -1,0 +1,60 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 00:00:00 +0000
+Subject: [PATCH] permission: allow vendor-platform-app to keep system-defined
+ signature perms
+
+On stock builds, shouldGrantPermissionBySignature grants any signature
+permission to a package signed with the platform certificate (via
+hasAncestorOrSelf(platformSigningDetails)), including permissions
+defined by other system packages such as com.android.networkstack
+(android.permission.MAINLINE_NETWORK_STACK).
+
+Previously, isVendorPlatformAppPermission restricted grants to
+permissions defined by android itself, which left stock platform-signed
+vendor apps (CneApp, TxPwrAdmin) without MAINLINE_NETWORK_STACK and
+caused SecurityExceptions in NetworkStatsManager.registerNetworkStatsProvider
+and WifiManager.stopSoftAp, as well as downgrading NetworkStatsAccess
+from Level.DEVICE to Level.DEVICESUMMARY.
+
+Allow any signature permission whose defining package is a system
+package (sourcePackageState.isSystem) when explicitly listed under
+<vendor-platform-app> in system_ext sysconfig with the matching SHA-256
+certificate. Devices without such entries are unaffected.
+
+Change-Id: I2bcd3bfb92a753a621a694014e2cf8e4ba551f75
+---
+ .../permission/access/permission/PermissionPolicy.kt | 12 ++++++++----
+ 1 file changed, 8 insertions(+), 4 deletions(-)
+
+diff --git a/services/permission/java/com/android/server/permission/access/permission/PermissionPolicy.kt b/services/permission/java/com/android/server/permission/access/permission/PermissionPolicy.kt
+index 411236568766..dcc632873937 100644
+--- a/services/permission/java/com/android/server/permission/access/permission/PermissionPolicy.kt
++++ b/services/permission/java/com/android/server/permission/access/permission/PermissionPolicy.kt
+@@ -1549,15 +1549,19 @@ class PermissionPolicy : Policy() {
+ 
+     /**
+      * An app on /vendor or /odm that the device maker signed with its own platform key keeps the
+-     * platform signature permissions system_ext sysconfig lists for it with that key
+-     * (`<vendor-platform-app>`): on a build with another platform key it would lose them, and the
+-     * vendor images cannot be re-signed. An update installed to /data never qualifies.
++     * system-defined signature permissions system_ext sysconfig lists for it with that key
++     * (`<vendor-platform-app>`): on stock, signing with the platform key grants any signature
++     * permission (including those defined by other system packages such as NetworkStack), whereas
++     * on a build with another platform key the vendor images cannot be re-signed and would lose
++     * them. An update installed to /data never qualifies.
+      */
+     private fun MutateStateScope.isVendorPlatformAppPermission(
+         packageState: PackageState,
+         permission: Permission,
+     ): Boolean {
+-        if (permission.packageName != PLATFORM_PACKAGE_NAME) {
++        val sourcePackageState =
++            newState.externalState.packageStates[permission.packageName] ?: return false
++        if (!sourcePackageState.isSystem) {
+             return false
+         }
+         if (!packageState.isSystem || packageState.isUpdatedSystemApp) {
+-- 
+2.47.3
+

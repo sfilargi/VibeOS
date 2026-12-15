@@ -1,0 +1,9 @@
+// SPDX-License-Identifier: Apache-2.0
+// System-side config for stock vendor data-stack apps on macan. See README.
+
+prebuilt_etc {
+    name: "vibeos-vendor-data-sysconfig.xml",
+    system_ext_specific: true,
+    sub_dir: "sysconfig",
+    src: "vibeos-vendor-data-sysconfig.xml",
+}
