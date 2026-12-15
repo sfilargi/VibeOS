@@ -7,9 +7,11 @@ Responsibilities:
      and merge missing remotes/projects from vendor/vibeos/vibeos.xml
      (OpenEUICC, zxing-android-embedded).
   2. Derive every shipped AOSP GPL/LGPL source tree from the release's built
-     NOTICE.xml.gz files (in target_files.zip or out/target/product/<dev>/),
-     resolving installed paths via module-info.json and failing if any shipped
-     copyleft module's source tree is missing or unmapped.
+     NOTICE files (both partition */etc/NOTICE.xml.gz and shipped APEX/CAPEX
+     assets/NOTICE.html.gz) plus Soong's build-time meta_lic dependency graph
+     (catching statically linked copyleft libraries and OpenJDK trees in
+     com.android.art), failing if any shipped copyleft module's source tree is
+     missing or unmapped.
   3. Verify and locate corresponding source archives for shipped copyleft
      prebuilts (FDroid GPL-3.0-or-later) and VibeOSBrowser (modified Chromium
      fork + LGPL/MPL third_party sources).
@@ -19,6 +21,8 @@ from __future__ import annotations
 
 import gzip
 import hashlib
+import html as html_lib
+import io
 import json
 import os
 import pathlib
@@ -31,13 +35,29 @@ import zipfile
 CTRL_BYTES_RE = re.compile(rb"[\x00-\x08\x0b\x0c\x0e-\x1f]")
 HEX40_RE = re.compile(r"^[0-9a-f]{40}$")
 
-# Actual GPL/LGPL license text headings or SPDX identifiers in NOTICE.xml.gz.
+# Actual GPL/LGPL license text headings or SPDX identifiers in NOTICE files.
 COPYLEFT_TEXT_RE = re.compile(
     r"GNU\s+(?:(?:LESSER|LIBRARY)\s+)?GENERAL\s+PUBLIC\s+LICENSE|"
-    r"GNU\s+(?:LESSER|LIBRARY)\s+PUBLIC\s+LICENSE|"
-    r"SPDX-License-Identifier:\s*[^\n]*(?:GPL|LGPL)",
+    r"GNU\s+(?:(?:LESSER|LIBRARY)\s+)?PUBLIC\s+LICENSE|"
+    r"SPDX-License-Identifier:\s*[^\n<]*(?:GPL|LGPL)|"
+    r"\b(?:L?GPL-[23]\.\d\+?)\b",
     re.IGNORECASE,
 )
+
+# Soong meta_lic license_kinds matching GPL/LGPL (including OpenJDK's
+# GPL-2.0-with-classpath-exception per the 2026-12-15 owner decision).
+COPYLEFT_KIND_RE = re.compile(r"GPL|LGPL", re.IGNORECASE)
+
+# Patterns for parsing Soong htmlnotice APEX assets/NOTICE.html.gz files.
+HTML_LIC_BLOCK_RE = re.compile(
+    r'<a\s+id="([0-9a-f]+)"\s*/?>\s*<pre[^>]*class="license-text"[^>]*>(.*?)</pre>',
+    re.IGNORECASE | re.DOTALL,
+)
+HTML_TOC_ITEM_RE = re.compile(
+    r'<li\s+id="id\d+">\s*<strong>([^<]+)</strong>\s*<ul>(.*?)</ul>',
+    re.IGNORECASE | re.DOTALL,
+)
+HTML_TOC_LINK_RE = re.compile(r'<a\s+href="#([0-9a-f]+)">([^<]*)</a>', re.IGNORECASE)
 
 # Verified non-copyleft NOTICE.xml.gz `lib=` prefixes whose notice text mentions
 # GPL only in unrelated boilerplate, host build-tool tables, or compatibility notes:
@@ -53,6 +73,41 @@ NON_COPYLEFT_LIB_PREFIXES = (
     "ICU_v_",
     "AndroidNeuralNetworks",
     "ANGLE_v_",
+)
+
+# Verified non-copyleft AOSP projects whose Soong Android.bp carries an
+# auto-generated large-scale-change blanket license sweeping in unrelated host
+# build scripts, test files, UAPI headers, or SDK stubs while the shipped device
+# code is permissive (Apache-2.0 / BSD / MIT):
+#   - external/OpenCSD: libopencsd_decoder is BSD-3-Clause; GPL-3.0 is doc/test tooling.
+#   - external/angle: BSD-3-Clause; GPL is host tools/flex-bison skeletons.
+#   - external/bcc: libbpf_bcc is Apache-2.0; GPL is kernel example tools.
+#   - external/fsverity-utils: libfsverity is MIT; GPL-2.0 is kernel UAPI header.
+#   - external/libchrome: BSD-3-Clause.
+#   - external/libcups: Apache-2.0 (CUPS 2.3.6).
+#   - external/libxml2: MIT; GPL is unused autotools scripts.
+#   - external/openthread: BSD-3-Clause.
+#   - external/protobuf: BSD-3-Clause (transitive stub metadata only).
+#   - external/slf4j: MIT; GPL is unused log4j compatibility test files.
+#   - prebuilts/module_sdk/art: compile-time API stub snapshots (real source is art + libcore).
+#   - prebuilts/r8: BSD-3-Clause host compiler (keepanno-annotations).
+#   - prebuilts/tools: host SDK prebuilt combined NOTICE table.
+NON_COPYLEFT_META_LIC_PROJECTS = frozenset(
+    {
+        "external/OpenCSD",
+        "external/angle",
+        "external/bcc",
+        "external/fsverity-utils",
+        "external/libchrome",
+        "external/libcups",
+        "external/libxml2",
+        "external/openthread",
+        "external/protobuf",
+        "external/slf4j",
+        "prebuilts/module_sdk/art",
+        "prebuilts/r8",
+        "prebuilts/tools",
+    }
 )
 
 # Fallback mapping from NOTICE `lib=` base name (or prefix) to AOSP tree path
@@ -248,6 +303,33 @@ def _is_non_copyleft_lib(lib_name: str) -> bool:
     return any(lib_name.startswith(pfx) for pfx in NON_COPYLEFT_LIB_PREFIXES)
 
 
+def _is_non_copyleft_text(text: str) -> bool:
+    """Return True for verified non-copyleft notices that merely mention GPL/LGPL."""
+    head = text.lstrip()[:600]
+    if head.startswith("Mozilla Public License Version 2.0"):
+        return True
+    if "Mozilla Public License Version 2.0" in head and '"Secondary License"' in text:
+        return True
+    if head.startswith("UNICODE LICENSE V3"):
+        return True
+    if head.startswith("The version of Rhino used in GWT is licensed under a dual license"):
+        return True
+    if head.startswith("GNU Free Documentation License"):
+        return True
+    if "the R8 project authors" in head:
+        return True
+    if head.startswith("Notices for files contained in the tools directory:"):
+        return True
+    if "Path = base/third_party/cityhash/README.chromium" in head:
+        return True
+    if (
+        head.startswith("Copyright (c) 2017, The Android Open Source Project")
+        and "Mozilla Public License" in text
+    ):
+        return True
+    return False
+
+
 def _find_git_project(src_root: pathlib.Path, rel_dir: str) -> str:
     p = (src_root / rel_dir).resolve()
     root_resolved = src_root.resolve()
@@ -270,7 +352,7 @@ def load_installed_to_source_map(module_info_path: pathlib.Path) -> dict[str, se
             continue
         for inst in info.get("installed") or []:
             m = re.match(
-                r"out/target/product/[^/]+(/(?:system|system_ext|product|vendor|odm)/.+)",
+                r"out/target/product/[^/]+(/(?:system|system_ext|product|vendor|odm|apex)/.+)",
                 inst,
             )
             if m:
@@ -300,7 +382,11 @@ def parse_notice_xml(raw_xml_bytes: bytes) -> list[tuple[str, str]]:
         cid = fc.attrib.get("contentId") or fc.attrib.get("content-id")
         if cid:
             contents[cid] = fc.text or ""
-    copyleft_cids = {cid for cid, text in contents.items() if COPYLEFT_TEXT_RE.search(text)}
+    copyleft_cids = {
+        cid
+        for cid, text in contents.items()
+        if COPYLEFT_TEXT_RE.search(text) and not _is_non_copyleft_text(text)
+    }
     hits: list[tuple[str, str]] = []
     for fn in root.findall("file-name"):
         cid = fn.attrib.get("contentId") or fn.attrib.get("content-id")
@@ -315,27 +401,316 @@ def parse_notice_xml(raw_xml_bytes: bytes) -> list[tuple[str, str]]:
     return hits
 
 
+def extract_apex_notice_html(apex_bytes: bytes) -> bytes | None:
+    """Extract assets/NOTICE.html(.gz) from an .apex or .capex archive."""
+    with zipfile.ZipFile(io.BytesIO(apex_bytes)) as az:
+        names = set(az.namelist())
+        if "original_apex" in names:
+            with zipfile.ZipFile(io.BytesIO(az.read("original_apex"))) as iz:
+                inames = set(iz.namelist())
+                if "assets/NOTICE.html.gz" in inames:
+                    return gzip.decompress(iz.read("assets/NOTICE.html.gz"))
+                if "assets/NOTICE.html" in inames:
+                    return iz.read("assets/NOTICE.html")
+                return None
+        if "assets/NOTICE.html.gz" in names:
+            return gzip.decompress(az.read("assets/NOTICE.html.gz"))
+        if "assets/NOTICE.html" in names:
+            return az.read("assets/NOTICE.html")
+        return None
+
+
+def parse_notice_html(
+    raw_html_bytes: bytes,
+) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
+    """Parse an APEX assets/NOTICE.html payload.
+
+    Returns:
+      linked_hits: [(lib_name, installed_path), ...] for copyleft blocks linked from the TOC.
+      unlinked_blocks: [(content_id, license_text), ...] for copyleft license blocks not
+        linked from any TOC entry (as emitted by Soong's htmlnotice for APEXes).
+    """
+    text = raw_html_bytes.decode("utf-8", errors="replace")
+    lic_blocks: dict[str, str] = {}
+    for cid, raw_body in HTML_LIC_BLOCK_RE.findall(text):
+        lic_blocks[cid.lower()] = html_lib.unescape(raw_body)
+
+    copyleft_cids = {
+        cid
+        for cid, body in lic_blocks.items()
+        if COPYLEFT_TEXT_RE.search(body) and not _is_non_copyleft_text(body)
+    }
+    if not copyleft_cids:
+        return [], []
+
+    linked_hits: list[tuple[str, str]] = []
+    linked_cids: set[str] = set()
+    for fpath_raw, ul_html in HTML_TOC_ITEM_RE.findall(text):
+        fpath = html_lib.unescape(fpath_raw).strip()
+        for cid_raw, lib_raw in HTML_TOC_LINK_RE.findall(ul_html):
+            cid = cid_raw.lower()
+            if cid not in copyleft_cids:
+                continue
+            linked_cids.add(cid)
+            lib = html_lib.unescape(lib_raw).strip()
+            if _is_non_copyleft_lib(lib):
+                continue
+            if fpath:
+                linked_hits.append((lib, fpath))
+
+    unlinked_blocks = [
+        (cid, lic_blocks[cid])
+        for cid in sorted(copyleft_cids - linked_cids)
+    ]
+    return linked_hits, unlinked_blocks
+
+
+def _is_apex_archive(path_str: str) -> bool:
+    return "/apex/" in path_str and (path_str.endswith(".apex") or path_str.endswith(".capex"))
+
+
 def read_notice_files(
     target_files_zip: pathlib.Path | None,
     out_product_dir: pathlib.Path | None,
 ) -> dict[str, bytes]:
-    """Load all */etc/NOTICE.xml.gz payloads from target_files_zip (or out_product_dir)."""
+    """Load all partition NOTICE.xml.gz and APEX/CAPEX assets/NOTICE.html.gz payloads."""
     notices: dict[str, bytes] = {}
     if target_files_zip and target_files_zip.is_file():
         with zipfile.ZipFile(target_files_zip) as z:
             for name in sorted(z.namelist()):
                 if name.endswith("/etc/NOTICE.xml.gz"):
                     notices[name] = gzip.decompress(z.read(name))
+                elif _is_apex_archive(name):
+                    html_bytes = extract_apex_notice_html(z.read(name))
+                    if html_bytes is not None:
+                        notices[f"{name}!assets/NOTICE.html.gz"] = html_bytes
     elif out_product_dir and out_product_dir.is_dir():
         for part in ("system", "system_ext", "product"):
             p = out_product_dir / part / "etc" / "NOTICE.xml.gz"
             if p.is_file():
                 notices[f"{part.upper()}/etc/NOTICE.xml.gz"] = gzip.decompress(p.read_bytes())
+            apex_dir = out_product_dir / part / "apex"
+            if apex_dir.is_dir():
+                for ap in sorted(apex_dir.iterdir()):
+                    if ap.is_file() and ap.suffix in (".apex", ".capex"):
+                        html_bytes = extract_apex_notice_html(ap.read_bytes())
+                        if html_bytes is not None:
+                            notices[f"{part.upper()}/apex/{ap.name}!assets/NOTICE.html.gz"] = html_bytes
     if not notices:
         raise RuntimeError(
-            "source-bundle: no NOTICE.xml.gz files found in target_files.zip or out/target/product"
+            "source-bundle: no NOTICE files found in target_files.zip or out/target/product"
         )
     return notices
+
+
+def _parse_meta_lic(path: pathlib.Path) -> dict[str, object]:
+    txt = path.read_text(encoding="utf-8", errors="replace")
+    mod_m = re.search(r'^module_name:\s*"([^"]*)"', txt, re.M)
+    deps: list[tuple[str, tuple[str, ...]]] = []
+    for m in re.finditer(r'deps:\s*\{([^}]*)\}', txt, re.S):
+        body = m.group(1)
+        f = re.search(r'file:\s*"([^"]+)"', body)
+        anns = tuple(re.findall(r'annotations:\s*"([^"]+)"', body))
+        if f:
+            deps.append((f.group(1), anns))
+    return {
+        "module_name": mod_m.group(1) if mod_m else "",
+        "module_types": re.findall(r'^module_types:\s*"([^"]+)"', txt, re.M),
+        "projects": re.findall(r'^projects:\s*"([^"]+)"', txt, re.M),
+        "license_kinds": re.findall(r'^license_kinds:\s*"([^"]+)"', txt, re.M),
+        "license_texts": re.findall(r'^license_texts:\s*"([^"]+)"', txt, re.M),
+        "deps": deps,
+    }
+
+
+def _file_md5s(src_root: pathlib.Path, rel_path: str, cache: dict[str, tuple[str, ...]]) -> tuple[str, ...]:
+    if rel_path in cache:
+        return cache[rel_path]
+    p = src_root / rel_path
+    if not p.is_file():
+        cache[rel_path] = ()
+        return ()
+    raw = p.read_bytes()
+    h1 = hashlib.md5(raw).hexdigest()
+    h2 = hashlib.md5(raw.strip()).hexdigest()
+    res = (h1,) if h1 == h2 else (h1, h2)
+    cache[rel_path] = res
+    return res
+
+
+def _find_apex_soong_meta_lics(
+    out_product_dir: pathlib.Path,
+    src_root: pathlib.Path,
+    apex_stems: set[str],
+) -> dict[str, str]:
+    """Locate Soong meta_lic files for shipped APEXes using module-info.json."""
+    module_info_path = out_product_dir / "module-info.json"
+    if not apex_stems or not module_info_path.is_file():
+        return {}
+    data = json.loads(module_info_path.read_text(encoding="utf-8"))
+    soong_inter = src_root / "out" / "soong" / ".intermediates"
+    if not soong_inter.is_dir():
+        return {}
+    root_resolved = src_root.resolve()
+    found: dict[str, str] = {}
+    for stem in sorted(apex_stems):
+        info = data.get(stem) or {}
+        candidates: list[tuple[int, str]] = []
+        for mod_path in info.get("path") or []:
+            mod_dir = soong_inter / mod_path / stem
+            if not mod_dir.is_dir():
+                continue
+            for ml in sorted(mod_dir.glob("*/meta_lic")):
+                if ml.is_file():
+                    rel = str(ml.resolve().relative_to(root_resolved))
+                    candidates.append((ml.stat().st_size, rel))
+        if candidates:
+            # Pick the largest (most complete) variant when multiple variants exist.
+            candidates.sort()
+            found[stem] = candidates[-1][1]
+    return found
+
+
+def scan_meta_lic_graph(
+    out_product_dir: pathlib.Path | None,
+    src_root: pathlib.Path,
+    shipped_apex_stems: set[str] | None = None,
+) -> tuple[dict[str, set[str]], dict[str, set[str]], dict[str, dict[str, set[str]]]]:
+    """Walk Soong meta_lic graphs for shipped system/system_ext/product images and APEXes.
+
+    Returns:
+      meta_copyleft_trees: {git_project: {module_name, ...}} for shipped modules
+        (including statically linked libraries and APEX internals) declaring
+        GPL/LGPL license_kinds (including OpenJDK GPL-2.0-with-classpath-exception).
+      global_md5_map: {license_text_md5: {git_project, ...}} across all shipped modules.
+      apex_md5_maps: {apex_name: {license_text_md5: {git_project, ...}}} per APEX subgraph.
+    """
+    if not out_product_dir or not out_product_dir.is_dir():
+        return {}, {}, {}
+
+    try:
+        rel_out_prod = out_product_dir.resolve().relative_to(src_root.resolve())
+    except ValueError:
+        return {}, {}, {}
+
+    lic_base = out_product_dir / "gen" / "META" / "lic_intermediates" / rel_out_prod
+    roots: list[str] = []
+    for part in ("system", "system_ext", "product"):
+        p = lic_base / f"{part}.img.meta_lic"
+        if p.is_file():
+            roots.append(str(p.resolve().relative_to(src_root.resolve())))
+
+    apex_soong_mls = _find_apex_soong_meta_lics(
+        out_product_dir, src_root, shipped_apex_stems or set()
+    )
+    for rel_ml in apex_soong_mls.values():
+        if rel_ml not in roots:
+            roots.append(rel_ml)
+
+    if not roots:
+        return {}, {}, {}
+
+    parsed_cache: dict[str, dict[str, object] | None] = {}
+    proj_cache: dict[str, str] = {}
+    md5_cache: dict[str, tuple[str, ...]] = {}
+
+    def get_node(rel: str) -> dict[str, object] | None:
+        if rel not in parsed_cache:
+            p = src_root / rel
+            parsed_cache[rel] = _parse_meta_lic(p) if p.is_file() else None
+        return parsed_cache[rel]
+
+    def resolve_proj(rel_proj: str) -> str:
+        if rel_proj not in proj_cache:
+            proj_cache[rel_proj] = _find_git_project(src_root, rel_proj)
+        return proj_cache[rel_proj]
+
+    meta_copyleft_trees: dict[str, set[str]] = {}
+    global_md5_map: dict[str, set[str]] = {}
+    apex_roots: dict[str, tuple[int, str]] = {
+        stem: (1_000_000, rel) for stem, rel in apex_soong_mls.items()
+    }
+
+    visited: set[str] = set()
+    stack = list(roots)
+    while stack:
+        rel = stack.pop()
+        if rel in visited:
+            continue
+        visited.add(rel)
+        node = get_node(rel)
+        if node is None:
+            continue
+
+        raw_projs: list[str] = node["projects"]  # type: ignore[assignment]
+        resolved_projs = [resolve_proj(pr) for pr in raw_projs]
+        filtered_projs = [pr for pr in resolved_projs if pr not in NON_COPYLEFT_META_LIC_PROJECTS]
+
+        lic_texts: list[str] = node["license_texts"]  # type: ignore[assignment]
+        for lt in lic_texts:
+            for h in _file_md5s(src_root, lt, md5_cache):
+                if filtered_projs:
+                    global_md5_map.setdefault(h, set()).update(filtered_projs)
+
+        kinds: list[str] = node["license_kinds"]  # type: ignore[assignment]
+        mod_name: str = node["module_name"]  # type: ignore[assignment]
+        if any(COPYLEFT_KIND_RE.search(k) for k in kinds):
+            for pr in filtered_projs:
+                meta_copyleft_trees.setdefault(pr, set()).add(mod_name or pr)
+
+        mtypes: list[str] = node["module_types"]  # type: ignore[assignment]
+        deps: list[tuple[str, tuple[str, ...]]] = node["deps"]  # type: ignore[assignment]
+        if mod_name and deps and any(
+            mt in ("apex", "override_apex", "prebuilt_apex", "apex_set") for mt in mtypes
+        ):
+            prev = apex_roots.get(mod_name)
+            if prev is None or len(deps) > prev[0]:
+                apex_roots[mod_name] = (len(deps), rel)
+
+        for dep_file, anns in deps:
+            if "toolchain" in anns:
+                continue
+            if dep_file not in visited:
+                stack.append(dep_file)
+
+    apex_md5_maps: dict[str, dict[str, set[str]]] = {}
+    for apex_name, (_, apex_rel) in apex_roots.items():
+        amap: dict[str, set[str]] = {}
+        avisited: set[str] = set()
+        astack = [apex_rel]
+        while astack:
+            rel = astack.pop()
+            if rel in avisited:
+                continue
+            avisited.add(rel)
+            node = get_node(rel)
+            if node is None:
+                continue
+            raw_projs = node["projects"]  # type: ignore[assignment]
+            filtered_projs = [
+                resolve_proj(pr)
+                for pr in raw_projs
+                if resolve_proj(pr) not in NON_COPYLEFT_META_LIC_PROJECTS
+            ]
+            for lt in node["license_texts"]:  # type: ignore[iterable]
+                for h in _file_md5s(src_root, lt, md5_cache):
+                    if filtered_projs:
+                        amap.setdefault(h, set()).update(filtered_projs)
+            for dep_file, anns in node["deps"]:  # type: ignore[iterable]
+                if "toolchain" in anns:
+                    continue
+                if dep_file not in avisited:
+                    astack.append(dep_file)
+        apex_md5_maps[apex_name] = amap
+
+    return meta_copyleft_trees, global_md5_map, apex_md5_maps
+
+
+def _apex_stem_from_notice_name(notice_name: str) -> str | None:
+    if "!" not in notice_name:
+        return None
+    archive = notice_name.split("!", 1)[0]
+    return pathlib.Path(archive).stem
 
 
 def derive_copyleft_trees(
@@ -343,35 +718,74 @@ def derive_copyleft_trees(
     inst_to_paths: dict[str, set[str]],
     src_root: pathlib.Path,
     extra_sources: dict[str, str],
+    *,
+    meta_lic_trees: dict[str, set[str]] | None = None,
+    license_md5_map: dict[str, set[str]] | None = None,
+    apex_md5_maps: dict[str, dict[str, set[str]]] | None = None,
 ) -> dict[str, str]:
-    """Derive {tree_path: description} from NOTICE.xml.gz + gpl-sources.txt.
+    """Derive {tree_path: description} from NOTICE files, meta_lic, and gpl-sources.txt.
 
-    Raises RuntimeError if any shipped copyleft file in NOTICE.xml.gz cannot be
-    mapped to an existing source directory under src_root.
+    Handles both partition NOTICE.xml.gz and shipped APEX/CAPEX assets/NOTICE.html.gz,
+    plus Soong meta_lic static-library/APEX dependencies. Raises RuntimeError if any
+    shipped copyleft NOTICE entry/block or derived source tree is missing or unmapped.
     """
     trees: dict[str, set[str]] = {}
     unmapped: list[tuple[str, str, str]] = []
 
-    for notice_name, raw_xml in sorted(notices.items()):
-        for lib, fpath in parse_notice_xml(raw_xml):
-            src_dirs = inst_to_paths.get(fpath)
-            resolved_projects: set[str] = set()
-            if src_dirs:
-                for d in src_dirs:
-                    if (src_root / d).is_dir():
-                        resolved_projects.add(_find_git_project(src_root, d))
-            if not resolved_projects:
-                fb = _fallback_tree_for_lib(src_root, lib)
-                if fb:
-                    resolved_projects.add(fb)
-            if not resolved_projects:
-                unmapped.append((notice_name, lib, fpath))
-                continue
-            for proj in resolved_projects:
-                if not (src_root / proj).is_dir():
-                    unmapped.append((notice_name, lib, f"{fpath} -> missing {proj}"))
-                else:
-                    trees.setdefault(proj, set()).add(lib or fpath)
+    def _record_linked_hit(notice_name: str, lib: str, fpath: str) -> None:
+        src_dirs = inst_to_paths.get(fpath)
+        if not src_dirs and not fpath.startswith("/"):
+            src_dirs = inst_to_paths.get(f"/apex/{fpath}")
+        resolved_projects: set[str] = set()
+        if src_dirs:
+            for d in src_dirs:
+                if (src_root / d).is_dir():
+                    resolved_projects.add(_find_git_project(src_root, d))
+        if not resolved_projects:
+            fb = _fallback_tree_for_lib(src_root, lib)
+            if fb:
+                resolved_projects.add(fb)
+        if not resolved_projects:
+            unmapped.append((notice_name, lib, fpath))
+            return
+        for proj in resolved_projects:
+            if not (src_root / proj).is_dir():
+                unmapped.append((notice_name, lib, f"{fpath} -> missing {proj}"))
+            else:
+                trees.setdefault(proj, set()).add(lib or fpath)
+
+    for notice_name, raw_bytes in sorted(notices.items()):
+        if notice_name.endswith((".html.gz", ".html")):
+            linked_hits, unlinked_blocks = parse_notice_html(raw_bytes)
+            for lib, fpath in linked_hits:
+                _record_linked_hit(notice_name, lib, fpath)
+            stem = _apex_stem_from_notice_name(notice_name)
+            amap = (apex_md5_maps or {}).get(stem or "", {})
+            gmap = license_md5_map or {}
+            for cid, body in unlinked_blocks:
+                projs = set(amap.get(cid) or gmap.get(cid) or ())
+                # Prefer real source projects over prebuilts/ SDK shadow copies.
+                non_prebuilt = {p for p in projs if not p.startswith("prebuilts/")}
+                if non_prebuilt:
+                    projs = non_prebuilt
+                if not projs:
+                    snippet = " ".join(body.strip().splitlines()[:2])[:80]
+                    unmapped.append((notice_name, f"md5:{cid[:12]}", snippet))
+                    continue
+                for proj in projs:
+                    if not (src_root / proj).is_dir():
+                        unmapped.append((notice_name, f"md5:{cid[:12]}", f"missing {proj}"))
+                    else:
+                        trees.setdefault(proj, set()).add(stem or notice_name)
+        else:
+            for lib, fpath in parse_notice_xml(raw_bytes):
+                _record_linked_hit(notice_name, lib, fpath)
+
+    for proj, mods in sorted((meta_lic_trees or {}).items()):
+        if not (src_root / proj).is_dir():
+            unmapped.append(("meta_lic", ",".join(sorted(mods)[:3]), f"missing {proj}"))
+        else:
+            trees.setdefault(proj, set()).update(mods)
 
     if unmapped:
         sample = "; ".join(f"{n}: lib={l!r} file={f}" for n, l, f in unmapped[:10])
@@ -381,7 +795,12 @@ def derive_copyleft_trees(
 
     result: dict[str, str] = {}
     for tree, libs in sorted(trees.items()):
-        note = extra_sources.get(tree) or f"GPL/LGPL from NOTICE ({', '.join(sorted(libs))})"
+        shown = sorted(libs)
+        if len(shown) > 6:
+            summary = f"{', '.join(shown[:6])}, +{len(shown) - 6} more"
+        else:
+            summary = ", ".join(shown)
+        note = extra_sources.get(tree) or f"GPL/LGPL from NOTICE/meta_lic ({summary})"
         result[tree] = note
 
     for tree, note in sorted(extra_sources.items()):
@@ -421,8 +840,24 @@ def _cmd_derive_trees(args: list[str]) -> int:
 
     notices = read_notice_files(tf, out_prod)
     inst_map = load_installed_to_source_map(out_prod / "module-info.json")
+    apex_stems = {
+        stem
+        for name in notices
+        if (stem := _apex_stem_from_notice_name(name)) is not None
+    }
+    meta_trees, global_md5, apex_md5 = scan_meta_lic_graph(
+        out_prod, src_root, shipped_apex_stems=apex_stems
+    )
     extra = parse_gpl_sources(gpl_txt.read_text(encoding="utf-8"))
-    trees = derive_copyleft_trees(notices, inst_map, src_root, extra)
+    trees = derive_copyleft_trees(
+        notices,
+        inst_map,
+        src_root,
+        extra,
+        meta_lic_trees=meta_trees,
+        license_md5_map=global_md5,
+        apex_md5_maps=apex_md5,
+    )
     for tree, note in sorted(trees.items()):
         print(f"{tree}\t{note}")
     return 0

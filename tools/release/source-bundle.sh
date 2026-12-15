@@ -6,8 +6,10 @@
 #     and all VibeOS-added projects (OpenEUICC, zxing-android-embedded);
 #   - patches/ holding every VibeOS change to upstream projects;
 #   - trees/ holding every shipped GPL/LGPL source tree derived from the
-#     built NOTICE.xml.gz files (plus gpl-sources.txt), failing if any
-#     shipped copyleft component's source is missing;
+#     built partition NOTICE.xml.gz files, shipped APEX/CAPEX NOTICE.html.gz
+#     files, and Soong meta_lic static-library dependencies (plus
+#     gpl-sources.txt), failing if any shipped copyleft component's source
+#     is missing;
 #   - prebuilts/ holding exact upstream source for copyleft prebuilt APKs
 #     (F-Droid GPL-3.0-or-later);
 #   - browser/ holding VibeOSBrowser's patch set, build config, upstream
@@ -55,7 +57,8 @@ python3 -I "$here/source_bundle.py" fix-manifest \
 
 cp -r vendor/vibeos/patches "$w/$name/patches"
 
-# 2. Derive every shipped GPL/LGPL source tree from the built NOTICE.xml.gz files.
+# 2. Derive every shipped GPL/LGPL source tree from the built partition
+#    NOTICE.xml.gz files, APEX/CAPEX NOTICE.html.gz files, and meta_lic graph.
 tf="-"
 if [ -f "$dir/target_files.zip" ]; then
   tf="$dir/target_files.zip"
@@ -102,9 +105,11 @@ done < "$w/prebuilts.tsv"
   echo "VibeOS $dev release $n: corresponding source"
   echo
   echo "trees/ holds every shipped GPL/LGPL source tree built from this tree"
-  echo "(derived automatically from the release's NOTICE.xml.gz files plus"
-  echo "tools/release/gpl-sources.txt, exactly as built with VibeOS patches"
-  echo "and submodules included):"
+  echo "(derived automatically from the release's partition NOTICE.xml.gz files,"
+  echo "shipped APEX/CAPEX assets/NOTICE.html.gz files, Soong meta_lic static"
+  echo "library dependencies, and tools/release/gpl-sources.txt, including"
+  echo "OpenJDK GPL-2.0-with-classpath-exception trees in com.android.art,"
+  echo "exactly as built with VibeOS patches and submodules included):"
   echo
   while IFS=$'\t' read -r path note; do
     echo "  $path  -- $note"

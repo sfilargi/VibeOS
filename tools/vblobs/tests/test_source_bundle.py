@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import gzip
 import hashlib
+import io
 import json
 import os
 import pathlib
@@ -145,6 +146,249 @@ class SourceBundleTest(unittest.TestCase):
 """
         with self.assertRaises(RuntimeError):
             sb.derive_copyleft_trees({"SYSTEM/etc/NOTICE.xml.gz": bad_notice}, inst_map, self.root, {})
+
+    def _make_apex_bytes(self, notice_html: bytes, *, compressed_apex: bool) -> bytes:
+        inner_buf = io.BytesIO()
+        with zipfile.ZipFile(inner_buf, "w") as iz:
+            iz.writestr("assets/NOTICE.html.gz", gzip.compress(notice_html))
+        if not compressed_apex:
+            return inner_buf.getvalue()
+        outer_buf = io.BytesIO()
+        with zipfile.ZipFile(outer_buf, "w") as oz:
+            oz.writestr("original_apex", inner_buf.getvalue())
+        return outer_buf.getvalue()
+
+    def test_apex_and_capex_notice_extraction_and_meta_lic_static_deps(self) -> None:
+        # Set up fake git projects: APEX binary, static libs, OpenJDK trees, plus a false-positive project.
+        for proj in (
+            "external/ethtool",
+            "external/elfutils",
+            "external/libfuse",
+            "external/oj-libjdwp",
+            "external/bpftool",
+            "external/angle",
+            "art",
+            "libcore",
+        ):
+            (self.root / proj / ".git").mkdir(parents=True)
+
+        ethtool_lic = (
+            b"ethtool is available under the terms of the GNU Public License version 2.\n"
+            b"libmnl is available under the terms of the GNU LESSER GENERAL PUBLIC LICENSE 2.1.\n"
+        )
+        (self.root / "external/ethtool/LICENSE").write_bytes(ethtool_lic)
+        ethtool_md5 = hashlib.md5(ethtool_lic).hexdigest()
+
+        elfutils_lic = b"GNU LESSER GENERAL PUBLIC LICENSE Version 3, 29 June 2007\n"
+        (self.root / "external/elfutils/COPYING-LGPLV3").write_bytes(elfutils_lic)
+        elfutils_md5 = hashlib.md5(elfutils_lic).hexdigest()
+
+        openjdk_lic = (
+            b"Oracle designates certain files in this repository as subject to the \"Classpath\" exception.\n"
+            b"The GNU General Public License (GPL) Version 2, June 1991\n"
+        )
+        (self.root / "libcore/LICENSE").write_bytes(openjdk_lic)
+        openjdk_md5 = hashlib.md5(openjdk_lic).hexdigest()
+
+        # APEX NOTICE.html.gz inside .capex (unlinked Soong htmlnotice format + MPL2/Unicode boilerplate).
+        tethering_html = f"""<!DOCTYPE html>
+<html><body>
+  <ul class="toc">
+    <li id="id0"><strong>com.android.tethering/bin/ethtool</strong>
+      <ul><li><a href="#3b83ef96387f14655fc854ddc3c6bd57">Android</a></ul>
+  </ul>
+  <a id="3b83ef96387f14655fc854ddc3c6bd57"/><pre class="license-text">Apache License, Version 2.0</pre>
+  <a id="11111111111111111111111111111111"/><pre class="license-text">Mozilla Public License Version 2.0
+"Secondary License" means either the GNU General Public License, Version 2.0</pre>
+  <a id="22222222222222222222222222222222"/><pre class="license-text">UNICODE LICENSE V3
+compatible with GNU General Public License</pre>
+  <a id="{ethtool_md5}"/><pre class="license-text">{ethtool_lic.decode()}</pre>
+  <a id="{elfutils_md5}"/><pre class="license-text">{elfutils_lic.decode()}</pre>
+</body></html>
+""".encode()
+
+        # Plain .apex with TOC-linked copyleft entry + unlinked OpenJDK block.
+        art_html = f"""<!DOCTYPE html>
+<html><body>
+  <ul class="toc">
+    <li id="id0"><strong>com.android.art/lib64/libjdwp.so</strong>
+      <ul><li><a href="#aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa">oj-libjdwp</a></ul>
+  </ul>
+  <a id="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"/><pre class="license-text">The GNU General Public License (GPL) Version 2</pre>
+  <a id="{openjdk_md5}"/><pre class="license-text">{openjdk_lic.decode()}</pre>
+</body></html>
+""".encode()
+
+        part_notice = b"""<?xml version="1.0" encoding="utf-8"?>
+<licenses>
+  <file-name contentId="gpl1" lib="bpftool">/system/bin/bpftool</file-name>
+  <file-content contentId="gpl1">GNU GENERAL PUBLIC LICENSE Version 2, June 1991</file-content>
+</licenses>
+"""
+
+        tf_zip = self.root / "target_files.zip"
+        with zipfile.ZipFile(tf_zip, "w") as z:
+            z.writestr("SYSTEM/etc/NOTICE.xml.gz", gzip.compress(part_notice))
+            z.writestr(
+                "SYSTEM/apex/com.android.tethering.capex",
+                self._make_apex_bytes(tethering_html, compressed_apex=True),
+            )
+            z.writestr(
+                "SYSTEM/apex/com.android.art.apex",
+                self._make_apex_bytes(art_html, compressed_apex=False),
+            )
+
+        notices = sb.read_notice_files(tf_zip, None)
+        self.assertIn("SYSTEM/etc/NOTICE.xml.gz", notices)
+        self.assertIn("SYSTEM/apex/com.android.tethering.capex!assets/NOTICE.html.gz", notices)
+        self.assertIn("SYSTEM/apex/com.android.art.apex!assets/NOTICE.html.gz", notices)
+
+        # Build a miniature Soong meta_lic graph with static libs (libelf, libfuse),
+        # OpenJDK (art, libcore), a toolchain dep (must be skipped), and external/angle (must be skipped).
+        out_prod = self.root / "out" / "target" / "product" / "macan"
+        lic_dir = out_prod / "gen" / "META" / "lic_intermediates" / "out" / "target" / "product" / "macan"
+        lic_dir.mkdir(parents=True)
+        inter = self.root / "out" / "soong" / ".intermediates"
+
+        def write_ml(rel: str, body: str) -> None:
+            p = self.root / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(body, encoding="utf-8")
+
+        write_ml(
+            "out/soong/.intermediates/external/elfutils/libelf/static/meta_lic",
+            'module_name: "libelf"\n'
+            'projects: "external/elfutils"\n'
+            'license_kinds: "SPDX-license-identifier-LGPL-3.0-or-later"\n'
+            'license_texts: "external/elfutils/COPYING-LGPLV3"\n',
+        )
+        write_ml(
+            "out/soong/.intermediates/external/libfuse/libfuse/static/meta_lic",
+            'module_name: "libfuse"\n'
+            'projects: "external/libfuse"\n'
+            'license_kinds: "SPDX-license-identifier-LGPL-2.1"\n',
+        )
+        write_ml(
+            "out/soong/.intermediates/external/ethtool/ethtool/apex/meta_lic",
+            'module_name: "ethtool"\n'
+            'projects: "external/ethtool"\n'
+            'license_kinds: "SPDX-license-identifier-GPL-2.0"\n'
+            'license_texts: "external/ethtool/LICENSE"\n',
+        )
+        write_ml(
+            "out/soong/.intermediates/art/openjdkjvmti/meta_lic",
+            'module_name: "libopenjdkjvmti"\n'
+            'projects: "art"\n'
+            'license_kinds: "SPDX-license-identifier-GPL-2.0-with-classpath-exception"\n',
+        )
+        write_ml(
+            "out/soong/.intermediates/libcore/ojluni/meta_lic",
+            'module_name: "core-oj"\n'
+            'projects: "libcore"\n'
+            'license_kinds: "SPDX-license-identifier-GPL-2.0-with-classpath-exception"\n'
+            'license_texts: "libcore/LICENSE"\n',
+        )
+        write_ml(
+            "out/soong/.intermediates/external/angle/libEGL/meta_lic",
+            'module_name: "libEGL_angle"\n'
+            'projects: "external/angle"\n'
+            'license_kinds: "SPDX-license-identifier-GPL-3.0"\n',
+        )
+        write_ml(
+            "out/soong/.intermediates/external/hosttool/meta_lic",
+            'module_name: "host_gpl_tool"\n'
+            'projects: "external/missing_host_tool"\n'
+            'license_kinds: "SPDX-license-identifier-GPL-3.0"\n',
+        )
+        write_ml(
+            "out/soong/.intermediates/packages/tethering/com.android.tethering/apex/meta_lic",
+            'module_name: "com.android.tethering"\n'
+            'module_types: "apex"\n'
+            'projects: "packages/modules/Connectivity"\n'
+            'deps: { file: "out/soong/.intermediates/external/ethtool/ethtool/apex/meta_lic" }\n'
+            'deps: { file: "out/soong/.intermediates/external/elfutils/libelf/static/meta_lic" }\n'
+            'deps: { file: "out/soong/.intermediates/external/hosttool/meta_lic" annotations: "toolchain" }\n',
+        )
+        write_ml(
+            "out/soong/.intermediates/external/bpftool/bpftool/meta_lic",
+            'module_name: "bpftool"\n'
+            'projects: "external/bpftool"\n'
+            'license_kinds: "SPDX-license-identifier-GPL-2.0-only"\n'
+            'deps: { file: "out/soong/.intermediates/external/elfutils/libelf/static/meta_lic" }\n',
+        )
+        (lic_dir / "system.img.meta_lic").write_text(
+            'deps: { file: "out/soong/.intermediates/external/bpftool/bpftool/meta_lic" }\n'
+            'deps: { file: "out/soong/.intermediates/external/libfuse/libfuse/static/meta_lic" }\n'
+            'deps: { file: "out/soong/.intermediates/art/openjdkjvmti/meta_lic" }\n'
+            'deps: { file: "out/soong/.intermediates/libcore/ojluni/meta_lic" }\n'
+            'deps: { file: "out/soong/.intermediates/external/angle/libEGL/meta_lic" }\n',
+            encoding="utf-8",
+        )
+        (out_prod / "module-info.json").write_text(
+            json.dumps(
+                {
+                    "com.android.tethering": {"path": ["packages/tethering"]},
+                    "bpftool": {
+                        "path": ["external/bpftool"],
+                        "installed": ["out/target/product/macan/system/bin/bpftool"],
+                    },
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        apex_stems = {"com.android.tethering", "com.android.art"}
+        meta_trees, global_md5, apex_md5 = sb.scan_meta_lic_graph(
+            out_prod, self.root, shipped_apex_stems=apex_stems
+        )
+        inst_map = sb.load_installed_to_source_map(out_prod / "module-info.json")
+        trees = sb.derive_copyleft_trees(
+            notices,
+            inst_map,
+            self.root,
+            {},
+            meta_lic_trees=meta_trees,
+            license_md5_map=global_md5,
+            apex_md5_maps=apex_md5,
+        )
+        self.assertEqual(
+            sorted(trees),
+            [
+                "art",
+                "external/bpftool",
+                "external/elfutils",
+                "external/ethtool",
+                "external/libfuse",
+                "external/oj-libjdwp",
+                "libcore",
+            ],
+        )
+
+        # Unmapped copyleft block inside an APEX NOTICE.html.gz must fail loudly.
+        unknown_apex_html = b"""<!DOCTYPE html>
+<html><body>
+  <a id="deadbeefdeadbeefdeadbeefdeadbeef"/><pre class="license-text">GNU GENERAL PUBLIC LICENSE Version 3</pre>
+</body></html>
+"""
+        with self.assertRaises(RuntimeError):
+            sb.derive_copyleft_trees(
+                {"SYSTEM/apex/com.example.mystery.capex!assets/NOTICE.html.gz": unknown_apex_html},
+                {},
+                self.root,
+                {},
+                license_md5_map=global_md5,
+                apex_md5_maps=apex_md5,
+            )
+
+        # Missing source directory for a meta_lic copyleft tree must fail loudly.
+        with self.assertRaises(RuntimeError):
+            sb.derive_copyleft_trees(
+                {},
+                {},
+                self.root,
+                {},
+                meta_lic_trees={"external/deleted_gpl_lib": {"libdeleted"}},
+            )
 
     def test_check_prebuilts_validates_fdroid_and_browser_sources(self) -> None:
         tf_zip = self.root / "target_files.zip"
