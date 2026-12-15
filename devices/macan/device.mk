@@ -185,3 +185,6 @@ $(call inherit-product, vendor/vibeos/devices/macan/thermal-w211/thermal-w211.mk
 
 # Embedded SIM (eUICC) support via privileged OpenEUICC LPA (esim/README).
 $(call inherit-product, vendor/vibeos/devices/macan/esim/esim.mk)
+
+# Physical SIM 2 <-> built-in eUICC hardware mux switch (esim-switch/README).
+$(call inherit-product, vendor/vibeos/devices/macan/esim-switch/esim-switch.mk)
