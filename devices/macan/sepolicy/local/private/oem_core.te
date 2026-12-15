@@ -34,3 +34,14 @@ typeattribute system_app hal_displaypanelfeature_client;
 # attribute find and binder call to hal_oplus_sensor_aidl_default.
 attribute hal_oplus_sensor_aidl_client;
 typeattribute system_server hal_oplus_sensor_aidl_client;
+
+# NFC vendor extensions (nfc-se/W6.14): VibeOSMacanNfcSe (system_app) probes
+# vendor.oplus.hardware.nfc.IOplusNfc/default (chip version & init) and
+# vendor.oplus.hardware.nfcExtns.INfcExtns/default (optional factory RF tests).
+# Stock vendor policy declares both attributes and grants them service_manager
+# find and binder call/transfer with their HAL servers.
+attribute hal_oplus_nfc_client;
+typeattribute system_app hal_oplus_nfc_client;
+
+attribute hal_nfcextns_client;
+typeattribute system_app hal_nfcextns_client;
