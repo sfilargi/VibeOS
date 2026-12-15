@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
+    android:key="ram_expand_container"
+    android:title="@string/device_info_show_RAM">
+
+    <SwitchPreferenceCompat
+        android:key="ram_expand_switch"
+        android:persistent="false"
+        android:title="@string/ram_expand_title"
+        android:summary="@string/oplus_ram_expand_tip_new_again" />
+
+    <org.vibeos.macan.ramexpand.RamExpandSizePreference
+        android:key="ram_expand_size_preference"
+        android:selectable="false"
+        android:title="@string/ram_expand_size" />
+
+    <com.android.settingslib.widget.FooterPreference
+        android:key="ram_expand_tips_key"
+        android:selectable="false" />
+
+</PreferenceScreen>

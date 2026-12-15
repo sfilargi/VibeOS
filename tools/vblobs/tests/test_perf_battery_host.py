@@ -15,7 +15,7 @@ JAVAC = os.path.join(TOP, "prebuilts/jdk/jdk21/linux-x86/bin/javac")
 class PerfBatteryHostTests(unittest.TestCase):
     @unittest.skipUnless(os.path.exists(JAVAC) and os.path.exists(RUN),
                          "needs the source tree's JDK")
-    def test_junit(self):
+    def test_junit_and_zram_config(self):
         r = subprocess.run(["bash", RUN], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("OK (", r.stdout)
@@ -27,18 +27,21 @@ class PerfBatteryHostTests(unittest.TestCase):
                 for el in root.findall("bool")}
         self.assertEqual(vals.get("config_enableAutoPowerModes"), "true")
 
-    def test_perf_battery_mk_sets_mmd_zram_and_gates(self):
+    def test_perf_battery_mk_sets_mmd_zram_ram_expand_and_gates(self):
         with open(os.path.join(PERF_DIR, "perf-battery.mk"), "r", encoding="utf-8") as f:
             mk = f.read()
         for expected in [
             "VibeOSMacanPerfBatteryFrameworkRes",
+            "VibeOSMacanRamExpand",
+            "vibeos_zram_config",
             "mmd.zram.enabled=true",
             "mmd.zram.size=12884901888",
             "mmd.zram.comp_algorithm=zstdn",
             "mmd.zram.device_priority=32758",
             "mmd.zram.writeback.enabled=true",
-            "mmd.zram.writeback.device_size=2147483648",
+            "mmd.zram.writeback.device_size=6442450944",
             "ro.vibeos.perf.alarm_align=true",
             "ro.vibeos.perf.wakelock_screenoff=true",
+            "ro.vibeos.perf.battery_saver_stock=true",
         ]:
             self.assertIn(expected, mk)

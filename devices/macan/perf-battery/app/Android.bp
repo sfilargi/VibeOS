@@ -1,0 +1,32 @@
+// Copyright (C) 2026 The VibeOS Project
+// SPDX-License-Identifier: Apache-2.0
+//
+// Stock OxygenOS RAM Expansion Settings UI for OnePlus 15R (macan). See README.
+
+android_app {
+    name: "VibeOSMacanRamExpand",
+    srcs: [
+        "src/**/*.java",
+        ":VibeOSMacanRamExpandCore",
+    ],
+    resource_dirs: ["res"],
+    platform_apis: true,
+    certificate: "platform",
+    system_ext_specific: true,
+    static_libs: [
+        "androidx.preference_preference",
+        "SettingsLibCollapsingToolbarBaseActivity",
+        "SettingsLibSettingsTheme",
+        "SettingsLibFooterPreference",
+        "SettingsLibTile",
+    ],
+    optimize: {
+        enabled: false,
+    },
+}
+
+// Plain-Java logic shared with host tests (tests/run.sh).
+filegroup {
+    name: "VibeOSMacanRamExpandCore",
+    srcs: ["core/**/*.java"],
+}

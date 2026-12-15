@@ -2,16 +2,18 @@
 
 Port of stock OxygenOS (`CPH2771_17.0.1.200EX01`) performance and battery policies
 covering backlog items W7.5 (app freezer / HANS), W7.9 (memory management / ZRAM /
-hybridswap), W7.12 (Doze, alarm and job scheduler extensions) and W7.18 (wake lock
-policing and screen-off optimisation). Prefer AOSP's built-in mechanisms configured
-to stock's values over custom framework daemons.
+hybridswap / RAM Expansion), W7.12 (Doze, alarm and job scheduler extensions) and
+W7.18 (wake lock policing, screen-off optimisation, and stock Battery Saver
+profile). Prefer AOSP's built-in mechanisms configured to stock's values over
+custom framework daemons.
 
-RE specification and impact ranking:
-`~/.cache/vibeos/home/review/perf-battery-spec-2026-12-14.md`.
+RE specifications:
+- `~/.cache/vibeos/home/review/perf-battery-spec-2026-12-14.md`
+- `~/.cache/vibeos/home/review/perf-battery-stock-spec-2026-12-14.md`
 
 ## What was ported
 
-1. **Doze (Light + Deep) and App Standby Buckets (W7.12, Rank 1):**
+1. **Doze (Light + Deep) and App Standby Buckets (W7.12):**
    - `VibeOSMacanPerfBatteryFrameworkRes` (product RRO, priority 950) sets
      `config_enableAutoPowerModes=true` on `android`.
    - Stock sets `config_enableAutoPowerModes=true` directly in
@@ -29,36 +31,66 @@ RE specification and impact ranking:
      run as core UID `phone` (1001) and `com.qualcomm.qti.cne` runs as `system`
      (1000), both inherently exempt from Doze.
 
-2. **ZRAM + Per-Boot Encrypted Writeback via AOSP `mmd` (W7.9, Rank 2):**
+2. **Per-SKU ZRAM & RAM Expansion on AOSP `mmd` (W7.9):**
    - Stock `vendor/bin/init.kernel.post_boot-memory.sh` has
      `configure_zram_parameters` commented out and `vendor/etc/fstab.qcom` has no
-     zram entry, because stock relies on `product/etc/init/init.oplus.nandswap.rc`
-     to invoke `/odm/etc/init.oplus.mm-sys.sh`. Without it and with
-     `mmd.zram.enabled` defaulting to `false`, VibeOS booted with 0 MB swap.
+     zram entry, leaving ZRAM setup to `init.oplus.nandswap.rc` ->
+     `/odm/etc/init.oplus.mm-sys.sh` + `/product/bin/nandswap_tool`.
    - Stock `vendor_dlkm/zram.ko` and `oplus_bsp_zstdn.ko` (already loaded on
-     VibeOS) expose standard Linux `comp_algorithm` (`zstdn`), `backing_dev`, and
-     `writeback_limit` sysfs nodes, and `odm/bin/init.oplus.mm-vnd.sh` already
-     runs on VibeOS to tune `oplus_bsp_zram_opt` (`vm_swappiness=160` thresholds),
+     VibeOS) expose standard Linux `comp_algorithm` (`zstdn`, `lz4`),
+     `backing_dev`, and `writeback_limit` sysfs nodes, and
+     `odm/bin/init.oplus.mm-vnd.sh` already runs on VibeOS to tune
+     `oplus_bsp_zram_opt` (`vm_swappiness=160` thresholds),
      `min_free_kbytes=23168`, `watermark_scale_factor=65`, `camera_pages=128000`,
      `page-cluster=0`, `compaction_proactiveness=0`, and THP=`never`.
-   - `perf-battery.mk` configures AOSP's built-in `mmd` (already enabled via
-     `mmd.enabled_aconfig=true` with full AOSP SELinux policy):
-     - `mmd.zram.enabled=true`
-     - `mmd.zram.size=12884901888` (12 GiB = 12288 MiB, matching stock
-       `init.oplus.mm-sys.sh`'s `10240 + 2048 = 12288M` on 12 GB / 16 GB RAM)
-     - `mmd.zram.comp_algorithm=zstdn` (matches stock 12 GB macan; `mmd_setup`
-       gracefully falls back to kernel default if absent)
-     - `mmd.zram.device_priority=32758` (matches stock `swapon -p 32758`)
-     - `mmd.zram.writeback.enabled=true`
-     - `mmd.zram.writeback.device_size=2147483648` (2 GiB = 2048 MiB, matching
-       stock `zram_increase_limit=2048`, backed by an FBE per-boot-key encrypted
-       `O_TMPFILE` in `/data/per_boot/zram`)
-     - `mmd.zram.writeback.min_free_space_mib=7168` (7 GiB free margin on `/data`,
-       matching stock `nandswap_tool`'s `margin_gb=7` for 256/512 GB UFS)
-     - `mmd.zram.writeback.max_bytes_per_day=2147483648` (2 GiB/day UFS wear cap)
+   - **Per-SKU ZRAM helper (`/system_ext/bin/vibeos_zram_config` + `init.vibeos.macan.rc`):**
+     - Runs synchronously on `early-boot` (after `post-fs-data` mounts `/data`
+       and loads `persist.*` properties, strictly before `sys.boot_completed=1`
+       triggers `mmd_setup`), in its own minimal SELinux domain
+       (`vibeos_zram_config`), publishing stock `persist.sys.oplus.nandswap*` and
+       staging `sys.vibeos.zram.*` properties. `init` copies `sys.vibeos.zram.*`
+       into `mmd.zram.*` on `sys.vibeos.zram.ready=1` (respecting the platform
+       `mmd_prop` `neverallow` restricting writes to `init`).
+     - Selects per-RAM-size ZRAM config matching `/odm/etc/init.oplus.mm-sys.sh`
+       verbatim (`force_enable=true`, `zram_increase_limit=2048` MiB, priority
+       `32758`):
+       - **12 GB SKU (`MemTotal <= 12582912` KiB):** `comp_algorithm=zstdn`,
+         `disksize = 10240 + 2048 = 12288 MiB` (`12884901888` B = 12 GiB).
+       - **16 GB SKU (`MemTotal > 12582912` KiB):** `comp_algorithm=lz4`,
+         `disksize = 10240 + 2048 = 12288 MiB` (`12884901888` B = 12 GiB).
+     - Implements stock `nandswap_tool` `V_NEW_DEF_CFG` (`first_api_level >= 35`):
+       for 12/16 GB RAM with 256/512 GB UFS, publishes
+       `persist.sys.oplus.nandswap.cfg=4,8,12`, default `lvl=2` (`12` GB),
+       default `persist.sys.oplus.nandswap=true`, `storage.min=19` (`12 + 7` GiB
+       free required on `/data`), `swapsize`, `swapsize.curr`, `condition`, and
+       `err` (`0` active, `-6` low space, `1009` disabled).
+     - Maps active RAM Expansion onto AOSP `mmd` per-boot FBE-encrypted
+       `/data/per_boot/zram` loop writeback using stock
+       `init.oplus.nandswap.sh`'s `/data` file-backed ratio
+       (`NANDSWAP_SZ_RATIO=2`):
+       - **OFF** (`persist.sys.oplus.nandswap=false`) or `< 19 GiB` free on `/data`:
+         `mmd.zram.writeback.enabled=false`, `device_size=0` (0 B on `/data`).
+       - **4 GB** (`lvl=0`): `mmd.zram.writeback.enabled=true`, `device_size=2147483648` (2 GiB).
+       - **8 GB** (`lvl=1`): `mmd.zram.writeback.enabled=true`, `device_size=4294967296` (4 GiB).
+       - **12 GB** (`lvl=2`, stock default): `mmd.zram.writeback.enabled=true`, `device_size=6442450944` (6 GiB).
+       - `mmd.zram.writeback.min_free_space_mib=7168` (7 GiB free margin on `/data`)
+         and `mmd.zram.writeback.max_bytes_per_day=2147483648` (2 GiB/day wear cap).
+   - **RAM Expansion Settings UI (`VibeOSMacanRamExpand`, isolated domain `vibeos_ramexpand_app`):**
+     - Injected into **Settings > About phone > RAM**
+       (`com.android.settings.category.ia.my_device_info`, order `35`, also handles
+       stock `oplus.intent.action.settings.RAM_EXPANSION_SETTINGS`), matching stock
+       **Settings > About device > RAM**.
+     - Dynamic summary provider (`RamExpandSummaryProvider`) displays
+       `"12 GB + 12 GB"` / `"16 GB + 12 GB"` when active, or `"12 GB"` / `"16 GB"`
+       when off.
+     - Exact stock English strings, toggle (`persist.sys.oplus.nandswap`),
+       discrete 3-stop slider (`4 GB` / `8 GB` / `12 GB` via
+       `persist.sys.oplus.nandswap.lvl`), 19 GiB `/data` storage check, reboot tip
+       footer, and 3-button reboot prompt dialog on Back / Up exit when pending
+       changes exist (`Restart now` / `Not now` / `Discard changes`).
 
-3. **Screen-Off Alarm Alignment & `FLAG_WAKE_FROM_IDLE` Downgrade (W7.12, Rank 3):**
-   - `frameworks/base` patch in `service-jobscheduler`
+3. **Screen-Off Alarm Alignment & `FLAG_WAKE_FROM_IDLE` Downgrade (W7.12):**
+   - `frameworks/base` patch `0023` in `service-jobscheduler`
      (`OplusAlarmAlignmentPolicy.java`, `Alarm.java`, `AlarmManagerService.java`),
      gated off on other devices by `ro.vibeos.perf.alarm_align` (`true` on macan):
      - Adds policy slot `Alarm.ALIGNMENT_POLICY_INDEX = 4` (`NUM_POLICIES = 5`).
@@ -78,10 +110,8 @@ RE specification and impact ranking:
      - Downgrades `FLAG_WAKE_FROM_IDLE` to `FLAG_ALLOW_WHILE_IDLE_UNRESTRICTED`
        for non-core, non-system apps (`OplusAlarmManagerServiceHelper`).
 
-4. **Lockscreen 15 s Cap, Battery Saver 15 s Timeout, and Partial WakeLock Policing (W7.18, Rank 4):**
-   - `frameworks/base` patch in `services.core`
-     (`OplusScreenOffPowerPolicy.java`, `PowerManagerService.java`), gated off on
-     other devices by `ro.vibeos.perf.wakelock_screenoff` (`true` on macan):
+4. **Lockscreen 15 s Cap, Battery Saver 15 s Timeout, Partial WakeLock Policing, and Stock Battery Saver Profile (W7.18):**
+   - `frameworks/base` patch `0024` (`ro.vibeos.perf.wakelock_screenoff=true`):
      - **Lockscreen 15 s timeout cap (`OplusScreenOffOptimization`):** on wake
        while locked, checks at `7 s`, `10 s`, and `13 s` (`7000 + 2 * 3000 ms`);
        if still locked, not in call, user timeout `> 15 s`, no existing WM
@@ -106,6 +136,44 @@ RE specification and impact ranking:
        foreground/FGS processes (`procState <= PROCESS_STATE_FOREGROUND_SERVICE`),
        and active audio playback/recording UIDs; clears all suppression on
        screen-on or plug-in.
+   - `frameworks/base` patch `0030` (`ro.vibeos.perf.battery_saver_stock=true`,
+     inert on all other devices) reproduces stock `BatterySaverPolicyExtImpl`,
+     `BatterySaverControllerExtImpl`, and `OplusBatterySaveExtend` (`oplus-services.jar`):
+     - Exact stock effective `BatterySaverPolicy` field values when Battery Saver
+       is active (`POLICY_LEVEL_FULL` or `POLICY_LEVEL_ADAPTIVE`):
+       - `locationMode = 0` (`LOCATION_MODE_NO_CHANGE`) when `!isAutomotiveProjectionActive`
+         (AOSP default `3` `FOREGROUND_ONLY`; preserved if automotive projection is active)
+       - `disableVibration = false` (forced; keeps call/alarm/notification vibration)
+       - `disableAnimation = false` (matches AOSP/stock default)
+       - `deferFullBackup = true` (matches AOSP/stock default)
+       - `deferKeyValueBackup = true` (matches AOSP/stock default)
+       - `enableFirewall = false` (AOSP default `true`)
+       - `enableAdjustBrightness = (Settings.System.power_save_backlight_state == 1)`
+         (user 0, default `true`; AOSP default `false`). When Battery Saver is off
+         (`POLICY_LEVEL_OFF`), enabled only if both `power_save_backlight_state == 1`
+         and `Settings.Global.blind_zone_brightness_mode == 1` (default `false`).
+       - `adjustBrightnessFactor`: `0.5f` in `BatterySaverPolicy`; when unmodified
+         at `0.5f`, `PowerManagerService` applies stock `display_brightness_config_common.xml`
+         `PowerSaveBrightnessReduce` ratios (`0.70f` for battery `0..20%`, `0.85f`
+         for battery `21..100%`) instead of AOSP's 50% dim.
+       - `soundTriggerMode = 0` (`SOUND_TRIGGER_MODE_ALL_ENABLED`; AOSP default `1`)
+       - `enableDataSaver = false` (matches AOSP/stock default)
+       - `forceAllAppsStandby = true` (matches AOSP/stock default)
+       - `forceBackgroundCheck = true` (matches AOSP/stock default)
+       - `disableOptionalSensors = false` (AOSP default `true`)
+       - `disableAod = false` (AOSP default `true`)
+       - `enableQuickDoze = true` (matches AOSP/stock default)
+       - `enableNightMode = false` (AOSP default `true`)
+       - `disableLaunchBoost = false` (AOSP default `true`)
+       - `advertiseIsEnabled = true` (matches AOSP/stock default)
+     - **Touch haptic feedback (`OplusBatterySaveExtend.feedbadkSwitch`):**
+       when Battery Saver enables, backs up `Settings.System.haptic_feedback_enabled`
+       to `powersave_backup_feedback_state` / `powersave_backup_user_feedback_state`
+       and sets `haptic_feedback_enabled = 0` if
+       `power_save_customize_haptic_feedback_enabled_state` (default `1`) is `1`;
+       tracks user re-enable via `is_feedback_change_by_user` (skipping while
+       `in_customize_power_save == 1`) and restores on Battery Saver exit if not
+       re-enabled by the user.
 
 5. **App Freezer & Thermal Job Throttling Verified on AOSP Defaults (W7.5 / W7.12):**
    - Stock US/Global `CPH2771_17.0.1.200EX01` runs with **HANS and OGuard
@@ -127,32 +195,50 @@ RE specification and impact ranking:
      `vold` extension (`vdc cryptfs encryptDev`), which does not exist in AOSP
      `system/vold`. Running `/odm/etc/init.oplus.mm-sys.sh` without it would
      write plaintext RAM pages to an unencrypted UFS partition. AOSP `mmd`
-     achieves the same 12 GiB `zstdn` ZRAM + 2 GiB writeback using an FBE
-     per-boot-key encrypted `O_TMPFILE` in `/data/per_boot/zram` with stock's
-     exact `zstdn`, priority `32758`, and 7 GiB `/data` free-space margin.
-2. **Ceiling alarm alignment (`Math.max` across policies) instead of stock's mode-1 round-nearest override:**
+     achieves per-SKU 12 GiB ZRAM (`zstdn` on 12 GB, `lz4` on 16 GB, priority
+     `32758`) plus user-configurable encrypted writeback (`0 / 2 / 4 / 6 GiB`
+     for `OFF / 4 / 8 / 12 GB`, matching stock `init.oplus.nandswap.sh`'s
+     `NANDSWAP_SZ_RATIO=2` and 7 GiB `/data` margin) using an FBE per-boot-key
+     encrypted `O_TMPFILE` in `/data/per_boot/zram`.
+2. **RAM Expansion OFF disables writeback instead of stock's `force_enable=true`:**
+   - Stock's `init.oplus.mm-sys.sh` has `force_enable=true`, keeping the
+     dedicated `hybridswap` partition active even when the user turns RAM
+     Expansion off. Because AOSP `mmd` allocates writeback out of user `/data`
+     storage, turning RAM Expansion OFF disables `mmd` writeback (`0 B` used on
+     `/data`) while keeping stock's 12 GiB per-SKU compressed ZRAM intact.
+3. **Battery Saver brightness factor uses battery-level step (`0.70` / `0.85`) instead of stock's full nit-LUT curve:**
+   - Stock `OplusFeatureLowPowerModeBrightness` applies `display_brightness_config_common.xml`
+     (`0.70` for battery `0..20%`; `1.0` below 70 nit, `0.80` at 88..200 nit,
+     `0.85` at 210..2000 nit for battery `21..100%`). On AOSP without Oplus's
+     nit-LUT display post-processor, `PowerManagerService` maps AOSP's default
+     `0.5f` factor to `0.70f` (`<= 20%`) and `0.85f` (`> 20%`), preventing AOSP's
+     harsh 50% dim while preserving explicit `battery_saver_constants` overrides.
+4. **Ceiling alarm alignment (`Math.max` across policies) instead of stock's mode-1 round-nearest override:**
    - Stock's `Alarm.updateWhenElapsed()` overwrites `mWhenElapsed` directly with
      `mPolicyWhenElapsed[4]` using round-nearest, which can pull an alarm earlier
      than its requested trigger time or earlier than Doze / App Standby deferral.
      VibeOS uses ceiling alignment onto the 5-min / 15-min grid and keeps AOSP's
      `Math.max` across all 5 policy slots so alarms never fire early and never
      weaken Doze, App Standby, or Battery Saver.
-3. **Wakelock suppression via AOSP `WakeLock.mDisabled` instead of `OplusProxyWakeLock` / GuardElf force-stop:**
+5. **Wakelock suppression via AOSP `WakeLock.mDisabled` instead of `OplusProxyWakeLock` / GuardElf force-stop:**
    - Stock's `OplusPartialWakeLockCheck` delegates 3rd-party enforcement to the
      proprietary GuardElf / Battery app (and `OplusProxyWakeLock` depends on
      HANS). Suppressing offending 3rd-party UIDs via AOSP's existing
      `WakeLock.mDisabled` path (cleared on screen-on, plug-in, or foreground)
      eliminates drain without force-stopping apps or unlinking binder death.
-4. **No `OplusAlarmManagerHelper.setInexactAlarm` blanket exact-to-inexact downgrade:**
+6. **No `OplusAlarmManagerHelper.setInexactAlarm` blanket exact-to-inexact downgrade:**
    - Stock converts non-whitelisted `windowLength == 0` exact alarms to inexact
      using a 64-package OnePlus whitelist (`sys_alarm_filterpackages_list.xml`).
      Android 14+ already restricts `SCHEDULE_EXACT_ALARM` by permission/app-op,
      so VibeOS preserves granted exact alarms in normal 5-min mode and aligns
      non-system exact alarms only in 15-min ACME offline mode.
-5. **12 GiB `zstdn` on both 12 GB and 16 GB `macan` SKUs:**
-   - Stock `init.oplus.mm-sys.sh` selects `zstdn` on 12 GB and `lz4` on 16 GB.
-     Static `mmd.zram.comp_algorithm=zstdn` uses `oplus_bsp_zstdn.ko` (present in
-     `vendor_dlkm` on all macan SKUs) for higher compression ratio on both.
+7. **RAM Expansion screen omits stock's RAM compression chart / shutdown-password check:**
+   - Stock `RamExpandFragment` also embeds an Athena RAM-compression bar chart
+     (`RamProgressShowPreference` / `AthenaServiceClient`) and ColorOS's
+     `VERIFICATION_PASSWORD_WHEN_SHUTDOWN` gate. Those depend on proprietary
+     `Athena.apk` / ColorOS keyguard extensions and are omitted; the toggle,
+     4/8/12 GB slider, storage gate, tip footer, and 3-button reboot dialog match
+     stock verbatim.
 
 ## Left out / DEFERRED
 
@@ -160,16 +246,15 @@ RE specification and impact ranking:
   Disabled even on stock US EX01 (`sys.hans.enable=false`). Deferred unless
   measured standby drain or launch jank shows a gap AOSP `CachedAppOptimizer` +
   Doze + Alarm Alignment does not cover.
-- **RAM Expansion Settings slider (4/8/12 GB), `UidSwapPolicy` per-UID memcg v2, `NirvanaManager`, `lmkd` Oplus extensions (W7.9):**
-  `init.fg.protect.rc-qcom` is dead/unused on stock macan. AOSP `mmd` + vendor
-  `init.oplus.mm-vnd.sh` + `vendor_dlkm` Oplus MM modules cover baseline ZRAM
-  and VM tuning. A Settings UI slider adjusting `mmd.zram.writeback.device_size`
-  is deferred pending owner decision.
-- **SmartDoze motion-immune Deep Doze (`OplusSmartDozeHelper`), `OplusDeepSleepHelper`, `OplusSceneProtectController`, `OplusTemperatureController` custom `JobInfoExt` constraints, `OplusGoogleRestrictionHelper` (CN-only), `OplusAlarmNatDetect` (CN-only), Power-Off Alarm (W7.13) (W7.12):**
+- **HybridSwap v2 dm-crypt partition (`vdc cryptfs encryptDev`), `UidSwapPolicy` per-UID memcg v2, `NirvanaManager`, `lmkd` Oplus extensions (W7.9):**
+  `init.fg.protect.rc-qcom` is dead/unused on stock macan. AOSP `mmd` +
+  `vibeos_zram_config` + `VibeOSMacanRamExpand` + vendor `init.oplus.mm-vnd.sh`
+  cover per-SKU ZRAM, encrypted writeback, RAM Expansion UI, and VM tuning.
+- **SmartDoze motion-immune Deep Doze (`OplusSmartDozeHelper`), `OplusDeepSleepHelper`, `OplusSceneProtectController`, `OplusTemperatureController` custom `JobInfoExt` constraints, `OplusGoogleRestrictionHelper` (CN-only), `OplusAlarmNatDetect` (CN-only) (W7.12):**
   DeepThinker, RUS, and China-only restrictions are excluded; `OplusSmartDozeHelper`
   and `OplusDeepSleepHelper` depend on `com.oplus.battery`. AOSP's 60 s fast Deep
   Doze and `ThermalStatusRestriction` remain active.
-- **`OplusAONSmartDim`, `OplusScreenOnWakeLockCheck`, `BatterySaverPolicyExtImpl` relaxation (W7.18):**
+- **`OplusAONSmartDim`, `OplusScreenOnWakeLockCheck` (W7.18):**
   `OplusAONSmartDim` is gated off on macan (`oplus.software.aon_luminance_control`
   undeclared) and depends on excluded `com.aiunit.aon`.
 
@@ -189,43 +274,85 @@ RE specification and impact ranking:
    ```
    Expected: `mDeepEnabled=true`, `mLightEnabled=true`, `mAppIdleEnabled=true`.
 
-2. **ZRAM (`zstdn`, 12 GiB) and encrypted writeback active via `mmd` (W7.9):**
+2. **Per-SKU ZRAM and RAM Expansion active via `vibeos_zram_config` + `mmd` (W7.9):**
    ```sh
-   adb shell getprop mmd.zram.enabled
-   adb shell getprop mmd.setup_complete
+   adb shell getprop | grep -E "persist\.sys\.oplus\.nandswap|sys\.vibeos\.zram|mmd\.(zram|setup_complete|status)"
    adb shell cat /proc/swaps
    adb shell cat /sys/block/zram0/comp_algorithm
    adb shell cat /sys/block/zram0/disksize
    adb shell cat /sys/block/zram0/backing_dev
-   adb shell getprop mmd.status.zram.writeback.device_size
    ```
-   Expected:
+   Expected on first boot (>= 19 GiB free on `/data`):
+   - `persist.sys.oplus.nandswap` = `true`, `.cfg` = `4,8,12`, `.lvl` = `2`,
+     `.storage.min` = `19`, `.swapsize` = `12`, `.swapsize.curr` = `12`,
+     `.condition` = `true`, `.err` = `0`
    - `mmd.zram.enabled` = `true`, `mmd.setup_complete` = `true`
-   - `/proc/swaps` lists `/dev/block/zram0` with size ~`12582908` KiB and priority `32758`
-   - `comp_algorithm` highlights `[zstdn]`
-   - `disksize` = `12884901888`
-   - `backing_dev` = `/dev/block/loop*` (backed by encrypted `/data/per_boot/zram`)
-   - `mmd.status.zram.writeback.device_size` = `2147483648` (when `/data` has >= 9 GiB free)
+   - `/proc/swaps` lists `/dev/block/zram0` (~`12582908` KiB, priority `32758`)
+   - `comp_algorithm` highlights **`[zstdn]` on 12 GB SKU** or **`[lz4]` on 16 GB SKU**
+   - `disksize` = `12884901888` (12 GiB)
+   - `backing_dev` = `/dev/block/loop*` (encrypted `/data/per_boot/zram`),
+     `mmd.status.zram.writeback.device_size` = `6442450944` (6 GiB for 12 GB default)
+   - **Settings UI check:** open **Settings > About phone**, confirm **RAM**
+     shows `12 GB + 12 GB` (or `16 GB + 12 GB`). Tap **RAM**, change **Expand by**
+     to `8 GB`, press Back -> confirm 3-button dialog (`Restart now` / `Not now`
+     / `Discard changes`). Tap `Restart now`; after reboot verify
+     `persist.sys.oplus.nandswap.swapsize.curr=8` and
+     `mmd.status.zram.writeback.device_size=4294967296` (4 GiB). Toggle **RAM
+     expansion** OFF and reboot -> verify `condition=false`, `swapsize.curr=0`,
+     `err=1009`, `mmd.zram.writeback.enabled=false`, and `backing_dev` is `none`.
 
-3. **Screen-off alarm alignment active (W7.12):**
+3. **Stock Battery Saver policy profile active (W7.18):**
+   ```sh
+   adb shell getprop ro.vibeos.perf.battery_saver_stock
+   adb shell settings put system screen_off_timeout 60000
+   adb shell settings put system haptic_feedback_enabled 1
+   adb shell cmd power set-mode 1
+   adb shell dumpsys power | grep -A 25 "Policy 'effective'"
+   adb shell settings get system screen_off_timeout
+   adb shell settings get system haptic_feedback_enabled
+   adb shell cmd power set-mode 0
+   adb shell settings get system screen_off_timeout
+   adb shell settings get system haptic_feedback_enabled
+   ```
+   Expected while Battery Saver is ON:
+   - `ro.vibeos.perf.battery_saver_stock` = `true`
+   - `Policy 'effective'` shows: `advertise_is_enabled=true`,
+     `disable_vibration=false`, `disable_animation=false`,
+     `defer_full_backup=true`, `defer_keyvalue_backup=true`,
+     `enable_firewall=false`, `enable_datasaver=false`,
+     `disable_launch_boost=false`, `enable_brightness_adjustment=true`,
+     `location_mode=0`, `force_all_apps_standby=true`,
+     `force_background_check=true`, `disable_optional_sensors=false`,
+     `disable_aod=false`, `soundtrigger_mode=0`, `enable_quick_doze=true`,
+     `enable_night_mode=false`
+   - `screen_off_timeout` = `15000`, `haptic_feedback_enabled` = `0`
+   - After `cmd power set-mode 0`: `screen_off_timeout` restores to `60000`,
+     `haptic_feedback_enabled` restores to `1`.
+
+4. **Screen-off alarm alignment active (W7.12):**
    ```sh
    adb shell getprop ro.vibeos.perf.alarm_align
    adb shell dumpsys alarm | grep -A 2 "OplusAlarmAlignment"
    ```
    Expected: `ro.vibeos.perf.alarm_align` = `true`; `OplusAlarmAlignment: enabled=true active=... acme=... intervalMs=300000 ...`.
-   Turn screen off while unplugged (no USB power or via `dumpsys battery unplug`), wait 5 s, re-run `dumpsys alarm | grep OplusAlarmAlignment` -> `active=true`. Restore with `adb shell dumpsys battery reset`.
+   Turn screen off while unplugged (or via `dumpsys battery unplug`), wait 5 s,
+   re-run `dumpsys alarm | grep OplusAlarmAlignment` -> `active=true`. Restore
+   with `adb shell dumpsys battery reset`.
 
-4. **Lockscreen 15 s cap, Battery Saver 15 s timeout, and partial wakelock policing (W7.18):**
+5. **Lockscreen 15 s cap and partial wakelock policing (W7.18):**
    ```sh
    adb shell getprop ro.vibeos.perf.wakelock_screenoff
    adb shell dumpsys power | grep -A 3 "OplusScreenOffPowerPolicy"
    ```
-   Expected: `ro.vibeos.perf.wakelock_screenoff` = `true`; `OplusScreenOffPowerPolicy:` prints `enabled=true keyguardOverrideActive=... policedUids=[] ...`.
-   - Set screen timeout to 60 s (`adb shell settings put system screen_off_timeout 60000`), enable Battery Saver (`adb shell cmd power set-mode 1`), verify `settings get system screen_off_timeout` is `15000` and `settings get system powersave_backup_screenoff_time` is `60000`; disable Battery Saver (`adb shell cmd power set-mode 0`) and verify `screen_off_timeout` restores to `60000`.
-   - With timeout at 60 s and device locked, wake the screen without unlocking and wait 15 s -> display dims and turns off at ~15 s (`keyguardCapsApplied` increments).
+   Expected: `ro.vibeos.perf.wakelock_screenoff` = `true`; `OplusScreenOffPowerPolicy:`
+   prints `enabled=true keyguardOverrideActive=... policedUids=[] ...`. With
+   timeout at 60 s and device locked, wake the screen without unlocking and wait
+   15 s -> display dims and turns off at ~15 s (`keyguardCapsApplied` increments).
 
-5. **AOSP CachedAppOptimizer freezer active (W7.5):**
+6. **AOSP CachedAppOptimizer freezer active (`use_compaction=false`) (W7.5):**
    ```sh
-   adb shell dumpsys activity | grep -i -E "use_freezer|freezer_debounce|frozen=" | head -n 20
+   adb shell dumpsys activity | grep -i -E "use_freezer|use_compaction|freezer_debounce|frozen=" | head -n 20
    ```
-   Expected: `use_freezer=true`, `freezer_debounce_timeout=10000`, and cached background processes entering `frozen=true`.
+   Expected: `use_freezer=true`, `use_compaction=false`,
+   `freezer_debounce_timeout=10000`, and cached background processes entering
+   `frozen=true`.

@@ -1,8 +1,12 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
-# Host tests for the perf-battery framework policies:
+# Host tests for perf-battery framework policies, RAM Expansion UI logic,
+# and per-SKU ZRAM configuration:
 #   - OplusAlarmAlignmentPolicy (W7.12)
 #   - OplusScreenOffPowerPolicy (W7.18)
+#   - OplusBatterySaverPolicy (W7.18 stock Battery Saver profile)
+#   - RamExpandCore (W7.9 RAM Expansion Settings logic)
+#   - zram_config.h (W7.9 per-SKU ZRAM & RAM Expansion -> mmd mapping)
 # Run in the build container:
 #   ./vos shell vendor/vibeos/devices/macan/perf-battery/tests/run.sh
 # `./vos test` runs it too (tools/vblobs/tests/test_perf_battery_host.py).
@@ -17,10 +21,29 @@ cp=$cp:$top/prebuilts/metalava/org/hamcrest/hamcrest-core/1.3/hamcrest-core-1.3.
 
 alarm_policy="$top/frameworks/base/apex/jobscheduler/service/java/com/android/server/alarm/OplusAlarmAlignmentPolicy.java"
 power_policy="$top/frameworks/base/services/core/java/com/android/server/power/OplusScreenOffPowerPolicy.java"
+bs_policy="$top/frameworks/base/services/core/java/com/android/server/power/batterysaver/OplusBatterySaverPolicy.java"
+ram_expand_core="$here/../app/core/org/vibeos/macan/ramexpand/RamExpandCore.java"
 
 "$jdk/javac" -Xlint:-options -d "$out/classes" -cp "$cp" \
     "$alarm_policy" \
     "$power_policy" \
+    "$bs_policy" \
+    "$ram_expand_core" \
     $(find "$here/src" -name '*.java' | sort)
 tests=$(cd "$here/src" && find . -name '*Test.java' | sed 's|^\./||; s|\.java$||; s|/|.|g' | sort)
 "$jdk/java" -cp "$out/classes:$cp" org.junit.runner.JUnitCore $tests
+
+cxx=""
+for cand in clang++ g++ "$top"/prebuilts/clang/host/linux-x86/clang-*/bin/clang++; do
+    if command -v "$cand" >/dev/null 2>&1 || [ -x "$cand" ]; then
+        cxx="$cand"
+        break
+    fi
+done
+if [ -n "$cxx" ]; then
+    "$cxx" -std=c++17 -Wall -Wextra -Werror \
+        -I "$here/../zram-config" \
+        "$here/../zram-config/zram_config_test.cpp" \
+        -o "$out/zram_config_test"
+    "$out/zram_config_test"
+fi
