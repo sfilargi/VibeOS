@@ -184,3 +184,37 @@ class MacanLocationPort(unittest.TestCase):
         self.assertIn("isProviderEnabledForUser", src)
         self.assertIn("ActivityManager.getCurrentUser()", src)
         self.assertIn("scheduleFallbackStartLocked(nextDelay", src)
+
+    def test_network_location_manifest_and_theme(self):
+        ns = {"android": "http://schemas.android.com/apk/res/android"}
+        app = os.path.abspath(os.path.join(MACAN, "../../apps/NetworkLocation"))
+        manifest = ET.parse(os.path.join(app, "AndroidManifest.xml")).getroot()
+        self.assertEqual(manifest.attrib["package"], "org.vibeos.location.network")
+        application = manifest.find("application")
+        self.assertIsNotNone(application)
+        self.assertEqual(
+            application.attrib[f"{{{ns['android']}}}directBootAware"], "true"
+        )
+        self.assertEqual(
+            application.attrib[f"{{{ns['android']}}}defaultToDeviceProtectedStorage"],
+            "true",
+        )
+        services = {
+            s.attrib[f"{{{ns['android']}}}name"]: s
+            for s in application.findall("service")
+        }
+        nlp = services[".NetworkLocationService"]
+        self.assertEqual(nlp.attrib[f"{{{ns['android']}}}exported"], "false")
+        self.assertEqual(nlp.attrib[f"{{{ns['android']}}}directBootAware"], "true")
+        self.assertEqual(
+            nlp.attrib[f"{{{ns['android']}}}permission"],
+            "android.permission.WRITE_SECURE_SETTINGS",
+        )
+        inj = services[".BeaconDbSettingInjectorService"]
+        self.assertEqual(inj.attrib[f"{{{ns['android']}}}exported"], "true")
+        self.assertEqual(inj.attrib[f"{{{ns['android']}}}directBootAware"], "true")
+
+        styles = ET.parse(os.path.join(app, "res/values/styles.xml")).getroot()
+        theme = styles.find("style[@name='Theme.VibeOSNetworkLocation']")
+        self.assertIsNotNone(theme)
+        self.assertEqual(theme.attrib["parent"], "@style/Theme.SubSettingsBase")

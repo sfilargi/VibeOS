@@ -189,4 +189,24 @@ On-phone verification checks
     adb shell dumpsys activity service org.vibeos.location.network/.NetworkLocationService
     # Expect: enabled=false, allowed: false, cache entries: 0
 
+5. Confirm zero location or Settings crashes (including Settings > Location > Location services):
+
+    # Clear crash buffer before reproducing, or inspect existing crashes since boot:
+    adb logcat -b crash -d
+    adb logcat -b crash -d | grep -E 'Process:|AndroidRuntime|FATAL EXCEPTION|qualcomm\.location|vibeos\.location|location\.fused|android\.settings'
+
+    # Check persistent/bound location services, ServiceWatcher state, and crash dropbox:
+    adb shell dumpsys location | grep -A 15 -E 'network provider:|fused provider:|gps provider:'
+    adb shell dumpsys activity services org.vibeos.location.network
+    adb shell dumpsys activity services com.qualcomm.location
+    adb shell dumpsys activity processes | grep -A 8 -E 'org\.vibeos\.location\.network|com\.qualcomm\.location'
+    adb shell dumpsys dropbox --print system_app_crash | tail -n 120
+
+    # Open Settings > Location > Location services and tap "Wi-Fi & mobile network location"
+    # in both light and dark themes, then re-check crash logs:
+    adb shell am start -a android.settings.LOCATION_SCANNING_SETTINGS
+    adb logcat -b crash -d
+    # Expect: zero crashes; "Network Location" (org.vibeos.location.network),
+    #         "EmergencyLocServices" (com.qualcomm.location), and "Settings" stay up.
+
 Spec: ~/.cache/vibeos/home/review/location-fix-spec-2026-12-14.md

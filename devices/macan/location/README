@@ -139,10 +139,11 @@ On-phone verification checks
 
 3. Verify `LocationManagerService`, GNSS HAL V4, NTP overlay, and providers:
 
-    adb shell dumpsys location | head -n 60
+    adb shell dumpsys location | head -n 90
     # Expect:
     #   gps provider enabled, GnssNative AIDL version 4, capabilities populated
-    #   fused provider bound (com.qualcomm.location/.izatprovider.FusedLocationService@1 after unlock)
+    #   fused provider bound to com.android.location.fused/.FusedLocationService@0
+    #   network provider bound to org.vibeos.location.network/.NetworkLocationService@10
     adb shell cmd overlay lookup android android:array/config_ntpServers
     # Expect: ntp://pool.ntp.org only
 
@@ -168,5 +169,23 @@ On-phone verification checks
     # Open a GPS test app or run:
     adb shell dumpsys location | grep -A 25 'Last Known Locations:'
     # Expect fresh gps/fused fix with <15 m accuracy; TTFF <15 s once XTRA is cached.
+
+7. Confirm zero location crashes (and capture the exact failing app if any dialog appears):
+
+    # Check the crash ring buffer for any location-related process or Settings crash:
+    adb logcat -b crash -d
+    # Filter specifically for location processes and Settings:
+    adb logcat -b crash -d | grep -E 'Process:|AndroidRuntime|FATAL EXCEPTION|qualcomm\.location|vibeos\.location|location\.fused|android\.settings'
+
+    # Check ActivityManager crash history and persistent/bound location process state:
+    adb shell dumpsys activity processes | grep -A 8 -E 'com\.qualcomm\.location|org\.vibeos\.location\.network|com\.android\.location\.fused'
+    adb shell dumpsys activity services com.qualcomm.location
+    adb shell dumpsys activity services org.vibeos.location.network
+    adb shell dumpsys dropbox --print system_app_crash | tail -n 120
+    # Expect: zero crash entries for com.qualcomm.location (EmergencyLocServices),
+    #         org.vibeos.location.network (Network Location), or com.android.settings.
+    #         If a dialog still appears, the "Process:" line in `logcat -b crash -d`
+    #         (or `dumpsys dropbox --print system_app_crash`) gives the exact package
+    #         name and stack trace.
 
 Spec: ~/.cache/vibeos/home/review/location-spec-2026-12-14.md
