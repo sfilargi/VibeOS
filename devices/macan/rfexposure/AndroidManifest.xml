@@ -1,16 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: Apache-2.0 -->
-<!-- System UID (system_app): stock's client identity for these HALs; the vendor
-     policy lets subsys_hal_transfer_client reach them and our system_ext policy
-     puts system_app in it, as stock's does. -->
+<!-- System UID (system_app): stock's client identity for the subsystem HALs; the
+     vendor policy lets subsys_hal_transfer_client reach ISubsysRadio/slot1|slot2
+     and ISubsys/default, and sepolicy/local/private/oem_core.te puts system_app
+     in subsys_hal_transfer_client, matching stock. Persistent and directBootAware
+     so cellular SAR is enforced from early boot before user unlock. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="org.vibeos.rfexposure"
     android:sharedUserId="android.uid.system">
 
-    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_ROUTING" />
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+    <uses-permission android:name="android.permission.READ_PRIVILEGED_PHONE_STATE" />
 
     <application
+        android:name=".RfExposureApp"
         android:label="RF exposure"
+        android:persistent="true"
+        android:directBootAware="true"
         android:allowBackup="false"
         android:hasCode="true">
 
@@ -22,14 +29,6 @@
             android:permission="android.permission.DUMP">
             <intent-filter>
                 <action android:name="org.vibeos.rfexposure.MEASURE" />
-            </intent-filter>
-        </receiver>
-
-        <receiver
-            android:name=".BootReceiver"
-            android:exported="false">
-            <intent-filter>
-                <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>
         </receiver>
     </application>

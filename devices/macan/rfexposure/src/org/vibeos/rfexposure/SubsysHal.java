@@ -23,6 +23,10 @@ final class SubsysHal {
     private static final int TX_GET_INTERFACE_HASH = 16777214;
     private static final int TX_GET_INTERFACE_VERSION = 16777215;
 
+    /** Stock SubsysServiceState values. */
+    static final int SERVICE_STATE_UNAVAILABLE = 0;
+    static final int SERVICE_STATE_AVAILABLE = 1;
+
     private static final AtomicInteger sSerial = new AtomicInteger(0x52460000);
 
     private SubsysHal() {}
@@ -31,14 +35,14 @@ final class SubsysHal {
         return sSerial.incrementAndGet();
     }
 
-    /** The declared instance, or null if the device does not declare it. */
-    static IBinder service(String descriptor, String instance) {
+    /** Non-blocking check for a declared HAL instance; returns null if not declared or not up yet. */
+    static IBinder checkService(String descriptor, String instance) {
         String name = descriptor + "/" + instance;
         if (!ServiceManager.isDeclared(name)) {
             Log.w(TAG, name + ": not declared");
             return null;
         }
-        return ServiceManager.waitForDeclaredService(name);
+        return ServiceManager.checkService(name);
     }
 
     /** The server's frozen interface version, or -1. */
@@ -47,7 +51,9 @@ final class SubsysHal {
         Parcel reply = Parcel.obtain();
         try {
             data.writeInterfaceToken(descriptor);
-            b.transact(TX_GET_INTERFACE_VERSION, data, reply, 0);
+            if (!b.transact(TX_GET_INTERFACE_VERSION, data, reply, 0)) {
+                return -1;
+            }
             reply.readException();
             return reply.readInt();
         } catch (RemoteException | RuntimeException e) {
@@ -65,7 +71,9 @@ final class SubsysHal {
         Parcel reply = Parcel.obtain();
         try {
             data.writeInterfaceToken(descriptor);
-            b.transact(TX_GET_INTERFACE_HASH, data, reply, 0);
+            if (!b.transact(TX_GET_INTERFACE_HASH, data, reply, 0)) {
+                return null;
+            }
             reply.readException();
             return reply.readString();
         } catch (RemoteException | RuntimeException e) {
@@ -101,7 +109,7 @@ final class SubsysHal {
         }
     }
 
-    /** A oneway request whose only argument is the serial. */
+    /** A oneway request whose only argument is the serial: (I)V. */
     static boolean request(IBinder b, String descriptor, int code, int serial) {
         Parcel data = Parcel.obtain(b);
         try {
@@ -110,6 +118,40 @@ final class SubsysHal {
             return b.transact(code, data, null, IBinder.FLAG_ONEWAY);
         } catch (RemoteException | RuntimeException e) {
             Log.w(TAG, descriptor + ": request " + code + ": " + e);
+            return false;
+        } finally {
+            data.recycle();
+        }
+    }
+
+    /** A oneway request with (serial, arg1): (II)V (setSarControlState, setRtSarMode). */
+    static boolean requestInt(IBinder b, String descriptor, int code, int serial, int arg1) {
+        Parcel data = Parcel.obtain(b);
+        try {
+            data.writeInterfaceToken(descriptor);
+            data.writeInt(serial);
+            data.writeInt(arg1);
+            return b.transact(code, data, null, IBinder.FLAG_ONEWAY);
+        } catch (RemoteException | RuntimeException e) {
+            Log.w(TAG, descriptor + ": requestInt " + code + ": " + e);
+            return false;
+        } finally {
+            data.recycle();
+        }
+    }
+
+    /** A oneway request with (serial, arg1, arg2): (III)V (setSarState). */
+    static boolean requestTwoInts(IBinder b, String descriptor, int code, int serial, int arg1,
+            int arg2) {
+        Parcel data = Parcel.obtain(b);
+        try {
+            data.writeInterfaceToken(descriptor);
+            data.writeInt(serial);
+            data.writeInt(arg1);
+            data.writeInt(arg2);
+            return b.transact(code, data, null, IBinder.FLAG_ONEWAY);
+        } catch (RemoteException | RuntimeException e) {
+            Log.w(TAG, descriptor + ": requestTwoInts " + code + ": " + e);
             return false;
         } finally {
             data.recycle();
@@ -128,6 +170,9 @@ final class SubsysHal {
             }
             int start = p.dataPosition();
             int size = p.readInt();
+            if (size < 4 || start + size > p.dataSize()) {
+                return null;
+            }
             Info i = new Info();
             if (size >= 8) i.type = p.readInt();
             if (size >= 12) i.serial = p.readInt();
@@ -139,6 +184,33 @@ final class SubsysHal {
         @Override
         public String toString() {
             return "serial=0x" + Integer.toHexString(serial) + " type=" + type + " error=" + error;
+        }
+    }
+
+    /** MccChangeIndInfo as the stock stub reads it: presence flag, size, mcc, roaming. */
+    static final class MccInfo {
+        int mcc;
+        int roaming;
+
+        static MccInfo read(Parcel p) {
+            if (p.readInt() == 0) {
+                return null;
+            }
+            int start = p.dataPosition();
+            int size = p.readInt();
+            if (size < 4 || start + size > p.dataSize()) {
+                return null;
+            }
+            MccInfo m = new MccInfo();
+            if (size >= 8) m.mcc = p.readInt();
+            if (size >= 12) m.roaming = p.readInt();
+            p.setDataPosition(start + size);
+            return m;
+        }
+
+        @Override
+        public String toString() {
+            return "mcc=" + mcc + " roaming=" + roaming;
         }
     }
 

@@ -1,0 +1,192 @@
+Cellular SAR (W2.12) and Smart Transmit context (W2.14) on macan
+================================================================
+
+What was ported
+---------------
+Replaces stock OxygenOS's `com.oplus.subsys.QtiSarService` (`SubsystemApp` /
+`oplus-subsystem-service.jar` / `vendor-subsystem-service.jar`) with our
+persistent, direct-boot-aware system-UID app `VibeOSRfExposure`
+(`devices/macan/rfexposure/`), promoted from step-1 debug-only measurement
+to full regulatory enforcement in both `user` and `userdebug` builds
+(`cellular-sar.mk` included from `device.mk`).
+
+- **HAL transport (`SubsysHal.java`, generated `SubsysContract.java`)**:
+  Talks directly to the stock immutable vendor AIDL HALs
+  `vendor.oplus.hardware.subsys_interface.subsys_radio.ISubsysRadio/slot1`,
+  `.../slot2`, and `vendor.oplus.hardware.subsys_interface.subsys.ISubsys/default`.
+  Every transaction code, signature, oneway/sync flag, parcelable layout
+  (`SubsysResponseInfo`, `MccChangeIndInfo`), and odm NDK interface hash is
+  verified against stock binaries by `./vos blobs rfconfig macan`.
+- **Exact stock SAR bitmask (`CellularSarEngine.java`)**:
+  - `FCC` (`sar_config_FCC.xml`, 8 rows): `bit 0` (1) = HEAD/earpiece,
+    `bit 21` (2097152) = !OTA (SWTP conduction), `bit 22` (4194304) = TESTCARD;
+    Wi-Fi/BT bits masked out.
+  - `EUEX` (`sar_config_EUEX.xml`, 32 rows): HEAD | WIFI2G | WIFI5G | BT | TESTCARD.
+  - `IN` / `CE` / fallback (`sar_config_IN.xml`, `sar_config.xml`, 64 rows):
+    HEAD | WIFI2G | WIFI5G | BT | !OTA | TESTCARD.
+  - Active profile selected from `ro.vendor.oplus.radio.sar_regionmark`
+    (matching stock `SarService.<init>`).
+- **Exact stock event order (`CellularSarController.java`)**:
+  - On slot connect and on every `ISubsysRadioIndication.radioStateChanged`
+    with `state != SERVICE_STATE_UNAVAILABLE (0)`:
+    1. `setSarControlState(serial, 0 /* SAR_BACKOFF_ENABLE */)`
+    2. `setSarState(serial, 0 /* SET_SAR_STATE_SRC_AP */, state)`
+    3. Delayed diagnostic `getSarDsiState` readback logged against the stock
+       `<ScenarioMap>` expected DSI (`4` idle, `5` earpiece, `16` test SIM on FCC).
+  - `HeadNearEvent`: observes `Settings.Global.audio_device_route` (ignoring
+    `32768` = `ROUTE_REMOTE_SUBMIX` exactly as stock does) plus AOSP
+    `AudioManager` communication device and active playback earpiece routing.
+  - `SwtpEvent`: queries `ISubsys.getSwtpStatus` on connect, radio available,
+    and transition into `ServiceState.STATE_IN_SERVICE`, and listens to
+    `ISubsysIndication.swtpStatusChanged` (`0` = radiation/OTA, `1` = conduction/!OTA,
+    error fallback = OTA).
+  - `TestCardEvent`: queries `ISubsysRadio.getSimCardType` 500 ms after init,
+    on `SIM_STATE_CHANGED(LOADED)`, and on radio available, with up to 5 retries
+    at 3000 ms on HAL error and clear on `ABSENT`/`NOT_READY`.
+  - `FccRoamingEvent` (`FccRoamingTracker.java`): stock's exact 46-MCC FCC table,
+    tracking `radioMccChangeInd`, `ServiceState`, and `oplus.intent.action.MCC_CHANGE`,
+    and calling `setRtSarMode` (`2 = DISABLE`, `0 = ENABLE`) only when
+    `persist.vibeos.sar.fcc_disable_dc_sar` is `true` (default `false`, matching
+    stock CPH2771EX01 where `oplus.software.radio.fcc_disable_dc_sar` is false).
+- **SELinux**: No policy changes needed; `sepolicy/local/private/oem_core.te`
+  already places `system_app` in `subsys_hal_transfer_client`.
+- **W2.14 (`TxPwrAdmin` / Smart Transmit) context**:
+  Stock `/vendor/app/TxPwrAdmin` runs unmodified on the vendor side and is
+  already wired on the system side by `devices/macan/vendor-platform-apps.xml`,
+  `devices/macan/telephony-basics/` (`vibeos-vendor-data-sysconfig.xml`,
+  framework patch `0011`), and `init.vibeos.macan.rc`
+  (`persist.vendor.data.qms.qhcp.dcdisable=1`, which disables QMS telemetry
+  without affecting `SmartTxManager`).
+
+Deviations from stock
+---------------------
+1. **Earpiece detection uses 3 OR'd sources instead of `OplusAtlasService` alone**:
+   Stock `OplusAtlasAudioDataRecorder` writes `Settings.Global.audio_device_route`,
+   which is absent because VibeOS does not ship `OplusAtlasService.apk`. We keep
+   the stock `audio_device_route` observer (including its `32768` remote-submix
+   filter) and OR it with AOSP `AudioManager` communication device
+   (`MODE_IN_CALL`/`MODE_IN_COMMUNICATION` + `TYPE_BUILTIN_EARPIECE`) and active
+   `AudioPlaybackConfiguration` routed to `TYPE_BUILTIN_EARPIECE`. This is at
+   least as conservative as stock for all voice, VoIP, and earpiece audio.
+2. **Both `slot1` and `slot2` receive SAR commands and SIM-type queries**:
+   Stock CPH2771 runs separate daemons (`qti-modem-daemon-0` for `slot1`,
+   `qti-modem-daemon-1` for `slot2`). Sending `setSarControlState(0)` +
+   `setSarState(0, state)` to both slots and querying `getSimCardType` on both
+   slots guarantees consistent enforcement across dual-SIM states and single-daemon
+   restarts.
+3. **60-second in-call safety refresh**:
+   While `HEAD` is active, `CellularSarController` re-dispatches `setSarState`
+   every 60 s so head backoff stays enforced even if the modem drops transient
+   state during a long call.
+4. **Property gate for `setRtSarMode` (`persist.vibeos.sar.fcc_disable_dc_sar`)**:
+   Stock CPH2771EX01 never calls `setRtSarMode` because
+   `oplus.software.radio.fcc_disable_dc_sar` is absent/false and `FccRoamingEvent`
+   is not loaded. We preserve that exact default (`false`) while keeping the
+   full 46-MCC `FccRoamingTracker` and `setRtSarMode` path available via
+   `persist.vibeos.sar.fcc_disable_dc_sar=true` if the owner chooses to enable it.
+5. **Direct `ro.vendor.oplus.radio.sar_regionmark` lookup**:
+   Avoids any dependency on `OplusFeatureConfigManager`; resolves the same four
+   stock XML profiles (`FCC`, `EUEX`, `IN`, `CE`/fallback).
+
+What was left out and why
+-------------------------
+- **Stock `SubsystemApp`, `oplus-subsystem-service.jar`, `vendor-subsystem-service.jar`**:
+  Reimplemented in clean AOSP code per owner rule 1.
+- **Capacitive SAR sensor (`SarSensorEvent`)**:
+  Stock `sar_config_FCC.xml` sets `sns_channel="-1"` (no capacitive SAR sensor
+  on CPH2771).
+- **Unused stock events (`CardStateEvent`, `UsbEvent`, `HallEvent`, `FoldEvent`,
+  `CameraEvent`, `CableEvent`, `B28Event`, `MccEvent`)**:
+  Not referenced by any of CPH2771's four `sar_config*.xml` policy tables.
+- **Stock remote config / telemetry (`RusUpdate`, DCS / OplusTrack)**:
+  Excluded per owner rule 3.
+- **Factory engineer-mode SAR disable (`setSarControlState(1)`)**:
+  Deliberately omitted so SAR backoff cannot be disabled from AP space.
+
+On-phone verification checks
+----------------------------
+Run these on a macan phone with VibeOS installed (note: `VibeOSRfExposure` logs
+under tag `RfExposure`).
+
+1. **Persistent process and boot enforcement**:
+   ```sh
+   adb shell ps -ef | grep rfexposure
+   adb shell logcat -d -s RfExposure
+   ```
+   Expected:
+   - Process `org.vibeos.rfexposure` is running under UID `system` (`1000`).
+   - Log shows `initialized: region=FCC profile=FCC ... sarState=0(0x0) ... expectedDsi=4`.
+   - For both `slot1` and `slot2`:
+     - `setSarControlState(0=ENABLE) reason=connect ... sent`
+     - `setSarState(src=0, state=0/0x0) reason=connect ... sent`
+     - `setSarControlStateResponse (serial=... error=0)`
+     - `setSarStateResponse (serial=... error=0)`
+     - `measure: slot1 getSarDsiState = 4 (expected=4, ... error=0)`
+       (previously `0` in step-1 before `setSarState` was sent).
+
+2. **Live diagnostic readback (idle)**:
+   ```sh
+   adb shell am broadcast -a org.vibeos.rfexposure.MEASURE \
+       -n org.vibeos.rfexposure/.MeasureReceiver
+   adb shell logcat -d -s RfExposure | tail -n 25
+   ```
+   Expected:
+   - Broadcast result data prints `region=FCC profile=FCC head=false(...) ota=true(swtp=0) testCard=false[false, false] sarState=0(0x0) lastSent=0 expectedDsi=4 | fccDisableDcSar=false ...`.
+   - `getSarDsiState = 4`, `getSimCardType = 0`, `getSwtpStatus = 0`, all `error=0`, `measure: done, all answered`.
+
+3. **Earpiece voice call -> speaker toggle**:
+   Place a cellular or VoIP call held to the earpiece, then switch to speakerphone:
+   ```sh
+   adb shell logcat -d -s RfExposure | grep -E 'state changed|setSarState|getSarDsiState'
+   ```
+   Expected:
+   - Earpiece active: `state changed (audio_comm_device|audio_mode): ... head=true(...) sarState=1(0x1) ... expectedDsi=5`, `slot1/slot2: setSarState(src=0, state=1/0x1)`, `getSarDsiState = 5 (expected=5, ... error=0)`.
+   - Switch to speaker / hang up: `state changed ... head=false(...) sarState=0(0x0) ... expectedDsi=4`, `slot1/slot2: setSarState(src=0, state=0/0x0)`, `getSarDsiState = 4 (expected=4, ... error=0)`.
+
+4. **Synthetic `audio_device_route` and remote-submix filter check**:
+   ```sh
+   adb shell settings put global audio_device_route 1
+   sleep 1
+   adb shell settings put global audio_device_route 32768
+   sleep 1
+   adb shell settings put global audio_device_route 0
+   sleep 1
+   adb shell settings delete global audio_device_route
+   adb shell logcat -d -s RfExposure | tail -n 25
+   ```
+   Expected:
+   - `1` -> transitions to `sarState=1(0x1)`, `getSarDsiState = 5`.
+   - `32768` -> ignored (no state change; stays at `1`).
+   - `0` -> transitions back to `sarState=0(0x0)`, `getSarDsiState = 4`.
+
+5. **Airplane mode toggle (radio available re-send)**:
+   Enable airplane mode for 5 s, then disable it:
+   ```sh
+   adb shell logcat -d -s RfExposure | grep -E 'radioStateChanged|setSarControlState|setSarState' | tail -n 20
+   ```
+   Expected:
+   - `slot1`/`slot2`: `radioStateChanged state=... (AVAILABLE)` followed by
+     `setSarControlState(0=ENABLE) reason=radio_available` and
+     `setSarState(src=0, state=0/0x0) reason=radio_available`.
+
+6. **Modem daemon restart recovery (userdebug / root)**:
+   ```sh
+   adb shell su 0 killall qti-modem-daemon-0
+   sleep 4
+   adb shell logcat -d -s RfExposure | tail -n 20
+   ```
+   Expected:
+   - `slot1: HAL binder died; scheduling reconnect`
+   - `slot1: HAL connected and callbacks registered`
+   - `slot1: setSarControlState(0=ENABLE) reason=connect` and `slot1: setSarState(src=0, state=0/0x0) reason=connect` with `error=0` responses.
+
+7. **W2.14 Smart Transmit (`TxPwrAdmin`) sanity check**:
+   ```sh
+   adb shell ps -ef | grep -iE 'txpwr|qms|smarttx'
+   adb shell getprop persist.vendor.data.qms.qhcp.dcdisable
+   adb shell dumpsys package vendor.qti.data.txpwradmin | grep -E 'userId|granted=true|MAINLINE'
+   adb shell logcat -d -s TxPwrAdmin SmartTxManager | tail -n 30
+   ```
+   Expected:
+   - `persist.vendor.data.qms.qhcp.dcdisable` is `1`.
+   - `TxPwrAdmin` package is installed with platform permissions granted and no `SecurityException` in logcat.
