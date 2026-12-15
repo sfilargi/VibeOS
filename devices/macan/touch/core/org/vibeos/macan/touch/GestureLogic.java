@@ -362,7 +362,7 @@ final class GestureLogic {
         }
 
         interface Clock {
-            long currentTimeMillis();
+            long elapsedRealtime();
         }
 
         private final Sink mSink;
@@ -371,6 +371,7 @@ final class GestureLogic {
 
         private boolean mEnableWakeUpArouse = true;
         private boolean mScreenOnByLiftHand = false;
+        private boolean mHasLiftWake = false;
         private long mLastLiftWakeMs = 0L;
 
         private final Runnable mPutDownSleepRunnable = new Runnable() {
@@ -446,12 +447,13 @@ final class GestureLogic {
                 mSink.setTiltSensorRegistered(false);
                 return;
             }
-            long now = mClock.currentTimeMillis();
+            long now = mClock.elapsedRealtime();
             if (mScreenOnByLiftHand) {
+                mHasLiftWake = true;
                 mLastLiftWakeMs = now;
                 mScheduler.cancel(mUnregisterTiltRunnable);
                 mScheduler.schedule(mUnregisterTiltRunnable, LIFT_UNREGISTER_AFTER_WAKE_MS);
-            } else if (now - mLastLiftWakeMs > LIFT_SCREEN_ON_DEBOUNCE_MS) {
+            } else if (!mHasLiftWake || now - mLastLiftWakeMs > LIFT_SCREEN_ON_DEBOUNCE_MS) {
                 mScheduler.cancel(mUnregisterTiltRunnable);
                 mScheduler.schedule(mUnregisterTiltRunnable, 0L);
             }

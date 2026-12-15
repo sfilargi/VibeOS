@@ -124,7 +124,7 @@ final class LiftToWake {
                         mHandler.removeCallbacks(action);
                     }
                 },
-                System::currentTimeMillis);
+                SystemClock::elapsedRealtime);
     }
 
     static LiftToWake init(Context context) {

@@ -378,7 +378,7 @@ final class TouchModes {
                     }
                 });
             }
-        }, f, Context.RECEIVER_EXPORTED);
+        }, f, Context.RECEIVER_NOT_EXPORTED);
 
         // From InputMethodManagerService (system_server, our uid). Hand off to mHandler at once
         // with no debounce, matching stock WindowStateExtImpl and EffectTouchService.
@@ -753,6 +753,11 @@ final class TouchModes {
         mLastTopAct = "";
         if (mEdgeConfig != null) {
             applyGearAndDefaults(mEdgeConfig, TouchHal.NODE_KERNEL_GRIP_HANDLE, "edge gear");
+            if (mImeShowing) {
+                writeNode(TouchHal.NODE_KERNEL_GRIP_HANDLE,
+                        TouchNodeLogic.edgeImeShowingCommand(true),
+                        "edge ime gear");
+            }
         }
         if (mEffectConfig != null) {
             applyGearAndDefaults(mEffectConfig, TouchHal.NODE_TOUCH_SCENE_PARA, "effect gear");

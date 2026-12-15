@@ -47,7 +47,7 @@ public final class LiftToWakeSwitchProvider extends EntriesProvider {
         ContentResolver cr = c.getContentResolver();
         Uri u = new Uri.Builder().scheme(ContentResolver.SCHEME_CONTENT).authority(AUTHORITY)
                 .appendPath(EntriesProvider.METHOD_IS_CHECKED).appendPath(KEY).build();
-        cr.notifyChange(u, null);
+        cr.notifyChange(u, null, 0, UserHandle.USER_ALL);
     }
 
     private final class LiftToWakeController extends EntryController implements ProviderSwitch {

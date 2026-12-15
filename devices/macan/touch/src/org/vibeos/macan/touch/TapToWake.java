@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package org.vibeos.macan.touch;
 
+import android.app.AlarmManager;
 import android.app.KeyguardManager;
 import android.content.BroadcastReceiver;
 import android.content.ContentResolver;
@@ -66,6 +67,7 @@ final class TapToWake {
     private final TouchHal mHal = new TouchHal();
     private final Handler mHandler;
     private final PowerManager mPower;
+    private final AlarmManager mAlarms;
     private final SensorManager mSensors;
     private final KeyguardManager mKeyguard;
     private final GestureLogic.SingleTapSynthesizer mSynthesizer;
@@ -79,21 +81,42 @@ final class TapToWake {
     private volatile boolean mPanelSupportsSingleTap;
     private Runnable mTapExpiry;
 
-    private final Runnable mNearDisable = new Runnable() {
-        @Override
-        public void run() {
-            PowerManager.WakeLock wl = mPower.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,
-                    "VibeOSTouch:nearDisable");
-            wl.acquire(2000);
-            try {
-                if (mNear && !mPower.isInteractive()) {
-                    write(TouchHal.NODE_DOUBLE_TAP_ENABLE, "0", "near for 10 s");
-                }
-            } finally {
-                wl.release();
+    private final Runnable mNearDisable = this::runNearDisable;
+    private final AlarmManager.OnAlarmListener mNearDisableAlarm = this::runNearDisable;
+
+    private void runNearDisable() {
+        PowerManager.WakeLock wl = mPower.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,
+                "VibeOSTouch:nearDisable");
+        wl.acquire(2000);
+        try {
+            if (mNear && !mPower.isInteractive()) {
+                write(TouchHal.NODE_DOUBLE_TAP_ENABLE, "0", "near for 10 s");
             }
+        } finally {
+            wl.release();
         }
-    };
+    }
+
+    private void scheduleNearDisable() {
+        cancelNearDisable();
+        if (mAlarms != null) {
+            mAlarms.setExact(
+                    AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                    SystemClock.elapsedRealtime() + NEAR_DISABLE_DELAY_MS,
+                    "VibeOSTouch:nearDisable",
+                    mNearDisableAlarm,
+                    mHandler);
+        } else {
+            mHandler.postDelayed(mNearDisable, NEAR_DISABLE_DELAY_MS);
+        }
+    }
+
+    private void cancelNearDisable() {
+        mHandler.removeCallbacks(mNearDisable);
+        if (mAlarms != null) {
+            mAlarms.cancel(mNearDisableAlarm);
+        }
+    }
 
     private final SensorEventListener mProxListener = new SensorEventListener() {
         @Override
@@ -105,9 +128,9 @@ final class TapToWake {
             }
             mNear = !far;
             Log.i(TAG, "gesture proximity: " + (mNear ? "near" : "far"));
-            mHandler.removeCallbacks(mNearDisable);
+            cancelNearDisable();
             if (mNear) {
-                mHandler.postDelayed(mNearDisable, NEAR_DISABLE_DELAY_MS);
+                scheduleNearDisable();
             } else if (anyGestureEnabled()) {
                 write(TouchHal.NODE_DOUBLE_TAP_ENABLE, "1", "far");
             }
@@ -123,6 +146,7 @@ final class TapToWake {
         t.start();
         mHandler = new Handler(t.getLooper());
         mPower = context.getSystemService(PowerManager.class);
+        mAlarms = context.getSystemService(AlarmManager.class);
         mSensors = context.getSystemService(SensorManager.class);
         mKeyguard = context.getSystemService(KeyguardManager.class);
         float px = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_MM,
@@ -335,7 +359,7 @@ final class TapToWake {
             if (mProx != null && !mProxRegistered) {
                 // Fresh registration: the sensor reports its current state first.
                 mNear = false;
-                mHandler.removeCallbacks(mNearDisable);
+                cancelNearDisable();
                 mProxRegistered = mSensors.registerListener(mProxListener, mProx,
                         SensorManager.SENSOR_DELAY_NORMAL, mHandler);
             }
@@ -345,7 +369,7 @@ final class TapToWake {
     private void onScreenOn() {
         clearTapExpiry();
         mSynthesizer.clear();
-        mHandler.removeCallbacks(mNearDisable);
+        cancelNearDisable();
         if (mProxRegistered) {
             mSensors.unregisterListener(mProxListener);
             mProxRegistered = false;
@@ -380,8 +404,8 @@ final class TapToWake {
         if (mNear) {
             // Stock drops the gesture and turns gesture mode off at once.
             Log.i(TAG, "gesture while near: dropped");
-            mHandler.removeCallbacks(mNearDisable);
-            mNearDisable.run();
+            cancelNearDisable();
+            runNearDisable();
             return;
         }
         String coord = mHal.read(TouchHal.DEVICE_MAIN, TouchHal.NODE_COORDINATE);

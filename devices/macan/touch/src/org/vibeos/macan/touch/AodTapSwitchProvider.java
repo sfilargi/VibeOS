@@ -48,8 +48,9 @@ public final class AodTapSwitchProvider extends EntriesProvider {
 
     static void notifyChanged(Context c) {
         ContentResolver cr = c.getContentResolver();
-        cr.notifyChange(uri(EntriesProvider.METHOD_IS_CHECKED), null);
-        cr.notifyChange(uri(EntriesProvider.METHOD_GET_DYNAMIC_SUMMARY), null);
+        cr.notifyChange(uri(EntriesProvider.METHOD_IS_CHECKED), null, 0, UserHandle.USER_ALL);
+        cr.notifyChange(uri(EntriesProvider.METHOD_GET_DYNAMIC_SUMMARY), null, 0,
+                UserHandle.USER_ALL);
     }
 
     private static Uri uri(String method) {

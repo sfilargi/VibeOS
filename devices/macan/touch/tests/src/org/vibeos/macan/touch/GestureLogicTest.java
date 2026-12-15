@@ -214,7 +214,7 @@ public final class GestureLogicTest {
         }
 
         @Override
-        public long currentTimeMillis() {
+        public long elapsedRealtime() {
             return nowMs;
         }
 
@@ -337,6 +337,23 @@ public final class GestureLogicTest {
         assertFalse(env.tiltRegistered);
         env.advanceMs(500L);
         assertEquals(0, env.sleepCount);
+    }
+
+    @Test
+    public void liftToWakeNonLiftScreenOnBeforeFirstLiftUnregistersImmediately() {
+        FakeLiftEnv env = new FakeLiftEnv();
+        env.nowMs = 100L; // Early monotonic clock (< 750 ms debounce).
+        GestureLogic.LiftToWakeStateMachine sm =
+                new GestureLogic.LiftToWakeStateMachine(env, env, env);
+        env.settingEnabled = true;
+        env.interactive = false;
+        sm.onStart();
+        assertTrue(env.tiltRegistered);
+
+        env.interactive = true;
+        sm.onScreenOn();
+        env.advanceMs(0L);
+        assertFalse(env.tiltRegistered);
     }
 
     // --- W4.9 tests ---

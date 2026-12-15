@@ -41,6 +41,7 @@
         <provider
             android:name=".GloveSwitchProvider"
             android:authorities="org.vibeos.macan.touch.glove"
+            android:singleUser="true"
             android:exported="true">
             <intent-filter>
                 <action android:name="com.android.settings.action.IA_SETTINGS" />
@@ -51,6 +52,7 @@
         <provider
             android:name=".LiftToWakeSwitchProvider"
             android:authorities="org.vibeos.macan.touch.lifttowake"
+            android:singleUser="true"
             android:exported="true">
             <intent-filter>
                 <action android:name="com.android.settings.action.IA_SETTINGS" />
@@ -61,6 +63,7 @@
         <provider
             android:name=".AodTapSwitchProvider"
             android:authorities="org.vibeos.macan.touch.aodtap"
+            android:singleUser="true"
             android:exported="true">
             <intent-filter>
                 <action android:name="com.android.settings.action.IA_SETTINGS" />
