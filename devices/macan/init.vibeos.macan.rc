@@ -65,3 +65,14 @@ on early-boot && property:persist.vendor.data.qms.qhcp.dcdisable=""
 
 on early-boot && property:persist.vendor.data.qms.qhcp.dcdisable=0
     setprop persist.vendor.data.qms.qhcp.dcdisable 1
+
+# Power-off alarm (screenshot-alarm/W7.13): vendor init.qcom.early_boot.sh sets
+# ro.vendor.alarm_boot=true when /proc/sys/kernel/boot_reason==3 or
+# ro.boot.alarmboot==true, under vendor_restricted_property_type. Mirror into
+# sys.vibeos.alarm_boot so VibeOSMacanScreenshotAlarm can detect RTC alarm wakes
+# in Direct Boot without widening vendor_alarm_boot_prop access.
+on property:ro.boot.alarmboot=true
+    setprop sys.vibeos.alarm_boot 1
+
+on property:ro.vendor.alarm_boot=true
+    setprop sys.vibeos.alarm_boot 1
