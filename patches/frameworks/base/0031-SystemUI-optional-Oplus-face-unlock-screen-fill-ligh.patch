@@ -1,0 +1,1505 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 00:00:00 +0000
+Subject: [PATCH] SystemUI: optional Oplus face-unlock screen fill light and
+ HAL lux bridge
+
+Port stock OnePlus macan (CPH2771) lockscreen face-unlock screen fill light,
+gated on ro.vibeos.face.fill_light=true (false by default; inert elsewhere):
+- Registers CoreStartable FaceFillLightController in DeviceEntryFaceAuthModule
+  observing Settings.Secure oplus_customize_face_unlock_screen_fill_light
+  (default 0).
+- On face auth start when enabled, listens to TYPE_PROXIMITY and TYPE_LIGHT
+  and triggers on lux <= 3.0 with proximity > 0.0 within 350 ms (resetting
+  stale dark readings on proximity changes).
+- Displays a full-screen pure-white TYPE_KEYGUARD_DIALOG overlay with stock
+  strings, geometric face-and-rays icon, UDFPS-offset Cancel button, color
+  inversion handling, 1000 ms linear brightness ramp to 0.4f (or translucent
+  black glare mask when actual brightness > 0.4f), 10 s safety timeout, and
+  32 ms teardown delay on keyguard dismissal.
+- Extends the ro.vibeos.face.oplus_hal_compat FaceService/FaceProvider bridge
+  so SystemUI forwards 4-byte big-endian ambient lux (cmdId=0) via IFace
+  transaction 1002 without modifying sensor strength or public API.
+
+Change-Id: Icabde1f2dc6ea0ac3ec618027aaea2f9c0327a26
+---
+ .../drawable/vibeos_face_fill_light_icon.xml  |  37 +
+ .../layout/vibeos_face_fill_light_view.xml    |  79 ++
+ .../res/values/vibeos_face_fill_light.xml     |  24 +
+ .../ui/filllight/FaceFillLightController.java | 710 ++++++++++++++++++
+ .../ui/filllight/FaceFillLightPolicy.java     | 291 +++++++
+ .../ui/filllight/FaceFillLightView.java       | 158 ++++
+ .../repository/DeviceEntryFaceAuthModule.kt   |   6 +
+ .../biometrics/sensors/face/FaceService.java  |  47 ++
+ .../sensors/face/aidl/FaceProvider.java       |  15 +-
+ 9 files changed, 1366 insertions(+), 1 deletion(-)
+ create mode 100644 packages/SystemUI/res/drawable/vibeos_face_fill_light_icon.xml
+ create mode 100644 packages/SystemUI/res/layout/vibeos_face_fill_light_view.xml
+ create mode 100644 packages/SystemUI/res/values/vibeos_face_fill_light.xml
+ create mode 100644 packages/SystemUI/src/com/android/systemui/deviceentry/ui/filllight/FaceFillLightController.java
+ create mode 100644 packages/SystemUI/src/com/android/systemui/deviceentry/ui/filllight/FaceFillLightPolicy.java
+ create mode 100644 packages/SystemUI/src/com/android/systemui/deviceentry/ui/filllight/FaceFillLightView.java
+
+diff --git a/packages/SystemUI/res/drawable/vibeos_face_fill_light_icon.xml b/packages/SystemUI/res/drawable/vibeos_face_fill_light_icon.xml
+new file mode 100644
+index 000000000000..2ef2941acaca
+--- /dev/null
++++ b/packages/SystemUI/res/drawable/vibeos_face_fill_light_icon.xml
+@@ -0,0 +1,37 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="170dp"
++    android:height="170dp"
++    android:viewportWidth="170"
++    android:viewportHeight="170">
++
++    <!-- Minimalist face glyph (eyes, nose bridge, smile) matching stock fill-light icon geometry -->
++    <path
++        android:fillColor="#00000000"
++        android:strokeColor="#FF000000"
++        android:strokeAlpha="0.18"
++        android:strokeWidth="8.5"
++        android:strokeLineCap="round"
++        android:pathData="M55,66.5 L55,79 M115,66.5 L115,79 M85,66.5 L85,93.5" />
++
++    <path
++        android:fillColor="#00000000"
++        android:strokeColor="#FF000000"
++        android:strokeAlpha="0.18"
++        android:strokeWidth="6.7"
++        android:strokeLineCap="round"
++        android:pathData="M63,112 C69,118 76.5,121.5 85,121.5 C93.5,121.5 101,118 107,112" />
++
++    <!-- 28 radial light rays around center (85, 85), inner radius 70, outer radius 82 -->
++    <path
++        android:fillColor="#00000000"
++        android:strokeColor="#FF000000"
++        android:strokeAlpha="0.18"
++        android:strokeWidth="3.6"
++        android:strokeLineCap="round"
++        android:pathData="M85.0,15.0 L85.0,3.0 M100.6,16.8 L103.2,5.0 M115.4,21.9 L120.6,11.1 M128.6,30.3 L136.1,20.9 M139.7,41.4 L149.1,33.9 M148.1,54.6 L158.9,49.4 M153.2,69.4 L165.0,66.8 M155.0,85.0 L167.0,85.0 M153.2,100.6 L165.0,103.2 M148.1,115.4 L158.9,120.6 M139.7,128.6 L149.1,136.1 M128.6,139.7 L136.1,149.1 M115.4,148.1 L120.6,158.9 M100.6,153.2 L103.2,165.0 M85.0,155.0 L85.0,167.0 M69.4,153.2 L66.8,165.0 M54.6,148.1 L49.4,158.9 M41.4,139.7 L33.9,149.1 M30.3,128.6 L20.9,136.1 M21.9,115.4 L11.1,120.6 M16.8,100.6 L5.0,103.2 M15.0,85.0 L3.0,85.0 M16.8,69.4 L5.0,66.8 M21.9,54.6 L11.1,49.4 M30.3,41.4 L20.9,33.9 M41.4,30.3 L33.9,20.9 M54.6,21.9 L49.4,11.1 M69.4,16.8 L66.8,5.0" />
++</vector>
+diff --git a/packages/SystemUI/res/layout/vibeos_face_fill_light_view.xml b/packages/SystemUI/res/layout/vibeos_face_fill_light_view.xml
+new file mode 100644
+index 000000000000..cd6c5537c618
+--- /dev/null
++++ b/packages/SystemUI/res/layout/vibeos_face_fill_light_view.xml
+@@ -0,0 +1,79 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<com.android.systemui.deviceentry.ui.filllight.FaceFillLightView
++    xmlns:android="http://schemas.android.com/apk/res/android"
++    android:layout_width="match_parent"
++    android:layout_height="match_parent"
++    android:background="#FFFFFFFF"
++    android:visibility="visible">
++
++    <LinearLayout
++        android:layout_width="match_parent"
++        android:layout_height="wrap_content"
++        android:layout_gravity="top|center_horizontal"
++        android:orientation="vertical">
++
++        <TextView
++            android:id="@+id/vibeos_face_fill_light_title"
++            android:layout_width="wrap_content"
++            android:layout_height="wrap_content"
++            android:layout_gravity="center_horizontal"
++            android:layout_marginTop="@dimen/vibeos_face_fill_light_title_margin_top"
++            android:background="@android:color/transparent"
++            android:gravity="center"
++            android:text="@string/vibeos_face_fill_light_title"
++            android:textColor="#FF000000"
++            android:textSize="@dimen/vibeos_face_fill_light_title_font_size"
++            android:textStyle="bold" />
++
++        <TextView
++            android:id="@+id/vibeos_face_fill_light_content"
++            android:layout_width="wrap_content"
++            android:layout_height="wrap_content"
++            android:layout_gravity="center_horizontal"
++            android:layout_marginTop="@dimen/vibeos_face_fill_light_content_margin_top"
++            android:alpha="@dimen/vibeos_face_fill_light_content_alpha"
++            android:background="@android:color/transparent"
++            android:gravity="center"
++            android:text="@string/vibeos_face_fill_light_content"
++            android:textColor="#FF000000"
++            android:textSize="@dimen/vibeos_face_fill_light_content_font_size" />
++    </LinearLayout>
++
++    <ImageView
++        android:id="@+id/vibeos_face_fill_light_icon"
++        android:layout_width="@dimen/vibeos_face_fill_light_icon_width"
++        android:layout_height="@dimen/vibeos_face_fill_light_icon_height"
++        android:layout_gravity="top|center_horizontal"
++        android:layout_marginTop="@dimen/vibeos_face_fill_light_icon_margin_top"
++        android:contentDescription="@null" />
++
++    <TextView
++        android:id="@+id/vibeos_face_fill_light_dismiss"
++        android:layout_width="wrap_content"
++        android:layout_height="wrap_content"
++        android:layout_gravity="top|center_horizontal"
++        android:layout_marginTop="@dimen/vibeos_face_fill_light_button_margin_top"
++        android:background="@android:color/transparent"
++        android:gravity="center"
++        android:maxLines="1"
++        android:minHeight="48dp"
++        android:minWidth="88dp"
++        android:paddingHorizontal="16dp"
++        android:text="@string/vibeos_face_fill_light_button"
++        android:textAllCaps="false"
++        android:textColor="#FF2AD181"
++        android:textSize="@dimen/vibeos_face_fill_light_button_font_size" />
++
++    <ImageView
++        android:id="@+id/vibeos_face_fill_light_black_mask"
++        android:layout_width="match_parent"
++        android:layout_height="match_parent"
++        android:alpha="0.4"
++        android:background="#FF000000"
++        android:contentDescription="@null"
++        android:visibility="invisible" />
++</com.android.systemui.deviceentry.ui.filllight.FaceFillLightView>
+diff --git a/packages/SystemUI/res/values/vibeos_face_fill_light.xml b/packages/SystemUI/res/values/vibeos_face_fill_light.xml
+new file mode 100644
+index 000000000000..07da7639cfed
+--- /dev/null
++++ b/packages/SystemUI/res/values/vibeos_face_fill_light.xml
+@@ -0,0 +1,24 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<resources>
++    <!-- Exact stock SystemUI strings for face-unlock screen fill light. -->
++    <string name="vibeos_face_fill_light_title">Brightness Compensation</string>
++    <string name="vibeos_face_fill_light_content">Brightening the screen for face recognition\u2026</string>
++    <string name="vibeos_face_fill_light_button">Cancel</string>
++
++    <!-- Exact stock SystemUI layout dimensions and alphas for face-unlock screen fill light. -->
++    <dimen name="vibeos_face_fill_light_title_font_size">30dp</dimen>
++    <dimen name="vibeos_face_fill_light_title_margin_top">100dp</dimen>
++    <dimen name="vibeos_face_fill_light_content_font_size">14dp</dimen>
++    <dimen name="vibeos_face_fill_light_content_margin_top">25dp</dimen>
++    <item name="vibeos_face_fill_light_content_alpha" format="float" type="dimen">0.3</item>
++    <dimen name="vibeos_face_fill_light_icon_width">170dp</dimen>
++    <dimen name="vibeos_face_fill_light_icon_height">170dp</dimen>
++    <dimen name="vibeos_face_fill_light_icon_margin_top">260dp</dimen>
++    <dimen name="vibeos_face_fill_light_button_font_size">16dp</dimen>
++    <dimen name="vibeos_face_fill_light_button_margin_top">520dp</dimen>
++    <dimen name="vibeos_face_fill_light_button_udfps_offset">150dp</dimen>
++</resources>
+diff --git a/packages/SystemUI/src/com/android/systemui/deviceentry/ui/filllight/FaceFillLightController.java b/packages/SystemUI/src/com/android/systemui/deviceentry/ui/filllight/FaceFillLightController.java
+new file mode 100644
+index 000000000000..95cb3a8b6d45
+--- /dev/null
++++ b/packages/SystemUI/src/com/android/systemui/deviceentry/ui/filllight/FaceFillLightController.java
+@@ -0,0 +1,710 @@
++/*
++ * Copyright (C) 2026 The VibeOS Project
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package com.android.systemui.deviceentry.ui.filllight;
++
++import android.animation.ValueAnimator;
++import android.content.ContentResolver;
++import android.content.Context;
++import android.content.pm.ActivityInfo;
++import android.content.res.Configuration;
++import android.database.ContentObserver;
++import android.graphics.PixelFormat;
++import android.graphics.Point;
++import android.hardware.Sensor;
++import android.hardware.SensorEvent;
++import android.hardware.SensorEventListener;
++import android.hardware.SensorManager;
++import android.hardware.biometrics.BiometricSourceType;
++import android.hardware.display.DisplayManager;
++import android.hardware.face.FaceManager;
++import android.hardware.face.FaceSensorPropertiesInternal;
++import android.hardware.face.IFaceService;
++import android.net.Uri;
++import android.os.Handler;
++import android.os.IBinder;
++import android.os.Parcel;
++import android.os.RemoteException;
++import android.os.ServiceManager;
++import android.os.SystemClock;
++import android.os.SystemProperties;
++import android.os.UserHandle;
++import android.provider.Settings;
++import android.util.Log;
++import android.view.Display;
++import android.view.Gravity;
++import android.view.LayoutInflater;
++import android.view.View;
++import android.view.WindowManager;
++import android.view.animation.LinearInterpolator;
++
++import androidx.annotation.NonNull;
++import androidx.annotation.Nullable;
++
++import com.android.keyguard.KeyguardUpdateMonitor;
++import com.android.keyguard.KeyguardUpdateMonitorCallback;
++import com.android.systemui.CoreStartable;
++import com.android.systemui.Dumpable;
++import com.android.systemui.biometrics.AuthController;
++import com.android.systemui.dagger.SysUISingleton;
++import com.android.systemui.dagger.qualifiers.Background;
++import com.android.systemui.dagger.qualifiers.Main;
++import com.android.systemui.dump.DumpManager;
++import com.android.systemui.keyguard.ScreenLifecycle;
++import com.android.systemui.keyguard.WakefulnessLifecycle;
++import com.android.systemui.res.R;
++import com.android.systemui.statusbar.phone.KeyguardBypassController;
++import com.android.systemui.statusbar.policy.ConfigurationController;
++import com.android.systemui.statusbar.policy.KeyguardStateController;
++import com.android.systemui.user.domain.interactor.SelectedUserInteractor;
++
++import java.io.PrintWriter;
++import java.util.List;
++
++import javax.inject.Inject;
++
++/**
++ * Lockscreen face-unlock screen fill light controller matching stock OnePlus macan
++ * KeyguardFaceUnlockFillLightCtrl / KeyguardFaceUnlockHelper behaviour.
++ *
++ * Gated on ro.vibeos.face.fill_light=true; completely inert on all other devices.
++ */
++@SysUISingleton
++public class FaceFillLightController implements CoreStartable, Dumpable {
++
++    private static final String TAG = "FaceFillLightController";
++
++    private final Context mContext;
++    private final Handler mMainHandler;
++    private final Handler mBgHandler;
++    private final WindowManager mWindowManager;
++    private final DisplayManager mDisplayManager;
++    @Nullable
++    private final SensorManager mSensorManager;
++    @Nullable
++    private final FaceManager mFaceManager;
++    private final KeyguardUpdateMonitor mKeyguardUpdateMonitor;
++    private final KeyguardStateController mKeyguardStateController;
++    private final KeyguardBypassController mKeyguardBypassController;
++    private final ScreenLifecycle mScreenLifecycle;
++    private final WakefulnessLifecycle mWakefulnessLifecycle;
++    private final ConfigurationController mConfigurationController;
++    private final SelectedUserInteractor mSelectedUserInteractor;
++    private final AuthController mAuthController;
++    private final DumpManager mDumpManager;
++
++    private final FaceFillLightPolicy.SensorTriggerGate mSensorGate =
++            new FaceFillLightPolicy.SensorTriggerGate(true);
++
++    private boolean mFeatureEnabled;
++    private volatile boolean mSettingEnabled;
++    private boolean mSensorsRegistered;
++    private boolean mConfigListenerRegistered;
++    private boolean mShowFillLight;
++    private int mFillLightState;
++    private int mCurrentOrientation;
++    private float mTargetBrightness = FaceFillLightPolicy.TARGET_BRIGHTNESS_DEFAULT;
++    private int mFaceSensorId = 4;
++    private boolean mFingerprintAuthenticatedDuringFaceAuth;
++
++    @Nullable
++    private FaceFillLightView mView;
++    @Nullable
++    private WindowManager.LayoutParams mParams;
++    @Nullable
++    private ValueAnimator mBrightnessAnim;
++
++    private final Runnable mRecheckTask = this::stopFillLightControlImmediate;
++    private final Runnable mDelayedStopTask = this::stopFillLightControlImmediate;
++    private final Runnable mUpdateOverlayTask = this::applyFillLightStateOnMain;
++    private final Runnable mResolutionChangedTask = this::updateOverlaySizeIfShowing;
++
++    private final SensorEventListener mSensorListener = new SensorEventListener() {
++        @Override
++        public void onAccuracyChanged(Sensor sensor, int accuracy) {}
++
++        @Override
++        public void onSensorChanged(SensorEvent event) {
++            if (event == null || event.sensor == null || event.values == null
++                    || event.values.length == 0) {
++                return;
++            }
++            final int type = event.sensor.getType();
++            final long nowMs = SystemClock.elapsedRealtime();
++            final boolean shouldTrigger;
++            if (type == Sensor.TYPE_LIGHT) {
++                final float lux = event.values[0];
++                sendAmbientLuxToFaceHal(lux);
++                shouldTrigger = mSensorGate.onLightSample(lux, nowMs);
++            } else if (type == Sensor.TYPE_PROXIMITY) {
++                shouldTrigger = mSensorGate.onProximitySample(event.values[0], nowMs);
++            } else {
++                return;
++            }
++            if (shouldTrigger) {
++                mMainHandler.post(() -> startFillLightControl());
++            }
++        }
++    };
++
++    private final ConfigurationController.ConfigurationListener mConfigurationListener =
++            new ConfigurationController.ConfigurationListener() {
++                @Override
++                public void onConfigChanged(Configuration newConfig) {
++                    if (newConfig == null) {
++                        return;
++                    }
++                    if (mCurrentOrientation != newConfig.orientation) {
++                        mCurrentOrientation = newConfig.orientation;
++                        if (!mMainHandler.hasCallbacks(mResolutionChangedTask)) {
++                            mMainHandler.postAtFrontOfQueue(mResolutionChangedTask);
++                        }
++                    }
++                }
++
++                @Override
++                public void onSmallestScreenWidthChanged() {
++                    if (!mMainHandler.hasCallbacks(mResolutionChangedTask)) {
++                        mMainHandler.postAtFrontOfQueue(mResolutionChangedTask);
++                    }
++                }
++            };
++
++    private final KeyguardUpdateMonitorCallback mUpdateMonitorCallback =
++            new KeyguardUpdateMonitorCallback() {
++                @Override
++                public void onBiometricRunningStateChanged(
++                        boolean running, BiometricSourceType biometricSourceType) {
++                    if (biometricSourceType != BiometricSourceType.FACE) {
++                        return;
++                    }
++                    if (running) {
++                        mFingerprintAuthenticatedDuringFaceAuth = false;
++                        startListeningFillLight();
++                    } else {
++                        unregisterSensorListener();
++                        if (mShowFillLight
++                                && !mFingerprintAuthenticatedDuringFaceAuth
++                                && !mKeyguardStateController.isKeyguardGoingAway()
++                                && !mKeyguardUpdateMonitor.getIsFaceAuthenticated()) {
++                            stopFillLightControlImmediate();
++                        }
++                    }
++                }
++
++                @Override
++                public void onBiometricAuthFailed(BiometricSourceType biometricSourceType) {
++                    if (biometricSourceType == BiometricSourceType.FACE) {
++                        stopFillLightControlImmediate();
++                    }
++                }
++
++                @Override
++                public void onBiometricAuthenticated(
++                        int userId,
++                        BiometricSourceType biometricSourceType,
++                        boolean isStrongBiometric) {
++                    if (biometricSourceType == BiometricSourceType.FINGERPRINT) {
++                        mFingerprintAuthenticatedDuringFaceAuth = true;
++                        return;
++                    }
++                    if (biometricSourceType != BiometricSourceType.FACE) {
++                        return;
++                    }
++                    final boolean bypassEnabled = mKeyguardBypassController.getBypassEnabled();
++                    if (FaceFillLightPolicy.shouldStopImmediatelyOnAuthenticated(bypassEnabled)) {
++                        stopFillLightControlImmediate();
++                    }
++                }
++
++                @Override
++                public void onBiometricError(
++                        int msgId, String errString, BiometricSourceType biometricSourceType) {
++                    if (biometricSourceType != BiometricSourceType.FACE) {
++                        return;
++                    }
++                    if (!FaceFillLightPolicy.shouldDeferStopOnError(
++                            msgId,
++                            mFingerprintAuthenticatedDuringFaceAuth,
++                            mKeyguardStateController.isKeyguardGoingAway())) {
++                        stopFillLightControlImmediate();
++                    }
++                }
++
++                @Override
++                public void onUserSwitchComplete(int userId) {
++                    refreshFillLightSetting();
++                }
++            };
++
++    private final KeyguardStateController.Callback mKeyguardStateCallback =
++            new KeyguardStateController.Callback() {
++                @Override
++                public void onKeyguardShowingChanged() {
++                    if (!mKeyguardStateController.isShowing()) {
++                        stopFillLightControl(/* delay= */ true);
++                    }
++                }
++
++                @Override
++                public void onKeyguardGoingAwayChanged() {
++                    if (mKeyguardStateController.isKeyguardGoingAway()) {
++                        stopFillLightControl(/* delay= */ true);
++                    }
++                }
++
++                @Override
++                public void onPrimaryBouncerShowingChanged() {
++                    if (mKeyguardStateController.isPrimaryBouncerShowing()) {
++                        stopFillLightControlImmediate();
++                    }
++                }
++            };
++
++    private final ScreenLifecycle.Observer mScreenObserver = new ScreenLifecycle.Observer() {
++        @Override
++        public void onScreenTurnedOff() {
++            unregisterSensorListener();
++            if (mShowFillLight || mFillLightState == 1) {
++                stopFillLightControlImmediate();
++            }
++        }
++    };
++
++    private final WakefulnessLifecycle.Observer mWakefulnessObserver =
++            new WakefulnessLifecycle.Observer() {
++                @Override
++                public void onStartedGoingToSleep() {
++                    unregisterSensorListener();
++                    if (mShowFillLight || mFillLightState == 1) {
++                        stopFillLightControlImmediate();
++                    }
++                }
++            };
++
++    @Inject
++    public FaceFillLightController(
++            Context context,
++            @Main Handler mainHandler,
++            @Background Handler bgHandler,
++            WindowManager windowManager,
++            DisplayManager displayManager,
++            @Nullable FaceManager faceManager,
++            KeyguardUpdateMonitor keyguardUpdateMonitor,
++            KeyguardStateController keyguardStateController,
++            KeyguardBypassController keyguardBypassController,
++            ScreenLifecycle screenLifecycle,
++            WakefulnessLifecycle wakefulnessLifecycle,
++            ConfigurationController configurationController,
++            SelectedUserInteractor selectedUserInteractor,
++            AuthController authController,
++            DumpManager dumpManager) {
++        mContext = context;
++        mMainHandler = mainHandler;
++        mBgHandler = bgHandler;
++        mWindowManager = windowManager;
++        mDisplayManager = displayManager;
++        mSensorManager = context.getSystemService(SensorManager.class);
++        mFaceManager = faceManager;
++        mKeyguardUpdateMonitor = keyguardUpdateMonitor;
++        mKeyguardStateController = keyguardStateController;
++        mKeyguardBypassController = keyguardBypassController;
++        mScreenLifecycle = screenLifecycle;
++        mWakefulnessLifecycle = wakefulnessLifecycle;
++        mConfigurationController = configurationController;
++        mSelectedUserInteractor = selectedUserInteractor;
++        mAuthController = authController;
++        mDumpManager = dumpManager;
++    }
++
++    @Override
++    public void start() {
++        if (!SystemProperties.getBoolean(FaceFillLightPolicy.PROP_FACE_FILL_LIGHT, false)) {
++            return;
++        }
++        if (mFaceManager == null || !mFaceManager.isHardwareDetected()) {
++            return;
++        }
++        final List<FaceSensorPropertiesInternal> props = mFaceManager.getSensorPropertiesInternal();
++        if (props != null && !props.isEmpty()) {
++            mFaceSensorId = props.get(0).sensorId;
++        }
++        final boolean gammaCurve = SystemProperties.getInt(
++                FaceFillLightPolicy.PROP_GAMMA_CURVE, 0) == 1;
++        mTargetBrightness = FaceFillLightPolicy.computeTargetBrightness(gammaCurve);
++        mFeatureEnabled = true;
++
++        initOverlayView();
++        refreshFillLightSetting();
++
++        final ContentResolver resolver = mContext.getContentResolver();
++        if (resolver != null) {
++            final ContentObserver observer = new ContentObserver(mBgHandler) {
++                @Override
++                public void onChange(boolean selfChange, @Nullable Uri uri) {
++                    refreshFillLightSetting();
++                }
++            };
++            resolver.registerContentObserver(
++                    Settings.Secure.getUriFor(FaceFillLightPolicy.SETTING_FACE_FILL_LIGHT),
++                    false,
++                    observer,
++                    UserHandle.USER_ALL);
++        }
++
++        mKeyguardUpdateMonitor.registerCallback(mUpdateMonitorCallback);
++        mKeyguardStateController.addCallback(mKeyguardStateCallback);
++        mScreenLifecycle.addObserver(mScreenObserver);
++        mWakefulnessLifecycle.addObserver(mWakefulnessObserver);
++        mDumpManager.registerNormalDumpable(TAG, this);
++    }
++
++    private void initOverlayView() {
++        final View inflated = LayoutInflater.from(mContext)
++                .inflate(R.layout.vibeos_face_fill_light_view, null);
++        if (!(inflated instanceof FaceFillLightView)) {
++            Log.w(TAG, "Failed to inflate FaceFillLightView");
++            return;
++        }
++        mView = (FaceFillLightView) inflated;
++        mView.setVisibility(View.VISIBLE);
++        mView.setOnDismissClickListener(v -> stopFillLightControlImmediate());
++
++        final WindowManager.LayoutParams lp = new WindowManager.LayoutParams();
++        lp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
++        lp.format = PixelFormat.TRANSLUCENT;
++        // AOSP layer 19: above lockscreen (TYPE_NOTIFICATION_SHADE=17) and below UDFPS
++        // (TYPE_NAVIGATION_BAR_PANEL=25), allowing screenBrightness overrides in WMS.
++        lp.type = WindowManager.LayoutParams.TYPE_KEYGUARD_DIALOG;
++        lp.setTitle(FaceFillLightPolicy.WINDOW_TITLE);
++        lp.flags |= WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
++                | WindowManager.LayoutParams.FLAG_FULLSCREEN;
++        lp.privateFlags |= WindowManager.LayoutParams.SYSTEM_FLAG_SHOW_FOR_ALL_USERS;
++        lp.layoutInDisplayCutoutMode =
++                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
++        lp.windowAnimations = -1;
++        lp.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
++        lp.screenOrientation = ActivityInfo.SCREEN_ORIENTATION_NOSENSOR;
++        mParams = lp;
++        updateParamSizeWithDisplaySize();
++    }
++
++    private void refreshFillLightSetting() {
++        final ContentResolver resolver = mContext.getContentResolver();
++        if (resolver == null) {
++            mSettingEnabled = false;
++            return;
++        }
++        final int userId = mSelectedUserInteractor.getSelectedUserId();
++        final boolean enabled = Settings.Secure.getIntForUser(
++                resolver, FaceFillLightPolicy.SETTING_FACE_FILL_LIGHT, 0, userId) == 1;
++        mSettingEnabled = enabled;
++        if (!enabled && (mShowFillLight || mFillLightState == 1)) {
++            mMainHandler.post(this::stopFillLightControlImmediate);
++        }
++    }
++
++    private boolean isFaceFillLightPossible() {
++        if (!mFeatureEnabled || mView == null || !mSettingEnabled) {
++            return false;
++        }
++        return mKeyguardUpdateMonitor.isUnlockWithFacePossible();
++    }
++
++    private void startListeningFillLight() {
++        if (!isFaceFillLightPossible() || mSensorManager == null) {
++            return;
++        }
++        mMainHandler.removeCallbacks(mDelayedStopTask);
++        final Configuration config = mContext.getResources().getConfiguration();
++        if (config != null) {
++            mCurrentOrientation = config.orientation;
++        }
++        if (!mConfigListenerRegistered) {
++            mConfigurationController.addCallback(mConfigurationListener);
++            mConfigListenerRegistered = true;
++        }
++        mBgHandler.post(() -> {
++            mSensorManager.unregisterListener(mSensorListener);
++            mSensorGate.reset();
++            final Sensor proximity = mSensorManager.getDefaultSensor(Sensor.TYPE_PROXIMITY);
++            final Sensor light = mSensorManager.getDefaultSensor(Sensor.TYPE_LIGHT);
++            mSensorGate.setHasProximitySensor(proximity != null);
++            if (proximity != null) {
++                mSensorManager.registerListener(
++                        mSensorListener, proximity, SensorManager.SENSOR_DELAY_NORMAL, mBgHandler);
++            }
++            if (light != null) {
++                mSensorManager.registerListener(
++                        mSensorListener, light, SensorManager.SENSOR_DELAY_NORMAL, mBgHandler);
++            }
++            mSensorsRegistered = (proximity != null || light != null);
++        });
++    }
++
++    private void unregisterSensorListener() {
++        if (mSensorManager == null) {
++            return;
++        }
++        mBgHandler.post(() -> {
++            if (mSensorsRegistered) {
++                mSensorManager.unregisterListener(mSensorListener);
++                mSensorsRegistered = false;
++            }
++            mSensorGate.reset();
++        });
++    }
++
++    private void startFillLightControl() {
++        unregisterSensorListener();
++        final int wakefulness = mWakefulnessLifecycle.getWakefulness();
++        final boolean isAwakeOrWaking = wakefulness != WakefulnessLifecycle.WAKEFULNESS_ASLEEP
++                && wakefulness != WakefulnessLifecycle.WAKEFULNESS_GOING_TO_SLEEP;
++        final boolean canStart = FaceFillLightPolicy.canStartFillLight(
++                mSettingEnabled,
++                mKeyguardUpdateMonitor.isFaceAuthOrDetectionRunning(),
++                mKeyguardStateController.isShowing(),
++                mKeyguardUpdateMonitor.getIsFaceAuthenticated(),
++                mKeyguardStateController.isPrimaryBouncerShowing(),
++                isAwakeOrWaking);
++        if (!canStart) {
++            return;
++        }
++        mFillLightState = 1;
++        if (!mMainHandler.hasCallbacks(mUpdateOverlayTask)) {
++            mMainHandler.postAtFrontOfQueue(mUpdateOverlayTask);
++        }
++    }
++
++    private void stopFillLightControl(boolean delay) {
++        if (!mFeatureEnabled || mView == null) {
++            return;
++        }
++        if (!mShowFillLight && mFillLightState != 1 && !mSensorsRegistered) {
++            return;
++        }
++        if (delay && mShowFillLight && mKeyguardBypassController.getBypassEnabled()) {
++            mMainHandler.removeCallbacks(mDelayedStopTask);
++            mMainHandler.postDelayed(
++                    mDelayedStopTask, FaceFillLightPolicy.HIDE_DELAY_ON_DISMISS_MS);
++            return;
++        }
++        stopFillLightControlImmediate();
++    }
++
++    private void stopFillLightControlImmediate() {
++        mMainHandler.removeCallbacks(mDelayedStopTask);
++        unregisterSensorListener();
++        if (mConfigListenerRegistered) {
++            mConfigurationController.removeCallback(mConfigurationListener);
++            mConfigListenerRegistered = false;
++        }
++        if (!mShowFillLight && mFillLightState == 0) {
++            return;
++        }
++        mFillLightState = 0;
++        if (!mMainHandler.hasCallbacks(mUpdateOverlayTask)) {
++            mMainHandler.postAtFrontOfQueue(mUpdateOverlayTask);
++        }
++    }
++
++    private void applyFillLightStateOnMain() {
++        mMainHandler.removeCallbacks(mRecheckTask);
++        if (mFillLightState == 1) {
++            mMainHandler.postDelayed(mRecheckTask, FaceFillLightPolicy.RECHECK_TIMEOUT_MS);
++            showFillLight();
++        } else {
++            hideFillLight();
++        }
++    }
++
++    private void showFillLight() {
++        if (mShowFillLight || mView == null || mParams == null) {
++            return;
++        }
++        final int displayWidth = updateParamSizeWithDisplaySize();
++        final boolean supportsUdfps = mKeyguardUpdateMonitor.isUdfpsSupported();
++        final int displayHeight = mParams.height;
++        final int udfpsIconLoc = resolveUdfpsIconLocation(displayHeight);
++        mView.updateLayoutMetrics(
++                displayWidth,
++                FaceFillLightPolicy.shouldApplyDismissButtonOffset(supportsUdfps, udfpsIconLoc));
++        mView.setIconVisible(true);
++
++        final int userId = mSelectedUserInteractor.getSelectedUserId();
++        final boolean inversionEnabled = mContext.getContentResolver() != null
++                && Settings.Secure.getIntForUser(
++                        mContext.getContentResolver(),
++                        FaceFillLightPolicy.SETTING_DISPLAY_INVERSION,
++                        0,
++                        userId) == 1;
++        final boolean fpUnlockEnabled = mKeyguardUpdateMonitor.isUdfpsEnrolled();
++        mView.applyColorScheme(FaceFillLightPolicy.shouldInvertColors(
++                inversionEnabled, supportsUdfps, fpUnlockEnabled));
++
++        final float actualBrightness = readCurrentScreenBrightness(userId);
++        final float maskAlpha = FaceFillLightPolicy.computeBlackMaskAlpha(
++                actualBrightness, mTargetBrightness);
++        mView.applyBlackMaskAlpha(maskAlpha);
++        mParams.screenBrightness = actualBrightness;
++
++        try {
++            mView.setVisibility(View.VISIBLE);
++            mWindowManager.addView(mView, mParams);
++            mShowFillLight = true;
++        } catch (IllegalStateException | WindowManager.BadTokenException e) {
++            Log.w(TAG, "Failed to add FaceUnlockFillLightView", e);
++            return;
++        }
++
++        final float endBrightness = FaceFillLightPolicy.computeAnimEndBrightness(
++                actualBrightness, mTargetBrightness);
++        startBrightnessAnimator(actualBrightness, endBrightness);
++    }
++
++    private void hideFillLight() {
++        if (mBrightnessAnim != null && mBrightnessAnim.isRunning()) {
++            mBrightnessAnim.cancel();
++        }
++        mBrightnessAnim = null;
++        if (mShowFillLight || (mView != null && mView.isAttachedToWindow())) {
++            if (mView != null) {
++                try {
++                    mView.setVisibility(View.INVISIBLE);
++                    mWindowManager.removeViewImmediate(mView);
++                } catch (IllegalArgumentException | IllegalStateException e) {
++                    Log.w(TAG, "Failed to remove FaceUnlockFillLightView", e);
++                }
++                mView.setIconVisible(false);
++            }
++            if (mParams != null) {
++                mParams.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
++            }
++            mShowFillLight = false;
++        }
++    }
++
++    private void startBrightnessAnimator(float startBrightness, float endBrightness) {
++        if (mBrightnessAnim != null && mBrightnessAnim.isRunning()) {
++            mBrightnessAnim.cancel();
++        }
++        final ValueAnimator anim = ValueAnimator.ofFloat(startBrightness, endBrightness);
++        anim.setDuration(FaceFillLightPolicy.BRIGHTNESS_ANIM_DURATION_MS);
++        anim.setInterpolator(new LinearInterpolator());
++        anim.addUpdateListener(valueAnimator -> {
++            if (mView == null || mParams == null || !mShowFillLight) {
++                return;
++            }
++            mParams.screenBrightness = (Float) valueAnimator.getAnimatedValue();
++            try {
++                mWindowManager.updateViewLayout(mView, mParams);
++            } catch (IllegalArgumentException | IllegalStateException e) {
++                Log.w(TAG, "Brightness anim updateViewLayout failed", e);
++            }
++        });
++        mBrightnessAnim = anim;
++        anim.start();
++    }
++
++    private float readCurrentScreenBrightness(int userId) {
++        try {
++            final float live = mDisplayManager.getBrightness(Display.DEFAULT_DISPLAY);
++            if (!Float.isNaN(live) && live >= 0.0f) {
++                return FaceFillLightPolicy.clampBrightness(live);
++            }
++        } catch (RuntimeException e) {
++            Log.w(TAG, "DisplayManager.getBrightness failed, falling back to Settings", e);
++        }
++        final ContentResolver resolver = mContext.getContentResolver();
++        if (resolver == null) {
++            return 0.0f;
++        }
++        final int raw = Settings.System.getIntForUser(
++                resolver, Settings.System.SCREEN_BRIGHTNESS, 0, userId);
++        return FaceFillLightPolicy.clampBrightness(raw / 255.0f);
++    }
++
++    private int resolveUdfpsIconLocation(int displayHeightPx) {
++        final Point udfpsCenter = mAuthController.getUdfpsLocation();
++        if (udfpsCenter != null && displayHeightPx > 0 && udfpsCenter.y > 0) {
++            return Math.max(0, displayHeightPx - udfpsCenter.y);
++        }
++        return -1;
++    }
++
++    private int updateParamSizeWithDisplaySize() {
++        final Point size = new Point();
++        final Display display = mContext.getDisplay();
++        if (display != null) {
++            display.getRealSize(size);
++        } else {
++            size.x = mContext.getResources().getDisplayMetrics().widthPixels;
++            size.y = mContext.getResources().getDisplayMetrics().heightPixels;
++        }
++        final int[] wh = FaceFillLightPolicy.computeWindowSize(
++                size.x, size.y, /* supportRotation= */ false);
++        if (mParams != null) {
++            mParams.width = wh[0];
++            mParams.height = wh[1];
++        }
++        return wh[0];
++    }
++
++    private void updateOverlaySizeIfShowing() {
++        if (!mShowFillLight || mView == null || mParams == null) {
++            return;
++        }
++        final int width = updateParamSizeWithDisplaySize();
++        mView.updateLayoutMetrics(
++                width,
++                FaceFillLightPolicy.shouldApplyDismissButtonOffset(
++                        mKeyguardUpdateMonitor.isUdfpsSupported(),
++                        resolveUdfpsIconLocation(mParams.height)));
++        try {
++            mWindowManager.updateViewLayout(mView, mParams);
++        } catch (IllegalArgumentException | IllegalStateException e) {
++            Log.w(TAG, "Resolution change updateViewLayout failed", e);
++        }
++    }
++
++    private void sendAmbientLuxToFaceHal(float lux) {
++        if (!SystemProperties.getBoolean(FaceFillLightPolicy.PROP_OPLUS_HAL_COMPAT, false)) {
++            return;
++        }
++        final IBinder faceService = ServiceManager.checkService(Context.FACE_SERVICE);
++        if (faceService == null) {
++            return;
++        }
++        final Parcel data = Parcel.obtain();
++        final Parcel reply = Parcel.obtain();
++        try {
++            data.writeInterfaceToken(IFaceService.DESCRIPTOR);
++            data.writeInt(mFaceSensorId);
++            data.writeInt(FaceFillLightPolicy.OPLUS_CMD_AMBIENT_LUX);
++            data.writeByteArray(FaceFillLightPolicy.encodeAmbientLuxPayload(lux));
++            faceService.transact(FaceFillLightPolicy.OPLUS_TX_SEND_FACE_CMD, data, reply, 0);
++            reply.readException();
++        } catch (RemoteException | RuntimeException e) {
++            Log.w(TAG, "sendAmbientLuxToFaceHal failed", e);
++        } finally {
++            data.recycle();
++            reply.recycle();
++        }
++    }
++
++    @Override
++    public void dump(@NonNull PrintWriter pw, @NonNull String[] args) {
++        pw.println("FaceFillLightController:");
++        pw.println("  featureEnabled=" + mFeatureEnabled);
++        pw.println("  settingEnabled=" + mSettingEnabled);
++        pw.println("  showFillLight=" + mShowFillLight);
++        pw.println("  fillLightState=" + mFillLightState);
++        pw.println("  sensorsRegistered=" + mSensorsRegistered);
++        pw.println("  targetBrightness=" + mTargetBrightness);
++        pw.println("  faceSensorId=" + mFaceSensorId);
++        final int h = mParams != null ? mParams.height : 0;
++        pw.println("  udfpsIconLocation=" + resolveUdfpsIconLocation(h));
++    }
++}
+diff --git a/packages/SystemUI/src/com/android/systemui/deviceentry/ui/filllight/FaceFillLightPolicy.java b/packages/SystemUI/src/com/android/systemui/deviceentry/ui/filllight/FaceFillLightPolicy.java
+new file mode 100644
+index 000000000000..c59a2311fbb3
+--- /dev/null
++++ b/packages/SystemUI/src/com/android/systemui/deviceentry/ui/filllight/FaceFillLightPolicy.java
+@@ -0,0 +1,291 @@
++/*
++ * Copyright (C) 2026 The VibeOS Project
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package com.android.systemui.deviceentry.ui.filllight;
++
++/**
++ * Pure policy, constants, and sensor/brightness/lifecycle calculations for the stock
++ * OnePlus face-unlock screen fill light (macan CPH2771_17.0.1.200EX01).
++ *
++ * Kept free of Android framework dependencies so host JUnit tests compile and verify
++ * the exact production class directly.
++ */
++public final class FaceFillLightPolicy {
++
++    /** Device gate: enabled on macan, false/unset (inert) elsewhere. */
++    public static final String PROP_FACE_FILL_LIGHT = "ro.vibeos.face.fill_light";
++
++    /** Oplus UFF face HAL compat bridge gate (face-rotate patch 0025). */
++    public static final String PROP_OPLUS_HAL_COMPAT = "ro.vibeos.face.oplus_hal_compat";
++
++    /** Stock gamma-curve brightness property (0 on macan -> target brightness 0.4f). */
++    public static final String PROP_GAMMA_CURVE = "ro.display.brightness.gamma.curve";
++
++    /** Stock optical UDFPS bottom-margin property (711 on macan -> >= 375 applies button offset). */
++    public static final String PROP_UDFPS_ICON_LOCATION =
++            "persist.vendor.fingerprint.optical.iconlocation";
++
++    /** Stock Settings.Secure key for "Brighten screen in dim light" (default 0 / off). */
++    public static final String SETTING_FACE_FILL_LIGHT =
++            "oplus_customize_face_unlock_screen_fill_light";
++
++    /** Stock Settings.Secure key for accessibility color inversion. */
++    public static final String SETTING_DISPLAY_INVERSION =
++            "accessibility_display_inversion_enabled";
++
++    /** Stock WindowManager title ("FaceUnlockFillLightView"). */
++    public static final String WINDOW_TITLE = "FaceUnlockFillLightView";
++
++    /** Stock ambient light threshold in lux (<= 3.0f triggers fill light). */
++    public static final float LIGHT_LUX_THRESHOLD = 3.0f;
++
++    /** Stock max timestamp skew (ms) between proximity-far and dim-light sensor samples. */
++    public static final long PROXIMITY_LIGHT_MAX_DELTA_MS = 350L;
++
++    /** Stock target screen brightness on display-brightness-mode devices (gamma curve off). */
++    public static final float TARGET_BRIGHTNESS_DEFAULT = 0.4f;
++
++    /** Stock target screen brightness when ro.display.brightness.gamma.curve == 1. */
++    public static final float TARGET_BRIGHTNESS_GAMMA = 0.425f;
++
++    /** Stock brightness ramp ValueAnimator duration (ms). */
++    public static final long BRIGHTNESS_ANIM_DURATION_MS = 1000L;
++
++    /** Stock maximum fill-light overlay duration safety timeout (ms). */
++    public static final long RECHECK_TIMEOUT_MS = 10000L;
++
++    /** Stock teardown delay (ms) when dismissing keyguard so unlock transition does not flash. */
++    public static final long HIDE_DELAY_ON_DISMISS_MS = 32L;
++
++    /** Stock UDFPS iconlocation threshold above which the Cancel button is shifted down +150dp. */
++    public static final int UDFPS_ICON_LOCATION_OFFSET_THRESHOLD = 375;
++
++    /** Stock subtitle alpha in normal mode (0.3f) and color-inverted mode (1.0f - 0.3f). */
++    public static final float CONTENT_ALPHA_NORMAL = 0.3f;
++    public static final float CONTENT_ALPHA_INVERTED = 1.0f - CONTENT_ALPHA_NORMAL;
++
++    /** Stock title/subtitle max-width ratio of base display width (8/9 = 0.8888889f). */
++    public static final float TEXT_MAX_WIDTH_RATIO = 0.8888889f;
++
++    /** BiometricFaceConstants.FACE_ERROR_CANCELED. */
++    public static final int FACE_ERROR_CANCELED = 5;
++
++    /** Custom binder transaction on FaceServiceWrapper -> FaceProvider -> IFace tx 1002. */
++    public static final int OPLUS_TX_SEND_FACE_CMD = 1002;
++    public static final int OPLUS_CMD_AMBIENT_LUX = 0;
++
++    /** Stock black-mask glare-reduction alpha parameters when screenBrightness > target. */
++    private static final float BLACK_MASK_ALPHA_BASE = 0.25f;
++    private static final float BLACK_MASK_ALPHA_RANGE = 0.35000002f;
++
++    private FaceFillLightPolicy() {}
++
++    /**
++     * Exact stock target screen brightness for macan (display brightness mode = 1):
++     * 0.425f if gamma curve is enabled, 0.4f otherwise.
++     */
++    public static float computeTargetBrightness(boolean gammaCurveEnabled) {
++        return gammaCurveEnabled ? TARGET_BRIGHTNESS_GAMMA : TARGET_BRIGHTNESS_DEFAULT;
++    }
++
++    /**
++     * Clamps a raw display brightness reading into [0.0f, 1.0f].
++     */
++    public static float clampBrightness(float brightness) {
++        if (Float.isNaN(brightness) || brightness < 0.0f) {
++            return 0.0f;
++        }
++        return Math.min(1.0f, brightness);
++    }
++
++    /**
++     * Returns the target end brightness for the 1000 ms linear brightness animator.
++     * Matches stock KeyguardFaceUnlockFillLightCtrl.showFillLight:
++     * ramps up to targetBrightness when actual <= target; holds actual when actual > target.
++     */
++    public static float computeAnimEndBrightness(float actualBrightness, float targetBrightness) {
++        final float clamped = clampBrightness(actualBrightness);
++        return clamped <= targetBrightness ? targetBrightness : clamped;
++    }
++
++    /**
++     * Computes the black dimming mask alpha when actualBrightness > targetBrightness, or
++     * returns -1.0f to indicate the black mask must remain INVISIBLE (actual <= target).
++     * Exact stock formula: ((actual - target) * (0.35000002f / (1.0f - target))) + 0.25f.
++     */
++    public static float computeBlackMaskAlpha(float actualBrightness, float targetBrightness) {
++        final float clamped = clampBrightness(actualBrightness);
++        if (clamped <= targetBrightness) {
++            return -1.0f;
++        }
++        final float denom = 1.0f - targetBrightness;
++        if (denom <= 0.0f) {
++            return BLACK_MASK_ALPHA_BASE;
++        }
++        final float alpha = (float) (((double) (clamped - targetBrightness))
++                * ((double) (BLACK_MASK_ALPHA_RANGE / denom))) + BLACK_MASK_ALPHA_BASE;
++        return Math.max(0.0f, Math.min(1.0f, alpha));
++    }
++
++    /**
++     * Stock color-inversion rule (KeyguardFaceUnlockFillLightCtrl.showFillLight):
++     * invert overlay colors only when display inversion is enabled AND optical UDFPS unlock
++     * is not active.
++     */
++    public static boolean shouldInvertColors(
++            boolean displayInversionEnabled,
++            boolean supportsUdfps,
++            boolean fingerprintUnlockEnabled) {
++        return !(supportsUdfps && fingerprintUnlockEnabled) && displayInversionEnabled;
++    }
++
++    /**
++     * Stock dismiss button offset rule (KeyguardFaceFillLightView.onAttachedToWindow):
++     * add +150dp top margin when UDFPS is supported and iconlocation >= 375.
++     */
++    public static boolean shouldApplyDismissButtonOffset(
++            boolean supportsUdfps, int udfpsIconLocation) {
++        return supportsUdfps && udfpsIconLocation >= UDFPS_ICON_LOCATION_OFFSET_THRESHOLD;
++    }
++
++    /**
++     * Stock preconditions for startFillLightControl (KeyguardFaceUnlockFillLightCtrl:502-553).
++     */
++    public static boolean canStartFillLight(
++            boolean settingEnabled,
++            boolean faceAuthRunning,
++            boolean keyguardShowing,
++            boolean faceAuthenticated,
++            boolean primaryBouncerShowing,
++            boolean isAwakeOrWaking) {
++        if (!settingEnabled) {
++            return false;
++        }
++        if (primaryBouncerShowing) {
++            return false;
++        }
++        if (!faceAuthRunning || !keyguardShowing || faceAuthenticated) {
++            return false;
++        }
++        return isAwakeOrWaking;
++    }
++
++    /**
++     * Stock onBiometricError deferral rule (KeyguardFaceUnlockHelper.onBiometricError:263-276):
++     * when face auth is canceled (err 5) because fingerprint unlocked or keyguard is hiding,
++     * defer teardown to keyguard hide so there is no flash.
++     */
++    public static boolean shouldDeferStopOnError(
++            int errorMsgId,
++            boolean fingerprintAuthenticated,
++            boolean keyguardGoingAway) {
++        return errorMsgId == FACE_ERROR_CANCELED
++                && (fingerprintAuthenticated || keyguardGoingAway);
++    }
++
++    /**
++     * Stock onBiometricAuthenticated rule (KeyguardFaceUnlockHelper:211-213):
++     * stop immediately when staying on keyguard (!bypassEnabled); otherwise wait for
++     * keyguard hide (+32 ms delay).
++     */
++    public static boolean shouldStopImmediatelyOnAuthenticated(boolean bypassEnabled) {
++        return !bypassEnabled;
++    }
++
++    /**
++     * Packs ambient lux as a 4-byte big-endian signed int, matching stock
++     * ByteBuffer.wrap(new byte[4]).putInt((int) lux) and ODM HAL 0x371ec..0x371f8.
++     */
++    public static byte[] encodeAmbientLuxPayload(float lux) {
++        final int value = (int) lux;
++        return new byte[] {
++                (byte) ((value >>> 24) & 0xff),
++                (byte) ((value >>> 16) & 0xff),
++                (byte) ((value >>> 8) & 0xff),
++                (byte) (value & 0xff),
++        };
++    }
++
++    /**
++     * Stock display size orientation correction (updateParamSizeWithDisplaySize:734-757):
++     * non-rotating phones swap landscape (width > height) back to portrait.
++     */
++    public static int[] computeWindowSize(
++            int displayWidth, int displayHeight, boolean supportRotation) {
++        if (!supportRotation && displayWidth > displayHeight) {
++            return new int[] {displayHeight, displayWidth};
++        }
++        return new int[] {displayWidth, displayHeight};
++    }
++
++    /**
++     * Exact stock proximity + ambient light trigger gate
++     * (KeyguardFaceUnlockFillLightCtrl$mSensorListener$1:27-69).
++     */
++    public static final class SensorTriggerGate {
++        private boolean mHasProximitySensor;
++        private boolean mProximityCheckOk;
++        private boolean mLightCheckOk;
++        private long mProximityTimeStampMs;
++        private long mLightTimeStampMs;
++
++        public SensorTriggerGate(boolean hasProximitySensor) {
++            mHasProximitySensor = hasProximitySensor;
++        }
++
++        public void setHasProximitySensor(boolean hasProximitySensor) {
++            mHasProximitySensor = hasProximitySensor;
++        }
++
++        public void reset() {
++            mProximityCheckOk = false;
++            mLightCheckOk = false;
++            mProximityTimeStampMs = 0L;
++            mLightTimeStampMs = 0L;
++        }
++
++        /**
++         * Processes a proximity sensor event. Stock resets both proximity and light flags on
++         * every proximity update so a stale dark reading while covered cannot trigger fill light.
++         *
++         * @return true if fill light should trigger now
++         */
++        public boolean onProximitySample(float distanceCm, long elapsedRealtimeMs) {
++            mProximityTimeStampMs = 0L;
++            mLightTimeStampMs = 0L;
++            mProximityCheckOk = false;
++            mLightCheckOk = false;
++            mProximityCheckOk = distanceCm > 0.0f;
++            mProximityTimeStampMs = elapsedRealtimeMs;
++            return evaluate();
++        }
++
++        /**
++         * Processes an ambient light sensor event.
++         *
++         * @return true if fill light should trigger now
++         */
++        public boolean onLightSample(float lux, long elapsedRealtimeMs) {
++            mLightCheckOk = lux <= LIGHT_LUX_THRESHOLD;
++            mLightTimeStampMs = elapsedRealtimeMs;
++            return evaluate();
++        }
++
++        private boolean evaluate() {
++            if (mProximityCheckOk
++                    && mLightCheckOk
++                    && Math.abs(mProximityTimeStampMs - mLightTimeStampMs)
++                            < PROXIMITY_LIGHT_MAX_DELTA_MS) {
++                reset();
++                return true;
++            }
++            if (!mHasProximitySensor && mLightCheckOk) {
++                mLightCheckOk = false;
++                return true;
++            }
++            return false;
++        }
++    }
++}
+diff --git a/packages/SystemUI/src/com/android/systemui/deviceentry/ui/filllight/FaceFillLightView.java b/packages/SystemUI/src/com/android/systemui/deviceentry/ui/filllight/FaceFillLightView.java
+new file mode 100644
+index 000000000000..39a0184d4dae
+--- /dev/null
++++ b/packages/SystemUI/src/com/android/systemui/deviceentry/ui/filllight/FaceFillLightView.java
+@@ -0,0 +1,158 @@
++/*
++ * Copyright (C) 2026 The VibeOS Project
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package com.android.systemui.deviceentry.ui.filllight;
++
++import android.content.Context;
++import android.content.res.ColorStateList;
++import android.content.res.Resources;
++import android.graphics.Color;
++import android.util.AttributeSet;
++import android.view.View;
++import android.view.ViewGroup;
++import android.widget.FrameLayout;
++import android.widget.ImageView;
++import android.widget.TextView;
++
++import androidx.annotation.NonNull;
++import androidx.annotation.Nullable;
++
++import com.android.systemui.res.R;
++
++/**
++ * Full-screen lockscreen illumination overlay for 2D RGB face unlock in dim light,
++ * matching stock KeyguardFaceFillLightView geometry, typography, and inversion rules.
++ */
++public class FaceFillLightView extends FrameLayout {
++
++    private TextView mTitleView;
++    private TextView mContentView;
++    private ImageView mIconView;
++    private TextView mDismissView;
++    private ImageView mBlackMaskView;
++
++    public FaceFillLightView(@NonNull Context context) {
++        this(context, null);
++    }
++
++    public FaceFillLightView(@NonNull Context context, @Nullable AttributeSet attrs) {
++        this(context, attrs, 0);
++    }
++
++    public FaceFillLightView(
++            @NonNull Context context, @Nullable AttributeSet attrs, int defStyleAttr) {
++        super(context, attrs, defStyleAttr);
++    }
++
++    @Override
++    protected void onFinishInflate() {
++        super.onFinishInflate();
++        mTitleView = findViewById(R.id.vibeos_face_fill_light_title);
++        mContentView = findViewById(R.id.vibeos_face_fill_light_content);
++        mIconView = findViewById(R.id.vibeos_face_fill_light_icon);
++        mDismissView = findViewById(R.id.vibeos_face_fill_light_dismiss);
++        mBlackMaskView = findViewById(R.id.vibeos_face_fill_light_black_mask);
++        if (mBlackMaskView != null) {
++            mBlackMaskView.setAlpha(0.6f);
++            mBlackMaskView.setVisibility(View.INVISIBLE);
++        }
++    }
++
++    public void setOnDismissClickListener(@Nullable OnClickListener listener) {
++        if (mDismissView != null) {
++            mDismissView.setOnClickListener(listener);
++        }
++    }
++
++    public void setIconVisible(boolean visible) {
++        if (mIconView == null) {
++            return;
++        }
++        if (visible) {
++            mIconView.setImageResource(R.drawable.vibeos_face_fill_light_icon);
++        } else {
++            mIconView.setImageDrawable(null);
++        }
++    }
++
++    /**
++     * Applies display-width text bounds and UDFPS-aware dismiss button positioning.
++     */
++    public void updateLayoutMetrics(int displayWidthPx, boolean applyUdfpsButtonOffset) {
++        final Resources res = getResources();
++        final int maxTextWidth = (int) (displayWidthPx * FaceFillLightPolicy.TEXT_MAX_WIDTH_RATIO);
++        if (mTitleView != null && maxTextWidth > 0) {
++            mTitleView.setMaxWidth(maxTextWidth);
++        }
++        if (mContentView != null && maxTextWidth > 0) {
++            mContentView.setMaxWidth(maxTextWidth);
++        }
++        if (mDismissView != null) {
++            final ViewGroup.LayoutParams lp = mDismissView.getLayoutParams();
++            if (lp instanceof FrameLayout.LayoutParams) {
++                int topMargin = res.getDimensionPixelSize(
++                        R.dimen.vibeos_face_fill_light_button_margin_top);
++                if (applyUdfpsButtonOffset) {
++                    topMargin += res.getDimensionPixelSize(
++                            R.dimen.vibeos_face_fill_light_button_udfps_offset);
++                }
++                final FrameLayout.LayoutParams flp = (FrameLayout.LayoutParams) lp;
++                if (flp.topMargin != topMargin) {
++                    flp.topMargin = topMargin;
++                    mDismissView.setLayoutParams(flp);
++                }
++            }
++        }
++    }
++
++    /**
++     * Applies normal (pure white #FFFFFFFF fill) or color-inverted (#FF000000 surface which
++     * display inversion renders white) styling matching stock KeyguardFaceUnlockFillLightCtrl.
++     */
++    public void applyColorScheme(boolean invertColors) {
++        final float contentAlpha = getResources().getFloat(
++                R.dimen.vibeos_face_fill_light_content_alpha);
++        if (invertColors) {
++            setBackgroundColor(Color.BLACK);
++            if (mTitleView != null) {
++                mTitleView.setTextColor(Color.WHITE);
++            }
++            if (mContentView != null) {
++                mContentView.setTextColor(Color.WHITE);
++                mContentView.setAlpha(1.0f - contentAlpha);
++            }
++            if (mIconView != null) {
++                mIconView.setImageTintList(ColorStateList.valueOf(Color.WHITE));
++            }
++        } else {
++            setBackgroundColor(Color.WHITE);
++            if (mTitleView != null) {
++                mTitleView.setTextColor(Color.BLACK);
++            }
++            if (mContentView != null) {
++                mContentView.setTextColor(Color.BLACK);
++                mContentView.setAlpha(contentAlpha);
++            }
++            if (mIconView != null) {
++                mIconView.setImageTintList(ColorStateList.valueOf(Color.BLACK));
++            }
++        }
++    }
++
++    /**
++     * Updates the glare-reduction black mask: invisible if alpha < 0, else visible at alpha.
++     */
++    public void applyBlackMaskAlpha(float alpha) {
++        if (mBlackMaskView == null) {
++            return;
++        }
++        if (alpha < 0.0f) {
++            mBlackMaskView.setVisibility(View.INVISIBLE);
++        } else {
++            mBlackMaskView.setAlpha(alpha);
++            mBlackMaskView.setVisibility(View.VISIBLE);
++        }
++    }
++}
+diff --git a/packages/SystemUI/src/com/android/systemui/keyguard/data/repository/DeviceEntryFaceAuthModule.kt b/packages/SystemUI/src/com/android/systemui/keyguard/data/repository/DeviceEntryFaceAuthModule.kt
+index 36f248ee2c7a..37f375447c68 100644
+--- a/packages/SystemUI/src/com/android/systemui/keyguard/data/repository/DeviceEntryFaceAuthModule.kt
++++ b/packages/SystemUI/src/com/android/systemui/keyguard/data/repository/DeviceEntryFaceAuthModule.kt
+@@ -25,6 +25,7 @@ import com.android.systemui.deviceentry.domain.interactor.DeviceEntryFaceAuthInt
+ import com.android.systemui.deviceentry.domain.interactor.NoopDeviceEntryFaceAuthInteractor
+ import com.android.systemui.deviceentry.domain.interactor.SystemUIDeviceEntryFaceAuthInteractor
+ import com.android.systemui.deviceentry.ui.binder.LiftToRunFaceAuthBinder
++import com.android.systemui.deviceentry.ui.filllight.FaceFillLightController
+ import com.android.systemui.log.table.TableLogBuffer
+ import com.android.systemui.log.table.TableLogBufferFactory
+ import dagger.Binds
+@@ -50,6 +51,11 @@ interface DeviceEntryFaceAuthModule {
+     @ClassKey(LiftToRunFaceAuthBinder::class)
+     fun bindLiftToRunFaceAuthBinder(impl: LiftToRunFaceAuthBinder): CoreStartable
+ 
++    @Binds
++    @IntoMap
++    @ClassKey(FaceFillLightController::class)
++    fun bindFaceFillLightController(impl: FaceFillLightController): CoreStartable
++
+     companion object {
+ 
+         @Provides
+diff --git a/services/core/java/com/android/server/biometrics/sensors/face/FaceService.java b/services/core/java/com/android/server/biometrics/sensors/face/FaceService.java
+index a34791f70533..c105b33c70f9 100644
+--- a/services/core/java/com/android/server/biometrics/sensors/face/FaceService.java
++++ b/services/core/java/com/android/server/biometrics/sensors/face/FaceService.java
+@@ -48,6 +48,7 @@ import android.os.Binder;
+ import android.os.Build;
+ import android.os.IBinder;
+ import android.os.NativeHandle;
++import android.os.Parcel;
+ import android.os.RemoteException;
+ import android.os.ResultReceiver;
+ import android.os.ServiceManager;
+@@ -744,6 +745,52 @@ public class FaceService extends SystemService {
+ 
+             mAuthenticationStateListeners.unregisterAuthenticationStateListener(listener);
+         }
++
++        private static final int OPLUS_TX_SEND_FACE_CMD = 1002;
++
++        @Override
++        public boolean onTransact(int code, Parcel data, Parcel reply, int flags)
++                throws RemoteException {
++            if (super.onTransact(code, data, reply, flags)) {
++                return true;
++            }
++            if (!FaceProvider.isOplusHalCompatEnabled() || code != OPLUS_TX_SEND_FACE_CMD) {
++                return false;
++            }
++            data.enforceInterface(IFaceService.DESCRIPTOR);
++            Utils.checkPermission(getContext(), USE_BIOMETRIC_INTERNAL);
++            final int sensorId = data.readInt();
++            final int cmdId = data.readInt();
++            final byte[] inbuf = data.createByteArray();
++            int result = -1;
++            if (cmdId == FaceProvider.OPLUS_CMD_AMBIENT_LUX
++                    && inbuf != null && inbuf.length == 4) {
++                final long identity = Binder.clearCallingIdentity();
++                try {
++                    ServiceProvider provider = sensorId >= 0
++                            ? mRegistry.getProviderForSensor(sensorId)
++                            : null;
++                    if (provider == null) {
++                        final Pair<Integer, ServiceProvider> single =
++                                mRegistry.getSingleProvider();
++                        if (single != null) {
++                            provider = single.second;
++                        }
++                    }
++                    if (provider instanceof FaceProvider) {
++                        ((FaceProvider) provider).scheduleOplusAmbientLux(inbuf);
++                        result = 0;
++                    }
++                } finally {
++                    Binder.restoreCallingIdentity(identity);
++                }
++            }
++            if (reply != null) {
++                reply.writeNoException();
++                reply.writeInt(result);
++            }
++            return true;
++        }
+     }
+ 
+     public FaceService(Context context) {
+diff --git a/services/core/java/com/android/server/biometrics/sensors/face/aidl/FaceProvider.java b/services/core/java/com/android/server/biometrics/sensors/face/aidl/FaceProvider.java
+index 1c3b11e5e58f..ab6c545b45f1 100644
+--- a/services/core/java/com/android/server/biometrics/sensors/face/aidl/FaceProvider.java
++++ b/services/core/java/com/android/server/biometrics/sensors/face/aidl/FaceProvider.java
+@@ -113,6 +113,7 @@ public class FaceProvider implements IBinder.DeathRecipient, ServiceProvider {
+     private static final int OPLUS_TX_UPDATE_SETTING_SWITCH = 1001;
+     private static final int OPLUS_TX_SEND_FACE_CMD = 1002;
+     private static final int OPLUS_SWITCH_CLOSE_EYE_DETECT = 1;
++    public static final int OPLUS_CMD_AMBIENT_LUX = 0;
+     private static final int OPLUS_CMD_SET_SCREEN_STATE = 1011;
+ 
+     private boolean mTestHalEnabled;
+@@ -938,10 +939,22 @@ public class FaceProvider implements IBinder.DeathRecipient, ServiceProvider {
+         return mVhal;
+     }
+ 
+-    static boolean isOplusHalCompatEnabled() {
++    public static boolean isOplusHalCompatEnabled() {
+         return SystemProperties.getBoolean(PROP_OPLUS_HAL_COMPAT, false);
+     }
+ 
++    /**
++     * Forwards ambient light sensor lux (4-byte big-endian int) to the Oplus face HAL via
++     * IFace custom transaction 1002 (cmdId=0), matching stock KeyguardFaceUnlockFillLightCtrl.
++     */
++    public void scheduleOplusAmbientLux(@NonNull byte[] bigEndianLux) {
++        if (!isOplusHalCompatEnabled() || mTestHalEnabled || bigEndianLux.length != 4) {
++            return;
++        }
++        final byte[] copy = bigEndianLux.clone();
++        mHandler.post(() -> sendOplusFaceCmd(OPLUS_CMD_AMBIENT_LUX, copy));
++    }
++
+     static boolean isOplusEyesOpenRequired(@NonNull Context context, int userId) {
+         final ContentResolver resolver = context.getContentResolver();
+         if (resolver == null) {
+-- 
+2.47.3
+
