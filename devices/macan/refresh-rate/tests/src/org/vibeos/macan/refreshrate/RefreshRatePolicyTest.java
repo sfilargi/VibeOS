@@ -5,6 +5,7 @@
 
 package org.vibeos.macan.refreshrate;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
@@ -38,6 +39,7 @@ public final class RefreshRatePolicyTest {
             + "  <item package=\"com.example.multi\" activity=\".PlayerActivity\" rateId=\"2-2-2-2\" />\n"
             + "  <cameraOverride package=\"com.whatsapp\" />\n"
             + "  <enableAwlaysOriginal package=\"android.display.cts\" />\n"
+            + "  <notSupportOverride package=\"com.example.locked\" />\n"
             + "</filter-conf>\n";
 
     private static final String SAMPLE_VRR_JSON =
@@ -50,6 +52,43 @@ public final class RefreshRatePolicyTest {
             + "    \"blacklist\": [\"com.example.game165\"]\n"
             + "  }\n"
             + "]\n";
+
+    private static final String SAMPLE_THERMAL_XML =
+            "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
+            + "<sys_thermal_control_list>\n"
+            + "  <featureConfigItem>\n"
+            + "    <feature_enable_item booleanVal=\"true\" />\n"
+            + "  </featureConfigItem>\n"
+            + "  <thermalPolicyConfigItem>\n"
+            + "    <globalPolicy>\n"
+            + "      <globalPolicy>\n"
+            + "        <gear_config tempGear=\"0\" refreshRate=\"0\" />\n"
+            + "        <gear_config tempGear=\"8\" refreshRate=\"0\" />\n"
+            + "        <gear_config tempGear=\"9\" refreshRate=\"3\" />\n"
+            + "        <gear_config tempGear=\"10\" refreshRate=\"3\" />\n"
+            + "        <gear_config tempGear=\"11\" refreshRate=\"1\" />\n"
+            + "        <gear_config tempGear=\"12\" refreshRate=\"1\" />\n"
+            + "        <gear_config tempGear=\"14\" refreshRate=\"1\" />\n"
+            + "      </globalPolicy>\n"
+            + "    </globalPolicy>\n"
+            + "    <specific>\n"
+            + "      <com.android.settings-com.android.systemui>\n"
+            + "        <gear_config tempGear=\"8\" />\n"
+            + "        <gear_config tempGear=\"9\" refreshRate=\"0\" />\n"
+            + "        <gear_config tempGear=\"10\" refreshRate=\"3\" />\n"
+            + "        <gear_config tempGear=\"11\" />\n"
+            + "        <gear_config tempGear=\"12\" />\n"
+            + "        <gear_config tempGear=\"14\" />\n"
+            + "      </com.android.settings-com.android.systemui>\n"
+            + "      <org.zwanoo.android.speedtest>\n"
+            + "        <gear_config tempGear=\"3\" refreshRate=\"1\" />\n"
+            + "        <gear_config tempGear=\"9\" refreshRate=\"1\" />\n"
+            + "        <gear_config tempGear=\"10\" />\n"
+            + "        <gear_config tempGear=\"11\" />\n"
+            + "      </org.zwanoo.android.speedtest>\n"
+            + "    </specific>\n"
+            + "  </thermalPolicyConfigItem>\n"
+            + "</sys_thermal_control_list>\n";
 
     @Test
     public void testRateIdConversion() {
@@ -143,13 +182,18 @@ public final class RefreshRatePolicyTest {
         // User override applies in High mode when overrideEnabled=true, NOT in Auto or Standard.
         Map<String, Integer> overrides = new HashMap<>();
         overrides.put("com.example.video", OplusRefreshRateConfig.RATE_ID_120);
-        overrides.put("com.android.systemui", OplusRefreshRateConfig.RATE_ID_60);
+        overrides.put("com.android.systemui", OplusRefreshRateConfig.RATE_ID_90);
+        overrides.put("com.example.locked", OplusRefreshRateConfig.RATE_ID_60);
         assertEquals(120f, cfg.resolveTargetHz(
                 OplusRefreshRateConfig.MODE_HIGH, false, true, overrides,
                 "com.example.video", null, false, false, false, 35f, 165f), 0.01f);
-        assertEquals(60f, cfg.resolveTargetHz(
+        assertEquals(90f, cfg.resolveTargetHz(
                 OplusRefreshRateConfig.MODE_HIGH, false, true, overrides,
                 "com.android.systemui", null, false, false, false, 35f, 165f), 0.01f);
+        // Unsupported (<notSupportOverride>) package ignores overrides.
+        assertEquals(120f, cfg.resolveTargetHz(
+                OplusRefreshRateConfig.MODE_HIGH, false, true, overrides,
+                "com.example.locked", null, false, false, false, 35f, 165f), 0.01f);
         // Ignored when overrideEnabled=false or in Auto mode.
         assertEquals(90f, cfg.resolveTargetHz(
                 OplusRefreshRateConfig.MODE_HIGH, false, false, overrides,
@@ -193,74 +237,211 @@ public final class RefreshRatePolicyTest {
     }
 
     @Test
-    public void testUiHelperOverrideSerializationAndCatalog() throws Exception {
-        String raw = "";
-        raw = RefreshRatePolicyHelper.updateOverride(raw, "com.b.app", RefreshRatePolicyHelper.RATE_ID_60);
-        raw = RefreshRatePolicyHelper.updateOverride(raw, "com.a.app", RefreshRatePolicyHelper.RATE_ID_120);
-        assertEquals("com.a.app=3;com.b.app=2", raw);
+    public void testHoraeGearHysteresisExactTripAndRelease() {
+        OplusRefreshRateConfig.HoraeGearTracker tracker =
+                new OplusRefreshRateConfig.HoraeGearTracker();
+        OplusRefreshRateConfig.ThermalPolicy policy =
+                OplusRefreshRateConfig.ThermalPolicy.createDefault();
 
-        // Framework and UI parsers agree identically.
-        Map<String, Integer> fwMap = OplusRefreshRateConfig.parseUserOverrideMap(raw);
-        Map<String, Integer> uiMap = RefreshRatePolicyHelper.parseOverrideMap(raw);
-        assertEquals(fwMap, uiMap);
+        // Warm up to 42.9 C -> gear 8 -> uncapped.
+        assertEquals(4, tracker.updateTempC(35.0f));
+        assertEquals(0f, policy.resolveCapHz(tracker.getCurrentGear(), "com.unknown.app"), 0.01f);
+        assertEquals(8, tracker.updateTempC(42.9f));
+        assertEquals(0f, policy.resolveCapHz(tracker.getCurrentGear(), "com.unknown.app"), 0.01f);
 
-        // Resetting a single package removes it cleanly.
-        raw = RefreshRatePolicyHelper.updateOverride(
-                raw, "com.a.app", RefreshRatePolicyHelper.RATE_ID_UNSPECIFIED);
-        assertEquals("com.b.app=2", raw);
+        // Trip gear 9 at 43.0 C -> 90 Hz cap.
+        assertEquals(9, tracker.updateTempC(43.0f));
+        assertEquals(90f, policy.resolveCapHz(tracker.getCurrentGear(), "com.unknown.app"), 0.01f);
 
-        // Catalog classifies 144/165 Hz games & CTS packages as unsupported for 60/90/120 override.
-        RefreshRatePolicyHelper.AppConfigCatalog cat =
+        // Hysteresis on fall: 42.0 C and 41.0 C remain at gear 9 (90 Hz); < 41.0 C releases to gear 8.
+        assertEquals(9, tracker.updateTempC(42.0f));
+        assertEquals(90f, policy.resolveCapHz(tracker.getCurrentGear(), "com.unknown.app"), 0.01f);
+        assertEquals(9, tracker.updateTempC(41.0f));
+        assertEquals(90f, policy.resolveCapHz(tracker.getCurrentGear(), "com.unknown.app"), 0.01f);
+        assertEquals(8, tracker.updateTempC(40.9f));
+        assertEquals(0f, policy.resolveCapHz(tracker.getCurrentGear(), "com.unknown.app"), 0.01f);
+
+        // Rise again into gear 9 (43 C), gear 10 (45 C), and gear 11 (47 C -> 60 Hz cap).
+        assertEquals(9, tracker.updateTempC(43.0f));
+        assertEquals(90f, policy.resolveCapHz(tracker.getCurrentGear(), "com.unknown.app"), 0.01f);
+        assertEquals(10, tracker.updateTempC(46.9f));
+        assertEquals(90f, policy.resolveCapHz(tracker.getCurrentGear(), "com.unknown.app"), 0.01f);
+        assertEquals(11, tracker.updateTempC(47.0f));
+        assertEquals(60f, policy.resolveCapHz(tracker.getCurrentGear(), "com.unknown.app"), 0.01f);
+
+        // Hysteresis on fall from gear 11: 46.0 C and 45.0 C remain at gear 11 (60 Hz);
+        // < 45.0 C drops to gear 10 (90 Hz), 43.0 C stays gear 10, < 43.0 C drops to gear 9 (90 Hz),
+        // and < 41.0 C releases to gear 8 (uncapped).
+        assertEquals(11, tracker.updateTempC(46.0f));
+        assertEquals(60f, policy.resolveCapHz(tracker.getCurrentGear(), "com.unknown.app"), 0.01f);
+        assertEquals(11, tracker.updateTempC(45.0f));
+        assertEquals(60f, policy.resolveCapHz(tracker.getCurrentGear(), "com.unknown.app"), 0.01f);
+        assertEquals(10, tracker.updateTempC(44.9f));
+        assertEquals(90f, policy.resolveCapHz(tracker.getCurrentGear(), "com.unknown.app"), 0.01f);
+        assertEquals(10, tracker.updateTempC(43.0f));
+        assertEquals(90f, policy.resolveCapHz(tracker.getCurrentGear(), "com.unknown.app"), 0.01f);
+        assertEquals(9, tracker.updateTempC(42.9f));
+        assertEquals(90f, policy.resolveCapHz(tracker.getCurrentGear(), "com.unknown.app"), 0.01f);
+        assertEquals(8, tracker.updateTempC(40.9f));
+        assertEquals(0f, policy.resolveCapHz(tracker.getCurrentGear(), "com.unknown.app"), 0.01f);
+    }
+
+    @Test
+    public void testThermalPolicyGlobalAndSpecificOverrides() throws Exception {
+        OplusRefreshRateConfig.ThermalPolicy tp =
+                OplusRefreshRateConfig.ThermalPolicy.parse(new StringReader(SAMPLE_THERMAL_XML));
+        assertTrue(tp.isEnabled());
+
+        // Normal app uses <globalPolicy>: gear 0..8 uncapped, 9..10 -> 90 Hz, 11+ -> 60 Hz.
+        assertEquals(0f, tp.resolveCapHz(-1, "com.unknown.app"), 0.01f);
+        assertEquals(0f, tp.resolveCapHz(8, "com.unknown.app"), 0.01f);
+        assertEquals(90f, tp.resolveCapHz(9, "com.unknown.app"), 0.01f);
+        assertEquals(90f, tp.resolveCapHz(10, "com.unknown.app"), 0.01f);
+        assertEquals(60f, tp.resolveCapHz(11, "com.unknown.app"), 0.01f);
+        assertEquals(60f, tp.resolveCapHz(13, "com.unknown.app"), 0.01f);
+
+        // <specific> com.android.settings stays uncapped at gear 9, 90 Hz at gear 10,
+        // inherits 60 Hz at gear 11..14 (including floorEntry at gear 13).
+        assertEquals(0f, tp.resolveCapHz(9, "com.android.settings"), 0.01f);
+        assertEquals(90f, tp.resolveCapHz(10, "com.android.settings"), 0.01f);
+        assertEquals(60f, tp.resolveCapHz(11, "com.android.settings"), 0.01f);
+        assertEquals(60f, tp.resolveCapHz(13, "com.android.settings"), 0.01f);
+
+        // <specific> speedtest caps at 60 Hz from gear 3..9, inherits 90 Hz at 10, 60 Hz at 11+.
+        assertEquals(0f, tp.resolveCapHz(2, "org.zwanoo.android.speedtest"), 0.01f);
+        assertEquals(60f, tp.resolveCapHz(3, "org.zwanoo.android.speedtest"), 0.01f);
+        assertEquals(60f, tp.resolveCapHz(9, "org.zwanoo.android.speedtest"), 0.01f);
+        assertEquals(90f, tp.resolveCapHz(10, "org.zwanoo.android.speedtest"), 0.01f);
+        assertEquals(60f, tp.resolveCapHz(11, "org.zwanoo.android.speedtest"), 0.01f);
+    }
+
+    @Test
+    public void testStockBinarySwitchTargetsDefaultsFilteringAndMigration() throws Exception {
+        OplusRefreshRateConfig fwCfg =
+                OplusRefreshRateConfig.parse(new StringReader(SAMPLE_XML), SAMPLE_VRR_JSON);
+        RefreshRatePolicyHelper.AppConfigCatalog uiCat =
                 RefreshRatePolicyHelper.parseCatalog(new StringReader(SAMPLE_XML));
-        assertEquals(120, cat.getDefaultHighHz("com.unknown.app"));
-        assertEquals(90, cat.getDefaultHighHz("com.example.video"));
-        assertEquals(60, cat.getDefaultHighHz("com.example.fixed60"));
-        assertFalse(cat.isUnsupportedForOverride("com.example.video"));
-        assertTrue(cat.isUnsupportedForOverride("com.example.game144"));
-        assertTrue(cat.isUnsupportedForOverride("com.example.game165"));
-        assertTrue(cat.isUnsupportedForOverride("android.display.cts"));
+
+        // Stock macan binary switch targets (choiceModeRate=120, isLowRefreshRatePhone=false):
+        // - 60 Hz app (2-2-2-2) -> [120, 60], default OFF
+        // - 90 Hz app (1-2-2-1) -> [120, 90], default OFF
+        // - 120 Hz app (3-1-2-3) & unlisted app -> [120, 90], default ON
+        assertArrayEquals(new int[]{120, 60}, uiCat.getSwitchTargets("com.example.fixed60"));
+        assertArrayEquals(new int[]{120, 90}, uiCat.getSwitchTargets("com.example.video"));
+        assertArrayEquals(new int[]{120, 90}, uiCat.getSwitchTargets("com.android.systemui"));
+        assertArrayEquals(new int[]{120, 90}, uiCat.getSwitchTargets("com.unknown.app"));
+
+        assertFalse(uiCat.isSwitchChecked("com.example.fixed60", Collections.emptyMap()));
+        assertFalse(uiCat.isSwitchChecked("com.example.video", Collections.emptyMap()));
+        assertTrue(uiCat.isSwitchChecked("com.android.systemui", Collections.emptyMap()));
+        assertTrue(uiCat.isSwitchChecked("com.unknown.app", Collections.emptyMap()));
+
+        // Toggle semantics match stock ScreenRefreshAppPreference.applyOverride(boolean).
+        String raw = "";
+        raw = uiCat.toggleOverride(raw, "com.example.fixed60", true);   // -> 120 Hz (id 3)
+        raw = uiCat.toggleOverride(raw, "com.example.video", true);     // -> 120 Hz (id 3)
+        raw = uiCat.toggleOverride(raw, "com.android.systemui", false); // -> 90 Hz (id 1)
+        assertEquals("com.android.systemui=1;com.example.fixed60=3;com.example.video=3", raw);
+
+        Map<String, Integer> toggled = RefreshRatePolicyHelper.parseOverrideMap(raw);
+        assertTrue(uiCat.isSwitchChecked("com.example.fixed60", toggled));
+        assertTrue(uiCat.isSwitchChecked("com.example.video", toggled));
+        assertFalse(uiCat.isSwitchChecked("com.android.systemui", toggled));
+
+        // Toggling fixed60 back OFF writes 60 Hz (id 2), matching stock offTarget=60.
+        raw = uiCat.toggleOverride(raw, "com.example.fixed60", false);
+        assertEquals("com.android.systemui=1;com.example.fixed60=2;com.example.video=3", raw);
+
+        // Filtering matches stock ScreenRefreshRateAppPreLoad + OplusRefreshRateConfigs:
+        // excludes com.oplus.camera, games, 144/165 Hz games, <notSupportOverride>, and CTS.
+        assertFalse(uiCat.isUnsupportedForOverride("com.example.video", false));
+        assertTrue(uiCat.isUnsupportedForOverride("com.example.video", true /* game */));
+        assertTrue(uiCat.isUnsupportedForOverride("com.oplus.camera", false));
+        assertTrue(uiCat.isUnsupportedForOverride("com.example.game144", false));
+        assertTrue(uiCat.isUnsupportedForOverride("com.example.game165", false));
+        assertTrue(uiCat.isUnsupportedForOverride("android.display.cts", false));
+        assertTrue(uiCat.isUnsupportedForOverride("com.example.locked", false));
+
+        // Migration of legacy 4-option override map:
+        // - com.android.systemui=2 (old 60 Hz on 120 Hz app) -> 1 (90 Hz, stock OFF)
+        // - com.example.fixed60=1 (old 90 Hz on 60 Hz app) -> 2 (60 Hz, stock OFF)
+        // - com.example.video=3 (120 Hz) -> stays 3 (stock ON)
+        // - com.oplus.camera=2, com.example.game165=2, android.display.cts=2, com.example.locked=2 -> dropped
+        String legacy = "android.display.cts=2;com.android.systemui=2;com.example.fixed60=1;"
+                + "com.example.game165=2;com.example.locked=2;com.example.video=3;com.oplus.camera=2";
+        String expectedMigrated = "com.android.systemui=1;com.example.fixed60=2;com.example.video=3";
+        assertEquals(expectedMigrated, uiCat.migrateOverrideMap(legacy));
+
+        // Framework and UI migrations agree identically.
+        Map<String, Integer> fwNorm =
+                fwCfg.normalizeUserOverrides(OplusRefreshRateConfig.parseUserOverrideMap(legacy));
+        Map<String, Integer> uiNorm =
+                RefreshRatePolicyHelper.parseOverrideMap(uiCat.migrateOverrideMap(legacy));
+        assertEquals(fwNorm, uiNorm);
     }
 
     @Test
     public void testStockMacanConfigFilesWhenPresent() throws Exception {
         String xmlPath = System.getProperty("refresh.xml", "");
         String jsonPath = System.getProperty("vrr.json", "");
-        if (xmlPath.isEmpty() || !new File(xmlPath).isFile()
-                || jsonPath.isEmpty() || !new File(jsonPath).isFile()) {
-            return;
+        if (!xmlPath.isEmpty() && new File(xmlPath).isFile()
+                && !jsonPath.isEmpty() && new File(jsonPath).isFile()) {
+            OplusRefreshRateConfig cfg = OplusRefreshRateConfig.loadFromFiles(xmlPath, jsonPath);
+            // Stock macan refresh_rate_config.xml has 2162 items, 3 cameraOverride, 7 CTS original.
+            assertTrue("expected >1500 package items, got " + cfg.getPackageItemCount(),
+                    cfg.getPackageItemCount() > 1500);
+            assertEquals(3, cfg.getCameraOverrideExemptPackages().size());
+            assertTrue(cfg.isCameraOverrideExempt("com.whatsapp"));
+            assertTrue(cfg.isCameraOverrideExempt("com.tencent.mm"));
+            assertTrue(cfg.isCameraOverrideExempt("com.tencent.mobileqq"));
+            assertTrue(cfg.getOriginalPolicyPackages().size() >= 7);
+            assertTrue(cfg.isOriginalPolicyPackage("android.display.cts"));
+            assertTrue(cfg.isOriginalPolicyPackage("android.gameframerate.cts"));
+            assertTrue(cfg.isOriginalPolicyPackage("com.android.cts.graphics.displaymode"));
+
+            // Stock defaultRateId="1-1-2-3", appSwitchBoostMaxTemperature=47, maxrefreshsettings=3.
+            assertEquals(OplusRefreshRateConfig.RATE_ID_90,
+                    cfg.getDefaultRateIdForMode(OplusRefreshRateConfig.MODE_AUTO));
+            assertEquals(OplusRefreshRateConfig.RATE_ID_60,
+                    cfg.getDefaultRateIdForMode(OplusRefreshRateConfig.MODE_STANDARD));
+            assertEquals(OplusRefreshRateConfig.RATE_ID_120,
+                    cfg.getDefaultRateIdForMode(OplusRefreshRateConfig.MODE_HIGH));
+            assertEquals(47, cfg.getAppSwitchBoostMaxTemp());
+            assertEquals(3, cfg.getMaxRefreshSettings());
+
+            // Stock oplus_vrr_config.json: touch_idle=true, timeout=2500, hw_nit_limit=110,
+            // 105 blacklist entries (103 unique packages due to 2 duplicates in stock JSON).
+            assertTrue(cfg.isTouchIdleEnabled());
+            assertEquals(2500, cfg.getIdleTimeoutMs());
+            assertEquals(110f, cfg.getHwNitLimit(), 0.01f);
+            assertEquals(103, cfg.getIdleBlacklistCount());
+            assertTrue(cfg.isIdleBlacklisted("com.miHoYo.Yuanshen"));
+            assertTrue(cfg.isIdleBlacklisted("com.tencent.tmgp.sgame"));
         }
 
-        OplusRefreshRateConfig cfg = OplusRefreshRateConfig.loadFromFiles(xmlPath, jsonPath);
-        // Stock macan refresh_rate_config.xml has 2163 items, 3 cameraOverride, 7 CTS original.
-        assertTrue("expected >1500 package items, got " + cfg.getPackageItemCount(),
-                cfg.getPackageItemCount() > 1500);
-        assertEquals(3, cfg.getCameraOverrideExemptPackages().size());
-        assertTrue(cfg.isCameraOverrideExempt("com.whatsapp"));
-        assertTrue(cfg.isCameraOverrideExempt("com.tencent.mm"));
-        assertTrue(cfg.isCameraOverrideExempt("com.tencent.mobileqq"));
-        assertTrue(cfg.getOriginalPolicyPackages().size() >= 7);
-        assertTrue(cfg.isOriginalPolicyPackage("android.display.cts"));
-        assertTrue(cfg.isOriginalPolicyPackage("android.gameframerate.cts"));
-        assertTrue(cfg.isOriginalPolicyPackage("com.android.cts.graphics.displaymode"));
-
-        // Stock defaultRateId="1-1-2-3", appSwitchBoostMaxTemperature=47, maxrefreshsettings=3.
-        assertEquals(OplusRefreshRateConfig.RATE_ID_90,
-                cfg.getDefaultRateIdForMode(OplusRefreshRateConfig.MODE_AUTO));
-        assertEquals(OplusRefreshRateConfig.RATE_ID_60,
-                cfg.getDefaultRateIdForMode(OplusRefreshRateConfig.MODE_STANDARD));
-        assertEquals(OplusRefreshRateConfig.RATE_ID_120,
-                cfg.getDefaultRateIdForMode(OplusRefreshRateConfig.MODE_HIGH));
-        assertEquals(47, cfg.getAppSwitchBoostMaxTemp());
-        assertEquals(3, cfg.getMaxRefreshSettings());
-
-        // Stock oplus_vrr_config.json: touch_idle=true, timeout=2500, hw_nit_limit=110,
-        // 105 blacklist entries (103 unique packages due to 2 duplicates in stock JSON).
-        assertTrue(cfg.isTouchIdleEnabled());
-        assertEquals(2500, cfg.getIdleTimeoutMs());
-        assertEquals(110f, cfg.getHwNitLimit(), 0.01f);
-        assertEquals(103, cfg.getIdleBlacklistCount());
-        assertTrue(cfg.isIdleBlacklisted("com.miHoYo.Yuanshen"));
-        assertTrue(cfg.isIdleBlacklisted("com.tencent.tmgp.sgame"));
+        String thermalPath = System.getProperty("thermal.xml", "");
+        if (!thermalPath.isEmpty() && new File(thermalPath).isFile()) {
+            OplusRefreshRateConfig.ThermalPolicy tp =
+                    OplusRefreshRateConfig.ThermalPolicy.loadFromFile(thermalPath);
+            assertTrue(tp.isEnabled());
+            assertEquals(20, tp.getGlobalGearCount());
+            // Global macan thermal refresh-rate caps: 0..8 uncapped, 9..10 -> 90 Hz, 11..19 -> 60 Hz.
+            assertEquals(0f, tp.resolveCapHz(8, "com.unknown.app"), 0.01f);
+            assertEquals(90f, tp.resolveCapHz(9, "com.unknown.app"), 0.01f);
+            assertEquals(90f, tp.resolveCapHz(10, "com.unknown.app"), 0.01f);
+            assertEquals(60f, tp.resolveCapHz(11, "com.unknown.app"), 0.01f);
+            assertEquals(60f, tp.resolveCapHz(19, "com.unknown.app"), 0.01f);
+            // Specific stock macan overrides in sys_thermal_control_config.xml:
+            assertEquals(0f, tp.resolveCapHz(9, "com.android.settings"), 0.01f);
+            assertEquals(90f, tp.resolveCapHz(10, "com.android.settings"), 0.01f);
+            assertEquals(60f, tp.resolveCapHz(11, "com.android.settings"), 0.01f);
+            assertEquals(0f, tp.resolveCapHz(9, "com.android.systemui"), 0.01f);
+            assertEquals(90f, tp.resolveCapHz(10, "com.android.systemui"), 0.01f);
+            assertEquals(60f, tp.resolveCapHz(11, "com.android.systemui"), 0.01f);
+            assertEquals(60f, tp.resolveCapHz(3, "org.zwanoo.android.speedtest"), 0.01f);
+            assertEquals(90f, tp.resolveCapHz(10, "org.zwanoo.android.speedtest"), 0.01f);
+            assertEquals(60f, tp.resolveCapHz(11, "org.zwanoo.android.speedtest"), 0.01f);
+        }
     }
 
     private static float resolve(OplusRefreshRateConfig cfg, int mode, String pkg, String act) {

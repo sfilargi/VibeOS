@@ -26,6 +26,7 @@ import java.util.TreeMap;
  */
 public final class RefreshRatePolicyHelper {
     public static final String CONFIG_XML_PATH = "/my_product/etc/refresh_rate_config.xml";
+    public static final String CAMERA_PACKAGE_NAME = "com.oplus.camera";
 
     public static final String SETTING_SCREEN_REFRESH_RATE = "oplus_customize_screen_refresh_rate";
     public static final String SETTING_OVERRIDE_ENABLE = "oplus_refreshrate_override";
@@ -49,19 +50,25 @@ public final class RefreshRatePolicyHelper {
         private final int mDefaultHighRateId;
         private final Map<String, Integer> mHighRateIds;
         private final Set<String> mOriginalPolicyPackages;
+        private final Set<String> mNotSupportOverridePackages;
 
         public AppConfigCatalog(
                 int defaultHighRateId,
                 Map<String, Integer> highRateIds,
-                Set<String> originalPolicyPackages) {
+                Set<String> originalPolicyPackages,
+                Set<String> notSupportOverridePackages) {
             mDefaultHighRateId = defaultHighRateId;
             mHighRateIds = Collections.unmodifiableMap(highRateIds);
             mOriginalPolicyPackages = Collections.unmodifiableSet(originalPolicyPackages);
+            mNotSupportOverridePackages = Collections.unmodifiableSet(notSupportOverridePackages);
         }
 
         public static AppConfigCatalog empty() {
             return new AppConfigCatalog(
-                    RATE_ID_120, Collections.emptyMap(), Collections.emptySet());
+                    RATE_ID_120,
+                    Collections.emptyMap(),
+                    Collections.emptySet(),
+                    Collections.emptySet());
         }
 
         public int getDefaultHighRateId(String pkg) {
@@ -77,18 +84,92 @@ public final class RefreshRatePolicyHelper {
         }
 
         /**
-         * Apps in CTS original-policy list or whitelisted 144/165 Hz extreme-high games
-         * follow in-app settings rather than the 60/90/120 Hz system override picker.
+         * Stock {@code ScreenRefreshRateAppPreLoad} + {@code OplusRefreshRateConfigs}:
+         * excludes {@code com.oplus.camera}, game apps, {@code <notSupportOverride>},
+         * {@code <enableAwlaysOriginal>} CTS packages, and 144/165 Hz extreme-high games.
          */
-        public boolean isUnsupportedForOverride(String pkg) {
-            if (pkg == null) {
+        public boolean isUnsupportedForOverride(String pkg, boolean isGameApp) {
+            if (pkg == null || pkg.isEmpty()) {
                 return true;
             }
-            if (mOriginalPolicyPackages.contains(pkg)) {
+            if (CAMERA_PACKAGE_NAME.equals(pkg)
+                    || isGameApp
+                    || mOriginalPolicyPackages.contains(pkg)
+                    || mNotSupportOverridePackages.contains(pkg)) {
                 return true;
             }
             int highId = getDefaultHighRateId(pkg);
             return highId == RATE_ID_144 || highId == RATE_ID_165;
+        }
+
+        public boolean isUnsupportedForOverride(String pkg) {
+            return isUnsupportedForOverride(pkg, false);
+        }
+
+        /**
+         * Exact stock {@code ScreenRefreshUtils.getAppSwitchTargets} on macan
+         * ({@code choiceModeRate = 120}, {@code isLowRefreshRatePhone() = false}):
+         * returns {@code [onHz, offHz]} (e.g. {@code [120, 60]} for 60 Hz apps,
+         * {@code [120, 90]} for 90 Hz / 120 Hz / unlisted apps).
+         */
+        public int[] getSwitchTargets(String pkg) {
+            return getHighModeSwitchTargets(getDefaultHighHz(pkg));
+        }
+
+        /** Exact stock {@code ScreenRefreshAppPreference.isSwitchOn}. */
+        public boolean isSwitchChecked(String pkg, Map<String, Integer> overrides) {
+            int effectiveHz = 0;
+            if (overrides != null && pkg != null) {
+                Integer overrideId = overrides.get(pkg);
+                if (overrideId != null) {
+                    effectiveHz = rateIdToHz(overrideId);
+                }
+            }
+            if (effectiveHz <= 0) {
+                effectiveHz = getDefaultHighHz(pkg);
+            }
+            int[] targets = getSwitchTargets(pkg);
+            return resolveSwitchChecked(effectiveHz, targets[0], targets[1]);
+        }
+
+        /** Exact stock {@code ScreenRefreshAppPreference.applyOverride(boolean)}. */
+        public String toggleOverride(String raw, String pkg, boolean checked) {
+            if (pkg == null || pkg.isEmpty() || isUnsupportedForOverride(pkg, false)) {
+                return raw == null ? "" : raw;
+            }
+            int[] targets = getSwitchTargets(pkg);
+            int targetRateId = hzToRateId(checked ? targets[0] : targets[1]);
+            return updateOverride(raw, pkg, targetRateId);
+        }
+
+        /**
+         * Migrates any legacy {@code oplus_refreshrate_app_override_map} (e.g. from the prior
+         * 4-option picker) to stock's binary switch targets, dropping unsupported packages.
+         */
+        public String migrateOverrideMap(String raw) {
+            Map<String, Integer> parsed = parseOverrideMap(raw);
+            if (parsed.isEmpty()) {
+                return "";
+            }
+            Map<String, Integer> migrated = new HashMap<>();
+            for (Map.Entry<String, Integer> e : parsed.entrySet()) {
+                String pkg = e.getKey();
+                Integer rawId = e.getValue();
+                if (rawId == null || isUnsupportedForOverride(pkg, false)) {
+                    continue;
+                }
+                int rawHz = rateIdToHz(rawId);
+                if (rawHz <= 0) {
+                    continue;
+                }
+                int[] targets = getSwitchTargets(pkg);
+                boolean checked = resolveSwitchChecked(rawHz, targets[0], targets[1]);
+                int normId = hzToRateId(checked ? targets[0] : targets[1]);
+                if (normId != RATE_ID_UNSPECIFIED) {
+                    migrated.put(pkg, normId);
+                }
+            }
+            return serializeOverrideMap(migrated);
         }
 
         public int size() {
@@ -97,6 +178,25 @@ public final class RefreshRatePolicyHelper {
     }
 
     private RefreshRatePolicyHelper() {}
+
+    public static int[] getHighModeSwitchTargets(int defaultHighHz) {
+        if (defaultHighHz <= 0) {
+            return new int[]{120, 90};
+        }
+        return defaultHighHz < 120
+                ? new int[]{120, defaultHighHz}
+                : new int[]{defaultHighHz, 90};
+    }
+
+    public static boolean resolveSwitchChecked(int effectiveHz, int onHz, int offHz) {
+        if (onHz == offHz) {
+            return false;
+        }
+        if (effectiveHz == onHz) {
+            return true;
+        }
+        return effectiveHz != offHz && effectiveHz >= onHz;
+    }
 
     public static int sanitizeMode(int rawMode) {
         if (rawMode == MODE_STANDARD || rawMode == MODE_HIGH || rawMode == MODE_AUTO) {
@@ -226,6 +326,7 @@ public final class RefreshRatePolicyHelper {
         int defaultHigh = RATE_ID_120;
         Map<String, Integer> highRates = new HashMap<>();
         Set<String> orig = new HashSet<>();
+        Set<String> notSupport = new HashSet<>();
 
         XmlPullParserFactory factory = XmlPullParserFactory.newInstance();
         XmlPullParser p = factory.newPullParser();
@@ -249,6 +350,13 @@ public final class RefreshRatePolicyHelper {
                     } else {
                         section = tag;
                     }
+                } else if ("notSupportOverride".equals(tag)) {
+                    String pkg = p.getAttributeValue(null, "package");
+                    if (pkg != null && !pkg.isEmpty()) {
+                        notSupport.add(pkg);
+                    } else {
+                        section = tag;
+                    }
                 } else if ("cameraOverride".equals(tag) || "record".equals(tag)) {
                     if (p.getAttributeValue(null, "package") == null) {
                         section = tag;
@@ -259,6 +367,8 @@ public final class RefreshRatePolicyHelper {
                         if ("enableAwlaysOriginal".equals(section)
                                 || "enableAlwaysOriginal".equals(section)) {
                             orig.add(pkg);
+                        } else if ("notSupportOverride".equals(section)) {
+                            notSupport.add(pkg);
                         } else if (section.isEmpty()) {
                             String act = p.getAttributeValue(null, "activity");
                             if (act == null || act.isEmpty()) {
@@ -277,7 +387,7 @@ public final class RefreshRatePolicyHelper {
             }
             event = p.next();
         }
-        return new AppConfigCatalog(defaultHigh, highRates, orig);
+        return new AppConfigCatalog(defaultHigh, highRates, orig, notSupport);
     }
 
     private static int parseHighSlot(String rateIdAttr) {

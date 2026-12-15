@@ -87,9 +87,8 @@ public final class RefreshRateSettingsActivity extends CollapsingToolbarBaseActi
             screen.addPreference(mHighPref);
 
             mAppSpecificPref = new Preference(c);
-            mAppSpecificPref.setKey("app_specific_refresh_rate");
-            mAppSpecificPref.setTitle(R.string.app_refresh_rate_title);
-            mAppSpecificPref.setSummary(R.string.app_refresh_rate_summary);
+            mAppSpecificPref.setKey("screen_refresh_high");
+            mAppSpecificPref.setTitle(R.string.high_refresh_rate_supported_apps_title);
             mAppSpecificPref.setOnPreferenceClickListener(pref -> {
                 startActivity(new Intent(c, AppRefreshRateActivity.class));
                 return true;
@@ -172,7 +171,9 @@ public final class RefreshRateSettingsActivity extends CollapsingToolbarBaseActi
 
             mFooterPref.setTitle(forced60
                     ? R.string.refresh_rate_forced_60_notice
-                    : R.string.refresh_rate_adfr_detail);
+                    : (mode == RefreshRatePolicyHelper.MODE_HIGH
+                            ? R.string.high_refresh_rate_page_tip
+                            : R.string.refresh_rate_adfr_detail));
         }
     }
 }

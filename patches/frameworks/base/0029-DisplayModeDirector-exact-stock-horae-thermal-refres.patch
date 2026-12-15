@@ -1,0 +1,1007 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 00:00:00 +0000
+Subject: [PATCH] DisplayModeDirector: exact stock horae thermal refresh-rate
+ caps and binary per-app override normalization
+
+Drive Vote.PRIORITY_SKIN_TEMPERATURE on Display.DEFAULT_DISPLAY directly
+from stock horae shell gears (com.oplus.horae.IHoraeService) and stock
+/odm/etc/temperature_profile/sys_thermal_control_config.xml when
+ro.vibeos.display.oplus_refresh_rate=true, skipping AOSP's coarse
+SkinThermalStatusObserver so macan matches stock Battery.apk trip and
+hysteresis points exactly (gear 9 >= 43 C -> 90 Hz, release < 41 C;
+gear 11 >= 47 C -> 60 Hz, release < 45 C; plus <specific> overrides for
+SystemUI/Settings/speedtest). Keep IThermalService TYPE_SKIN shell_skin
+fed through stock horae.conf's dead-band gear tracker as fallback if
+horae is temporarily unavailable.
+
+Also parse <notSupportOverride> and normalize stored per-app High-mode
+overrides to stock ScreenRefreshUtils.getAppSwitchTargets binary switch
+targets, dropping unsupported packages.
+
+Change-Id: I13717e6963b3ac8fb9c5aad6c34e20cd156a19c3
+---
+ .../display/mode/DisplayModeDirector.java     |   7 +-
+ .../display/mode/OplusRefreshRateConfig.java  | 358 ++++++++++++++++-
+ .../mode/OplusRefreshRateController.java      | 373 +++++++++++++++++-
+ 3 files changed, 723 insertions(+), 15 deletions(-)
+
+diff --git a/services/core/java/com/android/server/display/mode/DisplayModeDirector.java b/services/core/java/com/android/server/display/mode/DisplayModeDirector.java
+index bc4c0512e50e..a453f10fd79d 100644
+--- a/services/core/java/com/android/server/display/mode/DisplayModeDirector.java
++++ b/services/core/java/com/android/server/display/mode/DisplayModeDirector.java
+@@ -245,12 +245,13 @@ public class DisplayModeDirector {
+         mBrightnessObserver.observe(sensorManager);
+         mSensorObserver.observe();
+         mHbmObserver.observe();
+-        mSkinThermalStatusObserver.observe();
+-        mModeChangeObserver.observe();
+         if (OplusRefreshRateController.isEnabled()) {
+-            OplusRefreshRateController.init(mContext, mHandler,
++            OplusRefreshRateController.init(mContext, mHandler, mVotesStorage,
+                     this::notifyOplusDesiredDisplayModeSpecsChanged);
++        } else {
++            mSkinThermalStatusObserver.observe();
+         }
++        mModeChangeObserver.observe();
+ 
+         synchronized (mLock) {
+             // We may have a listener already registered before the call to start, so go ahead and
+diff --git a/services/core/java/com/android/server/display/mode/OplusRefreshRateConfig.java b/services/core/java/com/android/server/display/mode/OplusRefreshRateConfig.java
+index 49bb3d0dd7d1..55924103b8db 100644
+--- a/services/core/java/com/android/server/display/mode/OplusRefreshRateConfig.java
++++ b/services/core/java/com/android/server/display/mode/OplusRefreshRateConfig.java
+@@ -17,9 +17,11 @@ import java.io.InputStream;
+ import java.io.InputStreamReader;
+ import java.io.Reader;
+ import java.nio.charset.StandardCharsets;
++import java.util.ArrayList;
+ import java.util.Collections;
+ import java.util.HashMap;
+ import java.util.HashSet;
++import java.util.List;
+ import java.util.Map;
+ import java.util.Set;
+ import java.util.TreeMap;
+@@ -38,6 +40,9 @@ public final class OplusRefreshRateConfig {
+             "/my_product/etc/refresh_rate_config.xml";
+     public static final String DEFAULT_VRR_CONFIG_PATH =
+             "/my_product/etc/oplus_vrr_config.json";
++    public static final String DEFAULT_THERMAL_POLICY_PATH =
++            "/odm/etc/temperature_profile/sys_thermal_control_config.xml";
++    public static final String CAMERA_PACKAGE_NAME = "com.oplus.camera";
+ 
+     /** Stock Settings.Secure key for user refresh-rate mode (0=Auto, 2=Standard, 3=High). */
+     public static final String SETTING_SCREEN_REFRESH_RATE = "oplus_customize_screen_refresh_rate";
+@@ -104,6 +109,7 @@ public final class OplusRefreshRateConfig {
+     private final Map<String, Item> mActivityItems;
+     private final Set<String> mCameraOverrideExempt;
+     private final Set<String> mOriginalPolicyPackages;
++    private final Set<String> mNotSupportOverridePackages;
+ 
+     private final boolean mTouchIdleEnabled;
+     private final int mIdleTimeoutMs;
+@@ -122,6 +128,7 @@ public final class OplusRefreshRateConfig {
+             Map<String, Item> activityItems,
+             Set<String> cameraOverrideExempt,
+             Set<String> originalPolicyPackages,
++            Set<String> notSupportOverridePackages,
+             boolean touchIdleEnabled,
+             int idleTimeoutMs,
+             float hwNitLimit,
+@@ -137,6 +144,7 @@ public final class OplusRefreshRateConfig {
+         mActivityItems = Collections.unmodifiableMap(activityItems);
+         mCameraOverrideExempt = Collections.unmodifiableSet(cameraOverrideExempt);
+         mOriginalPolicyPackages = Collections.unmodifiableSet(originalPolicyPackages);
++        mNotSupportOverridePackages = Collections.unmodifiableSet(notSupportOverridePackages);
+         mTouchIdleEnabled = touchIdleEnabled;
+         mIdleTimeoutMs = idleTimeoutMs;
+         mHwNitLimit = hwNitLimit;
+@@ -148,7 +156,7 @@ public final class OplusRefreshRateConfig {
+                 new int[]{RATE_ID_90, RATE_ID_90, RATE_ID_60, RATE_ID_120},
+                 false, true, 2, 47, RATE_ID_120, true,
+                 Collections.emptyMap(), Collections.emptyMap(),
+-                Collections.emptySet(), Collections.emptySet(),
++                Collections.emptySet(), Collections.emptySet(), Collections.emptySet(),
+                 true, 2500, 110f, Collections.emptySet());
+     }
+ 
+@@ -192,6 +200,7 @@ public final class OplusRefreshRateConfig {
+         Map<String, Item> activityItems = new HashMap<>();
+         Set<String> cameraOverrideExempt = new HashSet<>();
+         Set<String> originalPolicyPackages = new HashSet<>();
++        Set<String> notSupportOverridePackages = new HashSet<>();
+ 
+         if (xmlReader != null) {
+             XmlPullParserFactory factory = XmlPullParserFactory.newInstance();
+@@ -234,6 +243,13 @@ public final class OplusRefreshRateConfig {
+                         } else {
+                             section = tag;
+                         }
++                    } else if ("notSupportOverride".equals(tag)) {
++                        String pkg = parser.getAttributeValue(null, "package");
++                        if (pkg != null && !pkg.isEmpty()) {
++                            notSupportOverridePackages.add(pkg);
++                        } else {
++                            section = tag;
++                        }
+                     } else if ("record".equals(tag)) {
+                         if (parser.getAttributeValue(null, "package") == null) {
+                             section = tag;
+@@ -246,6 +262,8 @@ public final class OplusRefreshRateConfig {
+                             } else if ("enableAwlaysOriginal".equals(section)
+                                     || "enableAlwaysOriginal".equals(section)) {
+                                 originalPolicyPackages.add(pkg);
++                            } else if ("notSupportOverride".equals(section)) {
++                                notSupportOverridePackages.add(pkg);
+                             } else if (section.isEmpty()) {
+                                 String rateStr = parser.getAttributeValue(null, "rateId");
+                                 if (rateStr != null && !rateStr.isEmpty()) {
+@@ -346,6 +364,7 @@ public final class OplusRefreshRateConfig {
+                 activityItems,
+                 cameraOverrideExempt,
+                 originalPolicyPackages,
++                notSupportOverridePackages,
+                 touchIdleEnabled,
+                 idleTimeoutMs,
+                 hwNitLimit,
+@@ -479,6 +498,90 @@ public final class OplusRefreshRateConfig {
+         return packageName != null && mOriginalPolicyPackages.contains(packageName);
+     }
+ 
++    public boolean isNotSupportOverride(String packageName) {
++        return packageName != null && mNotSupportOverridePackages.contains(packageName);
++    }
++
++    /**
++     * Exact stock {@code ScreenRefreshUtils.getAppSwitchTargets} for macan
++     * ({@code choiceModeRate = 120}, {@code isLowRefreshRatePhone() = false}):
++     * <ul>
++     *   <li>{@code defaultHighHz <= 0}: {@code [120, 90]}</li>
++     *   <li>{@code defaultHighHz < 120}: {@code [120, defaultHighHz]} (e.g. 60 Hz apps -> [120, 60];
++     *       90 Hz apps -> [120, 90])</li>
++     *   <li>{@code defaultHighHz >= 120}: {@code [defaultHighHz, 90]} (120 Hz &amp; unlisted apps
++     *       -> [120, 90])</li>
++     * </ul>
++     */
++    public static int[] getHighModeSwitchTargets(int defaultHighHz) {
++        if (defaultHighHz <= 0) {
++            return new int[]{120, 90};
++        }
++        return defaultHighHz < 120
++                ? new int[]{120, defaultHighHz}
++                : new int[]{defaultHighHz, 90};
++    }
++
++    /** Exact stock {@code ScreenRefreshAppPreference.resolveSwitchState}. */
++    public static boolean resolveSwitchChecked(int effectiveHz, int onHz, int offHz) {
++        if (onHz == offHz) {
++            return false;
++        }
++        if (effectiveHz == onHz) {
++            return true;
++        }
++        return effectiveHz != offHz && effectiveHz >= onHz;
++    }
++
++    /**
++     * Returns true when stock excludes {@code packageName} from per-app High-mode overrides:
++     * {@code com.oplus.camera}, {@code <notSupportOverride>}, {@code <enableAwlaysOriginal>},
++     * or whitelisted 144/165 Hz extreme-high games.
++     */
++    public boolean isUnsupportedForUserOverride(String packageName) {
++        if (packageName == null || packageName.isEmpty()) {
++            return true;
++        }
++        if (CAMERA_PACKAGE_NAME.equals(packageName)
++                || isOriginalPolicyPackage(packageName)
++                || isNotSupportOverride(packageName)) {
++            return true;
++        }
++        int highId = getAppConfigRateId(packageName, null, MODE_HIGH);
++        return highId == RATE_ID_144 || highId == RATE_ID_165;
++    }
++
++    /**
++     * Normalizes/migrates any stored {@code oplus_refreshrate_app_override_map} entries
++     * (including legacy 4-option picker values) to stock's binary switch targets for High mode.
++     * Unsupported packages are dropped; remaining rates map to each app's stock ON/OFF target.
++     */
++    public Map<String, Integer> normalizeUserOverrides(Map<String, Integer> rawOverrides) {
++        if (rawOverrides == null || rawOverrides.isEmpty()) {
++            return Collections.emptyMap();
++        }
++        Map<String, Integer> out = new HashMap<>();
++        for (Map.Entry<String, Integer> e : rawOverrides.entrySet()) {
++            String pkg = e.getKey();
++            Integer rawId = e.getValue();
++            if (rawId == null || isUnsupportedForUserOverride(pkg)) {
++                continue;
++            }
++            int rawHz = Math.round(rateIdToHz(rawId));
++            if (rawHz <= 0) {
++                continue;
++            }
++            int defaultHighHz = Math.round(rateIdToHz(getAppConfigRateId(pkg, null, MODE_HIGH)));
++            int[] targets = getHighModeSwitchTargets(defaultHighHz);
++            boolean checked = resolveSwitchChecked(rawHz, targets[0], targets[1]);
++            int normalizedId = hzToRateId(checked ? targets[0] : targets[1]);
++            if (normalizedId != RATE_ID_UNSPECIFIED) {
++                out.put(pkg, normalizedId);
++            }
++        }
++        return out;
++    }
++
+     public boolean isCameraOverrideExempt(String packageName) {
+         return packageName != null && mCameraOverrideExempt.contains(packageName);
+     }
+@@ -562,7 +665,8 @@ public final class OplusRefreshRateConfig {
+         int rateId = RATE_ID_UNSPECIFIED;
+ 
+         // Per-app user override applies in High mode (3) when oplus_refreshrate_override != 0.
+-        if (mode == MODE_HIGH && overrideEnabled && userOverrides != null && packageName != null) {
++        if (mode == MODE_HIGH && overrideEnabled && userOverrides != null && packageName != null
++                && !isUnsupportedForUserOverride(packageName)) {
+             Integer overrideRateId = userOverrides.get(packageName);
+             if (overrideRateId != null && rateIdToHz(overrideRateId) > 0f) {
+                 rateId = overrideRateId;
+@@ -676,6 +780,256 @@ public final class OplusRefreshRateConfig {
+         return mOriginalPolicyPackages;
+     }
+ 
++    public Set<String> getNotSupportOverridePackages() {
++        return mNotSupportOverridePackages;
++    }
++
++    /**
++     * Exact stock {@code horae.conf} {@code thermal_status_model} gear state machine
++     * ({@code HoraeThermalStatus::onShellTempChanged}, {@code 0x2d8b0..0x2e100}).
++     *
++     * <p>Used as the fallback gear tracker when the stock {@code horae} daemon binder is
++     * temporarily unavailable; produces identical trip and hysteresis release points
++     * (gear 9 / 90 Hz: rise {@code >= 43 C}, release {@code < 41 C};
++     * gear 11 / 60 Hz: rise {@code >= 47 C}, release {@code < 45 C}).
++     */
++    public static final class HoraeGearTracker {
++        public static final int[] TEMP_THRESHOLD = {
++                25, 27, 29, 31, 33, 35, 37, 39, 40, 41, 43,
++                45, 47, 49, 51, 53, 55, 57, 59, 61, 63
++        };
++        public static final int[] TEMP_THRESHOLD_DOWN = {
++                23, 25, 27, 29, 31, 33, 35, 37, 39, 40, 41,
++                43, 45, 47, 49, 51, 53, 55, 57, 59, 61
++        };
++        public static final int[] THERMAL_STATUS = {
++                -1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9,
++                10, 11, 12, 13, 14, 15, 16, 17, 18, 19
++        };
++
++        private int mIndex = -1;
++        private int mLastIntTemp = Integer.MIN_VALUE;
++
++        public synchronized int updateTempC(float tempC) {
++            if (Float.isNaN(tempC)) {
++                return getCurrentGear();
++            }
++            int idx = mIndex;
++            if (idx >= 0 && idx <= 19) {
++                if (tempC < TEMP_THRESHOLD[idx + 1] && tempC > TEMP_THRESHOLD_DOWN[idx]) {
++                    return THERMAL_STATUS[idx];
++                }
++            }
++            if (idx == 20 && tempC >= TEMP_THRESHOLD_DOWN[20]) {
++                mLastIntTemp = (int) tempC;
++                return THERMAL_STATUS[20];
++            }
++            if (idx == 0 && tempC <= TEMP_THRESHOLD_DOWN[0]) {
++                mLastIntTemp = (int) tempC;
++                return THERMAL_STATUS[0];
++            }
++            int newIdx = 0;
++            if (idx < 0 || tempC >= mLastIntTemp) {
++                for (int i = TEMP_THRESHOLD.length - 1; i >= 0; i--) {
++                    if (tempC >= TEMP_THRESHOLD[i]) {
++                        newIdx = i;
++                        break;
++                    }
++                }
++            } else {
++                for (int i = TEMP_THRESHOLD_DOWN.length - 1; i >= 0; i--) {
++                    if (tempC >= TEMP_THRESHOLD_DOWN[i]) {
++                        newIdx = i;
++                        break;
++                    }
++                }
++            }
++            mLastIntTemp = (int) tempC;
++            mIndex = newIdx;
++            return THERMAL_STATUS[newIdx];
++        }
++
++        public synchronized int getCurrentGear() {
++            return mIndex < 0 ? -1 : THERMAL_STATUS[mIndex];
++        }
++
++        public synchronized void reset() {
++            mIndex = -1;
++            mLastIntTemp = Integer.MIN_VALUE;
++        }
++    }
++
++    /**
++     * Exact stock refresh-rate thermal policy parsed from
++     * {@code /odm/etc/temperature_profile/sys_thermal_control_config.xml}
++     * ({@code Battery.apk} {@code RefreshRateControl} + {@code ThermalControlUtils.P1}).
++     *
++     * <p>Maps horae shell {@code tempGear} ({@code -1..19}) and foreground package to a
++     * refresh-rate ceiling in Hz ({@code 0f} = uncapped): on macan {@code <globalPolicy>},
++     * gears {@code 9..10} ({@code >= 43 C}, release {@code < 41 C}) cap at {@code 90 Hz} and
++     * gears {@code 11..19} ({@code >= 47 C}, release {@code < 45 C}) cap at {@code 60 Hz};
++     * {@code <specific>} package tables inherit unspecified gears from {@code <globalPolicy>}.
++     */
++    public static final class ThermalPolicy {
++        private static final int UNSET = Integer.MIN_VALUE;
++
++        private final boolean mEnabled;
++        private final TreeMap<Integer, Integer> mGlobalGears;
++        private final Map<String, TreeMap<Integer, Integer>> mSpecificGears;
++
++        private ThermalPolicy(
++                boolean enabled,
++                TreeMap<Integer, Integer> globalGears,
++                Map<String, TreeMap<Integer, Integer>> specificGears) {
++            mEnabled = enabled;
++            mGlobalGears = globalGears;
++            mSpecificGears = specificGears;
++        }
++
++        public static ThermalPolicy createDefault() {
++            TreeMap<Integer, Integer> global = new TreeMap<>();
++            for (int g = 0; g <= 8; g++) {
++                global.put(g, 0);
++            }
++            global.put(9, 3);
++            global.put(10, 3);
++            for (int g = 11; g <= 19; g++) {
++                global.put(g, 1);
++            }
++            return new ThermalPolicy(true, global, Collections.emptyMap());
++        }
++
++        public static ThermalPolicy loadFromFile(String path) throws Exception {
++            File f = new File(path);
++            if (!f.isFile()) {
++                return createDefault();
++            }
++            try (InputStream in = new FileInputStream(f);
++                    InputStreamReader reader = new InputStreamReader(in, StandardCharsets.UTF_8)) {
++                return parse(reader);
++            }
++        }
++
++        public static ThermalPolicy parse(Reader reader) throws Exception {
++            if (reader == null) {
++                return createDefault();
++            }
++            boolean enabled = true;
++            TreeMap<Integer, Integer> global = new TreeMap<>();
++            Map<String, TreeMap<Integer, Integer>> specific = new HashMap<>();
++
++            XmlPullParserFactory factory = XmlPullParserFactory.newInstance();
++            XmlPullParser p = factory.newPullParser();
++            p.setInput(reader);
++            List<String> path = new ArrayList<>();
++            int ev = p.getEventType();
++            while (ev != XmlPullParser.END_DOCUMENT) {
++                if (ev == XmlPullParser.START_TAG) {
++                    String tag = p.getName();
++                    path.add(tag);
++                    int d = path.size();
++                    if (d == 3 && "featureConfigItem".equals(path.get(1))
++                            && "feature_enable_item".equals(tag)) {
++                        String val = p.getAttributeValue(null, "booleanVal");
++                        if (val != null) {
++                            enabled = Boolean.parseBoolean(val.trim());
++                        }
++                    } else if (d == 5 && "gear_config".equals(tag)
++                            && "thermalPolicyConfigItem".equals(path.get(1))) {
++                        String sec = path.get(2);
++                        String keyGroup = path.get(3);
++                        int gear = parseIntAttr(p, "tempGear", UNSET);
++                        if (gear != UNSET) {
++                            int rr = parseIntAttr(p, "refreshRate", UNSET);
++                            if ("globalPolicy".equals(sec) && "globalPolicy".equals(keyGroup)) {
++                                if (rr != UNSET) {
++                                    global.put(gear, rr);
++                                }
++                            } else if ("specific".equals(sec)) {
++                                for (String pkg : keyGroup.split("-")) {
++                                    if (!pkg.isEmpty()) {
++                                        specific.computeIfAbsent(pkg, k -> new TreeMap<>())
++                                                .put(gear, rr);
++                                    }
++                                }
++                            }
++                        }
++                    }
++                } else if (ev == XmlPullParser.END_TAG) {
++                    if (!path.isEmpty()) {
++                        path.remove(path.size() - 1);
++                    }
++                }
++                ev = p.next();
++            }
++
++            if (global.isEmpty()) {
++                return createDefault();
++            }
++
++            // Inherit unspecified refreshRate attributes in <specific> rows from same-gear global.
++            for (TreeMap<Integer, Integer> table : specific.values()) {
++                for (Map.Entry<Integer, Integer> e : table.entrySet()) {
++                    if (e.getValue() == UNSET) {
++                        Integer base = global.get(e.getKey());
++                        e.setValue(base != null ? base : 0);
++                    }
++                }
++            }
++
++            return new ThermalPolicy(enabled, global, specific);
++        }
++
++        /**
++         * Stock {@code Battery.apk} {@code ThermalControlUtils.P1(int)} mapping:
++         * {@code 0 -> uncapped, 1 -> 60 Hz, 2 -> 72->60 Hz, 3 -> 90 Hz, 4 -> 120 Hz}.
++         */
++        public static float policyStateToCapHz(int state) {
++            switch (state) {
++                case 1:
++                    return rateIdToHz(RATE_ID_60);
++                case 2:
++                    return rateIdToHz(RATE_ID_72);
++                case 3:
++                    return rateIdToHz(RATE_ID_90);
++                case 4:
++                    return rateIdToHz(RATE_ID_120);
++                default:
++                    return 0f;
++            }
++        }
++
++        public float resolveCapHz(int tempGear, String packageName) {
++            if (!mEnabled || tempGear < 0) {
++                return 0f;
++            }
++            TreeMap<Integer, Integer> table =
++                    (packageName != null && !packageName.isEmpty())
++                            ? mSpecificGears.get(packageName)
++                            : null;
++            if (table == null) {
++                table = mGlobalGears;
++            }
++            Map.Entry<Integer, Integer> entry = table.floorEntry(tempGear);
++            if (entry == null) {
++                return 0f;
++            }
++            return policyStateToCapHz(entry.getValue());
++        }
++
++        public boolean isEnabled() {
++            return mEnabled;
++        }
++
++        public int getGlobalGearCount() {
++            return mGlobalGears.size();
++        }
++
++        public int getSpecificPackageCount() {
++            return mSpecificGears.size();
++        }
++    }
++
+     private static int[] parseRateIds(String raw, int[] fallback) {
+         String[] parts = raw.trim().split("-");
+         if (parts.length < 4) {
+diff --git a/services/core/java/com/android/server/display/mode/OplusRefreshRateController.java b/services/core/java/com/android/server/display/mode/OplusRefreshRateController.java
+index ecaa485bad65..8184e09aa475 100644
+--- a/services/core/java/com/android/server/display/mode/OplusRefreshRateController.java
++++ b/services/core/java/com/android/server/display/mode/OplusRefreshRateController.java
+@@ -10,9 +10,12 @@ import android.content.ContentResolver;
+ import android.content.Context;
+ import android.database.ContentObserver;
+ import android.net.Uri;
++import android.os.Binder;
+ import android.os.Handler;
++import android.os.IBinder;
+ import android.os.IThermalEventListener;
+ import android.os.IThermalService;
++import android.os.Parcel;
+ import android.os.RemoteException;
+ import android.os.ServiceManager;
+ import android.os.SystemProperties;
+@@ -42,15 +45,37 @@ public final class OplusRefreshRateController {
+     private static final boolean ENABLED =
+             SystemProperties.getBoolean(OplusRefreshRateConfig.PROP_ENABLED, false);
+ 
++    private static final String HORAE_SERVICE = "horae";
++    private static final String HORAE_DESCRIPTOR = "com.oplus.horae.IHoraeService";
++    private static final String HORAE_LISTENER_DESCRIPTOR =
++            "com.oplus.thermalcontrol.IThermalStatusListener";
++    private static final int HORAE_TX_REGISTER = 1;
++    private static final int HORAE_TX_GET_STATUS = 4;
++    private static final int HORAE_TX_GET_TEMP = 17;
++    private static final long HORAE_RETRY_FAST_MS = 3_000L;
++    private static final int HORAE_RETRY_FAST_TIMES = 5;
++    private static final long HORAE_RETRY_SLOW_MS = 60_000L;
++    private static final long HORAE_STATUS_FALLBACK_DELAY_MS = 1_000L;
++    private static final String SHELL_SKIN_SENSOR_NAME = "shell_skin";
++
+     private static volatile OplusRefreshRateController sInstance;
+ 
+     private final Object mLock = new Object();
+     private final Context mContext;
+     private final Handler mHandler;
++    @Nullable
++    private final VotesStorage mVotesStorage;
+     private final Runnable mNotifySpecsChanged;
+     private final OplusRefreshRateConfig mConfig;
++    private final OplusRefreshRateConfig.ThermalPolicy mThermalPolicy;
++    private final OplusRefreshRateConfig.HoraeGearTracker mFallbackGearTracker =
++            new OplusRefreshRateConfig.HoraeGearTracker();
+ 
+     private final Runnable mClearAppSwitchBoostRunnable = this::clearAppSwitchBoost;
++    private final Runnable mApplyThermalVoteRunnable = this::applyLatestThermalVote;
++    private final Runnable mConnectHoraeRunnable = this::connectHorae;
++    private final Runnable mHoraeStatusFallbackRunnable = this::onHoraeStatusFallback;
++    private final HoraeListener mHoraeListener = new HoraeListener();
+ 
+     @GuardedBy("mLock")
+     private int mSettingMode = OplusRefreshRateConfig.MODE_AUTO;
+@@ -67,6 +92,14 @@ public final class OplusRefreshRateController {
+     @GuardedBy("mLock")
+     private float mSkinTempC = Float.NaN;
+     @GuardedBy("mLock")
++    private int mThermalGear = -1;
++    @GuardedBy("mLock")
++    private float mThermalCapHz = 0f;
++    @GuardedBy("mLock")
++    private boolean mHoraeConnected = false;
++    @GuardedBy("mLock")
++    private boolean mFallbackSawShellSkin = false;
++    @GuardedBy("mLock")
+     private String mForegroundPackage = null;
+     @GuardedBy("mLock")
+     private boolean mForegroundCameraActive = false;
+@@ -79,14 +112,43 @@ public final class OplusRefreshRateController {
+     @GuardedBy("mLock")
+     private Runnable mRequestTraversalCallback;
+ 
++    // Accessed only on mHandler thread.
++    private IBinder mHoraeService;
++    private int mHoraeRetries;
++    private int mPendingFallbackLevel = -2;
++
+     private final IThermalEventListener.Stub mThermalListener =
+             new IThermalEventListener.Stub() {
+                 @Override
+                 public void notifyThrottling(Temperature temp) {
+-                    if (temp != null && temp.getType() == Temperature.TYPE_SKIN) {
+-                        synchronized (mLock) {
+-                            mSkinTempC = temp.getValue();
++                    if (temp == null || temp.getType() != Temperature.TYPE_SKIN) {
++                        return;
++                    }
++                    float tempC = temp.getValue();
++                    if (Float.isNaN(tempC)) {
++                        return;
++                    }
++                    boolean isShellSkin = SHELL_SKIN_SENSOR_NAME.equals(temp.getName());
++                    boolean voteChanged = false;
++                    synchronized (mLock) {
++                        // Once horae is connected, horae is authoritative for shell gear and temp.
++                        if (mHoraeConnected) {
++                            return;
++                        }
++                        if (isShellSkin) {
++                            mFallbackSawShellSkin = true;
++                        } else if (mFallbackSawShellSkin) {
++                            return;
+                         }
++                        mSkinTempC = tempC;
++                        int gear = mFallbackGearTracker.updateTempC(tempC);
++                        if (gear != mThermalGear) {
++                            mThermalGear = gear;
++                            voteChanged = updateThermalCapLocked();
++                        }
++                    }
++                    if (voteChanged) {
++                        mHandler.post(mApplyThermalVoteRunnable);
+                     }
+                 }
+             };
+@@ -100,7 +162,11 @@ public final class OplusRefreshRateController {
+         return sInstance;
+     }
+ 
+-    public static void init(Context context, Handler handler, Runnable notifySpecsChanged) {
++    public static void init(
++            Context context,
++            Handler handler,
++            @Nullable VotesStorage votesStorage,
++            Runnable notifySpecsChanged) {
+         if (!ENABLED) {
+             return;
+         }
+@@ -108,17 +174,21 @@ public final class OplusRefreshRateController {
+             if (sInstance != null) {
+                 return;
+             }
+-            OplusRefreshRateController ctrl =
+-                    new OplusRefreshRateController(context, handler, notifySpecsChanged);
++            OplusRefreshRateController ctrl = new OplusRefreshRateController(
++                    context, handler, votesStorage, notifySpecsChanged);
+             sInstance = ctrl;
+             ctrl.start();
+         }
+     }
+ 
+     private OplusRefreshRateController(
+-            Context context, Handler handler, Runnable notifySpecsChanged) {
++            Context context,
++            Handler handler,
++            @Nullable VotesStorage votesStorage,
++            Runnable notifySpecsChanged) {
+         mContext = context;
+         mHandler = handler;
++        mVotesStorage = votesStorage;
+         mNotifySpecsChanged = notifySpecsChanged;
+         OplusRefreshRateConfig cfg;
+         try {
+@@ -135,6 +205,20 @@ public final class OplusRefreshRateController {
+             cfg = OplusRefreshRateConfig.createDefault();
+         }
+         mConfig = cfg;
++
++        OplusRefreshRateConfig.ThermalPolicy thermalPolicy;
++        try {
++            thermalPolicy = OplusRefreshRateConfig.ThermalPolicy.loadFromFile(
++                    OplusRefreshRateConfig.DEFAULT_THERMAL_POLICY_PATH);
++            Slog.i(TAG, "Loaded stock thermal refresh-rate policy: enabled="
++                    + thermalPolicy.isEnabled()
++                    + " globalGears=" + thermalPolicy.getGlobalGearCount()
++                    + " specificPkgs=" + thermalPolicy.getSpecificPackageCount());
++        } catch (Exception e) {
++            Slog.w(TAG, "Failed to load stock thermal policy; using macan defaults", e);
++            thermalPolicy = OplusRefreshRateConfig.ThermalPolicy.createDefault();
++        }
++        mThermalPolicy = thermalPolicy;
+     }
+ 
+     private void start() {
+@@ -158,9 +242,267 @@ public final class OplusRefreshRateController {
+         cr.registerContentObserver(force60Uri, false, observer, UserHandle.USER_ALL);
+ 
+         registerThermalListener();
++        mHandler.post(mConnectHoraeRunnable);
+         reloadSettings(true);
+     }
+ 
++    private void connectHorae() {
++        if (mHoraeService != null && mHoraeService.isBinderAlive()) {
++            return;
++        }
++        IBinder b = null;
++        try {
++            b = ServiceManager.checkService(HORAE_SERVICE);
++        } catch (RuntimeException e) {
++            Slog.w(TAG, "horae checkService failed", e);
++        }
++        if (b == null || !registerHoraeClient(b)) {
++            mHoraeRetries++;
++            long delay = mHoraeRetries <= HORAE_RETRY_FAST_TIMES
++                    ? HORAE_RETRY_FAST_MS : HORAE_RETRY_SLOW_MS;
++            if (mHoraeRetries <= HORAE_RETRY_FAST_TIMES) {
++                Slog.w(TAG, "horae unavailable; retry " + mHoraeRetries + " in " + delay + " ms");
++            }
++            mHandler.removeCallbacks(mConnectHoraeRunnable);
++            mHandler.postDelayed(mConnectHoraeRunnable, delay);
++            return;
++        }
++        mHoraeRetries = 0;
++        mHoraeService = b;
++        synchronized (mLock) {
++            mHoraeConnected = true;
++        }
++        seedInitialHoraeState();
++        try {
++            final IBinder dead = b;
++            b.linkToDeath(() -> mHandler.post(() -> {
++                if (mHoraeService == dead) {
++                    Slog.w(TAG, "horae died; reconnecting");
++                    mHoraeService = null;
++                    synchronized (mLock) {
++                        mHoraeConnected = false;
++                    }
++                    connectHorae();
++                }
++            }), 0);
++        } catch (RemoteException e) {
++            mHoraeService = null;
++            synchronized (mLock) {
++                mHoraeConnected = false;
++            }
++            mHandler.postDelayed(mConnectHoraeRunnable, HORAE_RETRY_FAST_MS);
++        }
++    }
++
++    private boolean registerHoraeClient(IBinder b) {
++        Parcel data = Parcel.obtain();
++        Parcel reply = Parcel.obtain();
++        try {
++            data.writeInterfaceToken(HORAE_DESCRIPTOR);
++            data.writeStrongBinder(mHoraeListener);
++            if (!b.transact(HORAE_TX_REGISTER, data, reply, 0)) {
++                return false;
++            }
++            int status = reply.readInt();
++            if (status != 1) {
++                Slog.w(TAG, "horae register returned status=" + status);
++                return false;
++            }
++            Slog.i(TAG, "Registered refresh-rate thermal listener with horae");
++            return true;
++        } catch (RemoteException | RuntimeException e) {
++            Slog.w(TAG, "horae register failed", e);
++            return false;
++        } finally {
++            reply.recycle();
++            data.recycle();
++        }
++    }
++
++    private void seedInitialHoraeState() {
++        int gear = queryHoraeThermalStatus();
++        if (gear < -1) {
++            return;
++        }
++        float tempC = queryHoraeCurrentTempC();
++        onHoraeThermalUpdate(gear, tempC);
++    }
++
++    private int queryHoraeThermalStatus() {
++        IBinder b = mHoraeService;
++        if (b == null) {
++            return -2;
++        }
++        Parcel data = Parcel.obtain();
++        Parcel reply = Parcel.obtain();
++        try {
++            data.writeInterfaceToken(HORAE_DESCRIPTOR);
++            if (!b.transact(HORAE_TX_GET_STATUS, data, reply, 0)) {
++                return -2;
++            }
++            reply.readException();
++            return reply.readInt();
++        } catch (RemoteException | RuntimeException e) {
++            Slog.w(TAG, "horae getThermalStatus failed", e);
++            return -2;
++        } finally {
++            reply.recycle();
++            data.recycle();
++        }
++    }
++
++    private float queryHoraeCurrentTempC() {
++        IBinder b = mHoraeService;
++        if (b == null) {
++            return Float.NaN;
++        }
++        Parcel data = Parcel.obtain();
++        Parcel reply = Parcel.obtain();
++        try {
++            data.writeInterfaceToken(HORAE_DESCRIPTOR);
++            if (!b.transact(HORAE_TX_GET_TEMP, data, reply, 0)) {
++                return Float.NaN;
++            }
++            float tempC = reply.readFloat();
++            return (Float.isNaN(tempC) || tempC < 0f) ? Float.NaN : tempC;
++        } catch (RemoteException | RuntimeException e) {
++            Slog.w(TAG, "horae getCurrentThermal failed", e);
++            return Float.NaN;
++        } finally {
++            reply.recycle();
++            data.recycle();
++        }
++    }
++
++    private void onHoraeStatusFallback() {
++        int gear = mPendingFallbackLevel;
++        if (gear < -1) {
++            return;
++        }
++        synchronized (mLock) {
++            if (mThermalGear == gear) {
++                return;
++            }
++        }
++        float tempC = queryHoraeCurrentTempC();
++        onHoraeThermalUpdate(gear, tempC);
++    }
++
++    private void onHoraeThermalUpdate(int gear, float tempC) {
++        boolean voteChanged;
++        float capHz;
++        synchronized (mLock) {
++            if (!Float.isNaN(tempC)) {
++                mSkinTempC = tempC;
++            }
++            mThermalGear = gear;
++            voteChanged = updateThermalCapLocked();
++            capHz = mThermalCapHz;
++        }
++        if (voteChanged) {
++            Slog.i(TAG, "Thermal refresh-rate cap updated: gear=" + gear
++                    + " tempC=" + tempC + " capHz=" + capHz);
++            applyLatestThermalVote();
++        }
++    }
++
++    @GuardedBy("mLock")
++    private boolean updateThermalCapLocked() {
++        float capHz = mThermalPolicy.resolveCapHz(mThermalGear, mForegroundPackage);
++        if (Math.abs(capHz - mThermalCapHz) > 0.5f) {
++            mThermalCapHz = capHz;
++            return true;
++        }
++        return false;
++    }
++
++    private void applyLatestThermalVote() {
++        if (mVotesStorage == null) {
++            return;
++        }
++        float capHz;
++        synchronized (mLock) {
++            capHz = mThermalCapHz;
++        }
++        Vote vote = capHz > 0f ? Vote.forPhysicalRefreshRates(0f, capHz) : null;
++        mVotesStorage.updateVote(Display.DEFAULT_DISPLAY, Vote.PRIORITY_SKIN_TEMPERATURE, vote);
++    }
++
++    private final class HoraeListener extends Binder {
++        HoraeListener() {
++            attachInterface(null, HORAE_LISTENER_DESCRIPTOR);
++        }
++
++        @Override
++        protected boolean onTransact(int code, Parcel data, @Nullable Parcel reply, int flags)
++                throws RemoteException {
++            if (code == INTERFACE_TRANSACTION) {
++                if (reply != null) {
++                    reply.writeString(HORAE_LISTENER_DESCRIPTOR);
++                }
++                return true;
++            }
++            if (code < 1 || code > 8) {
++                return super.onTransact(code, data, reply, flags);
++            }
++            data.enforceInterface(HORAE_LISTENER_DESCRIPTOR);
++            switch (code) {
++                case 3: { // notifyThermalStatus(int level) - 1 s delayed fallback per stock lb/y0
++                    int level = data.readInt();
++                    mHandler.post(() -> {
++                        mPendingFallbackLevel = level;
++                        mHandler.removeCallbacks(mHoraeStatusFallbackRunnable);
++                        mHandler.postDelayed(
++                                mHoraeStatusFallbackRunnable, HORAE_STATUS_FALLBACK_DELAY_MS);
++                    });
++                    break;
++                }
++                case 4: { // notifyThermalBroadCast(int level, int temp)
++                    data.readInt();
++                    data.readInt();
++                    break;
++                }
++                case 5: // notifyAmbientThermal(int temp)
++                case 7: { // notifyThermalNtl(int temp)
++                    data.readInt();
++                    break;
++                }
++                case 6: { // notifyComponentHeat(int level, int tempMilliC, String heatInfo)
++                    int level = data.readInt();
++                    int tempMilliC = data.readInt();
++                    data.readString();
++                    float tempC = tempMilliC > 0 ? tempMilliC / 1000f : Float.NaN;
++                    mHandler.post(() -> {
++                        mHandler.removeCallbacks(mHoraeStatusFallbackRunnable);
++                        onHoraeThermalUpdate(level, tempC);
++                    });
++                    break;
++                }
++                case 8: { // notifyMultipotsThermal(int size, int[] levels, int[] tempsMilliC)
++                    data.readInt();
++                    int[] levels = data.createIntArray();
++                    int[] temps = data.createIntArray();
++                    if (levels != null && levels.length > 0) {
++                        int level = levels[0];
++                        float tempC = (temps != null && temps.length > 0 && temps[0] > 0)
++                                ? temps[0] / 1000f : Float.NaN;
++                        mHandler.post(() -> {
++                            mHandler.removeCallbacks(mHoraeStatusFallbackRunnable);
++                            onHoraeThermalUpdate(level, tempC);
++                        });
++                    }
++                    break;
++                }
++                default:
++                    break;
++            }
++            if (reply != null) {
++                reply.writeNoException();
++            }
++            return true;
++        }
++    }
++
+     private void registerThermalListener() {
+         try {
+             IThermalService thermal = IThermalService.Stub.asInterface(
+@@ -242,7 +584,8 @@ public final class OplusRefreshRateController {
+                 cr,
+                 OplusRefreshRateConfig.SETTING_APP_OVERRIDE_MAP,
+                 UserHandle.USER_CURRENT);
+-        Map<String, Integer> overrides = OplusRefreshRateConfig.parseUserOverrideMap(rawOverrides);
++        Map<String, Integer> overrides = mConfig.normalizeUserOverrides(
++                OplusRefreshRateConfig.parseUserOverrideMap(rawOverrides));
+ 
+         Runnable traversalCb;
+         boolean idleChanged;
+@@ -308,6 +651,7 @@ public final class OplusRefreshRateController {
+             boolean keyguardShowing,
+             boolean cameraActive) {
+         boolean postIdleNotify = false;
++        boolean postThermalVote = false;
+         boolean scheduleBoostClear = false;
+         float targetHz;
+ 
+@@ -317,6 +661,7 @@ public final class OplusRefreshRateController {
+             if (pkgChanged) {
+                 String prevPkg = mForegroundPackage;
+                 mForegroundPackage = packageName;
++                postThermalVote = updateThermalCapLocked();
+                 if (prevPkg != null && packageName != null
+                         && !keyguardShowing
+                         && !cameraActive
+@@ -362,6 +707,9 @@ public final class OplusRefreshRateController {
+         if (postIdleNotify) {
+             mHandler.post(mNotifySpecsChanged);
+         }
++        if (postThermalVote) {
++            mHandler.post(mApplyThermalVoteRunnable);
++        }
+         return targetHz;
+     }
+ 
+@@ -442,11 +790,16 @@ public final class OplusRefreshRateController {
+                     + " appSwitchBoost=" + mAppSwitchBoostActive);
+             pw.println("    brightnessNits=" + mBrightnessNits
+                     + " hwNitLimit=" + mConfig.getHwNitLimit()
+-                    + " skinTempC=" + mSkinTempC
+                     + " idleTimeoutMs=" + mLastIdleTimeoutMs);
++            pw.println("    horaeConnected=" + mHoraeConnected
++                    + " thermalGear=" + mThermalGear
++                    + " thermalCapHz=" + mThermalCapHz
++                    + " skinTempC=" + mSkinTempC);
+             pw.println("    config: pkgItems=" + mConfig.getPackageItemCount()
+                     + " actItems=" + mConfig.getActivityItemCount()
+-                    + " idleBlacklist=" + mConfig.getIdleBlacklistCount());
++                    + " idleBlacklist=" + mConfig.getIdleBlacklistCount()
++                    + " thermalGlobalGears=" + mThermalPolicy.getGlobalGearCount()
++                    + " thermalSpecificPkgs=" + mThermalPolicy.getSpecificPackageCount());
+         }
+     }
+ }
+-- 
+2.47.3
+
