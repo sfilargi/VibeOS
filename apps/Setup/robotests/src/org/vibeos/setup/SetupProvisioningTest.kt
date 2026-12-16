@@ -275,6 +275,47 @@ class SetupProvisioningTest {
         assertEquals(1, doneClicks)
     }
 
+    @Test
+    fun otaCleanupReceiverDisablesSetupComponentsOnlyWhenProvisioned() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val resolver = context.contentResolver
+        val activityComp = ComponentName(context, SetupActivity::class.java)
+        val receiverComp = ComponentName(context, SetupOtaCleanupReceiver::class.java)
+        val receiver = SetupOtaCleanupReceiver()
+
+        // Unprovisioned fresh boot: receiver must leave SetupActivity enabled.
+        Settings.Global.putInt(resolver, Settings.Global.DEVICE_PROVISIONED, 0)
+        Settings.Secure.putInt(resolver, Settings.Secure.USER_SETUP_COMPLETE, 0)
+        context.packageManager.setComponentEnabledSetting(
+            activityComp,
+            PackageManager.COMPONENT_ENABLED_STATE_DEFAULT,
+            PackageManager.DONT_KILL_APP,
+        )
+        context.packageManager.setComponentEnabledSetting(
+            receiverComp,
+            PackageManager.COMPONENT_ENABLED_STATE_DEFAULT,
+            PackageManager.DONT_KILL_APP,
+        )
+        receiver.onReceive(context, Intent(Intent.ACTION_LOCKED_BOOT_COMPLETED))
+        assertEquals(
+            PackageManager.COMPONENT_ENABLED_STATE_DEFAULT,
+            context.packageManager.getComponentEnabledSetting(activityComp),
+        )
+
+        // Already-provisioned OTA boot: receiver disables SetupActivity and itself.
+        Settings.Global.putInt(resolver, Settings.Global.DEVICE_PROVISIONED, 1)
+        Settings.Secure.putInt(resolver, Settings.Secure.USER_SETUP_COMPLETE, 1)
+        receiver.onReceive(context, Intent(Intent.ACTION_PRE_BOOT_COMPLETED))
+        assertEquals(
+            PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+            context.packageManager.getComponentEnabledSetting(activityComp),
+        )
+        assertEquals(
+            PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+            context.packageManager.getComponentEnabledSetting(receiverComp),
+        )
+    }
+
     private fun assertDimensionsAndPaperSurface(bitmap: Bitmap) {
         assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, bitmap.width)
         assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, bitmap.height)

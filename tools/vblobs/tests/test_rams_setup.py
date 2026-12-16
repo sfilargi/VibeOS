@@ -67,6 +67,43 @@ class RamsSetupTests(unittest.TestCase):
             "android.permission.SET_TIME_ZONE",
         ):
             self.assertIn(required, granted)
+        for unused in (
+            "android.permission.MASTER_CLEAR",
+            "android.permission.DISPATCH_PROVISIONING_MESSAGE",
+        ):
+            self.assertNotIn(unused, granted)
+        manifest_text = (SETUP_DIR / "AndroidManifest.xml").read_text(encoding="utf-8")
+        self.assertNotIn("android.permission.MASTER_CLEAR", manifest_text)
+        self.assertNotIn("android.permission.DISPATCH_PROVISIONING_MESSAGE", manifest_text)
+
+    def test_setup_ota_cleanup_receiver_and_no_force_show_bypass(self):
+        root = ET.parse(SETUP_DIR / "AndroidManifest.xml").getroot()
+        app = root.find("application")
+        self.assertIsNotNone(app)
+        recs = {r.attrib.get(f"{ANDROID_NS}name"): r for r in app.findall("receiver")}
+        self.assertIn(".SetupOtaCleanupReceiver", recs)
+        rec = recs[".SetupOtaCleanupReceiver"]
+        self.assertEqual(rec.attrib.get(f"{ANDROID_NS}directBootAware"), "true")
+        self.assertEqual(rec.attrib.get(f"{ANDROID_NS}exported"), "false")
+        rec_actions = {
+            el.attrib.get(f"{ANDROID_NS}name")
+            for f in rec.findall("intent-filter")
+            for el in f.findall("action")
+        }
+        self.assertIn("android.intent.action.PRE_BOOT_COMPLETED", rec_actions)
+        self.assertIn("android.intent.action.LOCKED_BOOT_COMPLETED", rec_actions)
+        self.assertIn("android.intent.action.BOOT_COMPLETED", rec_actions)
+
+        sysconfig = ET.parse(REPO / "ui" / "config" / "sysconfig-vibeos-rams.xml").getroot()
+        unstopped = {
+            e.attrib.get("package"): e.attrib.get("stopped")
+            for e in sysconfig.findall("initial-package-state")
+        }
+        self.assertEqual(unstopped.get("org.vibeos.setup"), "false")
+
+        for kt in sorted((SETUP_DIR / "src" / "org" / "vibeos" / "setup").glob("*.kt")):
+            text = kt.read_text(encoding="utf-8")
+            self.assertNotIn("FORCE_SHOW", text, f"Unguarded FORCE_SHOW bypass in {kt.name}")
 
     def test_setup_sources_follow_rams_rules_and_ota_guard(self):
         src_dir = SETUP_DIR / "src" / "org" / "vibeos" / "setup"

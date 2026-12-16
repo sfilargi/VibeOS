@@ -40,10 +40,10 @@ class SetupActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        val forceShow = intent?.getBooleanExtra(SetupProvisioner.EXTRA_FORCE_SHOW, false) == true
-        if (!forceShow && SetupProvisioner.isAlreadyProvisioned(contentResolver)) {
+        if (SetupProvisioner.isAlreadyProvisioned(contentResolver)) {
             Log.i(TAG, "Device already provisioned; disabling RamsSetup and starting HOME")
             SetupProvisioner.disableSetupComponent(this, SetupActivity::class.java)
+            SetupProvisioner.disableSetupComponent(this, SetupOtaCleanupReceiver::class.java)
             startActivity(SetupProvisioner.buildHomeIntent())
             finish()
             return

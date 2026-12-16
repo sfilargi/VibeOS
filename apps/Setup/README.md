@@ -13,9 +13,9 @@ Privileged, Direct-Boot-aware (`android:directBootAware="true"`) first-boot prov
 
 On final **Done** (or **Skip** on step 4), `SetupProvisioner.completeSetup()` writes `Settings.Global.DEVICE_PROVISIONED = 1` and `Settings.Secure.USER_SETUP_COMPLETE = 1`, disables `.SetupActivity` with `COMPONENT_ENABLED_STATE_DISABLED` + `DONT_KILL_APP`, and launches `ACTION_MAIN` + `CATEGORY_HOME` (`RamsLauncher`).
 
-### OTA Upgrade Safety (Release 18 -> 19)
+### OTA Upgrade Safety
 
-If `.SetupActivity` is ever started on an already-provisioned device (`DEVICE_PROVISIONED == 1 && USER_SETUP_COMPLETE == 1`), `SetupActivity.onCreate()` immediately disables itself with `DONT_KILL_APP`, launches `HOME`, and calls `finish()` without drawing any setup UI.
+On an already-provisioned device (`DEVICE_PROVISIONED == 1 && USER_SETUP_COMPLETE == 1`), `SetupOtaCleanupReceiver` (`directBootAware`, `PRE_BOOT_COMPLETED` / `LOCKED_BOOT_COMPLETED` / `BOOT_COMPLETED`) disables both `.SetupActivity` and itself with `DONT_KILL_APP` so `.SetupActivity` never remains enabled on OTA devices. As defense-in-depth, if `.SetupActivity` is ever started while already provisioned, `SetupActivity.onCreate()` also immediately disables both components, launches `HOME`, and calls `finish()` without drawing any setup UI.
 
 ## How to Build
 
@@ -37,11 +37,6 @@ flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug \
 - **SELinux policy check:**
   ```bash
   ./vos blobs policy-check macan
-  ```
-- **Manual on-device preview (on an already-provisioned debug build):**
-  ```bash
-  adb shell pm enable org.vibeos.setup/.SetupActivity
-  adb shell am start -n org.vibeos.setup/.SetupActivity --ez org.vibeos.setup.FORCE_SHOW true
   ```
 
 ## What Is Not Done Yet

@@ -6,13 +6,12 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="org.vibeos.setup">
 
-    <!-- Provisioning state, locale, keyboard, time zone, and device-owner compatibility -->
+    <!-- Provisioning state, locale, keyboard, and time zone -->
     <uses-permission android:name="android.permission.WRITE_SETTINGS" />
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
     <uses-permission android:name="android.permission.CHANGE_CONFIGURATION" />
     <uses-permission android:name="android.permission.SET_TIME_ZONE" />
-    <uses-permission android:name="android.permission.DISPATCH_PROVISIONING_MESSAGE" />
-    <uses-permission android:name="android.permission.MASTER_CLEAR" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <!-- Optional network, SIM, and biometric status queries -->
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
@@ -44,5 +43,16 @@
                 <category android:name="android.intent.category.SETUP_WIZARD" />
             </intent-filter>
         </activity>
+
+        <receiver
+            android:name=".SetupOtaCleanupReceiver"
+            android:directBootAware="true"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.PRE_BOOT_COMPLETED" />
+                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

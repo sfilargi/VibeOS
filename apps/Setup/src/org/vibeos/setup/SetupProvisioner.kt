@@ -5,6 +5,7 @@
 package org.vibeos.setup
 
 import android.app.admin.DevicePolicyManager
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.ContentResolver
 import android.content.Context
@@ -28,7 +29,6 @@ object SetupProvisioner {
 
     const val RAMS_IME_ID = "org.vibeos.keyboard/.RamsImeService"
     const val OPENEUICC_PACKAGE = "im.angry.openeuicc"
-    const val EXTRA_FORCE_SHOW = "org.vibeos.setup.FORCE_SHOW"
 
     private const val ACTION_MANAGE_ESIM =
         "android.telephony.euicc.action.MANAGE_EMBEDDED_SUBSCRIPTIONS"
@@ -71,6 +71,25 @@ object SetupProvisioner {
     }
 
     /**
+     * Disables [SetupActivity] and [SetupOtaCleanupReceiver] when the device and user are already
+     * provisioned (e.g. after an OTA upgrade where HOME is already held by RamsLauncher so
+     * [SetupActivity] never launches at boot).
+     */
+    fun disableIfAlreadyProvisioned(
+        context: Context,
+        activityClass: Class<*> = SetupActivity::class.java,
+        receiverClass: Class<*> = SetupOtaCleanupReceiver::class.java,
+    ): Boolean {
+        if (!isAlreadyProvisioned(context.contentResolver)) {
+            return false
+        }
+        disableSetupComponent(context, activityClass)
+        disableSetupComponent(context, receiverClass)
+        Log.i(TAG, "OTA/boot cleanup: disabled RamsSetup components for already-provisioned user")
+        return true
+    }
+
+    /**
      * Finalizes first-boot provisioning: writes DEVICE_PROVISIONED=1 and USER_SETUP_COMPLETE=1,
      * disables SetupActivity without killing the process, and launches HOME (RamsLauncher).
      */
@@ -81,6 +100,7 @@ object SetupProvisioner {
     ) {
         writeProvisioningComplete(context.contentResolver)
         disableSetupComponent(context, activityClass)
+        disableSetupComponent(context, SetupOtaCleanupReceiver::class.java)
         launchHome(buildHomeIntent())
     }
 
@@ -169,5 +189,21 @@ object SetupProvisioner {
         if (biometric.resolveActivity(pm) != null) return biometric
         @Suppress("DEPRECATION")
         return Intent(Settings.ACTION_FINGERPRINT_ENROLL)
+    }
+}
+
+/**
+ * Direct-Boot-aware boot receiver that disables [SetupActivity] (and itself) on already-provisioned
+ * OTA devices where ROLE_HOME is held by RamsLauncher and SetupActivity never launches.
+ */
+class SetupOtaCleanupReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent?) {
+        val action = intent?.action ?: return
+        if (action == Intent.ACTION_PRE_BOOT_COMPLETED ||
+            action == Intent.ACTION_LOCKED_BOOT_COMPLETED ||
+            action == Intent.ACTION_BOOT_COMPLETED
+        ) {
+            SetupProvisioner.disableIfAlreadyProvisioned(context)
+        }
     }
 }

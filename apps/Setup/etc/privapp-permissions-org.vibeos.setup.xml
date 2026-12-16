@@ -8,7 +8,5 @@
         <permission name="android.permission.WRITE_SECURE_SETTINGS" />
         <permission name="android.permission.CHANGE_CONFIGURATION" />
         <permission name="android.permission.SET_TIME_ZONE" />
-        <permission name="android.permission.DISPATCH_PROVISIONING_MESSAGE" />
-        <permission name="android.permission.MASTER_CLEAR" />
     </privapp-permissions>
 </permissions>
