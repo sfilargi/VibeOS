@@ -4,6 +4,9 @@
  */
 package org.vibeos.files
 
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -11,17 +14,22 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.test.core.app.ApplicationProvider
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
 import org.robolectric.annotation.Config
+import java.io.ByteArrayInputStream
 import java.io.File
+import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 
 /**
@@ -134,5 +142,52 @@ class FilesUiFlowTest {
         composeRule.onNodeWithText("Erase 1 file").performClick()
         assertTrue(repo.listDeleted().isEmpty())
         assertFalse(File(tempRoot, "Documents/T3.txt").exists())
+    }
+
+    @Test
+    fun importContentUriFromMailProviderSavesToMailAndDeduplicates() {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val payload = "%PDF-1.4\nRail ticket".toByteArray(StandardCharsets.US_ASCII)
+        val mailUri = Uri.parse("content://org.vibeos.mail.provider/mail_files/Ticket.pdf")
+        val shadowCr = Shadows.shadowOf(context.contentResolver)
+        shadowCr.registerInputStream(mailUri, ByteArrayInputStream(payload))
+
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(mailUri, "application/pdf")
+            putExtra(FilesActivity.EXTRA_BACK_LABEL, "Mail")
+            putExtra(FilesActivity.EXTRA_ORIGIN_INFO, "A mail from Rail tickets, today at 17:20")
+        }
+
+        val firstRoute = FilesActivity.importContentUriForView(context, intent, repo)
+            as? FilesRoute.FileDetail
+        assertTrue("Expected FileDetail route for Mail content:// URI", firstRoute != null)
+        assertEquals("Mail/Ticket.pdf", firstRoute!!.relativePath)
+        assertEquals("Mail", firstRoute.backLabelOverride)
+        assertTrue(firstRoute.returnToCallerOnBack)
+        assertEquals("A mail from Rail tickets, today at 17:20", repo.getEntry("Mail/Ticket.pdf")?.originInfo)
+
+        // Opening the identical attachment again reuses Mail/Ticket.pdf instead of creating duplicates.
+        shadowCr.registerInputStream(mailUri, ByteArrayInputStream(payload))
+        val secondRoute = FilesActivity.importContentUriForView(context, intent, repo)
+            as? FilesRoute.FileDetail
+        assertEquals("Mail/Ticket.pdf", secondRoute?.relativePath)
+        assertEquals(1, File(tempRoot, "Mail").listFiles()?.size)
+
+        // Untrusted third-party authority cannot spoof Mail origin info or folder.
+        val thirdPartyUri = Uri.parse("content://com.thirdparty.provider/doc/Spoof.txt")
+        shadowCr.registerInputStream(
+            thirdPartyUri,
+            ByteArrayInputStream("hello".toByteArray(StandardCharsets.UTF_8)),
+        )
+        val spoofIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(thirdPartyUri, "text/plain")
+            putExtra(FilesActivity.EXTRA_BACK_LABEL, "Mail")
+            putExtra(FilesActivity.EXTRA_ORIGIN_INFO, "Spoofed mail")
+        }
+        val thirdPartyRoute = FilesActivity.importContentUriForView(context, spoofIntent, repo)
+            as? FilesRoute.FileDetail
+        assertEquals("Downloads/Spoof.txt", thirdPartyRoute?.relativePath)
+        assertNull(thirdPartyRoute?.backLabelOverride)
+        assertNull(repo.getEntry("Downloads/Spoof.txt")?.originInfo)
     }
 }

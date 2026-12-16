@@ -11,6 +11,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import android.os.Environment
+import android.provider.OpenableColumns
 import android.provider.Settings
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -176,6 +177,152 @@ class FilesActivity : ComponentActivity() {
     companion object {
         const val EXTRA_BACK_LABEL = "org.vibeos.files.EXTRA_BACK_LABEL"
         const val EXTRA_ORIGIN_INFO = "org.vibeos.files.EXTRA_ORIGIN_INFO"
+        const val MAIL_PROVIDER_AUTHORITY = "org.vibeos.mail.provider"
+        private const val MAX_IMPORT_BYTES = 256L * 1024L * 1024L
+        private const val MAX_ORIGIN_INFO_CHARS = 256
+
+        fun importContentUriForView(
+            context: Context,
+            intent: Intent,
+            repository: FilesRepository,
+        ): FilesRoute? {
+            val uri = intent.data ?: return null
+            if (uri.scheme != "content") return null
+            val fromMail = uri.authority == MAIL_PROVIDER_AUTHORITY
+            val rawName = resolveContentDisplayName(context, uri)
+            val safeName = sanitizeImportedFileName(rawName)
+            val targetFolderRel = if (fromMail) {
+                "Mail"
+            } else if (repository.resolveSafe("Downloads").isDirectory) {
+                "Downloads"
+            } else {
+                "Download"
+            }
+            val targetDir = repository.resolveSafe(targetFolderRel)
+            if (!targetDir.exists() && !targetDir.mkdirs()) return null
+
+            val tempFile = File(targetDir, ".import-${System.nanoTime()}.tmp")
+            var moved = false
+            try {
+                val input = context.contentResolver.openInputStream(uri) ?: return null
+                var totalBytes = 0L
+                input.use { src ->
+                    tempFile.outputStream().use { dst ->
+                        val buf = ByteArray(16 * 1024)
+                        while (true) {
+                            val n = src.read(buf)
+                            if (n < 0) break
+                            totalBytes += n
+                            if (totalBytes > MAX_IMPORT_BYTES) return null
+                            dst.write(buf, 0, n)
+                        }
+                    }
+                }
+                val existing = File(targetDir, safeName)
+                val destFile = if (existing.isFile && filesIdentical(existing, tempFile)) {
+                    existing
+                } else {
+                    val unique = chooseUniqueDestination(targetDir, safeName)
+                    if (tempFile.renameTo(unique)) {
+                        moved = true
+                        unique
+                    } else {
+                        tempFile.copyTo(unique, overwrite = false)
+                        unique
+                    }
+                }
+                val rel = repository.toRelativePath(destFile) ?: return null
+                if (rel.isEmpty()) return null
+                val backLabel = if (fromMail) intent.getStringExtra(EXTRA_BACK_LABEL) else null
+                if (fromMail) {
+                    val originInfo = intent.getStringExtra(EXTRA_ORIGIN_INFO)
+                        ?.trim()
+                        ?.take(MAX_ORIGIN_INFO_CHARS)
+                    if (!originInfo.isNullOrBlank()) {
+                        repository.setOriginInfo(rel, originInfo)
+                    }
+                }
+                return FilesRoute.FileDetail(
+                    relativePath = rel,
+                    backLabelOverride = backLabel,
+                    returnToCallerOnBack = true,
+                )
+            } catch (_: Exception) {
+                return null
+            } finally {
+                if (!moved && tempFile.exists()) {
+                    tempFile.delete()
+                }
+            }
+        }
+
+        private fun resolveContentDisplayName(context: Context, uri: Uri): String {
+            try {
+                context.contentResolver.query(
+                    uri,
+                    arrayOf(OpenableColumns.DISPLAY_NAME),
+                    null,
+                    null,
+                    null,
+                )?.use { c ->
+                    if (c.moveToFirst()) {
+                        val name = c.getString(0)
+                        if (!name.isNullOrBlank()) return name
+                    }
+                }
+            } catch (_: Exception) {
+                // Fall back to URI last path segment.
+            }
+            return uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
+                ?: "Attachment"
+        }
+
+        private fun sanitizeImportedFileName(raw: String): String {
+            val cleaned = raw
+                .substringAfterLast('/')
+                .substringAfterLast('\\')
+                .replace(Regex("""[\u0000-\u001F\u007F]"""), "")
+                .trim()
+                .trimStart('.')
+            return if (cleaned.isEmpty() || cleaned == "." || cleaned == "..") {
+                "Attachment"
+            } else {
+                cleaned
+            }
+        }
+
+        private fun chooseUniqueDestination(dir: File, safeName: String): File {
+            var candidate = File(dir, safeName)
+            if (!candidate.exists()) return candidate
+            val dot = safeName.lastIndexOf('.')
+            val stem = if (dot > 0) safeName.substring(0, dot) else safeName
+            val ext = if (dot > 0) safeName.substring(dot) else ""
+            var idx = 2
+            while (candidate.exists() && idx < 1000) {
+                candidate = File(dir, "$stem ($idx)$ext")
+                idx++
+            }
+            return candidate
+        }
+
+        private fun filesIdentical(a: File, b: File): Boolean {
+            if (a.length() != b.length()) return false
+            a.inputStream().use { inA ->
+                b.inputStream().use { inB ->
+                    val bufA = ByteArray(8192)
+                    val bufB = ByteArray(8192)
+                    while (true) {
+                        val nA = inA.read(bufA)
+                        val nB = inB.read(bufB)
+                        if (nA != nB) return false
+                        if (nA < 0) return true
+                        for (i in 0 until nA) {
+                            if (bufA[i] != bufB[i]) return false
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private var activeIntentState = mutableStateOf<Intent?>(null)
@@ -195,8 +342,12 @@ class FilesActivity : ComponentActivity() {
             val tick = resumeTick.intValue
             val hasAccess = remember(tick) { Environment.isExternalStorageManager() }
             val initialIntent = activeIntentState.value
-            val startRoute = remember(initialIntent) {
-                resolveInitialRoute(initialIntent, repository)
+            val startRoute = remember(initialIntent, hasAccess) {
+                if (hasAccess) {
+                    resolveInitialRoute(initialIntent, repository)
+                } else {
+                    FilesRoute.Folder("")
+                }
             }
 
             if (!hasAccess) {
@@ -256,6 +407,10 @@ class FilesActivity : ComponentActivity() {
         }
         if (intent.action == Intent.ACTION_VIEW) {
             val uri = intent.data
+            if (uri?.scheme == "content") {
+                val imported = importContentUriForView(this, intent, repository)
+                if (imported != null) return imported
+            }
             val path = uri?.path?.takeIf { uri.scheme == "file" }
             if (path != null) {
                 val rel = repository.toRelativePath(File(path))
