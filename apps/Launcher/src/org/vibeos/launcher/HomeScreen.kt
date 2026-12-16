@@ -76,8 +76,8 @@ import org.vibeos.rams.design.RamsScreen
 /**
  * Snapshot rendered by [HomeScreen] and [HomeScreenContent].
  *
- * Defaults to [HomeLayoutMode.FiveTools] per Owner DECISION-1 Option A, while retaining
- * [HomeLayoutMode.FourPlaces] behind a clean toggle for Phase 6 (`P6.6`).
+ * Defaults to [HomeLayoutMode.FourPlaces] in Phase 6 (`P6.6`, Owner DECISION-1 Option A),
+ * omitting [Place.Machine] by default ([showMachine] = `false`) per Owner DECISION-2 & Rule 7.
  */
 @Immutable
 data class HomeUiState(
@@ -85,9 +85,10 @@ data class HomeUiState(
     val date: String,
     val nextEvent: String?,
     val primaryApps: List<InstalledApp>,
-    val layoutMode: HomeLayoutMode = HomeLayoutMode.FiveTools,
+    val layoutMode: HomeLayoutMode = HomeLayoutMode.FourPlaces,
     val dayOfMonth: Int? = null,
-    val showMachineSignal: Boolean = true,
+    val showMachine: Boolean = false,
+    val showMachineSignal: Boolean = false,
     val placeDescriptions: PlaceDescriptions = PlaceDescriptions(),
 )
 
@@ -242,8 +243,17 @@ fun ColumnScope.HomeScreenContent(
         }
     }
 
-    when (state.layoutMode) {
-        HomeLayoutMode.FiveTools -> {
+    when {
+        state.layoutMode == HomeLayoutMode.FourPlaces && state.showMachine -> {
+            PlaceRow(
+                place = Place.Machine,
+                description = state.placeDescriptions.machine,
+                showSignal = state.showMachineSignal,
+                line = false,
+                onClick = { onOpenPlace(Place.Machine) },
+            )
+        }
+        else -> {
             PairRow(
                 left = {
                     HairlineButton(
@@ -264,15 +274,6 @@ fun ColumnScope.HomeScreenContent(
                 Spacer(Modifier.weight(1f))
                 ForwardButton("All apps", "↑", onClick = onAllApps)
             }
-        }
-        HomeLayoutMode.FourPlaces -> {
-            PlaceRow(
-                place = Place.Machine,
-                description = state.placeDescriptions.machine,
-                showSignal = state.showMachineSignal,
-                line = false,
-                onClick = { onOpenPlace(Place.Machine) },
-            )
         }
     }
 }

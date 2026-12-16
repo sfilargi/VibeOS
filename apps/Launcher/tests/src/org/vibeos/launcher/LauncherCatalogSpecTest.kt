@@ -166,9 +166,9 @@ class LauncherCatalogSpecTest {
     }
 
     @Test
-    fun homeLayoutModeDefaultsToFiveToolsPerDecision1OptionA() {
-        assertEquals(HomeLayoutMode.FiveTools, HomeLayoutMode.fromStorage(null))
-        assertEquals(HomeLayoutMode.FiveTools, HomeLayoutMode.fromStorage("unknown"))
+    fun homeLayoutModeDefaultsToFourPlacesPerDecision1OptionA() {
+        assertEquals(HomeLayoutMode.FourPlaces, HomeLayoutMode.fromStorage(null))
+        assertEquals(HomeLayoutMode.FourPlaces, HomeLayoutMode.fromStorage("unknown"))
         assertEquals(HomeLayoutMode.FiveTools, HomeLayoutMode.fromStorage("five_tools"))
         assertEquals(HomeLayoutMode.FourPlaces, HomeLayoutMode.fromStorage("four_places"))
     }

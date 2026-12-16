@@ -31,6 +31,11 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import java.util.Locale
 import kotlin.coroutines.cancellation.CancellationException
+import org.vibeos.launcher.places.PlaceDetailScreen
+import org.vibeos.launcher.places.PlacesAllAppsDrawer
+import org.vibeos.launcher.places.PlacesSpec
+import org.vibeos.launcher.places.rememberPlacePageState
+import org.vibeos.launcher.places.rememberTorchState
 import org.vibeos.rams.design.DrawerState
 import org.vibeos.rams.design.Place
 import org.vibeos.rams.design.Rams
@@ -82,17 +87,21 @@ fun LauncherRoot(
     val listState = rememberLazyListState()
 
     var layerState by remember { mutableStateOf(LauncherLayerState()) }
+    var activePlace by remember { mutableStateOf<Place?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
     var keyboardVisible by rememberSaveable { mutableStateOf(false) }
+
+    val (torchOn, toggleTorch) = rememberTorchState()
 
     val drawerShown by remember { derivedStateOf { drawer.progress > 0f } }
     val ledgerShown by remember { derivedStateOf { ledger.progress > 0f } }
 
     // Keep LauncherLayerState in sync with live DrawerState progress and report to observers.
-    LaunchedEffect(drawerShown, ledgerShown, query, keyboardVisible) {
+    LaunchedEffect(drawerShown, ledgerShown, activePlace, query, keyboardVisible) {
         val synced = layerState.copy(
             drawerOpen = drawerShown,
             ledgerOpen = ledgerShown,
+            activePlaceName = activePlace?.title,
             searchQuery = if (drawerShown) query else "",
             keyboardVisible = if (drawerShown) keyboardVisible else false,
         )
@@ -106,12 +115,21 @@ fun LauncherRoot(
             query = ""
             keyboardVisible = false
             listState.scrollToItem(0)
+        } else {
+            activePlace = null
+        }
+    }
+
+    LaunchedEffect(ledgerShown) {
+        if (ledgerShown) {
+            activePlace = null
         }
     }
 
     // Every HOME intent returns cleanly to the Home Index, closing all open layers.
     LaunchedEffect(homePresses) {
         if (homePresses > 0) {
+            activePlace = null
             layerState = layerState.resetToHome()
             query = ""
             keyboardVisible = false
@@ -124,6 +142,7 @@ fun LauncherRoot(
     // ACTION_ALL_APPS opens the All apps sheet.
     LaunchedEffect(allAppsTriggers) {
         if (allAppsTriggers > 0) {
+            activePlace = null
             layerState = layerState.openDrawer()
             ledger.animateTo(0f)
             drawer.animateTo(1f)
@@ -150,6 +169,9 @@ fun LauncherRoot(
     val nextEvent = if (useLiveClock) liveNextEvent else nextEventOverride
     val dayOfMonth = liveNow?.dayOfMonth
 
+    val homeSubtitles = remember(allApps) {
+        PlacesSpec.buildHomeSubtitles(allApps.map { it.toSpec() })
+    }
     val homeState = HomeUiState(
         time = timeText,
         date = dateText,
@@ -157,6 +179,12 @@ fun LauncherRoot(
         primaryApps = primaryApps,
         layoutMode = layoutMode,
         dayOfMonth = dayOfMonth,
+        showMachine = false,
+        placeDescriptions = PlaceDescriptions(
+            communication = homeSubtitles.communication,
+            entertainment = homeSubtitles.entertainment,
+            tools = homeSubtitles.tools,
+        ),
     )
 
     val openLedgerAction: () -> Unit = {
@@ -184,8 +212,9 @@ fun LauncherRoot(
             onLedger = openLedgerAction,
             onAllApps = { drawer.animateTo(1f) },
             onOpenPlace = { place: Place ->
-                layerState = layerState.copy(activePlaceName = place.title)
-                onLayerStateChanged?.invoke(layerState)
+                if (place != Place.Machine) {
+                    activePlace = place
+                }
             },
             modifier = Modifier.draggable(
                 state = rememberDraggableState { deltaPx ->
@@ -206,6 +235,26 @@ fun LauncherRoot(
             ),
         )
 
+        val openedPlace = activePlace
+        if (openedPlace != null && openedPlace != Place.Machine) {
+            val placeState = rememberPlacePageState(
+                place = openedPlace,
+                allApps = allApps,
+                nextEvent = nextEvent,
+                torchOn = torchOn,
+            )
+            PlaceDetailScreen(
+                state = placeState,
+                timeText = timeText,
+                dayOfMonth = dayOfMonth,
+                onLaunchApp = onLaunchApp,
+                onOpenControls = onOpenControls,
+                onToggleTorch = toggleTorch,
+                onClose = { activePlace = null },
+                statusDateCandidates = statusDateCandidates,
+            )
+        }
+
         if (drawerShown) {
             if (allAppsSheet != null) {
                 allAppsSheet(
@@ -218,6 +267,18 @@ fun LauncherRoot(
                     { keyboardVisible = it },
                     onLaunchApp,
                     { drawer.animateTo(0f) },
+                )
+            } else if (layoutMode == HomeLayoutMode.FourPlaces) {
+                PlacesAllAppsDrawer(
+                    drawer = drawer,
+                    apps = allApps,
+                    timeText = timeText,
+                    dayOfMonth = dayOfMonth,
+                    onLaunchApp = onLaunchApp,
+                    onToggleTorch = toggleTorch,
+                    onOpenControls = onOpenControls,
+                    onClose = { drawer.animateTo(0f) },
+                    statusDateCandidates = statusDateCandidates,
                 )
             } else {
                 AllAppsDrawer(

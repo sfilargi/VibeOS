@@ -86,7 +86,8 @@ class HomeScreenScreenshotTest {
             layoutMode = HomeLayoutMode.FourPlaces,
             dayOfMonth = STORYBOOK_DAY,
             // CategoryHomeMockup draws the plain anthracite Machine tile (signal = false);
-            // production defaults to showMachineSignal = true per DECISION-2 Option A.
+            // production hides Machine per DECISION-2 (showMachine = false).
+            showMachine = true,
             showMachineSignal = false,
         )
 

@@ -38,9 +38,12 @@ enum class KnownTool {
 }
 
 /**
- * Home screen layout mode (Owner DECISION-1):
- *  - [FiveTools]: Option A (default for Phases 2–5) — Five-Tools Index + alphabetical All apps.
- *  - [FourPlaces]: Phase 6 (`P6.6`) — three human Places + Machine at the bottom.
+ * Home screen layout mode (Owner DECISION-1 Option A):
+ *  - [FourPlaces]: Default in Phase 6 (`P6.6`) — three human Places on Home + shelved All apps
+ *    (Machine, Watch, and Read hidden per DECISION-2 & Rule 7). Both clean installs and
+ *    Release 18 -> 19 OTAs land here automatically because Release 18 never wrote a preference;
+ *    an explicit user switch back to [FiveTools] is persisted and never overridden.
+ *  - [FiveTools]: Five-Tools Index + alphabetical All apps.
  */
 enum class HomeLayoutMode(val storageValue: String) {
     FiveTools("five_tools"),
@@ -49,7 +52,7 @@ enum class HomeLayoutMode(val storageValue: String) {
 
     companion object {
         fun fromStorage(value: String?): HomeLayoutMode =
-            entries.firstOrNull { it.storageValue == value } ?: FiveTools
+            entries.firstOrNull { it.storageValue == value } ?: FourPlaces
     }
 }
 

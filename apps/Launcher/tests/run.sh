@@ -23,8 +23,10 @@ runtime_cp="$kotlinc_lib/kotlin-stdlib.jar:$junit_cp"
     -cp "$runtime_cp" \
     -d "$out/classes" \
     "$here/../src/org/vibeos/launcher/LauncherCatalogSpec.kt" \
+    "$here/../src/org/vibeos/launcher/places/PlacesSpec.kt" \
     $(find "$here/src" -name '*.kt' | sort)
 
 "$jdk/java" -cp "$out/classes:$runtime_cp" \
     org.junit.runner.JUnitCore \
-    org.vibeos.launcher.LauncherCatalogSpecTest
+    org.vibeos.launcher.LauncherCatalogSpecTest \
+    org.vibeos.launcher.PlacesSpecTest

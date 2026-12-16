@@ -1,0 +1,294 @@
+/*
+ * Copyright (C) 2026 The VibeOS Project
+ * SPDX-License-Identifier: Apache-2.0
+ */
+package org.vibeos.launcher.places
+
+import android.graphics.Rect
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import org.vibeos.launcher.InstalledApp
+import org.vibeos.launcher.KnownTool
+import org.vibeos.launcher.TileBoundsHolder
+import org.vibeos.launcher.toGlyph
+import org.vibeos.rams.design.AppTile
+import org.vibeos.rams.design.Device
+import org.vibeos.rams.design.DrawerState
+import org.vibeos.rams.design.Glyph
+import org.vibeos.rams.design.Grid
+import org.vibeos.rams.design.Haptics
+import org.vibeos.rams.design.Header
+import org.vibeos.rams.design.Label
+import org.vibeos.rams.design.Place
+import org.vibeos.rams.design.PlaceRow
+import org.vibeos.rams.design.PlaceTile
+import org.vibeos.rams.design.Rams
+import org.vibeos.rams.design.RamsScreen
+import org.vibeos.rams.design.Section
+import org.vibeos.rams.design.StatusLineState
+
+/** One tile rendered on a Four-Places All apps shelf (4 tiles per row). */
+@Immutable
+data class ShelfTileModel(
+    val name: String,
+    val glyph: Glyph,
+    val monogram: Char = name.firstOrNull() ?: ' ',
+    val profileWord: String? = null,
+    val app: InstalledApp? = null,
+    val specialAction: PlaceSpecialAction? = null,
+)
+
+/** One titled shelf in Four-Places All apps. */
+@Immutable
+data class ShelfModel(
+    val title: String,
+    val place: Place?,
+    val items: List<ShelfTileModel>,
+)
+
+/** Maps pure-Kotlin [PlaceId] to [RamsDesignSystem]'s [Place]. */
+fun PlaceId.toDesignPlace(): Place = when (this) {
+    PlaceId.Communication -> Place.Communication
+    PlaceId.Entertainment -> Place.Entertainment
+    PlaceId.Tools -> Place.Tools
+}
+
+/** Converts live [InstalledApp]s into Four-Places [ShelfModel]s via [PlacesSpec.buildShelves]. */
+fun buildShelfModels(allApps: List<InstalledApp>): List<ShelfModel> {
+    val byKey = allApps.associateBy { it.storageKey }
+    return PlacesSpec.buildShelves(allApps.map { it.toSpec() }).map { shelf ->
+        ShelfModel(
+            title = shelf.title,
+            place = shelf.placeId?.toDesignPlace(),
+            items = shelf.entries.map { entry ->
+                val installed = entry.app?.let { byKey[it.storageKey] }
+                val glyph = when (entry.specialAction) {
+                    PlaceSpecialAction.Torch -> Glyph.Torch
+                    PlaceSpecialAction.Controls -> Glyph.Settings
+                    null -> installed?.glyph ?: (entry.tool ?: KnownTool.Monogram).toGlyph()
+                }
+                ShelfTileModel(
+                    name = entry.label,
+                    glyph = glyph,
+                    monogram = installed?.monogram ?: (entry.label.firstOrNull()?.uppercaseChar() ?: '?'),
+                    profileWord = installed?.profileWord,
+                    app = installed,
+                    specialAction = entry.specialAction,
+                )
+            },
+        )
+    }
+}
+
+/**
+ * Full-screen Four-Places All apps sheet (`CategoryAppsMockup`) driven by [DrawerState].
+ *
+ * Shelves installed apps 4 per row in each Place's Braun tint (`Communication` sage,
+ * `Entertainment` dusty rose, `Tools` powder blue), places third-party apps on an `"Installed"`
+ * neutral shelf, omits unbuilt `Watch`, `Read`, and `Machine` tiles in production (DECISION-2,
+ * Rule 7), and wires `Torch` and `Controls` directly.
+ */
+@Composable
+fun PlacesAllAppsDrawer(
+    drawer: DrawerState,
+    apps: List<InstalledApp>,
+    timeText: String,
+    dayOfMonth: Int?,
+    onLaunchApp: (InstalledApp, Rect?) -> Unit,
+    onToggleTorch: () -> Unit,
+    onOpenControls: () -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+    statusDateCandidates: List<String> = emptyList(),
+) {
+    val shelves = remember(apps) { buildShelfModels(apps) }
+    val statusState = remember(timeText, statusDateCandidates) {
+        StatusLineState(
+            time = timeText,
+            date = statusDateCandidates.firstOrNull(),
+            shortDateCandidates = statusDateCandidates,
+        )
+    }
+
+    RamsScreen(
+        modifier = modifier
+            .fillMaxSize()
+            .clipToBounds()
+            .graphicsLayer {
+                translationY = (1f - drawer.progress) * drawer.travelPx
+            },
+        status = statusState,
+        onStatusClick = onOpenControls,
+    ) {
+        PlacesAllAppsContent(
+            shelves = shelves,
+            dayOfMonth = dayOfMonth,
+            showMachine = false,
+            onLaunchApp = onLaunchApp,
+            onToggleTorch = onToggleTorch,
+            onOpenControls = onOpenControls,
+            onClose = onClose,
+            headerModifier = Modifier.draggable(
+                state = rememberDraggableState { deltaPx -> drawer.dragBy(deltaPx) },
+                orientation = Orientation.Vertical,
+                onDragStopped = { velocity -> drawer.settle(velocity) },
+            ),
+        )
+    }
+}
+
+/**
+ * Pure slot-map body of Four-Places All apps, composable inside either [RamsScreen] (production)
+ * or [org.vibeos.rams.design.MockScreen] (host RNG golden screenshot tests).
+ *
+ * Matches `CategoryAppsMockup` (`CategoryStudy.kt:120-154`) pixel-for-pixel when [showMachine]
+ * is true, and omits `Machine` in production per DECISION-2.
+ */
+@Composable
+fun ColumnScope.PlacesAllAppsContent(
+    shelves: List<ShelfModel>,
+    dayOfMonth: Int?,
+    showMachine: Boolean = false,
+    showMachineSignal: Boolean = false,
+    machineDescription: String = "Ask for anything else",
+    onLaunchApp: (InstalledApp, Rect?) -> Unit = { _, _ -> },
+    onToggleTorch: () -> Unit = {},
+    onOpenControls: () -> Unit = {},
+    onOpenMachine: () -> Unit = {},
+    onClose: () -> Unit = {},
+    headerModifier: Modifier = Modifier,
+) {
+    val scrollState = rememberScrollState()
+
+    Header(
+        title = "All apps",
+        close = true,
+        onClose = onClose,
+        modifier = headerModifier,
+    )
+
+    Column(
+        Modifier
+            .weight(1f)
+            .fillMaxWidth()
+            .verticalScroll(scrollState, enabled = scrollState.maxValue > 0),
+    ) {
+        shelves.forEach { shelf ->
+            PlaceShelf(
+                shelf = shelf,
+                dayOfMonth = dayOfMonth,
+                onLaunchApp = onLaunchApp,
+                onToggleTorch = onToggleTorch,
+                onOpenControls = onOpenControls,
+            )
+        }
+    }
+
+    if (showMachine) {
+        PlaceRow(
+            place = Place.Machine,
+            description = machineDescription,
+            showSignal = showMachineSignal,
+            line = false,
+            onClick = onOpenMachine,
+        )
+    }
+}
+
+@Composable
+private fun PlaceShelf(
+    shelf: ShelfModel,
+    dayOfMonth: Int?,
+    onLaunchApp: (InstalledApp, Rect?) -> Unit,
+    onToggleTorch: () -> Unit,
+    onOpenControls: () -> Unit,
+) {
+    val view = LocalView.current
+    val tileSizePx = with(LocalDensity.current) { Grid.Tile.roundToPx() }
+    val cellWidth = (Device.Width - Grid.Margin * 2) / 4
+
+    Section(shelf.title)
+    Spacer(Modifier.height(6.dp))
+    shelf.items.chunked(4).forEach { row ->
+        Row(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
+            row.forEach { item ->
+                val boundsHolder = remember(item.app?.storageKey ?: item.name) { TileBoundsHolder() }
+                val interaction = remember { MutableInteractionSource() }
+                val pressed by interaction.collectIsPressedAsState()
+
+                Column(
+                    Modifier
+                        .width(cellWidth)
+                        .onGloballyPositioned { coords ->
+                            boundsHolder.update(view, coords, tileSizePx)
+                        }
+                        .clickable(
+                            interactionSource = interaction,
+                            indication = null,
+                            role = Role.Button,
+                            onClickLabel = "Open ${item.name}",
+                        ) {
+                            view.performHapticFeedback(Haptics.click)
+                            when (item.specialAction) {
+                                PlaceSpecialAction.Torch -> onToggleTorch()
+                                PlaceSpecialAction.Controls -> onOpenControls()
+                                null -> item.app?.let { onLaunchApp(it, boundsHolder.snapshotOrNull()) }
+                            }
+                        },
+                ) {
+                    if (shelf.place != null) {
+                        PlaceTile(
+                            place = shelf.place,
+                            glyph = item.glyph,
+                            monogram = item.monogram,
+                            size = Grid.Tile,
+                            pressed = pressed,
+                            day = dayOfMonth,
+                        )
+                    } else {
+                        AppTile(
+                            glyph = item.glyph,
+                            monogram = item.monogram,
+                            size = Grid.Tile,
+                            pressed = pressed,
+                            day = dayOfMonth,
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Label(item.name, size = 13.sp)
+                    if (item.profileWord != null) {
+                        Label(item.profileWord, size = 12.sp, color = Rams.QuietInk)
+                    }
+                }
+            }
+        }
+    }
+}

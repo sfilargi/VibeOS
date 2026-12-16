@@ -29,6 +29,7 @@ else
     "org.vibeos.launcher.LauncherRootLayerResetTest"
     "org.vibeos.launcher.HomeScreenScreenshotTest"
     "org.vibeos.launcher.AllAppsDrawerTest"
+    "org.vibeos.launcher.FourPlacesScreenshotTest"
   )
 fi
 
