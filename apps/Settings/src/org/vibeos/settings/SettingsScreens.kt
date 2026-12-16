@@ -332,7 +332,7 @@ fun ColumnScope.SettingsAboutContent(
             Hairline()
             PageRow("System update", "Check for a VibeOS update", onClick = onSystemUpdate)
             Hairline()
-            PageRow("Open-source licences", "VibeOS, AOSP and dictionaries", onClick = onOpenLicences)
+            PageRow("Open-source licences", "VibeOS, AOSP, Browser, maps and dictionaries", onClick = onOpenLicences)
         }
         if (state.canErasePhone) {
             Section("Start again")
@@ -373,6 +373,30 @@ fun ColumnScope.SettingsLicencesContent(
 ) {
     Header("Open-source licences", back = "About the phone", onBack = onBack)
     Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())) {
+        Section("VibeOS Browser")
+        FactRow(
+            "VibeOS Browser",
+            "Chromium (BSD-3-Clause), FFmpeg (LGPL-2.1), Hunspell (MPL-1.1), Symphonia (MPL-2.0)",
+        )
+        Spacer(Modifier.height(6.dp))
+        Label(
+            "Full third-party browser credits are available in VibeOS Browser at chrome://credits " +
+                "(Settings → About → Legal information).",
+            size = 14.sp,
+            color = Rams.QuietInk,
+        )
+        Spacer(Modifier.height(14.dp))
+        Hairline()
+        Section("Offline maps")
+        FactRow("OpenStreetMap", "Map data © OpenStreetMap contributors (ODbL-1.0)")
+        Spacer(Modifier.height(6.dp))
+        Label(
+            "https://www.openstreetmap.org/copyright · https://opendatacommons.org/licenses/odbl/1-0/",
+            size = 14.sp,
+            color = Rams.QuietInk,
+        )
+        Spacer(Modifier.height(14.dp))
+        Hairline()
         Section("Keyboard dictionaries")
         Spacer(Modifier.height(14.dp))
         Label(
@@ -387,6 +411,8 @@ fun ColumnScope.SettingsLicencesContent(
         FactRow("VibeOS and RamsOS", "Apache License 2.0")
         Hairline()
         FactRow("Android Open Source Project", "Apache License 2.0 and component licences")
+        Hairline()
+        FactRow("StavFido2 and OpenEUICC", "GNU GPL-3.0 and LGPL-2.1 (see System notices)")
         Hairline()
         PageRow("System notices", "All third-party licences on this phone", onClick = onOpenSystemNotices)
         Hairline()

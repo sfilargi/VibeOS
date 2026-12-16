@@ -113,6 +113,12 @@ NON_COPYLEFT_META_LIC_PROJECTS = frozenset(
     }
 )
 
+# Staged prebuilt directories/APKs whose corresponding source is verified and
+# bundled separately by check_prebuilts() (e.g. `browser/` for VibeOSBrowser)
+# rather than copied as an AOSP `trees/` directory.
+PREBUILT_SOURCE_BUNDLED_PROJECTS = frozenset({"vendor/vibeos-browser"})
+PREBUILT_SOURCE_BUNDLED_FILES = frozenset({"/product/app/VibeOSBrowser/VibeOSBrowser.apk"})
+
 # Fallback mapping from NOTICE `lib=` base name (or prefix) to AOSP tree path
 # when module-info.json is unavailable or omits a generated/hyphenation asset.
 LIB_PREFIX_TO_TREE = (
@@ -681,7 +687,11 @@ def scan_meta_lic_graph(
 
         raw_projs: list[str] = node["projects"]  # type: ignore[assignment]
         resolved_projs = [resolve_proj(pr) for pr in raw_projs]
-        filtered_projs = [pr for pr in resolved_projs if pr not in NON_COPYLEFT_META_LIC_PROJECTS]
+        filtered_projs = [
+            pr
+            for pr in resolved_projs
+            if pr not in NON_COPYLEFT_META_LIC_PROJECTS and pr not in PREBUILT_SOURCE_BUNDLED_PROJECTS
+        ]
 
         lic_texts: list[str] = node["license_texts"]  # type: ignore[assignment]
         for lt in lic_texts:
@@ -741,6 +751,7 @@ def scan_meta_lic_graph(
                 resolve_proj(pr)
                 for pr in raw_projs
                 if resolve_proj(pr) not in NON_COPYLEFT_META_LIC_PROJECTS
+                and resolve_proj(pr) not in PREBUILT_SOURCE_BUNDLED_PROJECTS
             ]
             for lt in node["license_texts"]:  # type: ignore[iterable]
                 for h in _file_md5s(src_root, lt, md5_cache):
@@ -783,6 +794,8 @@ def derive_copyleft_trees(
     unmapped: list[tuple[str, str, str]] = []
 
     def _record_linked_hit(notice_name: str, lib: str, fpath: str) -> None:
+        if fpath in PREBUILT_SOURCE_BUNDLED_FILES:
+            return
         src_dirs = inst_to_paths.get(fpath)
         if not src_dirs and not fpath.startswith("/"):
             src_dirs = inst_to_paths.get(f"/apex/{fpath}")
@@ -799,6 +812,8 @@ def derive_copyleft_trees(
             unmapped.append((notice_name, lib, fpath))
             return
         for proj in resolved_projects:
+            if proj in PREBUILT_SOURCE_BUNDLED_PROJECTS:
+                continue
             if not (src_root / proj).is_dir():
                 unmapped.append((notice_name, lib, f"{fpath} -> missing {proj}"))
             else:
@@ -832,6 +847,8 @@ def derive_copyleft_trees(
                 _record_linked_hit(notice_name, lib, fpath)
 
     for proj, mods in sorted((meta_lic_trees or {}).items()):
+        if proj in PREBUILT_SOURCE_BUNDLED_PROJECTS:
+            continue
         if not (src_root / proj).is_dir():
             unmapped.append(("meta_lic", ",".join(sorted(mods)[:3]), f"missing {proj}"))
         else:

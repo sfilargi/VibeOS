@@ -350,6 +350,21 @@ class RamsSettingsHostTests(unittest.TestCase):
             frag_src = cct_frag.read_text(encoding="utf-8")
             self.assertIn("OplusAdaptiveTonePreferenceController.isFeatureAvailable()", frag_src)
 
+    def test_open_source_licences_screen_mentions_browser_maps_and_copyleft_apps(self):
+        screens_src = (
+            SETTINGS_DIR / "src" / "org" / "vibeos" / "settings" / "SettingsScreens.kt"
+        ).read_text(encoding="utf-8")
+        for want in (
+            "VibeOS Browser",
+            "chrome://credits",
+            "OpenStreetMap",
+            "ODbL-1.0",
+            "https://www.openstreetmap.org/copyright",
+            "https://opendatacommons.org/licenses/odbl/1-0/",
+            "StavFido2 and OpenEUICC",
+        ):
+            self.assertIn(want, screens_src)
+
 
 if __name__ == "__main__":
     unittest.main()

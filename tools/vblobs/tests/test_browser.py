@@ -4,7 +4,7 @@ import pathlib
 import sys
 import unittest
 
-from browser.__main__ import LOCK, android_bp, parse
+from browser.__main__ import LOCK, android_bp, notice_txt, parse
 
 VIBEOS_ROOT = pathlib.Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(VIBEOS_ROOT / "tools" / "release"))
@@ -37,9 +37,30 @@ class TestBrowser(unittest.TestCase):
 
     def test_android_bp(self):
         bp = android_bp()
-        for want in ('name: "VibeOSBrowser"', "preprocessed: true", "product_specific: true"):
+        for want in (
+            'name: "vibeos_browser_license"',
+            '"NOTICE.txt"',
+            '"SPDX-license-identifier-BSD-3-Clause"',
+            '"SPDX-license-identifier-LGPL-2.1"',
+            'name: "VibeOSBrowser"',
+            'licenses: ["vibeos_browser_license"]',
+            "preprocessed: true",
+            "product_specific: true",
+        ):
             self.assertIn(want, bp)
         self.assertNotIn("certificate", bp)
+
+    def test_notice_txt(self):
+        notice = notice_txt()
+        for want in (
+            "VibeOS Browser (org.vibeos.browser)",
+            "chrome://credits",
+            "Chromium BSD-3-Clause",
+            "LGPL-2.1",
+            "MPL-1.1",
+            "MPL-2.0",
+        ):
+            self.assertIn(want, notice)
 
     def test_lock_parses(self):
         lock_path = VIBEOS_ROOT / "prebuilts" / "browser.txt"

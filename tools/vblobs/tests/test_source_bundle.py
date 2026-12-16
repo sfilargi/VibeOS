@@ -523,6 +523,23 @@ compatible with GNU General Public License</pre>
         )
         self.assertEqual(sorted(trees), ["vendor/vibeos/apps/Keyboard"])
 
+    def test_vibeos_browser_exempt_from_trees_when_in_notice_and_meta_lic(self) -> None:
+        notice_xml = (
+            b'<?xml version="1.0" encoding="utf-8"?><licenses>'
+            b'<file-name contentId="b1" lib="VibeOSBrowser">/product/app/VibeOSBrowser/VibeOSBrowser.apk</file-name>'
+            b'<file-content id="b1"><![CDATA[VibeOS Browser includes FFmpeg (LGPL-2.1) and Chromium (BSD-3-Clause). '
+            b'Full credits at chrome://credits.]]></file-content>'
+            b"</licenses>"
+        )
+        trees = sb.derive_copyleft_trees(
+            {"PRODUCT/etc/NOTICE.xml.gz": notice_xml},
+            {"/product/app/VibeOSBrowser/VibeOSBrowser.apk": {"vendor/vibeos-browser"}},
+            self.root,
+            {},
+            meta_lic_trees={"vendor/vibeos-browser": {"VibeOSBrowser"}},
+        )
+        self.assertEqual(trees, {})
+
     def test_release_metadata_scripts_and_gpl_sources(self) -> None:
         gpl_sources = sb.parse_gpl_sources(
             (RELEASE_TOOLS / "gpl-sources.txt").read_text(encoding="utf-8")
