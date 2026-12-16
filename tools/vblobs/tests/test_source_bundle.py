@@ -462,6 +462,82 @@ compatible with GNU General Public License</pre>
                 self.assertEqual(prebuilt["FDroid"]["package"], f[1])
                 self.assertEqual(prebuilt["FDroid"]["versionCode"], int(f[2]))
 
+    def test_cc_by_sa_rams_keyboard_scoped_to_module_dir(self) -> None:
+        (self.root / "vendor/vibeos/.git").mkdir(parents=True)
+        (self.root / "vendor/vibeos/apps/Keyboard/assets/dict").mkdir(parents=True)
+        notice_txt = (
+            b"RamsKeyboard Offline Dictionaries (assets/dict/en.txt, assets/dict/el.txt)\n"
+            b"License: Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)\n"
+        )
+        (self.root / "vendor/vibeos/apps/Keyboard/assets/dict/NOTICE.txt").write_bytes(notice_txt)
+
+        notice_xml = b"""<?xml version="1.0" encoding="utf-8"?>
+<licenses>
+  <file-name contentId="ccbysa1" lib="vibeos_rams_keyboard_dict_license">/product/app/RamsKeyboard/RamsKeyboard.apk</file-name>
+  <file-content contentId="ccbysa1">Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)</file-content>
+</licenses>
+"""
+        out_prod = self.root / "out/target/product/macan"
+        lic_dir = out_prod / "gen/META/lic_intermediates/out/target/product/macan"
+        lic_dir.mkdir(parents=True)
+        # Mirror a real product.img.meta_lic -> obj/METAAPPS/.../RamsKeyboard.meta_lic edge.
+        kb_ml = out_prod / "obj/METAAPPS/RamsKeyboard_intermediates/RamsKeyboard.meta_lic"
+        kb_ml.parent.mkdir(parents=True)
+        kb_ml.write_text(
+            'module_name: "RamsKeyboard"\n'
+            'projects: "vendor/vibeos"\n'
+            'license_kinds: "SPDX-license-identifier-Apache-2.0"\n'
+            'license_kinds: "SPDX-license-identifier-CC-BY-SA-4.0"\n'
+            'license_texts: "vendor/vibeos/apps/Keyboard/assets/dict/NOTICE.txt"\n',
+            encoding="utf-8",
+        )
+        (lic_dir / "product.img.meta_lic").write_text(
+            'deps: { file: "out/target/product/macan/obj/METAAPPS/RamsKeyboard_intermediates/RamsKeyboard.meta_lic" }\n',
+            encoding="utf-8",
+        )
+        (out_prod / "module-info.json").write_text(
+            json.dumps(
+                {
+                    "RamsKeyboard": {
+                        "path": ["vendor/vibeos/apps/Keyboard"],
+                        "installed": ["out/target/product/macan/product/app/RamsKeyboard/RamsKeyboard.apk"],
+                    }
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        meta_trees, global_md5, apex_md5 = sb.scan_meta_lic_graph(out_prod, self.root)
+        self.assertIn("vendor/vibeos/apps/Keyboard", meta_trees)
+        self.assertNotIn("vendor/vibeos", meta_trees)
+
+        inst_map = sb.load_installed_to_source_map(out_prod / "module-info.json")
+        trees = sb.derive_copyleft_trees(
+            {"PRODUCT/etc/NOTICE.xml.gz": notice_xml},
+            inst_map,
+            self.root,
+            {},
+            meta_lic_trees=meta_trees,
+            license_md5_map=global_md5,
+            apex_md5_maps=apex_md5,
+        )
+        self.assertEqual(sorted(trees), ["vendor/vibeos/apps/Keyboard"])
+
+    def test_release_metadata_scripts_and_gpl_sources(self) -> None:
+        gpl_sources = sb.parse_gpl_sources(
+            (RELEASE_TOOLS / "gpl-sources.txt").read_text(encoding="utf-8")
+        )
+        self.assertIn("vendor/vibeos/apps/Keyboard", gpl_sources)
+        self.assertIn("CC-BY-SA-4.0", gpl_sources["vendor/vibeos/apps/Keyboard"])
+
+        bundle_sh = (RELEASE_TOOLS / "source-bundle.sh").read_text(encoding="utf-8")
+        self.assertIn("OpenEUICC, StavFido2, and zxing-android-embedded", bundle_sh)
+
+        fetch_sh = (RELEASE_TOOLS / "fetch-browser-source.sh").read_text(encoding="utf-8")
+        self.assertIn("VibeOSBrowser repo commit:", fetch_sh)
+        self.assertNotIn("Unmodified upstream Blink", fetch_sh)
+        self.assertIn("plus any diffs in browser/patches/", fetch_sh)
+
 
 if __name__ == "__main__":
     unittest.main()

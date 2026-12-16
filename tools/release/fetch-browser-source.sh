@@ -52,6 +52,7 @@ if [ -z "$upstream_sha" ]; then
   echo "cannot find upstream Chromium commit for version $ver in $chromium_dir" >&2
   exit 1
 fi
+repo_sha=$(git -C "$repo_dir" rev-parse HEAD 2>/dev/null || echo "unknown")
 
 w=$(mktemp -d)
 trap 'rm -rf "$w"' EXIT
@@ -93,6 +94,7 @@ cat > "$w/METADATA.txt" <<EOF
 Upstream Chromium version: $ver
 Upstream Chromium commit:  $upstream_sha
 Upstream Chromium source:  https://chromium.googlesource.com/chromium/src.git/+/$upstream_sha
+VibeOSBrowser repo commit: $repo_sha
 VibeOSBrowser versionCode: $code
 VibeOSBrowser APK sha256:  $apk_sha
 Build config:              browser/config/args/android-release.gn
@@ -101,8 +103,8 @@ Bundled LGPL/MPL sources:
   - browser/third_party/ffmpeg (LGPL-2.1, BSD, ISC, MIT)
   - browser/third_party/hunspell (MPL-1.1)
   - browser/third_party/rust/symphonia* + chromium_crates_io/vendor/symphonia* (MPL-2.0)
-Unmodified upstream Blink (third_party/blink, LGPL-2.0+/BSD) and remaining
-Chromium sources are at the pinned upstream Chromium commit above.
+Blink (third_party/blink, LGPL-2.0+/BSD) and remaining Chromium sources are at
+the pinned upstream Chromium commit above, plus any diffs in browser/patches/.
 EOF
 
 tar -C "$w" --sort=name --owner=0 --group=0 --numeric-owner -czf - .

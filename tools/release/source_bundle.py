@@ -35,18 +35,21 @@ import zipfile
 CTRL_BYTES_RE = re.compile(rb"[\x00-\x08\x0b\x0c\x0e-\x1f]")
 HEX40_RE = re.compile(r"^[0-9a-f]{40}$")
 
-# Actual GPL/LGPL license text headings or SPDX identifiers in NOTICE files.
+# Actual GPL/LGPL/CC-BY-SA license text headings or SPDX identifiers in NOTICE files.
 COPYLEFT_TEXT_RE = re.compile(
     r"GNU\s+(?:(?:LESSER|LIBRARY)\s+)?GENERAL\s+PUBLIC\s+LICENSE|"
     r"GNU\s+(?:(?:LESSER|LIBRARY)\s+)?PUBLIC\s+LICENSE|"
-    r"SPDX-License-Identifier:\s*[^\n<]*(?:GPL|LGPL)|"
-    r"\b(?:L?GPL-[23]\.\d\+?)\b",
+    r"SPDX-License-Identifier:\s*[^\n<]*(?:GPL|LGPL|CC-BY-SA)|"
+    r"\b(?:L?GPL-[23]\.\d\+?)\b|"
+    r"\bCC[- ]BY-SA(?:-\d\.\d)?\b|"
+    r"Creative\s+Commons\s+Attribution-ShareAlike",
     re.IGNORECASE,
 )
 
 # Soong meta_lic license_kinds matching GPL/LGPL (including OpenJDK's
-# GPL-2.0-with-classpath-exception per the 2026-12-15 owner decision).
-COPYLEFT_KIND_RE = re.compile(r"GPL|LGPL", re.IGNORECASE)
+# GPL-2.0-with-classpath-exception per the 2026-12-15 owner decision) and
+# ShareAlike (CC-BY-SA, e.g. RamsKeyboard dictionaries).
+COPYLEFT_KIND_RE = re.compile(r"GPL|LGPL|CC-BY-SA", re.IGNORECASE)
 
 # Patterns for parsing Soong htmlnotice APEX assets/NOTICE.html.gz files.
 HTML_LIC_BLOCK_RE = re.compile(
@@ -335,9 +338,34 @@ def _find_git_project(src_root: pathlib.Path, rel_dir: str) -> str:
     root_resolved = src_root.resolve()
     while p != root_resolved and p != p.parent:
         if (p / ".git").exists():
-            return str(p.relative_to(root_resolved))
+            proj = str(p.relative_to(root_resolved))
+            # Keep VibeOS's own module subdirectories (e.g. vendor/vibeos/apps/Keyboard)
+            # scoped to the module rather than duplicating the entire vendor/vibeos repo.
+            if proj == "vendor/vibeos":
+                norm = rel_dir.strip("/")
+                if norm.startswith("vendor/vibeos/") and (src_root / norm).is_dir():
+                    return norm
+            return proj
         p = p.parent
     return rel_dir
+
+
+def _meta_lic_vibeos_subdir(
+    src_root: pathlib.Path, meta_lic_rel: str
+) -> str | None:
+    """Derive vendor/vibeos/<module_dir> from a Soong intermediates meta_lic path."""
+    prefix = "out/soong/.intermediates/"
+    if not meta_lic_rel.startswith(prefix):
+        return None
+    rest = meta_lic_rel[len(prefix):]
+    if not rest.startswith("vendor/vibeos/"):
+        return None
+    parts = pathlib.PurePosixPath(rest).parts
+    if len(parts) >= 5 and parts[-1] == "meta_lic":
+        candidate = str(pathlib.PurePosixPath(*parts[:-3]))
+        if candidate.startswith("vendor/vibeos/") and (src_root / candidate).is_dir():
+            return candidate
+    return None
 
 
 def load_installed_to_source_map(module_info_path: pathlib.Path) -> dict[str, set[str]]:
@@ -610,6 +638,15 @@ def scan_meta_lic_graph(
     if not roots:
         return {}, {}, {}
 
+    module_paths: dict[str, list[str]] = {}
+    module_info_path = out_product_dir / "module-info.json"
+    if module_info_path.is_file():
+        mod_data = json.loads(module_info_path.read_text(encoding="utf-8"))
+        for mname, info in mod_data.items():
+            paths = info.get("path") or []
+            if paths:
+                module_paths[mname] = paths
+
     parsed_cache: dict[str, dict[str, object] | None] = {}
     proj_cache: dict[str, str] = {}
     md5_cache: dict[str, tuple[str, ...]] = {}
@@ -656,7 +693,20 @@ def scan_meta_lic_graph(
         mod_name: str = node["module_name"]  # type: ignore[assignment]
         if any(COPYLEFT_KIND_RE.search(k) for k in kinds):
             for pr in filtered_projs:
-                meta_copyleft_trees.setdefault(pr, set()).add(mod_name or pr)
+                target = pr
+                if pr == "vendor/vibeos":
+                    sub = next(
+                        (
+                            p.strip("/")
+                            for p in module_paths.get(mod_name, ())
+                            if p.strip("/").startswith("vendor/vibeos/")
+                            and (src_root / p.strip("/")).is_dir()
+                        ),
+                        None,
+                    ) or _meta_lic_vibeos_subdir(src_root, rel)
+                    if sub:
+                        target = sub
+                meta_copyleft_trees.setdefault(target, set()).add(mod_name or target)
 
         mtypes: list[str] = node["module_types"]  # type: ignore[assignment]
         deps: list[tuple[str, tuple[str, ...]]] = node["deps"]  # type: ignore[assignment]

@@ -3,9 +3,9 @@
 #
 # Corresponding-source bundle for a release (owner decisions 2026-12-15):
 #   - manifest.xml with fetchable upstream revisions (before VibeOS patches)
-#     and all VibeOS-added projects (OpenEUICC, zxing-android-embedded);
+#     and all VibeOS-added projects (OpenEUICC, StavFido2, zxing-android-embedded);
 #   - patches/ holding every VibeOS change to upstream projects;
-#   - trees/ holding every shipped GPL/LGPL source tree derived from the
+#   - trees/ holding every shipped GPL/LGPL/CC-BY-SA source tree derived from the
 #     built partition NOTICE.xml.gz files, shipped APEX/CAPEX NOTICE.html.gz
 #     files, and Soong meta_lic static-library dependencies (plus
 #     gpl-sources.txt), failing if any shipped copyleft component's source
@@ -104,7 +104,7 @@ done < "$w/prebuilts.tsv"
 {
   echo "VibeOS $dev release $n: corresponding source"
   echo
-  echo "trees/ holds every shipped GPL/LGPL source tree built from this tree"
+  echo "trees/ holds every shipped GPL/LGPL/CC-BY-SA source tree built from this tree"
   echo "(derived automatically from the release's partition NOTICE.xml.gz files,"
   echo "shipped APEX/CAPEX assets/NOTICE.html.gz files, Soong meta_lic static"
   echo "library dependencies, and tools/release/gpl-sources.txt, including"
@@ -135,7 +135,7 @@ done < "$w/prebuilts.tsv"
   fi
   echo "patches/ holds every VibeOS change to an upstream project, applied on top"
   echo "of the fetchable upstream revisions pinned in manifest.xml (AOSP,"
-  echo "OpenEUICC, and zxing-android-embedded)."
+  echo "OpenEUICC, StavFido2, and zxing-android-embedded)."
   echo
   echo "The kernel and the vendor, odm and firmware images are OnePlus's"
   echo "unmodified stock binaries from CPH2771_17.0.1.200EX01. OnePlus publishes"
