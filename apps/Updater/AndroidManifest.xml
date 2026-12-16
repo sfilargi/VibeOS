@@ -14,7 +14,8 @@
         android:icon="@drawable/ic_update"
         android:allowBackup="false"
         android:usesCleartextTraffic="false"
-        android:theme="@android:style/Theme.DeviceDefault.Settings">
+        android:enableOnBackInvokedCallback="true"
+        android:theme="@style/Theme.RamsOS">
 
         <activity
             android:name=".MainActivity"

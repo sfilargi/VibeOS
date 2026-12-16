@@ -1,0 +1,52 @@
+// Copyright (C) 2026 The VibeOS Project
+// SPDX-License-Identifier: Apache-2.0
+//
+// Host Robolectric unit and Native Graphics (RNG) screenshot tests for VibeOSUpdater
+// (OnePlus 15R macan: 424 x 933 dp, 1272 x 2800 px @ 480 dpi).
+
+package {
+    default_applicable_licenses: ["Android-Apache-2.0"],
+}
+
+// Stub APK pinned to sdk_version "current" / min_sdk_version "35" so Robolectric
+// SDK 36 loads Theme.RamsOS and ComponentActivity cleanly.
+android_app {
+    name: "VibeOSUpdaterRoboApp",
+    defaults: ["RamsCompose-defaults"],
+    srcs: [],
+    static_libs: [
+        "RamsDesignSystem",
+        "androidx.activity_activity",
+        "androidx.compose.ui_ui-test",
+        "androidx.compose.ui_ui-test-junit4",
+        "androidx.compose.ui_ui-test-manifest",
+    ],
+    manifest: "robo-manifest.xml",
+    dont_merge_manifests: true,
+    sdk_version: "current",
+    min_sdk_version: "35",
+}
+
+android_robolectric_test {
+    name: "VibeOSUpdaterRoboTests",
+    defaults: ["RamsCompose-defaults"],
+    srcs: ["src/**/*.kt"],
+    static_libs: [
+        "RamsDesignSystem",
+        "VibeOSUpdaterLib",
+        "RamsScreenshotRuleLib",
+        "platform-screenshot-diff-core",
+        "androidx.compose.ui_ui-test",
+        "androidx.compose.ui_ui-test-junit4",
+        "androidx.test.core",
+        "androidx.test.ext.junit",
+    ],
+    libs: [
+        "android.test.runner.stubs.system",
+        "android.test.base.stubs.system",
+        "android.test.mock.stubs.system",
+    ],
+    java_resource_dirs: ["config"],
+    instrumentation_for: "VibeOSUpdaterRoboApp",
+    strict_mode: false,
+}

@@ -1,0 +1,217 @@
+/*
+ * Copyright (C) 2026 The VibeOS Project
+ * SPDX-License-Identifier: Apache-2.0
+ */
+package org.vibeos.updater
+
+import android.graphics.Bitmap
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.vibeos.rams.design.MockScreen
+import org.vibeos.rams.screenshot.RamsScreenshotRule
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [36], qualifiers = "w424dp-h933dp-xxhdpi")
+class UpdaterScreenScreenshotTest {
+
+    @get:Rule
+    val screenshotRule = RamsScreenshotRule()
+
+    private val baseState = UpdaterUiState(
+        currentBuild = "VibeOS 19 · build 2026121501 · slot _a",
+        channel = "Stable",
+    )
+
+    @Test
+    fun formatAndReducerLogic() {
+        assertEquals("0 B", UpdaterFormat.bytes(0L))
+        assertEquals("512 B", UpdaterFormat.bytes(512L))
+        assertEquals("42 KB", UpdaterFormat.bytes(42_000L))
+        assertEquals("412 MB", UpdaterFormat.bytes(412_000_000L))
+        assertEquals("1.4 GB", UpdaterFormat.bytes(1_400_000_000L))
+        assertEquals("Stable", UpdaterFormat.channel("stable"))
+        assertEquals(
+            "VibeOS 19 · build 2026121501 · slot _a",
+            UpdaterFormat.currentBuild("19", "2026121501", "_a"),
+        )
+
+        val downloadingKnown = UpdaterReducer.onEngineStatus(
+            state = baseState,
+            status = UpdaterReducer.STATUS_DOWNLOADING,
+            percent = 412f / 1400f,
+            knownTotalBytes = 1_400_000_000L,
+        )
+        assertEquals(UpdaterPhase.DOWNLOADING, downloadingKnown.phase)
+        assertEquals("Downloading · 412 MB of 1.4 GB", downloadingKnown.statusText)
+        assertEquals("Install", downloadingKnown.actionLabel)
+        assertFalse(downloadingKnown.actionEnabled)
+
+        val downloadingUnknown = UpdaterReducer.onEngineStatus(
+            state = baseState,
+            status = UpdaterReducer.STATUS_DOWNLOADING,
+            percent = 0.42f,
+            knownTotalBytes = -1L,
+        )
+        assertEquals("Downloading · 42%", downloadingUnknown.statusText)
+
+        val verifying = UpdaterReducer.onEngineStatus(
+            state = downloadingKnown,
+            status = UpdaterReducer.STATUS_VERIFYING,
+            percent = 0.65f,
+        )
+        assertEquals("Verifying · 65%", verifying.statusText)
+        assertFalse(verifying.actionEnabled)
+
+        val finalizing = UpdaterReducer.onEngineStatus(
+            state = verifying,
+            status = UpdaterReducer.STATUS_FINALIZING,
+            percent = 0.90f,
+        )
+        assertEquals("Finishing · 90%", finalizing.statusText)
+
+        val ready = UpdaterReducer.onEngineStatus(
+            state = finalizing,
+            status = UpdaterReducer.STATUS_UPDATED_NEED_REBOOT,
+            percent = 1.0f,
+        )
+        assertEquals(UpdaterPhase.NEED_REBOOT, ready.phase)
+        assertEquals("The update is installed. Restart to finish.", ready.statusText)
+        assertEquals("Restart", ready.actionLabel)
+        assertTrue(ready.actionEnabled)
+
+        // SUCCESS and UPDATED_BUT_NOT_ACTIVE leave state unchanged.
+        assertEquals(ready, UpdaterReducer.onEngineComplete(ready, UpdaterReducer.ERROR_SUCCESS))
+        assertEquals(
+            ready,
+            UpdaterReducer.onEngineComplete(ready, UpdaterReducer.ERROR_UPDATED_BUT_NOT_ACTIVE),
+        )
+
+        // Real error code transitions to ERROR with red sentence.
+        val failed = UpdaterReducer.onEngineComplete(downloadingKnown, 20)
+        assertEquals(UpdaterPhase.ERROR, failed.phase)
+        assertTrue(failed.isError)
+        assertEquals("The update failed (error 20).", failed.statusText)
+        assertTrue(failed.actionEnabled)
+    }
+
+    @Test
+    fun renderIdleDownloadingAndReadyStates() {
+        var checkClicks = 0
+        var backClicks = 0
+
+        val idleBitmap = screenshotRule.captureScreen("updater-idle") {
+            MockScreen(status = "20:10") {
+                UpdaterScreenContent(
+                    state = baseState,
+                    onBack = { backClicks++ },
+                    onAction = { checkClicks++ },
+                )
+            }
+        }
+        assertDimensionsAndPaperSurface(idleBitmap)
+        screenshotRule.composeRule.onNodeWithText("System update").assertIsDisplayed()
+        screenshotRule.composeRule.onNodeWithContentDescription("Back to About the phone").performClick()
+        screenshotRule.composeRule.onNodeWithText("Check now").assertIsEnabled().performClick()
+        assertEquals(1, backClicks)
+        assertEquals(1, checkClicks)
+
+        val availableState = baseState.copy(
+            phase = UpdaterPhase.AVAILABLE,
+            availableBuild = 2026121601L,
+            availableIncremental = true,
+        )
+        val availableBitmap = screenshotRule.captureScreen("updater-available") {
+            MockScreen(status = "20:10") {
+                UpdaterScreenContent(state = availableState)
+            }
+        }
+        assertDimensionsAndPaperSurface(availableBitmap)
+        screenshotRule.composeRule.onNodeWithText("Build 2026121601 is ready (incremental).").assertIsDisplayed()
+        screenshotRule.composeRule.onNodeWithText("Install").assertIsEnabled()
+
+        val downloadingState = UpdaterReducer.onEngineStatus(
+            state = availableState,
+            status = UpdaterReducer.STATUS_DOWNLOADING,
+            percent = 412f / 1400f,
+            knownTotalBytes = 1_400_000_000L,
+        )
+        val downloadingBitmap = screenshotRule.captureScreen("updater-downloading") {
+            MockScreen(status = "20:10") {
+                UpdaterScreenContent(state = downloadingState)
+            }
+        }
+        assertDimensionsAndPaperSurface(downloadingBitmap)
+        screenshotRule.composeRule.onNodeWithText("Downloading · 412 MB of 1.4 GB").assertIsDisplayed()
+        screenshotRule.composeRule.onNodeWithText("Install").assertIsNotEnabled()
+
+        val readyState = UpdaterReducer.onEngineStatus(
+            state = downloadingState,
+            status = UpdaterReducer.STATUS_UPDATED_NEED_REBOOT,
+            percent = 1.0f,
+        )
+        val readyBitmap = screenshotRule.captureScreen("updater-ready") {
+            MockScreen(status = "20:10") {
+                UpdaterScreenContent(state = readyState)
+            }
+        }
+        assertDimensionsAndPaperSurface(readyBitmap)
+        screenshotRule.composeRule.onNodeWithText("The update is installed. Restart to finish.").assertIsDisplayed()
+        screenshotRule.composeRule.onNodeWithText("Restart").assertIsEnabled()
+
+        val errorState = UpdaterReducer.onEngineComplete(downloadingState, 20)
+        val errorBitmap = screenshotRule.captureScreen("updater-error") {
+            MockScreen(status = "20:10") {
+                UpdaterScreenContent(state = errorState)
+            }
+        }
+        assertDimensionsAndPaperSurface(errorBitmap)
+        screenshotRule.composeRule.onNodeWithText("The update failed (error 20).").assertIsDisplayed()
+        assertTrue(
+            "Error screen should contain Rams.Red (#B43619) warning pixels",
+            containsColor(errorBitmap, 0xFFB43619.toInt(), tolerance = 12),
+        )
+    }
+
+    private fun assertDimensionsAndPaperSurface(bitmap: Bitmap) {
+        assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, bitmap.width)
+        assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, bitmap.height)
+        // Mid-page open Paper region must be exact #F2F2F0.
+        val sample = bitmap.getPixel(bitmap.width / 2, (bitmap.height * 0.72f).toInt())
+        assertEquals(0xFFF2F2F0.toInt(), sample)
+    }
+
+    private fun containsColor(bitmap: Bitmap, argb: Int, tolerance: Int): Boolean {
+        val tr = (argb shr 16) and 0xFF
+        val tg = (argb shr 8) and 0xFF
+        val tb = argb and 0xFF
+        for (y in 900 until 1500 step 2) {
+            for (x in 60 until bitmap.width - 60 step 2) {
+                val px = bitmap.getPixel(x, y)
+                val r = (px shr 16) and 0xFF
+                val g = (px shr 8) and 0xFF
+                val b = px and 0xFF
+                if (kotlin.math.abs(r - tr) <= tolerance &&
+                    kotlin.math.abs(g - tg) <= tolerance &&
+                    kotlin.math.abs(b - tb) <= tolerance
+                ) {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+}

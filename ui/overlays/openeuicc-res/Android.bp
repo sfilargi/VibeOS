@@ -1,0 +1,21 @@
+// Copyright (C) 2026 The VibeOS Project
+// SPDX-License-Identifier: Apache-2.0
+//
+// VibeOSRamsOpenEuiccRes: static product RRO styling OpenEUICC (im.angry.openeuicc)
+// Material3 surfaces and dynamic colors to the flat RamsOS Paper/Ink palette.
+//
+// OpenEUICC declares a narrow <overlayable name="OpenEUICC"> containing only
+// config_es10x_mss_default. Pinning sdk_version: "28" on this platform-signed
+// product RRO makes IdmapManager.enforceOverlayable() return false so all M3
+// color tokens overlay cleanly without patching upstream packages/apps/OpenEUICC.
+
+package {
+    default_applicable_licenses: ["Android-Apache-2.0"],
+}
+
+runtime_resource_overlay {
+    name: "VibeOSRamsOpenEuiccRes",
+    product_specific: true,
+    certificate: "platform",
+    sdk_version: "28",
+}

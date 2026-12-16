@@ -1,0 +1,142 @@
+"""Host verification for P4.2: VibeOSUpdater Compose reskin and VibeOSRamsOpenEuiccRes RRO."""
+
+import pathlib
+import unittest
+import xml.etree.ElementTree as ET
+
+
+REPO = pathlib.Path(__file__).resolve().parents[3]
+UPDATER_DIR = REPO / "apps" / "Updater"
+OPENEUICC_RRO_DIR = REPO / "ui" / "overlays" / "openeuicc-res"
+ANDROID_NS = "{http://schemas.android.com/apk/res/android}"
+
+ALLOWED_RAMS_COLORS = {
+    "#FFF2F2F0",  # Paper
+    "#FF262626",  # Ink
+    "#FF6B6B6B",  # QuietInk
+    "#FFD2D2D0",  # Hairline
+    "#FFDBDBD9",  # LightTone
+    "#FFC5C5C3",  # DarkTone
+    "#FFB43619",  # Red
+    "#FFA33015",  # RedWordOnTone
+}
+
+
+def _parse_colors(path: pathlib.Path) -> dict[str, str]:
+    root = ET.parse(path).getroot()
+    return {
+        elem.attrib["name"]: (elem.text or "").strip().upper()
+        for elem in root.findall("color")
+    }
+
+
+class RamsUpdaterTests(unittest.TestCase):
+    def test_updater_bp_uses_rams_compose_and_platform_cert(self):
+        bp = (UPDATER_DIR / "Android.bp").read_text(encoding="utf-8")
+        self.assertIn('name: "VibeOSUpdaterLib"', bp)
+        self.assertIn('name: "VibeOSUpdater"', bp)
+        self.assertIn('defaults: ["RamsCompose-defaults"]', bp)
+        self.assertIn('"RamsDesignSystem"', bp)
+        self.assertIn('certificate: "platform"', bp)
+        self.assertIn("privileged: true", bp)
+        self.assertIn("system_ext_specific: true", bp)
+        self.assertNotIn("material", bp.lower())
+
+    def test_updater_manifest_uses_rams_theme_and_keeps_system_update_intent(self):
+        root = ET.parse(UPDATER_DIR / "AndroidManifest.xml").getroot()
+        self.assertEqual(root.attrib.get("package"), "org.vibeos.updater")
+        app = root.find("application")
+        self.assertIsNotNone(app)
+        self.assertEqual(app.attrib.get(f"{ANDROID_NS}theme"), "@style/Theme.RamsOS")
+
+        acts = {a.attrib.get(f"{ANDROID_NS}name"): a for a in app.findall("activity")}
+        self.assertIn(".MainActivity", acts)
+        actions = [
+            act.attrib.get(f"{ANDROID_NS}name")
+            for act in acts[".MainActivity"].findall("./intent-filter/action")
+        ]
+        self.assertIn("android.settings.SYSTEM_UPDATE_SETTINGS", actions)
+
+    def test_updater_sources_zero_material_zero_spinner_and_backend_intact(self):
+        for kept in ("BootReceiver.java", "CheckJobService.java", "Engine.java", "Releases.java"):
+            self.assertTrue((UPDATER_DIR / "src" / "org" / "vibeos" / "updater" / kept).is_file())
+        self.assertFalse((UPDATER_DIR / "src" / "org" / "vibeos" / "updater" / "MainActivity.java").exists())
+        self.assertFalse((UPDATER_DIR / "res" / "layout" / "activity_main.xml").exists())
+
+        activity_kt = (UPDATER_DIR / "src" / "org" / "vibeos" / "updater" / "UpdaterActivity.kt").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn('Header(\n        title = "System update",\n        back = "About the phone",', activity_kt)
+        self.assertIn("class MainActivity : UpdaterActivity()", activity_kt)
+        self.assertNotIn("ProgressBar", activity_kt)
+        self.assertNotIn("CircularProgressIndicator", activity_kt)
+        self.assertNotIn("LinearProgressIndicator", activity_kt)
+        self.assertNotIn("material", activity_kt.lower())
+
+    def test_updater_robotests_and_readme_present(self):
+        robo_dir = UPDATER_DIR / "robotests"
+        props = (robo_dir / "config" / "robolectric.properties").read_text(encoding="utf-8")
+        self.assertIn("sdk=36", props)
+        self.assertIn("graphicsMode=NATIVE", props)
+        self.assertTrue((robo_dir / "run.sh").is_file())
+        self.assertTrue((UPDATER_DIR / "README.md").is_file())
+
+
+class RamsOpenEuiccOverlayTests(unittest.TestCase):
+    def test_openeuicc_rro_bp_and_manifest(self):
+        bp = (OPENEUICC_RRO_DIR / "Android.bp").read_text(encoding="utf-8")
+        self.assertIn("runtime_resource_overlay", bp)
+        self.assertIn('name: "VibeOSRamsOpenEuiccRes"', bp)
+        self.assertIn("product_specific: true", bp)
+        self.assertIn('certificate: "platform"', bp)
+        self.assertIn('sdk_version: "28"', bp)
+
+        root = ET.parse(OPENEUICC_RRO_DIR / "AndroidManifest.xml").getroot()
+        self.assertEqual(root.attrib.get("package"), "org.vibeos.overlay.rams.openeuiccres")
+        overlay = root.find("overlay")
+        self.assertIsNotNone(overlay)
+        self.assertEqual(overlay.attrib.get(f"{ANDROID_NS}targetPackage"), "im.angry.openeuicc")
+        self.assertEqual(overlay.attrib.get(f"{ANDROID_NS}isStatic"), "true")
+        self.assertEqual(overlay.attrib.get(f"{ANDROID_NS}priority"), "980")
+
+        uses_sdk = root.find("uses-sdk")
+        self.assertIsNotNone(uses_sdk)
+        self.assertEqual(uses_sdk.attrib.get(f"{ANDROID_NS}targetSdkVersion"), "28")
+
+    def test_openeuicc_rro_no_style_overrides_and_day_night_paper_parity(self):
+        for xml_file in OPENEUICC_RRO_DIR.rglob("*.xml"):
+            if xml_file.name == "AndroidManifest.xml":
+                continue
+            root = ET.parse(xml_file).getroot()
+            self.assertEqual(
+                root.findall("style"),
+                [],
+                f"RRO {xml_file} must not overlay <style> entries (partial-style replacement trap)",
+            )
+
+        day_colors = _parse_colors(OPENEUICC_RRO_DIR / "res" / "values" / "colors.xml")
+        night_colors = _parse_colors(OPENEUICC_RRO_DIR / "res" / "values-night" / "colors.xml")
+        self.assertEqual(day_colors, night_colors)
+        self.assertGreaterEqual(len(day_colors), 120)
+
+        for name, value in day_colors.items():
+            self.assertIn(value, ALLOWED_RAMS_COLORS, f"Unexpected color {name}={value}")
+
+        for prefix in (
+            "m3_sys_color_light_",
+            "m3_sys_color_dark_",
+            "m3_sys_color_dynamic_light_",
+            "m3_sys_color_dynamic_dark_",
+        ):
+            self.assertEqual(day_colors.get(f"{prefix}background"), "#FFF2F2F0")
+            self.assertEqual(day_colors.get(f"{prefix}surface"), "#FFF2F2F0")
+            self.assertEqual(day_colors.get(f"{prefix}on_surface"), "#FF262626")
+            self.assertEqual(day_colors.get(f"{prefix}primary"), "#FF262626")
+            self.assertEqual(day_colors.get(f"{prefix}error"), "#FFB43619")
+            self.assertEqual(day_colors.get(f"{prefix}on_error_container"), "#FFA33015")
+
+        self.assertTrue((OPENEUICC_RRO_DIR / "README.md").is_file())
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -4,10 +4,39 @@
 // VibeOS system updater: checks apk.stav.cc for releases and hands the
 // signed payload to update_engine (which verifies it against otacerts).
 
+package {
+    default_applicable_licenses: ["Android-Apache-2.0"],
+}
+
+// Reusable library linked by both the shipped VibeOSUpdater APK and host Robolectric tests.
+android_library {
+    name: "VibeOSUpdaterLib",
+    defaults: ["RamsCompose-defaults"],
+    manifest: "lib-manifest.xml",
+    srcs: [
+        "src/**/*.java",
+        "src/**/*.kt",
+    ],
+    resource_dirs: ["res"],
+    static_libs: [
+        "RamsDesignSystem",
+        "androidx.activity_activity",
+        "androidx.activity_activity-compose",
+        "androidx.core_core",
+        "androidx.core_core-ktx",
+    ],
+    platform_apis: true,
+}
+
 android_app {
     name: "VibeOSUpdater",
-    srcs: ["src/**/*.java"],
-    resource_dirs: ["res"],
+    defaults: ["RamsCompose-defaults"],
+    manifest: "AndroidManifest.xml",
+    srcs: [],
+    static_libs: [
+        "RamsDesignSystem",
+        "VibeOSUpdaterLib",
+    ],
     platform_apis: true,
     certificate: "platform",
     privileged: true,

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Copyright (C) 2026 The VibeOS Project
+  SPDX-License-Identifier: Apache-2.0
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="org.vibeos.overlay.rams.openeuiccres">
+
+    <uses-sdk
+        android:minSdkVersion="28"
+        android:targetSdkVersion="28" />
+
+    <overlay
+        android:targetPackage="im.angry.openeuicc"
+        android:isStatic="true"
+        android:priority="980" />
+
+    <application android:hasCode="false" />
+</manifest>
