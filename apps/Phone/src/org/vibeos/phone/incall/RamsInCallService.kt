@@ -604,7 +604,7 @@ class RamsInCallService : InCallService(), CallControlDelegate {
  * Coordinates DTMF play/stop pairing so rapid back-to-back digits always emit `stopDtmfTone()`
  * for the preceding tone before calling `playDtmfTone()` for the next digit.
  */
-internal class DtmfToneScheduler(
+class DtmfToneScheduler(
     private val durationMs: Long,
     private val scheduleStop: (Long, Runnable) -> Unit,
     private val cancelStop: (Runnable) -> Unit,
