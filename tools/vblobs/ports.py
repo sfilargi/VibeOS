@@ -54,13 +54,22 @@ def installed(e: dict) -> str:
 
 def installed_path(e: dict) -> str:
     """The entry's path inside its installed partition (as Soong installs it)."""
-    base = os.path.basename(e["path"])
+    base = os.path.basename(e.get("zip_entry") or e["path"])
     if e["kind"] == "jar":
         return f"/framework/{os.path.splitext(base)[0]}.jar"
     if e["kind"] == "app" and e.get("name"):
         sub = "priv-app" if "/priv-app/" in e["path"] else "app"
         return f"/{sub}/{e['name']}/{e['name']}.apk"
+    if e["kind"] == "lib" and e.get("zip_entry"):
+        return f"/lib64/{base}"
     return e["path"]
+
+
+def staged_rel(e: dict) -> str:
+    """Relative path under vendor/<oem>/<dev>/ports/."""
+    if e.get("zip_entry"):
+        return f"{e['image']}{installed_path(e)}"
+    return f"{e['image']}{e['path']}"
 
 
 def image_path(e: dict) -> str:
@@ -84,14 +93,18 @@ def parse(text: str) -> list[dict]:
             e[k] = v
         if installed(e) not in FLAG:
             raise SystemExit(f"vblobs: ports.txt:{n}: unknown partition {installed(e)!r}")
+        if "zip_entry" in e and (
+            e["kind"] != "lib" or not e["zip_entry"] or e["zip_entry"].startswith("/")
+        ):
+            raise SystemExit(f"vblobs: ports.txt:{n}: invalid zip_entry {e['zip_entry']!r}")
         out.append(e)
     return out
 
 
 def module(e: dict) -> tuple[str, str]:
     """(module name, Android.bp text) for one entry."""
-    rel = f"{e['image']}{e['path']}"
-    base = os.path.basename(e["path"])
+    rel = staged_rel(e)
+    base = os.path.basename(e.get("zip_entry") or e["path"])
     part = installed(e)
     flag = {FLAG[part]: True} if FLAG[part] else {}
     if e["kind"] == "app":
@@ -158,12 +171,19 @@ def ports(dev: Device) -> bool:
             subprocess.run([tool("fsck.erofs"), f"--extract={got}", f"--path={image_path(e)}", "--no-preserve",
                             os.path.join(imgs, f"{e['image']}.img")],
                            check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if e.get("zip_entry"):
+                import zipfile
+                raw_zip = got + ".zip"
+                os.replace(got, raw_zip)
+                with zipfile.ZipFile(raw_zip) as zf, open(got, "wb") as out_f:
+                    out_f.write(zf.read(e["zip_entry"]))
+                os.unlink(raw_zip)
             with open(got, "rb") as f:
                 digest = hashlib.sha256(f.read()).hexdigest()
             if digest != e["sha256"]:
                 print(f"vblobs: {e['image']}:{e['path']} is {digest}, ports.txt says {e['sha256']}")
                 return False
-            dest = os.path.join(out, e["image"] + e["path"])
+            dest = os.path.join(out, staged_rel(e))
             os.makedirs(os.path.dirname(dest), exist_ok=True)
             shutil.move(got, dest)
             os.chmod(dest, 0o444)
@@ -259,7 +279,7 @@ def ports_check(dev: Device, tf: str, mode: str = "", listing: str = "") -> bool
     bad = 0
     for e in entries:
         name = TF_DIR[installed(e)] + installed_path(e)
-        with open(os.path.join(staged, e["image"] + e["path"]), "rb") as f:
+        with open(os.path.join(staged, staged_rel(e)), "rb") as f:
             stock = f.read()
         if hashlib.sha256(stock).hexdigest() != e["sha256"]:
             print(f"ports-check: staged {e['image']}:{e['path']} is not the stock file; rerun vos blobs ports")

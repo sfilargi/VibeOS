@@ -30,6 +30,15 @@ What was ported:
   - `/system_ext/lib64/libOplusStringJNI-extension.oplus.so` (config decryption -> sphal `libOplusSecurity.so`)
   - `/system_ext/lib64/libapssuspend-jni.oplus.so` (APS wake-lock -> `ISystemSuspend/default`)
   - `/system_ext/lib64/libOpenCL_system.so` (sphal OpenCL wrapper for QNN GPU / APS format conversion)
+  - System-camera (non-extension) APS JNI bridges (`my_product` -> `/system_ext/lib64/`, loaded
+    by `com.oplus.camera.unit.sdk.jar` when `ApsUtils.shouldUseExtensionJni()` is `false` for
+    `com.oplus.camera`):
+    - `/system_ext/lib64/libOplusStringJNI.so` (config decryption -> sphal `libOplusSecurity.so`)
+    - `/system_ext/lib64/libAPSClient-cmd-jni.so` (APS Cmd JNI -> sphal `libAlgoProcess.so`)
+    - `/system_ext/lib64/libAPSClient-jni.so` (APS default JNI fallback -> sphal `libAlgoProcess.so`)
+    - `/system_ext/lib64/libAPSClient-alog-jni.so` (APS logging -> sphal `libalog.so`)
+    - `/system_ext/lib64/libJniMetaTransform.so` (extracted via `zip_entry` from stock
+      `OplusCamera.apk` for `ApsTotalResult` `capture_meta` parsing; APK itself is not shipped)
   - `/system_ext/etc/public.libraries-oplus.txt`: exposes the three `.oplus.so` libraries to apps
     (filename matches `libnativeloader`'s `public.libraries-<company>.txt` rule).
 - W3.34 (CameraUnit SDK + reusable oplus-framework compat shim):

@@ -68,6 +68,18 @@ system_ext:/lib64/libAPSClient-cmd-jni-extension.oplus.so  91eb27cbeec32fdc606a6
 system_ext:/lib64/libOplusStringJNI-extension.oplus.so  e72defa961afd8828aa40f9acd936a77c1ff8b722a98baacdfd44dddc55f2633  lib
 system_ext:/lib64/libapssuspend-jni.oplus.so  f972b23e9ded5f8e62a2117832a8df02f134aec968dbc903c5526bd9dc9ab0c3  lib
 system_ext:/lib64/libOpenCL_system.so  e082fca98995f10159aeae37ca9ca06fbd534ae4653d880492ee4b34bd4d74be  lib
+# System-camera (non-extension) APS JNI bridges loaded by com.oplus.camera.unit.sdk.jar when
+# ApsUtils.shouldUseExtensionJni() is false (package com.oplus.camera): OplusStringJNI decrypts
+# /odm/etc/camera/config/oplus_camera_algo_switch_config via sphal libOplusSecurity.so so
+# AlgoSwitchConfig enables FullApsImpl (aps_mode=1, aps_version=6); APSClient-cmd-jni (and
+# fallback APSClient-jni) bridge to sphal libAlgoProcess.so; APSClient-alog-jni bridges to
+# sphal libalog.so; JniMetaTransform parses capture_meta (surface_key_picture_metadata) in
+# ApsTotalResult during photo_mode/portrait_mode capture. Pure NDK + libvndksupport deps.
+my_product:/lib64/libOplusStringJNI.so  ef4bdf1d49e98b308689084c59d07140a248eeb2534a498212449923563a1b92  lib  to=system_ext
+my_product:/lib64/libAPSClient-cmd-jni.so  559cd5e9fc533cbce3cc3390cecad74127167daaf3e964e0cec424fcbc3eff9c  lib  to=system_ext
+my_product:/lib64/libAPSClient-jni.so  f108594528f2c191d2ce59165d20335415d87233fd1d681625897058e7414047  lib  to=system_ext
+my_product:/lib64/libAPSClient-alog-jni.so  b3c60f0d731c8ff4475a3053bc282c31a5ce97b59e72356974c6804abff00131  lib  to=system_ext
+my_product:/app/OplusCamera/OplusCamera.apk  8a58bf9211f4e33df966bb52427ec8753147f8acad380a8bb9401cc9d3564c85  lib  to=system_ext  zip_entry=lib/arm64-v8a/libJniMetaTransform.so
 system_ext:/framework/androidx.camera.extensions.impl.jar  68e124565aa36e4dfb86b4345d02ec38bf5455dcd36cd278223ccad5d8dc2fc6  jar  name=port_androidx.camera.extensions.impl
 my_product:/product_overlay/framework/com.oplus.camera.unit.sdk.jar  e1354cb85f6157cf5f094c2617f2e87c2936c5b4f5f40758581fb8878b276215  jar  to=system_ext
 system:/app/ExtensionsService/ExtensionsService.apk  4ce6eec567d3f78bd612ef8f2de06eee416b55c1f087a4c2e4bd194f287dd79b  app  to=system_ext  certificate=platform  name=port_ExtensionsService

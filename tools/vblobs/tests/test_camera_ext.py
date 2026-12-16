@@ -33,6 +33,30 @@ class MacanCameraExtPort(unittest.TestCase):
             self.assertEqual(e["kind"], "lib")
             self.assertEqual(len(e["sha256"]), 64)
 
+        # System-camera (non-extension) APS JNI libs for com.oplus.camera.
+        for lib in (
+            "/lib64/libOplusStringJNI.so",
+            "/lib64/libAPSClient-cmd-jni.so",
+            "/lib64/libAPSClient-jni.so",
+            "/lib64/libAPSClient-alog-jni.so",
+        ):
+            e = entries[lib]
+            self.assertEqual(e["image"], "my_product")
+            self.assertEqual(installed(e), "system_ext")
+            self.assertEqual(installed_path(e), lib)
+            self.assertEqual(e["kind"], "lib")
+            self.assertEqual(len(e["sha256"]), 64)
+
+        meta_lib = entries["/app/OplusCamera/OplusCamera.apk"]
+        self.assertEqual(meta_lib["image"], "my_product")
+        self.assertEqual(installed(meta_lib), "system_ext")
+        self.assertEqual(meta_lib["kind"], "lib")
+        self.assertEqual(meta_lib["zip_entry"], "lib/arm64-v8a/libJniMetaTransform.so")
+        self.assertEqual(installed_path(meta_lib), "/lib64/libJniMetaTransform.so")
+        name, bp = module(meta_lib)
+        self.assertEqual(name, "libJniMetaTransform")
+        self.assertIn("system_ext_specific: true", bp)
+
         ext_jar = entries["/framework/androidx.camera.extensions.impl.jar"]
         self.assertEqual(ext_jar["kind"], "jar")
         self.assertEqual(installed(ext_jar), "system_ext")

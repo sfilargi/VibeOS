@@ -4,7 +4,7 @@ import unittest
 import zipfile
 
 from vblobs.overlays import parse_dump, value_xml
-from vblobs.ports import compare, image_path, installed, installed_path, module, parse
+from vblobs.ports import compare, image_path, installed, installed_path, module, parse, staged_rel
 
 
 def _zip(entries: dict, stored=()) -> bytes:
@@ -124,6 +124,22 @@ class Ports(unittest.TestCase):
     def test_lib_exact(self):
         self.assertEqual(compare("lib", b"x", b"x"), [])
         self.assertTrue(compare("lib", b"x", b"y"))
+
+    def test_zip_entry_lib_to_system_ext(self):
+        e = parse("my_product:/app/OplusCamera/OplusCamera.apk ab lib to=system_ext "
+                  "zip_entry=lib/arm64-v8a/libJniMetaTransform.so\n")[0]
+        self.assertEqual(installed(e), "system_ext")
+        self.assertEqual(installed_path(e), "/lib64/libJniMetaTransform.so")
+        self.assertEqual(staged_rel(e), "my_product/lib64/libJniMetaTransform.so")
+        name, bp = module(e)
+        self.assertEqual(name, "libJniMetaTransform")
+        self.assertIn("system_ext_specific: true", bp)
+        self.assertIn('srcs: ["my_product/lib64/libJniMetaTransform.so"]', bp)
+        self.assertNotIn("stem:", bp)
+        with self.assertRaises(SystemExit):
+            parse("my_product:/app/X/X.apk ab etc to=system_ext zip_entry=assets/x\n")
+        with self.assertRaises(SystemExit):
+            parse("my_product:/app/X/X.apk ab lib to=system_ext zip_entry=/abs.so\n")
 
 
 DUMP = """Binary APK
