@@ -19,8 +19,8 @@ public final class CameraStorageEstimator {
     public static final long ESTIMATED_PHOTO_BYTES = 3_500_000L;
 
     /**
-     * Average 1080p30 H.264/AAC video byte rate matching OplusCameraUnitEngine and
-     * PlainCamera2Engine (16 Mbps video + 128 kbps audio = 2,016,000 B/s).
+     * Average 1080p30 H.264/AAC video byte rate matching OplusCameraUnitEngine
+     * (16 Mbps video + 128 kbps audio = 2,016,000 B/s).
      */
     public static final long ESTIMATED_VIDEO_BYTES_PER_SECOND = 2_016_000L;
     public static final long ESTIMATED_VIDEO_BYTES_PER_MINUTE =

@@ -105,22 +105,18 @@ public class CameraStorageAndLensTest {
     }
 
     @Test
-    public void wideToMainReopensWhenUsingSeparateUltraWideSensor() {
-        // SAT logical camera covering 0.6x..10x can switch Wide <-> Main via setZoom without reopen.
+    public void lensChangeReopensOnlyWhenCrossingFacingOrZoomRange() {
+        // SAT logical camera covering 0.6x..10x switches Wide <-> Main via setZoom without reopen.
         assertFalse(CameraLens.shouldReopenOnLensChange(
-                CameraLens.MAIN, CameraLens.WIDE, 0.6f, 10.0f, false));
+                CameraLens.MAIN, CameraLens.WIDE, 0.6f, 10.0f));
         assertFalse(CameraLens.shouldReopenOnLensChange(
-                CameraLens.WIDE, CameraLens.MAIN, 0.6f, 10.0f, false));
+                CameraLens.WIDE, CameraLens.MAIN, 0.6f, 10.0f));
 
-        // PlainCamera2Engine fallback with separate ultra-wide sensor (zoom [1.0, 6.0]):
-        // switching Wide -> Main must reopen even though 1.0f is in [1.0, 6.0].
+        // Switching Main -> Wide reopens when minZoom is 1.0f (> 0.6f).
         assertTrue(CameraLens.shouldReopenOnLensChange(
-                CameraLens.WIDE, CameraLens.MAIN, 1.0f, 6.0f, true));
-        // Switching Main -> Wide also reopens when Main's minZoom is 1.0f (> 0.6f).
-        assertTrue(CameraLens.shouldReopenOnLensChange(
-                CameraLens.MAIN, CameraLens.WIDE, 1.0f, 10.0f, false));
+                CameraLens.MAIN, CameraLens.WIDE, 1.0f, 10.0f));
         // Switching facing always reopens.
         assertTrue(CameraLens.shouldReopenOnLensChange(
-                CameraLens.MAIN, CameraLens.FRONT, 0.6f, 10.0f, false));
+                CameraLens.MAIN, CameraLens.FRONT, 0.6f, 10.0f));
     }
 }

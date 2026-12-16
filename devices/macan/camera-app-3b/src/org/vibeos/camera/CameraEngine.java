@@ -7,9 +7,8 @@ import android.view.SurfaceView;
 import org.vibeos.camera.core.CameraMode;
 
 /**
- * Abstraction separating VibeOS Camera's UI from its camera backend so the app runs on
- * stock {@code com.oplus.camera.unit.sdk} ({@link OplusCameraUnitEngine}) for T3 APS image
- * quality and transparently degrades to {@link PlainCamera2Engine} if the SDK fails.
+ * Abstraction separating VibeOS Camera's UI from the stock
+ * {@code com.oplus.camera.unit.sdk} / APS camera backend ({@link OplusCameraUnitEngine}).
  */
 public interface CameraEngine {
 
@@ -99,7 +98,7 @@ public interface CameraEngine {
 
     /** Engine-to-UI lifecycle and capture callbacks (may be called from a background thread). */
     interface Listener {
-        void onPreviewStarted(boolean usingOplusSdk, int expectedOpMode, float minZoom, float maxZoom);
+        void onPreviewStarted(int expectedOpMode, float minZoom, float maxZoom);
 
         void onHdrSceneDetected(boolean hdrActive);
 
@@ -107,25 +106,13 @@ public interface CameraEngine {
 
         void onPhotoCaptured(byte[] jpegBytes, int orientationDegrees);
 
-        void onCaptureError(String message);
+        void onCaptureError(int errorCode, String message);
 
         void onRecordingStarted();
 
         void onRecordingStopped(Uri savedVideoUri);
 
-        void onSdkFallbackNeeded(String reason);
-
-        void onFatalError(String message);
-    }
-
-    boolean isUsingOplusSdk();
-
-    /**
-     * True when the open session is bound to a dedicated non-SAT ultra-wide physical camera ID
-     * rather than a unified SAT logical camera covering both Wide and Main zoom ratios.
-     */
-    default boolean isSeparateUltraWideSession() {
-        return false;
+        void onSessionError(int errorCode, String message, boolean serviceRestarted);
     }
 
     void openSession(SessionRequest request);

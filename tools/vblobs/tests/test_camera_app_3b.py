@@ -36,7 +36,8 @@ class MacanCameraApp3bTest(unittest.TestCase):
             e.attrib[ANDROID_NS + "name"]: e.attrib.get(ANDROID_NS + "required", "true")
             for e in app.findall("uses-library")
         }
-        # Must be optional (required="false") so plain Camera2 fallback works if SDK is absent.
+        # Must remain optional in manifest for host/non-SDK builds, even though runtime uses
+        # only the stock CameraUnit SDK (zero Camera2 fallback).
         self.assertEqual(libs.get("com.oplus.camera.unit.sdk"), "false")
 
         actions = {
@@ -83,26 +84,28 @@ class MacanCameraApp3bTest(unittest.TestCase):
         self.assertNotIn("OplusCameraManager.getInstance", disp)
         self.assertIn("ExtCamCmdCompatBridge.send", disp)
 
-        # C-5: OplusCameraUnitEngine reuses generation-bound preview callback and allows zoom while recording.
+        # Release 22: zero fallback paths exist — PlainCamera2Engine and CaptureFallbackController
+        # are deleted; app runs exclusively on CameraUnit SDK / APS with visible error surfacing
+        # and CameraManager.AvailabilityCallback recovery.
+        self.assertFalse(os.path.exists(os.path.join(CAM3B, "src/org/vibeos/camera/PlainCamera2Engine.java")))
+        self.assertFalse(os.path.exists(os.path.join(CAM3B, "core/org/vibeos/camera/core/CaptureFallbackController.java")))
+
+        # C-5 & R21/R22: OplusCameraUnitEngine reuses generation-bound preview callback, keeps
+        # the isSystemCamera NPE fix (ensureSdkContext + no mCameraUnit.release()), removes all
+        # fallback triggers, and sets stock Qualcomm ZSL + capture parameters.
         with open(os.path.join(CAM3B, "src/org/vibeos/camera/OplusCameraUnitEngine.java")) as f:
             eng = f.read()
         self.assertNotIn("mRepeatingRefreshNoopCallback", eng)
         self.assertIn("mActivePreviewCallback", eng)
-        # Release 21 fixes: pre-seed SDK ContextHolder/ApsContextHolder, never call
-        # CameraUnitImpl.release() (which nulls context before exiting CameraHandlerThreads),
-        # and fall back to plain Camera2 on APS capture/video failure or timeout.
         self.assertNotIn("mCameraUnit.release()", eng)
+        self.assertNotIn("triggerFallbackLocked", eng)
+        self.assertNotIn("PlainCamera2Engine", eng)
         self.assertIn("ensureSdkContext", eng)
         self.assertIn("ApsContextHolder", eng)
         self.assertIn("CAPTURE_TIMEOUT_MS", eng)
-        self.assertIn('triggerFallbackLocked("APS capture failed")', eng)
-        self.assertIn("APS video recording failed", eng)
-
-        # PlainCamera2Engine settles preview frames before fallback still capture and reports CaptureFailure.
-        with open(os.path.join(CAM3B, "src/org/vibeos/camera/PlainCamera2Engine.java")) as f:
-            plain = f.read()
-        self.assertIn("MIN_SETTLE_PREVIEW_FRAMES", plain)
-        self.assertIn("onCaptureFailed", plain)
+        self.assertIn("CaptureRequest.CONTROL_ENABLE_ZSL", eng)
+        self.assertIn("buildTakePictureParameters", eng)
+        self.assertIn("KEY_VIDEO_EIS_RECORD_STATE", eng)
 
         # C-11: HardwareBufferPresenter must not call awaitForever() on SF release callback thread.
         with open(os.path.join(CAM3B, "src/org/vibeos/camera/HardwareBufferPresenter.java")) as f:
@@ -110,23 +113,24 @@ class MacanCameraApp3bTest(unittest.TestCase):
         self.assertNotIn("awaitForever", pres)
         self.assertIn("fence.await(", pres)
 
-        # C-4, C-5, C-12: onNewIntent, keyguard dismissal, capture reset, fallback retry, and executor guard.
+        # C-4, C-5, C-12 & R22: onNewIntent, keyguard dismissal, capture reset, service restart
+        # recovery via CameraManager.AvailabilityCallback, and zero fallback references.
         with open(os.path.join(CAM3B, "src/org/vibeos/camera/CameraActivity.java")) as f:
             act = f.read()
-        self.assertIn("CaptureFallbackController", act)
-        self.assertIn("Retrying still capture on plain Camera2 fallback", act)
-        self.assertIn("Retrying video recording on plain Camera2 fallback", act)
+        self.assertNotIn("CaptureFallbackController", act)
+        self.assertNotIn("PlainCamera2Engine", act)
+        self.assertNotIn("onSdkFallbackNeeded", act)
+        self.assertIn("CameraServiceLifecycle", act)
+        self.assertIn("AvailabilityCallback", act)
         self.assertIn("void onNewIntent(Intent", act)
         self.assertIn("requestDismissKeyguard", act)
         self.assertIn("mAutoRequestedPermissions", act)
         self.assertIn("RejectedExecutionException", act)
         self.assertIn("resetCaptureState()", act)
-        self.assertIn("isSeparateUltraWideSession()", act)
         self.assertIn("refreshStorageEstimateAsync()", act)
         self.assertIn("volatile Uri mExplicitOutputUri", act)
         self.assertIn("SCREEN_ON_IDLE_TIMEOUT_MS", act)
         self.assertIn("hasAudioPermission()", act)
-        self.assertIn("Could not record video.", act)
 
     def test_android_bp_replaces_camera2_and_does_not_bundle_stubs(self):
         with open(os.path.join(CAM3B, "Android.bp")) as f:

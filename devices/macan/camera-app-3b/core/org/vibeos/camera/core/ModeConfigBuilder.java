@@ -1,34 +1,61 @@
 // SPDX-License-Identifier: Apache-2.0
 package org.vibeos.camera.core;
 
+import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * Pure-Java builder of stock {@code com.oplus.camera.unit.sdk} session-configure and
- * preview parameter maps matching {@code camera_unit_config}, {@code UConfigureKeys},
- * {@code UPreviewKeys}, {@code PhotoMode}, {@code NightMode}, {@code PortraitMode},
- * {@code VideoMode}, and {@code ProfessionalMode}.
+ * Pure-Java builder of stock {@code com.oplus.camera.unit.sdk} session-configure, preview,
+ * and take-picture parameter maps matching {@code camera_unit_config}, {@code UConfigureKeys},
+ * {@code UPreviewKeys}, {@code UTakePictureKeys}, and decompiled stock {@code OplusCamera.apk}
+ * ({@code BaseMode.java}, {@code CaptureProcessor.java}, {@code jb/d1.java}, {@code in/v0.java}).
  */
 public final class ModeConfigBuilder {
 
+    /** Package identity required by com.oplus.camera.unit.sdk and ODM camera HAL. */
+    public static final String SYSTEM_CAMERA_PACKAGE = "com.oplus.camera";
+
     // ---- Stock SDK UConfigureKeys ----
+    public static final String KEY_PREVIEW_IS_OK = "com.oplus.camera.is.turn.on";
+    public static final String KEY_CALLER_PACKAGE_NAME = "com.oplus.caller.package.name";
+    public static final String KEY_REQUEST_ZSL_MODE = "com.oplus.control.capture.zsl.mode";
     public static final String KEY_IS_FROM_MAIN_MENU = "com.oplus.camera.is.from.main.menu";
     public static final String KEY_CONFIGURE_SIZE_RATIO_TYPE = "com.oplus.size.ratio.type";
+    public static final String KEY_CONFIGURE_THERMAL_LEVEL = "com.oplus.camera.configure.thermal.level";
+    public static final String KEY_VIDEO_LIVE_PHOTO_OPEN = "com.oplus.camera.video.livephoto.open";
+    public static final String KEY_BURST_CAPTURE_SUPPORT = "com.oplus.burst.capture.support";
     public static final String KEY_CUSTOM_ZOOM_RATIO = "com.oplus.original.zoomRatio";
     public static final String KEY_ULTRA_HDR_ENABLE = "com.oplus.feature.ultra.hdr.enable";
     public static final String KEY_PORTRAIT_BODY_TYPE = "com.oplus.portrait.body.type";
     public static final String KEY_PORTRAIT_BOKEH_TYPE = "com.oplus.portrait.bokeh.type";
     public static final String KEY_VIDEO_FPS = "com.oplus.configure.video.fps";
     public static final String KEY_VIDEO_STABILIZATION = "com.oplus.configure.video.stabilization";
+    public static final String KEY_VIDEO_ENCODER = "com.oplus.configure.video.encoder";
+    public static final String KEY_VIDEO_BITRATE = "com.oplus.configure.video.bitrate";
     public static final String KEY_LIGHT_SENSOR_LUX = "com.oplus.light.sensor.lux";
 
     // ---- Stock SDK UPreviewKeys ----
+    public static final String KEY_PREVIEW_IS_FROM_MAIN_MENU =
+            "com.oplus.camera.preview.is.from.main.menu";
+    public static final String KEY_PREVIEW_IS_FROM_SYSTEM_APP =
+            "com.oplus.camera.preview.is.from.system.app";
     public static final String KEY_ZOOM_RATIO = "com.oplus.preview.zoom.ratio";
     public static final String KEY_FLASH_MODE = "com.oplus.preview.flash.mode";
     public static final String KEY_HDR_MODE = "com.oplus.preview.capture.hdrMode";
     public static final String KEY_BLUR_LEVEL = "com.oplus.bokeh.level";
     public static final String KEY_DEVICE_ORIENTATION = "com.oplus.device.orientation";
+    public static final String KEY_REQUEST_TAG = "com.oplus.request.tag";
+    public static final String KEY_VIDEO_CODEC_USE_PREVIEW =
+            "com.oplus.camera.video.codec.use.preview";
+    public static final String KEY_VIDEO_EIS_RECORD_STATE =
+            "com.oplus.preview.eis.record.state";
+
+    // ---- Stock SDK UTakePictureKeys ----
+    public static final String KEY_TAKE_PICTURE_DECISION_TIMESTAMP =
+            "com.oplus.take.picture.decision.timestamp";
+    public static final String KEY_REQUEST_IS_TOUCH_DOWN_CAPTURE =
+            "com.oplus.request.is.touch.down.capture";
 
     // ---- Stock value strings ----
     public static final String VALUE_ON = "on";
@@ -45,6 +72,7 @@ public final class ModeConfigBuilder {
     public static final String VIDEO_STAB_STANDARD = "video_stabilization";
     public static final String VIDEO_STAB_SUPER = "super_stabilization";
     public static final String VIDEO_STAB_SUPER_FRONT = "super_stabilization_front";
+    public static final String VIDEO_ENCODER_H264 = "H264";
 
     /** Stock blur slider defaults from CameraConstant.java. */
     public static final int DEFAULT_BLUR_INDEX = 60;
@@ -103,6 +131,29 @@ public final class ModeConfigBuilder {
     }
 
     private ModeConfigBuilder() {}
+
+    /**
+     * Returns whether stock {@code OplusCamera.apk} ({@code BaseMode.Da()}) enables ZSL
+     * ({@code UConfigureKeys.KEY_REQUEST_ZSL_MODE = {1}} and {@code CaptureRequest.CONTROL_ENABLE_ZSL = true})
+     * for {@code mode}.
+     *
+     * <p>On Qualcomm ({@code QComPlatformDiff}), the SDK does not auto-set
+     * {@code CaptureRequest.CONTROL_ENABLE_ZSL}; leaving it unset causes
+     * {@code Camera2Impl.isEnableZsl()} to return {@code false} and forces
+     * {@code TEMPLATE_STILL_CAPTURE (2)} instead of {@code TEMPLATE_ZERO_SHUTTER_LAG (5)}.
+     */
+    public static boolean shouldEnableZsl(CameraMode mode) {
+        return mode == CameraMode.PHOTO || mode == CameraMode.PORTRAIT;
+    }
+
+    /** Computes the H.264 video bitrate shared by SDK configure params and MediaRecorder. */
+    public static int computeVideoBitrate(boolean video4k, int videoFps) {
+        boolean is60 = videoFps == 60;
+        if (video4k) {
+            return is60 ? 60_000_000 : 40_000_000;
+        }
+        return is60 ? 24_000_000 : 16_000_000;
+    }
 
     /**
      * Computes stock {@code SizeUtil.getSizeRatioType(w, h)} for {@code com.oplus.size.ratio.type}.
@@ -171,16 +222,28 @@ public final class ModeConfigBuilder {
 
     /**
      * Builds the session configure parameter map passed to
-     * {@code SdkCameraDeviceConfig.Builder.setParameter(key, value)}.
+     * {@code SdkCameraDeviceConfig.Builder.setParameter(key, value)}, matching stock
+     * {@code OplusCamera.apk} ({@code BaseMode.java:3390-3466}, {@code in/v0.java:2069-2081}).
      */
     public static Map<String, Object> buildConfigureParameters(SessionOptions opts) {
         Map<String, Object> params = new LinkedHashMap<>();
+        params.put(KEY_PREVIEW_IS_OK, (byte) 1);
+        params.put(KEY_CALLER_PACKAGE_NAME, SYSTEM_CAMERA_PACKAGE.getBytes(StandardCharsets.UTF_8));
         params.put(KEY_IS_FROM_MAIN_MENU, Boolean.TRUE);
+        params.put(KEY_CONFIGURE_THERMAL_LEVEL, 0);
+        params.put(KEY_VIDEO_LIVE_PHOTO_OPEN, Boolean.FALSE);
+        params.put(KEY_BURST_CAPTURE_SUPPORT, VALUE_OFF);
         params.put(
                 KEY_CONFIGURE_SIZE_RATIO_TYPE,
                 computeSizeRatioType(opts.previewWidth, opts.previewHeight));
         if (opts.ambientLux >= 0.0f) {
             params.put(KEY_LIGHT_SENSOR_LUX, opts.ambientLux);
+        }
+
+        if (!opts.mode.isVideo) {
+            params.put(
+                    KEY_REQUEST_ZSL_MODE,
+                    shouldEnableZsl(opts.mode) ? new byte[] {1} : new byte[] {0});
         }
 
         float clampedZoom = clampZoom(opts.mode, opts.frontFacing, opts.zoomRatio);
@@ -203,6 +266,8 @@ public final class ModeConfigBuilder {
                 break;
             case VIDEO:
                 params.put(KEY_VIDEO_FPS, opts.videoFps == 60 ? VIDEO_FPS_60 : VIDEO_FPS_30);
+                params.put(KEY_VIDEO_ENCODER, VIDEO_ENCODER_H264);
+                params.put(KEY_VIDEO_BITRATE, computeVideoBitrate(opts.video4k, opts.videoFps));
                 if (opts.superEisEnabled) {
                     params.put(
                             KEY_VIDEO_STABILIZATION,
@@ -221,11 +286,14 @@ public final class ModeConfigBuilder {
 
     /**
      * Builds the initial preview parameter map applied via
-     * {@code CameraDeviceInterface.setParameter(key, value)} before {@code startPreview()}.
+     * {@code CameraDeviceInterface.setParameter(key, value)} before {@code startPreview()},
+     * matching stock {@code OplusCamera.apk} ({@code BaseMode.java:2949-2950}).
      */
     public static Map<String, Object> buildPreviewParameters(
             SessionOptions opts, int deviceOrientationDegrees) {
         Map<String, Object> params = new LinkedHashMap<>();
+        params.put(KEY_PREVIEW_IS_FROM_MAIN_MENU, Boolean.TRUE);
+        params.put(KEY_PREVIEW_IS_FROM_SYSTEM_APP, Boolean.TRUE);
         float clampedZoom = clampZoom(opts.mode, opts.frontFacing, opts.zoomRatio);
         params.put(KEY_ZOOM_RATIO, clampedZoom);
         params.put(KEY_FLASH_MODE, opts.flashMode);
@@ -236,6 +304,31 @@ public final class ModeConfigBuilder {
         } else if (opts.mode == CameraMode.PORTRAIT) {
             params.put(KEY_BLUR_LEVEL, blurLevelArray(opts.portraitBlurIndex));
         }
+        return params;
+    }
+
+    /**
+     * Builds the per-shot SDK parameters applied immediately before {@code takePicture()},
+     * matching stock {@code OplusCamera.apk} ({@code jb/d1.java:2097-2104},
+     * {@code CaptureProcessor.java:3673}).
+     *
+     * <p>{@code KEY_TAKE_PICTURE_DECISION_TIMESTAMP} is only included when
+     * {@code decisionIdentity > 0} because {@code BaseMode.selectTakePicturePreviewResult}
+     * clears {@code mPreCaptureParams} to {@code null} when given a zero timestamp.
+     */
+    public static Map<String, Object> buildTakePictureParameters(
+            Object requestTag,
+            long decisionIdentity,
+            int deviceOrientationDegrees) {
+        Map<String, Object> params = new LinkedHashMap<>();
+        if (requestTag != null) {
+            params.put(KEY_REQUEST_TAG, requestTag);
+        }
+        params.put(KEY_REQUEST_IS_TOUCH_DOWN_CAPTURE, Boolean.FALSE);
+        if (decisionIdentity > 0L) {
+            params.put(KEY_TAKE_PICTURE_DECISION_TIMESTAMP, decisionIdentity);
+        }
+        params.put(KEY_DEVICE_ORIENTATION, normalizeOrientation(deviceOrientationDegrees));
         return params;
     }
 

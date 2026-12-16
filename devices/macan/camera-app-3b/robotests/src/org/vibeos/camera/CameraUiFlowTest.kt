@@ -23,8 +23,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.vibeos.camera.core.CameraServiceLifecycle
 import org.vibeos.camera.core.CameraStorageEstimator
-import org.vibeos.camera.core.CaptureFallbackController
 import org.vibeos.camera.ui.CameraCaptureMode
 import org.vibeos.camera.ui.CameraContent
 import org.vibeos.camera.ui.CameraLightState
@@ -224,8 +224,9 @@ class CameraUiFlowTest {
     }
 
     @Test
-    fun apsCaptureFallbackCompletesPhotoAndVideoCleanly() {
-        val fallback = CaptureFallbackController()
+    fun visibleSdkErrorAndServiceRestartRecovery() {
+        val lifecycle = CameraServiceLifecycle()
+        lifecycle.setActiveCameraFacing(false)
         var state by mutableStateOf(
             CameraUiState(
                 mode = CameraCaptureMode.Photo,
@@ -238,7 +239,6 @@ class CameraUiFlowTest {
             override fun onToggleLight() {}
             override fun onOpenPhotos() {}
             override fun onPrimaryAction() {
-                fallback.onPhotoRequested(0)
                 state = state.copy(isCapturing = true, statusError = null)
             }
             override fun onRequestPermission() {}
@@ -252,16 +252,34 @@ class CameraUiFlowTest {
             }
         }
 
+        // Capture error surfaces real short message + error code with zero fallback.
         composeRule.onNodeWithText("Take photo").performClick()
         assertTrue(state.isCapturing)
-        assertTrue(fallback.beginFallback())
-        val retry = fallback.onPreviewStarted(false)
-        assertEquals(CaptureFallbackController.PendingAction.PHOTO, retry.action)
-        // Fallback capture completes: button re-enables and no error is shown.
-        fallback.onPhotoCompleted()
-        state = state.copy(isCapturing = false, statusError = null)
+        val errText = lifecycle.onCaptureError(
+            CameraServiceLifecycle.ERROR_CAPTURE_FAILED,
+            "Capture failed",
+        )
+        state = state.copy(isCapturing = false, statusError = errText)
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("Could not take photo.").assertDoesNotExist()
+        composeRule.onNodeWithText("Capture failed (code -4)").assertIsDisplayed()
+
+        // Provider abort shows "Camera service restarted" until active camera returns.
+        val restartText = lifecycle.onSessionError(
+            CameraServiceLifecycle.CAMERA_ERROR_DEVICE,
+            "Camera error",
+            true,
+        )
+        state = state.copy(isCapturing = false, statusError = restartText)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Camera service restarted").assertIsDisplayed()
+        assertTrue(lifecycle.isWaitingForService())
+
+        // Camera 0 returns -> reopen via SDK and clear banner on preview start.
+        assertTrue(lifecycle.onCameraAvailable("0", true, true))
+        lifecycle.onPreviewStarted()
+        state = state.copy(statusError = lifecycle.statusError)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Camera service restarted").assertDoesNotExist()
         composeRule.onNodeWithText("Take photo").assertIsDisplayed()
     }
 }

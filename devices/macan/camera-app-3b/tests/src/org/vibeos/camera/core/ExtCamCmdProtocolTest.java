@@ -126,5 +126,10 @@ public class ExtCamCmdProtocolTest {
         ExtCamCmdProtocol.PreEvDecision mismatch = new ExtCamCmdProtocol.PreEvDecision(
                 5, 3, new int[] {0, 0}, -1, 1, 1, 0, 35, 0, null, false, null, 0);
         assertNull(ExtCamCmdProtocol.buildPreEvListPayload(mismatch, 100L));
+
+        // Non-zero decision identity -> stock BaseMode.java:10843 gates CMD_PRE_EVLIST on identity == 0
+        ExtCamCmdProtocol.PreEvDecision withId = new ExtCamCmdProtocol.PreEvDecision(
+                3, 3, new int[] {0, 0, 0}, -1, 1, 1, 0, 35, 0, null, false, null, 0, 123456L);
+        assertNull(ExtCamCmdProtocol.buildPreEvListPayload(withId, 100L));
     }
 }

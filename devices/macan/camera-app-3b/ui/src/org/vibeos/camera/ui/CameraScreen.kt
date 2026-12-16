@@ -54,8 +54,8 @@ import org.vibeos.rams.design.RamsScreen
 
 /**
  * Production RamsOS Camera screen inside [RamsScreen], hosting a live [SurfaceView]
- * viewfinder (compatible with both [org.vibeos.camera.HardwareBufferPresenter] for the
- * Oplus CameraUnit SDK and direct Surface output for [org.vibeos.camera.PlainCamera2Engine]).
+ * viewfinder rendered by [org.vibeos.camera.HardwareBufferPresenter] on the stock
+ * Oplus CameraUnit SDK / APS pipeline.
  */
 @Composable
 fun CameraScreen(

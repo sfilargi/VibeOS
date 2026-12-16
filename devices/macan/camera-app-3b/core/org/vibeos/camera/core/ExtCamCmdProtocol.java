@@ -67,6 +67,7 @@ public final class ExtCamCmdProtocol {
         public final boolean aiShutter;
         public final int[] sensorModeList;
         public final int masterPipeline;
+        public final long identity;
 
         public PreEvDecision(
                 int multiFrameCount,
@@ -82,6 +83,38 @@ public final class ExtCamCmdProtocol {
                 boolean aiShutter,
                 int[] sensorModeList,
                 int masterPipeline) {
+            this(
+                    multiFrameCount,
+                    preCollectCount,
+                    captureEvList,
+                    livephotoEnable,
+                    featureType,
+                    bracketMode,
+                    needFlash,
+                    requestFormat,
+                    turboRawScene,
+                    algoFlags,
+                    aiShutter,
+                    sensorModeList,
+                    masterPipeline,
+                    0L);
+        }
+
+        public PreEvDecision(
+                int multiFrameCount,
+                int preCollectCount,
+                int[] captureEvList,
+                int livephotoEnable,
+                int featureType,
+                int bracketMode,
+                int needFlash,
+                int requestFormat,
+                int turboRawScene,
+                String[] algoFlags,
+                boolean aiShutter,
+                int[] sensorModeList,
+                int masterPipeline,
+                long identity) {
             this.multiFrameCount = multiFrameCount;
             this.preCollectCount = preCollectCount;
             this.captureEvList = captureEvList != null ? captureEvList.clone() : null;
@@ -95,6 +128,7 @@ public final class ExtCamCmdProtocol {
             this.aiShutter = aiShutter;
             this.sensorModeList = sensorModeList != null ? sensorModeList.clone() : null;
             this.masterPipeline = masterPipeline;
+            this.identity = identity;
         }
 
         /** Effective pre-collect frame count after BaseMode.java:10851 rule. */
@@ -178,7 +212,8 @@ public final class ExtCamCmdProtocol {
      * pre-collect count, empty EV list, or captureNum out of HAL bounds).
      */
     public static int[] buildPreEvListPayload(PreEvDecision decision, long previewTimestampNs) {
-        if (decision == null || decision.needFlash != 0) {
+        // Stock BaseMode.java:10843 gates CMD_PRE_EVLIST on (0 == decision.identity && needFlash == 0).
+        if (decision == null || decision.needFlash != 0 || decision.identity != 0L) {
             return null;
         }
         int effectiveZsl = decision.effectivePreCollectCount();

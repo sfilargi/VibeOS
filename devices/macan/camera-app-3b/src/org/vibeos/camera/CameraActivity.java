@@ -36,8 +36,8 @@ import androidx.annotation.NonNull;
 
 import org.vibeos.camera.core.CameraLens;
 import org.vibeos.camera.core.CameraMode;
+import org.vibeos.camera.core.CameraServiceLifecycle;
 import org.vibeos.camera.core.CameraStorageEstimator;
-import org.vibeos.camera.core.CaptureFallbackController;
 import org.vibeos.camera.core.ExtCamCmdProtocol;
 import org.vibeos.camera.core.ModeConfigBuilder;
 import org.vibeos.camera.core.SecureSessionPolicy;
@@ -59,10 +59,9 @@ import java.util.concurrent.RejectedExecutionException;
 /**
  * RamsOS Compose Camera activity for OnePlus 15R (macan).
  *
- * <p>Preserves package identity {@code com.oplus.camera} so stock
+ * <p>Preserves package identity {@code com.oplus.camera} and runs exclusively on stock
  * {@code com.oplus.camera.unit.sdk.jar}, {@code camera.oemlayer.uilayer.so}, and VibeOS
- * cameraserver enable full T3 APS processing across Main, Wide, and Front lenses while
- * automatically degrading to {@link PlainCamera2Engine} if the SDK is unavailable or fails.
+ * cameraserver for full T3 APS processing across Main, Wide, and Front lenses.
  */
 public class CameraActivity extends ComponentActivity
         implements CameraEngine.Listener, CameraUiCallbacks, CameraUiHost.SurfaceListener {
@@ -76,14 +75,16 @@ public class CameraActivity extends ComponentActivity
     private final Handler mUiHandler = new Handler(Looper.getMainLooper());
     private final ExecutorService mIoExecutor = Executors.newSingleThreadExecutor();
     private final CameraUiStateHolder mUiStateHolder = new CameraUiStateHolder();
+    private final CameraServiceLifecycle mServiceLifecycle = new CameraServiceLifecycle();
 
+    private CameraManager mCameraManager;
+    private boolean mAvailabilityRegistered = false;
     private ExtCamCmdDispatcher mExtCamCmd;
     private CameraEngine mEngine;
-    private final CaptureFallbackController mFallbackController = new CaptureFallbackController();
-    private boolean mForcedFallback = false;
 
     private SurfaceView mPreviewView;
     private boolean mSurfaceReady = false;
+    private boolean mIsResumed = false;
 
     private CameraMode mMode = CameraMode.PHOTO;
     private List<CameraLensOption> mLenses = CameraUiState.defaultMacanLensOptions();
@@ -119,6 +120,26 @@ public class CameraActivity extends ComponentActivity
     private OrientationEventListener mOrientationListener;
     private SensorManager mSensorManager;
     private Sensor mLightSensor;
+
+    private final CameraManager.AvailabilityCallback mAvailabilityCallback =
+            new CameraManager.AvailabilityCallback() {
+                @Override
+                public void onCameraAvailable(@NonNull String cameraId) {
+                    if (isFinishing() || isDestroyed()) {
+                        return;
+                    }
+                    if (mServiceLifecycle.onCameraAvailable(cameraId, mIsResumed, mSurfaceReady)) {
+                        Log.i(TAG, "Camera " + cameraId
+                                + " available again after service restart; reopening via SDK");
+                        openCameraIfReady();
+                    }
+                }
+
+                @Override
+                public void onCameraUnavailable(@NonNull String cameraId) {
+                    mServiceLifecycle.onCameraUnavailable(cameraId);
+                }
+            };
 
     private final SensorEventListener mLightListener = new SensorEventListener() {
         @Override
@@ -176,6 +197,9 @@ public class CameraActivity extends ComponentActivity
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         mKeyguardManager = getSystemService(KeyguardManager.class);
+        mCameraManager = (CameraManager) getSystemService(Context.CAMERA_SERVICE);
+        registerCameraAvailabilityCallback();
+
         resetScreenOnTimeout();
         parseLaunchIntent(getIntent());
         setShowWhenLocked(mSecureSession.isSecureIntent());
@@ -188,10 +212,11 @@ public class CameraActivity extends ComponentActivity
                         : ExtCamCmdProtocol.PRE_OPEN_DEFAULT_MODE);
         mExtCamCmd.sendIoPriority();
 
-        mEngine = CameraEngineFactory.createPreferred(this, mExtCamCmd, this);
-        mLenses = detectPhysicalLenses(mEngine.isUsingOplusSdk());
+        mEngine = CameraEngineFactory.create(this, mExtCamCmd, this);
+        mLenses = detectPhysicalLenses();
         mSelectedLensIndex = 0;
         mZoomRatio = currentLens().getLens().zoomRatio;
+        mServiceLifecycle.setActiveCameraFacing(currentLens().getLens().frontFacing);
 
         setupSensors();
         refreshStorageEstimateAsync();
@@ -204,15 +229,39 @@ public class CameraActivity extends ComponentActivity
         }
     }
 
+    private void registerCameraAvailabilityCallback() {
+        if (mCameraManager == null || mAvailabilityRegistered) {
+            return;
+        }
+        try {
+            mCameraManager.registerAvailabilityCallback(mAvailabilityCallback, mUiHandler);
+            mAvailabilityRegistered = true;
+        } catch (Throwable t) {
+            Log.w(TAG, "Failed to register CameraManager availability callback", t);
+        }
+    }
+
+    private void unregisterCameraAvailabilityCallback() {
+        if (mCameraManager == null || !mAvailabilityRegistered) {
+            return;
+        }
+        try {
+            mCameraManager.unregisterAvailabilityCallback(mAvailabilityCallback);
+        } catch (Throwable ignored) {
+        }
+        mAvailabilityRegistered = false;
+    }
+
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
-        mFallbackController.clearPending();
         resetCaptureState();
-        mStatusError = null;
+        mServiceLifecycle.clearStatusError();
+        mStatusError = mServiceLifecycle.getStatusError();
         mFinishAfterStopRecording = false;
         parseLaunchIntent(intent);
+        mServiceLifecycle.setActiveCameraFacing(currentLens().getLens().frontFacing);
         setShowWhenLocked(mSecureSession.isSecureIntent());
         updateScreenOffReceiver();
         refreshStorageEstimateAsync();
@@ -253,21 +302,26 @@ public class CameraActivity extends ComponentActivity
         mZoomRatio = currentLens().getLens().zoomRatio;
     }
 
-    private List<CameraLensOption> detectPhysicalLenses(boolean usingOplusSdk) {
-        boolean hasRearMain = usingOplusSdk;
-        boolean hasRearWide = usingOplusSdk;
-        boolean hasFront = usingOplusSdk;
+    private List<CameraLensOption> detectPhysicalLenses() {
+        boolean hasRearMain = true;
+        boolean hasRearWide = true;
+        boolean hasFront = true;
         boolean rearHasFlash = true;
         boolean frontHasFlash = false;
 
-        CameraManager cm = (CameraManager) getSystemService(Context.CAMERA_SERVICE);
-        if (cm != null) {
+        if (mCameraManager != null) {
             try {
                 boolean foundRear = false;
                 boolean foundRearFlash = false;
                 int rearCount = 0;
-                for (String id : cm.getCameraIdList()) {
-                    CameraCharacteristics cc = cm.getCameraCharacteristics(id);
+                for (String id : mCameraManager.getCameraIdList()) {
+                    CameraCharacteristics cc;
+                    try {
+                        cc = mCameraManager.getCameraCharacteristics(id);
+                    } catch (Throwable perCam) {
+                        Log.w(TAG, "Skipping camera " + id + " during lens detection", perCam);
+                        continue;
+                    }
                     Integer facing = cc.get(CameraCharacteristics.LENS_FACING);
                     Boolean flashAvail = cc.get(CameraCharacteristics.FLASH_INFO_AVAILABLE);
                     boolean hasFlash = Boolean.TRUE.equals(flashAvail);
@@ -359,6 +413,7 @@ public class CameraActivity extends ComponentActivity
     @Override
     protected void onResume() {
         super.onResume();
+        mIsResumed = true;
         if (mOrientationListener != null && mOrientationListener.canDetectOrientation()) {
             mOrientationListener.enable();
         }
@@ -376,7 +431,10 @@ public class CameraActivity extends ComponentActivity
         if (hasCameraPermission()) {
             mAutoRequestedPermissions = false;
             publishUiState();
-            openCameraIfReady();
+            mServiceLifecycle.consumePendingReopenIfAvailable(mIsResumed, mSurfaceReady);
+            if (!mServiceLifecycle.isWaitingForService()) {
+                openCameraIfReady();
+            }
         } else {
             publishUiState();
             if (!mAutoRequestedPermissions) {
@@ -389,9 +447,9 @@ public class CameraActivity extends ComponentActivity
     @Override
     protected void onPause() {
         super.onPause();
+        mIsResumed = false;
         mUiHandler.removeCallbacks(mTimerTicker);
         clearScreenOnTimeout();
-        mFallbackController.clearPending();
         resetCaptureState();
         if (mOrientationListener != null) {
             mOrientationListener.disable();
@@ -410,8 +468,11 @@ public class CameraActivity extends ComponentActivity
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        mIsResumed = false;
         mUiHandler.removeCallbacks(mTimerTicker);
         mUiHandler.removeCallbacks(mScreenOnTimeout);
+        unregisterCameraAvailabilityCallback();
+        mServiceLifecycle.reset();
         if (mScreenOffReceiver != null) {
             try {
                 unregisterReceiver(mScreenOffReceiver);
@@ -466,14 +527,16 @@ public class CameraActivity extends ComponentActivity
     public void onSurfaceReady(@NonNull SurfaceView surfaceView) {
         mPreviewView = surfaceView;
         mSurfaceReady = true;
-        openCameraIfReady();
+        mServiceLifecycle.consumePendingReopenIfAvailable(mIsResumed, mSurfaceReady);
+        if (!mServiceLifecycle.isWaitingForService()) {
+            openCameraIfReady();
+        }
     }
 
     @Override
     public void onSurfaceDestroyed() {
         mSurfaceReady = false;
         mPreviewView = null;
-        mFallbackController.clearPending();
         resetCaptureState();
         if (mEngine != null) {
             mEngine.closeSession();
@@ -499,7 +562,8 @@ public class CameraActivity extends ComponentActivity
         }
         mMode = next;
         mFlashMode = ModeConfigBuilder.VALUE_OFF;
-        mStatusError = null;
+        mServiceLifecycle.clearStatusError();
+        mStatusError = mServiceLifecycle.getStatusError();
         resetScreenOnTimeout();
         refreshStorageEstimateAsync();
         publishUiState();
@@ -507,7 +571,9 @@ public class CameraActivity extends ComponentActivity
             mPromptedAudioPermission = true;
             requestAudioPermission();
         }
-        openCameraIfReady();
+        if (!mServiceLifecycle.isWaitingForService()) {
+            openCameraIfReady();
+        }
     }
 
     @Override
@@ -521,7 +587,9 @@ public class CameraActivity extends ComponentActivity
         CameraLensOption prev = currentLens();
         mSelectedLensIndex = index;
         CameraLensOption next = currentLens();
-        mStatusError = null;
+        mServiceLifecycle.setActiveCameraFacing(next.getLens().frontFacing);
+        mServiceLifecycle.clearStatusError();
+        mStatusError = mServiceLifecycle.getStatusError();
         resetScreenOnTimeout();
 
         if (!next.getHasLight()) {
@@ -530,10 +598,12 @@ public class CameraActivity extends ComponentActivity
         mZoomRatio = next.getLens().zoomRatio;
         publishUiState();
 
-        boolean separateUltraWide =
-                mEngine != null && mEngine.isSeparateUltraWideSession();
+        if (mServiceLifecycle.isWaitingForService()) {
+            return;
+        }
+
         boolean mustReopen = CameraLens.shouldReopenOnLensChange(
-                prev.getLens(), next.getLens(), mMinZoom, mMaxZoom, separateUltraWide);
+                prev.getLens(), next.getLens(), mMinZoom, mMaxZoom);
         if (!mustReopen
                 && mEngine != null
                 && mSurfaceReady
@@ -613,7 +683,7 @@ public class CameraActivity extends ComponentActivity
 
     @Override
     public void onPrimaryAction() {
-        if (mEngine == null || !hasCameraPermission()) {
+        if (mEngine == null || !hasCameraPermission() || mServiceLifecycle.isWaitingForService()) {
             return;
         }
         resetScreenOnTimeout();
@@ -631,10 +701,9 @@ public class CameraActivity extends ComponentActivity
                     requestAudioPermission();
                     return;
                 }
-                mStatusError = null;
-                mFallbackController.onVideoStartRequested(
-                        mDeviceOrientationDegrees,
-                        mExplicitOutputUri != null ? mExplicitOutputUri.toString() : null);
+                mServiceLifecycle.clearStatusError();
+                mStatusError = mServiceLifecycle.getStatusError();
+                publishUiState();
                 mEngine.startRecording(mDeviceOrientationDegrees, mExplicitOutputUri);
             }
         } else {
@@ -646,9 +715,9 @@ public class CameraActivity extends ComponentActivity
                 publishUiState();
                 return;
             }
-            mStatusError = null;
+            mServiceLifecycle.clearStatusError();
+            mStatusError = mServiceLifecycle.getStatusError();
             mIsCapturing = true;
-            mFallbackController.onPhotoRequested(mDeviceOrientationDegrees);
             publishUiState();
             mEngine.takePicture(mDeviceOrientationDegrees);
         }
@@ -672,7 +741,7 @@ public class CameraActivity extends ComponentActivity
 
     @Override
     public void onTapToFocus(float normalizedX, float normalizedY) {
-        if (mEngine != null && hasCameraPermission()) {
+        if (mEngine != null && hasCameraPermission() && !mServiceLifecycle.isWaitingForService()) {
             mEngine.triggerAutoFocus(normalizedX, normalizedY);
         }
     }
@@ -713,25 +782,19 @@ public class CameraActivity extends ComponentActivity
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         if (requestCode == REQ_PERMISSIONS) {
             publishUiState();
-            if (hasCameraPermission()) {
+            if (hasCameraPermission() && !mServiceLifecycle.isWaitingForService()) {
                 openCameraIfReady();
             }
         }
     }
 
     private void openCameraIfReady() {
-        openCameraIfReady(false);
-    }
-
-    private void openCameraIfReady(boolean preservePendingCapture) {
         if (!mSurfaceReady || mPreviewView == null || !hasCameraPermission() || mEngine == null) {
             return;
         }
-        if (!preservePendingCapture) {
-            mFallbackController.clearPending();
-            resetCaptureState();
-        }
+        resetCaptureState();
         CameraLensOption lens = currentLens();
+        mServiceLifecycle.setActiveCameraFacing(lens.getLens().frontFacing);
         int displayRot = getDisplay() != null ? getDisplay().getRotation() * 90 : 0;
         CameraEngine.SessionRequest req = new CameraEngine.SessionRequest(
                 mMode,
@@ -911,31 +974,16 @@ public class CameraActivity extends ComponentActivity
     // ---- CameraEngine.Listener callbacks ----
 
     @Override
-    public void onPreviewStarted(
-            boolean usingOplusSdk, int expectedOpMode, float minZoom, float maxZoom) {
+    public void onPreviewStarted(int expectedOpMode, float minZoom, float maxZoom) {
         mUiHandler.post(() -> {
             if (isFinishing() || isDestroyed()) {
                 return;
             }
             mMinZoom = minZoom;
             mMaxZoom = maxZoom;
-            CaptureFallbackController.RetryCommand retry =
-                    mFallbackController.onPreviewStarted(usingOplusSdk);
-            if (retry.action == CaptureFallbackController.PendingAction.PHOTO && mEngine != null) {
-                Log.i(TAG, "Retrying still capture on plain Camera2 fallback");
-                mIsCapturing = true;
-                mStatusError = null;
-                publishUiState();
-                mEngine.takePicture(retry.orientationDegrees);
-            } else if (retry.action == CaptureFallbackController.PendingAction.VIDEO
-                    && mEngine != null) {
-                Log.i(TAG, "Retrying video recording on plain Camera2 fallback");
-                mStatusError = null;
-                publishUiState();
-                Uri explicitUri = retry.explicitVideoUri != null
-                        ? Uri.parse(retry.explicitVideoUri) : null;
-                mEngine.startRecording(retry.orientationDegrees, explicitUri);
-            }
+            mServiceLifecycle.onPreviewStarted();
+            mStatusError = mServiceLifecycle.getStatusError();
+            publishUiState();
         });
     }
 
@@ -962,13 +1010,13 @@ public class CameraActivity extends ComponentActivity
                 if (isFinishing() || isDestroyed()) {
                     return;
                 }
-                mFallbackController.onPhotoCompleted();
                 resetCaptureState();
                 refreshStorageEstimateAsync();
                 if (saved != null) {
                     mSecureSession.onMediaCaptured(
                             saved.toString(), "image/jpeg", isKeyguardLocked());
-                    mStatusError = null;
+                    mServiceLifecycle.clearStatusError();
+                    mStatusError = mServiceLifecycle.getStatusError();
                     publishUiState();
                     if (imageCaptureIntent) {
                         Intent res = new Intent();
@@ -979,7 +1027,9 @@ public class CameraActivity extends ComponentActivity
                         finish();
                     }
                 } else {
-                    mStatusError = "Could not save photo.";
+                    Log.e(TAG, "MediaStoreSaver.saveJpeg returned null");
+                    mStatusError = mServiceLifecycle.onCaptureError(
+                            CameraServiceLifecycle.ERROR_NONE, "Could not save photo");
                     publishUiState();
                 }
             });
@@ -987,14 +1037,13 @@ public class CameraActivity extends ComponentActivity
     }
 
     @Override
-    public void onCaptureError(String message) {
-        Log.e(TAG, "Capture error: " + message);
+    public void onCaptureError(int errorCode, String message) {
+        Log.e(TAG, "Capture error (code=" + errorCode + "): " + message);
         mUiHandler.post(() -> {
             if (isFinishing() || isDestroyed()) {
                 return;
             }
-            mFallbackController.clearPending();
-            mStatusError = mMode.isVideo ? "Could not record video." : "Could not take photo.";
+            mStatusError = mServiceLifecycle.onCaptureError(errorCode, message);
             resetCaptureState();
         });
     }
@@ -1002,12 +1051,12 @@ public class CameraActivity extends ComponentActivity
     @Override
     public void onRecordingStarted() {
         mUiHandler.post(() -> {
-            mFallbackController.onVideoStarted();
             mIsRecording = true;
             mFinishAfterStopRecording = false;
             mRecordingStartElapsedMs = SystemClock.elapsedRealtime();
             mRecordingElapsedSeconds = 0L;
-            mStatusError = null;
+            mServiceLifecycle.clearStatusError();
+            mStatusError = mServiceLifecycle.getStatusError();
             resetScreenOnTimeout();
             refreshStorageEstimateAsync();
             publishUiState();
@@ -1046,48 +1095,17 @@ public class CameraActivity extends ComponentActivity
     }
 
     @Override
-    public void onSdkFallbackNeeded(String reason) {
-        Log.w(TAG, "Switching from CameraUnit SDK to plain Camera2 fallback: " + reason);
+    public void onSessionError(int errorCode, String message, boolean serviceRestarted) {
+        Log.e(TAG, "SDK session error (code=" + errorCode
+                + ", serviceRestarted=" + serviceRestarted + "): " + message);
         mUiHandler.post(() -> {
             if (isFinishing() || isDestroyed()) {
                 return;
             }
-            if (!mFallbackController.beginFallback() || mForcedFallback) {
-                return;
-            }
-            mForcedFallback = true;
-            CameraLens previousLens = currentLens().getLens();
-            boolean preservePending =
-                    mFallbackController.hasPendingPhoto() || mFallbackController.hasPendingVideo();
-            if (!preservePending) {
-                resetCaptureState();
-            }
-            if (mEngine != null) {
-                mEngine.release();
-            }
-            mEngine = CameraEngineFactory.createFallback(this, this);
-            mLenses = detectPhysicalLenses(false);
-            mSelectedLensIndex = 0;
-            for (int i = 0; i < mLenses.size(); i++) {
-                if (mLenses.get(i).getLens() == previousLens) {
-                    mSelectedLensIndex = i;
-                    break;
-                }
-            }
-            publishUiState();
-            openCameraIfReady(preservePending);
-        });
-    }
-
-    @Override
-    public void onFatalError(String message) {
-        Log.e(TAG, "Fatal camera error: " + message);
-        mUiHandler.post(() -> {
-            if (isFinishing() || isDestroyed()) {
-                return;
-            }
-            mFallbackController.clearPending();
-            mStatusError = "Camera is unavailable.";
+            mUiHandler.removeCallbacks(mTimerTicker);
+            mIsRecording = false;
+            mRecordingElapsedSeconds = 0L;
+            mStatusError = mServiceLifecycle.onSessionError(errorCode, message, serviceRestarted);
             resetCaptureState();
         });
     }

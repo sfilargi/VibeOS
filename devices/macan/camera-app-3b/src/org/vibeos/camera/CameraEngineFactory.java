@@ -4,28 +4,32 @@ package org.vibeos.camera;
 import android.content.Context;
 import android.util.Log;
 
+import org.vibeos.camera.core.CameraServiceLifecycle;
+
 /**
- * Guarded factory that instantiates {@link OplusCameraUnitEngine} when stock
- * {@code com.oplus.camera.unit.sdk.jar} is present on the classpath, and transparently
- * returns {@link PlainCamera2Engine} if loading the SDK fails with any {@link Throwable}.
+ * Factory creating the stock {@code com.oplus.camera.unit.sdk} engine
+ * ({@link OplusCameraUnitEngine}). No plain Camera2 fallback exists: if the SDK is missing
+ * or fails to load, the real error is logged under {@code VibeOSCamera} and surfaced to the UI.
  */
 public final class CameraEngineFactory {
-    private static final String TAG = "VibeOSCamFactory";
+    private static final String TAG = "VibeOSCamera";
 
     private CameraEngineFactory() {}
 
-    public static CameraEngine createPreferred(
+    public static CameraEngine create(
             Context context, ExtCamCmdDispatcher extCamCmd, CameraEngine.Listener listener) {
         try {
             Class.forName("com.oplus.ocs.camera.CameraUnitImpl");
             return new OplusCameraUnitEngine(context, extCamCmd, listener);
         } catch (Throwable t) {
-            Log.w(TAG, "com.oplus.camera.unit.sdk unavailable; using plain Camera2 fallback", t);
-            return new PlainCamera2Engine(context, listener);
+            Log.e(TAG, "com.oplus.camera.unit.sdk unavailable", t);
+            if (listener != null) {
+                listener.onSessionError(
+                        CameraServiceLifecycle.ERROR_SDK_UNAVAILABLE,
+                        "Camera SDK unavailable",
+                        false);
+            }
+            return null;
         }
-    }
-
-    public static CameraEngine createFallback(Context context, CameraEngine.Listener listener) {
-        return new PlainCamera2Engine(context, listener);
     }
 }

@@ -10,9 +10,8 @@ import android.hardware.camera2.OplusCameraManager;
  * {@code vibeos-oplus-camera-compat.jar} ({@link OplusCameraManager} and
  * {@link IOplusCameraManager.Cmd}) from {@link ExtCamCmdDispatcher}.
  *
- * <p>When {@code com.oplus.camera.unit.sdk} is absent, this class is only touched inside
- * {@link ExtCamCmdDispatcher}'s {@code catch (LinkageError)} block so the app falls back
- * to {@link PlainCamera2Engine} without crashing.
+ * <p>Isolated into its own class so {@link ExtCamCmdDispatcher} can catch {@link LinkageError}
+ * cleanly if the compat library is missing on a non-macan environment.
  */
 final class ExtCamCmdCompatBridge {
     private ExtCamCmdCompatBridge() {}
