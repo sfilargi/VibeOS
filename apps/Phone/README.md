@@ -28,7 +28,7 @@ flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug \
 
 Installed outputs:
 - `/product/priv-app/RamsPhone/RamsPhone.apk` (`overrides: ["Dialer"]`)
-- `/product/overlay/VibeOSRamsTelecomRes/VibeOSRamsTelecomRes.apk`
+- `/product/overlay/VibeOSRamsTelecomRes.apk`
 - `/product/etc/permissions/privapp-permissions-org.vibeos.phone.xml`
 - `/product/etc/default-permissions/default-permissions-org.vibeos.phone.xml`
 
