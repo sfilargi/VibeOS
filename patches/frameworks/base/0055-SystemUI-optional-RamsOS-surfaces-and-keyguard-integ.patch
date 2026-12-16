@@ -1,0 +1,2044 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 00:00:00 +0000
+Subject: [PATCH] SystemUI: optional RamsOS surfaces and keyguard integration
+
+Gate all RamsOS SystemUI surfaces behind R.bool.config_vibeosRamsUiEnabled
+(false in base AOSP, enabled by VibeOSRamsSystemUIRes on RamsOS builds).
+
+When enabled, links RamsDesignSystem and RamsSystemUILib into SystemUI-core
+and routes:
+- StatusBarRootFactory -> RamsStatusBarHost (LiveRamsStatusLine with a
+  0 dp View.GONE PhoneStatusBarView anchor so HomeStatusBarComponent stays
+  initialized while zero stock icons paint).
+- QuickSettingsScene, ShadeScene, QuickSettingsShadeOverlay, and
+  NotificationsShadeOverlay -> RamsControlsHost (LiveRamsControlsSheet
+  wired to ScreenBrightnessInteractor, FlashlightInteractor preserving Oplus
+  patches 0009/0019, ZenModeController, and ActivityStarter).
+- LockscreenContent -> RamsLockscreenHost (LiveRamsLockscreen with
+  LockscreenFrontScrim preserved for black AOD, CameraGestureHelper secure
+  camera occlusion, and DECISION-8 single 8 dp unlit ink ring while UDFPS
+  is armed), while suppressing AuthRippleScrim/AuthRippleController and
+  hiding sharedNotificationContainer (notifications live in Ledger;
+  fullScreenIntent calls and alarms remain unaffected).
+- BouncerOverlay -> RamsBouncerHost (RamsBouncer wired directly to
+  AuthenticationInteractor, BouncerInteractor, SimBouncerInteractor,
+  BouncerActionButtonInteractor, and LockPatternUtils with credential
+  zeroization, hardware lockout, StrongAuth, and Direct Boot parity).
+- VolumeDialog & VolumeDialogPlugin -> RamsVolumeDialogHost (flat Paper
+  CalibratedSlider card with inline two-button hearing-safety confirmation).
+- GlobalActionsImpl -> RamsGlobalActionsHost (full-screen RamsOS Power
+  menu with lockdown/emergency security parity and spinner-free shutdown UI).
+
+Remains a complete no-op when config_vibeosRamsUiEnabled is false.
+
+Change-Id: I5e72cbbdaa127362c3916bbfa96e2dee3e5d323b
+---
+ packages/SystemUI/Android.bp                  |   2 +
+ .../systemui/scene/LockscreenSceneModule.kt   |   2 +
+ .../bouncer/ui/composable/BouncerOverlay.kt   |  14 +-
+ .../keyguard/ui/composable/AuthRippleScrim.kt |   5 +
+ .../ui/composable/LockscreenContent.kt        |  45 +-
+ .../composable/NotificationsShadeOverlay.kt   |   7 +
+ .../qs/ui/composable/QuickSettingsScene.kt    |   7 +
+ .../composable/QuickSettingsShadeOverlay.kt   |   7 +
+ .../shade/ui/composable/ShadeScene.kt         |   7 +
+ packages/SystemUI/res/values/config.xml       |   4 +
+ .../biometrics/AuthRippleController.kt        |   2 +
+ .../dagger/SystemUICoreStartableModule.kt     |   8 +
+ .../globalactions/GlobalActionsImpl.java      |  33 +-
+ .../android/systemui/rams/RamsBouncerHost.kt  | 409 ++++++++++++++++++
+ .../android/systemui/rams/RamsControlsHost.kt | 157 +++++++
+ .../systemui/rams/RamsGlobalActionsHost.kt    | 313 ++++++++++++++
+ .../systemui/rams/RamsLockscreenHost.kt       | 135 ++++++
+ .../systemui/rams/RamsStatusBarHost.kt        | 103 +++++
+ .../com/android/systemui/rams/RamsUiConfig.kt |  43 ++
+ .../systemui/rams/RamsVolumeDialogHost.kt     | 185 ++++++++
+ .../ui/view/SceneWindowRootViewBinder.kt      |   7 +
+ .../shared/ui/composable/StatusBarRoot.kt     |  26 ++
+ .../systemui/volume/dialog/VolumeDialog.kt    |  32 +-
+ .../volume/dialog/VolumeDialogPlugin.kt       |   4 +-
+ 24 files changed, 1532 insertions(+), 25 deletions(-)
+ create mode 100644 packages/SystemUI/src/com/android/systemui/rams/RamsBouncerHost.kt
+ create mode 100644 packages/SystemUI/src/com/android/systemui/rams/RamsControlsHost.kt
+ create mode 100644 packages/SystemUI/src/com/android/systemui/rams/RamsGlobalActionsHost.kt
+ create mode 100644 packages/SystemUI/src/com/android/systemui/rams/RamsLockscreenHost.kt
+ create mode 100644 packages/SystemUI/src/com/android/systemui/rams/RamsStatusBarHost.kt
+ create mode 100644 packages/SystemUI/src/com/android/systemui/rams/RamsUiConfig.kt
+ create mode 100644 packages/SystemUI/src/com/android/systemui/rams/RamsVolumeDialogHost.kt
+
+diff --git a/packages/SystemUI/Android.bp b/packages/SystemUI/Android.bp
+index 6a43c86aec1f..707365be4595 100644
+--- a/packages/SystemUI/Android.bp
++++ b/packages/SystemUI/Android.bp
+@@ -526,6 +526,8 @@ android_library {
+         "PlatformComposeSceneTransitionLayout",
+         "PlatformMotionTestingComposeValues",
+         "PluginCoreLib",
++        "RamsDesignSystem",
++        "RamsSystemUILib",
+         "SerialPortAccessDialog",
+         "SettingsInterfaceLib",
+         "SettingsLib",
+diff --git a/packages/SystemUI/compose/facade/enabled/src/com/android/systemui/scene/LockscreenSceneModule.kt b/packages/SystemUI/compose/facade/enabled/src/com/android/systemui/scene/LockscreenSceneModule.kt
+index 023a067bda98..8732d2f05cc1 100644
+--- a/packages/SystemUI/compose/facade/enabled/src/com/android/systemui/scene/LockscreenSceneModule.kt
++++ b/packages/SystemUI/compose/facade/enabled/src/com/android/systemui/scene/LockscreenSceneModule.kt
+@@ -58,6 +58,7 @@ interface LockscreenSceneModule {
+             lockscreenElements: LockscreenElements,
+             clockInteractor: KeyguardClockInteractor,
+             interactionJankMonitor: InteractionJankMonitor,
++            ramsLockscreenHost: dagger.Lazy<com.android.systemui.rams.RamsLockscreenHost>,
+         ): LockscreenContent {
+             return LockscreenContent(
+                 viewModelFactory,
+@@ -66,6 +67,7 @@ interface LockscreenSceneModule {
+                 lockscreenElements,
+                 clockInteractor,
+                 interactionJankMonitor,
++                ramsLockscreenHost,
+             )
+         }
+     }
+diff --git a/packages/SystemUI/compose/features/src/com/android/systemui/bouncer/ui/composable/BouncerOverlay.kt b/packages/SystemUI/compose/features/src/com/android/systemui/bouncer/ui/composable/BouncerOverlay.kt
+index f8f72c55d0ac..cca0aad2481a 100644
+--- a/packages/SystemUI/compose/features/src/com/android/systemui/bouncer/ui/composable/BouncerOverlay.kt
++++ b/packages/SystemUI/compose/features/src/com/android/systemui/bouncer/ui/composable/BouncerOverlay.kt
+@@ -95,6 +95,7 @@ constructor(
+     private val contentViewModelFactory: BouncerOverlayContentViewModel.Factory,
+     private val dialogFactory: SystemUIDialog.Factory,
+     private val faceAuthRetryButtonViewModelFactory: FaceAuthRetryButtonViewModel.Factory,
++    private val ramsBouncerHost: dagger.Lazy<com.android.systemui.rams.RamsBouncerHost>,
+ ) : Overlay {
+     override val key = Overlays.Bouncer
+ 
+@@ -122,8 +123,19 @@ constructor(
+             }
+         }
+ 
++        val viewModel = rememberViewModel("BouncerOverlay") { contentViewModelFactory.create() }
++        if (com.android.systemui.rams.RamsUiConfig.isEnabled(LocalContext.current)) {
++            ramsBouncerHost
++                .get()
++                .Content(
++                    onUiDestroyed = { viewModel.onUiDestroyed() },
++                    modifier = modifier.element(Bouncer.Elements.Root),
++                )
++            return
++        }
++
+         BouncerOverlay(
+-            viewModel = rememberViewModel("BouncerOverlay") { contentViewModelFactory.create() },
++            viewModel = viewModel,
+             dialogFactory = dialogFactory,
+             faceAuthRetryButtonViewModelFactory = faceAuthRetryButtonViewModelFactory,
+             modifier = modifier.element(Bouncer.Elements.Root),
+diff --git a/packages/SystemUI/compose/features/src/com/android/systemui/keyguard/ui/composable/AuthRippleScrim.kt b/packages/SystemUI/compose/features/src/com/android/systemui/keyguard/ui/composable/AuthRippleScrim.kt
+index c457141149ca..e0703b964648 100644
+--- a/packages/SystemUI/compose/features/src/com/android/systemui/keyguard/ui/composable/AuthRippleScrim.kt
++++ b/packages/SystemUI/compose/features/src/com/android/systemui/keyguard/ui/composable/AuthRippleScrim.kt
+@@ -24,6 +24,7 @@ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.getValue
+ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.graphics.graphicsLayer
++import androidx.compose.ui.platform.LocalContext
+ import androidx.compose.ui.platform.LocalView
+ import com.android.systemui.deviceentry.domain.interactor.AuthRippleInteractor.DwellRipplePhase
+ import com.android.systemui.keyguard.ui.viewmodel.AuthRippleScrimViewModel
+@@ -37,6 +38,10 @@ fun AuthRippleScrim(
+     viewModelFactory: AuthRippleScrimViewModel.Factory,
+     modifier: Modifier = Modifier,
+ ) {
++    if (com.android.systemui.rams.RamsUiConfig.isEnabled(LocalContext.current)) {
++        return
++    }
++
+     val authRippleScrimViewModel =
+         rememberViewModel(traceName = "AuthRippleScrim") { viewModelFactory.create() }
+ 
+diff --git a/packages/SystemUI/compose/features/src/com/android/systemui/keyguard/ui/composable/LockscreenContent.kt b/packages/SystemUI/compose/features/src/com/android/systemui/keyguard/ui/composable/LockscreenContent.kt
+index 5cc123317f58..96f77ab7f021 100644
+--- a/packages/SystemUI/compose/features/src/com/android/systemui/keyguard/ui/composable/LockscreenContent.kt
++++ b/packages/SystemUI/compose/features/src/com/android/systemui/keyguard/ui/composable/LockscreenContent.kt
+@@ -32,6 +32,7 @@ import androidx.compose.runtime.setValue
+ import androidx.compose.runtime.snapshotFlow
+ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.graphics.graphicsLayer
++import androidx.compose.ui.platform.LocalContext
+ import androidx.compose.ui.platform.LocalView
+ import com.android.compose.animation.scene.ContentScope
+ import com.android.compose.animation.scene.content.state.TransitionState
+@@ -70,6 +71,7 @@ class LockscreenContent(
+     private val lockscreenElements: LockscreenElements,
+     private val clockInteractor: KeyguardClockInteractor,
+     private val interactionJankMonitor: InteractionJankMonitor,
++    private val ramsLockscreenHost: dagger.Lazy<com.android.systemui.rams.RamsLockscreenHost>? = null,
+ ) {
+     @Composable
+     fun ContentScope.Content(modifier: Modifier = Modifier) {
+@@ -161,20 +163,37 @@ class LockscreenContent(
+             lockscreenBehindScrimViewModel,
+             Modifier.element(LockscreenElementKeys.BehindScrim),
+         )
+-        with(lockscreenElements) {
+-            LockscreenElement(
+-                LockscreenElementKeys.Root,
+-                modifier
+-                    .sysuiResTag("keyguard_root_view")
+-                    .graphicsLayer { alpha = min(viewModel.alpha, contentAlphaAnimatable.value) }
+-                    .motionTestValues {
+-                        LockscreenElementKeys.Root.currentAlpha()?.let { alpha ->
+-                            alpha exportAs LockscreenContentMotionTestKeys.Alpha
++        if (
++            ramsLockscreenHost != null &&
++                com.android.systemui.rams.RamsUiConfig.isEnabled(LocalContext.current)
++        ) {
++            ramsLockscreenHost
++                .get()
++                .Content(
++                    modifier =
++                        modifier
++                            .sysuiResTag("keyguard_root_view")
++                            .graphicsLayer {
++                                alpha = min(viewModel.alpha, contentAlphaAnimatable.value)
++                            }
++                            .focusable()
++                )
++        } else {
++            with(lockscreenElements) {
++                LockscreenElement(
++                    LockscreenElementKeys.Root,
++                    modifier
++                        .sysuiResTag("keyguard_root_view")
++                        .graphicsLayer { alpha = min(viewModel.alpha, contentAlphaAnimatable.value) }
++                        .motionTestValues {
++                            LockscreenElementKeys.Root.currentAlpha()?.let { alpha ->
++                                alpha exportAs LockscreenContentMotionTestKeys.Alpha
++                            }
+                         }
+-                    }
+-                    .focusable(),
+-                LockscreenElementContext(nonAuthUI = Modifier.nonAuthUI(viewModel)),
+-            )
++                        .focusable(),
++                    LockscreenElementContext(nonAuthUI = Modifier.nonAuthUI(viewModel)),
++                )
++            }
+         }
+         LockscreenFrontScrim(lockscreenFrontScrimViewModel)
+     }
+diff --git a/packages/SystemUI/compose/features/src/com/android/systemui/notifications/ui/composable/NotificationsShadeOverlay.kt b/packages/SystemUI/compose/features/src/com/android/systemui/notifications/ui/composable/NotificationsShadeOverlay.kt
+index 9316d99315e1..8d5d74531345 100644
+--- a/packages/SystemUI/compose/features/src/com/android/systemui/notifications/ui/composable/NotificationsShadeOverlay.kt
++++ b/packages/SystemUI/compose/features/src/com/android/systemui/notifications/ui/composable/NotificationsShadeOverlay.kt
+@@ -33,6 +33,7 @@ import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.focus.FocusRequester
+ import androidx.compose.ui.focus.focusRequester
++import androidx.compose.ui.platform.LocalContext
+ import androidx.compose.ui.res.dimensionResource
+ import androidx.compose.ui.res.stringResource
+ import androidx.compose.ui.semantics.Role
+@@ -92,6 +93,7 @@ constructor(
+     private val stackScrollView: Lazy<NotificationScrollView>,
+     private val jankMonitor: InteractionJankMonitor,
+     private val lockscreenElements: LockscreenElements,
++    private val ramsControlsHost: Lazy<com.android.systemui.rams.RamsControlsHost>,
+ ) : Overlay {
+     override val key = Overlays.NotificationsShade
+ 
+@@ -109,6 +111,11 @@ constructor(
+ 
+     @Composable
+     override fun ContentScope.Content(modifier: Modifier) {
++        if (com.android.systemui.rams.RamsUiConfig.isEnabled(LocalContext.current)) {
++            ramsControlsHost.get().Content(modifier = modifier)
++            return
++        }
++
+         val isFullWidth = ShadeDimens.IsFullWidth
+         val shadeDimensions =
+             if (Flags.unifiedShadeDimensions()) ShadeDimens.Notifications else null
+diff --git a/packages/SystemUI/compose/features/src/com/android/systemui/qs/ui/composable/QuickSettingsScene.kt b/packages/SystemUI/compose/features/src/com/android/systemui/qs/ui/composable/QuickSettingsScene.kt
+index 8da8e1ef199a..096b30d289b6 100644
+--- a/packages/SystemUI/compose/features/src/com/android/systemui/qs/ui/composable/QuickSettingsScene.kt
++++ b/packages/SystemUI/compose/features/src/com/android/systemui/qs/ui/composable/QuickSettingsScene.kt
+@@ -51,6 +51,7 @@ import androidx.compose.runtime.snapshotFlow
+ import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.graphics.graphicsLayer
++import androidx.compose.ui.platform.LocalContext
+ import androidx.compose.ui.platform.LocalDensity
+ import androidx.compose.ui.platform.LocalWindowInfo
+ import androidx.compose.ui.platform.testTag
+@@ -124,6 +125,7 @@ constructor(
+     private val actionsViewModelFactory: QuickSettingsUserActionsViewModel.Factory,
+     private val contentViewModelFactory: QuickSettingsSceneContentViewModel.Factory,
+     private val jankMonitor: InteractionJankMonitor,
++    private val ramsControlsHost: Lazy<com.android.systemui.rams.RamsControlsHost>,
+ ) : ExclusiveActivatable(), Scene {
+     override val key = Scenes.QuickSettings
+ 
+@@ -142,6 +144,11 @@ constructor(
+ 
+     @Composable
+     override fun ContentScope.Content(modifier: Modifier) {
++        if (com.android.systemui.rams.RamsUiConfig.isEnabled(LocalContext.current)) {
++            ramsControlsHost.get().Content(modifier = modifier)
++            return
++        }
++
+         val viewModel =
+             rememberViewModel("QuickSettingsScene-viewModel") { contentViewModelFactory.create() }
+         val notificationsPlaceholderViewModel =
+diff --git a/packages/SystemUI/compose/features/src/com/android/systemui/qs/ui/composable/QuickSettingsShadeOverlay.kt b/packages/SystemUI/compose/features/src/com/android/systemui/qs/ui/composable/QuickSettingsShadeOverlay.kt
+index 563ba7a3784e..1a5d382a72d8 100644
+--- a/packages/SystemUI/compose/features/src/com/android/systemui/qs/ui/composable/QuickSettingsShadeOverlay.kt
++++ b/packages/SystemUI/compose/features/src/com/android/systemui/qs/ui/composable/QuickSettingsShadeOverlay.kt
+@@ -66,6 +66,7 @@ import androidx.compose.ui.graphics.Brush
+ import androidx.compose.ui.graphics.Color
+ import androidx.compose.ui.graphics.graphicsLayer
+ import androidx.compose.ui.layout.onLayoutRectChanged
++import androidx.compose.ui.platform.LocalContext
+ import androidx.compose.ui.platform.LocalDensity
+ import androidx.compose.ui.platform.LocalResources
+ import androidx.compose.ui.platform.LocalView
+@@ -153,6 +154,7 @@ constructor(
+     private val quickSettingsContainerViewModelFactory: QuickSettingsContainerViewModel.Factory,
+     private val notificationStackScrollView: Lazy<NotificationScrollView>,
+     private val notificationsPlaceholderViewModelFactory: NotificationsPlaceholderViewModel.Factory,
++    private val ramsControlsHost: Lazy<com.android.systemui.rams.RamsControlsHost>,
+ ) : Overlay {
+ 
+     override val key = Overlays.QuickSettingsShade
+@@ -171,6 +173,11 @@ constructor(
+ 
+     @Composable
+     override fun ContentScope.Content(modifier: Modifier) {
++        if (com.android.systemui.rams.RamsUiConfig.isEnabled(LocalContext.current)) {
++            ramsControlsHost.get().Content(modifier = modifier)
++            return
++        }
++
+         val coroutineScope = rememberCoroutineScope()
+         val contentViewModel =
+             rememberViewModel("QuickSettingsShadeOverlayContent", key = coroutineScope) {
+diff --git a/packages/SystemUI/compose/features/src/com/android/systemui/shade/ui/composable/ShadeScene.kt b/packages/SystemUI/compose/features/src/com/android/systemui/shade/ui/composable/ShadeScene.kt
+index f2cb83454cee..a076fd7035f6 100644
+--- a/packages/SystemUI/compose/features/src/com/android/systemui/shade/ui/composable/ShadeScene.kt
++++ b/packages/SystemUI/compose/features/src/com/android/systemui/shade/ui/composable/ShadeScene.kt
+@@ -59,6 +59,7 @@ import androidx.compose.ui.graphics.graphicsLayer
+ import androidx.compose.ui.layout.findRootCoordinates
+ import androidx.compose.ui.layout.onPlaced
+ import androidx.compose.ui.layout.onSizeChanged
++import androidx.compose.ui.platform.LocalContext
+ import androidx.compose.ui.platform.LocalDensity
+ import androidx.compose.ui.platform.LocalLayoutDirection
+ import androidx.compose.ui.platform.testTag
+@@ -177,6 +178,7 @@ constructor(
+     private val notificationsPlaceholderViewModelFactory: NotificationsPlaceholderViewModel.Factory,
+     private val notificationRulesParentViewModelFactory: NotificationRulesParentViewModel.Factory,
+     private val jankMonitor: InteractionJankMonitor,
++    private val ramsControlsHost: Lazy<com.android.systemui.rams.RamsControlsHost>,
+ ) : ExclusiveActivatable(), Scene {
+ 
+     override val key = Scenes.Shade
+@@ -196,6 +198,11 @@ constructor(
+ 
+     @Composable
+     override fun ContentScope.Content(modifier: Modifier) {
++        if (com.android.systemui.rams.RamsUiConfig.isEnabled(LocalContext.current)) {
++            ramsControlsHost.get().Content(modifier = modifier)
++            return
++        }
++
+         val viewModel =
+             rememberViewModel("ShadeScene-viewModel") { contentViewModelFactory.create() }
+         val headerViewModel =
+diff --git a/packages/SystemUI/res/values/config.xml b/packages/SystemUI/res/values/config.xml
+index cb7d37e3e222..8ba641e5238a 100644
+--- a/packages/SystemUI/res/values/config.xml
++++ b/packages/SystemUI/res/values/config.xml
+@@ -567,6 +567,10 @@
+     <!-- Whether to show the clipboard confirmation UI (overlay or toast) on copy. -->
+     <bool name="config_showClipboardConfirmation">true</bool>
+ 
++    <!-- When true, SystemUI mounts RamsOS surfaces (StatusLine, Controls, Lockscreen,
++         Bouncer, Volume sheet, Power menu) from RamsSystemUILib. False in base AOSP. -->
++    <bool name="config_vibeosRamsUiEnabled">false</bool>
++
+     <!-- SystemUI Plugins that can be loaded on user builds. -->
+     <string-array name="config_pluginAllowlist" translatable="false">
+         <item>com.android.systemui</item>
+diff --git a/packages/SystemUI/src/com/android/systemui/biometrics/AuthRippleController.kt b/packages/SystemUI/src/com/android/systemui/biometrics/AuthRippleController.kt
+index a02c9d69dc1d..281dd135d7fd 100644
+--- a/packages/SystemUI/src/com/android/systemui/biometrics/AuthRippleController.kt
++++ b/packages/SystemUI/src/com/android/systemui/biometrics/AuthRippleController.kt
+@@ -175,6 +175,7 @@ constructor(
+     }
+ 
+     private fun showUnlockedRipple() {
++        if (com.android.systemui.rams.RamsUiConfig.isEnabled(sysuiContext)) return
+         notificationShadeWindowController.setForcePluginOpen(true, this)
+ 
+         mView.startUnlockedRipple(
+@@ -195,6 +196,7 @@ constructor(
+     }
+ 
+     private fun showDwellRipple() {
++        if (com.android.systemui.rams.RamsUiConfig.isEnabled(sysuiContext)) return
+         updateSensorLocation()
+         fingerprintSensorLocation?.let {
+             mView.setFingerprintSensorLocation(it, udfpsRadius)
+diff --git a/packages/SystemUI/src/com/android/systemui/dagger/SystemUICoreStartableModule.kt b/packages/SystemUI/src/com/android/systemui/dagger/SystemUICoreStartableModule.kt
+index 6d2771cda532..7bfaa59feb24 100644
+--- a/packages/SystemUI/src/com/android/systemui/dagger/SystemUICoreStartableModule.kt
++++ b/packages/SystemUI/src/com/android/systemui/dagger/SystemUICoreStartableModule.kt
+@@ -97,6 +97,14 @@ abstract class SystemUICoreStartableModule {
+     @ClassKey(GlobalActionsComponent::class)
+     abstract fun bindGlobalActionsComponent(sysui: GlobalActionsComponent): CoreStartable
+ 
++    /** Inject into RamsSystemUiStartable (no-op unless config_vibeosRamsUiEnabled is true). */
++    @Binds
++    @IntoMap
++    @ClassKey(com.android.systemui.rams.RamsSystemUiStartable::class)
++    abstract fun bindRamsSystemUiStartable(
++        sysui: com.android.systemui.rams.RamsSystemUiStartable
++    ): CoreStartable
++
+     /** Inject into InstantAppNotifier. */
+     @Binds
+     @IntoMap
+diff --git a/packages/SystemUI/src/com/android/systemui/globalactions/GlobalActionsImpl.java b/packages/SystemUI/src/com/android/systemui/globalactions/GlobalActionsImpl.java
+index 1d5cd77e0aac..d99a41b26042 100644
+--- a/packages/SystemUI/src/com/android/systemui/globalactions/GlobalActionsImpl.java
++++ b/packages/SystemUI/src/com/android/systemui/globalactions/GlobalActionsImpl.java
+@@ -19,11 +19,15 @@ import static android.app.StatusBarManager.DISABLE2_GLOBAL_ACTIONS;
+ import android.content.Context;
+ 
+ import com.android.systemui.plugins.GlobalActions;
++import com.android.systemui.rams.RamsGlobalActionsHost;
++import com.android.systemui.rams.RamsUiConfig;
+ import com.android.systemui.shade.ShadeController;
+ import com.android.systemui.statusbar.CommandQueue;
+ import com.android.systemui.statusbar.policy.DeviceProvisionedController;
+ import com.android.systemui.statusbar.policy.KeyguardStateController;
+ 
++import dagger.Lazy;
++
+ import javax.inject.Inject;
+ 
+ public class GlobalActionsImpl implements GlobalActions, CommandQueue.Callbacks {
+@@ -36,6 +40,7 @@ public class GlobalActionsImpl implements GlobalActions, CommandQueue.Callbacks
+     private boolean mDisabled;
+     private ShutdownUi mShutdownUi;
+     private ShadeController mShadeController;
++    private final Lazy<RamsGlobalActionsHost> mRamsGlobalActionsHost;
+ 
+     @Inject
+     public GlobalActionsImpl(Context context, CommandQueue commandQueue,
+@@ -43,7 +48,8 @@ public class GlobalActionsImpl implements GlobalActions, CommandQueue.Callbacks
+             KeyguardStateController keyguardStateController,
+             DeviceProvisionedController deviceProvisionedController,
+             ShadeController shadeController,
+-            ShutdownUi shutdownUi) {
++            ShutdownUi shutdownUi,
++            Lazy<RamsGlobalActionsHost> ramsGlobalActionsHost) {
+         mContext = context;
+         mGlobalActionsDialog = globalActionsDialog;
+         mKeyguardStateController = keyguardStateController;
+@@ -52,17 +58,28 @@ public class GlobalActionsImpl implements GlobalActions, CommandQueue.Callbacks
+         mCommandQueue.addCallback(this);
+         mShutdownUi = shutdownUi;
+         mShadeController = shadeController;
++        mRamsGlobalActionsHost = ramsGlobalActionsHost;
+     }
+ 
+     @Override
+     public void destroy() {
+         mCommandQueue.removeCallback(this);
++        if (RamsUiConfig.isEnabled(mContext)) {
++            mRamsGlobalActionsHost.get().dismiss();
++        }
+         mGlobalActionsDialog.destroy();
+     }
+ 
+     @Override
+     public void showOrHideGlobalActions(GlobalActionsManager manager) {
+         if (mDisabled) return;
++        if (RamsUiConfig.isEnabled(mContext)) {
++            mRamsGlobalActionsHost.get().showOrHide(
++                    manager,
++                    mKeyguardStateController.isShowing(),
++                    mDeviceProvisionedController.isDeviceProvisioned());
++            return;
++        }
+         mGlobalActionsDialog.showOrHideDialog(mKeyguardStateController.isShowing(),
+                 mDeviceProvisionedController.isDeviceProvisioned(), null /* view */,
+                 mContext.getDisplayId());
+@@ -71,6 +88,13 @@ public class GlobalActionsImpl implements GlobalActions, CommandQueue.Callbacks
+     @Override
+     public void showGlobalActions(GlobalActionsManager manager) {
+         if (mDisabled) return;
++        if (RamsUiConfig.isEnabled(mContext)) {
++            mRamsGlobalActionsHost.get().show(
++                    manager,
++                    mKeyguardStateController.isShowing(),
++                    mDeviceProvisionedController.isDeviceProvisioned());
++            return;
++        }
+         mGlobalActionsDialog.showDialog(mKeyguardStateController.isShowing(),
+                 mDeviceProvisionedController.isDeviceProvisioned(), null /* view */,
+                 mContext.getDisplayId());
+@@ -78,6 +102,10 @@ public class GlobalActionsImpl implements GlobalActions, CommandQueue.Callbacks
+ 
+     @Override
+     public void showShutdownUi(boolean isReboot, String reason) {
++        if (RamsUiConfig.isEnabled(mContext)) {
++            mRamsGlobalActionsHost.get().showShutdownUi(isReboot, reason);
++            return;
++        }
+         mShutdownUi.showShutdownUi(isReboot, reason);
+         mShadeController.instantCollapseShade();
+     }
+@@ -87,6 +115,9 @@ public class GlobalActionsImpl implements GlobalActions, CommandQueue.Callbacks
+         if (displayId != mContext.getDisplayId() || disabled == mDisabled) return;
+         mDisabled = disabled;
+         if (disabled) {
++            if (RamsUiConfig.isEnabled(mContext)) {
++                mRamsGlobalActionsHost.get().dismiss();
++            }
+             mGlobalActionsDialog.dismissDialog();
+         }
+     }
+diff --git a/packages/SystemUI/src/com/android/systemui/rams/RamsBouncerHost.kt b/packages/SystemUI/src/com/android/systemui/rams/RamsBouncerHost.kt
+new file mode 100644
+index 000000000000..6c763cf897ce
+--- /dev/null
++++ b/packages/SystemUI/src/com/android/systemui/rams/RamsBouncerHost.kt
+@@ -0,0 +1,409 @@
++/*
++ * Copyright (C) 2026 The VibeOS Project
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package com.android.systemui.rams
++
++import android.os.SystemClock
++import android.telephony.PinResult
++import android.telephony.TelephonyManager
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.DisposableEffect
++import androidx.compose.runtime.LaunchedEffect
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableIntStateOf
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.remember
++import androidx.compose.runtime.setValue
++import androidx.compose.ui.Modifier
++import androidx.lifecycle.compose.collectAsStateWithLifecycle
++import com.android.internal.widget.LockPatternUtils
++import com.android.keyguard.KeyguardUpdateMonitor
++import com.android.systemui.authentication.domain.interactor.AuthenticationInteractor
++import com.android.systemui.authentication.shared.model.AuthenticationMethodModel
++import com.android.systemui.authentication.shared.model.AuthenticationPatternCoordinate
++import com.android.systemui.authentication.shared.model.AuthenticationResult
++import com.android.systemui.authentication.shared.model.AuthenticationWipeModel
++import com.android.systemui.authentication.shared.model.UserAuthResult
++import com.android.systemui.bouncer.data.repository.SimBouncerRepository
++import com.android.systemui.bouncer.domain.interactor.BouncerActionButtonInteractor
++import com.android.systemui.bouncer.domain.interactor.BouncerInteractor
++import com.android.systemui.bouncer.domain.interactor.SimBouncerInteractor
++import com.android.systemui.bouncer.shared.model.BouncerActionButtonModel
++import com.android.systemui.dagger.SysUISingleton
++import com.android.systemui.dagger.qualifiers.Background
++import com.android.systemui.scene.domain.interactor.SceneInteractor
++import com.android.systemui.scene.shared.model.Overlays
++import com.android.systemui.statusbar.phone.ongoingcall.domain.interactor.OngoingCallInteractor
++import com.android.systemui.statusbar.phone.ongoingcall.shared.model.OngoingCallModel
++import com.android.systemui.user.domain.interactor.SelectedUserInteractor
++import dagger.Lazy
++import javax.inject.Inject
++import kotlinx.coroutines.CoroutineDispatcher
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.StateFlow
++import kotlinx.coroutines.flow.asStateFlow
++import kotlinx.coroutines.withContext
++import org.vibeos.rams.systemui.bouncer.BouncerActionButtonState
++import org.vibeos.rams.systemui.bouncer.BouncerAuthMethod
++import org.vibeos.rams.systemui.bouncer.BouncerAuthOutcome
++import org.vibeos.rams.systemui.bouncer.BouncerWipeTarget
++import org.vibeos.rams.systemui.bouncer.BouncerWipeWarning
++import org.vibeos.rams.systemui.bouncer.PatternCell
++import org.vibeos.rams.systemui.bouncer.RamsBouncer
++import org.vibeos.rams.systemui.bouncer.RamsBouncerBridge
++import org.vibeos.rams.systemui.bouncer.RamsBouncerLogic
++import org.vibeos.rams.systemui.bouncer.RamsBouncerState
++import org.vibeos.rams.systemui.bouncer.SimFlowState
++import org.vibeos.rams.systemui.bouncer.SimLockStage
++import org.vibeos.rams.systemui.bouncer.SimPinResultType
++import org.vibeos.rams.systemui.bouncer.SimVerificationResult
++import org.vibeos.rams.systemui.statusbar.RamsStatusLineLogic
++import org.vibeos.rams.systemui.statusbar.rememberRamsStatusLineController
++
++/**
++ * Bridges AOSP 17's [AuthenticationInteractor], [BouncerInteractor], [SimBouncerInteractor],
++ * [BouncerActionButtonInteractor], and [LockPatternUtils] into [RamsBouncer] when
++ * `R.bool.config_vibeosRamsUiEnabled` is true.
++ *
++ * Security invariants preserved 1:1 with AOSP 17:
++ *  - All credential verification runs through [AuthenticationInteractor.authenticate], which
++ *    executes `LockPatternUtils.checkCredential()` on `@Background` and calls
++ *    `LockscreenCredential.zeroize()` immediately.
++ *  - Password [CharArray] buffers are zeroized in `finally`.
++ *  - Hardware/framework lockout deadlines read exclusively from
++ *    [AuthenticationInteractor.lockoutEndTime] (monotonic elapsedRealtime, survives reboot).
++ *  - StrongAuth flags (boot PIN, lockdown, timeout) and DPM wipe warnings come straight from
++ *    `LockPatternUtils` / `AuthenticationInteractor.upcomingWipe`.
++ *  - SIM PIN / 3-step PUK verification calls `TelephonyManager.supplyIccLockPin` /
++ *    `supplyIccLockPuk` off the main thread and notifies `KeyguardUpdateMonitor.reportSimUnlocked`.
++ *  - Zero CE storage access (Direct Boot BFU safe).
++ */
++@SysUISingleton
++class RamsBouncerHost
++@Inject
++constructor(
++    @Background private val backgroundDispatcher: CoroutineDispatcher,
++    private val authenticationInteractor: AuthenticationInteractor,
++    private val bouncerInteractor: BouncerInteractor,
++    private val simBouncerInteractor: SimBouncerInteractor,
++    private val simBouncerRepository: SimBouncerRepository,
++    private val bouncerActionButtonInteractor: BouncerActionButtonInteractor,
++    private val lockPatternUtils: LockPatternUtils,
++    private val selectedUserInteractor: SelectedUserInteractor,
++    private val sceneInteractor: Lazy<SceneInteractor>,
++    private val telephonyManager: TelephonyManager,
++    private val keyguardUpdateMonitor: KeyguardUpdateMonitor,
++    private val ongoingCallInteractor: OngoingCallInteractor,
++) {
++    @Composable
++    fun Content(
++        onUiDestroyed: () -> Unit,
++        modifier: Modifier = Modifier,
++    ) {
++        val authMethodModel by authenticationInteractor.authenticationMethod.collectAsStateWithLifecycle()
++        val failedAttempts by authenticationInteractor.failedAuthenticationAttempts.collectAsStateWithLifecycle()
++        val upcomingWipe by authenticationInteractor.upcomingWipe.collectAsStateWithLifecycle(initialValue = null)
++        val isAutoConfirm by authenticationInteractor.isAutoConfirmEnabled.collectAsStateWithLifecycle()
++        val hintedPinLength by authenticationInteractor.hintedPinLength.collectAsStateWithLifecycle()
++        val isPinEnhancedPrivacy by
++            authenticationInteractor.isPinEnhancedPrivacyEnabled.collectAsStateWithLifecycle()
++        val isPatternVisible by authenticationInteractor.isPatternVisible.collectAsStateWithLifecycle()
++        val actionButtonModel by
++            bouncerActionButtonInteractor.actionButton.collectAsStateWithLifecycle(
++                initialValue = bouncerActionButtonInteractor.currentActionButton
++            )
++        val selectedUserId by
++            selectedUserInteractor.selectedUser.collectAsStateWithLifecycle(
++                initialValue = selectedUserInteractor.getSelectedUserId()
++            )
++        val isAnySimSecure by simBouncerInteractor.isAnySimSecure.collectAsStateWithLifecycle()
++        val simSubId by simBouncerInteractor.subId.collectAsStateWithLifecycle()
++        val simSubInfo by simBouncerInteractor.activeSubscriptionInfo.collectAsStateWithLifecycle()
++        val isLockedEsim by simBouncerInteractor.isLockedEsim.collectAsStateWithLifecycle()
++        val isSimPukLocked by simBouncerRepository.isSimPukLocked.collectAsStateWithLifecycle()
++        val simErrorMessage by simBouncerInteractor.errorDialogMessage.collectAsStateWithLifecycle()
++
++        var authTick by remember { mutableIntStateOf(0) }
++        DisposableEffect(authenticationInteractor) {
++            val listener =
++                object : AuthenticationInteractor.OnAuthenticationResultListener {
++                    override fun onAuthenticationResult(authenticationResult: UserAuthResult) {
++                        authTick++
++                    }
++                }
++            authenticationInteractor.addOnAuthenticationResultListener(listener)
++            onDispose { authenticationInteractor.removeOnAuthenticationResultListener(listener) }
++        }
++
++        var strongAuthFlags by remember { mutableIntStateOf(RamsBouncerLogic.STRONG_AUTH_NOT_REQUIRED) }
++        LaunchedEffect(selectedUserId, authTick) {
++            strongAuthFlags =
++                withContext(backgroundDispatcher) {
++                    runCatching { lockPatternUtils.getStrongAuthForUser(selectedUserId) }
++                        .getOrDefault(RamsBouncerLogic.STRONG_AUTH_NOT_REQUIRED)
++                }
++        }
++
++        val stateFlow = remember { MutableStateFlow(RamsBouncerState()) }
++
++        LaunchedEffect(
++            authMethodModel,
++            failedAttempts,
++            upcomingWipe,
++            strongAuthFlags,
++            isAutoConfirm,
++            hintedPinLength,
++            isPinEnhancedPrivacy,
++            isPatternVisible,
++            actionButtonModel,
++            isAnySimSecure,
++            simSubId,
++            simSubInfo,
++            isLockedEsim,
++            isSimPukLocked,
++            simErrorMessage,
++            authTick,
++        ) {
++            val authMethod =
++                when (authMethodModel) {
++                    AuthenticationMethodModel.Pin -> BouncerAuthMethod.Pin
++                    AuthenticationMethodModel.Password -> BouncerAuthMethod.Password
++                    AuthenticationMethodModel.Pattern -> BouncerAuthMethod.Pattern
++                    AuthenticationMethodModel.Sim -> BouncerAuthMethod.Sim
++                    else -> BouncerAuthMethod.None
++                }
++
++            val mappedWipe =
++                upcomingWipe?.let { wipe ->
++                    BouncerWipeWarning(
++                        target =
++                            when (wipe.wipeTarget) {
++                                AuthenticationWipeModel.WipeTarget.WholeDevice ->
++                                    BouncerWipeTarget.WholeDevice
++                                AuthenticationWipeModel.WipeTarget.ManagedProfile ->
++                                    BouncerWipeTarget.ManagedProfile
++                                else -> BouncerWipeTarget.User
++                            },
++                        failedAttempts = wipe.failedAttempts,
++                        remainingAttempts = wipe.remainingAttempts,
++                    )
++                }
++
++            val mappedAction =
++                when (actionButtonModel) {
++                    is BouncerActionButtonModel.ReturnToCallButtonModel ->
++                        BouncerActionButtonState.ReturnToCall
++                    is BouncerActionButtonModel.EmergencyButtonModel ->
++                        BouncerActionButtonState.EmergencyCall
++                    null -> BouncerActionButtonState.None
++                }
++
++            val mappedSim =
++                if (authMethod == BouncerAuthMethod.Sim) {
++                    SimFlowState(
++                        subscriptionId = simSubId,
++                        isPukLocked = isSimPukLocked,
++                        isLockedEsim = isLockedEsim == true,
++                        carrierName = simSubInfo?.displayName?.toString(),
++                        activeModemCount = telephonyManager.activeModemCount,
++                        stage = if (isSimPukLocked) SimLockStage.PukCode else SimLockStage.Pin,
++                    )
++                } else {
++                    null
++                }
++
++            stateFlow.value =
++                RamsBouncerState(
++                    authMethod = authMethod,
++                    lockoutEndElapsedMs = authenticationInteractor.lockoutEndTime?.inWholeMilliseconds,
++                    failedAttempts = failedAttempts,
++                    upcomingWipe = mappedWipe,
++                    strongAuthFlags = strongAuthFlags,
++                    isAutoConfirmEnabled = isAutoConfirm,
++                    hintedPinLength = hintedPinLength,
++                    isPinEnhancedPrivacyEnabled = isPinEnhancedPrivacy,
++                    isPatternVisible = isPatternVisible,
++                    actionButton = mappedAction,
++                    simState = mappedSim,
++                    canDismissToLock = !isAnySimSecure,
++                    externalMessage = if (authMethod == BouncerAuthMethod.Sim) simErrorMessage else null,
++                )
++        }
++
++        val bridge = remember(onUiDestroyed) {
++            object : RamsBouncerBridge {
++                override val state: StateFlow<RamsBouncerState> = stateFlow.asStateFlow()
++
++                override fun elapsedRealtimeMs(): Long = SystemClock.elapsedRealtime()
++
++                override suspend fun authenticatePin(
++                    digits: List<Int>,
++                    tryAutoConfirm: Boolean,
++                ): BouncerAuthOutcome {
++                    val result = authenticationInteractor.authenticate(digits, tryAutoConfirm)
++                    refreshLockout()
++                    return result.toOutcome()
++                }
++
++                override suspend fun authenticatePassword(password: CharArray): BouncerAuthOutcome {
++                    return try {
++                        val chars = password.toList()
++                        val result = authenticationInteractor.authenticate(chars, tryAutoConfirm = false)
++                        refreshLockout()
++                        result.toOutcome()
++                    } finally {
++                        RamsBouncerLogic.zeroizeChars(password)
++                    }
++                }
++
++                override suspend fun authenticatePattern(cells: List<PatternCell>): BouncerAuthOutcome {
++                    val coords = cells.map { AuthenticationPatternCoordinate(x = it.x, y = it.y) }
++                    val result = authenticationInteractor.authenticate(coords, tryAutoConfirm = false)
++                    refreshLockout()
++                    return result.toOutcome()
++                }
++
++                override suspend fun verifySimPin(
++                    subscriptionId: Int,
++                    pin: String,
++                ): SimVerificationResult {
++                    val result =
++                        withContext(backgroundDispatcher) {
++                            runCatching {
++                                telephonyManager
++                                    .createForSubscriptionId(subscriptionId)
++                                    .supplyIccLockPin(pin)
++                            }.getOrNull()
++                        }
++                    if (result?.result == PinResult.PIN_RESULT_TYPE_SUCCESS) {
++                        keyguardUpdateMonitor.reportSimUnlocked(subscriptionId)
++                        simBouncerInteractor.onErrorDialogDismissed()
++                    }
++                    return result.toSimResult()
++                }
++
++                override suspend fun verifySimPuk(
++                    subscriptionId: Int,
++                    puk: String,
++                    newPin: String,
++                ): SimVerificationResult {
++                    val result =
++                        withContext(backgroundDispatcher) {
++                            runCatching {
++                                telephonyManager
++                                    .createForSubscriptionId(subscriptionId)
++                                    .supplyIccLockPuk(puk, newPin)
++                            }.getOrNull()
++                        }
++                    if (result?.result == PinResult.PIN_RESULT_TYPE_SUCCESS) {
++                        keyguardUpdateMonitor.reportSimUnlocked(subscriptionId)
++                        simBouncerInteractor.onErrorDialogDismissed()
++                        simBouncerInteractor.resetSimPukUserInput()
++                    }
++                    return result.toSimResult()
++                }
++
++                override fun onDisableEsim() {
++                    simBouncerInteractor.disableEsim()
++                }
++
++                override fun onResetSimPukInput() {
++                    simBouncerInteractor.resetSimPukUserInput()
++                }
++
++                override fun onEmergencyCall() {
++                    bouncerActionButtonInteractor.onEmergencyButtonClicked()
++                }
++
++                override fun onEmergencyCallLongPress() {
++                    bouncerActionButtonInteractor.onEmergencyButtonLongClicked()
++                }
++
++                override fun onReturnToCall() {
++                    bouncerActionButtonInteractor.onReturnToCallButtonClicked()
++                }
++
++                override fun onDismissToLock() {
++                    if (!simBouncerInteractor.isAnySimSecure.value) {
++                        sceneInteractor.get().hideOverlay(Overlays.Bouncer, "RamsBouncer dismiss")
++                    }
++                }
++
++                override fun onUserInteraction() {
++                    bouncerInteractor.onDown()
++                }
++
++                override fun onFalseInput() {
++                    bouncerInteractor.onFalseUserInput()
++                }
++
++                override fun onUiDestroyed() {
++                    onUiDestroyed.invoke()
++                }
++
++                private fun refreshLockout() {
++                    stateFlow.value =
++                        stateFlow.value.copy(
++                            lockoutEndElapsedMs =
++                                authenticationInteractor.lockoutEndTime?.inWholeMilliseconds,
++                            failedAttempts = authenticationInteractor.failedAuthenticationAttempts.value,
++                        )
++                }
++            }
++        }
++
++        val statusController = rememberRamsStatusLineController()
++        val statusSys by statusController.state.collectAsStateWithLifecycle()
++        val callModel by ongoingCallInteractor.ongoingCallState.collectAsStateWithLifecycle()
++        val resolvedCall =
++            RamsStatusLineLogic.resolveOngoingCallState(
++                externalInCall = (callModel as? OngoingCallModel.InCall) != null,
++                externalStartTimeMs = (callModel as? OngoingCallModel.InCall)?.startTimeMs ?: 0L,
++                externalCallUiVisible = (callModel as? OngoingCallModel.InCall)?.isAppVisible ?: false,
++                telecomInCall = statusSys.telecomInCall,
++                telecomStartTimeMs = statusSys.telecomCallStartTimeMs,
++                nowEpochMs = System.currentTimeMillis(),
++            )
++        val statusInputs =
++            RamsStatusLineLogic.buildInputs(
++                now = statusSys.now,
++                isLockscreenVisible = false,
++                isHomeFaceVisible = false,
++                flightMode = statusSys.flightMode,
++                online = statusSys.online,
++                batteryPercent = statusSys.batteryPercent,
++                charging = statusSys.charging,
++                ongoingCall = resolvedCall,
++            )
++
++        RamsBouncer(
++            bridge = bridge,
++            statusInputs = statusInputs,
++            showStatusLine = true,
++            modifier = modifier,
++        )
++    }
++
++    private fun AuthenticationResult.toOutcome(): BouncerAuthOutcome =
++        when (this) {
++            AuthenticationResult.SUCCEEDED -> BouncerAuthOutcome.Succeeded
++            AuthenticationResult.FAILED -> BouncerAuthOutcome.Failed
++            AuthenticationResult.SKIPPED -> BouncerAuthOutcome.Skipped
++        }
++
++    private fun PinResult?.toSimResult(): SimVerificationResult {
++        if (this == null) {
++            return SimVerificationResult(type = SimPinResultType.Failure, attemptsRemaining = -1)
++        }
++        val mappedType =
++            when (result) {
++                PinResult.PIN_RESULT_TYPE_SUCCESS -> SimPinResultType.Success
++                PinResult.PIN_RESULT_TYPE_INCORRECT -> SimPinResultType.Incorrect
++                PinResult.PIN_RESULT_TYPE_ABORTED -> SimPinResultType.Aborted
++                else -> SimPinResultType.Failure
++            }
++        return SimVerificationResult(type = mappedType, attemptsRemaining = attemptsRemaining)
++    }
++}
+diff --git a/packages/SystemUI/src/com/android/systemui/rams/RamsControlsHost.kt b/packages/SystemUI/src/com/android/systemui/rams/RamsControlsHost.kt
+new file mode 100644
+index 000000000000..7381888d0f1a
+--- /dev/null
++++ b/packages/SystemUI/src/com/android/systemui/rams/RamsControlsHost.kt
+@@ -0,0 +1,157 @@
++/*
++ * Copyright (C) 2026 The VibeOS Project
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package com.android.systemui.rams
++
++import android.provider.Settings
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.DisposableEffect
++import androidx.compose.runtime.LaunchedEffect
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.remember
++import androidx.compose.runtime.setValue
++import androidx.compose.ui.Modifier
++import androidx.lifecycle.compose.collectAsStateWithLifecycle
++import com.android.systemui.brightness.domain.interactor.ScreenBrightnessInteractor
++import com.android.systemui.brightness.domain.model.GammaBrightness
++import com.android.systemui.dagger.SysUISingleton
++import com.android.systemui.dagger.qualifiers.Application
++import com.android.systemui.flashlight.domain.interactor.FlashlightInteractor
++import com.android.systemui.flashlight.shared.model.FlashlightModel
++import com.android.systemui.plugins.ActivityStarter
++import com.android.systemui.shade.domain.interactor.ShadeInteractor
++import com.android.systemui.statusbar.policy.ZenModeController
++import dagger.Lazy
++import javax.inject.Inject
++import kotlinx.coroutines.CoroutineScope
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.launch
++import org.vibeos.rams.systemui.controls.LiveRamsControlsSheet
++import org.vibeos.rams.systemui.controls.RamsControlsBridgeOverrides
++import org.vibeos.rams.systemui.controls.RamsControlsLogic
++import org.vibeos.rams.systemui.controls.RamsControlsSystemBridge
++import org.vibeos.rams.systemui.controls.TorchUnavailableReason
++
++/**
++ * Bridges SystemUI's brightness, flashlight (Oplus patches 0009/0019), zen mode, activity starter,
++ * and shade interactors into [LiveRamsControlsSheet] when `R.bool.config_vibeosRamsUiEnabled` is
++ * true. Mounted across `QuickSettingsScene`, `ShadeScene`, `QuickSettingsShadeOverlay`, and
++ * `NotificationsShadeOverlay` so every pull-down or Controls button opens the single RamsOS sheet.
++ */
++@SysUISingleton
++class RamsControlsHost
++@Inject
++constructor(
++    @Application private val applicationScope: CoroutineScope,
++    private val screenBrightnessInteractor: ScreenBrightnessInteractor,
++    private val flashlightInteractor: FlashlightInteractor,
++    private val zenModeController: ZenModeController,
++    private val activityStarter: ActivityStarter,
++    private val shadeInteractor: Lazy<ShadeInteractor>,
++) {
++    @Composable
++    fun Content(modifier: Modifier = Modifier) {
++        val gammaBrightness by
++            screenBrightnessInteractor.gammaBrightness.collectAsStateWithLifecycle(
++                initialValue = null
++            )
++        val brightnessOverridden by
++            screenBrightnessInteractor.brightnessOverriddenByWindow.collectAsStateWithLifecycle()
++        val displayUnsupported by
++            screenBrightnessInteractor.connectedDisplayUnsupported.collectAsStateWithLifecycle()
++        val flashlightState by flashlightInteractor.state.collectAsStateWithLifecycle()
++
++        var zenMode by remember { mutableStateOf(zenModeController.zen) }
++        DisposableEffect(zenModeController) {
++            val callback =
++                object : ZenModeController.Callback {
++                    override fun onZenChanged(zen: Int) {
++                        zenMode = zen
++                    }
++                }
++            zenModeController.addCallback(callback)
++            zenMode = zenModeController.zen
++            onDispose { zenModeController.removeCallback(callback) }
++        }
++
++        val overridesFlow = remember { MutableStateFlow<RamsControlsBridgeOverrides?>(null) }
++
++        LaunchedEffect(
++            gammaBrightness,
++            brightnessOverridden,
++            displayUnsupported,
++            flashlightState,
++            zenMode,
++        ) {
++            val (hasTorch, torchOn, unavailableReason) =
++                when (val fl = flashlightState) {
++                    is FlashlightModel.Available ->
++                        Triple(true, fl.enabled, TorchUnavailableReason.None)
++                    is FlashlightModel.Unavailable.Temporarily.HighTemperature ->
++                        Triple(true, false, TorchUnavailableReason.HighTemperature)
++                    is FlashlightModel.Unavailable.Temporarily.CameraInUse ->
++                        Triple(true, false, TorchUnavailableReason.CameraInUse)
++                    is FlashlightModel.Unavailable.Permanently.NotSupported ->
++                        Triple(false, false, TorchUnavailableReason.None)
++                    else ->
++                        Triple(
++                            flashlightInteractor.deviceSupportsFlashlight,
++                            false,
++                            TorchUnavailableReason.None,
++                        )
++                }
++
++            overridesFlow.value =
++                RamsControlsBridgeOverrides(
++                    brightnessPercent = gammaBrightness?.let { RamsControlsLogic.gammaToPercent(it.value) },
++                    brightnessEditable = !brightnessOverridden && !displayUnsupported,
++                    silenced = zenMode != Settings.Global.ZEN_MODE_OFF,
++                    hasTorch = hasTorch,
++                    torchOn = torchOn,
++                    torchUnavailableReason = unavailableReason,
++                )
++        }
++
++        val bridge = remember {
++            RamsControlsSystemBridge(
++                onSetTemporaryBrightnessPercent = { percent ->
++                    val gamma = GammaBrightness(RamsControlsLogic.percentToGamma(percent))
++                    applicationScope.launch {
++                        screenBrightnessInteractor.setTemporaryBrightness(gamma)
++                    }
++                },
++                onSetBrightnessPercent = { percent ->
++                    val gamma = GammaBrightness(RamsControlsLogic.percentToGamma(percent))
++                    applicationScope.launch {
++                        screenBrightnessInteractor.setBrightness(gamma)
++                    }
++                },
++                onSetSilence = { on ->
++                    val mode =
++                        if (on) {
++                            Settings.Global.ZEN_MODE_IMPORTANT_INTERRUPTIONS
++                        } else {
++                            Settings.Global.ZEN_MODE_OFF
++                        }
++                    zenModeController.setZen(mode, null, "RamsControls")
++                },
++                onSetTorch = { enabled -> flashlightInteractor.setEnabled(enabled) },
++                onStartActivity = { intent ->
++                    activityStarter.postStartActivityDismissingKeyguard(intent, 0)
++                },
++            )
++        }
++
++        LiveRamsControlsSheet(
++            onClose = { shadeInteractor.get().collapseEitherShade("RamsControls close") },
++            modifier = modifier,
++            progress = 1f,
++            fullScreen = false,
++            bridge = bridge,
++            overridesFlow = overridesFlow,
++        )
++    }
++}
+diff --git a/packages/SystemUI/src/com/android/systemui/rams/RamsGlobalActionsHost.kt b/packages/SystemUI/src/com/android/systemui/rams/RamsGlobalActionsHost.kt
+new file mode 100644
+index 000000000000..b62e22fe0fbc
+--- /dev/null
++++ b/packages/SystemUI/src/com/android/systemui/rams/RamsGlobalActionsHost.kt
+@@ -0,0 +1,313 @@
++/*
++ * Copyright (C) 2026 The VibeOS Project
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package com.android.systemui.rams
++
++import android.app.Dialog
++import android.content.Context
++import android.content.Intent
++import android.content.pm.PackageManager
++import android.graphics.Color
++import android.graphics.drawable.ColorDrawable
++import android.os.RemoteException
++import android.os.UserHandle
++import android.os.UserManager
++import android.telecom.TelecomManager
++import android.util.Log
++import android.view.KeyEvent
++import android.view.View
++import android.view.ViewGroup
++import android.view.Window
++import android.view.WindowManager
++import com.android.internal.util.EmergencyAffordanceManager
++import com.android.internal.widget.LockPatternUtils
++import com.android.systemui.dagger.SysUISingleton
++import com.android.systemui.dagger.qualifiers.Application
++import com.android.systemui.dagger.qualifiers.Background
++import com.android.systemui.plugins.GlobalActions.GlobalActionsManager
++import com.android.systemui.res.R
++import com.android.systemui.settings.UserTracker
++import com.android.systemui.shade.ShadeController
++import java.util.concurrent.Executor
++import javax.inject.Inject
++import kotlinx.coroutines.flow.MutableStateFlow
++import org.vibeos.rams.systemui.dialogs.PowerAction
++import org.vibeos.rams.systemui.dialogs.RamsPowerMenuLogic
++import org.vibeos.rams.systemui.dialogs.RamsPowerMenuState
++import org.vibeos.rams.systemui.dialogs.RamsPowerMenuViewFactory
++
++/**
++ * Full-screen RamsOS Power menu and shutdown UI (`GlobalActions` replacement) hosted when
++ * `R.bool.config_vibeosRamsUiEnabled` is true.
++ *
++ * Enforces every AOSP security invariant:
++ *  - `Lock now` visibility via [RamsPowerMenuLogic.shouldShowLockNow] (provisioned, unlocked,
++ *    and secure credential), executing `STRONG_AUTH_REQUIRED_AFTER_USER_LOCKDOWN` +
++ *    `IWindowManager.lockNow(null)` and locking work profiles on the background executor.
++ *  - `Emergency call` launches `TelecomManager.createLaunchEmergencyDialerIntent(null)` on the
++ *    active user without unlocking keyguard.
++ *  - `Power off` / `Restart` call `GlobalActionsManager.shutdown()` / `reboot(false)` and
++ *    transition cleanly to the spinner-free calm status sentence.
++ */
++@SysUISingleton
++class RamsGlobalActionsHost
++@Inject
++constructor(
++    @Application private val context: Context,
++    private val lockPatternUtils: LockPatternUtils,
++    private val userTracker: UserTracker,
++    private val telecomManager: TelecomManager?,
++    private val emergencyAffordanceManager: EmergencyAffordanceManager,
++    private val packageManager: PackageManager,
++    private val userManager: UserManager,
++    private val shadeController: ShadeController,
++    @Background private val backgroundExecutor: Executor,
++) {
++    private var dialog: Dialog? = null
++    private var handle: RamsPowerMenuViewFactory.Handle? = null
++    private var stateFlow: MutableStateFlow<RamsPowerMenuState>? = null
++    private var activeManager: GlobalActionsManager? = null
++
++    fun showOrHide(
++        manager: GlobalActionsManager,
++        keyguardShowing: Boolean,
++        deviceProvisioned: Boolean,
++    ) {
++        if (dialog?.isShowing == true) {
++            dismiss()
++        } else {
++            show(manager, keyguardShowing, deviceProvisioned)
++        }
++    }
++
++    fun show(
++        manager: GlobalActionsManager,
++        keyguardShowing: Boolean,
++        deviceProvisioned: Boolean,
++    ) {
++        dismiss()
++
++        val userId = userTracker.userId
++        val hasSecureLock = runCatching { lockPatternUtils.isSecure(userId) }.getOrDefault(false)
++        val hasTelephony = packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY)
++        val showLockNow =
++            RamsPowerMenuLogic.shouldShowLockNow(
++                deviceProvisioned = deviceProvisioned,
++                keyguardShowing = keyguardShowing,
++                userHasSecureLock = hasSecureLock,
++            )
++        val showEmergencyCall =
++            RamsPowerMenuLogic.shouldShowEmergencyCall(
++                hasTelephony = hasTelephony,
++                emergencyAffordanceNeeded = emergencyAffordanceManager.needsEmergencyAffordance(),
++            )
++
++        val flow =
++            MutableStateFlow(
++                RamsPowerMenuState(
++                    showLockNow = showLockNow,
++                    showEmergencyCall = showEmergencyCall,
++                    actionInProgress = null,
++                )
++            )
++        stateFlow = flow
++        activeManager = manager
++
++        val createdHandle =
++            RamsPowerMenuViewFactory.create(
++                context = context,
++                stateFlow = flow,
++                onPowerOff = {
++                    flow.value = flow.value.copy(actionInProgress = PowerAction.POWER_OFF)
++                    manager.shutdown()
++                },
++                onRestart = {
++                    flow.value = flow.value.copy(actionInProgress = PowerAction.RESTART)
++                    manager.reboot(false)
++                },
++                onLockNow = {
++                    performLockdown()
++                    dismiss()
++                },
++                onEmergencyCall = {
++                    launchEmergencyDialer(userId)
++                    dismiss()
++                },
++                onClose = { dismiss() },
++            )
++        handle = createdHandle
++
++        val powerDialog =
++            buildFullScreenDialog(
++                windowType = WindowManager.LayoutParams.TYPE_KEYGUARD_DIALOG,
++                cancelable = true,
++                contentView = createdHandle.view,
++                onDismissCallback = {
++                    createdHandle.onHide()
++                    createdHandle.onDestroy()
++                    activeManager?.onGlobalActionsHidden()
++                    activeManager = null
++                    handle = null
++                    stateFlow = null
++                    dialog = null
++                },
++            )
++        dialog = powerDialog
++        powerDialog.show()
++        createdHandle.onShow()
++        manager.onGlobalActionsShown()
++    }
++
++    fun showShutdownUi(isReboot: Boolean, reason: String?) {
++        shadeController.instantCollapseShade()
++        val action = if (isReboot) PowerAction.RESTART else PowerAction.POWER_OFF
++        val existingFlow = stateFlow
++        if (dialog?.isShowing == true && existingFlow != null) {
++            existingFlow.value = existingFlow.value.copy(actionInProgress = action)
++            dialog?.setCancelable(false)
++            return
++        }
++
++        dismiss()
++
++        val flow =
++            MutableStateFlow(
++                RamsPowerMenuState(
++                    showLockNow = false,
++                    showEmergencyCall = false,
++                    actionInProgress = action,
++                )
++            )
++        stateFlow = flow
++
++        val createdHandle =
++            RamsPowerMenuViewFactory.create(
++                context = context,
++                stateFlow = flow,
++                onPowerOff = {},
++                onRestart = {},
++                onLockNow = {},
++                onEmergencyCall = {},
++                onClose = {},
++            )
++        handle = createdHandle
++
++        val shutdownDialog =
++            buildFullScreenDialog(
++                windowType = WindowManager.LayoutParams.TYPE_VOLUME_OVERLAY,
++                cancelable = false,
++                contentView = createdHandle.view,
++                onDismissCallback = {
++                    createdHandle.onHide()
++                    createdHandle.onDestroy()
++                    handle = null
++                    stateFlow = null
++                    dialog = null
++                },
++            )
++        dialog = shutdownDialog
++        shutdownDialog.show()
++        createdHandle.onShow()
++    }
++
++    fun dismiss() {
++        val current = dialog
++        dialog = null
++        if (current != null && current.isShowing) {
++            current.dismiss()
++        } else {
++            handle?.onHide()
++            handle?.onDestroy()
++            handle = null
++            stateFlow = null
++            activeManager = null
++        }
++    }
++
++    private fun buildFullScreenDialog(
++        windowType: Int,
++        cancelable: Boolean,
++        contentView: View,
++        onDismissCallback: () -> Unit,
++    ): Dialog {
++        val d = Dialog(context, R.style.Theme_SystemUI_Dialog_GlobalActions)
++        val window = d.window
++        if (window != null) {
++            window.requestFeature(Window.FEATURE_NO_TITLE)
++            window.decorView
++            window.setType(windowType)
++            window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
++            window.addFlags(
++                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
++                    WindowManager.LayoutParams.FLAG_LAYOUT_INSET_DECOR or
++                    WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
++                    WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
++            )
++            window.attributes =
++                window.attributes.apply {
++                    width = ViewGroup.LayoutParams.MATCH_PARENT
++                    height = ViewGroup.LayoutParams.MATCH_PARENT
++                    layoutInDisplayCutoutMode =
++                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
++                    fitInsetsTypes = 0
++                }
++            window.setBackgroundDrawable(ColorDrawable(Color.parseColor("#F2F2F0")))
++            window.setWindowAnimations(0)
++        }
++        d.setCancelable(cancelable)
++        d.setCanceledOnTouchOutside(false)
++        d.setOnKeyListener { _, keyCode, event ->
++            if (cancelable && keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP) {
++                d.dismiss()
++                true
++            } else {
++                false
++            }
++        }
++        d.setContentView(contentView)
++        d.setOnDismissListener { onDismissCallback() }
++        return d
++    }
++
++    private fun performLockdown() {
++        lockPatternUtils.requireStrongAuth(
++            LockPatternUtils.StrongAuthTracker.STRONG_AUTH_REQUIRED_AFTER_USER_LOCKDOWN,
++            UserHandle.USER_ALL,
++        )
++        try {
++            android.view.WindowManagerGlobal.getWindowManagerService()?.lockNow(null)
++            backgroundExecutor.execute {
++                val currentUserId = userTracker.userId
++                for (profileId in userManager.getEnabledProfileIds(currentUserId)) {
++                    if (profileId != currentUserId) {
++                        runCatching {
++                            val tm =
++                                context.getSystemService(android.app.trust.TrustManager::class.java)
++                            tm?.setDeviceLockedForUser(profileId, true)
++                        }
++                    }
++                }
++            }
++        } catch (e: RemoteException) {
++            Log.e(TAG, "Error while locking device from RamsPowerMenu", e)
++        }
++    }
++
++    private fun launchEmergencyDialer(userId: Int) {
++        val intent =
++            telecomManager?.createLaunchEmergencyDialerIntent(null)
++                ?: Intent("com.android.phone.EmergencyDialer.DIAL")
++        intent.flags =
++            Intent.FLAG_ACTIVITY_NEW_TASK or
++                Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS or
++                Intent.FLAG_ACTIVITY_CLEAR_TOP
++        runCatching { context.startActivityAsUser(intent, UserHandle.of(userId)) }
++            .onFailure { Log.e(TAG, "Failed to launch emergency dialer from RamsPowerMenu", it) }
++    }
++
++    companion object {
++        private const val TAG = "RamsGlobalActionsHost"
++    }
++}
+diff --git a/packages/SystemUI/src/com/android/systemui/rams/RamsLockscreenHost.kt b/packages/SystemUI/src/com/android/systemui/rams/RamsLockscreenHost.kt
+new file mode 100644
+index 000000000000..b2a5eb7dfb73
+--- /dev/null
++++ b/packages/SystemUI/src/com/android/systemui/rams/RamsLockscreenHost.kt
+@@ -0,0 +1,135 @@
++/*
++ * Copyright (C) 2026 The VibeOS Project
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package com.android.systemui.rams
++
++import android.app.StatusBarManager
++import android.app.admin.DevicePolicyManager
++import android.content.pm.PackageManager
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.remember
++import androidx.compose.ui.Modifier
++import androidx.lifecycle.compose.collectAsStateWithLifecycle
++import com.android.systemui.auth.biometrics.fingerprint.udfps.interactor.DeviceEntryUdfpsInteractor
++import com.android.systemui.biometrics.domain.interactor.UdfpsOverlayInteractor
++import com.android.systemui.camera.CameraGestureHelper
++import com.android.systemui.dagger.SysUISingleton
++import com.android.systemui.deviceentry.domain.interactor.DeviceEntryInteractor
++import com.android.systemui.flashlight.domain.interactor.FlashlightInteractor
++import com.android.systemui.flashlight.shared.model.FlashlightModel
++import com.android.systemui.scene.domain.interactor.SceneInteractor
++import com.android.systemui.scene.shared.model.Overlays
++import com.android.systemui.settings.UserTracker
++import dagger.Lazy
++import javax.inject.Inject
++import org.vibeos.rams.systemui.keyguard.LiveRamsLockscreen
++import org.vibeos.rams.systemui.keyguard.RamsLockscreenBridgeState
++import org.vibeos.rams.systemui.keyguard.UdfpsLockState
++import org.vibeos.rams.systemui.keyguard.UdfpsSensorPixels
++
++/**
++ * Bridges SystemUI's keyguard, ultrasonic UDFPS (`DECISION-8 = B`: single 8 dp unlit ink ring while
++ * armed, no icon/ripple), flashlight, and secure-camera occlusion (`Scenes.Occluded`) interactors
++ * into [LiveRamsLockscreen] when `R.bool.config_vibeosRamsUiEnabled` is true.
++ *
++ * Strictly Direct-Boot safe: delegates `Next` calendar gating and RAM-only BFU `Ledger` count
++ * queries to `RamsLockscreenController` and `LedgerCountProvider`.
++ */
++@SysUISingleton
++class RamsLockscreenHost
++@Inject
++constructor(
++    private val flashlightInteractor: FlashlightInteractor,
++    private val deviceEntryInteractor: Lazy<DeviceEntryInteractor>,
++    private val deviceEntryUdfpsInteractor: DeviceEntryUdfpsInteractor,
++    private val udfpsOverlayInteractor: UdfpsOverlayInteractor,
++    private val cameraGestureHelper: Lazy<CameraGestureHelper>,
++    private val sceneInteractor: Lazy<SceneInteractor>,
++    private val devicePolicyManager: DevicePolicyManager,
++    private val userTracker: UserTracker,
++    private val packageManager: PackageManager,
++) {
++    @Composable
++    fun Content(modifier: Modifier = Modifier) {
++        val flashlightState by flashlightInteractor.state.collectAsStateWithLifecycle()
++        val isListeningForUdfps by
++            deviceEntryUdfpsInteractor.isListeningForUdfps.collectAsStateWithLifecycle(
++                initialValue = false
++            )
++        val udfpsLocation by
++            deviceEntryUdfpsInteractor.udfpsLocation.collectAsStateWithLifecycle(initialValue = null)
++        val udfpsOverlayParams by
++            udfpsOverlayInteractor.udfpsOverlayParams.collectAsStateWithLifecycle()
++
++        val isBouncerOpen = Overlays.Bouncer in sceneInteractor.get().currentOverlaysAsState
++
++        val udfpsState =
++            if (isListeningForUdfps && !isBouncerOpen) {
++                val bounds = udfpsOverlayParams.sensorBounds
++                val sensor =
++                    when {
++                        !bounds.isEmpty ->
++                            UdfpsSensorPixels(
++                                centerXPx = bounds.exactCenterX(),
++                                centerYPx = bounds.exactCenterY(),
++                                radiusPx = bounds.width() / 2f,
++                            )
++                        udfpsLocation != null -> {
++                            val loc = udfpsLocation!!
++                            UdfpsSensorPixels(
++                                centerXPx = loc.centerX,
++                                centerYPx = loc.centerY,
++                                radiusPx = loc.radius,
++                            )
++                        }
++                        else -> UdfpsSensorPixels()
++                    }
++                UdfpsLockState.Armed(sensor)
++            } else {
++                UdfpsLockState.NotArmed
++            }
++
++        val hasTorch =
++            flashlightState !is FlashlightModel.Unavailable.Permanently.NotSupported &&
++                flashlightInteractor.deviceSupportsFlashlight
++        val torchOn = (flashlightState as? FlashlightModel.Available)?.enabled == true
++
++        val userId = userTracker.userId
++        val cameraAvailable =
++            remember(userId) {
++                packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) &&
++                    !devicePolicyManager.getCameraDisabled(null, userId) &&
++                    (devicePolicyManager.getKeyguardDisabledFeatures(null, userId) and
++                        DevicePolicyManager.KEYGUARD_DISABLE_SECURE_CAMERA) == 0
++            }
++
++        val bridge =
++            RamsLockscreenBridgeState(
++                udfpsState = udfpsState,
++                torchOn = torchOn,
++                hasTorch = hasTorch,
++                cameraAvailable = cameraAvailable,
++                ledgerCounts = null,
++                onToggleTorch = { flashlightInteractor.setEnabled(!torchOn) },
++                onOpenCamera = {
++                    cameraGestureHelper
++                        .get()
++                        .launchCamera(StatusBarManager.CAMERA_LAUNCH_SOURCE_QUICK_AFFORDANCE)
++                },
++                onUnlock = {
++                    deviceEntryInteractor.get().attemptDeviceEntry("RamsLockscreen unlock")
++                },
++            )
++
++        // Flexiglass LockscreenUserActionsViewModel already maps Swipe.Up -> Overlays.Bouncer /
++        // Scenes.Gone, so disable the internal swipe detector to avoid duplicate triggers.
++        LiveRamsLockscreen(
++            bridge = bridge,
++            modifier = modifier,
++            enableInternalSwipeUp = false,
++        )
++    }
++}
+diff --git a/packages/SystemUI/src/com/android/systemui/rams/RamsStatusBarHost.kt b/packages/SystemUI/src/com/android/systemui/rams/RamsStatusBarHost.kt
+new file mode 100644
+index 000000000000..bd463591982a
+--- /dev/null
++++ b/packages/SystemUI/src/com/android/systemui/rams/RamsStatusBarHost.kt
+@@ -0,0 +1,103 @@
++/*
++ * Copyright (C) 2026 The VibeOS Project
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package com.android.systemui.rams
++
++import android.app.ActivityManager
++import android.content.ComponentName
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.DisposableEffect
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.remember
++import androidx.compose.runtime.setValue
++import androidx.compose.ui.Modifier
++import androidx.lifecycle.compose.collectAsStateWithLifecycle
++import com.android.systemui.dagger.SysUISingleton
++import com.android.systemui.scene.domain.interactor.SceneInteractor
++import com.android.systemui.scene.shared.model.Scenes
++import com.android.systemui.shade.domain.interactor.ShadeInteractor
++import com.android.systemui.shared.system.ActivityManagerWrapper
++import com.android.systemui.shared.system.TaskStackChangeListener
++import com.android.systemui.shared.system.TaskStackChangeListeners
++import com.android.systemui.statusbar.phone.ongoingcall.domain.interactor.OngoingCallInteractor
++import com.android.systemui.statusbar.phone.ongoingcall.shared.model.OngoingCallModel
++import dagger.Lazy
++import javax.inject.Inject
++import org.vibeos.rams.systemui.statusbar.LiveRamsStatusLine
++import org.vibeos.rams.systemui.statusbar.OngoingCallBridgeState
++
++/**
++ * Bridges SystemUI's ongoing call, scene, shade, and top-activity state into [LiveRamsStatusLine]
++ * when `R.bool.config_vibeosRamsUiEnabled` is true.
++ */
++@SysUISingleton
++class RamsStatusBarHost
++@Inject
++constructor(
++    private val ongoingCallInteractor: OngoingCallInteractor,
++    private val sceneInteractor: Lazy<SceneInteractor>,
++    private val shadeInteractor: Lazy<ShadeInteractor>,
++) {
++    @Composable
++    fun Content(modifier: Modifier = Modifier) {
++        val callModel by ongoingCallInteractor.ongoingCallState.collectAsStateWithLifecycle()
++        val isLockscreenVisible = sceneInteractor.get().currentSceneAsState == Scenes.Lockscreen
++
++        var isHomeFaceVisible by remember {
++            mutableStateOf(isRamsLauncherHome(ActivityManagerWrapper.getInstance().runningTask))
++        }
++
++        DisposableEffect(Unit) {
++            val listener =
++                object : TaskStackChangeListener {
++                    override fun onTaskMovedToFront(taskInfo: ActivityManager.RunningTaskInfo) {
++                        isHomeFaceVisible = isRamsLauncherHome(taskInfo)
++                    }
++
++                    override fun onTaskStackChanged() {
++                        isHomeFaceVisible =
++                            isRamsLauncherHome(ActivityManagerWrapper.getInstance().runningTask)
++                    }
++                }
++            TaskStackChangeListeners.getInstance().registerTaskStackListener(listener)
++            onDispose {
++                TaskStackChangeListeners.getInstance().unregisterTaskStackListener(listener)
++            }
++        }
++
++        val ongoingCall =
++            when (val model = callModel) {
++                is OngoingCallModel.InCall ->
++                    OngoingCallBridgeState(
++                        isInCall = true,
++                        startTimeMs = model.startTimeMs,
++                        isCallUiVisible = model.isAppVisible,
++                    )
++                else -> null
++            }
++
++        LiveRamsStatusLine(
++            modifier = modifier,
++            isLockscreenVisible = isLockscreenVisible,
++            isHomeFaceVisible = isHomeFaceVisible,
++            ongoingCall = ongoingCall,
++            onOpenControls = {
++                shadeInteractor.get().expandQuickSettingsShade("RamsStatusLine tap")
++            },
++            onPullDownControls = {
++                shadeInteractor.get().expandQuickSettingsShade("RamsStatusLine pull")
++            },
++        )
++    }
++
++    companion object {
++        private val RAMS_HOME_COMPONENT =
++            ComponentName("org.vibeos.launcher", "org.vibeos.launcher.MainActivity")
++
++        private fun isRamsLauncherHome(taskInfo: ActivityManager.RunningTaskInfo?): Boolean =
++            taskInfo?.topActivity == RAMS_HOME_COMPONENT
++    }
++}
+diff --git a/packages/SystemUI/src/com/android/systemui/rams/RamsUiConfig.kt b/packages/SystemUI/src/com/android/systemui/rams/RamsUiConfig.kt
+new file mode 100644
+index 000000000000..8ff06bc5159f
+--- /dev/null
++++ b/packages/SystemUI/src/com/android/systemui/rams/RamsUiConfig.kt
+@@ -0,0 +1,43 @@
++/*
++ * Copyright (C) 2026 The VibeOS Project
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package com.android.systemui.rams
++
++import android.content.Context
++import com.android.systemui.CoreStartable
++import com.android.systemui.dagger.SysUISingleton
++import com.android.systemui.dagger.qualifiers.Application
++import com.android.systemui.res.R
++import com.android.systemui.shade.domain.interactor.ShadeInteractor
++import dagger.Lazy
++import javax.inject.Inject
++import org.vibeos.rams.systemui.controls.RamsControlsExpandReceiver
++
++/** Gate helper for optional RamsOS SystemUI surfaces. */
++object RamsUiConfig {
++    @JvmStatic
++    fun isEnabled(context: Context): Boolean =
++        context.resources.getBoolean(R.bool.config_vibeosRamsUiEnabled)
++}
++
++/**
++ * Registers the privileged `ACTION_EXPAND_CONTROLS` fallback broadcast receiver when
++ * [R.bool.config_vibeosRamsUiEnabled] is true. Complete no-op when disabled.
++ */
++@SysUISingleton
++class RamsSystemUiStartable
++@Inject
++constructor(
++    @Application private val context: Context,
++    private val shadeInteractor: Lazy<ShadeInteractor>,
++) : CoreStartable {
++
++    override fun start() {
++        if (!RamsUiConfig.isEnabled(context)) return
++        RamsControlsExpandReceiver.register(context) {
++            shadeInteractor.get().expandQuickSettingsShade("RamsControlsExpandReceiver")
++        }
++    }
++}
+diff --git a/packages/SystemUI/src/com/android/systemui/rams/RamsVolumeDialogHost.kt b/packages/SystemUI/src/com/android/systemui/rams/RamsVolumeDialogHost.kt
+new file mode 100644
+index 000000000000..bfaf4f23cf5d
+--- /dev/null
++++ b/packages/SystemUI/src/com/android/systemui/rams/RamsVolumeDialogHost.kt
+@@ -0,0 +1,185 @@
++/*
++ * Copyright (C) 2026 The VibeOS Project
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package com.android.systemui.rams
++
++import android.app.Dialog
++import android.content.Context
++import android.graphics.Color
++import android.graphics.drawable.ColorDrawable
++import android.media.AudioManager
++import android.view.Gravity
++import android.view.View
++import android.view.ViewGroup
++import android.view.Window
++import android.view.WindowManager
++import android.view.accessibility.AccessibilityManager
++import android.widget.FrameLayout
++import com.android.systemui.dagger.SysUISingleton
++import com.android.systemui.lifecycle.repeatWhenAttached
++import com.android.systemui.plugins.VolumeDialogController
++import com.android.systemui.volume.Events
++import com.android.systemui.volume.dialog.domain.interactor.VolumeDialogStateInteractor
++import com.android.systemui.volume.dialog.domain.interactor.VolumeDialogVisibilityInteractor
++import com.android.systemui.volume.dialog.shared.model.VolumeDialogSafetyWarningModel
++import com.android.systemui.volume.dialog.shared.model.VolumeDialogStateModel
++import com.android.systemui.volume.dialog.shared.model.VolumeDialogVisibilityModel
++import javax.inject.Inject
++import kotlinx.coroutines.awaitCancellation
++import kotlinx.coroutines.coroutineScope
++import kotlinx.coroutines.delay
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.launch
++import org.vibeos.rams.systemui.dialogs.RamsVolumeDialogViewFactory
++import org.vibeos.rams.systemui.dialogs.RamsVolumeState
++import org.vibeos.rams.systemui.dialogs.RamsVolumeStream
++
++/**
++ * Hosts [org.vibeos.rams.systemui.dialogs.RamsVolumeSheet] inside SystemUI's `TYPE_VOLUME_OVERLAY`
++ * [Dialog] when `R.bool.config_vibeosRamsUiEnabled` is true.
++ *
++ * Preserves stepless `STREAM_MUSIC` resolution (patch 0007), inline two-button hearing-safety
++ * confirmation (`AudioManager.disableSafeMediaVolume()`), and 3 s untouched auto-dismiss.
++ */
++@SysUISingleton
++class RamsVolumeDialogHost
++@Inject
++constructor(
++    private val stateInteractor: VolumeDialogStateInteractor,
++    private val volumeDialogController: VolumeDialogController,
++    private val audioManager: AudioManager,
++    private val accessibilityManager: AccessibilityManager,
++) {
++    fun configureWindow(window: Window) {
++        window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
++        window.addFlags(
++            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
++                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
++                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
++                WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED or
++                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
++        )
++        window.attributes =
++            window.attributes.apply {
++                layoutInDisplayCutoutMode =
++                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
++            }
++        window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
++        window.setWindowAnimations(0)
++        window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
++        window.setGravity(Gravity.TOP)
++    }
++
++    fun attachContent(
++        dialog: Dialog,
++        context: Context,
++        visibilityInteractor: VolumeDialogVisibilityInteractor,
++    ) {
++        val stateFlow = MutableStateFlow(RamsVolumeState())
++        var interactionGeneration = 0L
++
++        val handle =
++            RamsVolumeDialogViewFactory.create(
++                context = context,
++                stateFlow = stateFlow,
++                onSetStreamLevel = { streamType, rawIndex ->
++                    volumeDialogController.setStreamVolume(streamType, rawIndex, false)
++                    visibilityInteractor.resetDismissTimeout()
++                },
++                onConfirmSafetyWarning = {
++                    audioManager.disableSafeMediaVolume()
++                    stateInteractor.setSafetyWarning(VolumeDialogSafetyWarningModel.Invisible)
++                    visibilityInteractor.resetDismissTimeout()
++                },
++                onCancelSafetyWarning = {
++                    stateInteractor.setSafetyWarning(VolumeDialogSafetyWarningModel.Invisible)
++                    visibilityInteractor.resetDismissTimeout()
++                },
++                onDismiss = {
++                    visibilityInteractor.dismissDialog(Events.DISMISS_REASON_TIMEOUT)
++                },
++                accessibilityActive = accessibilityManager.isTouchExplorationEnabled,
++                autoDismissEnabled = true,
++            )
++
++        val density = context.resources.displayMetrics.density
++        val topPadPx = ((59f + 8f) * density).toInt()
++        val container =
++            FrameLayout(context).apply {
++                layoutParams =
++                    ViewGroup.LayoutParams(
++                        ViewGroup.LayoutParams.MATCH_PARENT,
++                        ViewGroup.LayoutParams.WRAP_CONTENT,
++                    )
++                setPadding(0, topPadPx, 0, 0)
++                addView(
++                    handle.view,
++                    FrameLayout.LayoutParams(
++                        ViewGroup.LayoutParams.MATCH_PARENT,
++                        ViewGroup.LayoutParams.WRAP_CONTENT,
++                    ),
++                )
++            }
++
++        dialog.setContentView(container)
++
++        container.repeatWhenAttached {
++            handle.onShow()
++            try {
++                coroutineScope {
++                    launch {
++                        stateInteractor.volumeDialogState.collect { model ->
++                            interactionGeneration++
++                            stateFlow.value = model.toRamsVolumeState(interactionGeneration)
++                        }
++                    }
++                    launch {
++                        stateFlow.collect { current ->
++                            if (current.safetyWarningVisible) {
++                                while (stateFlow.value.safetyWarningVisible) {
++                                    visibilityInteractor.resetDismissTimeout()
++                                    delay(2_000L)
++                                }
++                            }
++                        }
++                    }
++                    launch {
++                        visibilityInteractor.dialogVisibility.collect { visibility ->
++                            if (visibility is VolumeDialogVisibilityModel.Dismissed) {
++                                dialog.dismiss()
++                            }
++                        }
++                    }
++                    awaitCancellation()
++                }
++            } finally {
++                handle.onHide()
++                handle.onDestroy()
++            }
++        }
++    }
++
++    private fun VolumeDialogStateModel.toRamsVolumeState(generation: Long): RamsVolumeState {
++        val streamModel =
++            streamModels[activeStream]
++                ?: streamModels[AudioManager.STREAM_MUSIC]
++                ?: streamModels.values.firstOrNull()
++        val stream =
++            if (streamModel != null) {
++                RamsVolumeStream.fromAudioStream(streamModel.stream)
++            } else {
++                RamsVolumeStream.MEDIA
++            }
++        return RamsVolumeState(
++            stream = stream,
++            level = streamModel?.level ?: 50,
++            minLevel = streamModel?.levelMin ?: 0,
++            maxLevel = streamModel?.levelMax ?: 100,
++            muted = streamModel?.muted ?: false,
++            safetyWarningVisible = isShowingSafetyWarning is VolumeDialogSafetyWarningModel.Visible,
++            interactionGeneration = generation,
++        )
++    }
++}
+diff --git a/packages/SystemUI/src/com/android/systemui/scene/ui/view/SceneWindowRootViewBinder.kt b/packages/SystemUI/src/com/android/systemui/scene/ui/view/SceneWindowRootViewBinder.kt
+index d575df633902..075e6a7f69cc 100644
+--- a/packages/SystemUI/src/com/android/systemui/scene/ui/view/SceneWindowRootViewBinder.kt
++++ b/packages/SystemUI/src/com/android/systemui/scene/ui/view/SceneWindowRootViewBinder.kt
+@@ -189,6 +189,13 @@ object SceneWindowRootViewBinder {
+                         sharedNotificationContainer
+                     )
+                     view.addView(sharedNotificationContainer)
++                    if (com.android.systemui.rams.RamsUiConfig.isEnabled(view.context)) {
++                        // RamsOS routes notifications to Ledger; suppress stock NSSL cards over
++                        // Lockscreen and Controls while keeping fullScreenIntent calls/alarms intact.
++                        sharedNotificationContainer.isVisible = false
++                        sharedNotificationContainer.importantForAccessibility =
++                            View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
++                    }
+                     // Reset any margins in case the sharedNotificationContainer still holds
+                     // non-zero margins from its time as a child of legacyView.
+                     val marginLayoutParams =
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/pipeline/shared/ui/composable/StatusBarRoot.kt b/packages/SystemUI/src/com/android/systemui/statusbar/pipeline/shared/ui/composable/StatusBarRoot.kt
+index 73919f656ebd..5c2d16d4cc87 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/pipeline/shared/ui/composable/StatusBarRoot.kt
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/pipeline/shared/ui/composable/StatusBarRoot.kt
+@@ -44,6 +44,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
+ import androidx.compose.foundation.layout.height
+ import androidx.compose.foundation.layout.heightIn
+ import androidx.compose.foundation.layout.padding
++import androidx.compose.foundation.layout.size
+ import androidx.compose.foundation.layout.widthIn
+ import androidx.compose.foundation.layout.wrapContentSize
+ import androidx.compose.foundation.layout.wrapContentWidth
+@@ -191,8 +192,33 @@ constructor(
+     private val statusBarRegionSamplingViewModelFactory: StatusBarRegionSamplingViewModel.Factory,
+     @DisplayAware private val statusBarContentInsetsViewModel: StatusBarContentInsetsViewModel,
+     private val shadeWindowRootView: WindowRootView,
++    private val ramsStatusBarHost: dagger.Lazy<com.android.systemui.rams.RamsStatusBarHost>,
+ ) {
+     fun create(root: ViewGroup, andThen: (ViewGroup) -> Unit): ComposeView {
++        if (com.android.systemui.rams.RamsUiConfig.isEnabled(root.context)) {
++            return ComposeView(root.context).apply {
++                setContent {
++                    Box(modifier = Modifier.sysUiResTagContainer()) {
++                        // Hidden anchor keeps HomeStatusBarComponent initialized for legacy
++                        // listeners without drawing or intercepting touches on RamsStatusLine.
++                        AndroidView(
++                            factory = { context ->
++                                (LayoutInflater.from(context)
++                                        .inflate(R.layout.status_bar, root, false)
++                                        as PhoneStatusBarView)
++                                    .apply {
++                                        visibility = View.GONE
++                                        andThen(this)
++                                    }
++                            },
++                            modifier = Modifier.size(0.dp),
++                        )
++                        ramsStatusBarHost.get().Content(modifier = Modifier.sysUiResTagContainer())
++                    }
++                }
++            }
++        }
++
+         val composeView = ComposeView(root.context)
+ 
+         var windowInsets by mutableStateOf<WindowInsets?>(null)
+diff --git a/packages/SystemUI/src/com/android/systemui/volume/dialog/VolumeDialog.kt b/packages/SystemUI/src/com/android/systemui/volume/dialog/VolumeDialog.kt
+index f2bde6f6d353..81a9e3aca437 100644
+--- a/packages/SystemUI/src/com/android/systemui/volume/dialog/VolumeDialog.kt
++++ b/packages/SystemUI/src/com/android/systemui/volume/dialog/VolumeDialog.kt
+@@ -55,6 +55,7 @@ constructor(
+     private val visibilityInteractor: VolumeDialogVisibilityInteractor,
+     @Assisted private val isVolumeDialogVertical: Boolean,
+     @Assisted private val animation: VolumeDialogAnimation,
++    private val ramsVolumeDialogHost: dagger.Lazy<com.android.systemui.rams.RamsVolumeDialogHost>,
+ ) : ComponentDialog(context, R.style.Theme_SystemUI_Dialog_Volume) {
+ 
+     init {
+@@ -67,20 +68,29 @@ constructor(
+             )
+             addPrivateFlags(WindowManager.LayoutParams.PRIVATE_FLAG_TRUSTED_OVERLAY)
+             setType(WindowManager.LayoutParams.TYPE_VOLUME_OVERLAY)
+-            setWindowAnimations(
+-                (animation as? VolumeDialogAnimation.Window)?.windowAnimationStyle ?: -1
+-            )
+-
+             attributes =
+                 attributes.apply {
+                     title = "VolumeDialog" // Not the same as Window#setTitle
+                 }
+-            if (isVolumeDialogVertical) {
+-                setLayout(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT)
+-                setGravity(Gravity.END)
++            if (com.android.systemui.rams.RamsUiConfig.isEnabled(context)) {
++                ramsVolumeDialogHost.get().configureWindow(this)
+             } else {
+-                setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+-                setGravity(Gravity.TOP or Gravity.END)
++                setWindowAnimations(
++                    (animation as? VolumeDialogAnimation.Window)?.windowAnimationStyle ?: -1
++                )
++                if (isVolumeDialogVertical) {
++                    setLayout(
++                        ViewGroup.LayoutParams.WRAP_CONTENT,
++                        ViewGroup.LayoutParams.MATCH_PARENT,
++                    )
++                    setGravity(Gravity.END)
++                } else {
++                    setLayout(
++                        ViewGroup.LayoutParams.MATCH_PARENT,
++                        ViewGroup.LayoutParams.WRAP_CONTENT,
++                    )
++                    setGravity(Gravity.TOP or Gravity.END)
++                }
+             }
+         }
+         setCancelable(false)
+@@ -89,6 +99,10 @@ constructor(
+ 
+     override fun onCreate(savedInstanceState: Bundle?) {
+         super.onCreate(savedInstanceState)
++        if (com.android.systemui.rams.RamsUiConfig.isEnabled(context)) {
++            ramsVolumeDialogHost.get().attachContent(this, context, visibilityInteractor)
++            return
++        }
+         if (isVolumeDialogVertical) {
+             setContentView(R.layout.volume_dialog)
+         } else {
+diff --git a/packages/SystemUI/src/com/android/systemui/volume/dialog/VolumeDialogPlugin.kt b/packages/SystemUI/src/com/android/systemui/volume/dialog/VolumeDialogPlugin.kt
+index 65a17f7d0f13..050600209b4b 100644
+--- a/packages/SystemUI/src/com/android/systemui/volume/dialog/VolumeDialogPlugin.kt
++++ b/packages/SystemUI/src/com/android/systemui/volume/dialog/VolumeDialogPlugin.kt
+@@ -70,7 +70,9 @@ constructor(
+             .mapLatest { isShowingSafetyWarning ->
+                 if (isShowingSafetyWarning) {
+                     viewModel.onSafetyWarningDialogShown()
+-                    showSafetyWarningVisibility { viewModel.onSafetyWarningDismissed() }
++                    if (!com.android.systemui.rams.RamsUiConfig.isEnabled(context)) {
++                        showSafetyWarningVisibility { viewModel.onSafetyWarningDismissed() }
++                    }
+                 }
+             }
+             .launchIn(this)
+-- 
+2.47.3
+

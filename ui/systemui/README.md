@@ -1,53 +1,46 @@
 # RamsSystemUILib (`vendor/vibeos/ui/systemui/`)
 
-Modular RamsOS SystemUI surfaces built strictly on `RamsDesignSystem` (`org.vibeos.rams.design`) with zero Material dependencies. Linked into `SystemUI-core` in Phase 3 gate task `P3.7` behind `R.bool.config_vibeosRamsUiEnabled`.
+Modular RamsOS SystemUI surfaces built strictly on `RamsDesignSystem` (`org.vibeos.rams.design`) with zero Material dependencies. Linked into `SystemUI-core` behind `R.bool.config_vibeosRamsUiEnabled` (`false` in base AOSP, `true` in `VibeOSRamsSystemUIRes`) by `vendor/vibeos/patches/frameworks/base/0055-SystemUI-optional-RamsOS-surfaces-and-keyguard-integ.patch` (P3.7).
 
-`RamsSystemUILib` compiles with `platform_apis: true` and intentionally does **not** depend on `SystemUI-core` (avoiding a circular Soong dependency). Each surface exposes stateless composables, Direct-Boot-safe Android platform controllers, and lightweight bridge state models that `SystemUI-core`'s thin P3.7 hooks wire to Flexiglass scenes and interactors.
+`RamsSystemUILib` compiles with `platform_apis: true` and intentionally does **not** depend on `SystemUI-core` (avoiding a circular Soong dependency). Each surface exposes stateless composables, Direct-Boot-safe Android platform controllers, and lightweight bridge contracts wired by thin `@SysUISingleton` hosts under `frameworks/base/packages/SystemUI/src/com/android/systemui/rams/`.
 
 ## Surfaces
 
-### `statusbar` — `RamsStatusLine` (P3.2)
-
-Replaces the stock Android status bar icons across the OS (`StatusBarRoot` replacement):
-
-- **Files:**
-  - `src/org/vibeos/rams/systemui/statusbar/RamsStatusLineLogic.kt` — Pure-JVM notice priority, `1.3x` font-scale date shortening and time yield, call-duration formatting, Lockscreen/Home visibility suppression, and cutout-split geometry math.
-  - `src/org/vibeos/rams/systemui/statusbar/RamsStatusLineController.kt` — Direct-Boot-safe live Android observer (`ACTION_BATTERY_CHANGED`, `Settings.Global.AIRPLANE_MODE_ON` + `ACTION_AIRPLANE_MODE_CHANGED`, `ConnectivityManager` default network `NET_CAPABILITY_INTERNET`, `TelecomManager.isInCall`, clock ticks) plus `openControls()` (`StatusBarManager.expandSettingsPanel()`) and `returnToCall()` (`TelecomManager.showInCallScreen(false)`).
-  - `src/org/vibeos/rams/systemui/statusbar/RamsStatusLine.kt` — Stateless `RamsStatusLine`, live `LiveRamsStatusLine`, and `RamsStatusLineViewFactory.create(...)` for P3.7 `StatusBarRootFactory`.
-- **Behaviour (`guidelines/components/StatusLine/README.md`):**
-  - Two text halves flanking `displayCutout.boundingRectTop` with `8 dp` clearance each side and `24 dp` horizontal margins in the `47 dp` (`Device.HoleCentre * 2`) cutout band (`Grid.Top = 59 dp`).
-  - Left half: `14 sp` Medium tabular time + `14 sp` Regular `QuietInk` date (`Sun 13 Dec` → `13 Dec` → `13` under `font_scale = 1.3`), replaced by `Ink` `"Flight mode"` or `"No connection"` (notice keeps full words and time gives way if space is tight). Omitted on Lockscreen and RamsLauncher Home face.
-  - Right half: silent when normal (zero icons for Wi-Fi, signal, battery > 20%, charging, or notifications); `"Battery 18%"` in `QuietInk` when `<= 20%` and not charging; `"Battery 7%"` in `Rams.Red` when `<= 10%` and not charging; `"On a call  06:02"` in `Rams.Green` (`14 sp` Medium tabular) when a call continues in the background (tapping returns to the call via `TelecomManager.showInCallScreen(false)`).
-  - Tapping anywhere (outside the green call notice) or pulling down anywhere on the line opens Controls (`Scenes.QuickSettings`).
+- **`statusbar` (`RamsStatusLine`, P3.2):**
+  Two text halves flanking `displayCutout.boundingRectTop` (`8 dp` clearance each side, `24 dp` margins, `47 dp` cutout band). Silent when normal; shows `"Flight mode"`, `"No connection"`, `"Battery 18%"` (`<= 20%`), red `"Battery 7%"` (`<= 10%`), and green `"On a call  MM:SS"`. Wired via `RamsStatusBarHost` in `StatusBarRootFactory` with a `0 dp` `View.GONE` `PhoneStatusBarView` anchor so `HomeStatusBarComponent` stays initialized while zero stock icons paint.
+- **`controls` (`RamsControlsSheet`, P3.3):**
+  Pull-down `Paper` sheet (`0.22f` `Rams.Ink` scrim) with linear `Brightness` (patch `0002`), owner-requested `Auto-brightness` switch, stepless `Media` volume (patch `0007`), `Silence`, Oplus multi-level/thermal-safe `Torch` (patches `0009`/`0019`), `Internet`, privileged `Flight mode`, and `Bluetooth`. Wired via `RamsControlsHost` across `QuickSettingsScene`, `ShadeScene`, `QuickSettingsShadeOverlay`, and `NotificationsShadeOverlay`, plus `RamsSystemUiStartable` for the `STATUS_BAR`-protected `ACTION_EXPAND_CONTROLS` fallback.
+- **`keyguard` (`RamsLockscreen`, P3.4):**
+  Direct-Boot-safe lock face matching `HomeScreen` `Face` position, CE-gated `Next` event, aggregate `Ledger` count sentence (zero PII), `Torch` / secure `Camera` (`CameraGestureHelper` → `Scenes.Occluded`), and Owner `DECISION-8 = B` single `8 dp` unlit ink ring (`Light(false)`) centred on the ultrasonic UDFPS sensor (`macan` `[636, 2089, 98]` px) while armed. Wired via `RamsLockscreenHost` in `LockscreenContent`, preserving `LockscreenBehindScrim` and `LockscreenFrontScrim` (black AOD/screen-off), suppressing `AuthRippleScrim` / `AuthRippleController`, and hiding `sharedNotificationContainer` so stock notification cards never paint over Lockscreen or Controls.
+- **`bouncer` (`RamsBouncer`, P3.5):**
+  PIN (`5`-row round-ended `68 dp` `Keypad`), Password (`directBootAware` `RamsKeyboard`), Pattern (`3 × 3` monochrome `Rams.Ink` grid), and SIM PIN / 3-step SIM PUK bouncers. Wired via `RamsBouncerHost` in `BouncerOverlay` directly to `AuthenticationInteractor` (`LockPatternUtils.checkCredential()` + `credential.zeroize()`), `BouncerInteractor`, `SimBouncerInteractor`, `BouncerActionButtonInteractor`, and `LockPatternUtils.getStrongAuthForUser`.
+- **`dialogs` (`RamsVolumeDialog` & `RamsPowerMenu`, P3.6):**
+  Flat `Paper` `10 dp` `1 px`-bordered `CalibratedSlider` volume card with inline two-button hearing-safety confirmation (`RamsVolumeDialogHost` in `VolumeDialog` / `VolumeDialogPlugin`), and full-screen RamsOS Power menu + spinner-free shutdown UI (`RamsGlobalActionsHost` in `GlobalActionsImpl`).
 
 ## Building
 
 ```bash
 flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug \
-  ./vos build RamsSystemUILib RamsStatusLineRoboTests
+  ./vos build RamsSystemUILib SystemUI VibeOSRamsSystemUIRes RamsLauncher selinux_policy
 ```
 
 ## Testing
 
-- **Pure-JVM host tests (also run automatically by `./vos test`):**
+- **Full host suite (runs all pure-JVM Phase 3 tests + integration & overlay checks):**
   ```bash
-  ./vos shell bash vendor/vibeos/ui/systemui/statusbar-tests/run.sh
+  ./vos test
+  ./vos blobs policy-check macan
+  ./vos patch
   ```
-- **Host Robolectric Native Graphics (RNG) Compose & golden screenshot tests (`1272 x 2800 px @ 480 dpi`):**
+- **Host Robolectric Native Graphics (RNG) suites (`1272 x 2800 px @ 480 dpi`):**
   ```bash
   ./vos shell bash vendor/vibeos/ui/systemui/statusbar-robotests/run.sh
+  ./vos shell bash vendor/vibeos/ui/systemui/controls-robotests/run.sh
+  ./vos shell bash vendor/vibeos/ui/systemui/keyguard-robotests/run.sh
+  ./vos shell bash vendor/vibeos/ui/systemui/bouncer-robotests/run.sh
+  ./vos shell bash vendor/vibeos/ui/systemui/dialogs-robotests/run.sh
   ```
-
-## Usage (P3.7 `StatusBarRootFactory` hook)
-
-When `context.resources.getBoolean(R.bool.config_vibeosRamsUiEnabled)` is true in `StatusBarRootFactory.create(...)`:
-
-1. Map `OngoingCallInteractor.ongoingCallState` to `StateFlow<OngoingCallBridgeState?>` (`isInCall`, `startTimeMs`, `isCallUiVisible`, optional `onReturnToCall`).
-2. Pass `isLockscreenVisible` (from `KeyguardInteractor` / Flexiglass scene) and `isHomeFaceVisible` (top activity == `org.vibeos.launcher/.MainActivity`) as `StateFlow<Boolean>`.
-3. Mount `RamsStatusLineViewFactory.create(...)` (or compose `LiveRamsStatusLine` directly inside `StatusBarRoot`), forwarding `onOpenControls` / `onPullDownControls` to Flexiglass `Scenes.QuickSettings` (or `ShadeInteractor`).
 
 ## What Is Not Done Yet
 
-- `controls` (`RamsControlsSheet` — P3.3), `keyguard` (`RamsLockscreen` — P3.4), `bouncer` (`RamsBouncer` — P3.5), and `dialogs` (`RamsVolumeDialog` / `RamsPowerMenu` — P3.6) are built in parallel Phase 3 tasks.
-- Wiring `RamsSystemUILib` into `SystemUI-core` via gated patch `0021-systemui-rams-surfaces.patch` and enabling `R.bool.config_vibeosRamsUiEnabled` in `VibeOSRamsSystemUIRes` happens in Phase 3 gate task `P3.7`.
-- On-device verification on OnePlus 15R (`macan`) will run after `P3.7` wires the surfaces into `SystemUI`.
+- On-device runtime & hardware verification on OnePlus 15R (`macan`) after OTA from Release 18 → Release 19 (BFU Direct Boot boot-PIN unlock into FBE CE decryption, 5-try 30-second hardware lockout persistence across reboot, silent ultrasonic UDFPS unlock with single `8 dp` unlit ring on screen-on and screen-off AOD/doze via patches `0012`/`0017`, secure camera `Scenes.Occluded` transition without exposing Photos, live pull-down Controls, Volume rockers, and long-press Power menu).

@@ -95,6 +95,7 @@ class RamsBaseOverlaysTest(unittest.TestCase):
         self.assertEqual(day[("bool", "config_showClipboardConfirmation")], "false")
         self.assertEqual(day[("bool", "flag_monet")], "false")
         self.assertEqual(day[("bool", "config_wallpaperZoomEnabled")], "false")
+        self.assertEqual(day[("bool", "config_vibeosRamsUiEnabled")], "true")
         self.assertEqual(night[("bool", "post_recording_light_toolbar")], "true")
 
         # AOD, OFF, PULSING, UNLOCKED, and KEYGUARD scrims use shade_scrim_background_dark

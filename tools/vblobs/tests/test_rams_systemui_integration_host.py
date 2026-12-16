@@ -1,0 +1,202 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Host integration, security-parity, and patch-hygiene tests for P3.7 SystemUI wiring."""
+
+from __future__ import annotations
+
+import pathlib
+import re
+import unittest
+import xml.etree.ElementTree as ET
+
+
+VIBEOS_ROOT = pathlib.Path(__file__).resolve().parents[3]
+TREE_ROOT = VIBEOS_ROOT.parents[1]
+SYSUI_ROOT = TREE_ROOT / "frameworks/base/packages/SystemUI"
+RAMS_SYSUI_HOSTS = SYSUI_ROOT / "src/com/android/systemui/rams"
+SYSUI_RRO_CONFIG = VIBEOS_ROOT / "ui/overlays/systemui-res/res/values/config.xml"
+RAMS_MK = VIBEOS_ROOT / "ui/rams.mk"
+LAUNCHER_DIR = VIBEOS_ROOT / "apps/Launcher"
+PATCH_PATH = (
+    VIBEOS_ROOT
+    / "patches/frameworks/base/0055-SystemUI-optional-RamsOS-surfaces-and-keyguard-integ.patch"
+)
+
+
+class RamsSystemUiIntegrationHostTests(unittest.TestCase):
+    def test_config_gate_false_in_aosp_and_true_in_rams_overlay(self) -> None:
+        aosp_root = ET.parse(SYSUI_ROOT / "res/values/config.xml").getroot()
+        aosp_vals = {
+            e.attrib.get("name"): (e.text or "").strip()
+            for e in aosp_root.findall("bool")
+        }
+        self.assertEqual(
+            aosp_vals.get("config_vibeosRamsUiEnabled"),
+            "false",
+            "Base AOSP SystemUI config_vibeosRamsUiEnabled must default to false",
+        )
+
+        rro_root = ET.parse(SYSUI_RRO_CONFIG).getroot()
+        rro_vals = {
+            e.attrib.get("name"): (e.text or "").strip()
+            for e in rro_root.findall("bool")
+        }
+        self.assertEqual(
+            rro_vals.get("config_vibeosRamsUiEnabled"),
+            "true",
+            "VibeOSRamsSystemUIRes must enable config_vibeosRamsUiEnabled",
+        )
+
+    def test_systemui_core_links_rams_libraries(self) -> None:
+        bp = (SYSUI_ROOT / "Android.bp").read_text(encoding="utf-8")
+        self.assertIn('"RamsDesignSystem"', bp)
+        self.assertIn('"RamsSystemUILib"', bp)
+
+    def test_all_systemui_hooks_are_config_gated_and_preserve_aod_scrim(self) -> None:
+        hook_files = [
+            SYSUI_ROOT / "src/com/android/systemui/statusbar/pipeline/shared/ui/composable/StatusBarRoot.kt",
+            SYSUI_ROOT / "compose/features/src/com/android/systemui/qs/ui/composable/QuickSettingsScene.kt",
+            SYSUI_ROOT / "compose/features/src/com/android/systemui/shade/ui/composable/ShadeScene.kt",
+            SYSUI_ROOT / "compose/features/src/com/android/systemui/qs/ui/composable/QuickSettingsShadeOverlay.kt",
+            SYSUI_ROOT / "compose/features/src/com/android/systemui/notifications/ui/composable/NotificationsShadeOverlay.kt",
+            SYSUI_ROOT / "compose/features/src/com/android/systemui/keyguard/ui/composable/LockscreenContent.kt",
+            SYSUI_ROOT / "compose/features/src/com/android/systemui/keyguard/ui/composable/AuthRippleScrim.kt",
+            SYSUI_ROOT / "src/com/android/systemui/biometrics/AuthRippleController.kt",
+            SYSUI_ROOT / "src/com/android/systemui/scene/ui/view/SceneWindowRootViewBinder.kt",
+            SYSUI_ROOT / "compose/features/src/com/android/systemui/bouncer/ui/composable/BouncerOverlay.kt",
+            SYSUI_ROOT / "src/com/android/systemui/volume/dialog/VolumeDialog.kt",
+            SYSUI_ROOT / "src/com/android/systemui/volume/dialog/VolumeDialogPlugin.kt",
+            SYSUI_ROOT / "src/com/android/systemui/globalactions/GlobalActionsImpl.java",
+        ]
+        for path in hook_files:
+            text = path.read_text(encoding="utf-8")
+            self.assertIn(
+                "RamsUiConfig.isEnabled(",
+                text,
+                f"Expected RamsUiConfig.isEnabled gate in {path}",
+            )
+
+        # LockscreenContent must keep LockscreenFrontScrim and LockscreenBehindScrim intact so
+        # AOD / screen-off dims cleanly to black.
+        lock_content = (
+            SYSUI_ROOT / "compose/features/src/com/android/systemui/keyguard/ui/composable/LockscreenContent.kt"
+        ).read_text(encoding="utf-8")
+        self.assertIn("LockscreenBehindScrim(", lock_content)
+        self.assertIn("LockscreenFrontScrim(", lock_content)
+
+        # StatusBarRoot must keep a 0 dp View.GONE PhoneStatusBarView anchor so
+        # HomeStatusBarComponent initializes cleanly without drawing stock icons.
+        status_root = (
+            SYSUI_ROOT / "src/com/android/systemui/statusbar/pipeline/shared/ui/composable/StatusBarRoot.kt"
+        ).read_text(encoding="utf-8")
+        self.assertIn("visibility = View.GONE", status_root)
+        self.assertIn("andThen(this)", status_root)
+
+        # SceneWindowRootViewBinder must suppress stock NSSL cards over Lockscreen/Controls.
+        binder = (
+            SYSUI_ROOT / "src/com/android/systemui/scene/ui/view/SceneWindowRootViewBinder.kt"
+        ).read_text(encoding="utf-8")
+        self.assertIn("sharedNotificationContainer.isVisible = false", binder)
+
+    def test_security_invariants_in_rams_systemui_hosts(self) -> None:
+        bouncer = (RAMS_SYSUI_HOSTS / "RamsBouncerHost.kt").read_text(encoding="utf-8")
+        # Must delegate credential checks to AuthenticationInteractor (zeroes LockscreenCredential).
+        self.assertIn("authenticationInteractor.authenticate(", bouncer)
+        self.assertIn("RamsBouncerLogic.zeroizeChars(password)", bouncer)
+        self.assertIn("authenticationInteractor.lockoutEndTime", bouncer)
+        self.assertIn("lockPatternUtils.getStrongAuthForUser(", bouncer)
+        self.assertIn("supplyIccLockPin(", bouncer)
+        self.assertIn("supplyIccLockPuk(", bouncer)
+        self.assertIn("keyguardUpdateMonitor.reportSimUnlocked(", bouncer)
+        self.assertIn("bouncerActionButtonInteractor.onEmergencyButtonClicked()", bouncer)
+        self.assertIn("bouncerActionButtonInteractor.onReturnToCallButtonClicked()", bouncer)
+        self.assertNotIn("getSharedPreferences(", bouncer, "Bouncer must remain Direct-Boot safe")
+
+        lockscreen = (RAMS_SYSUI_HOSTS / "RamsLockscreenHost.kt").read_text(encoding="utf-8")
+        # DECISION-8: armed single 8 dp unlit ink ring while listening and bouncer is closed.
+        self.assertIn("deviceEntryUdfpsInteractor.isListeningForUdfps", lockscreen)
+        self.assertIn("Overlays.Bouncer in sceneInteractor.get().currentOverlaysAsState", lockscreen)
+        self.assertIn("UdfpsLockState.Armed(", lockscreen)
+        self.assertIn("UdfpsLockState.NotArmed", lockscreen)
+        # Secure camera occlusion and DPM checks.
+        self.assertIn("cameraGestureHelper", lockscreen)
+        self.assertIn("KEYGUARD_DISABLE_SECURE_CAMERA", lockscreen)
+        self.assertIn("deviceEntryInteractor.get().attemptDeviceEntry(", lockscreen)
+        self.assertIn("enableInternalSwipeUp = false", lockscreen)
+
+        global_actions = (RAMS_SYSUI_HOSTS / "RamsGlobalActionsHost.kt").read_text(encoding="utf-8")
+        self.assertIn("STRONG_AUTH_REQUIRED_AFTER_USER_LOCKDOWN", global_actions)
+        self.assertIn("lockNow(null)", global_actions)
+        self.assertIn("createLaunchEmergencyDialerIntent(", global_actions)
+        self.assertIn("RamsPowerMenuLogic.shouldShowLockNow(", global_actions)
+
+        volume = (RAMS_SYSUI_HOSTS / "RamsVolumeDialogHost.kt").read_text(encoding="utf-8")
+        self.assertIn("audioManager.disableSafeMediaVolume()", volume)
+        self.assertIn("volumeDialogController.setStreamVolume(", volume)
+
+        # Zero Material imports in any RamsOS SystemUI glue file.
+        for kt in sorted(RAMS_SYSUI_HOSTS.glob("*.kt")):
+            src = kt.read_text(encoding="utf-8")
+            self.assertNotIn(
+                "androidx.compose.material",
+                src,
+                f"Material import forbidden in RamsOS host {kt.name}",
+            )
+            self.assertNotIn(
+                "com.google.android.material",
+                src,
+                f"Material import forbidden in RamsOS host {kt.name}",
+            )
+
+    def test_launcher_wires_ledger_sheet_and_controls(self) -> None:
+        main_act = (LAUNCHER_DIR / "src/org/vibeos/launcher/MainActivity.kt").read_text(
+            encoding="utf-8"
+        )
+        root_kt = (LAUNCHER_DIR / "src/org/vibeos/launcher/LauncherRoot.kt").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("org.vibeos.rams.ledger.LedgerSheet", main_act)
+        self.assertIn("ledgerSheet = { ledger, onClose ->", main_act)
+        self.assertIn("expandSettingsPanel()", main_act)
+        self.assertIn("onLedger = openLedgerAction", root_kt)
+        self.assertIn("ledgerSheet != null && deltaPx > 0f -> ledger.dragBy(-deltaPx)", root_kt)
+
+    def test_exported_patch_hygiene_and_rams_mk_phase3_exclusions(self) -> None:
+        self.assertTrue(PATCH_PATH.is_file(), f"Missing exported patch {PATCH_PATH}")
+        patch_text = PATCH_PATH.read_text(encoding="utf-8")
+        self.assertTrue(
+            patch_text.startswith("From 0000000000000000000000000000000000000000"),
+            "Patch must be exported with --zero-commit",
+        )
+        self.assertIn("From: VibeOS <vibeos@users.noreply.github.com>", patch_text)
+        self.assertIn("config_vibeosRamsUiEnabled", patch_text)
+        self.assertNotRegex(patch_text, r"(?i)Co-Authored-By:")
+
+        code_lines = [
+            line
+            for line in RAMS_MK.read_text(encoding="utf-8").splitlines()
+            if not line.lstrip().startswith("#")
+        ]
+        code = "\n".join(code_lines)
+        for forbidden in (
+            "RamsLedgerRoboApp",
+            "RamsLedgerRoboTests",
+            "RamsStatusLineRoboApp",
+            "RamsStatusLineRoboTests",
+            "RamsControlsRoboApp",
+            "RamsControlsRoboTests",
+            "RamsLockscreenRoboApp",
+            "RamsLockscreenRoboTests",
+            "RamsBouncerRoboApp",
+            "RamsBouncerRoboTests",
+            "RamsDialogsRoboApp",
+            "RamsDialogsRoboTests",
+        ):
+            self.assertNotIn(
+                forbidden,
+                code,
+                f"Host/test-only module {forbidden} must never appear in rams.mk",
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()

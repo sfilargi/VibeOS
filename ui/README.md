@@ -8,7 +8,9 @@ Shared RamsOS UI foundations, static Resource Overlays (RROs), host screenshot v
 - `config/` — `sysconfig-vibeos-rams.xml` (`prebuilt_etc` installed to `/system_ext/etc/sysconfig/sysconfig-vibeos-rams.xml`), marking preinstalled RamsOS system packages `stopped="false"` (`org.vibeos.launcher`, `org.vibeos.keyboard` in Phase 2) so AOSP 17's `config_stopSystemPackagesByDefault` does not block them before first launch.
 - `design/` — `RamsCompose-defaults` and `RamsDesignSystem` static Compose library (`org.vibeos.rams.design`, `sdk_version: "current"`).
 - `overlays/framework-res/` — `VibeOSRamsFrameworkRes` static product RRO (Paper `#F2F2F0` theme, AlertDialog styling, `forceDarkAllowed=false`, `-night` parity, priority `980`).
-- `overlays/systemui-res/` — `VibeOSRamsSystemUIRes` static product RRO (suppresses stock clipboard confirmation chip, disables Monet dynamic wallpaper tinting and wallpaper zoom, neutral Paper SystemUI surfaces, priority `980`).
+- `overlays/systemui-res/` — `VibeOSRamsSystemUIRes` static product RRO (enables `config_vibeosRamsUiEnabled`, suppresses stock clipboard confirmation chip, disables Monet dynamic wallpaper tinting and wallpaper zoom, neutral Paper SystemUI surfaces, never overlays `shade_scrim_background_dark`, priority `980`).
+- `ledger/` — `RamsLedgerLib` static library (`org.vibeos.rams.ledger`): People/Machines notification classifier, Direct-Boot-safe RAM counts + CE SQLite persistence, `LedgerNotificationService`, `LedgerCountProvider`, and 5-screen Compose UI wired into `RamsLauncher`.
+- `systemui/` — `RamsSystemUILib` static library (`org.vibeos.rams.systemui`): `RamsStatusLine`, `RamsControlsSheet` (with Auto-brightness), `RamsLockscreen` (DECISION-8 single `8 dp` unlit ink UDFPS ring), `RamsBouncer` (PIN/Password/Pattern/SIM PIN/PUK), `RamsVolumeDialog`, and `RamsPowerMenu`. Linked into `SystemUI-core` behind `R.bool.config_vibeosRamsUiEnabled` via `patches/frameworks/base/0055-SystemUI-optional-RamsOS-surfaces-and-keyguard-integ.patch`.
 - `overlays/settingsprovider-res/` — `VibeOSRamsSettingsProviderRes` static product RRO (animation scale, haptics on, notification bubbles off, `def_heads_up_enabled` hook, priority `980`; AOSP 17 `SettingsProvider` has no `def_input_method` key, so `InputMethodManagerService` selects `RamsKeyboard` automatically once it overrides `LatinIME`).
 - `overlays/launcher3-res/` — `VibeOSRamsLauncher3Res` static product RRO (enables headless QuickStep mode and Paper `#F2F2F0` Recents styling on `com.android.launcher3`, priority `980`).
 - `screenshot/` — Host-only Robolectric Native Graphics screenshot harness (`RamsStorybookCatalog`, `RamsScreenshotRuleLib`, `RamsScreenshotStubApp`, `RamsDesignSystemRoboTests`; never added to `PRODUCT_PACKAGES`).
@@ -100,6 +102,6 @@ adb shell cmd role add-role-holder android.app.role.HOME org.vibeos.launcher
 
 ## What is not done yet
 
-- **Phase 3:** `RamsLedgerLib` (flipping `def_heads_up_enabled` to `0`), `RamsStatusLine`, `RamsControls`, `RamsLockscreen`, `RamsBouncer`, and Volume/Power surfaces.
-- **Phases 4–6:** `RamsSettings`, `VibeOSUpdater` reskin, `PermissionController`/`IntentResolver`, `RamsSetup`, communication apps, tools, media, and networked apps.
+- **On-device Phase 3 verification on `macan`:** Direct Boot BFU PIN/password unlock into FBE CE decryption, 5-try 30-second hardware lockout surviving reboot, silent ultrasonic UDFPS unlock with single `8 dp` unlit ring, secure camera occlusion (`Scenes.Occluded`), live `StatusLine` / `Controls` / `Ledger` / Volume / Power checks.
+- **Phases 4–6 (in progress across sibling tracks):** remaining standalone apps (`RamsSettings`, `RamsPeople`, `RamsPhone`, `RamsListen`, `RamsAppStore`, `RamsMail`, `RamsMaps`, Four Places promotion in `P6.6`).
 - Inclusion in non-`macan` products (`common.mk`) once `macan` on-device validation is complete.

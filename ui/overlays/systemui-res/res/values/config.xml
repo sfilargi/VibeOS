@@ -7,4 +7,8 @@
 
     <!-- Disable wallpaper zoom animation behind bouncer/shade (RamsOS has no wallpaper). -->
     <bool name="config_wallpaperZoomEnabled">false</bool>
+
+    <!-- Activate RamsOS SystemUI surfaces (StatusLine, Controls, Lockscreen, Bouncer,
+         Volume sheet, Power menu) via gated SystemUI integration hooks (P3.7). -->
+    <bool name="config_vibeosRamsUiEnabled">true</bool>
 </resources>
