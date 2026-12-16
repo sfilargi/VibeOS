@@ -47,3 +47,8 @@ PRODUCT_PACKAGES += \
     VibeOSRamsPermissionRes \
     VibeOSRamsIntentResolverRes \
     RamsMessages
+
+# Phase 4 (P4.1): RamsSettings front-end and Paper RRO for headless AOSP Settings.
+PRODUCT_PACKAGES += \
+    RamsSettings \
+    VibeOSRamsSettingsRes
