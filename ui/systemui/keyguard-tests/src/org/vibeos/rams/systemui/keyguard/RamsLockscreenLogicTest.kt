@@ -1,0 +1,212 @@
+/*
+ * Copyright (C) 2026 The VibeOS Project
+ * SPDX-License-Identifier: Apache-2.0
+ */
+package org.vibeos.rams.systemui.keyguard
+
+import java.time.LocalDateTime
+import java.util.Locale
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.vibeos.rams.design.DeviceSpec
+import org.vibeos.rams.design.GridSpec
+
+class RamsLockscreenLogicTest {
+
+    @Test
+    fun ledgerCountsFormatExactLockSentencesAndNeverAllowNegative() {
+        assertEquals(
+            "Nothing is waiting in the Ledger.",
+            RamsLockscreenLedgerCounts(0, 0).toLockSentence(),
+        )
+        assertEquals(
+            "Nothing is waiting in the Ledger.",
+            RamsLockscreenLedgerCounts(-2, -1).toLockSentence(),
+        )
+        assertEquals(
+            "2 from people in the Ledger.",
+            RamsLockscreenLedgerCounts(2, 0).toLockSentence(),
+        )
+        assertEquals(
+            "3 from machines in the Ledger.",
+            RamsLockscreenLedgerCounts(0, 3).toLockSentence(),
+        )
+        assertEquals(
+            "3 from people and 3 from machines in the Ledger.",
+            RamsLockscreenLedgerCounts(3, 3).toLockSentence(),
+        )
+    }
+
+    @Test
+    fun nextEventQueryIsStrictlyGatedOnDirectBootAndPrivateNotificationSetting() {
+        // Direct Boot (BFU): must NEVER query CalendarContract even if every other flag is true.
+        assertFalse(
+            RamsLockscreenLogic.canQueryNextEvent(
+                isUserUnlocked = false,
+                allowPrivateNotifications = true,
+                showLockscreenNotifications = true,
+                dpmDisableUnredactedNotifications = false,
+                dpmDisableSecureNotifications = false,
+                hasReadCalendarPermission = true,
+            ),
+        )
+
+        // Unlocked, but LOCK_SCREEN_ALLOW_PRIVATE_NOTIFICATIONS == 0: must NOT query.
+        assertFalse(
+            RamsLockscreenLogic.canQueryNextEvent(
+                isUserUnlocked = true,
+                allowPrivateNotifications = false,
+                showLockscreenNotifications = true,
+                dpmDisableUnredactedNotifications = false,
+                dpmDisableSecureNotifications = false,
+                hasReadCalendarPermission = true,
+            ),
+        )
+
+        // Unlocked + allowPrivate, but showLockscreenNotifications == false: must NOT query.
+        assertFalse(
+            RamsLockscreenLogic.canQueryNextEvent(
+                isUserUnlocked = true,
+                allowPrivateNotifications = true,
+                showLockscreenNotifications = false,
+            ),
+        )
+
+        // DPM disables unredacted or secure notifications: must NOT query.
+        assertFalse(
+            RamsLockscreenLogic.canQueryNextEvent(
+                isUserUnlocked = true,
+                allowPrivateNotifications = true,
+                dpmDisableUnredactedNotifications = true,
+            ),
+        )
+        assertFalse(
+            RamsLockscreenLogic.canQueryNextEvent(
+                isUserUnlocked = true,
+                allowPrivateNotifications = true,
+                dpmDisableSecureNotifications = true,
+            ),
+        )
+
+        // Missing READ_CALENDAR permission: must NOT query.
+        assertFalse(
+            RamsLockscreenLogic.canQueryNextEvent(
+                isUserUnlocked = true,
+                allowPrivateNotifications = true,
+                hasReadCalendarPermission = false,
+            ),
+        )
+
+        // All gates satisfied: query permitted.
+        assertTrue(
+            RamsLockscreenLogic.canQueryNextEvent(
+                isUserUnlocked = true,
+                allowPrivateNotifications = true,
+                showLockscreenNotifications = true,
+                dpmDisableUnredactedNotifications = false,
+                dpmDisableSecureNotifications = false,
+                hasReadCalendarPermission = true,
+            ),
+        )
+    }
+
+    @Test
+    fun ledgerCountVisibilityAndCameraPolicyGates() {
+        assertTrue(RamsLockscreenLogic.canShowLedgerCounts(true, false))
+        assertFalse(RamsLockscreenLogic.canShowLedgerCounts(false, false))
+        assertFalse(RamsLockscreenLogic.canShowLedgerCounts(true, true))
+
+        assertTrue(RamsLockscreenLogic.canLaunchSecureCamera(true, false, false))
+        assertFalse(RamsLockscreenLogic.canLaunchSecureCamera(false, false, false))
+        assertFalse(RamsLockscreenLogic.canLaunchSecureCamera(true, true, false))
+        assertFalse(RamsLockscreenLogic.canLaunchSecureCamera(true, false, true))
+    }
+
+    @Test
+    fun clockAndNextEventFormatMatchHomeScreenExactly() {
+        val now = LocalDateTime.of(2026, 12, 13, 20, 39)
+        assertEquals("20:39", RamsLockscreenLogic.formatLockTime(now))
+        assertEquals("Sunday 13 December", RamsLockscreenLogic.formatLockDate(now, Locale.UK))
+
+        val sameDayEvent = LocalDateTime.of(2026, 12, 13, 21, 15)
+        assertEquals(
+            "21:15  Evening call",
+            RamsLockscreenLogic.formatNextEvent(now, sameDayEvent, "Evening call", Locale.UK),
+        )
+
+        val nextDayEvent = LocalDateTime.of(2026, 12, 14, 9, 30)
+        assertEquals(
+            "Mon 09:30  Design review",
+            RamsLockscreenLogic.formatNextEvent(now, nextDayEvent, "  Design review  ", Locale.UK),
+        )
+
+        assertNull(RamsLockscreenLogic.formatNextEvent(now, nextDayEvent, "   ", Locale.UK))
+        assertNull(RamsLockscreenLogic.formatNextEvent(now, nextDayEvent, null, Locale.UK))
+    }
+
+    @Test
+    fun macanUdfpsSensorGeometryAndDecision8RingPlacementAreExactAndClearOfContent() {
+        val macan = UdfpsSensorPixels.MACAN
+        assertEquals(636f, macan.centerXPx, 0.01f)
+        assertEquals(2089f, macan.centerYPx, 0.01f)
+        assertEquals(98f, macan.radiusPx, 0.01f)
+
+        // Exact dp coordinates at 480 dpi (3.0x): (212.0 dp, 696.33 dp), radius 32.67 dp.
+        assertEquals(DeviceSpec.UDFPS_CENTER_X_DP, macan.centerXDp(), 0.02f)
+        assertEquals(DeviceSpec.UDFPS_CENTER_Y_DP, macan.centerYDp(), 0.02f)
+        assertEquals(DeviceSpec.UDFPS_RADIUS_DP, macan.radiusDp(), 0.02f)
+
+        // Vertical touch band: 663.67..729.00 dp.
+        assertEquals(663.67f, macan.topDp(), 0.02f)
+        assertEquals(729.00f, macan.bottomDp(), 0.02f)
+
+        // Single 8 dp unlit ring (Light(false)) centred on (212.0 dp, 696.33 dp):
+        // top-left sits at (208.0 dp, 692.33 dp).
+        val (ringLeftDp, ringTopDp) = macan.ringTopLeftDp()
+        assertEquals(208.0f, ringLeftDp, 0.02f)
+        assertEquals(692.33f, ringTopDp, 0.02f)
+        assertEquals(macan.centerXDp(), ringLeftDp + GridSpec.LIGHT_DP / 2f, 0.01f)
+        assertEquals(macan.centerYDp(), ringTopDp + GridSpec.LIGHT_DP / 2f, 0.01f)
+
+        // PairRow sits at 795..843 dp; Face + Ledger ends well above 420 dp.
+        assertEquals(795f, RamsLockscreenLogic.PAIR_ROW_TOP_DP, 0.01f)
+        assertEquals(843f, RamsLockscreenLogic.PAIR_ROW_BOTTOM_DP, 0.01f)
+        assertTrue(
+            "UDFPS band 663.67..729.00 dp must sit strictly between Face (< 420 dp) and PairRow (795 dp)",
+            macan.isClearOfContent(
+                upperContentBottomDp = 420f,
+                lowerControlsTopDp = RamsLockscreenLogic.PAIR_ROW_TOP_DP,
+            ),
+        )
+        assertFalse(
+            "Overlap with Face must be rejected",
+            macan.isClearOfContent(upperContentBottomDp = 670f, lowerControlsTopDp = 795f),
+        )
+        assertFalse(
+            "Overlap with PairRow must be rejected",
+            macan.isClearOfContent(upperContentBottomDp = 390f, lowerControlsTopDp = 720f),
+        )
+    }
+
+    @Test
+    fun swipeUpUnlockRequiresVerticalDragExceeding120Dp() {
+        val density = DeviceSpec.DENSITY // 3.0 -> 120 dp = 360 px
+        // Stationary touch (e.g. ultrasonic fingerprint press) must never trigger unlock.
+        assertFalse(RamsLockscreenLogic.shouldTriggerSwipeUpUnlock(0f, 0f, density))
+        // Short upward drag (100 dp = 300 px) must not trigger.
+        assertFalse(RamsLockscreenLogic.shouldTriggerSwipeUpUnlock(0f, 300f, density))
+        // Exactly at 120 dp (360 px) must not trigger (strictly > 120 dp).
+        assertFalse(RamsLockscreenLogic.shouldTriggerSwipeUpUnlock(0f, 360f, density))
+        // Downward drag must never trigger.
+        assertFalse(RamsLockscreenLogic.shouldTriggerSwipeUpUnlock(0f, -500f, density))
+        // Predominantly horizontal diagonal drag must not trigger.
+        assertFalse(RamsLockscreenLogic.shouldTriggerSwipeUpUnlock(450f, 400f, density))
+        assertFalse(RamsLockscreenLogic.shouldTriggerSwipeUpUnlock(-450f, 400f, density))
+        // Predominantly vertical upward swipe > 120 dp triggers unlock.
+        assertTrue(RamsLockscreenLogic.shouldTriggerSwipeUpUnlock(40f, 365f, density))
+        assertTrue(RamsLockscreenLogic.shouldTriggerSwipeUpUnlock(-60f, 500f, density))
+    }
+}
