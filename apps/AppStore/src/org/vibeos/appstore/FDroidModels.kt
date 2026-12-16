@@ -1,0 +1,216 @@
+/*
+ * Copyright (C) 2026 The VibeOS Project
+ * SPDX-License-Identifier: Apache-2.0
+ */
+package org.vibeos.appstore
+
+/**
+ * Core domain models for RamsAppStore: F-Droid Index v2 entries, reach permissions,
+ * update candidates, and unified Delete / Put back / Erase records.
+ */
+
+object FDroidRepoConfig {
+    const val DEFAULT_REPO_URL = "https://f-droid.org/repo"
+    const val ENTRY_JAR_PATH = "/entry.jar"
+    const val ENTRY_JSON_NAME = "entry.json"
+    /**
+     * Pinned SHA-256 fingerprint of the official f-droid.org repository signing certificate
+     * (matches `vendor/vibeos/tools/apks/__main__.py`).
+     */
+    const val OFFICIAL_FDROID_CERT_SHA256 =
+        "43238d512c1e5eb2d6569f4a3afbf5523418b82e0a3ed1552770abb9a9c9ccab"
+}
+
+/**
+ * What an app asks to reach, shown in plain English both before installing and after.
+ * Install switches none of these on; the user controls every toggle independently.
+ */
+enum class ReachKind(
+    val title: String,
+    val androidPermissions: List<String>,
+) {
+    Internet(
+        title = "Internet",
+        androidPermissions = listOf("android.permission.INTERNET"),
+    ),
+    Ledger(
+        title = "Ledger",
+        androidPermissions = listOf("android.permission.POST_NOTIFICATIONS"),
+    ),
+    Location(
+        title = "Location",
+        androidPermissions = listOf(
+            "android.permission.ACCESS_FINE_LOCATION",
+            "android.permission.ACCESS_COARSE_LOCATION",
+            "android.permission.ACCESS_BACKGROUND_LOCATION",
+        ),
+    ),
+    Camera(
+        title = "Camera",
+        androidPermissions = listOf("android.permission.CAMERA"),
+    ),
+    Microphone(
+        title = "Microphone",
+        androidPermissions = listOf("android.permission.RECORD_AUDIO"),
+    ),
+    People(
+        title = "People",
+        androidPermissions = listOf(
+            "android.permission.READ_CONTACTS",
+            "android.permission.WRITE_CONTACTS",
+        ),
+    ),
+    ;
+
+    companion object {
+        /** Extracts requested reach categories in stable canonical order from raw Android permissions. */
+        fun fromPermissions(usesPermissions: Collection<String>): List<ReachKind> {
+            if (usesPermissions.isEmpty()) return emptyList()
+            val set = usesPermissions.toSet()
+            return entries.filter { kind -> kind.androidPermissions.any { it in set } }
+        }
+    }
+}
+
+/** Parsed F-Droid Index v2 `entry.json` (verified inside signed `entry.jar`). */
+data class FDroidEntry(
+    val timestamp: Long,
+    val version: Long,
+    val maxAge: Int,
+    val indexName: String,
+    val indexSha256: String,
+    val indexSize: Long,
+    val numPackages: Int,
+)
+
+/** One installable APK release inside an F-Droid Index v2 package entry. */
+data class FDroidVersion(
+    val versionCode: Long,
+    val versionName: String,
+    val apkName: String,
+    val sha256: String,
+    val sizeBytes: Long,
+    val minSdkVersion: Int = 1,
+    val maxSdkVersion: Int? = null,
+    val nativeCode: List<String> = emptyList(),
+    val signerSha256: String = "",
+    val usesPermissions: List<String> = emptyList(),
+    val addedMillis: Long = 0L,
+    val whatsNew: String = "",
+) {
+    val reachKinds: List<ReachKind>
+        get() = ReachKind.fromPermissions(usesPermissions)
+}
+
+/** One app entry from F-Droid Index v2. */
+data class FDroidPackage(
+    val packageName: String,
+    val name: String,
+    val summary: String,
+    val description: String,
+    val authorName: String,
+    val license: String = "",
+    val antiFeatures: List<String> = emptyList(),
+    val versions: List<FDroidVersion> = emptyList(),
+    val addedMillis: Long = 0L,
+    val lastUpdatedMillis: Long = 0L,
+)
+
+/** Verified F-Droid Index v2 catalog snapshot. */
+data class FDroidIndex(
+    val repoName: String,
+    val repoAddress: String,
+    val timestamp: Long,
+    val packages: Map<String, FDroidPackage>,
+)
+
+/** A user-installed app visible in the store counter. */
+data class InstalledAppRecord(
+    val packageName: String,
+    val name: String,
+    val versionName: String,
+    val versionCode: Long,
+    val totalSizeBytes: Long,
+    val apkSizeBytes: Long = totalSizeBytes,
+    val dataSizeBytes: Long = 0L,
+    val signerSha256: String = "",
+    val summary: String = "",
+    val description: String = "",
+    val authorName: String = "",
+    val antiFeatures: List<String> = emptyList(),
+    val requestedReach: List<ReachKind> = emptyList(),
+    val reachStates: Map<ReachKind, Boolean> = emptyMap(),
+    val update: UpdateCandidate? = null,
+)
+
+/** An available update for an installed user app. */
+data class UpdateCandidate(
+    val packageName: String,
+    val name: String,
+    val fromVersionName: String,
+    val toVersionName: String,
+    val toVersionCode: Long,
+    val downloadSizeBytes: Long,
+    val apkName: String,
+    val sha256: String,
+    val signerSha256: String,
+    val newReach: List<ReachKind>,
+    val allTargetReach: List<ReachKind> = emptyList(),
+) {
+    /** Updates asking for new reach always wait for the person, even when automatic updates are on. */
+    val autoUpdateEligible: Boolean
+        get() = newReach.isEmpty()
+}
+
+/** A soft-deleted app kept disabled with its APK and user data until put back or erased. */
+data class DeletedAppRecord(
+    val packageName: String,
+    val name: String,
+    val versionName: String,
+    val versionCode: Long,
+    val apkSizeBytes: Long,
+    val dataSizeBytes: Long,
+    val keptSummary: String,
+    val reachStates: Map<ReachKind, Boolean>,
+    val deletedAtMillis: Long,
+) {
+    val totalSizeBytes: Long
+        get() = apkSizeBytes + dataSizeBytes
+}
+
+/** Live install/update transfer progress for one package. */
+data class InstallProgress(
+    val packageName: String,
+    val downloadedBytes: Long,
+    val totalBytes: Long,
+    val stage: Stage = Stage.Downloading,
+) {
+    enum class Stage {
+        Downloading,
+        Verifying,
+        Installing,
+    }
+}
+
+/** A reach row rendered on an app's page (pre-install, installing, or installed). */
+data class ReachRowItem(
+    val kind: ReachKind,
+    val stateLine: String,
+    val enabled: Boolean,
+)
+
+/** Complete presentation model for an app detail screen (not installed, installing, or installed). */
+data class AppDetailState(
+    val packageName: String,
+    val name: String,
+    val installed: Boolean,
+    val versionName: String,
+    val sizeBytes: Long,
+    val description: String,
+    val authorName: String,
+    val antiFeatures: List<String>,
+    val reachRows: List<ReachRowItem>,
+    val update: UpdateCandidate? = null,
+    val progress: InstallProgress? = null,
+    val errorMessage: String? = null,
+)

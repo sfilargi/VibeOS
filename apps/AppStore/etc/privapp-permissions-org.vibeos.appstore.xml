@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Copyright (C) 2026 The VibeOS Project
+  SPDX-License-Identifier: Apache-2.0
+
+  Privileged permission allowlist for RamsAppStore (/system_ext/priv-app/RamsAppStore).
+  Signature-only permissions (GRANT_RUNTIME_PERMISSIONS, REVOKE_RUNTIME_PERMISSIONS,
+  NETWORK_SETTINGS, MANAGE_NETWORK_POLICY, STATUS_BAR_SERVICE) are granted via
+  certificate: "platform" and do not need privapp-permissions entries.
+-->
+<permissions>
+    <privapp-permissions package="org.vibeos.appstore">
+        <permission name="android.permission.INSTALL_PACKAGES" />
+        <permission name="android.permission.DELETE_PACKAGES" />
+        <permission name="android.permission.CHANGE_COMPONENT_ENABLED_STATE" />
+        <permission name="android.permission.FORCE_STOP_PACKAGES" />
+        <permission name="android.permission.PACKAGE_USAGE_STATS" />
+    </privapp-permissions>
+</permissions>
