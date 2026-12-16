@@ -1,0 +1,66 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 00:00:00 +0000
+Subject: [PATCH] OpenEUICC: optional overlay config to force light mode
+
+Add an overlayable config_force_light_mode boolean (default false) so a
+light-only system theme overlay can pin AppCompat to MODE_NIGHT_NO,
+keeping windowLightStatusBar and windowLightNavigationBar dark on Paper
+even if system night mode is toggled on (C-39). No-op when not overlaid.
+---
+ .../main/java/im/angry/openeuicc/OpenEuiccApplication.kt    | 6 ++++++
+ app-common/src/main/res/values/config.xml                   | 2 ++
+ app-common/src/main/res/values/overlayable.xml              | 1 +
+ 3 files changed, 9 insertions(+)
+
+diff --git a/app-common/src/main/java/im/angry/openeuicc/OpenEuiccApplication.kt b/app-common/src/main/java/im/angry/openeuicc/OpenEuiccApplication.kt
+index 6cd22ce..540f1cd 100644
+--- a/app-common/src/main/java/im/angry/openeuicc/OpenEuiccApplication.kt
++++ b/app-common/src/main/java/im/angry/openeuicc/OpenEuiccApplication.kt
+@@ -1,7 +1,9 @@
+ package im.angry.openeuicc
+ 
+ import android.app.Application
++import androidx.appcompat.app.AppCompatDelegate
+ import com.google.android.material.color.DynamicColors
++import im.angry.openeuicc.common.R
+ import im.angry.openeuicc.di.AppContainer
+ import im.angry.openeuicc.di.DefaultAppContainer
+ 
+@@ -13,6 +15,10 @@ open class OpenEuiccApplication : Application() {
+     override fun onCreate() {
+         super.onCreate()
+ 
++        if (resources.getBoolean(R.bool.config_force_light_mode)) {
++            AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_NO)
++        }
++
+         // Observe dynamic colors changes
+         DynamicColors.applyToActivitiesIfAvailable(this)
+     }
+diff --git a/app-common/src/main/res/values/config.xml b/app-common/src/main/res/values/config.xml
+index ff4cd2f..0bba2b1 100644
+--- a/app-common/src/main/res/values/config.xml
++++ b/app-common/src/main/res/values/config.xml
+@@ -6,4 +6,6 @@
+       for eUICCs that mishandle small LoadBPP STORE DATA chains.
+     -->
+     <integer name="config_es10x_mss_default">63</integer>
++    <!-- When overlaid to true by a light-only system theme, force AppCompat night mode off. -->
++    <bool name="config_force_light_mode">false</bool>
+ </resources>
+diff --git a/app-common/src/main/res/values/overlayable.xml b/app-common/src/main/res/values/overlayable.xml
+index 85d5fec..733f039 100644
+--- a/app-common/src/main/res/values/overlayable.xml
++++ b/app-common/src/main/res/values/overlayable.xml
+@@ -3,6 +3,7 @@
+     <overlayable name="OpenEUICC">
+         <policy type="system|product|vendor">
+             <item type="integer" name="config_es10x_mss_default" />
++            <item type="bool" name="config_force_light_mode" />
+         </policy>
+     </overlayable>
+ </resources>
+-- 
+2.47.3
+

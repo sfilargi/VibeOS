@@ -21,6 +21,8 @@
         <item name="android:colorPrimary">@color/primary</item>
         <item name="android:colorSecondary">#FFDBDBD9</item>
         <item name="android:strokeColor">#FFD2D2D0</item>
+        <item name="android:textColorPrimary">#FF262626</item>
+        <item name="android:textColorSecondary">#FF6B6B6B</item>
 
         <!-- System | Widget section -->
         <item name="android:listDivider">@*android:drawable/list_divider_material</item>

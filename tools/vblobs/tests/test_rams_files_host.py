@@ -198,6 +198,9 @@ class RamsFilesHostTests(unittest.TestCase):
                 self.assertEqual(rro_items.get("android:windowLightStatusBar"), "true")
                 self.assertEqual(rro_items.get("android:windowLightNavigationBar"), "true")
                 self.assertEqual(rro_items.get("android:colorBackground"), "#FFF2F2F0")
+                if rel == "res/values-night/themes.xml":
+                    self.assertEqual(rro_items.get("android:textColorPrimary"), "#FF262626")
+                    self.assertEqual(rro_items.get("android:textColorSecondary"), "#FF6B6B6B")
 
     def test_robotests_configured_for_rng_sdk36_and_docs_present(self):
         props_path = os.path.join(FILES_DIR, "robotests/config/robolectric.properties")

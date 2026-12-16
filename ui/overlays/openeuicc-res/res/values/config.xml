@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Copyright (C) 2026 The VibeOS Project
+  SPDX-License-Identifier: Apache-2.0
+
+  Pin OpenEUICC AppCompat night mode to MODE_NIGHT_NO so ?attr/isLightTheme stays
+  true and status/navigation bar icons stay dark on Paper even if night mode is toggled.
+-->
+<resources>
+    <bool name="config_force_light_mode">true</bool>
+</resources>

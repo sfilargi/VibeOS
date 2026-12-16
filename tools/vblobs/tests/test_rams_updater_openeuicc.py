@@ -117,7 +117,7 @@ class RamsOpenEuiccOverlayTests(unittest.TestCase):
         day_colors = _parse_colors(OPENEUICC_RRO_DIR / "res" / "values" / "colors.xml")
         night_colors = _parse_colors(OPENEUICC_RRO_DIR / "res" / "values-night" / "colors.xml")
         self.assertEqual(day_colors, night_colors)
-        self.assertGreaterEqual(len(day_colors), 120)
+        self.assertEqual(len(day_colors), 160)
 
         for name, value in day_colors.items():
             self.assertIn(value, ALLOWED_RAMS_COLORS, f"Unexpected color {name}={value}")
@@ -134,6 +134,17 @@ class RamsOpenEuiccOverlayTests(unittest.TestCase):
             self.assertEqual(day_colors.get(f"{prefix}primary"), "#FF262626")
             self.assertEqual(day_colors.get(f"{prefix}error"), "#FFB43619")
             self.assertEqual(day_colors.get(f"{prefix}on_error_container"), "#FFA33015")
+
+        for prefix in ("m3_sys_color_", "m3_sys_color_dynamic_"):
+            for role in ("primary", "secondary", "tertiary"):
+                self.assertEqual(day_colors.get(f"{prefix}{role}_fixed"), "#FFDBDBD9")
+                self.assertEqual(day_colors.get(f"{prefix}{role}_fixed_dim"), "#FFC5C5C3")
+                self.assertEqual(day_colors.get(f"{prefix}on_{role}_fixed"), "#FF262626")
+                self.assertEqual(day_colors.get(f"{prefix}on_{role}_fixed_variant"), "#FF6B6B6B")
+
+        cfg = ET.parse(OPENEUICC_RRO_DIR / "res" / "values" / "config.xml").getroot()
+        bools = {b.attrib["name"]: (b.text or "").strip() for b in cfg.findall("bool")}
+        self.assertEqual(bools.get("config_force_light_mode"), "true")
 
         self.assertTrue((OPENEUICC_RRO_DIR / "README.md").is_file())
 
