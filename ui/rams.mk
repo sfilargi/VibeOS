@@ -39,3 +39,11 @@ PRODUCT_PACKAGES += \
     RamsPhotos \
     RamsFiles \
     VibeOSRamsDocumentsUIRes
+
+# Phase 4: Communication and system-surface overlays (currently committed modules:
+# RamsMessages, VibeOSRamsOpenEuiccRes, VibeOSRamsPermissionRes, VibeOSRamsIntentResolverRes).
+PRODUCT_PACKAGES += \
+    VibeOSRamsOpenEuiccRes \
+    VibeOSRamsPermissionRes \
+    VibeOSRamsIntentResolverRes \
+    RamsMessages

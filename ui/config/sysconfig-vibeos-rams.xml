@@ -20,4 +20,6 @@
     <initial-package-state package="org.vibeos.clock" stopped="false" />
     <!-- Phase 5: Calendar (EVENT_REMINDER broadcasts) -->
     <initial-package-state package="org.vibeos.calendar" stopped="false" />
+    <!-- Phase 4: Messages (ROLE_SMS SMS_DELIVER / WAP_PUSH_DELIVER broadcasts) -->
+    <initial-package-state package="org.vibeos.messages" stopped="false" />
 </config>
