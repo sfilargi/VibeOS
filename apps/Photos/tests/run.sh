@@ -23,8 +23,10 @@ runtime_cp="$kotlinc_lib/kotlin-stdlib.jar:$junit_cp"
     -d "$out/classes" \
     "$here/../src/org/vibeos/photos/PhotosModel.kt" \
     "$here/../src/org/vibeos/photos/PhotosFormatting.kt" \
+    "$here/../src/org/vibeos/photos/PhotoZoomMath.kt" \
     $(find "$here/src" -name '*.kt' | sort)
 
 "$jdk/java" -cp "$out/classes:$runtime_cp" \
     org.junit.runner.JUnitCore \
-    org.vibeos.photos.PhotosFormattingTest
+    org.vibeos.photos.PhotosFormattingTest \
+    org.vibeos.photos.PhotoZoomMathTest

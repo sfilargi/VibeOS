@@ -210,6 +210,7 @@ fun ColumnScope.PhotosDetailContent(
     onVideoFinished: () -> Unit = {},
     onDelete: () -> Unit = {},
     onShare: () -> Unit = {},
+    onTransformChanged: ((PhotoZoomMath.ZoomTransform) -> Unit)? = null,
     mediaSlot: MediaSlot = { media, isThumb, mod -> MediaStoreImage(media, isThumb, mod) },
 ) {
     Header(null, back = backLabel, onBack = onBack)
@@ -222,19 +223,36 @@ fun ColumnScope.PhotosDetailContent(
         tabular = true,
     )
     Spacer(Modifier.height(16.dp))
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .aspectRatio(item.aspectRatio)
-            .clipToBounds(),
-    ) {
-        if (item.isVideo && isPlayingVideo) {
-            InlineVideoPlayer(
-                uriString = item.contentUri,
-                onFinished = onVideoFinished,
-                modifier = Modifier.fillMaxSize(),
-            )
-        } else {
+    if (item.isVideo) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .aspectRatio(item.aspectRatio)
+                .clipToBounds(),
+        ) {
+            if (isPlayingVideo) {
+                InlineVideoPlayer(
+                    uriString = item.contentUri,
+                    onFinished = onVideoFinished,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                mediaSlot(item, false, Modifier.fillMaxSize())
+            }
+        }
+    } else {
+        ZoomablePhotoBox(
+            item = item,
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(item.aspectRatio),
+            hasEarlier = hasEarlier,
+            hasLater = hasLater,
+            onEarlier = onEarlier,
+            onLater = onLater,
+            onDismiss = onBack,
+            onTransformChanged = onTransformChanged,
+        ) {
             mediaSlot(item, false, Modifier.fillMaxSize())
         }
     }
@@ -375,13 +393,25 @@ fun ColumnScope.PhotosDeletedDetailContent(
         tabular = true,
     )
     Spacer(Modifier.height(16.dp))
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .aspectRatio(item.aspectRatio)
-            .clipToBounds(),
-    ) {
-        mediaSlot(item, false, Modifier.fillMaxSize())
+    if (item.isVideo) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .aspectRatio(item.aspectRatio)
+                .clipToBounds(),
+        ) {
+            mediaSlot(item, false, Modifier.fillMaxSize())
+        }
+    } else {
+        ZoomablePhotoBox(
+            item = item,
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(item.aspectRatio),
+            onDismiss = onBack,
+        ) {
+            mediaSlot(item, false, Modifier.fillMaxSize())
+        }
     }
     Spacer(Modifier.weight(1f))
     Footer {
