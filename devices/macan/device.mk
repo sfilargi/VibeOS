@@ -109,6 +109,7 @@ PRODUCT_PACKAGES += \
 PRODUCT_PRODUCT_PROPERTIES += \
     ro.vibeos.sf.oplus_intent_pairing=true \
     ro.vibeos.display.brightness_slider_linear=true \
+    ro.vibeos.display.oplus_cct=true \
     persist.sys.sf.native_mode=303
 
 # Tap to wake (touch/README): AOSP's Settings switch, the panel's gesture key handed to
