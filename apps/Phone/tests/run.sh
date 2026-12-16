@@ -23,8 +23,10 @@ runtime_cp="$kotlinc_lib/kotlin-stdlib.jar:$junit_cp"
     -d "$out/classes" \
     "$here/../src/org/vibeos/phone/PhoneModel.kt" \
     "$here/../src/org/vibeos/phone/PhoneFormatting.kt" \
+    "$here/../src/org/vibeos/phone/incall/InCallModel.kt" \
     $(find "$here/src" -name '*.kt' | sort)
 
 "$jdk/java" -cp "$out/classes:$runtime_cp" \
     org.junit.runner.JUnitCore \
-    org.vibeos.phone.PhoneFormattingTest
+    org.vibeos.phone.PhoneFormattingTest \
+    org.vibeos.phone.incall.InCallFormattingTest

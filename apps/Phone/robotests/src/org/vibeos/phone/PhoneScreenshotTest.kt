@@ -4,13 +4,33 @@
  */
 package org.vibeos.phone
 
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.vibeos.phone.incall.ActiveCallPhase
+import org.vibeos.phone.incall.ActiveCallUiState
+import org.vibeos.phone.incall.AudioOutputRoute
+import org.vibeos.phone.incall.InCallFormatting
+import org.vibeos.phone.incall.PhoneCallContent
+import org.vibeos.phone.incall.PhoneCallKeypadContent
+import org.vibeos.phone.incall.PhoneIncomingContent
+import org.vibeos.rams.design.Footer
+import org.vibeos.rams.design.ForwardButton
+import org.vibeos.rams.design.Header
+import org.vibeos.rams.design.Label
 import org.vibeos.rams.design.MockScreen
+import org.vibeos.rams.design.Rams
+import org.vibeos.rams.design.RowLine
+import org.vibeos.rams.design.Section
+import org.vibeos.rams.design.TimeRow
 import org.vibeos.rams.screenshot.RamsScreenshotRule
 import org.vibeos.rams.storybook.StorybookScreens
 import java.time.ZoneId
@@ -18,9 +38,11 @@ import java.time.ZonedDateTime
 
 /**
  * Robolectric Native Graphics (1272 x 2800 px @ 480 dpi) golden screenshot tests verifying all
- * 5 P4.6 production RamsPhone screens against the authoritative Kotlin storybook in
- * RamsStorybookCatalog (`phone-recent`, `phone-empty`, `phone-caller`, `phone-dial-empty`,
- * `phone-dial`), plus unknown-caller and unmatched-dial states.
+ * 10 production RamsPhone screens (5 P4.6 + 5 P4.7) against the authoritative Kotlin storybook
+ * in RamsStorybookCatalog:
+ * - P4.6: `phone-recent`, `phone-empty`, `phone-caller`, `phone-dial-empty`, `phone-dial`
+ * - P4.7: `phone-incoming`, `phone-incoming-unknown`, `phone-call`, `phone-call-keypad`,
+ *   `phone-call-elsewhere`
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], qualifiers = "w424dp-h933dp-xxhdpi")
@@ -289,5 +311,146 @@ class PhoneScreenshotTest {
         }
         assertEquals(1272, dialUnknownShot.width)
         assertEquals(2800, dialUnknownShot.height)
+    }
+
+    @Test
+    fun phoneIncomingMatchesStorybook() {
+        val incoming = ActiveCallUiState(
+            callId = "in-1",
+            phase = ActiveCallPhase.INCOMING,
+            rawNumber = "+44 7700 900 412",
+            formattedNumber = "+44 7700 900 412",
+            contactName = "Anna Weber",
+            contactLabel = "Mobile",
+        )
+        screenshotRule.assertMatchesReferenceComposable(
+            name = "phone-incoming",
+            expectedContent = StorybookScreens.getValue("phone-incoming"),
+            actualContent = {
+                MockScreen(status = "20:12") {
+                    PhoneIncomingContent(
+                        call = incoming,
+                        onSilence = {},
+                        onDecline = {},
+                        onAnswer = {},
+                    )
+                }
+            },
+        )
+    }
+
+    @Test
+    fun phoneIncomingUnknownMatchesStorybook() {
+        val unknown = ActiveCallUiState(
+            callId = "in-2",
+            phase = ActiveCallPhase.INCOMING,
+            rawNumber = "+44 20 7946 0321",
+            formattedNumber = "+44 20 7946 0321",
+            contactName = null,
+            contactLabel = null,
+        )
+        screenshotRule.assertMatchesReferenceComposable(
+            name = "phone-incoming-unknown",
+            expectedContent = StorybookScreens.getValue("phone-incoming-unknown"),
+            actualContent = {
+                MockScreen(status = "20:12") {
+                    PhoneIncomingContent(
+                        call = unknown,
+                        onSilence = {},
+                        onDecline = {},
+                        onAnswer = {},
+                    )
+                }
+            },
+        )
+    }
+
+    @Test
+    fun phoneCallMatchesStorybook() {
+        val active = ActiveCallUiState(
+            callId = "act-1",
+            phase = ActiveCallPhase.ACTIVE,
+            rawNumber = "+44 7700 900 412",
+            formattedNumber = "+44 7700 900 412",
+            contactName = "Anna Weber",
+            contactLabel = "Mobile",
+            connectTimeMillis = 1_000L,
+            isMuted = true,
+            audioRoute = AudioOutputRoute.EARPIECE,
+        )
+        screenshotRule.assertMatchesReferenceComposable(
+            name = "phone-call",
+            expectedContent = StorybookScreens.getValue("phone-call"),
+            actualContent = {
+                MockScreen(status = "20:16") {
+                    PhoneCallContent(
+                        call = active,
+                        elapsedText = InCallFormatting.formatCallElapsed(4L * 60 + 12),
+                        onToggleMute = {},
+                        onToggleSpeaker = {},
+                        onOpenKeypad = {},
+                        onEndCall = {},
+                        onClose = {},
+                    )
+                }
+            },
+        )
+    }
+
+    @Test
+    fun phoneCallKeypadMatchesStorybook() {
+        val active = ActiveCallUiState(
+            callId = "act-1",
+            phase = ActiveCallPhase.ACTIVE,
+            rawNumber = "+44 7700 900 412",
+            formattedNumber = "+44 7700 900 412",
+            contactName = "Anna Weber",
+            contactLabel = "Mobile",
+            connectTimeMillis = 1_000L,
+            dtmfTones = "14#",
+        )
+        screenshotRule.assertMatchesReferenceComposable(
+            name = "phone-call-keypad",
+            expectedContent = StorybookScreens.getValue("phone-call-keypad"),
+            actualContent = {
+                MockScreen(status = "20:17") {
+                    PhoneCallKeypadContent(
+                        call = active,
+                        onDtmfDigit = {},
+                        onBack = {},
+                        onEndCall = {},
+                    )
+                }
+            },
+        )
+    }
+
+    @Test
+    fun phoneCallElsewhereMatchesStorybook() {
+        val callDuration = InCallFormatting.formatCallElapsed(6L * 60 + 2)
+        screenshotRule.assertMatchesReferenceComposable(
+            name = "phone-call-elsewhere",
+            expectedContent = StorybookScreens.getValue("phone-call-elsewhere"),
+            actualContent = {
+                MockScreen(status = "20:18", call = callDuration) {
+                    Header("Notes")
+                    Spacer(Modifier.height(20.dp))
+                    Section("Today")
+                    TimeRow("20:39") {
+                        Label("Design review  \u00B7  Bring the printed icon sheet.", size = 17.sp)
+                    }
+                    RowLine()
+                    TimeRow("15:04") {
+                        Label("Studio  \u00B7  Brick Lane 91, London E1 6QL", size = 17.sp)
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Footer {
+                        Label("5 notes", size = 15.sp, color = Rams.QuietInk)
+                        Spacer(Modifier.weight(1f))
+                        ForwardButton("New note")
+                    }
+                }
+            },
+        )
     }
 }

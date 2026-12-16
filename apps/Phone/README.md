@@ -1,28 +1,35 @@
 # RamsPhone (`org.vibeos.phone`)
 
-Privileged RamsOS phone, call-log, and dialer application for VibeOS, built strictly on `RamsDesignSystem` (zero Material dependencies, zero network access, keeping AOSP `TeleService` and `Telecom` untouched).
+Privileged RamsOS phone, call-log, dialer, and `InCallService` application (`ROLE_DIALER`) for VibeOS, built strictly on `RamsDesignSystem` (zero Material dependencies, zero network access, keeping AOSP `TeleService` and `Telecom` untouched).
 
-## Scope (Phase 4, Task P4.6 — Part 1 of 2)
+## Scope (Phase 4, Tasks P4.6 + P4.7 — Complete 10-Screen App)
 
-This task implements the 5 browse, caller, and dial screens of `mockup/apps/Phone.kt` plus unified reversible `Delete calls` → `Deleted` (`Put back`) and 2-step `Erase`:
+Implements all 10 screens of `mockup/apps/Phone.kt` plus unified reversible `Delete calls` → `Deleted` (`Put back`) and 2-step `Erase`:
 
 - **Recent calls (`phone-recent`, `phone-empty`):** Queries `CallLog.Calls` grouped by day (`Today`, `Yesterday`, `This week`, `Earlier`) in `TimeRow`s. Tapping a row opens the caller's page and **never dials on single touch**. Unseen missed calls (`CallLog.Calls.IS_READ == 0`) show an orange `Light(true)` at the right of the name line and `"N new"` at footer left, clearing when the caller's page is opened.
 - **Caller page (`phone-caller`):** Untitled header (`Back to Phone`, `CloseKey`), `Name` (contact name or tabular number for unknown callers), `"In People"` `PageRow` opening the person in `RamsPeople` (`ACTION_VIEW`) or `"Not in People"` + `"Add to People"` (`ACTION_INSERT` prefilled), per-caller call history, soft `Delete calls` at footer left, and filled green `Call` (`TelecomManager.placeCall`) at footer right.
 - **Dial pad (`phone-dial-empty`, `phone-dial`):** `Header("Dial", back = "Phone")`, centred `40sp` Light tabular display, live `ContactsContract.PhoneLookup` match (`"<Name>  ·  <Kind>"` or `"Not in People"` when unmatched), `RamsDesignSystem`'s unified 5-row round-ended `Keypad(starHash = true, erase = true)`, and `Call` at footer right (`QuietInk` outline when empty, filled green `main = true` once digits are entered).
+- **Incoming call (`phone-incoming`, `phone-incoming-unknown`):** Full-screen `InCallActivity` (`showWhenLocked`, `turnScreenOn`, `directBootAware`) launched via `RamsInCallService` and `Notification.CallStyle.forIncomingCall` `fullScreenIntent` (presenting over Lockscreen and other apps even when `def_heads_up_enabled = 0`). No Back or Close; `Silence` (`TelecomManager.silenceRinger()`) in `PairRow` left; filled red `Decline` (`Call.reject`) at footer left and filled green `Answer` (`Call.answer`) at footer right (never swapping positions).
+- **Active call & DTMF keypad (`phone-call`, `phone-call-keypad`, `phone-call-elsewhere`):** `Header(null, close = true)`, caller `Name` and subtitle locked to the exact same vertical position as the incoming screen, `88sp` Light tabular elapsed timer (`-4dp` optical offset), `Mute` `SwitchRow` (`InCallService.setMuted`), `Speaker` `SwitchRow` (`InCallService.requestCallEndpointChange` over `CallEndpoint` preferring Bluetooth → headset → earpiece when turning Speaker off), `Keypad` `PageRow` opening the DTMF `Keypad(starHash = true, erase = false)` (`Call.playDtmfTone`), and filled red `End call` (`Call.disconnect`) at footer left.
+  - **Call continues elsewhere:** Pressing `CloseKey` finishes `InCallActivity` without ending the call; `RamsInCallService`'s foreground `Notification.CallStyle.forOngoingCall` (`FOREGROUND_SERVICE_TYPE_PHONE_CALL`, `setWhen(connectTimeMillis)`) feeds SystemUI's `OngoingCallInteractor` so `RamsStatusLine` renders green `"On a call  MM:SS"` on every screen (while `LedgerClassifier` suppresses `CallStyle` notifications from Ledger), and touching it calls `TelecomManager.showInCallScreen(false)` → `RamsInCallService.onBringToForeground` to reopen `InCallActivity`.
+  - **Proximity sensor:** Acquires `PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK` only while `InCallActivity` is visible, audio is routed to the earpiece, and the call is dialing or active, releasing with `RELEASE_FLAG_WAIT_FOR_NO_PROXIMITY` on Speaker/Bluetooth/headset, `CloseKey`, or disconnect.
 - **Unified Delete & Erase (`Deleted`, `DeletedBatch`, `Erase`):** `Delete calls` removes the caller's rows from `CallLog.Calls` and preserves them in local SQLite (`rams_phone_deleted.db`, never auto-emptied) until `Put back` re-inserts them or 2-step `Erase` wipes them permanently.
-- **Intents & Emergency Calling:**
-  - `PhoneActivity` handles `MAIN` (`LAUNCHER`, `APP_PHONE`), `ACTION_DIAL` (empty, `tel:`, and contact URIs), `ACTION_VIEW` (`tel:` and `vnd.android.cursor.dir/calls`), `ACTION_CALL_BUTTON`, and explicit `ACTION_CALL` (`tel:`).
-  - Matching AOSP `Dialer`, implicit `android.intent.action.CALL` stays owned by `Telecom`'s `UserCallActivity` so outgoing call intents from `RamsPeople` and other apps never trigger a chooser dialog.
-  - Emergency numbers are always routed to `TelecomManager.createLaunchEmergencyDialerIntent` / `com.android.phone.EmergencyDialer.DIAL` (`TeleService`).
+- **`ROLE_DIALER`, Direct Boot & OTA:**
+  - `config_defaultDialer = "org.vibeos.phone"` in `VibeOSRamsFrameworkRes`, `org.vibeos.phone` (`stopped="false"`) in `sysconfig-vibeos-rams.xml`, and `RamsPhone` wired in `vendor/vibeos/ui/rams.mk`.
+  - Because `RamsPhone` sets `overrides: ["Dialer"]` and AOSP 17 `android.app.role.DIALER` declares `fallBackToDefaultHolder="true"`, `RoleControllerServiceImpl.onGrantDefaultRoles()` removes absent `com.android.dialer` and automatically grants `ROLE_DIALER` to `org.vibeos.phone` on both clean installs and Release 18 → Release 19 OTA upgrades while preserving any user-chosen third-party dialer.
+  - Emergency numbers are always routed to `TelecomManager.createLaunchEmergencyDialerIntent` / `com.android.phone.EmergencyDialer.DIAL` (`TeleService`). Implicit `ACTION_CALL` stays owned by `Telecom`'s `UserCallActivity` so calling intents from `RamsPeople` and other apps never trigger a chooser dialog.
 
 ## How to Build
 
 ```bash
 flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug \
-  ./vos build RamsPhone RamsPhoneRoboTests
+  ./vos build RamsPhone RamsPhoneRoboTests VibeOSRamsFrameworkRes sysconfig-vibeos-rams.xml
 ```
 
-Installed output: `/product/priv-app/RamsPhone/RamsPhone.apk` (`overrides: ["Dialer"]`), plus `/product/etc/permissions/privapp-permissions-org.vibeos.phone.xml` and `/product/etc/default-permissions/default-permissions-org.vibeos.phone.xml`.
+Installed outputs:
+- `/product/priv-app/RamsPhone/RamsPhone.apk` (`overrides: ["Dialer"]`)
+- `/product/etc/permissions/privapp-permissions-org.vibeos.phone.xml`
+- `/product/etc/default-permissions/default-permissions-org.vibeos.phone.xml`
 
 ## How to Test
 
@@ -31,12 +38,13 @@ Installed output: `/product/priv-app/RamsPhone/RamsPhone.apk` (`overrides: ["Dia
   bash vendor/vibeos/apps/Phone/tests/run.sh
   ./vos test
   ```
-- **Robolectric Native Graphics (`1272 × 2800 px @ 480 dpi`) golden screenshot & UI flow tests:**
+- **Robolectric Native Graphics (`1272 × 2800 px @ 480 dpi`) 10-screen golden screenshot & UI/InCall flow tests:**
   ```bash
   ./vos shell bash vendor/vibeos/apps/Phone/robotests/run.sh
   ```
 
-## Not Done Yet (Deferred to P4.7)
+## Not Done Yet (Hardware Verification)
 
-- `RamsInCallService` (`android.telecom.InCallService`, `BIND_INCALL_SERVICE`, `IN_CALL_SERVICE_UI=true`), `InCallActivity` (`showWhenLocked`, `turnScreenOn`, `fullScreenIntent` incoming call presentation, proximity wake lock), incoming/active/DTMF call screens (`phone-incoming`, `phone-incoming-unknown`, `phone-call`, `phone-call-keypad`, `phone-call-elsewhere`), and live `"On a call MM:SS"` `StatusLine` bridge.
-- Wiring `RamsPhone` into `vendor/vibeos/ui/rams.mk`, adding `config_defaultDialer = "org.vibeos.phone"` in `VibeOSRamsFrameworkRes`, adding `org.vibeos.phone` (`stopped="false"`) to `sysconfig-vibeos-rams.xml`, and Release 18 → Release 19 `ROLE_DIALER` OTA verification (deferred to P4.7 so `Dialer` is not overridden until `RamsInCallService` is present).
+- On-device verification on OnePlus 15R (`macan`) after OTA from Release 18 → Release 19:
+  - `adb shell cmd role get-role-holders android.app.role.DIALER` → `org.vibeos.phone` (and third-party dialer preservation).
+  - Live incoming & outgoing VoLTE calls, ringer silence, mute, speaker/Bluetooth/earpiece `CallEndpoint` switching, DTMF menu tones, proximity screen-off on earpiece, `CloseKey` → green `"On a call  MM:SS"` tap return, and locked emergency dialer.

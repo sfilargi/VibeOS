@@ -1,10 +1,9 @@
 // Copyright (C) 2026 The VibeOS Project
 // SPDX-License-Identifier: Apache-2.0
 //
-// RamsPhone: privileged RamsOS dialer and call-log app.
+// RamsPhone: privileged RamsOS dialer, call-log, and InCallService app (ROLE_DIALER).
 // Overrides AOSP Dialer while keeping TeleService and Telecom untouched.
-// Phase 4 P4.6 implements browse/call-log, caller, and dial screens;
-// P4.7 adds RamsInCallService, incoming/active call UI, and ROLE_DIALER wiring.
+// Implements all 10 screens of mockup/apps/Phone.kt (P4.6 + P4.7).
 
 package {
     default_applicable_licenses: ["Android-Apache-2.0"],

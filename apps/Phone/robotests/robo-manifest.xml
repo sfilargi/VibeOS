@@ -8,5 +8,18 @@
             android:name="androidx.activity.ComponentActivity"
             android:exported="true"
             android:theme="@style/Theme.RamsOS" />
+        <activity
+            android:name="org.vibeos.phone.incall.InCallActivity"
+            android:exported="false"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:theme="@style/Theme.RamsOS" />
+        <service
+            android:name="org.vibeos.phone.incall.RamsInCallService"
+            android:exported="true"
+            android:permission="android.permission.BIND_INCALL_SERVICE" />
+        <receiver
+            android:name="org.vibeos.phone.incall.CallActionReceiver"
+            android:exported="false" />
     </application>
 </manifest>

@@ -26,6 +26,7 @@ else
   classes=(
     "org.vibeos.phone.PhoneScreenshotTest"
     "org.vibeos.phone.PhoneFlowAndStoreTest"
+    "org.vibeos.phone.incall.InCallFlowTest"
   )
 fi
 

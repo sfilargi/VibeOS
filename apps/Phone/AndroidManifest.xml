@@ -11,6 +11,8 @@
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_PHONE_CALL" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.VIBRATE" />
 
@@ -87,5 +89,49 @@
                 <category android:name="android.intent.category.BROWSABLE" />
             </intent-filter>
         </activity>
+
+        <!--
+          Full-screen incoming and active call surface (showWhenLocked, turnScreenOn,
+          directBootAware). Launched by RamsInCallService and CallStyle fullScreenIntent.
+        -->
+        <activity
+            android:name=".incall.InCallActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:directBootAware="true"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleInstance"
+            android:showWhenLocked="true"
+            android:taskAffinity="org.vibeos.phone.incall"
+            android:theme="@style/Theme.RamsOS"
+            android:turnScreenOn="true"
+            android:windowSoftInputMode="stateAlwaysHidden|adjustNothing" />
+
+        <!--
+          Privileged Telecom InCallService qualifying org.vibeos.phone for ROLE_DIALER
+          (IN_CALL_SERVICE_UI=true, no CAR_MODE_UI, directBootAware for BFU / emergency calls).
+        -->
+        <service
+            android:name=".incall.RamsInCallService"
+            android:directBootAware="true"
+            android:exported="true"
+            android:foregroundServiceType="phoneCall"
+            android:permission="android.permission.BIND_INCALL_SERVICE">
+            <meta-data
+                android:name="android.telecom.IN_CALL_SERVICE_UI"
+                android:value="true" />
+            <meta-data
+                android:name="android.telecom.IN_CALL_SERVICE_RINGING"
+                android:value="false" />
+            <intent-filter>
+                <action android:name="android.telecom.InCallService" />
+            </intent-filter>
+        </service>
+
+        <!-- Internal receiver for CallStyle notification actions (Answer / Decline / End call). -->
+        <receiver
+            android:name=".incall.CallActionReceiver"
+            android:directBootAware="true"
+            android:exported="false" />
     </application>
 </manifest>

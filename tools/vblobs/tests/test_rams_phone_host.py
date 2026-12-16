@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Host tests for RamsPhone (vendor/vibeos/apps/Phone, P4.6)."""
+"""Host tests for RamsPhone (vendor/vibeos/apps/Phone, P4.6 + P4.7)."""
 import os
 import subprocess
 import unittest
@@ -72,6 +72,11 @@ class RamsPhoneHostTests(unittest.TestCase):
             "android.permission.WRITE_CALL_LOG",
             "android.permission.READ_CONTACTS",
             "android.permission.READ_PHONE_STATE",
+            "android.permission.POST_NOTIFICATIONS",
+            "android.permission.USE_FULL_SCREEN_INTENT",
+            "android.permission.FOREGROUND_SERVICE",
+            "android.permission.FOREGROUND_SERVICE_PHONE_CALL",
+            "android.permission.WAKE_LOCK",
         ):
             self.assertIn(required_perm, perms)
         self.assertNotIn("android.permission.INTERNET", perms)
@@ -127,6 +132,73 @@ class RamsPhoneHostTests(unittest.TestCase):
             has_implicit_call,
             "Implicit ACTION_CALL must remain owned by Telecom UserCallActivity (no chooser conflict)",
         )
+
+        # Verify P4.7 ROLE_DIALER required InCallService component.
+        incall_svc = next(
+            (s for s in app.findall("service") if s.attrib.get(f"{ANDROID_NS}name") == ".incall.RamsInCallService"),
+            None,
+        )
+        self.assertIsNotNone(incall_svc, "Missing ROLE_DIALER required RamsInCallService")
+        self.assertEqual(incall_svc.attrib.get(f"{ANDROID_NS}permission"), "android.permission.BIND_INCALL_SERVICE")
+        self.assertEqual(incall_svc.attrib.get(f"{ANDROID_NS}exported"), "true")
+        self.assertEqual(incall_svc.attrib.get(f"{ANDROID_NS}directBootAware"), "true")
+        self.assertEqual(incall_svc.attrib.get(f"{ANDROID_NS}foregroundServiceType"), "phoneCall")
+        svc_meta = {
+            m.attrib.get(f"{ANDROID_NS}name"): m.attrib.get(f"{ANDROID_NS}value")
+            for m in incall_svc.findall("meta-data")
+        }
+        self.assertEqual(svc_meta.get("android.telecom.IN_CALL_SERVICE_UI"), "true")
+        self.assertNotEqual(svc_meta.get("android.telecom.IN_CALL_SERVICE_CAR_MODE_UI"), "true")
+        svc_actions = {
+            a.attrib.get(f"{ANDROID_NS}name")
+            for flt in incall_svc.findall("intent-filter")
+            for a in flt.findall("action")
+        }
+        self.assertIn("android.telecom.InCallService", svc_actions)
+
+        # Verify P4.7 InCallActivity (showWhenLocked, turnScreenOn, directBootAware).
+        incall_act = next(
+            (a for a in app.findall("activity") if a.attrib.get(f"{ANDROID_NS}name") == ".incall.InCallActivity"),
+            None,
+        )
+        self.assertIsNotNone(incall_act, "Missing InCallActivity")
+        self.assertEqual(incall_act.attrib.get(f"{ANDROID_NS}directBootAware"), "true")
+        self.assertEqual(incall_act.attrib.get(f"{ANDROID_NS}showWhenLocked"), "true")
+        self.assertEqual(incall_act.attrib.get(f"{ANDROID_NS}turnScreenOn"), "true")
+        self.assertEqual(incall_act.attrib.get(f"{ANDROID_NS}excludeFromRecents"), "true")
+        self.assertEqual(incall_act.attrib.get(f"{ANDROID_NS}exported"), "false")
+        self.assertEqual(incall_act.attrib.get(f"{ANDROID_NS}launchMode"), "singleInstance")
+
+        # Verify internal CallStyle action receiver.
+        action_rx = next(
+            (r for r in app.findall("receiver") if r.attrib.get(f"{ANDROID_NS}name") == ".incall.CallActionReceiver"),
+            None,
+        )
+        self.assertIsNotNone(action_rx, "Missing CallActionReceiver")
+        self.assertEqual(action_rx.attrib.get(f"{ANDROID_NS}directBootAware"), "true")
+        self.assertEqual(action_rx.attrib.get(f"{ANDROID_NS}exported"), "false")
+
+    def test_role_dialer_overlay_sysconfig_and_rams_mk_wiring(self):
+        cfg_root = ET.parse(
+            os.path.join(TOP, "vendor/vibeos/ui/overlays/framework-res/res/values/config.xml")
+        ).getroot()
+        strings = {s.attrib.get("name"): (s.text or "").strip() for s in cfg_root.findall("string")}
+        self.assertEqual(strings.get("config_defaultDialer"), "org.vibeos.phone")
+
+        sys_root = ET.parse(
+            os.path.join(TOP, "vendor/vibeos/ui/config/sysconfig-vibeos-rams.xml")
+        ).getroot()
+        unstopped = {
+            e.attrib.get("package"): e.attrib.get("stopped")
+            for e in sys_root.findall("initial-package-state")
+        }
+        self.assertEqual(unstopped.get("org.vibeos.phone"), "false")
+
+        with open(os.path.join(TOP, "vendor/vibeos/ui/rams.mk"), encoding="utf-8") as f:
+            rams_mk = f.read()
+        self.assertIn("RamsPhone", rams_mk)
+        self.assertNotIn("RamsPhoneRoboApp", rams_mk)
+        self.assertNotIn("RamsPhoneRoboTests", rams_mk)
 
     def test_robotests_and_readme_present(self):
         props_path = os.path.join(PHONE_DIR, "robotests/config/robolectric.properties")
