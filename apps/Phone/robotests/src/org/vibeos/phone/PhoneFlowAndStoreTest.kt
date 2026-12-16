@@ -4,9 +4,15 @@
  */
 package org.vibeos.phone
 
+import android.Manifest
+import android.app.Application
+import android.content.ContentProvider
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.database.Cursor
 import android.net.Uri
+import android.provider.CallLog
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -16,13 +22,16 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowContentResolver
 import java.time.ZoneId
 import java.time.ZonedDateTime
 
@@ -322,6 +331,9 @@ class PhoneFlowAndStoreTest {
         )
 
         val batchId = store.saveDeletedBatch(caller, now)
+        val fetched = store.getBatch(batchId)
+        assertEquals(batchId, fetched?.batchId)
+        assertEquals(1, fetched?.calls?.size)
         val loaded = store.loadBatches()
         assertEquals(1, loaded.size)
         assertEquals(batchId, loaded[0].batchId)
@@ -337,6 +349,159 @@ class PhoneFlowAndStoreTest {
         store.eraseAll()
         assertTrue(store.loadBatches().isEmpty())
         store.close()
+    }
+
+    @Test
+    fun androidCallLogRepositoryGuardsPermissionsAndPreservesBackupOnInsertFailure() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val shadowApp = Shadows.shadowOf(app)
+        val provider = RecordingCallLogProvider()
+        ShadowContentResolver.registerProviderInternal(CallLog.AUTHORITY, provider)
+
+        val repo = AndroidCallLogRepository(app)
+        repo.eraseAllDeleted()
+
+        val caller = CallerProfile(
+            callerKey = "contact:anna",
+            number = "+44 7700 900 412",
+            formattedNumber = "+44 7700 900 412",
+            presentation = NumberPresentation.ALLOWED,
+            contactName = "Anna Weber",
+            contactLabel = "Mobile",
+            contactLookupUri = "content://contacts/lookup/anna",
+            inPeopleSubtitle = "Numbers",
+            calls = listOf(
+                CallEntry(
+                    id = 42L,
+                    number = "+44 7700 900 412",
+                    formattedNumber = "+44 7700 900 412",
+                    contactName = "Anna Weber",
+                    contactLabel = "Mobile",
+                    contactLookupUri = "content://contacts/lookup/anna",
+                    kind = CallKind.MISSED,
+                    timestampMillis = ms(13, 20, 2),
+                    durationSeconds = 0,
+                    isRead = true,
+                ),
+            ),
+        )
+
+        // Without WRITE_CALL_LOG, softDeleteCallerCalls must not save a duplicate batch.
+        shadowApp.denyPermissions(Manifest.permission.WRITE_CALL_LOG)
+        assertEquals(-1L, repo.softDeleteCallerCalls(caller, now))
+        assertTrue(repo.loadDeletedBatches().isEmpty())
+        assertTrue(provider.deleteArgSizes.isEmpty())
+
+        // With WRITE_CALL_LOG, softDelete saves backup and deletes from CallLog.
+        shadowApp.grantPermissions(Manifest.permission.WRITE_CALL_LOG)
+        val batchId = repo.softDeleteCallerCalls(caller, now)
+        assertTrue(batchId > 0L)
+        assertEquals(listOf(1), provider.deleteArgSizes)
+        assertEquals(1, repo.loadDeletedBatches().size)
+
+        // Revoking WRITE_CALL_LOG before restore must keep the backup intact.
+        shadowApp.denyPermissions(Manifest.permission.WRITE_CALL_LOG)
+        repo.restoreDeletedBatch(batchId)
+        assertEquals(1, repo.loadDeletedBatches().size)
+        assertTrue(provider.insertedValues.isEmpty())
+
+        // If CallLog insert fails (returns null), restore must keep the backup intact.
+        shadowApp.grantPermissions(Manifest.permission.WRITE_CALL_LOG)
+        provider.failInserts = true
+        repo.restoreDeletedBatch(batchId)
+        assertEquals(1, repo.loadDeletedBatches().size)
+
+        // Once CallLog insert succeeds, restore re-inserts and removes the backup.
+        provider.failInserts = false
+        repo.restoreDeletedBatch(batchId)
+        assertEquals(1, provider.insertedValues.size)
+        assertTrue(repo.loadDeletedBatches().isEmpty())
+    }
+
+    @Test
+    fun androidCallLogRepositoryChunksLargeInQueriesToAvoidSqliteLimit() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        Shadows.shadowOf(app).grantPermissions(Manifest.permission.WRITE_CALL_LOG)
+        val provider = RecordingCallLogProvider()
+        ShadowContentResolver.registerProviderInternal(CallLog.AUTHORITY, provider)
+
+        val repo = AndroidCallLogRepository(app)
+        repo.eraseAllDeleted()
+
+        val manyIds = (1L..1250L).toList()
+        repo.markCallsRead(manyIds)
+        assertEquals(listOf(500, 500, 250), provider.updateArgSizes)
+
+        val manyCalls = manyIds.map { id ->
+            CallEntry(
+                id = id,
+                number = "+44 7700 900 412",
+                formattedNumber = "+44 7700 900 412",
+                contactName = "Anna Weber",
+                kind = CallKind.INCOMING,
+                timestampMillis = ms(13, 20, 2) - id * 1000L,
+                durationSeconds = 10,
+            )
+        }
+        val caller = CallerProfile(
+            callerKey = "contact:anna",
+            number = "+44 7700 900 412",
+            formattedNumber = "+44 7700 900 412",
+            presentation = NumberPresentation.ALLOWED,
+            contactName = "Anna Weber",
+            contactLabel = "Mobile",
+            contactLookupUri = null,
+            inPeopleSubtitle = "",
+            calls = manyCalls,
+        )
+
+        val batchId = repo.softDeleteCallerCalls(caller, now)
+        assertTrue(batchId > 0L)
+        assertEquals(listOf(500, 500, 250), provider.deleteArgSizes)
+        repo.eraseAllDeleted()
+    }
+
+    private class RecordingCallLogProvider : ContentProvider() {
+        val updateArgSizes = mutableListOf<Int>()
+        val deleteArgSizes = mutableListOf<Int>()
+        val insertedValues = mutableListOf<ContentValues>()
+        var failInserts = false
+        private var nextRowId = 1L
+
+        override fun onCreate(): Boolean = true
+
+        override fun query(
+            uri: Uri,
+            projection: Array<out String>?,
+            selection: String?,
+            selectionArgs: Array<out String>?,
+            sortOrder: String?,
+        ): Cursor? = null
+
+        override fun getType(uri: Uri): String? = CallLog.Calls.CONTENT_TYPE
+
+        override fun insert(uri: Uri, values: ContentValues?): Uri? {
+            if (failInserts) return null
+            if (values != null) {
+                insertedValues.add(ContentValues(values))
+            }
+            return Uri.withAppendedPath(uri, (nextRowId++).toString())
+        }
+
+        override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?): Int {
+            deleteArgSizes.add(selectionArgs?.size ?: 0)
+            return selectionArgs?.size ?: 0
+        }
+
+        override fun update(
+            uri: Uri,
+            values: ContentValues?,
+            selection: String?,
+            selectionArgs: Array<out String>?,
+        ): Int {
+            updateArgSizes.add(selectionArgs?.size ?: 0)
+            return selectionArgs?.size ?: 0
+        }
     }
 
     private class FakeCallLogRepository(

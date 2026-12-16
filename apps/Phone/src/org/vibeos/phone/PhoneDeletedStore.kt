@@ -124,17 +124,43 @@ class PhoneDeletedStore(context: Context) :
         return batches
     }
 
+    fun getBatch(batchId: Long): DeletedCallBatch? = loadBatchLocked(readableDatabase, batchId)
+
     fun removeBatch(batchId: Long): DeletedCallBatch? {
         val db = writableDatabase
         db.beginTransaction()
         try {
-            val batch = loadBatches().firstOrNull { it.batchId == batchId } ?: return null
+            val batch = loadBatchLocked(db, batchId) ?: return null
             db.delete(TABLE_CALLS, "batch_id = ?", arrayOf(batchId.toString()))
             db.delete(TABLE_BATCHES, "batch_id = ?", arrayOf(batchId.toString()))
             db.setTransactionSuccessful()
             return batch
         } finally {
             db.endTransaction()
+        }
+    }
+
+    private fun loadBatchLocked(db: SQLiteDatabase, batchId: Long): DeletedCallBatch? {
+        db.query(
+            TABLE_BATCHES,
+            arrayOf("batch_id", "caller_name", "formatted_number", "is_number", "deleted_at"),
+            "batch_id = ?",
+            arrayOf(batchId.toString()),
+            null,
+            null,
+            null,
+        ).use { cursor ->
+            if (!cursor.moveToFirst()) return null
+            val calls = loadCallsForBatch(db, batchId)
+            if (calls.isEmpty()) return null
+            return DeletedCallBatch(
+                batchId = cursor.getLong(0),
+                callerName = cursor.getString(1),
+                formattedNumber = cursor.getString(2),
+                isNumber = cursor.getInt(3) != 0,
+                deletedAtMillis = cursor.getLong(4),
+                calls = calls,
+            )
         }
     }
 

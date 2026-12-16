@@ -203,33 +203,45 @@ class AndroidCallLogRepository(private val context: Context) : CallLogRepository
             put(CallLog.Calls.IS_READ, 1)
             put(CallLog.Calls.NEW, 0)
         }
-        val placeholders = callIds.joinToString(",") { "?" }
-        val args = callIds.map { it.toString() }.toTypedArray()
-        runCatching {
-            appContext.contentResolver.update(
-                CallLog.Calls.CONTENT_URI,
-                values,
-                "${CallLog.Calls._ID} IN ($placeholders)",
-                args,
-            )
+        for (chunk in callIds.chunked(SQLITE_IN_CHUNK_SIZE)) {
+            val placeholders = chunk.joinToString(",") { "?" }
+            val args = chunk.map { it.toString() }.toTypedArray()
+            runCatching {
+                appContext.contentResolver.update(
+                    CallLog.Calls.CONTENT_URI,
+                    values,
+                    "${CallLog.Calls._ID} IN ($placeholders)",
+                    args,
+                )
+            }
         }
     }
 
     override suspend fun softDeleteCallerCalls(caller: CallerProfile, deletedAtMillis: Long): Long {
-        if (!isUserUnlocked() || caller.calls.isEmpty()) return -1L
+        if (!isUserUnlocked() ||
+            caller.calls.isEmpty() ||
+            !hasPermission(Manifest.permission.WRITE_CALL_LOG)
+        ) {
+            return -1L
+        }
         val batchId = deletedStore.saveDeletedBatch(caller, deletedAtMillis)
-        if (hasPermission(Manifest.permission.WRITE_CALL_LOG)) {
-            val ids = caller.calls.map { it.id }.filter { it > 0L }
-            if (ids.isNotEmpty()) {
-                val placeholders = ids.joinToString(",") { "?" }
-                val args = ids.map { it.toString() }.toTypedArray()
-                runCatching {
-                    appContext.contentResolver.delete(
-                        CallLog.Calls.CONTENT_URI,
-                        "${CallLog.Calls._ID} IN ($placeholders)",
-                        args,
-                    )
-                }
+        val ids = caller.calls.map { it.id }.filter { it > 0L }
+        var deletedAnyChunk = false
+        for (chunk in ids.chunked(SQLITE_IN_CHUNK_SIZE)) {
+            val placeholders = chunk.joinToString(",") { "?" }
+            val args = chunk.map { it.toString() }.toTypedArray()
+            val result = runCatching {
+                appContext.contentResolver.delete(
+                    CallLog.Calls.CONTENT_URI,
+                    "${CallLog.Calls._ID} IN ($placeholders)",
+                    args,
+                )
+            }
+            if (result.isSuccess) {
+                deletedAnyChunk = true
+            } else if (!deletedAnyChunk) {
+                runCatching { deletedStore.removeBatch(batchId) }
+                return -1L
             }
         }
         return batchId
@@ -241,9 +253,9 @@ class AndroidCallLogRepository(private val context: Context) : CallLogRepository
     }
 
     override suspend fun restoreDeletedBatch(batchId: Long) {
-        if (!isUserUnlocked()) return
-        val batch = deletedStore.removeBatch(batchId) ?: return
-        if (!hasPermission(Manifest.permission.WRITE_CALL_LOG)) return
+        if (!isUserUnlocked() || !hasPermission(Manifest.permission.WRITE_CALL_LOG)) return
+        val batch = runCatching { deletedStore.getBatch(batchId) }.getOrNull() ?: return
+        var allInserted = true
         for (call in batch.calls) {
             val values = ContentValues().apply {
                 put(CallLog.Calls.NUMBER, call.number)
@@ -263,9 +275,15 @@ class AndroidCallLogRepository(private val context: Context) : CallLogRepository
                     put(CallLog.Calls.CACHED_LOOKUP_URI, call.contactLookupUri)
                 }
             }
-            runCatching {
+            val inserted = runCatching {
                 appContext.contentResolver.insert(CallLog.Calls.CONTENT_URI, values)
+            }.getOrNull()
+            if (inserted == null) {
+                allInserted = false
             }
+        }
+        if (allInserted) {
+            runCatching { deletedStore.removeBatch(batchId) }
         }
     }
 
@@ -344,6 +362,8 @@ class AndroidCallLogRepository(private val context: Context) : CallLogRepository
     }
 
     companion object {
+        internal const val SQLITE_IN_CHUNK_SIZE = 500
+
         fun mapCallKind(type: Int): CallKind = when (type) {
             CallLog.Calls.INCOMING_TYPE -> CallKind.INCOMING
             CallLog.Calls.OUTGOING_TYPE -> CallKind.OUTGOING
