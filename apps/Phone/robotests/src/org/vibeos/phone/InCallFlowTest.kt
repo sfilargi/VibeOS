@@ -410,6 +410,121 @@ class InCallFlowTest {
         controller.destroy()
     }
 
+    @Test
+    fun openKeypadRequestIsConsumedAndResetForSubsequentCalls() {
+        val repo = CallStateRepository()
+        val delegate = RecordingCallDelegate(repo)
+        repo.attachDelegate(delegate)
+        repo.updateCallState(
+            ActiveCallUiState(
+                callId = "call-1",
+                phase = ActiveCallPhase.ACTIVE,
+                rawNumber = "+44 7700 900 412",
+                formattedNumber = "+44 7700 900 412",
+                contactName = "Anna Weber",
+                connectTimeMillis = 100_000L,
+            ),
+        )
+
+        composeRule.setContent {
+            val state by repo.callState.collectAsState()
+            val openKeypadRequests by repo.openKeypadRequests.collectAsState()
+            val call = state
+            if (call != null) {
+                RamsScreen {
+                    InCallScreenHost(
+                        call = call,
+                        openKeypadRequests = openKeypadRequests,
+                        onKeypadRequestConsumed = { repo.consumeOpenKeypadRequests() },
+                        enableLiveTicker = false,
+                        nowMillisProvider = { 110_000L },
+                        onSilence = { repo.silenceRinger() },
+                        onDecline = { repo.decline() },
+                        onAnswer = { repo.answer() },
+                        onToggleMute = { repo.setMuted(it) },
+                        onToggleSpeaker = { repo.setSpeaker(it) },
+                        onDtmfDigit = { repo.sendDtmfTone(it) },
+                        onEndCall = { repo.endCall() },
+                        onCloseScreen = {},
+                    )
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("On the call").assertIsDisplayed()
+
+        // onBringToForeground(showDialpad = true) opens keypad once and consumes the request.
+        repo.requestOpenKeypad()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Tones are sent as you press").assertIsDisplayed()
+        assertEquals(0, repo.openKeypadRequests.value)
+
+        // End Call 1 with an unconsumed request queued; updateCallState(null) must reset it.
+        repo.requestOpenKeypad()
+        assertEquals(1, repo.openKeypadRequests.value)
+        repo.updateCallState(null)
+        assertEquals(0, repo.openKeypadRequests.value)
+
+        // Subsequent Call 2 must open to the normal call screen, never auto-opening the keypad.
+        repo.updateCallState(
+            ActiveCallUiState(
+                callId = "call-2",
+                phase = ActiveCallPhase.ACTIVE,
+                rawNumber = "+44 7700 900 518",
+                formattedNumber = "+44 7700 900 518",
+                contactName = "Jonas Berg",
+                connectTimeMillis = 200_000L,
+            ),
+        )
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Jonas Berg").assertIsDisplayed()
+        composeRule.onNodeWithText("On the call").assertIsDisplayed()
+    }
+
+    @Test
+    fun rapidDtmfTonesStopPreviousToneBeforePlayingNext() {
+        val events = mutableListOf<String>()
+        val scheduled = mutableListOf<Runnable>()
+        val cancelled = mutableListOf<Runnable>()
+        val scheduler = DtmfToneScheduler(
+            durationMs = 180L,
+            scheduleStop = { _, task -> scheduled.add(task) },
+            cancelStop = { task -> cancelled.add(task) },
+        )
+
+        scheduler.play(
+            playTone = { events.add("play:1") },
+            stopTone = { events.add("stop:1") },
+        )
+        assertEquals(listOf("play:1"), events)
+        assertEquals(1, scheduled.size)
+
+        // Second digit pressed within 180 ms must stop tone 1 before playing tone 4.
+        scheduler.play(
+            playTone = { events.add("play:4") },
+            stopTone = { events.add("stop:4") },
+        )
+        assertEquals(listOf("play:1", "stop:1", "play:4"), events)
+        assertEquals(listOf(scheduled[0]), cancelled)
+        assertEquals(2, scheduled.size)
+
+        // Stale first runnable does nothing even if fired; second runnable stops tone 4.
+        scheduled[0].run()
+        assertEquals(listOf("play:1", "stop:1", "play:4"), events)
+        scheduled[1].run()
+        assertEquals(listOf("play:1", "stop:1", "play:4", "stop:4"), events)
+
+        // Disconnecting mid-tone stops the active tone and cancels its pending runnable.
+        scheduler.play(
+            playTone = { events.add("play:#") },
+            stopTone = { events.add("stop:#") },
+        )
+        scheduler.stopActive()
+        assertEquals(listOf("play:1", "stop:1", "play:4", "stop:4", "play:#", "stop:#"), events)
+        assertTrue(cancelled.contains(scheduled[2]))
+    }
+
     private class RecordingCallDelegate(
         private val repo: CallStateRepository,
     ) : CallControlDelegate {

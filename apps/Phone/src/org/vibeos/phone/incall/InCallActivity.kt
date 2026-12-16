@@ -55,6 +55,7 @@ class InCallActivity : ComponentActivity() {
                         call = currentCall,
                         initialShowKeypad = initialOpenKeypad,
                         openKeypadRequests = openKeypadRequests,
+                        onKeypadRequestConsumed = { repository.consumeOpenKeypadRequests() },
                         onSilence = { repository.silenceRinger() },
                         onDecline = { repository.decline() },
                         onAnswer = { repository.answer() },

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -328,6 +329,7 @@ fun ColumnScope.InCallScreenHost(
     call: ActiveCallUiState,
     initialShowKeypad: Boolean = false,
     openKeypadRequests: Int = 0,
+    onKeypadRequestConsumed: () -> Unit = {},
     nowMillisProvider: () -> Long = { System.currentTimeMillis() },
     enableLiveTicker: Boolean = true,
     onSilence: () -> Unit,
@@ -344,11 +346,16 @@ fun ColumnScope.InCallScreenHost(
     onCloseScreen: () -> Unit,
 ) {
     var showKeypad by remember(call.callId) { mutableStateOf(initialShowKeypad && call.isOngoing) }
+    var handledKeypadRequests by remember { mutableIntStateOf(0) }
     var nowMillis by remember { mutableLongStateOf(nowMillisProvider()) }
 
     LaunchedEffect(openKeypadRequests, call.isOngoing) {
-        if (openKeypadRequests > 0 && call.isOngoing) {
+        if (openKeypadRequests > handledKeypadRequests && call.isOngoing) {
+            handledKeypadRequests = openKeypadRequests
             showKeypad = true
+            onKeypadRequestConsumed()
+        } else if (openKeypadRequests == 0) {
+            handledKeypadRequests = 0
         }
     }
 

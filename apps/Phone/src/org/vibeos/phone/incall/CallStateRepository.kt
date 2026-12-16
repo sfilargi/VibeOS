@@ -68,6 +68,9 @@ class CallStateRepository {
 
     fun updateCallState(state: ActiveCallUiState?) {
         _callState.value = state
+        if (state == null || state.phase == ActiveCallPhase.DISCONNECTED) {
+            _openKeypadRequests.value = 0
+        }
     }
 
     fun transformCallState(transform: (ActiveCallUiState) -> ActiveCallUiState) {
@@ -83,6 +86,10 @@ class CallStateRepository {
 
     fun requestOpenKeypad() {
         _openKeypadRequests.update { it + 1 }
+    }
+
+    fun consumeOpenKeypadRequests() {
+        _openKeypadRequests.value = 0
     }
 
     fun answer() {

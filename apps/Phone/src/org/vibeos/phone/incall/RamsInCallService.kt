@@ -56,7 +56,11 @@ class RamsInCallService : InCallService(), CallControlDelegate {
     private var isMuted: Boolean = false
     private var inForeground: Boolean = false
     private var proximityWakeLock: PowerManager.WakeLock? = null
-    private var pendingDtmfStop: Runnable? = null
+    private val dtmfScheduler = DtmfToneScheduler(
+        durationMs = DTMF_TONE_DURATION_MS,
+        scheduleStop = { delayMs, task -> mainHandler.postDelayed(task, delayMs) },
+        cancelStop = { task -> mainHandler.removeCallbacks(task) },
+    )
 
     private data class TrackedCall(
         val id: String,
@@ -79,7 +83,7 @@ class RamsInCallService : InCallService(), CallControlDelegate {
     }
 
     override fun onDestroy() {
-        clearPendingDtmfStop()
+        dtmfScheduler.stopActive()
         releaseProximityWakeLock()
         for (tracked in trackedCalls.toList()) {
             runCatching { tracked.call.unregisterCallback(tracked.callback) }
@@ -131,7 +135,7 @@ class RamsInCallService : InCallService(), CallControlDelegate {
             runCatching { removed.call.unregisterCallback(removed.callback) }
         }
         if (trackedCalls.isEmpty()) {
-            clearPendingDtmfStop()
+            dtmfScheduler.stopActive()
             releaseProximityWakeLock()
             stopForegroundNotification()
             repository.updateCallState(null)
@@ -279,13 +283,10 @@ class RamsInCallService : InCallService(), CallControlDelegate {
         if (!InCallFormatting.isValidDtmfChar(digit)) return
         val primary = primaryTrackedCall() ?: return
         primary.dtmfTones += digit
-        clearPendingDtmfStop()
-        runCatching { primary.call.playDtmfTone(digit) }
-        val stopTask = Runnable {
-            runCatching { primary.call.stopDtmfTone() }
-        }
-        pendingDtmfStop = stopTask
-        mainHandler.postDelayed(stopTask, DTMF_TONE_DURATION_MS)
+        dtmfScheduler.play(
+            playTone = { primary.call.playDtmfTone(digit) },
+            stopTone = { primary.call.stopDtmfTone() },
+        )
     }
 
     // --- Internal helpers ---
@@ -531,11 +532,6 @@ class RamsInCallService : InCallService(), CallControlDelegate {
         }
     }
 
-    private fun clearPendingDtmfStop() {
-        pendingDtmfStop?.let { mainHandler.removeCallbacks(it) }
-        pendingDtmfStop = null
-    }
-
     private fun isEmergencyNumberSafe(number: String): Boolean = runCatching {
         getSystemService(TelephonyManager::class.java)?.isEmergencyNumber(number) == true
     }.getOrDefault(false)
@@ -600,5 +596,43 @@ class RamsInCallService : InCallService(), CallControlDelegate {
             }
             return availableEndpoints.firstOrNull { it.endpointType != CallEndpoint.TYPE_SPEAKER }
         }
+    }
+}
+
+/**
+ * Coordinates DTMF play/stop pairing so rapid back-to-back digits always emit `stopDtmfTone()`
+ * for the preceding tone before calling `playDtmfTone()` for the next digit.
+ */
+internal class DtmfToneScheduler(
+    private val durationMs: Long,
+    private val scheduleStop: (Long, Runnable) -> Unit,
+    private val cancelStop: (Runnable) -> Unit,
+) {
+    private var pendingStop: Runnable? = null
+    private var activeStopAction: (() -> Unit)? = null
+
+    fun play(playTone: () -> Unit, stopTone: () -> Unit) {
+        stopActive()
+        runCatching { playTone() }
+        activeStopAction = stopTone
+        lateinit var task: Runnable
+        task = Runnable {
+            if (pendingStop === task) {
+                pendingStop = null
+                val action = activeStopAction
+                activeStopAction = null
+                action?.let { runCatching { it() } }
+            }
+        }
+        pendingStop = task
+        scheduleStop(durationMs, task)
+    }
+
+    fun stopActive() {
+        pendingStop?.let { cancelStop(it) }
+        pendingStop = null
+        val action = activeStopAction
+        activeStopAction = null
+        action?.let { runCatching { it() } }
     }
 }
