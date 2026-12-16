@@ -29,4 +29,6 @@
     <initial-package-state package="org.vibeos.people" stopped="false" />
     <!-- Phase 6: AppStore (Direct Boot eBPF firewall & nightly updates) -->
     <initial-package-state package="org.vibeos.appstore" stopped="false" />
+    <!-- Phase 4: Setup (directBootAware OTA cleanup receiver disables SetupActivity) -->
+    <initial-package-state package="org.vibeos.setup" stopped="false" />
 </config>
