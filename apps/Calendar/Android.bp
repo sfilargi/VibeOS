@@ -1,0 +1,55 @@
+// Copyright (C) 2026 The VibeOS Project
+// SPDX-License-Identifier: Apache-2.0
+//
+// RamsCalendar: standalone RamsOS calendar app backed by system CalendarProvider.
+// Overrides AOSP Calendar while keeping CalendarProvider intact for Launcher/Lockscreen Next
+// event queries and DAVx5 sync.
+
+package {
+    default_applicable_licenses: ["Android-Apache-2.0"],
+}
+
+android_library {
+    name: "RamsCalendarLib",
+    defaults: ["RamsCompose-defaults"],
+    manifest: "lib-manifest.xml",
+    srcs: ["src/**/*.kt"],
+    resource_dirs: ["res"],
+    static_libs: [
+        "RamsDesignSystem",
+        "androidx.activity_activity",
+        "androidx.activity_activity-compose",
+        "androidx.core_core",
+        "androidx.core_core-ktx",
+        "androidx.lifecycle_lifecycle-runtime-compose",
+        "kotlinx_coroutines_android",
+    ],
+    sdk_version: "current",
+    min_sdk_version: "35",
+}
+
+android_app {
+    name: "RamsCalendar",
+    defaults: ["RamsCompose-defaults"],
+    manifest: "AndroidManifest.xml",
+    overrides: ["Calendar"],
+    srcs: [],
+    static_libs: [
+        "RamsDesignSystem",
+        "RamsCalendarLib",
+    ],
+    sdk_version: "current",
+    min_sdk_version: "35",
+    product_specific: true,
+    certificate: "platform",
+    required: [
+        "default-permissions-org.vibeos.calendar.xml",
+    ],
+}
+
+prebuilt_etc {
+    name: "default-permissions-org.vibeos.calendar.xml",
+    src: "etc/default-permissions-org.vibeos.calendar.xml",
+    sub_dir: "default-permissions",
+    product_specific: true,
+}
