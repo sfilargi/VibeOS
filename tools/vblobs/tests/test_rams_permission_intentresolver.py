@@ -21,6 +21,9 @@ IR_RRO = VIBEOS_ROOT / "ui" / "overlays" / "intentresolver-res"
 
 PERM_PATCH = VIBEOS_ROOT / "patches" / "packages" / "modules" / "Permission" / "0001-rams-ui.patch"
 IR_PATCH = VIBEOS_ROOT / "patches" / "packages" / "modules" / "IntentResolver" / "0001-rams-ui.patch"
+IR_PATCH_0002 = (
+    VIBEOS_ROOT / "patches" / "packages" / "modules" / "IntentResolver" / "0002-rams-row-textview.patch"
+)
 
 JAVA = TREE_ROOT / "prebuilts" / "jdk" / "jdk21" / "linux-x86" / "bin" / "java"
 KOTLINC_JAR = TREE_ROOT / "external" / "kotlinc" / "lib" / "kotlin-compiler.jar"
@@ -211,8 +214,51 @@ class RamsPermissionIntentResolverTest(unittest.TestCase):
         base_res, _ = _collect_resources(IR_DIR / "java" / "res", ("values",))
         self.assertEqual(base_res.get(("bool", "config_ramsIntentResolverEnabled")), "false")
 
+    def test_chooser_rams_row_layout_avoids_badge_text_view_gravity_crash(self) -> None:
+        layout_dir = IR_DIR / "java" / "res" / "layout"
+        rams_row_path = layout_dir / "chooser_rams_row.xml"
+        rams_row = ET.parse(rams_row_path).getroot()
+
+        # Verify required ViewHolder view IDs exist in chooser_rams_row.xml.
+        views_by_id = {
+            elem.attrib.get(ANDROID_NS + "id"): elem
+            for elem in rams_row.iter()
+            if ANDROID_NS + "id" in elem.attrib
+        }
+        self.assertIn("@android:id/icon", views_by_id)
+        self.assertIn("@android:id/text1", views_by_id)
+        self.assertIn("@android:id/text2", views_by_id)
+
+        # text1 must be a standard TextView (not BadgeTextView) so android:gravity="start" works.
+        text1 = views_by_id["@android:id/text1"]
+        self.assertEqual(text1.tag, "TextView")
+        self.assertEqual(text1.attrib.get(ANDROID_NS + "gravity"), "start")
+
+        # BadgeTextView.setGravity() unconditionally throws IllegalStateException("Not supported").
+        # Ensure no IntentResolver layout sets android:gravity on any BadgeTextView.
+        for xml_file in sorted(layout_dir.glob("*.xml")):
+            root = ET.parse(xml_file).getroot()
+            for elem in root.iter():
+                if elem.tag.endswith("BadgeTextView"):
+                    self.assertNotIn(
+                        ANDROID_NS + "gravity",
+                        elem.attrib,
+                        f"{xml_file.name} sets android:gravity on BadgeTextView (crashes on inflate)",
+                    )
+
+        # ChooserListAdapter must guard BadgeTextView casts so plain TextView in chooser_rams_row works.
+        adapter_src = (
+            IR_DIR / "java" / "src" / "com" / "android" / "intentresolver" / "ChooserListAdapter.java"
+        ).read_text(encoding="utf-8")
+        self.assertIn("if (holder.text instanceof BadgeTextView)", adapter_src)
+        self.assertGreaterEqual(
+            adapter_src.count("if (holder.text instanceof BadgeTextView)"),
+            2,
+            "Both resetViewHolder and bindGroupIndicator must guard BadgeTextView casts",
+        )
+
     def test_exported_module_patches_exist_and_are_hygienic(self) -> None:
-        for patch_path in (PERM_PATCH, IR_PATCH):
+        for patch_path in (PERM_PATCH, IR_PATCH, IR_PATCH_0002):
             self.assertTrue(patch_path.is_file(), f"Missing exported patch: {patch_path}")
             text = patch_path.read_text(encoding="utf-8")
             self.assertTrue(

@@ -1,0 +1,63 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 00:00:00 +0000
+Subject: [PATCH] IntentResolver: use TextView in chooser_rams_row to avoid
+ BadgeTextView gravity crash
+
+BadgeTextView overrides setGravity() to throw IllegalStateException("Not supported") and forces centered gravity in its constructor. Inflating chooser_rams_row.xml with BadgeTextView and android:gravity="start" crashed com.android.intentresolver on every RamsOS share sheet invocation.
+
+Replace BadgeTextView with a standard TextView in chooser_rams_row.xml so the horizontal RamsOS row keeps start-aligned labels, and guard BadgeTextView casts in ChooserListAdapter.resetViewHolder() and bindGroupIndicator() while preserving end-aligned group indicator padding and background on plain TextView. Non-Rams targets still inflate chooser_grid_item_hover.xml with BadgeTextView and are unchanged.
+
+Change-Id: Ic4ba1a3ab25ff5fbef2f820068015fe14bb0fdfd
+---
+ java/res/layout/chooser_rams_row.xml                |  2 +-
+ .../android/intentresolver/ChooserListAdapter.java  | 13 +++++++++++--
+ 2 files changed, 12 insertions(+), 3 deletions(-)
+
+diff --git a/java/res/layout/chooser_rams_row.xml b/java/res/layout/chooser_rams_row.xml
+index 59139551..698b65a8 100644
+--- a/java/res/layout/chooser_rams_row.xml
++++ b/java/res/layout/chooser_rams_row.xml
+@@ -53,7 +53,7 @@
+             android:layout_weight="1"
+             android:orientation="vertical">
+ 
+-            <com.android.intentresolver.widget.BadgeTextView
++            <TextView
+                 android:id="@android:id/text1"
+                 android:layout_width="match_parent"
+                 android:layout_height="wrap_content"
+diff --git a/java/src/com/android/intentresolver/ChooserListAdapter.java b/java/src/com/android/intentresolver/ChooserListAdapter.java
+index e789a6c3..0bf6c5fb 100644
+--- a/java/src/com/android/intentresolver/ChooserListAdapter.java
++++ b/java/src/com/android/intentresolver/ChooserListAdapter.java
+@@ -522,7 +522,9 @@ public class ChooserListAdapter extends ResolverListAdapter implements ChooserLi
+         holder.reset();
+         holder.itemView.setBackground(holder.defaultItemViewBackground);
+ 
+-        ((BadgeTextView) holder.text).setBadgeDrawable(null);
++        if (holder.text instanceof BadgeTextView) {
++            ((BadgeTextView) holder.text).setBadgeDrawable(null);
++        }
+         holder.text.setBackground(null);
+         holder.text.setPaddingRelative(0, 0, 0, 0);
+         // Always remove the spacing listener and reset layout params.
+@@ -543,7 +545,14 @@ public class ChooserListAdapter extends ResolverListAdapter implements ChooserLi
+     }
+ 
+     private void bindGroupIndicator(ViewHolder holder, Drawable indicator) {
+-        ((BadgeTextView) holder.text).setBadgeDrawable(indicator);
++        if (holder.text instanceof BadgeTextView) {
++            ((BadgeTextView) holder.text).setBadgeDrawable(indicator);
++        } else {
++            if (indicator != null) {
++                holder.text.setPaddingRelative(0, 0, indicator.getIntrinsicWidth(), 0);
++            }
++            holder.text.setBackground(indicator);
++        }
+     }
+ 
+     private void bindPinnedIndicator(ViewHolder holder, Drawable indicator) {
+-- 
+2.47.3
+
