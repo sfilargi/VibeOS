@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<permissions>
+    <!--
+      RamsPeople holds ROLE_SYSTEM_CONTACTS (config_systemContacts), which grants
+      SET_DEFAULT_ACCOUNT_FOR_CONTACTS via RoleManager on both clean installs and OTA upgrades.
+    -->
+    <privapp-permissions package="org.vibeos.people">
+        <permission name="android.permission.SET_DEFAULT_ACCOUNT_FOR_CONTACTS" />
+    </privapp-permissions>
+</permissions>
