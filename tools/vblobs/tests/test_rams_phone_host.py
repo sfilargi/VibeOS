@@ -197,8 +197,121 @@ class RamsPhoneHostTests(unittest.TestCase):
         with open(os.path.join(TOP, "vendor/vibeos/ui/rams.mk"), encoding="utf-8") as f:
             rams_mk = f.read()
         self.assertIn("RamsPhone", rams_mk)
+        self.assertIn("VibeOSRamsTelecomRes", rams_mk)
         self.assertNotIn("RamsPhoneRoboApp", rams_mk)
         self.assertNotIn("RamsPhoneRoboTests", rams_mk)
+
+    def test_telecom_rro_pins_system_incall_and_dialer_classes_to_manifest(self):
+        rro_dir = os.path.join(TOP, "vendor/vibeos/ui/overlays/telecom-res")
+        with open(os.path.join(rro_dir, "Android.bp"), encoding="utf-8") as f:
+            bp = f.read()
+        self.assertIn("runtime_resource_overlay", bp)
+        self.assertIn('name: "VibeOSRamsTelecomRes"', bp)
+        self.assertIn("product_specific: true", bp)
+        self.assertIn('certificate: "platform"', bp)
+
+        rro_manifest = ET.parse(os.path.join(rro_dir, "AndroidManifest.xml")).getroot()
+        overlay = rro_manifest.find("overlay")
+        self.assertIsNotNone(overlay)
+        self.assertEqual(
+            overlay.attrib.get(f"{ANDROID_NS}targetPackage"),
+            "com.android.server.telecom.resources",
+        )
+        self.assertEqual(
+            overlay.attrib.get(f"{ANDROID_NS}targetName"),
+            "TelecomLibCustomization",
+        )
+        self.assertEqual(overlay.attrib.get(f"{ANDROID_NS}isStatic"), "true")
+        priority = int(overlay.attrib.get(f"{ANDROID_NS}priority", "0"))
+        self.assertGreater(priority, 900)
+
+        rro_cfg = ET.parse(os.path.join(rro_dir, "res/values/config.xml")).getroot()
+        rro_strings = {
+            s.attrib.get("name"): (s.text or "").strip()
+            for s in rro_cfg.findall("string")
+        }
+
+        # Resolve RamsPhone manifest component class names and pin both Telecom RRO strings to them.
+        phone_manifest = ET.parse(os.path.join(PHONE_DIR, "AndroidManifest.xml")).getroot()
+        pkg = phone_manifest.attrib["package"]
+        app = phone_manifest.find("application")
+        self.assertIsNotNone(app)
+
+        def resolve_class(name):
+            if not name:
+                return ""
+            if name.startswith("."):
+                return pkg + name
+            if "." not in name:
+                return f"{pkg}.{name}"
+            return name
+
+        incall_services = {}
+        for svc in app.findall("service"):
+            cls = resolve_class(svc.attrib.get(f"{ANDROID_NS}name"))
+            meta = {
+                m.attrib.get(f"{ANDROID_NS}name"): m.attrib.get(f"{ANDROID_NS}value")
+                for m in svc.findall("meta-data")
+            }
+            if (
+                svc.attrib.get(f"{ANDROID_NS}permission") == "android.permission.BIND_INCALL_SERVICE"
+                and meta.get("android.telecom.IN_CALL_SERVICE_UI") == "true"
+            ):
+                incall_services[cls] = svc
+
+        exported_activities = {
+            resolve_class(act.attrib.get(f"{ANDROID_NS}name"))
+            for act in app.findall("activity")
+            if act.attrib.get(f"{ANDROID_NS}exported") == "true"
+        }
+
+        incall_class = rro_strings.get("incall_default_class")
+        dialer_class = rro_strings.get("dialer_default_class")
+        self.assertEqual(incall_class, "org.vibeos.phone.incall.RamsInCallService")
+        self.assertEqual(dialer_class, "org.vibeos.phone.PhoneActivity")
+        self.assertIn(
+            incall_class,
+            incall_services,
+            "incall_default_class must match a BIND_INCALL_SERVICE UI service in RamsPhone's manifest",
+        )
+        self.assertIn(
+            dialer_class,
+            exported_activities,
+            "dialer_default_class must match an exported activity in RamsPhone's manifest",
+        )
+
+        # Ensure zero key collision with macan's hardware Telecom RRO.
+        macan_cfg_path = os.path.join(
+            TOP,
+            "vendor/vibeos/devices/macan/overlay/VibeOSMacanTelecomRes/res/values/config.xml",
+        )
+        if os.path.exists(macan_cfg_path):
+            macan_cfg = ET.parse(macan_cfg_path).getroot()
+            macan_keys = {el.attrib.get("name") for el in macan_cfg}
+            rro_keys = {el.attrib.get("name") for el in rro_cfg}
+            self.assertEqual(
+                rro_keys & macan_keys,
+                set(),
+                f"Key collision with VibeOSMacanTelecomRes: {rro_keys & macan_keys}",
+            )
+
+        # Ensure both overlaid strings are declared overlayable in AOSP Telecomm.
+        overlayable_path = os.path.join(TOP, "packages/services/Telecomm/res/values/overlayable.xml")
+        if os.path.exists(overlayable_path):
+            ov_root = ET.parse(overlayable_path).getroot()
+            ov_group = next(
+                (o for o in ov_root.findall("overlayable") if o.attrib.get("name") == "TelecomLibCustomization"),
+                None,
+            )
+            self.assertIsNotNone(ov_group)
+            allowed_strings = {
+                item.attrib.get("name")
+                for policy in ov_group.findall("policy")
+                for item in policy.findall("item")
+                if item.attrib.get("type") == "string"
+            }
+            self.assertIn("incall_default_class", allowed_strings)
+            self.assertIn("dialer_default_class", allowed_strings)
 
     def test_robotests_and_readme_present(self):
         props_path = os.path.join(PHONE_DIR, "robotests/config/robolectric.properties")

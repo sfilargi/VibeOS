@@ -53,9 +53,11 @@ PRODUCT_PACKAGES += \
     RamsSettings \
     VibeOSRamsSettingsRes
 
-# Phase 4 (P4.7): RamsPhone privileged dialer and InCallService (overrides Dialer).
+# Phase 4 (P4.7): RamsPhone privileged dialer and InCallService (overrides Dialer)
+# plus Telecom RRO pinning system InCallService and dialer activity classes.
 PRODUCT_PACKAGES += \
-    RamsPhone
+    RamsPhone \
+    VibeOSRamsTelecomRes
 
 # Phase 4 (P4.4, P4.5): RamsSetup offline first-boot wizard (overrides Provision)
 # and RamsPeople privileged address book (overrides Contacts, ROLE_SYSTEM_CONTACTS).

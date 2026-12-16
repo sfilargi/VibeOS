@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Copyright (C) 2026 The VibeOS Project
+  SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- Class name for the system InCallService in RamsPhone (org.vibeos.phone). -->
+    <string name="incall_default_class" translatable="false">org.vibeos.phone.incall.RamsInCallService</string>
+    <!-- Class name for the system main dialer activity in RamsPhone (org.vibeos.phone). -->
+    <string name="dialer_default_class" translatable="false">org.vibeos.phone.PhoneActivity</string>
+</resources>
