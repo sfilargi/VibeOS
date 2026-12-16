@@ -6,6 +6,7 @@ package org.vibeos.people
 
 import android.Manifest
 import android.app.Activity
+import android.content.ClipData
 import android.content.ContentUris
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -16,13 +17,16 @@ import android.provider.ContactsContract
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.core.content.FileProvider
 import androidx.core.view.WindowCompat
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -38,6 +42,8 @@ sealed interface PeopleRoute {
     data object Deleted : PeopleRoute
     data class DeletedPerson(val deletedId: Long) : PeopleRoute
     data object Erase : PeopleRoute
+    data class ImportConfirm(val inspection: VCardInspection) : PeopleRoute
+    data class ImportError(val message: String) : PeopleRoute
 }
 
 /**
@@ -48,6 +54,24 @@ sealed interface PeopleRoute {
 class PeopleActivity : ComponentActivity() {
     private lateinit var repository: PeopleRepository
     private var intentState by mutableStateOf<Intent?>(null)
+    private var pendingImportUri by mutableStateOf<Uri?>(null)
+    private var pendingExportUri by mutableStateOf<Uri?>(null)
+
+    private val importDocumentLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            pendingImportUri = result.data?.data
+        }
+    }
+
+    private val exportDocumentLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            pendingExportUri = result.data?.data
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -59,6 +83,27 @@ class PeopleActivity : ComponentActivity() {
             PeopleApp(
                 repository = repository,
                 incomingIntent = intentState,
+                pendingImportUri = pendingImportUri,
+                onConsumePendingImport = { pendingImportUri = null },
+                pendingExportUri = pendingExportUri,
+                onConsumePendingExport = { pendingExportUri = null },
+                onInspectVCardUri = { uri -> VCardEngine.inspectUri(this, uri) },
+                onStartVCardImport = { inspection ->
+                    VCardTransferService.startImport(
+                        context = this,
+                        uri = inspection.uri,
+                        displayName = inspection.displayName,
+                        totalCount = inspection.entryCount,
+                    )
+                },
+                onStartVCardExport = { uri ->
+                    val displayName = VCardEngine.queryDisplayName(contentResolver, uri)
+                    VCardTransferService.startExport(this, uri, displayName)
+                },
+                onCancelVCardTransfer = { jobId -> VCardTransferService.cancelJob(this, jobId) },
+                onRequestImportFromFile = ::launchImportPicker,
+                onRequestExportToFile = ::launchExportPicker,
+                onSharePerson = ::sharePersonAsVCard,
                 onCallNumber = ::placeCall,
                 onOpenPhone = ::openPhoneForPerson,
                 onOpenMessages = ::openMessagesForPerson,
@@ -72,6 +117,49 @@ class PeopleActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         intentState = intent
+    }
+
+    private fun launchImportPicker() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            putExtra(
+                Intent.EXTRA_MIME_TYPES,
+                arrayOf("text/x-vcard", "text/vcard", "text/directory", "*/*"),
+            )
+        }
+        runCatching { importDocumentLauncher.launch(intent) }
+    }
+
+    private fun launchExportPicker() {
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = ContactsContract.Contacts.CONTENT_VCARD_TYPE
+            putExtra(Intent.EXTRA_TITLE, "contacts.vcf")
+        }
+        runCatching { exportDocumentLauncher.launch(intent) }
+    }
+
+    private fun sharePersonAsVCard(person: Person) {
+        val file = VCardEngine.exportSingleContactToCacheFile(this, person) ?: return
+        val shareUri = runCatching {
+            FileProvider.getUriForFile(this, FILE_PROVIDER_AUTHORITY, file)
+        }.getOrNull() ?: return
+        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+            type = ContactsContract.Contacts.CONTENT_VCARD_TYPE
+            putExtra(Intent.EXTRA_STREAM, shareUri)
+            clipData = ClipData.newRawUri(person.name, shareUri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        runOnUiThread {
+            runCatching {
+                startActivity(Intent.createChooser(sendIntent, "Share ${person.name}"))
+            }
+        }
+    }
+
+    companion object {
+        internal const val FILE_PROVIDER_AUTHORITY = "org.vibeos.people.fileprovider"
     }
 
     private fun placeCall(number: String) {
@@ -127,6 +215,17 @@ class PeopleActivity : ComponentActivity() {
 fun PeopleApp(
     repository: PeopleRepository,
     incomingIntent: Intent? = null,
+    pendingImportUri: Uri? = null,
+    onConsumePendingImport: () -> Unit = {},
+    pendingExportUri: Uri? = null,
+    onConsumePendingExport: () -> Unit = {},
+    onInspectVCardUri: (Uri) -> VCardInspection? = { null },
+    onStartVCardImport: (VCardInspection) -> Unit = {},
+    onStartVCardExport: (Uri) -> Unit = {},
+    onCancelVCardTransfer: (Int) -> Unit = {},
+    onRequestImportFromFile: (() -> Unit)? = null,
+    onRequestExportToFile: (() -> Unit)? = null,
+    onSharePerson: ((Person) -> Unit)? = null,
     nowProvider: () -> Long = { System.currentTimeMillis() },
     ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     onCallNumber: (String) -> Unit = {},
@@ -141,6 +240,8 @@ fun PeopleApp(
     var searchQuery by remember { mutableStateOf("") }
     var route by remember { mutableStateOf<PeopleRoute>(PeopleRoute.List) }
     var activitySummary by remember { mutableStateOf(PersonActivitySummary()) }
+    var lastHandledFinishedJobId by remember { mutableStateOf(-1) }
+    val transferState by VCardTransferHub.state.collectAsState()
     val scope = rememberCoroutineScope()
 
     val pickMode = incomingIntent?.action == Intent.ACTION_PICK
@@ -156,6 +257,41 @@ fun PeopleApp(
 
     LaunchedEffect(Unit) {
         reloadNow()
+    }
+
+    LaunchedEffect(transferState) {
+        val finished = transferState as? VCardTransferState.Finished ?: return@LaunchedEffect
+        if (finished.jobId != lastHandledFinishedJobId) {
+            lastHandledFinishedJobId = finished.jobId
+            if (finished.kind == VCardTransferKind.IMPORT && finished.count > 0) {
+                reloadNow()
+            }
+        }
+    }
+
+    LaunchedEffect(pendingImportUri) {
+        val uri = pendingImportUri ?: return@LaunchedEffect
+        onConsumePendingImport()
+        val inspection = withContext(ioDispatcher) {
+            runCatching { onInspectVCardUri(uri) }.getOrNull()
+        }
+        route = when {
+            inspection == null -> PeopleRoute.ImportError("Could not read this file.")
+            !VCardAppleMapper.isLikelyVCardFile(inspection.mimeType, inspection.displayName) &&
+                !inspection.hasContacts -> PeopleRoute.ImportError(
+                "${inspection.displayName} is not a .vcf contact file.",
+            )
+            !inspection.hasContacts -> PeopleRoute.ImportError(
+                "No contacts found in ${inspection.displayName}.",
+            )
+            else -> PeopleRoute.ImportConfirm(inspection)
+        }
+    }
+
+    LaunchedEffect(pendingExportUri) {
+        val uri = pendingExportUri ?: return@LaunchedEffect
+        onConsumePendingExport()
+        onStartVCardExport(uri)
     }
 
     LaunchedEffect(incomingIntent) {
@@ -246,6 +382,8 @@ fun PeopleApp(
             is PeopleRoute.Deleted -> PeopleRoute.List
             is PeopleRoute.DeletedPerson -> PeopleRoute.Deleted
             is PeopleRoute.Erase -> PeopleRoute.Deleted
+            is PeopleRoute.ImportConfirm -> PeopleRoute.List
+            is PeopleRoute.ImportError -> PeopleRoute.List
         }
     }
 
@@ -262,6 +400,22 @@ fun PeopleApp(
                 }
                 val groups = remember(filtered) {
                     PeopleFormatting.groupAlphabetically(filtered)
+                }
+                val (bannerText, runningJobId) = when (val ts = transferState) {
+                    is VCardTransferState.Running -> {
+                        val verb = if (ts.kind == VCardTransferKind.IMPORT) "Importing" else "Exporting"
+                        VCardAppleMapper.formatProgressDetail(ts.processed, ts.total, verb) to ts.jobId
+                    }
+                    is VCardTransferState.Finished -> {
+                        val msg = when {
+                            ts.cancelled -> if (ts.kind == VCardTransferKind.IMPORT) "Import cancelled." else "Export cancelled."
+                            ts.errorMessage != null && ts.count == 0 -> ts.errorMessage
+                            ts.kind == VCardTransferKind.IMPORT -> "${VCardAppleMapper.formatImportedNotification(ts.count)}."
+                            else -> "${VCardAppleMapper.formatExportedNotification(ts.count)}."
+                        }
+                        msg to null
+                    }
+                    VCardTransferState.Idle -> null to null
                 }
                 PeopleListContent(
                     groups = groups,
@@ -282,6 +436,13 @@ fun PeopleApp(
                     onOpenDeleted = { route = PeopleRoute.Deleted },
                     onClose = onCloseApp,
                     pickMode = pickMode,
+                    onImportFromFile = onRequestImportFromFile,
+                    onExportToFile = onRequestExportToFile,
+                    transferBanner = bannerText,
+                    canCancelTransfer = runningJobId != null,
+                    onCancelTransfer = {
+                        if (runningJobId != null) onCancelVCardTransfer(runningJobId)
+                    },
                 )
             }
 
@@ -317,6 +478,13 @@ fun PeopleApp(
                             }
                         },
                         onCall = onCallNumber,
+                        onShare = onSharePerson?.let { share ->
+                            {
+                                scope.launch {
+                                    withContext(ioDispatcher) { share(person) }
+                                }
+                            }
+                        },
                     )
                 }
             }
@@ -381,6 +549,26 @@ fun PeopleApp(
                             route = PeopleRoute.List
                         }
                     },
+                )
+            }
+
+            is PeopleRoute.ImportConfirm -> {
+                VCardImportConfirmContent(
+                    displayName = r.inspection.displayName,
+                    entryCount = r.inspection.entryCount,
+                    backTarget = "People",
+                    onCancel = { route = PeopleRoute.List },
+                    onConfirm = {
+                        onStartVCardImport(r.inspection)
+                        route = PeopleRoute.List
+                    },
+                )
+            }
+
+            is PeopleRoute.ImportError -> {
+                VCardImportErrorContent(
+                    message = r.message,
+                    onClose = { route = PeopleRoute.List },
                 )
             }
         }

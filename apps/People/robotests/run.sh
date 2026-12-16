@@ -26,6 +26,7 @@ else
   classes=(
     "org.vibeos.people.PeopleScreenshotTest"
     "org.vibeos.people.PeopleFlowAndStoreTest"
+    "org.vibeos.people.PeopleVCardTest"
   )
 fi
 

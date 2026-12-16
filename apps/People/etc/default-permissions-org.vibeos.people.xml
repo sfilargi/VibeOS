@@ -7,5 +7,6 @@
         <permission name="android.permission.READ_CALL_LOG" fixed="false" />
         <permission name="android.permission.READ_SMS" fixed="false" />
         <permission name="android.permission.CALL_PHONE" fixed="false" />
+        <permission name="android.permission.POST_NOTIFICATIONS" fixed="false" />
     </exception>
 </exceptions>

@@ -61,8 +61,31 @@ fun ColumnScope.PeopleListContent(
     pickMode: Boolean = false,
     showSearch: Boolean = true,
     scrollable: Boolean = true,
+    onImportFromFile: (() -> Unit)? = null,
+    onExportToFile: (() -> Unit)? = null,
+    transferBanner: String? = null,
+    canCancelTransfer: Boolean = false,
+    onCancelTransfer: () -> Unit = {},
 ) {
     Header(if (pickMode) "Choose a person" else "People", onClose = onClose)
+
+    if (transferBanner != null) {
+        Spacer(Modifier.height(12.dp))
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Label(
+                text = transferBanner,
+                size = 14.sp,
+                color = Rams.QuietInk,
+                modifier = Modifier.weight(1f),
+            )
+            if (canCancelTransfer) {
+                HairlineButton("Cancel", onClick = onCancelTransfer, color = Rams.QuietInk)
+            }
+        }
+    }
 
     if (totalPeopleCount == 0 && searchQuery.isEmpty()) {
         Spacer(Modifier.height(28.dp))
@@ -74,6 +97,14 @@ fun ColumnScope.PeopleListContent(
                 title = "Deleted",
                 state = PeopleFormatting.formatDeletedRowSubtitle(deletedCount),
                 onClick = onOpenDeleted,
+            )
+        }
+        if (onImportFromFile != null && !pickMode) {
+            Section("Files")
+            PageRow(
+                title = "Import from file",
+                state = "Add people from a .vcf file",
+                onClick = onImportFromFile,
             )
         }
         Spacer(Modifier.weight(1f))
@@ -125,6 +156,26 @@ fun ColumnScope.PeopleListContent(
                     onClick = onOpenDeleted,
                 )
             }
+            if ((onImportFromFile != null || onExportToFile != null) && searchQuery.isEmpty() && !pickMode) {
+                Section("Files")
+                if (onImportFromFile != null) {
+                    PageRow(
+                        title = "Import from file",
+                        state = "Add people from a .vcf file",
+                        onClick = onImportFromFile,
+                    )
+                    if (onExportToFile != null) {
+                        Hairline()
+                    }
+                }
+                if (onExportToFile != null) {
+                    PageRow(
+                        title = "Export to file",
+                        state = "Save all people to a .vcf file",
+                        onClick = onExportToFile,
+                    )
+                }
+            }
         }
     }
 
@@ -156,6 +207,7 @@ fun ColumnScope.PersonDetailContent(
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     onCall: (String) -> Unit,
+    onShare: (() -> Unit)? = null,
     scrollable: Boolean = true,
 ) {
     Header(null, back = "People", onBack = onBack, onClose = onClose)
@@ -219,6 +271,14 @@ fun ColumnScope.PersonDetailContent(
             onClick = onEdit,
         )
         Hairline()
+        if (onShare != null) {
+            PageRow(
+                title = "Share",
+                state = "Send as a .vcf contact file",
+                onClick = onShare,
+            )
+            Hairline()
+        }
     }
 
     Footer {
@@ -555,5 +615,112 @@ private fun DetailRow(
     ) {
         Label(value, size = 17.sp, tabular = tabular)
         Label(kind, size = 13.sp, color = Rams.QuietInk)
+    }
+}
+
+/** Confirmation screen shown before importing contacts from a .vcf file. */
+@Composable
+fun ColumnScope.VCardImportConfirmContent(
+    displayName: String,
+    entryCount: Int,
+    backTarget: String = "People",
+    onCancel: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    Header("Import", back = backTarget, onBack = onCancel, onClose = onCancel)
+    Spacer(Modifier.height(16.dp))
+    Label(
+        text = VCardAppleMapper.formatImportConfirmMessage(entryCount, displayName),
+        size = 17.sp,
+    )
+    Spacer(Modifier.height(12.dp))
+    Label(
+        text = "Imported people are added to this phone. Existing people are not changed.",
+        size = 15.sp,
+        color = Rams.QuietInk,
+    )
+    Spacer(Modifier.weight(1f))
+    Footer {
+        HairlineButton("Cancel", onClick = onCancel, color = Rams.QuietInk)
+        Spacer(Modifier.weight(1f))
+        ForwardButton("Import", onClick = onConfirm)
+    }
+}
+
+/** Live progress screen for Open-with vCard import (cancellable or dismissible to background). */
+@Composable
+fun ColumnScope.VCardTransferProgressContent(
+    title: String,
+    displayName: String,
+    detail: String,
+    onCancel: () -> Unit,
+    onContinueInBackground: () -> Unit,
+) {
+    Header(title, onClose = onContinueInBackground)
+    Spacer(Modifier.height(16.dp))
+    Label(text = displayName, size = 17.sp)
+    Spacer(Modifier.height(8.dp))
+    Label(text = detail, size = 15.sp, color = Rams.QuietInk)
+    Spacer(Modifier.height(12.dp))
+    Label(
+        text = "You can close this window; progress stays in your notifications.",
+        size = 14.sp,
+        color = Rams.QuietInk,
+    )
+    Spacer(Modifier.weight(1f))
+    Footer {
+        HairlineButton("Cancel", onClick = onCancel, color = Rams.Red)
+        Spacer(Modifier.weight(1f))
+        HairlineButton("Close", onClick = onContinueInBackground, color = Rams.QuietInk)
+    }
+}
+
+/** Completion screen for Open-with vCard import. */
+@Composable
+fun ColumnScope.VCardImportResultContent(
+    message: String,
+    onClose: () -> Unit,
+    onOpenPeople: () -> Unit,
+) {
+    Header("Import", onClose = onClose)
+    Spacer(Modifier.height(16.dp))
+    Label(text = message, size = 17.sp)
+    Spacer(Modifier.weight(1f))
+    Footer {
+        HairlineButton("Close", onClick = onClose, color = Rams.QuietInk)
+        Spacer(Modifier.weight(1f))
+        ForwardButton("Open People", onClick = onOpenPeople)
+    }
+}
+
+/** Loading screen while scanning a .vcf file to count its contacts. */
+@Composable
+fun ColumnScope.VCardImportLoadingContent(
+    onClose: () -> Unit,
+) {
+    Header("Import", onClose = onClose)
+    Spacer(Modifier.height(16.dp))
+    Label(text = "Reading contact file…", size = 17.sp, color = Rams.QuietInk)
+    Spacer(Modifier.weight(1f))
+}
+
+/** Error or missing-permission screen for vCard import. */
+@Composable
+fun ColumnScope.VCardImportErrorContent(
+    message: String,
+    primaryAction: String? = null,
+    onPrimaryAction: (() -> Unit)? = null,
+    onClose: () -> Unit,
+) {
+    Header("Import", onClose = onClose)
+    Spacer(Modifier.height(16.dp))
+    Label(text = message, size = 17.sp)
+    Spacer(Modifier.weight(1f))
+    Footer {
+        HairlineButton("Close", onClick = onClose, color = Rams.QuietInk)
+        if (primaryAction != null && onPrimaryAction != null) {
+            Spacer(Modifier.weight(1f))
+            ForwardButton(primaryAction, onClick = onPrimaryAction)
+        }
     }
 }

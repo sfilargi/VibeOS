@@ -62,6 +62,7 @@ class RamsPeopleHostTests(unittest.TestCase):
         self.assertIn('certificate: "platform"', bp)
         self.assertIn("privapp-permissions-org.vibeos.people.xml", bp)
         self.assertIn("default-permissions-org.vibeos.people.xml", bp)
+        self.assertIn('"com.android.vcard"', bp)
 
     def test_manifest_intents_permissions_and_theme(self):
         manifest_path = os.path.join(PEOPLE_DIR, "AndroidManifest.xml")
@@ -76,6 +77,9 @@ class RamsPeopleHostTests(unittest.TestCase):
             "android.permission.READ_SMS",
             "android.permission.CALL_PHONE",
             "android.permission.SET_DEFAULT_ACCOUNT_FOR_CONTACTS",
+            "android.permission.POST_NOTIFICATIONS",
+            "android.permission.FOREGROUND_SERVICE",
+            "android.permission.FOREGROUND_SERVICE_DATA_SYNC",
         ):
             self.assertIn(required_perm, perms)
         self.assertNotIn("android.permission.INTERNET", perms)
@@ -84,10 +88,10 @@ class RamsPeopleHostTests(unittest.TestCase):
         self.assertIsNotNone(app)
         self.assertEqual(app.attrib.get(f"{ANDROID_NS}theme"), "@style/Theme.RamsOS")
 
-        acts = app.findall("activity")
-        self.assertEqual(len(acts), 1)
-        act = acts[0]
-        self.assertEqual(act.attrib.get(f"{ANDROID_NS}name"), ".PeopleActivity")
+        acts = {a.attrib.get(f"{ANDROID_NS}name"): a for a in app.findall("activity")}
+        self.assertEqual(set(acts.keys()), {".PeopleActivity", ".VCardImportActivity"})
+
+        act = acts[".PeopleActivity"]
         self.assertEqual(act.attrib.get(f"{ANDROID_NS}exported"), "true")
 
         seen_actions = set()
@@ -103,6 +107,35 @@ class RamsPeopleHostTests(unittest.TestCase):
             "android.intent.action.PICK",
         ):
             self.assertIn(required_action, seen_actions)
+
+        vcard_act = acts[".VCardImportActivity"]
+        self.assertEqual(vcard_act.attrib.get(f"{ANDROID_NS}exported"), "true")
+        vcard_actions = set()
+        vcard_mimes = set()
+        for flt in vcard_act.findall("intent-filter"):
+            for a in flt.findall("action"):
+                vcard_actions.add(a.attrib.get(f"{ANDROID_NS}name"))
+            for d in flt.findall("data"):
+                mime = d.attrib.get(f"{ANDROID_NS}mimeType")
+                if mime:
+                    vcard_mimes.add(mime)
+        self.assertEqual(vcard_actions, {"android.intent.action.VIEW", "android.intent.action.SEND"})
+        self.assertEqual(vcard_mimes, {"text/x-vcard", "text/vcard", "text/directory"})
+
+        services = {s.attrib.get(f"{ANDROID_NS}name"): s for s in app.findall("service")}
+        self.assertIn(".VCardTransferService", services)
+        self.assertEqual(services[".VCardTransferService"].attrib.get(f"{ANDROID_NS}exported"), "false")
+        self.assertEqual(
+            services[".VCardTransferService"].attrib.get(f"{ANDROID_NS}foregroundServiceType"),
+            "dataSync",
+        )
+
+        providers = {p.attrib.get(f"{ANDROID_NS}name"): p for p in app.findall("provider")}
+        self.assertIn("androidx.core.content.FileProvider", providers)
+        self.assertEqual(
+            providers["androidx.core.content.FileProvider"].attrib.get(f"{ANDROID_NS}authorities"),
+            "org.vibeos.people.fileprovider",
+        )
 
     def test_framework_overlay_assigns_system_contacts_role(self):
         root = ET.parse(FRAMEWORK_CONFIG).getroot()

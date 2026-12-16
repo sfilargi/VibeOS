@@ -869,6 +869,13 @@ class AndroidPeopleRepository(
             Phone.TYPE_WORK -> "Work"
             Phone.TYPE_MAIN -> "Main"
             Phone.TYPE_OTHER -> "Other"
+            Phone.TYPE_FAX_HOME -> "Home Fax"
+            Phone.TYPE_FAX_WORK -> "Work Fax"
+            Phone.TYPE_OTHER_FAX -> "Other Fax"
+            Phone.TYPE_PAGER -> "Pager"
+            Phone.TYPE_WORK_MOBILE -> "Work Mobile"
+            Phone.TYPE_COMPANY_MAIN -> "Company"
+            Phone.TYPE_ASSISTANT -> "Assistant"
             else -> label.ifBlank { "Mobile" }
         }
 

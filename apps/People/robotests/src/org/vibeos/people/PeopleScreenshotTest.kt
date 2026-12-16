@@ -93,6 +93,7 @@ class PeopleScreenshotTest {
                         onOpenDeleted = {},
                         onClose = {},
                         scrollable = false,
+                        onImportFromFile = {},
                     )
                 }
             },
@@ -123,6 +124,8 @@ class PeopleScreenshotTest {
                         onClose = {},
                         showSearch = false,
                         scrollable = false,
+                        onImportFromFile = {},
+                        onExportToFile = {},
                     )
                 }
             },
@@ -147,6 +150,7 @@ class PeopleScreenshotTest {
                         onOpenDeleted = {},
                         onClose = {},
                         scrollable = false,
+                        onImportFromFile = {},
                     )
                 }
             },
@@ -178,6 +182,7 @@ class PeopleScreenshotTest {
                         onEdit = {},
                         onDelete = {},
                         onCall = {},
+                        onShare = {},
                         scrollable = false,
                     )
                 }
@@ -210,6 +215,7 @@ class PeopleScreenshotTest {
                         onEdit = {},
                         onDelete = {},
                         onCall = {},
+                        onShare = {},
                         scrollable = false,
                     )
                 }

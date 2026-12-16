@@ -95,6 +95,10 @@ fun PeopleListEndMockup() = MockScreen(status = "20:10") {
         Spacer(Modifier.height(28.dp))
         Hairline()
         PageRow("Deleted", "3 people, kept until you erase them")
+        Section("Files")
+        PageRow("Import from file", "Add people from a .vcf file")
+        Hairline()
+        PageRow("Export to file", "Save all people to a .vcf file")
     }
     Footer {
         Label("84 people", size = 15.sp, color = Rams.QuietInk)
@@ -109,6 +113,8 @@ fun PeopleEmptyMockup() = MockScreen(status = "20:10") {
     Header("People")
     Spacer(Modifier.height(28.dp))
     Label("No people.", size = 17.sp, color = Rams.QuietInk)
+    Section("Files")
+    PageRow("Import from file", "Add people from a .vcf file")
     Spacer(Modifier.weight(1f))
     Footer {
         Spacer(Modifier.weight(1f))
@@ -139,6 +145,8 @@ fun PeoplePersonMockup() = MockScreen(status = "20:11") {
     PageRow("In Messages", "The conversation, the last today at 09:12")
     Hairline()
     PageRow("Edit", "Name, numbers, addresses and the note")
+    Hairline()
+    PageRow("Share", "Send as a .vcf contact file")
     Hairline()
     Spacer(Modifier.weight(1f))
     Footer {
@@ -177,6 +185,8 @@ fun PeoplePersonNumbersMockup() = MockScreen(status = "20:11") {
     PageRow("In Messages", "The conversation, the last yesterday at 18:40")
     Hairline()
     PageRow("Edit", "Name, numbers, addresses and the note")
+    Hairline()
+    PageRow("Share", "Send as a .vcf contact file")
     Hairline()
     Spacer(Modifier.weight(1f))
     Footer {

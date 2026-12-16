@@ -23,8 +23,10 @@ runtime_cp="$kotlinc_lib/kotlin-stdlib.jar:$junit_cp"
     -d "$out/classes" \
     "$here/../src/org/vibeos/people/PeopleModel.kt" \
     "$here/../src/org/vibeos/people/PeopleFormatting.kt" \
+    "$here/../src/org/vibeos/people/VCardAppleMapper.kt" \
     $(find "$here/src" -name '*.kt' | sort)
 
 "$jdk/java" -cp "$out/classes:$runtime_cp" \
     org.junit.runner.JUnitCore \
-    org.vibeos.people.PeopleFormattingTest
+    org.vibeos.people.PeopleFormattingTest \
+    org.vibeos.people.VCardAppleMapperTest
