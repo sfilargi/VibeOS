@@ -21,6 +21,15 @@ LAUNCHER3_RRO = VIBEOS_ROOT / "ui" / "overlays" / "launcher3-res"
 LAUNCHER3_PATCH = (
     VIBEOS_ROOT / "patches" / "packages" / "apps" / "Launcher3" / "0001-rams-headless-quickstep.patch"
 )
+LAUNCHER3_PRIORITY_GATE_PATCH = (
+    VIBEOS_ROOT
+    / "patches"
+    / "packages"
+    / "apps"
+    / "Launcher3"
+    / "0002-Launcher3-gate-QuickstepLauncher-HOME-priority-to-Ra.patch"
+)
+RAMS_MK = VIBEOS_ROOT / "ui" / "rams.mk"
 CONFIG_BP = VIBEOS_ROOT / "config" / "Android.bp"
 REMOVED_APPS_TXT = VIBEOS_ROOT / "config" / "removed-apps.txt"
 COMMON_MK = VIBEOS_ROOT / "config" / "common.mk"
@@ -110,20 +119,35 @@ def _find_home_filter_priority(manifest_path: pathlib.Path, activity_suffix: str
 class RamsQuickstepDecouplingTest(unittest.TestCase):
     def test_home_priority_order_and_no_launcher3_launcher_icon(self) -> None:
         rams_priority = _find_home_filter_priority(RAMS_LAUNCHER_MANIFEST, "MainActivity")
-        quickstep_priority = _find_home_filter_priority(
+        stock_quickstep_priority = _find_home_filter_priority(
             LAUNCHER3_DIR / "AndroidManifest.xml", "QuickstepLauncher"
+        )
+        rams_quickstep_priority = _find_home_filter_priority(
+            LAUNCHER3_DIR / "AndroidManifest-rams.xml", "QuickstepLauncher"
         )
         fallback_priority = _find_home_filter_priority(SETTINGS_MANIFEST, "FallbackHome")
 
+        # Non-RamsOS builds keep stock priority 0; RamsOS builds select AndroidManifest-rams.xml (-500).
+        self.assertEqual(stock_quickstep_priority, 0)
         self.assertEqual(rams_priority, 10)
-        self.assertEqual(quickstep_priority, -500)
+        self.assertEqual(rams_quickstep_priority, -500)
         self.assertEqual(fallback_priority, -1000)
-        self.assertGreater(rams_priority, quickstep_priority)
-        self.assertGreater(quickstep_priority, fallback_priority)
-        self.assertLess(quickstep_priority, 0)
+        self.assertGreater(rams_priority, rams_quickstep_priority)
+        self.assertGreater(rams_quickstep_priority, fallback_priority)
+        self.assertLess(rams_quickstep_priority, 0)
 
-        # Neither Launcher3 manifest may advertise CATEGORY_LAUNCHER (no icon in All apps).
-        for manifest_name in ("AndroidManifest.xml", "AndroidManifest-common.xml"):
+        # Android.bp must gate AndroidManifest-rams.xml behind soong_config_variable("vibeos", "rams_ui").
+        l3_bp = (LAUNCHER3_DIR / "Android.bp").read_text(encoding="utf-8")
+        self.assertIn('soong_config_variable("vibeos", "rams_ui")', l3_bp)
+        self.assertIn('true: "AndroidManifest-rams.xml"', l3_bp)
+        self.assertIn('default: "AndroidManifest.xml"', l3_bp)
+        self.assertIn(
+            "$(call soong_config_set_bool,vibeos,rams_ui,true)",
+            RAMS_MK.read_text(encoding="utf-8"),
+        )
+
+        # No Launcher3 manifest may advertise CATEGORY_LAUNCHER (no icon in All apps).
+        for manifest_name in ("AndroidManifest.xml", "AndroidManifest-rams.xml", "AndroidManifest-common.xml"):
             root = ET.parse(LAUNCHER3_DIR / manifest_name).getroot()
             for cat in root.iter("category"):
                 self.assertNotEqual(
@@ -275,10 +299,11 @@ class RamsQuickstepDecouplingTest(unittest.TestCase):
             )
 
     def test_launcher3_gated_patch_present_and_default_off(self) -> None:
-        self.assertTrue(LAUNCHER3_PATCH.is_file(), f"Missing exported patch {LAUNCHER3_PATCH}")
-        patch_text = LAUNCHER3_PATCH.read_text(encoding="utf-8")
-        self.assertTrue(patch_text.startswith("From 0000000000000000000000000000000000000000 "))
-        self.assertIn("From: VibeOS <vibeos@users.noreply.github.com>", patch_text)
+        for patch_path in (LAUNCHER3_PATCH, LAUNCHER3_PRIORITY_GATE_PATCH):
+            self.assertTrue(patch_path.is_file(), f"Missing exported patch {patch_path}")
+            patch_text = patch_path.read_text(encoding="utf-8")
+            self.assertTrue(patch_text.startswith("From 0000000000000000000000000000000000000000 "))
+            self.assertIn("From: VibeOS <vibeos@users.noreply.github.com>", patch_text)
 
         # Default config in Launcher3 itself must remain false so non-RamsOS builds stay stock.
         l3_cfg = _collect_values_resources(LAUNCHER3_DIR / "res", ("values",))

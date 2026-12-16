@@ -1,0 +1,148 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 00:00:00 +0000
+Subject: [PATCH] Launcher3: gate QuickstepLauncher HOME priority to RamsOS
+ builds
+
+Restore stock AndroidManifest.xml (priority 0) for non-RamsOS targets so fallback HOME tie-breaking with third-party launchers stays unchanged, and add AndroidManifest-rams.xml (priority -500) selected via soong_config_variable("vibeos", "rams_ui") on RamsOS builds.
+
+Change-Id: I9c5005fc5873f3b00f0a7653fc9f18da938e8926
+---
+ Android.bp               |  5 ++-
+ AndroidManifest-rams.xml | 94 ++++++++++++++++++++++++++++++++++++++++
+ AndroidManifest.xml      |  2 +-
+ 3 files changed, 99 insertions(+), 2 deletions(-)
+ create mode 100644 AndroidManifest-rams.xml
+
+diff --git a/Android.bp b/Android.bp
+index ac0e5f4c1d..f30b399273 100644
+--- a/Android.bp
++++ b/Android.bp
+@@ -365,7 +365,10 @@ android_app {
+     ],
+ 
+     resource_dirs: [],
+-    manifest: "AndroidManifest.xml",
++    manifest: select(soong_config_variable("vibeos", "rams_ui"), {
++        true: "AndroidManifest-rams.xml",
++        default: "AndroidManifest.xml",
++    }),
+     jacoco: {
+         include_filter: ["com.android.launcher3.*"],
+     },
+diff --git a/AndroidManifest-rams.xml b/AndroidManifest-rams.xml
+new file mode 100644
+index 0000000000..46e8deecf2
+--- /dev/null
++++ b/AndroidManifest-rams.xml
+@@ -0,0 +1,94 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++/*
++**
++** Copyright 2008, The Android Open Source Project
++**
++** Licensed under the Apache License, Version 2.0 (the "License");
++** you may not use this file except in compliance with the License.
++** You may obtain a copy of the License at
++**
++**     http://www.apache.org/licenses/LICENSE-2.0
++**
++** Unless required by applicable law or agreed to in writing, software
++** distributed under the License is distributed on an "AS IS" BASIS,
++** WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++** See the License for the specific language governing permissions and
++** limitations under the License.
++*/
++-->
++<manifest
++    xmlns:android="http://schemas.android.com/apk/res/android"
++    package="com.android.launcher3">
++
++    <!--
++    RamsOS headless QuickStep manifest variant (selected when
++    soong_config_variable("vibeos", "rams_ui") is true). Identical to
++    AndroidManifest.xml except QuickstepLauncher's HOME intent-filter priority
++    is lowered to -500 so RamsLauncher (priority 10) wins ROLE_HOME while
++    Launcher3QuickStep still outranks Settings/.FallbackHome (-1000).
++    -->
++
++    <application
++        android:backupAgent="com.android.launcher3.LauncherBackupAgent"
++        android:fullBackupOnly="true"
++        android:fullBackupContent="@xml/backupscheme"
++        android:icon="@drawable/ic_launcher_home"
++        android:label="@string/derived_app_name"
++        android:theme="@style/AppTheme"
++        android:largeHeap="@bool/config_largeHeap"
++        android:restoreAnyVersion="true"
++        android:supportsRtl="true" >
++
++        <!-- App Functions Schema Version -->
++        <property
++            android:name="android.app.appfunctions.app_function_schema_version"
++            android:value="1" />
++
++        <!-- App Functions Metadata -->
++        <property
++            android:name="android.app.appfunctions.app_metadata"
++            android:resource="@xml/app_metadata" />
++
++        <!--
++        Main launcher activity. When extending only change the name, and keep all the
++        attributes and intent filters the same
++        -->
++        <activity
++            android:name="com.android.launcher3.uioverrides.QuickstepLauncher"
++            android:launchMode="singleTask"
++            android:clearTaskOnLaunch="true"
++            android:stateNotNeeded="true"
++            android:windowSoftInputMode="adjustPan"
++            android:screenOrientation="unspecified"
++            android:configChanges="keyboard|keyboardHidden|mcc|mnc|navigation|orientation|screenSize|screenLayout|smallestScreenSize|uiMode"
++            android:resizeableActivity="true"
++            android:resumeWhilePausing="true"
++            android:taskAffinity=""
++            android:exported="true"
++            android:enabled="true">
++            <intent-filter android:priority="-500">
++                <action android:name="android.intent.action.MAIN" />
++                <action android:name="android.intent.action.SHOW_WORK_APPS" />
++                <action android:name="android.intent.action.ALL_APPS" />
++                <category android:name="android.intent.category.HOME" />
++                <category android:name="android.intent.category.DEFAULT" />
++                <category android:name="android.intent.category.MONKEY"/>
++                <category android:name="android.intent.category.LAUNCHER_APP" />
++            </intent-filter>
++            <meta-data
++                android:name="com.android.launcher3.grid.control"
++                android:value="${packageName}.grid_control" />
++        </activity>
++
++        <service
++            android:name="androidx.appfunctions.service.ExtensionAppFunctionService"
++            android:permission="android.permission.BIND_APP_FUNCTION_SERVICE"
++            android:exported="true">
++            <intent-filter>
++                <action android:name="android.app.appfunctions.AppFunctionService" />
++            </intent-filter>
++        </service>
++
++    </application>
++</manifest>
+diff --git a/AndroidManifest.xml b/AndroidManifest.xml
+index 8003ca1556..359db450a1 100644
+--- a/AndroidManifest.xml
++++ b/AndroidManifest.xml
+@@ -64,7 +64,7 @@
+             android:taskAffinity=""
+             android:exported="true"
+             android:enabled="true">
+-            <intent-filter android:priority="-500">
++            <intent-filter>
+                 <action android:name="android.intent.action.MAIN" />
+                 <action android:name="android.intent.action.SHOW_WORK_APPS" />
+                 <action android:name="android.intent.action.ALL_APPS" />
+-- 
+2.47.3
+

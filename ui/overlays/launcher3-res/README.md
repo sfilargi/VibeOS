@@ -11,7 +11,7 @@ Implements `DECISION-4` Option A (headless QuickStep for gesture navigation + Pa
 - Sets `max_depth_blur_radius_enhanced = 0dp`, `config_wallpaperMaxScale = 1.0`, `reduce_workspace_blur_usage = true`, `config_widgets_enabled = false`, and `config_notification_dots_enabled = false`.
 - Contains zero `<style>` overrides so AOSP style bags in `Launcher3QuickStep` remain 100% intact.
 
-The companion patch lowers `QuickstepLauncher`'s `CATEGORY_HOME` priority to `-500` (between `RamsLauncher` at `10` and `Settings/.FallbackHome` at `-1000`) while keeping `TouchInteractionService` (`ACTION_QUICKSTEP_SERVICE`) and `com.android.quickstep.RecentsActivity` (`config_recentsComponentName`) active.
+The companion patches (`0001-rams-headless-quickstep.patch` and `0002-Launcher3-gate-QuickstepLauncher-HOME-priority-to-Ra.patch`) lower `QuickstepLauncher`'s `CATEGORY_HOME` priority to `-500` (between `RamsLauncher` at `10` and `Settings/.FallbackHome` at `-1000`) exclusively on RamsOS builds via `AndroidManifest-rams.xml` gated by `soong_config_variable("vibeos", "rams_ui")` (leaving non-RamsOS targets on stock `AndroidManifest.xml` priority `0`), while keeping `TouchInteractionService` (`ACTION_QUICKSTEP_SERVICE`) and `com.android.quickstep.RecentsActivity` (`config_recentsComponentName`) active.
 
 ## How to build
 ```sh
