@@ -27,6 +27,7 @@ android_library {
     defaults: ["RamsCompose-defaults"],
     srcs: ["src/**/*.kt"],
     manifest: "lib-manifest.xml",
+    asset_dirs: [],
     static_libs: [
         "RamsDesignSystem",
         "kotlinx_coroutines_android",

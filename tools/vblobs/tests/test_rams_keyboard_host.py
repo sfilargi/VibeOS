@@ -78,6 +78,10 @@ class RamsKeyboardHostTests(unittest.TestCase):
         self.assertIn("vibeos_rams_keyboard_dict_license", bp)
         self.assertIn('"assets/dict/NOTICE.txt"', bp)
         self.assertNotIn("enabled: false", bp)
+        # RamsKeyboardLib must NOT bundle assets/dict (CC BY-SA 4.0) so static consumers
+        # such as RamsLauncher do not ship duplicate unattributed dictionary files (D-3).
+        lib_block = bp.split('name: "RamsKeyboardLib"', 1)[1].split("android_app {", 1)[0]
+        self.assertIn("asset_dirs: []", lib_block)
 
         forbidden = (
             "androidx.compose.material",
