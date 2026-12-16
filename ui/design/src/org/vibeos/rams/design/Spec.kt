@@ -395,3 +395,91 @@ object DrawerSpec {
     fun crossedHalfway(before: Float, after: Float): Boolean =
         (before < 0.5f) != (after < 0.5f)
 }
+
+/**
+ * Pure-JVM axis-aligned rectangle used for nearest-key hit routing.
+ */
+data class KeyBoundsRect(
+    val left: Float,
+    val top: Float,
+    val right: Float,
+    val bottom: Float,
+) {
+    val isEmpty: Boolean get() = right <= left || bottom <= top
+    val centerX: Float get() = (left + right) * 0.5f
+    val centerY: Float get() = (top + bottom) * 0.5f
+}
+
+/**
+ * Pure-JVM nearest-key routing math shared by [Keypad], [RamsKeyboard], and [NumericKeyboard].
+ *
+ * Distance to a key rectangle is 0 inside (or on the boundary of) the rectangle and Euclidean
+ * distance to the nearest rectangle edge/corner outside it. Ties are broken by the nearer
+ * rectangle centre.
+ */
+object KeyHitSpec {
+    private const val RELATIVE_TIE_EPSILON: Float = 1e-4f
+
+    fun rectDistanceSquared(rect: KeyBoundsRect, x: Float, y: Float): Float {
+        val dx = when {
+            x < rect.left -> rect.left - x
+            x > rect.right -> x - rect.right
+            else -> 0f
+        }
+        val dy = when {
+            y < rect.top -> rect.top - y
+            y > rect.bottom -> y - rect.bottom
+            else -> 0f
+        }
+        return dx * dx + dy * dy
+    }
+
+    fun centerDistanceSquared(rect: KeyBoundsRect, x: Float, y: Float): Float {
+        val dx = x - rect.centerX
+        val dy = y - rect.centerY
+        return dx * dx + dy * dy
+    }
+
+    /**
+     * Returns the index of the non-empty rectangle in [rects] nearest to ([x], [y]), or `-1`
+     * if [rects] contains no non-empty rectangles.
+     */
+    fun findNearestIndex(rects: List<KeyBoundsRect>, x: Float, y: Float): Int {
+        var bestIndex = -1
+        var bestRectDistSq = Float.POSITIVE_INFINITY
+        var bestCenterDistSq = Float.POSITIVE_INFINITY
+        for (i in rects.indices) {
+            val rect = rects[i]
+            if (rect.isEmpty) continue
+            val rectDistSq = rectDistanceSquared(rect, x, y)
+            val centerDistSq = centerDistanceSquared(rect, x, y)
+            if (bestIndex < 0) {
+                bestIndex = i
+                bestRectDistSq = rectDistSq
+                bestCenterDistSq = centerDistSq
+                continue
+            }
+            val better = when {
+                rectDistSq == 0f && bestRectDistSq > 0f -> true
+                bestRectDistSq == 0f && rectDistSq > 0f -> false
+                else -> {
+                    val eps = RELATIVE_TIE_EPSILON * maxOf(1f, bestRectDistSq)
+                    when {
+                        rectDistSq < bestRectDistSq - eps -> true
+                        kotlin.math.abs(rectDistSq - bestRectDistSq) <= eps -> {
+                            val centerEps = RELATIVE_TIE_EPSILON * maxOf(1f, bestCenterDistSq)
+                            centerDistSq < bestCenterDistSq - centerEps
+                        }
+                        else -> false
+                    }
+                }
+            }
+            if (better) {
+                bestIndex = i
+                bestRectDistSq = rectDistSq
+                bestCenterDistSq = centerDistSq
+            }
+        }
+        return bestIndex
+    }
+}

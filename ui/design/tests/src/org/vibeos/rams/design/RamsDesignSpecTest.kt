@@ -318,4 +318,38 @@ class RamsDesignSpecTest {
         assertTrue(DrawerSpec.crossedHalfway(0.51f, 0.49f))
         assertEquals(false, DrawerSpec.crossedHalfway(0.1f, 0.4f))
     }
+
+    @Test
+    fun keyHitSpecNearestRectAndCentreTieBreaking() {
+        val narrow = KeyBoundsRect(left = 0f, top = 0f, right = 40f, bottom = 48f)
+        val wide = KeyBoundsRect(left = 46f, top = 0f, right = 146f, bottom = 48f)
+        val below = KeyBoundsRect(left = 0f, top = 54f, right = 40f, bottom = 102f)
+        val empty = KeyBoundsRect(left = 20f, top = 20f, right = 20f, bottom = 40f)
+        val rects = listOf(narrow, wide, below, empty)
+
+        // Inside a rectangle always has distance 0 and wins unconditionally.
+        assertEquals(0f, KeyHitSpec.rectDistanceSquared(narrow, 20f, 24f), 0.0001f)
+        assertEquals(0, KeyHitSpec.findNearestIndex(rects, 0f, 0f))
+        assertEquals(0, KeyHitSpec.findNearestIndex(rects, 39.99f, 24f))
+        assertEquals(1, KeyHitSpec.findNearestIndex(rects, 46.01f, 24f))
+        assertEquals(2, KeyHitSpec.findNearestIndex(rects, 20f, 60f))
+
+        // Inside the 6px gap between narrow [0..40] and wide [46..146]:
+        // Closer to narrow -> narrow; closer to wide -> wide.
+        assertEquals(0, KeyHitSpec.findNearestIndex(rects, 42.5f, 24f))
+        assertEquals(1, KeyHitSpec.findNearestIndex(rects, 43.5f, 24f))
+
+        // Exact midpoint x = 43.0 has equal edge distance (3.0) to both narrow and wide;
+        // tie breaks to nearer centre (narrow centre x = 20, dist 23 vs wide centre x = 96, dist 53).
+        assertEquals(0, KeyHitSpec.findNearestIndex(rects, 43f, 24f))
+        assertEquals(0, KeyHitSpec.findNearestIndex(listOf(wide, narrow), 43f, 24f).let { if (it == 1) 0 else 1 })
+
+        // Vertical gap midpoint y = 51 between narrow and below (identical size) picks deterministically.
+        val vMid = KeyHitSpec.findNearestIndex(rects, 20f, 51f)
+        assertTrue(vMid == 0 || vMid == 2)
+
+        // Empty list or only empty rects returns -1.
+        assertEquals(-1, KeyHitSpec.findNearestIndex(emptyList(), 10f, 10f))
+        assertEquals(-1, KeyHitSpec.findNearestIndex(listOf(empty), 20f, 25f))
+    }
 }

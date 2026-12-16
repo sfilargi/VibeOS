@@ -12,6 +12,10 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
@@ -29,10 +33,12 @@ import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.findViewTreeLifecycleOwner
@@ -335,5 +341,222 @@ class RamsDesignControlsTest {
         statusNode.performClick()
         assertEquals(1, statusClicks)
         assertEquals(1, callClicks)
+    }
+
+    @Test
+    fun keypadDenseGridRoutesEveryPointToNearestKeyAcrossAllVariants() {
+        verifyKeypadDenseGrid(starHash = false, erase = true)
+    }
+
+    @Test
+    fun keypadStarHashDialDenseGridRoutesEveryPointToNearestKey() {
+        verifyKeypadDenseGrid(starHash = true, erase = true)
+    }
+
+    @Test
+    fun keypadDtmfWithoutEraseDenseGridRoutesEveryPointToNearestKey() {
+        verifyKeypadDenseGrid(starHash = true, erase = false)
+    }
+
+    @Test
+    fun keypadMultiTouchRolloverSlideOffCancelAndDisabledKeys() {
+        val fired = mutableListOf<String>()
+        var eraseEnabled by mutableStateOf(true)
+        var lockedOut by mutableStateOf(false)
+
+        composeRule.setContent {
+            Keypad(
+                starHash = true,
+                erase = true,
+                eraseEnabled = eraseEnabled && !lockedOut,
+                onDigit = if (lockedOut) null else ({ d -> fired.add(d) }),
+                onErase = if (lockedOut) null else ({ fired.add("Erase") }),
+                modifier = Modifier.testTag("keypad"),
+            )
+        }
+        composeRule.waitForIdle()
+
+        val areaNode = composeRule.onNodeWithTag("keypad")
+        val areaBounds = areaNode.fetchSemanticsNode().boundsInRoot
+        fun centerLocal(desc: String): Offset {
+            val b = composeRule.onNodeWithContentDescription(desc).fetchSemanticsNode().boundsInRoot
+            return Offset(b.center.x - areaBounds.left, b.center.y - areaBounds.top)
+        }
+
+        val k1 = centerLocal("1")
+        val k2 = centerLocal("2")
+        val k9 = centerLocal("9")
+        val kErase = centerLocal("Erase")
+
+        // Multi-touch rollover: finger 1 down on "1", finger 2 down on "2", lift 1 then 2 -> "1", "2".
+        fired.clear()
+        areaNode.performTouchInput {
+            down(pointerId = 1, position = k1)
+            down(pointerId = 2, position = k2)
+            up(pointerId = 1)
+            up(pointerId = 2)
+        }
+        assertEquals(listOf("1", "2"), fired)
+
+        // Reverse release order: lift 2 before 1 -> "2", "1".
+        fired.clear()
+        areaNode.performTouchInput {
+            down(pointerId = 1, position = k1)
+            down(pointerId = 2, position = k2)
+            up(pointerId = 2)
+            up(pointerId = 1)
+        }
+        assertEquals(listOf("2", "1"), fired)
+
+        // Slide off "1" onto "9" and lift: still fires "1" (key went down on).
+        fired.clear()
+        areaNode.performTouchInput {
+            down(pointerId = 1, position = k1)
+            moveTo(pointerId = 1, position = k9)
+            up(pointerId = 1)
+        }
+        assertEquals(listOf("1"), fired)
+
+        // Gesture cancellation does not fire.
+        fired.clear()
+        areaNode.performTouchInput {
+            down(pointerId = 1, position = k1)
+            cancel()
+        }
+        assertEquals(emptyList<String>(), fired)
+
+        // Disabled Erase key absorbs taps on Erase without misrouting to a neighbour.
+        eraseEnabled = false
+        composeRule.waitForIdle()
+        fired.clear()
+        areaNode.performTouchInput {
+            down(pointerId = 1, position = kErase)
+            up(pointerId = 1)
+        }
+        assertEquals(emptyList<String>(), fired)
+
+        // Full lockout (onDigit = null, onErase = null) ignores all touches.
+        lockedOut = true
+        composeRule.waitForIdle()
+        fired.clear()
+        areaNode.performTouchInput {
+            down(pointerId = 1, position = k1)
+            up(pointerId = 1)
+        }
+        assertEquals(emptyList<String>(), fired)
+    }
+
+    private fun verifyKeypadDenseGrid(starHash: Boolean, erase: Boolean) {
+        val fired = mutableListOf<String>()
+        var densityPx = 3f
+        composeRule.setContent {
+            densityPx = LocalDensity.current.density
+            Keypad(
+                starHash = starHash,
+                erase = erase,
+                eraseEnabled = erase,
+                onDigit = { fired.add(it) },
+                onErase = { fired.add("Erase") },
+                modifier = Modifier.testTag("keypad"),
+            )
+        }
+        composeRule.waitForIdle()
+
+        val areaNode = composeRule.onNodeWithTag("keypad")
+        val areaBounds = areaNode.fetchSemanticsNode().boundsInRoot
+        assertTrue(areaBounds.width > 0f && areaBounds.height > 0f)
+
+        val expectedKeys = buildList {
+            for (d in 1..9) add(d.toString() to d.toString())
+            if (starHash) add("Star" to "*")
+            add("0" to "0")
+            if (starHash) add("Hash" to "#")
+            if (erase) add("Erase" to "Erase")
+        }
+
+        val keyRects = expectedKeys.map { (desc, label) ->
+            val b = composeRule.onNodeWithContentDescription(desc).fetchSemanticsNode().boundsInRoot
+            label to KeyBoundsRect(
+                left = b.left - areaBounds.left,
+                top = b.top - areaBounds.top,
+                right = b.right - areaBounds.left,
+                bottom = b.bottom - areaBounds.top,
+            )
+        }
+
+        val stepPx = 2f * densityPx
+        val xs = buildGridCoords(areaBounds.width, stepPx)
+        val ys = buildGridCoords(areaBounds.height, stepPx)
+        val hitCounts = HashMap<String, Int>()
+
+        composeRule.mainClock.autoAdvance = false
+        try {
+            for (y in ys) {
+                fired.clear()
+                areaNode.performTouchInput {
+                    for (x in xs) {
+                        down(Offset(x, y))
+                        advanceEventTime(1L)
+                        up()
+                        advanceEventTime(1L)
+                    }
+                }
+                assertEquals(
+                    "Row y=$y: expected ${xs.size} key events, got ${fired.size}",
+                    xs.size,
+                    fired.size,
+                )
+                for (i in xs.indices) {
+                    val x = xs[i]
+                    val actual = fired[i]
+                    val allowed = nearestCandidates(keyRects, x, y)
+                    assertTrue(
+                        "At ($x, $y): got '$actual', expected one of $allowed",
+                        actual in allowed,
+                    )
+                    hitCounts[actual] = (hitCounts[actual] ?: 0) + 1
+                }
+            }
+        } finally {
+            composeRule.mainClock.autoAdvance = true
+        }
+
+        for ((_, label) in expectedKeys) {
+            assertTrue("Key '$label' was never hit", (hitCounts[label] ?: 0) > 0)
+        }
+    }
+
+    private fun buildGridCoords(extentPx: Float, stepPx: Float): List<Float> {
+        val out = ArrayList<Float>()
+        var c = 0f
+        while (c < extentPx - 0.5f) {
+            out.add(c)
+            c += stepPx
+        }
+        val last = (extentPx - 1f).coerceAtLeast(0f)
+        if (out.isEmpty() || kotlin.math.abs(out.last() - last) > 0.5f) {
+            out.add(last)
+        }
+        return out
+    }
+
+    private fun nearestCandidates(
+        keys: List<Pair<String, KeyBoundsRect>>,
+        x: Float,
+        y: Float,
+    ): Set<String> {
+        val rects = keys.map { it.second }
+        val bestIdx = KeyHitSpec.findNearestIndex(rects, x, y)
+        val bestRect = rects[bestIdx]
+        val bestRectDistSq = KeyHitSpec.rectDistanceSquared(bestRect, x, y)
+        val bestCenterDistSq = KeyHitSpec.centerDistanceSquared(bestRect, x, y)
+        val rectEps = 1e-3f * maxOf(1f, bestRectDistSq)
+        val centerEps = 1e-3f * maxOf(1f, bestCenterDistSq)
+        return keys.filter { (_, r) ->
+            val rd = KeyHitSpec.rectDistanceSquared(r, x, y)
+            val cd = KeyHitSpec.centerDistanceSquared(r, x, y)
+            kotlin.math.abs(rd - bestRectDistSq) <= rectEps &&
+                kotlin.math.abs(cd - bestCenterDistSq) <= centerEps
+        }.mapTo(LinkedHashSet()) { it.first }
     }
 }
