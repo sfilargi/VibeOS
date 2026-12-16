@@ -1,0 +1,239 @@
+/*
+ * Copyright (C) 2026 The VibeOS Project
+ * SPDX-License-Identifier: Apache-2.0
+ */
+package org.vibeos.files
+
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import java.io.File
+import java.nio.file.Files
+import java.time.ZoneId
+import java.time.ZonedDateTime
+
+class FilesRepositoryAndModelTest {
+    private lateinit var tempRoot: File
+    private lateinit var repo: FilesRepository
+    private val zone = ZoneId.of("UTC")
+
+    private fun millis(y: Int, m: Int, d: Int, h: Int, min: Int): Long =
+        ZonedDateTime.of(y, m, d, h, min, 0, 0, zone).toInstant().toEpochMilli()
+
+    @Before
+    fun setUp() {
+        tempRoot = Files.createTempDirectory("rams-files-test-").toFile()
+        repo = FilesRepository(tempRoot)
+    }
+
+    @After
+    fun tearDown() {
+        tempRoot.deleteRecursively()
+    }
+
+    @Test
+    fun sizeAndStorageFormattingMatchesMockupSpec() {
+        assertEquals("0 B", FilesFormatting.formatSize(0))
+        assertEquals("4 KB", FilesFormatting.formatSize(4_000))
+        assertEquals("38 KB", FilesFormatting.formatSize(38_000))
+        assertEquals("86 KB", FilesFormatting.formatSize(86_000))
+        assertEquals("180 KB", FilesFormatting.formatSize(180_000))
+        assertEquals("1.1 MB", FilesFormatting.formatSize(1_100_000))
+        assertEquals("2.4 MB", FilesFormatting.formatSize(2_400_000))
+        assertEquals("24 MB", FilesFormatting.formatSize(24_000_000))
+        assertEquals("212 MB", FilesFormatting.formatSize(212_000_000))
+        assertEquals("3.8 GB", FilesFormatting.formatSize(3_800_000_000))
+        assertEquals("11.4 GB", FilesFormatting.formatSize(11_400_000_000))
+        assertEquals("87 GB free of 128 GB", FilesFormatting.formatStorageFree(StorageSummary(87_000_000_000, 128_000_000_000)))
+    }
+
+    @Test
+    fun timestampsAndWellKnownNotesMatchBritishEnglishRules() {
+        val now = millis(2026, 12, 13, 20, 16)
+        assertEquals("Today at 19:52", FilesFormatting.formatTimestamp(millis(2026, 12, 13, 19, 52), now, zone))
+        assertEquals("Yesterday at 18:20", FilesFormatting.formatTimestamp(millis(2026, 12, 12, 18, 20), now, zone))
+        assertEquals("Yesterday", FilesFormatting.formatTimestamp(millis(2026, 12, 12, 18, 20), now, zone, shortYesterday = true))
+        assertEquals("2 Sep", FilesFormatting.formatTimestamp(millis(2026, 9, 2, 10, 0), now, zone))
+        assertEquals("3 Nov", FilesFormatting.formatTimestamp(millis(2026, 11, 3, 9, 0), now, zone))
+        assertEquals(
+            "Deleted today at 20:14. Kept here until erased.",
+            FilesFormatting.formatDeletedHeadLine(millis(2026, 12, 13, 20, 14), now, zone),
+        )
+        assertEquals("Browser saves here", FilesFormatting.wellKnownAppNote("Downloads"))
+        assertEquals("Mail keeps attachments here", FilesFormatting.wellKnownAppNote("Mail"))
+        assertEquals("Listen plays these", FilesFormatting.wellKnownAppNote("Music"))
+        assertEquals("Photos shows these", FilesFormatting.wellKnownAppNote("Photos"))
+        assertEquals("Listen plays these", FilesFormatting.wellKnownAppNote("Podcasts"))
+        assertNull(FilesFormatting.wellKnownAppNote("Documents"))
+        assertNull(FilesFormatting.wellKnownAppNote("Documents/Mail"))
+        assertEquals("Folder, where Mail keeps attachments", FilesFormatting.folderFactKind("Mail"))
+        assertEquals("Folder", FilesFormatting.folderFactKind("Documents"))
+    }
+
+    @Test
+    fun internalViewerClassificationCoversPdfImagesAndTextOnly() {
+        assertEquals(InternalViewerKind.Pdf, FilesFormatting.detectInternalViewer("Icon sheet v4.pdf"))
+        assertEquals(InternalViewerKind.Image, FilesFormatting.detectInternalViewer("Passport.jpg"))
+        assertEquals(InternalViewerKind.Text, FilesFormatting.detectInternalViewer("Notes on the T3.txt"))
+        assertNull(FilesFormatting.detectInternalViewer("Studio budget.ods"))
+        assertEquals("Opens in Files", OpenCapability.Internal(InternalViewerKind.Pdf).stateDescription)
+        assertEquals("No app on this phone opens it", OpenCapability.None.stateDescription)
+        assertFalse(OpenCapability.None.canOpen)
+    }
+
+    @Test
+    fun listDirectorySortsFoldersBeforeFilesAlphabeticallyAndHidesDotEntries() {
+        File(tempRoot, "Downloads").mkdirs()
+        File(tempRoot, "Documents").mkdirs()
+        File(tempRoot, ".RamsDeleted").mkdirs()
+        File(tempRoot, ".nomedia").writeText("")
+        File(tempRoot, "zebra.txt").writeText("z")
+        File(tempRoot, "alpha.pdf").writeText("a")
+
+        val (folders, files) = FilesFormatting.sortEntries(repo.listDirectory(""))
+        assertEquals(listOf("Documents", "Downloads"), folders.map { it.name })
+        assertEquals(listOf("alpha.pdf", "zebra.txt"), files.map { it.name })
+    }
+
+    @Test
+    fun createFolderAndRenameValidateAndUpdateOrigins() {
+        val docs = repo.createFolder("", "Documents")
+        assertEquals("Documents", docs.relativePath)
+
+        val note = File(tempRoot, "Documents/draft.txt").apply { writeText("hello") }
+        repo.setOriginInfo("Documents/draft.txt", "A mail from Anna Weber, today at 19:48")
+
+        val renamed = repo.renameEntry("Documents/draft.txt", "Notes on the T3.txt")
+        assertEquals("Documents/Notes on the T3.txt", renamed.relativePath)
+        assertEquals("A mail from Anna Weber, today at 19:48", renamed.originInfo)
+        assertFalse(note.exists())
+        assertTrue(File(tempRoot, "Documents/Notes on the T3.txt").exists())
+
+        assertTrue(FilesFormatting.validateEntryName("Notes on the T3.txt", setOf("Notes on the T3.txt")) is NameValidation.Invalid)
+        assertTrue(FilesFormatting.validateEntryName("a/b", emptySet()) is NameValidation.Invalid)
+        assertTrue(FilesFormatting.validateEntryName(".hidden", emptySet()) is NameValidation.Invalid)
+        assertTrue(FilesFormatting.validateEntryName("   ", emptySet()) is NameValidation.Empty)
+    }
+
+    @Test
+    fun moveCopyAndSelfMoveGuardWorkProperly() {
+        repo.createFolder("", "Documents")
+        repo.createFolder("Documents", "Studio")
+        repo.createFolder("Documents", "Receipts")
+        File(tempRoot, "Documents/Icon sheet v4.pdf").writeBytes(ByteArray(2048) { 7 })
+        repo.setOriginInfo("Documents/Icon sheet v4.pdf", "A mail from Anna Weber")
+
+        val copied = repo.copyEntries(listOf("Documents/Icon sheet v4.pdf"), "Documents/Receipts")
+        assertEquals(1, copied.size)
+        assertTrue(File(tempRoot, "Documents/Icon sheet v4.pdf").exists())
+        assertTrue(File(tempRoot, "Documents/Receipts/Icon sheet v4.pdf").exists())
+        assertEquals("A mail from Anna Weber", repo.getEntry("Documents/Receipts/Icon sheet v4.pdf")?.originInfo)
+
+        // Second copy into same folder disambiguates cleanly instead of overwriting.
+        val copiedAgain = repo.copyEntries(listOf("Documents/Icon sheet v4.pdf"), "Documents/Receipts")
+        assertEquals("Icon sheet v4 (2).pdf", copiedAgain.first().name)
+
+        // Move transfers file and remaps origin.
+        repo.moveEntries(listOf("Documents/Icon sheet v4.pdf"), "Documents/Studio")
+        assertFalse(File(tempRoot, "Documents/Icon sheet v4.pdf").exists())
+        assertEquals("A mail from Anna Weber", repo.getEntry("Documents/Studio/Icon sheet v4.pdf")?.originInfo)
+
+        // Cannot move a folder into itself or its child.
+        var threw = false
+        try {
+            repo.moveEntries(listOf("Documents"), "Documents/Studio")
+        } catch (_: IllegalArgumentException) {
+            threw = true
+        }
+        assertTrue("Expected moving folder into descendant to fail", threw)
+    }
+
+    @Test
+    fun trashDeletePutBackAndTwoStepErasePreserveMetadataAndOrigin() {
+        repo.createFolder("", "Downloads")
+        val ticket = File(tempRoot, "Downloads/Boarding pass.pdf").apply {
+            writeBytes(ByteArray(4096) { 42 })
+        }
+        repo.setOriginInfo("Downloads/Boarding pass.pdf", "Browser, from rail.example, 11 Dec at 08:02")
+
+        // 1-step Delete moves into .RamsDeleted/ with metadata.
+        val t1 = millis(2026, 12, 13, 20, 14)
+        val deleted = repo.deleteEntries(listOf("Downloads/Boarding pass.pdf"), nowMs = t1)
+        assertEquals(1, deleted.size)
+        assertFalse(ticket.exists())
+        assertTrue(File(tempRoot, ".RamsDeleted/index.json").exists())
+
+        val listed = repo.listDeleted()
+        assertEquals(1, listed.size)
+        assertEquals("Boarding pass.pdf", listed[0].name)
+        assertEquals("Downloads", listed[0].originalParentDisplayName)
+        assertEquals(4096L, listed[0].sizeBytes)
+        assertEquals("Browser, from rail.example, 11 Dec at 08:02", listed[0].originInfo)
+
+        // Delete parent folder too, then Put back recreates it and restores file + origin!
+        File(tempRoot, "Downloads").delete()
+        val restored = repo.putBack(listed[0].id)
+        assertNotNull(restored)
+        assertEquals("Downloads/Boarding pass.pdf", restored!!.relativePath)
+        assertTrue(ticket.exists())
+        assertEquals(4096L, ticket.length())
+        assertEquals("Browser, from rail.example, 11 Dec at 08:02", restored.originInfo)
+        assertTrue(repo.listDeleted().isEmpty())
+
+        // Delete again, then 2-step permanent Erase removes everything from disk.
+        repo.deleteEntries(listOf("Downloads/Boarding pass.pdf"), nowMs = t1 + 60_000L)
+        assertEquals(1, repo.listDeleted().size)
+        val erased = repo.eraseAllDeleted()
+        assertEquals(1, erased)
+        assertTrue(repo.listDeleted().isEmpty())
+        assertFalse(ticket.exists())
+        val remainingTrashFiles = File(tempRoot, ".RamsDeleted/items").listFiles().orEmpty()
+        assertEquals(0, remainingTrashFiles.size)
+    }
+
+    @Test
+    fun flatFolderDestinationsAndRecursiveSearchWork() {
+        repo.createFolder("", "Documents")
+        repo.createFolder("Documents", "Receipts")
+        repo.createFolder("Documents", "Studio")
+        repo.createFolder("", "Downloads")
+        File(tempRoot, "Documents/Studio/Icon sheet v4.pdf").writeText("pdf")
+        File(tempRoot, "Downloads/icon-notes.txt").writeText("txt")
+
+        val results = repo.search("icon")
+        assertEquals(2, results.size)
+        assertTrue(results.all { it.name.contains("icon", ignoreCase = true) })
+
+        val destinations = FilesFormatting.buildFlatFolderDestinations(
+            allFolderPaths = repo.listAllFolderPaths(),
+            currentParentPath = "Documents",
+            movingFolderPaths = emptySet(),
+            pluralItems = true,
+            includeRoot = false,
+        )
+        assertEquals(
+            listOf("Documents", "Receipts", "Studio", "Downloads"),
+            destinations.map { it.name },
+        )
+        assertTrue(destinations[0].isCurrentLocation)
+        assertEquals("Where they are now", destinations[0].locationLabel)
+        assertEquals("In Documents", destinations[1].locationLabel)
+        assertEquals("In Files", destinations[3].locationLabel)
+    }
+
+    @Test
+    fun pathTraversalIsBlocked() {
+        var blocked = false
+        try {
+            repo.resolveSafe("../../etc/passwd")
+        } catch (_: SecurityException) {
+            blocked = true
+        }
+        assertTrue("Expected traversal outside storage root to be rejected", blocked)
+    }
+}

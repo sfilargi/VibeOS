@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Copyright (C) 2026 The VibeOS Project
+  SPDX-License-Identifier: Apache-2.0
+
+  Complete DocumentsTheme style bag matching packages/apps/DocumentsUI/res/values/themes.xml
+  (an RRO <style> replaces the entire target style with no merge, so every item is carried
+  verbatim and remapped to RamsOS Paper #F2F2F0 / Ink #262626 / LightTone #DBDBD9 /
+  Hairline #D2D2D0 with forceDarkAllowed=false).
+-->
+<resources>
+    <style name="DocumentsTheme" parent="@android:style/Theme.DeviceDefault.DocumentsUI">
+        <item name="android:actionBarSize">48dp</item>
+        <item name="android:actionModeBackground">?android:attr/colorBackground</item>
+
+        <!-- Color section -->
+        <item name="android:colorAccent">@color/primary</item>
+        <item name="android:colorBackground">#FFF2F2F0</item>
+        <item name="android:colorBackgroundFloating">#FFF2F2F0</item>
+        <item name="android:colorControlHighlight">#1F262626</item>
+        <item name="android:colorControlActivated">@color/primary</item>
+        <item name="android:colorPrimary">@color/primary</item>
+        <item name="android:colorSecondary">#FFDBDBD9</item>
+        <item name="android:strokeColor">#FFD2D2D0</item>
+
+        <!-- System | Widget section -->
+        <item name="android:listDivider">@*android:drawable/list_divider_material</item>
+        <item name="android:statusBarColor">?android:attr/colorBackground</item>
+        <item name="android:navigationBarColor">?android:attr/colorBackground</item>
+        <item name="android:windowBackground">?android:attr/colorBackground</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:windowSoftInputMode">stateUnspecified|adjustUnspecified</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:forceDarkAllowed">false</item>
+    </style>
+</resources>

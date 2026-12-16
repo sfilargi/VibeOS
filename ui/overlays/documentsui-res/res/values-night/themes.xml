@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Copyright (C) 2026 The VibeOS Project
+  SPDX-License-Identifier: Apache-2.0
+
+  Night-mode theme parity: identical full DocumentsTheme bag on Paper (#F2F2F0) with
+  light system bars and forceDarkAllowed=false so cmd uimode night yes never darkens
+  the SAF document picker.
+-->
+<resources>
+    <style name="DocumentsTheme" parent="@android:style/Theme.DeviceDefault.DocumentsUI">
+        <item name="android:actionBarSize">48dp</item>
+        <item name="android:actionModeBackground">?android:attr/colorBackground</item>
+
+        <!-- Color section -->
+        <item name="android:colorAccent">@color/primary</item>
+        <item name="android:colorBackground">#FFF2F2F0</item>
+        <item name="android:colorBackgroundFloating">#FFF2F2F0</item>
+        <item name="android:colorControlHighlight">#1F262626</item>
+        <item name="android:colorControlActivated">@color/primary</item>
+        <item name="android:colorPrimary">@color/primary</item>
+        <item name="android:colorSecondary">#FFDBDBD9</item>
+        <item name="android:strokeColor">#FFD2D2D0</item>
+
+        <!-- System | Widget section -->
+        <item name="android:listDivider">@*android:drawable/list_divider_material</item>
+        <item name="android:statusBarColor">?android:attr/colorBackground</item>
+        <item name="android:navigationBarColor">?android:attr/colorBackground</item>
+        <item name="android:windowBackground">?android:attr/colorBackground</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:windowSoftInputMode">stateUnspecified|adjustUnspecified</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:forceDarkAllowed">false</item>
+    </style>
+</resources>

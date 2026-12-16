@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Copyright (C) 2026 The VibeOS Project
+  SPDX-License-Identifier: Apache-2.0
+
+  Every resource below is listed in packages/apps/DocumentsUI/res/values/overlayable.xml
+  under <overlayable name="DocumentsUICustomization">.
+
+  DocumentsUI's PreBootReceiver reads is_launcher_enabled and handle_view_downloads_intent
+  from this system overlay on both clean boot and OTA (ACTION_PRE_BOOT_COMPLETED) and
+  disables com.android.documentsui.LauncherActivity and ViewDownloadsActivity so only
+  RamsFiles appears in All apps while PickActivity continues serving all SAF intents.
+-->
+<resources>
+    <bool name="is_launcher_enabled">false</bool>
+    <bool name="handle_view_downloads_intent">false</bool>
+    <bool name="config_button_all_caps">false</bool>
+    <bool name="force_material3">false</bool>
+    <bool name="config_default_show_device_root">true</bool>
+    <bool name="show_apps_row">false</bool>
+</resources>

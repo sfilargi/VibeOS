@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Copyright (C) 2026 The VibeOS Project
+  SPDX-License-Identifier: Apache-2.0
+
+  Overlayable colors from packages/apps/DocumentsUI/res/values/overlayable.xml.
+  Paper #F2F2F0, Ink #262626, LightTone #DBDBD9.
+-->
+<resources>
+    <color name="primary">#FF262626</color>
+    <color name="color_surface_header">#FFF2F2F0</color>
+    <color name="list_item_selected_background_color">#FFDBDBD9</color>
+</resources>

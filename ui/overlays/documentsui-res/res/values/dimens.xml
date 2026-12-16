@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Copyright (C) 2026 The VibeOS Project
+  SPDX-License-Identifier: Apache-2.0
+
+  Overlayable dimensions from packages/apps/DocumentsUI/res/values/overlayable.xml.
+  "What is pressed is round; what shows is square": 0dp grid preview corners, 24dp chips.
+-->
+<resources>
+    <dimen name="grid_item_radius">0dp</dimen>
+    <dimen name="search_chip_radius">24dp</dimen>
+</resources>
