@@ -114,6 +114,7 @@ class SettingsActivity : ComponentActivity() {
                         onOpenLock = { route = SettingsRoute.Lock },
                         onOpenHardware = { route = SettingsRoute.Hardware },
                         onOpenAbout = { route = SettingsRoute.About },
+                        onOpenMoreSettings = { repo.launchMoreSettings() },
                         onClose = { finish() },
                     )
                     SettingsRoute.Display -> SettingsDisplayContent(
@@ -127,6 +128,11 @@ class SettingsActivity : ComponentActivity() {
                             repo.setAutoBrightness(on)
                             refreshState()
                         },
+                        onAdaptiveToneToggle = { on ->
+                            repo.setAdaptiveTone(on)
+                            refreshState()
+                        },
+                        onOpenColorTemperature = { repo.launchScreenColorTemperature() },
                         onScreenOffChoose = { idx ->
                             repo.setScreenOffChoice(idx)
                             refreshState()
@@ -189,6 +195,7 @@ class SettingsActivity : ComponentActivity() {
                         },
                         onChangePin = { repo.launchChangePin() },
                         onFingerprint = { repo.launchFingerprintEnroll() },
+                        onPasswordsAndPasskeys = { repo.launchCredentialProviderSettings() },
                     )
                     SettingsRoute.About -> SettingsAboutContent(
                         state = uiState.about,
@@ -297,6 +304,7 @@ class SettingsActivity : ComponentActivity() {
                                 MacanHardwareKeys.ACT_CHARGE_SETTINGS,
                             )
                         },
+                        onOpenPlusKey = { repo.launchPlusKeySettings() },
                         onToggleDoubleTapWake = { on -> repo.setDoubleTapWakeOn(on); refreshState() },
                         onToggleGloveMode = { on -> repo.setGloveModeOn(on); refreshState() },
                         onToggleRainTouch = { on -> repo.setRainTouchOn(on); refreshState() },

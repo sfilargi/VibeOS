@@ -196,6 +196,114 @@ class RamsSettingsHostTests(unittest.TestCase):
         }
         self.assertEqual(unstopped.get("org.vibeos.settings"), "false")
 
+    def test_aosp_settings_reachability_targets_and_migration_scope(self):
+        # Verify AOSP Settings manifest exports every target RamsSettings launches, and that
+        # disabling the launcher alias (Settings) never disables SettingsHomepageActivity or FallbackHome.
+        aosp_manifest = TOP / "packages" / "apps" / "Settings" / "AndroidManifest.xml"
+        if aosp_manifest.is_file():
+            root = ET.parse(aosp_manifest).getroot()
+            app = root.find("application")
+            self.assertIsNotNone(app)
+            activities = {
+                a.attrib.get(f"{ANDROID_NS}name"): a for a in app.findall("activity")
+            }
+            aliases = {
+                a.attrib.get(f"{ANDROID_NS}name"): a for a in app.findall("activity-alias")
+            }
+
+            # Launcher alias is separate from SettingsHomepageActivity and FallbackHome
+            self.assertIn("Settings", aliases)
+            self.assertEqual(
+                aliases["Settings"].attrib.get(f"{ANDROID_NS}targetActivity"),
+                ".homepage.SettingsHomepageActivity",
+            )
+
+            # SettingsHomepageActivity exported & handles android.settings.SETTINGS
+            homepage = activities.get(".homepage.SettingsHomepageActivity")
+            self.assertIsNotNone(homepage)
+            self.assertEqual(homepage.attrib.get(f"{ANDROID_NS}exported"), "true")
+            homepage_actions = {
+                el.attrib.get(f"{ANDROID_NS}name")
+                for f in homepage.findall("intent-filter")
+                for el in f.findall("action")
+            }
+            self.assertIn("android.settings.SETTINGS", homepage_actions)
+
+            # FallbackHome exported & handles CATEGORY_HOME
+            fallback = activities.get(".FallbackHome")
+            self.assertIsNotNone(fallback)
+            self.assertEqual(fallback.attrib.get(f"{ANDROID_NS}exported"), "true")
+
+            # Credential provider / Passwords & passkeys activity exported
+            accounts = activities.get(".Settings$AccountDashboardActivity")
+            self.assertIsNotNone(accounts)
+            self.assertEqual(accounts.attrib.get(f"{ANDROID_NS}exported"), "true")
+
+            # Screen color temperature activity exported (patch 0005 wrapping patch 0004 fragment)
+            cct_act = activities.get(".Settings$OplusScreenColorTemperatureActivity")
+            self.assertIsNotNone(cct_act)
+            self.assertEqual(cct_act.attrib.get(f"{ANDROID_NS}exported"), "true")
+            cct_actions = {
+                el.attrib.get(f"{ANDROID_NS}name")
+                for f in cct_act.findall("intent-filter")
+                for el in f.findall("action")
+            }
+            self.assertIn("org.vibeos.settings.OPLUS_SCREEN_COLOR_TEMPERATURE_SETTINGS", cct_actions)
+            cct_meta = {
+                m.attrib.get(f"{ANDROID_NS}name"): m.attrib.get(f"{ANDROID_NS}value")
+                for m in cct_act.findall("meta-data")
+            }
+            self.assertEqual(
+                cct_meta.get("com.android.settings.FRAGMENT_CLASS"),
+                "com.android.settings.display.OplusScreenColorTemperatureFragment",
+            )
+
+        # Verify PlusKey companion activity is exported and handles ACTION_SETTINGS
+        pluskey_manifest = REPO / "devices" / "macan" / "pluskey" / "AndroidManifest.xml"
+        if pluskey_manifest.is_file():
+            pk_root = ET.parse(pluskey_manifest).getroot()
+            self.assertEqual(pk_root.attrib.get("package"), "org.vibeos.macan.pluskey")
+            pk_acts = {
+                a.attrib.get(f"{ANDROID_NS}name"): a
+                for a in pk_root.find("application").findall("activity")
+            }
+            pk_act = pk_acts.get(".PlusKeySettingsActivity")
+            self.assertIsNotNone(pk_act)
+            self.assertEqual(pk_act.attrib.get(f"{ANDROID_NS}exported"), "true")
+            pk_actions = {
+                el.attrib.get(f"{ANDROID_NS}name")
+                for f in pk_act.findall("intent-filter")
+                for el in f.findall("action")
+            }
+            self.assertIn("org.vibeos.macan.pluskey.ACTION_SETTINGS", pk_actions)
+
+        # Verify exported patch 0005 exists in vendor/vibeos/patches/packages/apps/Settings/
+        patch_0005 = list(
+            (REPO / "patches" / "packages" / "apps" / "Settings").glob("0005-*.patch")
+        )
+        self.assertEqual(len(patch_0005), 1, "Expected 0005 Settings patch exporting OplusScreenColorTemperatureActivity")
+
+        # Verify RamsSettings wires Adaptive tone, Screen color temperature, Plus key,
+        # Passwords and passkeys, and More settings without hijacking android.settings.*.
+        screens = (SETTINGS_DIR / "src" / "org" / "vibeos" / "settings" / "SettingsScreens.kt").read_text(
+            encoding="utf-8"
+        )
+        for label in (
+            '"Adaptive tone"',
+            '"Screen color temperature"',
+            '"Plus key"',
+            '"Passwords and passkeys"',
+            '"More settings"',
+        ):
+            self.assertIn(label, screens)
+
+        migration_src = (
+            SETTINGS_DIR / "src" / "org" / "vibeos" / "settings" / "SettingsLauncherMigration.kt"
+        ).read_text(encoding="utf-8")
+        self.assertIn("AOSP_SETTINGS_LAUNCHER_ALIAS", migration_src)
+        self.assertNotIn("SettingsHomepageActivity\")", migration_src)
+        self.assertNotIn("FallbackHome\")", migration_src)
+
 
 if __name__ == "__main__":
     unittest.main()

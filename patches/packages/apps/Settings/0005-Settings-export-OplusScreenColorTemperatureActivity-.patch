@@ -1,0 +1,59 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 00:00:00 +0000
+Subject: [PATCH] Settings: export OplusScreenColorTemperatureActivity for
+ external launch
+
+Export a SettingsActivity wrapper around OplusScreenColorTemperatureFragment so RamsSettings (which runs outside android.uid.system and cannot launch non-exported SubSettings) can open the Screen color temperature sub-screen directly via org.vibeos.settings.OPLUS_SCREEN_COLOR_TEMPERATURE_SETTINGS.
+
+Change-Id: Iae624931de6786dd0f2c36b90139085eae7e7b52
+---
+ AndroidManifest.xml                    | 16 ++++++++++++++++
+ src/com/android/settings/Settings.java |  4 ++++
+ 2 files changed, 20 insertions(+)
+
+diff --git a/AndroidManifest.xml b/AndroidManifest.xml
+index 887f812332e..52cb93ea9d9 100644
+--- a/AndroidManifest.xml
++++ b/AndroidManifest.xml
+@@ -635,6 +635,22 @@
+                 android:value="true"/>
+         </activity>
+ 
++        <activity
++            android:name=".Settings$OplusScreenColorTemperatureActivity"
++            android:label="@string/oplus_screen_color_temperature_title"
++            android:exported="true">
++            <intent-filter android:priority="1">
++                <action android:name="org.vibeos.settings.OPLUS_SCREEN_COLOR_TEMPERATURE_SETTINGS" />
++                <category android:name="android.intent.category.DEFAULT" />
++            </intent-filter>
++            <meta-data android:name="com.android.settings.FRAGMENT_CLASS"
++                android:value="com.android.settings.display.OplusScreenColorTemperatureFragment" />
++            <meta-data android:name="com.android.settings.HIGHLIGHT_MENU_KEY"
++                android:value="@string/menu_key_display" />
++            <meta-data android:name="com.android.settings.PRIMARY_PROFILE_CONTROLLED"
++                android:value="true" />
++        </activity>
++
+         <activity
+             android:name=".display.AmbientDisplayAlwaysOnActivity"
+             android:exported="true">
+diff --git a/src/com/android/settings/Settings.java b/src/com/android/settings/Settings.java
+index c142bce4bc8..9f2018832ef 100644
+--- a/src/com/android/settings/Settings.java
++++ b/src/com/android/settings/Settings.java
+@@ -307,6 +307,10 @@ public class Settings extends SettingsActivity {
+         /* empty */
+     }
+ 
++    public static class OplusScreenColorTemperatureActivity extends SettingsActivity {
++        /* empty */
++    }
++
+     public static class NightDisplaySettingsActivity extends SettingsActivity {
+         /* empty */
+     }
+-- 
+2.47.3
+

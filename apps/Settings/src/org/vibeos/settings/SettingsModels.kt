@@ -38,9 +38,12 @@ data class BluetoothDeviceEntry(
 data class DisplayState(
     val brightnessPercent: Int = 65,
     val autoBrightness: Boolean = false,
+    val adaptiveToneOn: Boolean = true,
+    val colorTemperatureSummary: String = "Default",
     val screenOffChoice: Int = 1,
     val textSizeChoice: Int = 0,
     val showAutoBrightness: Boolean = true,
+    val showOplusColorControls: Boolean = false,
 )
 
 data class SoundState(
@@ -64,6 +67,8 @@ data class LockState(
     val hasFingerprintHardware: Boolean = false,
     val fingerprintEnrolledCount: Int = 0,
     val showFingerprintRow: Boolean = true,
+    val credentialProviderSummary: String = "Manage passkey and password services",
+    val showPasswordsAndPasskeysRow: Boolean = true,
 )
 
 data class AboutState(
@@ -124,6 +129,8 @@ data class MacanHardwareState(
     val nfcActiveSe: String = MacanHardwareKeys.SE_HCE,
     val hasEsimSwitch: Boolean = false,
     val esimSlotSummary: String = "eSIM active on slot 2",
+    val hasPlusKey: Boolean = false,
+    val plusKeySummary: String = "No action",
 )
 
 data class SettingsUiState(
@@ -138,6 +145,7 @@ data class SettingsUiState(
     val bluetooth: BluetoothState = BluetoothState(),
     val hardware: MacanHardwareState = MacanHardwareState(),
     val showHardwareRow: Boolean = false,
+    val showMoreSettingsRow: Boolean = true,
 ) {
     val displaySummary: String get() = SettingsLogic.screenOffSummary(display.screenOffChoice)
     val soundSummary: String get() = SettingsLogic.soundSummary(sound.ringingPercent, sound.vibrateOn)

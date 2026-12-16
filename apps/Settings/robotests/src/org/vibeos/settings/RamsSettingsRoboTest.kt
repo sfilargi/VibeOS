@@ -5,15 +5,22 @@
 package org.vibeos.settings
 
 import android.content.ComponentName
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
+import android.content.pm.ResolveInfo
+import android.net.Uri
 import android.provider.Settings
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -45,6 +52,7 @@ class RamsSettingsRoboTest {
                 screenOffChoice = 1,
                 textSizeChoice = 0,
                 showAutoBrightness = false,
+                showOplusColorControls = false,
             ),
             sound = SoundState(
                 ringingPercent = 50,
@@ -65,6 +73,7 @@ class RamsSettingsRoboTest {
                 hasFingerprintHardware = false,
                 fingerprintEnrolledCount = 0,
                 showFingerprintRow = false,
+                showPasswordsAndPasskeysRow = false,
             ),
             about = AboutState(
                 deviceName = "Studio phone",
@@ -81,6 +90,7 @@ class RamsSettingsRoboTest {
             ),
             bluetooth = BluetoothState(enabled = true),
             showHardwareRow = false,
+            showMoreSettingsRow = false,
         )
 
         screenshotRule.assertMatchesReferenceComposable(
@@ -97,7 +107,7 @@ class RamsSettingsRoboTest {
             expectedContent = StorybookScreens.getValue("settings-display"),
             actualContent = {
                 MockScreen(status = "20:10") {
-                    SettingsDisplayContent(state = mainGoldenState.display)
+                    SettingsDisplayContent(state = mainGoldenState.display, scrollable = false)
                 }
             },
         )
@@ -150,27 +160,83 @@ class RamsSettingsRoboTest {
 
     @Test
     fun productionAndNativeSubpagesRenderPaperAndHandleInteractions() {
+        var moreSettingsOpened = false
+        val mainProdBmp = screenshotRule.captureScreen("settings-main-production") {
+            MockScreen(status = "20:10") {
+                SettingsMainContent(
+                    state = SettingsUiState(
+                        silenceOn = false,
+                        flightModeOn = false,
+                        internet = InternetState(wifiEnabled = true, connectedSsid = "Studio"),
+                        bluetooth = BluetoothState(enabled = true),
+                        showHardwareRow = true,
+                        showMoreSettingsRow = true,
+                    ),
+                    onOpenMoreSettings = { moreSettingsOpened = true },
+                )
+            }
+        }
+        assertEquals(1272, mainProdBmp.width)
+        assertEquals(2800, mainProdBmp.height)
+        screenshotRule.composeRule.onNodeWithText("More settings")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performClick()
+        assertTrue(moreSettingsOpened)
+
         var autoBrightnessToggled: Boolean? = null
+        var adaptiveToneToggled: Boolean? = null
+        var colorTempOpened = false
         val displayBmp = screenshotRule.captureScreen("settings-display-production") {
             MockScreen(status = "20:10") {
                 SettingsDisplayContent(
                     state = DisplayState(
                         brightnessPercent = 65,
                         autoBrightness = true,
+                        adaptiveToneOn = true,
+                        colorTemperatureSummary = "Paused while Adaptive tone is on",
                         screenOffChoice = 1,
                         textSizeChoice = 0,
                         showAutoBrightness = true,
+                        showOplusColorControls = true,
                     ),
                     onAutoBrightnessToggle = { autoBrightnessToggled = it },
+                    onAdaptiveToneToggle = { adaptiveToneToggled = it },
+                    onOpenColorTemperature = { colorTempOpened = true },
                 )
             }
         }
         assertEquals(1272, displayBmp.width)
         assertEquals(2800, displayBmp.height)
         // Center background pixel stays RamsOS Paper (#F2F2F0)
-        assertEquals(0xFFF2F2F0.toInt(), displayBmp.getPixel(636, 2200))
+        assertEquals(0xFFF2F2F0.toInt(), displayBmp.getPixel(636, 2650))
         screenshotRule.composeRule.onNodeWithText("Auto-brightness").assertIsDisplayed().performClick()
         assertEquals(false, autoBrightnessToggled)
+        screenshotRule.composeRule.onNodeWithText("Adaptive tone").assertIsDisplayed().performClick()
+        assertEquals(false, adaptiveToneToggled)
+        screenshotRule.composeRule.onNodeWithText("Screen color temperature").assertIsDisplayed().performClick()
+        assertTrue(colorTempOpened)
+
+        var passwordsOpened = false
+        val lockBmp = screenshotRule.captureScreen("settings-lock-production") {
+            MockScreen(status = "20:10") {
+                SettingsLockContent(
+                    state = LockState(
+                        lockAfterChoice = 0,
+                        pinSummary = "PIN or lock set",
+                        hasFingerprintHardware = true,
+                        fingerprintEnrolledCount = 2,
+                        showFingerprintRow = true,
+                        credentialProviderSummary = "stavfido2",
+                        showPasswordsAndPasskeysRow = true,
+                    ),
+                    onPasswordsAndPasskeys = { passwordsOpened = true },
+                )
+            }
+        }
+        assertEquals(0xFFF2F2F0.toInt(), lockBmp.getPixel(636, 2500))
+        screenshotRule.composeRule.onNodeWithText("Passwords and passkeys").assertIsDisplayed().performClick()
+        assertTrue(passwordsOpened)
 
         val internetBmp = screenshotRule.captureScreen("settings-internet") {
             MockScreen(status = "20:10") {
@@ -212,6 +278,7 @@ class RamsSettingsRoboTest {
         screenshotRule.composeRule.onNodeWithText("Braun LE01").assertIsDisplayed()
 
         var chargeLimitToggled: Boolean? = null
+        var plusKeyOpened = false
         val hwBmp = screenshotRule.captureScreen("settings-hardware-macan") {
             MockScreen(status = "20:10") {
                 SettingsHardwareContent(
@@ -220,6 +287,8 @@ class RamsSettingsRoboTest {
                         hasCharging = true,
                         chargeLimitOn = true,
                         chargeLimitLevel = 80,
+                        hasPlusKey = true,
+                        plusKeySummary = "Sound and vibration",
                         hasTouch = true,
                         hasFingerprintPower = true,
                         hasHaptics = true,
@@ -230,12 +299,18 @@ class RamsSettingsRoboTest {
                         hasEsimSwitch = true,
                     ),
                     onToggleChargeLimit = { chargeLimitToggled = it },
+                    onOpenPlusKey = { plusKeyOpened = true },
                 )
             }
         }
         assertEquals(0xFFF2F2F0.toInt(), hwBmp.getPixel(636, 2600))
         screenshotRule.composeRule.onNodeWithText("Charge limit (80%)").assertIsDisplayed().performClick()
         assertEquals(false, chargeLimitToggled)
+        screenshotRule.composeRule.onNodeWithText("Plus key")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performClick()
+        assertTrue(plusKeyOpened)
 
         val licencesBmp = screenshotRule.captureScreen("settings-licences") {
             MockScreen(status = "20:10") {
@@ -262,6 +337,15 @@ class RamsSettingsRoboTest {
             Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL,
             Settings.System.getInt(cr, Settings.System.SCREEN_BRIGHTNESS_MODE, -1),
         )
+
+        // Adaptive tone writes the exact setting_enable_color_temperature_regulation key (default 1 when unset)
+        assertTrue(repo.readState().display.adaptiveToneOn)
+        repo.setAdaptiveTone(false)
+        assertEquals(0, Settings.System.getInt(cr, OplusDisplayCctContract.SYS_ADAPTIVE_TONE, -1))
+        assertFalse(repo.readState().display.adaptiveToneOn)
+        repo.setAdaptiveTone(true)
+        assertEquals(1, Settings.System.getInt(cr, OplusDisplayCctContract.SYS_ADAPTIVE_TONE, -1))
+        assertTrue(repo.readState().display.adaptiveToneOn)
 
         repo.setScreenOffChoice(2) // 5 min
         assertEquals(300_000, Settings.System.getInt(cr, Settings.System.SCREEN_OFF_TIMEOUT, -1))
@@ -354,5 +438,172 @@ class RamsSettingsRoboTest {
         val secondAction = SettingsLauncherMigration.runIfNeeded(ctx, ramsUiEnabled = true)
         assertEquals(SettingsLauncherMigrationPolicy.Action.SKIP, secondAction)
         assertEquals(PackageManager.COMPONENT_ENABLED_STATE_ENABLED, pm.getComponentEnabledSetting(comp))
+    }
+
+    @Test
+    fun intentResolutionAndMigrationPreserveAospSettingsAndFallbackHome() {
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val pm = ctx.packageManager
+        val shadowPm = shadowOf(pm)
+
+        fun registerExportedActivity(
+            pkg: String,
+            cls: String,
+            actions: List<String> = emptyList(),
+            dataScheme: String? = null,
+        ) {
+            val comp = ComponentName(pkg, cls)
+            val actInfo = ActivityInfo().apply {
+                packageName = pkg
+                name = cls
+                exported = true
+                enabled = true
+            }
+            shadowPm.addOrUpdateActivity(actInfo)
+            for (action in actions) {
+                val filter = IntentFilter(action).apply {
+                    addCategory(Intent.CATEGORY_DEFAULT)
+                    if (dataScheme != null) addDataScheme(dataScheme)
+                }
+                shadowPm.addIntentFilterForActivity(comp, filter)
+            }
+        }
+
+        // Install AOSP Settings components and PlusKey companion activity
+        shadowPm.installPackage(PackageInfo().apply {
+            packageName = AospSettingsTargets.PKG_AOSP_SETTINGS
+        })
+        registerExportedActivity(
+            AospSettingsTargets.PKG_AOSP_SETTINGS,
+            AospSettingsTargets.ACT_HOMEPAGE,
+            listOf(Settings.ACTION_SETTINGS),
+        )
+        registerExportedActivity(
+            AospSettingsTargets.PKG_AOSP_SETTINGS,
+            AospSettingsTargets.ACT_FALLBACK_HOME,
+            listOf(Intent.ACTION_MAIN),
+        )
+        registerExportedActivity(
+            AospSettingsTargets.PKG_AOSP_SETTINGS,
+            OplusDisplayCctContract.ACTIVITY_SCREEN_COLOR_TEMPERATURE,
+            listOf(OplusDisplayCctContract.ACTION_SCREEN_COLOR_TEMPERATURE),
+        )
+        registerExportedActivity(
+            AospSettingsTargets.PKG_AOSP_SETTINGS,
+            "com.android.settings.Settings\$DisplaySettingsActivity",
+            listOf(Settings.ACTION_DISPLAY_SETTINGS),
+        )
+        registerExportedActivity(
+            AospSettingsTargets.PKG_AOSP_SETTINGS,
+            AospSettingsTargets.ACT_ACCOUNT_DASHBOARD,
+            listOf(Settings.ACTION_SYNC_SETTINGS),
+        )
+        registerExportedActivity(
+            AospSettingsTargets.PKG_AOSP_SETTINGS,
+            "com.android.settings.applications.InstalledAppDetailsTop",
+            listOf(Settings.ACTION_APPLICATION_DETAILS_SETTINGS),
+            dataScheme = "package",
+        )
+        registerExportedActivity(
+            AospSettingsTargets.PKG_AOSP_SETTINGS,
+            "com.android.settings.Settings\$AppNotificationSettingsActivity",
+            listOf(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS),
+        )
+        registerExportedActivity(
+            AospSettingsTargets.PKG_AOSP_SETTINGS,
+            "com.android.settings.Settings\$PrivacySettingsActivity",
+            listOf(Settings.ACTION_PRIVACY_SETTINGS),
+        )
+        shadowPm.installPackage(PackageInfo().apply {
+            packageName = MacanHardwareKeys.PKG_PLUS_KEY
+        })
+        registerExportedActivity(
+            MacanHardwareKeys.PKG_PLUS_KEY,
+            MacanHardwareKeys.ACT_PLUS_KEY_SETTINGS,
+            listOf(MacanHardwareKeys.ACTION_PLUS_KEY_SETTINGS),
+        )
+
+        // Run launcher migration: disables ONLY com.android.settings/.Settings
+        val action = SettingsLauncherMigration.runIfNeeded(ctx, ramsUiEnabled = true)
+        assertEquals(SettingsLauncherMigrationPolicy.Action.DISABLE_AND_MARK, action)
+        assertEquals(
+            PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+            pm.getComponentEnabledSetting(SettingsLauncherMigration.AOSP_LAUNCHER_COMPONENT),
+        )
+        val homepageComp = ComponentName(
+            AospSettingsTargets.PKG_AOSP_SETTINGS,
+            AospSettingsTargets.ACT_HOMEPAGE,
+        )
+        val fallbackHomeComp = ComponentName(
+            AospSettingsTargets.PKG_AOSP_SETTINGS,
+            AospSettingsTargets.ACT_FALLBACK_HOME,
+        )
+        assertEquals(
+            PackageManager.COMPONENT_ENABLED_STATE_DEFAULT,
+            pm.getComponentEnabledSetting(homepageComp),
+        )
+        assertEquals(
+            PackageManager.COMPONENT_ENABLED_STATE_DEFAULT,
+            pm.getComponentEnabledSetting(fallbackHomeComp),
+        )
+
+        // 1. "More settings" opens AOSP SettingsHomepageActivity explicitly and never loops to RamsSettings
+        val moreIntent = SettingsIntents.moreSettingsIntent()
+        assertEquals(homepageComp, moreIntent.component)
+        val moreResolved: ResolveInfo? = pm.resolveActivity(moreIntent, PackageManager.MATCH_DEFAULT_ONLY)
+        assertNotNull(moreResolved)
+        assertEquals(AospSettingsTargets.PKG_AOSP_SETTINGS, moreResolved!!.activityInfo.packageName)
+        assertEquals(AospSettingsTargets.ACT_HOMEPAGE, moreResolved.activityInfo.name)
+
+        val moreFallback = SettingsIntents.moreSettingsFallbackIntent()
+        assertEquals(AospSettingsTargets.PKG_AOSP_SETTINGS, moreFallback.`package`)
+        val moreFallbackResolved = pm.resolveActivity(moreFallback, PackageManager.MATCH_DEFAULT_ONLY)
+        assertNotNull(moreFallbackResolved)
+        assertEquals(AospSettingsTargets.ACT_HOMEPAGE, moreFallbackResolved!!.activityInfo.name)
+
+        // 2. "Screen color temperature" opens AOSP Settings sub-screen (patch 0004/0005)
+        val cctIntent = SettingsIntents.screenColorTemperatureIntent()
+        val cctResolved = pm.resolveActivity(cctIntent, PackageManager.MATCH_DEFAULT_ONLY)
+        assertNotNull(cctResolved)
+        assertEquals(AospSettingsTargets.PKG_AOSP_SETTINGS, cctResolved!!.activityInfo.packageName)
+        assertEquals(
+            OplusDisplayCctContract.ACTIVITY_SCREEN_COLOR_TEMPERATURE,
+            cctResolved.activityInfo.name,
+        )
+        val cctFallback = SettingsIntents.screenColorTemperatureFallbackIntent()
+        assertEquals(AospSettingsTargets.PKG_AOSP_SETTINGS, cctFallback.`package`)
+        assertEquals(
+            OplusDisplayCctContract.PREF_KEY_SCREEN_COLOR_TEMPERATURE,
+            cctFallback.getStringExtra(AospSettingsTargets.EXTRA_FRAGMENT_ARG_KEY),
+        )
+        assertNotNull(pm.resolveActivity(cctFallback, PackageManager.MATCH_DEFAULT_ONLY))
+
+        // 3. "Plus key" opens PlusKeySettingsActivity from r19-pluskey
+        val plusKeyIntent = SettingsIntents.plusKeyIntent()
+        val plusKeyResolved = pm.resolveActivity(plusKeyIntent, PackageManager.MATCH_DEFAULT_ONLY)
+        assertNotNull(plusKeyResolved)
+        assertEquals(MacanHardwareKeys.PKG_PLUS_KEY, plusKeyResolved!!.activityInfo.packageName)
+        assertEquals(MacanHardwareKeys.ACT_PLUS_KEY_SETTINGS, plusKeyResolved.activityInfo.name)
+
+        // 4. "Passwords and passkeys" opens AOSP credential-provider settings
+        val credIntent = SettingsIntents.credentialProviderSettingsIntent()
+        val credResolved = pm.resolveActivity(credIntent, PackageManager.MATCH_DEFAULT_ONLY)
+        assertNotNull(credResolved)
+        assertEquals(AospSettingsTargets.PKG_AOSP_SETTINGS, credResolved!!.activityInfo.packageName)
+        assertEquals(AospSettingsTargets.ACT_ACCOUNT_DASHBOARD, credResolved.activityInfo.name)
+
+        // 5. External android.settings.* intents from other apps still land in com.android.settings
+        val externalIntents = listOf(
+            Intent(Settings.ACTION_SETTINGS),
+            Intent(Settings.ACTION_DISPLAY_SETTINGS),
+            Intent(Settings.ACTION_PRIVACY_SETTINGS),
+            Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS),
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:org.vibeos.launcher")),
+        )
+        for (ext in externalIntents) {
+            val resolved = pm.resolveActivity(ext, PackageManager.MATCH_DEFAULT_ONLY)
+            assertNotNull("Expected AOSP Settings to resolve $ext", resolved)
+            assertEquals(AospSettingsTargets.PKG_AOSP_SETTINGS, resolved!!.activityInfo.packageName)
+        }
     }
 }

@@ -59,6 +59,7 @@ fun ColumnScope.SettingsMainContent(
     onOpenLock: () -> Unit = {},
     onOpenHardware: () -> Unit = {},
     onOpenAbout: () -> Unit = {},
+    onOpenMoreSettings: () -> Unit = {},
     onClose: () -> Unit = {},
     scrollable: Boolean = true,
 ) {
@@ -97,10 +98,18 @@ fun ColumnScope.SettingsMainContent(
         PageRow("Lock and PIN", state.lockSummary, onClick = onOpenLock)
         Hairline()
         if (state.showHardwareRow) {
-            PageRow("Hardware", "Charging, touch, haptics, audio and SIM", onClick = onOpenHardware)
+            PageRow("Hardware", "Charging, buttons, touch, haptics and SIM", onClick = onOpenHardware)
             Hairline()
         }
         PageRow("About the phone", state.about.aboutRowSummary, onClick = onOpenAbout)
+        if (state.showMoreSettingsRow) {
+            Hairline()
+            PageRow(
+                title = "More settings",
+                state = "Apps, notifications, privacy and the rest",
+                onClick = onOpenMoreSettings,
+            )
+        }
     }
 }
 
@@ -110,45 +119,70 @@ fun ColumnScope.SettingsDisplayContent(
     onBack: () -> Unit = {},
     onBrightnessChange: (Int) -> Unit = {},
     onAutoBrightnessToggle: (Boolean) -> Unit = {},
+    onAdaptiveToneToggle: (Boolean) -> Unit = {},
+    onOpenColorTemperature: () -> Unit = {},
     onScreenOffChoose: (Int) -> Unit = {},
     onTextSizeChoose: (Int) -> Unit = {},
+    scrollable: Boolean = true,
 ) {
     Header("Display", back = "Settings", onBack = onBack)
-    Spacer(Modifier.height(20.dp))
-    Scale(
-        label = "Brightness",
-        value = state.brightnessPercent,
-        onValue = onBrightnessChange,
-    )
-    Spacer(Modifier.height(8.dp))
-    Hairline()
-    if (state.showAutoBrightness) {
-        SwitchRow(
-            title = "Auto-brightness",
-            state = SettingsLogic.autoBrightnessStateText(state.autoBrightness),
-            on = state.autoBrightness,
-            onToggle = onAutoBrightnessToggle,
+    val bodyModifier = if (scrollable) {
+        Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())
+    } else {
+        Modifier.fillMaxWidth()
+    }
+    Column(bodyModifier) {
+        Spacer(Modifier.height(20.dp))
+        Scale(
+            label = "Brightness",
+            value = state.brightnessPercent,
+            onValue = onBrightnessChange,
         )
+        Spacer(Modifier.height(8.dp))
+        Hairline()
+        if (state.showAutoBrightness) {
+            SwitchRow(
+                title = "Auto-brightness",
+                state = SettingsLogic.autoBrightnessStateText(state.autoBrightness),
+                on = state.autoBrightness,
+                onToggle = onAutoBrightnessToggle,
+            )
+            Hairline()
+        }
+        if (state.showOplusColorControls) {
+            SwitchRow(
+                title = "Adaptive tone",
+                state = OplusDisplayCctContract.adaptiveToneStateText(state.adaptiveToneOn),
+                on = state.adaptiveToneOn,
+                onToggle = onAdaptiveToneToggle,
+            )
+            Hairline()
+            PageRow(
+                title = "Screen color temperature",
+                state = state.colorTemperatureSummary,
+                onClick = onOpenColorTemperature,
+            )
+            Hairline()
+        }
+        Spacer(Modifier.height(20.dp))
+        Choice(
+            label = "Screen off after",
+            options = SettingsLogic.SCREEN_OFF_LABELS,
+            chosen = state.screenOffChoice,
+            onChoose = onScreenOffChoose,
+        )
+        Spacer(Modifier.height(20.dp))
+        Hairline()
+        Spacer(Modifier.height(20.dp))
+        Choice(
+            label = "Text size",
+            options = SettingsLogic.TEXT_SIZE_LABELS,
+            chosen = state.textSizeChoice,
+            onChoose = onTextSizeChoose,
+        )
+        Spacer(Modifier.height(20.dp))
         Hairline()
     }
-    Spacer(Modifier.height(20.dp))
-    Choice(
-        label = "Screen off after",
-        options = SettingsLogic.SCREEN_OFF_LABELS,
-        chosen = state.screenOffChoice,
-        onChoose = onScreenOffChoose,
-    )
-    Spacer(Modifier.height(20.dp))
-    Hairline()
-    Spacer(Modifier.height(20.dp))
-    Choice(
-        label = "Text size",
-        options = SettingsLogic.TEXT_SIZE_LABELS,
-        chosen = state.textSizeChoice,
-        onChoose = onTextSizeChoose,
-    )
-    Spacer(Modifier.height(20.dp))
-    Hairline()
 }
 
 @Composable
@@ -233,6 +267,7 @@ fun ColumnScope.SettingsLockContent(
     onLockAfterChoose: (Int) -> Unit = {},
     onChangePin: () -> Unit = {},
     onFingerprint: () -> Unit = {},
+    onPasswordsAndPasskeys: () -> Unit = {},
 ) {
     Header("Lock and PIN", back = "Settings", onBack = onBack)
     Spacer(Modifier.height(20.dp))
@@ -254,6 +289,14 @@ fun ColumnScope.SettingsLockContent(
                 enrolledCount = state.fingerprintEnrolledCount,
             ),
             onClick = onFingerprint,
+        )
+        Hairline()
+    }
+    if (state.showPasswordsAndPasskeysRow) {
+        PageRow(
+            title = "Passwords and passkeys",
+            state = state.credentialProviderSummary,
+            onClick = onPasswordsAndPasskeys,
         )
         Hairline()
     }
@@ -537,6 +580,7 @@ fun ColumnScope.SettingsHardwareContent(
     onToggleBypassCharging: (Boolean) -> Unit = {},
     onToggleOtg: (Boolean) -> Unit = {},
     onOpenChargeSettings: () -> Unit = {},
+    onOpenPlusKey: () -> Unit = {},
     onToggleDoubleTapWake: (Boolean) -> Unit = {},
     onToggleGloveMode: (Boolean) -> Unit = {},
     onToggleRainTouch: (Boolean) -> Unit = {},
@@ -581,6 +625,14 @@ fun ColumnScope.SettingsHardwareContent(
                 title = "More charging settings",
                 state = "Smart schedule and battery health",
                 onClick = onOpenChargeSettings,
+            )
+        }
+        if (state.hasPlusKey) {
+            Section("Buttons")
+            PageRow(
+                title = "Plus key",
+                state = state.plusKeySummary,
+                onClick = onOpenPlusKey,
             )
         }
         if (state.hasTouch || state.hasFingerprintPower) {

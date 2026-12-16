@@ -145,6 +145,26 @@ object MacanHardwareKeys {
     const val GPIO_PSIM2 = 0
     const val GPIO_ESIM = 1
 
+    // VibeOSMacanPlusKey (r19-pluskey)
+    const val PKG_PLUS_KEY = "org.vibeos.macan.pluskey"
+    const val ACT_PLUS_KEY_SETTINGS = "org.vibeos.macan.pluskey.PlusKeySettingsActivity"
+    const val ACTION_PLUS_KEY_SETTINGS = "org.vibeos.macan.pluskey.ACTION_SETTINGS"
+    const val SYS_PLUS_KEY_STATE = "oplus_action_button_switch_state"
+    const val SYS_PLUS_KEY_CAMERA_MODE = "vibeos_action_button_camera_mode"
+
+    fun plusKeySummary(actionRaw: String?, cameraModeRaw: String? = null): String = when (actionRaw?.trim()) {
+        "ring_mode" -> "Sound and vibration"
+        "no_disturb" -> "Do Not Disturb"
+        "camera" -> when (cameraModeRaw?.trim()) {
+            "selfie" -> "Camera · Selfie"
+            "video" -> "Camera · Video"
+            else -> "Camera · Photo"
+        }
+        "flash_light" -> "Flashlight"
+        "screen_shot" -> "Screenshot"
+        else -> "No action"
+    }
+
     /** Maps touch haptics strength [1200..2400] (step 100) to 0..100 Scale percent. */
     fun touchStrengthToPercent(raw: Int): Int {
         val clamped = raw.coerceIn(HAPTICS_TOUCH_MIN, HAPTICS_STRENGTH_MAX)
@@ -168,6 +188,98 @@ object MacanHardwareKeys {
         if (raw.isNullOrBlank()) return listOf(SE_HCE)
         val out = raw.split(',').map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         return if (out.isEmpty()) listOf(SE_HCE) else out
+    }
+}
+
+/**
+ * Exact Oplus display CCT / Adaptive tone contract matching AOSP Settings patch 0004
+ * (`OplusAdaptiveTonePreferenceController`, `OplusScreenColorTemperaturePreferenceController`)
+ * and patch 0005 (`Settings$OplusScreenColorTemperatureActivity`).
+ */
+object OplusDisplayCctContract {
+    const val PROP_OPLUS_CCT = "ro.vibeos.display.oplus_cct"
+    const val SYS_ADAPTIVE_TONE = "setting_enable_color_temperature_regulation"
+    const val SYS_EYEPROTECT_RGB = "eyeprotect_rgb"
+    const val SYS_DISPLAY_LEVEL = "oplus_customize_display_level"
+    const val SECURE_NIGHT_DISPLAY_ACTIVATED = "night_display_activated"
+
+    const val LEVEL_DEFAULT = 0.17f
+    const val LEVEL_EPSILON = 1e-3f
+
+    const val ACTION_SCREEN_COLOR_TEMPERATURE =
+        "org.vibeos.settings.OPLUS_SCREEN_COLOR_TEMPERATURE_SETTINGS"
+    const val ACTIVITY_SCREEN_COLOR_TEMPERATURE =
+        "com.android.settings.Settings\$OplusScreenColorTemperatureActivity"
+    const val PREF_KEY_SCREEN_COLOR_TEMPERATURE = "oplus_screen_color_temperature"
+
+    fun adaptiveToneStateText(enabled: Boolean): String =
+        if (enabled) "Adjusts warmth to the light around you" else "Set by hand"
+
+    fun colorTemperatureSummary(
+        nightLightOn: Boolean,
+        adaptiveToneOn: Boolean,
+        displayLevel: Float,
+        eyeprotectRgb: String?,
+    ): String {
+        if (nightLightOn) return "Paused while Night Light is on"
+        if (adaptiveToneOn) return "Paused while Adaptive tone is on"
+        if (!displayLevel.isNaN() && kotlin.math.abs(displayLevel - LEVEL_DEFAULT) > LEVEL_EPSILON) {
+            return "Custom"
+        }
+        if (eyeprotectRgb.isNullOrBlank()) return "Default"
+        val parts = eyeprotectRgb.trim().split(',')
+        if (parts.size < 3) return "Default"
+        val r = parts[0].trim().toIntOrNull() ?: return "Default"
+        val g = parts[1].trim().toIntOrNull() ?: return "Default"
+        val b = parts[2].trim().toIntOrNull() ?: return "Default"
+        return when {
+            r == 1000 && g == 1000 && b == 1000 -> "Default"
+            r == 944 && g == 984 && b == 1000 -> "Cooler"
+            r == 1000 && g == 980 && b == 928 -> "Warmer"
+            else -> "Custom"
+        }
+    }
+}
+
+/**
+ * Explicit AOSP `com.android.settings` targets reached from RamsSettings so external
+ * AOSP Settings pages (homepage, Passwords & passkeys, Screen color temperature) are
+ * always reachable without looping back to RamsSettings.
+ */
+object AospSettingsTargets {
+    const val PKG_AOSP_SETTINGS = "com.android.settings"
+    const val ACT_HOMEPAGE = "com.android.settings.homepage.SettingsHomepageActivity"
+    const val ACT_FALLBACK_HOME = "com.android.settings.FallbackHome"
+    const val ACT_ACCOUNT_DASHBOARD = "com.android.settings.Settings\$AccountDashboardActivity"
+
+    const val ACTION_AOSP_SETTINGS = "android.settings.SETTINGS"
+    const val ACTION_DISPLAY_SETTINGS = "android.settings.DISPLAY_SETTINGS"
+    const val ACTION_SYNC_SETTINGS = "android.settings.SYNC_SETTINGS"
+    const val EXTRA_FRAGMENT_ARG_KEY = ":settings:fragment_args_key"
+
+    const val SECURE_CREDENTIAL_SERVICE_PRIMARY = "credential_service_primary"
+    const val SECURE_CREDENTIAL_SERVICE = "credential_service"
+
+    fun parseCredentialProviderPackages(raw: String?): List<String> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return raw.split(':')
+            .mapNotNull { entry ->
+                val pkg = entry.trim().substringBefore('/').trim()
+                pkg.takeIf { it.isNotEmpty() }
+            }
+            .distinct()
+    }
+
+    fun parsePrimaryCredentialProviderPackage(raw: String?): String? =
+        parseCredentialProviderPackages(raw).firstOrNull()
+
+    fun credentialProviderSummary(primaryLabel: String?, enabledCount: Int): String = when {
+        !primaryLabel.isNullOrBlank() && enabledCount > 1 ->
+            "$primaryLabel and ${enabledCount - 1} more"
+        !primaryLabel.isNullOrBlank() -> primaryLabel
+        enabledCount == 1 -> "1 service enabled"
+        enabledCount > 1 -> "$enabledCount services enabled"
+        else -> "Manage passkey and password services"
     }
 }
 

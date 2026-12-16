@@ -40,6 +40,72 @@ import android.view.Display
 import android.view.inputmethod.InputMethodManager
 
 /**
+ * Explicit intent builders for reaching AOSP `com.android.settings` and device companion
+ * screens from RamsSettings. Every AOSP Settings intent explicitly pins `com.android.settings`
+ * so it can never loop back to `org.vibeos.settings`.
+ */
+object SettingsIntents {
+    fun moreSettingsIntent(): Intent = Intent(AospSettingsTargets.ACTION_AOSP_SETTINGS)
+        .setComponent(
+            ComponentName(
+                AospSettingsTargets.PKG_AOSP_SETTINGS,
+                AospSettingsTargets.ACT_HOMEPAGE,
+            ),
+        )
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+    fun moreSettingsFallbackIntent(): Intent = Intent(AospSettingsTargets.ACTION_AOSP_SETTINGS)
+        .setPackage(AospSettingsTargets.PKG_AOSP_SETTINGS)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+    fun screenColorTemperatureIntent(): Intent =
+        Intent(OplusDisplayCctContract.ACTION_SCREEN_COLOR_TEMPERATURE)
+            .setComponent(
+                ComponentName(
+                    AospSettingsTargets.PKG_AOSP_SETTINGS,
+                    OplusDisplayCctContract.ACTIVITY_SCREEN_COLOR_TEMPERATURE,
+                ),
+            )
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+    fun screenColorTemperatureFallbackIntent(): Intent =
+        Intent(AospSettingsTargets.ACTION_DISPLAY_SETTINGS)
+            .setPackage(AospSettingsTargets.PKG_AOSP_SETTINGS)
+            .putExtra(
+                AospSettingsTargets.EXTRA_FRAGMENT_ARG_KEY,
+                OplusDisplayCctContract.PREF_KEY_SCREEN_COLOR_TEMPERATURE,
+            )
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+    fun plusKeyIntent(): Intent = Intent(MacanHardwareKeys.ACTION_PLUS_KEY_SETTINGS)
+        .setPackage(MacanHardwareKeys.PKG_PLUS_KEY)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+    fun plusKeyFallbackIntent(): Intent = Intent()
+        .setComponent(
+            ComponentName(
+                MacanHardwareKeys.PKG_PLUS_KEY,
+                MacanHardwareKeys.ACT_PLUS_KEY_SETTINGS,
+            ),
+        )
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+    fun credentialProviderSettingsIntent(): Intent = Intent()
+        .setComponent(
+            ComponentName(
+                AospSettingsTargets.PKG_AOSP_SETTINGS,
+                AospSettingsTargets.ACT_ACCOUNT_DASHBOARD,
+            ),
+        )
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+    fun credentialProviderSettingsFallbackIntent(): Intent =
+        Intent(AospSettingsTargets.ACTION_SYNC_SETTINGS)
+            .setPackage(AospSettingsTargets.PKG_AOSP_SETTINGS)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+}
+
+/**
  * Live Android platform controller backing [RamsSettings].
  *
  * Reads and writes real AOSP 17 system settings, hardware managers, RamsKeyboard
@@ -83,6 +149,9 @@ class SettingsRepository(private val context: Context) {
 
     private fun isLinearBrightness(): Boolean =
         SystemProperties.getBoolean(SettingsLogic.PROP_BRIGHTNESS_LINEAR, false)
+
+    private fun isOplusCctEnabled(): Boolean =
+        SystemProperties.getBoolean(OplusDisplayCctContract.PROP_OPLUS_CCT, false)
 
     fun recordDiscoveredBluetoothDevice(device: BluetoothDevice) {
         val address = device.address ?: return
@@ -139,6 +208,37 @@ class SettingsRepository(private val context: Context) {
             Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL,
             userId,
         ) == Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC
+        val hasOplusCct = isOplusCctEnabled()
+        // Owner decision (r19-display-cct): Adaptive tone defaults ON (1) when unset.
+        val adaptiveToneOn = Settings.System.getIntForUser(
+            cr,
+            OplusDisplayCctContract.SYS_ADAPTIVE_TONE,
+            1,
+            userId,
+        ) == 1
+        val nightLightOn = Settings.Secure.getIntForUser(
+            cr,
+            OplusDisplayCctContract.SECURE_NIGHT_DISPLAY_ACTIVATED,
+            0,
+            userId,
+        ) == 1
+        val displayLevel = Settings.System.getFloatForUser(
+            cr,
+            OplusDisplayCctContract.SYS_DISPLAY_LEVEL,
+            OplusDisplayCctContract.LEVEL_DEFAULT,
+            userId,
+        )
+        val eyeprotectRgb = Settings.System.getStringForUser(
+            cr,
+            OplusDisplayCctContract.SYS_EYEPROTECT_RGB,
+            userId,
+        )
+        val colorTempSummary = OplusDisplayCctContract.colorTemperatureSummary(
+            nightLightOn = nightLightOn,
+            adaptiveToneOn = adaptiveToneOn,
+            displayLevel = displayLevel,
+            eyeprotectRgb = eyeprotectRgb,
+        )
         val screenOffMs = Settings.System.getIntForUser(
             cr,
             Settings.System.SCREEN_OFF_TIMEOUT,
@@ -205,6 +305,7 @@ class SettingsRepository(private val context: Context) {
             false
         }
         val (hasFp, fpCount) = readFingerprintInfo(userId)
+        val credentialProviderSummary = readCredentialProviderSummary(userId)
 
         // About
         val about = readAboutState()
@@ -224,9 +325,12 @@ class SettingsRepository(private val context: Context) {
             display = DisplayState(
                 brightnessPercent = brightnessPercent,
                 autoBrightness = autoBrightness,
+                adaptiveToneOn = adaptiveToneOn,
+                colorTemperatureSummary = colorTempSummary,
                 screenOffChoice = SettingsLogic.screenOffChoiceForTimeoutMs(screenOffMs),
                 textSizeChoice = SettingsLogic.textSizeChoiceForFontScale(fontScale),
                 showAutoBrightness = true,
+                showOplusColorControls = hasOplusCct,
             ),
             sound = SoundState(
                 ringingPercent = ringPct,
@@ -247,12 +351,15 @@ class SettingsRepository(private val context: Context) {
                 hasFingerprintHardware = hasFp,
                 fingerprintEnrolledCount = fpCount,
                 showFingerprintRow = hasFp,
+                credentialProviderSummary = credentialProviderSummary,
+                showPasswordsAndPasskeysRow = true,
             ),
             about = about,
             internet = internet,
             bluetooth = bluetooth,
             hardware = hardware,
             showHardwareRow = hardware.available,
+            showMoreSettingsRow = true,
         )
     }
 
@@ -281,6 +388,31 @@ class SettingsRepository(private val context: Context) {
         }
         Settings.System.putIntForUser(cr, Settings.System.SCREEN_BRIGHTNESS_MODE, mode, currentUserId())
     }
+
+    fun setAdaptiveTone(enabled: Boolean) {
+        Settings.System.putIntForUser(
+            cr,
+            OplusDisplayCctContract.SYS_ADAPTIVE_TONE,
+            if (enabled) 1 else 0,
+            currentUserId(),
+        )
+    }
+
+    fun launchScreenColorTemperature(): Boolean =
+        startActivitySafe(SettingsIntents.screenColorTemperatureIntent()) ||
+            startActivitySafe(SettingsIntents.screenColorTemperatureFallbackIntent())
+
+    fun launchMoreSettings(): Boolean =
+        startActivitySafe(SettingsIntents.moreSettingsIntent()) ||
+            startActivitySafe(SettingsIntents.moreSettingsFallbackIntent())
+
+    fun launchCredentialProviderSettings(): Boolean =
+        startActivitySafe(SettingsIntents.credentialProviderSettingsIntent()) ||
+            startActivitySafe(SettingsIntents.credentialProviderSettingsFallbackIntent())
+
+    fun launchPlusKeySettings(): Boolean =
+        startActivitySafe(SettingsIntents.plusKeyIntent()) ||
+            startActivitySafe(SettingsIntents.plusKeyFallbackIntent())
 
     fun setScreenOffChoice(choiceIndex: Int) {
         val ms = SettingsLogic.SCREEN_OFF_MS.getOrElse(choiceIndex) { 60_000 }
@@ -1062,8 +1194,9 @@ class SettingsRepository(private val context: Context) {
         val hasAudio = isPackageInstalled(MacanHardwareKeys.PKG_AUDIO)
         val hasNfcSe = isPackageInstalled(MacanHardwareKeys.PKG_NFC_SE)
         val hasEsimSwitch = isPackageInstalled(MacanHardwareKeys.PKG_ESIM_SWITCH)
+        val hasPlusKey = isPackageInstalled(MacanHardwareKeys.PKG_PLUS_KEY)
         val available = hasCharging || hasTouch || hasFp || hasHaptics ||
-            hasAudio || hasNfcSe || hasEsimSwitch
+            hasAudio || hasNfcSe || hasEsimSwitch || hasPlusKey
         if (!available) return MacanHardwareState(available = false)
 
         val limitOn = Settings.System.getIntForUser(
@@ -1148,6 +1281,16 @@ class SettingsRepository(private val context: Context) {
         )
         val nfcActive = Settings.Global.getString(cr, MacanHardwareKeys.GLOBAL_NFC_MULTISE_ACTIVE)
             ?.takeIf { it in nfcList } ?: nfcList.first()
+        val plusKeyState = Settings.System.getStringForUser(
+            cr,
+            MacanHardwareKeys.SYS_PLUS_KEY_STATE,
+            userId,
+        )
+        val plusKeyCameraMode = Settings.System.getStringForUser(
+            cr,
+            MacanHardwareKeys.SYS_PLUS_KEY_CAMERA_MODE,
+            userId,
+        )
 
         return MacanHardwareState(
             available = true,
@@ -1175,7 +1318,37 @@ class SettingsRepository(private val context: Context) {
             nfcActiveSe = nfcActive,
             hasEsimSwitch = hasEsimSwitch,
             esimSlotSummary = readEsimSlotSummary(),
+            hasPlusKey = hasPlusKey,
+            plusKeySummary = MacanHardwareKeys.plusKeySummary(plusKeyState, plusKeyCameraMode),
         )
+    }
+
+    private fun readCredentialProviderSummary(userId: Int): String {
+        val primaryRaw = Settings.Secure.getStringForUser(
+            cr,
+            AospSettingsTargets.SECURE_CREDENTIAL_SERVICE_PRIMARY,
+            userId,
+        )
+        val enabledRaw = Settings.Secure.getStringForUser(
+            cr,
+            AospSettingsTargets.SECURE_CREDENTIAL_SERVICE,
+            userId,
+        )
+        val enabledPkgs = AospSettingsTargets.parseCredentialProviderPackages(enabledRaw)
+        val primaryPkg = AospSettingsTargets.parsePrimaryCredentialProviderPackage(primaryRaw)
+            ?: enabledPkgs.firstOrNull()
+        val primaryLabel = primaryPkg?.let { resolveAppLabel(it) }
+        val totalCount = (enabledPkgs + listOfNotNull(primaryPkg)).distinct().size
+        return AospSettingsTargets.credentialProviderSummary(primaryLabel, totalCount)
+    }
+
+    private fun resolveAppLabel(pkg: String): String? = try {
+        val info = pm.getApplicationInfo(pkg, 0)
+        pm.getApplicationLabel(info)?.toString()?.takeIf { it.isNotBlank() }
+    } catch (_: PackageManager.NameNotFoundException) {
+        null
+    } catch (_: Throwable) {
+        null
     }
 
     private fun isPackageInstalled(pkg: String): Boolean = try {

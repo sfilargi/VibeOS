@@ -139,4 +139,120 @@ class SettingsLogicTest {
         assertEquals("Calls and messages arrive", SettingsLogic.flightModeStateText(false))
         assertEquals("All radios off", SettingsLogic.flightModeStateText(true))
     }
+
+    @Test
+    fun oplusAdaptiveToneAndColorTemperatureSummaries() {
+        assertEquals(
+            "Adjusts warmth to the light around you",
+            OplusDisplayCctContract.adaptiveToneStateText(true),
+        )
+        assertEquals(
+            "Set by hand",
+            OplusDisplayCctContract.adaptiveToneStateText(false),
+        )
+        assertEquals(
+            "Paused while Night Light is on",
+            OplusDisplayCctContract.colorTemperatureSummary(
+                nightLightOn = true,
+                adaptiveToneOn = true,
+                displayLevel = 0.17f,
+                eyeprotectRgb = "1000,1000,1000,1,1",
+            ),
+        )
+        assertEquals(
+            "Paused while Adaptive tone is on",
+            OplusDisplayCctContract.colorTemperatureSummary(
+                nightLightOn = false,
+                adaptiveToneOn = true,
+                displayLevel = 0.17f,
+                eyeprotectRgb = "1000,1000,1000,1,1",
+            ),
+        )
+        assertEquals(
+            "Cooler",
+            OplusDisplayCctContract.colorTemperatureSummary(
+                nightLightOn = false,
+                adaptiveToneOn = false,
+                displayLevel = 0.17f,
+                eyeprotectRgb = "944,984,1000,1,1",
+            ),
+        )
+        assertEquals(
+            "Default",
+            OplusDisplayCctContract.colorTemperatureSummary(
+                nightLightOn = false,
+                adaptiveToneOn = false,
+                displayLevel = 0.17f,
+                eyeprotectRgb = "1000,1000,1000,1,1",
+            ),
+        )
+        assertEquals(
+            "Warmer",
+            OplusDisplayCctContract.colorTemperatureSummary(
+                nightLightOn = false,
+                adaptiveToneOn = false,
+                displayLevel = 0.17f,
+                eyeprotectRgb = "1000,980,928,1,1",
+            ),
+        )
+        assertEquals(
+            "Custom",
+            OplusDisplayCctContract.colorTemperatureSummary(
+                nightLightOn = false,
+                adaptiveToneOn = false,
+                displayLevel = 0.25f,
+                eyeprotectRgb = "1000,1000,1000,1,1",
+            ),
+        )
+    }
+
+    @Test
+    fun plusKeyAndCredentialProviderSummariesAndTargets() {
+        assertEquals("No action", MacanHardwareKeys.plusKeySummary(null, null))
+        assertEquals("No action", MacanHardwareKeys.plusKeySummary("nothing", null))
+        assertEquals("Sound and vibration", MacanHardwareKeys.plusKeySummary("ring_mode", null))
+        assertEquals("Do Not Disturb", MacanHardwareKeys.plusKeySummary("no_disturb", null))
+        assertEquals("Camera · Photo", MacanHardwareKeys.plusKeySummary("camera", null))
+        assertEquals("Camera · Selfie", MacanHardwareKeys.plusKeySummary("camera", "selfie"))
+        assertEquals("Camera · Video", MacanHardwareKeys.plusKeySummary("camera", "video"))
+        assertEquals("Flashlight", MacanHardwareKeys.plusKeySummary("flash_light", null))
+        assertEquals("Screenshot", MacanHardwareKeys.plusKeySummary("screen_shot", null))
+
+        assertEquals(
+            "org.stavkey.fido2",
+            AospSettingsTargets.parsePrimaryCredentialProviderPackage(
+                "org.stavkey.fido2/org.stavkey.fido2.provider.StavCredentialService",
+            ),
+        )
+        assertEquals(
+            listOf("org.stavkey.fido2", "com.example.vault"),
+            AospSettingsTargets.parseCredentialProviderPackages(
+                "org.stavkey.fido2/.StavCredentialService:com.example.vault/.CredService",
+            ),
+        )
+        assertEquals(
+            "stavfido2",
+            AospSettingsTargets.credentialProviderSummary("stavfido2", 1),
+        )
+        assertEquals(
+            "Bitwarden and 1 more",
+            AospSettingsTargets.credentialProviderSummary("Bitwarden", 2),
+        )
+        assertEquals(
+            "Manage passkey and password services",
+            AospSettingsTargets.credentialProviderSummary(null, 0),
+        )
+
+        // Launcher migration alias must never equal SettingsHomepageActivity or FallbackHome.
+        assertEquals(
+            "com.android.settings.Settings",
+            SettingsLauncherMigrationPolicy.AOSP_SETTINGS_LAUNCHER_ALIAS,
+        )
+        assertTrue(
+            SettingsLauncherMigrationPolicy.AOSP_SETTINGS_LAUNCHER_ALIAS != AospSettingsTargets.ACT_HOMEPAGE,
+        )
+        assertTrue(
+            SettingsLauncherMigrationPolicy.AOSP_SETTINGS_LAUNCHER_ALIAS != AospSettingsTargets.ACT_FALLBACK_HOME,
+        )
+    }
 }
