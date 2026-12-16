@@ -1,0 +1,1859 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 00:00:00 +0000
+Subject: [PATCH] ColorDisplayService: optional Oplus warm/cool CCT and
+ Adaptive tone
+
+Add OplusColorTemperatureController and OplusColorTemperatureMath gated by
+ro.vibeos.display.oplus_cct (complete no-op on other devices):
+- Loads stock per-mode EyeProtect CCT->RGB splines and sensor_lock config.
+- Supports stock warm/cool presets (eyeprotect_rgb / color_temperate_ball_mode)
+  and continuous slider (oplus_customize_display_level 0.0..0.34).
+- Implements stock Adaptive/Natural tone (31-point ambient->screen CCT curve,
+  dual front/rear RGB sensor rolling windows, 30/70 lux 60s low-light lock to
+  5300 K, HBM +78 K offset, anti-shake, and lux-dependent transition durations)
+  applied at DisplayTransformManager level 125 so it composes cleanly with
+  Night Light and accessibility transforms.
+- Adds OplusNaturalToneUpgrade in SettingsProvider (gated by the same property
+  and per-user Secure marker vibeos_natural_tone_upgrade_v1) so Natural tone
+  defaults ON on fresh installs, new users, and OTA upgrades without overriding
+  later user choices.
+
+Change-Id: I329eb7fc98b20ea590807b16112c2c0b689d8dbd
+---
+ .../settings/OplusNaturalToneUpgrade.java     |  72 ++
+ .../providers/settings/SettingsProvider.java  |  51 +
+ .../display/color/ColorDisplayService.java    |  27 +
+ .../OplusColorTemperatureController.java      | 646 ++++++++++++
+ .../color/OplusColorTemperatureMath.java      | 931 ++++++++++++++++++
+ 5 files changed, 1727 insertions(+)
+ create mode 100644 packages/SettingsProvider/src/com/android/providers/settings/OplusNaturalToneUpgrade.java
+ create mode 100644 services/core/java/com/android/server/display/color/OplusColorTemperatureController.java
+ create mode 100644 services/core/java/com/android/server/display/color/OplusColorTemperatureMath.java
+
+diff --git a/packages/SettingsProvider/src/com/android/providers/settings/OplusNaturalToneUpgrade.java b/packages/SettingsProvider/src/com/android/providers/settings/OplusNaturalToneUpgrade.java
+new file mode 100644
+index 000000000000..db262675f9c4
+--- /dev/null
++++ b/packages/SettingsProvider/src/com/android/providers/settings/OplusNaturalToneUpgrade.java
+@@ -0,0 +1,72 @@
++/*
++ * Copyright (C) 2026 The VibeOS Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.providers.settings;
++
++/**
++ * Pure decision logic for VibeOS's gated one-time Natural/Adaptive tone default-ON upgrade.
++ *
++ * <p>Stock OnePlus ships Natural tone ({@code Settings.System.setting_enable_color_temperature_regulation})
++ * off; VibeOS enables it by default for fresh installs, new users, and OTA upgrades from
++ * release 18 on devices where {@link #GATE_PROPERTY} is true. A per-user marker in
++ * {@code Settings.Secure} ({@link #MARKER_SETTING}) guarantees the migration runs at most once
++ * per user and never overrides a pre-existing or later user choice.
++ */
++final class OplusNaturalToneUpgrade {
++    static final String GATE_PROPERTY = "ro.vibeos.display.oplus_cct";
++    static final String MARKER_SETTING = "vibeos_natural_tone_upgrade_v1";
++    static final String MARKER_DONE = "1";
++
++    static final String TARGET_SETTING = "setting_enable_color_temperature_regulation";
++    static final String TARGET_VALUE_ON = "1";
++
++    static final class Decision {
++        final boolean recordMarker;
++        final String valueToWrite;
++
++        Decision(boolean recordMarker, String valueToWrite) {
++            this.recordMarker = recordMarker;
++            this.valueToWrite = valueToWrite;
++        }
++
++        boolean shouldWriteSetting() {
++            return valueToWrite != null;
++        }
++    }
++
++    private OplusNaturalToneUpgrade() {}
++
++    /**
++     * Evaluates what the one-time Natural tone default-ON upgrade should write for a user.
++     *
++     * @param gateEnabled  value of {@link #GATE_PROPERTY}
++     * @param markerValue  current value of {@link #MARKER_SETTING} in Settings.Secure (or null)
++     * @param currentValue current value of {@link #TARGET_SETTING} in Settings.System (or null)
++     */
++    static Decision evaluate(boolean gateEnabled, String markerValue, String currentValue) {
++        if (!gateEnabled) {
++            return new Decision(false, null);
++        }
++        if (MARKER_DONE.equals(markerValue)) {
++            return new Decision(false, null);
++        }
++        if (currentValue == null || currentValue.trim().isEmpty()) {
++            return new Decision(/* recordMarker= */ true, TARGET_VALUE_ON);
++        }
++        // User already had an explicit value (e.g. "0" or "1"); preserve it and mark done.
++        return new Decision(/* recordMarker= */ true, null);
++    }
++}
+diff --git a/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java b/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
+index a5182f1415e6..c001fc63b036 100644
+--- a/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
++++ b/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
+@@ -4550,6 +4550,9 @@ public class SettingsProvider extends ContentProvider {
+                         getSettingsLocked(SETTINGS_TYPE_SECURE, mUserId, mDeviceId);
+                 maybeUpgradeDefaultCredentialServiceLocked(updatedSecureSettings);
+                 maybeUpgradeRamsDefaultImeLocked(updatedSecureSettings);
++                final SettingsState updatedSystemSettings =
++                        getSettingsLocked(SETTINGS_TYPE_SYSTEM, mUserId, mDeviceId);
++                maybeUpgradeOplusNaturalToneLocked(updatedSecureSettings, updatedSystemSettings);
+                 if (mUserId == UserHandle.USER_SYSTEM) {
+                     final SettingsState updatedGlobalSettings =
+                             getSettingsLocked(SETTINGS_TYPE_GLOBAL, mUserId, mDeviceId);
+@@ -4557,6 +4560,54 @@ public class SettingsProvider extends ContentProvider {
+                 }
+             }
+ 
++            @SuppressWarnings("GuardedBy")
++            private void maybeUpgradeOplusNaturalToneLocked(
++                    @Nullable SettingsState secureSettings,
++                    @Nullable SettingsState systemSettings) {
++                if (secureSettings == null || systemSettings == null) {
++                    return;
++                }
++                final boolean gateEnabled = SystemProperties.getBoolean(
++                        OplusNaturalToneUpgrade.GATE_PROPERTY, false);
++                if (!gateEnabled) {
++                    return;
++                }
++
++                final Setting markerSetting = secureSettings.getSettingLocked(
++                        OplusNaturalToneUpgrade.MARKER_SETTING);
++                final String markerValue =
++                        (markerSetting == null || markerSetting.isNull())
++                                ? null
++                                : markerSetting.getValue();
++
++                final Setting currentSetting = systemSettings.getSettingLocked(
++                        OplusNaturalToneUpgrade.TARGET_SETTING);
++                final String currentValue =
++                        (currentSetting == null || currentSetting.isNull())
++                                ? null
++                                : currentSetting.getValue();
++
++                final OplusNaturalToneUpgrade.Decision decision =
++                        OplusNaturalToneUpgrade.evaluate(gateEnabled, markerValue, currentValue);
++
++                if (decision.shouldWriteSetting()) {
++                    systemSettings.insertSettingLocked(
++                            OplusNaturalToneUpgrade.TARGET_SETTING,
++                            decision.valueToWrite,
++                            null,
++                            true,
++                            SettingsState.SYSTEM_PACKAGE_NAME);
++                }
++                if (decision.recordMarker) {
++                    secureSettings.insertSettingLocked(
++                            OplusNaturalToneUpgrade.MARKER_SETTING,
++                            OplusNaturalToneUpgrade.MARKER_DONE,
++                            null,
++                            true,
++                            SettingsState.SYSTEM_PACKAGE_NAME);
++                }
++            }
++
+             @SuppressWarnings("GuardedBy")
+             private void maybeUpgradeRamsHeadsUpLocked(
+                     @Nullable SettingsState globalSettings) {
+diff --git a/services/core/java/com/android/server/display/color/ColorDisplayService.java b/services/core/java/com/android/server/display/color/ColorDisplayService.java
+index 44d2b7294006..a84730f0a8da 100644
+--- a/services/core/java/com/android/server/display/color/ColorDisplayService.java
++++ b/services/core/java/com/android/server/display/color/ColorDisplayService.java
+@@ -181,6 +181,7 @@ public final class ColorDisplayService extends SystemService {
+     private final ColorFilterTintController mColorFilterTintController =
+             new ColorFilterTintController();
+     private final ReduceBrightColorsTintController mReduceBrightColorsTintController;
++    private OplusColorTemperatureController mOplusColorTempController;
+ 
+     @VisibleForTesting
+     final Handler mHandler;
+@@ -231,6 +232,8 @@ public final class ColorDisplayService extends SystemService {
+         publishBinderService(Context.COLOR_DISPLAY_SERVICE, new BinderService());
+         publishLocalService(ColorDisplayServiceInternal.class, new ColorDisplayServiceInternal());
+         publishLocalService(DisplayTransformManager.class, new DisplayTransformManager());
++        mOplusColorTempController = new OplusColorTemperatureController(
++                getContext(), mHandler, getLocalService(DisplayTransformManager.class));
+     }
+ 
+     @Override
+@@ -582,6 +585,12 @@ public final class ColorDisplayService extends SystemService {
+             updateDisplayWhiteBalanceStatus();
+         }
+ 
++        if (mOplusColorTempController != null && mOplusColorTempController.isAvailable()) {
++            mOplusColorTempController.setUp(
++                    mCurrentUser, getColorModeInternal(),
++                    mNightDisplayTintController.isActivated());
++        }
++
+         if (mReduceBrightColorsTintController.isAvailable(getContext())) {
+             mReduceBrightColorsTintController.setUp(getContext(), dtm.needsLinearColorMatrix());
+             onReduceBrightColorsStrengthLevelChanged();
+@@ -656,6 +665,10 @@ public final class ColorDisplayService extends SystemService {
+             mDisplayWhiteBalanceTintController.endAnimator();
+         }
+ 
++        if (mOplusColorTempController != null && mOplusColorTempController.isAvailable()) {
++            mOplusColorTempController.tearDown();
++        }
++
+         if (mGlobalSaturationTintController.isAvailable(getContext())) {
+             mGlobalSaturationTintController.setActivated(null);
+         }
+@@ -677,6 +690,9 @@ public final class ColorDisplayService extends SystemService {
+         mReduceBrightColorsTintController.cancelAnimator();
+         mColorFilterTintController.cancelAnimator();
+         mDisplayWhiteBalanceTintController.cancelAnimator();
++        if (mOplusColorTempController != null) {
++            mOplusColorTempController.cancelAnimator();
++        }
+     }
+ 
+     private boolean resetReduceBrightColors() {
+@@ -791,6 +807,10 @@ public final class ColorDisplayService extends SystemService {
+         if (mDisplayWhiteBalanceTintController.isAvailable(getContext())) {
+             updateDisplayWhiteBalanceStatus();
+         }
++
++        if (mOplusColorTempController != null && mOplusColorTempController.isAvailable()) {
++            mOplusColorTempController.onColorModeChanged(mode);
++        }
+     }
+ 
+     private void onAccessibilityActivated() {
+@@ -1400,6 +1420,9 @@ public final class ColorDisplayService extends SystemService {
+ 
+         pw.println("Color mode: " + getColorModeInternal());
+         pw.println("mEvenDimmerSpline: " + mEvenDimmerSpline);
++        if (mOplusColorTempController != null && mOplusColorTempController.isAvailable()) {
++            mOplusColorTempController.dump(pw);
++        }
+     }
+ 
+     private abstract class NightDisplayAutoMode {
+@@ -1754,6 +1777,10 @@ public final class ColorDisplayService extends SystemService {
+                 updateDisplayWhiteBalanceStatus();
+             }
+ 
++            if (mOplusColorTempController != null && mOplusColorTempController.isAvailable()) {
++                mOplusColorTempController.onNightDisplayActivationChanged(activated);
++            }
++
+             mHandler.sendEmptyMessage(MSG_APPLY_NIGHT_DISPLAY_ANIMATED);
+         }
+ 
+diff --git a/services/core/java/com/android/server/display/color/OplusColorTemperatureController.java b/services/core/java/com/android/server/display/color/OplusColorTemperatureController.java
+new file mode 100644
+index 000000000000..484ee621541a
+--- /dev/null
++++ b/services/core/java/com/android/server/display/color/OplusColorTemperatureController.java
+@@ -0,0 +1,646 @@
++/*
++ * Copyright (C) 2026 The VibeOS Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.server.display.color;
++
++import static com.android.server.display.color.DisplayTransformManager.LEVEL_COLOR_MATRIX_DISPLAY_WHITE_BALANCE;
++import static com.android.server.display.color.OplusColorTemperatureMath.DURATION_INITIAL_OR_TOGGLE_MS;
++import static com.android.server.display.color.OplusColorTemperatureMath.LEVEL_DEFAULT;
++import static com.android.server.display.color.OplusColorTemperatureMath.LOW_LUX_LOCK_DELAY_MS;
++import static com.android.server.display.color.OplusColorTemperatureMath.SENSOR_TYPE_OPLUS_HIGH_PWM_CCT;
++import static com.android.server.display.color.OplusColorTemperatureMath.SENSOR_TYPE_OPLUS_RGB;
++import static com.android.server.display.color.OplusColorTemperatureMath.SENSOR_TYPE_OPLUS_RGB_REAR;
++import static com.android.server.display.color.OplusColorTemperatureMath.SETTING_AMBIENT_COLOR;
++import static com.android.server.display.color.OplusColorTemperatureMath.SETTING_BALL_MODE;
++import static com.android.server.display.color.OplusColorTemperatureMath.SETTING_DEFAULT_CCT;
++import static com.android.server.display.color.OplusColorTemperatureMath.SETTING_DISPLAY_CCT;
++import static com.android.server.display.color.OplusColorTemperatureMath.SETTING_DISPLAY_LEVEL;
++import static com.android.server.display.color.OplusColorTemperatureMath.SETTING_EYEPROTECT_RGB;
++
++import android.animation.Animator;
++import android.animation.AnimatorListenerAdapter;
++import android.animation.ValueAnimator;
++import android.annotation.Nullable;
++import android.content.ContentResolver;
++import android.content.Context;
++import android.database.ContentObserver;
++import android.hardware.Sensor;
++import android.hardware.SensorEvent;
++import android.hardware.SensorEventListener;
++import android.hardware.SensorManager;
++import android.hardware.display.DisplayManager;
++import android.net.Uri;
++import android.os.Binder;
++import android.os.Handler;
++import android.os.SystemClock;
++import android.os.SystemProperties;
++import android.os.UserHandle;
++import android.provider.Settings;
++import android.util.Slog;
++import android.view.Display;
++import android.view.animation.LinearInterpolator;
++
++import com.android.server.display.color.OplusColorTemperatureMath.AmbientToneFilter;
++import com.android.server.display.color.OplusColorTemperatureMath.EyeProtectProfile;
++import com.android.server.display.color.OplusColorTemperatureMath.SensorLockConfig;
++
++import java.io.File;
++import java.io.PrintWriter;
++import java.util.Locale;
++
++/**
++ * Gated controller for OnePlus stock warm/cool color temperature and Natural/Adaptive tone
++ * on macan, applying a diagonal 4x4 RGB matrix at
++ * {@link DisplayTransformManager#LEVEL_COLOR_MATRIX_DISPLAY_WHITE_BALANCE}.
++ *
++ * Completely inactive unless {@code ro.vibeos.display.oplus_cct=true}.
++ * All methods run on {@link ColorDisplayService}'s {@code mHandler} (DisplayThread).
++ */
++final class OplusColorTemperatureController {
++    private static final String TAG = "OplusColorTemp";
++    private static final int SENSOR_SAMPLING_PERIOD_US = 200_000;  // 200 ms (matches stock)
++    private static final int HIGH_PWM_CCT_ALGO_FUSION = 5;
++
++    private final Context mContext;
++    private final Handler mHandler;
++    private final DisplayTransformManager mDtm;
++    private final boolean mAvailable;
++
++    private int mUserId = UserHandle.USER_NULL;
++    private int mColorMode = OplusColorTemperatureMath.COLOR_MODE_NATURAL;
++    private String mProfilePath = "";
++    private EyeProtectProfile mProfile;
++    private SensorLockConfig mSensorLockConfig;
++    private AmbientToneFilter mFilter;
++
++    private boolean mNaturalToneEnabled = true;  // Owner decision: defaults ON
++    private boolean mNightDisplayActivated = false;
++    private boolean mDisplayOn = true;
++    private String mEyeprotectRgbRaw = null;
++    private float mDisplayLevel = LEVEL_DEFAULT;
++    private int mBallMode = OplusColorTemperatureMath.BALL_MODE_DEFAULT;
++
++    private ContentObserver mSettingsObserver;
++    private DisplayManager mDisplayManager;
++    private boolean mDisplayListenerRegistered = false;
++    private SensorManager mSensorManager;
++    private Sensor mFrontSensor;
++    private Sensor mRearSensor;
++    private boolean mFrontIsRawFallback = false;
++    private boolean mSensorsRegistered = false;
++    private boolean mDarkLockTimerPending = false;
++
++    // Live diagnostics for dumpsys color_display.
++    private String mActiveMode = "inactive";
++    private int mTargetCct = OplusColorTemperatureMath.FALLBACK_DEFAULT_CCT;
++    private int mLastWrittenDefaultCct = -1;
++    private int mLastWrittenDisplayCct = -1;
++    private float mLastFrontCct = 0f;
++    private float mLastFrontLux = 0f;
++    private float mLastRearCct = 0f;
++    private float mLastRearLux = 0f;
++    private boolean mHasAmbientTarget = false;
++    private int mAmbientTargetCct = OplusColorTemperatureMath.FALLBACK_DEFAULT_CCT;
++
++    // Currently applied and animating diagonal RGB (0..1000 float scale).
++    private final float[] mAppliedRgb = new float[]{1000f, 1000f, 1000f};
++    private final float[] mTargetRgb = new float[]{1000f, 1000f, 1000f};
++    private ValueAnimator mAnimator;
++
++    private final Runnable mDarkLockTimerRunnable = this::onDarkLockTimer;
++
++    private void onDarkLockTimer() {
++        mDarkLockTimerPending = false;
++        if (!mAvailable || !mSensorsRegistered || mFilter == null) {
++            return;
++        }
++        AmbientToneFilter.Result res = mFilter.onTimerCheck(SystemClock.elapsedRealtime());
++        if (res.shouldUpdate) {
++            applyAmbientTarget(res.targetCct, res.durationMs);
++        }
++    }
++
++    private final DisplayManager.DisplayListener mDisplayListener =
++            new DisplayManager.DisplayListener() {
++                @Override
++                public void onDisplayAdded(int displayId) {}
++
++                @Override
++                public void onDisplayRemoved(int displayId) {}
++
++                @Override
++                public void onDisplayChanged(int displayId) {
++                    if (displayId != Display.DEFAULT_DISPLAY) return;
++                    boolean on = isDefaultDisplayOn();
++                    if (on != mDisplayOn) {
++                        mDisplayOn = on;
++                        updateSensorsAndState(/* animate= */ true);
++                    }
++                }
++            };
++
++    private final SensorEventListener mSensorListener = new SensorEventListener() {
++        @Override
++        public void onSensorChanged(SensorEvent event) {
++            if (!mAvailable || !mSensorsRegistered || mFilter == null || event == null
++                    || event.values == null) {
++                return;
++            }
++            final int type = event.sensor.getType();
++            final long nowMs = SystemClock.elapsedRealtime();
++            AmbientToneFilter.Result res = null;
++
++            if (mFrontSensor != null && type == mFrontSensor.getType()) {
++                if (mFrontIsRawFallback) {
++                    if (event.values.length < 12) return;
++                    if (Math.round(event.values[8]) == HIGH_PWM_CCT_ALGO_FUSION) {
++                        return;
++                    }
++                    float cct = event.values[0];
++                    float lux = Math.max(0f, event.values[11]);
++                    mLastFrontCct = cct;
++                    mLastFrontLux = lux;
++                    res = mFilter.onFrontSample(cct, lux, nowMs);
++                } else {
++                    if (event.values.length < 10) return;
++                    float cct = event.values[0];
++                    float lux = Math.max(0f, event.values[9]);
++                    mLastFrontCct = cct;
++                    mLastFrontLux = lux;
++                    res = mFilter.onFrontSample(cct, lux, nowMs);
++                }
++            } else if (mRearSensor != null && type == mRearSensor.getType()) {
++                if (event.values.length < 10) return;
++                float cct = event.values[0];
++                float lux = Math.max(0f, event.values[9]);
++                mLastRearCct = cct;
++                mLastRearLux = lux;
++                res = mFilter.onRearSample(cct, lux, nowMs);
++            }
++
++            if (res == null) return;
++            syncDarkLockTimer();
++            if (res.shouldUpdate) {
++                applyAmbientTarget(res.targetCct, res.durationMs);
++            }
++        }
++
++        @Override
++        public void onAccuracyChanged(Sensor sensor, int accuracy) {}
++    };
++
++    OplusColorTemperatureController(Context context, Handler handler,
++            DisplayTransformManager dtm) {
++        mContext = context;
++        mHandler = handler;
++        mDtm = dtm;
++        mAvailable = SystemProperties.getBoolean(OplusColorTemperatureMath.GATE_PROPERTY, false);
++        if (mAvailable) {
++            mSensorLockConfig = loadSensorLockConfigSafe();
++            mFilter = new AmbientToneFilter(mSensorLockConfig);
++            mProfile = loadEyeProtectProfileSafe(mColorMode);
++        }
++    }
++
++    boolean isAvailable() {
++        return mAvailable;
++    }
++
++    void setUp(int userId, int colorMode, boolean nightDisplayActivated) {
++        if (!mAvailable) return;
++        mUserId = userId;
++        mNightDisplayActivated = nightDisplayActivated;
++        mLastWrittenDefaultCct = -1;
++        mLastWrittenDisplayCct = -1;
++
++        mProfile = loadEyeProtectProfileSafe(colorMode);
++        mColorMode = colorMode;
++        writeDefaultCctIfChanged(mProfile.defaultCct);
++
++        readAllSettings();
++        registerSettingsObserver();
++
++        mDisplayManager = mContext.getSystemService(DisplayManager.class);
++        if (mDisplayManager != null && !mDisplayListenerRegistered) {
++            mDisplayManager.registerDisplayListener(mDisplayListener, mHandler);
++            mDisplayListenerRegistered = true;
++        }
++        mDisplayOn = isDefaultDisplayOn();
++
++        mSensorManager = mContext.getSystemService(SensorManager.class);
++        resolveSensors();
++
++        mHasAmbientTarget = false;
++        if (mFilter != null) {
++            mFilter.reset();
++        }
++        updateSensorsAndState(/* animate= */ false);
++    }
++
++    void tearDown() {
++        if (!mAvailable) return;
++        cancelAnimator();
++        unregisterSensors();
++        if (mSettingsObserver != null) {
++            mContext.getContentResolver().unregisterContentObserver(mSettingsObserver);
++            mSettingsObserver = null;
++        }
++        if (mDisplayManager != null && mDisplayListenerRegistered) {
++            mDisplayManager.unregisterDisplayListener(mDisplayListener);
++            mDisplayListenerRegistered = false;
++        }
++        mUserId = UserHandle.USER_NULL;
++        mActiveMode = "inactive";
++        mDtm.setColorMatrix(LEVEL_COLOR_MATRIX_DISPLAY_WHITE_BALANCE, null);
++        mAppliedRgb[0] = mAppliedRgb[1] = mAppliedRgb[2] = 1000f;
++        mTargetRgb[0] = mTargetRgb[1] = mTargetRgb[2] = 1000f;
++    }
++
++    void cancelAnimator() {
++        if (mAnimator != null) {
++            mAnimator.cancel();
++            mAnimator = null;
++        }
++    }
++
++    void onColorModeChanged(int colorMode) {
++        if (!mAvailable || mUserId == UserHandle.USER_NULL) return;
++        mColorMode = colorMode;
++        mProfile = loadEyeProtectProfileSafe(colorMode);
++        writeDefaultCctIfChanged(mProfile.defaultCct);
++        reapplyCurrentTarget(/* animate= */ false, 0L);
++    }
++
++    void onNightDisplayActivationChanged(boolean activated) {
++        if (!mAvailable || mUserId == UserHandle.USER_NULL) return;
++        if (mNightDisplayActivated == activated) return;
++        mNightDisplayActivated = activated;
++        updateSensorsAndState(/* animate= */ true);
++    }
++
++    void dump(PrintWriter pw) {
++        if (!mAvailable) {
++            return;
++        }
++        pw.println("Oplus color temperature:");
++        pw.println("    Available: true (gate=" + OplusColorTemperatureMath.GATE_PROPERTY + ")");
++        pw.println("    Active mode: " + mActiveMode);
++        pw.println("    Natural tone enabled: " + mNaturalToneEnabled);
++        pw.println("    Night display active: " + mNightDisplayActivated);
++        pw.println("    Display on: " + mDisplayOn);
++        pw.println("    Color mode: " + mColorMode + " (profile=" + mProfilePath
++                + ", defaultCct=" + (mProfile != null ? mProfile.defaultCct : -1) + "K)");
++        pw.println("    Sensors registered: " + mSensorsRegistered
++                + " front=" + describeSensor(mFrontSensor)
++                + (mFrontIsRawFallback ? " [fallback]" : "")
++                + " rear=" + describeSensor(mRearSensor));
++        pw.println(String.format(Locale.US,
++                "    Last samples: front=(%.0fK, %.1flux) rear=(%.0fK, %.1flux)",
++                mLastFrontCct, mLastFrontLux, mLastRearCct, mLastRearLux));
++        if (mFilter != null) {
++            pw.println(String.format(Locale.US,
++                    "    Filter: selected=(%.0fK, %.1flux) inDark=%b lowLuxLocked=%b",
++                    mFilter.getLastSelectedCct(), mFilter.getLastSelectedLux(),
++                    mFilter.isInDarkZone(), mFilter.isLowLuxLocked()));
++        }
++        if (mSensorLockConfig != null) {
++            pw.println("    SensorLock: lockLux=" + mSensorLockConfig.lockLux
++                    + " unlockLux=" + mSensorLockConfig.unlockLux
++                    + " lockCct=" + mSensorLockConfig.lockCct + "K"
++                    + " hbmLux=" + mSensorLockConfig.hbmLux
++                    + " hbmCct=+" + mSensorLockConfig.hbmCct + "K");
++        }
++        pw.println("    Warm/cool settings: eyeprotect_rgb=" + mEyeprotectRgbRaw
++                + " display_level=" + mDisplayLevel
++                + " ball_mode=" + mBallMode);
++        pw.println(String.format(Locale.US,
++                "    Target CCT: %dK, targetRGB=[%.1f, %.1f, %.1f], appliedRGB=[%.1f, %.1f, %.1f]",
++                mTargetCct, mTargetRgb[0], mTargetRgb[1], mTargetRgb[2],
++                mAppliedRgb[0], mAppliedRgb[1], mAppliedRgb[2]));
++    }
++
++    private void registerSettingsObserver() {
++        if (mSettingsObserver != null) {
++            mContext.getContentResolver().unregisterContentObserver(mSettingsObserver);
++        }
++        final ContentResolver cr = mContext.getContentResolver();
++        mSettingsObserver = new ContentObserver(mHandler) {
++            @Override
++            public void onChange(boolean selfChange, @Nullable Uri uri) {
++                if (mUserId == UserHandle.USER_NULL) return;
++                String key = uri == null ? null : uri.getLastPathSegment();
++                boolean prevNaturalTone = mNaturalToneEnabled;
++                readAllSettings();
++                if (SETTING_AMBIENT_COLOR.equals(key) || prevNaturalTone != mNaturalToneEnabled) {
++                    if (mNaturalToneEnabled) {
++                        mHasAmbientTarget = false;
++                        if (mFilter != null) {
++                            mFilter.reset();
++                        }
++                    }
++                    updateSensorsAndState(/* animate= */ true);
++                } else if (!mNaturalToneEnabled && !mNightDisplayActivated) {
++                    // Immediate update so dragging the warm/cool slider feels responsive.
++                    reapplyCurrentTarget(/* animate= */ false, 0L);
++                }
++            }
++        };
++        cr.registerContentObserver(Settings.System.getUriFor(SETTING_AMBIENT_COLOR),
++                false, mSettingsObserver, mUserId);
++        cr.registerContentObserver(Settings.System.getUriFor(SETTING_EYEPROTECT_RGB),
++                false, mSettingsObserver, mUserId);
++        cr.registerContentObserver(Settings.System.getUriFor(SETTING_DISPLAY_LEVEL),
++                false, mSettingsObserver, mUserId);
++        cr.registerContentObserver(Settings.System.getUriFor(SETTING_BALL_MODE),
++                false, mSettingsObserver, mUserId);
++    }
++
++    private void readAllSettings() {
++        if (mUserId == UserHandle.USER_NULL) return;
++        final ContentResolver cr = mContext.getContentResolver();
++        // Owner decision: Natural tone starts ON (default = 1 when unset).
++        mNaturalToneEnabled = Settings.System.getIntForUser(
++                cr, SETTING_AMBIENT_COLOR, 1, mUserId) == 1;
++        mEyeprotectRgbRaw = Settings.System.getStringForUser(
++                cr, SETTING_EYEPROTECT_RGB, mUserId);
++        mDisplayLevel = Settings.System.getFloatForUser(
++                cr, SETTING_DISPLAY_LEVEL, LEVEL_DEFAULT, mUserId);
++        mBallMode = Settings.System.getIntForUser(
++                cr, SETTING_BALL_MODE, OplusColorTemperatureMath.BALL_MODE_DEFAULT, mUserId);
++    }
++
++    private void resolveSensors() {
++        mFrontSensor = null;
++        mRearSensor = null;
++        mFrontIsRawFallback = false;
++        if (mSensorManager == null) return;
++
++        mFrontSensor = mSensorManager.getDefaultSensor(SENSOR_TYPE_OPLUS_RGB);
++        if (mFrontSensor == null) {
++            mFrontSensor = mSensorManager.getDefaultSensor(SENSOR_TYPE_OPLUS_HIGH_PWM_CCT);
++            mFrontIsRawFallback = (mFrontSensor != null);
++        }
++        mRearSensor = mSensorManager.getDefaultSensor(SENSOR_TYPE_OPLUS_RGB_REAR);
++        Slog.i(TAG, "Resolved sensors: front=" + describeSensor(mFrontSensor)
++                + (mFrontIsRawFallback ? " [fallback]" : "")
++                + " rear=" + describeSensor(mRearSensor));
++    }
++
++    private void updateSensorsAndState(boolean animate) {
++        if (mUserId == UserHandle.USER_NULL) return;
++
++        boolean wantSensors = mNaturalToneEnabled && !mNightDisplayActivated && mDisplayOn;
++        if (wantSensors) {
++            registerSensors();
++        } else {
++            unregisterSensors();
++        }
++
++        long duration = animate ? DURATION_INITIAL_OR_TOGGLE_MS : 0L;
++        reapplyCurrentTarget(animate, duration);
++    }
++
++    private void registerSensors() {
++        if (mSensorsRegistered || mSensorManager == null) return;
++        if (mFrontSensor == null && mRearSensor == null) {
++            resolveSensors();
++        }
++        boolean any = false;
++        if (mFrontSensor != null) {
++            any |= mSensorManager.registerListener(
++                    mSensorListener, mFrontSensor, SENSOR_SAMPLING_PERIOD_US, mHandler);
++        }
++        if (mRearSensor != null) {
++            any |= mSensorManager.registerListener(
++                    mSensorListener, mRearSensor, SENSOR_SAMPLING_PERIOD_US, mHandler);
++        }
++        mSensorsRegistered = any;
++    }
++
++    private void unregisterSensors() {
++        cancelDarkLockTimer();
++        if (!mSensorsRegistered || mSensorManager == null) return;
++        mSensorManager.unregisterListener(mSensorListener);
++        mSensorsRegistered = false;
++    }
++
++    private void syncDarkLockTimer() {
++        if (mFilter == null) return;
++        boolean needTimer = mFilter.isInDarkZone() && !mFilter.isLowLuxLocked();
++        if (needTimer && !mDarkLockTimerPending) {
++            mDarkLockTimerPending = true;
++            mHandler.postDelayed(mDarkLockTimerRunnable, LOW_LUX_LOCK_DELAY_MS);
++        } else if (!needTimer && mDarkLockTimerPending) {
++            cancelDarkLockTimer();
++        }
++    }
++
++    private void cancelDarkLockTimer() {
++        if (mDarkLockTimerPending) {
++            mHandler.removeCallbacks(mDarkLockTimerRunnable);
++            mDarkLockTimerPending = false;
++        }
++    }
++
++    private void applyAmbientTarget(int targetCct, long durationMs) {
++        mHasAmbientTarget = true;
++        mAmbientTargetCct = targetCct;
++        if (mNightDisplayActivated || !mNaturalToneEnabled) {
++            return;
++        }
++        mActiveMode = "natural_tone";
++        mTargetCct = targetCct;
++        writeDisplayCctIfChanged(targetCct);
++        int[] rgb = mProfile.evaluateRgb(targetCct);
++        animateOrApplyRgb(rgb[0], rgb[1], rgb[2], durationMs);
++    }
++
++    private void reapplyCurrentTarget(boolean animate, long durationMs) {
++        if (mProfile == null) {
++            mProfile = loadEyeProtectProfileSafe(mColorMode);
++        }
++
++        if (mNightDisplayActivated) {
++            mActiveMode = "suspended_night_light";
++            mTargetCct = mProfile.defaultCct;
++            writeDisplayCctIfChanged(mTargetCct);
++            animateOrApplyRgb(1000, 1000, 1000, animate ? durationMs : 0L);
++            return;
++        }
++
++        if (mNaturalToneEnabled) {
++            mActiveMode = "natural_tone";
++            if (mHasAmbientTarget) {
++                mTargetCct = mAmbientTargetCct;
++                writeDisplayCctIfChanged(mTargetCct);
++                int[] rgb = mProfile.evaluateRgb(mTargetCct);
++                animateOrApplyRgb(rgb[0], rgb[1], rgb[2], animate ? durationMs : 0L);
++            } else {
++                // Waiting for first valid ambient sensor reading; keep default white point.
++                mTargetCct = mProfile.defaultCct;
++                writeDisplayCctIfChanged(mTargetCct);
++                animateOrApplyRgb(1000, 1000, 1000, animate ? durationMs : 0L);
++            }
++            return;
++        }
++
++        // Manual warm/cool mode.
++        int[] rgb = OplusColorTemperatureMath.computeManualWarmCoolRgb(
++                mProfile, mEyeprotectRgbRaw, mDisplayLevel);
++        boolean isIdentity = OplusColorTemperatureMath.isDefaultRgb(rgb);
++        mActiveMode = isIdentity ? "identity" : "warm_cool";
++        mTargetCct = OplusColorTemperatureMath.levelToCct(mDisplayLevel, mProfile.defaultCct);
++        writeDisplayCctIfChanged(mTargetCct);
++        animateOrApplyRgb(rgb[0], rgb[1], rgb[2], animate ? durationMs : 0L);
++    }
++
++    private void animateOrApplyRgb(int toR, int toG, int toB, long durationMs) {
++        cancelAnimator();
++
++        mTargetRgb[0] = toR;
++        mTargetRgb[1] = toG;
++        mTargetRgb[2] = toB;
++
++        if (durationMs <= 0L
++                || (Math.abs(mAppliedRgb[0] - toR) < 0.5f
++                && Math.abs(mAppliedRgb[1] - toG) < 0.5f
++                && Math.abs(mAppliedRgb[2] - toB) < 0.5f)) {
++            applyRgbImmediate(toR, toG, toB);
++            return;
++        }
++
++        final float fromR = mAppliedRgb[0];
++        final float fromG = mAppliedRgb[1];
++        final float fromB = mAppliedRgb[2];
++
++        ValueAnimator anim = ValueAnimator.ofFloat(0f, 1f);
++        anim.setDuration(durationMs);
++        anim.setInterpolator(new LinearInterpolator());
++        anim.addUpdateListener(va -> {
++            float f = (float) va.getAnimatedValue();
++            float r = fromR + (toR - fromR) * f;
++            float g = fromG + (toG - fromG) * f;
++            float b = fromB + (toB - fromB) * f;
++            mAppliedRgb[0] = r;
++            mAppliedRgb[1] = g;
++            mAppliedRgb[2] = b;
++            mDtm.setColorMatrix(LEVEL_COLOR_MATRIX_DISPLAY_WHITE_BALANCE,
++                    OplusColorTemperatureMath.buildDiagonalMatrix(
++                            r / 1000f, g / 1000f, b / 1000f));
++        });
++        anim.addListener(new AnimatorListenerAdapter() {
++            private boolean mCancelled;
++
++            @Override
++            public void onAnimationCancel(Animator animation) {
++                mCancelled = true;
++            }
++
++            @Override
++            public void onAnimationEnd(Animator animation) {
++                if (!mCancelled) {
++                    applyRgbImmediate(toR, toG, toB);
++                }
++                if (mAnimator == animation) {
++                    mAnimator = null;
++                }
++            }
++        });
++        mAnimator = anim;
++        anim.start();
++    }
++
++    private void applyRgbImmediate(int r, int g, int b) {
++        mAppliedRgb[0] = r;
++        mAppliedRgb[1] = g;
++        mAppliedRgb[2] = b;
++        if (r >= 1000 && g >= 1000 && b >= 1000) {
++            mDtm.setColorMatrix(LEVEL_COLOR_MATRIX_DISPLAY_WHITE_BALANCE, null);
++        } else {
++            mDtm.setColorMatrix(LEVEL_COLOR_MATRIX_DISPLAY_WHITE_BALANCE,
++                    OplusColorTemperatureMath.buildDiagonalMatrix(r, g, b));
++        }
++    }
++
++    private boolean isDefaultDisplayOn() {
++        if (mDisplayManager == null) return true;
++        Display d = mDisplayManager.getDisplay(Display.DEFAULT_DISPLAY);
++        return d == null || d.getState() == Display.STATE_ON;
++    }
++
++    private EyeProtectProfile loadEyeProtectProfileSafe(int colorMode) {
++        String path = OplusColorTemperatureMath.eyeProtectPathForMode(colorMode);
++        File file = new File(path);
++        if (!file.exists()) {
++            path = OplusColorTemperatureMath.eyeProtectPathForMode(-1);
++            file = new File(path);
++        }
++        try {
++            EyeProtectProfile profile = OplusColorTemperatureMath.loadEyeProtectProfile(file);
++            mProfilePath = path;
++            Slog.i(TAG, "Loaded EyeProtect profile " + path
++                    + " (defaultCct=" + profile.defaultCct + "K, pts=" + profile.pointCount + ")");
++            return profile;
++        } catch (Exception e) {
++            Slog.w(TAG, "Failed to load " + path + "; using built-in fallback", e);
++            mProfilePath = "<fallback>";
++            return OplusColorTemperatureMath.createFallbackProfile();
++        }
++    }
++
++    private SensorLockConfig loadSensorLockConfigSafe() {
++        File file = new File(OplusColorTemperatureMath.SENSOR_LOCK_XML);
++        try {
++            SensorLockConfig cfg = OplusColorTemperatureMath.loadSensorLockConfig(file);
++            Slog.i(TAG, "Loaded sensor lock config (lockLux=" + cfg.lockLux
++                    + ", lockCct=" + cfg.lockCct + "K, hbmLux=" + cfg.hbmLux
++                    + ", hbmCct=+" + cfg.hbmCct + "K)");
++            return cfg;
++        } catch (Exception e) {
++            Slog.w(TAG, "Failed to load " + file + "; using defaults", e);
++            return SensorLockConfig.defaults();
++        }
++    }
++
++    private void writeDefaultCctIfChanged(int cct) {
++        if (mUserId == UserHandle.USER_NULL || cct == mLastWrittenDefaultCct) return;
++        mLastWrittenDefaultCct = cct;
++        final long token = Binder.clearCallingIdentity();
++        try {
++            Settings.System.putIntForUser(
++                    mContext.getContentResolver(), SETTING_DEFAULT_CCT, cct, mUserId);
++        } finally {
++            Binder.restoreCallingIdentity(token);
++        }
++    }
++
++    private void writeDisplayCctIfChanged(int cct) {
++        if (mUserId == UserHandle.USER_NULL || cct == mLastWrittenDisplayCct) return;
++        mLastWrittenDisplayCct = cct;
++        final long token = Binder.clearCallingIdentity();
++        try {
++            Settings.System.putIntForUser(
++                    mContext.getContentResolver(), SETTING_DISPLAY_CCT, cct, mUserId);
++        } finally {
++            Binder.restoreCallingIdentity(token);
++        }
++    }
++
++    private static String describeSensor(@Nullable Sensor sensor) {
++        if (sensor == null) return "none";
++        return sensor.getName() + "(type=" + sensor.getType() + ")";
++    }
++}
+diff --git a/services/core/java/com/android/server/display/color/OplusColorTemperatureMath.java b/services/core/java/com/android/server/display/color/OplusColorTemperatureMath.java
+new file mode 100644
+index 000000000000..6960d9b14298
+--- /dev/null
++++ b/services/core/java/com/android/server/display/color/OplusColorTemperatureMath.java
+@@ -0,0 +1,931 @@
++/*
++ * Copyright (C) 2026 The VibeOS Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.server.display.color;
++
++import org.w3c.dom.Document;
++import org.w3c.dom.Element;
++import org.w3c.dom.NodeList;
++
++import java.io.ByteArrayInputStream;
++import java.io.File;
++import java.nio.charset.StandardCharsets;
++import java.util.ArrayDeque;
++import java.util.Arrays;
++import java.util.Deque;
++
++import javax.xml.parsers.DocumentBuilder;
++import javax.xml.parsers.DocumentBuilderFactory;
++
++/**
++ * Pure math, spline, XML calibration, and ambient colour-temperature state machine
++ * ported from stock OnePlus OxygenOS (CPH2771 / macan):
++ *   - Per-mode EyeProtect CCT -> RGB splines (my_product/vendor/etc/EyeProtect/*.xml)
++ *   - Warm/cool presets (eyeprotect_rgb / color_temperate_ball_mode) and continuous slider
++ *     (oplus_customize_display_level 0.0..0.34)
++ *   - Natural/Adaptive tone 31-point ambient->screen CCT curve, dual front/rear RGB
++ *     rolling-window selection, 30/70 lux 60s low-light lock to 5300 K, HBM +78 K offset,
++ *     anti-shake hysteresis, and lux-dependent transition durations.
++ *
++ * Kept free of Android framework imports so host JUnit tests compile it directly.
++ */
++public final class OplusColorTemperatureMath {
++
++    public static final String GATE_PROPERTY = "ro.vibeos.display.oplus_cct";
++
++    // Stock Settings.System keys (verified against stock oplus-services.jar and Settings.apk).
++    public static final String SETTING_AMBIENT_COLOR =
++            "setting_enable_color_temperature_regulation";
++    public static final String SETTING_EYEPROTECT_RGB = "eyeprotect_rgb";
++    public static final String SETTING_BALL_MODE = "color_temperate_ball_mode";
++    public static final String SETTING_DISPLAY_LEVEL = "oplus_customize_display_level";
++    public static final String SETTING_DEFAULT_CCT = "eyeprotect_default_cct";
++    public static final String SETTING_DISPLAY_CCT = "eyeprotect_display_cct";
++
++    // Stock presets (OplusFeatureRgbBall, 0..1000 scale).
++    public static final int BALL_MODE_WARMER = 1;
++    public static final int BALL_MODE_DEFAULT = 2;
++    public static final int BALL_MODE_COOLER = 3;
++    public static final int BALL_MODE_CUSTOM = 4;
++
++    public static final int[] PRESET_COOLER_RGB = new int[]{944, 984, 1000};
++    public static final int[] PRESET_DEFAULT_RGB = new int[]{1000, 1000, 1000};
++    public static final int[] PRESET_WARMER_RGB = new int[]{1000, 980, 928};
++
++    public static final String PRESET_COOLER_STR = "944,984,1000,1,1";
++    public static final String PRESET_DEFAULT_STR = "1000,1000,1000,1,1";
++    public static final String PRESET_WARMER_STR = "1000,980,928,1,1";
++
++    public static final int RGB_BALL_MIN = 900;
++    public static final int RGB_BALL_MAX = 1000;
++
++    // Stock warm/cool continuous slider range (OplusFeatureCustomEyeProtect).
++    public static final float LEVEL_MIN = 0.0f;
++    public static final float LEVEL_DEFAULT = 0.17f;
++    public static final float LEVEL_MAX = 0.34f;
++    public static final float LEVEL_EPSILON = 1e-4f;
++
++    // Stock CCT evaluation clamp (EyeProtectSpline / DisplayColorController).
++    public static final float CCT_EVAL_MIN = 0.0f;
++    public static final float CCT_EVAL_MAX = 9500.0f;
++    public static final int FALLBACK_DEFAULT_CCT = 7435;
++
++    // Stock color modes on macan (DisplayColorMode / PanelChaplin).
++    public static final int COLOR_MODE_PRO = 301;
++    public static final int COLOR_MODE_NATURAL = 303;
++    public static final int COLOR_MODE_VIVID = 307;
++
++    public static final String EYEPROTECT_DIR = "/my_product/vendor/etc/EyeProtect";
++    public static final String SENSOR_LOCK_XML = "/my_product/vendor/etc/p_7_a0020_sensor_lock.xml";
++
++    // Stock Natural tone ambient->screen curve (DefaultConfig, 31 points).
++    public static final float[] AMBIENT_CURVE_X = new float[]{
++            2500f, 2750f, 3000f, 3250f, 3500f, 3750f, 4000f, 4250f, 4500f, 4750f,
++            5000f, 5250f, 5500f, 5750f, 6000f, 6250f, 6500f, 6750f, 7000f, 7250f,
++            7500f, 7750f, 8000f, 8250f, 8500f, 8750f, 9000f, 9250f, 9500f, 9750f,
++            10000f
++    };
++    public static final float[] AMBIENT_CURVE_Y = new float[]{
++            5329f, 5329f, 5329f, 5329f, 5329f, 5353f, 5400f, 5500f, 5622f, 5748f,
++            5888f, 6044f, 6224f, 6427f, 6604f, 6760f, 6901f, 7020f, 7121f, 7224f,
++            7310f, 7390f, 7430f, 7459f, 7474f, 7492f, 7510f, 7515f, 7515f, 7515f,
++            7515f
++    };
++    public static final int AMBIENT_SCREEN_CCT_MIN = 5329;
++    public static final int AMBIENT_SCREEN_CCT_MAX = 7515;
++
++    // Stock SensorDataFilter low-light lock & rolling window constants.
++    public static final int SENSOR_WINDOW_SIZE = 10;
++    public static final float DEFAULT_LOW_LUX_LOCK_THRESHOLD = 30.0f;
++    public static final float DEFAULT_HIGH_LUX_UNLOCK_THRESHOLD = 70.0f;
++    public static final long LOW_LUX_LOCK_DELAY_MS = 60_000L;
++    public static final int DEFAULT_LOW_LUX_LOCK_CCT = 5300;
++    public static final int DEFAULT_HBM_LUX_THRESHOLD = 7775;
++    public static final int DEFAULT_HBM_CCT_OFFSET = 78;
++
++    // Stock ColorSplinePointAntiShake thresholds.
++    public static final int ANTI_SHAKE_FAST_DELTA_K = 600;
++    public static final int ANTI_SHAKE_DEADBAND_K = 60;
++    public static final int ANTI_SHAKE_STABLE_SAMPLES = 3;
++
++    // Stock EyeProtectStateHelper transition durations.
++    public static final long DURATION_INITIAL_OR_TOGGLE_MS = 2_000L;
++    public static final long DURATION_AMBIENT_LOW_LUX_MS = 30_000L;
++    public static final long DURATION_AMBIENT_HIGH_LUX_MS = 4_000L;
++    public static final float DURATION_LUX_SPLIT = 300.0f;
++
++    // Stock sensor types.
++    public static final int SENSOR_TYPE_OPLUS_RGB = 33171001;
++    public static final int SENSOR_TYPE_OPLUS_RGB_REAR = 33171052;
++    public static final int SENSOR_TYPE_OPLUS_HIGH_PWM_CCT = 33171074;
++
++    private static final MonotoneCubicSpline AMBIENT_SPLINE = buildAmbientSpline();
++
++    private OplusColorTemperatureMath() {}
++
++    /**
++     * Maps VibeOS/stock display color mode to the corresponding stock EyeProtect XML filename.
++     */
++    public static String eyeProtectFilenameForMode(int colorMode) {
++        switch (colorMode) {
++            case COLOR_MODE_NATURAL:
++                return "p_7_a0020_cm2_vivid_standard_eyeprotect_data.xml";
++            case COLOR_MODE_PRO:
++                return "p_7_a0020_cm2_standard_eyeprotect_data.xml";
++            case COLOR_MODE_VIVID:
++                return "p_7_a0020_cm2_vivid_enhance_eyeprotect_data.xml";
++            default:
++                return "p_7_a0020_eyeprotect_data.xml";
++        }
++    }
++
++    public static String eyeProtectPathForMode(int colorMode) {
++        return EYEPROTECT_DIR + "/" + eyeProtectFilenameForMode(colorMode);
++    }
++
++    /**
++     * Pure-Java spline interface matching android.util.Spline.createSpline() selection:
++     * non-decreasing y -> Fritsch-Carlson MonotoneCubicSpline, otherwise LinearSpline.
++     */
++    public interface FloatSpline {
++        float interpolate(float x);
++    }
++
++    public static FloatSpline createAospSpline(float[] x, float[] y) {
++        if (x == null || y == null || x.length != y.length || x.length < 2) {
++            throw new IllegalArgumentException("Spline requires matching arrays of length >= 2");
++        }
++        if (isNonDecreasing(y)) {
++            return new MonotoneCubicSpline(x, y);
++        }
++        return new LinearSpline(x, y);
++    }
++
++    static boolean isNonDecreasing(float[] y) {
++        float prev = y[0];
++        for (int i = 1; i < y.length; i++) {
++            float curr = y[i];
++            if (curr < prev) {
++                return false;
++            }
++            prev = curr;
++        }
++        return true;
++    }
++
++    public static final class LinearSpline implements FloatSpline {
++        private final float[] mX;
++        private final float[] mY;
++        private final float[] mM;
++
++        public LinearSpline(float[] x, float[] y) {
++            mX = x.clone();
++            mY = y.clone();
++            int n = x.length;
++            mM = new float[n - 1];
++            for (int i = 0; i < n - 1; i++) {
++                mM[i] = (mY[i + 1] - mY[i]) / (mX[i + 1] - mX[i]);
++            }
++        }
++
++        @Override
++        public float interpolate(float x) {
++            int n = mX.length;
++            if (Float.isNaN(x)) return x;
++            if (x <= mX[0]) return mY[0];
++            if (x >= mX[n - 1]) return mY[n - 1];
++            int i = 0;
++            while (x >= mX[i + 1]) {
++                i++;
++                if (x == mX[i]) return mY[i];
++            }
++            return mY[i] + mM[i] * (x - mX[i]);
++        }
++    }
++
++    /**
++     * Exact Fritsch-Carlson monotone cubic Hermite spline matching android.util.Spline.
++     */
++    public static final class MonotoneCubicSpline implements FloatSpline {
++        private final float[] mX;
++        private final float[] mY;
++        private final float[] mM;
++
++        public MonotoneCubicSpline(float[] x, float[] y) {
++            int n = x.length;
++            mX = x.clone();
++            mY = y.clone();
++            float[] d = new float[n - 1];
++            float[] m = new float[n];
++
++            for (int i = 0; i < n - 1; i++) {
++                float h = mX[i + 1] - mX[i];
++                if (h <= 0f) {
++                    throw new IllegalArgumentException("Control X must be strictly increasing");
++                }
++                d[i] = (mY[i + 1] - mY[i]) / h;
++            }
++
++            m[0] = d[0];
++            for (int i = 1; i < n - 1; i++) {
++                m[i] = (d[i - 1] + d[i]) * 0.5f;
++            }
++            m[n - 1] = d[n - 2];
++
++            for (int i = 0; i < n - 1; i++) {
++                if (d[i] == 0f) {
++                    m[i] = 0f;
++                    m[i + 1] = 0f;
++                } else {
++                    float a = m[i] / d[i];
++                    float b = m[i + 1] / d[i];
++                    if (a < 0f || b < 0f) {
++                        throw new IllegalArgumentException("Control Y must be monotonic");
++                    }
++                    float h = (float) Math.hypot(a, b);
++                    if (h > 3f) {
++                        float t = 3f / h;
++                        m[i] *= t;
++                        m[i + 1] *= t;
++                    }
++                }
++            }
++            mM = m;
++        }
++
++        @Override
++        public float interpolate(float x) {
++            int n = mX.length;
++            if (Float.isNaN(x)) return x;
++            if (x <= mX[0]) return mY[0];
++            if (x >= mX[n - 1]) return mY[n - 1];
++
++            int i = 0;
++            while (x >= mX[i + 1]) {
++                i++;
++                if (x == mX[i]) return mY[i];
++            }
++
++            float h = mX[i + 1] - mX[i];
++            float t = (x - mX[i]) / h;
++            return (mY[i] * (1 + 2 * t) + h * mM[i] * t) * (1 - t) * (1 - t)
++                    + (mY[i + 1] * (3 - 2 * t) + h * mM[i + 1] * (t - 1)) * t * t;
++        }
++    }
++
++    /**
++     * Per-mode EyeProtect CCT -> RGB spline table loaded from stock XML.
++     */
++    public static final class EyeProtectProfile {
++        public final int defaultCct;
++        public final FloatSpline redSpline;
++        public final FloatSpline greenSpline;
++        public final FloatSpline blueSpline;
++        public final int pointCount;
++
++        public EyeProtectProfile(int defaultCct, float[] cct, float[] r, float[] g, float[] b) {
++            this.defaultCct = defaultCct;
++            this.redSpline = createAospSpline(cct, r);
++            this.greenSpline = createAospSpline(cct, g);
++            this.blueSpline = createAospSpline(cct, b);
++            this.pointCount = cct.length;
++        }
++
++        /**
++         * Evaluates RGB gains in [0, 1000] for target CCT (clamped to [0, 9500] K,
++         * truncated to int as stock DisplayColorController does).
++         */
++        public int[] evaluateRgb(float cct) {
++            float clamped = clamp(cct, CCT_EVAL_MIN, CCT_EVAL_MAX);
++            int r = clampInt((int) redSpline.interpolate(clamped), 0, 1000);
++            int g = clampInt((int) greenSpline.interpolate(clamped), 0, 1000);
++            int b = clampInt((int) blueSpline.interpolate(clamped), 0, 1000);
++            return new int[]{r, g, b};
++        }
++    }
++
++    public static EyeProtectProfile parseEyeProtectXml(String xmlContent) throws Exception {
++        DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
++        DocumentBuilder builder = factory.newDocumentBuilder();
++        Document doc = builder.parse(
++                new ByteArrayInputStream(xmlContent.getBytes(StandardCharsets.UTF_8)));
++        Element root = doc.getDocumentElement();
++        float[] cct = parseFloatCsv(getTagText(root, "Color_Temp"));
++        float[] red = parseFloatCsv(getTagText(root, "Red"));
++        float[] green = parseFloatCsv(getTagText(root, "Green"));
++        float[] blue = parseFloatCsv(getTagText(root, "Blue"));
++        String defText = getTagText(root, "Default");
++        int defaultCct = defText != null && !defText.isEmpty()
++                ? Integer.parseInt(defText.trim())
++                : FALLBACK_DEFAULT_CCT;
++        if (cct.length < 2 || red.length != cct.length
++                || green.length != cct.length || blue.length != cct.length) {
++            throw new IllegalArgumentException("Mismatched EyeProtect XML array lengths");
++        }
++        return new EyeProtectProfile(defaultCct, cct, red, green, blue);
++    }
++
++    public static EyeProtectProfile loadEyeProtectProfile(File file) throws Exception {
++        byte[] bytes = java.nio.file.Files.readAllBytes(file.toPath());
++        return parseEyeProtectXml(new String(bytes, StandardCharsets.UTF_8));
++    }
++
++    /**
++     * Built-in fallback matching stock p_7_a0020_cm2_vivid_standard_eyeprotect_data.xml (mode 303),
++     * used only if the /my_product XML file cannot be read.
++     */
++    public static EyeProtectProfile createFallbackProfile() {
++        float[] cct = new float[]{
++                2372, 2649, 2983, 3304, 3652, 3995, 4307, 4649, 4968, 5310, 5655, 6036,
++                6440, 6769, 7073, 7435, 7735, 8047, 8451, 8827, 9223, 9644, 10152
++        };
++        float[] red = new float[]{
++                1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000,
++                1000, 1000, 1000, 1000, 980, 965, 950, 935, 925, 910, 900
++        };
++        float[] green = new float[]{
++                700, 740, 780, 815, 845, 870, 890, 910, 925, 940, 955, 965,
++                975, 985, 990, 1000, 985, 970, 960, 950, 940, 930, 920
++        };
++        float[] blue = new float[]{
++                330, 395, 465, 530, 595, 650, 700, 745, 785, 825, 860, 895,
++                930, 955, 975, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000
++        };
++        return new EyeProtectProfile(FALLBACK_DEFAULT_CCT, cct, red, green, blue);
++    }
++
++    /**
++     * Sensor lock & HBM offset config loaded from stock p_7_a0020_sensor_lock.xml.
++     */
++    public static final class SensorLockConfig {
++        public final float lockLux;
++        public final float unlockLux;
++        public final int lockCct;
++        public final int hbmLux;
++        public final int hbmCct;
++
++        public SensorLockConfig(float lockLux, float unlockLux, int lockCct,
++                int hbmLux, int hbmCct) {
++            this.lockLux = lockLux;
++            this.unlockLux = unlockLux;
++            this.lockCct = lockCct;
++            this.hbmLux = hbmLux;
++            this.hbmCct = hbmCct;
++        }
++
++        public static SensorLockConfig defaults() {
++            return new SensorLockConfig(
++                    DEFAULT_LOW_LUX_LOCK_THRESHOLD,
++                    DEFAULT_HIGH_LUX_UNLOCK_THRESHOLD,
++                    DEFAULT_LOW_LUX_LOCK_CCT,
++                    DEFAULT_HBM_LUX_THRESHOLD,
++                    DEFAULT_HBM_CCT_OFFSET);
++        }
++    }
++
++    public static SensorLockConfig parseSensorLockXml(String xmlContent) throws Exception {
++        DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
++        DocumentBuilder builder = factory.newDocumentBuilder();
++        Document doc = builder.parse(
++                new ByteArrayInputStream(xmlContent.getBytes(StandardCharsets.UTF_8)));
++        Element root = doc.getDocumentElement();
++
++        float lockLux = DEFAULT_LOW_LUX_LOCK_THRESHOLD;
++        int lockCct = DEFAULT_LOW_LUX_LOCK_CCT;
++        int hbmLux = DEFAULT_HBM_LUX_THRESHOLD;
++        int hbmCct = DEFAULT_HBM_CCT_OFFSET;
++
++        NodeList dayCurves = root.getElementsByTagName("Comfortable_Rhythm_Temperature_Day_Curve");
++        if (dayCurves.getLength() > 0 && dayCurves.item(0) instanceof Element) {
++            Element day = (Element) dayCurves.item(0);
++            String ll = getTagText(day, "Lock_Lux");
++            if (ll != null && !ll.isEmpty()) lockLux = Float.parseFloat(ll.trim());
++            String lc = getTagText(day, "Lock_Cct");
++            if (lc != null && !lc.isEmpty()) lockCct = Integer.parseInt(lc.trim());
++        }
++
++        NodeList hbmNodes = root.getElementsByTagName("Intelligent_Temperature_Algorithm_Config");
++        if (hbmNodes.getLength() > 0 && hbmNodes.item(0) instanceof Element) {
++            Element hbm = (Element) hbmNodes.item(0);
++            String hl = getTagText(hbm, "Hbm_Lux");
++            if (hl != null && !hl.isEmpty()) hbmLux = Integer.parseInt(hl.trim());
++            String hc = getTagText(hbm, "Hbm_Cct");
++            if (hc != null && !hc.isEmpty()) hbmCct = Integer.parseInt(hc.trim());
++        }
++
++        return new SensorLockConfig(lockLux, DEFAULT_HIGH_LUX_UNLOCK_THRESHOLD,
++                lockCct, hbmLux, hbmCct);
++    }
++
++    public static SensorLockConfig loadSensorLockConfig(File file) throws Exception {
++        byte[] bytes = java.nio.file.Files.readAllBytes(file.toPath());
++        return parseSensorLockXml(new String(bytes, StandardCharsets.UTF_8));
++    }
++
++    // ---- Warm/cool level & eyeprotect_rgb helpers ----
++
++    /**
++     * Stock OplusFeatureCustomEyeProtect.levelToCCT(level, defaultCct).
++     * level in [0.0, 0.34], default 0.17 -> defaultCct, 0.0 -> 9500 K (cooler),
++     * 0.34 -> warmer end.
++     */
++    public static int levelToCct(float level, int defaultCct) {
++        double lv = clamp(level, LEVEL_MIN, LEVEL_MAX);
++        double d = defaultCct;
++        double cct;
++        if (lv <= LEVEL_DEFAULT) {
++            cct = 9500.0 + (d - 9500.0) * (lv / LEVEL_DEFAULT);
++        } else {
++            cct = ((2700.0 - d) * lv + d - 459.0) / 0.83;
++        }
++        return (int) Math.round(cct);
++    }
++
++    /**
++     * Exact inverse of levelToCct(), clamped to [0.0, 0.34].
++     */
++    public static float cctToLevel(int cct, int defaultCct) {
++        double d = defaultCct;
++        double lv;
++        if (cct >= defaultCct) {
++            double denom = d - 9500.0;
++            lv = Math.abs(denom) < 1e-6 ? LEVEL_DEFAULT : (cct - 9500.0) * LEVEL_DEFAULT / denom;
++        } else {
++            double denom = 2700.0 - d;
++            lv = Math.abs(denom) < 1e-6 ? LEVEL_DEFAULT : (0.83 * cct - d + 459.0) / denom;
++        }
++        return clamp((float) lv, LEVEL_MIN, LEVEL_MAX);
++    }
++
++    /**
++     * Parses stock Settings.System.eyeprotect_rgb ("R,G,B[,userByDrag[,isColorModeChange]]").
++     * Returns null if unset or malformed. Clamps valid channels to [900, 1000] as stock does.
++     */
++    public static int[] parseEyeprotectRgb(String raw) {
++        if (raw == null) return null;
++        String trimmed = raw.trim();
++        if (trimmed.isEmpty()) return null;
++        String[] parts = trimmed.split(",");
++        if (parts.length < 3) return null;
++        try {
++            int r = clampInt(Integer.parseInt(parts[0].trim()), RGB_BALL_MIN, RGB_BALL_MAX);
++            int g = clampInt(Integer.parseInt(parts[1].trim()), RGB_BALL_MIN, RGB_BALL_MAX);
++            int b = clampInt(Integer.parseInt(parts[2].trim()), RGB_BALL_MIN, RGB_BALL_MAX);
++            return new int[]{r, g, b};
++        } catch (NumberFormatException e) {
++            return null;
++        }
++    }
++
++    public static boolean isDefaultRgb(int[] rgb) {
++        return rgb == null
++                || (rgb[0] == 1000 && rgb[1] == 1000 && rgb[2] == 1000);
++    }
++
++    public static int detectBallMode(int[] rgb) {
++        if (rgb == null || Arrays.equals(rgb, PRESET_DEFAULT_RGB)) return BALL_MODE_DEFAULT;
++        if (Arrays.equals(rgb, PRESET_COOLER_RGB)) return BALL_MODE_COOLER;
++        if (Arrays.equals(rgb, PRESET_WARMER_RGB)) return BALL_MODE_WARMER;
++        return BALL_MODE_CUSTOM;
++    }
++
++    /**
++     * Computes effective manual warm/cool RGB gains (0..1000) combining stock's
++     * eyeprotect_rgb preset/ball and oplus_customize_display_level slider.
++     * At default values (1000/1000/1000 and 0.17), returns [1000, 1000, 1000].
++     */
++    public static int[] computeManualWarmCoolRgb(EyeProtectProfile profile,
++            String eyeprotectRgbSetting, float displayLevel) {
++        int[] ballRgb = parseEyeprotectRgb(eyeprotectRgbSetting);
++        if (ballRgb == null) {
++            ballRgb = PRESET_DEFAULT_RGB.clone();
++        }
++        boolean hasCustomLevel = Math.abs(displayLevel - LEVEL_DEFAULT) > LEVEL_EPSILON;
++        if (!hasCustomLevel) {
++            return ballRgb;
++        }
++        int sliderCct = levelToCct(displayLevel, profile.defaultCct);
++        int[] sliderRgb = profile.evaluateRgb(sliderCct);
++        if (isDefaultRgb(ballRgb)) {
++            return sliderRgb;
++        }
++        return new int[]{
++                clampInt(Math.round((ballRgb[0] * sliderRgb[0]) / 1000.0f), 0, 1000),
++                clampInt(Math.round((ballRgb[1] * sliderRgb[1]) / 1000.0f), 0, 1000),
++                clampInt(Math.round((ballRgb[2] * sliderRgb[2]) / 1000.0f), 0, 1000),
++        };
++    }
++
++    // ---- Natural / Adaptive tone curve & filter ----
++
++    /**
++     * Stock AmbientColor domain transform: x < 36 ? sqrt(x) : (sqrt(x) + 54) / 10.
++     */
++    public static float transX(float x) {
++        float clamped = Math.max(0f, x);
++        double root = Math.sqrt(clamped);
++        return clamped < 36f ? (float) root : (float) ((root + 54.0) / 10.0);
++    }
++
++    private static MonotoneCubicSpline buildAmbientSpline() {
++        float[] tx = new float[AMBIENT_CURVE_X.length];
++        for (int i = 0; i < AMBIENT_CURVE_X.length; i++) {
++            tx[i] = transX(AMBIENT_CURVE_X[i]);
++        }
++        return new MonotoneCubicSpline(tx, AMBIENT_CURVE_Y);
++    }
++
++    /**
++     * Maps ambient CCT (K) to screen target CCT (K) using stock's 31-point monotone cubic
++     * curve in transX space, clamped to [5329, 7515] K, plus HBM +78 K offset when
++     * ambientLux > config.hbmLux.
++     */
++    public static int mapAmbientToScreenCct(float ambientCct, float ambientLux,
++            SensorLockConfig config) {
++        float clampedCct = clamp(ambientCct, AMBIENT_CURVE_X[0],
++                AMBIENT_CURVE_X[AMBIENT_CURVE_X.length - 1]);
++        float mapped = AMBIENT_SPLINE.interpolate(transX(clampedCct));
++        int result = Math.round(mapped);
++        if (config != null && ambientLux > config.hbmLux) {
++            result += config.hbmCct;
++        }
++        return clampInt(result, AMBIENT_SCREEN_CCT_MIN, AMBIENT_SCREEN_CCT_MAX);
++    }
++
++    /**
++     * Stock EyeProtectStateHelper.resolveAmbientAnimationDuration(isFirstOrToggle, avgLux).
++     */
++    public static long resolveAmbientDurationMs(boolean isInitialOrToggle, float avgLux) {
++        if (isInitialOrToggle) {
++            return DURATION_INITIAL_OR_TOGGLE_MS;
++        }
++        return avgLux < DURATION_LUX_SPLIT
++                ? DURATION_AMBIENT_LOW_LUX_MS
++                : DURATION_AMBIENT_HIGH_LUX_MS;
++    }
++
++    /**
++     * Stateful Natural tone filter matching stock OplusColorAmbientAdapter + SensorDataFilter
++     * + ColorSplinePointAntiShake:
++     *  1. Maintains 10-sample rolling windows for front and rear RGB sensors.
++     *  2. Selects front when frontAvgLux >= backAvgLux (or single-sensor fallback).
++     *  3. Low-light lock:
++     *     - lux <= lockLux (30): enters dark zone, freezes ambient CCT updates; once held for
++     *       >= 60 s, locks screen CCT to lockCct (5300 K).
++     *     - lockLux < lux < unlockLux (30..70): hysteresis zone; stays frozen/locked if already
++     *       in dark zone, otherwise updates normally.
++     *     - lux >= unlockLux (70): exits dark zone immediately and resumes normal mapping.
++     *  4. Anti-shake: fast-tracks deltas >= 600 K, suppresses micro-jitter < 60 K, and requires
++     *     3 consistent samples for moderate shifts.
++     */
++    public static final class AmbientToneFilter {
++        public static final class Result {
++            public final boolean shouldUpdate;
++            public final int targetCct;
++            public final long durationMs;
++            public final float selectedCct;
++            public final float selectedLux;
++            public final boolean lowLuxLocked;
++            public final boolean hbmOffsetActive;
++
++            Result(boolean shouldUpdate, int targetCct, long durationMs,
++                    float selectedCct, float selectedLux,
++                    boolean lowLuxLocked, boolean hbmOffsetActive) {
++                this.shouldUpdate = shouldUpdate;
++                this.targetCct = targetCct;
++                this.durationMs = durationMs;
++                this.selectedCct = selectedCct;
++                this.selectedLux = selectedLux;
++                this.lowLuxLocked = lowLuxLocked;
++                this.hbmOffsetActive = hbmOffsetActive;
++            }
++        }
++
++        private final SensorLockConfig mConfig;
++        private final Deque<float[]> mFrontWindow = new ArrayDeque<>();
++        private final Deque<float[]> mRearWindow = new ArrayDeque<>();
++
++        private boolean mInDarkZone = false;
++        private long mDarkEnterMs = -1L;
++        private boolean mLowLuxLocked = false;
++
++        private boolean mHasAppliedTarget = false;
++        private int mAppliedTargetCct = FALLBACK_DEFAULT_CCT;
++        private int mPendingDirection = 0;
++        private int mStableCount = 0;
++
++        private float mLastSelectedCct = 0f;
++        private float mLastSelectedLux = 0f;
++
++        public AmbientToneFilter(SensorLockConfig config) {
++            mConfig = config != null ? config : SensorLockConfig.defaults();
++        }
++
++        public void reset() {
++            mFrontWindow.clear();
++            mRearWindow.clear();
++            mInDarkZone = false;
++            mDarkEnterMs = -1L;
++            mLowLuxLocked = false;
++            mHasAppliedTarget = false;
++            mPendingDirection = 0;
++            mStableCount = 0;
++            mLastSelectedCct = 0f;
++            mLastSelectedLux = 0f;
++        }
++
++        public boolean isInDarkZone() {
++            return mInDarkZone;
++        }
++
++        public boolean isLowLuxLocked() {
++            return mLowLuxLocked;
++        }
++
++        public float getLastSelectedCct() {
++            return mLastSelectedCct;
++        }
++
++        public float getLastSelectedLux() {
++            return mLastSelectedLux;
++        }
++
++        public Result onFrontSample(float cct, float lux, long nowMs) {
++            if (!isValidSample(cct, lux)) {
++                return noChange();
++            }
++            pushSample(mFrontWindow, cct, lux);
++            return evaluate(nowMs);
++        }
++
++        public Result onRearSample(float cct, float lux, long nowMs) {
++            if (!isValidSample(cct, lux)) {
++                return noChange();
++            }
++            pushSample(mRearWindow, cct, lux);
++            return evaluate(nowMs);
++        }
++
++        /**
++         * Called by a 60 s timer when dark zone holds without further sensor events.
++         */
++        public Result onTimerCheck(long nowMs) {
++            if (!mInDarkZone || mLowLuxLocked || mDarkEnterMs < 0) {
++                return noChange();
++            }
++            if (nowMs - mDarkEnterMs >= LOW_LUX_LOCK_DELAY_MS) {
++                return applyLowLuxLock();
++            }
++            return noChange();
++        }
++
++        private Result evaluate(long nowMs) {
++            float[] selected = selectFrontOrRear();
++            if (selected == null) {
++                return noChange();
++            }
++            float avgCct = selected[0];
++            float avgLux = selected[1];
++            mLastSelectedCct = avgCct;
++            mLastSelectedLux = avgLux;
++
++            if (avgLux <= mConfig.lockLux) {
++                if (!mInDarkZone) {
++                    mInDarkZone = true;
++                    mDarkEnterMs = nowMs;
++                }
++                if (!mLowLuxLocked && (nowMs - mDarkEnterMs >= LOW_LUX_LOCK_DELAY_MS)) {
++                    return applyLowLuxLock();
++                }
++                return noChange();
++            }
++
++            if (avgLux < mConfig.unlockLux) {
++                if (mInDarkZone) {
++                    if (!mLowLuxLocked && mDarkEnterMs >= 0
++                            && (nowMs - mDarkEnterMs >= LOW_LUX_LOCK_DELAY_MS)) {
++                        return applyLowLuxLock();
++                    }
++                    return noChange();
++                }
++            } else {
++                // Bright zone (>= 70 lux): exit dark lock immediately.
++                mInDarkZone = false;
++                mDarkEnterMs = -1L;
++                mLowLuxLocked = false;
++            }
++
++            int candidate = mapAmbientToScreenCct(avgCct, avgLux, mConfig);
++            boolean hbmActive = avgLux > mConfig.hbmLux;
++
++            if (!mHasAppliedTarget) {
++                mHasAppliedTarget = true;
++                mAppliedTargetCct = candidate;
++                mPendingDirection = 0;
++                mStableCount = 0;
++                long dur = resolveAmbientDurationMs(/* isInitialOrToggle= */ true, avgLux);
++                return new Result(true, candidate, dur, avgCct, avgLux, false, hbmActive);
++            }
++
++            int delta = candidate - mAppliedTargetCct;
++            int absDelta = Math.abs(delta);
++            if (absDelta < ANTI_SHAKE_DEADBAND_K) {
++                mPendingDirection = 0;
++                mStableCount = 0;
++                return noChange();
++            }
++
++            if (absDelta >= ANTI_SHAKE_FAST_DELTA_K) {
++                mAppliedTargetCct = candidate;
++                mPendingDirection = 0;
++                mStableCount = 0;
++                long dur = resolveAmbientDurationMs(/* isInitialOrToggle= */ false, avgLux);
++                return new Result(true, candidate, dur, avgCct, avgLux, false, hbmActive);
++            }
++
++            int dir = delta > 0 ? 1 : -1;
++            if (dir == mPendingDirection) {
++                mStableCount++;
++            } else {
++                mPendingDirection = dir;
++                mStableCount = 1;
++            }
++
++            if (mStableCount >= ANTI_SHAKE_STABLE_SAMPLES) {
++                mAppliedTargetCct = candidate;
++                mPendingDirection = 0;
++                mStableCount = 0;
++                long dur = resolveAmbientDurationMs(/* isInitialOrToggle= */ false, avgLux);
++                return new Result(true, candidate, dur, avgCct, avgLux, false, hbmActive);
++            }
++
++            return noChange();
++        }
++
++        private Result applyLowLuxLock() {
++            mLowLuxLocked = true;
++            boolean isFirst = !mHasAppliedTarget;
++            boolean changed = isFirst || (mAppliedTargetCct != mConfig.lockCct);
++            mHasAppliedTarget = true;
++            mAppliedTargetCct = mConfig.lockCct;
++            mPendingDirection = 0;
++            mStableCount = 0;
++            if (!changed) {
++                return noChange();
++            }
++            long dur = resolveAmbientDurationMs(isFirst, mLastSelectedLux);
++            return new Result(true, mConfig.lockCct, dur, mLastSelectedCct,
++                    mLastSelectedLux, true, false);
++        }
++
++        private float[] selectFrontOrRear() {
++            float[] frontAvg = averageWindow(mFrontWindow);
++            float[] rearAvg = averageWindow(mRearWindow);
++            if (frontAvg == null && rearAvg == null) return null;
++            if (frontAvg == null) return rearAvg;
++            if (rearAvg == null) return frontAvg;
++            // Stock SensorDataFilter: front wins when frontAvgLux >= rearAvgLux.
++            return frontAvg[1] >= rearAvg[1] ? frontAvg : rearAvg;
++        }
++
++        private static boolean isValidSample(float cct, float lux) {
++            return Float.isFinite(cct) && Float.isFinite(lux) && cct > 0f && lux >= 0f;
++        }
++
++        private static void pushSample(Deque<float[]> q, float cct, float lux) {
++            q.addLast(new float[]{cct, lux});
++            while (q.size() > SENSOR_WINDOW_SIZE) {
++                q.removeFirst();
++            }
++        }
++
++        private static float[] averageWindow(Deque<float[]> q) {
++            if (q.isEmpty()) return null;
++            double sumCct = 0.0;
++            double sumLux = 0.0;
++            for (float[] s : q) {
++                sumCct += s[0];
++                sumLux += s[1];
++            }
++            int n = q.size();
++            return new float[]{(float) (sumCct / n), (float) (sumLux / n)};
++        }
++
++        private Result noChange() {
++            return new Result(false, mAppliedTargetCct, 0L, mLastSelectedCct,
++                    mLastSelectedLux, mLowLuxLocked, mLastSelectedLux > mConfig.hbmLux);
++        }
++    }
++
++    // ---- 4x4 diagonal color matrix & DisplayTransformManager composition ----
++
++    public static float[] buildIdentityMatrix() {
++        return new float[]{
++                1f, 0f, 0f, 0f,
++                0f, 1f, 0f, 0f,
++                0f, 0f, 1f, 0f,
++                0f, 0f, 0f, 1f
++        };
++    }
++
++    /**
++     * Builds a 4x4 diagonal RGB scaling matrix from 0..1000 gains for DisplayTransformManager.
++     */
++    public static float[] buildDiagonalMatrix(int r, int g, int b) {
++        float rf = clamp(r / 1000.0f, 0f, 1f);
++        float gf = clamp(g / 1000.0f, 0f, 1f);
++        float bf = clamp(b / 1000.0f, 0f, 1f);
++        return new float[]{
++                rf, 0f, 0f, 0f,
++                0f, gf, 0f, 0f,
++                0f, 0f, bf, 0f,
++                0f, 0f, 0f, 1f
++        };
++    }
++
++    public static float[] buildDiagonalMatrix(float rf, float gf, float bf) {
++        return new float[]{
++                clamp(rf, 0f, 1f), 0f, 0f, 0f,
++                0f, clamp(gf, 0f, 1f), 0f, 0f,
++                0f, 0f, clamp(bf, 0f, 1f), 0f,
++                0f, 0f, 0f, 1f
++        };
++    }
++
++    /**
++     * Multiplies two column-major 4x4 matrices (matching android.opengl.Matrix.multiplyMM
++     * used by DisplayTransformManager.computeColorMatrixLocked).
++     */
++    public static float[] multiplyMatrix4x4(float[] lhs, float[] rhs) {
++        float[] out = new float[16];
++        for (int col = 0; col < 4; col++) {
++            for (int row = 0; row < 4; row++) {
++                float sum = 0f;
++                for (int k = 0; k < 4; k++) {
++                    sum += lhs[k * 4 + row] * rhs[col * 4 + k];
++                }
++                out[col * 4 + row] = sum;
++            }
++        }
++        return out;
++    }
++
++    /**
++     * Applies a DisplayTransformManager 4x4 column-major matrix to an RGB color [r, g, b].
++     */
++    public static float[] transformRgb(float[] matrix, float r, float g, float b) {
++        float outR = matrix[0] * r + matrix[4] * g + matrix[8] * b + matrix[12];
++        float outG = matrix[1] * r + matrix[5] * g + matrix[9] * b + matrix[13];
++        float outB = matrix[2] * r + matrix[6] * g + matrix[10] * b + matrix[14];
++        return new float[]{outR, outG, outB};
++    }
++
++    // ---- Internal XML & clamp helpers ----
++
++    private static String getTagText(Element parent, String tag) {
++        NodeList list = parent.getElementsByTagName(tag);
++        if (list.getLength() == 0) return null;
++        return list.item(0).getTextContent();
++    }
++
++    private static float[] parseFloatCsv(String csv) {
++        if (csv == null) return new float[0];
++        String[] parts = csv.trim().split(",");
++        float[] out = new float[parts.length];
++        for (int i = 0; i < parts.length; i++) {
++            out[i] = Float.parseFloat(parts[i].trim());
++        }
++        return out;
++    }
++
++    private static float clamp(float v, float min, float max) {
++        if (v < min) return min;
++        if (v > max) return max;
++        return v;
++    }
++
++    private static double clamp(double v, double min, double max) {
++        if (v < min) return min;
++        if (v > max) return max;
++        return v;
++    }
++
++    private static int clampInt(int v, int min, int max) {
++        if (v < min) return min;
++        if (v > max) return max;
++        return v;
++    }
++}
+-- 
+2.47.3
+

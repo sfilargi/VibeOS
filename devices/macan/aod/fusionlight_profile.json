@@ -1210,5 +1210,449 @@
       "ChannelB": "0.0",
       "ChannelC": "0.007340171446"
     }
+  ],
+  "L_CCTCoeffLIR": [
+    {
+      "Level": 0,
+      "Component": 0,
+      "ChannelR": "-0.022917390581",
+      "ChannelG": "-0.018467424729",
+      "ChannelB": "-0.028946922716",
+      "ChannelC": "0.030570913963"
+    },
+    {
+      "Level": 0,
+      "Component": 1,
+      "ChannelR": "-0.022854663165",
+      "ChannelG": "-0.011064578918",
+      "ChannelB": "-0.025222684932",
+      "ChannelC": "0.027195662543"
+    },
+    {
+      "Level": 0,
+      "Component": 2,
+      "ChannelR": "-0.043434377104",
+      "ChannelG": "-0.048965536496",
+      "ChannelB": "0.027920225751",
+      "ChannelC": "0.040406304465"
+    },
+    {
+      "Level": 1,
+      "Component": 0,
+      "ChannelR": "-0.022917390581",
+      "ChannelG": "-0.018467424729",
+      "ChannelB": "-0.028946922716",
+      "ChannelC": "0.030570913963"
+    },
+    {
+      "Level": 1,
+      "Component": 1,
+      "ChannelR": "-0.022854663165",
+      "ChannelG": "-0.011064578918",
+      "ChannelB": "-0.025222684932",
+      "ChannelC": "0.027195662543"
+    },
+    {
+      "Level": 1,
+      "Component": 2,
+      "ChannelR": "-0.043434377104",
+      "ChannelG": "-0.048965536496",
+      "ChannelB": "0.027920225751",
+      "ChannelC": "0.040406304465"
+    },
+    {
+      "Level": 2,
+      "Component": 0,
+      "ChannelR": "-0.022917390581",
+      "ChannelG": "-0.018467424729",
+      "ChannelB": "-0.028946922716",
+      "ChannelC": "0.030570913963"
+    },
+    {
+      "Level": 2,
+      "Component": 1,
+      "ChannelR": "-0.022854663165",
+      "ChannelG": "-0.011064578918",
+      "ChannelB": "-0.025222684932",
+      "ChannelC": "0.027195662543"
+    },
+    {
+      "Level": 2,
+      "Component": 2,
+      "ChannelR": "-0.043434377104",
+      "ChannelG": "-0.048965536496",
+      "ChannelB": "0.027920225751",
+      "ChannelC": "0.040406304465"
+    }
+  ],
+  "L_CCTCoeffHIR": [
+    {
+      "Level": 0,
+      "Component": 0,
+      "ChannelR": "-0.001520243310",
+      "ChannelG": "0.036797453507",
+      "ChannelB": "-0.024388563331",
+      "ChannelC": "-0.001373726356"
+    },
+    {
+      "Level": 0,
+      "Component": 1,
+      "ChannelR": "-0.004114491147",
+      "ChannelG": "0.038110602404",
+      "ChannelB": "-0.022623290094",
+      "ChannelC": "-0.000615458743"
+    },
+    {
+      "Level": 0,
+      "Component": 2,
+      "ChannelR": "-0.016884292003",
+      "ChannelG": "0.013455226983",
+      "ChannelB": "0.010060003991",
+      "ChannelC": "0.007420519295"
+    },
+    {
+      "Level": 1,
+      "Component": 0,
+      "ChannelR": "-0.001520243310",
+      "ChannelG": "0.036797453507",
+      "ChannelB": "-0.024388563331",
+      "ChannelC": "-0.001373726356"
+    },
+    {
+      "Level": 1,
+      "Component": 1,
+      "ChannelR": "-0.004114491147",
+      "ChannelG": "0.038110602404",
+      "ChannelB": "-0.022623290094",
+      "ChannelC": "-0.000615458743"
+    },
+    {
+      "Level": 1,
+      "Component": 2,
+      "ChannelR": "-0.016884292003",
+      "ChannelG": "0.013455226983",
+      "ChannelB": "0.010060003991",
+      "ChannelC": "0.007420519295"
+    },
+    {
+      "Level": 2,
+      "Component": 0,
+      "ChannelR": "-0.001520243310",
+      "ChannelG": "0.036797453507",
+      "ChannelB": "-0.024388563331",
+      "ChannelC": "-0.001373726356"
+    },
+    {
+      "Level": 2,
+      "Component": 1,
+      "ChannelR": "-0.004114491147",
+      "ChannelG": "0.038110602404",
+      "ChannelB": "-0.022623290094",
+      "ChannelC": "-0.000615458743"
+    },
+    {
+      "Level": 2,
+      "Component": 2,
+      "ChannelR": "-0.016884292003",
+      "ChannelG": "0.013455226983",
+      "ChannelB": "0.010060003991",
+      "ChannelC": "0.007420519295"
+    }
+  ],
+  "M_CCTCoeffLIR": [
+    {
+      "Level": 0,
+      "Component": 0,
+      "ChannelR": "-0.022917390581",
+      "ChannelG": "-0.018467424729",
+      "ChannelB": "-0.028946922716",
+      "ChannelC": "0.030570913963"
+    },
+    {
+      "Level": 0,
+      "Component": 1,
+      "ChannelR": "-0.022854663165",
+      "ChannelG": "-0.011064578918",
+      "ChannelB": "-0.025222684932",
+      "ChannelC": "0.027195662543"
+    },
+    {
+      "Level": 0,
+      "Component": 2,
+      "ChannelR": "-0.043434377104",
+      "ChannelG": "-0.048965536496",
+      "ChannelB": "0.027920225751",
+      "ChannelC": "0.040406304465"
+    },
+    {
+      "Level": 1,
+      "Component": 0,
+      "ChannelR": "-0.022917390581",
+      "ChannelG": "-0.018467424729",
+      "ChannelB": "-0.028946922716",
+      "ChannelC": "0.030570913963"
+    },
+    {
+      "Level": 1,
+      "Component": 1,
+      "ChannelR": "-0.022854663165",
+      "ChannelG": "-0.011064578918",
+      "ChannelB": "-0.025222684932",
+      "ChannelC": "0.027195662543"
+    },
+    {
+      "Level": 1,
+      "Component": 2,
+      "ChannelR": "-0.043434377104",
+      "ChannelG": "-0.048965536496",
+      "ChannelB": "0.027920225751",
+      "ChannelC": "0.040406304465"
+    },
+    {
+      "Level": 2,
+      "Component": 0,
+      "ChannelR": "-0.022917390581",
+      "ChannelG": "-0.018467424729",
+      "ChannelB": "-0.028946922716",
+      "ChannelC": "0.030570913963"
+    },
+    {
+      "Level": 2,
+      "Component": 1,
+      "ChannelR": "-0.022854663165",
+      "ChannelG": "-0.011064578918",
+      "ChannelB": "-0.025222684932",
+      "ChannelC": "0.027195662543"
+    },
+    {
+      "Level": 2,
+      "Component": 2,
+      "ChannelR": "-0.043434377104",
+      "ChannelG": "-0.048965536496",
+      "ChannelB": "0.027920225751",
+      "ChannelC": "0.040406304465"
+    }
+  ],
+  "M_CCTCoeffHIR": [
+    {
+      "Level": 0,
+      "Component": 0,
+      "ChannelR": "-0.001520243310",
+      "ChannelG": "0.036797453507",
+      "ChannelB": "-0.024388563331",
+      "ChannelC": "-0.001373726356"
+    },
+    {
+      "Level": 0,
+      "Component": 1,
+      "ChannelR": "-0.004114491147",
+      "ChannelG": "0.038110602404",
+      "ChannelB": "-0.022623290094",
+      "ChannelC": "-0.000615458743"
+    },
+    {
+      "Level": 0,
+      "Component": 2,
+      "ChannelR": "-0.016884292003",
+      "ChannelG": "0.013455226983",
+      "ChannelB": "0.010060003991",
+      "ChannelC": "0.007420519295"
+    },
+    {
+      "Level": 1,
+      "Component": 0,
+      "ChannelR": "-0.001520243310",
+      "ChannelG": "0.036797453507",
+      "ChannelB": "-0.024388563331",
+      "ChannelC": "-0.001373726356"
+    },
+    {
+      "Level": 1,
+      "Component": 1,
+      "ChannelR": "-0.004114491147",
+      "ChannelG": "0.038110602404",
+      "ChannelB": "-0.022623290094",
+      "ChannelC": "-0.000615458743"
+    },
+    {
+      "Level": 1,
+      "Component": 2,
+      "ChannelR": "-0.016884292003",
+      "ChannelG": "0.013455226983",
+      "ChannelB": "0.010060003991",
+      "ChannelC": "0.007420519295"
+    },
+    {
+      "Level": 2,
+      "Component": 0,
+      "ChannelR": "-0.001520243310",
+      "ChannelG": "0.036797453507",
+      "ChannelB": "-0.024388563331",
+      "ChannelC": "-0.001373726356"
+    },
+    {
+      "Level": 2,
+      "Component": 1,
+      "ChannelR": "-0.004114491147",
+      "ChannelG": "0.038110602404",
+      "ChannelB": "-0.022623290094",
+      "ChannelC": "-0.000615458743"
+    },
+    {
+      "Level": 2,
+      "Component": 2,
+      "ChannelR": "-0.016884292003",
+      "ChannelG": "0.013455226983",
+      "ChannelB": "0.010060003991",
+      "ChannelC": "0.007420519295"
+    }
+  ],
+  "CCTCoeffLIR": [
+    {
+      "Level": 0,
+      "Component": 0,
+      "ChannelR": "-0.022917390581",
+      "ChannelG": "-0.018467424729",
+      "ChannelB": "-0.028946922716",
+      "ChannelC": "0.030570913963"
+    },
+    {
+      "Level": 0,
+      "Component": 1,
+      "ChannelR": "-0.022854663165",
+      "ChannelG": "-0.011064578918",
+      "ChannelB": "-0.025222684932",
+      "ChannelC": "0.027195662543"
+    },
+    {
+      "Level": 0,
+      "Component": 2,
+      "ChannelR": "-0.043434377104",
+      "ChannelG": "-0.048965536496",
+      "ChannelB": "0.027920225751",
+      "ChannelC": "0.040406304465"
+    },
+    {
+      "Level": 1,
+      "Component": 0,
+      "ChannelR": "-0.022917390581",
+      "ChannelG": "-0.018467424729",
+      "ChannelB": "-0.028946922716",
+      "ChannelC": "0.030570913963"
+    },
+    {
+      "Level": 1,
+      "Component": 1,
+      "ChannelR": "-0.022854663165",
+      "ChannelG": "-0.011064578918",
+      "ChannelB": "-0.025222684932",
+      "ChannelC": "0.027195662543"
+    },
+    {
+      "Level": 1,
+      "Component": 2,
+      "ChannelR": "-0.043434377104",
+      "ChannelG": "-0.048965536496",
+      "ChannelB": "0.027920225751",
+      "ChannelC": "0.040406304465"
+    },
+    {
+      "Level": 2,
+      "Component": 0,
+      "ChannelR": "-0.022917390581",
+      "ChannelG": "-0.018467424729",
+      "ChannelB": "-0.028946922716",
+      "ChannelC": "0.030570913963"
+    },
+    {
+      "Level": 2,
+      "Component": 1,
+      "ChannelR": "-0.022854663165",
+      "ChannelG": "-0.011064578918",
+      "ChannelB": "-0.025222684932",
+      "ChannelC": "0.027195662543"
+    },
+    {
+      "Level": 2,
+      "Component": 2,
+      "ChannelR": "-0.043434377104",
+      "ChannelG": "-0.048965536496",
+      "ChannelB": "0.027920225751",
+      "ChannelC": "0.040406304465"
+    }
+  ],
+  "CCTCoeffHIR": [
+    {
+      "Level": 0,
+      "Component": 0,
+      "ChannelR": "-0.001520243310",
+      "ChannelG": "0.036797453507",
+      "ChannelB": "-0.024388563331",
+      "ChannelC": "-0.001373726356"
+    },
+    {
+      "Level": 0,
+      "Component": 1,
+      "ChannelR": "-0.004114491147",
+      "ChannelG": "0.038110602404",
+      "ChannelB": "-0.022623290094",
+      "ChannelC": "-0.000615458743"
+    },
+    {
+      "Level": 0,
+      "Component": 2,
+      "ChannelR": "-0.016884292003",
+      "ChannelG": "0.013455226983",
+      "ChannelB": "0.010060003991",
+      "ChannelC": "0.007420519295"
+    },
+    {
+      "Level": 1,
+      "Component": 0,
+      "ChannelR": "-0.001520243310",
+      "ChannelG": "0.036797453507",
+      "ChannelB": "-0.024388563331",
+      "ChannelC": "-0.001373726356"
+    },
+    {
+      "Level": 1,
+      "Component": 1,
+      "ChannelR": "-0.004114491147",
+      "ChannelG": "0.038110602404",
+      "ChannelB": "-0.022623290094",
+      "ChannelC": "-0.000615458743"
+    },
+    {
+      "Level": 1,
+      "Component": 2,
+      "ChannelR": "-0.016884292003",
+      "ChannelG": "0.013455226983",
+      "ChannelB": "0.010060003991",
+      "ChannelC": "0.007420519295"
+    },
+    {
+      "Level": 2,
+      "Component": 0,
+      "ChannelR": "-0.001520243310",
+      "ChannelG": "0.036797453507",
+      "ChannelB": "-0.024388563331",
+      "ChannelC": "-0.001373726356"
+    },
+    {
+      "Level": 2,
+      "Component": 1,
+      "ChannelR": "-0.004114491147",
+      "ChannelG": "0.038110602404",
+      "ChannelB": "-0.022623290094",
+      "ChannelC": "-0.000615458743"
+    },
+    {
+      "Level": 2,
+      "Component": 2,
+      "ChannelR": "-0.016884292003",
+      "ChannelG": "0.013455226983",
+      "ChannelB": "0.010060003991",
+      "ChannelC": "0.007420519295"
+    }
   ]
 }

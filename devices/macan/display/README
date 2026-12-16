@@ -26,3 +26,135 @@ Brightness
     - the ambient light sensor is the vendor's tcs3720 (qti.sensor.high_pwm_rgb).
   The slider is linear in the panel level, as stock's
   (ro.vibeos.display.brightness_slider_linear, frameworks/base SettingsLib patch).
+
+Colour temperature (warm/cool) and Adaptive tone ("Natural tone")
+  Ported from stock OnePlus OxygenOS (CPH2771 17.0.1.200EX01; spec in
+  review/r19-display-cct-spec-2026-12-14.md) and gated behind
+  ro.vibeos.display.oplus_cct=true (complete no-op on other devices):
+
+  1. Virtual fused front RGB/CCT sensor (frameworks/native patch):
+     - Vendor HAL exposes tcs3720 high_pwm_light (33171070), tcs3720 high_pwm_cct
+       (33171074, algo==5 when screen on), and stk37600 rgb_rear (33171052).
+     - OplusFusionRgbSensor in SensorService registers virtual sensor type 33171001
+       (qti.sensor.rgb, "OPLUS Fusion RGB Sensor"), sharing OplusFusionLightSensor's
+       CWB capture thread and /product/etc/vibeos/fusionlight_profile.json (with
+       stock CCTCoeffLIR/CCTCoeffHIR tables). On 33171070 events it subtracts panel
+       light leakage, multiplies by CIE XYZ coefficients, and computes McCamy CCT
+       (data[0]) and compensated lux (data[9]); on 33171074 events with algo != 5
+       it passes through raw CCT/lux.
+
+  2. ColorDisplayService controller (frameworks/base patch):
+     - OplusColorTemperatureController applies a 4x4 diagonal RGB matrix through
+       AOSP DisplayTransformManager at LEVEL_COLOR_MATRIX_DISPLAY_WHITE_BALANCE
+       (125), composing cleanly with Night Light (100), Saturation (150),
+       Grayscale (200), Color Filter (225), Extra Dim/RBC (250), and Inversion (300).
+     - Reads stock per-mode EyeProtect spline XMLs from /my_product/vendor/etc/EyeProtect/
+       (303 -> p_7_a0020_cm2_vivid_standard_eyeprotect_data.xml, default 7435 K;
+        301 -> p_7_a0020_cm2_standard_eyeprotect_data.xml, default 6899 K;
+        307 -> p_7_a0020_cm2_vivid_enhance_eyeprotect_data.xml, default 7440 K;
+        fallback -> p_7_a0020_eyeprotect_data.xml) and /my_product/vendor/etc/p_7_a0020_sensor_lock.xml.
+     - Warm/cool control uses stock storage and semantics:
+       * Settings.System.eyeprotect_rgb ("R,G,B[,1,1]", 900..1000) and
+         color_temperate_ball_mode (1=Warmer 1000/980/928, 2=Default 1000/1000/1000,
+         3=Cooler 944/984/1000, 4=Custom);
+       * Settings.System.oplus_customize_display_level (0.0..0.34, default 0.17)
+         mapped through stock's piecewise levelToCCT() and the active mode's
+         EyeProtect spline;
+       * Read-back keys eyeprotect_default_cct and eyeprotect_display_cct.
+     - Adaptive/Natural tone (Settings.System.setting_enable_color_temperature_regulation)
+       implements stock's 31-point ambient (2500..10000 K) -> screen (5329..7515 K)
+       monotone cubic spline in transX space, 10-sample front/rear rolling windows
+       (front wins when frontAvgLux >= rearAvgLux), 30/70 lux low-light lock to
+       5300 K after 60 s, HBM +78 K offset above 7775 lux, anti-shake (>=600 K fast
+       track, <60 K deadband, 3-sample stabilization), and stock transition durations
+       (2 s initial/toggle, 30 s <300 lux, 4 s >=300 lux). Unregisters colour sensors
+       when screen is off, Night Light is active, or Adaptive tone is off.
+     - Battery Saver (low_power) does not disable Adaptive tone or warm/cool, matching
+       stock.
+
+  3. Default-ON and OTA upgrade (frameworks/base SettingsProvider patch):
+     - OplusNaturalToneUpgrade runs once per user when ro.vibeos.display.oplus_cct=true,
+       gated by Settings.Secure.vibeos_natural_tone_upgrade_v1="1": if
+       setting_enable_color_temperature_regulation is unset, writes "1" and records
+       the marker; never overrides an existing or later user choice.
+
+  4. Settings UI (packages/apps/Settings patch):
+     - Adds "Adaptive tone" toggle and "Screen color temperature" sub-screen
+       (Cooler / Default / Warmer presets + Fine-tune slider) under Settings > Display
+       > Color, gated on ro.vibeos.display.oplus_cct=true.
+
+  Deviations from stock:
+  - Adaptive/Natural tone defaults ON on fresh installs, new users, and OTA from
+    release 18 (owner decision; stock ships it off).
+  - While Night Light is active, Adaptive tone suspends (unregisters sensors and
+    ramps level 125 to identity) rather than applying stock's single-matrix stacked
+    formula (ambientCCT - (defaultCCT - eyeCCT)/3), because AOSP Night Light already
+    applies its own full colour matrix at level 100 and stacking both would
+    double-warm highlights.
+  - Warm/cool UI uses AOSP Settings RadioButton presets + SliderPreference instead of
+    OnePlus's custom 2D CIE chromaticity ball widget; custom RGB values written via
+    eyeprotect_rgb (900..1000) are still honoured identically.
+  - AOSP DisplayWhiteBalanceTintController (Bradford 3x3) remains off
+    (config_displayWhiteBalanceAvailable=false) so it never competes for level 125.
+
+  Left out:
+  - OnePlus DCS telemetry/statistics, DC-dimming/OSIE/Video Color Enhance, Bedtime /
+    Comfortable Rhythm circadian day/night curves, and FOD-specific CWB overrides.
+
+  On-phone checks:
+  1. Gate property and default-ON upgrade marker:
+     adb shell getprop ro.vibeos.display.oplus_cct
+       -> true
+     adb shell settings get secure vibeos_natural_tone_upgrade_v1
+       -> 1
+     adb shell settings get system setting_enable_color_temperature_regulation
+       -> 1
+
+  2. Virtual fused front RGB sensor (33171001) and rear sensor (33171052):
+     adb shell dumpsys sensorservice | grep -E "OPLUS Fusion RGB|RGB Sensor Rear|High_pwm CCT"
+       -> lists OPLUS Fusion RGB Sensor (type 33171001 / qti.sensor.rgb),
+          stk37600 Oplus RGB Sensor Rear (type 33171052), and
+          tcs3720 Oplus High_pwm CCT Sensor (type 33171074)
+
+  3. Live controller state and sensor readings:
+     adb shell dumpsys color_display
+       -> shows "Oplus color temperature:" section with Available: true,
+          Active mode: natural_tone, Sensors registered: true, non-zero
+          front/rear (K, lux) samples, Target CCT in 5329..7515 K, and
+          appliedRGB matching the active mode's EyeProtect XML.
+
+  4. Visual check under warm vs daylight lighting (with Adaptive tone ON):
+     - Under warm indoor tungsten/LED (~2700-3500 K), wait 5-30 s (4 s if >=300 lux,
+       30 s if <300 lux) and check dumpsys color_display: Target CCT shifts toward
+       ~5329-5500 K and screen white visibly warms.
+     - Under daylight / cool white (~6000-6500 K), Target CCT shifts toward
+       ~6600-6900 K and screen white cools back toward neutral.
+     - Cover sensors / dim room (<30 lux) for >60 s: dumpsys color_display shows
+       lowLuxLocked=true and Target CCT=5300 K; uncover (>=70 lux): unlocks immediately.
+
+  5. Manual warm/cool presets and slider (turn Adaptive tone OFF first):
+     - Settings > Display > Adaptive tone -> OFF, then Screen color temperature:
+       * Select Warmer ->
+         adb shell settings get system eyeprotect_rgb          -> 1000,980,928,1,1
+         adb shell settings get system color_temperate_ball_mode -> 1
+         adb shell dumpsys color_display                       -> appliedRGB=[1000.0, 980.0, 928.0]
+       * Select Cooler ->
+         adb shell settings get system eyeprotect_rgb          -> 944,984,1000,1,1
+         adb shell settings get system color_temperate_ball_mode -> 3
+         adb shell dumpsys color_display                       -> appliedRGB=[944.0, 984.0, 1000.0]
+       * Select Default -> appliedRGB=[1000.0, 1000.0, 1000.0]
+       * Drag Fine-tune slider to Warmer end ->
+         adb shell settings get system oplus_customize_display_level -> ~0.34
+         dumpsys color_display shows Active mode: warm_cool and warmer RGB.
+
+  6. Night Light and accessibility interplay:
+     - Turn Night Light ON -> dumpsys color_display shows Active mode: suspended_night_light,
+       Sensors registered: false, appliedRGB=[1000.0, 1000.0, 1000.0].
+     - Turn Night Light OFF -> Adaptive tone or manual warm/cool smoothly resumes.
+     - Toggle Color Inversion ON while Warmer is active -> black stays true black,
+       white remains warm-tinted (level 125 composes before level 300).
+
+  7. Reboot persistence:
+     - Toggle Adaptive tone OFF, reboot, verify:
+       adb shell settings get system setting_enable_color_temperature_regulation -> 0
+       (upgrade marker prevents re-enabling after user turns it off).

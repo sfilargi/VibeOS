@@ -1,0 +1,703 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 00:00:00 +0000
+Subject: [PATCH] Settings: optional Adaptive tone and Screen color temperature
+ controls
+
+Add Adaptive tone toggle and Screen color temperature sub-screen (Cooler /
+Default / Warmer presets and Fine-tune warm/cool slider) under Settings >
+Display > Color, matching stock OnePlus wording and storage keys. Gated on
+ro.vibeos.display.oplus_cct so both entries are hidden on other devices.
+
+Change-Id: I57851119b9a61c284f95123f045c5d775636760a
+---
+ res/values/strings.xml                        |  28 +++
+ res/xml/display_settings.xml                  |  14 ++
+ ...plus_screen_color_temperature_settings.xml |  48 ++++
+ .../core/gateway/SettingsGateway.java         |   2 +
+ ...OplusAdaptiveTonePreferenceController.java | 112 +++++++++
+ .../OplusScreenColorTemperatureFragment.java  | 235 ++++++++++++++++++
+ ...nColorTemperaturePreferenceController.java | 173 +++++++++++++
+ 7 files changed, 612 insertions(+)
+ create mode 100644 res/xml/oplus_screen_color_temperature_settings.xml
+ create mode 100644 src/com/android/settings/display/OplusAdaptiveTonePreferenceController.java
+ create mode 100644 src/com/android/settings/display/OplusScreenColorTemperatureFragment.java
+ create mode 100644 src/com/android/settings/display/OplusScreenColorTemperaturePreferenceController.java
+
+diff --git a/res/values/strings.xml b/res/values/strings.xml
+index 8353e8e03d9..1af64884058 100644
+--- a/res/values/strings.xml
++++ b/res/values/strings.xml
+@@ -16942,4 +16942,32 @@
+     <string name="ras_store_description_text">This app store is registered with Android and can install and manage apps on your device. Any app reviews, downloads and updates are managed by the developer.</string>
+     <!-- Learn more text shown on the footer link for registered app stores. [CHAR LIMIT=60] -->
+     <string name="ras_store_learn_more_text">Learn more about registered app stores</string>
++
++    <!-- Adaptive tone and screen color temperature (gated on ro.vibeos.display.oplus_cct) -->
++    <!-- Title of the Adaptive tone toggle under Settings > Display > Color [CHAR LIMIT=40] -->
++    <string name="oplus_adaptive_tone_title">Adaptive tone</string>
++    <!-- Summary of the Adaptive tone toggle [CHAR LIMIT=NONE] -->
++    <string name="oplus_adaptive_tone_summary">Automatically adjusts the screen color temperature based on ambient lighting conditions to ensure consistent screen colors in any environment.</string>
++    <!-- Search keywords for Adaptive tone [CHAR LIMIT=NONE] -->
++    <string name="keywords_oplus_adaptive_tone">adaptive tone, natural tone, nature tone, color temperature, white balance</string>
++    <!-- Title of Screen color temperature preference [CHAR LIMIT=40] -->
++    <string name="oplus_screen_color_temperature_title">Screen color temperature</string>
++    <!-- Search keywords for Screen color temperature [CHAR LIMIT=NONE] -->
++    <string name="keywords_oplus_screen_color_temperature">color temperature, warmer, cooler, default, warm, cool, screen color</string>
++    <!-- Preset label for cooler screen color temperature [CHAR LIMIT=20] -->
++    <string name="oplus_color_temp_cooler">Cooler</string>
++    <!-- Preset label for default screen color temperature [CHAR LIMIT=20] -->
++    <string name="oplus_color_temp_default">Default</string>
++    <!-- Preset label for warmer screen color temperature [CHAR LIMIT=20] -->
++    <string name="oplus_color_temp_warmer">Warmer</string>
++    <!-- Label when a custom color temperature is active [CHAR LIMIT=20] -->
++    <string name="oplus_color_temp_custom">Custom</string>
++    <!-- Category title for color temperature presets [CHAR LIMIT=40] -->
++    <string name="oplus_color_temp_presets_category">Presets</string>
++    <!-- Slider title for continuous warm/cool color temperature adjustment [CHAR LIMIT=40] -->
++    <string name="oplus_color_temp_slider_title">Fine-tune</string>
++    <!-- Notice shown when manual screen color temperature is paused by Adaptive tone [CHAR LIMIT=NONE] -->
++    <string name="oplus_color_temp_disabled_adaptive_tone">Turn off Adaptive tone to adjust screen color temperature manually.</string>
++    <!-- Notice shown when manual screen color temperature is paused by Night Light [CHAR LIMIT=NONE] -->
++    <string name="oplus_color_temp_disabled_night_light">Turn off Night Light to adjust screen color temperature manually.</string>
+ </resources>
+diff --git a/res/xml/display_settings.xml b/res/xml/display_settings.xml
+index 0029ab135d9..11335acaeb7 100644
+--- a/res/xml/display_settings.xml
++++ b/res/xml/display_settings.xml
+@@ -128,6 +128,20 @@
+             settings:controller="com.android.settings.display.ColorModePreferenceController"
+             settings:keywords="@string/keywords_color_mode"/>
+ 
++        <SwitchPreferenceCompat
++            android:key="oplus_adaptive_tone"
++            android:title="@string/oplus_adaptive_tone_title"
++            android:summary="@string/oplus_adaptive_tone_summary"
++            settings:controller="com.android.settings.display.OplusAdaptiveTonePreferenceController"
++            settings:keywords="@string/keywords_oplus_adaptive_tone"/>
++
++        <Preference
++            android:key="oplus_screen_color_temperature"
++            android:title="@string/oplus_screen_color_temperature_title"
++            android:fragment="com.android.settings.display.OplusScreenColorTemperatureFragment"
++            settings:controller="com.android.settings.display.OplusScreenColorTemperaturePreferenceController"
++            settings:keywords="@string/keywords_oplus_screen_color_temperature"/>
++
+         <Preference
+             android:fragment="com.android.settings.display.ColorContrastFragment"
+             android:key="color_contrast"
+diff --git a/res/xml/oplus_screen_color_temperature_settings.xml b/res/xml/oplus_screen_color_temperature_settings.xml
+new file mode 100644
+index 00000000000..dd07bb06866
+--- /dev/null
++++ b/res/xml/oplus_screen_color_temperature_settings.xml
+@@ -0,0 +1,48 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 The VibeOS Project
++
++     Licensed under the Apache License, Version 2.0 (the "License");
++     you may not use this file except in compliance with the License.
++     You may obtain a copy of the License at
++
++          http://www.apache.org/licenses/LICENSE-2.0
++
++     Unless required by applicable law or agreed to in writing, software
++     distributed under the License is distributed on an "AS IS" BASIS,
++     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++     See the License for the specific language governing permissions and
++     limitations under the License.
++-->
++
++<PreferenceScreen
++    xmlns:android="http://schemas.android.com/apk/res/android"
++    android:key="oplus_screen_color_temperature_screen"
++    android:title="@string/oplus_screen_color_temperature_title">
++
++    <com.android.settingslib.widget.TopIntroPreference
++        android:key="oplus_color_temp_notice"
++        android:visible="false"/>
++
++    <PreferenceCategory
++        android:key="oplus_color_temp_presets"
++        android:title="@string/oplus_color_temp_presets_category">
++
++        <com.android.settingslib.widget.SelectorWithWidgetPreference
++            android:key="oplus_color_temp_preset_cooler"
++            android:title="@string/oplus_color_temp_cooler"/>
++
++        <com.android.settingslib.widget.SelectorWithWidgetPreference
++            android:key="oplus_color_temp_preset_default"
++            android:title="@string/oplus_color_temp_default"/>
++
++        <com.android.settingslib.widget.SelectorWithWidgetPreference
++            android:key="oplus_color_temp_preset_warmer"
++            android:title="@string/oplus_color_temp_warmer"/>
++
++    </PreferenceCategory>
++
++    <com.android.settingslib.widget.SliderPreference
++        android:key="oplus_color_temp_slider"
++        android:title="@string/oplus_color_temp_slider_title"/>
++
++</PreferenceScreen>
+diff --git a/src/com/android/settings/core/gateway/SettingsGateway.java b/src/com/android/settings/core/gateway/SettingsGateway.java
+index 4b9886207aa..b9bab74aed4 100644
+--- a/src/com/android/settings/core/gateway/SettingsGateway.java
++++ b/src/com/android/settings/core/gateway/SettingsGateway.java
+@@ -117,6 +117,7 @@ import com.android.settings.deviceinfo.legal.ModuleLicensesDashboard;
+ import com.android.settings.display.AutoBrightnessSettings;
+ import com.android.settings.display.ColorContrastFragment;
+ import com.android.settings.display.NightDisplaySettings;
++import com.android.settings.display.OplusScreenColorTemperatureFragment;
+ import com.android.settings.display.ScreenTimeoutSettings;
+ import com.android.settings.display.SmartAutoRotatePreferenceFragment;
+ import com.android.settings.display.darkmode.DarkModeSettingsFragment;
+@@ -292,6 +293,7 @@ public class SettingsGateway {
+         UserDictionaryList.class.getName(),
+         UserDictionarySettings.class.getName(),
+         DisplaySettings.class.getName(),
++        OplusScreenColorTemperatureFragment.class.getName(),
+         MyDeviceInfoFragment.class.getName(),
+         ModuleLicensesDashboard.class.getName(),
+         ManageApplications.class.getName(),
+diff --git a/src/com/android/settings/display/OplusAdaptiveTonePreferenceController.java b/src/com/android/settings/display/OplusAdaptiveTonePreferenceController.java
+new file mode 100644
+index 00000000000..43af7cb547d
+--- /dev/null
++++ b/src/com/android/settings/display/OplusAdaptiveTonePreferenceController.java
+@@ -0,0 +1,112 @@
++/*
++ * Copyright (C) 2026 The VibeOS Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.settings.display;
++
++import android.content.Context;
++import android.database.ContentObserver;
++import android.net.Uri;
++import android.os.Handler;
++import android.os.Looper;
++import android.os.SystemProperties;
++import android.provider.Settings;
++
++import androidx.annotation.NonNull;
++import androidx.annotation.Nullable;
++import androidx.lifecycle.Lifecycle;
++import androidx.lifecycle.LifecycleObserver;
++import androidx.lifecycle.OnLifecycleEvent;
++import androidx.preference.Preference;
++import androidx.preference.PreferenceScreen;
++
++import com.android.settings.R;
++import com.android.settings.core.TogglePreferenceController;
++
++/**
++ * Toggle controller for stock OnePlus Adaptive / Natural tone
++ * ({@code Settings.System.setting_enable_color_temperature_regulation}), gated on
++ * {@code ro.vibeos.display.oplus_cct}.
++ */
++public class OplusAdaptiveTonePreferenceController extends TogglePreferenceController
++        implements LifecycleObserver {
++
++    static final String GATE_PROPERTY = "ro.vibeos.display.oplus_cct";
++    static final String SETTING_AMBIENT_COLOR = "setting_enable_color_temperature_regulation";
++
++    private Preference mPreference;
++
++    private final ContentObserver mContentObserver =
++            new ContentObserver(new Handler(Looper.getMainLooper())) {
++                @Override
++                public void onChange(boolean selfChange, @Nullable Uri uri) {
++                    if (mPreference != null) {
++                        updateState(mPreference);
++                    }
++                }
++            };
++
++    public OplusAdaptiveTonePreferenceController(@NonNull Context context, @NonNull String key) {
++        super(context, key);
++    }
++
++    static boolean isFeatureAvailable() {
++        return SystemProperties.getBoolean(GATE_PROPERTY, false);
++    }
++
++    @Override
++    public int getAvailabilityStatus() {
++        return isFeatureAvailable() ? AVAILABLE : UNSUPPORTED_ON_DEVICE;
++    }
++
++    @Override
++    public void displayPreference(PreferenceScreen screen) {
++        super.displayPreference(screen);
++        mPreference = screen.findPreference(getPreferenceKey());
++    }
++
++    @OnLifecycleEvent(Lifecycle.Event.ON_RESUME)
++    public void onResume() {
++        if (!isFeatureAvailable()) return;
++        mContext.getContentResolver().registerContentObserver(
++                Settings.System.getUriFor(SETTING_AMBIENT_COLOR),
++                false,
++                mContentObserver);
++    }
++
++    @OnLifecycleEvent(Lifecycle.Event.ON_PAUSE)
++    public void onPause() {
++        if (!isFeatureAvailable()) return;
++        mContext.getContentResolver().unregisterContentObserver(mContentObserver);
++    }
++
++    @Override
++    public boolean isChecked() {
++        // Owner decision: Natural/Adaptive tone defaults ON when unset.
++        return Settings.System.getInt(
++                mContext.getContentResolver(), SETTING_AMBIENT_COLOR, 1) == 1;
++    }
++
++    @Override
++    public boolean setChecked(boolean isChecked) {
++        return Settings.System.putInt(
++                mContext.getContentResolver(), SETTING_AMBIENT_COLOR, isChecked ? 1 : 0);
++    }
++
++    @Override
++    public int getSliceHighlightMenuRes() {
++        return R.string.menu_key_display;
++    }
++}
+diff --git a/src/com/android/settings/display/OplusScreenColorTemperatureFragment.java b/src/com/android/settings/display/OplusScreenColorTemperatureFragment.java
+new file mode 100644
+index 00000000000..f6256938bcc
+--- /dev/null
++++ b/src/com/android/settings/display/OplusScreenColorTemperatureFragment.java
+@@ -0,0 +1,235 @@
++/*
++ * Copyright (C) 2026 The VibeOS Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.settings.display;
++
++import static com.android.settings.display.OplusAdaptiveTonePreferenceController.SETTING_AMBIENT_COLOR;
++import static com.android.settings.display.OplusScreenColorTemperaturePreferenceController.BALL_MODE_COOLER;
++import static com.android.settings.display.OplusScreenColorTemperaturePreferenceController.BALL_MODE_CUSTOM;
++import static com.android.settings.display.OplusScreenColorTemperaturePreferenceController.BALL_MODE_DEFAULT;
++import static com.android.settings.display.OplusScreenColorTemperaturePreferenceController.BALL_MODE_WARMER;
++import static com.android.settings.display.OplusScreenColorTemperaturePreferenceController.LEVEL_DEFAULT;
++import static com.android.settings.display.OplusScreenColorTemperaturePreferenceController.LEVEL_EPSILON;
++import static com.android.settings.display.OplusScreenColorTemperaturePreferenceController.LEVEL_MAX;
++import static com.android.settings.display.OplusScreenColorTemperaturePreferenceController.PRESET_COOLER_STR;
++import static com.android.settings.display.OplusScreenColorTemperaturePreferenceController.PRESET_DEFAULT_STR;
++import static com.android.settings.display.OplusScreenColorTemperaturePreferenceController.PRESET_WARMER_STR;
++import static com.android.settings.display.OplusScreenColorTemperaturePreferenceController.SETTING_BALL_MODE;
++import static com.android.settings.display.OplusScreenColorTemperaturePreferenceController.SETTING_DISPLAY_LEVEL;
++import static com.android.settings.display.OplusScreenColorTemperaturePreferenceController.SETTING_EYEPROTECT_RGB;
++import static com.android.settingslib.widget.SliderPreference.HAPTIC_FEEDBACK_MODE_ON_ENDS;
++
++import android.app.settings.SettingsEnums;
++import android.content.ContentResolver;
++import android.database.ContentObserver;
++import android.net.Uri;
++import android.os.Bundle;
++import android.os.Handler;
++import android.os.Looper;
++import android.provider.Settings;
++
++import androidx.annotation.Nullable;
++
++import com.android.settings.R;
++import com.android.settings.SettingsPreferenceFragment;
++import com.android.settingslib.widget.SelectorWithWidgetPreference;
++import com.android.settingslib.widget.SliderPreference;
++import com.android.settingslib.widget.TopIntroPreference;
++
++/**
++ * Screen color temperature settings screen providing stock OnePlus Cooler/Default/Warmer
++ * presets ({@code eyeprotect_rgb} / {@code color_temperate_ball_mode}) and continuous
++ * warm/cool slider ({@code oplus_customize_display_level} 0.0..0.34).
++ */
++public class OplusScreenColorTemperatureFragment extends SettingsPreferenceFragment
++        implements SelectorWithWidgetPreference.OnClickListener {
++
++    private static final String KEY_NOTICE = "oplus_color_temp_notice";
++    private static final String KEY_COOLER = "oplus_color_temp_preset_cooler";
++    private static final String KEY_DEFAULT = "oplus_color_temp_preset_default";
++    private static final String KEY_WARMER = "oplus_color_temp_preset_warmer";
++    private static final String KEY_SLIDER = "oplus_color_temp_slider";
++
++    private static final int SLIDER_MAX = 100;
++    private static final int SLIDER_DEFAULT = 50;
++
++    private TopIntroPreference mNoticePref;
++    private SelectorWithWidgetPreference mCoolerPref;
++    private SelectorWithWidgetPreference mDefaultPref;
++    private SelectorWithWidgetPreference mWarmerPref;
++    private SliderPreference mSliderPref;
++
++    private boolean mUpdatingUi;
++
++    private final ContentObserver mContentObserver =
++            new ContentObserver(new Handler(Looper.getMainLooper())) {
++                @Override
++                public void onChange(boolean selfChange, @Nullable Uri uri) {
++                    if (!mUpdatingUi) {
++                        refreshUi();
++                    }
++                }
++            };
++
++    @Override
++    public int getMetricsCategory() {
++        return SettingsEnums.DISPLAY;
++    }
++
++    @Override
++    public void onCreate(Bundle savedInstanceState) {
++        super.onCreate(savedInstanceState);
++        addPreferencesFromResource(R.xml.oplus_screen_color_temperature_settings);
++
++        mNoticePref = findPreference(KEY_NOTICE);
++        mCoolerPref = findPreference(KEY_COOLER);
++        mDefaultPref = findPreference(KEY_DEFAULT);
++        mWarmerPref = findPreference(KEY_WARMER);
++        mSliderPref = findPreference(KEY_SLIDER);
++
++        if (mCoolerPref != null) mCoolerPref.setOnClickListener(this);
++        if (mDefaultPref != null) mDefaultPref.setOnClickListener(this);
++        if (mWarmerPref != null) mWarmerPref.setOnClickListener(this);
++
++        if (mSliderPref != null) {
++            mSliderPref.setMin(0);
++            mSliderPref.setMax(SLIDER_MAX);
++            mSliderPref.setUpdatesContinuously(true);
++            mSliderPref.setHapticFeedbackMode(HAPTIC_FEEDBACK_MODE_ON_ENDS);
++            mSliderPref.setTextStart(R.string.oplus_color_temp_cooler);
++            mSliderPref.setTextEnd(R.string.oplus_color_temp_warmer);
++            mSliderPref.setOnPreferenceChangeListener((pref, newValue) -> {
++                if (mUpdatingUi || !(newValue instanceof Integer)) {
++                    return true;
++                }
++                int pos = (Integer) newValue;
++                applySliderPosition(pos);
++                return true;
++            });
++        }
++    }
++
++    @Override
++    public void onResume() {
++        super.onResume();
++        ContentResolver cr = getContentResolver();
++        cr.registerContentObserver(
++                Settings.System.getUriFor(SETTING_AMBIENT_COLOR), false, mContentObserver);
++        cr.registerContentObserver(
++                Settings.System.getUriFor(SETTING_EYEPROTECT_RGB), false, mContentObserver);
++        cr.registerContentObserver(
++                Settings.System.getUriFor(SETTING_DISPLAY_LEVEL), false, mContentObserver);
++        cr.registerContentObserver(
++                Settings.Secure.getUriFor(Settings.Secure.NIGHT_DISPLAY_ACTIVATED),
++                false, mContentObserver);
++        refreshUi();
++    }
++
++    @Override
++    public void onPause() {
++        super.onPause();
++        getContentResolver().unregisterContentObserver(mContentObserver);
++    }
++
++    @Override
++    public void onRadioButtonClicked(SelectorWithWidgetPreference emiter) {
++        String key = emiter.getKey();
++        if (KEY_COOLER.equals(key)) {
++            applyPreset(PRESET_COOLER_STR, BALL_MODE_COOLER);
++        } else if (KEY_DEFAULT.equals(key)) {
++            applyPreset(PRESET_DEFAULT_STR, BALL_MODE_DEFAULT);
++        } else if (KEY_WARMER.equals(key)) {
++            applyPreset(PRESET_WARMER_STR, BALL_MODE_WARMER);
++        }
++    }
++
++    private void applyPreset(String rgbStr, int ballMode) {
++        mUpdatingUi = true;
++        try {
++            ContentResolver cr = getContentResolver();
++            Settings.System.putString(cr, SETTING_EYEPROTECT_RGB, rgbStr);
++            Settings.System.putInt(cr, SETTING_BALL_MODE, ballMode);
++            Settings.System.putFloat(cr, SETTING_DISPLAY_LEVEL, LEVEL_DEFAULT);
++        } finally {
++            mUpdatingUi = false;
++        }
++        refreshUi();
++    }
++
++    private void applySliderPosition(int pos) {
++        float level = Math.max(0f, Math.min(LEVEL_MAX, (pos / (float) SLIDER_MAX) * LEVEL_MAX));
++        mUpdatingUi = true;
++        try {
++            ContentResolver cr = getContentResolver();
++            Settings.System.putFloat(cr, SETTING_DISPLAY_LEVEL, level);
++            Settings.System.putString(cr, SETTING_EYEPROTECT_RGB, PRESET_DEFAULT_STR);
++            Settings.System.putInt(cr, SETTING_BALL_MODE,
++                    pos == SLIDER_DEFAULT ? BALL_MODE_DEFAULT : BALL_MODE_CUSTOM);
++        } finally {
++            mUpdatingUi = false;
++        }
++        updatePresetChecks(pos == SLIDER_DEFAULT ? BALL_MODE_DEFAULT : BALL_MODE_CUSTOM);
++    }
++
++    private void refreshUi() {
++        ContentResolver cr = getContentResolver();
++        boolean nightOn = Settings.Secure.getInt(
++                cr, Settings.Secure.NIGHT_DISPLAY_ACTIVATED, 0) == 1;
++        boolean adaptiveOn = Settings.System.getInt(cr, SETTING_AMBIENT_COLOR, 1) == 1;
++        boolean enabled = !nightOn && !adaptiveOn;
++
++        if (mNoticePref != null) {
++            if (nightOn) {
++                mNoticePref.setTitle(R.string.oplus_color_temp_disabled_night_light);
++                mNoticePref.setVisible(true);
++            } else if (adaptiveOn) {
++                mNoticePref.setTitle(R.string.oplus_color_temp_disabled_adaptive_tone);
++                mNoticePref.setVisible(true);
++            } else {
++                mNoticePref.setVisible(false);
++            }
++        }
++
++        float level = Settings.System.getFloat(cr, SETTING_DISPLAY_LEVEL, LEVEL_DEFAULT);
++        int sliderPos = Math.round(
++                Math.max(0f, Math.min(LEVEL_MAX, level)) * SLIDER_MAX / LEVEL_MAX);
++        boolean customLevel = Math.abs(level - LEVEL_DEFAULT) > LEVEL_EPSILON;
++        int preset = customLevel
++                ? BALL_MODE_CUSTOM
++                : OplusScreenColorTemperaturePreferenceController.detectPresetFromRgb(
++                        Settings.System.getString(cr, SETTING_EYEPROTECT_RGB));
++
++        mUpdatingUi = true;
++        try {
++            updatePresetChecks(preset);
++            if (mCoolerPref != null) mCoolerPref.setEnabled(enabled);
++            if (mDefaultPref != null) mDefaultPref.setEnabled(enabled);
++            if (mWarmerPref != null) mWarmerPref.setEnabled(enabled);
++            if (mSliderPref != null) {
++                mSliderPref.setEnabled(enabled);
++                mSliderPref.setValue(sliderPos);
++            }
++        } finally {
++            mUpdatingUi = false;
++        }
++    }
++
++    private void updatePresetChecks(int mode) {
++        if (mCoolerPref != null) mCoolerPref.setChecked(mode == BALL_MODE_COOLER);
++        if (mDefaultPref != null) mDefaultPref.setChecked(mode == BALL_MODE_DEFAULT);
++        if (mWarmerPref != null) mWarmerPref.setChecked(mode == BALL_MODE_WARMER);
++    }
++}
+diff --git a/src/com/android/settings/display/OplusScreenColorTemperaturePreferenceController.java b/src/com/android/settings/display/OplusScreenColorTemperaturePreferenceController.java
+new file mode 100644
+index 00000000000..843a3e35216
+--- /dev/null
++++ b/src/com/android/settings/display/OplusScreenColorTemperaturePreferenceController.java
+@@ -0,0 +1,173 @@
++/*
++ * Copyright (C) 2026 The VibeOS Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.settings.display;
++
++import android.content.ContentResolver;
++import android.content.Context;
++import android.database.ContentObserver;
++import android.net.Uri;
++import android.os.Handler;
++import android.os.Looper;
++import android.provider.Settings;
++
++import androidx.annotation.NonNull;
++import androidx.annotation.Nullable;
++import androidx.lifecycle.Lifecycle;
++import androidx.lifecycle.LifecycleObserver;
++import androidx.lifecycle.OnLifecycleEvent;
++import androidx.preference.Preference;
++import androidx.preference.PreferenceScreen;
++
++import com.android.settings.R;
++import com.android.settings.core.BasePreferenceController;
++
++/**
++ * Entry preference controller for stock OnePlus warm/cool screen color temperature settings
++ * under Settings > Display > Color, gated on {@code ro.vibeos.display.oplus_cct}.
++ */
++public class OplusScreenColorTemperaturePreferenceController extends BasePreferenceController
++        implements LifecycleObserver {
++
++    static final String SETTING_EYEPROTECT_RGB = "eyeprotect_rgb";
++    static final String SETTING_BALL_MODE = "color_temperate_ball_mode";
++    static final String SETTING_DISPLAY_LEVEL = "oplus_customize_display_level";
++
++    static final float LEVEL_DEFAULT = 0.17f;
++    static final float LEVEL_MAX = 0.34f;
++    static final float LEVEL_EPSILON = 1e-3f;
++
++    static final int BALL_MODE_WARMER = 1;
++    static final int BALL_MODE_DEFAULT = 2;
++    static final int BALL_MODE_COOLER = 3;
++    static final int BALL_MODE_CUSTOM = 4;
++
++    static final String PRESET_COOLER_STR = "944,984,1000,1,1";
++    static final String PRESET_DEFAULT_STR = "1000,1000,1000,1,1";
++    static final String PRESET_WARMER_STR = "1000,980,928,1,1";
++
++    private Preference mPreference;
++
++    private final ContentObserver mContentObserver =
++            new ContentObserver(new Handler(Looper.getMainLooper())) {
++                @Override
++                public void onChange(boolean selfChange, @Nullable Uri uri) {
++                    if (mPreference != null) {
++                        updateState(mPreference);
++                    }
++                }
++            };
++
++    public OplusScreenColorTemperaturePreferenceController(
++            @NonNull Context context, @NonNull String key) {
++        super(context, key);
++    }
++
++    @Override
++    public int getAvailabilityStatus() {
++        return OplusAdaptiveTonePreferenceController.isFeatureAvailable()
++                ? AVAILABLE
++                : UNSUPPORTED_ON_DEVICE;
++    }
++
++    @Override
++    public void displayPreference(PreferenceScreen screen) {
++        super.displayPreference(screen);
++        mPreference = screen.findPreference(getPreferenceKey());
++        if (mPreference != null) {
++            updateState(mPreference);
++        }
++    }
++
++    @OnLifecycleEvent(Lifecycle.Event.ON_RESUME)
++    public void onResume() {
++        if (!OplusAdaptiveTonePreferenceController.isFeatureAvailable()) return;
++        ContentResolver cr = mContext.getContentResolver();
++        cr.registerContentObserver(
++                Settings.System.getUriFor(
++                        OplusAdaptiveTonePreferenceController.SETTING_AMBIENT_COLOR),
++                false, mContentObserver);
++        cr.registerContentObserver(
++                Settings.System.getUriFor(SETTING_EYEPROTECT_RGB), false, mContentObserver);
++        cr.registerContentObserver(
++                Settings.System.getUriFor(SETTING_BALL_MODE), false, mContentObserver);
++        cr.registerContentObserver(
++                Settings.System.getUriFor(SETTING_DISPLAY_LEVEL), false, mContentObserver);
++        cr.registerContentObserver(
++                Settings.Secure.getUriFor(Settings.Secure.NIGHT_DISPLAY_ACTIVATED),
++                false, mContentObserver);
++    }
++
++    @OnLifecycleEvent(Lifecycle.Event.ON_PAUSE)
++    public void onPause() {
++        if (!OplusAdaptiveTonePreferenceController.isFeatureAvailable()) return;
++        mContext.getContentResolver().unregisterContentObserver(mContentObserver);
++    }
++
++    @Override
++    public CharSequence getSummary() {
++        ContentResolver cr = mContext.getContentResolver();
++        boolean nightOn = Settings.Secure.getInt(
++                cr, Settings.Secure.NIGHT_DISPLAY_ACTIVATED, 0) == 1;
++        if (nightOn) {
++            return mContext.getString(R.string.oplus_color_temp_disabled_night_light);
++        }
++        boolean adaptiveOn = Settings.System.getInt(
++                cr, OplusAdaptiveTonePreferenceController.SETTING_AMBIENT_COLOR, 1) == 1;
++        if (adaptiveOn) {
++            return mContext.getString(R.string.oplus_color_temp_disabled_adaptive_tone);
++        }
++
++        float level = Settings.System.getFloat(cr, SETTING_DISPLAY_LEVEL, LEVEL_DEFAULT);
++        if (Math.abs(level - LEVEL_DEFAULT) > LEVEL_EPSILON) {
++            return mContext.getString(R.string.oplus_color_temp_custom);
++        }
++
++        String rgb = Settings.System.getString(cr, SETTING_EYEPROTECT_RGB);
++        int preset = detectPresetFromRgb(rgb);
++        switch (preset) {
++            case BALL_MODE_COOLER:
++                return mContext.getString(R.string.oplus_color_temp_cooler);
++            case BALL_MODE_WARMER:
++                return mContext.getString(R.string.oplus_color_temp_warmer);
++            case BALL_MODE_DEFAULT:
++                return mContext.getString(R.string.oplus_color_temp_default);
++            default:
++                return mContext.getString(R.string.oplus_color_temp_custom);
++        }
++    }
++
++    static int detectPresetFromRgb(@Nullable String raw) {
++        if (raw == null || raw.trim().isEmpty()) {
++            return BALL_MODE_DEFAULT;
++        }
++        String[] parts = raw.trim().split(",");
++        if (parts.length < 3) {
++            return BALL_MODE_DEFAULT;
++        }
++        try {
++            int r = Integer.parseInt(parts[0].trim());
++            int g = Integer.parseInt(parts[1].trim());
++            int b = Integer.parseInt(parts[2].trim());
++            if (r == 1000 && g == 1000 && b == 1000) return BALL_MODE_DEFAULT;
++            if (r == 944 && g == 984 && b == 1000) return BALL_MODE_COOLER;
++            if (r == 1000 && g == 980 && b == 928) return BALL_MODE_WARMER;
++            return BALL_MODE_CUSTOM;
++        } catch (NumberFormatException e) {
++            return BALL_MODE_DEFAULT;
++        }
++    }
++}
+-- 
+2.47.3
+
