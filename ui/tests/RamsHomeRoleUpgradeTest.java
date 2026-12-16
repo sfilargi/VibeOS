@@ -151,6 +151,21 @@ public class RamsHomeRoleUpgradeTest {
     }
 
     @Test
+    public void lifecycleDispatch_systemUserOnStartAndNonSystemUsersOnSwitchOrUnlock() {
+        assertTrue(RamsHomeRoleUpgrade.shouldRunOnUserStarting(0));
+        assertFalse(RamsHomeRoleUpgrade.shouldRunOnUserSwitchingOrUnlocking(0));
+
+        for (int secondaryUserId : new int[] {10, 11, 12, 99}) {
+            assertFalse(
+                    "Non-system user " + secondaryUserId + " must not run in parallel onUserStarting",
+                    RamsHomeRoleUpgrade.shouldRunOnUserStarting(secondaryUserId));
+            assertTrue(
+                    "Non-system user " + secondaryUserId + " must run in serial switch/unlock",
+                    RamsHomeRoleUpgrade.shouldRunOnUserSwitchingOrUnlocking(secondaryUserId));
+        }
+    }
+
+    @Test
     public void multiUserMultiBootLifecycle_withRetryAndUserOverride() {
         // User 0: OTA from Launcher3, transient failure on boot 1 -> retried on boot 2 ->
         // user manually switches back to Launcher3 -> boot 3 preserves user's choice.

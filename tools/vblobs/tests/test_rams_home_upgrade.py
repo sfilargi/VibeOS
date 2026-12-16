@@ -63,12 +63,12 @@ class RamsHomeAndImeUpgradeTest(unittest.TestCase):
             if f.endswith(".patch")
             and "RamsHomeRoleUpgrade" in _read(os.path.join(FW_PATCH_DIR, f))
         )
-        self.assertEqual(
+        self.assertGreaterEqual(
             len(patches),
-            1,
-            f"expected 1 RamsOS HOME/IME upgrade patch in {FW_PATCH_DIR}, got {patches}",
+            2,
+            f"expected base + fix RamsOS HOME/IME upgrade patches in {FW_PATCH_DIR}, got {patches}",
         )
-        text = _read(os.path.join(FW_PATCH_DIR, patches[0]))
+        combined = "\n".join(_read(os.path.join(FW_PATCH_DIR, p)) for p in patches)
         for needle in (
             "ro.vibeos.ui.rams",
             "vibeos_rams_home_upgrade_v1",
@@ -81,10 +81,13 @@ class RamsHomeAndImeUpgradeTest(unittest.TestCase):
             "com.android.inputmethod.latin/.LatinIME",
             "org.vibeos.keyboard/.RamsImeService",
             "MANAGE_HOLDERS_FLAG_DONT_KILL_APP",
+            "onUserSwitching",
+            "onUserUnlocking",
+            "Binder.clearCallingIdentity()",
         ):
-            self.assertIn(needle, text, f"missing {needle!r} in {patches[0]}")
+            self.assertIn(needle, combined, f"missing {needle!r} across {patches}")
         # Must never bump AOSP SETTINGS_VERSION (avoids collision with upstream AOSP upgrades).
-        self.assertNotIn("SETTINGS_VERSION =", text)
+        self.assertNotIn("SETTINGS_VERSION =", combined)
 
     @unittest.skipUnless(
         os.path.exists(HOME_PROD_SRC)
