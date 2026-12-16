@@ -1,0 +1,149 @@
+/*
+ * Copyright (C) 2026 The VibeOS Project
+ * SPDX-License-Identifier: Apache-2.0
+ */
+package org.vibeos.maps
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import org.vibeos.rams.design.FactRow
+import org.vibeos.rams.design.Footer
+import org.vibeos.rams.design.ForwardButton
+import org.vibeos.rams.design.Grid
+import org.vibeos.rams.design.Hairline
+import org.vibeos.rams.design.HairlineButton
+import org.vibeos.rams.design.Header
+import org.vibeos.rams.design.Label
+import org.vibeos.rams.design.PageRow
+import org.vibeos.rams.design.PairRow
+import org.vibeos.rams.design.Rams
+import org.vibeos.rams.design.Section
+
+/**
+ * Offline regional map packs management screen (DECISION-7 Option A):
+ *  - Shows installed packs on the phone with OpenStreetMap ODbL-1.0 attribution.
+ *  - Allows explicit download from https://apk.stav.cc/vibeos/maps/ (zero background polling)
+ *    or importing `.vmap` / `.pmtiles` files directly from Files.
+ */
+@Composable
+fun ColumnScope.OfflineMapsContent(
+    installedPacks: List<InstalledMapPack>,
+    activePackId: String?,
+    remotePacks: List<RemoteMapPack>,
+    statusMessage: String?,
+    errorMessage: String?,
+    busy: Boolean,
+    backLabel: String,
+    onSelectInstalled: (InstalledMapPack) -> Unit,
+    onRemoveInstalled: (InstalledMapPack) -> Unit,
+    onCheckRemote: () -> Unit,
+    onDownloadRemote: (RemoteMapPack) -> Unit,
+    onImportFromFiles: () -> Unit,
+    onBack: () -> Unit,
+) {
+    Header("Offline maps", back = backLabel, onBack = onBack)
+    Spacer(Modifier.height(8.dp))
+    Label(
+        text = "Map data © OpenStreetMap contributors (ODbL-1.0). Search and routing stay on this phone.",
+        size = 13.sp,
+        color = Rams.QuietInk,
+    )
+    if (statusMessage != null) {
+        Spacer(Modifier.height(12.dp))
+        Label(statusMessage, size = 15.sp, color = Rams.Ink, tabular = true)
+    }
+    if (errorMessage != null) {
+        Spacer(Modifier.height(12.dp))
+        Label(errorMessage, size = 15.sp, color = Rams.Red)
+    }
+
+    Column(Modifier.weight(1f).clipToBounds().verticalScroll(rememberScrollState())) {
+        Section("On this phone")
+        if (installedPacks.isEmpty()) {
+            Spacer(Modifier.height(14.dp))
+            Label("No region on this phone yet.", size = 17.sp, color = Rams.QuietInk)
+            Spacer(Modifier.height(14.dp))
+        } else {
+            installedPacks.forEachIndexed { idx, pack ->
+                val stateLine = buildString {
+                    append(GeoMath.formatByteSize(pack.unpackedSizeBytes))
+                    if (pack.sourceDate.isNotEmpty()) append("  ·  ").append(pack.sourceDate)
+                    if (pack.id == activePackId) append("  ·  In use")
+                }
+                PageRow(
+                    title = pack.name,
+                    state = stateLine,
+                    onClick = { onSelectInstalled(pack) },
+                    tabularState = true,
+                )
+                if (idx < installedPacks.lastIndex) Hairline()
+            }
+        }
+
+        if (remotePacks.isNotEmpty()) {
+            Section("Available from VibeOS")
+            remotePacks.forEachIndexed { idx, remote ->
+                val alreadyInstalled = installedPacks.any { it.id == remote.id && it.version == remote.version }
+                val sub = buildString {
+                    append(GeoMath.formatByteSize(remote.sizeBytes))
+                    if (remote.sourceDate.isNotEmpty()) append("  ·  ").append(remote.sourceDate)
+                    if (alreadyInstalled) append("  ·  Installed")
+                }
+                if (alreadyInstalled || busy) {
+                    FactRow(title = remote.name, value = sub, tabular = true)
+                } else {
+                    PageRow(
+                        title = remote.name,
+                        state = "$sub  ·  Download",
+                        onClick = { onDownloadRemote(remote) },
+                        tabularState = true,
+                    )
+                }
+                if (idx < remotePacks.lastIndex) Hairline()
+            }
+        }
+    }
+
+    Spacer(Modifier.height(16.dp))
+    if (installedPacks.isNotEmpty() && activePackId != null) {
+        val activePack = installedPacks.firstOrNull { it.id == activePackId }
+        if (activePack != null) {
+            PairRow(
+                left = {
+                    HairlineButton(
+                        text = "Remove ${activePack.name}",
+                        onClick = { onRemoveInstalled(activePack) },
+                        modifier = Modifier.width(Grid.Button),
+                        color = Rams.Red,
+                        enabled = !busy,
+                    )
+                },
+                right = {},
+            )
+        }
+    }
+    Footer {
+        HairlineButton(
+            text = "From Files",
+            onClick = onImportFromFiles,
+            modifier = Modifier.width(Grid.Button),
+            enabled = !busy,
+        )
+        Spacer(Modifier.weight(1f))
+        ForwardButton(
+            text = "Check regions",
+            onClick = onCheckRemote,
+            enabled = !busy,
+        )
+    }
+}
