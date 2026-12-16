@@ -6,7 +6,13 @@ package org.vibeos.launcher
 
 import android.content.ComponentName
 import android.os.Process
+import android.os.UserHandle
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onAllNodesWithText
@@ -14,6 +20,7 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -275,6 +282,76 @@ class FourPlacesScreenshotTest {
         rule.waitForIdle()
         assertFalse(latestLayer.drawerOpen)
         assertTrue(latestLayer.isAtHome)
+    }
+
+    @Test
+    fun fourPlacesDrawerShowsPrivateSpaceUnlockAndLockControlsAndSwitchRoleForTorch() {
+        val privateUser = UserHandle.of(20)
+        val privateState = mutableStateOf(
+            PrivateSpaceState(userHandle = privateUser, isLocked = true, hideWhenLocked = false),
+        )
+        val lockRequests = mutableListOf<Boolean>()
+        val vault = InstalledApp(
+            componentName = ComponentName("com.example.vault", ".Main"),
+            userHandle = privateUser,
+            userSerialNumber = 20L,
+            label = "Vault",
+            tool = KnownTool.Monogram,
+            glyph = Glyph.Monogram,
+            monogram = 'V',
+            isWorkProfile = false,
+            isPrivateProfile = true,
+        )
+        val allApps = fullInstalledApps() + vault
+
+        val rule = screenshotRule.composeRule
+        rule.setContent {
+            LauncherRoot(
+                primaryApps = emptyList(),
+                allApps = allApps,
+                layoutMode = HomeLayoutMode.FourPlaces,
+                homePresses = 0,
+                onLaunchApp = { _, _ -> },
+                onOpenControls = {},
+                onExpandNotifications = {},
+                timeOverride = "20:06",
+                dateOverride = "Sunday 13 December",
+                nextEventOverride = null,
+                useLiveClock = false,
+                privateSpace = privateState.value,
+                onSetPrivateSpaceLocked = { lock ->
+                    lockRequests.add(lock)
+                    privateState.value = privateState.value.copy(isLocked = lock)
+                },
+            )
+        }
+        rule.waitForIdle()
+
+        rule.onNodeWithText("All apps").performClick()
+        rule.waitForIdle()
+
+        // Torch shelf tile uses Role.Switch semantics (C-54).
+        rule.onNodeWithText("Torch")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch))
+
+        // While locked, Private Space apps must not leak, and Unlock control triggers unlock.
+        rule.onAllNodesWithText("Vault").assertCountEquals(0)
+        rule.onNodeWithText("Private").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Unlock").performScrollTo().assertIsDisplayed().performClick()
+        rule.waitForIdle()
+        assertEquals(listOf(false), lockRequests)
+
+        // Once unlocked, Vault appears and Lock control locks it back.
+        rule.onNodeWithText("Vault").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Lock").performScrollTo().assertIsDisplayed().performClick()
+        rule.waitForIdle()
+        assertEquals(listOf(false, true), lockRequests)
+        rule.onAllNodesWithText("Vault").assertCountEquals(0)
+
+        // When hideWhenLocked == true while locked, the Private section is hidden completely.
+        privateState.value = privateState.value.copy(hideWhenLocked = true)
+        rule.waitForIdle()
+        rule.onAllNodesWithText("Private").assertCountEquals(0)
     }
 
     private fun fullInstalledApps(): List<InstalledApp> {

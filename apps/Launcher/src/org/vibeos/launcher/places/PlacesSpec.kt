@@ -54,6 +54,21 @@ data class HomePlaceSubtitles(
     val tools: String,
 )
 
+/** Honest network transport summary for `Tools -> Controls`. */
+enum class ControlsNetworkState {
+    Wifi,
+    MobileData,
+    Connected,
+    Offline,
+}
+
+/** Pure-Kotlin missed-call notice descriptor for summarizing `Communication -> Phone`. */
+data class MissedCallNotice(
+    val packageName: String,
+    val from: String,
+    val text: String,
+)
+
 object PlacesSpec {
     const val INSTALLED_SHELF_TITLE = "Installed"
     const val PRIVATE_SHELF_TITLE = "Private"
@@ -240,20 +255,33 @@ object PlacesSpec {
     /**
      * Builds honest Home subtitle descriptions for the three human Places from [allApps],
      * omitting unbuilt Watch/Read and any uninstalled apps (Rule 7).
+     *
+     * When [catalogLoaded] is `false` (initial async load still in flight), returns empty strings
+     * rather than flashing temporary `"Torch, Controls"` or hardcoded defaults.
      */
-    fun buildHomeSubtitles(allApps: List<AppEntrySpec>): HomePlaceSubtitles {
+    fun buildHomeSubtitles(
+        allApps: List<AppEntrySpec>,
+        catalogLoaded: Boolean = true,
+    ): HomePlaceSubtitles {
+        if (!catalogLoaded) {
+            return HomePlaceSubtitles(
+                communication = "",
+                entertainment = "",
+                tools = "",
+            )
+        }
         val shelves = buildShelves(allApps)
-        fun subtitleFor(placeId: PlaceId, fallback: String): String {
+        fun subtitleFor(placeId: PlaceId): String {
             val labels = shelves.firstOrNull { it.placeId == placeId }
                 ?.entries
                 ?.map { it.label }
                 .orEmpty()
-            return summarizeLabels(labels, maxListed = 4, fallback = fallback)
+            return summarizeLabels(labels, maxListed = 4, fallback = "")
         }
         return HomePlaceSubtitles(
-            communication = subtitleFor(PlaceId.Communication, "Phone, Messages, Mail, People"),
-            entertainment = subtitleFor(PlaceId.Entertainment, "Listen, Photos"),
-            tools = subtitleFor(PlaceId.Tools, "Maps, Camera, Clock, Torch"),
+            communication = subtitleFor(PlaceId.Communication),
+            entertainment = subtitleFor(PlaceId.Entertainment),
+            tools = subtitleFor(PlaceId.Tools),
         )
     }
 
@@ -270,6 +298,57 @@ object PlacesSpec {
         return "$shown and $remaining more"
     }
 
+    private const val TELECOM_PACKAGE = "com.android.server.telecom"
+    private val GENERIC_MISSED_CALL_TITLES = setOf(
+        "missed call",
+        "missed calls",
+        "missed work call",
+        "missed work calls",
+    )
+    private val MISSED_CALL_COUNT_REGEX = Regex("^(\\d+)\\s+missed\\s+calls?$", RegexOption.IGNORE_CASE)
+
+    /**
+     * Extracts the caller display string from a missed-call Ledger entry.
+     *
+     * AOSP Telecom (`com.android.server.telecom`) posts `title = "Missed call"` and
+     * `text = "<caller name>"` for a single missed call, or `title = "Missed calls"` and
+     * `text = "<N> missed calls"` when multiple calls are coalesced.
+     */
+    fun extractMissedCallCaller(notice: MissedCallNotice): String? {
+        val fromTrimmed = notice.from.trim()
+        val textTrimmed = notice.text.trim()
+        val isTelecomOrGenericTitle = notice.packageName == TELECOM_PACKAGE ||
+            fromTrimmed.lowercase(Locale.ROOT) in GENERIC_MISSED_CALL_TITLES
+        return if (isTelecomOrGenericTitle) {
+            when {
+                textTrimmed.isEmpty() -> null
+                textTrimmed.equals(fromTrimmed, ignoreCase = true) -> null
+                MISSED_CALL_COUNT_REGEX.matches(textTrimmed) -> null
+                else -> textTrimmed
+            }
+        } else {
+            fromTrimmed.takeIf { it.isNotEmpty() }
+        }
+    }
+
+    /**
+     * Summarizes unread missed-call notices (newest first) into the `Communication -> Phone`
+     * subtitle, handling both direct dialer notifications and AOSP Telecom notifications.
+     */
+    fun summarizeMissedCalls(notices: List<MissedCallNotice>): String {
+        if (notices.isEmpty()) return formatPhoneSummary(0, null)
+        var count = notices.size
+        for (notice in notices) {
+            val match = MISSED_CALL_COUNT_REGEX.matchEntire(notice.text.trim())
+            val parsed = match?.groupValues?.getOrNull(1)?.toIntOrNull()
+            if (parsed != null && parsed > count) {
+                count = parsed
+            }
+        }
+        val latestCaller = notices.firstNotNullOfOrNull(::extractMissedCallCaller)
+        return formatPhoneSummary(missedCount = count, latestCaller = latestCaller)
+    }
+
     fun formatPhoneSummary(missedCount: Int, latestCaller: String?): String = when {
         missedCount <= 0 -> "No missed calls"
         !latestCaller.isNullOrBlank() -> "$missedCount missed, ${latestCaller.trim()}"
@@ -279,11 +358,14 @@ object PlacesSpec {
     fun formatNewCountSummary(newCount: Int): String =
         if (newCount <= 0) "All read" else "$newCount new"
 
-    fun formatPeopleSummary(contactCount: Int?): String = when {
+    fun formatPeopleSummary(
+        contactCount: Int?,
+        locale: Locale = Locale.getDefault(),
+    ): String = when {
         contactCount == null -> "Address book"
         contactCount <= 0 -> "No people"
         contactCount == 1 -> "1 person"
-        else -> "${formatNumber(contactCount)} people"
+        else -> "${formatNumber(contactCount, locale)} people"
     }
 
     fun formatListenSummary(isPlaying: Boolean, trackTitle: String?): String = when {
@@ -293,11 +375,14 @@ object PlacesSpec {
         else -> "Nothing playing"
     }
 
-    fun formatPhotosSummary(photoCount: Int?): String = when {
+    fun formatPhotosSummary(
+        photoCount: Int?,
+        locale: Locale = Locale.getDefault(),
+    ): String = when {
         photoCount == null -> "Photos"
         photoCount <= 0 -> "No photos"
         photoCount == 1 -> "1 photo"
-        else -> "${formatNumber(photoCount)} photos"
+        else -> "${formatNumber(photoCount, locale)} photos"
     }
 
     fun formatAlarmSummary(nextAlarmTime: String?): String =
@@ -310,15 +395,30 @@ object PlacesSpec {
         flightMode: Boolean,
         ringerLabel: String,
         wifiConnected: Boolean,
+    ): String = formatControlsSummary(
+        flightMode = flightMode,
+        ringerLabel = ringerLabel,
+        networkState = if (wifiConnected) ControlsNetworkState.Wifi else ControlsNetworkState.Offline,
+    )
+
+    fun formatControlsSummary(
+        flightMode: Boolean,
+        ringerLabel: String,
+        networkState: ControlsNetworkState,
     ): String {
         if (flightMode) return "Flight mode"
-        val network = if (wifiConnected) "Wi-Fi on" else "Offline"
+        val network = when (networkState) {
+            ControlsNetworkState.Wifi -> "Wi-Fi on"
+            ControlsNetworkState.MobileData -> "Mobile data"
+            ControlsNetworkState.Connected -> "Online"
+            ControlsNetworkState.Offline -> "Offline"
+        }
         return "$ringerLabel, $network"
     }
 
     fun formatFooterNewCount(totalNew: Int): String? =
         if (totalNew > 0) "$totalNew new" else null
 
-    fun formatNumber(value: Int): String =
-        NumberFormat.getIntegerInstance(Locale.US).format(value)
+    fun formatNumber(value: Int, locale: Locale = Locale.getDefault()): String =
+        NumberFormat.getIntegerInstance(locale).format(value)
 }

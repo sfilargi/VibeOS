@@ -127,6 +127,10 @@ class RamsLauncherHostTests(unittest.TestCase):
         }
         self.assertEqual(granted.get("android.permission.READ_CALENDAR"), "false")
         self.assertIn("android.permission.READ_CALENDAR", requested)
+        self.assertEqual(granted.get("android.permission.READ_CONTACTS"), "false")
+        self.assertIn("android.permission.READ_CONTACTS", requested)
+        self.assertEqual(granted.get("android.permission.READ_MEDIA_IMAGES"), "false")
+        self.assertIn("android.permission.READ_MEDIA_IMAGES", requested)
 
     def test_robotests_configured_for_rng_sdk36(self):
         props_path = os.path.join(LAUNCHER_DIR, "robotests/config/robolectric.properties")

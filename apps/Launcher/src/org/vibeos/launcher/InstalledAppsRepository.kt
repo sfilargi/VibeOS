@@ -13,6 +13,7 @@ import android.content.SharedPreferences
 import android.content.pm.LauncherActivityInfo
 import android.content.pm.LauncherApps
 import android.content.pm.UserProperties
+import android.database.ContentObserver
 import android.graphics.Rect
 import android.os.Bundle
 import android.os.Handler
@@ -20,6 +21,7 @@ import android.os.Looper
 import android.os.Process
 import android.os.UserHandle
 import android.os.UserManager
+import android.provider.Settings
 import android.util.Log
 import androidx.compose.runtime.Immutable
 import java.util.concurrent.atomic.AtomicBoolean
@@ -99,11 +101,33 @@ data class InstalledApp(
 }
 
 /**
+ * Current state of the user's Android Private Space profile (`USER_TYPE_PROFILE_PRIVATE`),
+ * matching AOSP Launcher3's `PrivateProfileManager` visibility semantics.
+ */
+@Immutable
+data class PrivateSpaceState(
+    val userHandle: UserHandle,
+    val isLocked: Boolean,
+    val hideWhenLocked: Boolean = false,
+) {
+    /** Whether the `"Private"` section should appear in All apps browse without typing a search query. */
+    val showEntryPoint: Boolean
+        get() = !isLocked || !hideWhenLocked
+}
+
+/** Combined atomic result from a single [LauncherAppsSource.loadCatalog] query. */
+data class LauncherCatalogData(
+    val apps: List<InstalledApp>,
+    val privateSpace: PrivateSpaceState? = null,
+)
+
+/**
  * Abstraction over [LauncherApps] and [UserManager] so [InstalledAppsRepository] runs real
  * query, callback, and launch logic on device and in Robolectric tests alike.
  */
 interface LauncherAppsSource {
     fun loadInstalledApps(): List<InstalledApp>
+    fun loadCatalog(): LauncherCatalogData = LauncherCatalogData(loadInstalledApps(), null)
     fun registerCallback(onChanged: () -> Unit): AutoCloseable
     fun startMainActivity(
         componentName: ComponentName,
@@ -111,6 +135,7 @@ interface LauncherAppsSource {
         sourceBounds: Rect?,
         activityOptions: Bundle?,
     )
+    fun requestPrivateSpaceLocked(userHandle: UserHandle, lock: Boolean): Boolean = false
 }
 
 /**
@@ -131,25 +156,45 @@ class SystemLauncherAppsSource(
         context.getSystemService(UserManager::class.java)
             ?: error("UserManager system service unavailable")
 
-    override fun loadInstalledApps(): List<InstalledApp> {
+    override fun loadInstalledApps(): List<InstalledApp> = loadCatalog().apps
+
+    override fun loadCatalog(): LauncherCatalogData {
         val profiles = runCatching { launcherApps.profiles }
             .getOrElse { listOf(Process.myUserHandle()) }
             .ifEmpty { listOf(Process.myUserHandle()) }
 
+        val hidePrivateWhenLocked = readHidePrivateSpaceWhenLocked()
+        var privateSpaceState: PrivateSpaceState? = null
         val entries = mutableListOf<InstalledApp>()
+
         for (profile in profiles) {
             val userInfo = runCatching { launcherApps.getLauncherUserInfo(profile) }.getOrNull()
             val userType = userInfo?.userType
             val userProps = runCatching { userManager.getUserProperties(profile) }.getOrNull()
-            val isQuiet = runCatching { userManager.isQuietModeEnabled(profile) }.getOrDefault(false)
-            val isUnlocked = runCatching { userManager.isUserUnlocked(profile) }.getOrDefault(true)
-
             val showInLauncher = userProps?.showInLauncher
-            if (showInLauncher == UserProperties.SHOW_IN_LAUNCHER_NO) continue
-
             val isPrivate = userType == UserManager.USER_TYPE_PROFILE_PRIVATE ||
-                showInLauncher == UserProperties.SHOW_IN_LAUNCHER_SEPARATE
-            if (isPrivate && (isQuiet || !isUnlocked)) continue
+                showInLauncher == UserProperties.SHOW_IN_LAUNCHER_SEPARATE ||
+                userProps?.profileApiVisibility == UserProperties.PROFILE_API_VISIBILITY_HIDDEN
+
+            val quietOrNull = runCatching { userManager.isQuietModeEnabled(profile) }.getOrNull()
+            val unlockedOrNull = runCatching { userManager.isUserUnlocked(profile) }.getOrNull()
+            val (isQuiet, isUnlocked) = resolveProfileLockState(
+                isPrivate = isPrivate,
+                quietOrNull = quietOrNull,
+                unlockedOrNull = unlockedOrNull,
+            )
+
+            if (isPrivate) {
+                val locked = isQuiet || !isUnlocked
+                privateSpaceState = PrivateSpaceState(
+                    userHandle = profile,
+                    isLocked = locked,
+                    hideWhenLocked = hidePrivateWhenLocked,
+                )
+                if (locked) continue
+            }
+
+            if (showInLauncher == UserProperties.SHOW_IN_LAUNCHER_NO) continue
             if (isQuiet && userProps?.showInQuietMode == UserProperties.SHOW_IN_QUIET_MODE_HIDDEN) {
                 continue
             }
@@ -185,7 +230,10 @@ class SystemLauncherAppsSource(
                 )
             }
         }
-        return entries
+        return LauncherCatalogData(
+            apps = entries,
+            privateSpace = privateSpaceState,
+        )
     }
 
     override fun registerCallback(onChanged: () -> Unit): AutoCloseable {
@@ -248,10 +296,27 @@ class SystemLauncherAppsSource(
             true
         }.getOrDefault(false)
 
+        val hidePrivateObserver = object : ContentObserver(callbackHandler) {
+            override fun onChange(selfChange: Boolean) {
+                onChanged()
+            }
+        }
+        val hidePrivateRegistered = runCatching {
+            context.contentResolver.registerContentObserver(
+                Settings.Secure.getUriFor(HIDE_PRIVATESPACE_ENTRY_POINT),
+                /* notifyForDescendants = */ false,
+                hidePrivateObserver,
+            )
+            true
+        }.getOrDefault(false)
+
         return AutoCloseable {
             runCatching { launcherApps.unregisterCallback(callback) }
             if (receiverRegistered) {
                 runCatching { context.unregisterReceiver(profileReceiver) }
+            }
+            if (hidePrivateRegistered) {
+                runCatching { context.contentResolver.unregisterContentObserver(hidePrivateObserver) }
             }
         }
     }
@@ -265,12 +330,43 @@ class SystemLauncherAppsSource(
         launcherApps.startMainActivity(componentName, userHandle, sourceBounds, activityOptions)
     }
 
+    override fun requestPrivateSpaceLocked(userHandle: UserHandle, lock: Boolean): Boolean =
+        try {
+            userManager.requestQuietModeEnabled(lock, userHandle)
+        } catch (err: Exception) {
+            Log.w(TAG, "requestQuietModeEnabled($lock) failed for user ${userHandle.identifier}", err)
+            false
+        }
+
+    private fun readHidePrivateSpaceWhenLocked(): Boolean = runCatching {
+        Settings.Secure.getInt(context.contentResolver, HIDE_PRIVATESPACE_ENTRY_POINT, 0) != 0
+    }.getOrDefault(false)
+
     private fun isManagedProfile(profile: UserHandle, userType: String?): Boolean {
         if (userType != null) {
             return userType == UserManager.USER_TYPE_PROFILE_MANAGED
         }
         if (profile == Process.myUserHandle()) return false
         return runCatching { userManager.isManagedProfile(profile.identifier) }.getOrDefault(false)
+    }
+
+    companion object {
+        private const val TAG = "SystemLauncherAppsSrc"
+        const val HIDE_PRIVATESPACE_ENTRY_POINT = "hide_privatespace_entry_point"
+
+        /**
+         * Resolves `(isQuiet, isUnlocked)` from nullable Binder results, failing **closed**
+         * (`isQuiet = true, isUnlocked = false`) for Private Space profiles on any Binder error.
+         */
+        fun resolveProfileLockState(
+            isPrivate: Boolean,
+            quietOrNull: Boolean?,
+            unlockedOrNull: Boolean?,
+        ): Pair<Boolean, Boolean> {
+            val isQuiet = quietOrNull ?: isPrivate
+            val isUnlocked = unlockedOrNull ?: !isPrivate
+            return isQuiet to isUnlocked
+        }
     }
 }
 
@@ -333,6 +429,12 @@ class InstalledAppsRepository(
     private val _layoutMode = MutableStateFlow(store.readLayoutMode())
     val layoutMode: StateFlow<HomeLayoutMode> = _layoutMode.asStateFlow()
 
+    private val _privateSpace = MutableStateFlow<PrivateSpaceState?>(null)
+    val privateSpace: StateFlow<PrivateSpaceState?> = _privateSpace.asStateFlow()
+
+    private val _catalogLoaded = MutableStateFlow(false)
+    val catalogLoaded: StateFlow<Boolean> = _catalogLoaded.asStateFlow()
+
     private var callbackHandle: AutoCloseable? = null
     private var scope: CoroutineScope? = null
     private val refreshInFlight = AtomicBoolean(false)
@@ -385,6 +487,12 @@ class InstalledAppsRepository(
                     if (_layoutMode.value != snapshot.layoutMode) {
                         _layoutMode.value = snapshot.layoutMode
                     }
+                    if (_privateSpace.value != snapshot.privateSpace) {
+                        _privateSpace.value = snapshot.privateSpace
+                    }
+                    if (!_catalogLoaded.value) {
+                        _catalogLoaded.value = true
+                    }
                 } while (refreshPending.get())
             } finally {
                 refreshInFlight.set(false)
@@ -396,7 +504,13 @@ class InstalledAppsRepository(
     }
 
     private fun loadCatalogSnapshot(): CatalogSnapshot {
-        val raw = source.loadInstalledApps()
+        val loaded = source.loadCatalog()
+        val privateSpace = loaded.privateSpace
+        val raw = if (privateSpace?.isLocked == true) {
+            loaded.apps.filterNot { it.isPrivateProfile }
+        } else {
+            loaded.apps
+        }
         val byKey = raw.associateBy { it.storageKey }
         val sortedSpecs = LauncherCatalogSpec.sortAllApps(raw.map { it.toSpec() })
         val sortedApps = sortedSpecs.mapNotNull { byKey[it.storageKey] }
@@ -408,7 +522,25 @@ class InstalledAppsRepository(
             allApps = sortedApps,
             primaryApps = resolvedPrimary,
             layoutMode = store.readLayoutMode(),
+            privateSpace = privateSpace,
         )
+    }
+
+    /**
+     * Requests locking (`lock = true`) or unlocking (`lock = false`) Private Space off the main
+     * thread via [UserManager.requestQuietModeEnabled], matching AOSP Launcher3's
+     * `UserProfileManager.setQuietMode()`.
+     */
+    fun setPrivateSpaceLocked(lock: Boolean) {
+        val target = _privateSpace.value?.userHandle ?: return
+        ensureScope().launch {
+            val changed = withContext(ioDispatcher) {
+                source.requestPrivateSpaceLocked(target, lock)
+            }
+            if (changed) {
+                refresh()
+            }
+        }
     }
 
     /** Persists user-chosen primary Home tools in DeviceProtectedStorage and refreshes. */
@@ -447,6 +579,7 @@ class InstalledAppsRepository(
         val allApps: List<InstalledApp>,
         val primaryApps: List<InstalledApp>,
         val layoutMode: HomeLayoutMode,
+        val privateSpace: PrivateSpaceState?,
     )
 
     companion object {

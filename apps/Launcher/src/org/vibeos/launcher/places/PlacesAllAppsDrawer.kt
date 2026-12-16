@@ -11,6 +11,7 @@ import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -19,8 +20,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -28,19 +29,26 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.vibeos.launcher.DrawerScrollConnection
 import org.vibeos.launcher.InstalledApp
 import org.vibeos.launcher.KnownTool
+import org.vibeos.launcher.PrivateSpaceControlRow
+import org.vibeos.launcher.PrivateSpaceState
 import org.vibeos.launcher.TileBoundsHolder
+import org.vibeos.launcher.rememberDrawerSystemStatus
 import org.vibeos.launcher.toGlyph
 import org.vibeos.rams.design.AppTile
-import org.vibeos.rams.design.Device
 import org.vibeos.rams.design.DrawerState
 import org.vibeos.rams.design.Glyph
 import org.vibeos.rams.design.Grid
@@ -128,13 +136,23 @@ fun PlacesAllAppsDrawer(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
     statusDateCandidates: List<String> = emptyList(),
+    torchOn: Boolean = false,
+    privateSpace: PrivateSpaceState? = null,
+    onSetPrivateSpaceLocked: (Boolean) -> Unit = {},
 ) {
-    val shelves = remember(apps) { buildShelfModels(apps) }
-    val statusState = remember(timeText, statusDateCandidates) {
+    val visibleApps = remember(apps, privateSpace) {
+        if (privateSpace?.isLocked == true) apps.filterNot { it.isPrivateProfile } else apps
+    }
+    val shelves = remember(visibleApps) { buildShelfModels(visibleApps) }
+    val systemStatus = rememberDrawerSystemStatus()
+    val statusState = remember(timeText, statusDateCandidates, systemStatus) {
         StatusLineState(
             time = timeText,
             date = statusDateCandidates.firstOrNull(),
             shortDateCandidates = statusDateCandidates,
+            flightMode = systemStatus.flightMode,
+            batteryPercent = systemStatus.batteryPercent,
+            charging = systemStatus.charging,
         )
     }
 
@@ -144,6 +162,15 @@ fun PlacesAllAppsDrawer(
             .clipToBounds()
             .graphicsLayer {
                 translationY = (1f - drawer.progress) * drawer.travelPx
+            }
+            .drawBehind { drawLine(Rams.Hairline, Offset.Zero, Offset(size.width, 0f), 1f) }
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        event.changes.forEach { if (!it.isConsumed) it.consume() }
+                    }
+                }
             },
         status = statusState,
         onStatusClick = onOpenControls,
@@ -152,6 +179,10 @@ fun PlacesAllAppsDrawer(
             shelves = shelves,
             dayOfMonth = dayOfMonth,
             showMachine = false,
+            torchOn = torchOn,
+            drawer = drawer,
+            privateSpace = privateSpace,
+            onSetPrivateSpaceLocked = onSetPrivateSpaceLocked,
             onLaunchApp = onLaunchApp,
             onToggleTorch = onToggleTorch,
             onOpenControls = onOpenControls,
@@ -185,8 +216,20 @@ fun ColumnScope.PlacesAllAppsContent(
     onOpenMachine: () -> Unit = {},
     onClose: () -> Unit = {},
     headerModifier: Modifier = Modifier,
+    torchOn: Boolean = false,
+    drawer: DrawerState? = null,
+    privateSpace: PrivateSpaceState? = null,
+    onSetPrivateSpaceLocked: (Boolean) -> Unit = {},
 ) {
     val scrollState = rememberScrollState()
+    val scrollConnection = remember(drawer) { drawer?.let(::DrawerScrollConnection) }
+
+    val privateShelf = remember(shelves, privateSpace) {
+        if (privateSpace != null) shelves.firstOrNull { it.title == PlacesSpec.PRIVATE_SHELF_TITLE } else null
+    }
+    val renderShelves = remember(shelves, privateSpace) {
+        if (privateSpace != null) shelves.filterNot { it.title == PlacesSpec.PRIVATE_SHELF_TITLE } else shelves
+    }
 
     Header(
         title = "All apps",
@@ -199,16 +242,37 @@ fun ColumnScope.PlacesAllAppsContent(
         Modifier
             .weight(1f)
             .fillMaxWidth()
-            .verticalScroll(scrollState, enabled = scrollState.maxValue > 0),
+            .then(if (scrollConnection != null) Modifier.nestedScroll(scrollConnection) else Modifier)
+            .verticalScroll(scrollState, enabled = drawer != null || scrollState.maxValue > 0),
     ) {
-        shelves.forEach { shelf ->
+        renderShelves.forEach { shelf ->
             PlaceShelf(
                 shelf = shelf,
                 dayOfMonth = dayOfMonth,
+                torchOn = torchOn,
                 onLaunchApp = onLaunchApp,
                 onToggleTorch = onToggleTorch,
                 onOpenControls = onOpenControls,
             )
+        }
+
+        if (privateSpace != null && privateSpace.showEntryPoint) {
+            Section(PlacesSpec.PRIVATE_SHELF_TITLE)
+            PrivateSpaceControlRow(
+                isLocked = privateSpace.isLocked,
+                onToggleLock = { onSetPrivateSpaceLocked(!privateSpace.isLocked) },
+            )
+            if (!privateSpace.isLocked && privateShelf != null && privateShelf.items.isNotEmpty()) {
+                PlaceShelfGrid(
+                    place = privateShelf.place,
+                    items = privateShelf.items,
+                    dayOfMonth = dayOfMonth,
+                    torchOn = torchOn,
+                    onLaunchApp = onLaunchApp,
+                    onToggleTorch = onToggleTorch,
+                    onOpenControls = onOpenControls,
+                )
+            }
         }
     }
 
@@ -227,67 +291,115 @@ fun ColumnScope.PlacesAllAppsContent(
 private fun PlaceShelf(
     shelf: ShelfModel,
     dayOfMonth: Int?,
+    torchOn: Boolean,
+    onLaunchApp: (InstalledApp, Rect?) -> Unit,
+    onToggleTorch: () -> Unit,
+    onOpenControls: () -> Unit,
+) {
+    Section(shelf.title)
+    Spacer(Modifier.height(6.dp))
+    PlaceShelfGrid(
+        place = shelf.place,
+        items = shelf.items,
+        dayOfMonth = dayOfMonth,
+        torchOn = torchOn,
+        onLaunchApp = onLaunchApp,
+        onToggleTorch = onToggleTorch,
+        onOpenControls = onOpenControls,
+    )
+}
+
+@Composable
+private fun PlaceShelfGrid(
+    place: Place?,
+    items: List<ShelfTileModel>,
+    dayOfMonth: Int?,
+    torchOn: Boolean,
     onLaunchApp: (InstalledApp, Rect?) -> Unit,
     onToggleTorch: () -> Unit,
     onOpenControls: () -> Unit,
 ) {
     val view = LocalView.current
     val tileSizePx = with(LocalDensity.current) { Grid.Tile.roundToPx() }
-    val cellWidth = (Device.Width - Grid.Margin * 2) / 4
 
-    Section(shelf.title)
-    Spacer(Modifier.height(6.dp))
-    shelf.items.chunked(4).forEach { row ->
+    items.chunked(4).forEach { row ->
         Row(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
             row.forEach { item ->
                 val boundsHolder = remember(item.app?.storageKey ?: item.name) { TileBoundsHolder() }
                 val interaction = remember { MutableInteractionSource() }
                 val pressed by interaction.collectIsPressedAsState()
 
-                Column(
-                    Modifier
-                        .width(cellWidth)
-                        .onGloballyPositioned { coords ->
-                            boundsHolder.update(view, coords, tileSizePx)
-                        }
-                        .clickable(
-                            interactionSource = interaction,
-                            indication = null,
-                            role = Role.Button,
-                            onClickLabel = "Open ${item.name}",
-                        ) {
-                            view.performHapticFeedback(Haptics.click)
-                            when (item.specialAction) {
-                                PlaceSpecialAction.Torch -> onToggleTorch()
-                                PlaceSpecialAction.Controls -> onOpenControls()
-                                null -> item.app?.let { onLaunchApp(it, boundsHolder.snapshotOrNull()) }
-                            }
-                        },
-                ) {
-                    if (shelf.place != null) {
-                        PlaceTile(
-                            place = shelf.place,
-                            glyph = item.glyph,
-                            monogram = item.monogram,
-                            size = Grid.Tile,
-                            pressed = pressed,
-                            day = dayOfMonth,
-                        )
-                    } else {
-                        AppTile(
-                            glyph = item.glyph,
-                            monogram = item.monogram,
-                            size = Grid.Tile,
-                            pressed = pressed,
-                            day = dayOfMonth,
-                        )
+                val clickModifier = if (item.specialAction == PlaceSpecialAction.Torch) {
+                    Modifier.toggleable(
+                        value = torchOn,
+                        interactionSource = interaction,
+                        indication = null,
+                        role = Role.Switch,
+                    ) {
+                        view.performHapticFeedback(Haptics.click)
+                        onToggleTorch()
                     }
-                    Spacer(Modifier.height(6.dp))
-                    Label(item.name, size = 13.sp)
-                    if (item.profileWord != null) {
-                        Label(item.profileWord, size = 12.sp, color = Rams.QuietInk)
+                } else {
+                    Modifier.clickable(
+                        interactionSource = interaction,
+                        indication = null,
+                        role = Role.Button,
+                        onClickLabel = "Open ${item.name}",
+                    ) {
+                        view.performHapticFeedback(Haptics.click)
+                        when (item.specialAction) {
+                            PlaceSpecialAction.Controls -> onOpenControls()
+                            PlaceSpecialAction.Torch -> onToggleTorch()
+                            null -> item.app?.let { onLaunchApp(it, boundsHolder.snapshotOrNull()) }
+                        }
                     }
                 }
+
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .padding(end = 6.dp)
+                        .then(clickModifier),
+                ) {
+                    Box(
+                        Modifier.onGloballyPositioned { coords ->
+                            boundsHolder.update(view, coords, tileSizePx)
+                        },
+                    ) {
+                        if (place != null) {
+                            PlaceTile(
+                                place = place,
+                                glyph = item.glyph,
+                                monogram = item.monogram,
+                                size = Grid.Tile,
+                                pressed = pressed,
+                                day = dayOfMonth,
+                            )
+                        } else {
+                            AppTile(
+                                glyph = item.glyph,
+                                monogram = item.monogram,
+                                size = Grid.Tile,
+                                pressed = pressed,
+                                day = dayOfMonth,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Label(item.name, size = 13.sp, maxLines = 2, ellipsis = true)
+                    if (item.profileWord != null) {
+                        Label(
+                            item.profileWord,
+                            size = 12.sp,
+                            color = Rams.QuietInk,
+                            maxLines = 1,
+                            ellipsis = true,
+                        )
+                    }
+                }
+            }
+            repeat(4 - row.size) {
+                Spacer(Modifier.weight(1f))
             }
         }
     }

@@ -6,7 +6,10 @@ package org.vibeos.launcher.places
 
 import android.Manifest
 import android.app.AlarmManager
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
@@ -20,26 +23,32 @@ import android.provider.ContactsContract
 import android.provider.MediaStore
 import android.provider.Settings
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.vibeos.launcher.InstalledApp
 import org.vibeos.launcher.KnownTool
 import org.vibeos.rams.design.Glyph
 import org.vibeos.rams.design.Place
+import org.vibeos.rams.ledger.LedgerClassifier
 import org.vibeos.rams.ledger.LedgerEntry
 import org.vibeos.rams.ledger.LedgerRepository
 import org.vibeos.rams.ledger.LedgerSnapshot
@@ -66,14 +75,23 @@ data class PlacePageUiState(
     val torchOn: Boolean = false,
 )
 
-/** Hardware torch controller backed by [CameraManager.setTorchMode] (requires no permission). */
+/**
+ * Hardware torch controller backed by [CameraManager.setTorchMode] (requires no permission).
+ *
+ * Resolves the rear flash camera ID off the main thread and only caches non-null IDs so
+ * transient `cameraserver` failures during Direct Boot or service restart retry cleanly.
+ */
 class TorchController(private val context: Context) {
     private val cameraManager: CameraManager? =
         context.getSystemService(CameraManager::class.java)
 
-    private val backFlashCameraId: String? by lazy {
-        val cm = cameraManager ?: return@lazy null
-        runCatching {
+    @Volatile
+    private var cachedBackFlashCameraId: String? = null
+
+    fun resolveBackFlashCameraId(): String? {
+        cachedBackFlashCameraId?.let { return it }
+        val cm = cameraManager ?: return null
+        val found = runCatching {
             cm.cameraIdList.firstOrNull { id ->
                 val chars = cm.getCameraCharacteristics(id)
                 val hasFlash = chars.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
@@ -84,15 +102,24 @@ class TorchController(private val context: Context) {
                     .get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
             }
         }.getOrNull()
+        if (found != null) {
+            cachedBackFlashCameraId = found
+        }
+        return found
     }
 
-    fun register(onChanged: (Boolean) -> Unit): AutoCloseable {
+    fun register(targetId: String, onChanged: (Boolean) -> Unit): AutoCloseable {
         val cm = cameraManager ?: return AutoCloseable {}
-        val targetId = backFlashCameraId ?: return AutoCloseable {}
         val callback = object : CameraManager.TorchCallback() {
             override fun onTorchModeChanged(cameraId: String, enabled: Boolean) {
                 if (cameraId == targetId) {
                     onChanged(enabled)
+                }
+            }
+
+            override fun onTorchModeUnavailable(cameraId: String) {
+                if (cameraId == targetId) {
+                    onChanged(false)
                 }
             }
         }
@@ -109,7 +136,7 @@ class TorchController(private val context: Context) {
 
     fun setEnabled(enabled: Boolean): Boolean {
         val cm = cameraManager ?: return false
-        val targetId = backFlashCameraId ?: return false
+        val targetId = resolveBackFlashCameraId() ?: return false
         return runCatching {
             cm.setTorchMode(targetId, enabled)
             true
@@ -117,30 +144,48 @@ class TorchController(private val context: Context) {
     }
 }
 
-/** Remembers live rear torch state and returns `(torchOn, toggleTorch)` without polling. */
+/**
+ * Remembers live rear torch state and returns `(torchOn, toggleTorch)` without polling or
+ * main-thread `CameraManager` startup IPC. Callback registration is scoped to
+ * [Lifecycle.State.STARTED].
+ */
 @Composable
 fun rememberTorchState(): Pair<Boolean, () -> Unit> {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val scope = rememberCoroutineScope()
     val controller = remember(context) { TorchController(context) }
     var torchOn by remember { mutableStateOf(false) }
 
-    DisposableEffect(controller) {
-        val handle = controller.register { enabled -> torchOn = enabled }
-        onDispose { handle.close() }
+    LaunchedEffect(controller, lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            val targetId = withContext(Dispatchers.IO) {
+                controller.resolveBackFlashCameraId()
+            } ?: return@repeatOnLifecycle
+            val handle = controller.register(targetId) { enabled -> torchOn = enabled }
+            try {
+                awaitCancellation()
+            } finally {
+                handle.close()
+            }
+        }
     }
 
-    val toggle: () -> Unit = remember(controller, torchOn) {
+    val toggle: () -> Unit = remember(controller, scope, torchOn) {
         {
             val next = !torchOn
-            if (controller.setEnabled(next)) {
-                torchOn = next
+            scope.launch {
+                val applied = withContext(Dispatchers.IO) { controller.setEnabled(next) }
+                if (applied) {
+                    torchOn = next
+                }
             }
         }
     }
     return torchOn to toggle
 }
 
-/** Real-time system summaries queried on demand when a Place page is opened (zero polling). */
+/** Real-time system summaries queried on demand when a Place page is opened/resumed (zero polling). */
 @Immutable
 private data class SystemPlaceSnapshot(
     val peopleCount: Int? = null,
@@ -149,19 +194,16 @@ private data class SystemPlaceSnapshot(
     val nextAlarmTime: String? = null,
     val flightMode: Boolean = false,
     val ringerLabel: String = "Sound on",
-    val wifiConnected: Boolean = false,
+    val networkState: ControlsNetworkState = ControlsNetworkState.Offline,
 )
 
 private val ALARM_TIME_FORMATTER: DateTimeFormatter =
     DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT)
 
-private val PHONE_PACKAGES = setOf("org.vibeos.phone", "com.android.dialer")
-private val MESSAGES_PACKAGES = setOf("org.vibeos.messages", "com.android.messaging")
-private val MAIL_PACKAGES = setOf("org.vibeos.mail")
-
 /**
- * Computes the live [PlacePageUiState] for [place] on open and whenever [allApps], [nextEvent],
- * [torchOn], or the in-process [LedgerRepository] snapshot updates. Never polls in the background.
+ * Computes the live [PlacePageUiState] for [place] on open, on every [Lifecycle.State.RESUMED]
+ * transition, on `ACTION_USER_UNLOCKED`, and whenever [allApps], [nextEvent], [torchOn], or the
+ * in-process [LedgerRepository] snapshot updates. Never polls in the background.
  */
 @Composable
 fun rememberPlacePageState(
@@ -172,12 +214,41 @@ fun rememberPlacePageState(
     ledgerRepository: LedgerRepository = LedgerRepository.getInstance(LocalContext.current),
 ): PlacePageUiState {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val ledgerSnapshot by ledgerRepository.snapshot.collectAsState()
     var systemSnapshot by remember(place) { mutableStateOf(SystemPlaceSnapshot()) }
 
-    LaunchedEffect(place, context) {
-        systemSnapshot = withContext(Dispatchers.IO) {
-            querySystemPlaceSnapshot(context, place)
+    LaunchedEffect(place, context, lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            suspend fun refreshSnapshot() {
+                systemSnapshot = withContext(Dispatchers.IO) {
+                    querySystemPlaceSnapshot(context, place)
+                }
+            }
+            refreshSnapshot()
+
+            val unlockReceiver = object : BroadcastReceiver() {
+                override fun onReceive(c: Context, intent: Intent) {
+                    if (intent.action == Intent.ACTION_USER_UNLOCKED) {
+                        launch { refreshSnapshot() }
+                    }
+                }
+            }
+            val registered = runCatching {
+                context.registerReceiver(
+                    unlockReceiver,
+                    IntentFilter(Intent.ACTION_USER_UNLOCKED),
+                    Context.RECEIVER_NOT_EXPORTED,
+                )
+                true
+            }.getOrDefault(false)
+            try {
+                awaitCancellation()
+            } finally {
+                if (registered) {
+                    runCatching { context.unregisterReceiver(unlockReceiver) }
+                }
+            }
         }
     }
 
@@ -208,9 +279,9 @@ private fun buildPlacePageUiState(
     return when (place) {
         Place.Communication -> {
             val allEntries = ledgerSnapshot.people + ledgerSnapshot.machines
-            val newPhone = newEntriesForPackages(allEntries, PHONE_PACKAGES)
-            val newMessages = newEntriesForPackages(allEntries, MESSAGES_PACKAGES)
-            val newMail = newEntriesForPackages(allEntries, MAIL_PACKAGES)
+            val newPhone = newEntriesForTool(allEntries, "Phone", LedgerClassifier.PHONE_PACKAGES)
+            val newMessages = newEntriesForTool(allEntries, "Messages", LedgerClassifier.MESSAGES_PACKAGES)
+            val newMail = newEntriesForTool(allEntries, "Mail", LedgerClassifier.MAIL_PACKAGES)
 
             val rows = mutableListOf<PlaceAppRowModel>()
             canonical[KnownTool.Phone]?.let { app ->
@@ -218,9 +289,14 @@ private fun buildPlacePageUiState(
                     PlaceAppRowModel(
                         name = app.label,
                         glyph = Glyph.Phone,
-                        subtitle = PlacesSpec.formatPhoneSummary(
-                            missedCount = newPhone.size,
-                            latestCaller = newPhone.firstOrNull()?.from,
+                        subtitle = PlacesSpec.summarizeMissedCalls(
+                            newPhone.map { entry ->
+                                MissedCallNotice(
+                                    packageName = entry.packageName,
+                                    from = entry.from,
+                                    text = entry.text,
+                                )
+                            },
                         ),
                         isNew = newPhone.isNotEmpty(),
                         app = app,
@@ -369,7 +445,7 @@ private fun buildPlacePageUiState(
                     subtitle = PlacesSpec.formatControlsSummary(
                         flightMode = systemSnapshot.flightMode,
                         ringerLabel = systemSnapshot.ringerLabel,
-                        wifiConnected = systemSnapshot.wifiConnected,
+                        networkState = systemSnapshot.networkState,
                     ),
                     specialAction = PlaceSpecialAction.Controls,
                 ),
@@ -408,11 +484,12 @@ private fun standaloneSubtitle(tool: KnownTool): String = when (tool) {
     else -> ""
 }
 
-private fun newEntriesForPackages(
+private fun newEntriesForTool(
     entries: List<LedgerEntry>,
+    targetAppName: String,
     packages: Set<String>,
 ): List<LedgerEntry> = entries
-    .filter { it.isNew && it.packageName in packages }
+    .filter { it.isNew && (it.targetAppName == targetAppName || it.packageName in packages) }
     .sortedByDescending { it.postedAtMillis }
 
 private fun querySystemPlaceSnapshot(context: Context, place: Place): SystemPlaceSnapshot {
@@ -453,7 +530,7 @@ private fun querySystemPlaceSnapshot(context: Context, place: Place): SystemPlac
                     context.contentResolver.query(
                         MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
                         arrayOf(MediaStore.Images.Media._ID),
-                        "${MediaStore.MediaColumns.IS_TRASHED} = 0",
+                        "${MediaStore.MediaColumns.IS_TRASHED} = 0 AND ${MediaStore.MediaColumns.IS_PENDING} = 0",
                         null,
                         null,
                     )?.use { it.count }
@@ -490,17 +567,26 @@ private fun querySystemPlaceSnapshot(context: Context, place: Place): SystemPlac
                 }
             }.getOrDefault("Sound on")
 
-            val wifiConnected = runCatching {
+            val networkState = runCatching {
                 val cm = context.getSystemService(ConnectivityManager::class.java)
                 val caps = cm?.getNetworkCapabilities(cm.activeNetwork)
-                caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
-            }.getOrDefault(false)
+                when {
+                    caps == null || !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) ->
+                        ControlsNetworkState.Offline
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ->
+                        ControlsNetworkState.Wifi
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ->
+                        ControlsNetworkState.MobileData
+                    else ->
+                        ControlsNetworkState.Connected
+                }
+            }.getOrDefault(ControlsNetworkState.Offline)
 
             SystemPlaceSnapshot(
                 nextAlarmTime = nextAlarm,
                 flightMode = flightMode,
                 ringerLabel = ringerLabel,
-                wifiConnected = wifiConnected,
+                networkState = networkState,
             )
         }
 

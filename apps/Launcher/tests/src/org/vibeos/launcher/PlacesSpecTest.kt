@@ -4,10 +4,13 @@
  */
 package org.vibeos.launcher
 
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.vibeos.launcher.places.ControlsNetworkState
+import org.vibeos.launcher.places.MissedCallNotice
 import org.vibeos.launcher.places.PlaceId
 import org.vibeos.launcher.places.PlaceSpecialAction
 import org.vibeos.launcher.places.PlacesSpec
@@ -131,8 +134,79 @@ class PlacesSpecTest {
         assertEquals("Flight mode", PlacesSpec.formatControlsSummary(true, "Sound on", true))
         assertEquals("Sound on, Wi-Fi on", PlacesSpec.formatControlsSummary(false, "Sound on", true))
         assertEquals("Silent, Offline", PlacesSpec.formatControlsSummary(false, "Silent", false))
+        assertEquals(
+            "Sound on, Mobile data",
+            PlacesSpec.formatControlsSummary(false, "Sound on", ControlsNetworkState.MobileData),
+        )
+        assertEquals(
+            "Vibrate, Online",
+            PlacesSpec.formatControlsSummary(false, "Vibrate", ControlsNetworkState.Connected),
+        )
 
         assertNull(PlacesSpec.formatFooterNewCount(0))
         assertEquals("5 new", PlacesSpec.formatFooterNewCount(5))
+    }
+
+    @Test
+    fun missedCallSummarizerHandlesTelecomAndDialerNoticesAccurately() {
+        // AOSP Telecom single missed call: title = "Missed call", text = caller name.
+        assertEquals(
+            "1 missed, Anna Weber",
+            PlacesSpec.summarizeMissedCalls(
+                listOf(
+                    MissedCallNotice(
+                        packageName = "com.android.server.telecom",
+                        from = "Missed call",
+                        text = "Anna Weber",
+                    ),
+                ),
+            ),
+        )
+        // AOSP Telecom coalesced multi-missed-call notice: title = "Missed calls", text = "3 missed calls".
+        assertEquals(
+            "3 missed",
+            PlacesSpec.summarizeMissedCalls(
+                listOf(
+                    MissedCallNotice(
+                        packageName = "com.android.server.telecom",
+                        from = "Missed calls",
+                        text = "3 missed calls",
+                    ),
+                ),
+            ),
+        )
+        // Direct dialer notice: title = caller name, text = "Missed call".
+        assertEquals(
+            "1 missed, Jonas Berg",
+            PlacesSpec.summarizeMissedCalls(
+                listOf(
+                    MissedCallNotice(
+                        packageName = "org.vibeos.phone",
+                        from = "Jonas Berg",
+                        text = "Missed call",
+                    ),
+                ),
+            ),
+        )
+        assertEquals("No missed calls", PlacesSpec.summarizeMissedCalls(emptyList()))
+    }
+
+    @Test
+    fun homeSubtitlesStayEmptyBeforeLoadAndDoNotInventMissingApps() {
+        val loading = PlacesSpec.buildHomeSubtitles(emptyList(), catalogLoaded = false)
+        assertEquals("", loading.communication)
+        assertEquals("", loading.entertainment)
+        assertEquals("", loading.tools)
+
+        val emptyInstalled = PlacesSpec.buildHomeSubtitles(emptyList(), catalogLoaded = true)
+        assertEquals("", emptyInstalled.communication)
+        assertEquals("", emptyInstalled.entertainment)
+        assertEquals("Torch, Controls", emptyInstalled.tools)
+    }
+
+    @Test
+    fun numberFormatterRespectsExplicitLocale() {
+        assertEquals("1,204", PlacesSpec.formatNumber(1204, Locale.US))
+        assertEquals("1.204", PlacesSpec.formatNumber(1204, Locale.GERMANY))
     }
 }

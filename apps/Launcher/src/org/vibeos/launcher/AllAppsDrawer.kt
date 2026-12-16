@@ -97,6 +97,7 @@ import org.vibeos.keyboard.RamsKeyboard
 import org.vibeos.rams.design.AppRow
 import org.vibeos.rams.design.DrawerState
 import org.vibeos.rams.design.Grid
+import org.vibeos.rams.design.HairlineButton
 import org.vibeos.rams.design.Header
 import org.vibeos.rams.design.Label
 import org.vibeos.rams.design.Motion
@@ -135,6 +136,8 @@ fun AllAppsDrawer(
     modifier: Modifier = Modifier,
     statusDateCandidates: List<String> = emptyList(),
     onOpenControls: (() -> Unit)? = null,
+    privateSpace: PrivateSpaceState? = null,
+    onSetPrivateSpaceLocked: (Boolean) -> Unit = {},
 ) {
     // Back closes the embedded keyboard first; a second Back is handled by LauncherRoot's
     // PredictiveBackHandler to dismiss the drawer.
@@ -158,9 +161,12 @@ fun AllAppsDrawer(
         runCatching { searchFocusRequester.requestFocus() }
     }
 
-    val sections = remember(apps, query) {
+    val visibleApps = remember(apps, privateSpace) {
+        if (privateSpace?.isLocked == true) apps.filterNot { it.isPrivateProfile } else apps
+    }
+    val sections = remember(visibleApps, query) {
         AllAppsSearchSpec.buildSections(
-            apps = apps,
+            apps = visibleApps,
             query = query,
             labelOf = { it.label },
             isPrivate = { it.isPrivateProfile },
@@ -219,7 +225,7 @@ fun AllAppsDrawer(
             },
     ) {
         AllAppsDrawerContent(
-            apps = apps,
+            apps = visibleApps,
             query = query,
             keyboardVisible = keyboardVisible,
             listState = listState,
@@ -234,6 +240,8 @@ fun AllAppsDrawer(
                 if (rect != null) topMatchBounds.copyFrom(rect) else topMatchBounds.clear()
             },
             onClose = onClose,
+            privateSpace = privateSpace,
+            onSetPrivateSpaceLocked = onSetPrivateSpaceLocked,
         )
 
         // The warm-grey keyboard tray rises while the list makes room for it in one 200 ms beat.
@@ -266,14 +274,14 @@ fun AllAppsDrawer(
     }
 }
 
-private data class DrawerSystemStatus(
+internal data class DrawerSystemStatus(
     val flightMode: Boolean = false,
     val batteryPercent: Int = 100,
     val charging: Boolean = true,
 )
 
 @Composable
-private fun rememberDrawerSystemStatus(): DrawerSystemStatus {
+internal fun rememberDrawerSystemStatus(): DrawerSystemStatus {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var state by remember { mutableStateOf(DrawerSystemStatus()) }
@@ -404,17 +412,31 @@ fun ColumnScope.AllAppsDrawerContent(
     drawer: DrawerState? = null,
     blinkCursor: Boolean = true,
     onTopMatchBounds: ((Rect?) -> Unit)? = null,
+    privateSpace: PrivateSpaceState? = null,
+    onSetPrivateSpaceLocked: (Boolean) -> Unit = {},
 ) {
     val view = LocalView.current
     val tileSizePx = with(LocalDensity.current) { Grid.Tile.roundToPx() }
 
-    val sections = remember(apps, query) {
+    val visibleApps = remember(apps, privateSpace) {
+        if (privateSpace?.isLocked == true) apps.filterNot { it.isPrivateProfile } else apps
+    }
+    val sections = remember(visibleApps, query) {
         AllAppsSearchSpec.buildSections(
-            apps = apps,
+            apps = visibleApps,
             query = query,
             labelOf = { it.label },
             isPrivate = { it.isPrivateProfile },
         )
+    }
+    val privateSection = sections.firstOrNull { it.letter == AllAppsSearchSpec.PRIVATE_SECTION_TITLE }
+    val regularSections = remember(sections) {
+        sections.filterNot { it.letter == AllAppsSearchSpec.PRIVATE_SECTION_TITLE }
+    }
+    val matchesPrivateSpaceSearch = query.trim().equals("private space", ignoreCase = true)
+    val showManagedPrivateSection = privateSpace != null && when {
+        privateSpace.isLocked -> (query.isBlank() && privateSpace.showEntryPoint) || matchesPrivateSpaceSearch
+        else -> query.isBlank() || privateSection != null
     }
     val topMatchKey = sections.firstOrNull()?.apps?.firstOrNull()?.storageKey
     val scrollConnection = remember(drawer) { drawer?.let(::DrawerScrollConnection) }
@@ -448,7 +470,7 @@ fun ColumnScope.AllAppsDrawerContent(
             .clipToBounds()
             .then(if (scrollConnection != null) Modifier.nestedScroll(scrollConnection) else Modifier),
     ) {
-        if (sections.isEmpty()) {
+        if (sections.isEmpty() && !showManagedPrivateSection) {
             item(key = "empty") {
                 Label(
                     text = AllAppsSearchSpec.emptyMessage(query),
@@ -465,7 +487,8 @@ fun ColumnScope.AllAppsDrawerContent(
                 )
             }
         } else {
-            sections.forEachIndexed { sectionIndex, section ->
+            val renderSections = if (privateSpace != null) regularSections else sections
+            renderSections.forEachIndexed { sectionIndex, section ->
                 item(key = "section-$sectionIndex-${section.letter}") {
                     Column(
                         Modifier.animateItem(
@@ -505,7 +528,79 @@ fun ColumnScope.AllAppsDrawerContent(
                     )
                 }
             }
+            if (showManagedPrivateSection && privateSpace != null) {
+                item(key = "private-space-header") {
+                    Column(
+                        Modifier.animateItem(
+                            fadeInSpec = tween(150),
+                            placementSpec = Motion.standard(),
+                            fadeOutSpec = tween(100),
+                        ),
+                    ) {
+                        Section(AllAppsSearchSpec.PRIVATE_SECTION_TITLE)
+                        PrivateSpaceControlRow(
+                            isLocked = privateSpace.isLocked,
+                            onToggleLock = { onSetPrivateSpaceLocked(!privateSpace.isLocked) },
+                        )
+                    }
+                }
+                if (!privateSpace.isLocked && privateSection != null) {
+                    itemsIndexed(
+                        items = privateSection.apps,
+                        key = { _, app -> app.storageKey },
+                    ) { index, app ->
+                        val boundsHolder = remember(app.storageKey) { TileBoundsHolder() }
+                        AppRow(
+                            name = app.label,
+                            glyph = app.glyph,
+                            monogram = app.monogram,
+                            badgeText = app.profileWord,
+                            line = index < privateSection.apps.lastIndex,
+                            day = dayOfMonth,
+                            modifier = Modifier
+                                .animateItem(
+                                    fadeInSpec = tween(150),
+                                    placementSpec = Motion.standard(),
+                                    fadeOutSpec = tween(100),
+                                )
+                                .onGloballyPositioned { coords ->
+                                    val rect = boundsHolder.update(view, coords, tileSizePx)
+                                    if (app.storageKey == topMatchKey) {
+                                        onTopMatchBounds?.invoke(rect)
+                                    }
+                                },
+                            onClick = { onLaunchApp(app, boundsHolder.snapshotOrNull()) },
+                        )
+                    }
+                }
+            }
         }
+    }
+}
+
+@Composable
+internal fun PrivateSpaceControlRow(
+    isLocked: Boolean,
+    onToggleLock: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(top = 12.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Label(
+            text = if (isLocked) "Locked" else "Unlocked",
+            modifier = Modifier.weight(1f),
+            size = 15.sp,
+            color = Rams.QuietInk,
+        )
+        HairlineButton(
+            text = if (isLocked) "Unlock" else "Lock",
+            onClick = onToggleLock,
+            modifier = Modifier.width(Grid.Button),
+        )
     }
 }
 
@@ -653,7 +748,7 @@ fun AllAppsKeyboardTrayBleed(
  * Pull down at the top of the list to close the drawer; push up while it is arriving to finish
  * opening in one continuous finger motion.
  */
-private class DrawerScrollConnection(private val drawer: DrawerState) : NestedScrollConnection {
+internal class DrawerScrollConnection(private val drawer: DrawerState) : NestedScrollConnection {
     override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
         if (source == NestedScrollSource.UserInput && available.y < 0f && drawer.progress < 1f) {
             drawer.dragBy(available.y)

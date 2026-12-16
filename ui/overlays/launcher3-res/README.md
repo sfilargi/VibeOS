@@ -19,7 +19,7 @@ flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug ./
 ```
 
 ## How to use
-Not yet wired into `vendor/vibeos/ui/rams.mk`; task `P2.6` adds `VibeOSRamsLauncher3Res` alongside `RamsLauncher` and `RamsKeyboard`. Once installed on a device, verify with:
+Wired into `vendor/vibeos/ui/rams.mk` alongside `RamsLauncher` and `RamsKeyboard`. On a device running RamsOS, verify with:
 ```sh
 adb shell cmd overlay list com.android.launcher3
 adb shell cmd role get-role-holders android.app.role.HOME
@@ -27,5 +27,4 @@ adb shell cmd role get-role-holders android.app.role.HOME
 Expected: `org.vibeos.overlay.rams.launcher3res` is `[x]` enabled, `ROLE_HOME` resolves to `org.vibeos.launcher`, bottom swipe-up returns to `RamsLauncher`, and swipe-up-and-hold opens flat Paper-styled Recents without blur or split actions.
 
 ## What is not done yet
-- Task `P2.6` wires `VibeOSRamsLauncher3Res` into `vendor/vibeos/ui/rams.mk`.
-- On-device verification of gesture swipe-up-to-home and Paper-styled Recents runs after `P2.6`.
+- On-device verification of gesture swipe-up-to-home and Paper-styled Recents on target hardware.

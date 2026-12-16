@@ -75,6 +75,8 @@ class MainActivity : ComponentActivity() {
             val primaryApps by repository.primaryApps.collectAsState()
             val allApps by repository.allApps.collectAsState()
             val layoutMode by repository.layoutMode.collectAsState()
+            val privateSpace by repository.privateSpace.collectAsState()
+            val catalogLoaded by repository.catalogLoaded.collectAsState()
 
             LauncherRoot(
                 primaryApps = primaryApps,
@@ -85,6 +87,9 @@ class MainActivity : ComponentActivity() {
                 onLaunchApp = { app, bounds -> launchFromTile(app, bounds) },
                 onOpenControls = { expandControlsPanel() },
                 onExpandNotifications = { expandNotificationsPanel() },
+                catalogLoaded = catalogLoaded,
+                privateSpace = privateSpace,
+                onSetPrivateSpaceLocked = { lock -> repository.setPrivateSpaceLocked(lock) },
                 onLayerStateChanged = { currentLayerState = it },
                 ledgerSheet = { ledger, onClose ->
                     LedgerSheet(

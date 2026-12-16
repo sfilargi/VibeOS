@@ -3,5 +3,7 @@
 <exceptions>
     <exception package="org.vibeos.launcher">
         <permission name="android.permission.READ_CALENDAR" fixed="false" />
+        <permission name="android.permission.READ_CONTACTS" fixed="false" />
+        <permission name="android.permission.READ_MEDIA_IMAGES" fixed="false" />
     </exception>
 </exceptions>

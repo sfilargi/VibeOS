@@ -10,6 +10,10 @@
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
     <!-- Show the next calendar commitment on the Home face (pre-granted in default-permissions). -->
     <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <!-- Show live contact count on the Communication Place page (pre-granted, user-revocable). -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <!-- Show live photo count on the Entertainment Place page (pre-granted, user-revocable). -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <!-- Expand Controls / notifications via StatusBarManager. -->
     <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
     <!-- Access Private Space profiles when holding ROLE_HOME (normal permission, not privileged). -->

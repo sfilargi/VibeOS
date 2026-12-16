@@ -18,6 +18,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -25,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.vibeos.launcher.InstalledApp
 import org.vibeos.launcher.TileBoundsHolder
+import org.vibeos.launcher.rememberDrawerSystemStatus
 import org.vibeos.rams.design.AppRow
 import org.vibeos.rams.design.Footer
 import org.vibeos.rams.design.Grid
@@ -54,16 +56,29 @@ fun PlaceDetailScreen(
 ) {
     BackHandler(onBack = onClose)
 
-    val statusState = remember(timeText, statusDateCandidates) {
+    val systemStatus = rememberDrawerSystemStatus()
+    val statusState = remember(timeText, statusDateCandidates, systemStatus) {
         StatusLineState(
             time = timeText,
             date = statusDateCandidates.firstOrNull(),
             shortDateCandidates = statusDateCandidates,
+            flightMode = systemStatus.flightMode,
+            batteryPercent = systemStatus.batteryPercent,
+            charging = systemStatus.charging,
         )
     }
 
     RamsScreen(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier
+            .fillMaxSize()
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        event.changes.forEach { if (!it.isConsumed) it.consume() }
+                    }
+                }
+            },
         status = statusState,
         onStatusClick = onOpenControls,
     ) {

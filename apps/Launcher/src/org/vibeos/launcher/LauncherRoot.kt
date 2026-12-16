@@ -65,6 +65,9 @@ fun LauncherRoot(
     dateOverride: String? = null,
     nextEventOverride: String? = null,
     useLiveClock: Boolean = true,
+    catalogLoaded: Boolean = true,
+    privateSpace: PrivateSpaceState? = null,
+    onSetPrivateSpaceLocked: (Boolean) -> Unit = {},
     onLayerStateChanged: ((LauncherLayerState) -> Unit)? = null,
     allAppsSheet: (@Composable (
         drawer: DrawerState,
@@ -169,8 +172,8 @@ fun LauncherRoot(
     val nextEvent = if (useLiveClock) liveNextEvent else nextEventOverride
     val dayOfMonth = liveNow?.dayOfMonth
 
-    val homeSubtitles = remember(allApps) {
-        PlacesSpec.buildHomeSubtitles(allApps.map { it.toSpec() })
+    val homeSubtitles = remember(allApps, catalogLoaded) {
+        PlacesSpec.buildHomeSubtitles(allApps.map { it.toSpec() }, catalogLoaded = catalogLoaded)
     }
     val homeState = HomeUiState(
         time = timeText,
@@ -279,6 +282,9 @@ fun LauncherRoot(
                     onOpenControls = onOpenControls,
                     onClose = { drawer.animateTo(0f) },
                     statusDateCandidates = statusDateCandidates,
+                    torchOn = torchOn,
+                    privateSpace = privateSpace,
+                    onSetPrivateSpaceLocked = onSetPrivateSpaceLocked,
                 )
             } else {
                 AllAppsDrawer(
@@ -295,6 +301,8 @@ fun LauncherRoot(
                     onClose = { drawer.animateTo(0f) },
                     statusDateCandidates = statusDateCandidates,
                     onOpenControls = onOpenControls,
+                    privateSpace = privateSpace,
+                    onSetPrivateSpaceLocked = onSetPrivateSpaceLocked,
                 )
             }
         }

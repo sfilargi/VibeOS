@@ -251,6 +251,63 @@ class InstalledAppsRepositoryTest {
         repo.stop()
     }
 
+    @Test
+    fun privateSpaceFailClosedOnBinderErrorsAndLockUnlockToggleCallsQuietMode() {
+        // Binder failure (null) fails closed for Private Space, and open for non-private profiles.
+        assertEquals(
+            true to false,
+            SystemLauncherAppsSource.resolveProfileLockState(
+                isPrivate = true,
+                quietOrNull = null,
+                unlockedOrNull = null,
+            ),
+        )
+        assertEquals(
+            false to true,
+            SystemLauncherAppsSource.resolveProfileLockState(
+                isPrivate = false,
+                quietOrNull = null,
+                unlockedOrNull = null,
+            ),
+        )
+
+        val personal = Process.myUserHandle()
+        val privateUser = UserHandle.of(20)
+        val phone = makeApp("org.vibeos.phone", ".PhoneActivity", personal, 0L, "Phone", false)
+        val vault = makeApp("com.example.vault", ".Main", privateUser, 20L, "Vault", false, isPrivate = true)
+
+        val source = FakeLauncherAppsSource(mutableListOf(phone, vault)).apply {
+            privateSpaceState = PrivateSpaceState(userHandle = privateUser, isLocked = true)
+        }
+        val repo = InstalledAppsRepository(
+            source = source,
+            store = store,
+            ioDispatcher = Dispatchers.Unconfined,
+            mainDispatcher = Dispatchers.Unconfined,
+        )
+        assertFalse(repo.catalogLoaded.value)
+        repo.start()
+        assertTrue(repo.catalogLoaded.value)
+
+        // While locked, even if a misbehaving source returned a private app, repo strips it.
+        assertTrue(repo.privateSpace.value?.isLocked == true)
+        assertFalse(repo.allApps.value.any { it.isPrivateProfile })
+
+        // Requesting unlock calls requestPrivateSpaceLocked(privateUser, false) and refreshes.
+        repo.setPrivateSpaceLocked(false)
+        assertEquals(listOf(privateUser to false), source.quietModeRequests)
+        assertTrue(repo.privateSpace.value?.isLocked == false)
+        assertTrue(repo.allApps.value.any { it.packageName == "com.example.vault" })
+
+        // Requesting lock calls requestPrivateSpaceLocked(privateUser, true) and strips private apps.
+        repo.setPrivateSpaceLocked(true)
+        assertEquals(listOf(privateUser to false, privateUser to true), source.quietModeRequests)
+        assertTrue(repo.privateSpace.value?.isLocked == true)
+        assertFalse(repo.allApps.value.any { it.isPrivateProfile })
+
+        repo.stop()
+    }
+
     private fun makeApp(
         pkg: String,
         cls: String,
@@ -286,8 +343,19 @@ class InstalledAppsRepositoryTest {
         var lastLaunchedUser: UserHandle? = null
         var lastLaunchedBounds: Rect? = null
         var lastLaunchedOptions: Bundle? = null
+        var privateSpaceState: PrivateSpaceState? = null
+        val quietModeRequests = mutableListOf<Pair<UserHandle, Boolean>>()
 
         override fun loadInstalledApps(): List<InstalledApp> = entries.toList()
+
+        override fun loadCatalog(): LauncherCatalogData =
+            LauncherCatalogData(apps = entries.toList(), privateSpace = privateSpaceState)
+
+        override fun requestPrivateSpaceLocked(userHandle: UserHandle, lock: Boolean): Boolean {
+            quietModeRequests.add(userHandle to lock)
+            privateSpaceState = privateSpaceState?.copy(isLocked = lock)
+            return true
+        }
 
         override fun registerCallback(onChanged: () -> Unit): AutoCloseable {
             listener = onChanged
