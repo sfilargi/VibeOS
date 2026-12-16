@@ -123,10 +123,10 @@ PRODUCT_PACKAGES += VibeOSMacanTouch
 # charge levels and high-temperature protection from horae, screen state to horae.
 PRODUCT_PACKAGES += VibeOSMacanCharging
 
-# Prebuilt apps with their publishers' signatures (prebuilts/apks.txt, staged by
-# `vos apks fetch`): the F-Droid client, installed as a user app at first boot by
-# VibeOSPreinstall.
-PRODUCT_PACKAGES += VibeOSPreinstall preinstall_FDroid
+# Prebuilt user-app preinstaller infrastructure. Clean RamsOS images ship native
+# RamsAppStore (vendor/vibeos/ui/rams.mk) instead of preinstall_FDroid (DECISION-6);
+# existing installs upgrading from Release 18 keep their user-installed F-Droid.
+PRODUCT_PACKAGES += VibeOSPreinstall
 
 # Browser, VibeOS's web browser (prebuilts/browser.txt, staged by `vos browser stage`):
 # a system app signed with its own key, updated with the OS.

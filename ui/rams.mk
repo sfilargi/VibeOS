@@ -56,3 +56,7 @@ PRODUCT_PACKAGES += \
 # Phase 4 (P4.7): RamsPhone privileged dialer and InCallService (overrides Dialer).
 PRODUCT_PACKAGES += \
     RamsPhone
+
+# Phase 6 (P6.2): RamsAppStore native privileged F-Droid Index v2 client.
+PRODUCT_PACKAGES += \
+    RamsAppStore
