@@ -32,6 +32,9 @@ object InputPolicy {
     const val TYPE_CLASS_TEXT = 0x00000001
     const val TYPE_CLASS_NUMBER = 0x00000002
     const val TYPE_CLASS_PHONE = 0x00000003
+    const val TYPE_TEXT_FLAG_CAP_CHARACTERS = 0x00001000
+    const val TYPE_TEXT_FLAG_CAP_WORDS = 0x00002000
+    const val TYPE_TEXT_FLAG_CAP_SENTENCES = 0x00004000
     const val TYPE_TEXT_FLAG_NO_SUGGESTIONS = 0x00080000
     const val TYPE_TEXT_VARIATION_URI = 0x00000010
     const val TYPE_TEXT_VARIATION_EMAIL_ADDRESS = 0x00000020
@@ -39,6 +42,8 @@ object InputPolicy {
     const val TYPE_TEXT_VARIATION_VISIBLE_PASSWORD = 0x00000090
     const val TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS = 0x000000d0
     const val TYPE_TEXT_VARIATION_WEB_PASSWORD = 0x000000e0
+    const val TYPE_NUMBER_FLAG_SIGNED = 0x00001000
+    const val TYPE_NUMBER_FLAG_DECIMAL = 0x00002000
     const val TYPE_NUMBER_VARIATION_PASSWORD = 0x00000010
 
     // android.view.inputmethod.EditorInfo bit constants
@@ -47,7 +52,16 @@ object InputPolicy {
     const val IME_ACTION_NONE = 0x00000001
     const val IME_FLAG_NO_ENTER_ACTION = 0x40000000
 
+    // android.R.id context-menu action IDs
+    const val ID_SELECT_ALL = 0x0102001f
+    const val ID_CUT = 0x01020020
+    const val ID_COPY = 0x01020021
+
+    const val CAP_FLAGS_MASK =
+        TYPE_TEXT_FLAG_CAP_CHARACTERS or TYPE_TEXT_FLAG_CAP_WORDS or TYPE_TEXT_FLAG_CAP_SENTENCES
+
     const val MAX_RECOMPOSE_CHARS = 64
+    const val COMPACT_HEIGHT_THRESHOLD_DP = 500
 
     /**
      * True for all Android password variations: text password, visible password, web password,
@@ -84,11 +98,134 @@ object InputPolicy {
         }
     }
 
-    /** Determines whether to show letters, numeric Keypad, or phone Keypad (`* 0 #`). */
+    /** Determines whether to show letters, numeric Keypad, or phone Keypad. */
     fun inputModeFor(inputType: Int): InputMode = when (inputType and TYPE_MASK_CLASS) {
         TYPE_CLASS_PHONE -> InputMode.Phone
         TYPE_CLASS_NUMBER -> InputMode.Number
         else -> InputMode.Text
+    }
+
+    /** True when a numeric field explicitly allows a decimal separator (`.`). */
+    fun allowsDecimal(inputType: Int): Boolean =
+        (inputType and TYPE_MASK_CLASS) == TYPE_CLASS_NUMBER &&
+            (inputType and TYPE_NUMBER_FLAG_DECIMAL) != 0
+
+    /** True when a numeric field explicitly allows a sign (`-`). */
+    fun allowsSigned(inputType: Int): Boolean =
+        (inputType and TYPE_MASK_CLASS) == TYPE_CLASS_NUMBER &&
+            (inputType and TYPE_NUMBER_FLAG_SIGNED) != 0
+
+    /** True only when a text field requests any auto-capitalisation mode. */
+    fun allowsAutoCaps(inputType: Int): Boolean =
+        (inputType and TYPE_MASK_CLASS) == TYPE_CLASS_TEXT &&
+            (inputType and CAP_FLAGS_MASK) != 0
+
+    /** Row 4 left-of-zero key on the numeric/phone keypad, or null when the slot stays empty. */
+    fun numericRow4Left(inputMode: InputMode, allowDecimal: Boolean): String? = when (inputMode) {
+        InputMode.Phone -> "+"
+        InputMode.Number -> if (allowDecimal) "." else null
+        InputMode.Text -> null
+    }
+
+    /** Row 4 right-of-zero key on the numeric/phone keypad, or null when the slot stays empty. */
+    fun numericRow4Right(inputMode: InputMode, allowSigned: Boolean): String? = when (inputMode) {
+        InputMode.Phone -> "-"
+        InputMode.Number -> if (allowSigned) "-" else null
+        InputMode.Text -> null
+    }
+
+    /**
+     * Responsive vertical metrics for [NumericKeyboard]: full Braun 68 dp keys in portrait,
+     * capped compact height in landscape (`screenHeightDp < 500`) so the input field stays visible.
+     */
+    fun numericLayoutMetrics(screenHeightDp: Int, showStrip: Boolean): NumericLayoutMetrics {
+        val compact = screenHeightDp in 1 until COMPACT_HEIGHT_THRESHOLD_DP
+        return if (compact) {
+            val keyHeight = if (showStrip) 34 else 36
+            val rowGap = 4
+            val stripHeight = 36
+            val topPadding = 6
+            val bottomMin = 8
+            val stripExtra = if (showStrip) stripHeight + rowGap else 0
+            NumericLayoutMetrics(
+                compact = true,
+                keyHeightDp = keyHeight,
+                rowGapDp = rowGap,
+                stripHeightDp = stripHeight,
+                topPaddingDp = topPadding,
+                bottomMinDp = bottomMin,
+                digitSp = 22,
+                commandSp = 14,
+                totalMinHeightDp = topPadding + stripExtra + keyHeight * 5 + rowGap * 4 + bottomMin,
+            )
+        } else {
+            val keyHeight = 68
+            val rowGap = 9
+            val stripHeight = 48
+            val topPadding = if (showStrip) 12 else 16
+            val bottomMin = 22
+            val stripExtra = if (showStrip) stripHeight + rowGap else 0
+            NumericLayoutMetrics(
+                compact = false,
+                keyHeightDp = keyHeight,
+                rowGapDp = rowGap,
+                stripHeightDp = stripHeight,
+                topPaddingDp = topPadding,
+                bottomMinDp = bottomMin,
+                digitSp = 32,
+                commandSp = 17,
+                totalMinHeightDp = topPadding + stripExtra + keyHeight * 5 + rowGap * 4 + bottomMin,
+            )
+        }
+    }
+
+    /**
+     * Executes Cut / Copy / Select all cleanly across AOSP `TextView`, Jetpack Compose
+     * `BasicTextField`, and custom `BaseInputConnection` implementations:
+     * - Password fields NEVER execute Cut or Copy (blocking both `TextView` `VISIBLE_PASSWORD`
+     *   bypasses and raw `getSelectedText()` clipboard leaks).
+     * - Offers the field's own context-menu command first. When `performContextMenuAction` returns
+     *   `false` (as Compose `RecordingInputConnection` / `StatelessInputConnection` do after
+     *   dispatching synthesized `KEYCODE_CUT`/`KEYCODE_COPY`), checks whether selection cleared or
+     *   the clipboard timestamp advanced before running the manual fallback so Cut/Copy never fires twice.
+     */
+    fun performEdit(action: EditAction, isPasswordField: Boolean, port: EditPort) {
+        if (isPasswordField && (action == EditAction.Cut || action == EditAction.Copy)) return
+        val id = when (action) {
+            EditAction.Cut -> ID_CUT
+            EditAction.Copy -> ID_COPY
+            EditAction.SelectAll -> ID_SELECT_ALL
+        }
+        val prevClipTime = if (action == EditAction.Cut || action == EditAction.Copy) {
+            port.currentClipTimestamp()
+        } else {
+            null
+        }
+        if (port.performContextMenuAction(id)) return
+        when (action) {
+            EditAction.SelectAll -> {
+                val (length, selStart, selEnd) = port.getExtractedLengthAndSelection() ?: return
+                if (selStart != 0 || selEnd != length) {
+                    port.setSelection(0, length)
+                }
+            }
+            EditAction.Cut -> {
+                val remaining = port.getSelectedText()
+                if (remaining.isNullOrEmpty()) return
+                val nowClipTime = port.currentClipTimestamp()
+                if (nowClipTime == null || nowClipTime == prevClipTime) {
+                    port.writePlainClip(remaining)
+                }
+                port.commitEmpty()
+            }
+            EditAction.Copy -> {
+                val nowClipTime = port.currentClipTimestamp()
+                if (nowClipTime != null && nowClipTime != prevClipTime) return
+                val selected = port.getSelectedText()
+                if (selected.isNullOrEmpty()) return
+                port.writePlainClip(selected)
+            }
+        }
     }
 
     /** The field's own action for Enter, or null when Enter should write a new line. */
@@ -132,6 +269,30 @@ object InputPolicy {
         if (start == 0 && beforeCursor.length > maxLen) return ""
         return beforeCursor.substring(start)
     }
+}
+
+/** Vertical layout dimensions for [NumericKeyboard] in portrait and compact landscape modes. */
+data class NumericLayoutMetrics(
+    val compact: Boolean,
+    val keyHeightDp: Int,
+    val rowGapDp: Int,
+    val stripHeightDp: Int,
+    val topPaddingDp: Int,
+    val bottomMinDp: Int,
+    val digitSp: Int,
+    val commandSp: Int,
+    val totalMinHeightDp: Int,
+)
+
+/** Minimal facade over [android.view.inputmethod.InputConnection] + [android.content.ClipboardManager] for [InputPolicy.performEdit]. */
+interface EditPort {
+    fun performContextMenuAction(id: Int): Boolean
+    fun getSelectedText(): String?
+    fun getExtractedLengthAndSelection(): Triple<Int, Int, Int>?
+    fun setSelection(start: Int, end: Int)
+    fun commitEmpty()
+    fun currentClipTimestamp(): Long?
+    fun writePlainClip(text: String)
 }
 
 /**
@@ -244,30 +405,60 @@ class ComposingController(
             return
         }
 
-        port.beginBatchEdit()
-        port.deleteSurroundingTextInCodePoints(1, 0)
-        if (wordsAllowed) {
-            val after = port.getTextAfterCursor(1, 0)?.toString()
-            val blockedAfter = !after.isNullOrEmpty() && after[0].isLetter()
-            if (!blockedAfter) {
-                val before = port.getTextBeforeCursor(InputPolicy.MAX_RECOMPOSE_CHARS + 1, 0)?.toString() ?: ""
-                val word = InputPolicy.extractTrailingWord(before, language, InputPolicy.MAX_RECOMPOSE_CHARS)
-                if (word.isNotEmpty()) {
-                    port.deleteSurroundingText(word.length, 0)
-                    port.setComposingText(word, 1)
-                    composing = word
-                    onComposingChanged(word)
-                }
-            }
+        if (!wordsAllowed) {
+            port.deleteSurroundingTextInCodePoints(1, 0)
+            return
         }
-        port.endBatchEdit()
+
+        // Read surrounding text BEFORE beginBatchEdit(): deferred-batch InputConnections such as
+        // Jetpack Compose's RecordingInputConnection do not apply queued edits until endBatchEdit(),
+        // so querying getTextBeforeCursor() inside a batch returns the pre-delete buffer.
+        val after = port.getTextAfterCursor(1, 0)?.toString()
+        val blockedAfter = !after.isNullOrEmpty() && after[0].isLetter()
+        if (blockedAfter) {
+            port.deleteSurroundingTextInCodePoints(1, 0)
+            return
+        }
+
+        // Fetch up to MAX_RECOMPOSE_CHARS + 1 plus up to 2 UTF-16 code units for one deleted code point.
+        val before = port.getTextBeforeCursor(InputPolicy.MAX_RECOMPOSE_CHARS + 3, 0)?.toString() ?: ""
+        if (before.isEmpty()) {
+            port.deleteSurroundingTextInCodePoints(1, 0)
+            return
+        }
+        val cutIndex = before.offsetByCodePoints(before.length, -1)
+        val deletedUtf16Len = before.length - cutIndex
+        val postDeleteBefore = before.substring(0, cutIndex)
+        val word = InputPolicy.extractTrailingWord(postDeleteBefore, language, InputPolicy.MAX_RECOMPOSE_CHARS)
+        if (word.isNotEmpty()) {
+            port.beginBatchEdit()
+            port.deleteSurroundingText(deletedUtf16Len + word.length, 0)
+            port.setComposingText(word, 1)
+            port.endBatchEdit()
+            composing = word
+            onComposingChanged(word)
+        } else {
+            port.deleteSurroundingTextInCodePoints(1, 0)
+        }
     }
 
-    /** Syncs composing state when the field reports a cursor or selection movement. */
-    fun onSelectionChanged(port: InputPort?, newSelStart: Int, newSelEnd: Int) {
+    /**
+     * Syncs composing state when the field reports a cursor or selection movement.
+     * When [preFetchedBefore] is supplied (from a single `getSurroundingText` IPC), avoids an
+     * extra `getTextBeforeCursor` round-trip.
+     */
+    fun onSelectionChanged(
+        port: InputPort?,
+        newSelStart: Int,
+        newSelEnd: Int,
+        preFetchedBefore: String? = null,
+    ) {
         if (composing.isEmpty()) return
-        val stillThere = newSelStart == newSelEnd &&
+        val stillThere = newSelStart == newSelEnd && if (preFetchedBefore != null) {
+            preFetchedBefore.endsWith(composing)
+        } else {
             port?.getTextBeforeCursor(composing.length, 0)?.toString() == composing
+        }
         if (!stillThere) {
             port?.finishComposingText()
             clearWord()

@@ -44,14 +44,28 @@ class ClipboardHistory private constructor(private val context: Context) {
     private val core: ClipboardHistoryCore
 
     private var unlockReceiver: BroadcastReceiver? = null
+    private var enabled: Boolean = false
+    private var listening: Boolean = false
+    private val clipListener = ClipboardManager.OnPrimaryClipChangedListener { capture() }
 
     /** Newest first. */
     val items: List<Clip> get() = clips
     val pinned: List<Clip> get() = clips.filter { it.pinned }
     val recent: List<Clip> get() = clips.filter { !it.pinned }
 
-    /** The clip worth offering on the strip: copied in the last three minutes. */
-    val fresh: Clip? get() = clips.firstOrNull()?.takeIf { now - it.time < FRESH_MS }
+    /**
+     * The clip worth offering on the strip: copied within [SENSITIVE_MS] (1 min) for sensitive
+     * clips or [FRESH_MS] (3 min) for normal clips, checked against live wall-clock time so
+     * expired sensitive clips are never surfaced even before the next [tick].
+     */
+    val fresh: Clip?
+        get() {
+            val current = maxOf(now, System.currentTimeMillis())
+            return clips.firstOrNull()?.takeIf { clip ->
+                val limit = if (clip.sensitive) SENSITIVE_MS else FRESH_MS
+                current - clip.time < limit
+            }
+        }
 
     init {
         core = ClipboardHistoryCore(
@@ -92,8 +106,29 @@ class ClipboardHistory private constructor(private val context: Context) {
             }
         }
 
-        manager?.addPrimaryClipChangedListener { capture() }
-        capture()
+        setEnabled(KeyboardSettings.get(context).clipboardHistoryEnabled)
+    }
+
+    /**
+     * Enables or disables clipboard history capture. When disabled, unregisters the system
+     * primary-clip listener and drops unpinned clips from RAM.
+     */
+    fun setEnabled(enable: Boolean) {
+        if (enabled == enable) return
+        enabled = enable
+        if (enable) {
+            if (!listening) {
+                manager?.addPrimaryClipChangedListener(clipListener)
+                listening = true
+            }
+            capture()
+        } else {
+            if (listening) {
+                manager?.removePrimaryClipChangedListener(clipListener)
+                listening = false
+            }
+            core.clearRamRecent()
+        }
     }
 
     private fun isCeUnlocked(): Boolean = userManager?.isUserUnlocked ?: true
@@ -114,16 +149,20 @@ class ClipboardHistory private constructor(private val context: Context) {
         core.onUserUnlocked()
     }
 
-    /** Read the system clipboard, if Android allows it right now, and remember what is there. */
+    /**
+     * Read explicit text from the system clipboard without URI/ContentProvider I/O, and remember
+     * it when clipboard history is enabled and within [MAX_CLIP_CHARS].
+     */
     fun capture() {
+        if (!enabled) return
         val clip = try {
             manager?.primaryClip
         } catch (_: SecurityException) {
             null
         } ?: return
         if (clip.itemCount == 0) return
-        val text = clip.getItemAt(0).coerceToText(context)?.toString()
-        if (text.isNullOrBlank()) return
+        val text = clip.getItemAt(0).text?.toString()
+        if (text.isNullOrBlank() || text.length > MAX_CLIP_CHARS) return
         val sensitive =
             clip.description.extras?.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE) == true
         val time = clip.description.timestamp.takeIf { it > 0 } ?: System.currentTimeMillis()
@@ -142,16 +181,23 @@ class ClipboardHistory private constructor(private val context: Context) {
         core.tick()
     }
 
+    /** Earliest epoch-ms timestamp when an unpinned clip expires from strip or list, or null. */
+    fun nextExpiryAtMs(): Long? = core.nextExpiryAtMs()
+
     private fun syncState() {
         now = core.now
-        clips.clear()
-        clips.addAll(core.items)
+        val updated = core.items
+        if (clips.size != updated.size || clips != updated) {
+            clips.clear()
+            clips.addAll(updated)
+        }
     }
 
     companion object {
         const val KEEP_MS = ClipboardHistoryCore.KEEP_MS
         const val SENSITIVE_MS = ClipboardHistoryCore.SENSITIVE_MS
         const val FRESH_MS = ClipboardHistoryCore.FRESH_MS
+        const val MAX_CLIP_CHARS = ClipboardHistoryCore.MAX_CLIP_CHARS
 
         @SuppressLint("StaticFieldLeak")
         @Volatile

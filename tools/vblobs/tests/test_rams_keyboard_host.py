@@ -74,6 +74,10 @@ class RamsKeyboardHostTests(unittest.TestCase):
         self.assertIn('"RamsDesignSystem"', bp)
         self.assertIn('sdk_version: "current"', bp)
         self.assertIn('min_sdk_version: "35"', bp)
+        self.assertIn("SPDX-license-identifier-CC-BY-SA-4.0", bp)
+        self.assertIn("vibeos_rams_keyboard_dict_license", bp)
+        self.assertIn('"assets/dict/NOTICE.txt"', bp)
+        self.assertNotIn("enabled: false", bp)
 
         forbidden = (
             "androidx.compose.material",
@@ -102,6 +106,16 @@ class RamsKeyboardHostTests(unittest.TestCase):
                 lines = sum(1 for _ in f)
             self.assertEqual(lines, 40000, f"Expected 40,000 entries in {lang_file}")
 
+        with open(os.path.join(dict_dir, "NOTICE.txt"), encoding="utf-8") as f:
+            notice = f.read()
+        self.assertIn("CC BY-SA 4.0", notice)
+        self.assertIn("Hermit Dave", notice)
+        self.assertIn("OpenSubtitles", notice)
+        self.assertTrue(
+            os.path.isfile(os.path.join(KB_DIR, "tools/build_dictionaries.py")),
+            "NOTICE.txt references tools/build_dictionaries.py",
+        )
+
         self.assertTrue(os.path.isfile(os.path.join(KB_DIR, "README.md")))
 
     def test_p22_tray_numeric_and_robotests(self):
@@ -113,6 +127,9 @@ class RamsKeyboardHostTests(unittest.TestCase):
         self.assertIn("Rams.KeyboardTray", kb_src)
         self.assertIn("NumericKeyboard(", kb_src)
         self.assertIn('"Erase recent"', kb_src)
+        self.assertIn("SymbolsMore", kb_src)
+        self.assertIn('"#+="', kb_src)
+        self.assertIn("clearAndSetSemantics", kb_src)
 
         robo_bp = os.path.join(KB_DIR, "robotests/Android.bp")
         with open(robo_bp, encoding="utf-8") as f:

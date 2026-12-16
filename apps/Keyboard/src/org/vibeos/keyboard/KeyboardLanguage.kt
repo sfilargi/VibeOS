@@ -182,3 +182,63 @@ class KeyboardSettingsCore(
         const val KEY_CLIPBOARD_HISTORY = "clipboard_history"
     }
 }
+
+/**
+ * The Greek accent key: off, a tonos for the next vowel, tapped twice for dialytika,
+ * or tapped three times for dialytika + tonos (`ΐ`, `ΰ`).
+ */
+enum class AccentState { Off, Tonos, Dialytika, DialytikaTonos }
+
+/**
+ * Pure-Kotlin symbol rows and Greek accent mapping shared by [RamsKeyboard] and JVM host tests.
+ *
+ * Together with [KeyboardLanguage.English] letters (lower/upper) and the bottom-row space,
+ * comma, and period keys, [SYMBOLS_ROWS] (`123`) and [SYMBOLS_MORE_ROWS] (`#+=`) make every
+ * printable ASCII character (`0x20..0x7E`) plus `€` and `£` directly typeable on the 10-column
+ * tray grid in both English and Greek modes.
+ */
+object KeyboardLayouts {
+    /** Page 1 (`123`): 10-column digits, 9-key common punctuation, 7-key punctuation (cols 2..8). */
+    val SYMBOLS_ROWS: List<String> = listOf(
+        "1234567890",
+        "-/:;()&@\"",
+        ".,?!'%+",
+    )
+
+    /** Page 2 (`#+=`): remaining printable ASCII symbols plus `€`, `£`, `¥`, `•` on the 10-column grid. */
+    val SYMBOLS_MORE_ROWS: List<String> = listOf(
+        "[]{}#%^*+=",
+        "_\\|~<>$€£¥",
+        ".,?!'`•",
+    )
+
+    private val TONOS = mapOf(
+        'α' to 'ά',
+        'ε' to 'έ',
+        'η' to 'ή',
+        'ι' to 'ί',
+        'ο' to 'ό',
+        'υ' to 'ύ',
+        'ω' to 'ώ',
+    )
+    private val DIALYTIKA = mapOf('ι' to 'ϊ', 'υ' to 'ϋ')
+    private val DIALYTIKA_TONOS = mapOf('ι' to 'ΐ', 'υ' to 'ΰ')
+
+    /** Returns [c] with [accent] applied, or null if [c] does not take that accent. */
+    fun accented(c: Char, accent: AccentState): Char? = when (accent) {
+        AccentState.Off -> null
+        AccentState.Tonos -> TONOS[c]
+        AccentState.Dialytika -> DIALYTIKA[c]
+        AccentState.DialytikaTonos -> DIALYTIKA_TONOS[c]
+    }
+
+    /** Applies shift uppercase, keeping Greek dialytika+tonos single-codepoint uppercase (`Ϊ`, `Ϋ`). */
+    fun applyCase(text: String, caps: Boolean): String {
+        if (!caps) return text
+        return when (text) {
+            "ΐ" -> "Ϊ"
+            "ΰ" -> "Ϋ"
+            else -> text.uppercase()
+        }
+    }
+}

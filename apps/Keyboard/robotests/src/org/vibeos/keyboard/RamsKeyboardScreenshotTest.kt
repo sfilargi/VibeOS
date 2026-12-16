@@ -34,7 +34,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -147,11 +151,96 @@ class RamsKeyboardScreenshotTest {
 
     @Test
     fun keyboardNumbersMatchesStorybook() {
-        assertMatchesKeyboardStorybook("keyboard-numbers") {
+        // Production Symbols layer places `#+=` in row 3 col 1 (owner B-1 decision) instead of the
+        // Dec 14 mockup's empty spacer; all other keys and tray geometry match pixel-for-pixel.
+        assertMatchesKeyboardStorybook("keyboard-numbers", threshold = 0.97) {
             WritingContext("20:42", BASE + "Print it in A3 on the heavy paper.\nNext round: 14/1") {
                 TestTray(layer = KeyboardLayer.Symbols, freshClip = sampleFreshClip)
             }
         }
+        screenshotRule.composeRule.onNodeWithContentDescription("More symbols").assertIsDisplayed()
+    }
+
+    @Test
+    fun keyboardSymbolsMoreRendersScreenshot() {
+        val bitmap = screenshotRule.captureScreen("keyboard-symbols-more") {
+            WritingContext("20:42", BASE + "Print it in A3 on the heavy paper.\nCode: ") {
+                TestTray(layer = KeyboardLayer.SymbolsMore, freshClip = sampleFreshClip)
+            }
+        }
+        assertEquals(1272, bitmap.width)
+        assertEquals(2800, bitmap.height)
+        screenshotRule.composeRule.onNodeWithContentDescription("€").assertIsDisplayed()
+        screenshotRule.composeRule.onNodeWithContentDescription("£").assertIsDisplayed()
+        screenshotRule.composeRule.onNodeWithContentDescription("Numbers and symbols").assertIsDisplayed()
+    }
+
+    @Test
+    fun interactiveComplexPasswordTypesEveryMissingAsciiAndCurrencySymbol() {
+        val typed = mutableListOf<String>()
+        // End-to-end interactive password entry across Letters -> 123 -> #+= -> 123 -> ABC.
+        screenshotRule.composeRule.setContent {
+            RamsKeyboard(
+                onText = { typed += it },
+                onDelete = {},
+                onEnter = {},
+                clipboard = null,
+                allowCopyCut = false,
+                hasText = false,
+                onEdit = {},
+            )
+        }
+        val r = screenshotRule.composeRule
+        r.onNodeWithContentDescription("p").performClick()
+        r.onNodeWithContentDescription("Numbers and symbols").performClick()
+        r.onNodeWithContentDescription("@").performClick()
+        r.onNodeWithContentDescription("More symbols").performClick()
+        for (ch in listOf("_", "=", "*", "#", "$", "€", "£", "\\", "[", "]", "{", "}", "<", ">", "~", "^", "|", "`")) {
+            r.onNodeWithContentDescription(ch).performClick()
+        }
+        // Return to 123 page via row 3 col 1, type a digit, then return to ABC letters.
+        r.onNodeWithContentDescription("Numbers and symbols").performClick()
+        r.onNodeWithContentDescription("7").performClick()
+        r.onNodeWithContentDescription("Letters").performClick()
+        r.onNodeWithContentDescription("z").performClick()
+
+        assertEquals(
+            "p@_=*#\$€£\\[]{}<>~^|`7z",
+            typed.joinToString(""),
+        )
+    }
+
+    @Test
+    fun greekSymbolsShowsGreekLettersLabelAndMoreSymbols() {
+        val bitmap = screenshotRule.captureScreen("keyboard-greek-symbols") {
+            WritingContext("20:43", BASE + "Τιμή: 45€") {
+                TestTray(
+                    language = KeyboardLanguage.Greek,
+                    nextLanguage = KeyboardLanguage.English,
+                    layer = KeyboardLayer.Symbols,
+                    freshClip = sampleFreshClip,
+                )
+            }
+        }
+        assertEquals(1272, bitmap.width)
+        assertEquals(2800, bitmap.height)
+        screenshotRule.composeRule.onNodeWithContentDescription("Letters").assertIsDisplayed()
+        screenshotRule.composeRule.onNodeWithContentDescription("More symbols").assertIsDisplayed()
+
+        val bitmapMore = screenshotRule.captureScreen("keyboard-greek-symbols-more") {
+            WritingContext("20:43", BASE + "Τιμή: 45€") {
+                TestTray(
+                    language = KeyboardLanguage.Greek,
+                    nextLanguage = KeyboardLanguage.English,
+                    layer = KeyboardLayer.SymbolsMore,
+                    freshClip = sampleFreshClip,
+                )
+            }
+        }
+        assertEquals(1272, bitmapMore.width)
+        assertEquals(2800, bitmapMore.height)
+        screenshotRule.composeRule.onNodeWithContentDescription("€").assertIsDisplayed()
+        screenshotRule.composeRule.onNodeWithContentDescription("£").assertIsDisplayed()
     }
 
     @Test
@@ -257,19 +346,25 @@ class RamsKeyboardScreenshotTest {
     }
 
     @Test
-    fun numericKeyboardRendersAndDispatchesDigitsWithoutStarHash() {
+    fun numericKeyboardPlainPinHidesOptionalSymbolsAndPasteStrip() {
         val typed = mutableListOf<String>()
         var deletes = 0
+        var enters = 0
         val bitmap = screenshotRule.captureScreen("keyboard-numeric-number") {
             MockScreen(status = "20:45") {
-                Header("Enter number")
+                Header("Enter PIN")
                 Spacer(Modifier.weight(1f))
                 TrayBleed {
                     RamsKeyboard(
                         onText = { typed += it },
                         onDelete = { deletes++ },
-                        onEnter = {},
+                        onEnter = { enters++ },
+                        clipboard = null,
+                        allowCopyCut = false,
                         inputMode = InputMode.Number,
+                        allowDecimal = false,
+                        allowSigned = false,
+                        enterIsAction = true,
                     )
                 }
             }
@@ -277,41 +372,46 @@ class RamsKeyboardScreenshotTest {
         assertEquals(1272, bitmap.width)
         assertEquals(2800, bitmap.height)
 
-        screenshotRule.composeRule.onNodeWithContentDescription("5").performClick()
-        screenshotRule.composeRule.onNodeWithContentDescription("0").performClick()
-        screenshotRule.composeRule.onNodeWithContentDescription("Erase").performClick()
+        val r = screenshotRule.composeRule
+        r.onNodeWithContentDescription("5").performClick()
+        r.onNodeWithContentDescription("0").performClick()
+        r.onNodeWithContentDescription("Erase").performClick()
+        r.onNodeWithContentDescription("Enter").performClick()
         assertEquals(listOf("5", "0"), typed)
         assertEquals(1, deletes)
+        assertEquals(1, enters)
 
-        // Number mode omits * and # keys.
-        assertTrue(
-            screenshotRule.composeRule
-                .onAllNodes(androidx.compose.ui.test.hasContentDescription("Star"))
-                .fetchSemanticsNodes()
-                .isEmpty(),
-        )
-        assertTrue(
-            screenshotRule.composeRule
-                .onAllNodes(androidx.compose.ui.test.hasContentDescription("Hash"))
-                .fetchSemanticsNodes()
-                .isEmpty(),
-        )
+        // Plain PIN / number mode omits '.', '-', '+', and clipboard/Paste strip.
+        assertTrue(r.onAllNodes(hasContentDescription("Decimal point")).fetchSemanticsNodes().isEmpty())
+        assertTrue(r.onAllNodes(hasContentDescription("Minus")).fetchSemanticsNodes().isEmpty())
+        assertTrue(r.onAllNodes(hasContentDescription("Plus")).fetchSemanticsNodes().isEmpty())
+        assertTrue(r.onAllNodes(hasContentDescription("Clipboard")).fetchSemanticsNodes().isEmpty())
     }
 
     @Test
-    fun phoneKeyboardRendersStarAndHashKeys() {
+    fun numericKeyboardDecimalSignedAndPasteStrip() {
         val typed = mutableListOf<String>()
-        var deletes = 0
-        val bitmap = screenshotRule.captureScreen("keyboard-numeric-phone") {
+        var enters = 0
+        val otpClip = Clip(text = "482910", time = utcMillis(20, 44), sensitive = false, pinned = false)
+        val bitmap = screenshotRule.captureScreen("keyboard-numeric-decimal-signed") {
             MockScreen(status = "20:45") {
-                Header("Dial")
+                Header("Amount")
                 Spacer(Modifier.weight(1f))
                 TrayBleed {
-                    RamsKeyboard(
-                        onText = { typed += it },
-                        onDelete = { deletes++ },
-                        onEnter = {},
-                        inputMode = InputMode.Phone,
+                    NumericKeyboard(
+                        inputMode = InputMode.Number,
+                        allowDecimal = true,
+                        allowSigned = true,
+                        enterIsAction = true,
+                        onDigit = { typed += it },
+                        onErase = {},
+                        onEnter = { enters++ },
+                        clipboardEnabled = true,
+                        freshClip = otpClip,
+                        clips = listOf(otpClip),
+                        onPasteFresh = { typed += it.text },
+                        bottomClearance = Grid.KeyboardLow,
+                        formatClock = ::utcClock,
                     )
                 }
             }
@@ -319,12 +419,90 @@ class RamsKeyboardScreenshotTest {
         assertEquals(1272, bitmap.width)
         assertEquals(2800, bitmap.height)
 
-        screenshotRule.composeRule.onNodeWithContentDescription("Star").performClick()
-        screenshotRule.composeRule.onNodeWithContentDescription("0").performClick()
-        screenshotRule.composeRule.onNodeWithContentDescription("Hash").performClick()
-        screenshotRule.composeRule.onNodeWithContentDescription("Erase").performClick()
-        assertEquals(listOf("*", "0", "#"), typed)
+        val r = screenshotRule.composeRule
+        r.onNodeWithContentDescription("Minus").performClick()
+        r.onNodeWithContentDescription("1").performClick()
+        r.onNodeWithContentDescription("Decimal point").performClick()
+        r.onNodeWithContentDescription("5").performClick()
+        r.onNodeWithContentDescription("Paste 482910").performClick()
+        r.onNodeWithContentDescription("Enter").performClick()
+        assertEquals(listOf("-", "1", ".", "5", "482910"), typed)
+        assertEquals(1, enters)
+    }
+
+    @Test
+    fun phoneKeyboardRendersPlusMinusEnterAndPasteStrip() {
+        val typed = mutableListOf<String>()
+        var deletes = 0
+        var enters = 0
+        val phoneClip = Clip(text = "+302101234567", time = utcMillis(20, 44), sensitive = false, pinned = false)
+        val bitmap = screenshotRule.captureScreen("keyboard-numeric-phone") {
+            MockScreen(status = "20:45") {
+                Header("Phone number")
+                Spacer(Modifier.weight(1f))
+                TrayBleed {
+                    NumericKeyboard(
+                        inputMode = InputMode.Phone,
+                        enterIsAction = true,
+                        onDigit = { typed += it },
+                        onErase = { deletes++ },
+                        onEnter = { enters++ },
+                        clipboardEnabled = true,
+                        freshClip = phoneClip,
+                        clips = listOf(phoneClip),
+                        onPasteFresh = { typed += it.text },
+                        bottomClearance = Grid.KeyboardLow,
+                        formatClock = ::utcClock,
+                    )
+                }
+            }
+        }
+        assertEquals(1272, bitmap.width)
+        assertEquals(2800, bitmap.height)
+
+        val r = screenshotRule.composeRule
+        r.onNodeWithContentDescription("Plus").performClick()
+        r.onNodeWithContentDescription("3").performClick()
+        r.onNodeWithContentDescription("0").performClick()
+        r.onNodeWithContentDescription("Minus").performClick()
+        r.onNodeWithContentDescription("Erase").performClick()
+        r.onNodeWithContentDescription("Enter").performClick()
+        assertEquals(listOf("+", "3", "0", "-"), typed)
         assertEquals(1, deletes)
+        assertEquals(1, enters)
+    }
+
+    @Test
+    @Config(qualifiers = "w933dp-h424dp-xxhdpi")
+    fun numericKeyboardLandscapeCapsHeight() {
+        var measuredHeightDp = 0f
+        val otpClip = Clip(text = "482910", time = utcMillis(20, 44), sensitive = false, pinned = false)
+        screenshotRule.composeRule.setContent {
+            val density = LocalDensity.current
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+                NumericKeyboard(
+                    inputMode = InputMode.Number,
+                    allowDecimal = true,
+                    allowSigned = true,
+                    enterIsAction = true,
+                    onDigit = {},
+                    onErase = {},
+                    onEnter = {},
+                    clipboardEnabled = true,
+                    freshClip = otpClip,
+                    clips = listOf(otpClip),
+                    modifier = Modifier.onSizeChanged { size ->
+                        measuredHeightDp = with(density) { size.height.toDp().value }
+                    },
+                    formatClock = ::utcClock,
+                )
+            }
+        }
+        screenshotRule.composeRule.waitForIdle()
+        assertTrue(
+            "Landscape NumericKeyboard height (${measuredHeightDp}dp) must leave input field visible on 424dp display",
+            measuredHeightDp in 100f..255f,
+        )
     }
 
     @Test
@@ -385,33 +563,72 @@ class RamsKeyboardScreenshotTest {
         // Second tap performs the permanent erase, keeping the pinned clip.
         screenshotRule.composeRule.onNodeWithText("Erase recent").performClick()
         assertEquals(1, erasedCount)
-        screenshotRule.composeRule.onNodeWithText("office@studio.example").assertIsDisplayed()
+        screenshotRule.composeRule.onNodeWithContentDescription("Paste office@studio.example").assertIsDisplayed()
     }
 
     @Test
-    fun passwordFieldHidesClipboardAndPaste() {
+    fun passwordFieldHidesClipboardPasteCutAndCopyButKeepsSelectAll() {
+        val edits = mutableListOf<EditAction>()
         screenshotRule.composeRule.setContent {
             RamsKeyboard(
                 onText = {},
                 onDelete = {},
                 onEnter = {},
                 clipboard = null,
+                hasSelection = true,
                 hasText = true,
-                onEdit = {},
+                allowCopyCut = false,
+                onEdit = { edits += it },
             )
         }
-        assertTrue(
-            screenshotRule.composeRule
-                .onAllNodes(androidx.compose.ui.test.hasContentDescription("Clipboard"))
-                .fetchSemanticsNodes()
-                .isEmpty(),
-        )
-        assertTrue(
-            screenshotRule.composeRule
-                .onAllNodes(androidx.compose.ui.test.hasText("Paste"))
-                .fetchSemanticsNodes()
-                .isEmpty(),
-        )
+        val r = screenshotRule.composeRule
+        assertTrue(r.onAllNodes(hasContentDescription("Clipboard")).fetchSemanticsNodes().isEmpty())
+        assertTrue(r.onAllNodes(hasText("Paste")).fetchSemanticsNodes().isEmpty())
+        assertTrue(r.onAllNodes(hasContentDescription("Cut")).fetchSemanticsNodes().isEmpty())
+        assertTrue(r.onAllNodes(hasContentDescription("Copy")).fetchSemanticsNodes().isEmpty())
+        r.onNodeWithContentDescription("Select all").performClick()
+        assertEquals(listOf(EditAction.SelectAll), edits)
+    }
+
+    @Test
+    fun talkBackSingleFocusAndNoSensitiveDotsChildNode() {
+        val sensitiveClip = Clip(text = "hunter2", time = utcMillis(20, 44), sensitive = true, pinned = false)
+        screenshotRule.composeRule.setContent {
+            TestTray(
+                layer = KeyboardLayer.Letters,
+                freshClip = sensitiveClip,
+                clips = listOf(sensitiveClip),
+            )
+        }
+        val r = screenshotRule.composeRule
+        // Single semantic node for PasteKey; masked "••••••••" child Label must NOT be focusable separately.
+        r.onNodeWithContentDescription("Paste hidden text").assertIsDisplayed()
+        assertTrue(r.onAllNodes(hasText("••••••••")).fetchSemanticsNodes().isEmpty())
+        // Single semantic node for typing keys: no separate child Text node "q".
+        r.onNodeWithContentDescription("q").assertIsDisplayed()
+        assertTrue(r.onAllNodes(hasText("q")).fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun sessionChangeResetsTransientSymbolsLayerToLetters() {
+        var session by mutableStateOf(1)
+        screenshotRule.composeRule.setContent {
+            RamsKeyboard(
+                onText = {},
+                onDelete = {},
+                onEnter = {},
+                inputSessionId = session,
+            )
+        }
+        val r = screenshotRule.composeRule
+        r.onNodeWithContentDescription("Numbers and symbols").performClick()
+        r.onNodeWithContentDescription("More symbols").assertIsDisplayed()
+
+        // Switching to a new field increments inputSessionId -> resets to Letters.
+        session = 2
+        r.waitForIdle()
+        r.onNodeWithContentDescription("q").assertIsDisplayed()
+        assertTrue(r.onAllNodes(hasContentDescription("More symbols")).fetchSemanticsNodes().isEmpty())
     }
 
     @Composable

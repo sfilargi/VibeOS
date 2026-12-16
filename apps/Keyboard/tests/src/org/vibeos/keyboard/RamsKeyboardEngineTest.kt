@@ -316,6 +316,9 @@ class RamsKeyboardEngineTest {
         assertEquals(android.text.InputType.TYPE_CLASS_TEXT, InputPolicy.TYPE_CLASS_TEXT)
         assertEquals(android.text.InputType.TYPE_CLASS_NUMBER, InputPolicy.TYPE_CLASS_NUMBER)
         assertEquals(android.text.InputType.TYPE_CLASS_PHONE, InputPolicy.TYPE_CLASS_PHONE)
+        assertEquals(android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS, InputPolicy.TYPE_TEXT_FLAG_CAP_CHARACTERS)
+        assertEquals(android.text.InputType.TYPE_TEXT_FLAG_CAP_WORDS, InputPolicy.TYPE_TEXT_FLAG_CAP_WORDS)
+        assertEquals(android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES, InputPolicy.TYPE_TEXT_FLAG_CAP_SENTENCES)
         assertEquals(android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS, InputPolicy.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
         assertEquals(android.text.InputType.TYPE_TEXT_VARIATION_URI, InputPolicy.TYPE_TEXT_VARIATION_URI)
         assertEquals(android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS, InputPolicy.TYPE_TEXT_VARIATION_EMAIL_ADDRESS)
@@ -323,11 +326,285 @@ class RamsKeyboardEngineTest {
         assertEquals(android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD, InputPolicy.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD)
         assertEquals(android.text.InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS, InputPolicy.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS)
         assertEquals(android.text.InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD, InputPolicy.TYPE_TEXT_VARIATION_WEB_PASSWORD)
+        assertEquals(android.text.InputType.TYPE_NUMBER_FLAG_SIGNED, InputPolicy.TYPE_NUMBER_FLAG_SIGNED)
+        assertEquals(android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL, InputPolicy.TYPE_NUMBER_FLAG_DECIMAL)
         assertEquals(android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD, InputPolicy.TYPE_NUMBER_VARIATION_PASSWORD)
         assertEquals(android.view.inputmethod.EditorInfo.IME_MASK_ACTION, InputPolicy.IME_MASK_ACTION)
         assertEquals(android.view.inputmethod.EditorInfo.IME_ACTION_UNSPECIFIED, InputPolicy.IME_ACTION_UNSPECIFIED)
         assertEquals(android.view.inputmethod.EditorInfo.IME_ACTION_NONE, InputPolicy.IME_ACTION_NONE)
         assertEquals(android.view.inputmethod.EditorInfo.IME_FLAG_NO_ENTER_ACTION, InputPolicy.IME_FLAG_NO_ENTER_ACTION)
+        assertEquals(android.R.id.selectAll, InputPolicy.ID_SELECT_ALL)
+        assertEquals(android.R.id.cut, InputPolicy.ID_CUT)
+        assertEquals(android.R.id.copy, InputPolicy.ID_COPY)
+    }
+
+    // -------------------------------------------------------------------------
+    // B-1 / B-12: Printable ASCII + EUR/GBP reachability & Greek accents
+    // -------------------------------------------------------------------------
+
+    @Test
+    fun everyPrintableAsciiAndCurrencySymbolIsReachable() {
+        val reachableEn = mutableSetOf(' ', ',', '.')
+        KeyboardLanguage.English.rows.forEach { row ->
+            row.forEach { c ->
+                reachableEn += c
+                reachableEn += c.uppercaseChar()
+            }
+        }
+        KeyboardLayouts.SYMBOLS_ROWS.forEach { row -> row.forEach { reachableEn += it } }
+        KeyboardLayouts.SYMBOLS_MORE_ROWS.forEach { row -> row.forEach { reachableEn += it } }
+
+        val missingAscii = (0x20..0x7E).map { it.toChar() }.filter { it !in reachableEn }
+        assertEquals("Every printable ASCII char (0x20..0x7E) must be reachable", emptyList<Char>(), missingAscii)
+        assertTrue("Euro sign (€) must be reachable", '€' in reachableEn)
+        assertTrue("Pound sign (£) must be reachable", '£' in reachableEn)
+
+        // 10-column tray geometry invariants for both symbols pages (row 3 has 1 command + 7 keys + 2 Erase).
+        for (page in listOf(KeyboardLayouts.SYMBOLS_ROWS, KeyboardLayouts.SYMBOLS_MORE_ROWS)) {
+            assertEquals(3, page.size)
+            assertTrue(page[0].length <= 10)
+            assertTrue(page[1].length <= 10)
+            assertEquals(7, page[2].length)
+        }
+
+        // Greek mode shares both symbol pages and uses ΑΒΓ to return to letters.
+        assertEquals("ΑΒΓ", KeyboardLanguage.Greek.lettersLabel)
+        assertEquals("ABC", KeyboardLanguage.English.lettersLabel)
+        val greekSymbols = mutableSetOf(' ', ',', '.')
+        KeyboardLayouts.SYMBOLS_ROWS.forEach { row -> row.forEach { greekSymbols += it } }
+        KeyboardLayouts.SYMBOLS_MORE_ROWS.forEach { row -> row.forEach { greekSymbols += it } }
+        val nonLetterAscii = (0x20..0x7E).map { it.toChar() }.filter { !it.isLetter() }
+        assertEquals(emptyList<Char>(), nonLetterAscii.filter { it !in greekSymbols })
+        assertTrue('€' in greekSymbols && '£' in greekSymbols)
+    }
+
+    @Test
+    fun greekAccentStatesIncludeDialytikaTonos() {
+        assertEquals('ά', KeyboardLayouts.accented('α', AccentState.Tonos))
+        assertEquals('ώ', KeyboardLayouts.accented('ω', AccentState.Tonos))
+        assertEquals('ϊ', KeyboardLayouts.accented('ι', AccentState.Dialytika))
+        assertEquals('ϋ', KeyboardLayouts.accented('υ', AccentState.Dialytika))
+        assertEquals('ΐ', KeyboardLayouts.accented('ι', AccentState.DialytikaTonos))
+        assertEquals('ΰ', KeyboardLayouts.accented('υ', AccentState.DialytikaTonos))
+        assertNull(KeyboardLayouts.accented('α', AccentState.DialytikaTonos))
+        assertEquals("Ϊ", KeyboardLayouts.applyCase("ΐ", caps = true))
+        assertEquals("Ϋ", KeyboardLayouts.applyCase("ΰ", caps = true))
+        assertEquals("ΐ", KeyboardLayouts.applyCase("ΐ", caps = false))
+    }
+
+    // -------------------------------------------------------------------------
+    // B-2 / B-13: Password Cut/Copy suppression & Compose non-double-fire edit
+    // -------------------------------------------------------------------------
+
+    @Test
+    fun performEditBlocksCutCopyOnPasswordsAndAvoidsComposeDoubleFire() {
+        // 1. Password field: Cut and Copy are strictly blocked; SelectAll still works.
+        val pwPort = FakeEditPort(selected = "S3cr3t!", textLen = 7, menuReturn = false)
+        InputPolicy.performEdit(EditAction.Copy, isPasswordField = true, port = pwPort)
+        InputPolicy.performEdit(EditAction.Cut, isPasswordField = true, port = pwPort)
+        assertEquals(0, pwPort.menuCalls)
+        assertEquals(0, pwPort.clipWrites.size)
+        assertEquals(0, pwPort.commitEmptyCalls)
+        InputPolicy.performEdit(EditAction.SelectAll, isPasswordField = true, port = pwPort)
+        assertEquals(0 to 7, pwPort.lastSelection)
+
+        // 2. Standard TextView (performContextMenuAction returns true): single execution, no fallback.
+        val tvPort = FakeEditPort(selected = "hello", textLen = 5, menuReturn = true)
+        InputPolicy.performEdit(EditAction.Cut, isPasswordField = false, port = tvPort)
+        assertEquals(1, tvPort.menuCalls)
+        assertEquals(0, tvPort.clipWrites.size)
+        assertEquals(0, tvPort.commitEmptyCalls)
+
+        // 3. Jetpack Compose BasicTextField: performContextMenuAction(cut) mutates selection &
+        //    clipboard via synthesized KEYCODE_CUT and returns false -> fallback MUST NOT double-fire.
+        val composeCutPort = FakeEditPort(
+            selected = "world",
+            textLen = 11,
+            menuReturn = false,
+            onMenuAction = { id ->
+                if (id == InputPolicy.ID_CUT) {
+                    selected = ""
+                    clipTimestamp += 100L
+                }
+            },
+        )
+        InputPolicy.performEdit(EditAction.Cut, isPasswordField = false, port = composeCutPort)
+        assertEquals(1, composeCutPort.menuCalls)
+        assertEquals(0, composeCutPort.clipWrites.size)
+        assertEquals(0, composeCutPort.commitEmptyCalls)
+
+        // Compose Copy: performContextMenuAction(copy) updates clipboard timestamp & returns false.
+        val composeCopyPort = FakeEditPort(
+            selected = "world",
+            textLen = 11,
+            menuReturn = false,
+            onMenuAction = { id ->
+                if (id == InputPolicy.ID_COPY) {
+                    clipTimestamp += 100L
+                }
+            },
+        )
+        InputPolicy.performEdit(EditAction.Copy, isPasswordField = false, port = composeCopyPort)
+        assertEquals(1, composeCopyPort.menuCalls)
+        assertEquals(0, composeCopyPort.clipWrites.size)
+
+        // 4. Bare BaseInputConnection that ignores performContextMenuAction: fallback runs once.
+        val barePort = FakeEditPort(selected = "fallback", textLen = 8, menuReturn = false)
+        InputPolicy.performEdit(EditAction.Cut, isPasswordField = false, port = barePort)
+        assertEquals(listOf("fallback"), barePort.clipWrites)
+        assertEquals(1, barePort.commitEmptyCalls)
+    }
+
+    // -------------------------------------------------------------------------
+    // B-3: Deferred-batch InputConnection (Compose RecordingInputConnection)
+    // -------------------------------------------------------------------------
+
+    @Test
+    fun deferredBatchBackspaceRecomposesWithoutCorruptingText() {
+        val port = DeferredBatchInputPort()
+        val suggestions = mutableListOf<String>()
+        val controller = ComposingController(
+            language = KeyboardLanguage.English,
+            onComposingChanged = { suggestions += it },
+            onClearSuggestions = {},
+        )
+        controller.reset(wordsAllowed = true)
+
+        // Regression test from B-3: "hi hello" (not composing) + Erase must produce "hi hell"
+        // with "hell" composing, NOT "hihello".
+        port.setTextAndCursor("hi hello", cursor = 8)
+        controller.delete(port)
+        assertEquals("hi hell", port.text)
+        assertEquals("hell", controller.composing)
+        assertEquals(3..7, port.composingRange)
+        assertEquals(listOf("hell"), suggestions)
+
+        // "hello " (trailing space) + Erase deletes space and recomposes "hello".
+        controller.reset(wordsAllowed = true)
+        port.setTextAndCursor("hello ", cursor = 6)
+        controller.delete(port)
+        assertEquals("hello", port.text)
+        assertEquals("hello", controller.composing)
+        assertEquals(0..5, port.composingRange)
+
+        // Surrogate pair (emoji, 2 UTF-16 code units) after word: deletes full code point & recomposes.
+        controller.reset(wordsAllowed = true)
+        port.setTextAndCursor("hello\uD83D\uDE00", cursor = 7)
+        controller.delete(port)
+        assertEquals("hello", port.text)
+        assertEquals("hello", controller.composing)
+        assertEquals(0..5, port.composingRange)
+
+        // Mid-word cursor ("hel|lo"): deletes 'l', does NOT recompose.
+        controller.reset(wordsAllowed = true)
+        port.setTextAndCursor("hello", cursor = 3)
+        controller.delete(port)
+        assertEquals("helo", port.text)
+        assertEquals("", controller.composing)
+        assertNull(port.composingRange)
+
+        // Overlong word (> MAX_RECOMPOSE_CHARS) + space: deletes space without recomposing.
+        controller.reset(wordsAllowed = true)
+        val overlong = "a".repeat(InputPolicy.MAX_RECOMPOSE_CHARS + 1)
+        port.setTextAndCursor("$overlong ", cursor = overlong.length + 1)
+        controller.delete(port)
+        assertEquals(overlong, port.text)
+        assertEquals("", controller.composing)
+        assertNull(port.composingRange)
+
+        // Single character at start of field: deletes cleanly.
+        controller.reset(wordsAllowed = true)
+        port.setTextAndCursor("a", cursor = 1)
+        controller.delete(port)
+        assertEquals("", port.text)
+        assertEquals("", controller.composing)
+    }
+
+    // -------------------------------------------------------------------------
+    // B-4: Numeric & phone row-4 slot policy and landscape height cap
+    // -------------------------------------------------------------------------
+
+    @Test
+    fun numericPolicyAndLandscapeHeightCap() {
+        val plainNum = InputPolicy.TYPE_CLASS_NUMBER
+        val decNum = InputPolicy.TYPE_CLASS_NUMBER or InputPolicy.TYPE_NUMBER_FLAG_DECIMAL
+        val signedNum = InputPolicy.TYPE_CLASS_NUMBER or InputPolicy.TYPE_NUMBER_FLAG_SIGNED
+        val bothNum = decNum or InputPolicy.TYPE_NUMBER_FLAG_SIGNED
+        val pinNum = InputPolicy.TYPE_CLASS_NUMBER or InputPolicy.TYPE_NUMBER_VARIATION_PASSWORD
+
+        assertFalse(InputPolicy.allowsDecimal(plainNum))
+        assertFalse(InputPolicy.allowsSigned(plainNum))
+        assertTrue(InputPolicy.allowsDecimal(decNum))
+        assertFalse(InputPolicy.allowsSigned(decNum))
+        assertFalse(InputPolicy.allowsDecimal(signedNum))
+        assertTrue(InputPolicy.allowsSigned(signedNum))
+        assertTrue(InputPolicy.allowsDecimal(bothNum))
+        assertTrue(InputPolicy.allowsSigned(bothNum))
+        assertFalse(InputPolicy.allowsDecimal(pinNum))
+        assertFalse(InputPolicy.allowsSigned(pinNum))
+        assertFalse(InputPolicy.allowsClipboard(pinNum))
+
+        // Row 4 slots: '.' (or '+' in Phone) left of 0, '-' right of 0 only when allowed.
+        assertNull(InputPolicy.numericRow4Left(InputMode.Number, allowDecimal = false))
+        assertEquals(".", InputPolicy.numericRow4Left(InputMode.Number, allowDecimal = true))
+        assertEquals("+", InputPolicy.numericRow4Left(InputMode.Phone, allowDecimal = false))
+
+        assertNull(InputPolicy.numericRow4Right(InputMode.Number, allowSigned = false))
+        assertEquals("-", InputPolicy.numericRow4Right(InputMode.Number, allowSigned = true))
+        assertEquals("-", InputPolicy.numericRow4Right(InputMode.Phone, allowSigned = false))
+
+        // Portrait (933 dp) uses full 68 dp Braun keys; landscape (424 dp) caps total height well below 424 dp.
+        val portraitNoStrip = InputPolicy.numericLayoutMetrics(screenHeightDp = 933, showStrip = false)
+        assertFalse(portraitNoStrip.compact)
+        assertEquals(68, portraitNoStrip.keyHeightDp)
+
+        val landscapeNoStrip = InputPolicy.numericLayoutMetrics(screenHeightDp = 424, showStrip = false)
+        assertTrue(landscapeNoStrip.compact)
+        assertTrue("Landscape keypad without strip must fit comfortably: ${landscapeNoStrip.totalMinHeightDp}dp", landscapeNoStrip.totalMinHeightDp <= 220)
+
+        val landscapeWithStrip = InputPolicy.numericLayoutMetrics(screenHeightDp = 424, showStrip = true)
+        assertTrue(landscapeWithStrip.compact)
+        assertTrue("Landscape keypad with strip must leave field room: ${landscapeWithStrip.totalMinHeightDp}dp", landscapeWithStrip.totalMinHeightDp <= 245)
+    }
+
+    // -------------------------------------------------------------------------
+    // B-16: Single-IPC selection sync & auto-caps gating
+    // -------------------------------------------------------------------------
+
+    @Test
+    fun selectionChangeUsesPreFetchedBeforeWithoutExtraIpc() {
+        var beforeCalls = 0
+        val countingPort = object : FakeInputPort() {
+            override fun getTextBeforeCursor(n: Int, flags: Int): CharSequence {
+                beforeCalls++
+                return super.getTextBeforeCursor(n, flags)
+            }
+        }
+        val controller = ComposingController(
+            language = KeyboardLanguage.English,
+            onComposingChanged = {},
+            onClearSuggestions = {},
+        )
+        controller.reset(wordsAllowed = true)
+        "hello".forEach { controller.commit(countingPort, it.toString()) }
+        beforeCalls = 0
+
+        // Supplying preFetchedBefore from getSurroundingText avoids getTextBeforeCursor IPC.
+        controller.onSelectionChanged(countingPort, 5, 5, preFetchedBefore = "hello")
+        assertEquals(0, beforeCalls)
+        assertEquals("hello", controller.composing)
+
+        // Cursor moved away: finishes composing without calling getTextBeforeCursor.
+        controller.onSelectionChanged(countingPort, 2, 2, preFetchedBefore = "he")
+        assertEquals(0, beforeCalls)
+        assertEquals("", controller.composing)
+
+        // Auto-caps gating skips getCursorCapsMode when no cap flags are set.
+        assertFalse(InputPolicy.allowsAutoCaps(InputPolicy.TYPE_CLASS_TEXT))
+        assertFalse(InputPolicy.allowsAutoCaps(InputPolicy.TYPE_CLASS_NUMBER))
+        assertTrue(InputPolicy.allowsAutoCaps(InputPolicy.TYPE_CLASS_TEXT or InputPolicy.TYPE_TEXT_FLAG_CAP_SENTENCES))
+        assertTrue(InputPolicy.allowsAutoCaps(InputPolicy.TYPE_CLASS_TEXT or InputPolicy.TYPE_TEXT_FLAG_CAP_WORDS))
+        assertTrue(InputPolicy.allowsAutoCaps(InputPolicy.TYPE_CLASS_TEXT or InputPolicy.TYPE_TEXT_FLAG_CAP_CHARACTERS))
     }
 
     // -------------------------------------------------------------------------
@@ -438,6 +715,60 @@ class RamsKeyboardEngineTest {
         assertEquals(listOf("Brick Lane 91"), history.items.map { it.text })
     }
 
+    @Test
+    fun sensitiveClipFreshExpiryUnpinsOnCollisionCapsLengthAndSchedulesNextExpiry() {
+        var nowMs = 2_000_000L
+        var clearedSystemCount = 0
+        val store = InMemoryPinnedStore()
+        val history = ClipboardHistoryCore(
+            store = store,
+            isUserUnlocked = { true },
+            clock = { nowMs },
+            onClearSystemPrimary = { clearedSystemCount++ },
+        )
+
+        // Pin a normal clip, then re-copy the same text flagged sensitive: MUST unpin and persist CE store.
+        history.record("shared-token", time = nowMs, sensitive = false)
+        assertTrue(history.togglePin(history.items.first()))
+        assertEquals(1, history.pinned.size)
+        assertTrue(store.loadJson()!!.contains("shared-token"))
+
+        nowMs += 5_000L
+        history.record("shared-token", time = nowMs, sensitive = true)
+        val sensitiveEntry = history.items.first { it.text == "shared-token" }
+        assertTrue(sensitiveEntry.sensitive)
+        assertFalse("Re-copying pinned text as sensitive must unpin it", sensitiveEntry.pinned)
+        assertTrue("Unpinned sensitive text must be removed from CE JSON", store.loadJson() == "[]")
+
+        // fresh MUST respect SENSITIVE_MS (60 s) against live clock even without calling tick().
+        assertNotNull(history.fresh)
+        assertEquals(nowMs + ClipboardHistoryCore.SENSITIVE_MS, history.nextExpiryAtMs())
+        nowMs += ClipboardHistoryCore.SENSITIVE_MS - 1L
+        assertNotNull(history.fresh)
+        nowMs += 1L
+        assertNull("Expired sensitive clip must never be returned by fresh", history.fresh)
+        history.tick()
+        assertTrue(history.items.isEmpty())
+        assertNull(history.nextExpiryAtMs())
+
+        // Oversized clip (> 16 KB) is skipped.
+        val oversized = "x".repeat(ClipboardHistoryCore.MAX_CLIP_CHARS + 1)
+        history.record(oversized, time = nowMs, sensitive = false)
+        assertTrue(history.items.isEmpty())
+
+        // Normal clip schedules FRESH_MS first, then KEEP_MS after FRESH_MS elapses.
+        history.record("normal note", time = nowMs, sensitive = false)
+        assertEquals(nowMs + ClipboardHistoryCore.FRESH_MS, history.nextExpiryAtMs())
+        nowMs += ClipboardHistoryCore.FRESH_MS
+        assertNull(history.fresh)
+        assertEquals(nowMs - ClipboardHistoryCore.FRESH_MS + ClipboardHistoryCore.KEEP_MS, history.nextExpiryAtMs())
+
+        // clearRamRecent clears unpinned RAM clips without clearing the system primary clipboard.
+        history.clearRamRecent()
+        assertTrue(history.items.isEmpty())
+        assertEquals(0, clearedSystemCount)
+    }
+
     // -------------------------------------------------------------------------
     // KeyboardLanguage & KeyboardSettingsCore: DE prefs + subtype mapping
     // -------------------------------------------------------------------------
@@ -499,11 +830,47 @@ class RamsKeyboardEngineTest {
         }
     }
 
+    private class FakeEditPort(
+        var selected: String?,
+        private val textLen: Int,
+        private val menuReturn: Boolean,
+        private val onMenuAction: (FakeEditPort.(Int) -> Unit)? = null,
+    ) : EditPort {
+        var menuCalls = 0
+        var commitEmptyCalls = 0
+        var clipTimestamp = 10_000L
+        var lastSelection: Pair<Int, Int>? = null
+        val clipWrites = mutableListOf<String>()
+
+        override fun performContextMenuAction(id: Int): Boolean {
+            menuCalls++
+            onMenuAction?.invoke(this, id)
+            return menuReturn
+        }
+
+        override fun getSelectedText(): String? = selected
+        override fun getExtractedLengthAndSelection(): Triple<Int, Int, Int> = Triple(textLen, 0, 0)
+        override fun setSelection(start: Int, end: Int) {
+            lastSelection = start to end
+        }
+
+        override fun commitEmpty() {
+            commitEmptyCalls++
+            selected = ""
+        }
+
+        override fun currentClipTimestamp(): Long = clipTimestamp
+        override fun writePlainClip(text: String) {
+            clipWrites += text
+            clipTimestamp += 1L
+        }
+    }
+
     /**
      * Faithful in-memory implementation of Android's [InputPort] / [android.view.inputmethod.InputConnection]
      * semantics for composing spans, selection ranges, and surrounding text edits.
      */
-    private class FakeInputPort : InputPort {
+    private open class FakeInputPort : InputPort {
         private val buf = StringBuilder()
         var selStart: Int = 0
             private set
@@ -598,5 +965,54 @@ class RamsKeyboardEngineTest {
 
         override fun beginBatchEdit() {}
         override fun endBatchEdit() {}
+    }
+
+    /**
+     * Simulates Jetpack Compose's `RecordingInputConnection`: edit commands issued inside
+     * [beginBatchEdit]..[endBatchEdit] are queued and applied only when the outermost batch ends,
+     * while reads (`getTextBeforeCursor`, `getTextAfterCursor`, `getSelectedText`) observe the
+     * pre-batch buffer.
+     */
+    private class DeferredBatchInputPort : FakeInputPort() {
+        private var batchDepth = 0
+        private val queued = mutableListOf<() -> Unit>()
+
+        override fun beginBatchEdit() {
+            batchDepth++
+        }
+
+        override fun endBatchEdit() {
+            if (batchDepth > 0) batchDepth--
+            if (batchDepth == 0 && queued.isNotEmpty()) {
+                val ops = queued.toList()
+                queued.clear()
+                ops.forEach { it() }
+            }
+        }
+
+        override fun commitText(text: CharSequence, newCursorPosition: Int) {
+            if (batchDepth > 0) queued += { super.commitText(text, newCursorPosition) }
+            else super.commitText(text, newCursorPosition)
+        }
+
+        override fun setComposingText(text: CharSequence, newCursorPosition: Int) {
+            if (batchDepth > 0) queued += { super.setComposingText(text, newCursorPosition) }
+            else super.setComposingText(text, newCursorPosition)
+        }
+
+        override fun finishComposingText() {
+            if (batchDepth > 0) queued += { super.finishComposingText() }
+            else super.finishComposingText()
+        }
+
+        override fun deleteSurroundingText(beforeLength: Int, afterLength: Int) {
+            if (batchDepth > 0) queued += { super.deleteSurroundingText(beforeLength, afterLength) }
+            else super.deleteSurroundingText(beforeLength, afterLength)
+        }
+
+        override fun deleteSurroundingTextInCodePoints(beforeLength: Int, afterLength: Int) {
+            if (batchDepth > 0) queued += { super.deleteSurroundingTextInCodePoints(beforeLength, afterLength) }
+            else super.deleteSurroundingTextInCodePoints(beforeLength, afterLength)
+        }
     }
 }

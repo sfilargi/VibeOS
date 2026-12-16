@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -33,6 +34,8 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -59,16 +62,21 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.findViewTreeLifecycleOwner
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -86,10 +94,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 enum class ShiftState { Off, Once, Locked }
-enum class KeyboardLayer { Letters, Symbols, Clipboard }
-
-/** The Greek accent key: off, a tonos for the next vowel, or (tapped twice) a dialytika. */
-enum class AccentState { Off, Tonos, Dialytika }
+enum class KeyboardLayer { Letters, Symbols, SymbolsMore, Clipboard }
 
 private enum class KeyTone { Type, Command, Act }
 
@@ -98,15 +103,26 @@ private val KeyHeight = Grid.Band
 private val Edge = Grid.KeyboardGap
 private val RowsHeight = KeyHeight * 3 + KeyGap * 2
 private val KeyShape = RoundedCornerShape(Grid.KeyCorner)
+private const val MAX_KEYCAP_FONT_SCALE = 1.25f
 
-private val TONOS = mapOf('α' to 'ά', 'ε' to 'έ', 'η' to 'ή', 'ι' to 'ί', 'ο' to 'ό', 'υ' to 'ύ', 'ω' to 'ώ')
-private val DIALYTIKA = mapOf('ι' to 'ϊ', 'υ' to 'ϋ')
-
-/** The letter with the accent, or null if the letter does not take it. */
-private fun accented(c: Char, accent: AccentState): Char? = when (accent) {
-    AccentState.Off -> null
-    AccentState.Tonos -> TONOS[c]
-    AccentState.Dialytika -> DIALYTIKA[c]
+/**
+ * Caps font scaling inside fixed-geometry keycaps so accessibility font sizes up to 2.0x stay
+ * legible without wrapping or clipping out of 48 dp / 35.8 dp keys. At 1.0x this is a no-op.
+ */
+@Composable
+internal fun WithKeyCapFontScale(
+    maxScale: Float = MAX_KEYCAP_FONT_SCALE,
+    content: @Composable () -> Unit,
+) {
+    val density = LocalDensity.current
+    if (density.fontScale <= maxScale) {
+        content()
+    } else {
+        CompositionLocalProvider(
+            LocalDensity provides Density(density.density, maxScale),
+            content = content,
+        )
+    }
 }
 
 /**
@@ -135,39 +151,54 @@ fun RamsKeyboard(
     clipboard: ClipboardHistory? = null,
     hasSelection: Boolean = false,
     hasText: Boolean = true,
+    allowCopyCut: Boolean = true,
     onEdit: ((EditAction) -> Unit)? = null,
     autoCaps: Boolean = false,
     enterIsAction: Boolean = true,
     words: WordStrip? = null,
     onWord: (String) -> Unit = {},
     inputMode: InputMode = InputMode.Text,
+    allowDecimal: Boolean = false,
+    allowSigned: Boolean = false,
+    inputSessionId: Int = 0,
     onSwitchLanguage: (() -> Unit)? = null,
 ) {
-    if (inputMode == InputMode.Number || inputMode == InputMode.Phone) {
-        NumericKeyboard(
-            starHash = inputMode == InputMode.Phone,
-            onDigit = onText,
-            onErase = onDelete,
-            modifier = modifier,
-        )
-        return
+    // Lifecycle-gated one-shot clipboard expiry timer: runs ONLY while RESUMED (never polls
+    // while the IME is hidden) and wakes at the exact next sensitive/fresh/1h expiry boundary.
+    val view = LocalView.current
+    var isResumed by remember { mutableStateOf(true) }
+    DisposableEffect(view) {
+        val owner = view.findViewTreeLifecycleOwner()
+        if (owner == null) {
+            onDispose {}
+        } else {
+            isResumed = owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+            val observer = LifecycleEventObserver { _, _ ->
+                isResumed = owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+            }
+            owner.lifecycle.addObserver(observer)
+            onDispose { owner.lifecycle.removeObserver(observer) }
+        }
     }
 
-    val settings = KeyboardSettings.get(LocalContext.current)
-    val language = settings.language
-    var shift by remember { mutableStateOf(ShiftState.Off) }
-    var shiftFromField by remember { mutableStateOf(false) }
-    LaunchedEffect(autoCaps) {
-        if (autoCaps && shift == ShiftState.Off) {
-            shift = ShiftState.Once
-            shiftFromField = true
-        } else if (!autoCaps && shiftFromField && shift == ShiftState.Once) {
-            shift = ShiftState.Off
+    if (clipboard != null && isResumed) {
+        val headClip = clipboard.items.firstOrNull()
+        val clipCount = clipboard.items.size
+        LaunchedEffect(clipboard, headClip, clipCount) {
+            clipboard.tick()
+            clipboard.capture()
+            while (true) {
+                val nextAt = clipboard.nextExpiryAtMs() ?: break
+                val waitMs = (nextAt - System.currentTimeMillis()).coerceAtLeast(1L)
+                delay(waitMs)
+                clipboard.tick()
+            }
         }
-        if (!autoCaps) shiftFromField = false
     }
+
     var layer by remember { mutableStateOf(KeyboardLayer.Letters) }
     var confirmEraseRecent by remember { mutableStateOf(false) }
+    var pastedFresh by remember { mutableStateOf<Clip?>(null) }
 
     // Entering a password field (clipboard == null) immediately closes any open clipboard panel.
     LaunchedEffect(clipboard) {
@@ -177,9 +208,89 @@ fun RamsKeyboard(
         }
     }
 
+    fun paste(clip: Clip) {
+        onText(clip.text)
+        layer = KeyboardLayer.Letters
+        confirmEraseRecent = false
+    }
+
+    val settings = KeyboardSettings.get(LocalContext.current)
+    val language = settings.language
+    var shift by remember { mutableStateOf(ShiftState.Off) }
+    var shiftFromField by remember { mutableStateOf(false) }
     var lastShiftTap by remember { mutableLongStateOf(0L) }
     var accent by remember { mutableStateOf(AccentState.Off) }
     var lastAccentTap by remember { mutableLongStateOf(0L) }
+
+    // Reset transient layer / shift / accent / clipboard UI state whenever switching fields.
+    LaunchedEffect(inputSessionId) {
+        if (inputSessionId > 0) {
+            layer = KeyboardLayer.Letters
+            accent = AccentState.Off
+            confirmEraseRecent = false
+            pastedFresh = null
+            shift = if (autoCaps) ShiftState.Once else ShiftState.Off
+            shiftFromField = autoCaps
+        }
+    }
+
+    if (inputMode == InputMode.Number || inputMode == InputMode.Phone) {
+        NumericKeyboard(
+            inputMode = inputMode,
+            allowDecimal = allowDecimal,
+            allowSigned = allowSigned,
+            enterIsAction = enterIsAction,
+            onDigit = onText,
+            onErase = onDelete,
+            onEnter = onEnter,
+            clipboardEnabled = clipboard != null,
+            clipboardOpen = layer == KeyboardLayer.Clipboard && clipboard != null,
+            freshClip = clipboard?.fresh?.takeIf { it != pastedFresh },
+            clips = clipboard?.items ?: emptyList(),
+            confirmEraseRecent = confirmEraseRecent,
+            hasSelection = hasSelection,
+            hasText = hasText,
+            allowCopyCut = allowCopyCut,
+            onEdit = onEdit,
+            onPasteFresh = { clip ->
+                pastedFresh = clip
+                paste(clip)
+            },
+            onToggleClipboard = {
+                clipboard?.tick()
+                if (layer == KeyboardLayer.Clipboard) {
+                    layer = KeyboardLayer.Letters
+                    confirmEraseRecent = false
+                } else {
+                    layer = KeyboardLayer.Clipboard
+                    confirmEraseRecent = false
+                }
+            },
+            onPasteClip = ::paste,
+            onTogglePin = { clip -> clipboard?.togglePin(clip) },
+            onEraseRecentClick = {
+                if (!confirmEraseRecent) {
+                    confirmEraseRecent = true
+                } else {
+                    clipboard?.clearRecent()
+                    confirmEraseRecent = false
+                }
+            },
+            modifier = modifier,
+        )
+        return
+    }
+
+    LaunchedEffect(autoCaps) {
+        if (autoCaps && shift == ShiftState.Off) {
+            shift = ShiftState.Once
+            shiftFromField = true
+        } else if (!autoCaps && shiftFromField && shift == ShiftState.Once) {
+            shift = ShiftState.Off
+        }
+        if (!autoCaps) shiftFromField = false
+    }
+
     LaunchedEffect(language, layer) {
         accent = AccentState.Off
         if (layer != KeyboardLayer.Clipboard) {
@@ -191,9 +302,9 @@ fun RamsKeyboard(
 
     fun type(s: String) {
         val c = s.singleOrNull()
-        val out = c?.let { accented(it, accent) }?.toString() ?: s
+        val out = c?.let { KeyboardLayouts.accented(it, accent) }?.toString() ?: s
         accent = AccentState.Off
-        onText(if (caps) out.uppercase() else out)
+        onText(KeyboardLayouts.applyCase(out, caps))
         if (shift == ShiftState.Once) shift = ShiftState.Off
     }
 
@@ -202,7 +313,8 @@ fun RamsKeyboard(
         accent = when (accent) {
             AccentState.Off -> AccentState.Tonos
             AccentState.Tonos -> if (now - lastAccentTap < 350) AccentState.Dialytika else AccentState.Off
-            AccentState.Dialytika -> AccentState.Off
+            AccentState.Dialytika -> if (now - lastAccentTap < 350) AccentState.DialytikaTonos else AccentState.Off
+            AccentState.DialytikaTonos -> AccentState.Off
         }
         lastAccentTap = now
     }
@@ -218,23 +330,6 @@ fun RamsKeyboard(
         lastShiftTap = now
     }
 
-    if (clipboard != null) {
-        LaunchedEffect(clipboard) {
-            clipboard.capture()
-            while (true) {
-                clipboard.tick()
-                delay(15_000)
-            }
-        }
-    }
-    var pastedFresh by remember { mutableStateOf<Clip?>(null) }
-
-    fun paste(clip: Clip) {
-        onText(clip.text)
-        layer = KeyboardLayer.Letters
-        confirmEraseRecent = false
-    }
-
     RamsKeyboardTray(
         language = language,
         multiLanguage = settings.languages.size > 1,
@@ -245,6 +340,7 @@ fun RamsKeyboard(
         enterIsAction = enterIsAction,
         hasSelection = hasSelection,
         hasText = hasText,
+        allowCopyCut = allowCopyCut,
         words = words,
         clipboardEnabled = clipboard != null,
         freshClip = clipboard?.fresh?.takeIf { it != pastedFresh },
@@ -260,7 +356,18 @@ fun RamsKeyboard(
         onToggleShift = ::toggleShift,
         onToggleAccent = ::toggleAccent,
         onToggleSymbols = {
-            layer = if (layer == KeyboardLayer.Symbols) KeyboardLayer.Letters else KeyboardLayer.Symbols
+            layer = if (layer == KeyboardLayer.Symbols || layer == KeyboardLayer.SymbolsMore) {
+                KeyboardLayer.Letters
+            } else {
+                KeyboardLayer.Symbols
+            }
+        },
+        onToggleSymbolsMore = {
+            layer = if (layer == KeyboardLayer.SymbolsMore) {
+                KeyboardLayer.Symbols
+            } else {
+                KeyboardLayer.SymbolsMore
+            }
         },
         onSwitchLanguage = { onSwitchLanguage?.invoke() ?: settings.switchLanguage() },
         onWord = onWord,
@@ -329,6 +436,8 @@ fun RamsKeyboardTray(
     onTogglePin: (Clip) -> Unit,
     onEraseRecentClick: () -> Unit,
     modifier: Modifier = Modifier,
+    allowCopyCut: Boolean = true,
+    onToggleSymbolsMore: () -> Unit = {},
     bottomClearance: Dp? = null,
     formatClock: (Long) -> String = ::defaultClock,
 ) {
@@ -387,7 +496,7 @@ fun RamsKeyboardTray(
                         } else {
                             Spacer(Modifier.weight(1f))
                         }
-                        if (hasSelection && onEdit != null) {
+                        if (hasSelection && allowCopyCut && onEdit != null) {
                             StripKey("Cut", onTap = { onEdit(EditAction.Cut) })
                             StripKey("Copy", onTap = { onEdit(EditAction.Copy) })
                         }
@@ -434,11 +543,32 @@ fun RamsKeyboardTray(
                     Column(verticalArrangement = Arrangement.spacedBy(KeyGap)) {
                         when {
                             layer == KeyboardLayer.Symbols -> {
-                                KeyRow { "1234567890".forEach { LetterKey(it, span(1f), onType) } }
-                                KeyRow { "-/:;()&@\"".forEach { LetterKey(it, span(1f), onType) } }
+                                val rows = KeyboardLayouts.SYMBOLS_ROWS
+                                KeyRow { rows[0].forEach { LetterKey(it, span(1f), onType) } }
+                                KeyRow { rows[1].forEach { LetterKey(it, span(1f), onType) } }
                                 KeyRow {
-                                    Spacer(Modifier.width(span(1f)))
-                                    ".,?!'%+".forEach { LetterKey(it, span(1f), onType) }
+                                    CommandKey(
+                                        word = "#+=",
+                                        width = span(1f),
+                                        description = "More symbols",
+                                        onTap = onToggleSymbolsMore,
+                                    )
+                                    rows[2].forEach { LetterKey(it, span(1f), onType) }
+                                    CommandKey("Erase", span(2f), repeat = true, onTap = onDelete)
+                                }
+                            }
+                            layer == KeyboardLayer.SymbolsMore -> {
+                                val rows = KeyboardLayouts.SYMBOLS_MORE_ROWS
+                                KeyRow { rows[0].forEach { LetterKey(it, span(1f), onType) } }
+                                KeyRow { rows[1].forEach { LetterKey(it, span(1f), onType) } }
+                                KeyRow {
+                                    CommandKey(
+                                        word = "123",
+                                        width = span(1f),
+                                        description = "Numbers and symbols",
+                                        onTap = onToggleSymbolsMore,
+                                    )
+                                    rows[2].forEach { LetterKey(it, span(1f), onType) }
                                     CommandKey("Erase", span(2f), repeat = true, onTap = onDelete)
                                 }
                             }
@@ -472,11 +602,11 @@ fun RamsKeyboardTray(
 
             Spacer(Modifier.height(KeyGap))
 
-            // Bottom row: 123/ABC, language switch, comma, space, period, Enter.
+            // Bottom row: 123/ABC (or ΑΒΓ in Greek), language switch, comma, space, period, Enter.
             KeyRow {
-                val isSymbols = layer == KeyboardLayer.Symbols
+                val isSymbols = layer == KeyboardLayer.Symbols || layer == KeyboardLayer.SymbolsMore
                 CommandKey(
-                    word = if (isSymbols) "ABC" else "123",
+                    word = if (isSymbols) language.lettersLabel else "123",
                     width = span(1.5f),
                     description = if (isSymbols) "Letters" else "Numbers and symbols",
                     onTap = onToggleSymbols,
@@ -547,7 +677,7 @@ private fun KeyCap(
             .height(KeyHeight)
             .clip(KeyShape)
             .background(lerp(baseBg, Rams.Ink, p))
-            .semantics {
+            .clearAndSetSemantics {
                 contentDescription = description
                 role = Role.Button
                 onClick { tap(); true }
@@ -588,7 +718,9 @@ private fun KeyCap(
 private fun LetterKey(c: Char, width: Dp, onType: (String) -> Unit) {
     val text = c.toString()
     KeyCap(width = width, tone = KeyTone.Type, description = text, onTap = { onType(text) }) { ink ->
-        Label(text, size = 18.sp, color = ink)
+        WithKeyCapFontScale {
+            Label(text, size = 18.sp, color = ink, maxLines = 1)
+        }
     }
 }
 
@@ -602,7 +734,9 @@ private fun CommandKey(
     onTap: () -> Unit,
 ) {
     KeyCap(width = width, tone = KeyTone.Command, description = description, repeat = repeat, onTap = onTap) { ink ->
-        Label(word, size = 15.sp, weight = FontWeight.Medium, color = ink)
+        WithKeyCapFontScale {
+            Label(word, size = 15.sp, weight = FontWeight.Medium, color = ink, maxLines = 1)
+        }
     }
 }
 
@@ -628,24 +762,52 @@ private fun AccentKey(accent: AccentState, width: Dp, onTap: () -> Unit) {
         AccentState.Off -> "Accent"
         AccentState.Tonos -> "Accent: tonos on the next vowel"
         AccentState.Dialytika -> "Accent: dialytika on the next vowel"
+        AccentState.DialytikaTonos -> "Accent: dialytika and tonos on the next vowel"
     }
     KeyCap(width = width, tone = KeyTone.Command, description = desc, onTap = onTap) { ink ->
         when (accent) {
             AccentState.Off -> Mark(TonosMark, ink, filled = false)
             AccentState.Tonos -> Mark(TonosMark, ink, filled = true)
             AccentState.Dialytika -> DialytikaMark(ink)
+            AccentState.DialytikaTonos -> DialytikaTonosMark(ink)
         }
     }
 }
 
 @Composable
-private fun ClipboardKey(width: Dp, open: Boolean, onTap: () -> Unit) {
-    KeyCap(
-        width = width,
-        tone = KeyTone.Command,
-        description = if (open) "Close clipboard" else "Clipboard",
-        onTap = onTap,
-    ) { ink ->
+internal fun ClipboardKey(
+    width: Dp,
+    open: Boolean,
+    onTap: () -> Unit,
+    height: Dp = KeyHeight,
+) {
+    val view = LocalView.current
+    val scope = rememberCoroutineScope()
+    val press = remember { Animatable(0f) }
+    val tap by rememberUpdatedState(onTap)
+    val p = press.value
+    val ink = lerp(Rams.Ink, Rams.Paper, p)
+    Box(
+        Modifier
+            .width(width)
+            .height(height)
+            .clip(KeyShape)
+            .background(lerp(Rams.DarkTone, Rams.Ink, p))
+            .clearAndSetSemantics {
+                contentDescription = if (open) "Close clipboard" else "Clipboard"
+                role = Role.Button
+                onClick { tap(); true }
+            }
+            .pointerInput(Unit) {
+                detectTapGestures(onPress = {
+                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    press.snapTo(1f)
+                    if (tryAwaitRelease()) tap()
+                    scope.launch { press.animateTo(0f, Motion.release()) }
+                })
+            },
+        contentAlignment = Alignment.Center,
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             KeyLight(open)
             Spacer(Modifier.width(8.dp))
@@ -661,39 +823,43 @@ private fun KeyLight(on: Boolean) {
 }
 
 @Composable
-private fun StripKey(word: String, onTap: () -> Unit) {
+internal fun StripKey(word: String, onTap: () -> Unit, height: Dp = KeyHeight) {
     val press = remember { Animatable(0f) }
     val p = press.value
     Box(
         Modifier
-            .height(KeyHeight)
+            .height(height)
             .clip(KeyShape)
             .background(lerp(Rams.DarkTone, Rams.Ink, p))
             .pressable(press, word, onTap = onTap)
             .padding(horizontal = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Label(word, size = 15.sp, weight = FontWeight.Medium, color = lerp(Rams.Ink, Rams.Paper, p))
+        WithKeyCapFontScale {
+            Label(word, size = 15.sp, weight = FontWeight.Medium, color = lerp(Rams.Ink, Rams.Paper, p), maxLines = 1)
+        }
     }
 }
 
 @Composable
-private fun PasteKey(clip: Clip, onTap: () -> Unit, modifier: Modifier) {
+internal fun PasteKey(clip: Clip, onTap: () -> Unit, modifier: Modifier, height: Dp = KeyHeight) {
     val press = remember { Animatable(0f) }
     val p = press.value
     val ink = lerp(Rams.Ink, Rams.Paper, p)
     Row(
         modifier
-            .height(KeyHeight)
+            .height(height)
             .clip(KeyShape)
             .background(lerp(Rams.DarkTone, Rams.Ink, p))
             .pressable(press, "Paste ${if (clip.sensitive) "hidden text" else clip.text}", onTap = onTap)
             .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Label("Paste", size = 15.sp, weight = FontWeight.Medium, color = ink)
-        Spacer(Modifier.width(8.dp))
-        Label(preview(clip), size = 15.sp, color = ink, maxLines = 1, ellipsis = true)
+        WithKeyCapFontScale {
+            Label("Paste", size = 15.sp, weight = FontWeight.Medium, color = ink, maxLines = 1)
+            Spacer(Modifier.width(8.dp))
+            Label(preview(clip), size = 15.sp, color = ink, maxLines = 1, ellipsis = true)
+        }
     }
 }
 
@@ -730,7 +896,9 @@ private fun RowScope.WordPlace(word: String?, onWord: (String) -> Unit) {
         contentAlignment = Alignment.Center,
     ) {
         if (word != null) {
-            Label(word, size = 17.sp, color = lerp(Rams.Ink, Rams.Paper, p), maxLines = 1, ellipsis = true)
+            WithKeyCapFontScale {
+                Label(word, size = 17.sp, color = lerp(Rams.Ink, Rams.Paper, p), maxLines = 1, ellipsis = true)
+            }
         }
     }
 }
@@ -741,7 +909,7 @@ private fun WordRule() {
 }
 
 @Composable
-private fun ClipboardListPanel(
+internal fun ClipboardListPanel(
     clips: List<Clip>,
     formatClock: (Long) -> String,
     onPaste: (Clip) -> Unit,
@@ -777,17 +945,18 @@ private fun ClipRow(
 ) {
     val press = remember { Animatable(0f) }
     Row(
-        Modifier.fillMaxWidth().height(Grid.Row),
+        Modifier.fillMaxWidth().heightIn(min = Grid.Row),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
             Modifier
                 .weight(1f)
-                .fillMaxHeight()
+                .heightIn(min = Grid.Row)
                 .pressable(press, "Paste ${if (sensitive) "hidden text" else text}", onTap = onPaste)
                 .drawBehind {
                     if (press.value > 0f) drawRect(Rams.Hairline.copy(alpha = press.value))
-                },
+                }
+                .padding(vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(Modifier.fillMaxWidth()) {
@@ -828,7 +997,7 @@ private fun ClipRow(
 }
 
 @Composable
-private fun EraseClipsPanel(recentCount: Int, pinnedCount: Int) {
+internal fun EraseClipsPanel(recentCount: Int, pinnedCount: Int) {
     val recentSentence = if (recentCount == 1) {
         "The recent clip is erased now."
     } else {
@@ -848,7 +1017,7 @@ private fun EraseClipsPanel(recentCount: Int, pinnedCount: Int) {
 
 private val clockFormat = DateTimeFormatter.ofPattern("HH:mm")
 
-private fun defaultClock(millis: Long): String =
+internal fun defaultClock(millis: Long): String =
     Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).toLocalTime().format(clockFormat)
 
 private fun preview(clip: Clip): String =
@@ -871,7 +1040,7 @@ private fun Modifier.pressable(
     val scope = rememberCoroutineScope()
     val tap by rememberUpdatedState(onTap)
     return this
-        .semantics {
+        .clearAndSetSemantics {
             contentDescription = description
             role = Role.Button
             onClick { tap(); true }
@@ -893,14 +1062,15 @@ private fun mark(d: String): Path = PathParser().parsePathString(d).toPath()
 private val ShiftMark = mark("M12 4 L4 12 H8.5 V20 H15.5 V12 H20 Z")
 private val LockMark = mark("M12 3 L4 11 H8.5 V17 H15.5 V11 H20 Z M8.5 19.5 H15.5 V21.5 H8.5 Z")
 private val TonosMark = mark("M12.5 6 H16 L11 14.5 H9 Z")
-private val EnterMark = mark("M19 6 V12 A2 2 0 0 1 17 14 H6 M9 10 L5 14 L9 18")
+private val DialytikaTonosWedge = mark("M12 4.5 H15.2 L11.2 11.5 H9.2 Z")
+internal val EnterMark = mark("M19 6 V12 A2 2 0 0 1 17 14 H6 M9 10 L5 14 L9 18")
 private val ClipboardMark = mark(
     "M9 4.5 H7.5 A2 2 0 0 0 5.5 6.5 V19 A2 2 0 0 0 7.5 21 H16.5 A2 2 0 0 0 18.5 19 V6.5 A2 2 0 0 0 16.5 4.5 H15 " +
         "M9 3 H15 V6 H9 Z M9 11 H15 M9 15 H13",
 )
 
 @Composable
-private fun Mark(path: Path, ink: Color = Rams.Ink, filled: Boolean = false) {
+internal fun Mark(path: Path, ink: Color = Rams.Ink, filled: Boolean = false) {
     Canvas(Modifier.size(20.dp)) {
         val k = size.width / 24f
         scale(k, Offset.Zero) {
@@ -920,6 +1090,18 @@ private fun DialytikaMark(ink: Color) {
         scale(k, Offset.Zero) {
             drawCircle(ink, radius = 2.1f, center = Offset(8.5f, 11f))
             drawCircle(ink, radius = 2.1f, center = Offset(15.5f, 11f))
+        }
+    }
+}
+
+@Composable
+private fun DialytikaTonosMark(ink: Color) {
+    Canvas(Modifier.size(20.dp)) {
+        val k = size.width / 24f
+        scale(k, Offset.Zero) {
+            drawPath(DialytikaTonosWedge, ink, style = Fill)
+            drawCircle(ink, radius = 1.9f, center = Offset(7.5f, 15f))
+            drawCircle(ink, radius = 1.9f, center = Offset(16.5f, 15f))
         }
     }
 }

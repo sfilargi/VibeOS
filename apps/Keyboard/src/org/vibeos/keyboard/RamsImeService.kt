@@ -7,7 +7,6 @@ package org.vibeos.keyboard
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.inputmethodservice.InputMethodService
-import android.text.InputType
 import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
@@ -16,6 +15,7 @@ import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
 import android.view.inputmethod.InputMethodSubtype
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -58,8 +58,16 @@ class RamsImeService : InputMethodService() {
     private var enterIsAction by mutableStateOf(true)
     /** Whether clipboard history and Paste may be shown (false on all password variations). */
     private var clipboardAllowed by mutableStateOf(true)
-    /** Text vs Number vs Phone input mode (consumed by P2.2 numeric Keypad). */
+    /** Whether the current field is any password variation (suppresses Cut, Copy, and Clipboard). */
+    private var isPasswordField by mutableStateOf(false)
+    /** Text vs Number vs Phone input mode. */
     private var inputMode by mutableStateOf(InputMode.Text)
+    /** Whether numeric keypad offers `.` (`TYPE_NUMBER_FLAG_DECIMAL`). */
+    private var allowDecimal by mutableStateOf(false)
+    /** Whether numeric keypad offers `-` (`TYPE_NUMBER_FLAG_SIGNED`). */
+    private var allowSigned by mutableStateOf(false)
+    /** Monotonic session counter incremented on non-restarting field switches to reset transient key state. */
+    private var inputSessionId by mutableIntStateOf(0)
     private var words by mutableStateOf<WordStrip?>(null)
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -78,11 +86,19 @@ class RamsImeService : InputMethodService() {
         viewOwner.onCreate()
         clipboard = ClipboardHistory.get(this)
         settings = KeyboardSettings.get(this)
+        clipboard.setEnabled(settings.clipboardHistoryEnabled)
 
         // Align initial language with Android's active subtype if this IME is already bound to one.
         val imm = getSystemService(InputMethodManager::class.java)
         subtypeToLanguage(imm?.currentInputMethodSubtype)?.let { settings.setLanguage(it) }
         controller.language = settings.language
+
+        // Keep clipboard listener & RAM buffer in sync with settings.
+        scope.launch {
+            snapshotFlow { settings.clipboardHistoryEnabled }.collect { enabled ->
+                clipboard.setEnabled(enabled)
+            }
+        }
 
         // Load each language's dictionary once off the main thread; switching finishes composing verbatim.
         scope.launch {
@@ -105,12 +121,16 @@ class RamsImeService : InputMethodService() {
                 clipboard = if (clipboardAllowed) clipboard else null,
                 hasSelection = hasSelection,
                 hasText = hasText,
+                allowCopyCut = !isPasswordField,
                 onEdit = { edit(it) },
                 autoCaps = autoCaps,
                 enterIsAction = enterIsAction,
                 words = words,
                 onWord = { pick(it) },
                 inputMode = inputMode,
+                allowDecimal = allowDecimal,
+                allowSigned = allowSigned,
+                inputSessionId = inputSessionId,
                 onSwitchLanguage = { switchLanguage() },
             )
         }
@@ -128,17 +148,26 @@ class RamsImeService : InputMethodService() {
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         val inputType = info?.inputType ?: 0
+        isPasswordField = InputPolicy.isPasswordField(inputType)
         hasSelection = info != null && info.initialSelStart >= 0 && info.initialSelStart != info.initialSelEnd
         hasText = fieldHasText()
         enterIsAction = info != null && InputPolicy.enterAction(info.imeOptions) != null
+        clipboard.setEnabled(settings.clipboardHistoryEnabled)
         clipboardAllowed = InputPolicy.allowsClipboard(inputType) && settings.clipboardHistoryEnabled
         inputMode = InputPolicy.inputModeFor(inputType)
+        allowDecimal = InputPolicy.allowsDecimal(inputType)
+        allowSigned = InputPolicy.allowsSigned(inputType)
 
         val allowWords = InputPolicy.allowsWords(inputType) && settings.wordSuggestionsEnabled
         controller.language = settings.language
         controller.reset(allowWords)
         words = null
-        autoCaps = capsAtCursor()
+        autoCaps = !hasSelection && capsAtCursor()
+        if (!restarting) {
+            inputSessionId++
+        }
+        // Always tick before rendering so expired sensitive clips never flash on first open.
+        clipboard.tick()
         if (clipboardAllowed) {
             clipboard.capture()
         }
@@ -154,16 +183,36 @@ class RamsImeService : InputMethodService() {
         candidatesEnd: Int,
     ) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
-        controller.onSelectionChanged(inputPort(), newSelStart, newSelEnd)
-        hasSelection = newSelStart != newSelEnd
-        hasText = fieldHasText()
+        val ic = currentInputConnection
+        val port = ic?.let { AndroidInputPort(it) }
+        val selected = newSelStart != newSelEnd
+        val beforeLen = maxOf(1, controller.composing.length)
+        val surrounding = ic?.getSurroundingText(beforeLen, 1, 0)
+        if (surrounding != null) {
+            val preBefore = if (controller.composing.isNotEmpty()) {
+                val t = surrounding.text
+                val selMin = minOf(surrounding.selectionStart, surrounding.selectionEnd).coerceIn(0, t.length)
+                t.subSequence(0, selMin).toString()
+            } else {
+                null
+            }
+            controller.onSelectionChanged(port, newSelStart, newSelEnd, preFetchedBefore = preBefore)
+            hasSelection = selected
+            hasText = selected || surrounding.text.isNotEmpty()
+        } else {
+            controller.onSelectionChanged(port, newSelStart, newSelEnd)
+            hasSelection = selected
+            hasText = fieldHasText()
+        }
         autoCaps = !hasSelection && capsAtCursor()
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
         controller.finishAsTyped(inputPort())
+        clipboard.tick()
         super.onFinishInputView(finishingInput)
         viewOwner.onPause()
+        viewOwner.onStop()
     }
 
     override fun onDestroy() {
@@ -204,13 +253,15 @@ class RamsImeService : InputMethodService() {
 
     private fun capsAtCursor(): Boolean {
         val type = currentInputEditorInfo?.inputType ?: return false
-        if ((type and InputType.TYPE_MASK_CLASS) != InputType.TYPE_CLASS_TEXT) return false
+        if (!InputPolicy.allowsAutoCaps(type)) return false
         return (currentInputConnection?.getCursorCapsMode(type) ?: 0) != 0
     }
 
     private fun fieldHasText(): Boolean {
         if (hasSelection) return true
         val ic = currentInputConnection ?: return false
+        val surrounding = ic.getSurroundingText(1, 1, 0)
+        if (surrounding != null) return surrounding.text.isNotEmpty()
         return !ic.getTextBeforeCursor(1, 0).isNullOrEmpty() || !ic.getTextAfterCursor(1, 0).isNullOrEmpty()
     }
 
@@ -246,32 +297,49 @@ class RamsImeService : InputMethodService() {
     }
 
     /**
-     * Cut, Copy and Select all are first offered to the field as its own commands, so they behave
-     * exactly as its menu would. A field that does not take them (Compose text fields, for one)
-     * gets the same result done by hand through the input connection.
+     * Cut, Copy and Select all are delegated via [InputPolicy.performEdit], which blocks Cut/Copy
+     * on password fields and prevents Compose `RecordingInputConnection` double-firing.
      */
     private fun edit(action: EditAction) {
+        if (isPasswordField && (action == EditAction.Cut || action == EditAction.Copy)) return
         controller.finishAsTyped(inputPort())
         val ic = currentInputConnection ?: return
-        val id = when (action) {
-            EditAction.Cut -> android.R.id.cut
-            EditAction.Copy -> android.R.id.copy
-            EditAction.SelectAll -> android.R.id.selectAll
-        }
-        if (ic.performContextMenuAction(id)) return
-        when (action) {
-            EditAction.SelectAll -> {
-                val length = ic.getExtractedText(ExtractedTextRequest(), 0)?.text?.length ?: return
-                ic.setSelection(0, length)
-            }
-            EditAction.Copy, EditAction.Cut -> {
-                val selected = ic.getSelectedText(0)?.toString()
-                if (selected.isNullOrEmpty()) return
-                getSystemService(ClipboardManager::class.java)
-                    ?.setPrimaryClip(ClipData.newPlainText("Text", selected))
-                if (action == EditAction.Cut) ic.commitText("", 1)
-            }
-        }
+        val cm = getSystemService(ClipboardManager::class.java)
+        InputPolicy.performEdit(
+            action = action,
+            isPasswordField = isPasswordField,
+            port = object : EditPort {
+                override fun performContextMenuAction(id: Int): Boolean =
+                    ic.performContextMenuAction(id)
+
+                override fun getSelectedText(): String? =
+                    ic.getSelectedText(0)?.toString()
+
+                override fun getExtractedLengthAndSelection(): Triple<Int, Int, Int>? {
+                    val extracted = ic.getExtractedText(ExtractedTextRequest(), 0) ?: return null
+                    val length = extracted.text?.length ?: return null
+                    return Triple(length, extracted.selectionStart, extracted.selectionEnd)
+                }
+
+                override fun setSelection(start: Int, end: Int) {
+                    ic.setSelection(start, end)
+                }
+
+                override fun commitEmpty() {
+                    ic.commitText("", 1)
+                }
+
+                override fun currentClipTimestamp(): Long? = try {
+                    cm?.primaryClipDescription?.timestamp?.takeIf { it > 0L }
+                } catch (_: SecurityException) {
+                    null
+                }
+
+                override fun writePlainClip(text: String) {
+                    cm?.setPrimaryClip(ClipData.newPlainText("Text", text))
+                }
+            },
+        )
     }
 
     /** Enter does what the field asks (Search, Send, Go…); otherwise it is a new line. */

@@ -53,8 +53,18 @@ class ClipboardHistoryCore(
     val pinned: List<Clip> get() = clips.filter { it.pinned }
     val recent: List<Clip> get() = clips.filter { !it.pinned }
 
-    /** The clip worth offering on the strip: copied in the last three minutes. */
-    val fresh: Clip? get() = clips.firstOrNull()?.takeIf { now - it.time < FRESH_MS }
+    /**
+     * The clip worth offering on the strip: copied within [SENSITIVE_MS] (1 min) for sensitive
+     * clips or [FRESH_MS] (3 min) for normal clips, evaluated against live [clock].
+     */
+    val fresh: Clip?
+        get() {
+            val current = clock()
+            return clips.firstOrNull()?.takeIf { clip ->
+                val limit = if (clip.sensitive) SENSITIVE_MS else FRESH_MS
+                current - clip.time < limit
+            }
+        }
 
     init {
         if (isUserUnlocked()) {
@@ -73,15 +83,21 @@ class ClipboardHistoryCore(
     }
 
     fun record(text: String, time: Long, sensitive: Boolean) {
-        if (text.isBlank()) return
+        if (text.isBlank() || text.length > MAX_CLIP_CHARS) return
         val existing = clips.indexOfFirst { it.text == text }
+        var pinnedCleared = false
         if (existing >= 0) {
             val old = clips[existing]
-            if (old.time >= time) return // The same copy, seen again.
+            if (old.time >= time && old.sensitive == sensitive) return // The same copy, seen again.
+            val keepPinned = if (sensitive) false else old.pinned
+            pinnedCleared = old.pinned && !keepPinned
             clips.removeAt(existing)
-            clips.add(0, old.copy(time = time, sensitive = sensitive))
+            clips.add(0, old.copy(time = maxOf(old.time, time), sensitive = sensitive, pinned = keepPinned))
         } else {
             clips.add(0, Clip(text = text, time = time, sensitive = sensitive))
+        }
+        if (pinnedCleared) {
+            savePinned()
         }
         tick()
     }
@@ -110,13 +126,43 @@ class ClipboardHistoryCore(
         onChanged()
     }
 
+    /** Clears unpinned clips from RAM without touching the system clipboard (e.g. when disabled). */
+    fun clearRamRecent() {
+        if (clips.removeAll { !it.pinned }) {
+            onChanged()
+        }
+    }
+
     /** Advance the clock and let go of what has expired. */
     fun tick() {
         now = clock()
-        clips.removeAll { !it.pinned && now - it.time > if (it.sensitive) SENSITIVE_MS else KEEP_MS }
+        clips.removeAll { !it.pinned && now - it.time >= if (it.sensitive) SENSITIVE_MS else KEEP_MS }
         var kept = 0
         clips.removeAll { !it.pinned && ++kept > MAX_RECENT }
         onChanged()
+    }
+
+    /**
+     * Earliest epoch-millisecond timestamp at which an unpinned clip expires from either the
+     * Paste strip (`FRESH_MS` / `SENSITIVE_MS`) or the clipboard list (`KEEP_MS` / `SENSITIVE_MS`),
+     * or `null` when no unpinned clips are pending expiry.
+     */
+    fun nextExpiryAtMs(): Long? {
+        val current = clock()
+        var earliest: Long? = null
+        clips.forEachIndexed { index, clip ->
+            if (!clip.pinned) {
+                val expireAt = clip.time + if (clip.sensitive) SENSITIVE_MS else KEEP_MS
+                earliest = if (earliest == null) expireAt else minOf(earliest!!, expireAt)
+                if (index == 0 && !clip.sensitive) {
+                    val freshEnd = clip.time + FRESH_MS
+                    if (freshEnd > current) {
+                        earliest = minOf(earliest!!, freshEnd)
+                    }
+                }
+            }
+        }
+        return earliest
     }
 
     private fun loadPinned() {
@@ -126,10 +172,12 @@ class ClipboardHistoryCore(
         for (i in 0 until array.length()) {
             val o = array.optJSONObject(i) ?: continue
             val text = o.optString("text")
-            if (text.isBlank()) continue
+            if (text.isBlank() || text.length > MAX_CLIP_CHARS) continue
             val existingIdx = clips.indexOfFirst { it.text == text }
             if (existingIdx >= 0) {
-                clips[existingIdx] = clips[existingIdx].copy(pinned = true)
+                if (!clips[existingIdx].sensitive) {
+                    clips[existingIdx] = clips[existingIdx].copy(pinned = true)
+                }
             } else {
                 clips.add(Clip(text = text, time = o.optLong("time"), pinned = true))
             }
@@ -139,7 +187,7 @@ class ClipboardHistoryCore(
     private fun savePinned() {
         if (!isUserUnlocked()) return
         val array = JSONArray()
-        clips.filter { it.pinned }.forEach {
+        clips.filter { it.pinned && !it.sensitive }.forEach {
             array.put(JSONObject().put("text", it.text).put("time", it.time))
         }
         store.saveJson(array.toString())
@@ -150,6 +198,7 @@ class ClipboardHistoryCore(
         const val SENSITIVE_MS = 60 * 1000L
         const val FRESH_MS = 3 * 60 * 1000L
         const val MAX_RECENT = 20
+        const val MAX_CLIP_CHARS = 16 * 1024
         const val PREFS_NAME = "clipboard"
         const val KEY_PINNED = "pinned"
     }

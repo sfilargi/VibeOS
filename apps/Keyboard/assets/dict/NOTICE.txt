@@ -1,8 +1,22 @@
-The keyboard's word lists, en.txt and el.txt, are adapted from FrequencyWords by Hermit Dave
-(https://github.com/hermitdave/FrequencyWords), content/2018, which is derived from OpenSubtitles
-(http://www.opensubtitles.org/). They are licensed under the Creative Commons Attribution-ShareAlike 4.0
-International licence (https://creativecommons.org/licenses/by-sa/4.0/), and so are these adapted lists.
+RamsKeyboard Offline Dictionaries (assets/dict/en.txt, assets/dict/el.txt)
+License: Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)
+https://creativecommons.org/licenses/by-sa/4.0/
 
-Changes: words limited to letters (and, in English, an inner apostrophe); English contractions added and
-"I" capitalised; rare unaccented or unapostrophised variants of a common word removed; the 40,000 most frequent
-words kept. The build is tools/build_dictionaries.py.
+Attribution:
+The keyboard's English and Greek word lists (en.txt and el.txt) are adapted from
+FrequencyWords (content/2018) by Hermit Dave and contributors
+(https://github.com/hermitdave/FrequencyWords), which is derived from the
+OpenSubtitles / OPUS corpus (https://www.opensubtitles.org/).
+
+Modifications made by the VibeOS Project:
+- Words limited to alphabetic letters (and, in English, an inner apostrophe).
+- Common English contractions added and "I" (plus its contractions) capitalised.
+- Rare unaccented or unapostrophised spelling variants of a common word removed.
+- Top 40,000 most frequent entries retained per language.
+- Reproducible generation script: vendor/vibeos/apps/Keyboard/tools/build_dictionaries.py.
+
+ShareAlike & Disclaimers:
+These adapted word lists are distributed under the same CC BY-SA 4.0 licence
+(https://creativecommons.org/licenses/by-sa/4.0/). Nothing in this notice
+implies endorsement by the original licensors. Provided as-is without warranty
+of any kind, as set out in Section 5 of the CC BY-SA 4.0 licence.

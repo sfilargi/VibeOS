@@ -7,6 +7,21 @@
 // with zero autocorrect and zero learning, Dec 14 warm-grey tray UI, and
 // numeric/phone Keypad mode.
 
+package {
+    default_applicable_licenses: ["Android-Apache-2.0"],
+}
+
+license {
+    name: "vibeos_rams_keyboard_dict_license",
+    visibility: [":__subpackages__"],
+    license_kinds: [
+        "SPDX-license-identifier-CC-BY-SA-4.0",
+    ],
+    license_text: [
+        "assets/dict/NOTICE.txt",
+    ],
+}
+
 android_library {
     name: "RamsKeyboardLib",
     defaults: ["RamsCompose-defaults"],
@@ -23,6 +38,10 @@ android_library {
 android_app {
     name: "RamsKeyboard",
     defaults: ["RamsCompose-defaults"],
+    licenses: [
+        "Android-Apache-2.0",
+        "vibeos_rams_keyboard_dict_license",
+    ],
     overrides: ["LatinIME"],
     manifest: "AndroidManifest.xml",
     resource_dirs: ["res"],
@@ -36,7 +55,4 @@ android_app {
     min_sdk_version: "35",
     product_specific: true,
     certificate: "platform",
-    optimize: {
-        enabled: false,
-    },
 }

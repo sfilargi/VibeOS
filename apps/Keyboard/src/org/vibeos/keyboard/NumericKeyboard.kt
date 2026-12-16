@@ -4,42 +4,118 @@
  */
 package org.vibeos.keyboard
 
+import android.view.HapticFeedbackConstants
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.vibeos.rams.design.Device
 import org.vibeos.rams.design.Grid
-import org.vibeos.rams.design.Keypad
+import org.vibeos.rams.design.HairlineButton
+import org.vibeos.rams.design.Label
+import org.vibeos.rams.design.Motion
 import org.vibeos.rams.design.Rams
 
+private enum class NumericKeyTone { Digit, Command, Act }
+
 /**
- * Numeric and phone input surface for [RamsImeService] when [EditorInfo.inputType] is
+ * Numeric and phone input surface for [RamsImeService] when `EditorInfo.inputType` is
  * `TYPE_CLASS_NUMBER` ([InputMode.Number]) or `TYPE_CLASS_PHONE` ([InputMode.Phone]).
  *
- * Mounts `RamsDesignSystem`'s unified 5-row round-ended [Keypad] (`* 0 #` when [starHash]
- * is true, empty spacers otherwise, `Erase` at bottom right) on the warm-grey
- * [Rams.KeyboardTray] plate with [Device.Corner] top corners and no top hairline.
+ * Follows the settled RamsOS keypad geometry on the warm-grey [Rams.KeyboardTray] plate:
+ * - Row 4 uses its empty slots left and right of `0` only where the field allows them:
+ *   `.` (decimal number) or `+` (phone) left of `0`, and `-` (signed number or phone) right of `0`.
+ * - Row 5 holds `Enter` at the left (orange when [enterIsAction] is true, dark otherwise) and
+ *   press-and-hold repeating `Erase` at the right.
+ * - Non-password fields ([clipboardEnabled] == true) carry the same top Paste / edit / Clipboard
+ *   strip and inline clipboard panel as the letter keyboard.
+ * - In landscape (`screenHeightDp < 500`), key height and padding scale down via
+ *   [InputPolicy.numericLayoutMetrics] so the input field stays visible above the keypad.
  */
 @Composable
 fun NumericKeyboard(
-    starHash: Boolean,
+    inputMode: InputMode = InputMode.Number,
+    allowDecimal: Boolean = false,
+    allowSigned: Boolean = false,
+    enterIsAction: Boolean = true,
     onDigit: (String) -> Unit,
     onErase: () -> Unit,
+    onEnter: () -> Unit = {},
+    clipboardEnabled: Boolean = false,
+    clipboardOpen: Boolean = false,
+    freshClip: Clip? = null,
+    clips: List<Clip> = emptyList(),
+    confirmEraseRecent: Boolean = false,
+    hasSelection: Boolean = false,
+    hasText: Boolean = false,
+    allowCopyCut: Boolean = true,
+    onEdit: ((EditAction) -> Unit)? = null,
+    onPasteFresh: (Clip) -> Unit = {},
+    onToggleClipboard: () -> Unit = {},
+    onPasteClip: (Clip) -> Unit = {},
+    onTogglePin: (Clip) -> Unit = {},
+    onEraseRecentClick: () -> Unit = {},
     modifier: Modifier = Modifier,
+    bottomClearance: Dp? = null,
+    formatClock: (Long) -> String = ::defaultClock,
 ) {
+    val screenHeightDp = LocalConfiguration.current.screenHeightDp
+    val showStrip = clipboardEnabled
+    val metrics = InputPolicy.numericLayoutMetrics(screenHeightDp = screenHeightDp, showStrip = showStrip)
+
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    // Keypad already includes 24 dp below its last row; ensure clearance above gesture handle.
-    val extraBottom = (navBottom - Grid.KeyboardLow).coerceAtLeast(0.dp)
+    val trayBottom = bottomClearance ?: maxOf(metrics.bottomMinDp.dp, navBottom)
     val trayShape = RoundedCornerShape(topStart = Device.Corner, topEnd = Device.Corner)
+
+    val keyHeight = metrics.keyHeightDp.dp
+    val rowGap = metrics.rowGapDp.dp
+    val stripHeight = metrics.stripHeightDp.dp
+    val padAreaHeight = keyHeight * 5 + rowGap * 4
+
+    val row4Left = InputPolicy.numericRow4Left(inputMode, allowDecimal)
+    val row4Right = InputPolicy.numericRow4Right(inputMode, allowSigned)
+
+    val recentCount = clips.count { !it.pinned }
+    val pinnedCount = clips.count { it.pinned }
+    val canEraseRecent = recentCount > 0
 
     Column(
         modifier
@@ -49,16 +125,232 @@ fun NumericKeyboard(
             .padding(
                 start = Grid.Margin,
                 end = Grid.Margin,
-                top = 16.dp,
-                bottom = extraBottom,
+                top = metrics.topPaddingDp.dp,
+                bottom = trayBottom,
             ),
     ) {
-        Keypad(
-            starHash = starHash,
-            erase = true,
-            eraseEnabled = true,
-            onDigit = onDigit,
-            onErase = onErase,
-        )
+        if (showStrip) {
+            Row(
+                Modifier.fillMaxWidth().height(stripHeight),
+                horizontalArrangement = Arrangement.spacedBy(Grid.KeyboardGap),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (clipboardOpen) {
+                    if (canEraseRecent) {
+                        HairlineButton(
+                            text = "Erase recent",
+                            onClick = onEraseRecentClick,
+                            color = Rams.Red,
+                        )
+                    }
+                    Spacer(Modifier.weight(1f))
+                    ClipboardKey(
+                        width = 60.dp,
+                        open = true,
+                        onTap = onToggleClipboard,
+                        height = stripHeight,
+                    )
+                } else {
+                    if (freshClip != null) {
+                        PasteKey(
+                            clip = freshClip,
+                            onTap = { onPasteFresh(freshClip) },
+                            modifier = Modifier.weight(1f),
+                            height = stripHeight,
+                        )
+                    } else {
+                        Spacer(Modifier.weight(1f))
+                    }
+                    if (hasSelection && allowCopyCut && onEdit != null) {
+                        StripKey("Cut", onTap = { onEdit(EditAction.Cut) }, height = stripHeight)
+                        StripKey("Copy", onTap = { onEdit(EditAction.Copy) }, height = stripHeight)
+                    }
+                    if (onEdit != null && hasText) {
+                        StripKey("Select all", onTap = { onEdit(EditAction.SelectAll) }, height = stripHeight)
+                    }
+                    ClipboardKey(
+                        width = 60.dp,
+                        open = false,
+                        onTap = onToggleClipboard,
+                        height = stripHeight,
+                    )
+                }
+            }
+            Spacer(Modifier.height(rowGap))
+        }
+
+        Box(Modifier.fillMaxWidth().height(padAreaHeight).clipToBounds()) {
+            if (clipboardOpen && clipboardEnabled) {
+                Box(Modifier.fillMaxSize()) {
+                    when {
+                        confirmEraseRecent -> EraseClipsPanel(
+                            recentCount = recentCount,
+                            pinnedCount = pinnedCount,
+                        )
+                        clips.isEmpty() -> Label(
+                            text = "Text you copy is kept here for one hour.",
+                            modifier = Modifier.padding(top = 12.dp),
+                            size = 17.sp,
+                            color = Rams.QuietInk,
+                        )
+                        else -> ClipboardListPanel(
+                            clips = clips,
+                            formatClock = formatClock,
+                            onPaste = onPasteClip,
+                            onTogglePin = onTogglePin,
+                        )
+                    }
+                }
+            } else {
+                Column(
+                    Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(rowGap),
+                ) {
+                    val digitRows = listOf(
+                        listOf("1", "2", "3"),
+                        listOf("4", "5", "6"),
+                        listOf("7", "8", "9"),
+                        listOf(row4Left, "0", row4Right),
+                    )
+                    digitRows.forEach { row ->
+                        Row(
+                            Modifier.fillMaxWidth().height(keyHeight),
+                            horizontalArrangement = Arrangement.spacedBy(Grid.KeyGap),
+                        ) {
+                            row.forEach { symbol ->
+                                if (symbol == null) {
+                                    Spacer(Modifier.weight(1f))
+                                } else {
+                                    NumericKey(
+                                        modifier = Modifier.weight(1f),
+                                        height = keyHeight,
+                                        tone = NumericKeyTone.Digit,
+                                        description = symbolDescription(symbol),
+                                        onTap = { onDigit(symbol) },
+                                    ) { ink ->
+                                        WithKeyCapFontScale {
+                                            Label(
+                                                text = symbol,
+                                                size = metrics.digitSp.sp,
+                                                weight = FontWeight.Light,
+                                                color = ink,
+                                                maxLines = 1,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Row 5: Enter (orange when acting) at left, spacer middle, repeating Erase at right.
+                    Row(
+                        Modifier.fillMaxWidth().height(keyHeight),
+                        horizontalArrangement = Arrangement.spacedBy(Grid.KeyGap),
+                    ) {
+                        NumericKey(
+                            modifier = Modifier.weight(1f),
+                            height = keyHeight,
+                            tone = if (enterIsAction) NumericKeyTone.Act else NumericKeyTone.Command,
+                            description = if (enterIsAction) "Enter" else "New line",
+                            onTap = onEnter,
+                        ) { ink ->
+                            Mark(EnterMark, ink)
+                        }
+                        Spacer(Modifier.weight(1f))
+                        NumericKey(
+                            modifier = Modifier.weight(1f),
+                            height = keyHeight,
+                            tone = NumericKeyTone.Command,
+                            description = "Erase",
+                            repeat = true,
+                            onTap = onErase,
+                        ) { ink ->
+                            WithKeyCapFontScale {
+                                Label(
+                                    text = "Erase",
+                                    size = metrics.commandSp.sp,
+                                    weight = FontWeight.Medium,
+                                    color = ink,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun symbolDescription(symbol: String): String = when (symbol) {
+    "." -> "Decimal point"
+    "-" -> "Minus"
+    "+" -> "Plus"
+    else -> symbol
+}
+
+@Composable
+private fun NumericKey(
+    height: Dp,
+    tone: NumericKeyTone,
+    description: String,
+    modifier: Modifier = Modifier,
+    repeat: Boolean = false,
+    onTap: () -> Unit,
+    content: @Composable (ink: Color) -> Unit,
+) {
+    val view = LocalView.current
+    val scope = rememberCoroutineScope()
+    val press = remember { Animatable(0f) }
+    val tap by rememberUpdatedState(onTap)
+
+    val baseBg = when (tone) {
+        NumericKeyTone.Digit -> Rams.Paper
+        NumericKeyTone.Command -> Rams.DarkTone
+        NumericKeyTone.Act -> Rams.Orange
+    }
+    val baseInk = if (tone == NumericKeyTone.Act) Rams.OnOrange else Rams.Ink
+    val p = press.value
+    val shape = RoundedCornerShape(50)
+
+    Box(
+        modifier
+            .height(height)
+            .clip(shape)
+            .background(lerp(baseBg, Rams.Ink, p))
+            .clearAndSetSemantics {
+                contentDescription = description
+                role = Role.Button
+                onClick { tap(); true }
+            }
+            .pointerInput(repeat) {
+                detectTapGestures(onPress = {
+                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    press.snapTo(1f)
+                    if (repeat) {
+                        coroutineScope {
+                            var fired = false
+                            val auto = launch {
+                                delay(400)
+                                while (true) {
+                                    tap()
+                                    fired = true
+                                    delay(60)
+                                }
+                            }
+                            val released = tryAwaitRelease()
+                            auto.cancel()
+                            if (released && !fired) tap()
+                        }
+                    } else if (tryAwaitRelease()) {
+                        tap()
+                    }
+                    scope.launch { press.animateTo(0f, Motion.release()) }
+                })
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        content(lerp(baseInk, Rams.Paper, p))
     }
 }
