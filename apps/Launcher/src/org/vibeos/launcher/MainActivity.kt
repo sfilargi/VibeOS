@@ -10,6 +10,7 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.Rect
 import android.os.Bundle
+import android.util.Log
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -135,7 +136,14 @@ class MainActivity : ComponentActivity() {
                 ).toBundle()
             }.getOrNull()
         }
-        repository.launch(app, sourceBounds, optionsBundle)
+        if (!repository.launch(app, sourceBounds, optionsBundle)) {
+            Log.w(TAG, "Launch failed for ${app.componentName.flattenToShortString()}; refreshing catalog")
+            repository.refresh()
+        }
+    }
+
+    companion object {
+        private const val TAG = "RamsLauncher"
     }
 
     private fun expandControlsPanel() {

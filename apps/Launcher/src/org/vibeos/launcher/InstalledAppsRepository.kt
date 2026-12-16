@@ -4,11 +4,15 @@
  */
 package org.vibeos.launcher
 
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.content.pm.LauncherActivityInfo
 import android.content.pm.LauncherApps
+import android.content.pm.UserProperties
 import android.graphics.Rect
 import android.os.Bundle
 import android.os.Handler
@@ -16,10 +20,19 @@ import android.os.Looper
 import android.os.Process
 import android.os.UserHandle
 import android.os.UserManager
+import android.util.Log
 import androidx.compose.runtime.Immutable
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.vibeos.rams.design.Glyph
 
 /** Maps pure-Kotlin [KnownTool] identities 1-to-1 onto [RamsDesignSystem]'s [Glyph]. */
@@ -58,6 +71,8 @@ data class InstalledApp(
     val glyph: Glyph,
     val monogram: Char,
     val isWorkProfile: Boolean,
+    val isPrivateProfile: Boolean = false,
+    val isProfilePaused: Boolean = false,
 ) {
     val packageName: String get() = componentName.packageName
     val className: String get() = componentName.className
@@ -66,9 +81,9 @@ data class InstalledApp(
     val storageKey: String
         get() = LauncherCatalogSpec.formatStorageKey(userSerialNumber, packageName, className)
 
-    /** Spoken/printed word suffix beside work-profile apps ("Work"), never a badge. */
+    /** Spoken/printed word suffix beside work-profile apps ("Work" / "Work · Paused"), never a badge. */
     val profileWord: String?
-        get() = LauncherCatalogSpec.profileWord(isWorkProfile)
+        get() = LauncherCatalogSpec.profileWord(isWorkProfile, isProfilePaused)
 
     fun toSpec(): AppEntrySpec = AppEntrySpec(
         packageName = packageName,
@@ -78,6 +93,8 @@ data class InstalledApp(
         isWorkProfile = isWorkProfile,
         tool = tool,
         monogram = monogram,
+        isPrivateProfile = isPrivateProfile,
+        isProfilePaused = isProfilePaused,
     )
 }
 
@@ -115,15 +132,33 @@ class SystemLauncherAppsSource(
             ?: error("UserManager system service unavailable")
 
     override fun loadInstalledApps(): List<InstalledApp> {
-        val profiles = runCatching { userManager.userProfiles }
+        val profiles = runCatching { launcherApps.profiles }
             .getOrElse { listOf(Process.myUserHandle()) }
             .ifEmpty { listOf(Process.myUserHandle()) }
 
         val entries = mutableListOf<InstalledApp>()
         for (profile in profiles) {
-            val serial = runCatching { userManager.getSerialNumberForUser(profile) }
-                .getOrDefault(profile.identifier.toLong())
-            val isWork = isManagedProfile(profile)
+            val userInfo = runCatching { launcherApps.getLauncherUserInfo(profile) }.getOrNull()
+            val userType = userInfo?.userType
+            val userProps = runCatching { userManager.getUserProperties(profile) }.getOrNull()
+            val isQuiet = runCatching { userManager.isQuietModeEnabled(profile) }.getOrDefault(false)
+            val isUnlocked = runCatching { userManager.isUserUnlocked(profile) }.getOrDefault(true)
+
+            val showInLauncher = userProps?.showInLauncher
+            if (showInLauncher == UserProperties.SHOW_IN_LAUNCHER_NO) continue
+
+            val isPrivate = userType == UserManager.USER_TYPE_PROFILE_PRIVATE ||
+                showInLauncher == UserProperties.SHOW_IN_LAUNCHER_SEPARATE
+            if (isPrivate && (isQuiet || !isUnlocked)) continue
+            if (isQuiet && userProps?.showInQuietMode == UserProperties.SHOW_IN_QUIET_MODE_HIDDEN) {
+                continue
+            }
+
+            val serial = userInfo?.userSerialNumber?.toLong()
+                ?: runCatching { userManager.getSerialNumberForUser(profile) }
+                    .getOrDefault(profile.identifier.toLong())
+            val isWork = isManagedProfile(profile, userType)
+            val isProfilePaused = isWork && isQuiet
             val activities: List<LauncherActivityInfo> =
                 runCatching { launcherApps.getActivityList(null, profile) }
                     .getOrDefault(emptyList())
@@ -144,6 +179,8 @@ class SystemLauncherAppsSource(
                         glyph = tool.toGlyph(),
                         monogram = LauncherCatalogSpec.monogramChar(label),
                         isWorkProfile = isWork,
+                        isPrivateProfile = isPrivate,
+                        isProfilePaused = isProfilePaused,
                     ),
                 )
             }
@@ -179,8 +216,43 @@ class SystemLauncherAppsSource(
             ) = onChanged()
         }
         launcherApps.registerCallback(callback, callbackHandler)
+
+        val profileReceiver = object : BroadcastReceiver() {
+            override fun onReceive(c: Context, intent: Intent) {
+                onChanged()
+            }
+        }
+        val profileFilter = IntentFilter().apply {
+            addAction(Intent.ACTION_PROFILE_ADDED)
+            addAction(Intent.ACTION_PROFILE_REMOVED)
+            addAction(Intent.ACTION_PROFILE_AVAILABLE)
+            addAction(Intent.ACTION_PROFILE_UNAVAILABLE)
+            addAction(Intent.ACTION_PROFILE_ACCESSIBLE)
+            addAction(Intent.ACTION_PROFILE_INACCESSIBLE)
+            addAction(Intent.ACTION_MANAGED_PROFILE_ADDED)
+            addAction(Intent.ACTION_MANAGED_PROFILE_REMOVED)
+            addAction(Intent.ACTION_MANAGED_PROFILE_AVAILABLE)
+            addAction(Intent.ACTION_MANAGED_PROFILE_UNAVAILABLE)
+            addAction(Intent.ACTION_MANAGED_PROFILE_UNLOCKED)
+            addAction(Intent.ACTION_USER_UNLOCKED)
+            addAction(Intent.ACTION_LOCALE_CHANGED)
+        }
+        val receiverRegistered = runCatching {
+            context.registerReceiver(
+                profileReceiver,
+                profileFilter,
+                /* broadcastPermission = */ null,
+                callbackHandler,
+                Context.RECEIVER_NOT_EXPORTED,
+            )
+            true
+        }.getOrDefault(false)
+
         return AutoCloseable {
             runCatching { launcherApps.unregisterCallback(callback) }
+            if (receiverRegistered) {
+                runCatching { context.unregisterReceiver(profileReceiver) }
+            }
         }
     }
 
@@ -193,10 +265,9 @@ class SystemLauncherAppsSource(
         launcherApps.startMainActivity(componentName, userHandle, sourceBounds, activityOptions)
     }
 
-    private fun isManagedProfile(profile: UserHandle): Boolean {
-        val infoType = runCatching { launcherApps.getLauncherUserInfo(profile)?.userType }.getOrNull()
-        if (infoType != null) {
-            return infoType == UserManager.USER_TYPE_PROFILE_MANAGED
+    private fun isManagedProfile(profile: UserHandle, userType: String?): Boolean {
+        if (userType != null) {
+            return userType == UserManager.USER_TYPE_PROFILE_MANAGED
         }
         if (profile == Process.myUserHandle()) return false
         return runCatching { userManager.isManagedProfile(profile.identifier) }.getOrDefault(false)
@@ -250,6 +321,8 @@ class PrimaryToolsStore(context: Context) {
 class InstalledAppsRepository(
     private val source: LauncherAppsSource,
     private val store: PrimaryToolsStore,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val mainDispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
 ) {
     private val _allApps = MutableStateFlow<List<InstalledApp>>(emptyList())
     val allApps: StateFlow<List<InstalledApp>> = _allApps.asStateFlow()
@@ -261,23 +334,68 @@ class InstalledAppsRepository(
     val layoutMode: StateFlow<HomeLayoutMode> = _layoutMode.asStateFlow()
 
     private var callbackHandle: AutoCloseable? = null
+    private var scope: CoroutineScope? = null
+    private val refreshInFlight = AtomicBoolean(false)
+    private val refreshPending = AtomicBoolean(false)
 
-    /** Starts listening to [LauncherApps.Callback] and performs an immediate load. */
+    private fun ensureScope(): CoroutineScope =
+        scope ?: CoroutineScope(SupervisorJob() + mainDispatcher).also { scope = it }
+
+    /** Starts listening to [LauncherApps.Callback] and profile broadcasts, and performs a load. */
     fun start() {
+        ensureScope()
         if (callbackHandle == null) {
             callbackHandle = source.registerCallback { refresh() }
         }
         refresh()
     }
 
-    /** Unregisters [LauncherApps.Callback]. */
+    /** Unregisters callbacks and cancels any pending background catalog reloads. */
     fun stop() {
         callbackHandle?.close()
         callbackHandle = null
+        scope?.cancel()
+        scope = null
+        refreshInFlight.set(false)
+        refreshPending.set(false)
     }
 
-    /** Re-queries installed apps across all profiles and updates [allApps] and [primaryApps]. */
+    /**
+     * Re-queries installed apps across all accessible profiles off the main thread on
+     * [ioDispatcher], conflating overlapping triggers and publishing updated [StateFlow]s
+     * on [mainDispatcher] only when values change.
+     */
     fun refresh() {
+        if (!refreshInFlight.compareAndSet(false, true)) {
+            refreshPending.set(true)
+            return
+        }
+        val activeScope = ensureScope()
+        activeScope.launch {
+            try {
+                do {
+                    refreshPending.set(false)
+                    val snapshot = withContext(ioDispatcher) { loadCatalogSnapshot() }
+                    if (_allApps.value != snapshot.allApps) {
+                        _allApps.value = snapshot.allApps
+                    }
+                    if (_primaryApps.value != snapshot.primaryApps) {
+                        _primaryApps.value = snapshot.primaryApps
+                    }
+                    if (_layoutMode.value != snapshot.layoutMode) {
+                        _layoutMode.value = snapshot.layoutMode
+                    }
+                } while (refreshPending.get())
+            } finally {
+                refreshInFlight.set(false)
+                if (refreshPending.compareAndSet(true, false) && scope != null) {
+                    refresh()
+                }
+            }
+        }
+    }
+
+    private fun loadCatalogSnapshot(): CatalogSnapshot {
         val raw = source.loadInstalledApps()
         val byKey = raw.associateBy { it.storageKey }
         val sortedSpecs = LauncherCatalogSpec.sortAllApps(raw.map { it.toSpec() })
@@ -286,10 +404,11 @@ class InstalledAppsRepository(
         val configuredKeys = store.readPrimaryKeys()
         val resolvedSpecs = LauncherCatalogSpec.resolvePrimaryEntries(sortedSpecs, configuredKeys)
         val resolvedPrimary = resolvedSpecs.mapNotNull { byKey[it.storageKey] }
-
-        _allApps.value = sortedApps
-        _primaryApps.value = resolvedPrimary
-        _layoutMode.value = store.readLayoutMode()
+        return CatalogSnapshot(
+            allApps = sortedApps,
+            primaryApps = resolvedPrimary,
+            layoutMode = store.readLayoutMode(),
+        )
     }
 
     /** Persists user-chosen primary Home tools in DeviceProtectedStorage and refreshes. */
@@ -312,8 +431,25 @@ class InstalledAppsRepository(
 
     /** Launches [app] via [LauncherApps.startMainActivity] using the tapped tile's bounds. */
     fun launch(app: InstalledApp, sourceBounds: Rect? = null, activityOptions: Bundle? = null): Boolean =
-        runCatching {
+        try {
             source.startMainActivity(app.componentName, app.userHandle, sourceBounds, activityOptions)
             true
-        }.getOrDefault(false)
+        } catch (err: Exception) {
+            Log.w(
+                TAG,
+                "Failed to launch ${app.componentName.flattenToShortString()} for user ${app.userHandle.identifier}",
+                err,
+            )
+            false
+        }
+
+    private data class CatalogSnapshot(
+        val allApps: List<InstalledApp>,
+        val primaryApps: List<InstalledApp>,
+        val layoutMode: HomeLayoutMode,
+    )
+
+    companion object {
+        private const val TAG = "InstalledAppsRepo"
+    }
 }

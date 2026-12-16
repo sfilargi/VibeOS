@@ -4,6 +4,7 @@
  */
 package org.vibeos.launcher
 
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -216,5 +217,152 @@ class LauncherCatalogSpecTest {
         assertEquals("app store", AllAppsSearchSpec.appendQuery("app", " \t\n store"))
         assertEquals("c", AllAppsSearchSpec.backspaceQuery("ca"))
         assertEquals("", AllAppsSearchSpec.backspaceQuery(""))
+    }
+
+    @Test
+    fun workProfilePausedWordAndPrivateProfileHomeExclusion() {
+        assertNull(LauncherCatalogSpec.profileWord(isWorkProfile = false, isProfilePaused = true))
+        assertEquals("Work", LauncherCatalogSpec.profileWord(isWorkProfile = true, isProfilePaused = false))
+        assertEquals(
+            "Work · Paused",
+            LauncherCatalogSpec.profileWord(isWorkProfile = true, isProfilePaused = true),
+        )
+
+        val personalPhone = AppEntrySpec("org.vibeos.phone", ".Main", 0L, "Phone", isWorkProfile = false)
+        val privateNotes = AppEntrySpec(
+            packageName = "org.vibeos.notes",
+            className = ".Main",
+            userSerialNumber = 20L,
+            label = "Notes",
+            isWorkProfile = false,
+            isPrivateProfile = true,
+        )
+        val privateBank = AppEntrySpec(
+            packageName = "com.example.secret",
+            className = ".Main",
+            userSerialNumber = 20L,
+            label = "Secret Bank",
+            isWorkProfile = false,
+            isPrivateProfile = true,
+        )
+
+        // Private Space apps must never appear on Home, even as defaults or saved primary keys.
+        val defaultPrimary = LauncherCatalogSpec.resolvePrimaryEntries(listOf(personalPhone, privateNotes))
+        assertEquals(listOf(personalPhone), defaultPrimary)
+
+        val configuredPrimary = LauncherCatalogSpec.resolvePrimaryEntries(
+            allApps = listOf(personalPhone, privateNotes, privateBank),
+            configuredKeys = listOf(privateBank.storageKey, personalPhone.storageKey, privateNotes.storageKey),
+        )
+        assertEquals(listOf(personalPhone), configuredPrimary)
+    }
+
+    @Test
+    fun privateSpaceAppsRenderInBottomPrivateSectionAndOmitWhenLocked() {
+        val alpha = AppEntrySpec("com.example.alpha", ".Main", 0L, "Alpha", isWorkProfile = false)
+        val zeta = AppEntrySpec("com.example.zeta", ".Main", 0L, "Zeta", isWorkProfile = false)
+        val privateVault = AppEntrySpec(
+            "com.example.vault",
+            ".Main",
+            20L,
+            "Vault",
+            isWorkProfile = false,
+            isPrivateProfile = true,
+        )
+        val privateChat = AppEntrySpec(
+            "com.example.pchat",
+            ".Main",
+            20L,
+            "Alpha Chat",
+            isWorkProfile = false,
+            isPrivateProfile = true,
+        )
+
+        // When Private Space is locked, no private entries are loaded -> no "Private" section.
+        val lockedApps = LauncherCatalogSpec.sortAllApps(listOf(zeta, alpha))
+        val lockedSections = AllAppsSearchSpec.buildSections(
+            apps = lockedApps,
+            query = "",
+            labelOf = { it.label },
+            isPrivate = { it.isPrivateProfile },
+        )
+        assertEquals(listOf("A", "Z"), lockedSections.map { it.letter })
+
+        // When unlocked, Private Space entries sit in a dedicated "Private" section at the bottom.
+        val unlockedApps = LauncherCatalogSpec.sortAllApps(listOf(privateVault, zeta, privateChat, alpha))
+        val unlockedSections = AllAppsSearchSpec.buildSections(
+            apps = unlockedApps,
+            query = "",
+            labelOf = { it.label },
+            isPrivate = { it.isPrivateProfile },
+        )
+        assertEquals(listOf("A", "Z", "Private"), unlockedSections.map { it.letter })
+        assertEquals(listOf("Alpha Chat", "Vault"), unlockedSections.last().apps.map { it.label })
+
+        // Searching filters both regular and unlocked Private Space apps while keeping Private last.
+        val searchSections = AllAppsSearchSpec.buildSections(
+            apps = unlockedApps,
+            query = "alpha",
+            labelOf = { it.label },
+            isPrivate = { it.isPrivateProfile },
+        )
+        assertEquals(listOf("A", "Private"), searchSections.map { it.letter })
+        assertEquals(listOf("Alpha"), searchSections[0].apps.map { it.label })
+        assertEquals(listOf("Alpha Chat"), searchSections[1].apps.map { it.label })
+    }
+
+    @Test
+    fun enterLaunchGuardRequiresNonBlankQueryAndMatch() {
+        assertFalse(AllAppsSearchSpec.shouldLaunchOnEnter("", hasTopMatch = true))
+        assertFalse(AllAppsSearchSpec.shouldLaunchOnEnter("   \t", hasTopMatch = true))
+        assertFalse(AllAppsSearchSpec.shouldLaunchOnEnter("ca", hasTopMatch = false))
+        assertTrue(AllAppsSearchSpec.shouldLaunchOnEnter("ca", hasTopMatch = true))
+    }
+
+    @Test
+    fun collatorSortingAndNfdSectioningHandleAccentedLatinAndGreekLabels() {
+        val latin = LauncherCatalogSpec.sortAllApps(
+            entries = listOf(
+                AppEntrySpec("com.example.f", ".Main", 0L, "Files", false),
+                AppEntrySpec("com.example.e", ".Main", 0L, "Éclair", false),
+                AppEntrySpec("com.example.d", ".Main", 0L, "Dialer", false),
+            ),
+            locale = Locale.US,
+        )
+        assertEquals(listOf("Dialer", "Éclair", "Files"), latin.map { it.label })
+        assertEquals("E", AllAppsSearchSpec.sectionLetter("Éclair"))
+        assertEquals(
+            listOf("Éclair"),
+            AllAppsSearchSpec.filterAndOrder(latin, "ec") { it.label }.map { it.label },
+        )
+
+        val greekLocale = Locale.forLanguageTag("el-GR")
+        val greek = LauncherCatalogSpec.sortAllApps(
+            entries = listOf(
+                AppEntrySpec("com.example.z", ".Main", 0L, "Ζωγραφική", false),
+                AppEntrySpec("com.example.e", ".Main", 0L, "Έγγραφα", false),
+                AppEntrySpec("com.example.a", ".Main", 0L, "Άλμπουμ", false),
+                AppEntrySpec("com.example.d", ".Main", 0L, "Διαδρομές", false),
+                AppEntrySpec("com.example.b", ".Main", 0L, "Βιβλία", false),
+            ),
+            locale = greekLocale,
+        )
+        assertEquals(
+            listOf("Άλμπουμ", "Βιβλία", "Διαδρομές", "Έγγραφα", "Ζωγραφική"),
+            greek.map { it.label },
+        )
+        val greekSections = AllAppsSearchSpec.groupIntoSections(greek) { it.label }
+        assertEquals(listOf("Α", "Β", "Δ", "Ε", "Ζ"), greekSections.map { it.letter })
+        assertEquals(
+            listOf("Άλμπουμ"),
+            AllAppsSearchSpec.filterAndOrder(greek, "αλ") { it.label }.map { it.label },
+        )
+    }
+
+    @Test
+    fun millisUntilNextMinuteAlignsToMinuteBoundary() {
+        assertEquals(60_050L, AllAppsSearchSpec.millisUntilNextMinute(0L))
+        assertEquals(30_050L, AllAppsSearchSpec.millisUntilNextMinute(30_000L))
+        assertEquals(60L, AllAppsSearchSpec.millisUntilNextMinute(59_990L))
     }
 }

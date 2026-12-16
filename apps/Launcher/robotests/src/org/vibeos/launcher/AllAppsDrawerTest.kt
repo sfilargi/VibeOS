@@ -7,6 +7,8 @@ package org.vibeos.launcher
 import android.content.ComponentName
 import android.graphics.Rect
 import android.os.Process
+import android.view.KeyEvent as AndroidKeyEvent
+import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -14,6 +16,7 @@ import androidx.compose.ui.test.performClick
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -256,6 +259,139 @@ class AllAppsDrawerTest {
         rule.onNodeWithText("Calculator").assertIsDisplayed()
     }
 
+    @Test
+    fun tappingEnterOnEmptySearchDoesNotLaunchFirstAppAndQueryIsReadInSemantics() {
+        val user = Process.myUserHandle()
+        val apps = listOf(
+            sampleApp("org.vibeos.calculator", "Calculator", Glyph.Calculator, user, isWork = false),
+            sampleApp("com.oplus.camera", "Camera", Glyph.Camera, user, isWork = false),
+        )
+        var launched: InstalledApp? = null
+
+        val rule = screenshotRule.composeRule
+        rule.setContent {
+            LauncherRoot(
+                primaryApps = listOf(apps[1]),
+                allApps = apps,
+                layoutMode = HomeLayoutMode.FiveTools,
+                homePresses = 0,
+                onLaunchApp = { app, _ -> launched = app },
+                onOpenControls = {},
+                onExpandNotifications = {},
+                timeOverride = "20:45",
+                dateOverride = "Sunday 13 December",
+                nextEventOverride = null,
+                useLiveClock = false,
+            )
+        }
+
+        rule.onNodeWithText("All apps").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithContentDescription("Search apps").performClick()
+        rule.waitForIdle()
+
+        // Pressing dark Enter ("New line") when query is empty must NOT launch the first app.
+        rule.onNodeWithContentDescription("New line").performClick()
+        rule.waitForIdle()
+        assertNull("Enter on empty search must not launch an app", launched)
+
+        // Typing updates the merged TalkBack description to include the typed query.
+        rule.onNodeWithContentDescription("c").performClick()
+        rule.onNodeWithContentDescription("a").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithContentDescription("Search apps, ca").assertIsDisplayed()
+    }
+
+    @Test
+    fun unlockedPrivateSpaceAppsShowInBottomPrivateSectionAndHardwareKeysEditQuery() {
+        val user = Process.myUserHandle()
+        val privateUser = android.os.UserHandle.of(20)
+        val apps = listOf(
+            sampleApp("org.vibeos.calculator", "Calculator", Glyph.Calculator, user, isWork = false),
+            sampleApp(
+                "com.example.vault",
+                "Vault",
+                Glyph.Monogram,
+                privateUser,
+                isWork = false,
+                isPrivate = true,
+            ),
+        )
+
+        val rule = screenshotRule.composeRule
+        rule.setContent {
+            MockScreen(status = "20:16") {
+                AllAppsDrawerContent(
+                    apps = apps,
+                    query = "",
+                    keyboardVisible = false,
+                    onActivateSearch = {},
+                    onLaunchApp = { _, _ -> },
+                    onClose = {},
+                )
+            }
+        }
+        rule.waitForIdle()
+
+        rule.onNodeWithText("Private").assertIsDisplayed()
+        rule.onNodeWithText("Vault").assertIsDisplayed()
+
+        // Exercise hardware keyboard typing, backspace, enter, and escape.
+        var query = ""
+        var enterCount = 0
+        var hidden = false
+        var closed = false
+        assertTrue(
+            handleAllAppsHardwareKey(
+                event = KeyEvent(AndroidKeyEvent(AndroidKeyEvent.ACTION_DOWN, AndroidKeyEvent.KEYCODE_C)),
+                query = query,
+                keyboardVisible = true,
+                onQuery = { query = it },
+                onEnter = { enterCount++ },
+                onHideKeyboard = { hidden = true },
+                onClose = { closed = true },
+            ),
+        )
+        assertEquals("c", query)
+        assertTrue(
+            handleAllAppsHardwareKey(
+                event = KeyEvent(AndroidKeyEvent(AndroidKeyEvent.ACTION_DOWN, AndroidKeyEvent.KEYCODE_DEL)),
+                query = query,
+                keyboardVisible = true,
+                onQuery = { query = it },
+                onEnter = { enterCount++ },
+                onHideKeyboard = { hidden = true },
+                onClose = { closed = true },
+            ),
+        )
+        assertEquals("", query)
+        assertTrue(
+            handleAllAppsHardwareKey(
+                event = KeyEvent(AndroidKeyEvent(AndroidKeyEvent.ACTION_DOWN, AndroidKeyEvent.KEYCODE_ENTER)),
+                query = "v",
+                keyboardVisible = true,
+                onQuery = { query = it },
+                onEnter = { enterCount++ },
+                onHideKeyboard = { hidden = true },
+                onClose = { closed = true },
+            ),
+        )
+        assertEquals(1, enterCount)
+        assertTrue(
+            handleAllAppsHardwareKey(
+                event = KeyEvent(AndroidKeyEvent(AndroidKeyEvent.ACTION_DOWN, AndroidKeyEvent.KEYCODE_ESCAPE)),
+                query = "",
+                keyboardVisible = true,
+                onQuery = { query = it },
+                onEnter = { enterCount++ },
+                onHideKeyboard = { hidden = true },
+                onClose = { closed = true },
+            ),
+        )
+        assertTrue(hidden)
+        assertFalse(closed)
+    }
+
     private fun storybookAllApps(): List<InstalledApp> {
         val user = Process.myUserHandle()
         return Catalog.all.mapIndexed { index, app ->
@@ -278,14 +414,20 @@ class AllAppsDrawerTest {
         glyph: Glyph,
         user: android.os.UserHandle,
         isWork: Boolean,
+        isPrivate: Boolean = false,
     ): InstalledApp = InstalledApp(
         componentName = ComponentName(pkg, ".MainActivity"),
         userHandle = user,
-        userSerialNumber = if (isWork) 10L else 0L,
+        userSerialNumber = when {
+            isPrivate -> 20L
+            isWork -> 10L
+            else -> 0L
+        },
         label = label,
         tool = LauncherCatalogSpec.resolveTool(pkg),
         glyph = glyph,
         monogram = LauncherCatalogSpec.monogramChar(label),
         isWorkProfile = isWork,
+        isPrivateProfile = isPrivate,
     )
 }

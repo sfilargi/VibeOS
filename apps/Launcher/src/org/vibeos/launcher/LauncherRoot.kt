@@ -25,9 +25,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
+import java.util.Locale
 import kotlin.coroutines.cancellation.CancellationException
 import org.vibeos.rams.design.DrawerState
 import org.vibeos.rams.design.Place
@@ -131,11 +133,20 @@ fun LauncherRoot(
     SheetBackHandler(state = drawer, enabled = drawerShown && !keyboardVisible)
     SheetBackHandler(state = ledger, enabled = ledgerShown)
 
+    val config = LocalConfiguration.current
+    val locale = remember(config) {
+        val locales = config.locales
+        if (!locales.isEmpty) locales[0] else Locale.getDefault()
+    }
+
     val liveNow = if (useLiveClock) rememberLiveClock() else null
     val liveNextEvent = if (useLiveClock && liveNow != null) rememberNextEvent(liveNow) else null
 
     val timeText = timeOverride ?: liveNow?.let(::formatHomeTime) ?: "00:00"
-    val dateText = dateOverride ?: liveNow?.let(::formatHomeDate) ?: ""
+    val dateText = dateOverride ?: liveNow?.let { formatHomeDate(it, locale) } ?: ""
+    val statusDateCandidates = remember(liveNow?.toLocalDate(), locale) {
+        liveNow?.toLocalDate()?.let { formatStatusDateCandidates(it, locale) } ?: emptyList()
+    }
     val nextEvent = if (useLiveClock) liveNextEvent else nextEventOverride
     val dayOfMonth = liveNow?.dayOfMonth
 
@@ -221,6 +232,8 @@ fun LauncherRoot(
                     dayOfMonth = dayOfMonth,
                     onLaunchApp = onLaunchApp,
                     onClose = { drawer.animateTo(0f) },
+                    statusDateCandidates = statusDateCandidates,
+                    onOpenControls = onOpenControls,
                 )
             }
         }

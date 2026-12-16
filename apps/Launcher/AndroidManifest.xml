@@ -12,10 +12,8 @@
     <uses-permission android:name="android.permission.READ_CALENDAR" />
     <!-- Expand Controls / notifications via StatusBarManager. -->
     <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
-    <!-- Privileged profile & SystemUI hooks (allowlisted in privapp-permissions-org.vibeos.launcher.xml). -->
-    <uses-permission android:name="android.permission.QUERY_USERS" />
-    <uses-permission android:name="android.permission.INTERACT_ACROSS_USERS" />
-    <uses-permission android:name="android.permission.STATUS_BAR" />
+    <!-- Access Private Space profiles when holding ROLE_HOME (normal permission, not privileged). -->
+    <uses-permission android:name="android.permission.ACCESS_HIDDEN_PROFILES" />
     <!-- Platform-signature permission for Ledger per-package notification toggle (INotificationManager). -->
     <uses-permission android:name="android.permission.STATUS_BAR_SERVICE" />
 
@@ -42,6 +40,7 @@
             android:exported="true"
             android:launchMode="singleTask"
             android:resumeWhilePausing="true"
+            android:screenOrientation="portrait"
             android:stateNotNeeded="true"
             android:taskAffinity=""
             android:theme="@style/Theme.RamsOS"

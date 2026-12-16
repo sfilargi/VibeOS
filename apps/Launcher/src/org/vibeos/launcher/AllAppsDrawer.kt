@@ -4,7 +4,15 @@
  */
 package org.vibeos.launcher
 
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Rect
+import android.os.BatteryManager
+import android.provider.Settings
+import android.view.KeyCharacterMap
+import android.view.inputmethod.InputMethodManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloat
@@ -19,6 +27,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
@@ -40,7 +49,9 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -49,17 +60,24 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -69,8 +87,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlin.math.roundToInt
-import org.vibeos.keyboard.ClipboardHistory
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.awaitCancellation
+import org.vibeos.keyboard.KeyboardLanguage
+import org.vibeos.keyboard.KeyboardSettings
 import org.vibeos.keyboard.RamsKeyboard
 import org.vibeos.rams.design.AppRow
 import org.vibeos.rams.design.DrawerState
@@ -111,24 +133,80 @@ fun AllAppsDrawer(
     onLaunchApp: (InstalledApp, Rect?) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    statusDateCandidates: List<String> = emptyList(),
+    onOpenControls: (() -> Unit)? = null,
 ) {
     // Back closes the embedded keyboard first; a second Back is handled by LauncherRoot's
     // PredictiveBackHandler to dismiss the drawer.
     BackHandler(enabled = keyboardVisible) { onKeyboard(false) }
 
     val context = LocalContext.current
-    val clipboard = remember(context) { ClipboardHistory.get(context) }
+    val searchFocusRequester = remember { FocusRequester() }
+    var searchSessionId by remember { mutableIntStateOf(0) }
 
-    val filtered = remember(apps, query) {
-        AllAppsSearchSpec.filterAndOrder(apps, query) { it.label }
+    // Sync the embedded keyboard's starting language to the system IME subtype and reset
+    // transient layer/shift/accent state each time the search keyboard opens.
+    LaunchedEffect(keyboardVisible) {
+        if (keyboardVisible) {
+            searchSessionId++
+            syncEmbeddedKeyboardLanguage(context)
+        }
     }
-    val topMatch = filtered.firstOrNull()
-    var topMatchBounds by remember(topMatch?.storageKey) { mutableStateOf<Rect?>(null) }
+
+    // Request focus when the drawer opens so Bluetooth/USB hardware keyboards type immediately.
+    LaunchedEffect(Unit) {
+        runCatching { searchFocusRequester.requestFocus() }
+    }
+
+    val sections = remember(apps, query) {
+        AllAppsSearchSpec.buildSections(
+            apps = apps,
+            query = query,
+            labelOf = { it.label },
+            isPrivate = { it.isPrivateProfile },
+        )
+    }
+    val topMatch = sections.firstOrNull()?.apps?.firstOrNull()
+    val canLaunchTopMatch = AllAppsSearchSpec.shouldLaunchOnEnter(query, topMatch != null)
+    val topMatchBounds = remember { TileBoundsHolder() }
+    if (topMatch == null) {
+        topMatchBounds.clear()
+    }
+
+    val systemStatus = rememberDrawerSystemStatus()
+    val statusState = remember(timeText, statusDateCandidates, systemStatus) {
+        StatusLineState(
+            time = timeText,
+            date = statusDateCandidates.firstOrNull(),
+            shortDateCandidates = statusDateCandidates,
+            flightMode = systemStatus.flightMode,
+            batteryPercent = systemStatus.batteryPercent,
+            charging = systemStatus.charging,
+        )
+    }
 
     RamsScreen(
-        status = StatusLineState(time = timeText),
+        status = statusState,
+        onStatusClick = onOpenControls,
         includeBottomClearance = !keyboardVisible,
         modifier = modifier
+            .focusRequester(searchFocusRequester)
+            .focusable()
+            .onPreviewKeyEvent { keyEvent ->
+                handleAllAppsHardwareKey(
+                    event = keyEvent,
+                    query = query,
+                    keyboardVisible = keyboardVisible,
+                    onQuery = onQuery,
+                    onEnter = {
+                        if (canLaunchTopMatch) {
+                            topMatch?.let { app -> onLaunchApp(app, topMatchBounds.snapshotOrNull()) }
+                        }
+                    },
+                    onHideKeyboard = { onKeyboard(false) },
+                    onClose = onClose,
+                )
+            }
             .graphicsLayer { translationY = (1f - drawer.progress) * drawer.travelPx }
             .drawBehind { drawLine(Rams.Hairline, Offset.Zero, Offset(size.width, 0f), 1f) }
             .pointerInput(Unit) {
@@ -147,13 +225,20 @@ fun AllAppsDrawer(
             listState = listState,
             dayOfMonth = dayOfMonth,
             drawer = drawer,
-            onActivateSearch = { onKeyboard(true) },
+            onActivateSearch = {
+                onKeyboard(true)
+                runCatching { searchFocusRequester.requestFocus() }
+            },
             onLaunchApp = onLaunchApp,
-            onTopMatchBounds = { topMatchBounds = it },
+            onTopMatchBounds = { rect ->
+                if (rect != null) topMatchBounds.copyFrom(rect) else topMatchBounds.clear()
+            },
             onClose = onClose,
         )
 
         // The warm-grey keyboard tray rises while the list makes room for it in one 200 ms beat.
+        // Clipboard history is omitted (clipboard = null) so RamsLauncher never creates a split
+        // launcher-process ClipboardHistory / pinned-clips store separate from RamsKeyboard IME.
         AnimatedVisibility(
             visible = keyboardVisible,
             enter = expandVertically(Motion.standard(), expandFrom = Alignment.Top) +
@@ -166,14 +251,137 @@ fun AllAppsDrawer(
                     onText = { typed -> onQuery(AllAppsSearchSpec.appendQuery(query, typed)) },
                     onDelete = { onQuery(AllAppsSearchSpec.backspaceQuery(query)) },
                     onEnter = {
-                        topMatch?.let { app -> onLaunchApp(app, topMatchBounds) }
+                        if (canLaunchTopMatch) {
+                            topMatch?.let { app -> onLaunchApp(app, topMatchBounds.snapshotOrNull()) }
+                        }
                     },
-                    clipboard = clipboard,
+                    clipboard = null,
                     hasText = query.isNotEmpty(),
                     autoCaps = false,
-                    enterIsAction = query.trim().isNotEmpty() && topMatch != null,
+                    enterIsAction = canLaunchTopMatch,
+                    inputSessionId = searchSessionId,
                 )
             }
+        }
+    }
+}
+
+private data class DrawerSystemStatus(
+    val flightMode: Boolean = false,
+    val batteryPercent: Int = 100,
+    val charging: Boolean = true,
+)
+
+@Composable
+private fun rememberDrawerSystemStatus(): DrawerSystemStatus {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var state by remember { mutableStateOf(DrawerSystemStatus()) }
+
+    LaunchedEffect(context, lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            fun readFlightMode(): Boolean = runCatching {
+                Settings.Global.getInt(context.contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0) != 0
+            }.getOrDefault(false)
+
+            fun applyBattery(intent: Intent?) {
+                if (intent == null) return
+                val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+                val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
+                val percent = if (level >= 0 && scale > 0) (level * 100) / scale else state.batteryPercent
+                val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+                val charging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
+                    status == BatteryManager.BATTERY_STATUS_FULL
+                state = state.copy(batteryPercent = percent, charging = charging)
+            }
+
+            state = state.copy(flightMode = readFlightMode())
+            val receiver = object : BroadcastReceiver() {
+                override fun onReceive(c: Context, intent: Intent) {
+                    when (intent.action) {
+                        Intent.ACTION_BATTERY_CHANGED -> applyBattery(intent)
+                        Intent.ACTION_AIRPLANE_MODE_CHANGED ->
+                            state = state.copy(flightMode = readFlightMode())
+                    }
+                }
+            }
+            val filter = IntentFilter().apply {
+                addAction(Intent.ACTION_BATTERY_CHANGED)
+                addAction(Intent.ACTION_AIRPLANE_MODE_CHANGED)
+            }
+            var registered = false
+            val sticky = runCatching {
+                context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED).also {
+                    registered = true
+                }
+            }.getOrNull()
+            applyBattery(sticky)
+            try {
+                awaitCancellation()
+            } finally {
+                if (registered) {
+                    runCatching { context.unregisterReceiver(receiver) }
+                }
+            }
+        }
+    }
+    return state
+}
+
+private fun syncEmbeddedKeyboardLanguage(context: Context) {
+    runCatching {
+        val imm = context.getSystemService(InputMethodManager::class.java) ?: return
+        val subtype = imm.currentInputMethodSubtype ?: return
+        val tag = subtype.languageTag.ifEmpty { subtype.locale }
+        val activeLang = KeyboardLanguage.fromLocale(tag) ?: return
+        KeyboardSettings.get(context).setLanguage(activeLang)
+    }
+}
+
+/** Handles hardware keyboard typing, backspace, enter, and escape in [AllAppsDrawer]. */
+fun handleAllAppsHardwareKey(
+    event: KeyEvent,
+    query: String,
+    keyboardVisible: Boolean,
+    onQuery: (String) -> Unit,
+    onEnter: () -> Unit,
+    onHideKeyboard: () -> Unit,
+    onClose: () -> Unit,
+): Boolean {
+    if (event.type != KeyEventType.KeyDown) return false
+    when (event.key) {
+        Key.Backspace, Key.Delete -> {
+            if (query.isNotEmpty()) {
+                onQuery(AllAppsSearchSpec.backspaceQuery(query))
+            }
+            return true
+        }
+        Key.Enter, Key.NumPadEnter -> {
+            onEnter()
+            return true
+        }
+        Key.Escape -> {
+            when {
+                query.isNotEmpty() -> onQuery("")
+                keyboardVisible -> onHideKeyboard()
+                else -> onClose()
+            }
+            return true
+        }
+        else -> {
+            val native = event.nativeKeyEvent
+            if (native.isCtrlPressed || native.isAltPressed || native.isMetaPressed) {
+                return false
+            }
+            val unicode = native.unicodeChar
+            if (unicode != 0 &&
+                (unicode and KeyCharacterMap.COMBINING_ACCENT) == 0 &&
+                !Character.isISOControl(unicode)
+            ) {
+                onQuery(AllAppsSearchSpec.appendQuery(query, String(Character.toChars(unicode))))
+                return true
+            }
+            return false
         }
     }
 }
@@ -200,13 +408,15 @@ fun ColumnScope.AllAppsDrawerContent(
     val view = LocalView.current
     val tileSizePx = with(LocalDensity.current) { Grid.Tile.roundToPx() }
 
-    val filtered = remember(apps, query) {
-        AllAppsSearchSpec.filterAndOrder(apps, query) { it.label }
+    val sections = remember(apps, query) {
+        AllAppsSearchSpec.buildSections(
+            apps = apps,
+            query = query,
+            labelOf = { it.label },
+            isPrivate = { it.isPrivateProfile },
+        )
     }
-    val sections = remember(filtered) {
-        AllAppsSearchSpec.groupIntoSections(filtered) { it.label }
-    }
-    val topMatchKey = filtered.firstOrNull()?.storageKey
+    val topMatchKey = sections.firstOrNull()?.apps?.firstOrNull()?.storageKey
     val scrollConnection = remember(drawer) { drawer?.let(::DrawerScrollConnection) }
 
     val headerDragModifier = if (drawer != null) {
@@ -271,7 +481,7 @@ fun ColumnScope.AllAppsDrawerContent(
                     items = section.apps,
                     key = { _, app -> app.storageKey },
                 ) { index, app ->
-                    var tileBounds by remember(app.storageKey) { mutableStateOf<Rect?>(null) }
+                    val boundsHolder = remember(app.storageKey) { TileBoundsHolder() }
                     AppRow(
                         name = app.label,
                         glyph = app.glyph,
@@ -286,19 +496,12 @@ fun ColumnScope.AllAppsDrawerContent(
                                 fadeOutSpec = tween(100),
                             )
                             .onGloballyPositioned { coords ->
-                                val windowPos = coords.positionInWindow()
-                                val origin = IntArray(2)
-                                view.getLocationOnScreen(origin)
-                                val left = origin[0] + windowPos.x.roundToInt()
-                                val top = origin[1] + windowPos.y.roundToInt() +
-                                    ((coords.size.height - tileSizePx) / 2).coerceAtLeast(0)
-                                val rect = Rect(left, top, left + tileSizePx, top + tileSizePx)
-                                tileBounds = rect
+                                val rect = boundsHolder.update(view, coords, tileSizePx)
                                 if (app.storageKey == topMatchKey) {
                                     onTopMatchBounds?.invoke(rect)
                                 }
                             },
-                        onClick = { onLaunchApp(app, tileBounds) },
+                        onClick = { onLaunchApp(app, boundsHolder.snapshotOrNull()) },
                     )
                 }
             }
@@ -320,6 +523,7 @@ internal fun AllAppsSearchField(
     modifier: Modifier = Modifier,
     blinkCursor: Boolean = true,
 ) {
+    val searchDescription = if (query.isEmpty()) "Search apps" else "Search apps, $query"
     Row(
         modifier
             .fillMaxWidth()
@@ -333,7 +537,7 @@ internal fun AllAppsSearchField(
                 onClickLabel = "Search apps",
                 onClick = onClick,
             )
-            .semantics { contentDescription = "Search apps" },
+            .semantics(mergeDescendants = true) { contentDescription = searchDescription },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.width(Grid.Text), contentAlignment = Alignment.CenterStart) {
@@ -343,20 +547,29 @@ internal fun AllAppsSearchField(
             if (active) SearchCursor(blink = blinkCursor)
             Label(
                 text = "Search apps",
+                modifier = Modifier.weight(1f).padding(end = 12.dp),
                 size = 17.sp,
                 color = Rams.FieldExampleInk,
                 maxLines = 1,
                 ellipsis = true,
             )
         } else {
-            Label(
-                text = query,
-                size = 17.sp,
-                color = Rams.Ink,
-                maxLines = 1,
-                ellipsis = true,
-            )
-            if (active) SearchCursor(blink = blinkCursor)
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Label(
+                    text = query,
+                    modifier = Modifier.weight(1f, fill = false),
+                    size = 17.sp,
+                    color = Rams.Ink,
+                    maxLines = 1,
+                    ellipsis = true,
+                )
+                if (active) SearchCursor(blink = blinkCursor)
+            }
         }
     }
 }

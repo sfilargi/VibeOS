@@ -74,6 +74,7 @@ class RamsLauncherHostTests(unittest.TestCase):
         self.assertEqual(main.attrib.get(f"{ANDROID_NS}name"), ".MainActivity")
         self.assertEqual(main.attrib.get(f"{ANDROID_NS}launchMode"), "singleTask")
         self.assertEqual(main.attrib.get(f"{ANDROID_NS}exported"), "true")
+        self.assertEqual(main.attrib.get(f"{ANDROID_NS}screenOrientation"), "portrait")
 
         home_filter = None
         for flt in main.findall("intent-filter"):
@@ -103,14 +104,16 @@ class RamsLauncherHostTests(unittest.TestCase):
         privapp_block = privapp_root.find("./privapp-permissions[@package='org.vibeos.launcher']")
         self.assertIsNotNone(privapp_block)
         allowlisted = {el.attrib["name"] for el in privapp_block.findall("permission")}
-        self.assertEqual(
-            allowlisted,
-            {
-                "android.permission.INTERACT_ACROSS_USERS",
-                "android.permission.QUERY_USERS",
-                "android.permission.STATUS_BAR",
-            },
-        )
+        self.assertEqual(allowlisted, set())
+        for unused_priv in (
+            "android.permission.INTERACT_ACROSS_USERS",
+            "android.permission.QUERY_USERS",
+            "android.permission.STATUS_BAR",
+        ):
+            self.assertNotIn(unused_priv, requested)
+            self.assertNotIn(unused_priv, allowlisted)
+        self.assertIn("android.permission.EXPAND_STATUS_BAR", requested)
+        self.assertIn("android.permission.ACCESS_HIDDEN_PROFILES", requested)
         self.assertTrue(allowlisted.issubset(requested))
 
         default_root = ET.parse(

@@ -7,13 +7,23 @@ package org.vibeos.launcher
 import android.content.ComponentName
 import android.graphics.Rect
 import android.os.Process
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import java.time.LocalDateTime
+import java.util.Locale
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -156,6 +166,58 @@ class HomeScreenScreenshotTest {
         assertNotNull("Expected non-null tile sourceBounds for Camera launch", launchedBounds)
         assertTrue("Expected positive tile width", (launchedBounds?.width() ?: 0) > 0)
         assertEquals(launchedBounds?.width(), launchedBounds?.height())
+    }
+
+    @Test
+    fun homeBottomControlsStayReachableAtLargeFontScaleAndCompactHeight() {
+        var controlsTapped = false
+        var ledgerTapped = false
+        var allAppsTapped = false
+        val state = HomeUiState(
+            time = "20:06",
+            date = "Sunday 13 December",
+            nextEvent = "Mon 09:30  Design review",
+            primaryApps = storybookPrimaryApps(),
+            layoutMode = HomeLayoutMode.FiveTools,
+            dayOfMonth = STORYBOOK_DAY,
+        )
+
+        val rule = screenshotRule.composeRule
+        rule.setContent {
+            val base = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(base.density, fontScale = 2.0f)) {
+                Box(Modifier.size(width = 424.dp, height = 424.dp)) {
+                    HomeScreen(
+                        state = state,
+                        onLaunchApp = { _, _ -> },
+                        onControls = { controlsTapped = true },
+                        onLedger = { ledgerTapped = true },
+                        onAllApps = { allAppsTapped = true },
+                    )
+                }
+            }
+        }
+        rule.waitForIdle()
+
+        rule.onNodeWithText("Controls").assertIsDisplayed().performClick()
+        rule.onNodeWithText("Ledger").assertIsDisplayed().performClick()
+        rule.onNodeWithText("All apps").assertIsDisplayed().performClick()
+        assertTrue(controlsTapped)
+        assertTrue(ledgerTapped)
+        assertTrue(allAppsTapped)
+    }
+
+    @Test
+    fun dateFormattersRespectRuntimeLocale() {
+        val sample = LocalDateTime.of(2026, 12, 13, 20, 6)
+        val enDate = formatHomeDate(sample, Locale.UK)
+        val elDate = formatHomeDate(sample, Locale.forLanguageTag("el-GR"))
+        assertEquals("Sunday 13 December", enDate)
+        assertNotEquals("Greek locale date must not stay frozen in English", enDate, elDate)
+        assertEquals(
+            listOf("Sun 13 Dec", "13 Dec", "13"),
+            formatStatusDateCandidates(sample.toLocalDate(), Locale.UK),
+        )
     }
 
     private fun storybookPrimaryApps(): List<InstalledApp> {

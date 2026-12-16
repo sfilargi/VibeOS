@@ -4,6 +4,7 @@
  */
 package org.vibeos.launcher
 
+import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Context
 import android.graphics.Rect
@@ -11,8 +12,13 @@ import android.os.Bundle
 import android.os.Process
 import android.os.UserHandle
 import androidx.test.core.app.ApplicationProvider
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -52,7 +58,12 @@ class InstalledAppsRepositoryTest {
                 makeApp("com.example.bank", ".Main", work, 10L, "Bank", true),
             ),
         )
-        val repo = InstalledAppsRepository(source, store)
+        val repo = InstalledAppsRepository(
+            source = source,
+            store = store,
+            ioDispatcher = Dispatchers.Unconfined,
+            mainDispatcher = Dispatchers.Unconfined,
+        )
         repo.start()
 
         val all = repo.allApps.value
@@ -95,7 +106,12 @@ class InstalledAppsRepositoryTest {
         val signal = makeApp("org.thoughtcrime.securesms", ".Main", personal, 0L, "Signal", false)
 
         val source = FakeLauncherAppsSource(mutableListOf(phone, camera))
-        val repo = InstalledAppsRepository(source, store)
+        val repo = InstalledAppsRepository(
+            source = source,
+            store = store,
+            ioDispatcher = Dispatchers.Unconfined,
+            mainDispatcher = Dispatchers.Unconfined,
+        )
         repo.start()
         assertEquals(listOf("Phone", "Camera"), repo.primaryApps.value.map { it.label })
 
@@ -124,12 +140,22 @@ class InstalledAppsRepositoryTest {
         val bank = makeApp("com.example.bank", ".Main", personal, 0L, "Bank", false)
         val source = FakeLauncherAppsSource(mutableListOf(phone, browser, bank))
 
-        val repo = InstalledAppsRepository(source, store)
+        val repo = InstalledAppsRepository(
+            source = source,
+            store = store,
+            ioDispatcher = Dispatchers.Unconfined,
+            mainDispatcher = Dispatchers.Unconfined,
+        )
         repo.start()
         repo.setPrimaryTools(listOf(bank.storageKey, browser.storageKey))
 
         // Re-read from a fresh PrimaryToolsStore instance backed by DeviceProtectedStorage.
-        val reloadedRepo = InstalledAppsRepository(source, PrimaryToolsStore(context))
+        val reloadedRepo = InstalledAppsRepository(
+            source = source,
+            store = PrimaryToolsStore(context),
+            ioDispatcher = Dispatchers.Unconfined,
+            mainDispatcher = Dispatchers.Unconfined,
+        )
         reloadedRepo.start()
         assertEquals(listOf("Bank", "Browser"), reloadedRepo.primaryApps.value.map { it.label })
 
@@ -146,6 +172,85 @@ class InstalledAppsRepositoryTest {
         repo.stop()
     }
 
+    @Test
+    fun defaultRepositoryRefreshesOffCallingThread() {
+        val personal = Process.myUserHandle()
+        val callerThread = Thread.currentThread()
+        val loadThread = AtomicReference<Thread?>()
+        val loaded = CountDownLatch(1)
+        val phone = makeApp("org.vibeos.phone", ".PhoneActivity", personal, 0L, "Phone", false)
+
+        val asyncSource = object : LauncherAppsSource {
+            override fun loadInstalledApps(): List<InstalledApp> {
+                loadThread.set(Thread.currentThread())
+                loaded.countDown()
+                return listOf(phone)
+            }
+
+            override fun registerCallback(onChanged: () -> Unit): AutoCloseable = AutoCloseable {}
+
+            override fun startMainActivity(
+                componentName: ComponentName,
+                userHandle: UserHandle,
+                sourceBounds: Rect?,
+                activityOptions: Bundle?,
+            ) {}
+        }
+
+        val repo = InstalledAppsRepository(
+            source = asyncSource,
+            store = store,
+            mainDispatcher = Dispatchers.Unconfined,
+        )
+        repo.start()
+        assertTrue("Expected background catalog load to run", loaded.await(5, TimeUnit.SECONDS))
+        assertNotEquals(
+            "Expected LauncherApps catalog load off the main/caller thread",
+            callerThread,
+            loadThread.get(),
+        )
+        repo.stop()
+    }
+
+    @Test
+    fun launchReturnsFalseOnStaleActivityWithoutThrowingAndPausedWorkCarriesSuffix() {
+        val personal = Process.myUserHandle()
+        val work = UserHandle.of(10)
+        val pausedWorkMail = makeApp(
+            "org.vibeos.mail",
+            ".MailActivity",
+            work,
+            10L,
+            "Mail",
+            isWork = true,
+            isProfilePaused = true,
+        )
+        val privateNotes = makeApp(
+            "org.vibeos.notes",
+            ".NotesActivity",
+            UserHandle.of(20),
+            20L,
+            "Notes",
+            isWork = false,
+            isPrivate = true,
+        )
+        val source = FakeLauncherAppsSource(mutableListOf(pausedWorkMail, privateNotes)).apply {
+            throwOnLaunch = ActivityNotFoundException("stale entry")
+        }
+        val repo = InstalledAppsRepository(
+            source = source,
+            store = store,
+            ioDispatcher = Dispatchers.Unconfined,
+            mainDispatcher = Dispatchers.Unconfined,
+        )
+        repo.start()
+
+        assertEquals("Work · Paused", repo.allApps.value.first { it.isWorkProfile }.profileWord)
+        assertTrue("Private app must not be promoted to Home primary tools", repo.primaryApps.value.isEmpty())
+        assertFalse(repo.launch(pausedWorkMail))
+        repo.stop()
+    }
+
     private fun makeApp(
         pkg: String,
         cls: String,
@@ -153,6 +258,8 @@ class InstalledAppsRepositoryTest {
         serial: Long,
         label: String,
         isWork: Boolean,
+        isPrivate: Boolean = false,
+        isProfilePaused: Boolean = false,
     ): InstalledApp {
         val tool = LauncherCatalogSpec.resolveTool(pkg)
         return InstalledApp(
@@ -164,6 +271,8 @@ class InstalledAppsRepositoryTest {
             glyph = tool.toGlyph(),
             monogram = LauncherCatalogSpec.monogramChar(label),
             isWorkProfile = isWork,
+            isPrivateProfile = isPrivate,
+            isProfilePaused = isProfilePaused,
         )
     }
 
@@ -172,6 +281,7 @@ class InstalledAppsRepositoryTest {
     ) : LauncherAppsSource {
         private var listener: (() -> Unit)? = null
         var unregistered: Boolean = false
+        var throwOnLaunch: RuntimeException? = null
         var lastLaunchedComponent: ComponentName? = null
         var lastLaunchedUser: UserHandle? = null
         var lastLaunchedBounds: Rect? = null
@@ -197,6 +307,7 @@ class InstalledAppsRepositoryTest {
             sourceBounds: Rect?,
             activityOptions: Bundle?,
         ) {
+            throwOnLaunch?.let { throw it }
             lastLaunchedComponent = componentName
             lastLaunchedUser = userHandle
             lastLaunchedBounds = sourceBounds

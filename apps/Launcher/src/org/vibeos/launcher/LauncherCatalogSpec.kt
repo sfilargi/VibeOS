@@ -4,6 +4,10 @@
  */
 package org.vibeos.launcher
 
+import java.text.Collator
+import java.text.Normalizer
+import java.util.Locale
+
 /**
  * Pure-Kotlin launcher specification shared between Android runtime code
  * ([InstalledAppsRepository], [LauncherRoot]) and fast pure-JVM host tests.
@@ -58,6 +62,8 @@ data class AppEntrySpec(
     val isWorkProfile: Boolean,
     val tool: KnownTool = LauncherCatalogSpec.resolveTool(packageName),
     val monogram: Char = LauncherCatalogSpec.monogramChar(label),
+    val isPrivateProfile: Boolean = false,
+    val isProfilePaused: Boolean = false,
 ) {
     /** Stable key persisted in DeviceProtectedStorage for user-chosen primary tools. */
     val storageKey: String
@@ -65,13 +71,14 @@ data class AppEntrySpec(
 
     /** Spoken/printed profile suffix (words, never badges). */
     val profileWord: String?
-        get() = LauncherCatalogSpec.profileWord(isWorkProfile)
+        get() = LauncherCatalogSpec.profileWord(isWorkProfile, isProfilePaused)
 }
 
 object LauncherCatalogSpec {
     const val LAUNCHER_PACKAGE = "org.vibeos.launcher"
     const val MAX_PRIMARY_TOOLS = 5
     const val WORK_PROFILE_WORD = "Work"
+    const val WORK_PROFILE_PAUSED_WORD = "Work · Paused"
 
     /**
      * Authoritative package-to-glyph mapping covering both RamsOS `org.vibeos.*` apps
@@ -147,9 +154,12 @@ object LauncherCatalogSpec {
         return ch.uppercaseChar()
     }
 
-    /** Returns the word suffix for managed-profile apps ("Work") or null for personal apps. */
-    fun profileWord(isWorkProfile: Boolean): String? =
-        if (isWorkProfile) WORK_PROFILE_WORD else null
+    /** Returns the word suffix for managed-profile apps ("Work" / "Work · Paused") or null. */
+    fun profileWord(isWorkProfile: Boolean, isProfilePaused: Boolean = false): String? = when {
+        !isWorkProfile -> null
+        isProfilePaused -> WORK_PROFILE_PAUSED_WORD
+        else -> WORK_PROFILE_WORD
+    }
 
     /** Formats a stable storage key for a launchable component in a specific user profile. */
     fun formatStorageKey(userSerialNumber: Long, packageName: String, className: String): String =
@@ -176,26 +186,47 @@ object LauncherCatalogSpec {
     }
 
     /**
-     * Sorts installed apps alphabetically for All apps:
-     * case-insensitive display label, personal profile before work profile on ties,
-     * then package and class name for deterministic ordering.
+     * Sorts installed apps alphabetically for All apps using locale-aware [Collator] ordering:
+     * personal/work profiles before private profile, primary (accent- and case-insensitive)
+     * collation first, tertiary collation for tie-breaking, personal profile before work profile,
+     * then package, class name, and user serial for deterministic ordering.
      */
-    fun sortAllApps(entries: List<AppEntrySpec>): List<AppEntrySpec> =
-        entries
+    fun sortAllApps(
+        entries: List<AppEntrySpec>,
+        locale: Locale = Locale.getDefault(),
+    ): List<AppEntrySpec> {
+        val primaryCollator = Collator.getInstance(locale).apply {
+            strength = Collator.PRIMARY
+            decomposition = Collator.CANONICAL_DECOMPOSITION
+        }
+        val tertiaryCollator = Collator.getInstance(locale).apply {
+            strength = Collator.TERTIARY
+            decomposition = Collator.CANONICAL_DECOMPOSITION
+        }
+        return entries
             .filterNot { it.packageName == LAUNCHER_PACKAGE }
             .sortedWith(
-                compareBy<AppEntrySpec>(
-                    { it.label.lowercase() },
-                    { it.label },
-                    { it.isWorkProfile },
-                    { it.packageName },
-                    { it.className },
-                    { it.userSerialNumber },
-                ),
+                Comparator { a, b ->
+                    var cmp = a.isPrivateProfile.compareTo(b.isPrivateProfile)
+                    if (cmp != 0) return@Comparator cmp
+                    cmp = primaryCollator.compare(a.label, b.label)
+                    if (cmp != 0) return@Comparator cmp
+                    cmp = tertiaryCollator.compare(a.label, b.label)
+                    if (cmp != 0) return@Comparator cmp
+                    cmp = a.isWorkProfile.compareTo(b.isWorkProfile)
+                    if (cmp != 0) return@Comparator cmp
+                    cmp = a.packageName.compareTo(b.packageName)
+                    if (cmp != 0) return@Comparator cmp
+                    cmp = a.className.compareTo(b.className)
+                    if (cmp != 0) return@Comparator cmp
+                    a.userSerialNumber.compareTo(b.userSerialNumber)
+                },
             )
+    }
 
     /**
      * Resolves the ordered list of primary tools shown on Home:
+     *  - Private Space apps are always excluded (per `UserProperties.areItemsRestrictedOnHomeScreen`).
      *  - When [configuredKeys] is non-empty (person chose their own tools in DeviceProtectedStorage),
      *    returns the matching installed apps in that exact saved order (max [MAX_PRIMARY_TOOLS]).
      *  - Otherwise resolves [DEFAULT_PRIMARY_TOOLS] (`Phone, Messages, Camera, Notes, Maps`) in fixed
@@ -206,7 +237,9 @@ object LauncherCatalogSpec {
         allApps: List<AppEntrySpec>,
         configuredKeys: List<String> = emptyList(),
     ): List<AppEntrySpec> {
-        val eligible = allApps.filterNot { it.packageName == LAUNCHER_PACKAGE }
+        val eligible = allApps.filterNot {
+            it.packageName == LAUNCHER_PACKAGE || it.isPrivateProfile
+        }
         if (configuredKeys.isNotEmpty()) {
             val byKey = eligible.associateBy { it.storageKey }
             return configuredKeys.asSequence()
@@ -301,21 +334,36 @@ data class AllAppsSection<T>(
  * `AllAppsDrawer`, executed directly by `./vos test` on the host JVM.
  */
 object AllAppsSearchSpec {
+    const val PRIVATE_SECTION_TITLE = "Private"
     private val WHITESPACE = Regex("\\s+")
 
-    /** Uppercase leading letter for section headers ("A".."Z", or "#" for digits/symbols). */
-    fun sectionLetter(label: String): String {
-        val first = label.trim().firstOrNull()
-        return if (first != null && first.isLetter()) {
-            first.uppercaseChar().toString()
-        } else {
-            "#"
+    /** Strips Unicode combining diacritical marks after NFD canonical decomposition. */
+    internal fun stripDiacritics(input: String): String {
+        val normalized = Normalizer.normalize(input, Normalizer.Form.NFD)
+        val out = StringBuilder(normalized.length)
+        for (ch in normalized) {
+            if (Character.getType(ch) != Character.NON_SPACING_MARK.toInt()) {
+                out.append(ch)
+            }
         }
+        return out.toString()
     }
 
     /**
-     * Filters [apps] by case-insensitive substring match against [query], placing prefix matches
-     * strictly ahead of non-prefix matches while preserving the input's alphabetical order within
+     * Uppercase base leading letter for section headers ("A".."Z", "Α".."Ω", or "#" for
+     * digits/symbols). Accented initials (e.g. `Άλμπουμ`, `Έγγραφα`, `Éclair`) fold to their
+     * unaccented base letter (`Α`, `Ε`, `E`).
+     */
+    fun sectionLetter(label: String): String {
+        val first = label.trim().firstOrNull() ?: return "#"
+        if (!first.isLetter()) return "#"
+        val base = stripDiacritics(first.toString()).firstOrNull { it.isLetter() } ?: first
+        return base.uppercaseChar().toString()
+    }
+
+    /**
+     * Filters [apps] by case- and diacritic-insensitive substring match against [query], placing
+     * prefix matches strictly ahead of non-prefix matches while preserving the input's order within
      * each tier.
      */
     fun <T> filterAndOrder(
@@ -323,20 +371,50 @@ object AllAppsSearchSpec {
         query: String,
         labelOf: (T) -> String,
     ): List<T> {
-        val q = query.trim()
+        val q = stripDiacritics(query.trim()).lowercase(Locale.ROOT)
         if (q.isEmpty()) return apps
         val prefix = mutableListOf<T>()
         val substring = mutableListOf<T>()
         for (app in apps) {
-            val label = labelOf(app)
-            if (label.startsWith(q, ignoreCase = true)) {
+            val normalizedLabel = stripDiacritics(labelOf(app)).lowercase(Locale.ROOT)
+            if (normalizedLabel.startsWith(q)) {
                 prefix.add(app)
-            } else if (label.contains(q, ignoreCase = true)) {
+            } else if (normalizedLabel.contains(q)) {
                 substring.add(app)
             }
         }
         return if (substring.isEmpty()) prefix else prefix + substring
     }
+
+    /**
+     * Builds the full All apps section list:
+     *  - Personal and work-profile apps filtered and grouped under alphabetical letter sections.
+     *  - Unlocked Private Space apps filtered and grouped into a single [PRIVATE_SECTION_TITLE]
+     *    (`"Private"`) section at the bottom, omitted completely when empty (or while locked).
+     */
+    fun <T> buildSections(
+        apps: List<T>,
+        query: String,
+        labelOf: (T) -> String,
+        isPrivate: (T) -> Boolean,
+    ): List<AllAppsSection<T>> {
+        val (privateApps, regularApps) = apps.partition(isPrivate)
+        val filteredRegular = filterAndOrder(regularApps, query, labelOf)
+        val filteredPrivate = filterAndOrder(privateApps, query, labelOf)
+        val sections = groupIntoSections(filteredRegular, labelOf).toMutableList()
+        if (filteredPrivate.isNotEmpty()) {
+            sections.add(AllAppsSection(PRIVATE_SECTION_TITLE, filteredPrivate))
+        }
+        return sections
+    }
+
+    /** Enter launches the top match only when the user has entered a non-blank query and a match exists. */
+    fun shouldLaunchOnEnter(query: String, hasTopMatch: Boolean): Boolean =
+        query.trim().isNotEmpty() && hasTopMatch
+
+    /** Milliseconds until the next wall-clock minute boundary (with a 50 ms safety floor). */
+    fun millisUntilNextMinute(nowEpochMs: Long): Long =
+        (60_000L - (nowEpochMs % 60_000L) + 50L).coerceAtLeast(50L)
 
     /**
      * Groups [orderedApps] into contiguous [AllAppsSection]s keyed by [sectionLetter].
