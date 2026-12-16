@@ -194,7 +194,7 @@ object PodcastFetcher {
         return url
     }
 
-    internal fun isAllowedPublicAddress(addr: InetAddress): Boolean {
+    fun isAllowedPublicAddress(addr: InetAddress): Boolean {
         if (addr.isAnyLocalAddress || addr.isLoopbackAddress || addr.isLinkLocalAddress ||
             addr.isSiteLocalAddress || addr.isMulticastAddress
         ) {
@@ -225,7 +225,7 @@ object PodcastFetcher {
             .apply { mkdirs() }
     }
 
-    internal fun sanitizeFileName(raw: String): String {
+    fun sanitizeFileName(raw: String): String {
         val cleaned = raw.trim()
             .replace(Regex("[^A-Za-z0-9._ -]"), "_")
             .replace(Regex("\\.{2,}"), "_")

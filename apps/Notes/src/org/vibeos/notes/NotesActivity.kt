@@ -147,7 +147,7 @@ class NotesActivity : ComponentActivity() {
         super.onDestroy()
     }
 
-    internal fun awaitPendingIoForTest() {
+    fun awaitPendingIoForTest() {
         val future = ioExecutor.submit { }
         future.get(5, TimeUnit.SECONDS)
     }
