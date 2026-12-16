@@ -13,6 +13,7 @@
 
 PRODUCT_PACKAGES += \
     OpenEUICC \
+    VibeOSMacanOpenEuiccRes \
     privapp_whitelist_im.angry.openeuicc.xml \
     vibeos-macan-euicc-feature.xml \
     default-permissions-im.angry.openeuicc.xml \

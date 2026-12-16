@@ -91,6 +91,18 @@ class EsimDiscoveryHostTests(unittest.TestCase):
                     "angry",
                     "openeuicc",
                     "util",
+                    "LPAString.kt",
+                ),
+                os.path.join(
+                    OPENEUICC,
+                    "app-common",
+                    "src",
+                    "main",
+                    "java",
+                    "im",
+                    "angry",
+                    "openeuicc",
+                    "util",
                     "SmdsDiscovery.kt",
                 ),
                 os.path.join(
@@ -128,8 +140,9 @@ class EsimDiscoveryHostTests(unittest.TestCase):
         if not os.path.isdir(OPENEUICC):
             self.skipTest("packages/apps/OpenEUICC not fetched in this checkout")
 
-        # 1. OpenEuiccService.onGetDefaultDownloadableSubscriptionList must remain a no-op
-        #    so no background system caller triggers SM-DS network traffic.
+        # 1. OpenEuiccService.onGetDefaultDownloadableSubscriptionList runs SM-DS
+        #    discovery strictly on demand when Android invokes it (no background
+        #    polling) and never reads or logs the EID.
         svc_path = os.path.join(
             OPENEUICC, "app", "src", "main", "java", "im", "angry", "openeuicc", "service", "OpenEuiccService.kt"
         )
@@ -141,8 +154,10 @@ class EsimDiscoveryHostTests(unittest.TestCase):
             re.DOTALL,
         )
         self.assertIsNotNone(m)
-        self.assertIn("GetDefaultDownloadableSubscriptionListResult(RESULT_OK, arrayOf())", m.group(0))
-        self.assertNotIn("discoverProfiles", m.group(0))
+        self.assertIn("SmdsDiscoveryRunner.discover(", m.group(0))
+        self.assertIn("DownloadableSubscription.forActivationCode(", m.group(0))
+        self.assertNotIn(".eID", m.group(0))
+        self.assertNotIn("es10c_get_eid", m.group(0))
 
         # 2. Discovery code must never reference or log the EID.
         for rel in (

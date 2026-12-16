@@ -20,11 +20,16 @@ tree:
     (`24d02945fec5f2c5a65b24ea7848cb5ca18f9f81`), **Apache-2.0**, built from
     source against AOSP `external/zxing` (`zxing-core`) via
     `vendor/vibeos/patches/external/zxing-android-embedded/0001-Add-Android.bp-for-AOSP-in-tree-build.patch`.
-- **Installed artifacts** (`system_ext` only; `/vendor` and `/odm` are untouched):
+- **Installed artifacts** (`system_ext` + macan-only product RRO; `/vendor` and `/odm` are untouched):
   - `/system_ext/priv-app/OpenEUICC/OpenEUICC.apk` (`im.angry.openeuicc`,
     `privileged: true`, `platform_apis: true`, `certificate: "platform"`,
     `targetSdkVersion=37`, SELinux domain `platform_app`) and
     `/system_ext/lib64/liblpac-jni.so`.
+  - `/product/overlay/VibeOSMacanOpenEuiccRes.apk`
+    (`org.vibeos.overlay.macan.openeuiccres`, static product RRO targeting
+    `im.angry.openeuicc` `OpenEUICC` overlayable at priority `990`, setting
+    `config_es10x_mss_default=255` and
+    `config_power_cycle_slot_on_switch_refresh=true` on macan only).
   - `/system_ext/etc/permissions/privapp_whitelist_im.angry.openeuicc.xml`
     (from upstream `OpenEUICC`, allowlisting `READ_PRIVILEGED_PHONE_STATE`,
     `WRITE_EMBEDDED_SUBSCRIPTIONS`, `MODIFY_PHONE_STATE`,
@@ -92,6 +97,12 @@ tree:
      (ES10a `GetEuiccConfiguredAddresses`, ES11 SM-DS discovery returning
      `eventId` + `rspServerAddress` records, carrier eSIM discovery flow in the
      download wizard and once-per-app-start check on empty eUICCs).
+   - `vendor/vibeos/patches/packages/apps/OpenEUICC/0005-OpenEUICC-migrate-legacy-ES10x-MSS-power-cycle-eUICC.patch`
+     (one-time DataStore migration for legacy `es10x_mss=63` installs without
+     overriding explicit user choices; optional `config_power_cycle_slot_on_switch_refresh`
+     modem reload verification + `TelephonyManager.setSimPowerStateForSlot`
+     power-cycle fallback for the eUICC slot only; and SM-DS-backed
+     `OpenEuiccService.onGetDefaultDownloadableSubscriptionList` on demand).
 3. No prebuilt `.apk`, `.aar`, or `.jar` files are stored in git.
 
 ## Release signing
@@ -118,8 +129,26 @@ tree:
   `prod.smds.rsp.goog`, and `lpa.live.esimdiscovery.com` (deduplicated,
   stopping at the first server that returns events; logging server hostnames
   only and never the EID), and also offers the eUICC's configured default
-  SM-DP+ address with an empty matching ID. `onGetDefaultDownloadableSubscriptionList`
-  remains a no-op stub (no background polling, no Google account, no telemetry).
+  SM-DP+ address with an empty matching ID. `OpenEuiccService.onGetDefaultDownloadableSubscriptionList`
+  runs the same SM-DS discovery strictly on demand when Android's system SIM
+  setup/download flows ask (no background polling, no Google account, no telemetry).
+- **Macan eUICC tuning (`VibeOSMacanOpenEuiccRes`)**:
+  - `config_es10x_mss_default=255` (macan-only; other devices stay at upstream `63`):
+    NXP SN220U rejects 63-byte ES10b `LoadBoundProfilePackage` `STORE DATA`
+    chains with SW `6190` / `initialiseSecureChannel incorrectInputValues`, while
+    MSS `255` downloads cleanly. Existing installs whose DataStore held the old
+    default `63` migrate once to follow `255` without touching any explicit user
+    choice (including a later explicit selection of `63`).
+  - `config_power_cycle_slot_on_switch_refresh=true` (macan-only; other devices
+    stay `false`): when an ES10c enable/disable succeeds over OMAPI `"SIM2"`
+    (notably 0 -> 1 profile enable on an empty eUICC with no active USIM/CAT
+    session), OpenEUICC closes the ISD-R channel, waits briefly for native
+    proactive REFRESH, and if the modem did not reload the card, power-cycles
+    ONLY the eUICC logical slot via `TelephonyManager.setSimPowerStateForSlot`
+    (`CARD_POWER_DOWN` -> 500 ms -> `CARD_POWER_UP`, verified `card.isEuicc`
+    first so physical SIM slot 0 is never touched). If that also fails, the
+    existing `profile_switch_did_not_refresh` dialog is shown without altering
+    the profile state.
 - **MEP not declared**: Stock `my_product/etc/permissions/com.oplus.android-features.xml`
   declares only `android.hardware.telephony.euicc` (not `.mep`), and VibeOS
   matches stock.
@@ -227,8 +256,36 @@ Airplane mode):
      adb logcat -d | grep -E "Carrier eSIM discovery|DownloadWizardDiscovery"
      # Expected: server hostnames + event counts only; zero EID hex strings
      ```
-   - Verify RamsOS Paper styling is intact across day and night modes:
+   - Verify RamsOS Paper and macan eUICC overlays are active:
      ```sh
      adb shell cmd overlay list im.angry.openeuicc
-     # Expected: [x] org.vibeos.overlay.rams.openeuiccres
+     # Expected:
+     #   [x] org.vibeos.overlay.rams.openeuiccres
+     #   [x] org.vibeos.overlay.macan.openeuiccres
      ```
+
+8. Verify ES10x MSS=255 default, profile switch reload without reboot, and
+   `onGetDefaultDownloadableSubscriptionList`:
+   - Open **OpenEUICC** -> **Settings** (enable Developer Options via 7 taps on
+     App version if hidden) -> verify **ES10x MSS** defaults to **255** on a
+     fresh install or an upgrade from R19 (without overriding an explicit user
+     choice).
+   - Download a carrier eSIM (e.g. `T-MOBILE.GDSB.NET` with empty matching ID)
+     and tap **Enable** in OpenEUICC:
+     - Expected: OpenEUICC closes the ISD-R channel, detects whether the modem
+       reloaded slot 1, and if not, power-cycles ONLY logical slot 1
+       (`CARD_POWER_DOWN` -> `CARD_POWER_UP`) so the newly enabled eSIM comes
+       into service with ICCID, carrier name, and mobile data **without
+       rebooting** or toggling Airplane mode.
+     ```sh
+     adb logcat -d | grep -E "EuiccChannelManager|OpenEuiccService" | grep -E "power-cycl|reflected|setSimPowerStateForSlot|onGetDefaultDownloadableSubscriptionList"
+     # Expected: logicalSlot=1 only (never slot 0); reload succeeds without reboot; zero EIDs logged
+
+     adb shell dumpsys telephony.registry | grep -E "mSimState|mServiceState"
+     # Expected: slot 1 READY/LOADED and in service; slot 0 untouched
+     ```
+   - Disable and re-enable an eSIM profile (if `Disable` is enabled): expected
+     to unload and reload slot 1 cleanly without a reboot.
+   - Trigger Android's system SIM download flow (**Settings > Network & internet >
+     SIMs > + Add SIM**): expected to query `OpenEuiccService.onGetDefaultDownloadableSubscriptionList`
+     on demand and surface carrier-pushed SM-DS / default SM-DP+ subscriptions.

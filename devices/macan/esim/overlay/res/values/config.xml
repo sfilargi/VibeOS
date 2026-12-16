@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Copyright (C) 2026 The VibeOS Project
+  SPDX-License-Identifier: Apache-2.0
+
+  OnePlus 15R (macan) built-in NXP SN220U eUICC defaults:
+  - ES10x MSS 255: MSS=63 triggers SW 6190 / initialiseSecureChannel
+    incorrectInputValues during ES10b LoadBoundProfilePackage.
+  - Slot power-cycle refresh fallback: if native proactive REFRESH does not
+    reload the modem after EnableProfile/DisableProfile (e.g. enabling the
+    first profile on an empty eUICC over OMAPI SIM2), power-cycle ONLY the
+    eUICC slot via TelephonyManager.setSimPowerStateForSlot().
+-->
+<resources>
+    <integer name="config_es10x_mss_default">255</integer>
+    <bool name="config_power_cycle_slot_on_switch_refresh">true</bool>
+</resources>
