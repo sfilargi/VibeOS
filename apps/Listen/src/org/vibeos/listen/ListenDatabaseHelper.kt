@@ -19,6 +19,11 @@ class ListenDatabaseHelper(
     name: String? = DATABASE_NAME,
 ) : SQLiteOpenHelper(context, name, null, DATABASE_VERSION) {
 
+    override fun onConfigure(db: SQLiteDatabase) {
+        super.onConfigure(db)
+        db.enableWriteAheadLogging()
+    }
+
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
             """
@@ -58,6 +63,7 @@ class ListenDatabaseHelper(
                 artist TEXT NOT NULL,
                 year INTEGER,
                 folder_path TEXT NOT NULL DEFAULT '',
+                track_paths TEXT NOT NULL DEFAULT '',
                 play_on INTEGER NOT NULL DEFAULT 1,
                 deleted_at INTEGER
             )
@@ -69,14 +75,28 @@ class ListenDatabaseHelper(
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        // Schema v1.
+        if (oldVersion < 2) {
+            db.execSQL(
+                "ALTER TABLE $TABLE_ALBUM_PREFS ADD COLUMN track_paths TEXT NOT NULL DEFAULT ''",
+            )
+        }
     }
 
     companion object {
         const val DATABASE_NAME = "rams_listen.db"
-        const val DATABASE_VERSION = 1
+        const val DATABASE_VERSION = 2
         const val TABLE_FEEDS = "podcast_feeds"
         const val TABLE_EPISODES = "podcast_episodes"
         const val TABLE_ALBUM_PREFS = "album_prefs"
+
+        @Volatile
+        private var sharedInstance: ListenDatabaseHelper? = null
+
+        fun getShared(context: Context): ListenDatabaseHelper =
+            sharedInstance ?: synchronized(this) {
+                sharedInstance ?: ListenDatabaseHelper(context.applicationContext).also {
+                    sharedInstance = it
+                }
+            }
     }
 }

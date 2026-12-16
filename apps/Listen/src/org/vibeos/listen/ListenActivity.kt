@@ -5,18 +5,25 @@
 package org.vibeos.listen
 
 import android.Manifest
+import android.app.Activity
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.media.AudioManager
+import android.media.MediaMetadataRetriever
+import android.net.Uri
 import android.os.Bundle
 import android.os.IBinder
+import android.provider.MediaStore
+import android.provider.OpenableColumns
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -64,6 +71,9 @@ class ListenActivity : ComponentActivity() {
     private val playbackServiceFlow = MutableStateFlow<ListenPlaybackService?>(null)
     private var serviceBound = false
     private val refreshTrigger = MutableStateFlow(0)
+    private val volumeRefreshTrigger = MutableStateFlow(0)
+    private val pendingViewIntent = MutableStateFlow<Intent?>(null)
+    private var onPendingEraseComplete: ((Boolean) -> Unit)? = null
 
     private val serviceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
@@ -77,9 +87,17 @@ class ListenActivity : ComponentActivity() {
     }
 
     private val permissionLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestPermission(),
+        ActivityResultContracts.RequestMultiplePermissions(),
     ) {
         refreshTrigger.value += 1
+    }
+
+    private val mediaStoreDeleteLauncher = registerForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult(),
+    ) { result ->
+        val callback = onPendingEraseComplete
+        onPendingEraseComplete = null
+        callback?.invoke(result.resultCode == Activity.RESULT_OK)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -89,10 +107,12 @@ class ListenActivity : ComponentActivity() {
         audioManager = getSystemService(AudioManager::class.java)
 
         val serviceIntent = Intent(this, ListenPlaybackService::class.java)
-        startService(serviceIntent)
         serviceBound = bindService(serviceIntent, serviceConnection, Context.BIND_AUTO_CREATE)
 
-        requestAudioPermissionIfNeeded()
+        requestPermissionsIfNeeded()
+        if (savedInstanceState == null && intent?.action == Intent.ACTION_VIEW) {
+            pendingViewIntent.value = intent
+        }
 
         setContent {
             ListenAppHost()
@@ -102,10 +122,23 @@ class ListenActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handleViewIntent(intent)
+        if (intent.action == Intent.ACTION_VIEW) {
+            pendingViewIntent.value = intent
+        }
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val handled = super.dispatchKeyEvent(event)
+        if (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP ||
+            event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN
+        ) {
+            volumeRefreshTrigger.value += 1
+        }
+        return handled
     }
 
     override fun onDestroy() {
+        onPendingEraseComplete = null
         if (serviceBound) {
             runCatching { unbindService(serviceConnection) }
             serviceBound = false
@@ -114,13 +147,20 @@ class ListenActivity : ComponentActivity() {
         super.onDestroy()
     }
 
-    private fun requestAudioPermissionIfNeeded() {
-        val granted = ContextCompat.checkSelfPermission(
-            this,
-            Manifest.permission.READ_MEDIA_AUDIO,
-        ) == PackageManager.PERMISSION_GRANTED
-        if (!granted) {
-            permissionLauncher.launch(Manifest.permission.READ_MEDIA_AUDIO)
+    private fun requestPermissionsIfNeeded() {
+        val missing = mutableListOf<String>()
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_AUDIO) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            missing.add(Manifest.permission.READ_MEDIA_AUDIO)
+        }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            missing.add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        if (missing.isNotEmpty()) {
+            permissionLauncher.launch(missing.toTypedArray())
         }
     }
 
@@ -136,30 +176,66 @@ class ListenActivity : ComponentActivity() {
         audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
     }
 
-    private fun handleViewIntent(intent: Intent?) {
-        if (intent?.action != Intent.ACTION_VIEW) return
-        val data = intent.data ?: return
-        val path = if (data.scheme == "file") data.path else data.toString()
-        if (path.isNullOrBlank()) return
-        val name = File(path).nameWithoutExtension.ifBlank { "Audio" }
+    private fun resolveExternalAudioTrack(uri: Uri): LoadedMedia.AlbumTrack? {
+        val isContent = uri.scheme.equals("content", ignoreCase = true)
+        val source = if (uri.scheme.equals("file", ignoreCase = true)) {
+            uri.path
+        } else {
+            uri.toString()
+        }
+        if (source.isNullOrBlank()) return null
+
+        var displayName = if (isContent) {
+            queryContentDisplayName(uri)?.substringBeforeLast('.')
+        } else {
+            File(source).nameWithoutExtension
+        }.orEmpty().ifBlank { "Audio" }
+        var artist = "Files"
+        var durationSec = 0
+
+        val retriever = MediaMetadataRetriever()
+        try {
+            if (isContent) {
+                retriever.setDataSource(this, uri)
+            } else {
+                retriever.setDataSource(source)
+            }
+            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)
+                ?.trim()?.takeIf { it.isNotEmpty() }?.let { displayName = it }
+            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
+                ?.trim()?.takeIf { it.isNotEmpty() }?.let { artist = it }
+            val durMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                ?.toLongOrNull() ?: 0L
+            durationSec = (durMs / 1000L).toInt().coerceAtLeast(0)
+        } catch (_: Exception) {
+            // Fall back to filename/0 duration (syncDurationFromPlayer will fill real duration on play).
+        } finally {
+            runCatching { retriever.release() }
+        }
+
         val track = Track(
-            id = path,
-            albumId = path,
-            title = name,
+            id = source,
+            albumId = source,
+            title = displayName,
             trackNumber = 1,
-            durationSeconds = 180,
-            filePath = path,
+            durationSeconds = durationSec,
+            filePath = source,
         )
         val singleAlbum = Album(
-            id = path,
-            title = name,
-            artist = "Files",
+            id = source,
+            title = displayName,
+            artist = artist,
             playOn = false,
             tracks = listOf(track),
         )
-        // Load silently (zero autoplay).
-        playbackServiceFlow.value?.load(LoadedMedia.AlbumTrack(singleAlbum, 0))
+        return LoadedMedia.AlbumTrack(singleAlbum, 0)
     }
+
+    private fun queryContentDisplayName(uri: Uri): String? = runCatching {
+        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst() && !c.isNull(0)) c.getString(0) else null
+        }
+    }.getOrNull()
 
     @Composable
     private fun ListenAppHost() {
@@ -167,6 +243,8 @@ class ListenActivity : ComponentActivity() {
         val service by playbackServiceFlow.collectAsState()
         val snapshot by (service?.snapshot ?: remember { MutableStateFlow(PlaybackSnapshot()) }).collectAsState()
         val refreshTick by refreshTrigger.collectAsState()
+        val volumeTick by volumeRefreshTrigger.collectAsState()
+        val incomingViewIntent by pendingViewIntent.collectAsState()
 
         var route by remember { mutableStateOf<ListenRoute>(ListenRoute.Music) }
         var searchQuery by remember { mutableStateOf("") }
@@ -176,10 +254,12 @@ class ListenActivity : ComponentActivity() {
         var deletedItems by remember { mutableStateOf<List<DeletedItem>>(emptyList()) }
         var isFetchingPodcasts by remember { mutableStateOf(false) }
         var podcastFetchError by remember { mutableStateOf<String?>(null) }
+        var skipNextPodcastAutoFetch by remember { mutableStateOf(false) }
 
         var newPodcastAddress by remember { mutableStateOf("") }
         var isSavingPodcast by remember { mutableStateOf(false) }
         var newPodcastError by remember { mutableStateOf<String?>(null) }
+        var eraseError by remember { mutableStateOf<String?>(null) }
 
         var volumePercent by remember { mutableIntStateOf(currentMediaVolumePercent()) }
 
@@ -223,20 +303,85 @@ class ListenActivity : ComponentActivity() {
             }
         }
 
+        fun finishErase(returnRoute: ListenRoute) {
+            scope.launch {
+                val result = withContext(Dispatchers.IO) {
+                    repository.eraseAllDeletedDetailed(scannedAlbums)
+                }
+                reloadLibrary()
+                if (result.remainingAlbums > 0) {
+                    eraseError = "Could not erase ${result.remainingAlbums} album(s) from storage."
+                } else {
+                    eraseError = null
+                    route = returnRoute
+                }
+            }
+        }
+
+        fun performErase(returnRoute: ListenRoute) {
+            scope.launch {
+                eraseError = null
+                val urisToDelete = withContext(Dispatchers.IO) {
+                    val trackPaths = repository.listDeletedAlbumTrackPaths(scannedAlbums)
+                    val nonWritable = trackPaths.filter { path ->
+                        val f = File(path)
+                        f.isFile && !f.canWrite()
+                    }
+                    if (nonWritable.isNotEmpty()) {
+                        MusicScanner.resolveMediaStoreUris(this@ListenActivity, nonWritable)
+                    } else {
+                        emptyList()
+                    }
+                }
+                if (urisToDelete.isNotEmpty()) {
+                    try {
+                        val pi = MediaStore.createDeleteRequest(contentResolver, urisToDelete)
+                        onPendingEraseComplete = { confirmed ->
+                            if (confirmed) {
+                                finishErase(returnRoute)
+                            } else {
+                                eraseError = "Erase was cancelled. Deleted items were kept."
+                            }
+                        }
+                        mediaStoreDeleteLauncher.launch(
+                            IntentSenderRequest.Builder(pi.intentSender).build(),
+                        )
+                    } catch (e: Exception) {
+                        eraseError = e.message ?: "Could not request permission to erase audio files."
+                    }
+                } else {
+                    finishErase(returnRoute)
+                }
+            }
+        }
+
         LaunchedEffect(refreshTick) {
             reloadLibrary()
         }
 
-        LaunchedEffect(service) {
-            if (service != null) {
-                handleViewIntent(intent)
-            }
+        LaunchedEffect(volumeTick) {
+            volumePercent = currentMediaVolumePercent()
+        }
+
+        LaunchedEffect(service, incomingViewIntent) {
+            val svc = service ?: return@LaunchedEffect
+            val viewIntent = incomingViewIntent ?: return@LaunchedEffect
+            pendingViewIntent.value = null
+            val uri = viewIntent.data ?: return@LaunchedEffect
+            val media = withContext(Dispatchers.IO) { resolveExternalAudioTrack(uri) } ?: return@LaunchedEffect
+            // Load silently (zero autoplay) and navigate to Player so the user sees the loaded file.
+            svc.load(media)
+            route = ListenRoute.Player(ListenRoute.Music)
         }
 
         // Fetch subscribed RSS/Atom feeds ONLY when the user opens the Podcasts tab.
         LaunchedEffect(route) {
             if (route == ListenRoute.Podcasts) {
-                fetchAllSubscribedPodcasts()
+                if (skipNextPodcastAutoFetch) {
+                    skipNextPodcastAutoFetch = false
+                } else {
+                    fetchAllSubscribedPodcasts()
+                }
             }
             if (route is ListenRoute.Player) {
                 volumePercent = currentMediaVolumePercent()
@@ -313,7 +458,7 @@ class ListenActivity : ComponentActivity() {
                 is ListenRoute.AlbumDetail -> {
                     val album = activeAlbums.firstOrNull { it.id == current.albumId }
                     if (album == null) {
-                        route = ListenRoute.Music
+                        LaunchedEffect(current.albumId) { route = ListenRoute.Music }
                     } else {
                         ListenAlbumContent(
                             album = album,
@@ -401,7 +546,9 @@ class ListenActivity : ComponentActivity() {
                         )
 
                         null -> {
-                            route = current.returnRoute
+                            LaunchedEffect(current.returnRoute) {
+                                route = current.returnRoute
+                            }
                         }
                     }
                 }
@@ -431,6 +578,7 @@ class ListenActivity : ComponentActivity() {
                                     repository.mergeFeedEpisodes(feedId, parsed.title, parsed.episodes)
                                 }
                                 isSavingPodcast = false
+                                skipNextPodcastAutoFetch = true
                                 reloadLibrary()
                                 route = ListenRoute.Podcasts
                             } catch (e: Exception) {
@@ -447,7 +595,10 @@ class ListenActivity : ComponentActivity() {
                     onBack = { route = current.returnRoute },
                     onClose = { finish() },
                     onOpenItem = { item -> route = ListenRoute.DeletedDetail(item, current.returnRoute) },
-                    onOpenErase = { route = ListenRoute.EraseConfirm(current.returnRoute) },
+                    onOpenErase = {
+                        eraseError = null
+                        route = ListenRoute.EraseConfirm(current.returnRoute)
+                    },
                 )
 
                 is ListenRoute.DeletedDetail -> ListenDeletedDetailContent(
@@ -471,14 +622,9 @@ class ListenActivity : ComponentActivity() {
 
                 is ListenRoute.EraseConfirm -> ListenEraseContent(
                     deletedCount = deletedItems.size,
+                    errorMessage = eraseError,
                     onBack = { route = ListenRoute.Deleted(current.returnRoute) },
-                    onConfirmErase = {
-                        scope.launch {
-                            withContext(Dispatchers.IO) { repository.eraseAllDeleted() }
-                            reloadLibrary()
-                            route = current.returnRoute
-                        }
-                    },
+                    onConfirmErase = { performErase(current.returnRoute) },
                 )
             }
         }

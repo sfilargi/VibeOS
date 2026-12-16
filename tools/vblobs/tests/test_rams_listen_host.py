@@ -121,3 +121,22 @@ class RamsListenHostTests(unittest.TestCase):
         self.assertTrue(os.path.isfile(os.path.join(LISTEN_DIR, "README.md")))
         self.assertTrue(os.access(os.path.join(LISTEN_DIR, "tests/run.sh"), os.X_OK))
         self.assertTrue(os.access(os.path.join(LISTEN_DIR, "robotests/run.sh"), os.X_OK))
+
+    def test_safe_album_erase_lazy_lists_and_scoped_storage_delete(self):
+        repo_kt = open(
+            os.path.join(LISTEN_DIR, "src/org/vibeos/listen/ListenRepository.kt"),
+            encoding="utf-8",
+        ).read()
+        self.assertNotIn("deleteRecursively", repo_kt)
+
+        act_kt = open(
+            os.path.join(LISTEN_DIR, "src/org/vibeos/listen/ListenActivity.kt"),
+            encoding="utf-8",
+        ).read()
+        self.assertIn("MediaStore.createDeleteRequest", act_kt)
+
+        screens_kt = open(
+            os.path.join(LISTEN_DIR, "src/org/vibeos/listen/ListenScreens.kt"),
+            encoding="utf-8",
+        ).read()
+        self.assertIn("LazyColumn(", screens_kt)

@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -109,19 +111,23 @@ fun ColumnScope.ListenMusicContent(
         ListenFormatting.groupAlbumsAlphabetically(albums, searchQuery)
     }
 
-    Column(
+    LazyColumn(
         Modifier
             .weight(1f)
-            .verticalScroll(rememberScrollState())
+            .fillMaxWidth()
             .clipToBounds(),
     ) {
         if (grouped.isEmpty()) {
-            Spacer(Modifier.height(28.dp))
-            Label("No matching music.", size = 17.sp, color = Rams.QuietInk)
+            item(key = "empty_search") {
+                Spacer(Modifier.height(28.dp))
+                Label("No matching music.", size = 17.sp, color = Rams.QuietInk)
+            }
         } else {
             for ((letter, letterAlbums) in grouped) {
-                Section(letter)
-                letterAlbums.forEachIndexed { idx, album ->
+                item(key = "section_$letter") {
+                    Section(letter)
+                }
+                itemsIndexed(letterAlbums, key = { _, album -> album.id }) { idx, album ->
                     AlbumRow(
                         album = album,
                         loaded = album.id == loadedAlbumId,
@@ -132,9 +138,11 @@ fun ColumnScope.ListenMusicContent(
             }
         }
         if (deletedCount > 0 && searchQuery.isBlank()) {
-            Spacer(Modifier.height(28.dp))
-            Hairline()
-            PageRow("Deleted", deletedRowSub(deletedCount), onClick = onOpenDeleted)
+            item(key = "deleted_row") {
+                Spacer(Modifier.height(28.dp))
+                Hairline()
+                PageRow("Deleted", deletedRowSub(deletedCount), onClick = onOpenDeleted)
+            }
         }
     }
 
@@ -178,27 +186,33 @@ fun ColumnScope.ListenPodcastsContent(
     }
     val newCount = remember(episodes) { episodes.count { it.isNew } }
 
-    Column(
+    LazyColumn(
         Modifier
             .weight(1f)
-            .verticalScroll(rememberScrollState())
+            .fillMaxWidth()
             .clipToBounds(),
     ) {
         if (fetchError != null) {
-            Spacer(Modifier.height(12.dp))
-            Label(fetchError, size = 14.sp, color = Rams.Red)
+            item(key = "fetch_error") {
+                Spacer(Modifier.height(12.dp))
+                Label(fetchError, size = 14.sp, color = Rams.Red)
+            }
         }
         if (grouped.isEmpty()) {
-            Spacer(Modifier.height(28.dp))
-            Label(
-                if (isFetching) "Checking podcasts." else "No podcasts yet. Add a podcast by its address.",
-                size = 17.sp,
-                color = Rams.QuietInk,
-            )
+            item(key = "empty_podcasts") {
+                Spacer(Modifier.height(28.dp))
+                Label(
+                    if (isFetching) "Checking podcasts." else "No podcasts yet. Add a podcast by its address.",
+                    size = 17.sp,
+                    color = Rams.QuietInk,
+                )
+            }
         } else {
             for ((dayGroup, dayEpisodes) in grouped) {
-                Section(dayGroup.label)
-                dayEpisodes.forEachIndexed { idx, ep ->
+                item(key = "day_${dayGroup.label}") {
+                    Section(dayGroup.label)
+                }
+                itemsIndexed(dayEpisodes, key = { _, ep -> ep.id }) { idx, ep ->
                     EpisodeRow(
                         time = ListenFormatting.formatRowTime(ep.publishedAtMillis, nowMillis, zone),
                         episode = ep,
@@ -212,9 +226,11 @@ fun ColumnScope.ListenPodcastsContent(
             }
         }
         if (deletedCount > 0) {
-            Spacer(Modifier.height(28.dp))
-            Hairline()
-            PageRow("Deleted", deletedRowSub(deletedCount), onClick = onOpenDeleted)
+            item(key = "deleted_row") {
+                Spacer(Modifier.height(28.dp))
+                Hairline()
+                PageRow("Deleted", deletedRowSub(deletedCount), onClick = onOpenDeleted)
+            }
         }
     }
 
@@ -324,7 +340,11 @@ fun ColumnScope.ListenTrackPlayerContent(
         tabular = true,
     )
     Spacer(Modifier.height(20.dp))
-    CoverImage(album.coverPath, album.coverPlate)
+    CoverImage(
+        coverPath = album.coverPath,
+        plate = album.coverPlate,
+        fallbackAudioPath = track.filePath,
+    )
     Spacer(Modifier.height(20.dp))
     Scale(
         label = "Position",
@@ -553,7 +573,12 @@ fun ColumnScope.ListenDeletedDetailContent(
         tabular = true,
     )
     Spacer(Modifier.height(20.dp))
-    CoverImage(item.coverPath, item.coverPlate)
+    val fallbackAudio = (item as? DeletedItem.DeletedAlbum)?.album?.tracks?.firstOrNull()?.filePath
+    CoverImage(
+        coverPath = item.coverPath,
+        plate = item.coverPlate,
+        fallbackAudioPath = fallbackAudio,
+    )
     Spacer(Modifier.weight(1f))
     Footer {
         Spacer(Modifier.weight(1f))
@@ -568,6 +593,7 @@ fun ColumnScope.ListenDeletedDetailContent(
 @Composable
 fun ColumnScope.ListenEraseContent(
     deletedCount: Int,
+    errorMessage: String? = null,
     onBack: () -> Unit = {},
     onConfirmErase: () -> Unit = {},
 ) {
@@ -579,6 +605,10 @@ fun ColumnScope.ListenEraseContent(
         "$deletedCount deleted items will be erased from this phone for good. They cannot be put back."
     }
     Label(summary, size = 17.sp, color = Rams.Ink)
+    if (errorMessage != null) {
+        Spacer(Modifier.height(12.dp))
+        Label(errorMessage, size = 14.sp, color = Rams.Red)
+    }
     Spacer(Modifier.weight(1f))
     Footer {
         HairlineButton(
@@ -623,7 +653,11 @@ private fun AlbumRow(
             ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CoverThumbnail(album.coverPath, album.coverPlate)
+        CoverThumbnail(
+            coverPath = album.coverPath,
+            plate = album.coverPlate,
+            fallbackAudioPath = album.tracks.firstOrNull()?.filePath,
+        )
         Spacer(Modifier.width(Grid.Text - Grid.Tile))
         Column {
             Row(verticalAlignment = Alignment.CenterVertically) {

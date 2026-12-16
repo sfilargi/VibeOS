@@ -21,9 +21,11 @@ import android.media.MediaMetadata
 import android.media.MediaPlayer
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
+import android.net.Uri
 import android.os.Binder
 import android.os.IBinder
 import android.os.PowerManager
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -35,6 +37,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
@@ -64,7 +67,9 @@ class ListenPlaybackService : Service() {
     private var preparedSource: String? = null
     private var positionTicker: Job? = null
     private var downloadJob: Job? = null
+    private var prepareJob: Job? = null
     private var noisyReceiverRegistered = false
+    private var isBound = false
 
     private val _snapshot = MutableStateFlow(PlaybackSnapshot())
     val snapshot: StateFlow<PlaybackSnapshot> = _snapshot.asStateFlow()
@@ -79,9 +84,11 @@ class ListenPlaybackService : Service() {
 
     private val audioFocusListener = AudioManager.OnAudioFocusChangeListener { change ->
         when (change) {
-            AudioManager.AUDIOFOCUS_LOSS,
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
-            -> pause()
+            AudioManager.AUDIOFOCUS_LOSS -> {
+                abandonAudioFocus()
+                pause()
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> pause()
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> mediaPlayer?.setVolume(0.25f, 0.25f)
             AudioManager.AUDIOFOCUS_GAIN -> mediaPlayer?.setVolume(1.0f, 1.0f)
         }
@@ -114,7 +121,21 @@ class ListenPlaybackService : Service() {
         noisyReceiverRegistered = true
     }
 
-    override fun onBind(intent: Intent?): IBinder = binder
+    override fun onBind(intent: Intent?): IBinder {
+        isBound = true
+        return binder
+    }
+
+    override fun onRebind(intent: Intent?) {
+        isBound = true
+        super.onRebind(intent)
+    }
+
+    override fun onUnbind(intent: Intent?): Boolean {
+        isBound = false
+        stopSelfIfIdle()
+        return true
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
@@ -127,7 +148,8 @@ class ListenPlaybackService : Service() {
     override fun onDestroy() {
         positionTicker?.cancel()
         downloadJob?.cancel()
-        persistEpisodePosition()
+        prepareJob?.cancel()
+        persistEpisodePositionSync()
         releasePlayer()
         abandonAudioFocus()
         if (noisyReceiverRegistered) {
@@ -146,7 +168,10 @@ class ListenPlaybackService : Service() {
      */
     fun load(media: LoadedMedia, startPositionSeconds: Int = 0) {
         downloadJob?.cancel()
-        persistEpisodePosition()
+        downloadJob = null
+        prepareJob?.cancel()
+        prepareJob = null
+        persistEpisodePositionAsync()
         val sameItem = isSameMedia(_snapshot.value.loaded, media)
         if (sameItem) {
             _snapshot.value = _snapshot.value.copy(loaded = media, errorMessage = null)
@@ -155,9 +180,13 @@ class ListenPlaybackService : Service() {
         }
         releasePlayer()
         val initialPos = when (media) {
-            is LoadedMedia.PodcastEpisode -> media.episode.positionSeconds
-            is LoadedMedia.AlbumTrack -> startPositionSeconds
-        }.coerceIn(0, media.durationSeconds)
+            is LoadedMedia.PodcastEpisode -> {
+                val dur = media.episode.durationSeconds
+                if (dur > 0) media.episode.positionSeconds.coerceIn(0, dur)
+                else media.episode.positionSeconds.coerceAtLeast(0)
+            }
+            is LoadedMedia.AlbumTrack -> startPositionSeconds.coerceIn(0, media.durationSeconds)
+        }
 
         _snapshot.value = PlaybackSnapshot(
             loaded = media,
@@ -187,39 +216,61 @@ class ListenPlaybackService : Service() {
         if (shouldClear) {
             pause()
             releasePlayer()
+            abandonAudioFocus()
             _snapshot.value = PlaybackSnapshot()
             stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelfIfIdle()
         }
     }
 
     /** Starts playback of the currently loaded track or episode. */
     fun play() {
         val loaded = _snapshot.value.loaded ?: return
+        if (downloadJob?.isActive == true || prepareJob?.isActive == true) return
         if (!requestAudioFocus()) return
+
+        // Promote to a started service only when playback actually starts so background play survives unbind.
+        runCatching { startService(Intent(this, ListenPlaybackService::class.java)) }
 
         when (loaded) {
             is LoadedMedia.AlbumTrack -> startSource(loaded.track.filePath, _snapshot.value.positionSeconds)
             is LoadedMedia.PodcastEpisode -> {
-                val local = loaded.episode.localPath?.takeIf { File(it).isFile }
-                if (local != null) {
-                    startSource(local, _snapshot.value.positionSeconds)
-                } else {
-                    downloadJob?.cancel()
-                    downloadJob = serviceScope.launch {
-                        try {
-                            val file = PodcastFetcher.downloadEpisodeAudio(this@ListenPlaybackService, loaded.episode)
-                            repository.updateEpisodeLocalPath(loaded.episode.id, file.absolutePath)
-                            val updated = loaded.copy(
-                                episode = loaded.episode.copy(localPath = file.absolutePath),
-                            )
-                            _snapshot.value = _snapshot.value.copy(loaded = updated, errorMessage = null)
-                            startSource(file.absolutePath, _snapshot.value.positionSeconds)
-                        } catch (e: Exception) {
-                            _snapshot.value = _snapshot.value.copy(
-                                isPlaying = false,
-                                errorMessage = e.message ?: "Could not download episode.",
-                            )
+                downloadJob = serviceScope.launch {
+                    try {
+                        val existingPath = withContext(Dispatchers.IO) {
+                            loaded.episode.localPath?.takeIf { File(it).isFile }
                         }
+                        if (existingPath != null) {
+                            downloadJob = null
+                            startSource(existingPath, _snapshot.value.positionSeconds)
+                            return@launch
+                        }
+                        val file = PodcastFetcher.downloadEpisodeAudio(this@ListenPlaybackService, loaded.episode)
+                        withContext(Dispatchers.IO) {
+                            repository.updateEpisodeLocalPath(loaded.episode.id, file.absolutePath)
+                        }
+                        val currentLoaded = _snapshot.value.loaded as? LoadedMedia.PodcastEpisode
+                        if (currentLoaded?.episode?.id != loaded.episode.id) {
+                            downloadJob = null
+                            return@launch
+                        }
+                        val updated = currentLoaded.copy(
+                            episode = currentLoaded.episode.copy(localPath = file.absolutePath),
+                        )
+                        _snapshot.value = _snapshot.value.copy(loaded = updated, errorMessage = null)
+                        downloadJob = null
+                        startSource(file.absolutePath, _snapshot.value.positionSeconds)
+                    } catch (e: CancellationException) {
+                        downloadJob = null
+                        throw e
+                    } catch (e: Exception) {
+                        downloadJob = null
+                        abandonAudioFocus()
+                        _snapshot.value = _snapshot.value.copy(
+                            isPlaying = false,
+                            errorMessage = e.message ?: "Could not download episode.",
+                        )
+                        stopSelfIfIdle()
                     }
                 }
             }
@@ -227,33 +278,46 @@ class ListenPlaybackService : Service() {
     }
 
     fun pause() {
+        downloadJob?.cancel()
+        downloadJob = null
+        prepareJob?.cancel()
+        prepareJob = null
         mediaPlayer?.let { mp ->
-            if (mp.isPlaying) {
-                mp.pause()
+            runCatching {
+                if (mp.isPlaying) {
+                    mp.pause()
+                }
             }
+            val pos = runCatching { (mp.currentPosition / 1000).coerceAtLeast(0) }
+                .getOrDefault(_snapshot.value.positionSeconds)
             _snapshot.value = _snapshot.value.copy(
                 isPlaying = false,
-                positionSeconds = (mp.currentPosition / 1000).coerceAtLeast(0),
+                positionSeconds = pos,
             )
         } ?: run {
             _snapshot.value = _snapshot.value.copy(isPlaying = false)
         }
         positionTicker?.cancel()
-        persistEpisodePosition()
+        persistEpisodePositionAsync()
         updateMediaSession()
         stopForeground(STOP_FOREGROUND_DETACH)
+        stopSelfIfIdle()
     }
 
     fun togglePlayPause() {
-        if (_snapshot.value.isPlaying) pause() else play()
+        if (_snapshot.value.isPlaying || downloadJob?.isActive == true || prepareJob?.isActive == true) {
+            pause()
+        } else {
+            play()
+        }
     }
 
     fun seekTo(seconds: Int) {
         val loaded = _snapshot.value.loaded ?: return
         val clamped = seconds.coerceIn(0, loaded.durationSeconds)
-        mediaPlayer?.seekTo(clamped * 1000)
+        runCatching { mediaPlayer?.seekTo(clamped * 1000) }
         _snapshot.value = _snapshot.value.copy(positionSeconds = clamped)
-        persistEpisodePosition()
+        persistEpisodePositionAsync()
         updateMediaSession()
     }
 
@@ -289,35 +353,80 @@ class ListenPlaybackService : Service() {
     }
 
     private fun startSource(path: String, startPosSeconds: Int) {
-        try {
-            val mp = if (mediaPlayer != null && preparedSource == path) {
-                mediaPlayer!!
-            } else {
-                releasePlayer()
-                MediaPlayer().apply {
-                    setWakeMode(applicationContext, PowerManager.PARTIAL_WAKE_LOCK)
-                    setAudioAttributes(
-                        AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_MEDIA)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                            .build(),
-                    )
-                    setDataSource(path)
-                    prepare()
-                    setOnCompletionListener { handleCompletion() }
-                    setOnErrorListener { _, _, _ ->
-                        _snapshot.value = _snapshot.value.copy(
-                            isPlaying = false,
-                            errorMessage = "Could not play this audio file.",
+        val existing = mediaPlayer
+        if (existing != null && preparedSource == path) {
+            beginPreparedPlayback(existing, startPosSeconds)
+            return
+        }
+
+        prepareJob?.cancel()
+        prepareJob = serviceScope.launch {
+            releasePlayer()
+            val prepared: MediaPlayer? = try {
+                withContext(Dispatchers.IO) {
+                    val mp = MediaPlayer()
+                    try {
+                        mp.setWakeMode(applicationContext, PowerManager.PARTIAL_WAKE_LOCK)
+                        mp.setAudioAttributes(
+                            AudioAttributes.Builder()
+                                .setUsage(AudioAttributes.USAGE_MEDIA)
+                                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                                .build(),
                         )
-                        true
+                        if (path.startsWith("content://")) {
+                            mp.setDataSource(applicationContext, Uri.parse(path))
+                        } else {
+                            mp.setDataSource(path)
+                        }
+                        mp.prepare()
+                        mp
+                    } catch (e: Exception) {
+                        runCatching { mp.release() }
+                        throw e
                     }
-                }.also {
-                    mediaPlayer = it
-                    preparedSource = path
                 }
+            } catch (e: CancellationException) {
+                prepareJob = null
+                throw e
+            } catch (e: Exception) {
+                prepareJob = null
+                abandonAudioFocus()
+                _snapshot.value = _snapshot.value.copy(
+                    isPlaying = false,
+                    errorMessage = e.message ?: "Could not open audio file.",
+                )
+                updateMediaSession()
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelfIfIdle()
+                return@launch
             }
-            if (startPosSeconds > 0 && startPosSeconds * 1000 < mp.duration) {
+
+            prepareJob = null
+            if (prepared == null) return@launch
+            prepared.setOnCompletionListener { handleCompletion() }
+            prepared.setOnErrorListener { _, _, _ ->
+                releasePlayer()
+                abandonAudioFocus()
+                _snapshot.value = _snapshot.value.copy(
+                    isPlaying = false,
+                    errorMessage = "Could not play this audio file.",
+                )
+                updateMediaSession()
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelfIfIdle()
+                true
+            }
+            mediaPlayer = prepared
+            preparedSource = path
+            syncDurationFromPlayer(prepared)
+            beginPreparedPlayback(prepared, startPosSeconds)
+        }
+    }
+
+    private fun beginPreparedPlayback(mp: MediaPlayer, startPosSeconds: Int) {
+        try {
+            val durMs = mp.duration
+            if (startPosSeconds > 0 && (durMs <= 0 || startPosSeconds * 1000 < durMs)) {
                 mp.seekTo(startPosSeconds * 1000)
             }
             mp.start()
@@ -326,10 +435,41 @@ class ListenPlaybackService : Service() {
             updateMediaSession()
             startPositionTicker()
         } catch (e: Exception) {
+            releasePlayer()
+            abandonAudioFocus()
             _snapshot.value = _snapshot.value.copy(
                 isPlaying = false,
-                errorMessage = e.message ?: "Could not open audio file.",
+                errorMessage = e.message ?: "Could not start playback.",
             )
+            updateMediaSession()
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelfIfIdle()
+        }
+    }
+
+    private fun syncDurationFromPlayer(mp: MediaPlayer) {
+        val realDurationSec = runCatching { (mp.duration / 1000).coerceAtLeast(0) }.getOrDefault(0)
+        if (realDurationSec <= 0) return
+        val current = _snapshot.value.loaded ?: return
+        when (current) {
+            is LoadedMedia.PodcastEpisode -> {
+                if (current.episode.durationSeconds <= 0) {
+                    val updatedEp = current.episode.copy(durationSeconds = realDurationSec)
+                    _snapshot.value = _snapshot.value.copy(loaded = current.copy(episode = updatedEp))
+                    serviceScope.launch(Dispatchers.IO) {
+                        repository.updateEpisodeDuration(updatedEp.id, realDurationSec)
+                    }
+                }
+            }
+            is LoadedMedia.AlbumTrack -> {
+                if (current.track.durationSeconds <= 0) {
+                    val tracks = current.album.tracks.toMutableList()
+                    tracks[current.trackIndex] = current.track.copy(durationSeconds = realDurationSec)
+                    _snapshot.value = _snapshot.value.copy(
+                        loaded = current.copy(album = current.album.copy(tracks = tracks)),
+                    )
+                }
+            }
         }
     }
 
@@ -344,9 +484,10 @@ class ListenPlaybackService : Service() {
             CompletionOutcome.Stop -> {
                 positionTicker?.cancel()
                 _snapshot.value = _snapshot.value.copy(isPlaying = false, positionSeconds = 0)
-                persistEpisodePosition()
+                persistEpisodePositionAsync()
                 updateMediaSession()
                 stopForeground(STOP_FOREGROUND_DETACH)
+                stopSelfIfIdle()
             }
         }
     }
@@ -356,11 +497,12 @@ class ListenPlaybackService : Service() {
         positionTicker = serviceScope.launch {
             while (isActive) {
                 val mp = mediaPlayer
-                if (mp != null && mp.isPlaying) {
-                    val posSec = (mp.currentPosition / 1000).coerceAtLeast(0)
+                if (mp != null && runCatching { mp.isPlaying }.getOrDefault(false)) {
+                    val posSec = runCatching { (mp.currentPosition / 1000).coerceAtLeast(0) }
+                        .getOrDefault(_snapshot.value.positionSeconds)
                     if (posSec != _snapshot.value.positionSeconds) {
                         _snapshot.value = _snapshot.value.copy(positionSeconds = posSec)
-                        if (posSec % 5 == 0) persistEpisodePosition()
+                        if (posSec % 5 == 0) persistEpisodePositionAsync()
                     }
                 }
                 delay(500L)
@@ -368,9 +510,18 @@ class ListenPlaybackService : Service() {
         }
     }
 
-    private fun persistEpisodePosition() {
+    private fun persistEpisodePositionAsync() {
         val loaded = _snapshot.value.loaded as? LoadedMedia.PodcastEpisode ?: return
-        repository.updateEpisodePosition(loaded.episode.id, _snapshot.value.positionSeconds)
+        val id = loaded.episode.id
+        val pos = _snapshot.value.positionSeconds
+        serviceScope.launch(Dispatchers.IO) {
+            runCatching { repository.updateEpisodePosition(id, pos) }
+        }
+    }
+
+    private fun persistEpisodePositionSync() {
+        val loaded = _snapshot.value.loaded as? LoadedMedia.PodcastEpisode ?: return
+        runCatching { repository.updateEpisodePosition(loaded.episode.id, _snapshot.value.positionSeconds) }
     }
 
     private fun releasePlayer() {
@@ -381,6 +532,16 @@ class ListenPlaybackService : Service() {
         }
         mediaPlayer = null
         preparedSource = null
+    }
+
+    private fun stopSelfIfIdle() {
+        if (!isBound &&
+            !_snapshot.value.isPlaying &&
+            downloadJob?.isActive != true &&
+            prepareJob?.isActive != true
+        ) {
+            stopSelf()
+        }
     }
 
     private fun requestAudioFocus(): Boolean {
@@ -415,16 +576,18 @@ class ListenPlaybackService : Service() {
             )
         }
         val state = if (snap.isPlaying) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED
+        var actions = PlaybackState.ACTION_PLAY or
+            PlaybackState.ACTION_PAUSE or
+            PlaybackState.ACTION_PLAY_PAUSE or
+            PlaybackState.ACTION_SEEK_TO
+        if (loaded is LoadedMedia.AlbumTrack) {
+            actions = actions or
+                PlaybackState.ACTION_SKIP_TO_NEXT or
+                PlaybackState.ACTION_SKIP_TO_PREVIOUS
+        }
         mediaSession.setPlaybackState(
             PlaybackState.Builder()
-                .setActions(
-                    PlaybackState.ACTION_PLAY or
-                        PlaybackState.ACTION_PAUSE or
-                        PlaybackState.ACTION_PLAY_PAUSE or
-                        PlaybackState.ACTION_SEEK_TO or
-                        PlaybackState.ACTION_SKIP_TO_NEXT or
-                        PlaybackState.ACTION_SKIP_TO_PREVIOUS,
-                )
+                .setActions(actions)
                 .setState(state, snap.positionSeconds * 1000L, if (snap.isPlaying) 1f else 0f)
                 .build(),
         )

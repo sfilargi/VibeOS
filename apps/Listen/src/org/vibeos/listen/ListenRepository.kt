@@ -15,8 +15,12 @@ import java.io.File
  */
 class ListenRepository(
     private val dbHelper: ListenDatabaseHelper,
+    private val ownsHelper: Boolean = true,
 ) {
-    constructor(context: Context) : this(ListenDatabaseHelper(context.applicationContext))
+    constructor(context: Context) : this(
+        dbHelper = ListenDatabaseHelper.getShared(context.applicationContext),
+        ownsHelper = false,
+    )
 
     fun listFeeds(): List<PodcastFeed> {
         val db = dbHelper.readableDatabase
@@ -167,6 +171,17 @@ class ListenRepository(
         )
     }
 
+    fun updateEpisodeDuration(id: Long, durationSeconds: Int) {
+        if (durationSeconds <= 0) return
+        val values = ContentValues().apply { put("duration_sec", durationSeconds) }
+        dbHelper.writableDatabase.update(
+            ListenDatabaseHelper.TABLE_EPISODES,
+            values,
+            "id = ?",
+            arrayOf(id.toString()),
+        )
+    }
+
     fun updateEpisodeLocalPath(id: Long, localPath: String) {
         val values = ContentValues().apply { put("local_path", localPath) }
         dbHelper.writableDatabase.update(
@@ -242,12 +257,15 @@ class ListenRepository(
     fun setAlbumPlayOn(album: Album, playOn: Boolean) {
         val db = dbHelper.writableDatabase
         val existing = loadAllAlbumPrefs()[album.id]
+        val trackPaths = serializeTrackPaths(album.tracks.map { it.filePath })
+            .ifEmpty { existing?.trackPaths?.joinToString("\n").orEmpty() }
         val values = ContentValues().apply {
             put("album_id", album.id)
             put("title", album.title)
             put("artist", album.artist)
             if (album.year != null) put("year", album.year) else putNull("year")
             put("folder_path", album.folderPath)
+            put("track_paths", trackPaths)
             put("play_on", if (playOn) 1 else 0)
             if (existing?.deletedAtMillis != null) {
                 put("deleted_at", existing.deletedAtMillis)
@@ -263,15 +281,19 @@ class ListenRepository(
         )
     }
 
-    /** 1-step reversible soft Delete for an album. */
+    /** 1-step reversible soft Delete for an album. Records its individual track file paths. */
     fun softDeleteAlbum(album: Album, deletedAtMillis: Long = System.currentTimeMillis()) {
         val db = dbHelper.writableDatabase
+        val existing = loadAllAlbumPrefs()[album.id]
+        val trackPaths = serializeTrackPaths(album.tracks.map { it.filePath })
+            .ifEmpty { existing?.trackPaths?.joinToString("\n").orEmpty() }
         val values = ContentValues().apply {
             put("album_id", album.id)
             put("title", album.title)
             put("artist", album.artist)
             if (album.year != null) put("year", album.year) else putNull("year")
             put("folder_path", album.folderPath)
+            put("track_paths", trackPaths)
             put("play_on", if (album.playOn) 1 else 0)
             put("deleted_at", deletedAtMillis)
         }
@@ -307,25 +329,91 @@ class ListenRepository(
     }
 
     /**
-     * 2-step permanent Erase: deletes all soft-deleted episodes and albums from SQLite
-     * and removes any downloaded podcast files (and writable album audio files) from disk.
-     * Returns the count of erased items.
+     * Returns all existing individual audio file paths belonging to soft-deleted albums,
+     * used to request MediaStore deletion confirmation under Scoped Storage.
      */
-    fun eraseAllDeleted(): Int {
-        val deletedEpisodes = listDeletedEpisodes()
+    fun listDeletedAlbumTrackPaths(scannedAlbums: List<Album> = emptyList()): List<String> {
+        val scannedById = scannedAlbums.associateBy { it.id }
         val deletedAlbums = loadAllAlbumPrefs().values.filter { it.deletedAtMillis != null }
-
-        for (ep in deletedEpisodes) {
-            ep.localPath?.let { path ->
-                runCatching { File(path).takeIf { it.exists() }?.delete() }
+        val paths = linkedSetOf<String>()
+        for (pref in deletedAlbums) {
+            for (path in resolveAlbumTrackPaths(pref, scannedById[pref.albumId])) {
+                if (File(path).isFile) {
+                    paths.add(path)
+                }
             }
         }
+        return paths.toList()
+    }
+
+    data class EraseResult(
+        val erasedCount: Int,
+        val remainingAlbums: Int,
+    )
+
+    /**
+     * 2-step permanent Erase: deletes soft-deleted episodes and removes ONLY the individual track
+     * files of each soft-deleted album (never recursive folder deletion, never touching musicRoot
+     * or sibling subdirectories). Keeps an album's tombstone in Deleted if any of its track files
+     * could not be deleted so erased albums never silently resurrect.
+     */
+    fun eraseAllDeleted(
+        scannedAlbums: List<Album> = emptyList(),
+        musicRoot: File = MusicScanner.defaultMusicRoot(),
+    ): Int = eraseAllDeletedDetailed(scannedAlbums, musicRoot).erasedCount
+
+    fun eraseAllDeletedDetailed(
+        scannedAlbums: List<Album> = emptyList(),
+        musicRoot: File = MusicScanner.defaultMusicRoot(),
+    ): EraseResult {
+        val deletedEpisodes = listDeletedEpisodes()
+        val deletedAlbums = loadAllAlbumPrefs().values.filter { it.deletedAtMillis != null }
+        val scannedById = scannedAlbums.associateBy { it.id }
+        val canonicalRoot = runCatching { musicRoot.canonicalFile }.getOrNull()
+
+        val erasableEpisodeIds = mutableListOf<Long>()
+        for (ep in deletedEpisodes) {
+            val local = ep.localPath?.takeIf { it.isNotBlank() }?.let { File(it) }
+            val removed = local == null || !local.exists() || runCatching { local.delete() }.getOrDefault(false)
+            if (removed) {
+                erasableEpisodeIds.add(ep.id)
+            }
+        }
+
+        val erasableAlbumIds = mutableListOf<String>()
+        var remainingAlbums = 0
         for (album in deletedAlbums) {
-            if (album.folderPath.isNotBlank()) {
-                val dir = File(album.folderPath)
-                if (dir.isDirectory && dir.canWrite()) {
-                    runCatching { dir.deleteRecursively() }
+            val trackPaths = resolveAlbumTrackPaths(album, scannedById[album.albumId])
+            var allTracksGone = true
+            for (path in trackPaths) {
+                val file = File(path)
+                if (file.isFile) {
+                    val deleted = runCatching { file.delete() }.getOrDefault(false)
+                    if (!deleted && file.exists()) {
+                        allTracksGone = false
+                    }
                 }
+            }
+            if (allTracksGone) {
+                // Only remove the album directory if it is strictly below musicRoot and completely empty.
+                if (album.folderPath.isNotBlank()) {
+                    val dir = File(album.folderPath)
+                    val canonicalDir = runCatching { dir.canonicalFile }.getOrNull()
+                    if (canonicalDir != null &&
+                        canonicalRoot != null &&
+                        canonicalDir != canonicalRoot &&
+                        canonicalDir.path.startsWith(canonicalRoot.path + File.separator) &&
+                        canonicalDir.isDirectory
+                    ) {
+                        val children = canonicalDir.listFiles()
+                        if (children != null && children.isEmpty()) {
+                            runCatching { canonicalDir.delete() }
+                        }
+                    }
+                }
+                erasableAlbumIds.add(album.albumId)
+            } else {
+                remainingAlbums++
             }
         }
 
@@ -333,18 +421,44 @@ class ListenRepository(
         var erased = 0
         db.beginTransaction()
         try {
-            erased += db.delete(ListenDatabaseHelper.TABLE_EPISODES, "deleted_at IS NOT NULL", null)
-            erased += db.delete(ListenDatabaseHelper.TABLE_ALBUM_PREFS, "deleted_at IS NOT NULL", null)
+            for (epId in erasableEpisodeIds) {
+                erased += db.delete(
+                    ListenDatabaseHelper.TABLE_EPISODES,
+                    "id = ? AND deleted_at IS NOT NULL",
+                    arrayOf(epId.toString()),
+                )
+            }
+            for (albumId in erasableAlbumIds) {
+                erased += db.delete(
+                    ListenDatabaseHelper.TABLE_ALBUM_PREFS,
+                    "album_id = ? AND deleted_at IS NOT NULL",
+                    arrayOf(albumId),
+                )
+            }
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
         }
-        return erased
+        return EraseResult(erasedCount = erased, remainingAlbums = remainingAlbums)
     }
 
     fun close() {
-        dbHelper.close()
+        if (ownsHelper) {
+            dbHelper.close()
+        }
     }
+
+    private fun resolveAlbumTrackPaths(pref: AlbumPrefRow, scanned: Album?): Set<String> {
+        val paths = linkedSetOf<String>()
+        paths.addAll(pref.trackPaths)
+        scanned?.tracks?.forEach { track ->
+            if (track.filePath.isNotBlank()) paths.add(track.filePath)
+        }
+        return paths
+    }
+
+    private fun serializeTrackPaths(paths: List<String>): String =
+        paths.map { it.trim() }.filter { it.isNotEmpty() }.distinct().joinToString("\n")
 
     private fun queryEpisodes(
         selection: String,
@@ -406,6 +520,7 @@ class ListenRepository(
         val artist: String,
         val year: Int?,
         val folderPath: String,
+        val trackPaths: List<String>,
         val playOn: Boolean,
         val deletedAtMillis: Long?,
     )
@@ -415,7 +530,7 @@ class ListenRepository(
         val map = linkedMapOf<String, AlbumPrefRow>()
         db.query(
             ListenDatabaseHelper.TABLE_ALBUM_PREFS,
-            arrayOf("album_id", "title", "artist", "year", "folder_path", "play_on", "deleted_at"),
+            arrayOf("album_id", "title", "artist", "year", "folder_path", "track_paths", "play_on", "deleted_at"),
             null,
             null,
             null,
@@ -424,14 +539,21 @@ class ListenRepository(
         ).use { c ->
             while (c.moveToNext()) {
                 val id = c.getString(0)
+                val rawTracks = c.getStringOrNull(5).orEmpty()
+                val tracks = if (rawTracks.isBlank()) {
+                    emptyList()
+                } else {
+                    rawTracks.split('\n').map { it.trim() }.filter { it.isNotEmpty() }
+                }
                 map[id] = AlbumPrefRow(
                     albumId = id,
                     title = c.getString(1),
                     artist = c.getString(2),
                     year = c.getIntOrNull(3),
                     folderPath = c.getString(4),
-                    playOn = c.getInt(5) != 0,
-                    deletedAtMillis = c.getLongOrNull(6),
+                    trackPaths = tracks,
+                    playOn = c.getInt(6) != 0,
+                    deletedAtMillis = c.getLongOrNull(7),
                 )
             }
         }

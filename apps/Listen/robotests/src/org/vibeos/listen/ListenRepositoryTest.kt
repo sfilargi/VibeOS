@@ -13,6 +13,9 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import java.io.File
+import java.net.InetAddress
+import java.nio.file.Files
 
 @RunWith(RobolectricTestRunner::class)
 class ListenRepositoryTest {
@@ -106,5 +109,53 @@ class ListenRepositoryTest {
         val erased = repo.eraseAllDeleted()
         assertEquals(1, erased)
         assertTrue(repo.listAllDeletedItems().isEmpty())
+    }
+
+    @Test
+    fun eraseLooseRootAlbumDeletesOnlyItsTracksAndPreservesSiblingAlbums() {
+        val musicRoot = Files.createTempDirectory("rams_listen_music").toFile()
+        try {
+            val looseTrack = File(musicRoot, "loose.mp3").apply { writeText("audio") }
+            val siblingDir = File(musicRoot, "OtherAlbum").apply { mkdirs() }
+            val siblingTrack = File(siblingDir, "01.mp3").apply { writeText("keep") }
+
+            val looseAlbum = Album(
+                id = musicRoot.absolutePath,
+                title = "Music",
+                artist = "Unknown",
+                folderPath = musicRoot.absolutePath,
+                tracks = listOf(
+                    Track("t1", musicRoot.absolutePath, "Loose", 1, 60, looseTrack.absolutePath),
+                ),
+            )
+            repo.softDeleteAlbum(looseAlbum, deletedAtMillis = 10_000L)
+
+            val result = repo.eraseAllDeletedDetailed(listOf(looseAlbum), musicRoot = musicRoot)
+            assertEquals(1, result.erasedCount)
+            assertEquals(0, result.remainingAlbums)
+            assertFalse("Loose track should be deleted", looseTrack.exists())
+            assertTrue("Music root must never be deleted", musicRoot.isDirectory)
+            assertTrue("Sibling album directory must remain intact", siblingDir.isDirectory)
+            assertTrue("Sibling album track must remain intact", siblingTrack.isFile)
+        } finally {
+            musicRoot.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun sanitizeFileNameAndSsrfAddressChecksBlockTraversalAndPrivateIps() {
+        assertEquals("podcast", PodcastFetcher.sanitizeFileName(".."))
+        assertEquals("podcast", PodcastFetcher.sanitizeFileName("."))
+        assertFalse(PodcastFetcher.sanitizeFileName("../etc/passwd").contains(".."))
+        assertFalse(PodcastFetcher.sanitizeFileName("foo/../../bar").contains("/"))
+
+        assertFalse(PodcastFetcher.isAllowedPublicAddress(InetAddress.getByName("127.0.0.1")))
+        assertFalse(PodcastFetcher.isAllowedPublicAddress(InetAddress.getByName("10.0.0.1")))
+        assertFalse(PodcastFetcher.isAllowedPublicAddress(InetAddress.getByName("192.168.1.1")))
+        assertFalse(PodcastFetcher.isAllowedPublicAddress(InetAddress.getByName("169.254.169.254")))
+        assertFalse(PodcastFetcher.isAllowedPublicAddress(InetAddress.getByName("100.64.0.1")))
+        assertFalse(PodcastFetcher.isAllowedPublicAddress(InetAddress.getByName("::1")))
+        assertFalse(PodcastFetcher.isAllowedPublicAddress(InetAddress.getByName("fc00::1")))
+        assertTrue(PodcastFetcher.isAllowedPublicAddress(InetAddress.getByName("93.184.216.34")))
     }
 }

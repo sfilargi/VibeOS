@@ -34,6 +34,7 @@ data class Track(
     val trackNumber: Int,
     val durationSeconds: Int,
     val filePath: String,
+    val mediaStoreId: Long? = null,
 )
 
 /** An album scanned from `/storage/emulated/0/Music`. */

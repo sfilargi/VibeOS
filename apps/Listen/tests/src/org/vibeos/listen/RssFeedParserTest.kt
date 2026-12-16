@@ -98,8 +98,43 @@ class RssFeedParserTest {
         assertEquals(3480, RssFeedParser.parseDurationSeconds("3480"))
         assertEquals(347, RssFeedParser.parseDurationSeconds("5:47"))
         assertEquals(3735, RssFeedParser.parseDurationSeconds("1:02:15"))
+        assertEquals(124, RssFeedParser.parseDurationSeconds("123.6"))
+        assertEquals(347, RssFeedParser.parseDurationSeconds("5:47.4"))
+        assertEquals(0, RssFeedParser.parseDurationSeconds("1:abc:3"))
+        assertEquals(0, RssFeedParser.parseDurationSeconds("1:2:3:4"))
         assertEquals(0, RssFeedParser.parseDurationSeconds(""))
         assertEquals(0, RssFeedParser.parseDurationSeconds("invalid"))
+    }
+
+    @Test
+    fun parsesRss10RdfAndSkipsNonHttpEnclosureSchemes() {
+        val rdf = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+                     xmlns="http://purl.org/rss/1.0/">
+              <channel>
+                <title>RDF Radio</title>
+              </channel>
+              <item>
+                <title>Safe episode</title>
+                <enclosure url="https://radio.example/ep1.mp3" type="audio/mpeg" />
+              </item>
+              <item>
+                <title>File scheme attack</title>
+                <enclosure url="file:///etc/passwd" type="audio/mpeg" />
+              </item>
+              <item>
+                <title>FTP scheme</title>
+                <enclosure url="ftp://radio.example/ep2.mp3" type="audio/mpeg" />
+              </item>
+            </rdf:RDF>
+        """.trimIndent()
+
+        val feed = RssFeedParser.parse(rdf, fallbackNowMillis = 1000L)
+        assertEquals("RDF Radio", feed.title)
+        assertEquals(1, feed.episodes.size)
+        assertEquals("Safe episode", feed.episodes[0].title)
+        assertEquals("https://radio.example/ep1.mp3", feed.episodes[0].audioUrl)
     }
 
     @Test

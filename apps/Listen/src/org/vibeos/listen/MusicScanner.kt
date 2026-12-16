@@ -4,8 +4,12 @@
  */
 package org.vibeos.listen
 
+import android.content.ContentUris
+import android.content.Context
 import android.media.MediaMetadataRetriever
+import android.net.Uri
 import android.os.Environment
+import android.provider.MediaStore
 import java.io.File
 import java.util.Locale
 
@@ -29,6 +33,36 @@ object MusicScanner {
 
     fun defaultMusicRoot(): File =
         File(Environment.getExternalStorageDirectory(), Environment.DIRECTORY_MUSIC)
+
+    fun resolveMediaStoreUris(context: Context, filePaths: Collection<String>): List<Uri> {
+        val wanted = filePaths.mapNotNull { path ->
+            val trimmed = path.trim()
+            if (trimmed.isEmpty()) null else trimmed
+        }.toSet()
+        if (wanted.isEmpty()) return emptyList()
+        val uris = mutableListOf<Uri>()
+        runCatching {
+            context.contentResolver.query(
+                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.DATA),
+                null,
+                null,
+                null,
+            )?.use { cursor ->
+                val idIdx = cursor.getColumnIndex(MediaStore.Audio.Media._ID)
+                val dataIdx = cursor.getColumnIndex(MediaStore.Audio.Media.DATA)
+                if (idIdx < 0 || dataIdx < 0) return@use
+                while (cursor.moveToNext()) {
+                    val data = cursor.getString(dataIdx) ?: continue
+                    if (data in wanted) {
+                        val id = cursor.getLong(idIdx)
+                        uris.add(ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id))
+                    }
+                }
+            }
+        }
+        return uris
+    }
 
     fun scan(musicRoot: File = defaultMusicRoot()): List<Album> {
         if (!musicRoot.exists() || !musicRoot.isDirectory) return emptyList()

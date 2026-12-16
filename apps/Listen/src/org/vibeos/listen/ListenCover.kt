@@ -4,14 +4,21 @@
  */
 package org.vibeos.listen
 
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
+import android.util.LruCache
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
@@ -22,6 +29,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.layout.ContentScale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.vibeos.rams.design.Grid
 import java.io.File
 
@@ -30,6 +39,25 @@ private val G2 = Color(0xFFC2C2C0)
 private val G3 = Color(0xFFA3A3A1)
 private val G4 = Color(0xFF7E7E7C)
 private val G5 = Color(0xFF555554)
+
+private const val THUMB_MAX_PX = 160
+private const val FULL_MAX_PX = 960
+
+private object CoverBitmapCache {
+    // 16 MiB bounded cover cache (keys include target size bucket).
+    private const val MAX_KB = 16 * 1024
+
+    private val cache = object : LruCache<String, Bitmap>(MAX_KB) {
+        override fun sizeOf(key: String, value: Bitmap): Int =
+            ((value.byteCount) / 1024).coerceAtLeast(1)
+    }
+
+    fun get(key: String): Bitmap? = cache.get(key)
+
+    fun put(key: String, bitmap: Bitmap) {
+        cache.put(key, bitmap)
+    }
+}
 
 /**
  * Square-corner album or episode cover thumbnail (44 x 44 dp) used in the Music list.
@@ -40,8 +68,9 @@ fun CoverThumbnail(
     coverPath: String?,
     plate: CoverPlate,
     modifier: Modifier = Modifier,
+    fallbackAudioPath: String? = null,
 ) {
-    val bitmap = rememberCoverBitmap(coverPath)
+    val bitmap = rememberCoverBitmap(coverPath, fallbackAudioPath, THUMB_MAX_PX)
     if (bitmap != null) {
         Image(
             bitmap = bitmap,
@@ -64,8 +93,9 @@ fun CoverImage(
     coverPath: String?,
     plate: CoverPlate,
     modifier: Modifier = Modifier,
+    fallbackAudioPath: String? = null,
 ) {
-    val bitmap = rememberCoverBitmap(coverPath)
+    val bitmap = rememberCoverBitmap(coverPath, fallbackAudioPath, FULL_MAX_PX)
     if (bitmap != null) {
         Image(
             bitmap = bitmap,
@@ -81,11 +111,89 @@ fun CoverImage(
 }
 
 @Composable
-private fun rememberCoverBitmap(coverPath: String?): ImageBitmap? = remember(coverPath) {
-    if (coverPath.isNullOrBlank()) return@remember null
-    val file = File(coverPath)
-    if (!file.isFile) return@remember null
-    runCatching { BitmapFactory.decodeFile(file.absolutePath)?.asImageBitmap() }.getOrNull()
+private fun rememberCoverBitmap(
+    coverPath: String?,
+    fallbackAudioPath: String?,
+    maxPx: Int,
+): ImageBitmap? {
+    val cacheKey = remember(coverPath, fallbackAudioPath, maxPx) {
+        val primary = coverPath?.takeIf { it.isNotBlank() }
+        val fallback = fallbackAudioPath?.takeIf { it.isNotBlank() }
+        if (primary == null && fallback == null) null else "$maxPx|${primary.orEmpty()}|${fallback.orEmpty()}"
+    }
+    var image by remember(cacheKey) {
+        mutableStateOf(cacheKey?.let { CoverBitmapCache.get(it)?.asImageBitmap() })
+    }
+    LaunchedEffect(cacheKey) {
+        if (cacheKey == null || image != null) return@LaunchedEffect
+        val decoded = withContext(Dispatchers.IO) {
+            decodeDownsampledCover(coverPath, fallbackAudioPath, maxPx)
+        }
+        if (decoded != null) {
+            CoverBitmapCache.put(cacheKey, decoded)
+            image = decoded.asImageBitmap()
+        }
+    }
+    return image
+}
+
+private fun decodeDownsampledCover(
+    coverPath: String?,
+    fallbackAudioPath: String?,
+    maxPx: Int,
+): Bitmap? {
+    if (!coverPath.isNullOrBlank()) {
+        val file = File(coverPath)
+        if (file.isFile && file.canRead()) {
+            val fromFile = decodeSampledFile(file.absolutePath, maxPx)
+            if (fromFile != null) return fromFile
+        }
+    }
+    if (!fallbackAudioPath.isNullOrBlank() && !fallbackAudioPath.startsWith("content://")) {
+        val audioFile = File(fallbackAudioPath)
+        if (audioFile.isFile) {
+            val embedded = extractEmbeddedCover(audioFile.absolutePath, maxPx)
+            if (embedded != null) return embedded
+        }
+    }
+    return null
+}
+
+private fun decodeSampledFile(path: String, maxPx: Int): Bitmap? = runCatching {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(path, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
+    val opts = BitmapFactory.Options().apply {
+        inSampleSize = computeInSampleSize(bounds.outWidth, bounds.outHeight, maxPx)
+    }
+    BitmapFactory.decodeFile(path, opts)
+}.getOrNull()
+
+private fun extractEmbeddedCover(audioPath: String, maxPx: Int): Bitmap? {
+    val retriever = MediaMetadataRetriever()
+    return try {
+        retriever.setDataSource(audioPath)
+        val art = retriever.embeddedPicture ?: return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(art, 0, art.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        val opts = BitmapFactory.Options().apply {
+            inSampleSize = computeInSampleSize(bounds.outWidth, bounds.outHeight, maxPx)
+        }
+        BitmapFactory.decodeByteArray(art, 0, art.size, opts)
+    } catch (_: Exception) {
+        null
+    } finally {
+        runCatching { retriever.release() }
+    }
+}
+
+private fun computeInSampleSize(width: Int, height: Int, maxPx: Int): Int {
+    var sample = 1
+    while (width / (sample * 2) >= maxPx && height / (sample * 2) >= maxPx) {
+        sample *= 2
+    }
+    return sample.coerceAtLeast(1)
 }
 
 /** Monochrome geometric fallback plates drawn on a unit square. */
