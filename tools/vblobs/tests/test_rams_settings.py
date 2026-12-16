@@ -304,6 +304,52 @@ class RamsSettingsHostTests(unittest.TestCase):
         self.assertNotIn("SettingsHomepageActivity\")", migration_src)
         self.assertNotIn("FallbackHome\")", migration_src)
 
+    def test_release20_security_and_sepolicy_fixes(self):
+        # A-3: ro.vibeos.ui. must be labeled exported_system_prop so platform_app (RamsSettings) can read it.
+        prop_contexts = (REPO / "sepolicy" / "private" / "property_contexts").read_text(encoding="utf-8")
+        self.assertRegex(
+            prop_contexts,
+            r"(?m)^ro\.vibeos\.ui\.\s+u:object_r:exported_system_prop:s0\b",
+        )
+
+        # A-12: MANAGE_USERS must not be requested or allowlisted by RamsSettings.
+        manifest_text = (SETTINGS_DIR / "AndroidManifest.xml").read_text(encoding="utf-8")
+        privapp_text = (
+            SETTINGS_DIR / "etc" / "privapp-permissions-org.vibeos.settings.xml"
+        ).read_text(encoding="utf-8")
+        self.assertNotIn("android.permission.MANAGE_USERS", manifest_text)
+        self.assertNotIn("android.permission.MANAGE_USERS", privapp_text)
+
+        # A-2 & A-12: Erase phone enforces isAdminUser + DISALLOW_FACTORY_RESET + credential confirmation,
+        # and Hardware controls are gated to admin users.
+        activity_src = (
+            SETTINGS_DIR / "src" / "org" / "vibeos" / "settings" / "SettingsActivity.kt"
+        ).read_text(encoding="utf-8")
+        repo_src = (
+            SETTINGS_DIR / "src" / "org" / "vibeos" / "settings" / "SettingsRepository.kt"
+        ).read_text(encoding="utf-8")
+        self.assertIn("createConfirmEraseCredentialIntent()", activity_src)
+        self.assertIn("confirmEraseLauncher.launch(", activity_src)
+        self.assertIn("UserManager.DISALLOW_FACTORY_RESET", repo_src)
+        self.assertIn("isAdminUser()", repo_src)
+
+        # A-12: OplusScreenColorTemperatureFragment finishes immediately when oplus_cct is disabled.
+        cct_frag = (
+            TOP
+            / "packages"
+            / "apps"
+            / "Settings"
+            / "src"
+            / "com"
+            / "android"
+            / "settings"
+            / "display"
+            / "OplusScreenColorTemperatureFragment.java"
+        )
+        if cct_frag.is_file():
+            frag_src = cct_frag.read_text(encoding="utf-8")
+            self.assertIn("OplusAdaptiveTonePreferenceController.isFeatureAvailable()", frag_src)
+
 
 if __name__ == "__main__":
     unittest.main()

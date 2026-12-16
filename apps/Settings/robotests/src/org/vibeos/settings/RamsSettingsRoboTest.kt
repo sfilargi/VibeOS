@@ -4,6 +4,7 @@
  */
 package org.vibeos.settings
 
+import android.app.KeyguardManager
 import android.content.ComponentName
 import android.content.Intent
 import android.content.IntentFilter
@@ -12,6 +13,8 @@ import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.content.pm.ResolveInfo
 import android.net.Uri
+import android.os.UserHandle
+import android.os.UserManager
 import android.provider.Settings
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithText
@@ -324,6 +327,7 @@ class RamsSettingsRoboTest {
     @Test
     fun repositoryPersistsDisplaySoundKeyboardLockAndMacanHardwareKeys() {
         val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        shadowOf(ctx.getSystemService(UserManager::class.java)).setIsAdminUser(true)
         val repo = SettingsRepository(ctx)
         val cr = ctx.contentResolver
 
@@ -605,5 +609,53 @@ class RamsSettingsRoboTest {
             assertNotNull("Expected AOSP Settings to resolve $ext", resolved)
             assertEquals(AospSettingsTargets.PKG_AOSP_SETTINGS, resolved!!.activityInfo.packageName)
         }
+    }
+
+    @Test
+    fun erasePhoneAndHardwareEnforceAdminRestrictionAndCredentialCheck() {
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val um = ctx.getSystemService(UserManager::class.java)
+        val km = ctx.getSystemService(KeyguardManager::class.java)
+        val cr = ctx.contentResolver
+        val repo = SettingsRepository(ctx)
+
+        // Register a macan companion package so Hardware would be visible for admin users.
+        shadowOf(ctx.packageManager).installPackage(
+            PackageInfo().apply { packageName = MacanHardwareKeys.PKG_CHARGING },
+        )
+
+        // 1. Non-admin secondary user cannot erase phone, sees no Hardware section, and cannot
+        //    write device-global hardware settings.
+        shadowOf(um).setIsAdminUser(false)
+        assertFalse(repo.canErasePhone())
+        assertFalse(repo.erasePhone())
+        assertFalse(repo.readState().about.canErasePhone)
+        assertFalse(repo.readState().hardware.available)
+        repo.setChargeLimitOn(false)
+        repo.setOtgOn(true)
+        repo.setNfcActiveSe(MacanHardwareKeys.SE_ESE)
+        assertEquals(-1, Settings.System.getInt(cr, MacanHardwareKeys.SYS_LIMIT_SWITCH, -1))
+        assertEquals(-1, Settings.Global.getInt(cr, MacanHardwareKeys.GLOBAL_OTG, -1))
+        assertEquals(null, Settings.Global.getString(cr, MacanHardwareKeys.GLOBAL_NFC_MULTISE_ACTIVE))
+
+        // 2. Admin user with DISALLOW_FACTORY_RESET cannot erase phone.
+        shadowOf(um).setIsAdminUser(true)
+        shadowOf(um).setUserRestriction(UserHandle.of(UserHandle.myUserId()), UserManager.DISALLOW_FACTORY_RESET, true)
+        assertFalse(repo.canErasePhone())
+        assertFalse(repo.erasePhone())
+        assertFalse(repo.readState().about.canErasePhone)
+        assertTrue(repo.readState().hardware.available)
+
+        // 3. Admin user without DISALLOW_FACTORY_RESET can erase and gets credential intent when secure.
+        shadowOf(um).setUserRestriction(UserHandle.of(UserHandle.myUserId()), UserManager.DISALLOW_FACTORY_RESET, false)
+        assertTrue(repo.canErasePhone())
+        assertTrue(repo.readState().about.canErasePhone)
+
+        shadowOf(km).setIsDeviceSecure(false)
+        assertFalse(repo.isDeviceSecure())
+        assertEquals(null, repo.createConfirmEraseCredentialIntent())
+
+        shadowOf(km).setIsDeviceSecure(true)
+        assertTrue(repo.isDeviceSecure())
     }
 }

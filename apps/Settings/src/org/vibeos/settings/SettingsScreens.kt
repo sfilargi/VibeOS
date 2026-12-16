@@ -334,8 +334,10 @@ fun ColumnScope.SettingsAboutContent(
             Hairline()
             PageRow("Open-source licences", "VibeOS, AOSP and dictionaries", onClick = onOpenLicences)
         }
-        Section("Start again")
-        PageRow("Erase phone", "Everything on it, for good", onClick = onOpenErase)
+        if (state.canErasePhone) {
+            Section("Start again")
+            PageRow("Erase phone", "Everything on it, for good", onClick = onOpenErase)
+        }
     }
 }
 

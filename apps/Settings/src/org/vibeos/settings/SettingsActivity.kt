@@ -20,6 +20,7 @@ import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -43,6 +44,13 @@ class SettingsActivity : ComponentActivity() {
     private var wifiScanning: Boolean = false
     private var wifiError: String? = null
     private var uiState: SettingsUiState by mutableStateOf(SettingsUiState())
+
+    private val confirmEraseLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            if (result.resultCode == RESULT_OK && repo.canErasePhone()) {
+                repo.erasePhone()
+            }
+        }
 
     private val settingsObserver = object : ContentObserver(mainHandler) {
         override fun onChange(selfChange: Boolean) {
@@ -202,11 +210,15 @@ class SettingsActivity : ComponentActivity() {
                         onBack = { navigateBack() },
                         onSystemUpdate = { repo.launchSystemUpdate() },
                         onOpenLicences = { route = SettingsRoute.Licences },
-                        onOpenErase = { route = SettingsRoute.Erase },
+                        onOpenErase = {
+                            if (uiState.about.canErasePhone) {
+                                route = SettingsRoute.Erase
+                            }
+                        },
                     )
                     SettingsRoute.Erase -> SettingsEraseContent(
                         onBack = { route = SettingsRoute.About },
-                        onConfirmErase = { repo.erasePhone() },
+                        onConfirmErase = { requestErasePhone() },
                     )
                     SettingsRoute.Licences -> SettingsLicencesContent(
                         onBack = { route = SettingsRoute.About },
@@ -374,8 +386,13 @@ class SettingsActivity : ComponentActivity() {
                 launchedDirectly = true
             }
             SettingsActions.ACTION_HARDWARE -> {
-                route = SettingsRoute.Hardware
-                launchedDirectly = true
+                if (repo.isAdminUser()) {
+                    route = SettingsRoute.Hardware
+                    launchedDirectly = true
+                } else {
+                    route = SettingsRoute.Main
+                    launchedDirectly = false
+                }
             }
             else -> {
                 route = SettingsRoute.Main
@@ -397,6 +414,26 @@ class SettingsActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    private fun requestErasePhone() {
+        if (!repo.canErasePhone()) {
+            route = SettingsRoute.About
+            refreshState()
+            return
+        }
+        if (repo.isDeviceSecure()) {
+            val confirmIntent = repo.createConfirmEraseCredentialIntent()
+            if (confirmIntent != null) {
+                try {
+                    confirmEraseLauncher.launch(confirmIntent)
+                } catch (_: Throwable) {
+                    // Fail closed: never trigger factory reset without confirmed credential.
+                }
+            }
+            return
+        }
+        repo.erasePhone()
     }
 
     private fun refreshState() {

@@ -79,6 +79,7 @@ data class AboutState(
     val storageSummary: String = "Unknown",
     val batterySummary: String = "Unknown",
     val showProductionRows: Boolean = true,
+    val canErasePhone: Boolean = true,
 )
 
 data class InternetState(

@@ -16,6 +16,5 @@
         <permission name="android.permission.MANAGE_FINGERPRINT" />
         <permission name="android.permission.MASTER_CLEAR" />
         <permission name="android.permission.INTERACT_ACROSS_USERS" />
-        <permission name="android.permission.MANAGE_USERS" />
     </privapp-permissions>
 </permissions>

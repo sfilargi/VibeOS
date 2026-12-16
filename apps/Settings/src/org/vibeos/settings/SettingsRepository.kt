@@ -31,6 +31,7 @@ import android.os.Environment
 import android.os.StatFs
 import android.os.SystemProperties
 import android.os.UserHandle
+import android.os.UserManager
 import android.provider.Settings
 import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
@@ -138,6 +139,8 @@ class SettingsRepository(private val context: Context) {
         context.getSystemService(FingerprintManager::class.java)
     private val inputMethodManager: InputMethodManager? =
         context.getSystemService(InputMethodManager::class.java)
+    private val userManager: UserManager? =
+        context.getSystemService(UserManager::class.java)
 
     private val discoveredBluetooth = LinkedHashMap<String, BluetoothDeviceEntry>()
 
@@ -622,7 +625,42 @@ class SettingsRepository(private val context: Context) {
         Intent("android.settings.LICENSE").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
     )
 
-    fun erasePhone() {
+    fun isAdminUser(): Boolean = try {
+        userManager?.isAdminUser == true
+    } catch (_: Throwable) {
+        false
+    }
+
+    fun canErasePhone(): Boolean {
+        val um = userManager ?: return false
+        return try {
+            um.isAdminUser && !um.hasUserRestriction(UserManager.DISALLOW_FACTORY_RESET)
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    fun isDeviceSecure(): Boolean = try {
+        keyguardManager?.isDeviceSecure == true
+    } catch (_: Throwable) {
+        false
+    }
+
+    @Suppress("DEPRECATION")
+    fun createConfirmEraseCredentialIntent(): Intent? {
+        val km = keyguardManager ?: return null
+        if (!km.isDeviceSecure) return null
+        return km.createConfirmDeviceCredentialIntent(
+            "Erase phone",
+            "Confirm your screen lock to erase everything on this phone.",
+        )
+    }
+
+    fun erasePhone(): Boolean {
+        if (!canErasePhone()) {
+            Log.w(TAG, "Refusing factory reset: non-admin user or DISALLOW_FACTORY_RESET active")
+            return false
+        }
         val intent = Intent(Intent.ACTION_FACTORY_RESET).apply {
             setPackage("android")
             addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
@@ -631,6 +669,7 @@ class SettingsRepository(private val context: Context) {
             putExtra(Intent.EXTRA_WIPE_ESIMS, false)
         }
         context.sendBroadcast(intent)
+        return true
     }
 
     // --- Internet & Wi-Fi ---
@@ -764,6 +803,7 @@ class SettingsRepository(private val context: Context) {
     // --- OnePlus 15R (macan) Hardware ---
 
     fun setChargeLimitOn(enabled: Boolean) {
+        if (!isAdminUser()) return
         Settings.System.putIntForUser(
             cr,
             MacanHardwareKeys.SYS_LIMIT_SWITCH,
@@ -789,6 +829,7 @@ class SettingsRepository(private val context: Context) {
     }
 
     fun setBypassChargingOn(enabled: Boolean) {
+        if (!isAdminUser()) return
         Settings.System.putIntForUser(
             cr,
             MacanHardwareKeys.SYS_BYPASS_STATE,
@@ -798,6 +839,7 @@ class SettingsRepository(private val context: Context) {
     }
 
     fun setOtgOn(enabled: Boolean) {
+        if (!isAdminUser()) return
         Settings.Global.putInt(cr, MacanHardwareKeys.GLOBAL_OTG, if (enabled) 1 else 0)
     }
 
@@ -820,6 +862,7 @@ class SettingsRepository(private val context: Context) {
     }
 
     fun setRainTouchOn(enabled: Boolean) {
+        if (!isAdminUser()) return
         Settings.Global.putInt(
             cr,
             MacanHardwareKeys.GLOBAL_RAINSTORM_SWITCH,
@@ -874,6 +917,7 @@ class SettingsRepository(private val context: Context) {
     }
 
     fun setRingBtOnlyOn(enabled: Boolean) {
+        if (!isAdminUser()) return
         Settings.Global.putInt(
             cr,
             MacanHardwareKeys.GLOBAL_RING_BT_ONLY,
@@ -891,6 +935,7 @@ class SettingsRepository(private val context: Context) {
     }
 
     fun setNfcActiveSe(se: String) {
+        if (!isAdminUser()) return
         Settings.Global.putInt(cr, MacanHardwareKeys.GLOBAL_NFC_MULTISE_ACTIVE_BY_USER, 1)
         Settings.Global.putString(cr, MacanHardwareKeys.GLOBAL_NFC_MULTISE_ACTIVE, se)
     }
@@ -979,6 +1024,7 @@ class SettingsRepository(private val context: Context) {
             storageSummary = storage,
             batterySummary = battery,
             showProductionRows = true,
+            canErasePhone = canErasePhone(),
         )
     }
 
@@ -1187,6 +1233,7 @@ class SettingsRepository(private val context: Context) {
     }
 
     private fun readMacanHardwareState(userId: Int): MacanHardwareState {
+        if (!isAdminUser()) return MacanHardwareState(available = false)
         val hasCharging = isPackageInstalled(MacanHardwareKeys.PKG_CHARGING)
         val hasTouch = isPackageInstalled(MacanHardwareKeys.PKG_TOUCH)
         val hasFp = isPackageInstalled(MacanHardwareKeys.PKG_FP)
