@@ -1,0 +1,50 @@
+# RamsSetup (`org.vibeos.setup`)
+
+Privileged, Direct-Boot-aware (`android:directBootAware="true"`) first-boot provisioning wizard for RamsOS, replacing AOSP `Provision` (`overrides: ["Provision"]`).
+
+## What It Is
+
+`RamsSetup` runs on clean / wiped-data boots (`CATEGORY_HOME` + `CATEGORY_SETUP_WIZARD`, `android:priority="20"`, above `RamsLauncher` at `10` and `Settings/.FallbackHome` at `-1000`) and guides the user through four calm, offline-friendly steps using `RamsDesignSystem`:
+
+1. **Language** — `English` / `Ελληνικά`, applying the system locale (`LocalePicker.updateLocale`) and setting `org.vibeos.keyboard/.RamsImeService` as default IME with its matching `en_US` / `el_GR` subtype.
+2. **Network** — Optional SIM status, `OpenEUICC` eSIM setup (`im.angry.openeuicc`), and Wi-Fi toggle / network picker. Works fully offline with zero account or cloud login.
+3. **Date and time** — Automatic time & time-zone toggles plus an inline offline IANA time-zone picker (`AlarmManager.setTimeZone`).
+4. **Lock** — Optional Lock PIN (`ACTION_SET_NEW_PASSWORD` / `ChooseLockGeneric`) and ultrasonic fingerprint enrollment (`ACTION_BIOMETRIC_ENROLL`).
+
+On final **Done** (or **Skip** on step 4), `SetupProvisioner.completeSetup()` writes `Settings.Global.DEVICE_PROVISIONED = 1` and `Settings.Secure.USER_SETUP_COMPLETE = 1`, disables `.SetupActivity` with `COMPONENT_ENABLED_STATE_DISABLED` + `DONT_KILL_APP`, and launches `ACTION_MAIN` + `CATEGORY_HOME` (`RamsLauncher`).
+
+### OTA Upgrade Safety (Release 18 -> 19)
+
+If `.SetupActivity` is ever started on an already-provisioned device (`DEVICE_PROVISIONED == 1 && USER_SETUP_COMPLETE == 1`), `SetupActivity.onCreate()` immediately disables itself with `DONT_KILL_APP`, launches `HOME`, and calls `finish()` without drawing any setup UI.
+
+## How to Build
+
+```bash
+flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug \
+  ./vos build RamsSetup RamsSetupRoboTests
+```
+
+## How to Test
+
+- **Host Python & unit suite:**
+  ```bash
+  ./vos test
+  ```
+- **Host Robolectric provisioning & RNG screenshot suite (`1272 x 2800` @ 480 dpi):**
+  ```bash
+  ./vos shell bash vendor/vibeos/apps/Setup/robotests/run.sh
+  ```
+- **SELinux policy check:**
+  ```bash
+  ./vos blobs policy-check macan
+  ```
+- **Manual on-device preview (on an already-provisioned debug build):**
+  ```bash
+  adb shell pm enable org.vibeos.setup/.SetupActivity
+  adb shell am start -n org.vibeos.setup/.SetupActivity --ez org.vibeos.setup.FORCE_SHOW true
+  ```
+
+## What Is Not Done Yet
+
+- Product wiring: add `RamsSetup` to `PRODUCT_PACKAGES` in `vendor/vibeos/ui/rams.mk` during Phase 4 product wiring (keep `RamsSetupRoboApp` and `RamsSetupRoboTests` excluded).
+- On-device wiped-data boot verification on OnePlus 15R (`macan`) and Cuttlefish.

@@ -1,0 +1,173 @@
+/*
+ * Copyright (C) 2026 The VibeOS Project
+ * SPDX-License-Identifier: Apache-2.0
+ */
+package org.vibeos.setup
+
+import android.app.admin.DevicePolicyManager
+import android.content.ComponentName
+import android.content.ContentResolver
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.hardware.biometrics.BiometricManager
+import android.provider.Settings
+import android.util.Log
+import android.view.inputmethod.InputMethodManager
+import com.android.internal.app.LocalePicker
+
+/**
+ * Core provisioning, locale/IME, and intent-routing logic for RamsSetup.
+ *
+ * Kept decoupled from Compose so host Robolectric tests exercise the exact production
+ * provisioning completion, OTA already-provisioned guard, and keyboard configuration paths.
+ */
+object SetupProvisioner {
+
+    private const val TAG = "RamsSetup"
+
+    const val RAMS_IME_ID = "org.vibeos.keyboard/.RamsImeService"
+    const val OPENEUICC_PACKAGE = "im.angry.openeuicc"
+    const val EXTRA_FORCE_SHOW = "org.vibeos.setup.FORCE_SHOW"
+
+    private const val ACTION_MANAGE_ESIM =
+        "android.telephony.euicc.action.MANAGE_EMBEDDED_SUBSCRIPTIONS"
+
+    /**
+     * Returns true when the device and current user have already completed setup
+     * (for example after an OTA from Release 18).
+     */
+    fun isAlreadyProvisioned(resolver: ContentResolver): Boolean {
+        val deviceProvisioned =
+            Settings.Global.getInt(resolver, Settings.Global.DEVICE_PROVISIONED, 0) == 1
+        val userSetupComplete =
+            Settings.Secure.getInt(resolver, Settings.Secure.USER_SETUP_COMPLETE, 0) == 1
+        return deviceProvisioned && userSetupComplete
+    }
+
+    /** Marks both device provisioning and per-user setup as complete. */
+    fun writeProvisioningComplete(resolver: ContentResolver) {
+        Settings.Global.putInt(resolver, Settings.Global.DEVICE_PROVISIONED, 1)
+        Settings.Secure.putInt(resolver, Settings.Secure.USER_SETUP_COMPLETE, 1)
+    }
+
+    /** Disables [activityClass] with [PackageManager.DONT_KILL_APP] so Setup never runs again. */
+    fun disableSetupComponent(
+        context: Context,
+        activityClass: Class<*> = SetupActivity::class.java,
+    ) {
+        val component = ComponentName(context, activityClass)
+        context.packageManager.setComponentEnabledSetting(
+            component,
+            PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+            PackageManager.DONT_KILL_APP,
+        )
+    }
+
+    /** Builds the HOME intent that lands directly in RamsLauncher once Setup is disabled. */
+    fun buildHomeIntent(): Intent = Intent(Intent.ACTION_MAIN).apply {
+        addCategory(Intent.CATEGORY_HOME)
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+    }
+
+    /**
+     * Finalizes first-boot provisioning: writes DEVICE_PROVISIONED=1 and USER_SETUP_COMPLETE=1,
+     * disables SetupActivity without killing the process, and launches HOME (RamsLauncher).
+     */
+    fun completeSetup(
+        context: Context,
+        activityClass: Class<*> = SetupActivity::class.java,
+        launchHome: (Intent) -> Unit = { context.startActivity(it) },
+    ) {
+        writeProvisioningComplete(context.contentResolver)
+        disableSetupComponent(context, activityClass)
+        launchHome(buildHomeIntent())
+    }
+
+    /**
+     * Applies the chosen system locale and ensures RamsKeyboard is enabled as the default IME
+     * with its matching en_US / el_GR subtype selected when available.
+     */
+    fun applyLanguageAndKeyboard(context: Context, language: SetupLanguage) {
+        runCatching {
+            LocalePicker.updateLocale(language.locale)
+        }.onFailure { err ->
+            Log.w(TAG, "Locale update skipped: ${err.message}")
+        }
+        ensureRamsKeyboardDefault(context, language)
+    }
+
+    /**
+     * Ensures [RAMS_IME_ID] is present in `enabled_input_methods` and selected as
+     * `default_input_method`, selecting the matching subtype hash when [InputMethodManager]
+     * exposes it.
+     */
+    fun ensureRamsKeyboardDefault(context: Context, language: SetupLanguage) {
+        val resolver = context.contentResolver
+        val existing = Settings.Secure.getString(resolver, Settings.Secure.ENABLED_INPUT_METHODS)
+            .orEmpty()
+        val entries = existing.split(':').filter { it.isNotBlank() }.toMutableList()
+        if (entries.none { it == RAMS_IME_ID || it.startsWith("$RAMS_IME_ID;") }) {
+            entries.add(0, RAMS_IME_ID)
+        }
+        runCatching {
+            Settings.Secure.putString(
+                resolver,
+                Settings.Secure.ENABLED_INPUT_METHODS,
+                entries.joinToString(":"),
+            )
+            Settings.Secure.putString(
+                resolver,
+                Settings.Secure.DEFAULT_INPUT_METHOD,
+                RAMS_IME_ID,
+            )
+        }.onFailure { err ->
+            Log.w(TAG, "IME settings update skipped: ${err.message}")
+        }
+
+        val imm = context.getSystemService(InputMethodManager::class.java) ?: return
+        val ramsInfo = imm.inputMethodList.firstOrNull { it.id == RAMS_IME_ID } ?: return
+        for (i in 0 until ramsInfo.subtypeCount) {
+            val subtype = ramsInfo.getSubtypeAt(i)
+            if (subtype.locale.equals(language.imeSubtypeLocale, ignoreCase = true)) {
+                runCatching {
+                    Settings.Secure.putInt(
+                        resolver,
+                        Settings.Secure.SELECTED_INPUT_METHOD_SUBTYPE,
+                        subtype.hashCode(),
+                    )
+                }
+                break
+            }
+        }
+    }
+
+    fun buildEuiccIntent(pm: PackageManager): Intent? {
+        pm.getLaunchIntentForPackage(OPENEUICC_PACKAGE)?.let { return it }
+        val actionIntent = Intent(ACTION_MANAGE_ESIM)
+        if (actionIntent.resolveActivity(pm) != null) return actionIntent
+        return null
+    }
+
+    fun buildWifiSettingsIntent(): Intent = Intent(Settings.ACTION_WIFI_SETTINGS)
+
+    fun buildSetPinIntent(pm: PackageManager): Intent {
+        val primary = Intent(DevicePolicyManager.ACTION_SET_NEW_PASSWORD)
+        if (primary.resolveActivity(pm) != null) return primary
+        return Intent().setComponent(
+            ComponentName("com.android.settings", "com.android.settings.password.ChooseLockGeneric"),
+        )
+    }
+
+    fun buildFingerprintEnrollIntent(pm: PackageManager): Intent {
+        val biometric = Intent(Settings.ACTION_BIOMETRIC_ENROLL).apply {
+            putExtra(
+                Settings.EXTRA_BIOMETRIC_AUTHENTICATORS_ALLOWED,
+                BiometricManager.Authenticators.BIOMETRIC_STRONG,
+            )
+        }
+        if (biometric.resolveActivity(pm) != null) return biometric
+        @Suppress("DEPRECATION")
+        return Intent(Settings.ACTION_FINGERPRINT_ENROLL)
+    }
+}
