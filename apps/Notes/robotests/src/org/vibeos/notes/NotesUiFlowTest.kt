@@ -1,0 +1,147 @@
+/*
+ * Copyright (C) 2026 The VibeOS Project
+ * SPDX-License-Identifier: Apache-2.0
+ */
+package org.vibeos.notes
+
+import android.content.Context
+import android.content.Intent
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.test.core.app.ApplicationProvider
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.time.ZoneId
+import java.time.ZonedDateTime
+
+@RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = "w424dp-h933dp-xxhdpi")
+class NotesUiFlowTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    private val zone = ZoneId.of("UTC")
+    private var nowMillis = ZonedDateTime.of(2026, 12, 13, 21, 4, 0, 0, zone).toInstant().toEpochMilli()
+    private val dbName = "test_rams_notes_ui.db"
+    private lateinit var repo: NotesRepository
+
+    @Before
+    fun setUp() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.deleteDatabase(dbName)
+        context.deleteDatabase(NotesRepository.DEFAULT_DB_NAME)
+        repo = NotesRepository(context, databaseName = dbName, clock = { nowMillis })
+    }
+
+    @After
+    fun tearDown() {
+        repo.close()
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.deleteDatabase(dbName)
+        context.deleteDatabase(NotesRepository.DEFAULT_DB_NAME)
+    }
+
+    @Test
+    fun fullNoteCreateDiscardDeletePutBackAndTwoStepEraseFlow() {
+        var route by mutableStateOf<NotesRoute>(NotesRoute.List)
+        composeRule.setContent {
+            val active by repo.activeNotes.collectAsState()
+            val deleted by repo.deletedNotes.collectAsState()
+            NotesApp(
+                activeNotes = active,
+                deletedNotes = deleted,
+                route = route,
+                nowMillis = nowMillis,
+                zone = zone,
+                onRouteChange = { route = it },
+                onCreateNote = { repo.createNote() },
+                onUpdateNote = { id, text -> repo.updateNote(id, text) },
+                onDiscardIfEmpty = { id -> repo.discardIfEmpty(id) },
+                onSoftDelete = { id -> repo.softDelete(id) },
+                onPutBack = { id -> repo.putBack(id) },
+                onEraseAllDeleted = { repo.eraseAllDeleted() },
+                onCloseApp = {},
+            )
+        }
+
+        // Empty state shown initially.
+        composeRule.onNodeWithText("No notes.").assertIsDisplayed()
+
+        // Open New note, immediately go Back -> blank note is discarded.
+        composeRule.onNodeWithText("New note").performClick()
+        composeRule.onNodeWithText("New note").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Back to Notes").performClick()
+        composeRule.onNodeWithText("No notes.").assertIsDisplayed()
+        assertTrue(repo.activeNotes.value.isEmpty())
+        assertTrue(repo.deletedNotes.value.isEmpty())
+
+        // Create a real note, type text, go Back -> listed under Today with "1 note".
+        composeRule.onNodeWithText("New note").performClick()
+        composeRule.onNodeWithContentDescription("Note text").performTextInput("Studio keys")
+        composeRule.onNodeWithText("Done").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Back to Notes").performClick()
+        composeRule.onNodeWithText("Today").assertIsDisplayed()
+        composeRule.onNodeWithText("Studio keys").assertIsDisplayed()
+        composeRule.onNodeWithText("1 note").assertIsDisplayed()
+
+        // Open note -> 1-step Delete -> moves to Deleted.
+        composeRule.onNodeWithText("Studio keys").performClick()
+        composeRule.onNodeWithText("Delete").performClick()
+        composeRule.onNodeWithText("No notes.").assertIsDisplayed()
+        composeRule.onNodeWithText("Deleted").assertIsDisplayed()
+        assertEquals(1, repo.deletedNotes.value.size)
+
+        // Open Deleted -> open note -> Put back -> returns to active list.
+        composeRule.onNodeWithText("Deleted").performClick()
+        composeRule.onNodeWithText("Studio keys").performClick()
+        composeRule.onNodeWithText("Put back").performClick()
+        composeRule.onNodeWithText("Studio keys").assertIsDisplayed()
+        composeRule.onNodeWithText("1 note").assertIsDisplayed()
+        assertTrue(repo.deletedNotes.value.isEmpty())
+
+        // Delete again -> 2-step Erase -> permanently removed.
+        composeRule.onNodeWithText("Studio keys").performClick()
+        composeRule.onNodeWithText("Delete").performClick()
+        composeRule.onNodeWithText("Deleted").performClick()
+        composeRule.onNodeWithText("Erase deleted notes").performClick()
+        composeRule.onNodeWithText("Erase 1 note").performClick()
+        composeRule.onNodeWithText("No notes.").assertIsDisplayed()
+        assertTrue(repo.activeNotes.value.isEmpty())
+        assertTrue(repo.deletedNotes.value.isEmpty())
+    }
+
+    @Test
+    fun actionSendPlainTextCreatesAndPersistsNote() {
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, "City archive")
+            putExtra(Intent.EXTRA_TEXT, "https://cityarchive.example/map")
+        }
+        val controller = Robolectric.buildActivity(NotesActivity::class.java, intent).setup()
+        try {
+            val activity = controller.get()
+            val saved = activity.repository.activeNotes.value
+            assertEquals(1, saved.size)
+            assertEquals("City archive\nhttps://cityarchive.example/map", saved.single().text)
+        } finally {
+            controller.pause().stop().destroy()
+        }
+    }
+}
