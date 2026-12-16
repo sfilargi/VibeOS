@@ -11,7 +11,9 @@ import android.hardware.camera2.CameraCaptureSession;
 import android.hardware.camera2.CameraCharacteristics;
 import android.hardware.camera2.CameraDevice;
 import android.hardware.camera2.CameraManager;
+import android.hardware.camera2.CaptureFailure;
 import android.hardware.camera2.CaptureRequest;
+import android.hardware.camera2.TotalCaptureResult;
 import android.hardware.camera2.params.MeteringRectangle;
 import android.hardware.camera2.params.OutputConfiguration;
 import android.hardware.camera2.params.SessionConfiguration;
@@ -45,6 +47,8 @@ import java.util.List;
  */
 public final class PlainCamera2Engine implements CameraEngine {
     private static final String TAG = "VibeOSPlainCam2";
+    private static final int MIN_SETTLE_PREVIEW_FRAMES = 3;
+    private static final long MAX_SETTLE_DELAY_MS = 350L;
 
     private final Context mAppContext;
     private final CameraManager mCameraManager;
@@ -74,6 +78,29 @@ public final class PlainCamera2Engine implements CameraEngine {
     private boolean mReleased = false;
     private volatile boolean mSeparateUltraWideActive = false;
     private int mSessionGeneration = 0;
+    private int mPreviewFramesCompleted = 0;
+    private boolean mHasDeferredCapture = false;
+    private int mDeferredCaptureOrientation = 0;
+    private Runnable mDeferredCaptureRunnable;
+
+    private final CameraCaptureSession.CaptureCallback mPreviewCaptureCallback =
+            new CameraCaptureSession.CaptureCallback() {
+                @Override
+                public void onCaptureCompleted(
+                        CameraCaptureSession session,
+                        CaptureRequest request,
+                        TotalCaptureResult result) {
+                    if (session != mSession || mReleased) {
+                        return;
+                    }
+                    mPreviewFramesCompleted++;
+                    if (mHasDeferredCapture && mPreviewFramesCompleted >= MIN_SETTLE_PREVIEW_FRAMES) {
+                        int orientation = mDeferredCaptureOrientation;
+                        cancelDeferredCaptureLocked();
+                        executeStillCaptureLocked(orientation);
+                    }
+                }
+            };
 
     public PlainCamera2Engine(Context context, Listener listener) {
         mAppContext = context.getApplicationContext();
@@ -388,13 +415,40 @@ public final class PlainCamera2Engine implements CameraEngine {
                         : CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE;
                 mPreviewBuilder.set(CaptureRequest.CONTROL_AF_MODE, afMode);
             }
-            mSession.setRepeatingRequest(mPreviewBuilder.build(), null, mHandler);
+            mSession.setRepeatingRequest(
+                    mPreviewBuilder.build(), mPreviewCaptureCallback, mHandler);
         } catch (CameraAccessException | IllegalStateException e) {
             Log.w(TAG, "applyPreviewSettingsLocked failed", e);
         }
     }
 
     private void takePictureLocked(int deviceOrientationDegrees) {
+        if (mCameraDevice == null || mSession == null || mJpegReader == null
+                || mActiveRequest == null) {
+            mListener.onCaptureError("Camera2 not ready");
+            return;
+        }
+        if (mPreviewFramesCompleted < MIN_SETTLE_PREVIEW_FRAMES) {
+            // Brief settle when fallback just opened the session so AE/AWB have initial frames.
+            cancelDeferredCaptureLocked();
+            mHasDeferredCapture = true;
+            mDeferredCaptureOrientation = deviceOrientationDegrees;
+            final int gen = mSessionGeneration;
+            mDeferredCaptureRunnable = () -> {
+                if (gen != mSessionGeneration || mReleased || !mHasDeferredCapture) {
+                    return;
+                }
+                int orientation = mDeferredCaptureOrientation;
+                cancelDeferredCaptureLocked();
+                executeStillCaptureLocked(orientation);
+            };
+            mHandler.postDelayed(mDeferredCaptureRunnable, MAX_SETTLE_DELAY_MS);
+            return;
+        }
+        executeStillCaptureLocked(deviceOrientationDegrees);
+    }
+
+    private void executeStillCaptureLocked(int deviceOrientationDegrees) {
         if (mCameraDevice == null || mSession == null || mJpegReader == null
                 || mActiveRequest == null) {
             mListener.onCaptureError("Camera2 not ready");
@@ -415,10 +469,33 @@ public final class PlainCamera2Engine implements CameraEngine {
                 cap.set(CaptureRequest.SENSOR_SENSITIVITY, mProSettings.iso);
                 cap.set(CaptureRequest.SENSOR_EXPOSURE_TIME, mProSettings.exposureTimeNs);
             }
+            final int gen = mSessionGeneration;
             mListener.onCaptureStarted();
-            mSession.capture(cap.build(), null, mHandler);
+            mSession.capture(
+                    cap.build(),
+                    new CameraCaptureSession.CaptureCallback() {
+                        @Override
+                        public void onCaptureFailed(
+                                CameraCaptureSession session,
+                                CaptureRequest request,
+                                CaptureFailure failure) {
+                            if (gen == mSessionGeneration && !mReleased) {
+                                mListener.onCaptureError("Camera2 capture failed: "
+                                        + (failure != null ? failure.getReason() : -1));
+                            }
+                        }
+                    },
+                    mHandler);
         } catch (CameraAccessException | IllegalStateException e) {
             mListener.onCaptureError("Camera2 capture failed: " + e.getMessage());
+        }
+    }
+
+    private void cancelDeferredCaptureLocked() {
+        mHasDeferredCapture = false;
+        if (mDeferredCaptureRunnable != null) {
+            mHandler.removeCallbacks(mDeferredCaptureRunnable);
+            mDeferredCaptureRunnable = null;
         }
     }
 
@@ -513,6 +590,8 @@ public final class PlainCamera2Engine implements CameraEngine {
     }
 
     private void closeSessionLocked() {
+        cancelDeferredCaptureLocked();
+        mPreviewFramesCompleted = 0;
         if (mIsRecording) {
             stopRecordingLocked();
         }

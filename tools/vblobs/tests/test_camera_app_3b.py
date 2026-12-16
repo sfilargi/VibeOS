@@ -88,6 +88,21 @@ class MacanCameraApp3bTest(unittest.TestCase):
             eng = f.read()
         self.assertNotIn("mRepeatingRefreshNoopCallback", eng)
         self.assertIn("mActivePreviewCallback", eng)
+        # Release 21 fixes: pre-seed SDK ContextHolder/ApsContextHolder, never call
+        # CameraUnitImpl.release() (which nulls context before exiting CameraHandlerThreads),
+        # and fall back to plain Camera2 on APS capture/video failure or timeout.
+        self.assertNotIn("mCameraUnit.release()", eng)
+        self.assertIn("ensureSdkContext", eng)
+        self.assertIn("ApsContextHolder", eng)
+        self.assertIn("CAPTURE_TIMEOUT_MS", eng)
+        self.assertIn('triggerFallbackLocked("APS capture failed")', eng)
+        self.assertIn("APS video recording failed", eng)
+
+        # PlainCamera2Engine settles preview frames before fallback still capture and reports CaptureFailure.
+        with open(os.path.join(CAM3B, "src/org/vibeos/camera/PlainCamera2Engine.java")) as f:
+            plain = f.read()
+        self.assertIn("MIN_SETTLE_PREVIEW_FRAMES", plain)
+        self.assertIn("onCaptureFailed", plain)
 
         # C-11: HardwareBufferPresenter must not call awaitForever() on SF release callback thread.
         with open(os.path.join(CAM3B, "src/org/vibeos/camera/HardwareBufferPresenter.java")) as f:
@@ -95,9 +110,12 @@ class MacanCameraApp3bTest(unittest.TestCase):
         self.assertNotIn("awaitForever", pres)
         self.assertIn("fence.await(", pres)
 
-        # C-4, C-5, C-12: onNewIntent, keyguard dismissal, capture reset, and executor guard.
+        # C-4, C-5, C-12: onNewIntent, keyguard dismissal, capture reset, fallback retry, and executor guard.
         with open(os.path.join(CAM3B, "src/org/vibeos/camera/CameraActivity.java")) as f:
             act = f.read()
+        self.assertIn("CaptureFallbackController", act)
+        self.assertIn("Retrying still capture on plain Camera2 fallback", act)
+        self.assertIn("Retrying video recording on plain Camera2 fallback", act)
         self.assertIn("void onNewIntent(Intent", act)
         self.assertIn("requestDismissKeyguard", act)
         self.assertIn("mAutoRequestedPermissions", act)

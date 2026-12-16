@@ -1,7 +1,8 @@
 VibeOS Camera App for OnePlus 15R (macan) — RamsOS Compose UI on CameraUnit SDK (Option 3b)
 
-Track: camera-app-3b (HAL/SDK bridge) + ui-p5-5 (RamsOS Compose UI reskin).
+Track: camera-app-3b (HAL/SDK bridge) + ui-p5-5 (RamsOS Compose UI reskin) + fix21-camera (release 21 APS JNI, lifecycle NPE, and capture/video fallback fixes).
 RE spec: ~/.cache/vibeos/home/review/camera-app-3b-spec-2026-12-14.md
+         ~/.cache/vibeos/home/review/fix21-camera-spec-2026-12-14.md
 Design spec: ~/.cache/vibeos/home/ui-redesign/handover/RamsOS/DESIGN-RULES.md
              ~/.cache/vibeos/home/ui-redesign/handover/RamsOS/app/src/main/java/com/example/ramsos/mockup/apps/Camera.kt
 Companion specs:
@@ -61,8 +62,37 @@ RamsOS Compose UI (`VibeOSCameraUiLib`, `ui/src/org/vibeos/camera/ui/`):
     builders for `night_mode`/`portrait_mode`/`professional_mode`), `ExtCamCmdDispatcher`
     (`CMD_PRE_OPEN`, `CMD_OPLUS_IO_PRIORITY`, `CMD_UI_EVENT`, `CMD_PRE_EVLIST`),
     `HardwareBufferPresenter` zero-copy `SurfaceControl.Transaction.setBuffer` preview,
-    `SecureSessionPolicy` lock-screen isolation, and `PlainCamera2Engine` automatic fallback.
+    `SecureSessionPolicy` lock-screen isolation, `CaptureFallbackController` pending
+    photo/video retry across APS -> `PlainCamera2Engine` fallback, and process-scoped
+    `CameraUnitImpl` reuse with pre-seeded `ContextHolder`/`ApsContextHolder` (preventing the
+    `ApsUtils.isSystemCamera(ApsUtils.java:914)` NPE during background SDK thread exit).
+  - System-camera (non-extension) APS JNI stack in `/system_ext/lib64/` (byte-identical via
+    `devices/macan/ports.txt`): `libOplusStringJNI.so` (decrypts
+    `/odm/etc/camera/config/oplus_camera_algo_switch_config` so `AlgoSwitchConfig` enables
+    `FullApsImpl`, `aps_mode=1`, `aps_version=6`), `libAPSClient-cmd-jni.so`,
+    `libAPSClient-jni.so`, `libAPSClient-alog-jni.so`, and `libJniMetaTransform.so`
+    (`capture_meta` / `ApsTotalResult` parsing during still capture).
   - `Settings.System` key `under_water_camera_status` is never written.
+
+Deviations from stock (with reasons):
+- `VibeOSCamera` uses a clean-room RamsOS Compose UI instead of stock `OplusCamera.apk` while
+  keeping package identity `com.oplus.camera` (required by `com.oplus.camera.unit.sdk.jar`,
+  immutable ODM HAL, and cameraserver).
+- `OplusCameraUnitEngine` keeps `CameraUnitImpl` in a process-scoped singleton (matching stock
+  `CameraUnitClient`) and never calls `CameraUnitImpl.release()` on `Activity.onDestroy()`,
+  avoiding the stock SDK race where `CameraUnitImpl.release()` nulls `ApsContextHolder` before
+  `ConsumerImpl`'s `CameraHandlerThread`s exit and call `ApsUtils.isSystemCamera()`.
+- If APS capture or video recording fails, returns empty bytes, or times out (8s), the app
+  logs the APS error, closes the SDK session, switches to `PlainCamera2Engine`, and
+  automatically completes and saves the pending photo or video recording so the user is never
+  left unable to capture.
+- `vendor.qti.hardware.hexlp.IHexlpService/unsigned`: stock SELinux policy does NOT grant
+  `opluscamera_app` access to HexLP (`system_ext_sepolicy.cil:620`, `vendor_sepolicy.cil:1504`),
+  so no SELinux rule was added.
+- Telemetry (`com.oplus.statistics.provider`, `com.oplus.framework.network.drs.sdk.track`) and
+  RUS cloud updates (`com.oplus.romupdate`) remain omitted (Owner Rule 3); both fail soft.
+- HEIF encoder libraries (`liboplusheifwriter.so` chain) remain omitted (two pre-AOSP-17 C++
+  symbols; `loadAPSAdapterLib` treats them as optional and VibeOS Camera saves JPEG stills).
 
 How to build:
   flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug \
@@ -107,13 +137,24 @@ On-phone checks (userdebug; no adb used during build):
    adb shell getprop oplus.camera.packname
    Expected: `com.oplus.camera`.
 
-3. Verify T3 APS engine init (not Camera2 fallback) and Photo/Video op modes:
-   adb logcat -d | grep -E "VibeOSOplusEngine|VibeOSCamera|libAlgoProcess|OplusCameraService"
+3. Verify system-camera APS JNI libraries, FullApsImpl init, and Photo/Video capture:
+   adb shell ls -l /system_ext/lib64/libOplusStringJNI.so /system_ext/lib64/libAPSClient-cmd-jni.so /system_ext/lib64/libAPSClient-jni.so /system_ext/lib64/libAPSClient-alog-jni.so /system_ext/lib64/libJniMetaTransform.so
+   Expected: all 5 libraries present.
+
+   adb logcat -c
+   (Open Camera, wait 1s for preview, take a photo on Main, Wide, and Front; switch to Video,
+    record a 3s clip, stop; background and swipe away Camera.)
+   adb logcat -d | grep -E "VibeOSOplusEngine|VibeOSCamera|VibeOSPlainCam2|AlgoSwitchConfig|OplusStringJNI|libAlgoProcess|ApsUtils|ProducerImpl"
    adb shell dumpsys media.camera | grep -E "Client|Operating mode|Stream"
    Expected:
-     - Photo (`Main`, `Wide`, `Front`): Operating mode `0x8001`
-     - Video (`Main`, `Wide`, `Front`): Operating mode `0x800b`
-     - Zero `Switching from CameraUnit SDK to plain Camera2 fallback` lines.
+     - Zero "library \"libOplusStringJNI.so\" not found" or "libAPSClient-alog-jni.so" errors
+     - Zero "AlgoSwitchConfig: parseConfigData, e:" JSON parse errors
+     - "libAlgoProcess.so dlopen success"
+     - Zero "isApsCaptureAlgoInitializing: true, checkResult: 1" or "APS capture failed"
+     - Zero "Switching from CameraUnit SDK to plain Camera2 fallback" on healthy APS capture
+     - Zero NullPointerException in ApsUtils.isSystemCamera after closing/destroying Camera
+     - Photo (`Main`, `Wide`, `Front`): Operating mode `0x8001`, upright JPEGs saved in `DCIM/Camera/IMG_*.jpg`
+     - Video (`Main`, `Wide`, `Front`): Operating mode `0x800b`, playable MP4s saved in `DCIM/Camera/VID_*.mp4`
 
 4. Verify RamsOS UI & secure camera behaviour:
    - Paper `#F2F2F0` surface with zero controls overlaid on the 3:4 viewfinder; 9:16 Paper side

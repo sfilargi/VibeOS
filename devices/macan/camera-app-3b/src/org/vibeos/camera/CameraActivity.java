@@ -37,6 +37,7 @@ import androidx.annotation.NonNull;
 import org.vibeos.camera.core.CameraLens;
 import org.vibeos.camera.core.CameraMode;
 import org.vibeos.camera.core.CameraStorageEstimator;
+import org.vibeos.camera.core.CaptureFallbackController;
 import org.vibeos.camera.core.ExtCamCmdProtocol;
 import org.vibeos.camera.core.ModeConfigBuilder;
 import org.vibeos.camera.core.SecureSessionPolicy;
@@ -78,6 +79,7 @@ public class CameraActivity extends ComponentActivity
 
     private ExtCamCmdDispatcher mExtCamCmd;
     private CameraEngine mEngine;
+    private final CaptureFallbackController mFallbackController = new CaptureFallbackController();
     private boolean mForcedFallback = false;
 
     private SurfaceView mPreviewView;
@@ -206,6 +208,7 @@ public class CameraActivity extends ComponentActivity
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
+        mFallbackController.clearPending();
         resetCaptureState();
         mStatusError = null;
         mFinishAfterStopRecording = false;
@@ -388,6 +391,7 @@ public class CameraActivity extends ComponentActivity
         super.onPause();
         mUiHandler.removeCallbacks(mTimerTicker);
         clearScreenOnTimeout();
+        mFallbackController.clearPending();
         resetCaptureState();
         if (mOrientationListener != null) {
             mOrientationListener.disable();
@@ -469,6 +473,7 @@ public class CameraActivity extends ComponentActivity
     public void onSurfaceDestroyed() {
         mSurfaceReady = false;
         mPreviewView = null;
+        mFallbackController.clearPending();
         resetCaptureState();
         if (mEngine != null) {
             mEngine.closeSession();
@@ -627,6 +632,9 @@ public class CameraActivity extends ComponentActivity
                     return;
                 }
                 mStatusError = null;
+                mFallbackController.onVideoStartRequested(
+                        mDeviceOrientationDegrees,
+                        mExplicitOutputUri != null ? mExplicitOutputUri.toString() : null);
                 mEngine.startRecording(mDeviceOrientationDegrees, mExplicitOutputUri);
             }
         } else {
@@ -640,6 +648,7 @@ public class CameraActivity extends ComponentActivity
             }
             mStatusError = null;
             mIsCapturing = true;
+            mFallbackController.onPhotoRequested(mDeviceOrientationDegrees);
             publishUiState();
             mEngine.takePicture(mDeviceOrientationDegrees);
         }
@@ -711,10 +720,17 @@ public class CameraActivity extends ComponentActivity
     }
 
     private void openCameraIfReady() {
+        openCameraIfReady(false);
+    }
+
+    private void openCameraIfReady(boolean preservePendingCapture) {
         if (!mSurfaceReady || mPreviewView == null || !hasCameraPermission() || mEngine == null) {
             return;
         }
-        resetCaptureState();
+        if (!preservePendingCapture) {
+            mFallbackController.clearPending();
+            resetCaptureState();
+        }
         CameraLensOption lens = currentLens();
         int displayRot = getDisplay() != null ? getDisplay().getRotation() * 90 : 0;
         CameraEngine.SessionRequest req = new CameraEngine.SessionRequest(
@@ -898,8 +914,28 @@ public class CameraActivity extends ComponentActivity
     public void onPreviewStarted(
             boolean usingOplusSdk, int expectedOpMode, float minZoom, float maxZoom) {
         mUiHandler.post(() -> {
+            if (isFinishing() || isDestroyed()) {
+                return;
+            }
             mMinZoom = minZoom;
             mMaxZoom = maxZoom;
+            CaptureFallbackController.RetryCommand retry =
+                    mFallbackController.onPreviewStarted(usingOplusSdk);
+            if (retry.action == CaptureFallbackController.PendingAction.PHOTO && mEngine != null) {
+                Log.i(TAG, "Retrying still capture on plain Camera2 fallback");
+                mIsCapturing = true;
+                mStatusError = null;
+                publishUiState();
+                mEngine.takePicture(retry.orientationDegrees);
+            } else if (retry.action == CaptureFallbackController.PendingAction.VIDEO
+                    && mEngine != null) {
+                Log.i(TAG, "Retrying video recording on plain Camera2 fallback");
+                mStatusError = null;
+                publishUiState();
+                Uri explicitUri = retry.explicitVideoUri != null
+                        ? Uri.parse(retry.explicitVideoUri) : null;
+                mEngine.startRecording(retry.orientationDegrees, explicitUri);
+            }
         });
     }
 
@@ -926,6 +962,7 @@ public class CameraActivity extends ComponentActivity
                 if (isFinishing() || isDestroyed()) {
                     return;
                 }
+                mFallbackController.onPhotoCompleted();
                 resetCaptureState();
                 refreshStorageEstimateAsync();
                 if (saved != null) {
@@ -956,6 +993,7 @@ public class CameraActivity extends ComponentActivity
             if (isFinishing() || isDestroyed()) {
                 return;
             }
+            mFallbackController.clearPending();
             mStatusError = mMode.isVideo ? "Could not record video." : "Could not take photo.";
             resetCaptureState();
         });
@@ -964,6 +1002,7 @@ public class CameraActivity extends ComponentActivity
     @Override
     public void onRecordingStarted() {
         mUiHandler.post(() -> {
+            mFallbackController.onVideoStarted();
             mIsRecording = true;
             mFinishAfterStopRecording = false;
             mRecordingStartElapsedMs = SystemClock.elapsedRealtime();
@@ -1010,21 +1049,33 @@ public class CameraActivity extends ComponentActivity
     public void onSdkFallbackNeeded(String reason) {
         Log.w(TAG, "Switching from CameraUnit SDK to plain Camera2 fallback: " + reason);
         mUiHandler.post(() -> {
-            if (mForcedFallback || isFinishing() || isDestroyed()) {
+            if (isFinishing() || isDestroyed()) {
                 return;
             }
-            resetCaptureState();
+            if (!mFallbackController.beginFallback() || mForcedFallback) {
+                return;
+            }
             mForcedFallback = true;
+            CameraLens previousLens = currentLens().getLens();
+            boolean preservePending =
+                    mFallbackController.hasPendingPhoto() || mFallbackController.hasPendingVideo();
+            if (!preservePending) {
+                resetCaptureState();
+            }
             if (mEngine != null) {
                 mEngine.release();
             }
             mEngine = CameraEngineFactory.createFallback(this, this);
             mLenses = detectPhysicalLenses(false);
-            if (mSelectedLensIndex >= mLenses.size()) {
-                mSelectedLensIndex = 0;
+            mSelectedLensIndex = 0;
+            for (int i = 0; i < mLenses.size(); i++) {
+                if (mLenses.get(i).getLens() == previousLens) {
+                    mSelectedLensIndex = i;
+                    break;
+                }
             }
             publishUiState();
-            openCameraIfReady();
+            openCameraIfReady(preservePending);
         });
     }
 
@@ -1035,6 +1086,7 @@ public class CameraActivity extends ComponentActivity
             if (isFinishing() || isDestroyed()) {
                 return;
             }
+            mFallbackController.clearPending();
             mStatusError = "Camera is unavailable.";
             resetCaptureState();
         });

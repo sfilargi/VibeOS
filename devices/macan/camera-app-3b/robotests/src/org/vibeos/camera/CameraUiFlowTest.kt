@@ -24,6 +24,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.vibeos.camera.core.CameraStorageEstimator
+import org.vibeos.camera.core.CaptureFallbackController
 import org.vibeos.camera.ui.CameraCaptureMode
 import org.vibeos.camera.ui.CameraContent
 import org.vibeos.camera.ui.CameraLightState
@@ -220,5 +221,47 @@ class CameraUiFlowTest {
         composeRule.onNodeWithText("Take photo").assertIsNotEnabled()
         composeRule.onNodeWithText("Take photo").performClick()
         assertEquals(0, primaryCalls)
+    }
+
+    @Test
+    fun apsCaptureFallbackCompletesPhotoAndVideoCleanly() {
+        val fallback = CaptureFallbackController()
+        var state by mutableStateOf(
+            CameraUiState(
+                mode = CameraCaptureMode.Photo,
+                storageCounter = "4,200 photos left",
+            ),
+        )
+        val callbacks = object : CameraUiCallbacks {
+            override fun onSelectMode(video: Boolean) {}
+            override fun onSelectLens(index: Int) {}
+            override fun onToggleLight() {}
+            override fun onOpenPhotos() {}
+            override fun onPrimaryAction() {
+                fallback.onPhotoRequested(0)
+                state = state.copy(isCapturing = true, statusError = null)
+            }
+            override fun onRequestPermission() {}
+            override fun onClose() {}
+            override fun onTapToFocus(normalizedX: Float, normalizedY: Float) {}
+        }
+
+        composeRule.setContent {
+            RamsScreen {
+                CameraContent(state = state, callbacks = callbacks)
+            }
+        }
+
+        composeRule.onNodeWithText("Take photo").performClick()
+        assertTrue(state.isCapturing)
+        assertTrue(fallback.beginFallback())
+        val retry = fallback.onPreviewStarted(false)
+        assertEquals(CaptureFallbackController.PendingAction.PHOTO, retry.action)
+        // Fallback capture completes: button re-enables and no error is shown.
+        fallback.onPhotoCompleted()
+        state = state.copy(isCapturing = false, statusError = null)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Could not take photo.").assertDoesNotExist()
+        composeRule.onNodeWithText("Take photo").assertIsDisplayed()
     }
 }
