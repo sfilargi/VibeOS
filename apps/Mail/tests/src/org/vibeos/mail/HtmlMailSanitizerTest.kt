@@ -61,4 +61,45 @@ class HtmlMailSanitizerTest {
         assertFalse(result.hasRemoteImages)
         assertEquals("Hello", result.plainText)
     }
+
+    @Test
+    fun extractsSourceSrcsetVideoPosterAndInlineStylesOnAllTags() {
+        val html = """
+            <html><body>
+              <picture>
+                <source src="https://cdn.example/source-src.webp" />
+                <source srcset="https://cdn.example/w_400,h_300/pic.jpg 1x, https://cdn.example/pic-2x.jpg 2x" />
+                <img srcset="https://cdn.example/small.png 480w, https://cdn.example/large.png 800w" />
+              </picture>
+              <video poster="https://cdn.example/video-poster.jpg"></video>
+              <p style="background-image: url('https://track.example/p.gif')">Para</p>
+              <span style="background: url(https://track.example/span.gif)">Span</span>
+              <table><tr style="background-image: url(https://track.example/tr.gif)">
+                <th style="background-image: url(https://track.example/th.gif)">Head</th>
+              </tr></table>
+              <a href="https://safe.example/link" style="background-image: url(https://track.example/a.gif)">Link</a>
+              <section style="background: url(https://track.example/sec.gif)">Sec</section>
+            </body></html>
+        """.trimIndent()
+
+        val urls = HtmlMailSanitizer.extractRemoteImageUrls(html)
+
+        assertEquals(
+            listOf(
+                "https://cdn.example/source-src.webp",
+                "https://cdn.example/w_400,h_300/pic.jpg",
+                "https://cdn.example/pic-2x.jpg",
+                "https://cdn.example/small.png",
+                "https://cdn.example/large.png",
+                "https://cdn.example/video-poster.jpg",
+                "https://track.example/p.gif",
+                "https://track.example/span.gif",
+                "https://track.example/tr.gif",
+                "https://track.example/th.gif",
+                "https://track.example/a.gif",
+                "https://track.example/sec.gif",
+            ),
+            urls,
+        )
+    }
 }

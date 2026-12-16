@@ -63,6 +63,18 @@ object HtmlMailSanitizer {
         """(?i)\b(?:src|data-src|background)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))""",
     )
 
+    private val SRCSET_ATTR = Regex(
+        """(?i)\b(?:srcset|data-srcset)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))""",
+    )
+
+    private val POSTER_ATTR = Regex(
+        """(?i)\bposter\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))""",
+    )
+
+    private val STYLE_ATTR = Regex(
+        """(?i)\bstyle\s*=\s*(?:"([^"]*)"|'([^']*)')""",
+    )
+
     private val CSS_URL_REGEX = Regex(
         """(?i)\burl\(\s*(?:"([^"]*)"|'([^']*)'|([^)\s"']+))\s*\)""",
     )
@@ -137,41 +149,10 @@ object HtmlMailSanitizer {
                 val tagName = readTagName(rawTag)
                 val attrPortion = rawTag.substring(tagName.length)
 
-                if (tagName == "img" || tagName == "source" || tagName == "input" ||
-                    tagName == "td" || tagName == "table" || tagName == "body" || tagName == "div"
-                ) {
-                    val isImgLike = tagName == "img" ||
-                        (tagName == "input" && attrPortion.contains("image", ignoreCase = true))
-                    for (m in IMG_SRC_ATTR.findAll(attrPortion)) {
-                        val attrFull = m.value.lowercase()
-                        if (!isImgLike && !attrFull.startsWith("background")) continue
-                        val candidate = decodeEntities(
-                            (m.groups[1]?.value ?: m.groups[2]?.value ?: m.groups[3]?.value).orEmpty().trim(),
-                        )
-                        if (isRemoteHttpUrl(candidate)) {
-                            found.add(candidate)
-                        }
-                    }
-                    // Also check inline style="background-image: url(https://...)"
-                    for (m in CSS_URL_REGEX.findAll(attrPortion)) {
-                        val candidate = decodeEntities(
-                            (m.groups[1]?.value ?: m.groups[2]?.value ?: m.groups[3]?.value).orEmpty().trim(),
-                        )
-                        if (isRemoteHttpUrl(candidate)) {
-                            found.add(candidate)
-                        }
-                    }
-                } else if (tagName == "style") {
+                if (tagName == "style") {
                     val closeStyle = findClosingTag(html, "style", gt + 1)
                     val styleContent = if (closeStyle >= 0) html.substring(gt + 1, closeStyle) else ""
-                    for (m in CSS_URL_REGEX.findAll(styleContent)) {
-                        val candidate = decodeEntities(
-                            (m.groups[1]?.value ?: m.groups[2]?.value ?: m.groups[3]?.value).orEmpty().trim(),
-                        )
-                        if (isRemoteHttpUrl(candidate)) {
-                            found.add(candidate)
-                        }
-                    }
+                    extractCssUrls(styleContent, found)
                     i = if (closeStyle >= 0) {
                         val closeGt = html.indexOf('>', closeStyle)
                         if (closeGt >= 0) closeGt + 1 else n
@@ -180,11 +161,105 @@ object HtmlMailSanitizer {
                     }
                     continue
                 }
+
+                val isImgLike = tagName == "img" ||
+                    tagName == "source" ||
+                    (tagName == "input" && attrPortion.contains("image", ignoreCase = true))
+
+                for (m in IMG_SRC_ATTR.findAll(attrPortion)) {
+                    val attrFull = m.value.lowercase()
+                    if (!isImgLike && !attrFull.startsWith("background")) continue
+                    val candidate = decodeEntities(
+                        (m.groups[1]?.value ?: m.groups[2]?.value ?: m.groups[3]?.value).orEmpty().trim(),
+                    )
+                    if (isRemoteHttpUrl(candidate)) {
+                        found.add(candidate)
+                    }
+                }
+
+                if (tagName == "img" || tagName == "source") {
+                    for (m in SRCSET_ATTR.findAll(attrPortion)) {
+                        val rawSrcset = decodeEntities(
+                            (m.groups[1]?.value ?: m.groups[2]?.value ?: m.groups[3]?.value).orEmpty(),
+                        )
+                        for (candidate in parseSrcsetUrls(rawSrcset)) {
+                            if (isRemoteHttpUrl(candidate)) {
+                                found.add(candidate)
+                            }
+                        }
+                    }
+                }
+
+                if (tagName == "video") {
+                    for (m in POSTER_ATTR.findAll(attrPortion)) {
+                        val candidate = decodeEntities(
+                            (m.groups[1]?.value ?: m.groups[2]?.value ?: m.groups[3]?.value).orEmpty().trim(),
+                        )
+                        if (isRemoteHttpUrl(candidate)) {
+                            found.add(candidate)
+                        }
+                    }
+                }
+
+                // Scan inline style="...url(...)..." on every tag.
+                for (styleMatch in STYLE_ATTR.findAll(attrPortion)) {
+                    val styleValue = (styleMatch.groups[1]?.value ?: styleMatch.groups[2]?.value).orEmpty()
+                    extractCssUrls(styleValue, found)
+                }
             }
 
             i = gt + 1
         }
         return found.toList()
+    }
+
+    private fun extractCssUrls(css: String, found: LinkedHashSet<String>) {
+        for (m in CSS_URL_REGEX.findAll(css)) {
+            val candidate = decodeEntities(
+                (m.groups[1]?.value ?: m.groups[2]?.value ?: m.groups[3]?.value).orEmpty().trim(),
+            )
+            if (isRemoteHttpUrl(candidate)) {
+                found.add(candidate)
+            }
+        }
+    }
+
+    /**
+     * Parses HTML `srcset` image candidate URLs per WHATWG HTML parsing rules, preserving
+     * commas embedded inside URLs (such as CDN resize paths).
+     */
+    private fun parseSrcsetUrls(srcset: String): List<String> {
+        val urls = ArrayList<String>()
+        var pos = 0
+        val len = srcset.length
+        while (pos < len) {
+            while (pos < len && (srcset[pos].isWhitespace() || srcset[pos] == ',')) pos++
+            if (pos >= len) break
+            val urlStart = pos
+            while (pos < len && !srcset[pos].isWhitespace()) pos++
+            var rawUrl = srcset.substring(urlStart, pos)
+            if (rawUrl.endsWith(",")) {
+                rawUrl = rawUrl.trimEnd(',')
+                if (rawUrl.isNotEmpty()) urls.add(rawUrl)
+                continue
+            }
+            if (rawUrl.isNotEmpty()) urls.add(rawUrl)
+            // Skip optional width/pixel-density descriptor up to the next candidate comma.
+            var parenDepth = 0
+            while (pos < len) {
+                val ch = srcset[pos]
+                if (ch == '(') {
+                    parenDepth++
+                } else if (ch == ')' && parenDepth > 0) {
+                    parenDepth--
+                } else if (ch == ',' && parenDepth == 0) {
+                    pos++
+                    break
+                }
+                pos++
+            }
+        }
+        return urls
     }
 
     private fun isRemoteHttpUrl(url: String): Boolean {

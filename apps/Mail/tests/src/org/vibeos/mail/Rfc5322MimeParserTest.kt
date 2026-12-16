@@ -147,4 +147,34 @@ class Rfc5322MimeParserTest {
         assertEquals("Agenda Monday", req.subject)
         assertEquals("Hello Anna", req.body)
     }
+
+    @Test
+    fun stripsCrLfFromAddressesAndHeaderFields() {
+        val built = Rfc5322MessageBuilder.build(
+            from = MailAddress("Office\r\nX-Injected: yes", "office@studio.example\r\nBcc: evil@attacker.example"),
+            to = listOf(MailAddress("Anna", "anna@studio.example\r\nBcc: spy@attacker.example")),
+            cc = listOf(MailAddress("Jonas", "jonas@studio.example\nX-CC-Inject: 1")),
+            subject = "Hello\r\nBcc: subj@attacker.example",
+            bodyText = "Safe body",
+            inReplyTo = "<id@studio.example>\r\nX-Reply-Inject: 1",
+            references = "<ref@studio.example>\nX-Ref-Inject: 1",
+            attachments = listOf(
+                Rfc5322MessageBuilder.OutgoingAttachment(
+                    fileName = "doc.pdf",
+                    mimeType = "application/pdf\r\nX-Mime-Inject: 1",
+                    bytes = "%PDF".toByteArray(StandardCharsets.US_ASCII),
+                ),
+            ),
+            sentAtMillis = 1797192960000L,
+        )
+
+        val text = String(built, StandardCharsets.UTF_8)
+        val headerSection = text.substringBefore("\r\n\r\n")
+        val headerNames = headerSection.split("\r\n").map { it.substringBefore(':').lowercase() }
+        assertFalse("Must not inject Bcc header", "bcc" in headerNames)
+        assertFalse("Must not inject custom header", "x-injected" in headerNames)
+        assertFalse("Must not inject reply header", "x-reply-inject" in headerNames)
+        assertFalse("Must not inject ref header", "x-ref-inject" in headerNames)
+        assertFalse("Must not inject mime header", text.contains("\r\nX-Mime-Inject:"))
+    }
 }

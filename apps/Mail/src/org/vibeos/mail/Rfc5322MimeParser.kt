@@ -693,8 +693,10 @@ object Rfc5322MessageBuilder {
         sentAtMillis: Long = System.currentTimeMillis(),
         messageId: String? = null,
     ): ByteArray {
-        val domain = from.address.substringAfter('@', "vibeos.local").ifBlank { "vibeos.local" }
-        val msgId = messageId ?: "<${UUID.randomUUID()}@$domain>"
+        val domain = stripHeaderCrLf(from.address.substringAfter('@', "vibeos.local"))
+            .trim()
+            .ifBlank { "vibeos.local" }
+        val msgId = stripHeaderCrLf(messageId ?: "<${UUID.randomUUID()}@$domain>").trim()
         val rfcDate = DateTimeFormatter.RFC_1123_DATE_TIME.format(
             Instant.ofEpochMilli(sentAtMillis).atZone(ZoneOffset.UTC),
         )
@@ -707,14 +709,14 @@ object Rfc5322MessageBuilder {
         if (cc.isNotEmpty()) {
             sb.append("Cc: ").append(cc.joinToString(", ") { encodeAddressHeader(it) }).append("\r\n")
         }
-        sb.append("Subject: ").append(encodeHeaderValueIfNeeded(subject)).append("\r\n")
+        sb.append("Subject: ").append(encodeHeaderValueIfNeeded(stripHeaderCrLf(subject))).append("\r\n")
         sb.append("Date: ").append(rfcDate).append("\r\n")
         sb.append("Message-ID: ").append(msgId).append("\r\n")
         if (!inReplyTo.isNullOrBlank()) {
-            sb.append("In-Reply-To: ").append(inReplyTo.trim()).append("\r\n")
+            sb.append("In-Reply-To: ").append(stripHeaderCrLf(inReplyTo).trim()).append("\r\n")
         }
         if (!references.isNullOrBlank()) {
-            sb.append("References: ").append(references.trim()).append("\r\n")
+            sb.append("References: ").append(stripHeaderCrLf(references).trim()).append("\r\n")
         }
         sb.append("MIME-Version: 1.0\r\n")
 
@@ -743,7 +745,8 @@ object Rfc5322MessageBuilder {
                 val safeName = Rfc5322MimeParser.sanitizeFileName(att.fileName)
                 val encodedName = encodeHeaderValueIfNeeded(safeName).replace("\"", "")
                 sb.append("--").append(boundary).append("\r\n")
-                sb.append("Content-Type: ").append(att.mimeType.ifBlank { "application/octet-stream" })
+                val safeMime = stripHeaderCrLf(att.mimeType).trim().ifBlank { "application/octet-stream" }
+                sb.append("Content-Type: ").append(safeMime)
                     .append("; name=\"").append(encodedName).append("\"\r\n")
                 sb.append("Content-Disposition: attachment; filename=\"").append(encodedName).append("\"\r\n")
                 sb.append("Content-Transfer-Encoding: base64\r\n")
@@ -777,14 +780,19 @@ object Rfc5322MessageBuilder {
         return out.toString().toByteArray(StandardCharsets.ISO_8859_1)
     }
 
+    private fun stripHeaderCrLf(value: String): String =
+        value.replace("\r", "").replace("\n", "")
+
     private fun encodeAddressHeader(addr: MailAddress): String {
-        val cleanName = addr.name?.trim()?.takeIf { it.isNotEmpty() } ?: return addr.address.trim()
+        val cleanAddr = stripHeaderCrLf(addr.address).trim().replace("<", "").replace(">", "")
+        val cleanName = addr.name?.let { stripHeaderCrLf(it).trim() }?.takeIf { it.isNotEmpty() }
+            ?: return cleanAddr
         val encodedName = if (isPureAscii(cleanName)) {
             "\"${cleanName.replace("\\", "\\\\").replace("\"", "\\\"")}\""
         } else {
             encodeHeaderValueIfNeeded(cleanName)
         }
-        return "$encodedName <${addr.address.trim()}>"
+        return "$encodedName <$cleanAddr>"
     }
 
     private fun encodeHeaderValueIfNeeded(value: String): String {
