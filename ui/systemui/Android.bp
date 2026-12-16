@@ -1,0 +1,27 @@
+// Copyright (C) 2026 The VibeOS Project
+// SPDX-License-Identifier: Apache-2.0
+//
+// RamsSystemUILib: modular RamsOS SystemUI surfaces (StatusLine, Controls,
+// Lockscreen, Bouncer, Volume dialog, and Power menu) built strictly on
+// RamsDesignSystem with zero Material dependencies.
+//
+// Linked by SystemUI-core in P3.7 behind R.bool.config_vibeosRamsUiEnabled.
+// Must NOT depend on SystemUI-core (avoids a circular Soong dependency).
+
+package {
+    default_applicable_licenses: ["Android-Apache-2.0"],
+}
+
+android_library {
+    name: "RamsSystemUILib",
+    defaults: ["RamsCompose-defaults"],
+    manifest: "AndroidManifest.xml",
+    srcs: ["src/**/*.kt"],
+    static_libs: [
+        "RamsDesignSystem",
+        "androidx.core_core",
+        "androidx.core_core-ktx",
+        "androidx.lifecycle_lifecycle-runtime-compose",
+    ],
+    platform_apis: true,
+}
