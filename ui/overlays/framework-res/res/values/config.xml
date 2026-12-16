@@ -9,4 +9,6 @@
     <string name="config_systemContacts" translatable="false">org.vibeos.people</string>
     <!-- Assign ROLE_SMS to RamsMessages (P4.8, overrides messaging; auto-updates on OTA). -->
     <string name="config_defaultSms" translatable="false">org.vibeos.messages</string>
+    <!-- Assign ROLE_DIALER to RamsPhone (P4.7, overrides Dialer; auto-updates on OTA). -->
+    <string name="config_defaultDialer" translatable="false">org.vibeos.phone</string>
 </resources>

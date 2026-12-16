@@ -52,3 +52,7 @@ PRODUCT_PACKAGES += \
 PRODUCT_PACKAGES += \
     RamsSettings \
     VibeOSRamsSettingsRes
+
+# Phase 4 (P4.7): RamsPhone privileged dialer and InCallService (overrides Dialer).
+PRODUCT_PACKAGES += \
+    RamsPhone
