@@ -195,12 +195,10 @@ def build_places_sqlite(tsv_path: str, db_path: str, region_meta: dict) -> int:
             )"""
         )
         con.execute(
-            """CREATE VIRTUAL TABLE places_fts USING fts5(
+            """CREATE VIRTUAL TABLE places_fts USING fts4(
+                content="places",
                 name,
-                subtitle,
-                content='places',
-                content_rowid='id',
-                tokenize='unicode61 remove_diacritics 2'
+                subtitle
             )"""
         )
 
@@ -338,7 +336,7 @@ def build_pack(
         stats_path = os.path.join(work, "stats.json")
         places_db = os.path.join(work, "places.sqlite")
 
-        print("maps: building FTS5 search index (places.sqlite)")
+        print("maps: building FTS4 search index (places.sqlite)")
         place_count = build_places_sqlite(
             tsv_path,
             places_db,
@@ -777,7 +775,7 @@ def verify_pack(region_id: str, out_dir: str = RELEASES_MAPS, region_override: d
             results["center_tile_layers"] = layers
             results["tiles"] = n_addr
 
-        # Verify SQLite FTS5 search
+        # Verify SQLite FTS4 search
         db_path = os.path.join(tmp, "places.sqlite")
         con = sqlite3.connect(db_path)
         try:
@@ -785,14 +783,14 @@ def verify_pack(region_id: str, out_dir: str = RELEASES_MAPS, region_override: d
             assert total_places > 0, "places.sqlite is empty"
             query_hits = {}
             for q in reg.get("verify_queries", []):
-                tokens = [f'"{t}"*' for t in q.split() if t]
-                fts_q = " AND ".join(tokens)
+                tokens = [f"{t}*" for t in q.split() if t]
+                fts_q = " ".join(tokens)
                 rows = con.execute(
                     "SELECT p.name, p.subtitle, p.lat_e7, p.lon_e7 FROM places_fts f "
-                    "JOIN places p ON p.id = f.rowid WHERE places_fts MATCH ? LIMIT 20",
+                    "JOIN places p ON p.id = f.docid WHERE places_fts MATCH ? LIMIT 20",
                     (fts_q,),
                 ).fetchall()
-                assert len(rows) > 0, f"FTS5 query {q!r} returned 0 rows"
+                assert len(rows) > 0, f"FTS4 query {q!r} returned 0 rows"
                 query_hits[q] = len(rows)
             results["places"] = total_places
             results["query_hits"] = query_hits

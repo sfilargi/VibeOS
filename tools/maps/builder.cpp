@@ -1231,7 +1231,7 @@ int main(int argc, char** argv) {
                                 }
                                 if (refs.size() < 2) continue;
 
-                                std::string highway, waterway, naturalTag, landuse, railway;
+                                std::string highway, waterway, naturalTag, landuse, railway, serviceTag, accessTag;
                                 std::string name, oneway, footTag, bikeTag, motorTag, junction;
                                 std::string poiCat, addrCity, addrStreet, addrNum, addrPost;
                                 size_t nkv = std::min(keys.size(), vals.size());
@@ -1244,13 +1244,14 @@ int main(int argc, char** argv) {
                                     else if (ks == "natural") naturalTag = vs;
                                     else if (ks == "landuse") landuse = vs;
                                     else if (ks == "railway") railway = vs;
+                                    else if (ks == "service") serviceTag = vs;
+                                    else if (ks == "access") accessTag = vs;
                                     else if (ks == "name") name = vs;
                                     else if (ks == "oneway") oneway = vs;
                                     else if (ks == "foot") footTag = vs;
                                     else if (ks == "bicycle") bikeTag = vs;
-                                    else if (ks == "motor_vehicle" || ks == "access") {
-                                        if (motorTag.empty()) motorTag = vs;
-                                    } else if (ks == "junction") junction = vs;
+                                    else if (ks == "motor_vehicle") motorTag = vs;
+                                    else if (ks == "junction") junction = vs;
                                     else if (ks == "addr:city") addrCity = vs;
                                     else if (ks == "addr:street") addrStreet = vs;
                                     else if (ks == "addr:housenumber") addrNum = vs;
@@ -1264,7 +1265,14 @@ int main(int argc, char** argv) {
                                 bool isWaterRelMember = (waterRelWaySet.find(wayId) != waterRelWaySet.end());
                                 bool needAllRefs = false;
 
-                                if (!highway.empty()) {
+                                bool skipPrivateService =
+                                    (highway == "service" &&
+                                     (serviceTag == "driveway" || serviceTag == "parking_aisle" ||
+                                      serviceTag == "emergency_access" || accessTag == "private" || accessTag == "no")) ||
+                                    (accessTag == "private" && footTag != "yes" && bikeTag != "yes");
+
+                                if (!highway.empty() && !skipPrivateService) {
+                                    if (motorTag.empty() && !accessTag.empty()) motorTag = accessTag;
                                     uint8_t rc = 0, tr = 0, mf = 0, mr = 0;
                                     if (classifyHighway(highway, oneway, footTag, bikeTag, motorTag, junction, name,
                                                         rc, tr, mf, mr)) {
@@ -2190,6 +2198,71 @@ int main(int argc, char** argv) {
                                             nodeLat[idxs[i + 1]] * 1e-7, nodeLon[idxs[i + 1]] * 1e-7);
                 }
             }
+        }
+    }
+
+    // Filter disconnected micro-components (courtyards, isolated footpaths/driveways)
+    // via Union-Find so endpoint snapping always lands on the connected regional network.
+    {
+        size_t nV = vLat.size();
+        if (nV >= 200) {
+            std::vector<uint32_t> parent(nV);
+            std::vector<uint32_t> compSize(nV, 1);
+            for (size_t i = 0; i < nV; ++i) parent[i] = static_cast<uint32_t>(i);
+            auto findRoot = [&](uint32_t x) {
+                uint32_t r = x;
+                while (parent[r] != r) r = parent[r];
+                while (parent[x] != r) {
+                    uint32_t nxt = parent[x];
+                    parent[x] = r;
+                    x = nxt;
+                }
+                return r;
+            };
+            for (const auto& e : rawEdges) {
+                uint32_t ra = findRoot(e.from);
+                uint32_t rb = findRoot(e.to);
+                if (ra != rb) {
+                    if (compSize[ra] < compSize[rb]) std::swap(ra, rb);
+                    parent[rb] = ra;
+                    compSize[ra] += compSize[rb];
+                }
+            }
+
+            constexpr uint32_t kMinComp = 50;
+            std::vector<uint32_t> remap(nV, kNoVertex);
+            std::vector<int32_t> newLat, newLon;
+            std::vector<uint8_t> newRail, newWalk;
+            newLat.reserve(nV);
+            newLon.reserve(nV);
+            newRail.reserve(nV);
+            newWalk.reserve(nV);
+
+            for (size_t i = 0; i < nV; ++i) {
+                if (compSize[findRoot(static_cast<uint32_t>(i))] >= kMinComp) {
+                    remap[i] = static_cast<uint32_t>(newLat.size());
+                    newLat.push_back(vLat[i]);
+                    newLon.push_back(vLon[i]);
+                    newRail.push_back(vIsRail[i]);
+                    newWalk.push_back(vIsWalk[i]);
+                }
+            }
+            std::vector<DirEdgeRec> keptEdges;
+            keptEdges.reserve(rawEdges.size());
+            for (const auto& e : rawEdges) {
+                uint32_t nf = remap[e.from];
+                uint32_t nt = remap[e.to];
+                if (nf != kNoVertex && nt != kNoVertex) {
+                    keptEdges.push_back(DirEdgeRec{nf, nt, e.distAndMeta, e.nameOff});
+                }
+            }
+            std::cerr << "builder: connected-component filter kept " << newLat.size() << " / " << nV
+                      << " routing nodes (" << keptEdges.size() << " / " << rawEdges.size() << " edges)\n";
+            vLat.swap(newLat);
+            vLon.swap(newLon);
+            vIsRail.swap(newRail);
+            vIsWalk.swap(newWalk);
+            rawEdges.swap(keptEdges);
         }
     }
 
