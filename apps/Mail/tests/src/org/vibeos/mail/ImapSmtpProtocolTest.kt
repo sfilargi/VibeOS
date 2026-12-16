@@ -6,9 +6,11 @@ package org.vibeos.mail
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
@@ -300,5 +302,265 @@ class ImapSmtpProtocolTest {
         assertTrue(transcript.contains("RCPT TO:<anna@studio.example>"))
         val dataStr = receivedData.toString(StandardCharsets.US_ASCII)
         assertTrue("Leading dot must be stuffed", dataStr.contains("\r\n..dotline\r\n"))
+    }
+
+    @Test
+    fun imapUidMoveParsesUntaggedCopyUidDestination() {
+        val (connector, thread) = runScriptedSession(initialTls = true) { serverIn, serverOut ->
+            fun send(s: String) {
+                serverOut.write(s.toByteArray(StandardCharsets.US_ASCII))
+                serverOut.flush()
+            }
+            send("* OK [CAPABILITY IMAP4rev1 MOVE UIDPLUS] Ready\r\n")
+            while (true) {
+                val line = try { ImapClient.readCrlfLine(serverIn) } catch (_: IOException) { break }
+                val tag = line.substringBefore(' ')
+                val cmd = line.substringAfter(' ')
+                when {
+                    cmd.startsWith("UID MOVE 42 ") -> {
+                        send("* OK [COPYUID 38505 42 9001] Moved\r\n")
+                        send("* 1 EXPUNGE\r\n")
+                        send("$tag OK Done\r\n")
+                    }
+                    cmd.startsWith("LOGOUT") -> {
+                        send("* BYE\r\n$tag OK\r\n")
+                        break
+                    }
+                    else -> send("$tag OK\r\n")
+                }
+            }
+        }
+
+        val client = ImapClient(connector = connector)
+        val dstUid = client.moveMessage(testAccount(), "INBOX", "Trash", 42L)
+        thread.join(2000)
+
+        assertEquals(9001L, dstUid)
+    }
+
+    @Test
+    fun imapUidCopyFallbackParsesTaggedCopyUidDestination() {
+        val commands = ArrayList<String>()
+        val (connector, thread) = runScriptedSession(initialTls = true) { serverIn, serverOut ->
+            fun send(s: String) {
+                serverOut.write(s.toByteArray(StandardCharsets.US_ASCII))
+                serverOut.flush()
+            }
+            send("* OK [CAPABILITY IMAP4rev1 UIDPLUS] Ready\r\n")
+            while (true) {
+                val line = try { ImapClient.readCrlfLine(serverIn) } catch (_: IOException) { break }
+                commands.add(line)
+                val tag = line.substringBefore(' ')
+                val cmd = line.substringAfter(' ')
+                when {
+                    cmd.startsWith("UID COPY 42 ") -> {
+                        send("$tag OK [COPYUID 99 42 777] COPY completed\r\n")
+                    }
+                    cmd.startsWith("LOGOUT") -> {
+                        send("* BYE\r\n$tag OK\r\n")
+                        break
+                    }
+                    else -> send("$tag OK\r\n")
+                }
+            }
+        }
+
+        val client = ImapClient(connector = connector)
+        val dstUid = client.moveMessage(testAccount(), "INBOX", "Trash", 42L)
+        thread.join(2000)
+
+        assertEquals(777L, dstUid)
+        assertTrue(commands.any { it.contains("UID COPY 42 \"Trash\"") })
+        assertTrue(commands.any { it.contains("UID EXPUNGE 42") })
+    }
+
+    @Test
+    fun imapMoveFallsBackToMessageIdSearchWhenCopyUidAbsent() {
+        val (connector, thread) = runScriptedSession(initialTls = true) { serverIn, serverOut ->
+            fun send(s: String) {
+                serverOut.write(s.toByteArray(StandardCharsets.US_ASCII))
+                serverOut.flush()
+            }
+            send("* OK [CAPABILITY IMAP4rev1 MOVE] Ready\r\n")
+            while (true) {
+                val line = try { ImapClient.readCrlfLine(serverIn) } catch (_: IOException) { break }
+                val tag = line.substringBefore(' ')
+                val cmd = line.substringAfter(' ')
+                when {
+                    cmd.startsWith("UID MOVE 42 ") -> send("$tag OK Moved without COPYUID\r\n")
+                    cmd.startsWith("UID SEARCH HEADER Message-ID ") -> {
+                        send("* SEARCH 555\r\n")
+                        send("$tag OK SEARCH completed\r\n")
+                    }
+                    cmd.startsWith("LOGOUT") -> {
+                        send("* BYE\r\n$tag OK\r\n")
+                        break
+                    }
+                    else -> send("$tag OK\r\n")
+                }
+            }
+        }
+
+        val client = ImapClient(connector = connector)
+        val dstUid = client.moveMessage(
+            account = testAccount(),
+            fromFolder = "INBOX",
+            toFolder = "Trash",
+            uid = 42L,
+            messageIdHeader = "<msg-42@studio.example>",
+        )
+        thread.join(2000)
+
+        assertEquals(555L, dstUid)
+    }
+
+    @Test
+    fun imapMoveReturnsNullWhenFallbackSearchIsAmbiguous() {
+        val (connector, thread) = runScriptedSession(initialTls = true) { serverIn, serverOut ->
+            fun send(s: String) {
+                serverOut.write(s.toByteArray(StandardCharsets.US_ASCII))
+                serverOut.flush()
+            }
+            send("* OK [CAPABILITY IMAP4rev1 MOVE] Ready\r\n")
+            while (true) {
+                val line = try { ImapClient.readCrlfLine(serverIn) } catch (_: IOException) { break }
+                val tag = line.substringBefore(' ')
+                val cmd = line.substringAfter(' ')
+                when {
+                    cmd.startsWith("UID MOVE 42 ") -> send("$tag OK Moved\r\n")
+                    cmd.startsWith("UID SEARCH HEADER Message-ID ") -> {
+                        send("* SEARCH 555 556\r\n")
+                        send("$tag OK SEARCH completed\r\n")
+                    }
+                    cmd.startsWith("LOGOUT") -> {
+                        send("* BYE\r\n$tag OK\r\n")
+                        break
+                    }
+                    else -> send("$tag OK\r\n")
+                }
+            }
+        }
+
+        val client = ImapClient(connector = connector)
+        val dstUid = client.moveMessage(
+            account = testAccount(),
+            fromFolder = "INBOX",
+            toFolder = "Trash",
+            uid = 42L,
+            messageIdHeader = "<dup@studio.example>",
+        )
+        thread.join(2000)
+
+        assertNull(dstUid)
+    }
+
+    @Test
+    fun imapRejectsOversizedLiteralAndLineWithoutOom() {
+        try {
+            ImapClient.parseTrailingLiteralSize("* 1 FETCH (UID 1 BODY[] {2000000000}")
+            fail("Expected ImapException for 2 GB literal")
+        } catch (e: ImapClient.ImapException) {
+            assertTrue(e.message!!.contains("maximum"))
+        }
+
+        try {
+            ImapClient.readExactBytes(ByteArrayInputStream(ByteArray(0)), ImapClient.MAX_LITERAL_BYTES + 1)
+            fail("Expected ImapException for oversized readExactBytes")
+        } catch (_: ImapClient.ImapException) {
+            // expected
+        }
+
+        val oversizedLine = ByteArray(ImapClient.MAX_LINE_BYTES + 16) { 'A'.code.toByte() }
+        try {
+            ImapClient.readCrlfLine(ByteArrayInputStream(oversizedLine))
+            fail("Expected ImapException for oversized line")
+        } catch (_: ImapClient.ImapException) {
+            // expected
+        }
+    }
+
+    @Test
+    fun imapIgnoresBracesInStatusTextAndSupportsRfc7888Literals() {
+        assertNull(ImapClient.parseTrailingLiteralSize("* OK [ALERT] Maintenance {120}"))
+        assertNull(ImapClient.parseTrailingLiteralSize("* NO Quota warning {50}"))
+        assertNull(ImapClient.parseTrailingLiteralSize("* BAD Syntax error {9}"))
+        assertNull(ImapClient.parseTrailingLiteralSize("* BYE Goodbye {5}"))
+        assertEquals(12, ImapClient.parseTrailingLiteralSize("* 1 FETCH (BODY[] {12+}"))
+
+        val (connector, thread) = runScriptedSession(initialTls = true) { serverIn, serverOut ->
+            fun send(s: String) {
+                serverOut.write(s.toByteArray(StandardCharsets.US_ASCII))
+                serverOut.flush()
+            }
+            send("* OK [CAPABILITY IMAP4rev1 MOVE UIDPLUS] Ready\r\n")
+            while (true) {
+                val line = try { ImapClient.readCrlfLine(serverIn) } catch (_: IOException) { break }
+                val tag = line.substringBefore(' ')
+                val cmd = line.substringAfter(' ')
+                when {
+                    cmd.startsWith("SELECT ") -> {
+                        send("* OK [ALERT] Maintenance {120}\r\n")
+                        send("* 0 EXISTS\r\n")
+                        send("$tag OK Selected\r\n")
+                    }
+                    cmd.startsWith("UID SEARCH ALL") -> {
+                        send("* SEARCH\r\n")
+                        send("$tag OK SEARCH\r\n")
+                    }
+                    cmd.startsWith("LOGOUT") -> {
+                        send("* BYE\r\n$tag OK\r\n")
+                        break
+                    }
+                    else -> send("$tag OK\r\n")
+                }
+            }
+        }
+
+        val client = ImapClient(connector = connector)
+        val fetched = client.fetchRecentMessages(testAccount(), "INBOX")
+        thread.join(2000)
+
+        assertTrue(fetched.isEmpty())
+    }
+
+    @Test
+    fun imapAppendSkipsUntaggedResponsesBeforeContinuation() {
+        val appended = ByteArrayOutputStream()
+        val (connector, thread) = runScriptedSession(initialTls = true) { serverIn, serverOut ->
+            fun send(s: String) {
+                serverOut.write(s.toByteArray(StandardCharsets.US_ASCII))
+                serverOut.flush()
+            }
+            send("* OK [CAPABILITY IMAP4rev1 MOVE UIDPLUS] Ready\r\n")
+            while (true) {
+                val line = try { ImapClient.readCrlfLine(serverIn) } catch (_: IOException) { break }
+                val tag = line.substringBefore(' ')
+                val cmd = line.substringAfter(' ')
+                when {
+                    cmd.startsWith("APPEND ") -> {
+                        val size = ImapClient.parseTrailingLiteralSize(line, checkStatusLine = false)!!
+                        send("* OK Still awake\r\n")
+                        send("* 4 EXISTS\r\n")
+                        send("+ Ready for literal data\r\n")
+                        val bytes = ImapClient.readExactBytes(serverIn, size)
+                        appended.write(bytes)
+                        ImapClient.readCrlfLine(serverIn) // trailing CRLF
+                        send("$tag OK APPEND completed\r\n")
+                    }
+                    cmd.startsWith("LOGOUT") -> {
+                        send("* BYE\r\n$tag OK\r\n")
+                        break
+                    }
+                    else -> send("$tag OK\r\n")
+                }
+            }
+        }
+
+        val payload = "Subject: Sent\r\n\r\nBody\r\n".toByteArray(StandardCharsets.US_ASCII)
+        val client = ImapClient(connector = connector)
+        client.appendMessage(testAccount(), "Sent", listOf("\\Seen"), payload)
+        thread.join(2000)
+
+        assertEquals(String(payload, StandardCharsets.US_ASCII), appended.toString(StandardCharsets.US_ASCII))
     }
 }

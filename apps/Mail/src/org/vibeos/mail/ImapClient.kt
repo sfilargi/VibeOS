@@ -101,6 +101,10 @@ class ImapClient(
     /**
      * Moves [uid] from [fromFolder] to [toFolder] using RFC 6851 `UID MOVE` when advertised,
      * falling back to `UID COPY` + `UID STORE +FLAGS.SILENT (\Deleted)` + `EXPUNGE`.
+     *
+     * Returns the confirmed destination UID in [toFolder] (from RFC 4315 `[COPYUID ...]` or
+     * a unique fallback `UID SEARCH HEADER Message-ID`), or `null` if the destination UID
+     * could not be confirmed.
      */
     @Throws(IOException::class)
     fun moveMessage(
@@ -108,17 +112,19 @@ class ImapClient(
         fromFolder: String,
         toFolder: String,
         uid: Long,
-    ) = withSession(account) { session ->
-        if (fromFolder.equals(toFolder, ignoreCase = true)) return@withSession
+        messageIdHeader: String? = null,
+    ): Long? = withSession(account) { session ->
+        if (fromFolder.equals(toFolder, ignoreCase = true)) return@withSession uid
         val selectRes = session.command("SELECT ${quoteImapString(fromFolder)}")
         if (!selectRes.isOk) {
             throw ImapException("Could not open $fromFolder: ${selectRes.message}")
         }
-        if ("MOVE" in session.capabilities) {
+        val moveOrCopyRes = if ("MOVE" in session.capabilities) {
             val moveRes = session.command("UID MOVE $uid ${quoteImapString(toFolder)}")
             if (!moveRes.isOk) {
                 throw ImapException("Could not move mail to $toFolder: ${moveRes.message}")
             }
+            moveRes
         } else {
             val copyRes = session.command("UID COPY $uid ${quoteImapString(toFolder)}")
             if (!copyRes.isOk) {
@@ -126,7 +132,10 @@ class ImapClient(
             }
             session.command("UID STORE $uid +FLAGS.SILENT (\\Deleted)")
             session.expungeUids(listOf(uid))
+            copyRes
         }
+        parseCopyUidDestination(moveOrCopyRes, uid)
+            ?: messageIdHeader?.let { session.findUniqueUidByMessageId(toFolder, it) }
     }
 
     /**
@@ -163,10 +172,7 @@ class ImapClient(
         val tag = session.nextTag()
         val header = "$tag APPEND ${quoteImapString(folder)} ($flagList) {${rawMessage.size}}\r\n"
         session.writeRaw(header.toByteArray(StandardCharsets.US_ASCII))
-        val cont = session.readRawLine()
-        if (!cont.startsWith("+")) {
-            throw ImapException("Server refused message append: $cont")
-        }
+        session.awaitContinuation(tag)
         session.writeRaw(rawMessage)
         session.writeRaw("\r\n".toByteArray(StandardCharsets.US_ASCII))
         val res = session.readTaggedResponse(tag)
@@ -286,16 +292,40 @@ class ImapClient(
         fun searchAllUids(): List<Long> {
             val res = command("UID SEARCH ALL")
             if (!res.isOk) return emptyList()
-            val out = ArrayList<Long>()
-            for (u in res.untagged) {
-                if (u.line.startsWith("* SEARCH", ignoreCase = true)) {
-                    val tokens = u.line.substring("* SEARCH".length).trim().split(Regex("""\s+"""))
-                    for (t in tokens) {
-                        t.toLongOrNull()?.let { out.add(it) }
+            return parseSearchUids(res.untagged)
+        }
+
+        fun findUniqueUidByMessageId(folder: String, messageIdHeader: String): Long? {
+            val cleanId = messageIdHeader.trim().replace("\r", "").replace("\n", "")
+            if (cleanId.isEmpty()) return null
+            val selectRes = command("SELECT ${quoteImapString(folder)}")
+            if (!selectRes.isOk) return null
+            val searchRes = command("UID SEARCH HEADER Message-ID ${quoteImapString(cleanId)}")
+            if (!searchRes.isOk) return null
+            val matched = parseSearchUids(searchRes.untagged)
+            return if (matched.size == 1) matched[0] else null
+        }
+
+        fun awaitContinuation(tag: String) {
+            val prefix = "$tag "
+            var untaggedCount = 0
+            while (true) {
+                val line = readRawLine()
+                when {
+                    line.startsWith("+") -> return
+                    line.startsWith(prefix) -> {
+                        throw ImapException("Server refused message append: $line")
                     }
+                    line.startsWith("* ") -> {
+                        consumeTrailingLiterals(line)
+                        untaggedCount++
+                        if (untaggedCount > MAX_APPEND_UNTAGGED_LINES) {
+                            throw ImapException("Server sent too many untagged responses before append continuation.")
+                        }
+                    }
+                    else -> throw ImapException("Server refused message append: $line")
                 }
             }
-            return out.sorted()
         }
 
         fun expungeUids(uids: List<Long>) {
@@ -330,24 +360,46 @@ class ImapClient(
                     return CommandResult(status = status, message = msg, untagged = untagged)
                 }
                 val combined = StringBuilder(firstLine)
-                val literals = ArrayList<ByteArray>()
-                var currentLine = firstLine
-                while (true) {
-                    val litLen = parseTrailingLiteralSize(currentLine) ?: break
-                    val litBytes = readExactBytes(conn.input, litLen)
-                    literals.add(litBytes)
-                    currentLine = readRawLine()
-                    combined.append(' ').append(currentLine)
-                }
+                val literals = consumeTrailingLiterals(firstLine, combined)
                 untagged.add(UntaggedResponse(line = combined.toString(), literals = literals))
             }
+        }
+
+        private fun consumeTrailingLiterals(
+            firstLine: String,
+            combined: StringBuilder? = null,
+        ): List<ByteArray> {
+            val literals = ArrayList<ByteArray>()
+            var currentLine = firstLine
+            var isFirstLine = true
+            var totalLiteralBytes = 0L
+            while (true) {
+                val litLen = parseTrailingLiteralSize(currentLine, checkStatusLine = isFirstLine) ?: break
+                totalLiteralBytes += litLen.toLong()
+                if (totalLiteralBytes > MAX_LITERAL_BYTES.toLong()) {
+                    throw ImapException("Mail response literals exceed maximum supported size.")
+                }
+                val litBytes = readExactBytes(conn.input, litLen)
+                literals.add(litBytes)
+                currentLine = readRawLine()
+                isFirstLine = false
+                combined?.append(' ')?.append(currentLine)
+            }
+            return literals
         }
 
         fun readRawLine(): String = readCrlfLine(conn.input)
     }
 
     companion object {
-        private val LITERAL_SIZE_REGEX = Regex("""\{(\d+)\}\s*$""")
+        internal const val MAX_LINE_BYTES = 64 * 1024
+        internal const val MAX_LITERAL_BYTES = 25 * 1024 * 1024
+        private const val MAX_APPEND_UNTAGGED_LINES = 256
+        private const val MAX_COPYUID_EXPAND = 1024
+
+        private val LITERAL_SIZE_REGEX = Regex("""\{(\d+)\+?\}\s*$""")
+        private val STATUS_UNTAGGED_REGEX = Regex("""^\*\s+(?:OK|NO|BAD|BYE|PREAUTH)(?:\s|$)""", RegexOption.IGNORE_CASE)
+        private val COPYUID_REGEX = Regex("""\[COPYUID\s+\d+\s+([0-9,:]+)\s+([0-9,:]+)\]""", RegexOption.IGNORE_CASE)
         private val LIST_LINE_REGEX = Regex("""^\*\s+LIST\s+\(([^)]*)\)\s+(?:"[^"]*"|NIL)\s+(.+)$""", RegexOption.IGNORE_CASE)
         private val UID_REGEX = Regex("""\bUID\s+(\d+)\b""", RegexOption.IGNORE_CASE)
         private val FLAGS_REGEX = Regex("""\bFLAGS\s+\(([^)]*)\)""", RegexOption.IGNORE_CASE)
@@ -419,11 +471,91 @@ class ImapClient(
             return parts.joinToString(",")
         }
 
-        internal fun parseTrailingLiteralSize(line: String): Int? =
-            LITERAL_SIZE_REGEX.find(line)?.groupValues?.get(1)?.toIntOrNull()
+        internal fun parseSearchUids(untagged: List<UntaggedResponse>): List<Long> {
+            val out = ArrayList<Long>()
+            for (u in untagged) {
+                if (u.line.startsWith("* SEARCH", ignoreCase = true)) {
+                    val tokens = u.line.substring("* SEARCH".length).trim().split(Regex("""\s+"""))
+                    for (t in tokens) {
+                        t.toLongOrNull()?.let { out.add(it) }
+                    }
+                }
+            }
+            return out.sorted()
+        }
+
+        /**
+         * Extracts the destination UID corresponding to [sourceUid] from an RFC 4315
+         * `[COPYUID <uidvalidity> <src-uid-set> <dst-uid-set>]` response code in either
+         * the tagged OK message (typical for `UID COPY`) or an untagged `* OK` line
+         * (required by RFC 6851 §4.3 for `UID MOVE`).
+         */
+        internal fun parseCopyUidDestination(result: CommandResult, sourceUid: Long): Long? {
+            val candidates = sequence {
+                yield(result.message)
+                for (u in result.untagged) yield(u.line)
+            }
+            for (line in candidates) {
+                val match = COPYUID_REGEX.find(line) ?: continue
+                val srcUids = expandUidSet(match.groupValues[1], MAX_COPYUID_EXPAND) ?: continue
+                val dstUids = expandUidSet(match.groupValues[2], MAX_COPYUID_EXPAND) ?: continue
+                if (srcUids.size == dstUids.size) {
+                    val idx = srcUids.indexOf(sourceUid)
+                    if (idx >= 0) return dstUids[idx]
+                } else if (dstUids.size == 1 && sourceUid in srcUids) {
+                    return dstUids[0]
+                }
+            }
+            return null
+        }
+
+        internal fun expandUidSet(spec: String, limit: Int = MAX_COPYUID_EXPAND): List<Long>? {
+            val out = ArrayList<Long>()
+            for (part in spec.split(',')) {
+                val trimmed = part.trim()
+                if (trimmed.isEmpty()) continue
+                val colon = trimmed.indexOf(':')
+                if (colon >= 0) {
+                    val start = trimmed.substring(0, colon).toLongOrNull() ?: return null
+                    val end = trimmed.substring(colon + 1).toLongOrNull() ?: return null
+                    val lo = minOf(start, end)
+                    val hi = maxOf(start, end)
+                    val span = hi - lo + 1L
+                    if (span <= 0L || out.size + span > limit.toLong()) return null
+                    var v = lo
+                    while (v <= hi) {
+                        out.add(v)
+                        v++
+                    }
+                } else {
+                    val uid = trimmed.toLongOrNull() ?: return null
+                    if (out.size >= limit) return null
+                    out.add(uid)
+                }
+            }
+            return out
+        }
+
+        @Throws(ImapException::class)
+        internal fun parseTrailingLiteralSize(
+            line: String,
+            checkStatusLine: Boolean = true,
+        ): Int? {
+            if (checkStatusLine && STATUS_UNTAGGED_REGEX.containsMatchIn(line)) return null
+            val match = LITERAL_SIZE_REGEX.find(line) ?: return null
+            val size = match.groupValues[1].toLongOrNull()
+                ?: throw ImapException("Invalid mail literal size.")
+            if (size < 0L || size > MAX_LITERAL_BYTES.toLong()) {
+                throw ImapException("Mail message exceeds maximum supported size ($size bytes).")
+            }
+            return size.toInt()
+        }
 
         @Throws(IOException::class)
-        internal fun readCrlfLine(input: InputStream): String {
+        internal fun readCrlfLine(
+            input: InputStream,
+            maxBytes: Int = MAX_LINE_BYTES,
+        ): String {
             val buf = ByteArrayOutputStream(128)
             var prev = -1
             while (true) {
@@ -437,6 +569,9 @@ class ImapClient(
                     val len = if (prev == '\r'.code && bytes.isNotEmpty()) bytes.size - 1 else bytes.size
                     return String(bytes, 0, len, StandardCharsets.ISO_8859_1)
                 }
+                if (buf.size() >= maxBytes) {
+                    throw ImapException("Mail server response line exceeded limit ($maxBytes bytes).")
+                }
                 buf.write(b)
                 prev = b
             }
@@ -444,7 +579,14 @@ class ImapClient(
         }
 
         @Throws(IOException::class)
-        internal fun readExactBytes(input: InputStream, count: Int): ByteArray {
+        internal fun readExactBytes(
+            input: InputStream,
+            count: Int,
+            maxBytes: Int = MAX_LITERAL_BYTES,
+        ): ByteArray {
+            if (count < 0 || count > maxBytes) {
+                throw ImapException("Mail literal size $count exceeds limit ($maxBytes bytes).")
+            }
             val out = ByteArray(count)
             var read = 0
             while (read < count) {

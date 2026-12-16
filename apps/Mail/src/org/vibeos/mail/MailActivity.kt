@@ -4,7 +4,9 @@
  */
 package org.vibeos.mail
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Bundle
@@ -74,16 +76,14 @@ class MailActivity : ComponentActivity() {
                 incomingIntent = latestIntent,
                 onConsumeIntent = { incomingIntentState.value = null },
                 onCopySharedUris = { uris -> copySharedUrisToOutbox(uris) },
-                onLaunchAttachment = { att, msg ->
-                    val filesIntent = repository.buildOpenInFilesIntent(att, msg)
-                    if (filesIntent != null) {
-                        try {
-                            startActivity(filesIntent)
-                        } catch (_: Exception) {
-                            // Files app unavailable
-                        }
+                onLaunchFilesIntent = { filesIntent ->
+                    try {
+                        startActivity(filesIntent)
+                    } catch (_: Exception) {
+                        // Files app unavailable
                     }
                 },
+                onAccountSaved = { requestNotificationPermissionIfNeeded() },
                 onCloseApp = { finish() },
             )
         }
@@ -131,9 +131,21 @@ class MailActivity : ComponentActivity() {
         }
     }
 
+    private fun requestNotificationPermissionIfNeeded() {
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(
+                arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                REQ_POST_NOTIFICATIONS,
+            )
+        }
+    }
+
     companion object {
         const val ACTION_ACCOUNT_SETTINGS = "org.vibeos.mail.ACTION_ACCOUNT_SETTINGS"
         const val EXTRA_MESSAGE_ID = "org.vibeos.mail.EXTRA_MESSAGE_ID"
+        private const val REQ_POST_NOTIFICATIONS = 6301
     }
 }
 
@@ -143,20 +155,14 @@ internal fun RamsMailApp(
     incomingIntent: Intent?,
     onConsumeIntent: () -> Unit,
     onCopySharedUris: (List<Uri>) -> List<String>,
-    onLaunchAttachment: (MailAttachment, MailMessage) -> Unit,
+    onLaunchFilesIntent: (Intent) -> Unit,
+    onAccountSaved: () -> Unit = {},
     onCloseApp: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    var account by remember { mutableStateOf(repository.loadAccount()) }
-    var route by remember {
-        mutableStateOf<MailRoute>(
-            if (account != null || repository.listMailbox(Mailbox.Inbox).isNotEmpty()) {
-                MailRoute.MailboxList(Mailbox.Inbox)
-            } else {
-                MailRoute.AccountSetup(isFirstRun = true)
-            },
-        )
-    }
+    var initialLoadDone by remember { mutableStateOf(false) }
+    var account by remember { mutableStateOf<MailAccount?>(null) }
+    var route by remember { mutableStateOf<MailRoute?>(null) }
 
     var currentMessages by remember { mutableStateOf<List<MailMessage>>(emptyList()) }
     var openedMessage by remember { mutableStateOf<MailMessage?>(null) }
@@ -165,15 +171,18 @@ internal fun RamsMailApp(
     var composeSending by remember { mutableStateOf(false) }
     var composeError by remember { mutableStateOf<String?>(null) }
 
-    var accountForm by remember { mutableStateOf(AccountSetupFormState.fromAccount(account)) }
+    var accountForm by remember { mutableStateOf(AccountSetupFormState()) }
     var accountVerifying by remember { mutableStateOf(false) }
     var accountError by remember { mutableStateOf<String?>(null) }
 
     var syncNotice by remember { mutableStateOf<String?>(null) }
     var syncIsError by remember { mutableStateOf(false) }
 
-    fun refreshList(mailbox: Mailbox) {
-        currentMessages = repository.listMailbox(mailbox)
+    suspend fun refreshList(mailbox: Mailbox) {
+        val loaded = withContext(Dispatchers.IO) { repository.listMailbox(mailbox) }
+        if ((route as? MailRoute.MailboxList)?.mailbox == mailbox) {
+            currentMessages = loaded
+        }
     }
 
     fun triggerSync(mailbox: Mailbox) {
@@ -190,8 +199,29 @@ internal fun RamsMailApp(
         }
     }
 
+    // Load saved account (Keystore IPC) and initial Inbox list off the main thread.
+    LaunchedEffect(Unit) {
+        val (loadedAccount, inboxMessages) = withContext(Dispatchers.IO) {
+            val acc = repository.loadAccount()
+            val inbox = repository.listMailbox(Mailbox.Inbox)
+            acc to inbox
+        }
+        account = loadedAccount
+        accountForm = AccountSetupFormState.fromAccount(loadedAccount)
+        currentMessages = inboxMessages
+        if (route == null) {
+            route = if (loadedAccount != null || inboxMessages.isNotEmpty()) {
+                MailRoute.MailboxList(Mailbox.Inbox)
+            } else {
+                MailRoute.AccountSetup(isFirstRun = true)
+            }
+        }
+        initialLoadDone = true
+    }
+
     // Handle external intents (mailto:, ACTION_SEND, ACTION_ACCOUNT_SETTINGS, Ledger tap).
-    LaunchedEffect(incomingIntent) {
+    LaunchedEffect(incomingIntent, initialLoadDone) {
+        if (!initialLoadDone) return@LaunchedEffect
         val intent = incomingIntent ?: return@LaunchedEffect
         val action = intent.action
         when {
@@ -206,7 +236,11 @@ internal fun RamsMailApp(
             }
             intent.hasExtra(MailActivity.EXTRA_MESSAGE_ID) -> {
                 val msgId = intent.getLongExtra(MailActivity.EXTRA_MESSAGE_ID, -1L)
-                val msg = if (msgId > 0L) repository.getMessage(msgId) else null
+                val msg = if (msgId > 0L) {
+                    withContext(Dispatchers.IO) { repository.getMessage(msgId) }
+                } else {
+                    null
+                }
                 if (msg != null) {
                     openedMessage = msg
                     route = MailRoute.MessageDetail(msg.id, msg.mailbox)
@@ -258,22 +292,25 @@ internal fun RamsMailApp(
     }
 
     // Load local list and trigger on-demand IMAP sync whenever a mailbox is opened.
-    LaunchedEffect(route, account) {
+    LaunchedEffect(route, account, initialLoadDone) {
+        if (!initialLoadDone) return@LaunchedEffect
         when (val r = route) {
             is MailRoute.MailboxList -> {
                 refreshList(r.mailbox)
                 triggerSync(r.mailbox)
             }
             is MailRoute.MessageDetail -> {
-                val msg = repository.getMessage(r.messageId)
-                openedMessage = msg
-                loadedBitmaps = emptyList()
-                if (msg != null) {
+                val msg = withContext(Dispatchers.IO) { repository.getMessage(r.messageId) }
+                if (msg == null) {
+                    openedMessage = null
+                    route = MailRoute.MailboxList(r.returnMailbox)
+                } else {
+                    openedMessage = if (msg.isNew) msg.copy(isNew = false) else msg
+                    loadedBitmaps = emptyList()
                     if (msg.isNew) {
                         scope.launch(Dispatchers.IO) {
                             repository.markMessageRead(msg)
                         }
-                        openedMessage = msg.copy(isNew = false)
                     }
                     if (msg.picturesLoaded && msg.remoteImageUrls.isNotEmpty()) {
                         loadedBitmaps = withContext(Dispatchers.IO) {
@@ -287,15 +324,21 @@ internal fun RamsMailApp(
     }
 
     val handleComposeBack: (MailRoute.Compose) -> Unit = { composeRoute ->
-        if (composeDraft.hasContent) {
-            repository.saveDraft(composeDraft)
-        }
+        val draftSnapshot = composeDraft
         route = composeRoute.returnRoute
+        if (draftSnapshot.hasContent) {
+            scope.launch {
+                withContext(Dispatchers.IO) { repository.saveDraft(draftSnapshot) }
+                if (route == MailRoute.MailboxList(Mailbox.Drafts)) {
+                    refreshList(Mailbox.Drafts)
+                }
+            }
+        }
     }
 
-    BackHandler(enabled = route !is MailRoute.MailboxList) {
+    BackHandler(enabled = route != null && route !is MailRoute.MailboxList) {
         when (val r = route) {
-            is MailRoute.MailboxList -> onCloseApp()
+            null, is MailRoute.MailboxList -> onCloseApp()
             is MailRoute.MessageDetail -> route = MailRoute.MailboxList(r.returnMailbox)
             is MailRoute.Compose -> handleComposeBack(r)
             is MailRoute.EraseConfirm -> route = r.returnRoute
@@ -312,6 +355,7 @@ internal fun RamsMailApp(
     RamsScreen {
         val nowMillis = System.currentTimeMillis()
         when (val r = route) {
+            null -> Unit
             is MailRoute.MailboxList -> {
                 MailMailboxContent(
                     mailbox = r.mailbox,
@@ -374,10 +418,8 @@ internal fun RamsMailApp(
             }
 
             is MailRoute.MessageDetail -> {
-                val msg = openedMessage ?: repository.getMessage(r.messageId)
-                if (msg == null) {
-                    route = MailRoute.MailboxList(r.returnMailbox)
-                } else {
+                val msg = openedMessage?.takeIf { it.id == r.messageId }
+                if (msg != null) {
                     val selfEmail = account?.emailAddress.orEmpty()
                     MailMessageContent(
                         message = msg,
@@ -387,20 +429,32 @@ internal fun RamsMailApp(
                         onBack = { route = MailRoute.MailboxList(r.returnMailbox) },
                         onClose = onCloseApp,
                         onTogglePictures = { nextOn ->
-                            repository.setPicturesLoaded(msg.id, nextOn)
                             val updated = msg.copy(picturesLoaded = nextOn)
                             openedMessage = updated
-                            if (nextOn) {
-                                scope.launch {
+                            if (!nextOn) {
+                                loadedBitmaps = emptyList()
+                            }
+                            scope.launch {
+                                withContext(Dispatchers.IO) {
+                                    repository.setPicturesLoaded(msg.id, nextOn)
+                                }
+                                if (nextOn) {
                                     loadedBitmaps = withContext(Dispatchers.IO) {
                                         repository.loadRemoteImagesForMessage(updated)
                                     }
                                 }
-                            } else {
-                                loadedBitmaps = emptyList()
                             }
                         },
-                        onOpenAttachment = { att -> onLaunchAttachment(att, msg) },
+                        onOpenAttachment = { att ->
+                            scope.launch {
+                                val filesIntent = withContext(Dispatchers.IO) {
+                                    repository.buildOpenInFilesIntent(att, msg)
+                                }
+                                if (filesIntent != null) {
+                                    onLaunchFilesIntent(filesIntent)
+                                }
+                            }
+                        },
                         onForward = {
                             val draft = ComposeDraft(
                                 mode = ComposeMode.Forward,
@@ -487,25 +541,31 @@ internal fun RamsMailApp(
                     },
                     onBack = { handleComposeBack(r) },
                     onClose = {
-                        if (composeDraft.hasContent) {
-                            repository.saveDraft(composeDraft)
-                        }
-                        onCloseApp()
-                    },
-                    onDeleteDraft = {
-                        val saved = if (composeDraft.draftId != null) {
-                            repository.getMessage(composeDraft.draftId!!)
-                        } else if (composeDraft.hasContent) {
-                            repository.saveDraft(composeDraft)
-                        } else {
-                            null
-                        }
-                        if (saved != null) {
+                        val draftSnapshot = composeDraft
+                        if (draftSnapshot.hasContent) {
                             scope.launch {
-                                withContext(Dispatchers.IO) { repository.deleteMessage(saved) }
-                                route = r.returnRoute
+                                withContext(Dispatchers.IO) { repository.saveDraft(draftSnapshot) }
+                                onCloseApp()
                             }
                         } else {
+                            onCloseApp()
+                        }
+                    },
+                    onDeleteDraft = {
+                        val draftSnapshot = composeDraft
+                        scope.launch {
+                            withContext(Dispatchers.IO) {
+                                val saved = if (draftSnapshot.draftId != null) {
+                                    repository.getMessage(draftSnapshot.draftId)
+                                } else if (draftSnapshot.hasContent) {
+                                    repository.saveDraft(draftSnapshot)
+                                } else {
+                                    null
+                                }
+                                if (saved != null) {
+                                    repository.deleteMessage(saved)
+                                }
+                            }
                             route = r.returnRoute
                         }
                     },
@@ -570,10 +630,14 @@ internal fun RamsMailApp(
                     },
                     onClose = onCloseApp,
                     onRemoveAccount = {
-                        repository.removeAccount()
-                        account = null
-                        accountForm = AccountSetupFormState()
-                        route = MailRoute.AccountSetup(isFirstRun = true)
+                        scope.launch {
+                            withContext(Dispatchers.IO) { repository.removeAccount() }
+                            account = null
+                            currentMessages = emptyList()
+                            openedMessage = null
+                            accountForm = AccountSetupFormState()
+                            route = MailRoute.AccountSetup(isFirstRun = true)
+                        }
                     },
                     onSave = {
                         val candidate = accountForm.toAccountOrNull() ?: return@MailAccountSetupContent
@@ -586,6 +650,7 @@ internal fun RamsMailApp(
                                 }
                                 account = verified
                                 accountVerifying = false
+                                onAccountSaved()
                                 if (r.finishOnBack) {
                                     onCloseApp()
                                 } else {

@@ -43,4 +43,14 @@ android_app {
     min_sdk_version: "35",
     product_specific: true,
     certificate: "platform",
+    required: [
+        "default-permissions-org.vibeos.mail.xml",
+    ],
+}
+
+prebuilt_etc {
+    name: "default-permissions-org.vibeos.mail.xml",
+    src: "etc/default-permissions-org.vibeos.mail.xml",
+    sub_dir: "default-permissions",
+    product_specific: true,
 }

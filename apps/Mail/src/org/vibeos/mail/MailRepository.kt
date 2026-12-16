@@ -8,14 +8,14 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.ClipData
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.net.Uri
 import android.os.Bundle
-import android.os.Environment
+import androidx.core.content.FileProvider
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
@@ -274,47 +274,59 @@ class MailRepository(
     }
 
     /**
-     * 1-step reversible Delete: moves [message] to local `Deleted` (recording `originMailbox`)
-     * and moves it to IMAP Trash on the server when `remoteUid` is known.
+     * 1-step reversible Delete: moves [message] to local `Deleted` (recording `originMailbox`),
+     * clears the source-mailbox `remoteUid`, moves the message to IMAP Trash on the server,
+     * and persists the confirmed Trash UID returned by `[COPYUID]` or fallback `Message-ID` search.
      */
     fun deleteMessage(message: MailMessage): MailMessage? {
         val originalBox = message.mailbox
-        val updated = db.softDelete(message.id)
+        val sourceUid = message.remoteUid
+        var updated = db.softDelete(message.id, newRemoteUid = null)
         val account = accountStore.load()
-        val uid = message.remoteUid
-        if (account != null && uid != null && originalBox != Mailbox.Deleted) {
+        if (account != null && sourceUid != null && originalBox != Mailbox.Deleted) {
             try {
-                imapClient.moveMessage(
+                val trashUid = imapClient.moveMessage(
                     account = account,
                     fromFolder = account.folderFor(originalBox),
                     toFolder = account.trashFolder,
-                    uid = uid,
+                    uid = sourceUid,
+                    messageIdHeader = message.messageIdHeader,
                 )
+                if (trashUid != null) {
+                    db.updateRemoteUid(message.id, trashUid)
+                    updated = db.getMessage(message.id)
+                }
             } catch (_: IOException) {
-                // Local Deleted state is preserved.
+                // Local Deleted state is preserved with remoteUid = null until Trash sync.
             }
         }
         return updated
     }
 
     /**
-     * 1-step Put back: returns a deleted [message] to its origin mailbox locally and on IMAP.
+     * 1-step Put back: returns a deleted [message] to its origin mailbox locally and on IMAP,
+     * using only a confirmed Trash UID and recording the confirmed destination UID.
      */
     fun putBackMessage(message: MailMessage): MailMessage? {
         val targetMailbox = message.originMailbox ?: Mailbox.Inbox
-        val restored = db.putBack(message.id)
+        val trashUid = if (message.mailbox == Mailbox.Deleted) message.remoteUid else null
+        var restored = db.putBack(message.id, newRemoteUid = null)
         val account = accountStore.load()
-        val uid = message.remoteUid
-        if (account != null && uid != null) {
+        if (account != null && trashUid != null) {
             try {
-                imapClient.moveMessage(
+                val restoredUid = imapClient.moveMessage(
                     account = account,
                     fromFolder = account.trashFolder,
                     toFolder = account.folderFor(targetMailbox),
-                    uid = uid,
+                    uid = trashUid,
+                    messageIdHeader = message.messageIdHeader,
                 )
+                if (restoredUid != null) {
+                    db.updateRemoteUid(message.id, restoredUid)
+                    restored = db.getMessage(message.id)
+                }
             } catch (_: IOException) {
-                // Local restoration is preserved.
+                // Local restoration is preserved with remoteUid = null until next sync.
             }
         }
         return restored
@@ -322,15 +334,15 @@ class MailRepository(
 
     /**
      * 2-step permanent Erase for a single deleted message: removes from SQLite and
-     * issues IMAP `\Deleted` + `EXPUNGE` on the server.
+     * issues IMAP `\Deleted` + `EXPUNGE` on the server only when a confirmed Trash UID is known.
      */
     fun eraseSingleDeleted(message: MailMessage) {
-        val uid = message.remoteUid
+        val confirmedTrashUid = if (message.mailbox == Mailbox.Deleted) message.remoteUid else null
         db.eraseMessage(message.id)
         val account = accountStore.load()
-        if (account != null && uid != null) {
+        if (account != null && confirmedTrashUid != null) {
             try {
-                imapClient.eraseMessages(account, account.trashFolder, listOf(uid))
+                imapClient.eraseMessages(account, account.trashFolder, listOf(confirmedTrashUid))
             } catch (_: IOException) {
                 // Already erased locally.
             }
@@ -339,7 +351,7 @@ class MailRepository(
 
     /**
      * 2-step permanent Erase for all deleted messages: removes from SQLite and
-     * issues IMAP `\Deleted` + `EXPUNGE` for all remote UIDs in Trash.
+     * issues IMAP `\Deleted` + `EXPUNGE` only for confirmed remote UIDs in Trash.
      */
     fun eraseAllDeleted() {
         val deleted = db.eraseAllDeleted()
@@ -355,24 +367,21 @@ class MailRepository(
     }
 
     /**
-     * Directory where Mail saves received attachments (`/storage/emulated/0/Mail`,
-     * matching `RamsFiles`'s `"Mail keeps attachments here"` folder note).
+     * App-private directory where Mail saves received attachments (always writable under
+     * Android 17 scoped storage and shared via unexported [FileProvider] into `RamsFiles`).
      */
     fun attachmentsDirectory(): File {
         mailDirOverride?.let {
             if (!it.exists()) it.mkdirs()
             return it
         }
-        val primary = File(Environment.getExternalStorageDirectory(), "Mail")
-        if ((primary.exists() && primary.canWrite()) || primary.mkdirs()) {
-            return primary
-        }
-        val fallback = File(context.getExternalFilesDir(null) ?: context.filesDir, "Mail")
-        if (!fallback.exists()) fallback.mkdirs()
-        return fallback
+        val base = context.getExternalFilesDir(null) ?: context.filesDir
+        val dir = File(base, "Mail")
+        if (!dir.exists()) dir.mkdirs()
+        return dir
     }
 
-    /** Saves attachment bytes into `/storage/emulated/0/Mail/<safeName>` without overwriting existing files. */
+    /** Saves attachment bytes into Mail's attachment directory without overwriting existing files. */
     fun saveAttachmentBytes(rawFileName: String, bytes: ByteArray): File? {
         return try {
             val dir = attachmentsDirectory()
@@ -400,7 +409,8 @@ class MailRepository(
 
     /**
      * Builds an `ACTION_VIEW` intent targeting `RamsFiles` (`org.vibeos.files/.FilesActivity`)
-     * with `EXTRA_BACK_LABEL = "Mail"` and `EXTRA_ORIGIN_INFO` so `Files` renders its
+     * with a `FileProvider` `content://` URI, `FLAG_GRANT_READ_URI_PERMISSION`,
+     * `EXTRA_BACK_LABEL = "Mail"`, and `EXTRA_ORIGIN_INFO` so `Files` saves/renders its
      * attachment detail page and returns cleanly to `Mail` on Back.
      */
     fun buildOpenInFilesIntent(
@@ -411,12 +421,19 @@ class MailRepository(
         val path = attachment.localPath ?: return null
         val file = File(path)
         if (!file.exists()) return null
+        val contentUri = try {
+            FileProvider.getUriForFile(context, FILE_PROVIDER_AUTHORITY, file)
+        } catch (_: IllegalArgumentException) {
+            return null
+        }
+        val mime = attachment.mimeType.ifBlank { guessMimeType(file.name) }
         return Intent(Intent.ACTION_VIEW).apply {
             component = ComponentName(FILES_PACKAGE, FILES_ACTIVITY)
-            setDataAndType(Uri.fromFile(file), attachment.mimeType.ifBlank { guessMimeType(file.name) })
+            setDataAndType(contentUri, mime)
+            clipData = ClipData.newRawUri(attachment.fileName, contentUri)
             putExtra(EXTRA_FILES_BACK_LABEL, "Mail")
             putExtra(EXTRA_FILES_ORIGIN_INFO, MailFormatting.formatAttachmentOriginInfo(message, nowMillis))
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         }
     }
 
@@ -474,8 +491,9 @@ class MailRepository(
             // Never fetch cleartext http:// images (manifest sets usesCleartextTraffic=false).
             return null
         }
+        var conn: HttpURLConnection? = null
         return try {
-            val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+            conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 10_000
                 readTimeout = 10_000
                 instanceFollowRedirects = true
@@ -498,10 +516,13 @@ class MailRepository(
             }
         } catch (_: Exception) {
             null
+        } finally {
+            conn?.disconnect()
         }
     }
 
     companion object {
+        const val FILE_PROVIDER_AUTHORITY = "org.vibeos.mail.provider"
         const val FILES_PACKAGE = "org.vibeos.files"
         const val FILES_ACTIVITY = "org.vibeos.files.FilesActivity"
         const val EXTRA_FILES_BACK_LABEL = "org.vibeos.files.EXTRA_BACK_LABEL"

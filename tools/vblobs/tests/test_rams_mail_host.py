@@ -55,6 +55,40 @@ class RamsMailHostTests(unittest.TestCase):
         self.assertIn('min_sdk_version: "35"', bp)
         self.assertIn('certificate: "platform"', bp)
         self.assertIn("product_specific: true", bp)
+        self.assertIn("default-permissions-org.vibeos.mail.xml", bp)
+        self.assertIn('sub_dir: "default-permissions"', bp)
+
+    def test_default_permissions_grants_post_notifications(self):
+        xml_path = os.path.join(MAIL_DIR, "etc/default-permissions-org.vibeos.mail.xml")
+        self.assertTrue(os.path.isfile(xml_path))
+        root = ET.parse(xml_path).getroot()
+        excs = root.findall("exception")
+        self.assertEqual(len(excs), 1)
+        self.assertEqual(excs[0].attrib.get("package"), "org.vibeos.mail")
+        perms = {
+            p.attrib.get("name"): p.attrib.get("fixed")
+            for p in excs[0].findall("permission")
+        }
+        self.assertEqual(perms.get("android.permission.POST_NOTIFICATIONS"), "false")
+
+    def test_no_plaintext_password_fallback_or_file_uri_exposure(self):
+        with open(
+            os.path.join(MAIL_DIR, "src/org/vibeos/mail/AccountStore.kt"),
+            encoding="utf-8",
+        ) as f:
+            store_src = f.read()
+        self.assertIn("interface PasswordCipher", store_src)
+        self.assertNotIn("putString(KEY_PASSWORD_FALLBACK", store_src)
+        self.assertNotIn("putString(LEGACY_KEY_PASSWORD_FALLBACK", store_src)
+
+        with open(
+            os.path.join(MAIL_DIR, "src/org/vibeos/mail/MailRepository.kt"),
+            encoding="utf-8",
+        ) as f:
+            repo_src = f.read()
+        self.assertNotIn("Uri.fromFile", repo_src)
+        self.assertIn("FileProvider.getUriForFile", repo_src)
+        self.assertIn("FLAG_GRANT_READ_URI_PERMISSION", repo_src)
 
     def test_manifest_tls_only_intents_and_zero_background_polling(self):
         manifest_path = os.path.join(MAIL_DIR, "AndroidManifest.xml")
@@ -73,6 +107,21 @@ class RamsMailHostTests(unittest.TestCase):
         self.assertEqual(app.attrib.get(f"{ANDROID_NS}allowBackup"), "false")
         self.assertEqual(app.findall("receiver"), [])
         self.assertEqual(app.findall("service"), [])
+
+        providers = app.findall("provider")
+        self.assertEqual(len(providers), 1)
+        prov = providers[0]
+        self.assertEqual(
+            prov.attrib.get(f"{ANDROID_NS}name"),
+            "androidx.core.content.FileProvider",
+        )
+        self.assertEqual(
+            prov.attrib.get(f"{ANDROID_NS}authorities"),
+            "org.vibeos.mail.provider",
+        )
+        self.assertEqual(prov.attrib.get(f"{ANDROID_NS}exported"), "false")
+        self.assertEqual(prov.attrib.get(f"{ANDROID_NS}grantUriPermissions"), "true")
+        self.assertTrue(os.path.isfile(os.path.join(MAIL_DIR, "res/xml/file_paths.xml")))
 
         activities = app.findall("activity")
         self.assertEqual(len(activities), 1)

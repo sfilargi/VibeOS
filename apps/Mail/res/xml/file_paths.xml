@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<paths>
+    <files-path name="mail_files" path="Mail/" />
+    <external-files-path name="mail_ext_files" path="Mail/" />
+    <cache-path name="mail_cache" path="mail/" />
+</paths>

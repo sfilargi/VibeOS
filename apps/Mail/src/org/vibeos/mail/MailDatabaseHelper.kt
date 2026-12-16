@@ -80,12 +80,20 @@ class MailDatabaseHelper(
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        // v1 initial schema.
+        if (oldVersion < 2) {
+            // Release 19 left source-mailbox remote_uid on soft-deleted rows; clear unconfirmed
+            // Deleted UIDs so Put back / Erase never target a wrong server message in Trash.
+            // Next Trash sync reconciles confirmed Trash UIDs via message_id_header.
+            db.execSQL(
+                "UPDATE messages SET remote_uid = NULL WHERE mailbox = ?",
+                arrayOf(Mailbox.Deleted.name),
+            )
+        }
     }
 
     fun listMessages(mailbox: Mailbox): List<MailMessage> {
         val db = readableDatabase
-        val out = ArrayList<MailMessage>()
+        val baseMessages = ArrayList<MailMessage>()
         db.query(
             "messages",
             null,
@@ -96,11 +104,14 @@ class MailDatabaseHelper(
             "sent_at_millis DESC, id DESC",
         ).use { c ->
             while (c.moveToNext()) {
-                val base = readMessageRow(c)
-                out.add(base.copy(attachments = listAttachments(db, base.id)))
+                baseMessages.add(readMessageRow(c))
             }
         }
-        return out
+        if (baseMessages.isEmpty()) return baseMessages
+        val attachmentsByMsg = listAttachmentsForMessages(db, baseMessages.map { it.id })
+        return baseMessages.map { base ->
+            base.copy(attachments = attachmentsByMsg[base.id].orEmpty())
+        }
     }
 
     fun getMessage(id: Long): MailMessage? {
@@ -178,32 +189,45 @@ class MailDatabaseHelper(
     }
 
     /**
-     * 1-step soft Delete: records [originMailbox] and moves message to [Mailbox.Deleted].
+     * 1-step soft Delete: records [originMailbox], moves message to [Mailbox.Deleted], and
+     * replaces `remote_uid` with [newRemoteUid] (`null` until Trash UID is confirmed via
+     * `[COPYUID]` or Trash sync, so source-mailbox UIDs are never reused against Trash).
      */
-    fun softDelete(messageId: Long): MailMessage? {
+    fun softDelete(messageId: Long, newRemoteUid: Long? = null): MailMessage? {
         val current = getMessage(messageId) ?: return null
         if (current.mailbox == Mailbox.Deleted) return current
         val cv = ContentValues().apply {
             put("origin_mailbox", current.mailbox.name)
             put("mailbox", Mailbox.Deleted.name)
             put("is_new", 0)
+            if (newRemoteUid != null) put("remote_uid", newRemoteUid) else putNull("remote_uid")
         }
         writableDatabase.update("messages", cv, "id = ?", arrayOf(messageId.toString()))
         return getMessage(messageId)
     }
 
     /**
-     * 1-step Put back: returns a deleted message to its recorded [originMailbox] (default Inbox).
+     * 1-step Put back: returns a deleted message to its recorded [originMailbox] (default Inbox)
+     * and replaces `remote_uid` with [newRemoteUid] (`null` until confirmed in destination mailbox).
      */
-    fun putBack(messageId: Long): MailMessage? {
+    fun putBack(messageId: Long, newRemoteUid: Long? = null): MailMessage? {
         val current = getMessage(messageId) ?: return null
         val target = current.originMailbox ?: Mailbox.Inbox
         val cv = ContentValues().apply {
             put("mailbox", target.name)
             putNull("origin_mailbox")
+            if (newRemoteUid != null) put("remote_uid", newRemoteUid) else putNull("remote_uid")
         }
         writableDatabase.update("messages", cv, "id = ?", arrayOf(messageId.toString()))
         return getMessage(messageId)
+    }
+
+    /** Updates the confirmed server `remote_uid` for [messageId] (or clears it when `null`). */
+    fun updateRemoteUid(messageId: Long, remoteUid: Long?) {
+        val cv = ContentValues().apply {
+            if (remoteUid != null) put("remote_uid", remoteUid) else putNull("remote_uid")
+        }
+        writableDatabase.update("messages", cv, "id = ?", arrayOf(messageId.toString()))
     }
 
     /** Permanently removes one message from local SQLite (and cascades its attachment rows). */
@@ -275,6 +299,53 @@ class MailDatabaseHelper(
             }
             db.insertOrThrow("attachments", null, cv)
         }
+    }
+
+    private fun listAttachmentsForMessages(
+        db: SQLiteDatabase,
+        messageIds: List<Long>,
+    ): Map<Long, List<MailAttachment>> {
+        val grouped = HashMap<Long, ArrayList<MailAttachment>>(messageIds.size)
+        for (chunk in messageIds.chunked(500)) {
+            val placeholders = chunk.joinToString(",") { "?" }
+            val args = chunk.map { it.toString() }.toTypedArray()
+            db.query(
+                "attachments",
+                null,
+                "message_id IN ($placeholders)",
+                args,
+                null,
+                null,
+                "id ASC",
+            ).use { c ->
+                val idIdx = c.getColumnIndexOrThrow("id")
+                val msgIdIdx = c.getColumnIndexOrThrow("message_id")
+                val partIdx = c.getColumnIndexOrThrow("part_id")
+                val nameIdx = c.getColumnIndexOrThrow("file_name")
+                val mimeIdx = c.getColumnIndexOrThrow("mime_type")
+                val sizeIdx = c.getColumnIndexOrThrow("size_bytes")
+                val pathIdx = c.getColumnIndexOrThrow("local_path")
+                val cidIdx = c.getColumnIndexOrThrow("content_id")
+                val inlineIdx = c.getColumnIndexOrThrow("is_inline")
+                while (c.moveToNext()) {
+                    val msgId = c.getLong(msgIdIdx)
+                    grouped.getOrPut(msgId) { ArrayList() }.add(
+                        MailAttachment(
+                            id = c.getLong(idIdx),
+                            messageId = msgId,
+                            partId = c.getString(partIdx),
+                            fileName = c.getString(nameIdx),
+                            mimeType = c.getString(mimeIdx),
+                            sizeBytes = c.getLong(sizeIdx),
+                            localPath = c.getString(pathIdx),
+                            contentId = c.getString(cidIdx),
+                            isInline = c.getInt(inlineIdx) != 0,
+                        ),
+                    )
+                }
+            }
+        }
+        return grouped
     }
 
     private fun listAttachments(db: SQLiteDatabase, messageId: Long): List<MailAttachment> {
@@ -411,6 +482,6 @@ class MailDatabaseHelper(
 
     companion object {
         const val DB_NAME = "rams_mail.db"
-        const val DB_VERSION = 1
+        const val DB_VERSION = 2
     }
 }
