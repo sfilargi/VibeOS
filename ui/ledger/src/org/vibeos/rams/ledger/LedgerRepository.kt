@@ -9,8 +9,11 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.UserManager
+import android.provider.CallLog
+import android.telecom.TelecomManager
 import android.util.Log
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -33,6 +36,7 @@ class LedgerRepository(
             appContext.contentResolver.notifyChange(LedgerContract.COUNTS_URI, null)
         }
     },
+    initialLoadOnInit: Boolean = true,
 ) {
     @Volatile
     private var cancelCallback: ((String) -> Unit)? = null
@@ -50,11 +54,24 @@ class LedgerRepository(
 
     val machinePolicy: LedgerMachinePolicyController = policyControllerFactory(engine)
 
-    private val _snapshot = MutableStateFlow(engine.snapshot())
-    val snapshot: StateFlow<LedgerSnapshot> = _snapshot.asStateFlow()
+    private val _snapshot: MutableStateFlow<LedgerSnapshot>
+    val snapshot: StateFlow<LedgerSnapshot>
 
-    private val _counts = MutableStateFlow(engine.counts())
-    val counts: StateFlow<LedgerCounts> = _counts.asStateFlow()
+    private val _counts: MutableStateFlow<LedgerCounts>
+    val counts: StateFlow<LedgerCounts>
+
+    init {
+        val (initialSnapshot, initialCounts) = if (initialLoadOnInit) {
+            engine.snapshotWithCounts()
+        } else {
+            LedgerSnapshot(lockedMode = !initiallyUnlocked) to
+                LedgerCounts(lockedMode = !initiallyUnlocked)
+        }
+        _snapshot = MutableStateFlow(initialSnapshot)
+        snapshot = _snapshot.asStateFlow()
+        _counts = MutableStateFlow(initialCounts)
+        counts = _counts.asStateFlow()
+    }
 
     fun attachCancelCallback(callback: ((String) -> Unit)?) {
         cancelCallback = callback
@@ -132,10 +149,18 @@ class LedgerRepository(
 
     /**
      * Marks [entry] read (without removing it) and opens the owning app via the notification's
-     * cached [PendingIntent] or the package's launch intent.
+     * cached [PendingIntent] or a fallback launch intent.
      */
     fun openInApp(entry: LedgerEntry, hostContext: Context = appContext): Boolean {
         markRead(entry.id)
+        return launchEntryApp(entry, hostContext)
+    }
+
+    /**
+     * Opens the owning app for [entry] without touching SQLite (so UI callers can run [markRead]
+     * on a background dispatcher first).
+     */
+    fun launchEntryApp(entry: LedgerEntry, hostContext: Context = appContext): Boolean {
         val pi = pendingIntents[entry.notificationKey]
         if (pi != null) {
             val sent = runCatching {
@@ -152,15 +177,43 @@ class LedgerRepository(
             if (sent) return true
         }
 
-        val launchIntent = hostContext.packageManager.getLaunchIntentForPackage(entry.packageName)
-            ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            ?: return false
+        val launchIntent = resolveFallbackLaunchIntent(entry, hostContext) ?: return false
         return runCatching {
             hostContext.startActivity(launchIntent)
             true
         }.onFailure { err ->
             Log.w(TAG, "Launch intent failed for ${entry.packageName}", err)
         }.getOrDefault(false)
+    }
+
+    internal fun resolveFallbackLaunchIntent(
+        entry: LedgerEntry,
+        hostContext: Context = appContext,
+    ): Intent? {
+        val pm = hostContext.packageManager
+        pm.getLaunchIntentForPackage(entry.packageName)?.let {
+            return it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        if (entry.packageName in TELECOM_SYSTEM_PACKAGES) {
+            val callLogIntent = Intent(Intent.ACTION_VIEW)
+                .setType(CallLog.Calls.CONTENT_TYPE)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (callLogIntent.resolveActivity(pm) != null) {
+                return callLogIntent
+            }
+            val defaultDialer = runCatching {
+                hostContext.getSystemService(TelecomManager::class.java)?.defaultDialerPackage
+            }.getOrNull()
+            if (!defaultDialer.isNullOrBlank()) {
+                pm.getLaunchIntentForPackage(defaultDialer)?.let {
+                    return it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            }
+            pm.getLaunchIntentForPackage(DEFAULT_PHONE_PACKAGE)?.let {
+                return it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        }
+        return null
     }
 
     fun refreshFromStore() {
@@ -171,8 +224,7 @@ class LedgerRepository(
     }
 
     private fun publishState() {
-        val nextSnapshot = engine.snapshot()
-        val nextCounts = engine.counts()
+        val (nextSnapshot, nextCounts) = engine.snapshotWithCounts()
         _snapshot.value = nextSnapshot
         val countsChanged = _counts.value != nextCounts
         _counts.value = nextCounts
@@ -183,6 +235,15 @@ class LedgerRepository(
 
     companion object {
         private const val TAG = "LedgerRepository"
+        private const val DEFAULT_PHONE_PACKAGE = "org.vibeos.phone"
+        private val TELECOM_SYSTEM_PACKAGES = setOf(
+            "com.android.server.telecom",
+            "com.android.phone",
+        )
+
+        private val initIoExecutor = Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "LedgerRepositoryInit").apply { isDaemon = true }
+        }
 
         @Volatile
         private var instance: LedgerRepository? = null
@@ -194,16 +255,27 @@ class LedgerRepository(
                 instance ?: run {
                     val appCtx = context.applicationContext ?: context
                     val unlocked = isContextUserUnlocked(appCtx)
-                    LedgerRepository(
+                    val repo = LedgerRepository(
                         appContext = appCtx,
                         initiallyUnlocked = unlocked,
                         backingStoreFactory = {
                             SqliteLedgerBackingStore(appCtx)
                         },
-                    ).also { instance = it }
+                        initialLoadOnInit = false,
+                    )
+                    instance = repo
+                    if (unlocked) {
+                        initIoExecutor.execute {
+                            runCatching { repo.refreshFromStore() }
+                                .onFailure { err -> Log.w(TAG, "Initial Ledger load failed", err) }
+                        }
+                    }
+                    repo
                 }
             }
         }
+
+        internal fun getInstanceIfCreated(): LedgerRepository? = instance
 
         /** Visible for Robolectric tests to inject an isolated repository instance. */
         fun setInstanceForTesting(repo: LedgerRepository?) {

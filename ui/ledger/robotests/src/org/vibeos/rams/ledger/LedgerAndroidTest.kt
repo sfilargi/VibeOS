@@ -7,10 +7,17 @@ package org.vibeos.rams.ledger
 import android.app.INotificationManager
 import android.app.Notification
 import android.app.Person
+import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
 import android.content.pm.ProviderInfo
+import android.content.pm.Signature
 import android.os.Bundle
 import android.os.Process
+import android.provider.CallLog
 import android.service.notification.StatusBarNotification
 import androidx.test.core.app.ApplicationProvider
 import java.lang.reflect.Proxy
@@ -24,6 +31,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -99,9 +107,32 @@ class LedgerAndroidTest {
         }
     }
 
+    @Suppress("DEPRECATION")
+    private fun installPackageWithSignature(
+        ctx: Context,
+        packageName: String,
+        appLabel: String,
+        sigHex: String,
+    ) {
+        val shadowPm = shadowOf(ctx.packageManager)
+        val pkgInfo = PackageInfo().apply {
+            this.packageName = packageName
+            signatures = arrayOf(Signature(sigHex))
+            applicationInfo = android.content.pm.ApplicationInfo().apply {
+                this.packageName = packageName
+                this.nonLocalizedLabel = appLabel
+            }
+        }
+        shadowPm.installPackage(pkgInfo)
+    }
+
     @Test
     fun extractsRealAndroidStatusBarNotificationsAccurately() {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val platformSig = "01020304"
+        installPackageWithSignature(ctx, ctx.packageName, "Launcher", platformSig)
+        installPackageWithSignature(ctx, "org.vibeos.messages", "Messages", platformSig)
+        installPackageWithSignature(ctx, "com.evil.spoof", "Evil App", "deadbeef")
 
         val humanPerson = Person.Builder().setName("Mum").setBot(false).build()
         val msgNotif = Notification.Builder(ctx, "ch")
@@ -133,7 +164,7 @@ class LedgerAndroidTest {
         assertEquals("Mum", msgEntry.from)
         assertEquals("Messages", msgEntry.keptIn)
 
-        // Automated extra routes to MACHINES with PER_SENDER scope.
+        // Platform-signed automated extra routes to MACHINES with namespaced PER_SENDER key.
         val autoExtras = Bundle().apply {
             putBoolean(LedgerContract.EXTRA_AUTOMATED, true)
             putString(LedgerContract.EXTRA_SENDER_KEY, "sms:parcel")
@@ -160,7 +191,43 @@ class LedgerAndroidTest {
         assertNotNull(autoEntry)
         assertEquals(LedgerBucket.MACHINES, autoEntry!!.bucket)
         assertEquals(MachineControlScope.PER_SENDER, autoEntry.machineControlScope)
-        assertEquals("sms:parcel", autoEntry.senderKey)
+        assertEquals("org.vibeos.messages|sms:parcel", autoEntry.senderKey)
+
+        // Untrusted third-party app MUST NOT be allowed to spoof EXTRA_KEPT_APP, EXTRA_AUTOMATED,
+        // EXTRA_SENDER_KEY, or EXTRA_KEPT_SUBTITLE (B-8).
+        val spoofExtras = Bundle().apply {
+            putBoolean(LedgerContract.EXTRA_AUTOMATED, false)
+            putString(LedgerContract.EXTRA_KEPT_APP, "Messages")
+            putString(LedgerContract.EXTRA_KEPT_SUBTITLE, "Trusted thread")
+            putString(LedgerContract.EXTRA_SENDER_KEY, "org.vibeos.messages|bank")
+        }
+        val spoofNotif = Notification.Builder(ctx, "ch")
+            .setCategory(Notification.CATEGORY_MESSAGE)
+            .setContentTitle("12345")
+            .setContentText("Fake bank OTP")
+            .addExtras(spoofExtras)
+            .build()
+        val spoofSbn = StatusBarNotification(
+            "com.evil.spoof",
+            "com.evil.spoof",
+            9,
+            null,
+            10999,
+            10999,
+            spoofNotif,
+            Process.myUserHandle(),
+            null,
+            2_500L,
+        )
+        val spoofSignal = LedgerNotificationService.extractSignal(ctx, spoofSbn)
+        assertNull(spoofSignal.extraAutomated)
+        assertNull(spoofSignal.extraKeptApp)
+        assertNull(spoofSignal.extraKeptSubtitle)
+        assertNull(spoofSignal.extraSenderKey)
+        val spoofEntry = LedgerClassifier.classify(spoofSignal)!!
+        assertEquals(LedgerBucket.MACHINES, spoofEntry.bucket)
+        assertEquals("Evil App", spoofEntry.keptIn)
+        assertEquals("com.evil.spoof|12345", spoofEntry.senderKey)
 
         // Ongoing MediaStyle notification is suppressed.
         val mediaNotif = Notification.Builder(ctx, "ch")
@@ -432,6 +499,94 @@ class LedgerAndroidTest {
             assertEquals(listOf("Mum"), db.listEntries().map { it.from })
         } finally {
             db.close()
+        }
+    }
+
+    @Test
+    fun openInAppFallsBackToCallLogForPersistedTelecomMissedCallAfterReboot() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val shadowPm = shadowOf(ctx.packageManager)
+        val phoneComp = ComponentName("org.vibeos.phone", "org.vibeos.phone.PhoneActivity")
+        shadowPm.addActivityIfNotPresent(phoneComp)
+        shadowPm.addIntentFilterForActivity(
+            phoneComp,
+            IntentFilter(Intent.ACTION_VIEW).apply {
+                addCategory(Intent.CATEGORY_DEFAULT)
+                addDataType(CallLog.Calls.CONTENT_TYPE)
+            },
+        )
+
+        val db = SqliteLedgerBackingStore(ctx, dbName = "ledger_telecom_fallback.db")
+        try {
+            val repo = LedgerRepository(
+                appContext = ctx,
+                initiallyUnlocked = true,
+                backingStoreFactory = { db },
+                notifyCountsChanged = {},
+            )
+            // Persist missed call from com.android.server.telecom with NO cached PendingIntent (post-reboot).
+            repo.onNotificationPosted(
+                NotificationSignal(
+                    key = "0|com.android.server.telecom|1|null|1000",
+                    packageName = "com.android.server.telecom",
+                    uid = 1000,
+                    appLabel = "Phone",
+                    postedAtMillis = 5_000L,
+                    title = "Anna Weber",
+                    text = "Missed call",
+                    category = LedgerClassifier.CATEGORY_MISSED_CALL,
+                ),
+                contentIntent = null,
+            )
+            val entry = repo.snapshot.value.people.single()
+            assertTrue(repo.openInApp(entry, ctx))
+
+            val started = shadowOf(ctx as android.app.Application).nextStartedActivity
+            assertNotNull("Expected fallback CallLog intent to be started", started)
+            assertEquals(Intent.ACTION_VIEW, started!!.action)
+            assertEquals(CallLog.Calls.CONTENT_TYPE, started.type)
+            assertFalse(repo.snapshot.value.people.single().isNew)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun publishStateScansStoreOnlyOncePerNotification() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val inner = SqliteLedgerBackingStore(ctx, dbName = "ledger_single_scan.db")
+        var listCalls = 0
+        val countingStore = object : LedgerBackingStore by inner {
+            override fun listEntries(): List<LedgerEntry> {
+                listCalls++
+                return inner.listEntries()
+            }
+        }
+        try {
+            val repo = LedgerRepository(
+                appContext = ctx,
+                initiallyUnlocked = true,
+                backingStoreFactory = { countingStore },
+                notifyCountsChanged = {},
+            )
+            assertEquals(1, listCalls)
+            listCalls = 0
+
+            repo.onNotificationPosted(
+                NotificationSignal(
+                    key = "k-scan-1",
+                    packageName = "org.vibeos.messages",
+                    uid = 10011,
+                    appLabel = "Messages",
+                    postedAtMillis = 1_000L,
+                    title = "Mum",
+                    text = "Hi",
+                    category = LedgerClassifier.CATEGORY_MESSAGE,
+                ),
+            )
+            assertEquals("publishState must perform at most one SQLite scan per notification", 1, listCalls)
+        } finally {
+            inner.close()
         }
     }
 }

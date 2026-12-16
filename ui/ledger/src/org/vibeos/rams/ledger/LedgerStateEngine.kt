@@ -81,53 +81,74 @@ class LedgerStateEngine(
      * Transitions from BFU RAM-only mode to unlocked CE SQLite mode, flushing any notifications
      * that arrived before unlock into CE storage. Idempotent if already unlocked.
      */
-    fun onUserUnlocked(): LedgerSnapshot = synchronized(lock) {
-        if (!unlocked) {
-            unlocked = true
-            val store = requireStoreLocked()
-            val pending = pendingLockedSignals.values.toList()
-            lockedBuckets.clear()
-            pendingLockedSignals.clear()
-            for (signal in pending) {
-                ingestUnlockedLocked(store, signal)
+    fun onUserUnlocked(): LedgerSnapshot {
+        val suppressedKeys = ArrayList<String>()
+        val snap = synchronized(lock) {
+            if (!unlocked) {
+                unlocked = true
+                val store = requireStoreLocked()
+                val pending = pendingLockedSignals.values.toList()
+                lockedBuckets.clear()
+                pendingLockedSignals.clear()
+                for (signal in pending) {
+                    ingestUnlockedLocked(store, signal, suppressedKeys)
+                }
             }
+            snapshotLocked()
         }
-        snapshotLocked()
+        for (key in suppressedKeys) {
+            onCancelSystemNotification(key)
+        }
+        return snap
     }
 
     /**
      * Synchronizes the current list of active system notifications (e.g. on listener connect).
      * Never removes previously persisted CE entries that are no longer in the system shade.
      */
-    fun syncActiveNotifications(signals: List<NotificationSignal>): LedgerSnapshot = synchronized(lock) {
-        if (!unlocked) {
-            lockedBuckets.clear()
-            pendingLockedSignals.clear()
-            for (signal in signals) {
-                val bucket = LedgerClassifier.classifyBucket(signal) ?: continue
-                lockedBuckets[signal.key] = bucket
-                pendingLockedSignals[signal.key] = signal
+    fun syncActiveNotifications(signals: List<NotificationSignal>): LedgerSnapshot {
+        val suppressedKeys = ArrayList<String>()
+        val snap = synchronized(lock) {
+            if (!unlocked) {
+                lockedBuckets.clear()
+                pendingLockedSignals.clear()
+                for (signal in signals) {
+                    val bucket = LedgerClassifier.classifyBucket(signal) ?: continue
+                    lockedBuckets[signal.key] = bucket
+                    pendingLockedSignals[signal.key] = signal
+                }
+                return@synchronized snapshotLocked()
             }
-            return snapshotLocked()
-        }
 
-        val store = requireStoreLocked()
-        for (signal in signals) {
-            ingestUnlockedLocked(store, signal)
+            val store = requireStoreLocked()
+            for (signal in signals) {
+                ingestUnlockedLocked(store, signal, suppressedKeys)
+            }
+            snapshotLocked()
         }
-        snapshotLocked()
+        for (key in suppressedKeys) {
+            onCancelSystemNotification(key)
+        }
+        return snap
     }
 
     /** Handles an incoming notification. Returns true if state/counts changed. */
-    fun onNotificationPosted(signal: NotificationSignal): Boolean = synchronized(lock) {
-        if (!unlocked) {
-            val bucket = LedgerClassifier.classifyBucket(signal) ?: return false
-            lockedBuckets[signal.key] = bucket
-            pendingLockedSignals[signal.key] = signal
-            return true
+    fun onNotificationPosted(signal: NotificationSignal): Boolean {
+        val suppressedKeys = ArrayList<String>(1)
+        val changed = synchronized(lock) {
+            if (!unlocked) {
+                val bucket = LedgerClassifier.classifyBucket(signal) ?: return@synchronized false
+                lockedBuckets[signal.key] = bucket
+                pendingLockedSignals[signal.key] = signal
+                return@synchronized true
+            }
+            val store = requireStoreLocked()
+            ingestUnlockedLocked(store, signal, suppressedKeys)
         }
-        val store = requireStoreLocked()
-        ingestUnlockedLocked(store, signal)
+        for (key in suppressedKeys) {
+            onCancelSystemNotification(key)
+        }
+        return changed
     }
 
     /**
@@ -215,17 +236,7 @@ class LedgerStateEngine(
     /** Returns current aggregate counts (safe to call in both BFU Direct Boot and unlocked modes). */
     fun counts(): LedgerCounts = synchronized(lock) {
         if (!unlocked) {
-            var people = 0
-            var machines = 0
-            for (bucket in lockedBuckets.values) {
-                if (bucket == LedgerBucket.PEOPLE) people++ else machines++
-            }
-            return LedgerCounts(
-                peopleCount = people,
-                machineCount = machines,
-                newCount = people + machines,
-                lockedMode = true,
-            )
+            return lockedCountsLocked()
         }
         snapshotLocked().counts
     }
@@ -235,13 +246,50 @@ class LedgerStateEngine(
         snapshotLocked()
     }
 
-    private fun ingestUnlockedLocked(store: LedgerBackingStore, signal: NotificationSignal): Boolean {
+    /**
+     * Returns both the current [LedgerSnapshot] and [LedgerCounts] in a single store read
+     * (preserving RAM-only counts while locked in Direct Boot mode).
+     */
+    fun snapshotWithCounts(): Pair<LedgerSnapshot, LedgerCounts> = synchronized(lock) {
+        if (!unlocked) {
+            val snap = LedgerSnapshot(
+                people = emptyList(),
+                machines = emptyList(),
+                lockedMode = true,
+            )
+            snap to lockedCountsLocked()
+        } else {
+            val snap = snapshotLocked()
+            snap to snap.counts
+        }
+    }
+
+    private fun lockedCountsLocked(): LedgerCounts {
+        var people = 0
+        var machines = 0
+        for (bucket in lockedBuckets.values) {
+            if (bucket == LedgerBucket.PEOPLE) people++ else machines++
+        }
+        return LedgerCounts(
+            peopleCount = people,
+            machineCount = machines,
+            newCount = people + machines,
+            lockedMode = true,
+        )
+    }
+
+    private fun ingestUnlockedLocked(
+        store: LedgerBackingStore,
+        signal: NotificationSignal,
+        suppressedKeys: MutableList<String>,
+    ): Boolean {
         val entry = LedgerClassifier.classify(signal) ?: return false
         if (entry.bucket == LedgerBucket.MACHINES &&
             entry.machineControlScope == MachineControlScope.PER_SENDER &&
             entry.senderKey != null &&
             store.isSenderMuted(entry.senderKey)
         ) {
+            suppressedKeys.add(signal.key)
             return false
         }
         store.upsertEntry(entry)

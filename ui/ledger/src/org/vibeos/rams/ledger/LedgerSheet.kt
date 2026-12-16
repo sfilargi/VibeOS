@@ -23,6 +23,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,6 +34,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -40,6 +43,10 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.vibeos.rams.design.DrawerState
 import org.vibeos.rams.design.Footer
 import org.vibeos.rams.design.ForwardButton
@@ -69,15 +76,19 @@ fun LedgerSheet(
     onStatusClick: (() -> Unit)? = null,
     nowMillisProvider: () -> Long = { System.currentTimeMillis() },
     zoneId: ZoneId = ZoneId.systemDefault(),
+    ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val snapshot by repository.snapshot.collectAsState()
     var openedEntryId by remember { mutableStateOf<Long?>(null) }
 
     // Refresh persisted CE store whenever the sheet opens, and reset any open entry when closed.
     LaunchedEffect(drawer.progress > 0f) {
         if (drawer.progress > 0f) {
-            repository.refreshFromStore()
+            withContext(ioDispatcher) {
+                repository.refreshFromStore()
+            }
         } else {
             openedEntryId = null
         }
@@ -148,21 +159,43 @@ fun LedgerSheet(
     ) {
         if (openedEntry != null) {
             var machineEnabled by remember(openedEntry.id, openedEntry.packageName, openedEntry.senderKey) {
-                mutableStateOf(repository.areMachineEntriesEnabled(openedEntry))
+                mutableStateOf(true)
+            }
+            LaunchedEffect(openedEntry.id, openedEntry.packageName, openedEntry.senderKey) {
+                if (openedEntry.bucket == LedgerBucket.MACHINES) {
+                    machineEnabled = withContext(ioDispatcher) {
+                        repository.areMachineEntriesEnabled(openedEntry)
+                    }
+                }
             }
             LedgerEntryContent(
                 entry = openedEntry,
                 nowMillis = nowMillis,
                 onBack = { openedEntryId = null },
-                onOpenInApp = { repository.openInApp(openedEntry, context) },
+                onOpenInApp = {
+                    val targetEntry = openedEntry
+                    scope.launch {
+                        withContext(ioDispatcher) { repository.markRead(targetEntry.id) }
+                        repository.launchEntryApp(targetEntry, context)
+                    }
+                },
                 onDone = {
                     val idToFinish = openedEntry.id
                     openedEntryId = null
-                    repository.markDone(idToFinish)
+                    scope.launch(ioDispatcher) { repository.markDone(idToFinish) }
                 },
                 machineEntriesEnabled = machineEnabled,
                 onToggleMachineEntries = { next ->
-                    machineEnabled = repository.setMachineEntriesEnabled(openedEntry, next)
+                    machineEnabled = next
+                    val targetEntry = openedEntry
+                    scope.launch {
+                        val applied = withContext(ioDispatcher) {
+                            repository.setMachineEntriesEnabled(targetEntry, next)
+                        }
+                        if (openedEntryId == targetEntry.id) {
+                            machineEnabled = applied
+                        }
+                    }
                 },
                 zoneId = zoneId,
             )
@@ -173,12 +206,12 @@ fun LedgerSheet(
                 onClose = onClose,
                 onSelectEntry = { entry ->
                     // Opening an entry marks it read (clears its orange lamp) without removing it.
-                    repository.markRead(entry.id)
                     openedEntryId = entry.id
+                    scope.launch(ioDispatcher) { repository.markRead(entry.id) }
                 },
                 onAllDone = {
                     openedEntryId = null
-                    repository.markAllDone()
+                    scope.launch(ioDispatcher) { repository.markAllDone() }
                 },
                 zoneId = zoneId,
             )
@@ -303,7 +336,7 @@ private fun LedgerEntryRow(
             }
             if (entry.isNew) {
                 Spacer(Modifier.width(8.dp))
-                Light(on = true)
+                Light(on = true, modifier = Modifier.semantics { contentDescription = "New" })
             }
         }
         Spacer(Modifier.height(2.dp))

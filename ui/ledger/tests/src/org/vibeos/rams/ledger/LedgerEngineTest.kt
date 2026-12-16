@@ -19,6 +19,7 @@ class LedgerEngineTest {
         private var nextId = 1L
         private val rows = LinkedHashMap<Long, LedgerEntry>()
         private val muted = LinkedHashSet<String>()
+        var listEntriesCalls = 0
 
         override fun upsertEntry(entry: LedgerEntry): Long {
             val existing = rows.values.firstOrNull { it.notificationKey == entry.notificationKey }
@@ -37,8 +38,12 @@ class LedgerEngineTest {
             return id
         }
 
-        override fun listEntries(): List<LedgerEntry> =
-            rows.values.sortedWith(compareByDescending<LedgerEntry> { it.postedAtMillis }.thenByDescending { it.id })
+        override fun listEntries(): List<LedgerEntry> {
+            listEntriesCalls++
+            return rows.values.sortedWith(
+                compareByDescending<LedgerEntry> { it.postedAtMillis }.thenByDescending { it.id },
+            )
+        }
 
         override fun markRead(entryId: Long): Boolean {
             val existing = rows[entryId] ?: return false
@@ -429,8 +434,13 @@ class LedgerEngineTest {
 
     @Test
     fun perSenderMuteBlocksAutomatedSenderWithoutBlockingHumanMessages() {
+        val cancelled = mutableListOf<String>()
         val store = FakeBackingStore()
-        val engine = LedgerStateEngine(initiallyUnlocked = true, backingStoreFactory = { store })
+        val engine = LedgerStateEngine(
+            initiallyUnlocked = true,
+            backingStoreFactory = { store },
+            onCancelSystemNotification = { cancelled.add(it) },
+        )
 
         val parcel = NotificationSignal(
             key = "k-parcel-1",
@@ -452,9 +462,14 @@ class LedgerEngineTest {
         engine.setSenderMuted(senderKey, true)
         assertTrue(engine.isSenderMuted(senderKey))
 
-        // Further messages from Parcel service are dropped.
+        // Further messages from Parcel service are dropped AND their active system notification is cancelled (B-18).
         assertFalse(engine.onNotificationPosted(parcel.copy(key = "k-parcel-2", postedAtMillis = 2000L)))
         assertEquals(1, engine.snapshot().machines.size)
+        assertEquals(listOf("k-parcel-2"), cancelled)
+
+        // syncActiveNotifications also cancels muted per-sender notifications.
+        engine.syncActiveNotifications(listOf(parcel.copy(key = "k-parcel-3", postedAtMillis = 2500L)))
+        assertEquals(listOf("k-parcel-2", "k-parcel-3"), cancelled)
 
         // Human messages in the exact same Messages app still arrive under From people.
         val mum = NotificationSignal(
@@ -470,6 +485,79 @@ class LedgerEngineTest {
         )
         assertTrue(engine.onNotificationPosted(mum))
         assertEquals(1, engine.snapshot().people.size)
+    }
+
+    @Test
+    fun namespacesSenderKeyPerPackageToPreventCrossAppMuteCollision() {
+        val legit = NotificationSignal(
+            key = "k-legit",
+            packageName = "org.vibeos.messages",
+            uid = 10011,
+            appLabel = "Messages",
+            postedAtMillis = 1000L,
+            title = "Bank",
+            text = "Your balance is ready",
+            category = LedgerClassifier.CATEGORY_MESSAGE,
+            extraAutomated = true,
+            extraSenderKey = "org.vibeos.messages|bank",
+        )
+        val shortKey = legit.copy(
+            key = "k-short-key",
+            extraSenderKey = "sms:parcel",
+        )
+        val spoof = NotificationSignal(
+            key = "k-spoof",
+            packageName = "com.evil.spoof",
+            uid = 10200,
+            appLabel = "Evil",
+            postedAtMillis = 2000L,
+            title = "Bank",
+            text = "Fake alert",
+            category = LedgerClassifier.CATEGORY_MESSAGE,
+            extraAutomated = true,
+            extraSenderKey = "org.vibeos.messages|bank",
+        )
+
+        val legitEntry = LedgerClassifier.classify(legit)!!
+        val shortKeyEntry = LedgerClassifier.classify(shortKey)!!
+        val spoofEntry = LedgerClassifier.classify(spoof)!!
+
+        assertEquals("org.vibeos.messages|bank", legitEntry.senderKey)
+        assertEquals("org.vibeos.messages|sms:parcel", shortKeyEntry.senderKey)
+        assertEquals("com.evil.spoof|org.vibeos.messages|bank", spoofEntry.senderKey)
+        assertFalse(legitEntry.senderKey == spoofEntry.senderKey)
+    }
+
+    @Test
+    fun snapshotWithCountsReadsStoreAtMostOnceAndPreservesLockedCounts() {
+        val store = FakeBackingStore()
+        val lockedEngine = LedgerStateEngine(initiallyUnlocked = false, backingStoreFactory = { store })
+        lockedEngine.onNotificationPosted(
+            NotificationSignal(
+                key = "k-bfu",
+                packageName = "org.vibeos.messages",
+                uid = 10011,
+                appLabel = "Messages",
+                postedAtMillis = 1000L,
+                title = "Mum",
+                text = "Hello",
+                category = LedgerClassifier.CATEGORY_MESSAGE,
+            ),
+        )
+        val (lockedSnap, lockedCounts) = lockedEngine.snapshotWithCounts()
+        assertTrue(lockedSnap.lockedMode)
+        assertTrue(lockedSnap.isEmpty)
+        assertEquals(1, lockedCounts.peopleCount)
+        assertTrue(lockedCounts.lockedMode)
+        assertEquals(0, store.listEntriesCalls)
+
+        lockedEngine.onUserUnlocked()
+        store.listEntriesCalls = 0
+        val (unlockedSnap, unlockedCounts) = lockedEngine.snapshotWithCounts()
+        assertEquals(1, store.listEntriesCalls)
+        assertEquals(1, unlockedSnap.people.size)
+        assertEquals(1, unlockedCounts.peopleCount)
+        assertFalse(unlockedCounts.lockedMode)
     }
 
     @Test

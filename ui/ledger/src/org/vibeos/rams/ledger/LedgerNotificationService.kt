@@ -21,6 +21,9 @@ import android.os.UserManager
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 
 /**
  * Privileged, Direct-Boot-aware [NotificationListenerService] hosted inside `RamsLauncher`
@@ -38,26 +41,56 @@ class LedgerNotificationService : NotificationListenerService() {
 
     private var unlockReceiverRegistered = false
 
+    private val workerExecutor: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "LedgerNotificationWorker").apply { isDaemon = true }
+    }
+
     private val unlockReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            val repo = LedgerRepository.getInstance(applicationContext)
-            when (intent.action) {
-                Intent.ACTION_USER_UNLOCKED -> {
-                    repo.onUserUnlocked()
-                    syncCurrentActiveNotifications(repo)
-                }
-                Intent.ACTION_PROFILE_UNAVAILABLE,
-                Intent.ACTION_PROFILE_INACCESSIBLE,
-                Intent.ACTION_PROFILE_REMOVED,
-                -> {
-                    val user = intent.getParcelableExtra(Intent.EXTRA_USER, UserHandle::class.java)
-                    if (user != null && isPrivateProfileUser(applicationContext, user)) {
-                        repo.purgeUserEntries(user.identifier)
-                    } else {
-                        purgePrivateProfileEntries(applicationContext, repo)
+            val action = intent.action ?: return
+            val user = intent.getParcelableExtra(Intent.EXTRA_USER, UserHandle::class.java)
+            val pending = runCatching { goAsync() }.getOrNull()
+            val submitted = enqueueWork {
+                try {
+                    val appCtx = applicationContext
+                    val repo = LedgerRepository.getInstance(appCtx)
+                    when (action) {
+                        Intent.ACTION_USER_UNLOCKED -> {
+                            repo.onUserUnlocked()
+                            syncCurrentActiveNotifications(repo)
+                        }
+                        Intent.ACTION_PROFILE_UNAVAILABLE,
+                        Intent.ACTION_PROFILE_INACCESSIBLE,
+                        Intent.ACTION_PROFILE_REMOVED,
+                        -> {
+                            if (user != null && isPrivateProfileUser(appCtx, user)) {
+                                repo.purgeUserEntries(user.identifier)
+                            } else {
+                                purgePrivateProfileEntries(appCtx, repo)
+                            }
+                        }
                     }
+                } finally {
+                    pending?.finish()
                 }
             }
+            if (!submitted) {
+                pending?.finish()
+            }
+        }
+    }
+
+    private fun enqueueWork(block: () -> Unit): Boolean {
+        if (workerExecutor.isShutdown) return false
+        return try {
+            workerExecutor.execute {
+                runCatching(block).onFailure { err ->
+                    Log.w(TAG, "Ledger notification worker failed", err)
+                }
+            }
+            true
+        } catch (_: RejectedExecutionException) {
+            false
         }
     }
 
@@ -78,42 +111,52 @@ class LedgerNotificationService : NotificationListenerService() {
             runCatching { unregisterReceiver(unlockReceiver) }
             unlockReceiverRegistered = false
         }
-        LedgerRepository.getInstance(applicationContext).attachCancelCallback(null)
+        LedgerRepository.getInstanceIfCreated()?.attachCancelCallback(null)
+        workerExecutor.shutdown()
         super.onDestroy()
     }
 
     override fun onListenerConnected() {
         super.onListenerConnected()
-        val repo = LedgerRepository.getInstance(applicationContext)
+        val appCtx = applicationContext
+        val repo = LedgerRepository.getInstance(appCtx)
         repo.attachCancelCallback { key ->
             runCatching { cancelNotification(key) }
                 .onFailure { Log.w(TAG, "cancelNotification failed for $key", it) }
         }
-        if (LedgerRepository.isContextUserUnlocked(applicationContext)) {
-            repo.onUserUnlocked()
+        enqueueWork {
+            if (LedgerRepository.isContextUserUnlocked(appCtx)) {
+                repo.onUserUnlocked()
+            }
+            syncCurrentActiveNotifications(repo)
         }
-        syncCurrentActiveNotifications(repo)
     }
 
     override fun onListenerDisconnected() {
-        LedgerRepository.getInstance(applicationContext).attachCancelCallback(null)
+        LedgerRepository.getInstanceIfCreated()?.attachCancelCallback(null)
         super.onListenerDisconnected()
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
-        if (isPrivateProfileUser(this, sbn.user)) {
-            return
+        enqueueWork {
+            val appCtx = applicationContext
+            if (isPrivateProfileUser(appCtx, sbn.user)) {
+                return@enqueueWork
+            }
+            val repo = LedgerRepository.getInstance(appCtx)
+            if (!repo.engine.isUnlocked && LedgerRepository.isContextUserUnlocked(appCtx)) {
+                repo.onUserUnlocked()
+            }
+            val signal = extractSignal(appCtx, sbn)
+            repo.onNotificationPosted(signal, sbn.notification?.contentIntent)
         }
-        val repo = LedgerRepository.getInstance(applicationContext)
-        if (!repo.engine.isUnlocked && LedgerRepository.isContextUserUnlocked(applicationContext)) {
-            repo.onUserUnlocked()
-        }
-        val signal = extractSignal(this, sbn)
-        repo.onNotificationPosted(signal, sbn.notification?.contentIntent)
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
-        LedgerRepository.getInstance(applicationContext).onNotificationRemoved(sbn.key)
+        val key = sbn.key
+        enqueueWork {
+            LedgerRepository.getInstance(applicationContext).onNotificationRemoved(key)
+        }
     }
 
     private fun syncCurrentActiveNotifications(repo: LedgerRepository) {
@@ -156,7 +199,12 @@ class LedgerNotificationService : NotificationListenerService() {
             val text = extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString()
             val bigText = extras?.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()
 
-            val extraAutomated: Boolean? = if (extras != null && extras.containsKey(LedgerContract.EXTRA_AUTOMATED)) {
+            val trustExtras = isTrustedExtrasPackage(context, sbn.packageName)
+            val extraAutomated: Boolean? = if (
+                trustExtras &&
+                extras != null &&
+                extras.containsKey(LedgerContract.EXTRA_AUTOMATED)
+            ) {
                 extras.getBoolean(LedgerContract.EXTRA_AUTOMATED)
             } else {
                 null
@@ -190,14 +238,28 @@ class LedgerNotificationService : NotificationListenerService() {
                 hasCallStyle = hasCallStyle,
                 hasFullScreenIntent = n.fullScreenIntent != null,
                 extraAutomated = extraAutomated,
-                extraSenderKey = extras?.getString(LedgerContract.EXTRA_SENDER_KEY),
-                extraKeptApp = extras?.getString(LedgerContract.EXTRA_KEPT_APP),
-                extraKeptSubtitle = extras?.getString(LedgerContract.EXTRA_KEPT_SUBTITLE),
+                extraSenderKey = if (trustExtras) extras?.getString(LedgerContract.EXTRA_SENDER_KEY) else null,
+                extraKeptApp = if (trustExtras) extras?.getString(LedgerContract.EXTRA_KEPT_APP) else null,
+                extraKeptSubtitle = if (trustExtras) extras?.getString(LedgerContract.EXTRA_KEPT_SUBTITLE) else null,
                 senderIsBot = senderIsBot,
                 channelId = n.channelId,
                 tag = sbn.tag,
                 isPrivateProfile = isPrivateProfileUser(context, sbn.user),
             )
+        }
+
+        /**
+         * Returns `true` only when [packageName] shares the platform signing certificate with this
+         * host (`RamsLauncher`), so untrusted third-party apps cannot spoof `EXTRA_KEPT_APP`,
+         * `EXTRA_AUTOMATED`, `EXTRA_SENDER_KEY`, or `EXTRA_KEPT_SUBTITLE`.
+         */
+        fun isTrustedExtrasPackage(context: Context, packageName: String): Boolean {
+            if (packageName.isEmpty()) return false
+            if (packageName == context.packageName) return true
+            return runCatching {
+                context.packageManager.checkSignatures(context.packageName, packageName) ==
+                    PackageManager.SIGNATURE_MATCH
+            }.getOrDefault(false)
         }
 
         /**

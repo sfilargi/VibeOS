@@ -4,12 +4,16 @@
  */
 package org.vibeos.rams.ledger
 
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import java.time.LocalDateTime
 import java.time.ZoneOffset
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -251,13 +255,18 @@ class LedgerScreenshotTest {
     fun interactiveSheetMarksReadKeepsRowTogglesMachineAndFinishesOnDone() {
         val ctx = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
         val dbStore = SqliteLedgerBackingStore(ctx, dbName = "ledger_interactive_test.db")
-        val policyCalls = mutableListOf<Pair<String, Boolean>>()
+        val policyCalls = CopyOnWriteArrayList<Pair<String, Boolean>>()
+        val policyThreadIds = CopyOnWriteArrayList<Long>()
+        val mainThreadId = android.os.Looper.getMainLooper().thread.id
         val fakePolicy = object : LedgerMachinePolicyController {
-            private val enabledMap = mutableMapOf<String, Boolean>()
-            override fun areEntriesEnabled(entry: LedgerEntry): Boolean =
-                enabledMap[entry.senderKey ?: entry.packageName] ?: true
+            private val enabledMap = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+            override fun areEntriesEnabled(entry: LedgerEntry): Boolean {
+                policyThreadIds.add(Thread.currentThread().id)
+                return enabledMap[entry.senderKey ?: entry.packageName] ?: true
+            }
 
             override fun setEntriesEnabled(entry: LedgerEntry, enabled: Boolean): Boolean {
+                policyThreadIds.add(Thread.currentThread().id)
                 val key = entry.senderKey ?: entry.packageName
                 enabledMap[key] = enabled
                 policyCalls.add(key to enabled)
@@ -307,45 +316,71 @@ class LedgerScreenshotTest {
                 repository = repo,
                 nowMillisProvider = { nowMain },
                 zoneId = ZoneOffset.UTC,
+                ioDispatcher = Dispatchers.IO,
             )
         }
         screenshotRule.composeRule.waitForIdle()
 
-        // Initially 2 new entries.
+        // Initially 2 new entries, both exposing TalkBack "New" semantics (B-19).
         screenshotRule.composeRule.onNodeWithText("2 new").assertIsDisplayed()
+        screenshotRule.composeRule
+            .onAllNodesWithContentDescription("New", useUnmergedTree = true)
+            .assertCountEquals(2)
 
         // Open person entry -> marks read without removing, shows no "Ledger entries" toggle.
         screenshotRule.composeRule.onNodeWithText("Mum").performClick()
+        screenshotRule.composeRule.waitUntil(timeoutMillis = 5_000L) {
+            !repo.snapshot.value.people.single().isNew
+        }
         screenshotRule.composeRule.waitForIdle()
         screenshotRule.composeRule.onNodeWithText("In Messages").assertIsDisplayed()
         screenshotRule.composeRule.onNodeWithText("Ledger entries").assertDoesNotExist()
 
-        // Back to Ledger: Mum is STILL present, and "1 new" remains.
+        // Back to Ledger: Mum is STILL present, and only "1 new" remains with 1 "New" lamp.
         screenshotRule.composeRule.onNodeWithContentDescription("Back to Ledger").performClick()
         screenshotRule.composeRule.waitForIdle()
         screenshotRule.composeRule.onNodeWithText("Mum").assertIsDisplayed()
         screenshotRule.composeRule.onNodeWithText("1 new").assertIsDisplayed()
+        screenshotRule.composeRule
+            .onAllNodesWithContentDescription("New", useUnmergedTree = true)
+            .assertCountEquals(1)
         assertFalse(repo.snapshot.value.people.single().isNew)
 
-        // Open machine entry -> shows "Ledger entries" toggle and invokes policy controller.
+        // Open machine entry -> shows "Ledger entries" toggle and invokes policy controller off main thread.
         screenshotRule.composeRule.onNodeWithText("Parcel service").performClick()
+        screenshotRule.composeRule.waitUntil(timeoutMillis = 5_000L) {
+            policyThreadIds.isNotEmpty()
+        }
         screenshotRule.composeRule.waitForIdle()
         screenshotRule.composeRule.onNodeWithText("Ledger entries").assertIsDisplayed()
         screenshotRule.composeRule.onNodeWithText("Ledger entries").performClick()
+        screenshotRule.composeRule.waitUntil(timeoutMillis = 5_000L) {
+            policyCalls.isNotEmpty()
+        }
         screenshotRule.composeRule.waitForIdle()
-        assertEquals(listOf("org.vibeos.messages|parcel service" to false), policyCalls)
+        assertEquals(listOf("org.vibeos.messages|parcel service" to false), policyCalls.toList())
+        assertTrue(
+            "Machine policy IPC must run off the main thread (B-11)",
+            policyThreadIds.all { it != mainThreadId },
+        )
         screenshotRule.composeRule
             .onNodeWithText("Its messages do not appear in the Ledger")
             .assertIsDisplayed()
 
         // Tapping Done removes only Parcel service.
         screenshotRule.composeRule.onNodeWithText("Done").performClick()
+        screenshotRule.composeRule.waitUntil(timeoutMillis = 5_000L) {
+            repo.snapshot.value.machines.isEmpty()
+        }
         screenshotRule.composeRule.waitForIdle()
         assertTrue(repo.snapshot.value.machines.isEmpty())
         assertEquals(1, repo.snapshot.value.people.size)
 
         // Tapping All done empties the Ledger to "Nothing waiting." with no footer button.
         screenshotRule.composeRule.onNodeWithText("All done").performClick()
+        screenshotRule.composeRule.waitUntil(timeoutMillis = 5_000L) {
+            repo.snapshot.value.isEmpty
+        }
         screenshotRule.composeRule.waitForIdle()
         screenshotRule.composeRule.onNodeWithText("Nothing waiting.").assertIsDisplayed()
         screenshotRule.composeRule.onNodeWithText("All done").assertDoesNotExist()

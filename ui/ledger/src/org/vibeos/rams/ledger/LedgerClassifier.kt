@@ -248,8 +248,13 @@ object LedgerClassifier {
         }
 
         val senderKey = if (controlScope == MachineControlScope.PER_SENDER) {
-            signal.extraSenderKey?.trim()?.takeIf { it.isNotEmpty() }
-                ?: "${signal.packageName}|${from.lowercase(Locale.ROOT)}"
+            val prefix = "${signal.packageName}|"
+            val raw = signal.extraSenderKey?.trim()?.takeIf { it.isNotEmpty() }
+            when {
+                raw == null -> "$prefix${from.lowercase(Locale.ROOT)}"
+                raw.startsWith(prefix) -> raw
+                else -> "$prefix$raw"
+            }
         } else {
             null
         }
