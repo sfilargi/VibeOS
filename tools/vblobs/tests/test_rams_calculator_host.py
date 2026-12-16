@@ -1,0 +1,97 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Host tests for RamsCalculator (vendor/vibeos/apps/Calculator)."""
+import os
+import subprocess
+import unittest
+import xml.etree.ElementTree as ET
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+TOP = os.path.abspath(os.path.join(HERE, "../../../../.."))
+CALC_DIR = os.path.join(TOP, "vendor/vibeos/apps/Calculator")
+RUN = os.path.join(CALC_DIR, "tests/run.sh")
+JAVA = os.path.join(TOP, "prebuilts/jdk/jdk21/linux-x86/bin/java")
+KOTLINC_JAR = os.path.join(TOP, "external/kotlinc/lib/kotlin-compiler.jar")
+
+ANDROID_NS = "{http://schemas.android.com/apk/res/android}"
+
+
+class RamsCalculatorHostTests(unittest.TestCase):
+    @unittest.skipUnless(
+        os.path.exists(JAVA) and os.path.exists(KOTLINC_JAR) and os.path.exists(RUN),
+        "needs the source tree's JDK and kotlinc",
+    )
+    def test_jvm_calculator_engine_junit(self):
+        r = subprocess.run(["bash", RUN], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("OK (", r.stdout)
+
+    def test_zero_material_imports_or_deps(self):
+        forbidden = (
+            "androidx.compose.material",
+            "com.google.android.material",
+            "Theme.Material",
+        )
+        for root, _, files in os.walk(CALC_DIR):
+            for name in files:
+                if not name.endswith((".kt", ".bp", ".xml")):
+                    continue
+                path = os.path.join(root, name)
+                with open(path, encoding="utf-8") as f:
+                    text = f.read()
+                for token in forbidden:
+                    self.assertNotIn(
+                        token,
+                        text,
+                        f"Forbidden Material reference {token!r} found in {path}",
+                    )
+
+    def test_android_bp_sdk_app_and_compose_defaults(self):
+        with open(os.path.join(CALC_DIR, "Android.bp"), encoding="utf-8") as f:
+            bp = f.read()
+        self.assertIn('name: "RamsCalculatorLib"', bp)
+        self.assertIn('name: "RamsCalculator"', bp)
+        self.assertIn('defaults: ["RamsCompose-defaults"]', bp)
+        self.assertIn('sdk_version: "current"', bp)
+        self.assertIn('min_sdk_version: "35"', bp)
+        self.assertIn('certificate: "platform"', bp)
+        self.assertIn("product_specific: true", bp)
+
+    def test_manifest_launcher_and_zero_permissions(self):
+        manifest_path = os.path.join(CALC_DIR, "AndroidManifest.xml")
+        root = ET.parse(manifest_path).getroot()
+        self.assertEqual(root.attrib.get("package"), "org.vibeos.calculator")
+        self.assertEqual(root.findall("uses-permission"), [])
+
+        app = root.find("application")
+        self.assertIsNotNone(app)
+        self.assertEqual(app.attrib.get(f"{ANDROID_NS}theme"), "@style/Theme.RamsOS")
+
+        activities = app.findall("activity")
+        self.assertEqual(len(activities), 1)
+        act = activities[0]
+        self.assertEqual(act.attrib.get(f"{ANDROID_NS}name"), ".CalculatorActivity")
+        self.assertEqual(act.attrib.get(f"{ANDROID_NS}exported"), "true")
+
+        has_launcher = False
+        for flt in act.findall("intent-filter"):
+            actions = {a.attrib.get(f"{ANDROID_NS}name") for a in flt.findall("action")}
+            cats = {c.attrib.get(f"{ANDROID_NS}name") for c in flt.findall("category")}
+            if "android.intent.action.MAIN" in actions and "android.intent.category.LAUNCHER" in cats:
+                has_launcher = True
+        self.assertTrue(has_launcher, "CalculatorActivity missing MAIN/LAUNCHER intent-filter")
+
+    def test_uses_red_word_on_tone_for_clear_key(self):
+        screen_path = os.path.join(CALC_DIR, "src/org/vibeos/calculator/CalculatorScreen.kt")
+        with open(screen_path, encoding="utf-8") as f:
+            code = f.read()
+        self.assertIn("Rams.RedWordOnTone", code)
+
+    def test_robotests_configured_for_rng_sdk36(self):
+        props_path = os.path.join(CALC_DIR, "robotests/config/robolectric.properties")
+        with open(props_path, encoding="utf-8") as f:
+            props = f.read()
+        self.assertIn("sdk=36", props)
+        self.assertIn("graphicsMode=NATIVE", props)
+        self.assertTrue(os.path.isfile(os.path.join(CALC_DIR, "README.md")))
+        self.assertTrue(os.access(os.path.join(CALC_DIR, "tests/run.sh"), os.X_OK))
+        self.assertTrue(os.access(os.path.join(CALC_DIR, "robotests/run.sh"), os.X_OK))
