@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // vibeos-map-builder: offline OpenStreetMap PBF -> PMTiles v3 (MVT v2.1) +
-// places.tsv (for SQLite FTS5) + routing.vrg (4-mode offline routing graph).
+// places.tsv (for SQLite FTS4) + routing.vrg (4-mode offline routing graph).
 //
 // Builds with standard C++17 + zlib + pthreads only:
 //   g++ -O3 -std=c++17 -pthread builder.cpp -lz -o vibeos-map-builder

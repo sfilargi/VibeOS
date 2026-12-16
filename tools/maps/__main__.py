@@ -3,9 +3,9 @@
 
     vos maps list               list configured regions (tools/maps/regions.json)
     vos maps fetch <region>     download & MD5-verify the OpenStreetMap .osm.pbf extract
-    vos maps build <region>     build tiles.pmtiles + places.sqlite (FTS5) + routing.vrg
+    vos maps build <region>     build tiles.pmtiles + places.sqlite (FTS4) + routing.vrg
                                 + ODbL NOTICE.txt into <region>.vmap under /releases/maps/
-    vos maps verify <region>    verify checksums, PMTiles v3 / MVT decode, FTS5 search,
+    vos maps verify <region>    verify checksums, PMTiles v3 / MVT decode, FTS4 search,
                                 and 4-mode offline A* routing inside <region>.vmap
 
 Outputs land in /releases/maps/ (~/.cache/vibeos/releases/maps/), ready to publish
@@ -448,7 +448,7 @@ def build_pack(
 
 
 # ---------------------------------------------------------------------------
-# Pack Verification (PMTiles v3 + MVT + SQLite FTS5 + VRG1 A* routing)
+# Pack Verification (PMTiles v3 + MVT + SQLite FTS4 + VRG1 A* routing)
 # ---------------------------------------------------------------------------
 
 def _read_varint(buf: bytes, pos: int) -> tuple[int, int]:
@@ -729,9 +729,12 @@ def verify_pack(region_id: str, out_dir: str = RELEASES_MAPS, region_override: d
     with tempfile.TemporaryDirectory(prefix="vmap-verify-") as tmp:
         with zipfile.ZipFile(vmap_path, "r") as zf:
             names = set(zf.namelist())
+            for member in names:
+                if member.startswith("/") or ".." in member.replace("\\", "/").split("/"):
+                    raise ValueError(f"unsafe zip member path: {member!r}")
             for req in ("manifest.json", "NOTICE.txt", "tiles.pmtiles", "places.sqlite", "routing.vrg"):
                 assert req in names, f"missing {req} inside {vmap_path}"
-            zf.extractall(tmp)
+                zf.extract(req, tmp)
 
         with open(os.path.join(tmp, "manifest.json"), encoding="utf-8") as f:
             manifest = json.load(f)
@@ -832,16 +835,28 @@ def main(argv: list[str]) -> int:
         out_dir = RELEASES_MAPS
         zooms = "6,8,10,12,14"
         threads = None
+        def _need_val(idx: int) -> str:
+            if idx + 1 >= len(argv):
+                raise SystemExit(f"maps: missing value for {argv[idx]}")
+            return argv[idx + 1]
+
         i = 2
         while i < len(argv):
             if argv[i] == "--pbf":
-                pbf = argv[i + 1]; i += 2
+                pbf = _need_val(i); i += 2
             elif argv[i] == "--out-dir":
-                out_dir = argv[i + 1]; i += 2
+                out_dir = _need_val(i); i += 2
             elif argv[i] == "--zooms":
-                zooms = argv[i + 1]; i += 2
+                zooms = _need_val(i); i += 2
             elif argv[i] == "--threads":
-                threads = int(argv[i + 1]); i += 2
+                raw_threads = _need_val(i)
+                try:
+                    threads = int(raw_threads)
+                except ValueError:
+                    raise SystemExit(f"maps: invalid --threads value {raw_threads!r}")
+                if threads <= 0:
+                    raise SystemExit("maps: --threads must be positive")
+                i += 2
             else:
                 raise SystemExit(f"maps: unknown option {argv[i]!r}")
         build_pack(region_id, pbf_override=pbf, out_dir=out_dir, zooms=zooms, threads=threads)
@@ -849,8 +864,14 @@ def main(argv: list[str]) -> int:
     if cmd == "verify" and len(argv) >= 2:
         region_id = argv[1]
         out_dir = RELEASES_MAPS
-        if len(argv) == 4 and argv[2] == "--out-dir":
-            out_dir = argv[3]
+        i = 2
+        while i < len(argv):
+            if argv[i] == "--out-dir":
+                if i + 1 >= len(argv):
+                    raise SystemExit("maps: missing value for --out-dir")
+                out_dir = argv[i + 1]; i += 2
+            else:
+                raise SystemExit(f"maps: unknown option {argv[i]!r}")
         verify_pack(region_id, out_dir=out_dir)
         return 0
     print(__doc__.strip(), file=sys.stderr)

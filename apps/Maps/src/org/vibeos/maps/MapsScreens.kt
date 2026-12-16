@@ -270,6 +270,7 @@ fun ColumnScope.MapsRouteNewContent(
     toText: String,
     mode: TravelMode,
     errorMessage: String? = null,
+    busy: Boolean = false,
     onFromChange: (String) -> Unit = {},
     onToChange: (String) -> Unit = {},
     onModeChange: (TravelMode) -> Unit = {},
@@ -312,7 +313,7 @@ fun ColumnScope.MapsRouteNewContent(
         ForwardButton(
             text = "Show routes",
             onClick = onShowRoutes,
-            enabled = toText.isNotBlank(),
+            enabled = toText.isNotBlank() && !busy,
         )
     }
 }

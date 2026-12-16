@@ -3,7 +3,7 @@
 //
 // RamsMaps: offline 3-tone Braun street-plan, place search, and 4-mode routing
 // app (org.vibeos.maps). Reads offline regional .vmap packs (PMTiles v3 MVT
-// vector tiles, SQLite FTS5 place index, VRG1 routing graph, ODbL-1.0 notice)
+// vector tiles, SQLite FTS4 place index, VRG1 routing graph, ODbL-1.0 notice)
 // loaded from Files or downloaded on explicit request from
 // https://apk.stav.cc/vibeos/maps/. Zero Google libraries, zero telemetry,
 // zero background location tracking, zero automatic rerouting.

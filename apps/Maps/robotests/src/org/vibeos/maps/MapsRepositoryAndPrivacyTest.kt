@@ -11,7 +11,10 @@ import android.location.LocationManager
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -21,6 +24,7 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -112,8 +116,68 @@ class MapsRepositoryAndPrivacyTest {
         assertTrue("Expected zero GPS listeners after Close", shadowLm.locationUpdateListeners.isEmpty())
     }
 
+    private fun sha256Hex(bytes: ByteArray): String =
+        MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+
+    @Test
+    fun offlineSearchFindsNearestMatchBeyondDocid1200() {
+        val ctx = appContext()
+        val repo = PlacesRepository(ctx)
+        val dbFile = File(ctx.cacheDir, "test_places_many.sqlite")
+        if (dbFile.exists()) dbFile.delete()
+
+        SQLiteDatabase.openOrCreateDatabase(dbFile, null).use { db ->
+            db.execSQL(
+                """CREATE TABLE places (
+                    id INTEGER PRIMARY KEY, name TEXT NOT NULL, subtitle TEXT NOT NULL,
+                    category TEXT NOT NULL, lat_e7 INTEGER NOT NULL, lon_e7 INTEGER NOT NULL, rank INTEGER NOT NULL
+                )""",
+            )
+            db.execSQL(
+                """CREATE VIRTUAL TABLE places_fts USING fts4(
+                    content="places", name, subtitle
+                )""",
+            )
+            db.beginTransaction()
+            try {
+                // Insert 1,500 far-away matches (Los Angeles area) BEFORE a single close match
+                // in San Francisco at docid=1501 (beyond the old LIMIT 1200 docid cutoff).
+                val stmt = db.compileStatement(
+                    "INSERT INTO places VALUES (?, ?, ?, 'street', ?, ?, 3)",
+                )
+                for (i in 1..1500) {
+                    stmt.bindLong(1, i.toLong())
+                    stmt.bindString(2, "Main Street $i")
+                    stmt.bindString(3, "Los Angeles CA")
+                    stmt.bindLong(4, 340522000L + i * 10L)
+                    stmt.bindLong(5, -1182437000L)
+                    stmt.executeInsert()
+                }
+                stmt.bindLong(1, 1501L)
+                stmt.bindString(2, "Main Street")
+                stmt.bindString(3, "San Francisco CA")
+                stmt.bindLong(4, 377750000L)
+                stmt.bindLong(5, -1224190000L)
+                stmt.executeInsert()
+                db.execSQL("INSERT INTO places_fts(places_fts) VALUES ('rebuild')")
+                db.setTransactionSuccessful()
+            } finally {
+                db.endTransaction()
+            }
+        }
+
+        val sfCenter = GeoPoint(37.7749, -122.4194)
+        val hits = repo.searchOffline("main", sfCenter, listOf(dbFile.absolutePath))
+        assertTrue(hits.isNotEmpty())
+        assertEquals("Main Street", hits[0].place.name)
+        assertEquals("San Francisco CA", hits[0].place.subtitle)
+        assertTrue(hits[0].distanceFromMapCenterMeters < 500.0)
+        dbFile.delete()
+    }
+
     @Test
     fun packManagerParsesIndexAndInstallsVerifiedVmapZip() {
+        val validSha = "a".repeat(64)
         val indexJson = """
             {
               "schema_version": 1,
@@ -127,7 +191,7 @@ class MapsRepositoryAndPrivacyTest {
                   "url": "https://apk.stav.cc/vibeos/maps/california.vmap",
                   "size": 123456,
                   "unpacked_size": 234567,
-                  "sha256": "abc",
+                  "sha256": "$validSha",
                   "attribution": "© OpenStreetMap contributors",
                   "license": "ODbL-1.0",
                   "source_date": "2026-12-15"
@@ -146,7 +210,9 @@ class MapsRepositoryAndPrivacyTest {
             "PMTiles".toByteArray(StandardCharsets.US_ASCII).copyInto(this, 0)
             this[7] = 3
         }
-        val notice = "Map data © OpenStreetMap contributors (ODbL-1.0)."
+        val noticeBytes = "Map data © OpenStreetMap contributors (ODbL-1.0).".toByteArray(StandardCharsets.UTF_8)
+        val tilesSha = sha256Hex(dummyTiles)
+        val noticeSha = sha256Hex(noticeBytes)
         val manifest = """
             {
               "id": "demo",
@@ -160,8 +226,8 @@ class MapsRepositoryAndPrivacyTest {
               "license": "ODbL-1.0",
               "source_date": "2026-12-15",
               "files": {
-                "tiles.pmtiles": {"size": ${dummyTiles.size}, "sha256": ""},
-                "NOTICE.txt": {"size": ${notice.toByteArray().size}, "sha256": ""}
+                "tiles.pmtiles": {"size": ${dummyTiles.size}, "sha256": "$tilesSha"},
+                "NOTICE.txt": {"size": ${noticeBytes.size}, "sha256": "$noticeSha"}
               }
             }
         """.trimIndent()
@@ -172,7 +238,7 @@ class MapsRepositoryAndPrivacyTest {
                 zos.write(manifest.toByteArray(StandardCharsets.UTF_8))
                 zos.closeEntry()
                 zos.putNextEntry(ZipEntry("NOTICE.txt"))
-                zos.write(notice.toByteArray(StandardCharsets.UTF_8))
+                zos.write(noticeBytes)
                 zos.closeEntry()
                 zos.putNextEntry(ZipEntry("tiles.pmtiles"))
                 zos.write(dummyTiles)
@@ -186,5 +252,116 @@ class MapsRepositoryAndPrivacyTest {
         assertTrue(installed.noticeText.contains("ODbL"))
         assertEquals(1, mgr.listInstalledPacks().count { it.id == "demo" })
         assertTrue(mgr.removePack("demo"))
+    }
+
+    @Test
+    fun packManagerRejectsNonHttpsUntrustedHostEmptyShaAndDisallowedManifestKeys() {
+        // HTTPS & host pinning
+        MapPackManager.validateRemoteUrl("https://apk.stav.cc/vibeos/maps/california.vmap")
+        for (badUrl in listOf(
+            "http://apk.stav.cc/vibeos/maps/california.vmap",
+            "https://evil.example/vibeos/maps/california.vmap",
+            "file:///etc/passwd",
+        )) {
+            try {
+                MapPackManager.validateRemoteUrl(badUrl)
+                fail("Expected rejection for $badUrl")
+            } catch (_: IllegalArgumentException) {
+                // expected
+            }
+        }
+
+        // Empty SHA-256 in remote index must be rejected
+        try {
+            MapPackManager.parseRemoteIndexJson(
+                """{"packs":[{"id":"ca","name":"CA","file":"ca.vmap","url":"https://apk.stav.cc/vibeos/maps/ca.vmap","sha256":""}]}""",
+            )
+            fail("Expected rejection for empty sha256 in index.json")
+        } catch (_: IllegalArgumentException) {
+            // expected
+        }
+
+        // Empty SHA-256 inside .vmap manifest must be rejected
+        val ctx = appContext()
+        val mgr = MapPackManager(ctx)
+        val dummyTiles = ByteArray(127).apply {
+            "PMTiles".toByteArray(StandardCharsets.US_ASCII).copyInto(this, 0)
+            this[7] = 3
+        }
+        val badManifest = """
+            {
+              "id": "bad",
+              "name": "Bad",
+              "files": {
+                "tiles.pmtiles": {"size": ${dummyTiles.size}, "sha256": ""}
+              }
+            }
+        """.trimIndent()
+        val badZip = ByteArrayOutputStream().apply {
+            ZipOutputStream(this).use { zos ->
+                zos.putNextEntry(ZipEntry("manifest.json"))
+                zos.write(badManifest.toByteArray(StandardCharsets.UTF_8))
+                zos.closeEntry()
+                zos.putNextEntry(ZipEntry("tiles.pmtiles"))
+                zos.write(dummyTiles)
+                zos.closeEntry()
+            }
+        }.toByteArray()
+        try {
+            mgr.installVmapZip(ByteArrayInputStream(badZip), "bad")
+            fail("Expected rejection for empty inner sha256")
+        } catch (_: IllegalArgumentException) {
+            // expected
+        }
+
+        // Disallowed manifest file key (path traversal) must be rejected
+        val traversalManifest = """
+            {
+              "id": "bad2",
+              "name": "Bad2",
+              "files": {
+                "tiles.pmtiles": {"size": ${dummyTiles.size}, "sha256": "${sha256Hex(dummyTiles)}"},
+                "../escape.txt": {"size": 1, "sha256": "${"a".repeat(64)}"}
+              }
+            }
+        """.trimIndent()
+        val badZip2 = ByteArrayOutputStream().apply {
+            ZipOutputStream(this).use { zos ->
+                zos.putNextEntry(ZipEntry("manifest.json"))
+                zos.write(traversalManifest.toByteArray(StandardCharsets.UTF_8))
+                zos.closeEntry()
+                zos.putNextEntry(ZipEntry("tiles.pmtiles"))
+                zos.write(dummyTiles)
+                zos.closeEntry()
+            }
+        }.toByteArray()
+        try {
+            mgr.installVmapZip(ByteArrayInputStream(badZip2), "bad2")
+            fail("Expected rejection for disallowed manifest file key")
+        } catch (_: IllegalArgumentException) {
+            // expected
+        }
+    }
+
+    @Test
+    fun geoUriParserRejectsNanInfinityAndOutOfRangeCoordinates() {
+        val valid = MapsActivity.parseGeoUriCoords("37.7749,-122.4194?z=14")
+        assertNotNull(valid)
+        assertEquals(37.7749, valid!!.lat, 1e-6)
+        assertEquals(-122.4194, valid.lon, 1e-6)
+
+        for (bad in listOf(
+            "NaN,-122.4",
+            "37.7,Infinity",
+            "-Infinity,0",
+            "91.0,0.0",
+            "-86.0,0.0",
+            "37.7,181.0",
+            "0,0",
+            "",
+            null,
+        )) {
+            assertNull("Expected null for $bad", MapsActivity.parseGeoUriCoords(bad))
+        }
     }
 }

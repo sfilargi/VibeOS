@@ -8,6 +8,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -204,6 +205,73 @@ class GeoMathAndRoutingTest {
             }
         } finally {
             tmp.delete()
+        }
+    }
+
+    @Test
+    fun corruptVrgAndPmTilesHeadersAreRejectedCleanly() {
+        // 1. VRG1 with gridCellSizeE7 = 0 must be rejected in constructor (no div-by-zero).
+        val badVrg = File.createTempFile("rams-bad-vrg-", ".vrg")
+        try {
+            val bb = ByteBuffer.allocate(128).order(ByteOrder.LITTLE_ENDIAN)
+            bb.put("VRG1".toByteArray(StandardCharsets.US_ASCII))
+            bb.putInt(1) // version
+            bb.putInt(1) // numNodes
+            bb.putInt(0) // numEdges
+            bb.putInt(1) // nameTableBytes
+            bb.putInt(0) // minLat
+            bb.putInt(0) // minLon
+            bb.putInt(0) // invalid gridCellSizeE7 = 0
+            bb.putInt(1) // gridRows
+            bb.putInt(1) // gridCols
+            bb.putLong(80L)
+            bb.putLong(104L)
+            bb.putLong(104L)
+            bb.putLong(105L)
+            bb.putLong(113L)
+            badVrg.writeBytes(bb.array())
+            try {
+                OfflineRouter(badVrg).use { }
+                fail("Expected IllegalArgumentException for gridCellSizeE7 == 0")
+            } catch (_: IllegalArgumentException) {
+                // expected
+            }
+        } finally {
+            badVrg.delete()
+        }
+
+        // 2. PMTiles v3 with minZoom > maxZoom must be rejected cleanly.
+        val badPm = File.createTempFile("rams-bad-pm-", ".pmtiles")
+        try {
+            val hdr = ByteBuffer.allocate(127).order(ByteOrder.LITTLE_ENDIAN)
+            hdr.put("PMTiles".toByteArray(StandardCharsets.US_ASCII))
+            hdr.put(3.toByte())
+            hdr.putLong(127L) // rootDirOffset
+            hdr.putLong(0L)   // rootDirLength
+            hdr.putLong(127L) // metadataOffset
+            hdr.putLong(0L)   // metadataLength
+            hdr.putLong(127L) // leafDirsOffset
+            hdr.putLong(0L)   // leafDirsLength
+            hdr.putLong(127L) // tileDataOffset
+            hdr.putLong(0L)   // tileDataLength
+            hdr.putLong(0L)
+            hdr.putLong(0L)
+            hdr.putLong(0L)
+            hdr.put(1.toByte())
+            hdr.put(1.toByte())
+            hdr.put(1.toByte())
+            hdr.put(1.toByte())
+            hdr.put(14.toByte()) // minZoom = 14
+            hdr.put(6.toByte())  // maxZoom = 6 (< minZoom!)
+            badPm.writeBytes(hdr.array())
+            try {
+                PmTilesReader(badPm).use { }
+                fail("Expected IllegalArgumentException for minZoom > maxZoom")
+            } catch (_: IllegalArgumentException) {
+                // expected
+            }
+        } finally {
+            badPm.delete()
         }
     }
 

@@ -15,13 +15,14 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.vibeos.rams.design.RamsScreen
@@ -57,7 +58,7 @@ private sealed interface MapsRoute {
  *  - "Your position" OFF by default; `LocationManager.GPS_PROVIDER` bound ONLY while
  *    switched on or while directions run; `Close`, `Stop`, and `onStop()` tear down GPS
  *    immediately and persist zero history.
- *  - Offline tile rendering, offline FTS5 search sorted nearest map center first, and
+ *  - Offline tile rendering, offline FTS4 search sorted nearest map center first, and
  *    offline 4-mode routing with zero network traffic.
  *  - Never auto-reroutes when off route.
  */
@@ -68,7 +69,13 @@ class MapsActivity : ComponentActivity() {
     private lateinit var locationSource: AndroidLocationSource
     private lateinit var gpsController: GpsPrivacyController
 
+    private val activityScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val readerLock = Any()
+
+    @Volatile
     private var tileReader: PmTilesReader? = null
+
+    @Volatile
     private var router: OfflineRouter? = null
 
     private var positionToggleOn by mutableStateOf(false)
@@ -78,17 +85,26 @@ class MapsActivity : ComponentActivity() {
     private var viewport by mutableStateOf(MapViewport(GeoPoint(37.7749, -122.4194), 1000.0))
     private var screen by mutableStateOf<MapsRoute>(MapsRoute.Map)
     private var pendingPositionEnable = false
+    private var pendingDirectionsStart = false
+    private var resumeDirectionsOnStart = false
+    private var geoIntentPositioned = false
     private var pendingImportMessage by mutableStateOf<String?>(null)
 
     private val locationPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
             val granted = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
                 grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
-            if (granted && pendingPositionEnable) {
-                pendingPositionEnable = false
-                gpsController.setPositionToggle(true)
-            } else {
-                pendingPositionEnable = false
+            val wantPos = pendingPositionEnable
+            val wantDir = pendingDirectionsStart
+            pendingPositionEnable = false
+            pendingDirectionsStart = false
+            if (granted) {
+                if (wantPos) {
+                    gpsController.setPositionToggle(true)
+                }
+                if (wantDir && screen is MapsRoute.Going) {
+                    gpsController.startDirections()
+                }
             }
         }
 
@@ -112,8 +128,10 @@ class MapsActivity : ComponentActivity() {
             }
         }
 
-        reloadInstalledPacks(selectFirst = true)
         handleIncomingIntent(intent)
+        activityScope.launch {
+            reloadInstalledPacksAsync(selectFirst = true, resetViewport = !geoIntentPositioned)
+        }
 
         setContent {
             RamsMapsApp()
@@ -125,56 +143,95 @@ class MapsActivity : ComponentActivity() {
         handleIncomingIntent(intent)
     }
 
+    override fun onStart() {
+        super.onStart()
+        if (resumeDirectionsOnStart) {
+            resumeDirectionsOnStart = false
+            if (screen is MapsRoute.Going) {
+                if (locationSource.hasLocationPermission()) {
+                    gpsController.startDirections()
+                } else {
+                    screen = MapsRoute.Map
+                }
+            }
+        }
+    }
+
     override fun onStop() {
         super.onStop()
-        // Stop GPS listener whenever activity leaves foreground unless user explicitly returns
+        // Stop hardware GPS immediately whenever activity leaves foreground; remember if
+        // directions were active so returning to Going resumes GPS cleanly.
+        resumeDirectionsOnStart = gpsController.directionsRunning && screen is MapsRoute.Going
         gpsController.onClose()
     }
 
     override fun onDestroy() {
+        resumeDirectionsOnStart = false
         gpsController.onClose()
+        activityScope.cancel()
         closeActiveReaders()
         super.onDestroy()
     }
 
     private fun closeActiveReaders() {
-        try {
-            tileReader?.close()
-        } catch (_: Exception) {
+        synchronized(readerLock) {
+            try {
+                tileReader?.close()
+            } catch (_: Exception) {
+            }
+            tileReader = null
+            try {
+                router?.close()
+            } catch (_: Exception) {
+            }
+            router = null
         }
-        tileReader = null
-        try {
-            router?.close()
-        } catch (_: Exception) {
-        }
-        router = null
     }
 
-    private fun reloadInstalledPacks(selectFirst: Boolean) {
-        val list = packManager.listInstalledPacks()
+    private suspend fun reloadInstalledPacksAsync(
+        selectFirst: Boolean,
+        resetViewport: Boolean = true,
+    ) {
+        val list = withContext(Dispatchers.IO) { packManager.listInstalledPacks() }
         installedPacks = list
         val chosen = activePack?.let { cur -> list.firstOrNull { it.id == cur.id } }
             ?: if (selectFirst) list.firstOrNull() else null
-        activatePack(chosen)
+        activatePackAsync(chosen, resetViewport = resetViewport)
     }
 
-    private fun activatePack(pack: InstalledMapPack?) {
+    private suspend fun activatePackAsync(
+        pack: InstalledMapPack?,
+        resetViewport: Boolean = true,
+    ) {
         if (pack == activePack && tileReader != null) return
-        closeActiveReaders()
-        activePack = pack
-        if (pack != null) {
-            try {
-                tileReader = PmTilesReader(File(pack.tilesPath))
-            } catch (_: Exception) {
-                tileReader = null
-            }
-            if (pack.routingGraphPath != null) {
-                try {
-                    router = OfflineRouter(File(pack.routingGraphPath))
+        val opened = withContext(Dispatchers.IO) {
+            closeActiveReaders()
+            if (pack == null) {
+                null to null
+            } else {
+                val newTiles = try {
+                    PmTilesReader(File(pack.tilesPath))
                 } catch (_: Exception) {
-                    router = null
+                    null
                 }
+                val newRouter = if (pack.routingGraphPath != null) {
+                    try {
+                        OfflineRouter(File(pack.routingGraphPath))
+                    } catch (_: Exception) {
+                        null
+                    }
+                } else {
+                    null
+                }
+                newTiles to newRouter
             }
+        }
+        synchronized(readerLock) {
+            tileReader = opened.first
+            router = opened.second
+        }
+        activePack = pack
+        if (pack != null && resetViewport) {
             viewport = MapViewport(pack.center, 1000.0)
         }
     }
@@ -183,13 +240,10 @@ class MapsActivity : ComponentActivity() {
         val data = intent?.data ?: return
         when (data.scheme?.lowercase()) {
             "geo" -> {
-                val ssp = data.schemeSpecificPart ?: return
-                val coordsPart = ssp.substringBefore('?')
-                val parts = coordsPart.split(',')
-                val lat = parts.getOrNull(0)?.toDoubleOrNull()
-                val lon = parts.getOrNull(1)?.toDoubleOrNull()
-                if (lat != null && lon != null && (lat != 0.0 || lon != 0.0)) {
-                    viewport = viewport.copy(center = GeoPoint(lat, lon), acrossMeters = 1000.0)
+                val pt = parseGeoUriCoords(data.schemeSpecificPart)
+                if (pt != null) {
+                    geoIntentPositioned = true
+                    viewport = viewport.copy(center = pt, acrossMeters = 1000.0)
                     screen = MapsRoute.Map
                 }
             }
@@ -199,21 +253,17 @@ class MapsActivity : ComponentActivity() {
 
     private fun importPackUri(uri: Uri) {
         pendingImportMessage = "Importing map pack…"
-        Thread {
+        activityScope.launch {
             try {
-                val installed = packManager.importPackFromUri(uri)
-                runOnUiThread {
-                    reloadInstalledPacks(selectFirst = false)
-                    activatePack(installed)
-                    pendingImportMessage = "Installed ${installed.name}."
-                    screen = MapsRoute.Map
-                }
+                val installed = withContext(Dispatchers.IO) { packManager.importPackFromUri(uri) }
+                reloadInstalledPacksAsync(selectFirst = false, resetViewport = false)
+                activatePackAsync(installed, resetViewport = true)
+                pendingImportMessage = "Installed ${installed.name}."
+                screen = MapsRoute.Map
             } catch (e: Exception) {
-                runOnUiThread {
-                    pendingImportMessage = e.message ?: "Could not import file."
-                }
+                pendingImportMessage = e.message ?: "Could not import file."
             }
-        }.start()
+        }
     }
 
     private fun requestPositionToggle(enabled: Boolean) {
@@ -238,7 +288,7 @@ class MapsActivity : ComponentActivity() {
     private fun RamsMapsApp() {
         val scope = rememberCoroutineScope()
         var searchQuery by remember { mutableStateOf("") }
-        var savedPlaces by remember { mutableStateOf(placesRepo.listSavedPlaces()) }
+        var savedPlaces by remember { mutableStateOf<List<MapPlace>>(emptyList()) }
         var searchResults by remember { mutableStateOf<List<SearchResultItem>>(emptyList()) }
         var visibleTiles by remember { mutableStateOf<List<ResolvedVectorTile>>(emptyList()) }
 
@@ -251,18 +301,45 @@ class MapsActivity : ComponentActivity() {
         var formTo by remember { mutableStateOf("") }
         var formMode by remember { mutableStateOf(TravelMode.OnFoot) }
         var formError by remember { mutableStateOf<String?>(null) }
+        var formBusy by remember { mutableStateOf(false) }
 
-        // Reload vector tiles off main thread whenever viewport or active pack changes
-        LaunchedEffect(viewport, activePack) {
-            val r = tileReader
-            visibleTiles = if (r != null) {
-                withContext(Dispatchers.IO) { r.queryViewportTiles(viewport, aspectHeightOverWidth = 1.45) }
-            } else {
-                emptyList()
+        LaunchedEffect(Unit) {
+            savedPlaces = withContext(Dispatchers.IO) { placesRepo.listSavedPlaces() }
+        }
+
+        val goingProgress = (screen as? MapsRoute.Going)?.let { s ->
+            val livePos = currentPosition ?: s.startPoint
+            livePos to GeoMath.evaluateNavigation(livePos, s.activeRoute)
+        }
+
+        // Effective viewport for the active screen so Going continuously refreshes map tiles
+        // as live GPS position moves beyond the initial 640 m window.
+        val effectiveViewport = when (val s = screen) {
+            is MapsRoute.Going -> {
+                val (livePos, prog) = goingProgress!!
+                MapViewport(livePos, if (prog.onRoute) 640.0 else 840.0)
+            }
+            is MapsRoute.PlaceDetail -> MapViewport(s.place.point, 900.0)
+            else -> viewport
+        }
+
+        // Reload vector tiles off main thread whenever effective viewport or active pack changes
+        LaunchedEffect(effectiveViewport, activePack) {
+            visibleTiles = withContext(Dispatchers.IO) {
+                val r = synchronized(readerLock) { tileReader }
+                if (r != null) {
+                    try {
+                        r.queryViewportTiles(effectiveViewport, aspectHeightOverWidth = 1.45)
+                    } catch (_: Exception) {
+                        emptyList()
+                    }
+                } else {
+                    emptyList()
+                }
             }
         }
 
-        // Run offline FTS5 search whenever query changes
+        // Run offline FTS4 search whenever query changes
         LaunchedEffect(searchQuery, installedPacks, screen) {
             if (screen is MapsRoute.Search) {
                 val q = searchQuery.trim()
@@ -285,6 +362,7 @@ class MapsActivity : ComponentActivity() {
                 is MapsRoute.RouteForm -> screen = s.destination?.let { MapsRoute.PlaceDetail(it, fromSearch = true) } ?: MapsRoute.Map
                 is MapsRoute.RouteCandidates -> screen = MapsRoute.RouteForm(s.destination, s.destination.name)
                 is MapsRoute.Going -> {
+                    resumeDirectionsOnStart = false
                     gpsController.stopDirections(alsoTurnOffToggle = true)
                     screen = MapsRoute.Map
                 }
@@ -319,9 +397,11 @@ class MapsActivity : ComponentActivity() {
                             formFrom = if (currentPosition != null) "Your position" else "Map centre"
                             formTo = ""
                             formError = null
+                            formBusy = false
                             screen = MapsRoute.RouteForm(destination = null, backLabel = "Maps")
                         },
                         onClose = {
+                            resumeDirectionsOnStart = false
                             gpsController.onClose()
                             finish()
                         },
@@ -340,9 +420,11 @@ class MapsActivity : ComponentActivity() {
                         results = searchResults,
                         onQueryChange = { searchQuery = it },
                         onSelectPlace = { place ->
-                            val isSavedNow = placesRepo.isSaved(place)
-                            viewport = MapViewport(place.point, 900.0)
-                            screen = MapsRoute.PlaceDetail(place.copy(saved = isSavedNow), fromSearch = true)
+                            scope.launch {
+                                val isSavedNow = withContext(Dispatchers.IO) { placesRepo.isSaved(place) }
+                                viewport = MapViewport(place.point, 900.0)
+                                screen = MapsRoute.PlaceDetail(place.copy(saved = isSavedNow), fromSearch = true)
+                            }
                         },
                         onBack = { screen = MapsRoute.Map },
                         offlineMapsSubtitle = packSummary,
@@ -365,7 +447,7 @@ class MapsActivity : ComponentActivity() {
                         distanceKind = distKind,
                         mapContent = { mod ->
                             VectorMapWindow(
-                                viewport = MapViewport(s.place.point, 900.0),
+                                viewport = effectiveViewport,
                                 tiles = visibleTiles,
                                 modifier = mod,
                                 position = refPos,
@@ -374,14 +456,21 @@ class MapsActivity : ComponentActivity() {
                         },
                         backLabel = if (s.fromSearch) "Search" else "Maps",
                         onToggleSaved = { newSaved ->
-                            placesRepo.setSaved(s.place, newSaved)
-                            savedPlaces = placesRepo.listSavedPlaces()
-                            screen = s.copy(place = s.place.copy(saved = newSaved))
+                            val targetPlace = s.place
+                            screen = s.copy(place = targetPlace.copy(saved = newSaved))
+                            scope.launch {
+                                val updatedList = withContext(Dispatchers.IO) {
+                                    placesRepo.setSaved(targetPlace, newSaved)
+                                    placesRepo.listSavedPlaces()
+                                }
+                                savedPlaces = updatedList
+                            }
                         },
                         onRoute = {
                             formFrom = if (currentPosition != null) "Your position" else "Map centre"
                             formTo = if (s.place.subtitle.isNotEmpty()) "${s.place.name}, ${s.place.subtitle}" else s.place.name
                             formError = null
+                            formBusy = false
                             screen = MapsRoute.RouteForm(destination = s.place, backLabel = s.place.name)
                         },
                         onBack = { screen = if (s.fromSearch) MapsRoute.Search else MapsRoute.Map },
@@ -395,49 +484,58 @@ class MapsActivity : ComponentActivity() {
                         toText = formTo,
                         mode = formMode,
                         errorMessage = formError,
+                        busy = formBusy,
                         onFromChange = { formFrom = it; formError = null },
                         onToChange = { formTo = it; formError = null },
                         onModeChange = { formMode = it; formError = null },
                         onShowRoutes = {
+                            if (formBusy) return@MapsRouteNewContent
+                            formBusy = true
+                            formError = null
                             scope.launch {
-                                val r = router
-                                if (r == null) {
-                                    formError = "No offline map pack installed."
-                                    return@launch
-                                }
-                                val dbs = installedPacks.mapNotNull { it.placesDbPath }
-                                val originPt = resolveEndpoint(formFrom, currentPosition, viewport.center, dbs)
-                                val destPlace = s.destination?.takeIf { formTo.startsWith(it.name) }
-                                    ?: withContext(Dispatchers.IO) {
-                                        placesRepo.searchOffline(formTo, viewport.center, dbs, limit = 1)
-                                            .firstOrNull()?.place
+                                try {
+                                    val r = synchronized(readerLock) { router }
+                                    if (r == null) {
+                                        formError = "No offline map pack installed."
+                                        return@launch
                                     }
-                                if (originPt == null) {
-                                    formError = "Could not find starting place."
-                                    return@launch
+                                    val dbs = installedPacks.mapNotNull { it.placesDbPath }
+                                    val originPt = resolveEndpoint(formFrom, currentPosition, viewport.center, dbs)
+                                    val destPlace = s.destination?.takeIf { formTo.startsWith(it.name) }
+                                        ?: withContext(Dispatchers.IO) {
+                                            placesRepo.searchOffline(formTo, viewport.center, dbs, limit = 1)
+                                                .firstOrNull()?.place
+                                        }
+                                    if (originPt == null) {
+                                        formError = "Could not find starting place."
+                                        return@launch
+                                    }
+                                    if (destPlace == null) {
+                                        formError = "No places called “${formTo.trim()}”."
+                                        return@launch
+                                    }
+                                    val candidates = withContext(Dispatchers.IO) {
+                                        r.computeRoutes(originPt, destPlace.point, formMode, destPlace.name)
+                                    }
+                                    if (candidates.isEmpty()) {
+                                        formError = "No offline route found between these places."
+                                        return@launch
+                                    }
+                                    val midLat = (originPt.lat + destPlace.point.lat) * 0.5
+                                    val midLon = (originPt.lon + destPlace.point.lon) * 0.5
+                                    val spanM = (GeoMath.haversineMeters(originPt, destPlace.point) * 1.6)
+                                        .coerceIn(600.0, 200_000.0)
+                                    viewport = MapViewport(GeoPoint(midLat, midLon), spanM)
+                                    screen = MapsRoute.RouteCandidates(
+                                        destination = destPlace,
+                                        fromSummary = formFrom.trim().lowercase().ifEmpty { "your position" },
+                                        fromPoint = originPt,
+                                        routes = candidates,
+                                        chosenIndex = 0,
+                                    )
+                                } finally {
+                                    formBusy = false
                                 }
-                                if (destPlace == null) {
-                                    formError = "No places called “${formTo.trim()}”."
-                                    return@launch
-                                }
-                                val candidates = withContext(Dispatchers.IO) {
-                                    r.computeRoutes(originPt, destPlace.point, formMode, destPlace.name)
-                                }
-                                if (candidates.isEmpty()) {
-                                    formError = "No offline route found between these places."
-                                    return@launch
-                                }
-                                val midLat = (originPt.lat + destPlace.point.lat) * 0.5
-                                val midLon = (originPt.lon + destPlace.point.lon) * 0.5
-                                val spanM = (GeoMath.haversineMeters(originPt, destPlace.point) * 1.6).coerceIn(600.0, 200_000.0)
-                                viewport = MapViewport(GeoPoint(midLat, midLon), spanM)
-                                screen = MapsRoute.RouteCandidates(
-                                    destination = destPlace,
-                                    fromSummary = formFrom.trim().lowercase().ifEmpty { "your position" },
-                                    fromPoint = originPt,
-                                    routes = candidates,
-                                    chosenIndex = 0,
-                                )
                             }
                         },
                         onBack = {
@@ -470,7 +568,7 @@ class MapsActivity : ComponentActivity() {
                             if (locationSource.hasLocationPermission()) {
                                 gpsController.startDirections()
                             } else {
-                                pendingPositionEnable = true
+                                pendingDirectionsStart = true
                                 locationPermissionLauncher.launch(
                                     arrayOf(
                                         Manifest.permission.ACCESS_FINE_LOCATION,
@@ -492,9 +590,7 @@ class MapsActivity : ComponentActivity() {
                 }
 
                 is MapsRoute.Going -> {
-                    val livePos = currentPosition ?: s.startPoint
-                    // Strictly non-mutating: evaluate progress against the fixed activeRoute (never auto-reroutes)
-                    val progress = GeoMath.evaluateNavigation(livePos, s.activeRoute)
+                    val (livePos, progress) = goingProgress!!
                     val cal = Calendar.getInstance()
                     val eta = GeoMath.formatEta(
                         cal.get(Calendar.HOUR_OF_DAY),
@@ -508,7 +604,7 @@ class MapsActivity : ComponentActivity() {
                         progress = progress,
                         mapContent = { mod ->
                             VectorMapWindow(
-                                viewport = MapViewport(livePos, if (progress.onRoute) 640.0 else 840.0),
+                                viewport = effectiveViewport,
                                 tiles = visibleTiles,
                                 modifier = mod,
                                 position = livePos,
@@ -518,7 +614,7 @@ class MapsActivity : ComponentActivity() {
                         },
                         onRequestNewRoute = {
                             // Only when the human explicitly asks for a new route
-                            val r = router ?: return@MapsGoingContent
+                            val r = synchronized(readerLock) { router } ?: return@MapsGoingContent
                             scope.launch {
                                 val recomputed = withContext(Dispatchers.IO) {
                                     r.computeRoutes(livePos, s.destination.point, s.activeRoute.mode, s.destination.name)
@@ -529,10 +625,13 @@ class MapsActivity : ComponentActivity() {
                             }
                         },
                         onStop = {
+                            resumeDirectionsOnStart = false
                             gpsController.stopDirections(alsoTurnOffToggle = true)
+                            viewport = MapViewport(livePos, 1000.0)
                             screen = MapsRoute.Map
                         },
                         onClose = {
+                            resumeDirectionsOnStart = false
                             gpsController.onClose()
                             finish()
                         },
@@ -549,13 +648,34 @@ class MapsActivity : ComponentActivity() {
                         busy = packsBusy,
                         backLabel = if (s.backToSearch) "Search" else "Maps",
                         onSelectInstalled = { pack ->
-                            activatePack(pack)
-                            screen = MapsRoute.Map
+                            scope.launch {
+                                activatePackAsync(pack, resetViewport = true)
+                                screen = MapsRoute.Map
+                            }
                         },
                         onRemoveInstalled = { pack ->
-                            packManager.removePack(pack.id)
-                            reloadInstalledPacks(selectFirst = true)
-                            packsStatus = "Removed ${pack.name}."
+                            if (packsBusy) return@OfflineMapsContent
+                            packsBusy = true
+                            packsError = null
+                            packsStatus = "Removing ${pack.name}…"
+                            scope.launch {
+                                try {
+                                    // Close open PMTiles / mmap OfflineRouter BEFORE deleting files on disk.
+                                    if (activePack?.id == pack.id) {
+                                        visibleTiles = emptyList()
+                                        activePack = null
+                                        withContext(Dispatchers.IO) { closeActiveReaders() }
+                                    }
+                                    withContext(Dispatchers.IO) { packManager.removePack(pack.id) }
+                                    reloadInstalledPacksAsync(selectFirst = true, resetViewport = true)
+                                    packsStatus = "Removed ${pack.name}."
+                                } catch (e: Exception) {
+                                    packsError = e.message ?: "Could not remove ${pack.name}."
+                                    packsStatus = null
+                                } finally {
+                                    packsBusy = false
+                                }
+                            }
                         },
                         onCheckRemote = {
                             packsBusy = true
@@ -590,8 +710,8 @@ class MapsActivity : ComponentActivity() {
                                             runOnUiThread { packsStatus = text }
                                         }
                                     }
-                                    reloadInstalledPacks(selectFirst = false)
-                                    activatePack(installed)
+                                    reloadInstalledPacksAsync(selectFirst = false, resetViewport = false)
+                                    activatePackAsync(installed, resetViewport = true)
                                     packsStatus = "Installed ${installed.name}."
                                 } catch (e: Exception) {
                                     packsError = e.message ?: "Download failed."
@@ -626,6 +746,25 @@ class MapsActivity : ComponentActivity() {
         }
         return withContext(Dispatchers.IO) {
             placesRepo.searchOffline(clean, mapCenter, dbPaths, limit = 1).firstOrNull()?.place?.point
+        }
+    }
+
+    companion object {
+        /**
+         * Parses `geo:<lat>,<lon>[?...]` scheme-specific part, rejecting non-finite (`NaN` /
+         * `Infinity`), out-of-range Web Mercator latitude (`[-85, 85]`), out-of-range longitude
+         * (`[-180, 180]`), and sentinel `(0, 0)`.
+         */
+        fun parseGeoUriCoords(ssp: String?): GeoPoint? {
+            if (ssp.isNullOrBlank()) return null
+            val coordsPart = ssp.substringBefore('?').substringBefore(';')
+            val parts = coordsPart.split(',')
+            val lat = parts.getOrNull(0)?.trim()?.toDoubleOrNull() ?: return null
+            val lon = parts.getOrNull(1)?.trim()?.toDoubleOrNull() ?: return null
+            if (!lat.isFinite() || !lon.isFinite()) return null
+            if (lat !in -85.0..85.0 || lon !in -180.0..180.0) return null
+            if (lat == 0.0 && lon == 0.0) return null
+            return GeoPoint(lat, lon)
         }
     }
 }

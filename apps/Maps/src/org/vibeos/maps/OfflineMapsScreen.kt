@@ -12,6 +12,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.unit.dp
@@ -114,22 +118,56 @@ fun ColumnScope.OfflineMapsContent(
         }
     }
 
+    var confirmRemoveId by remember(activePackId, busy) { mutableStateOf<String?>(null) }
+
     Spacer(Modifier.height(16.dp))
     if (installedPacks.isNotEmpty() && activePackId != null) {
         val activePack = installedPacks.firstOrNull { it.id == activePackId }
         if (activePack != null) {
-            PairRow(
-                left = {
-                    HairlineButton(
-                        text = "Remove ${activePack.name}",
-                        onClick = { onRemoveInstalled(activePack) },
-                        modifier = Modifier.width(Grid.Button),
-                        color = Rams.Red,
-                        enabled = !busy,
-                    )
-                },
-                right = {},
-            )
+            if (confirmRemoveId == activePack.id) {
+                Label(
+                    text = "Remove ${activePack.name} from this phone?",
+                    size = 15.sp,
+                    color = Rams.Ink,
+                )
+                Spacer(Modifier.height(10.dp))
+                PairRow(
+                    left = {
+                        HairlineButton(
+                            text = "Cancel",
+                            onClick = { confirmRemoveId = null },
+                            modifier = Modifier.width(Grid.Button),
+                            enabled = !busy,
+                        )
+                    },
+                    right = {
+                        HairlineButton(
+                            text = "Remove",
+                            onClick = {
+                                confirmRemoveId = null
+                                onRemoveInstalled(activePack)
+                            },
+                            modifier = Modifier.width(Grid.Button),
+                            color = Rams.Red,
+                            main = true,
+                            enabled = !busy,
+                        )
+                    },
+                )
+            } else {
+                PairRow(
+                    left = {
+                        HairlineButton(
+                            text = "Remove ${activePack.name}",
+                            onClick = { confirmRemoveId = activePack.id },
+                            modifier = Modifier.width(Grid.Button),
+                            color = Rams.Red,
+                            enabled = !busy,
+                        )
+                    },
+                    right = {},
+                )
+            }
         }
     }
     Footer {

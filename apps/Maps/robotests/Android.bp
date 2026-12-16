@@ -1,7 +1,7 @@
 // Copyright (C) 2026 The VibeOS Project
 // SPDX-License-Identifier: Apache-2.0
 //
-// Host Robolectric SQLite FTS5, GPS privacy, pack import, and Native Graphics (RNG)
+// Host Robolectric SQLite FTS4, GPS privacy, pack import, and Native Graphics (RNG)
 // screenshot tests for RamsMaps (OnePlus 15R macan: 424 x 933 dp, 1272 x 2800 px @ 480 dpi).
 
 package {

@@ -11,7 +11,7 @@ import android.database.sqlite.SQLiteOpenHelper
 import java.io.File
 
 /**
- * Offline place search (SQLite FTS5 from installed `.vmap` regional packs) and
+ * Offline place search (SQLite FTS4 from installed `.vmap` regional packs) and
  * user-toggled Saved places storage.
  *
  * Strictly honours DESIGN-RULES.md & Maps.kt:
@@ -127,7 +127,14 @@ class PlacesRepository(context: Context) {
             }
         }
 
-        // Query each installed pack's read-only FTS5 places.sqlite
+        // Query each installed pack's read-only FTS4 places.sqlite, ordering by approximate
+        // distance to mapCenter inside SQLite BEFORE applying LIMIT so high-frequency queries
+        // (e.g. "Main", "Park") never drop nearby matches due to arbitrary docid truncation.
+        val cLatE7 = Math.round(mapCenter.lat * 1e7)
+        val cLonE7 = Math.round(mapCenter.lon * 1e7)
+        val cosLat = Math.cos(Math.toRadians(mapCenter.lat))
+        val cosLatSq = cosLat * cosLat
+        val sqlLimit = maxOf(limit * 4, 240)
         for (dbPath in packPlacesDbPaths) {
             val file = File(dbPath)
             if (!file.isFile) continue
@@ -142,8 +149,23 @@ class PlacesRepository(context: Context) {
                        FROM places_fts f
                        JOIN places p ON p.id = f.docid
                        WHERE places_fts MATCH ?
-                       LIMIT 1200""",
-                    arrayOf(ftsQuery),
+                       ORDER BY (
+                           CAST(p.lat_e7 - ? AS REAL) * CAST(p.lat_e7 - ? AS REAL) +
+                           ? * MIN(CAST(ABS(p.lon_e7 - ?) AS REAL), 3600000000.0 - CAST(ABS(p.lon_e7 - ?) AS REAL)) *
+                               MIN(CAST(ABS(p.lon_e7 - ?) AS REAL), 3600000000.0 - CAST(ABS(p.lon_e7 - ?) AS REAL))
+                       ) ASC
+                       LIMIT ?""",
+                    arrayOf(
+                        ftsQuery,
+                        cLatE7.toString(),
+                        cLatE7.toString(),
+                        cosLatSq.toString(),
+                        cLonE7.toString(),
+                        cLonE7.toString(),
+                        cLonE7.toString(),
+                        cLonE7.toString(),
+                        sqlLimit.toString(),
+                    ),
                 ).use { c ->
                     while (c.moveToNext()) {
                         val place = MapPlace(

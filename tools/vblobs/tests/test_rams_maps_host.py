@@ -210,6 +210,43 @@ class RamsMapsHostTests(unittest.TestCase):
         self.assertTrue(has_launcher)
         self.assertTrue(has_geo)
 
+        # Must not hijack generic application/zip or application/octet-stream VIEW intents.
+        all_mimes = {
+            d.attrib.get(f"{ANDROID_NS}mimeType")
+            for flt in act.findall("intent-filter")
+            for d in flt.findall("data")
+        }
+        self.assertNotIn("application/zip", all_mimes)
+        self.assertNotIn("application/octet-stream", all_mimes)
+        self.assertIn("application/vnd.vibeos.map-pack", all_mimes)
+
+    def test_no_stale_fts5_references_and_cli_arg_bounds(self):
+        for base in (MAPS_DIR, MAPS_TOOLS_DIR):
+            for root, _, files in os.walk(base):
+                for name in files:
+                    if not name.endswith((".kt", ".bp", ".py", ".cpp")):
+                        continue
+                    path = os.path.join(root, name)
+                    with open(path, encoding="utf-8") as f:
+                        text = f.read()
+                    self.assertNotIn("FTS5", text, f"Stale FTS5 reference in {path}")
+                    self.assertNotIn("fts5", text, f"Stale fts5 reference in {path}")
+
+        if TOOLS_DIR not in sys.path:
+            sys.path.insert(0, TOOLS_DIR)
+        from maps import __main__ as maps_tool
+
+        for bad_argv in (
+            ["build", "california", "--pbf"],
+            ["build", "california", "--out-dir"],
+            ["build", "california", "--zooms"],
+            ["build", "california", "--threads"],
+            ["build", "california", "--threads", "0"],
+            ["verify", "california", "--out-dir"],
+        ):
+            with self.assertRaises(SystemExit):
+                maps_tool.main(bad_argv)
+
     def test_robotests_configured_for_rng_sdk36_and_docs(self):
         with open(os.path.join(MAPS_DIR, "robotests/config/robolectric.properties"), encoding="utf-8") as f:
             props = f.read()

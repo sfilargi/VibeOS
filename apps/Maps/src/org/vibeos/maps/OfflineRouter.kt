@@ -5,6 +5,7 @@
 package org.vibeos.maps
 
 import java.io.Closeable
+import java.io.EOFException
 import java.io.File
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
@@ -42,53 +43,101 @@ class OfflineRouter(file: File) : Closeable {
     private val raf = RandomAccessFile(file, "r")
     private val channel: FileChannel = raf.channel
     private val mapped: MappedByteBuffer?
+    private val scratchIntBuf = ThreadLocal.withInitial {
+        ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN)
+    }
+    private val scratchByteBuf = ThreadLocal.withInitial { ByteBuffer.allocate(1) }
 
     init {
-        val hdr = ByteArray(80)
-        raf.seek(0)
-        raf.readFully(hdr)
-        val magic = String(hdr, 0, 4, StandardCharsets.US_ASCII)
-        val bb = ByteBuffer.wrap(hdr).order(ByteOrder.LITTLE_ENDIAN)
-        val version = bb.getInt(4)
-        require(magic == "VRG1" && version == 1) { "Invalid VRG1 graph: $magic v$version" }
+        try {
+            val size = channel.size()
+            require(size >= HEADER_BYTES) { "Truncated VRG1 graph ($size bytes)" }
+            val hdr = ByteArray(HEADER_BYTES)
+            raf.seek(0)
+            raf.readFully(hdr)
+            val magic = String(hdr, 0, 4, StandardCharsets.US_ASCII)
+            val bb = ByteBuffer.wrap(hdr).order(ByteOrder.LITTLE_ENDIAN)
+            val version = bb.getInt(4)
+            require(magic == "VRG1" && version == 1) { "Invalid VRG1 graph: $magic v$version" }
 
-        numNodes = bb.getInt(8)
-        numEdges = bb.getInt(12)
-        nameTableBytes = bb.getInt(16)
-        gridMinLatE7 = bb.getInt(20)
-        gridMinLonE7 = bb.getInt(24)
-        gridCellSizeE7 = bb.getInt(28)
-        gridRows = bb.getInt(32)
-        gridCols = bb.getInt(36)
-        nodesOffset = bb.getLong(40)
-        edgesOffset = bb.getLong(48)
-        namesOffset = bb.getLong(56)
-        gridOffsetsOffset = bb.getLong(64)
-        gridNodesOffset = bb.getLong(72)
+            numNodes = bb.getInt(8)
+            numEdges = bb.getInt(12)
+            nameTableBytes = bb.getInt(16)
+            gridMinLatE7 = bb.getInt(20)
+            gridMinLonE7 = bb.getInt(24)
+            gridCellSizeE7 = bb.getInt(28)
+            gridRows = bb.getInt(32)
+            gridCols = bb.getInt(36)
+            nodesOffset = bb.getLong(40)
+            edgesOffset = bb.getLong(48)
+            namesOffset = bb.getLong(56)
+            gridOffsetsOffset = bb.getLong(64)
+            gridNodesOffset = bb.getLong(72)
 
-        val size = channel.size()
-        mapped = if (size <= Int.MAX_VALUE.toLong()) {
-            channel.map(FileChannel.MapMode.READ_ONLY, 0L, size).apply {
-                order(ByteOrder.LITTLE_ENDIAN)
+            require(numNodes >= 0 && numEdges >= 0 && nameTableBytes >= 0) {
+                "Invalid VRG1 counts: nodes=$numNodes edges=$numEdges names=$nameTableBytes"
             }
-        } else {
-            null
+            require(gridCellSizeE7 > 0 && gridRows > 0 && gridCols > 0) {
+                "Invalid VRG1 spatial grid: cell=$gridCellSizeE7 rows=$gridRows cols=$gridCols"
+            }
+            val gridCells = gridRows.toLong() * gridCols.toLong()
+            require(gridCells in 1L..MAX_GRID_CELLS) {
+                "Invalid VRG1 grid cell count: $gridCells"
+            }
+            require(nodesOffset >= HEADER_BYTES && nodesOffset + (numNodes.toLong() + 1L) * 12L <= size) {
+                "VRG1 nodes table out of bounds"
+            }
+            require(edgesOffset >= HEADER_BYTES && edgesOffset + numEdges.toLong() * 12L <= size) {
+                "VRG1 edges table out of bounds"
+            }
+            require(namesOffset >= HEADER_BYTES && namesOffset + nameTableBytes.toLong() <= size) {
+                "VRG1 names table out of bounds"
+            }
+            require(gridOffsetsOffset >= HEADER_BYTES && gridOffsetsOffset + (gridCells + 1L) * 4L <= size) {
+                "VRG1 grid offsets table out of bounds"
+            }
+            require(gridNodesOffset >= HEADER_BYTES && gridNodesOffset + numNodes.toLong() * 4L <= size) {
+                "VRG1 grid nodes table out of bounds"
+            }
+
+            mapped = if (size <= Int.MAX_VALUE.toLong()) {
+                channel.map(FileChannel.MapMode.READ_ONLY, 0L, size).apply {
+                    order(ByteOrder.LITTLE_ENDIAN)
+                }
+            } else {
+                null
+            }
+        } catch (t: Throwable) {
+            runCatching { channel.close() }
+            runCatching { raf.close() }
+            throw t
         }
+    }
+
+    private fun readFullyAt(buf: ByteBuffer, offset: Long) {
+        buf.clear()
+        var pos = offset
+        while (buf.hasRemaining()) {
+            val n = channel.read(buf, pos)
+            if (n <= 0) throw EOFException("Unexpected EOF reading VRG1 at offset $pos")
+            pos += n
+        }
+        buf.flip()
     }
 
     private fun readIntAt(offset: Long): Int {
         val m = mapped
         if (m != null) return m.getInt(offset.toInt())
-        val buf = ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN)
-        channel.read(buf, offset)
+        val buf = scratchIntBuf.get()!!
+        readFullyAt(buf, offset)
         return buf.getInt(0)
     }
 
     private fun readByteAt(offset: Long): Byte {
         val m = mapped
         if (m != null) return m.get(offset.toInt())
-        val buf = ByteBuffer.allocate(1)
-        channel.read(buf, offset)
+        val buf = scratchByteBuf.get()!!
+        readFullyAt(buf, offset)
         return buf.get(0)
     }
 
@@ -159,12 +208,13 @@ class OfflineRouter(file: File) : Closeable {
                     val nc = cc + dc
                     if (nc < 0 || nc >= gridCols) continue
                     val cell = nr * gridCols + nc
-                    val startIdx = readIntAt(gridOffsetsOffset + cell.toLong() * 4L)
-                    val endIdx = readIntAt(gridOffsetsOffset + (cell + 1).toLong() * 4L)
+                    val startIdx = readIntAt(gridOffsetsOffset + cell.toLong() * 4L).coerceIn(0, numNodes)
+                    val endIdx = readIntAt(gridOffsetsOffset + (cell + 1).toLong() * 4L).coerceIn(startIdx, numNodes)
                     for (k in startIdx until endIdx) {
                         val u = readIntAt(gridNodesOffset + k.toLong() * 4L)
-                        val fe = nodeFirstEdge(u)
-                        val ne = nodeFirstEdge(u + 1)
+                        if (u !in 0 until numNodes) continue
+                        val fe = nodeFirstEdge(u).coerceIn(0, numEdges)
+                        val ne = nodeFirstEdge(u + 1).coerceIn(fe, numEdges)
                         if (fe >= ne) continue
                         var usable = false
                         for (e in fe until ne) {
@@ -249,7 +299,11 @@ class OfflineRouter(file: File) : Closeable {
         val durationSeconds: Int,
     )
 
-    private data class HeapEntry(val node: Int, val fCost: Double) : Comparable<HeapEntry> {
+    private data class HeapEntry(
+        val node: Int,
+        val gCost: Double,
+        val fCost: Double,
+    ) : Comparable<HeapEntry> {
         override fun compareTo(other: HeapEntry): Int = fCost.compareTo(other.fCost)
     }
 
@@ -264,28 +318,27 @@ class OfflineRouter(file: File) : Closeable {
         val maxMps = maxHeuristicSpeedMps(mode)
 
         val gScore = HashMap<Int, Double>(1024)
+        val closed = HashSet<Int>(1024)
         val prevNode = HashMap<Int, Int>(1024)
         val prevEdge = HashMap<Int, Int>(1024)
         val pq = PriorityQueue<HeapEntry>(1024)
 
         gScore[startNode] = 0.0
-        pq.add(HeapEntry(startNode, 0.0))
+        pq.add(HeapEntry(startNode, 0.0, 0.0))
 
         var visited = 0
         while (pq.isNotEmpty() && visited < maxVisited) {
             val cur = pq.poll() ?: break
             val u = cur.node
+            val uCost = gScore[u] ?: continue
+            if (cur.gCost > uCost + 1e-6 || !closed.add(u)) continue
             if (u == endNode) {
                 return reconstruct(startNode, endNode, prevNode, prevEdge, mode)
             }
-            val uCost = gScore[u] ?: continue
-            if (cur.fCost - uCost > 1e6 && visited > 10) {
-                // Standard stale-entry guard handled below via relaxed check
-            }
             visited++
 
-            val fe = nodeFirstEdge(u)
-            val ne = nodeFirstEdge(u + 1)
+            val fe = nodeFirstEdge(u).coerceIn(0, numEdges)
+            val ne = nodeFirstEdge(u + 1).coerceIn(fe, numEdges)
             for (e in fe until ne) {
                 val meta = edgeMeta(e)
                 val mask = (meta ushr 24) and 0xF
@@ -300,6 +353,7 @@ class OfflineRouter(file: File) : Closeable {
                 }
 
                 val v = edgeTo(e)
+                if (v !in 0 until numNodes || v in closed) continue
                 val nextG = uCost + stepCost
                 val oldG = gScore[v]
                 if (oldG == null || nextG < oldG) {
@@ -307,7 +361,7 @@ class OfflineRouter(file: File) : Closeable {
                     prevNode[v] = u
                     prevEdge[v] = e
                     val h = GeoMath.haversineMeters(GeoPoint(nodeLat(v), nodeLon(v)), targetPt) / maxMps
-                    pq.add(HeapEntry(v, nextG + h))
+                    pq.add(HeapEntry(v, nextG, nextG + h))
                 }
             }
         }
@@ -377,6 +431,9 @@ class OfflineRouter(file: File) : Closeable {
     }
 
     companion object {
+        private const val HEADER_BYTES = 80
+        private const val MAX_GRID_CELLS = 25_000_000L
+
         private val CAR_SPEED_MPS = doubleArrayOf(
             29.2, // motorway (~105 km/h)
             23.6, // trunk (~85 km/h)
