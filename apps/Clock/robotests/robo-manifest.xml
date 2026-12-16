@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Copyright (C) 2026 The VibeOS Project
+  SPDX-License-Identifier: Apache-2.0
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="org.vibeos.clock">
+
+    <uses-sdk android:minSdkVersion="35" android:targetSdkVersion="36" />
+
+    <application
+        android:directBootAware="true"
+        android:theme="@style/Theme.RamsOS">
+        <activity
+            android:name="androidx.activity.ComponentActivity"
+            android:exported="true"
+            android:theme="@style/Theme.RamsOS" />
+        <activity
+            android:name="org.vibeos.clock.ClockActivity"
+            android:directBootAware="true"
+            android:exported="true"
+            android:theme="@style/Theme.RamsOS" />
+        <activity
+            android:name="org.vibeos.clock.ClockRingingActivity"
+            android:directBootAware="true"
+            android:exported="false"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:theme="@style/Theme.RamsOS" />
+        <activity
+            android:name="org.vibeos.clock.HandleApiCallsActivity"
+            android:directBootAware="true"
+            android:exported="true"
+            android:theme="@android:style/Theme.NoDisplay" />
+        <receiver
+            android:name="org.vibeos.clock.AlarmBootReceiver"
+            android:directBootAware="true"
+            android:exported="true" />
+        <receiver
+            android:name="org.vibeos.clock.AlarmTriggerReceiver"
+            android:directBootAware="true"
+            android:exported="false" />
+        <service
+            android:name="org.vibeos.clock.AlarmRingingService"
+            android:directBootAware="true"
+            android:exported="false" />
+        <service
+            android:name="org.vibeos.clock.ClockForegroundService"
+            android:directBootAware="true"
+            android:exported="false" />
+    </application>
+</manifest>

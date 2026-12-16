@@ -1,0 +1,228 @@
+/*
+ * Copyright (C) 2026 The VibeOS Project
+ * SPDX-License-Identifier: Apache-2.0
+ */
+package org.vibeos.clock
+
+import java.time.DayOfWeek
+
+/** Alarm tone choices offered on the alarm details page. */
+enum class AlarmSound(val displayName: String) {
+    BELL("Bell"),
+    CHIME("Chime"),
+    TONE("Tone"),
+    SILENT("Silent");
+
+    companion object {
+        fun fromName(name: String?): AlarmSound =
+            entries.firstOrNull { it.name.equals(name, ignoreCase = true) || it.displayName.equals(name, ignoreCase = true) }
+                ?: BELL
+    }
+}
+
+/** Allowed snooze durations (in minutes) on the alarm details page. */
+val SNOOZE_OPTIONS: List<Int> = listOf(5, 10, 15, 20)
+
+/** Ordered Monday-first days of the week matching the 7 LightButtons on clock-alarm. */
+val WEEK_DAYS_ORDERED: List<DayOfWeek> = listOf(
+    DayOfWeek.MONDAY,
+    DayOfWeek.TUESDAY,
+    DayOfWeek.WEDNESDAY,
+    DayOfWeek.THURSDAY,
+    DayOfWeek.FRIDAY,
+    DayOfWeek.SATURDAY,
+    DayOfWeek.SUNDAY,
+)
+
+/** Two-letter day labels matching ClockAlarmMockup ("Mo".."Su"). */
+fun DayOfWeek.shortTwoLetter(): String = when (this) {
+    DayOfWeek.MONDAY -> "Mo"
+    DayOfWeek.TUESDAY -> "Tu"
+    DayOfWeek.WEDNESDAY -> "We"
+    DayOfWeek.THURSDAY -> "Th"
+    DayOfWeek.FRIDAY -> "Fr"
+    DayOfWeek.SATURDAY -> "Sa"
+    DayOfWeek.SUNDAY -> "Su"
+}
+
+/** Full English day name for 1–2 day alarm subtitles ("Saturday, Sunday"). */
+fun DayOfWeek.fullEnglishName(): String = when (this) {
+    DayOfWeek.MONDAY -> "Monday"
+    DayOfWeek.TUESDAY -> "Tuesday"
+    DayOfWeek.WEDNESDAY -> "Wednesday"
+    DayOfWeek.THURSDAY -> "Thursday"
+    DayOfWeek.FRIDAY -> "Friday"
+    DayOfWeek.SATURDAY -> "Saturday"
+    DayOfWeek.SUNDAY -> "Sunday"
+}
+
+/** Three-letter English day name for 3+ day alarm subtitles ("Mon, Wed, Fri"). */
+fun DayOfWeek.shortThreeLetter(): String = when (this) {
+    DayOfWeek.MONDAY -> "Mon"
+    DayOfWeek.TUESDAY -> "Tue"
+    DayOfWeek.WEDNESDAY -> "Wed"
+    DayOfWeek.THURSDAY -> "Thu"
+    DayOfWeek.FRIDAY -> "Fri"
+    DayOfWeek.SATURDAY -> "Sat"
+    DayOfWeek.SUNDAY -> "Sun"
+}
+
+/**
+ * A single alarm stored in Device-Protected storage so it can fire during Direct Boot.
+ */
+data class Alarm(
+    val id: Long,
+    val hour: Int,
+    val minute: Int,
+    val daysOfWeek: Set<DayOfWeek> = emptySet(),
+    val label: String = "",
+    val sound: AlarmSound = AlarmSound.BELL,
+    val snoozeMinutes: Int = 10,
+    val enabled: Boolean = true,
+    val snoozedUntilMillis: Long? = null,
+    val onceEpochDay: Long? = null,
+) {
+    fun formattedTime(): String = "%02d:%02d".format(hour, minute)
+}
+
+/**
+ * Right-to-left 4-digit time entry buffer (`HH:MM`) for the alarm editor.
+ * Groups not yet reached stay in quiet ink (`typedGroups`).
+ */
+data class AlarmDigitBuffer(val digits: String = "") {
+
+    val padded: String
+        get() = digits.padStart(MAX_DIGITS, '0')
+
+    val groups: List<String>
+        get() = listOf(padded.substring(0, 2), padded.substring(2, 4))
+
+    val typedGroups: Int
+        get() = when {
+            digits.isEmpty() -> 0
+            digits.length <= 2 -> 1
+            else -> 2
+        }
+
+    val hour: Int
+        get() = padded.substring(0, 2).toInt()
+
+    val minute: Int
+        get() = padded.substring(2, 4).toInt()
+
+    val isValid: Boolean
+        get() = digits.isNotEmpty() && hour in 0..23 && minute in 0..59
+
+    fun append(digit: String): AlarmDigitBuffer {
+        if (digit.length != 1 || !digit[0].isDigit()) return this
+        if (digits.length >= MAX_DIGITS) return this
+        return AlarmDigitBuffer(digits + digit)
+    }
+
+    fun erase(): AlarmDigitBuffer =
+        if (digits.isEmpty()) this else AlarmDigitBuffer(digits.dropLast(1))
+
+    companion object {
+        const val MAX_DIGITS = 4
+
+        fun fromTime(hour: Int, minute: Int): AlarmDigitBuffer =
+            AlarmDigitBuffer("%02d%02d".format(hour.coerceIn(0, 23), minute.coerceIn(0, 59)))
+    }
+}
+
+/**
+ * Right-to-left 6-digit duration entry buffer (`HH:MM:SS`) for the timer.
+ * Typing `1`, `0`, `0`, `0` yields `["00", "10", "00"]` with `typedGroups = 2` (hours quiet).
+ */
+data class TimerDigitBuffer(val digits: String = "") {
+
+    val padded: String
+        get() = digits.padStart(MAX_DIGITS, '0')
+
+    val groups: List<String>
+        get() = listOf(
+            padded.substring(0, 2),
+            padded.substring(2, 4),
+            padded.substring(4, 6),
+        )
+
+    val typedGroups: Int
+        get() = when {
+            digits.isEmpty() -> 0
+            digits.length <= 2 -> 1
+            digits.length <= 4 -> 2
+            else -> 3
+        }
+
+    val hours: Int
+        get() = padded.substring(0, 2).toInt()
+
+    val minutes: Int
+        get() = padded.substring(2, 4).toInt()
+
+    val seconds: Int
+        get() = padded.substring(4, 6).toInt()
+
+    val totalSeconds: Long
+        get() = hours * 3600L + minutes * 60L + seconds
+
+    val totalMillis: Long
+        get() = totalSeconds * 1000L
+
+    val isValid: Boolean
+        get() = totalSeconds > 0L
+
+    fun append(digit: String): TimerDigitBuffer {
+        if (digit.length != 1 || !digit[0].isDigit()) return this
+        if (digits.isEmpty() && digit == "0") return this
+        if (digits.length >= MAX_DIGITS) return this
+        return TimerDigitBuffer(digits + digit)
+    }
+
+    fun erase(): TimerDigitBuffer =
+        if (digits.isEmpty()) this else TimerDigitBuffer(digits.dropLast(1))
+
+    companion object {
+        const val MAX_DIGITS = 6
+    }
+}
+
+/** Persisted countdown timer state. */
+sealed interface TimerState {
+    data object Idle : TimerState
+    data class Running(
+        val durationMillis: Long,
+        val endElapsedRealtime: Long,
+        val ringsAtWallMillis: Long,
+    ) : TimerState {
+        fun remainingMillis(nowElapsedRealtime: Long): Long =
+            (endElapsedRealtime - nowElapsedRealtime).coerceAtLeast(0L)
+    }
+}
+
+/** Persisted stopwatch state. */
+sealed interface StopwatchState {
+    data object Idle : StopwatchState
+    data class Running(
+        val accumulatedMillis: Long,
+        val startedElapsedRealtime: Long,
+        val startedAtWallMillis: Long,
+    ) : StopwatchState {
+        fun elapsedMillis(nowElapsedRealtime: Long): Long =
+            accumulatedMillis + (nowElapsedRealtime - startedElapsedRealtime).coerceAtLeast(0L)
+    }
+    data class Stopped(
+        val elapsedMillis: Long,
+        val stoppedAtWallMillis: Long,
+    ) : StopwatchState
+}
+
+/** Payload for the full-screen ringing surface (either an alarm or an expired timer). */
+data class RingingAlert(
+    val isTimer: Boolean,
+    val alarmId: Long = -1L,
+    val label: String = "",
+    val snoozeMinutes: Int = 10,
+    val sound: AlarmSound = AlarmSound.BELL,
+    val firedAtMillis: Long = 0L,
+)
