@@ -1,0 +1,366 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 00:00:00 +0000
+Subject: [PATCH] PhoneWindowManager: time an action key and hand its gestures
+ to a device package
+
+Some phones have a dedicated key (a "Plus key" or action button) whose
+press length selects what it does: a tap only shows a hint, a hold of
+about half a second runs the chosen action. The timing has to be done
+where the key arrives; if the handler timed raw down and up broadcasts,
+a press near the threshold could fire a long press before its late up
+arrived.
+
+With config_actionKeyCode set (and optionally config_actionKeyInputDevice),
+PhoneWindowManager never dispatches that key and times the press with
+ActionKeyGesture, which has no Android dependencies so that it can be
+tested on the host. A release within config_actionKeyLongPressTimeout
+sends SINGLE_TAP, a press still held then sends LONG_PRESS, and the
+release after that sends LONG_PRESS_UP. A long press that starts while
+the device is not interactive also sends WAKE_FINISHED once the device
+has finished waking, so a handler can start an app that needs the screen
+on. Pressing any other key cancels a long press that has not fired. The
+gestures go to config_actionKeyHandlerPackage as
+org.vibeos.intent.action.ACTION_KEY (registered receivers only, system
+user); a 1 s partial wakelock is held from the key down. If
+config_actionKeyStateSetting names a Settings.System key, the key does
+nothing (no wakelock, no broadcast) while it is missing, empty or
+"nothing", and while user setup is incomplete. Off by default.
+
+Change-Id: I791fb7cbbfbc9f903c022625eb5ab055fb0e1b93
+---
+ core/res/res/values/config.xml                |  18 +++
+ core/res/res/values/symbols.xml               |   5 +
+ .../server/policy/ActionKeyGesture.java       |  96 +++++++++++++
+ .../server/policy/PhoneWindowManager.java     | 132 ++++++++++++++++++
+ 4 files changed, 251 insertions(+)
+ create mode 100644 services/core/java/com/android/server/policy/ActionKeyGesture.java
+
+diff --git a/core/res/res/values/config.xml b/core/res/res/values/config.xml
+index 907529011c1c..3e0993d581ca 100644
+--- a/core/res/res/values/config.xml
++++ b/core/res/res/values/config.xml
+@@ -6684,6 +6684,24 @@
+     <string name="config_screenOffGestureInputDevice" translatable="false"></string>
+     <string name="config_screenOffGestureHandlerPackage" translatable="false"></string>
+ 
++    <!-- Action key. A dedicated key (a "Plus key" or action button) whose press length selects
++         what it does. When the key code is non-zero, PhoneWindowManager never dispatches that
++         key from the named input device (if any) and times the press itself: a release within
++         config_actionKeyLongPressTimeout is a SINGLE_TAP, a press still held then is a
++         LONG_PRESS (sent at that moment, and LONG_PRESS_UP on release). Each gesture is sent
++         as ACTION_ACTION_KEY ("org.vibeos.intent.action.ACTION_KEY", extras "gesture",
++         "event_time" and "interactive") to the handler package (registered receivers only, as
++         the system user); WAKE_FINISHED follows when the device has finished waking after a
++         long press that started while it was not interactive. A 1 s wakelock is held from the
++         key down. If config_actionKeyStateSetting names a Settings.System key, the key is
++         ignored (no wakelock, no broadcast) while that setting is missing, empty or "nothing",
++         and while user setup is incomplete. Off by default. -->
++    <integer name="config_actionKeyCode">0</integer>
++    <string name="config_actionKeyInputDevice" translatable="false"></string>
++    <string name="config_actionKeyHandlerPackage" translatable="false"></string>
++    <string name="config_actionKeyStateSetting" translatable="false"></string>
++    <integer name="config_actionKeyLongPressTimeout">495</integer>
++
+     <!-- Optional package to notify when the soft keyboard (IME) becomes visible or hidden
+          on the default display, for device touch tuning (such as edge mistouch and touch scene
+          updates). When non-empty, InputMethodManagerService posts asynchronously on its IO
+diff --git a/core/res/res/values/symbols.xml b/core/res/res/values/symbols.xml
+index 25d03e1b6803..b515c6b5e27f 100644
+--- a/core/res/res/values/symbols.xml
++++ b/core/res/res/values/symbols.xml
+@@ -3747,6 +3747,11 @@
+   <java-symbol type="integer" name="config_screenOffGestureKeyCode" />
+   <java-symbol type="string" name="config_screenOffGestureInputDevice" />
+   <java-symbol type="string" name="config_screenOffGestureHandlerPackage" />
++  <java-symbol type="integer" name="config_actionKeyCode" />
++  <java-symbol type="string" name="config_actionKeyInputDevice" />
++  <java-symbol type="string" name="config_actionKeyHandlerPackage" />
++  <java-symbol type="string" name="config_actionKeyStateSetting" />
++  <java-symbol type="integer" name="config_actionKeyLongPressTimeout" />
+   <java-symbol type="string" name="config_imeVisibilityHandlerPackage" />
+   <java-symbol type="string" name="config_palmSleepInputDevice" />
+   <java-symbol type="array" name="config_palmSleepAllowedPackages" />
+diff --git a/services/core/java/com/android/server/policy/ActionKeyGesture.java b/services/core/java/com/android/server/policy/ActionKeyGesture.java
+new file mode 100644
+index 000000000000..c7f638212a87
+--- /dev/null
++++ b/services/core/java/com/android/server/policy/ActionKeyGesture.java
+@@ -0,0 +1,96 @@
++/*
++ * Copyright (C) 2026 The VibeOS Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.server.policy;
++
++/**
++ * Press timing of a dedicated action key (a "Plus key" or action button), kept apart from
++ * PhoneWindowManager so that it has no Android dependencies. The caller supplies the clock
++ * and the timer: it calls {@link #down} on a key down, schedules {@link #longPressTimeout}
++ * after the long press time, and calls {@link #up} on the key up.
++ *
++ * <p>A press that is released before the long press time is a tap; a press still held at
++ * the long press time is a long press, whatever the order in which the timer and the key up
++ * are processed: once the timer has fired the release is a long press up, and a release
++ * that finds the timer not yet fired but past the time is neither.
++ */
++final class ActionKeyGesture {
++    static final int NONE = 0;
++    static final int SINGLE_TAP = 1;
++    static final int LONG_PRESS_UP = 2;
++
++    private final long mLongPressMs;
++    private boolean mDown;
++    private long mDownTime;
++    private boolean mLongPressFired;
++    private boolean mLongPressCancelled;
++
++    ActionKeyGesture(long longPressMs) {
++        mLongPressMs = longPressMs;
++    }
++
++    long getLongPressMs() {
++        return mLongPressMs;
++    }
++
++    /**
++     * A key down. Returns whether to track this press (the caller then schedules the timer);
++     * false if a press is already being tracked.
++     */
++    synchronized boolean down(long now) {
++        if (mDown) {
++            return false;
++        }
++        mDown = true;
++        mDownTime = now;
++        mLongPressFired = false;
++        mLongPressCancelled = false;
++        return true;
++    }
++
++    /** The long press timer fired. Returns whether the long press happens. */
++    synchronized boolean longPressTimeout() {
++        if (!mDown || mLongPressFired || mLongPressCancelled) {
++            return false;
++        }
++        mLongPressFired = true;
++        return true;
++    }
++
++    /** Another key was pressed: this press can no longer become a long press. */
++    synchronized void cancelLongPress() {
++        if (mDown && !mLongPressFired) {
++            mLongPressCancelled = true;
++        }
++    }
++
++    /** A key up. Returns {@link #SINGLE_TAP}, {@link #LONG_PRESS_UP} or {@link #NONE}. */
++    synchronized int up(long now) {
++        if (!mDown) {
++            return NONE;
++        }
++        mDown = false;
++        if (mLongPressFired) {
++            mLongPressFired = false;
++            return LONG_PRESS_UP;
++        }
++        return now - mDownTime < mLongPressMs ? SINGLE_TAP : NONE;
++    }
++
++    synchronized boolean isDown() {
++        return mDown;
++    }
++}
+diff --git a/services/core/java/com/android/server/policy/PhoneWindowManager.java b/services/core/java/com/android/server/policy/PhoneWindowManager.java
+index 62fe666bc990..fbd9358539f0 100644
+--- a/services/core/java/com/android/server/policy/PhoneWindowManager.java
++++ b/services/core/java/com/android/server/policy/PhoneWindowManager.java
+@@ -717,6 +717,20 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+     private String mScreenOffGestureInputDevice;
+     private String mScreenOffGestureHandlerPackage;
+     private PowerManager.WakeLock mScreenOffGestureWakeLock;
++
++    // Action key (config_actionKeyCode): timed here, the gestures handed to a device package.
++    private static final String ACTION_ACTION_KEY = "org.vibeos.intent.action.ACTION_KEY";
++    private static final long ACTION_KEY_WAKELOCK_MS = 1000;
++    private static final long ACTION_KEY_POKE_INTERVAL_MS = 2000;
++    private int mActionKeyCode;
++    private String mActionKeyInputDevice;
++    private String mActionKeyHandlerPackage;
++    private String mActionKeyStateSetting;
++    private ActionKeyGesture mActionKeyGesture;
++    private PowerManager.WakeLock mActionKeyWakeLock;
++    private long mActionKeyLastPoke;
++    /** A long press began while not interactive: tell the handler when the device has woken. */
++    private volatile boolean mActionKeyWakePending;
+     // Palm-to-sleep key filter (config_palmSleepInputDevice): swallow KEYCODE_SLEEP from
+     // that touch input device unless the focused window is in the allow-list.
+     private String mPalmSleepInputDevice;
+@@ -2371,6 +2385,15 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+                 res.getString(com.android.internal.R.string.config_screenOffGestureInputDevice);
+         mScreenOffGestureHandlerPackage = res.getString(
+                 com.android.internal.R.string.config_screenOffGestureHandlerPackage);
++        mActionKeyCode = res.getInteger(com.android.internal.R.integer.config_actionKeyCode);
++        mActionKeyInputDevice =
++                res.getString(com.android.internal.R.string.config_actionKeyInputDevice);
++        mActionKeyHandlerPackage =
++                res.getString(com.android.internal.R.string.config_actionKeyHandlerPackage);
++        mActionKeyStateSetting =
++                res.getString(com.android.internal.R.string.config_actionKeyStateSetting);
++        mActionKeyGesture = new ActionKeyGesture(
++                res.getInteger(com.android.internal.R.integer.config_actionKeyLongPressTimeout));
+         mPalmSleepInputDevice =
+                 res.getString(com.android.internal.R.string.config_palmSleepInputDevice);
+         mPalmSleepAllowedPackages = new HashSet<>(Arrays.asList(res.getStringArray(
+@@ -2455,6 +2478,9 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+                 "PhoneWindowManager.mPowerKeyWakeLock");
+         mScreenOffGestureWakeLock = mPowerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,
+                 "PhoneWindowManager.mScreenOffGestureWakeLock");
++        mActionKeyWakeLock = mPowerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,
++                "actionButtonWakeLock");
++        mActionKeyWakeLock.setReferenceCounted(false);
+         mVolumeKeyCameraWakeLock = mPowerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,
+                 "PhoneWindowManager.mVolumeKeyCameraWakeLock");
+         mVolumeKeyCameraWakeLock.setReferenceCounted(false);
+@@ -4603,6 +4629,99 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+         mHandler.post(() -> mContext.sendBroadcastAsUser(intent, UserHandle.SYSTEM));
+     }
+ 
++    private boolean isActionKey(KeyEvent event) {
++        if (mActionKeyCode == 0 || event.getKeyCode() != mActionKeyCode
++                || mActionKeyHandlerPackage.isEmpty()) {
++            return false;
++        }
++        if (mActionKeyInputDevice.isEmpty()) {
++            return true;
++        }
++        final InputDevice device = mInputManager.getInputDevice(event.getDeviceId());
++        return device != null && mActionKeyInputDevice.equals(device.getName());
++    }
++
++    /** Whether a press of the action key does anything now (no wakelock or broadcast if not). */
++    private boolean isActionKeyActive() {
++        if (!isUserSetupComplete()) {
++            return false;
++        }
++        if (mActionKeyStateSetting.isEmpty()) {
++            return true;
++        }
++        final String state = Settings.System.getStringForUser(mContext.getContentResolver(),
++                mActionKeyStateSetting, mCurrentUserId);
++        return state != null && !state.isEmpty() && !"nothing".equals(state);
++    }
++
++    private void handleActionKey(KeyEvent event) {
++        if (event.getRepeatCount() > 0) {
++            return;
++        }
++        final long now = SystemClock.uptimeMillis();
++        if (event.getAction() == KeyEvent.ACTION_DOWN) {
++            if (!isActionKeyActive() || !mActionKeyGesture.down(now)) {
++                return;
++            }
++            mActionKeyWakeLock.acquire(ACTION_KEY_WAKELOCK_MS);
++            final Message msg = Message.obtain(mHandler, mActionKeyLongPress);
++            msg.setAsynchronous(true);
++            mHandler.sendMessageDelayed(msg, mActionKeyGesture.getLongPressMs());
++        } else {
++            mHandler.removeCallbacks(mActionKeyLongPress);
++            switch (mActionKeyGesture.up(now)) {
++                case ActionKeyGesture.SINGLE_TAP:
++                    if (mPowerManager.isInteractive()) {
++                        pokeActionKeyUserActivity(now);
++                    }
++                    sendActionKeyGesture("SINGLE_TAP", now);
++                    break;
++                case ActionKeyGesture.LONG_PRESS_UP:
++                    sendActionKeyGesture("LONG_PRESS_UP", now);
++                    break;
++                default:
++                    break;
++            }
++            if (mActionKeyWakeLock.isHeld()) {
++                mActionKeyWakeLock.release();
++            }
++        }
++    }
++
++    private final Runnable mActionKeyLongPress = new Runnable() {
++        @Override
++        public void run() {
++            if (!mActionKeyGesture.longPressTimeout()) {
++                return;
++            }
++            final long now = SystemClock.uptimeMillis();
++            if (mPowerManager.isInteractive()) {
++                mActionKeyWakePending = false;
++                pokeActionKeyUserActivity(now);
++            } else {
++                mActionKeyWakePending = true;
++            }
++            sendActionKeyGesture("LONG_PRESS", now);
++        }
++    };
++
++    private void pokeActionKeyUserActivity(long now) {
++        if (now - mActionKeyLastPoke >= ACTION_KEY_POKE_INTERVAL_MS) {
++            mActionKeyLastPoke = now;
++            mPowerManager.userActivity(now, PowerManager.USER_ACTIVITY_EVENT_BUTTON, 0);
++        }
++    }
++
++    private void sendActionKeyGesture(String gesture, long eventTime) {
++        final Intent intent = new Intent(ACTION_ACTION_KEY)
++                .setPackage(mActionKeyHandlerPackage)
++                .putExtra("gesture", gesture)
++                .putExtra("event_time", eventTime)
++                .putExtra("interactive", mPowerManager.isInteractive())
++                .addFlags(Intent.FLAG_RECEIVER_REGISTERED_ONLY | Intent.FLAG_RECEIVER_FOREGROUND);
++        mHandler.post(() -> mContext.sendBroadcastAsUser(intent, UserHandle.SYSTEM));
++    }
++
+     private boolean isAllowedVolumeCameraDevice(KeyEvent event) {
+         final InputDevice device = mInputManager.getInputDevice(event.getDeviceId());
+         if (device == null || device.isExternal()) {
+@@ -4822,6 +4941,15 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+ 
+         final boolean interactive =
+                 (policyFlags & WindowManagerPolicyConstants.FLAG_INTERACTIVE) != 0;
++        if (isActionKey(event)) {
++            handleActionKey(event);
++            return 0;
++        }
++        if (mActionKeyCode != 0) {
++            // Any other key cancels a long press in progress.
++            mActionKeyGesture.cancelLongPress();
++            mHandler.removeCallbacks(mActionKeyLongPress);
++        }
+         if (isScreenOffGestureKey(event)) {
+             if (down && !interactive && event.getRepeatCount() == 0) {
+                 sendScreenOffGesture(event);
+@@ -5899,6 +6027,10 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+         }
+ 
+         setPendingWakingUpGroup(Display.INVALID_DISPLAY_GROUP);
++        if (mActionKeyWakePending && displayGroupId == Display.DEFAULT_DISPLAY_GROUP) {
++            mActionKeyWakePending = false;
++            sendActionKeyGesture("WAKE_FINISHED", SystemClock.uptimeMillis());
++        }
+         mKeyguardDelegate.onFinishedWakingUp();
+         if (mDisplayFoldController != null) {
+             mDisplayFoldController.finishedWakingUp();
+-- 
+2.47.3
+

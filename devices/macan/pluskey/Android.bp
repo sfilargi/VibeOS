@@ -1,0 +1,36 @@
+// Copyright (C) 2026 The VibeOS Project
+// SPDX-License-Identifier: Apache-2.0
+//
+// The Plus key (OnePlus's action button). See README.
+
+android_app {
+    name: "VibeOSMacanPlusKey",
+    srcs: ["src/**/*.java"],
+    resource_dirs: ["res"],
+    manifest: "AndroidManifest.xml",
+    platform_apis: true,
+    certificate: "platform",
+    system_ext_specific: true,
+    required: [
+        "VibeOSMacanPlusKeyFrameworkRes",
+        "VibeOSMacanGpioKeys",
+    ],
+}
+
+// Routes the key to VibeOSMacanPlusKey (config_actionKey*, frameworks/base patch 0054).
+runtime_resource_overlay {
+    name: "VibeOSMacanPlusKeyFrameworkRes",
+    manifest: "overlay/AndroidManifest.xml",
+    resource_dirs: ["overlay/res"],
+    product_specific: true,
+    certificate: "platform",
+}
+
+// Scan code 735 -> MACRO_1. /product/usr/keylayout is searched before /system, and the
+// vendor and odm images stay as stock.
+prebuilt_usr_keylayout {
+    name: "VibeOSMacanGpioKeys",
+    src: "keylayout/gpio-keys.kl",
+    filename_from_src: true,
+    product_specific: true,
+}

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<resources>
+    <!-- The Plus key: scan code 735 on the input device "gpio-keys", mapped to MACRO_1 (313) by
+         /product/usr/keylayout/gpio-keys.kl. PhoneWindowManager (frameworks/base patch 0054)
+         never dispatches it, times the press (495 ms, as stock; config_actionKeyLongPressTimeout's
+         default) and hands the gestures to VibeOSMacanPlusKey. It does nothing while the action
+         setting is missing or "nothing" (the default). -->
+    <integer name="config_actionKeyCode">313</integer>
+    <string name="config_actionKeyInputDevice" translatable="false">gpio-keys</string>
+    <string name="config_actionKeyHandlerPackage" translatable="false">org.vibeos.macan.pluskey</string>
+    <string name="config_actionKeyStateSetting" translatable="false">oplus_action_button_switch_state</string>
+</resources>

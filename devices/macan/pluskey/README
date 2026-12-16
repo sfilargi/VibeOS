@@ -1,0 +1,203 @@
+The Plus key (OnePlus's action button) on the OnePlus 15R (macan)
+
+Source: review/oplus-charging-actionkey-spec-2026-12-14.md, section B (stock) and C.3 (plan);
+section numbers below are the spec's. Stock is OxygenOS CPH2771_17.0.1.200EX01.
+
+Hardware capture (verified live on the owner's CPH2771, release 18, 2026-12-15, and stock DTBO)
+- /dev/input/event0 "gpio-keys" (DTBO fragment@32 oplus_magic_buttom): advertises only scan code
+  735 (0x2df, BTN_TRIGGER_HAPPY32). Live captures: short presses 0.15 s and 0.17 s, long press
+  1.99 s.
+- /dev/input/event2 "gpio-keys" (DTBO fragment@27 volume_down): a second "gpio-keys" device that
+  advertises only scan code 114 (0x72, KEY_VOLUMEDOWN).
+- /dev/input/event4 "pmic_resin": VOLUME_UP (scan code 115). "pmic_pwrkey": POWER (scan code 116).
+
+Why /product/usr/keylayout/gpio-keys.kl keeps volume-down unaffected
+- Both "gpio-keys" nodes bind to Linux's built-in gpio_keys driver, which sets identical
+  input_id (bus=BUS_HOST, vendor=0x0001, product=0x0001, version=0x0100) and name "gpio-keys".
+- Android's InputDevice.cpp (getInputDeviceConfigurationFilePathByDeviceIdentifier) selects .kl
+  and .idc files strictly by Vendor_XXXX_Product_XXXX[_Version_XXXX] or canonical device name —
+  never by physical location, uniqueId, event node or key bitmask. Shipping
+  Vendor_0001_Product_0001.kl would not distinguish the two gpio-keys devices and could also
+  shadow unrelated BUS_HOST 0001:0001 platform key devices.
+- Therefore both "gpio-keys" devices resolve to /product/usr/keylayout/gpio-keys.kl (replacing
+  Generic.kl for them), while pmic_resin and pmic_pwrkey stay on Generic.kl.
+- Keeping `key 114 VOLUME_DOWN` and `key 115 VOLUME_UP` (identical to Generic.kl, no WAKE flag)
+  alongside `key 735 MACRO_1` guarantees that event2 ("gpio-keys", scan code 114 only) maps
+  identically to Generic.kl and is never intercepted by PhoneWindowManager's action-key handler
+  (which matches keycode MACRO_1 = 313, not VOLUME_DOWN = 25).
+- Verified by host tests in tools/vblobs/tests/test_pluskey.py against Generic.kl and Android's
+  InputDevice.cpp lookup order.
+
+Stock
+- Scan code 735 on "gpio-keys" -> stock libinput fallback maps it to keycode 780; system_server
+  times the press (tap < 495 ms: 781 SINGLE_TAP; hold: 782 LONG_PRESS at 495 ms, then 782 UP)
+  and OplusGestureUI runs the action. A tap only shows a hint; the action runs on the hold.
+  PARTIAL wake lock "actionButtonWakeLock" 1 s on down; user activity poke at most once per
+  2 s (B.1, B.2).
+- Setting: Settings.System oplus_action_button_switch_state, per user (B.0).
+
+VibeOS
+- keylayout/gpio-keys.kl -> /product/usr/keylayout (VibeOSMacanGpioKeys): 735 MACRO_1 (313),
+  114 VOLUME_DOWN, 115 VOLUME_UP. /product is searched before /system; vendor and odm are
+  untouched.
+- frameworks/base patch 0054: PhoneWindowManager never dispatches the key and times the press
+  with ActionKeyGesture (495 ms), then sends org.vibeos.intent.action.ACTION_KEY with extras
+  gesture = SINGLE_TAP | LONG_PRESS | LONG_PRESS_UP | WAKE_FINISHED, event_time, interactive
+  (registered receivers only, system user). WAKE_FINISHED (stock's 783) is sent from
+  finishedWakingUp after a long press that began while not interactive. Any other key cancels
+  a long press that has not fired (stock B.2.2 step 7). Config (VibeOSMacanPlusKeyFrameworkRes,
+  priority 902): config_actionKeyCode 313, input device "gpio-keys", handler package
+  org.vibeos.macan.pluskey, config_actionKeyStateSetting = oplus_action_button_switch_state.
+  Off by default on all other devices (config_actionKeyCode = 0).
+- The patch ignores the key completely (no wake lock, no broadcast, nothing dispatched) while
+  that setting is missing, empty or "nothing", and while user setup is incomplete; stock
+  does the same for "nothing" (B.2.2 step 2) and setup (B.4.1).
+- VibeOSMacanPlusKey (system UID, persistent, directBootAware): ActionKeyController, Actions,
+  PocketGuard, HintOverlay, PlusKeySettingsActivity. Replaces stock's OplusGestureUI, SystemUI
+  KeyFlashlight/Dnd controllers and KeyStartCamera on AOSP APIs + macan's "linearmotor" service.
+- Haptics: plays stock's exact Oplus linear-motor waveforms through VibeOS's "linearmotor"
+  service (frameworks/base patch 0005 / devices/macan/haptics, TX 100): effect 1 @ 2400 (default),
+  effect 308 @ 2000 (ring_mode Silent -> Ring), effect 430 @ 2000 (ring_mode Ring -> Vibrate),
+  none for screen_shot and nothing (B.2.4), with predefined Vibrator fallback if unavailable.
+- Hint overlay (HintOverlay): drawn by us to RamsOS design rules (Paper #F2F2F0, Ink #262626,
+  QuietInk #6B6B6B border, Braun Orange #F08A1D edge signal bar, 10 dp card corners, 200 ms
+  cubic-bezier(0.2, 0, 0, 1) ease-out, zero Material, zero drop shadows or neon glow). Top status
+  card clears macan's 47 dp top camera hole by at least 8 dp; side hint joins it on a second tap
+  within 5 s at the key's physical edge (y 475..615 of 2376 px reference). Dismissed on long
+  press and ACTION_SCREEN_OFF.
+- Settings entry: declares com.android.settings.action.IA_SETTINGS in category ia.homepage with
+  group_key top_level_system_info_category, order -25 (after Battery -30, before System -20);
+  AOSP Settings is not patched. Also exports action org.vibeos.macan.pluskey.ACTION_SETTINGS.
+
+Note for ui-p4-1 (RamsSettings)
+- RamsSettings' macan Hardware section can either:
+  1. Read/write the exact same Settings.System keys directly (no IPC needed):
+     - `oplus_action_button_switch_state`: one of `ring_mode`, `no_disturb`, `camera`,
+       `flash_light`, `screen_shot`, `nothing` (unset/empty/unknown means `nothing`).
+     - `vibeos_action_button_camera_mode`: `photo` (default), `selfie`, or `video` (used when
+       `oplus_action_button_switch_state == "camera"`).
+  2. Or launch `new Intent("org.vibeos.macan.pluskey.ACTION_SETTINGS")` (resolved to
+     `org.vibeos.macan.pluskey/.PlusKeySettingsActivity`).
+  Prefer (1) with RamsDesignSystem `Choice`/`PageRow` components so the Settings screen stays
+  100% Paper/Ink in RamsSettings; keep `PlusKeySettingsActivity` for AOSP Settings compatibility.
+
+Actions (stock's order, B.3.1): ring_mode "Sound & vibration" (Ring -> Vibrate -> Silent ->
+Ring, from getRingerModeInternal), no_disturb (off if on, else priority only; after 500 ms if
+the screen was off), camera, flash_light (back camera with a flash, CameraManager.setTorchMode),
+screen_shot (ScreenshotHelper), nothing. Before every action but ring_mode and screen_shot,
+ACTION_CLOSE_SYSTEM_DIALOGS. Long press with the screen off: PowerManager.wakeUp(
+WAKE_REASON_APPLICATION, "ActionButton") for every action; ring, DND and torch then run at once,
+the camera waits for WAKE_FINISHED, a screenshot only wakes (B.4.2). The camera uses the secure
+still-image intent when the keyguard is secure, locked and the device locked, with stock's
+flags 0x34000000 and wake locks (B.3.3). Tap: status card + side hint per action (B.3.4, strings
+B.5); the side hint joins the status card only on a tap within 5 s of the last hint (B.7).
+Pocket guard: sensor 33171075 registered 50 ms after the keyguard locks if the device is locked
+and airplane mode is off, unregistered on unlock; near (0.0) drops the press, ring_mode exempt
+(B.4.1).
+
+Deviations from stock, with reasons
+1. Default action is nothing (owner decision). Stock's default is flash_memory (Mind Space), or
+   ring_mode without AIMemory (B.3.1). A missing, empty or unknown value reads as nothing.
+   Consequence: stock's first-use notice (Global need_launch_action_button_notice, B.6) shows
+   only while the selected action is stock's default, and a press does nothing until the user
+   picks an action, so it can never show; it is not ported. No OTA migration step is needed
+   from release 18 because unset already reads as nothing.
+2. Left out (owner decision / excluded / no AOSP equivalent): flash_memory (Mind Space),
+   ocrscanner (OSee), translate, and everything that uploads statistics (DCS, uploadCollectData)
+   or needs OnePlus cloud services. recording is not offered because VibeOS ships no recorder
+   with a "start recording" intent (stock: com.oneplus.soundrecorder, B.3.2). start_app and
+   quick_function are not in macan's list (B.3.2).
+3. Hint art (owner decision + RamsOS rules): drawn by us in HintOverlay using RamsOS Paper/Ink/
+   Orange tokens and 10 dp cards instead of stock's dark Pantanal Seedling capsule and lottie
+   radial glow (B.7). Top status card clears macan's camera punch-hole by >= 8 dp.
+4. Tap while screen off: ignored. Stock also shows a hint when AOD is "always on"
+   (Setting_AodState), which is not ported here.
+5. Camera: Oplus extras (com.oplus.camera.magic, android_camera_launch_type, CMD_PRE_OPEN) and
+   modes Portrait/Master/Pro/POP are Oplus-only. Modes are Photo, Selfie (CAMERA_FACING = 1,
+   USE_FRONT_CAMERA) and Video (VIDEO_CAMERA intent); Settings.System
+   vibeos_action_button_camera_mode (ours) stores the mode. When the keyguard is secure and
+   locked, the secure still camera is used whatever the mode (there is no secure video intent).
+   Note: VibeOSCamera (camera-app-3b) handles STILL_IMAGE_CAMERA, STILL_IMAGE_CAMERA_SECURE and
+   VIDEO_CAMERA; whether it honours CAMERA_FACING / USE_FRONT_CAMERA extras for Selfie mode is
+   unverified (it currently defaults to rear photo on STILL_IMAGE_CAMERA).
+6. Screenshot: no OplusScreenshotManager; ScreenshotHelper with SCREENSHOT_KEY_OTHER. Screen off:
+   stock wakes the screen and takes no screenshot (B.4.2); the same here.
+7. Keyguard dismiss for activity actions on a locked screen (B.4.2): only the camera is an
+   activity action here and it uses the secure camera, so none is needed.
+8. Settings page: a PreferenceActivity list with description (no Material dependency), not
+   stock's tab strip, video and Set button (B.5). Strings are stock's English wording (B.5),
+   shortened where stock names Mind Space or OnePlus apps. Only English is provided.
+9. Multi-user: ActionKeyController runs in the system user and reads settings with USER_CURRENT;
+   secondary-user UI launches of PlusKeySettingsActivity skip starting a duplicate controller.
+   Not tested on-phone.
+10. The 782/783 pair is one broadcast per gesture, not injected key events; "LONG_PRESS" is
+    sent at 495 ms (stock injects 782 DOWN there). The haptic is therefore played when the app
+    receives LONG_PRESS, one broadcast hop after stock's.
+11. The key is not delivered to the focused window for any gesture. Stock also swallows 780
+    but lets 781/782 reach the focused window (B.1.4); no app needs them.
+
+Host tests: tests/run.sh (JUnit) and tools/vblobs/tests/test_pluskey.py (run by `./vos test`)
+cover PlusKeyLogic (action normalisation, ringer cycle, haptic effect IDs and strengths,
+screen-off plan, gating, 5 s rule, DND toggle), ActionKeyGesture (taken from patch 0054: tap,
+hold, threshold, cancel by another key, repeat and stray events), and key layout matching
+(verifying gpio-keys.kl against Generic.kl and Android's InputDevice.cpp resolution order so
+volume-down on the second gpio-keys device is unaffected).
+
+On-phone checks (phone on VibeOS release 19, userdebug, adb root; spec D / C.3.7).
+Not run: no phone access.
+  1. Kernel and layout
+     adb shell getevent -lp | grep -B2 -A6 gpio-keys
+       # Expect two gpio-keys nodes: event0 advertises only 02df (735), event2 only 0072 (114).
+     adb shell getevent -lt /dev/input/event0
+       # Press Plus key: EV_KEY 02df DOWN ... UP (short ~0.15 s, long > 0.5 s).
+     adb shell dumpsys input | grep -A25 'Name: gpio-keys'
+       # Both gpio-keys entries show KeyLayoutFile: /product/usr/keylayout/gpio-keys.kl.
+       # Verify volume-down (event2) still lowers media/ring volume normally and volume-up
+       # (pmic_resin, Generic.kl) still raises volume normally.
+  2. Default does nothing (also after OTA from release 18)
+     adb shell settings get system oplus_action_button_switch_state
+       # Expect: null
+     # Short tap and long hold (> 1 s) Plus key:
+     adb shell logcat -d -s VibeOSPlusKey:V
+       # Expect no "gesture " lines after "start: action nothing".
+     adb shell dumpsys power | grep -i actionButtonWakeLock
+       # Expect no wake lock acquired.
+  3. Policy, timing, RamsOS hint overlay, and linear-motor haptic
+     adb shell settings put system oplus_action_button_switch_state ring_mode
+     adb shell logcat -c && adb shell logcat -s VibeOSPlusKey:V PhoneWindowManager:V
+     # Tap (< 0.45 s): log shows "gesture SINGLE_TAP action ring_mode interactive true";
+     #   Paper (#F2F2F0) status card ("Ring") appears cleanly below the camera punch-hole
+     #   with no side hint.
+     # Tap again within 5 s: Paper status card + left-edge Orange (#F08A1D) bar and Paper
+     #   card ("Press and hold to switch to Vibrate mode") appear at the Plus key's edge.
+     # Hold (~0.6 s): log shows "gesture LONG_PRESS" at ~495 ms and "ringer mode -> 1";
+     #   hints dismiss immediately; linear-motor haptic fires (308/430/1).
+     adb shell dumpsys audio | grep -i 'ringer mode'
+       # Cycles Ring (2) -> Vibrate (1) -> Silent (0) -> Ring (2).
+     adb shell dumpsys vibrator_manager | tail -40
+       # Shows linearmotor:effect=430 / 1 / 308.
+     # Timing cancellation: hold Plus key and tap Volume Down before 495 ms -> no LONG_PRESS.
+  4. Other actions (adb shell settings put system oplus_action_button_switch_state <value>)
+     no_disturb:  hold -> adb shell settings get global zen_mode   # toggles 0 <-> 1
+     flash_light: hold -> adb shell dumpsys media.camera | grep -i torch
+     camera:      hold -> camera opens (STILL_IMAGE_CAMERA; STILL_IMAGE_CAMERA_SECURE when
+                  locked & secured); test camera_mode photo/video/selfie.
+     screen_shot: hold -> screenshot saved (no haptic).
+  5. Screen off
+     # Turn screen off. Tap Plus key -> screen stays off, no hint.
+     # Hold Plus key (> 0.55 s) -> screen wakes (dumpsys power shows wake reason ActionButton).
+     # ring_mode / no_disturb / flash_light act immediately; camera opens on WAKE_FINISHED;
+     # screen_shot wakes screen only and takes no screenshot.
+  6. Pocket guard
+     adb shell dumpsys sensorservice | grep -i -E '33171075|pocket'   # sensor present
+     # Lock screen (device locked, airplane mode off), cover top proximity sensor, press
+     # Plus key with flash_light/camera/no_disturb -> logcat "dropped: pocket sensor near".
+     # Repeat with ring_mode -> NOT dropped (ring_mode is exempt, stock B.4.1).
+  7. Settings
+     # Open AOSP Settings -> "Plus Key" appears after Battery and before System.
+     # Selecting an action writes Settings.System oplus_action_button_switch_state and updates
+     # the description; Camera enables the Camera mode selector; "No action" restores default.
+     adb shell am start -a org.vibeos.macan.pluskey.ACTION_SETTINGS
+       # Opens PlusKeySettingsActivity directly (for RamsSettings integration).
+  Note: synthetic `input keyevent` has deviceId -1 and does not match input device "gpio-keys";
+  test with the physical Plus key or (as root) sendevent /dev/input/event0 1 735 1; 0 0 0; ...

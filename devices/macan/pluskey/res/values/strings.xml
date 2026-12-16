@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- English strings as stock OxygenOS 17 shows them (spec B.5), except where noted. -->
+<resources>
+    <string name="app_name">Plus Key</string>
+    <string name="tile_summary">Choose what pressing and holding the key does</string>
+
+    <string name="pref_action_title">Press and hold</string>
+    <string name="pref_camera_mode_title">Camera mode</string>
+    <string name="pref_description_title">About this setting</string>
+
+    <string name="action_ring_mode">Sound &amp; vibration</string>
+    <string name="action_no_disturb">Do Not Disturb</string>
+    <string name="action_camera">Camera</string>
+    <string name="action_flash_light">Flashlight</string>
+    <string name="action_screenshot">Screenshot</string>
+    <string name="action_nothing">No action</string>
+
+    <string name="summary_ring_mode">Press and hold to switch to Ring, Vibrate, or Silent mode.</string>
+    <string name="summary_no_disturb">Press and hold to turn Do Not Disturb on or off.</string>
+    <string name="summary_camera">Press and hold to open Camera.</string>
+    <string name="summary_flash_light">Press and hold to turn the flashlight on or off.</string>
+    <string name="summary_screenshot">Press and hold to capture the screen.</string>
+    <string name="summary_nothing">Pressing and holding won\'t perform any action.</string>
+
+    <string name="camera_photo">Photo</string>
+    <string name="camera_selfie">Selfie</string>
+    <string name="camera_video">Video</string>
+
+    <string name="hint_ring">Ring</string>
+    <string name="hint_vibrate">Vibrate</string>
+    <string name="hint_silent">Silent</string>
+    <string name="hint_on">On</string>
+    <string name="hint_off">Off</string>
+    <string name="hint_unavailable">Unavailable</string>
+    <string name="hint_to_ring">Press and hold to switch to Ring mode</string>
+    <string name="hint_to_vibrate">Press and hold to switch to Vibrate mode</string>
+    <string name="hint_to_silent">Press and hold to switch to Silent mode</string>
+    <string name="hint_dnd_on">Press and hold to turn on Do Not Disturb</string>
+    <string name="hint_dnd_off">Press and hold to turn off Do Not Disturb</string>
+    <string name="hint_torch_on">Press and hold to turn on the flashlight</string>
+    <string name="hint_torch_off">Press and hold to turn off the flashlight</string>
+    <string name="hint_screenshot">Hold to take screenshot</string>
+    <string name="hint_camera_photo">Press and hold to open Camera in Photo mode</string>
+    <string name="hint_camera_selfie">Press and hold to open Camera in Selfie mode</string>
+    <string name="hint_camera_video">Press and hold to open Camera in Video mode</string>
+
+    <string-array name="action_entries">
+        <item>@string/action_ring_mode</item>
+        <item>@string/action_no_disturb</item>
+        <item>@string/action_camera</item>
+        <item>@string/action_flash_light</item>
+        <item>@string/action_screenshot</item>
+        <item>@string/action_nothing</item>
+    </string-array>
+    <string-array name="action_values" translatable="false">
+        <item>ring_mode</item>
+        <item>no_disturb</item>
+        <item>camera</item>
+        <item>flash_light</item>
+        <item>screen_shot</item>
+        <item>nothing</item>
+    </string-array>
+    <string-array name="camera_mode_entries">
+        <item>@string/camera_photo</item>
+        <item>@string/camera_selfie</item>
+        <item>@string/camera_video</item>
+    </string-array>
+    <string-array name="camera_mode_values" translatable="false">
+        <item>photo</item>
+        <item>selfie</item>
+        <item>video</item>
+    </string-array>
+</resources>

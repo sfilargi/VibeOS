@@ -1,0 +1,235 @@
+// SPDX-License-Identifier: Apache-2.0
+package org.vibeos.macan.pluskey;
+
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.PowerManager;
+import android.os.SystemClock;
+import android.os.UserHandle;
+import android.provider.Settings;
+import android.util.Log;
+
+/**
+ * The Plus key, after PhoneWindowManager (frameworks/base patch 0054) has timed it: a
+ * SINGLE_TAP shows a hint, a LONG_PRESS runs the selected action, and WAKE_FINISHED releases
+ * an action that waited for the screen after a long press from screen-off. This is stock's
+ * OplusGestureUI (mb.p GestureKeyEventManager, i9.g0 ActionKeyStartApp) with AOSP's APIs.
+ */
+final class ActionKeyController {
+    static final String TAG = "VibeOSPlusKey";
+    static final String ACTION_KEY = "org.vibeos.intent.action.ACTION_KEY";
+    /** Stock's key; its value is one of PlusKeyLogic.ACTIONS. Missing means nothing. */
+    static final String STATE_SETTING = "oplus_action_button_switch_state";
+    /** A deferred action is dropped if the device has not finished waking by then. */
+    private static final long WAKE_WAIT_MS = 5000;
+
+    private final Context mContext;
+    private final Handler mHandler = new Handler(Looper.getMainLooper());
+    private final PowerManager mPower;
+    private final Actions mActions;
+    private final HintOverlay mHint;
+    private final PocketGuard mPocket;
+    private long mLastHintTime;
+    private String mWaitingAction;
+
+    ActionKeyController(Context context) {
+        mContext = context;
+        mPower = context.getSystemService(PowerManager.class);
+        mActions = new Actions(context, mHandler);
+        mHint = new HintOverlay(context, mHandler);
+        mPocket = new PocketGuard(context, mHandler);
+    }
+
+    void start() {
+        mActions.start();
+        mPocket.start();
+        mContext.registerReceiver(new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context c, Intent intent) {
+                onGesture(intent.getStringExtra("gesture"),
+                        intent.getBooleanExtra("interactive", true));
+            }
+        }, new IntentFilter(ACTION_KEY), Context.RECEIVER_NOT_EXPORTED);
+        // Stock stops the side hint immediately when the screen turns off (spec B.7).
+        mContext.registerReceiver(new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context c, Intent intent) {
+                mHint.dismiss();
+            }
+        }, new IntentFilter(Intent.ACTION_SCREEN_OFF), Context.RECEIVER_NOT_EXPORTED);
+        Log.i(TAG, "start: action " + currentAction());
+    }
+
+    private String currentAction() {
+        return PlusKeyLogic.normalizeAction(Settings.System.getStringForUser(
+                mContext.getContentResolver(), STATE_SETTING, UserHandle.USER_CURRENT));
+    }
+
+    private void onGesture(String gesture, boolean interactive) {
+        String action = currentAction();
+        Log.i(TAG, "gesture " + gesture + " action " + action + " interactive " + interactive);
+        if (gesture == null || PlusKeyLogic.ACTION_NOTHING.equals(action)) {
+            return;
+        }
+        switch (gesture) {
+            case "SINGLE_TAP":
+                onSingleTap(action);
+                break;
+            case "LONG_PRESS":
+                onLongPress(action, interactive);
+                break;
+            case "WAKE_FINISHED":
+                onWakeFinished();
+                break;
+            default:
+                break;   // LONG_PRESS_UP: nothing to do
+        }
+    }
+
+    /** Stock drops a press in a pocket (a covered sensor) before anything else, except ring mode. */
+    private boolean pocketBlocked(String action) {
+        if (!PlusKeyLogic.pocketExempt(action) && mPocket.isNear()) {
+            Log.i(TAG, "dropped: pocket sensor near");
+            return true;
+        }
+        return false;
+    }
+
+    private void onSingleTap(String action) {
+        // Stock shows no hint while the screen is off (unless AOD is always on; not ported).
+        if (!mPower.isInteractive() || pocketBlocked(action)) {
+            return;
+        }
+        String capsule;
+        String side;
+        switch (action) {
+            case PlusKeyLogic.ACTION_RING_MODE:
+                switch (mActions.ringerMode()) {
+                    case PlusKeyLogic.RINGER_SILENT:
+                        capsule = str(R.string.hint_silent);
+                        side = str(R.string.hint_to_ring);
+                        break;
+                    case PlusKeyLogic.RINGER_VIBRATE:
+                        capsule = str(R.string.hint_vibrate);
+                        side = str(R.string.hint_to_silent);
+                        break;
+                    default:
+                        capsule = str(R.string.hint_ring);
+                        side = str(R.string.hint_to_vibrate);
+                        break;
+                }
+                break;
+            case PlusKeyLogic.ACTION_NO_DISTURB:
+                boolean dnd = mActions.zenOn();
+                capsule = str(dnd ? R.string.hint_on : R.string.hint_off);
+                side = str(dnd ? R.string.hint_dnd_off : R.string.hint_dnd_on);
+                break;
+            case PlusKeyLogic.ACTION_FLASH_LIGHT:
+                if (!mActions.torchAvailable()) {
+                    capsule = str(R.string.hint_unavailable);
+                    side = null;
+                } else {
+                    boolean on = mActions.torchOn();
+                    capsule = str(on ? R.string.hint_on : R.string.hint_off);
+                    side = str(on ? R.string.hint_torch_off : R.string.hint_torch_on);
+                }
+                break;
+            case PlusKeyLogic.ACTION_CAMERA:
+                capsule = str(R.string.action_camera);
+                switch (mActions.cameraMode()) {
+                    case Actions.MODE_SELFIE:
+                        side = str(R.string.hint_camera_selfie);
+                        break;
+                    case Actions.MODE_VIDEO:
+                        side = str(R.string.hint_camera_video);
+                        break;
+                    default:
+                        side = str(R.string.hint_camera_photo);
+                        break;
+                }
+                break;
+            case PlusKeyLogic.ACTION_SCREEN_SHOT:
+                capsule = str(R.string.action_screenshot);
+                side = str(R.string.hint_screenshot);
+                break;
+            default:
+                return;
+        }
+        // Stock: the side hint joins the status card only on a tap within 5 s of the last hint.
+        long now = SystemClock.uptimeMillis();
+        boolean showSide = PlusKeyLogic.showGlow(mLastHintTime, now);
+        mLastHintTime = now;
+        mHint.show(capsule, side, showSide);
+    }
+
+    private void onLongPress(String action, boolean interactive) {
+        mWaitingAction = null;
+        mHandler.removeCallbacks(mDropWaiting);
+        mHint.dismiss();
+        if (pocketBlocked(action)) {
+            return;
+        }
+        // The haptic first: it reads the ringer mode before the action changes it.
+        int effectId = PlusKeyLogic.hapticFor(action, mActions.ringerMode());
+        mActions.haptic(effectId, PlusKeyLogic.hapticStrengthFor(effectId));
+        if (!interactive) {
+            mPower.wakeUp(SystemClock.uptimeMillis(), PowerManager.WAKE_REASON_APPLICATION,
+                    "ActionButton");
+            switch (PlusKeyLogic.screenOffPlan(action)) {
+                case PlusKeyLogic.SCREEN_OFF_WAKE_ONLY:
+                    return;
+                case PlusKeyLogic.SCREEN_OFF_WAIT:
+                    mWaitingAction = action;
+                    mHandler.postDelayed(mDropWaiting, WAKE_WAIT_MS);
+                    return;
+                default:
+                    break;
+            }
+        }
+        run(action, !interactive);
+    }
+
+    private void onWakeFinished() {
+        String action = mWaitingAction;
+        mWaitingAction = null;
+        mHandler.removeCallbacks(mDropWaiting);
+        if (action != null && action.equals(currentAction())) {
+            run(action, true);
+        }
+    }
+
+    private final Runnable mDropWaiting = () -> mWaitingAction = null;
+
+    private void run(String action, boolean screenWasOff) {
+        if (PlusKeyLogic.closesSystemDialogs(action)) {
+            mActions.closeSystemDialogs();
+        }
+        switch (action) {
+            case PlusKeyLogic.ACTION_RING_MODE:
+                mActions.cycleRinger();
+                break;
+            case PlusKeyLogic.ACTION_NO_DISTURB:
+                mActions.toggleDnd(screenWasOff);
+                break;
+            case PlusKeyLogic.ACTION_FLASH_LIGHT:
+                mActions.toggleTorch();
+                break;
+            case PlusKeyLogic.ACTION_CAMERA:
+                mActions.launchCamera();
+                break;
+            case PlusKeyLogic.ACTION_SCREEN_SHOT:
+                mActions.takeScreenshot();
+                break;
+            default:
+                break;
+        }
+    }
+
+    private String str(int id) {
+        return mContext.getString(id);
+    }
+}

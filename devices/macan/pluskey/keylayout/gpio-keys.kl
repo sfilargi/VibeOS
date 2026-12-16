@@ -1,0 +1,28 @@
+# Copyright (C) 2026 The VibeOS Project
+# SPDX-License-Identifier: Apache-2.0
+#
+# Live capture on CPH2771 (macan, release 18, 2026-12-15) and stock DTBO (dtbo00.dts):
+# - /dev/input/event0 "gpio-keys" (DT fragment@32 oplus_magic_buttom): advertises only
+#   scan code 735 (0x2df, BTN_TRIGGER_HAPPY32), the Plus key.
+# - /dev/input/event2 "gpio-keys" (DT fragment@27 volume_down): advertises only scan code
+#   114 (0x72, KEY_VOLUMEDOWN).
+# - /dev/input/event4 "pmic_resin": VOLUME_UP (115). "pmic_pwrkey": POWER (116).
+#
+# Both "gpio-keys" nodes bind to Linux's built-in gpio_keys driver, which assigns identical
+# input_id (bus=BUS_HOST, vendor=0x0001, product=0x0001, version=0x0100) and name
+# "gpio-keys". Android's InputDevice.cpp (getInputDeviceConfigurationFilePathByDeviceIdentifier)
+# matches .kl/.idc files strictly by (vendor, product, version) or canonical name — never by
+# location, uniqueId, event node or key bitmask — so both "gpio-keys" devices resolve to this
+# file, replacing Generic.kl for them (while pmic_resin and pmic_pwrkey stay on Generic.kl,
+# unlike a Vendor_0001_Product_0001.kl which could match other platform input devices).
+#
+# Keeping 114 VOLUME_DOWN (and 115 VOLUME_UP, matching Generic.kl and stock gpio-keys.kl)
+# leaves the volume-down "gpio-keys" device completely unaffected: it only emits scan code
+# 114, which maps identically to Generic.kl (keycode 25, flags 0) and is never intercepted
+# by PhoneWindowManager's action-key handler (which matches keycode MACRO_1 = 313).
+# MACRO_1 has no PhoneWindowManager behaviour of its own and no WAKE flag, matching stock's
+# sys_default_key_layout_config.kl.
+
+key 114   VOLUME_DOWN
+key 115   VOLUME_UP
+key 735   MACRO_1
