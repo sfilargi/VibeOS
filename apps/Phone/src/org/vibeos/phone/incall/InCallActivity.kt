@@ -39,12 +39,12 @@ class InCallActivity : ComponentActivity() {
             val call by repository.callState.collectAsStateWithLifecycle()
             val openKeypadRequests by repository.openKeypadRequests.collectAsStateWithLifecycle()
 
-            LaunchedEffect(call?.phase) {
+            LaunchedEffect(call?.phase, call?.waitingCall?.callId) {
                 val active = call
                 if (active == null || active.phase == ActiveCallPhase.DISCONNECTED) {
                     finish()
                 } else {
-                    updateKeepScreenOn(active.isIncoming)
+                    updateKeepScreenOn(active.isIncoming || active.waitingCall != null)
                 }
             }
 
@@ -58,6 +58,10 @@ class InCallActivity : ComponentActivity() {
                         onSilence = { repository.silenceRinger() },
                         onDecline = { repository.decline() },
                         onAnswer = { repository.answer() },
+                        onAnswerWaiting = { repository.answerWaitingCall() },
+                        onDeclineWaiting = { repository.declineWaitingCall() },
+                        onSwapCalls = { repository.swapCalls() },
+                        onEndHeldCall = { repository.endHeldCall() },
                         onToggleMute = { muted -> repository.setMuted(muted) },
                         onToggleSpeaker = { speaker -> repository.setSpeaker(speaker) },
                         onDtmfDigit = { digit -> repository.sendDtmfTone(digit) },

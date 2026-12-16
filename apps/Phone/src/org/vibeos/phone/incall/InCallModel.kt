@@ -26,6 +26,48 @@ enum class AudioOutputRoute {
 }
 
 /**
+ * Immutable summary of a secondary call (either an incoming Call Waiting call or a background
+ * call currently on hold) shown alongside the primary call in [ActiveCallUiState].
+ */
+data class SecondaryCallUiState(
+    val callId: String,
+    val phase: ActiveCallPhase,
+    val rawNumber: String = "",
+    val formattedNumber: String = "",
+    val presentation: NumberPresentation = NumberPresentation.ALLOWED,
+    val contactName: String? = null,
+    val contactLabel: String? = null,
+) {
+    val isKnownContact: Boolean
+        get() = !contactName.isNullOrBlank()
+
+    val isIncoming: Boolean
+        get() = phase == ActiveCallPhase.INCOMING
+
+    val displayTitle: String
+        get() = when {
+            isKnownContact -> contactName!!
+            presentation == NumberPresentation.RESTRICTED -> "Withheld number"
+            presentation == NumberPresentation.UNKNOWN -> "Unknown number"
+            presentation == NumberPresentation.PAYPHONE -> "Payphone"
+            else -> formattedNumber.ifBlank { rawNumber }.ifBlank { "Unknown number" }
+        }
+
+    val isTitleTabular: Boolean
+        get() = !isKnownContact &&
+            presentation == NumberPresentation.ALLOWED &&
+            (formattedNumber.isNotBlank() || rawNumber.isNotBlank())
+
+    val subtitleLine: String
+        get() = InCallFormatting.formatCallerSubtitle(
+            contactName = contactName,
+            contactLabel = contactLabel,
+            formattedNumber = formattedNumber.ifBlank { rawNumber },
+            presentation = presentation,
+        )
+}
+
+/**
  * Immutable snapshot of the active or incoming call rendered by InCallActivity and
  * mirrored into the CallStyle notification / StatusLine bridge.
  */
@@ -44,6 +86,8 @@ data class ActiveCallUiState(
     val dtmfTones: String = "",
     val ringerSilenced: Boolean = false,
     val isEmergency: Boolean = false,
+    val waitingCall: SecondaryCallUiState? = null,
+    val heldCall: SecondaryCallUiState? = null,
 ) {
     val isKnownContact: Boolean
         get() = !contactName.isNullOrBlank()
@@ -208,7 +252,7 @@ object InCallFormatting {
 
     /**
      * Selects the primary call to show when multiple calls exist simultaneously:
-     * prefers an incoming ringing call (if no active call), then active, then dialing,
+     * prefers an active call, then an incoming ringing call, then dialing,
      * then holding, then disconnecting.
      */
     fun selectPrimaryCallIndex(phases: List<ActiveCallPhase>): Int {
@@ -226,5 +270,31 @@ object InCallFormatting {
             if (idx >= 0) return idx
         }
         return 0
+    }
+
+    /**
+     * Selects a secondary incoming Call Waiting call (distinct from [primaryIndex]), or `-1`
+     * when no waiting incoming call exists.
+     */
+    fun selectWaitingCallIndex(phases: List<ActiveCallPhase>, primaryIndex: Int): Int {
+        for (i in phases.indices) {
+            if (i != primaryIndex && phases[i] == ActiveCallPhase.INCOMING) {
+                return i
+            }
+        }
+        return -1
+    }
+
+    /**
+     * Selects a secondary call currently on hold (distinct from [primaryIndex]), or `-1`
+     * when no secondary held call exists.
+     */
+    fun selectHeldCallIndex(phases: List<ActiveCallPhase>, primaryIndex: Int): Int {
+        for (i in phases.indices) {
+            if (i != primaryIndex && phases[i] == ActiveCallPhase.HOLDING) {
+                return i
+            }
+        }
+        return -1
     }
 }

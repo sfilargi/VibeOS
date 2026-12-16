@@ -18,6 +18,8 @@ class CallActionReceiver : BroadcastReceiver() {
         when (intent.action) {
             CallNotificationHelper.ACTION_ANSWER -> repo.answer()
             CallNotificationHelper.ACTION_DECLINE -> repo.decline()
+            CallNotificationHelper.ACTION_ANSWER_WAITING -> repo.answerWaitingCall()
+            CallNotificationHelper.ACTION_DECLINE_WAITING -> repo.declineWaitingCall()
             CallNotificationHelper.ACTION_END_CALL -> repo.endCall()
         }
     }

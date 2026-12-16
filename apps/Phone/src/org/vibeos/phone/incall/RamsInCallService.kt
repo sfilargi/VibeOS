@@ -170,13 +170,64 @@ class RamsInCallService : InCallService(), CallControlDelegate {
     // --- CallControlDelegate ---
 
     override fun answer() {
-        val primary = primaryTrackedCall() ?: return
-        runCatching { primary.call.answer(VideoProfile.STATE_AUDIO_ONLY) }
+        val primary = primaryTrackedCall()
+        val target = when {
+            primary != null && callPhase(primary) == ActiveCallPhase.INCOMING -> primary
+            else -> waitingTrackedCall(primary)
+        } ?: return
+        runCatching { target.call.answer(VideoProfile.STATE_AUDIO_ONLY) }
     }
 
     override fun decline() {
+        val primary = primaryTrackedCall()
+        val target = when {
+            primary != null && callPhase(primary) == ActiveCallPhase.INCOMING -> primary
+            else -> waitingTrackedCall(primary)
+        } ?: return
+        runCatching { target.call.reject(Call.REJECT_REASON_DECLINED) }
+    }
+
+    override fun answerWaitingCall() {
+        val primary = primaryTrackedCall()
+        val target = waitingTrackedCall(primary)
+            ?: primary?.takeIf { callPhase(it) == ActiveCallPhase.INCOMING }
+            ?: return
+        runCatching { target.call.answer(VideoProfile.STATE_AUDIO_ONLY) }
+    }
+
+    override fun declineWaitingCall() {
+        val primary = primaryTrackedCall()
+        val target = waitingTrackedCall(primary)
+            ?: primary?.takeIf { callPhase(it) == ActiveCallPhase.INCOMING }
+            ?: return
+        runCatching { target.call.reject(Call.REJECT_REASON_DECLINED) }
+    }
+
+    override fun swapCalls() {
         val primary = primaryTrackedCall() ?: return
-        runCatching { primary.call.reject(Call.REJECT_REASON_DECLINED) }
+        val held = heldTrackedCall(primary)
+        if (held != null) {
+            runCatching { held.call.unhold() }
+            return
+        }
+        when (callPhase(primary)) {
+            ActiveCallPhase.HOLDING -> runCatching { primary.call.unhold() }
+            ActiveCallPhase.ACTIVE -> {
+                val details = primary.call.details
+                when {
+                    details?.can(Call.Details.CAPABILITY_SWAP_CONFERENCE) == true ->
+                        runCatching { primary.call.swapConference() }
+                    details?.can(Call.Details.CAPABILITY_HOLD) == true ->
+                        runCatching { primary.call.hold() }
+                }
+            }
+            else -> Unit
+        }
+    }
+
+    override fun endHeldCall() {
+        val held = heldTrackedCall() ?: return
+        runCatching { held.call.disconnect() }
     }
 
     override fun endCall() {
@@ -239,11 +290,60 @@ class RamsInCallService : InCallService(), CallControlDelegate {
 
     // --- Internal helpers ---
 
+    private fun callPhase(tracked: TrackedCall): ActiveCallPhase =
+        mapCallState(tracked.call.details?.state ?: Call.STATE_NEW)
+
     private fun primaryTrackedCall(): TrackedCall? {
         if (trackedCalls.isEmpty()) return null
-        val phases = trackedCalls.map { mapCallState(it.call.details?.state ?: Call.STATE_NEW) }
+        val phases = trackedCalls.map(::callPhase)
         val idx = InCallFormatting.selectPrimaryCallIndex(phases)
         return trackedCalls.getOrNull(idx) ?: trackedCalls.firstOrNull()
+    }
+
+    private fun waitingTrackedCall(primary: TrackedCall? = primaryTrackedCall()): TrackedCall? {
+        if (trackedCalls.size < 2) return null
+        val phases = trackedCalls.map(::callPhase)
+        val primaryIdx = if (primary != null) trackedCalls.indexOf(primary) else -1
+        val idx = InCallFormatting.selectWaitingCallIndex(phases, primaryIdx)
+        return trackedCalls.getOrNull(idx)
+    }
+
+    private fun heldTrackedCall(primary: TrackedCall? = primaryTrackedCall()): TrackedCall? {
+        if (trackedCalls.size < 2) return null
+        val phases = trackedCalls.map(::callPhase)
+        val primaryIdx = if (primary != null) trackedCalls.indexOf(primary) else -1
+        val idx = InCallFormatting.selectHeldCallIndex(phases, primaryIdx)
+        return trackedCalls.getOrNull(idx)
+    }
+
+    private fun buildSecondaryUiState(tracked: TrackedCall): SecondaryCallUiState {
+        val details = tracked.call.details
+        val phase = callPhase(tracked)
+        val presentation = mapHandlePresentation(
+            details?.handlePresentation ?: TelecomManager.PRESENTATION_ALLOWED,
+        )
+        val rawNumber = details?.handle?.schemeSpecificPart?.trim().orEmpty()
+        val countryIso = Locale.getDefault().country.ifBlank { "GB" }
+        val formattedNumber = if (rawNumber.isNotEmpty() && presentation == NumberPresentation.ALLOWED) {
+            runCatching {
+                PhoneNumberUtils.formatNumber(rawNumber, countryIso)?.takeIf { it.isNotBlank() }
+                    ?: rawNumber
+            }.getOrDefault(rawNumber)
+        } else {
+            ""
+        }
+        val fallbackName = details?.contactDisplayName?.takeIf { it.isNotBlank() }
+            ?: details?.callerDisplayName?.takeIf { it.isNotBlank() }
+        val contactName = tracked.contactName ?: fallbackName
+        return SecondaryCallUiState(
+            callId = tracked.id,
+            phase = phase,
+            rawNumber = rawNumber,
+            formattedNumber = formattedNumber,
+            presentation = presentation,
+            contactName = contactName,
+            contactLabel = tracked.contactLabel,
+        )
     }
 
     private fun publishStateAndNotification() {
@@ -256,7 +356,7 @@ class RamsInCallService : InCallService(), CallControlDelegate {
         }
 
         val details = primary.call.details
-        val phase = mapCallState(details?.state ?: Call.STATE_NEW)
+        val phase = callPhase(primary)
         val presentation = mapHandlePresentation(
             details?.handlePresentation ?: TelecomManager.PRESENTATION_ALLOWED,
         )
@@ -288,6 +388,8 @@ class RamsInCallService : InCallService(), CallControlDelegate {
         }
         val isEmergency = (details?.hasProperty(Call.Details.PROPERTY_EMERGENCY_CALLBACK_MODE) == true) ||
             (rawNumber.isNotEmpty() && isEmergencyNumberSafe(rawNumber))
+        val waiting = waitingTrackedCall(primary)?.let(::buildSecondaryUiState)
+        val held = heldTrackedCall(primary)?.let(::buildSecondaryUiState)
 
         val uiState = ActiveCallUiState(
             callId = primary.id,
@@ -304,6 +406,8 @@ class RamsInCallService : InCallService(), CallControlDelegate {
             dtmfTones = primary.dtmfTones,
             ringerSilenced = primary.ringerSilenced,
             isEmergency = isEmergency,
+            waitingCall = waiting,
+            heldCall = held,
         )
 
         repository.updateCallState(uiState)
@@ -332,6 +436,16 @@ class RamsInCallService : InCallService(), CallControlDelegate {
                     ?.notify(CallNotificationHelper.CALL_NOTIFICATION_ID, notification)
             }
         }
+        val waiting = state.waitingCall
+        if (waiting != null) {
+            val waitingNotif = CallNotificationHelper.buildWaitingCallNotification(this, waiting)
+            runCatching {
+                getSystemService(NotificationManager::class.java)
+                    ?.notify(CallNotificationHelper.WAITING_CALL_NOTIFICATION_ID, waitingNotif)
+            }
+        } else {
+            CallNotificationHelper.cancelWaitingCallNotification(this)
+        }
     }
 
     private fun stopForegroundNotification() {
@@ -340,6 +454,7 @@ class RamsInCallService : InCallService(), CallControlDelegate {
             inForeground = false
         }
         CallNotificationHelper.cancelCallNotification(this)
+        CallNotificationHelper.cancelWaitingCallNotification(this)
     }
 
     private fun launchInCallActivity(openKeypad: Boolean) {

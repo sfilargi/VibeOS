@@ -251,11 +251,114 @@ class InCallFlowTest {
 
         receiver.onReceive(context, Intent(CallNotificationHelper.ACTION_ANSWER))
         receiver.onReceive(context, Intent(CallNotificationHelper.ACTION_DECLINE))
+        receiver.onReceive(context, Intent(CallNotificationHelper.ACTION_ANSWER_WAITING))
+        receiver.onReceive(context, Intent(CallNotificationHelper.ACTION_DECLINE_WAITING))
         receiver.onReceive(context, Intent(CallNotificationHelper.ACTION_END_CALL))
 
         assertEquals(1, delegate.answerCount)
         assertEquals(1, delegate.declineCount)
+        assertEquals(1, delegate.answerWaitingCount)
+        assertEquals(1, delegate.declineWaitingCount)
         assertEquals(1, delegate.endCallCount)
+    }
+
+    @Test
+    fun callWaitingSurfacesOverActiveCallSupportsAnswerSwapHoldAndDistinctNotification() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val repo = CallStateRepository()
+        val delegate = RecordingCallDelegate(repo)
+        repo.attachDelegate(delegate)
+        val waiting = SecondaryCallUiState(
+            callId = "call-wait",
+            phase = ActiveCallPhase.INCOMING,
+            rawNumber = "+44 7700 900 518",
+            formattedNumber = "+44 7700 900 518",
+            contactName = "Jonas Berg",
+            contactLabel = "Work",
+        )
+        repo.updateCallState(
+            ActiveCallUiState(
+                callId = "call-active",
+                phase = ActiveCallPhase.ACTIVE,
+                rawNumber = "+44 7700 900 412",
+                formattedNumber = "+44 7700 900 412",
+                contactName = "Anna Weber",
+                contactLabel = "Mobile",
+                connectTimeMillis = 100_000L,
+                waitingCall = waiting,
+            ),
+        )
+
+        val waitingNotif = CallNotificationHelper.buildWaitingCallNotification(context, waiting)
+        assertEquals(Notification.CATEGORY_CALL, waitingNotif.category)
+        assertNotNull("Waiting call notification must carry fullScreenIntent", waitingNotif.fullScreenIntent)
+        assertTrue(
+            CallNotificationHelper.WAITING_CALL_NOTIFICATION_ID != CallNotificationHelper.CALL_NOTIFICATION_ID,
+        )
+        assertEquals(
+            Notification.CallStyle::class.java.name,
+            waitingNotif.extras.getString(Notification.EXTRA_TEMPLATE),
+        )
+
+        composeRule.setContent {
+            val state by repo.callState.collectAsState()
+            val call = state
+            if (call != null) {
+                RamsScreen {
+                    InCallScreenHost(
+                        call = call,
+                        enableLiveTicker = false,
+                        nowMillisProvider = { 100_000L + 60_000L },
+                        onSilence = { repo.silenceRinger() },
+                        onDecline = { repo.decline() },
+                        onAnswer = { repo.answer() },
+                        onAnswerWaiting = { repo.answerWaitingCall() },
+                        onDeclineWaiting = { repo.declineWaitingCall() },
+                        onSwapCalls = { repo.swapCalls() },
+                        onEndHeldCall = { repo.endHeldCall() },
+                        onToggleMute = { repo.setMuted(it) },
+                        onToggleSpeaker = { repo.setSpeaker(it) },
+                        onDtmfDigit = { repo.sendDtmfTone(it) },
+                        onEndCall = { repo.endCall() },
+                        onCloseScreen = {},
+                    )
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Anna Weber").assertIsDisplayed()
+        composeRule.onNodeWithText("Incoming call").assertIsDisplayed()
+        composeRule.onNodeWithText("Jonas Berg").assertIsDisplayed()
+
+        // Declining waiting call invokes declineWaitingCall without touching active call.
+        composeRule.onNodeWithText("Decline").performClick()
+        assertEquals(1, delegate.declineWaitingCount)
+        assertEquals(0, delegate.endCallCount)
+
+        // Answering waiting call puts Anna on hold and surfaces Swap / End held controls.
+        composeRule.onNodeWithText("Answer").performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, delegate.answerWaitingCount)
+        composeRule.onNodeWithText("Jonas Berg").assertIsDisplayed()
+        composeRule.onNodeWithText("On hold  \u00B7  Anna Weber").assertIsDisplayed()
+
+        composeRule.onNodeWithText("Swap").performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, delegate.swapCount)
+        composeRule.onNodeWithText("Anna Weber").assertIsDisplayed()
+        composeRule.onNodeWithText("On hold  \u00B7  Jonas Berg").assertIsDisplayed()
+
+        composeRule.onNodeWithText("End held").performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, delegate.endHeldCount)
+
+        // Single call on hold exposes Resume control.
+        repo.transformCallState { it.copy(phase = ActiveCallPhase.HOLDING, heldCall = null, waitingCall = null) }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("On hold").assertIsDisplayed()
+        composeRule.onNodeWithText("Resume").performClick()
+        assertEquals(2, delegate.swapCount)
     }
 
     @Test
@@ -312,6 +415,10 @@ class InCallFlowTest {
     ) : CallControlDelegate {
         var answerCount = 0
         var declineCount = 0
+        var answerWaitingCount = 0
+        var declineWaitingCount = 0
+        var swapCount = 0
+        var endHeldCount = 0
         var endCallCount = 0
         var silenceCount = 0
         val mutedHistory = mutableListOf<Boolean>()
@@ -327,6 +434,68 @@ class InCallFlowTest {
 
         override fun decline() {
             declineCount++
+        }
+
+        override fun answerWaitingCall() {
+            answerWaitingCount++
+            repo.transformCallState { current ->
+                val waiting = current.waitingCall ?: return@transformCallState current
+                val previousHeld = SecondaryCallUiState(
+                    callId = current.callId,
+                    phase = ActiveCallPhase.HOLDING,
+                    rawNumber = current.rawNumber,
+                    formattedNumber = current.formattedNumber,
+                    presentation = current.presentation,
+                    contactName = current.contactName,
+                    contactLabel = current.contactLabel,
+                )
+                current.copy(
+                    callId = waiting.callId,
+                    phase = ActiveCallPhase.ACTIVE,
+                    rawNumber = waiting.rawNumber,
+                    formattedNumber = waiting.formattedNumber,
+                    presentation = waiting.presentation,
+                    contactName = waiting.contactName,
+                    contactLabel = waiting.contactLabel,
+                    waitingCall = null,
+                    heldCall = previousHeld,
+                )
+            }
+        }
+
+        override fun declineWaitingCall() {
+            declineWaitingCount++
+        }
+
+        override fun swapCalls() {
+            swapCount++
+            repo.transformCallState { current ->
+                val held = current.heldCall ?: return@transformCallState current.copy(phase = ActiveCallPhase.ACTIVE)
+                val nextHeld = SecondaryCallUiState(
+                    callId = current.callId,
+                    phase = ActiveCallPhase.HOLDING,
+                    rawNumber = current.rawNumber,
+                    formattedNumber = current.formattedNumber,
+                    presentation = current.presentation,
+                    contactName = current.contactName,
+                    contactLabel = current.contactLabel,
+                )
+                current.copy(
+                    callId = held.callId,
+                    phase = ActiveCallPhase.ACTIVE,
+                    rawNumber = held.rawNumber,
+                    formattedNumber = held.formattedNumber,
+                    presentation = held.presentation,
+                    contactName = held.contactName,
+                    contactLabel = held.contactLabel,
+                    heldCall = nextHeld,
+                )
+            }
+        }
+
+        override fun endHeldCall() {
+            endHeldCount++
+            repo.transformCallState { it.copy(heldCall = null) }
         }
 
         override fun endCall() {

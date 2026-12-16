@@ -120,12 +120,17 @@ fun ColumnScope.PhoneCallContent(
     onOpenKeypad: () -> Unit,
     onEndCall: () -> Unit,
     onClose: () -> Unit,
+    onAnswerWaiting: () -> Unit = {},
+    onDeclineWaiting: () -> Unit = {},
+    onSwapCalls: () -> Unit = {},
+    onEndHeldCall: () -> Unit = {},
 ) {
     val timerColor = if (call.connectTimeMillis > 0L || call.phase == ActiveCallPhase.ACTIVE) {
         Rams.Ink
     } else {
         Rams.QuietInk
     }
+    val hasSecondaryCall = call.waitingCall != null || call.heldCall != null
 
     Header(null, close = true, onClose = onClose)
     Name(call.displayTitle, tabular = call.isTitleTabular)
@@ -138,7 +143,7 @@ fun ColumnScope.PhoneCallContent(
         maxLines = 1,
         ellipsis = true,
     )
-    Spacer(Modifier.height(40.dp))
+    Spacer(Modifier.height(if (hasSecondaryCall) 24.dp else 40.dp))
     Label(InCallFormatting.formatPhaseLabel(call.phase), size = 15.sp, color = Rams.QuietInk)
     // Shift -4 dp left so the figure 0's ink meets the margin, matching Face and PhoneCallMockup.
     Label(
@@ -150,7 +155,7 @@ fun ColumnScope.PhoneCallContent(
         tabular = true,
         maxLines = 1,
     )
-    Spacer(Modifier.height(24.dp))
+    Spacer(Modifier.height(if (hasSecondaryCall) 16.dp else 24.dp))
     Hairline()
     SwitchRow(
         title = "Mute",
@@ -173,6 +178,71 @@ fun ColumnScope.PhoneCallContent(
     )
     Hairline()
     Spacer(Modifier.weight(1f))
+    val waiting = call.waitingCall
+    val held = call.heldCall
+    if (waiting != null) {
+        Label(
+            text = "Incoming call",
+            size = 13.sp,
+            color = Rams.QuietInk,
+        )
+        Label(
+            text = waiting.displayTitle,
+            size = 17.sp,
+            tabular = waiting.isTitleTabular,
+            maxLines = 1,
+            ellipsis = true,
+        )
+        Spacer(Modifier.height(8.dp))
+        PairRow(
+            left = {
+                HairlineButton(
+                    text = "Decline",
+                    onClick = onDeclineWaiting,
+                    modifier = Modifier.width(Grid.Button),
+                    color = Rams.Red,
+                    main = false,
+                )
+            },
+            right = {
+                HairlineButton(
+                    text = "Answer",
+                    onClick = onAnswerWaiting,
+                    modifier = Modifier.width(Grid.Button),
+                    color = Rams.Green,
+                    main = true,
+                )
+            },
+        )
+    } else if (held != null) {
+        Label(
+            text = "On hold  \u00B7  ${held.displayTitle}",
+            size = 15.sp,
+            color = Rams.QuietInk,
+            tabular = held.isTitleTabular,
+            maxLines = 1,
+            ellipsis = true,
+        )
+        Spacer(Modifier.height(8.dp))
+        PairRow(
+            left = {
+                HairlineButton(
+                    text = "Swap",
+                    onClick = onSwapCalls,
+                    modifier = Modifier.width(Grid.Button),
+                )
+            },
+            right = {
+                HairlineButton(
+                    text = "End held",
+                    onClick = onEndHeldCall,
+                    modifier = Modifier.width(Grid.Button),
+                    color = Rams.Red,
+                    main = false,
+                )
+            },
+        )
+    }
     Footer {
         HairlineButton(
             text = "End call",
@@ -180,6 +250,14 @@ fun ColumnScope.PhoneCallContent(
             color = Rams.Red,
             main = true,
         )
+        if (call.phase == ActiveCallPhase.HOLDING && held == null && waiting == null) {
+            Spacer(Modifier.weight(1f))
+            HairlineButton(
+                text = "Resume",
+                onClick = onSwapCalls,
+                modifier = Modifier.width(Grid.Button),
+            )
+        }
     }
 }
 
@@ -255,6 +333,10 @@ fun ColumnScope.InCallScreenHost(
     onSilence: () -> Unit,
     onDecline: () -> Unit,
     onAnswer: () -> Unit,
+    onAnswerWaiting: () -> Unit = {},
+    onDeclineWaiting: () -> Unit = {},
+    onSwapCalls: () -> Unit = {},
+    onEndHeldCall: () -> Unit = {},
     onToggleMute: (Boolean) -> Unit,
     onToggleSpeaker: (Boolean) -> Unit,
     onDtmfDigit: (Char) -> Unit,
@@ -272,6 +354,12 @@ fun ColumnScope.InCallScreenHost(
 
     LaunchedEffect(call.phase) {
         if (!call.isOngoing) {
+            showKeypad = false
+        }
+    }
+
+    LaunchedEffect(call.waitingCall?.callId) {
+        if (call.waitingCall != null) {
             showKeypad = false
         }
     }
@@ -326,6 +414,10 @@ fun ColumnScope.InCallScreenHost(
                 onOpenKeypad = { showKeypad = true },
                 onEndCall = onEndCall,
                 onClose = onCloseScreen,
+                onAnswerWaiting = onAnswerWaiting,
+                onDeclineWaiting = onDeclineWaiting,
+                onSwapCalls = onSwapCalls,
+                onEndHeldCall = onEndHeldCall,
             )
         }
     }

@@ -16,6 +16,10 @@ import kotlinx.coroutines.flow.update
 interface CallControlDelegate {
     fun answer()
     fun decline()
+    fun answerWaitingCall() = answer()
+    fun declineWaitingCall() = decline()
+    fun swapCalls() = Unit
+    fun endHeldCall() = Unit
     fun endCall()
     fun silenceRinger()
     fun setCallMuted(muted: Boolean)
@@ -87,6 +91,22 @@ class CallStateRepository {
 
     fun decline() {
         delegate?.decline()
+    }
+
+    fun answerWaitingCall() {
+        delegate?.answerWaitingCall()
+    }
+
+    fun declineWaitingCall() {
+        delegate?.declineWaitingCall()
+    }
+
+    fun swapCalls() {
+        delegate?.swapCalls()
+    }
+
+    fun endHeldCall() {
+        delegate?.endHeldCall()
     }
 
     fun endCall() {

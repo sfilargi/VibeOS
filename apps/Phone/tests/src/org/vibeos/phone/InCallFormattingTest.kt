@@ -167,4 +167,49 @@ class InCallFormattingTest {
             ),
         )
     }
+
+    @Test
+    fun selectsWaitingAndHeldSecondaryCallsWithoutCollidingWithPrimary() {
+        val activeAndWaiting = listOf(ActiveCallPhase.ACTIVE, ActiveCallPhase.INCOMING)
+        val primary = InCallFormatting.selectPrimaryCallIndex(activeAndWaiting)
+        assertEquals(0, primary)
+        assertEquals(1, InCallFormatting.selectWaitingCallIndex(activeAndWaiting, primary))
+        assertEquals(-1, InCallFormatting.selectHeldCallIndex(activeAndWaiting, primary))
+
+        val activeAndHeld = listOf(ActiveCallPhase.ACTIVE, ActiveCallPhase.HOLDING)
+        assertEquals(0, InCallFormatting.selectPrimaryCallIndex(activeAndHeld))
+        assertEquals(-1, InCallFormatting.selectWaitingCallIndex(activeAndHeld, 0))
+        assertEquals(1, InCallFormatting.selectHeldCallIndex(activeAndHeld, 0))
+
+        // When only INCOMING + HOLDING exist, INCOMING is primary and HOLDING is secondary.
+        val incomingAndHeld = listOf(ActiveCallPhase.INCOMING, ActiveCallPhase.HOLDING)
+        assertEquals(0, InCallFormatting.selectPrimaryCallIndex(incomingAndHeld))
+        assertEquals(-1, InCallFormatting.selectWaitingCallIndex(incomingAndHeld, 0))
+        assertEquals(1, InCallFormatting.selectHeldCallIndex(incomingAndHeld, 0))
+
+        // Single held call is primary itself, not a secondary held call.
+        assertEquals(-1, InCallFormatting.selectHeldCallIndex(listOf(ActiveCallPhase.HOLDING), 0))
+
+        val waitingKnown = SecondaryCallUiState(
+            callId = "wait-1",
+            phase = ActiveCallPhase.INCOMING,
+            rawNumber = "+447700900518",
+            formattedNumber = "+44 7700 900 518",
+            contactName = "Jonas Berg",
+            contactLabel = "Work",
+        )
+        assertEquals("Jonas Berg", waitingKnown.displayTitle)
+        assertFalse(waitingKnown.isTitleTabular)
+        assertEquals("Work  \u00B7  +44 7700 900 518", waitingKnown.subtitleLine)
+
+        val waitingUnknown = SecondaryCallUiState(
+            callId = "wait-2",
+            phase = ActiveCallPhase.INCOMING,
+            rawNumber = "+442079460321",
+            formattedNumber = "+44 20 7946 0321",
+        )
+        assertEquals("+44 20 7946 0321", waitingUnknown.displayTitle)
+        assertTrue(waitingUnknown.isTitleTabular)
+        assertEquals("Not in People", waitingUnknown.subtitleLine)
+    }
 }

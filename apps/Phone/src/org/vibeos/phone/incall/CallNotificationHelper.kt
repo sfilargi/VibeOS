@@ -27,11 +27,14 @@ import org.vibeos.phone.lib.R
  */
 object CallNotificationHelper {
     const val CALL_NOTIFICATION_ID = 4701
+    const val WAITING_CALL_NOTIFICATION_ID = 4702
     const val CHANNEL_INCOMING_CALL = "rams_phone_incoming_call"
     const val CHANNEL_ONGOING_CALL = "rams_phone_ongoing_call"
 
     const val ACTION_ANSWER = "org.vibeos.phone.incall.ACTION_ANSWER"
     const val ACTION_DECLINE = "org.vibeos.phone.incall.ACTION_DECLINE"
+    const val ACTION_ANSWER_WAITING = "org.vibeos.phone.incall.ACTION_ANSWER_WAITING"
+    const val ACTION_DECLINE_WAITING = "org.vibeos.phone.incall.ACTION_DECLINE_WAITING"
     const val ACTION_END_CALL = "org.vibeos.phone.incall.ACTION_END_CALL"
 
     private const val REQ_CONTENT = 100
@@ -39,6 +42,10 @@ object CallNotificationHelper {
     private const val REQ_ANSWER = 102
     private const val REQ_DECLINE = 103
     private const val REQ_END_CALL = 104
+    private const val REQ_WAITING_CONTENT = 105
+    private const val REQ_WAITING_FULL_SCREEN = 106
+    private const val REQ_ANSWER_WAITING = 107
+    private const val REQ_DECLINE_WAITING = 108
 
     fun ensureChannels(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java) ?: return
@@ -121,9 +128,58 @@ object CallNotificationHelper {
         }
     }
 
+    fun buildWaitingCallNotification(
+        context: Context,
+        waiting: SecondaryCallUiState,
+    ): Notification {
+        ensureChannels(context)
+        val person = Person.Builder()
+            .setName(waiting.displayTitle.ifBlank { "Incoming call" })
+            .setImportant(true)
+            .build()
+
+        val contentIntent = PendingIntent.getActivity(
+            context,
+            REQ_WAITING_CONTENT,
+            InCallActivity.createIntent(context),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val fullScreenIntent = PendingIntent.getActivity(
+            context,
+            REQ_WAITING_FULL_SCREEN,
+            InCallActivity.createIntent(context),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val declineIntent = buildActionPendingIntent(
+            context,
+            ACTION_DECLINE_WAITING,
+            REQ_DECLINE_WAITING,
+        )
+        val answerIntent = buildActionPendingIntent(
+            context,
+            ACTION_ANSWER_WAITING,
+            REQ_ANSWER_WAITING,
+        )
+
+        return Notification.Builder(context, CHANNEL_INCOMING_CALL)
+            .setSmallIcon(R.drawable.ic_phone_call)
+            .setCategory(Notification.CATEGORY_CALL)
+            .setOngoing(true)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setContentIntent(contentIntent)
+            .setFullScreenIntent(fullScreenIntent, /* highPriority = */ true)
+            .setStyle(Notification.CallStyle.forIncomingCall(person, declineIntent, answerIntent))
+            .build()
+    }
+
     fun cancelCallNotification(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java) ?: return
         runCatching { nm.cancel(CALL_NOTIFICATION_ID) }
+    }
+
+    fun cancelWaitingCallNotification(context: Context) {
+        val nm = context.getSystemService(NotificationManager::class.java) ?: return
+        runCatching { nm.cancel(WAITING_CALL_NOTIFICATION_ID) }
     }
 
     private fun buildActionPendingIntent(
