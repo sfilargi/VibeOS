@@ -4,9 +4,12 @@
  */
 package org.vibeos.appstore
 
+import java.io.Reader
+import java.io.StringReader
+
 /**
- * F-Droid Index v2 parser, version selector, deterministic A-to-Z search, and permission-delta
- * update policy evaluator.
+ * F-Droid Index v2 streaming parser, version selector, deterministic A-to-Z search, and
+ * permission-delta update policy evaluator.
  */
 object FDroidIndexV2Parser {
 
@@ -40,63 +43,90 @@ object FDroidIndexV2Parser {
         )
     }
 
-    /** Parses a verified F-Droid `index-v2.json` document. */
-    fun parseIndexV2(jsonText: String, preferredLocales: List<String> = DEFAULT_LOCALES): FDroidIndex {
-        val root = JsonParser.parseObject(jsonText)
-        val repoObj = root.objectValue("repo")
-            ?: throw IllegalArgumentException("index-v2.json missing repo object")
-        val repoName = localizedString(repoObj["name"], preferredLocales) ?: "F-Droid"
-        val repoAddress = repoObj.stringValue("address")?.trimEnd('/')
-            ?: FDroidRepoConfig.DEFAULT_REPO_URL
-        val timestamp = repoObj.longValue("timestamp") ?: 0L
+    /** Parses a verified F-Droid `index-v2.json` document from a [String]. */
+    fun parseIndexV2(
+        jsonText: String,
+        preferredLocales: List<String> = DEFAULT_LOCALES,
+    ): FDroidIndex = parseIndexV2(StringReader(jsonText), preferredLocales)
 
-        val packagesObj = root.objectValue("packages") ?: emptyMap()
-        val parsedPackages = LinkedHashMap<String, FDroidPackage>(packagesObj.size)
-
-        for ((pkgName, rawPkg) in packagesObj) {
-            val pkgMap = rawPkg as? Map<*, *> ?: continue
-            @Suppress("UNCHECKED_CAST")
-            val typedPkg = pkgMap as Map<String, Any?>
-            val meta = typedPkg.objectValue("metadata") ?: emptyMap()
-            val versionsObj = typedPkg.objectValue("versions") ?: emptyMap()
-
-            val displayName = localizedString(meta["name"], preferredLocales)
-                ?.takeIf { it.isNotBlank() } ?: pkgName
-            val summary = localizedString(meta["summary"], preferredLocales)?.trim().orEmpty()
-            val rawDescription = localizedString(meta["description"], preferredLocales).orEmpty()
-            val description = cleanDescription(rawDescription).ifBlank { summary }
-            val authorName = meta.stringValue("authorName")?.trim().orEmpty()
-                .ifBlank { meta.stringValue("authorEmail")?.trim().orEmpty() }
-                .ifBlank { "Unknown" }
-            val license = meta.stringValue("license")?.trim().orEmpty()
-            val added = meta.longValue("added") ?: 0L
-            val lastUpdated = meta.longValue("lastUpdated") ?: 0L
-            val antiFeatures = meta.objectValue("antiFeatures")?.keys?.sorted().orEmpty()
-
-            val versions = ArrayList<FDroidVersion>(versionsObj.size)
-            for ((_, rawVer) in versionsObj) {
-                val verMap = rawVer as? Map<*, *> ?: continue
-                @Suppress("UNCHECKED_CAST")
-                val typedVer = verMap as Map<String, Any?>
-                val parsed = parseVersion(typedVer, preferredLocales) ?: continue
-                versions.add(parsed)
-            }
-            versions.sortByDescending { it.versionCode }
-
-            parsedPackages[pkgName] = FDroidPackage(
-                packageName = pkgName,
-                name = displayName,
-                summary = summary,
-                description = description,
-                authorName = authorName,
-                license = license,
-                antiFeatures = antiFeatures,
-                versions = versions,
-                addedMillis = added,
-                lastUpdatedMillis = lastUpdated,
-            )
+    /**
+     * Streams a verified F-Droid `index-v2.json` document from [reader] without materializing
+     * an intermediate DOM, discarding unused fields (screenshots, icons, unused locales, etc.)
+     * in O(1) memory.
+     */
+    fun parseIndexV2(
+        reader: Reader,
+        preferredLocales: List<String> = DEFAULT_LOCALES,
+    ): FDroidIndex {
+        val json = JsonStreamReader(reader)
+        if (json.peek() != JsonStreamReader.Token.BEGIN_OBJECT) {
+            throw JsonParser.JsonParseException("Expected JSON object at root")
         }
+        var hasRepo = false
+        var repoName = "F-Droid"
+        var repoAddress = FDroidRepoConfig.DEFAULT_REPO_URL
+        var timestamp = 0L
+        val parsedPackages = LinkedHashMap<String, FDroidPackage>()
 
+        json.beginObject()
+        while (json.hasNext()) {
+            when (json.nextName()) {
+                "repo" -> {
+                    if (json.peek() == JsonStreamReader.Token.BEGIN_OBJECT) {
+                        hasRepo = true
+                        json.beginObject()
+                        while (json.hasNext()) {
+                            when (json.nextName()) {
+                                "name" -> {
+                                    readLocalizedString(json, preferredLocales)?.let { repoName = it }
+                                }
+                                "address" -> {
+                                    if (json.peek() == JsonStreamReader.Token.STRING) {
+                                        repoAddress = json.nextString().trimEnd('/')
+                                    } else {
+                                        json.skipValue()
+                                    }
+                                }
+                                "timestamp" -> {
+                                    if (json.peek() == JsonStreamReader.Token.NUMBER) {
+                                        timestamp = json.nextLong()
+                                    } else {
+                                        json.skipValue()
+                                    }
+                                }
+                                else -> json.skipValue()
+                            }
+                        }
+                        json.endObject()
+                    } else {
+                        json.skipValue()
+                    }
+                }
+                "packages" -> {
+                    if (json.peek() == JsonStreamReader.Token.BEGIN_OBJECT) {
+                        json.beginObject()
+                        while (json.hasNext()) {
+                            val pkgName = json.nextName()
+                            if (json.peek() == JsonStreamReader.Token.BEGIN_OBJECT) {
+                                parsedPackages[pkgName] = readPackage(json, pkgName, preferredLocales)
+                            } else {
+                                json.skipValue()
+                            }
+                        }
+                        json.endObject()
+                    } else {
+                        json.skipValue()
+                    }
+                }
+                else -> json.skipValue()
+            }
+        }
+        json.endObject()
+        json.expectEof()
+
+        if (!hasRepo) {
+            throw IllegalArgumentException("index-v2.json missing repo object")
+        }
         return FDroidIndex(
             repoName = repoName,
             repoAddress = repoAddress,
@@ -107,8 +137,9 @@ object FDroidIndexV2Parser {
 
     /**
      * Selects the highest compatible version for [sdkInt] and [supportedAbis].
-     * When [requiredSignerSha256] is non-blank (e.g. updating an installed app), only versions
-     * signed by that exact certificate are considered.
+     * Every selectable version must carry a valid 64-hex signer SHA-256. When
+     * [requiredSignerSha256] is non-null (e.g. updating an installed app), it must be a valid
+     * 64-hex SHA-256 and only versions signed by that exact certificate are considered.
      */
     fun selectBestVersion(
         pkg: FDroidPackage,
@@ -116,13 +147,19 @@ object FDroidIndexV2Parser {
         sdkInt: Int,
         requiredSignerSha256: String? = null,
     ): FDroidVersion? {
-        val normSigner = requiredSignerSha256?.takeIf { it.isNotBlank() }
-            ?.let { FDroidSignatureVerifier.normalizeHex(it) }
+        val normSigner = if (requiredSignerSha256 != null) {
+            val norm = FDroidSignatureVerifier.normalizeHex(requiredSignerSha256)
+            if (!FDroidSignatureVerifier.isValidSha256Hex(norm)) return null
+            norm
+        } else {
+            null
+        }
         val compatible = pkg.versions.filter { v ->
             val sdkOk = v.minSdkVersion <= sdkInt && (v.maxSdkVersion == null || sdkInt <= v.maxSdkVersion)
             val abiOk = v.nativeCode.isEmpty() || v.nativeCode.any { it in supportedAbis }
-            val signerOk = normSigner == null ||
-                (v.signerSha256.isNotBlank() && FDroidSignatureVerifier.constantTimeEquals(v.signerSha256, normSigner))
+            val versionSigner = FDroidSignatureVerifier.normalizeHex(v.signerSha256)
+            val signerOk = FDroidSignatureVerifier.isValidSha256Hex(versionSigner) &&
+                (normSigner == null || FDroidSignatureVerifier.constantTimeEquals(versionSigner, normSigner))
             sdkOk && abiOk && signerOk
         }
         return compatible.maxWithOrNull(
@@ -148,8 +185,8 @@ object FDroidIndexV2Parser {
     }
 
     /**
-     * Evaluates whether [candidate] is a valid update for an installed app and classifies whether
-     * it asks for any new reach category (which always holds automatic updates).
+     * Evaluates whether [catalogPackage] has a valid update for an installed app and classifies
+     * whether it asks for any new reach category (which always holds automatic updates).
      */
     fun evaluateUpdate(
         installedPackageName: String,
@@ -189,52 +226,358 @@ object FDroidIndexV2Parser {
         )
     }
 
-    private fun parseVersion(
-        ver: Map<String, Any?>,
+    private fun readPackage(
+        json: JsonStreamReader,
+        pkgName: String,
+        preferredLocales: List<String>,
+    ): FDroidPackage {
+        var displayName = pkgName
+        var summary = ""
+        var rawDescription = ""
+        var authorName = ""
+        var authorEmail = ""
+        var license = ""
+        var added = 0L
+        var lastUpdated = 0L
+        var antiFeatures: List<String> = emptyList()
+        val versions = ArrayList<FDroidVersion>()
+
+        json.beginObject()
+        while (json.hasNext()) {
+            when (json.nextName()) {
+                "metadata" -> {
+                    if (json.peek() == JsonStreamReader.Token.BEGIN_OBJECT) {
+                        json.beginObject()
+                        while (json.hasNext()) {
+                            when (json.nextName()) {
+                                "name" -> {
+                                    readLocalizedString(json, preferredLocales)
+                                        ?.takeIf { it.isNotBlank() }
+                                        ?.let { displayName = it }
+                                }
+                                "summary" -> {
+                                    summary = readLocalizedString(json, preferredLocales)?.trim().orEmpty()
+                                }
+                                "description" -> {
+                                    rawDescription = readLocalizedString(json, preferredLocales).orEmpty()
+                                }
+                                "authorName" -> {
+                                    if (json.peek() == JsonStreamReader.Token.STRING) {
+                                        authorName = json.nextString().trim()
+                                    } else {
+                                        json.skipValue()
+                                    }
+                                }
+                                "authorEmail" -> {
+                                    if (json.peek() == JsonStreamReader.Token.STRING) {
+                                        authorEmail = json.nextString().trim()
+                                    } else {
+                                        json.skipValue()
+                                    }
+                                }
+                                "license" -> {
+                                    if (json.peek() == JsonStreamReader.Token.STRING) {
+                                        license = json.nextString().trim()
+                                    } else {
+                                        json.skipValue()
+                                    }
+                                }
+                                "added" -> {
+                                    if (json.peek() == JsonStreamReader.Token.NUMBER) {
+                                        added = json.nextLong()
+                                    } else {
+                                        json.skipValue()
+                                    }
+                                }
+                                "lastUpdated" -> {
+                                    if (json.peek() == JsonStreamReader.Token.NUMBER) {
+                                        lastUpdated = json.nextLong()
+                                    } else {
+                                        json.skipValue()
+                                    }
+                                }
+                                "antiFeatures" -> {
+                                    if (json.peek() == JsonStreamReader.Token.BEGIN_OBJECT) {
+                                        val keys = ArrayList<String>()
+                                        json.beginObject()
+                                        while (json.hasNext()) {
+                                            keys.add(json.nextName())
+                                            json.skipValue()
+                                        }
+                                        json.endObject()
+                                        keys.sort()
+                                        antiFeatures = keys
+                                    } else {
+                                        json.skipValue()
+                                    }
+                                }
+                                else -> json.skipValue()
+                            }
+                        }
+                        json.endObject()
+                    } else {
+                        json.skipValue()
+                    }
+                }
+                "versions" -> {
+                    if (json.peek() == JsonStreamReader.Token.BEGIN_OBJECT) {
+                        json.beginObject()
+                        while (json.hasNext()) {
+                            json.nextName() // version key (hash)
+                            if (json.peek() == JsonStreamReader.Token.BEGIN_OBJECT) {
+                                readVersion(json, preferredLocales)?.let { versions.add(it) }
+                            } else {
+                                json.skipValue()
+                            }
+                        }
+                        json.endObject()
+                    } else {
+                        json.skipValue()
+                    }
+                }
+                else -> json.skipValue()
+            }
+        }
+        json.endObject()
+
+        versions.sortByDescending { it.versionCode }
+        val description = cleanDescription(rawDescription).ifBlank { summary }
+        val resolvedAuthor = authorName.ifBlank { authorEmail }.ifBlank { "Unknown" }
+
+        return FDroidPackage(
+            packageName = pkgName,
+            name = displayName,
+            summary = summary,
+            description = description,
+            authorName = resolvedAuthor,
+            license = license,
+            antiFeatures = antiFeatures,
+            versions = versions,
+            addedMillis = added,
+            lastUpdatedMillis = lastUpdated,
+        )
+    }
+
+    private fun readVersion(
+        json: JsonStreamReader,
         preferredLocales: List<String>,
     ): FDroidVersion? {
-        val file = ver.objectValue("file") ?: return null
-        val manifest = ver.objectValue("manifest") ?: return null
-        val apkName = file.stringValue("name")?.takeIf { it.isNotBlank() } ?: return null
-        val sha256 = file.stringValue("sha256")?.let { FDroidSignatureVerifier.normalizeHex(it) }
-            ?.takeIf { it.length == 64 } ?: return null
-        val sizeBytes = file.longValue("size") ?: 0L
-        val versionCode = manifest.longValue("versionCode") ?: return null
-        val versionName = manifest.stringValue("versionName") ?: versionCode.toString()
+        var apkName: String? = null
+        var sha256: String? = null
+        var sizeBytes = 0L
+        var versionCode: Long? = null
+        var versionName: String? = null
+        var minSdk = 1
+        var maxSdk: Int? = null
+        var targetSdk: Int? = null
+        var nativeCode: List<String> = emptyList()
+        var signerSha256 = ""
+        var usesPermissions: List<String> = emptyList()
+        var added = 0L
+        var whatsNew = ""
 
-        val usesSdk = manifest.objectValue("usesSdk")
-        val minSdk = usesSdk?.longValue("minSdkVersion")?.toInt() ?: 1
-        val maxSdk = manifest.longValue("maxSdkVersion")?.toInt()
-
-        val nativeCode = manifest.listValue("nativecode")
-            ?.mapNotNull { it as? String }
-            .orEmpty()
-
-        val signerObj = manifest.objectValue("signer")
-        val signerSha256 = signerObj?.listValue("sha256")
-            ?.mapNotNull { it as? String }
-            ?.firstOrNull()
-            ?.let { FDroidSignatureVerifier.normalizeHex(it) }
-            .orEmpty()
-
-        val usesPermissions = manifest.listValue("usesPermission")
-            ?.mapNotNull { item ->
-                when (item) {
-                    is Map<*, *> -> item["name"] as? String
-                    is String -> item
-                    else -> null
+        json.beginObject()
+        while (json.hasNext()) {
+            when (json.nextName()) {
+                "file" -> {
+                    if (json.peek() == JsonStreamReader.Token.BEGIN_OBJECT) {
+                        json.beginObject()
+                        while (json.hasNext()) {
+                            when (json.nextName()) {
+                                "name" -> {
+                                    if (json.peek() == JsonStreamReader.Token.STRING) {
+                                        apkName = json.nextString().takeIf { it.isNotBlank() }
+                                    } else {
+                                        json.skipValue()
+                                    }
+                                }
+                                "sha256" -> {
+                                    if (json.peek() == JsonStreamReader.Token.STRING) {
+                                        val norm = FDroidSignatureVerifier.normalizeHex(json.nextString())
+                                        if (FDroidSignatureVerifier.isValidSha256Hex(norm)) {
+                                            sha256 = norm
+                                        }
+                                    } else {
+                                        json.skipValue()
+                                    }
+                                }
+                                "size" -> {
+                                    if (json.peek() == JsonStreamReader.Token.NUMBER) {
+                                        sizeBytes = json.nextLong()
+                                    } else {
+                                        json.skipValue()
+                                    }
+                                }
+                                else -> json.skipValue()
+                            }
+                        }
+                        json.endObject()
+                    } else {
+                        json.skipValue()
+                    }
                 }
+                "manifest" -> {
+                    if (json.peek() == JsonStreamReader.Token.BEGIN_OBJECT) {
+                        json.beginObject()
+                        while (json.hasNext()) {
+                            when (json.nextName()) {
+                                "versionCode" -> {
+                                    if (json.peek() == JsonStreamReader.Token.NUMBER) {
+                                        versionCode = json.nextLong()
+                                    } else {
+                                        json.skipValue()
+                                    }
+                                }
+                                "versionName" -> {
+                                    if (json.peek() == JsonStreamReader.Token.STRING) {
+                                        versionName = json.nextString()
+                                    } else {
+                                        json.skipValue()
+                                    }
+                                }
+                                "usesSdk" -> {
+                                    if (json.peek() == JsonStreamReader.Token.BEGIN_OBJECT) {
+                                        json.beginObject()
+                                        while (json.hasNext()) {
+                                            when (json.nextName()) {
+                                                "minSdkVersion" -> {
+                                                    if (json.peek() == JsonStreamReader.Token.NUMBER) {
+                                                        minSdk = json.nextLong().toInt()
+                                                    } else {
+                                                        json.skipValue()
+                                                    }
+                                                }
+                                                "targetSdkVersion" -> {
+                                                    if (json.peek() == JsonStreamReader.Token.NUMBER) {
+                                                        targetSdk = json.nextLong().toInt()
+                                                    } else {
+                                                        json.skipValue()
+                                                    }
+                                                }
+                                                else -> json.skipValue()
+                                            }
+                                        }
+                                        json.endObject()
+                                    } else {
+                                        json.skipValue()
+                                    }
+                                }
+                                "maxSdkVersion" -> {
+                                    if (json.peek() == JsonStreamReader.Token.NUMBER) {
+                                        maxSdk = json.nextLong().toInt()
+                                    } else {
+                                        json.skipValue()
+                                    }
+                                }
+                                "nativecode" -> {
+                                    if (json.peek() == JsonStreamReader.Token.BEGIN_ARRAY) {
+                                        val abis = ArrayList<String>()
+                                        json.beginArray()
+                                        while (json.hasNext()) {
+                                            if (json.peek() == JsonStreamReader.Token.STRING) {
+                                                abis.add(json.nextString())
+                                            } else {
+                                                json.skipValue()
+                                            }
+                                        }
+                                        json.endArray()
+                                        nativeCode = abis
+                                    } else {
+                                        json.skipValue()
+                                    }
+                                }
+                                "signer" -> {
+                                    if (json.peek() == JsonStreamReader.Token.BEGIN_OBJECT) {
+                                        json.beginObject()
+                                        while (json.hasNext()) {
+                                            when (json.nextName()) {
+                                                "sha256" -> {
+                                                    if (json.peek() == JsonStreamReader.Token.BEGIN_ARRAY) {
+                                                        json.beginArray()
+                                                        while (json.hasNext()) {
+                                                            if (json.peek() == JsonStreamReader.Token.STRING) {
+                                                                val candidate = json.nextString()
+                                                                if (signerSha256.isEmpty()) {
+                                                                    signerSha256 = FDroidSignatureVerifier.normalizeHex(candidate)
+                                                                }
+                                                            } else {
+                                                                json.skipValue()
+                                                            }
+                                                        }
+                                                        json.endArray()
+                                                    } else {
+                                                        json.skipValue()
+                                                    }
+                                                }
+                                                else -> json.skipValue()
+                                            }
+                                        }
+                                        json.endObject()
+                                    } else {
+                                        json.skipValue()
+                                    }
+                                }
+                                "usesPermission" -> {
+                                    if (json.peek() == JsonStreamReader.Token.BEGIN_ARRAY) {
+                                        val perms = ArrayList<String>()
+                                        json.beginArray()
+                                        while (json.hasNext()) {
+                                            when (json.peek()) {
+                                                JsonStreamReader.Token.STRING -> perms.add(json.nextString())
+                                                JsonStreamReader.Token.BEGIN_OBJECT -> {
+                                                    json.beginObject()
+                                                    while (json.hasNext()) {
+                                                        if (json.nextName() == "name" &&
+                                                            json.peek() == JsonStreamReader.Token.STRING
+                                                        ) {
+                                                            perms.add(json.nextString())
+                                                        } else {
+                                                            json.skipValue()
+                                                        }
+                                                    }
+                                                    json.endObject()
+                                                }
+                                                else -> json.skipValue()
+                                            }
+                                        }
+                                        json.endArray()
+                                        usesPermissions = perms
+                                    } else {
+                                        json.skipValue()
+                                    }
+                                }
+                                else -> json.skipValue()
+                            }
+                        }
+                        json.endObject()
+                    } else {
+                        json.skipValue()
+                    }
+                }
+                "added" -> {
+                    if (json.peek() == JsonStreamReader.Token.NUMBER) {
+                        added = json.nextLong()
+                    } else {
+                        json.skipValue()
+                    }
+                }
+                "whatsNew" -> {
+                    whatsNew = readLocalizedString(json, preferredLocales)?.trim().orEmpty()
+                }
+                else -> json.skipValue()
             }
-            .orEmpty()
+        }
+        json.endObject()
 
-        val added = ver.longValue("added") ?: 0L
-        val whatsNew = localizedString(ver["whatsNew"], preferredLocales)?.trim().orEmpty()
+        val validApk = apkName ?: return null
+        val validSha = sha256 ?: return null
+        val validVc = versionCode ?: return null
 
         return FDroidVersion(
-            versionCode = versionCode,
-            versionName = versionName,
-            apkName = apkName,
-            sha256 = sha256,
+            versionCode = validVc,
+            versionName = versionName ?: validVc.toString(),
+            apkName = validApk,
+            sha256 = validSha,
             sizeBytes = sizeBytes,
             minSdkVersion = minSdk,
             maxSdkVersion = maxSdk,
@@ -243,7 +586,55 @@ object FDroidIndexV2Parser {
             usesPermissions = usesPermissions,
             addedMillis = added,
             whatsNew = whatsNew,
+            targetSdkVersion = targetSdk,
         )
+    }
+
+    /**
+     * Reads either a plain JSON string or a locale map (`{"en-GB": "...", "de": "..."}`), retaining
+     * only the highest-priority non-blank locale string and discarding all other locales immediately.
+     */
+    private fun readLocalizedString(
+        json: JsonStreamReader,
+        preferredLocales: List<String>,
+    ): String? {
+        return when (json.peek()) {
+            JsonStreamReader.Token.STRING -> json.nextString()
+            JsonStreamReader.Token.BEGIN_OBJECT -> {
+                var bestRank = Int.MAX_VALUE
+                var bestValue: String? = null
+                var fallbackValue: String? = null
+                json.beginObject()
+                while (json.hasNext()) {
+                    val locale = json.nextName()
+                    if (json.peek() == JsonStreamReader.Token.STRING) {
+                        val rank = preferredLocales.indexOf(locale)
+                        val shouldKeep = (rank in 0 until bestRank) || (bestValue == null && fallbackValue == null)
+                        if (shouldKeep) {
+                            val v = json.nextString()
+                            if (v.isNotBlank()) {
+                                if (rank in 0 until bestRank) {
+                                    bestRank = rank
+                                    bestValue = v
+                                } else if (fallbackValue == null) {
+                                    fallbackValue = v
+                                }
+                            }
+                        } else {
+                            json.skipValue()
+                        }
+                    } else {
+                        json.skipValue()
+                    }
+                }
+                json.endObject()
+                bestValue ?: fallbackValue
+            }
+            else -> {
+                json.skipValue()
+                null
+            }
+        }
     }
 
     private fun bestAbiRank(nativeCode: List<String>, supportedAbis: List<String>): Int {
@@ -254,19 +645,6 @@ object FDroidIndexV2Parser {
             if (idx in 0 until best) best = idx
         }
         return best
-    }
-
-    private fun localizedString(raw: Any?, preferredLocales: List<String>): String? {
-        if (raw is String) return raw
-        val map = raw as? Map<*, *> ?: return null
-        for (locale in preferredLocales) {
-            val v = map[locale] as? String
-            if (!v.isNullOrBlank()) return v
-        }
-        for ((_, v) in map) {
-            if (v is String && v.isNotBlank()) return v
-        }
-        return null
     }
 
     private fun cleanDescription(raw: String): String {
@@ -296,6 +674,4 @@ object FDroidIndexV2Parser {
     @Suppress("UNCHECKED_CAST")
     private fun Map<String, Any?>.objectValue(key: String): Map<String, Any?>? =
         this[key] as? Map<String, Any?>
-
-    private fun Map<String, Any?>.listValue(key: String): List<Any?>? = this[key] as? List<Any?>
 }

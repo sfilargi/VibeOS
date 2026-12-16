@@ -42,7 +42,6 @@ enum class ReachKind(
         androidPermissions = listOf(
             "android.permission.ACCESS_FINE_LOCATION",
             "android.permission.ACCESS_COARSE_LOCATION",
-            "android.permission.ACCESS_BACKGROUND_LOCATION",
         ),
     ),
     Camera(
@@ -63,11 +62,21 @@ enum class ReachKind(
     ;
 
     companion object {
-        /** Extracts requested reach categories in stable canonical order from raw Android permissions. */
-        fun fromPermissions(usesPermissions: Collection<String>): List<ReachKind> {
-            if (usesPermissions.isEmpty()) return emptyList()
+        /**
+         * Extracts requested reach categories in stable canonical order from raw Android
+         * permissions. Apps targeting SDK <= 32 do not declare `POST_NOTIFICATIONS` yet can still
+         * post notifications, so [Ledger] is exposed whenever [targetSdkVersion] is in `1..32`.
+         */
+        fun fromPermissions(
+            usesPermissions: Collection<String>,
+            targetSdkVersion: Int? = null,
+        ): List<ReachKind> {
+            val implicitLedger = targetSdkVersion != null && targetSdkVersion in 1..32
+            if (usesPermissions.isEmpty() && !implicitLedger) return emptyList()
             val set = usesPermissions.toSet()
-            return entries.filter { kind -> kind.androidPermissions.any { it in set } }
+            return entries.filter { kind ->
+                (kind == Ledger && implicitLedger) || kind.androidPermissions.any { it in set }
+            }
         }
     }
 }
@@ -97,9 +106,10 @@ data class FDroidVersion(
     val usesPermissions: List<String> = emptyList(),
     val addedMillis: Long = 0L,
     val whatsNew: String = "",
+    val targetSdkVersion: Int? = null,
 ) {
     val reachKinds: List<ReachKind>
-        get() = ReachKind.fromPermissions(usesPermissions)
+        get() = ReachKind.fromPermissions(usesPermissions, targetSdkVersion)
 }
 
 /** One app entry from F-Droid Index v2. */

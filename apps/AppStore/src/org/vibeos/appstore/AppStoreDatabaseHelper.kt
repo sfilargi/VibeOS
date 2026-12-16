@@ -23,6 +23,9 @@ class AppStoreDatabaseHelper(context: Context) : SQLiteOpenHelper(
     null,
     DB_VERSION,
 ) {
+    init {
+        setWriteAheadLoggingEnabled(true)
+    }
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
             """
@@ -117,6 +120,31 @@ class AppStoreDatabaseHelper(context: Context) : SQLiteOpenHelper(
 
     fun clearReachPolicies(packageName: String) {
         writableDatabase.delete("reach_policies", "package_name = ?", arrayOf(packageName))
+    }
+
+    /** Atomically replaces all persisted reach policies for [packageName]. */
+    fun replaceReachPolicies(packageName: String, policies: Map<ReachKind, Boolean>) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.delete("reach_policies", "package_name = ?", arrayOf(packageName))
+            for ((kind, enabled) in policies) {
+                val cv = ContentValues().apply {
+                    put("package_name", packageName)
+                    put("reach_kind", kind.name)
+                    put("enabled", if (enabled) 1 else 0)
+                }
+                db.insertWithOnConflict(
+                    "reach_policies",
+                    null,
+                    cv,
+                    SQLiteDatabase.CONFLICT_REPLACE,
+                )
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
     }
 
     /** Returns all packages that currently have Internet reach explicitly disabled. */
@@ -251,6 +279,15 @@ class AppStoreDatabaseHelper(context: Context) : SQLiteOpenHelper(
         private const val KEY_AUTOMATIC_UPDATES = "automatic_updates"
         private const val KEY_LAST_CHECKED_MS = "last_checked_ms"
         private const val KEY_INDEX_TIMESTAMP = "index_timestamp"
+
+        @Volatile
+        private var instance: AppStoreDatabaseHelper? = null
+
+        /** Returns the process-wide shared Device-Protected SQLite helper. */
+        fun getInstance(context: Context): AppStoreDatabaseHelper =
+            instance ?: synchronized(this) {
+                instance ?: AppStoreDatabaseHelper(context.applicationContext).also { instance = it }
+            }
 
         internal fun encodeReachMap(map: Map<ReachKind, Boolean>): String =
             ReachKind.entries

@@ -257,6 +257,106 @@ class FDroidSignatureAndParserTest {
             sdkInt = 36,
         )
         assertNull(mismatched)
+
+        // Blank installed signer must fail closed (never bypass signer continuity).
+        val blankInstalledSigner = FDroidIndexV2Parser.evaluateUpdate(
+            installedPackageName = "org.example.bank",
+            installedDisplayName = "Bank",
+            installedVersionCode = 62L,
+            installedVersionName = "6.2",
+            installedSignerSha256 = "",
+            installedReach = listOf(ReachKind.Internet),
+            catalogPackage = bankPkg,
+            supportedAbis = listOf("arm64-v8a"),
+            sdkInt = 36,
+        )
+        assertNull(blankInstalledSigner)
+    }
+
+    @Test
+    fun verifyMaxAgeRejectsStaleIndexAndAllowsFreshOrZeroMaxAge() {
+        val entryTs = 1_765_656_000_000L
+        val fiveDaysLater = entryTs + 5L * 86_400_000L
+        val fifteenDaysLater = entryTs + 15L * 86_400_000L
+
+        FDroidSignatureVerifier.verifyMaxAge(entryTs, maxAgeDays = 14, nowMillis = fiveDaysLater)
+        FDroidSignatureVerifier.verifyMaxAge(entryTs, maxAgeDays = 0, nowMillis = fifteenDaysLater)
+        assertVerificationFails("expired index exceeding maxAge") {
+            FDroidSignatureVerifier.verifyMaxAge(entryTs, maxAgeDays = 14, nowMillis = fifteenDaysLater)
+        }
+    }
+
+    @Test
+    fun streamingParserSkipsUnusedSubtreesAndSelectBestVersionRejectsBlankSigner() {
+        val noisyJson = """
+            {
+              "repo": {
+                "name": {"de": "F-Droid DE", "en-GB": "F-Droid", "fr": "F-Droid FR"},
+                "address": "https://f-droid.org/repo/",
+                "timestamp": 1765656000000,
+                "mirrors": [{"url": "https://mirror.example/repo", "countryCode": "DE"}],
+                "icon": {"en-US": {"name": "/icons/repo.png", "sha256": "deadbeef"}}
+              },
+              "packages": {
+                "org.example.unsigned": {
+                  "metadata": {
+                    "name": {"ja": "テスト", "en-US": "Unsigned App"},
+                    "summary": {"en-US": "Missing signer"},
+                    "screenshots": {"phone": {"en-US": [{"name": "/s1.png", "size": 99999}]}},
+                    "categories": ["Utility", "System"]
+                  },
+                  "versions": {
+                    "v1": {
+                      "file": {
+                        "name": "/unsigned_1.apk",
+                        "sha256": "${"a".repeat(64)}",
+                        "size": 1000
+                      },
+                      "manifest": {
+                        "versionName": "1.0",
+                        "versionCode": 1,
+                        "usesSdk": {"minSdkVersion": 24, "targetSdkVersion": 32},
+                        "usesPermission": [{"name": "android.permission.INTERNET"}]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+        """.trimIndent()
+
+        val index = FDroidIndexV2Parser.parseIndexV2(java.io.StringReader(noisyJson))
+        assertEquals("F-Droid", index.repoName)
+        val pkg = index.packages.getValue("org.example.unsigned")
+        assertEquals("Unsigned App", pkg.name)
+        assertEquals(1, pkg.versions.size)
+        assertEquals(32, pkg.versions[0].targetSdkVersion)
+        // SDK <= 32 implicitly exposes Ledger reach even without POST_NOTIFICATIONS.
+        assertEquals(listOf(ReachKind.Internet, ReachKind.Ledger), pkg.versions[0].reachKinds)
+
+        // Blank signer on version must fail closed in selectBestVersion().
+        val selected = FDroidIndexV2Parser.selectBestVersion(
+            pkg = pkg,
+            supportedAbis = listOf("arm64-v8a"),
+            sdkInt = 36,
+        )
+        assertNull(selected)
+    }
+
+    @Test
+    fun locationReachExcludesBackgroundLocationAndSdk32IncludesLedger() {
+        assertFalse(
+            "Location reach must not silently grant ACCESS_BACKGROUND_LOCATION",
+            "android.permission.ACCESS_BACKGROUND_LOCATION" in ReachKind.Location.androidPermissions,
+        )
+        assertEquals(
+            listOf(ReachKind.Internet, ReachKind.Ledger),
+            ReachKind.fromPermissions(listOf("android.permission.INTERNET"), targetSdkVersion = 32),
+        )
+        assertEquals(
+            listOf(ReachKind.Internet),
+            ReachKind.fromPermissions(listOf("android.permission.INTERNET"), targetSdkVersion = 33),
+        )
     }
 
     private fun assertVerificationFails(label: String, block: () -> Unit) {

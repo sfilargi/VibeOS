@@ -17,8 +17,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Schedules and executes optional nightly Wi-Fi updates ONLY when the user has switched
@@ -29,29 +31,51 @@ class NightlyUpdateJobService : JobService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var runningJob: Job? = null
 
+    @Volatile
+    private var stopFlag: AtomicBoolean? = null
+
+    @Volatile
+    private var activeRepo: AppStoreRepository? = null
+
     override fun onStartJob(params: JobParameters): Boolean {
-        val db = AppStoreDatabaseHelper(applicationContext)
-        if (!db.getAutomaticUpdatesEnabled()) {
-            jobFinished(params, false)
-            return false
-        }
+        val cancelled = AtomicBoolean(false)
+        stopFlag = cancelled
         runningJob = scope.launch {
             try {
+                val db = AppStoreDatabaseHelper.getInstance(applicationContext)
+                if (!db.getAutomaticUpdatesEnabled() || cancelled.get()) {
+                    return@launch
+                }
                 val repo = AppStoreRepository.createDefault(applicationContext)
-                repo.runAutomaticUpdates()
+                activeRepo = repo
+                repo.runAutomaticUpdates(isCancelled = { cancelled.get() })
             } catch (t: Throwable) {
-                Log.w(TAG, "Nightly update check failed", t)
+                if (!cancelled.get()) {
+                    Log.w(TAG, "Nightly update check failed", t)
+                }
             } finally {
-                jobFinished(params, false)
+                activeRepo = null
+                if (!cancelled.get()) {
+                    jobFinished(params, false)
+                }
             }
         }
         return true
     }
 
     override fun onStopJob(params: JobParameters): Boolean {
+        stopFlag?.set(true)
+        activeRepo?.cancelAllOperations()
         runningJob?.cancel()
         runningJob = null
         return true
+    }
+
+    override fun onDestroy() {
+        stopFlag?.set(true)
+        activeRepo?.cancelAllOperations()
+        scope.cancel()
+        super.onDestroy()
     }
 
     companion object {
@@ -81,13 +105,14 @@ class NightlyUpdateJobService : JobService() {
 
 /**
  * Direct-Boot-aware boot and package-change receiver that re-applies persisted eBPF
- * `FIREWALL_CHAIN_OEM_DENY_1` rules after reboot and keeps nightly schedule aligned with
+ * `FIREWALL_CHAIN_OEM_DENY_1` rules after reboot, prunes orphaned SQLite rows on external
+ * uninstalls (`ACTION_PACKAGE_FULLY_REMOVED`), and keeps the nightly schedule aligned with
  * the user's `Automatic updates` toggle.
  */
 class AppStoreBootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val action = intent.action ?: return
-        val db = AppStoreDatabaseHelper(context)
+        val db = AppStoreDatabaseHelper.getInstance(context)
         val reach = SystemReachController(context, db)
         when (action) {
             Intent.ACTION_LOCKED_BOOT_COMPLETED,
@@ -104,6 +129,12 @@ class AppStoreBootReceiver : BroadcastReceiver() {
                 if (policies.isNotEmpty()) {
                     reach.applyAllReach(pkg, policies)
                 }
+            }
+            Intent.ACTION_PACKAGE_FULLY_REMOVED -> {
+                val pkg = intent.data?.schemeSpecificPart ?: return
+                db.removeDeletedApp(pkg)
+                db.clearReachPolicies(pkg)
+                reach.reapplyNetworkFirewall()
             }
         }
     }

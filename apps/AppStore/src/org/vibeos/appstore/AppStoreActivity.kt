@@ -20,6 +20,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.vibeos.rams.design.RamsScreen
 import java.time.ZoneId
 
@@ -45,7 +46,6 @@ class AppStoreActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         repository = AppStoreRepository.createDefault(applicationContext)
-        repository.loadInitialState()
 
         setContent {
             AppStoreRoot(
@@ -72,8 +72,9 @@ fun AppStoreRoot(
     var searchQuery by remember { mutableStateOf("") }
 
     LaunchedEffect(Unit) {
-        if (autoRefreshOnOpen) {
-            scope.launch(Dispatchers.IO) {
+        withContext(Dispatchers.IO) {
+            repository.loadInitialState()
+            if (autoRefreshOnOpen) {
                 repository.refreshIndex()
             }
         }
@@ -127,6 +128,8 @@ fun AppStoreRoot(
                         lastCheckedMillis = uiState.lastCheckedMillis,
                         nowMillis = nowMillisProvider(),
                         zone = zone,
+                        isRefreshing = uiState.isRefreshing,
+                        indexError = uiState.indexError,
                         onSearchTap = { route = AppStoreRoute.Search },
                         onSelectTab = { selectedTab = it },
                         onToggleAutomaticUpdates = { enabled ->
@@ -152,25 +155,15 @@ fun AppStoreRoot(
             }
 
             AppStoreRoute.Search -> {
-                val installedSet = uiState.installedApps.map { it.packageName }.toSet()
-                val rawMatches = remember(searchQuery, uiState.indexLoaded, uiState.installedApps) {
-                    repository.search(searchQuery)
-                }
-                val rows = rawMatches.map { pkg ->
-                    val installedRec = uiState.installedApps.firstOrNull { it.packageName == pkg.packageName }
-                    val size = installedRec?.totalSizeBytes
-                        ?: pkg.versions.firstOrNull()?.sizeBytes ?: 0L
-                    SearchResultRow(
-                        packageName = pkg.packageName,
-                        name = pkg.name,
-                        summary = pkg.summary,
-                        sizeBytes = size,
-                        installed = pkg.packageName in installedSet,
-                    )
+                val rows = remember(searchQuery, uiState.indexLoaded, uiState.installedApps) {
+                    repository.searchRows(searchQuery)
                 }
                 AppStoreSearchContent(
                     query = searchQuery,
                     results = rows,
+                    indexLoaded = uiState.indexLoaded,
+                    isRefreshing = uiState.isRefreshing,
+                    indexError = uiState.indexError,
                     onQueryChange = { searchQuery = it },
                     onOpenApp = { pkg ->
                         route = AppStoreRoute.AppDetail(

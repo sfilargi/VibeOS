@@ -52,21 +52,21 @@ class AppStoreRepository(
 
     private val cancelFlags = ConcurrentHashMap<String, AtomicBoolean>()
 
-    /** Loads cached verified index (if any) and scans installed & deleted apps synchronously. */
+    /** Loads cached verified index (if any) via streaming reader and scans installed & deleted apps. */
     fun loadInitialState() {
         val indexFile = File(cacheDir, "index-v2.json")
         if (cachedIndex == null && indexFile.isFile) {
             runCatching {
-                cachedIndex = FDroidIndexV2Parser.parseIndexV2(
-                    indexFile.readText(StandardCharsets.UTF_8),
-                )
+                cachedIndex = indexFile.bufferedReader(StandardCharsets.UTF_8).use { reader ->
+                    FDroidIndexV2Parser.parseIndexV2(reader)
+                }
             }.onFailure { Log.w(TAG, "Ignoring unreadable cached index", it) }
         }
         rebuildSnapshot()
     }
 
     /** Downloads and verifies `entry.jar` + `index-v2.json` from F-Droid, updating available updates. */
-    fun refreshIndex(): Result<FDroidIndex> {
+    fun refreshIndex(isCancelled: () -> Boolean = { false }): Result<FDroidIndex> {
         _state.value = _state.value.copy(isRefreshing = true, indexError = null)
         return try {
             val idx = networkClient.fetchVerifiedIndex(
@@ -74,12 +74,16 @@ class AppStoreRepository(
                 expectedCertSha256 = repoCertSha256,
                 cacheDir = cacheDir,
                 previousTimestamp = db.getIndexTimestamp(),
+                isCancelled = isCancelled,
             )
             cachedIndex = idx
             db.setIndexTimestamp(idx.timestamp)
             db.setLastCheckedMillis(clockMillis())
             rebuildSnapshot(isRefreshing = false, indexError = null)
             Result.success(idx)
+        } catch (c: CancelledDownloadException) {
+            rebuildSnapshot(isRefreshing = false)
+            Result.failure(c)
         } catch (t: Throwable) {
             Log.w(TAG, "Index refresh failed", t)
             rebuildSnapshot(isRefreshing = false, indexError = t.message ?: "Could not reach F-Droid.")
@@ -87,10 +91,47 @@ class AppStoreRepository(
         }
     }
 
-    /** Returns matching apps strictly A to Z by name; never guesses or recommends. */
+    /**
+     * Returns compatible matching apps strictly A to Z by name; never guesses or recommends,
+     * and omits packages with no compatible version for this phone (unless already installed).
+     */
     fun search(query: String): List<FDroidPackage> {
         val index = cachedIndex ?: return emptyList()
-        return FDroidIndexV2Parser.searchCatalog(index, query)
+        val abis = packageController.supportedAbis()
+        val sdk = packageController.sdkInt()
+        val installedSet = _state.value.installedApps.mapTo(HashSet()) { it.packageName }
+        return FDroidIndexV2Parser.searchCatalog(index, query).filter { pkg ->
+            pkg.packageName in installedSet ||
+                FDroidIndexV2Parser.selectBestVersion(pkg, abis, sdk) != null
+        }
+    }
+
+    /** Builds presentation rows for Search with ABI/SDK-matched APK sizes and O(1) installed lookup. */
+    fun searchRows(query: String): List<SearchResultRow> {
+        val index = cachedIndex ?: return emptyList()
+        val abis = packageController.supportedAbis()
+        val sdk = packageController.sdkInt()
+        val installedByPkg = _state.value.installedApps.associateBy { it.packageName }
+        val matches = FDroidIndexV2Parser.searchCatalog(index, query)
+        val rows = ArrayList<SearchResultRow>(matches.size)
+        for (pkg in matches) {
+            val installedRec = installedByPkg[pkg.packageName]
+            val best = if (installedRec == null) {
+                FDroidIndexV2Parser.selectBestVersion(pkg, abis, sdk) ?: continue
+            } else {
+                null
+            }
+            rows.add(
+                SearchResultRow(
+                    packageName = pkg.packageName,
+                    name = pkg.name,
+                    summary = pkg.summary,
+                    sizeBytes = installedRec?.totalSizeBytes ?: best!!.sizeBytes,
+                    installed = installedRec != null,
+                ),
+            )
+        }
+        return rows
     }
 
     fun getCatalogPackage(packageName: String): FDroidPackage? =
@@ -184,7 +225,13 @@ class AppStoreRepository(
     }
 
     /** Installs a catalog app or updates an installed app, applying exact reach toggles on completion. */
-    fun installOrUpdate(packageName: String): Result<Unit> {
+    fun installOrUpdate(
+        packageName: String,
+        externalCancelled: () -> Boolean = { false },
+    ): Result<Unit> {
+        if (!isValidPackageName(packageName)) {
+            return Result.failure(IllegalArgumentException("Invalid package name."))
+        }
         val catalogPkg = cachedIndex?.packages?.get(packageName)
             ?: return Result.failure(IllegalStateException("App is not in the verified store index."))
         val installed = packageController.getInstalledPackage(packageName)
@@ -195,8 +242,13 @@ class AppStoreRepository(
             requiredSignerSha256 = installed?.signerSha256,
         ) ?: return Result.failure(IllegalStateException("No compatible version for this phone."))
 
+        if (installed != null && version.versionCode <= installed.versionCode) {
+            return Result.failure(IllegalStateException("App is already up to date."))
+        }
+
         val cancelled = AtomicBoolean(false)
         cancelFlags[packageName] = cancelled
+        val isCancelled: () -> Boolean = { cancelled.get() || externalCancelled() }
         clearPackageError(packageName)
         updateProgress(
             InstallProgress(
@@ -207,13 +259,22 @@ class AppStoreRepository(
             ),
         )
 
-        val apkDest = File(cacheDir, "apks/${packageName}_${version.versionCode}.apk")
+        val apksDir = File(cacheDir, "apks")
+        val apkDest = File(apksDir, "${packageName}_${version.versionCode}.apk")
+        if (!apkDest.canonicalPath.startsWith(apksDir.canonicalPath + File.separator)) {
+            cancelFlags.remove(packageName)
+            clearProgress(packageName)
+            return Result.failure(IllegalArgumentException("Invalid APK cache path."))
+        }
+
+        val previousPolicies = db.getReachPolicies(packageName)
+        var prePersistedReach = false
         return try {
             networkClient.downloadVerifiedApk(
                 repoUrl = repoUrl,
                 version = version,
                 destFile = apkDest,
-                isCancelled = { cancelled.get() },
+                isCancelled = isCancelled,
                 onProgress = { dl, total ->
                     updateProgress(
                         InstallProgress(
@@ -225,7 +286,7 @@ class AppStoreRepository(
                     )
                 },
             )
-            if (cancelled.get()) throw CancelledDownloadException()
+            if (isCancelled()) throw CancelledDownloadException()
 
             updateProgress(
                 InstallProgress(
@@ -235,26 +296,19 @@ class AppStoreRepository(
                     stage = InstallProgress.Stage.Installing,
                 ),
             )
-            packageController.installApk(packageName, apkDest, version.signerSha256)
 
-            // Apply chosen reach states immediately: install switches NONE on unless the user
-            // explicitly toggled them on before or during install.
-            val desiredReach = LinkedHashMap<ReachKind, Boolean>()
-            if (installed == null) {
-                val preChoices = _state.value.pendingPreInstallReach[packageName].orEmpty()
-                for (kind in version.reachKinds) {
-                    desiredReach[kind] = preChoices[kind] ?: false
-                }
-            } else {
-                val existing = reachController.readReachStates(
-                    packageName,
-                    ReachKind.fromPermissions(installed.requestedPermissions),
-                )
-                for (kind in version.reachKinds) {
-                    desiredReach[kind] = existing[kind] ?: false
-                }
-            }
-            reachController.applyAllReach(packageName, desiredReach)
+            // Persist desired reach (including Internet = false unless toggled ON) BEFORE
+            // PackageInstaller commits, closing the crash window where ACTION_PACKAGE_ADDED
+            // would otherwise find no reach_policies row and leave Internet enabled.
+            val desiredReach = computeDesiredReach(packageName, installed, version)
+            db.replaceReachPolicies(packageName, desiredReach)
+            prePersistedReach = true
+
+            packageController.installApk(packageName, apkDest, version.signerSha256, isCancelled)
+
+            // Re-merge any pre-install toggle changed during Installing stage and apply immediately.
+            val finalReach = computeDesiredReach(packageName, installed, version)
+            reachController.applyAllReach(packageName, finalReach)
 
             // Clear pending pre-install map for this package.
             val pending = _state.value.pendingPreInstallReach.toMutableMap()
@@ -263,9 +317,15 @@ class AppStoreRepository(
 
             rebuildSnapshot()
             Result.success(Unit)
-        } catch (_: CancelledDownloadException) {
-            Result.failure(CancelledDownloadException())
+        } catch (c: CancelledDownloadException) {
+            if (prePersistedReach) {
+                db.replaceReachPolicies(packageName, previousPolicies)
+            }
+            Result.failure(c)
         } catch (t: Throwable) {
+            if (prePersistedReach) {
+                db.replaceReachPolicies(packageName, previousPolicies)
+            }
             Log.w(TAG, "Install failed for $packageName", t)
             setPackageError(packageName, t.message ?: "Install failed.")
             Result.failure(t)
@@ -276,10 +336,41 @@ class AppStoreRepository(
         }
     }
 
+    private fun computeDesiredReach(
+        packageName: String,
+        installed: InstalledSystemPackage?,
+        version: FDroidVersion,
+    ): LinkedHashMap<ReachKind, Boolean> {
+        val desiredReach = LinkedHashMap<ReachKind, Boolean>()
+        if (installed == null) {
+            val preChoices = _state.value.pendingPreInstallReach[packageName].orEmpty()
+            for (kind in version.reachKinds) {
+                desiredReach[kind] = preChoices[kind] ?: false
+            }
+        } else {
+            val existing = reachController.readReachStates(
+                packageName,
+                ReachKind.fromPermissions(installed.requestedPermissions, installed.targetSdkVersion),
+            )
+            for (kind in version.reachKinds) {
+                desiredReach[kind] = existing[kind] ?: false
+            }
+        }
+        return desiredReach
+    }
+
     /** Stops an in-flight download cleanly. */
     fun stopInstall(packageName: String) {
         cancelFlags[packageName]?.set(true)
         clearProgress(packageName)
+    }
+
+    /** Cancels all in-flight refreshes/downloads (used by `NightlyUpdateJobService.onStopJob`). */
+    fun cancelAllOperations() {
+        for (flag in cancelFlags.values) {
+            flag.set(true)
+        }
+        networkClient.abortActiveRequests()
     }
 
     /** Installs every waiting update sequentially (manual `Update all`). */
@@ -294,14 +385,15 @@ class AppStoreRepository(
      * Nightly automatic update pass: refreshes verified index and installs ONLY updates that
      * ask for no new reach (`autoUpdateEligible == true`). Any update asking for new reach waits.
      */
-    fun runAutomaticUpdates(): Int {
-        if (!db.getAutomaticUpdatesEnabled()) return 0
-        val refresh = refreshIndex()
-        if (refresh.isFailure) return 0
+    fun runAutomaticUpdates(isCancelled: () -> Boolean = { false }): Int {
+        if (!db.getAutomaticUpdatesEnabled() || isCancelled()) return 0
+        val refresh = refreshIndex(isCancelled)
+        if (refresh.isFailure || isCancelled()) return 0
         var updated = 0
         val eligible = _state.value.updates.filter { it.autoUpdateEligible }
         for (upd in eligible) {
-            if (installOrUpdate(upd.packageName).isSuccess) {
+            if (isCancelled()) break
+            if (installOrUpdate(upd.packageName, isCancelled).isSuccess) {
                 updated++
             }
         }
@@ -392,7 +484,16 @@ class AppStoreRepository(
         isRefreshing: Boolean = _state.value.isRefreshing,
         indexError: String? = _state.value.indexError,
     ) {
-        val deleted = db.listDeletedApps()
+        val rawDeleted = db.listDeletedApps()
+        val deleted = ArrayList<DeletedAppRecord>(rawDeleted.size)
+        for (app in rawDeleted) {
+            if (packageController.getInstalledPackage(app.packageName) == null) {
+                db.removeDeletedApp(app.packageName)
+                db.clearReachPolicies(app.packageName)
+            } else {
+                deleted.add(app)
+            }
+        }
         val deletedNames = deleted.map { it.packageName }.toSet()
         val rawInstalled = packageController.listUserInstalledPackages(deletedNames)
         val index = cachedIndex
@@ -404,7 +505,7 @@ class AppStoreRepository(
 
         for (pkg in rawInstalled) {
             val catalogPkg = index?.packages?.get(pkg.packageName)
-            val requestedReach = ReachKind.fromPermissions(pkg.requestedPermissions)
+            val requestedReach = ReachKind.fromPermissions(pkg.requestedPermissions, pkg.targetSdkVersion)
             val reachStates = reachController.readReachStates(pkg.packageName, requestedReach)
             val update = if (catalogPkg != null) {
                 FDroidIndexV2Parser.evaluateUpdate(
@@ -487,10 +588,14 @@ class AppStoreRepository(
 
     companion object {
         private const val TAG = "RamsAppStoreRepo"
+        private val PACKAGE_NAME_REGEX = Regex("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+$")
+
+        internal fun isValidPackageName(packageName: String): Boolean =
+            packageName.length <= 255 && PACKAGE_NAME_REGEX.matches(packageName)
 
         fun createDefault(context: Context): AppStoreRepository {
             val appCtx = context.applicationContext
-            val db = AppStoreDatabaseHelper(appCtx)
+            val db = AppStoreDatabaseHelper.getInstance(appCtx)
             return AppStoreRepository(
                 cacheDir = File(appCtx.cacheDir, "fdroid"),
                 db = db,

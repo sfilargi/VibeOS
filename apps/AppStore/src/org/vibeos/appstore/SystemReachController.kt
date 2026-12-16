@@ -82,6 +82,14 @@ class SystemReachController(
                 applyRuntimePermissions(packageName, kind.androidPermissions, enabled, user)
                 applyNotificationsEnabled(packageName, uid, enabled)
             }
+            ReachKind.Location -> {
+                val perms = if (enabled) {
+                    kind.androidPermissions
+                } else {
+                    kind.androidPermissions + "android.permission.ACCESS_BACKGROUND_LOCATION"
+                }
+                applyRuntimePermissions(packageName, perms, enabled, user)
+            }
             else -> applyRuntimePermissions(packageName, kind.androidPermissions, enabled, user)
         }
     }
@@ -96,9 +104,7 @@ class SystemReachController(
         val deniedPackages = db.getInternetDeniedPackages()
         val cm = context.getSystemService(ConnectivityManager::class.java) ?: return
         try {
-            if (deniedPackages.isNotEmpty()) {
-                cm.setFirewallChainEnabled(ConnectivityManager.FIREWALL_CHAIN_OEM_DENY_1, true)
-            }
+            var anyDenied = false
             for (pkg in deniedPackages) {
                 val uid = resolveUid(pkg) ?: continue
                 cm.setUidFirewallRule(
@@ -106,6 +112,12 @@ class SystemReachController(
                     uid,
                     ConnectivityManager.FIREWALL_RULE_DENY,
                 )
+                anyDenied = true
+            }
+            // Enable chain AFTER adding UID rules so ConnectivityService immediately closes
+            // live TCP sockets belonging to newly denied UIDs.
+            if (anyDenied || deniedPackages.isNotEmpty()) {
+                cm.setFirewallChainEnabled(ConnectivityManager.FIREWALL_CHAIN_OEM_DENY_1, true)
             }
         } catch (t: Throwable) {
             Log.w(TAG, "Failed to reapply eBPF network firewall chain", t)
@@ -115,12 +127,14 @@ class SystemReachController(
     private fun applyUidNetworkRule(uid: Int, allow: Boolean) {
         val cm = context.getSystemService(ConnectivityManager::class.java) ?: return
         try {
-            cm.setFirewallChainEnabled(ConnectivityManager.FIREWALL_CHAIN_OEM_DENY_1, true)
+            // Update UID rule FIRST, then enable chain so ConnectivityService runs
+            // closeSocketsForFirewallChainLocked() after the UID is denied.
             cm.setUidFirewallRule(
                 ConnectivityManager.FIREWALL_CHAIN_OEM_DENY_1,
                 uid,
                 if (allow) ConnectivityManager.FIREWALL_RULE_ALLOW else ConnectivityManager.FIREWALL_RULE_DENY,
             )
+            cm.setFirewallChainEnabled(ConnectivityManager.FIREWALL_CHAIN_OEM_DENY_1, true)
         } catch (t: Throwable) {
             Log.w(TAG, "Failed to update FIREWALL_CHAIN_OEM_DENY_1 for uid=$uid allow=$allow", t)
         }

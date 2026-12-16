@@ -15,6 +15,7 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
+import android.content.pm.SigningInfo
 import android.os.Build
 import android.os.Process
 import android.os.storage.StorageManager
@@ -39,6 +40,7 @@ data class InstalledSystemPackage(
     val dataSizeBytes: Long,
     val signerSha256: String,
     val requestedPermissions: List<String>,
+    val targetSdkVersion: Int = 35,
 ) {
     val totalSizeBytes: Long
         get() = apkSizeBytes + dataSizeBytes
@@ -51,7 +53,12 @@ data class InstalledSystemPackage(
 interface PackageController {
     fun listUserInstalledPackages(excludedPackages: Set<String>): List<InstalledSystemPackage>
     fun getInstalledPackage(packageName: String): InstalledSystemPackage?
-    fun installApk(packageName: String, apkFile: File, expectedSignerSha256: String)
+    fun installApk(
+        packageName: String,
+        apkFile: File,
+        expectedSignerSha256: String,
+        isCancelled: () -> Boolean = { false },
+    )
     fun softDeletePackage(packageName: String)
     fun restorePackage(packageName: String)
     fun uninstallPackagePermanently(packageName: String)
@@ -102,7 +109,13 @@ class AndroidPackageController(
         }
     }
 
-    override fun installApk(packageName: String, apkFile: File, expectedSignerSha256: String) {
+    override fun installApk(
+        packageName: String,
+        apkFile: File,
+        expectedSignerSha256: String,
+        isCancelled: () -> Boolean,
+    ) {
+        if (isCancelled()) throw CancelledDownloadException()
         verifyArchiveMatchesExpected(apkFile, packageName, expectedSignerSha256)
 
         val installer = pm.packageInstaller
@@ -134,10 +147,17 @@ class AndroidPackageController(
             installer.openSession(sessionId).use { session ->
                 FileInputStream(apkFile).use { input ->
                     session.openWrite("base.apk", 0, apkFile.length()).use { output ->
-                        input.copyTo(output, 64 * 1024)
+                        val buf = ByteArray(64 * 1024)
+                        while (true) {
+                            if (isCancelled()) throw CancelledDownloadException()
+                            val n = input.read(buf)
+                            if (n <= 0) break
+                            output.write(buf, 0, n)
+                        }
                         session.fsync(output)
                     }
                 }
+                if (isCancelled()) throw CancelledDownloadException()
                 val callbackIntent = Intent(action).setPackage(context.packageName)
                 val pi = PendingIntent.getBroadcast(
                     context,
@@ -227,11 +247,17 @@ class AndroidPackageController(
 
     override fun sdkInt(): Int = Build.VERSION.SDK_INT
 
-    private fun verifyArchiveMatchesExpected(
+    fun verifyArchiveMatchesExpected(
         apkFile: File,
         expectedPackage: String,
         expectedSignerSha256: String,
     ) {
+        val expectedNorm = FDroidSignatureVerifier.normalizeHex(expectedSignerSha256)
+        if (!FDroidSignatureVerifier.isValidSha256Hex(expectedNorm)) {
+            throw FDroidSignatureVerifier.VerificationException(
+                "Missing or invalid expected APK signer SHA-256 for $expectedPackage",
+            )
+        }
         val archive = pm.getPackageArchiveInfo(
             apkFile.absolutePath,
             PackageManager.GET_SIGNING_CERTIFICATES,
@@ -241,14 +267,11 @@ class AndroidPackageController(
                 "APK package mismatch: got ${archive.packageName}, expected $expectedPackage",
             )
         }
-        if (expectedSignerSha256.isNotBlank()) {
-            val gotSigner = extractSignerSha256(archive)
-            val expectedNorm = FDroidSignatureVerifier.normalizeHex(expectedSignerSha256)
-            if (gotSigner.isEmpty() || !FDroidSignatureVerifier.constantTimeEquals(gotSigner, expectedNorm)) {
-                throw FDroidSignatureVerifier.VerificationException(
-                    "APK signer mismatch for $expectedPackage: got $gotSigner, expected $expectedNorm",
-                )
-            }
+        val gotSigner = extractSignerSha256(archive)
+        if (gotSigner.isEmpty() || !FDroidSignatureVerifier.constantTimeEquals(gotSigner, expectedNorm)) {
+            throw FDroidSignatureVerifier.VerificationException(
+                "APK signer mismatch for $expectedPackage: got $gotSigner, expected $expectedNorm",
+            )
         }
     }
 
@@ -268,6 +291,7 @@ class AndroidPackageController(
             dataSizeBytes = dataBytes,
             signerSha256 = extractSignerSha256(pi),
             requestedPermissions = pi.requestedPermissions?.toList().orEmpty(),
+            targetSdkVersion = appInfo.targetSdkVersion,
         )
     }
 
@@ -289,12 +313,8 @@ class AndroidPackageController(
         return apkSize to 0L
     }
 
-    private fun extractSignerSha256(pi: PackageInfo): String {
-        val info = pi.signingInfo ?: return ""
-        val sigs = if (info.hasMultipleSigners()) info.apkContentsSigners else info.signingCertificateHistory
-        val first = sigs?.firstOrNull() ?: return ""
-        return FDroidSignatureVerifier.sha256Hex(first.toByteArray())
-    }
+    private fun extractSignerSha256(pi: PackageInfo): String =
+        extractCurrentSignerSha256(pi.signingInfo)
 
     private fun isSystemApp(info: ApplicationInfo): Boolean =
         (info.flags and ApplicationInfo.FLAG_SYSTEM) != 0 ||
@@ -303,5 +323,19 @@ class AndroidPackageController(
     companion object {
         private const val TAG = "RamsAppStorePkg"
         private const val INSTALL_TIMEOUT_SECONDS = 120L
+
+        /**
+         * Returns the SHA-256 of the APK's current active signing certificate.
+         * In APK Signature Scheme v3 key rotation, `signingCertificateHistory` is ordered
+         * oldest-to-newest so the current signer is `apkContentsSigners.firstOrNull()` (or
+         * `signingCertificateHistory.lastOrNull()` as fallback), never `firstOrNull()`.
+         */
+        fun extractCurrentSignerSha256(info: SigningInfo?): String {
+            if (info == null) return ""
+            val current = info.apkContentsSigners?.firstOrNull()
+                ?: info.signingCertificateHistory?.lastOrNull()
+                ?: return ""
+            return FDroidSignatureVerifier.sha256Hex(current.toByteArray())
+        }
     }
 }

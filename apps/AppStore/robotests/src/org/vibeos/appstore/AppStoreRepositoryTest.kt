@@ -4,16 +4,23 @@
  */
 package org.vibeos.appstore
 
+import android.content.Intent
+import android.content.pm.Signature
+import android.content.pm.SigningInfo
+import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
 
 /**
@@ -179,6 +186,159 @@ class AppStoreRepositoryTest {
         assertTrue(db.getReachPolicies("org.example.weather").isEmpty())
     }
 
+    @Test
+    fun reachPoliciesArePrePersistedBeforeInstallAndRolledBackOnFailure() {
+        fakeNet.nextIndex = sampleCatalogIndex()
+        assertTrue(repo.refreshIndex().isSuccess)
+
+        // Inspect DB during installApk() to confirm Internet=false is already persisted before commit.
+        var policiesDuringInstall: Map<ReachKind, Boolean>? = null
+        fakePkg.onInstallHook = { pkg ->
+            policiesDuringInstall = db.getReachPolicies(pkg)
+            throw IOException("Simulated PackageInstaller failure")
+        }
+
+        val failed = repo.installOrUpdate("org.atlas.maps")
+        assertTrue(failed.isFailure)
+        assertEquals(
+            mapOf(ReachKind.Internet to false, ReachKind.Location to false),
+            policiesDuringInstall,
+        )
+        // Failed fresh install must roll back pre-persisted policies.
+        assertTrue(db.getReachPolicies("org.atlas.maps").isEmpty())
+    }
+
+    @Test
+    fun installRejectsDowngradeBeforeDownloadAndInvalidPackageNames() {
+        fakePkg.installed["org.example.bank"] = InstalledSystemPackage(
+            packageName = "org.example.bank",
+            label = "Bank",
+            versionName = "6.3",
+            versionCode = 63L,
+            apkSizeBytes = 50_000_000L,
+            dataSizeBytes = 12_000_000L,
+            signerSha256 = BANK_SIGNER,
+            requestedPermissions = listOf("android.permission.INTERNET"),
+        )
+        fakeNet.nextIndex = sampleCatalogIndex()
+        assertTrue(repo.refreshIndex().isSuccess)
+
+        val sameOrDowngrade = repo.installOrUpdate("org.example.bank")
+        assertTrue(sameOrDowngrade.isFailure)
+        assertEquals(0, fakeNet.apkDownloadCalls)
+
+        val traversal = repo.installOrUpdate("../evil.pkg")
+        assertTrue(traversal.isFailure)
+        assertEquals(0, fakeNet.apkDownloadCalls)
+    }
+
+    @Test
+    fun automaticUpdatesRespectCancellationAndSearchFiltersIncompatiblePackages() {
+        fakePkg.installed["org.example.bank"] = InstalledSystemPackage(
+            packageName = "org.example.bank",
+            label = "Bank",
+            versionName = "6.2",
+            versionCode = 62L,
+            apkSizeBytes = 50_000_000L,
+            dataSizeBytes = 12_000_000L,
+            signerSha256 = BANK_SIGNER,
+            requestedPermissions = listOf("android.permission.INTERNET"),
+        )
+        val base = sampleCatalogIndex()
+        val withIncompatible = base.copy(
+            packages = LinkedHashMap(base.packages).apply {
+                put(
+                    "org.example.x86only",
+                    FDroidPackage(
+                        packageName = "org.example.x86only",
+                        name = "Map X86 Only",
+                        summary = "Incompatible map app",
+                        description = "x86 only",
+                        authorName = "Test",
+                        versions = listOf(
+                            FDroidVersion(
+                                versionCode = 1L,
+                                versionName = "1.0",
+                                apkName = "/x86.apk",
+                                sha256 = "d".repeat(64),
+                                sizeBytes = 5_000_000L,
+                                nativeCode = listOf("x86_64"),
+                                signerSha256 = BANK_SIGNER,
+                            ),
+                        ),
+                    ),
+                )
+            },
+        )
+        fakeNet.nextIndex = withIncompatible
+        repo.setAutomaticUpdates(true)
+
+        // Cancelled before start -> does nothing.
+        assertEquals(0, repo.runAutomaticUpdates(isCancelled = { true }))
+        assertEquals(0, fakeNet.apkDownloadCalls)
+
+        // Refresh and search "map" -> incompatible x86_64-only app is excluded.
+        assertTrue(repo.refreshIndex().isSuccess)
+        val rows = repo.searchRows("map")
+        assertFalse(rows.any { it.packageName == "org.example.x86only" })
+        assertTrue(rows.any { it.packageName == "org.atlas.maps" })
+    }
+
+    @Test
+    fun sdk32InstalledAppExposesLedgerAndExternalUninstallPrunesDbRows() {
+        fakePkg.installed["org.example.legacy"] = InstalledSystemPackage(
+            packageName = "org.example.legacy",
+            label = "Legacy App",
+            versionName = "1.0",
+            versionCode = 1L,
+            apkSizeBytes = 3_000_000L,
+            dataSizeBytes = 1_000_000L,
+            signerSha256 = BANK_SIGNER,
+            requestedPermissions = listOf("android.permission.INTERNET"),
+            targetSdkVersion = 31,
+        )
+        repo.loadInitialState()
+        val rec = repo.state.value.installedApps.first { it.packageName == "org.example.legacy" }
+        assertTrue(ReachKind.Ledger in rec.requestedReach)
+
+        // Soft delete, then simulate external uninstall broadcast (ACTION_PACKAGE_FULLY_REMOVED).
+        assertTrue(repo.softDelete("org.example.legacy").isSuccess)
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val sharedDb = AppStoreDatabaseHelper.getInstance(ctx)
+        sharedDb.saveDeletedApp(repo.state.value.deletedApps.first())
+        sharedDb.setReachPolicy("org.example.legacy", ReachKind.Internet, false)
+
+        val intent = Intent(Intent.ACTION_PACKAGE_FULLY_REMOVED, Uri.parse("package:org.example.legacy"))
+        AppStoreBootReceiver().onReceive(ctx, intent)
+        assertTrue(sharedDb.listDeletedApps().none { it.packageName == "org.example.legacy" })
+        assertTrue(sharedDb.getReachPolicies("org.example.legacy").isEmpty())
+    }
+
+    @Test
+    fun apkV3SignerExtractionPicksNewestKeyAndRejectsBlankExpectedSigner() {
+        val oldSig = Signature(byteArrayOf(0x30, 0x01, 0x01))
+        val newSig = Signature(byteArrayOf(0x30, 0x02, 0x02))
+        val signingInfo = SigningInfo()
+        Shadows.shadowOf(signingInfo).apply {
+            setSignatures(arrayOf(newSig))
+            setPastSigningCertificates(arrayOf(oldSig, newSig))
+        }
+        assertEquals(
+            FDroidSignatureVerifier.sha256Hex(newSig.toByteArray()),
+            AndroidPackageController.extractCurrentSignerSha256(signingInfo),
+        )
+
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val controller = AndroidPackageController(ctx)
+        val dummyApk = File(cacheDir, "dummy.apk").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+        try {
+            controller.verifyArchiveMatchesExpected(dummyApk, "org.example.dummy", "")
+            fail("Expected VerificationException on blank expectedSignerSha256")
+        } catch (_: FDroidSignatureVerifier.VerificationException) {
+            // expected
+        }
+    }
+
     private fun sampleCatalogIndex(): FDroidIndex = FDroidIndex(
         repoName = "F-Droid",
         repoAddress = FDroidRepoConfig.DEFAULT_REPO_URL,
@@ -250,13 +410,18 @@ class AppStoreRepositoryTest {
 
     private class FakeNetworkClient : StoreNetworkClient {
         var nextIndex: FDroidIndex? = null
+        var apkDownloadCalls: Int = 0
 
         override fun fetchVerifiedIndex(
             repoUrl: String,
             expectedCertSha256: String,
             cacheDir: File,
             previousTimestamp: Long,
-        ): FDroidIndex = nextIndex ?: error("No fake index configured")
+            isCancelled: () -> Boolean,
+        ): FDroidIndex {
+            if (isCancelled()) throw CancelledDownloadException()
+            return nextIndex ?: error("No fake index configured")
+        }
 
         override fun downloadVerifiedApk(
             repoUrl: String,
@@ -266,6 +431,7 @@ class AppStoreRepositoryTest {
             onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit,
         ): File {
             if (isCancelled()) throw CancelledDownloadException()
+            apkDownloadCalls++
             destFile.parentFile?.mkdirs()
             destFile.writeText("${version.versionCode}|${version.versionName}|${version.usesPermissions.joinToString(",")}")
             onProgress(version.sizeBytes, version.sizeBytes)
@@ -277,6 +443,7 @@ class AppStoreRepositoryTest {
         val installed = LinkedHashMap<String, InstalledSystemPackage>()
         val disabledUser = LinkedHashSet<String>()
         val uninstalled = LinkedHashSet<String>()
+        var onInstallHook: ((String) -> Unit)? = null
 
         override fun listUserInstalledPackages(excludedPackages: Set<String>): List<InstalledSystemPackage> =
             installed.values
@@ -286,7 +453,14 @@ class AppStoreRepositoryTest {
         override fun getInstalledPackage(packageName: String): InstalledSystemPackage? =
             installed[packageName]
 
-        override fun installApk(packageName: String, apkFile: File, expectedSignerSha256: String) {
+        override fun installApk(
+            packageName: String,
+            apkFile: File,
+            expectedSignerSha256: String,
+            isCancelled: () -> Boolean,
+        ) {
+            if (isCancelled()) throw CancelledDownloadException()
+            onInstallHook?.invoke(packageName)
             val parts = apkFile.readText().split("|", limit = 3)
             val vc = parts[0].toLong()
             val vn = parts[1]

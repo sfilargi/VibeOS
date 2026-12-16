@@ -10,6 +10,8 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.charset.StandardCharsets
+import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Minimal HTTPS client for F-Droid Index v2 (`entry.jar` + `index-v2.json`) and APK downloads.
@@ -21,6 +23,7 @@ interface StoreNetworkClient {
         expectedCertSha256: String,
         cacheDir: File,
         previousTimestamp: Long,
+        isCancelled: () -> Boolean = { false },
     ): FDroidIndex
 
     fun downloadVerifiedApk(
@@ -30,6 +33,9 @@ interface StoreNetworkClient {
         isCancelled: () -> Boolean,
         onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit,
     ): File
+
+    /** Aborts any in-flight HTTP connections immediately on cancellation. */
+    fun abortActiveRequests() = Unit
 }
 
 class CancelledDownloadException : IOException("Download stopped by user")
@@ -38,13 +44,24 @@ class FDroidHttpClient(
     private val connectTimeoutMs: Int = 20_000,
     private val readTimeoutMs: Int = 45_000,
     private val allowLoopbackHttpForTests: Boolean = false,
+    private val clockMillis: () -> Long = { System.currentTimeMillis() },
 ) : StoreNetworkClient {
+
+    private val activeConnections: MutableSet<HttpURLConnection> =
+        Collections.newSetFromMap(ConcurrentHashMap())
+
+    override fun abortActiveRequests() {
+        for (conn in activeConnections.toList()) {
+            runCatching { conn.disconnect() }
+        }
+    }
 
     override fun fetchVerifiedIndex(
         repoUrl: String,
         expectedCertSha256: String,
         cacheDir: File,
         previousTimestamp: Long,
+        isCancelled: () -> Boolean,
     ): FDroidIndex {
         cacheDir.mkdirs()
         val base = repoUrl.trimEnd('/')
@@ -53,11 +70,12 @@ class FDroidHttpClient(
         val cachedIndex = File(cacheDir, "index-v2.json")
 
         try {
+            if (isCancelled()) throw CancelledDownloadException()
             downloadToFile(
                 urlStr = "$base${FDroidRepoConfig.ENTRY_JAR_PATH}",
                 dest = entryJarTmp,
                 maxBytes = MAX_ENTRY_JAR_BYTES,
-                isCancelled = { false },
+                isCancelled = isCancelled,
                 onProgress = { _, _ -> },
             )
 
@@ -70,19 +88,24 @@ class FDroidHttpClient(
                 String(entryBytes, StandardCharsets.UTF_8),
             )
             FDroidSignatureVerifier.verifyTimestampNotRolledBack(entry.timestamp, previousTimestamp)
+            FDroidSignatureVerifier.verifyMaxAge(entry.timestamp, entry.maxAge, clockMillis())
 
             val indexPath = if (entry.indexName.startsWith("/")) entry.indexName else "/${entry.indexName}"
             downloadToFile(
                 urlStr = "$base$indexPath",
                 dest = indexTmp,
                 maxBytes = MAX_INDEX_JSON_BYTES,
-                isCancelled = { false },
+                isCancelled = isCancelled,
                 onProgress = { _, _ -> },
             )
+            if (isCancelled()) throw CancelledDownloadException()
             FDroidSignatureVerifier.verifyFileSha256(indexTmp, entry.indexSha256)
 
-            val jsonText = indexTmp.readText(StandardCharsets.UTF_8)
-            val parsed = FDroidIndexV2Parser.parseIndexV2(jsonText)
+            // Stream-parse directly from disk to avoid materializing a 45+ MB UTF-16 String.
+            val parsed = indexTmp.bufferedReader(StandardCharsets.UTF_8).use { reader ->
+                FDroidIndexV2Parser.parseIndexV2(reader)
+            }.copy(timestamp = entry.timestamp)
+
             if (cachedIndex.exists()) cachedIndex.delete()
             if (!indexTmp.renameTo(cachedIndex)) {
                 indexTmp.copyTo(cachedIndex, overwrite = true)
@@ -152,7 +175,9 @@ class FDroidHttpClient(
             setRequestProperty("User-Agent", "VibeOS-RamsAppStore/1")
             setRequestProperty("Accept-Encoding", "identity")
         }
+        activeConnections.add(conn)
         try {
+            if (isCancelled()) throw CancelledDownloadException()
             val code = conn.responseCode
             if (code !in 200..299) {
                 throw IOException("HTTP $code downloading $urlStr")
@@ -185,7 +210,11 @@ class FDroidHttpClient(
                     onProgress(downloaded, total.coerceAtLeast(downloaded))
                 }
             }
+        } catch (e: IOException) {
+            if (isCancelled()) throw CancelledDownloadException()
+            throw e
         } finally {
+            activeConnections.remove(conn)
             conn.disconnect()
         }
     }

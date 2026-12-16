@@ -29,6 +29,7 @@ import java.util.jar.JarFile
 object FDroidSignatureVerifier {
 
     private const val MAX_ENTRY_BYTES = 16 * 1024 * 1024 // 16 MiB cap for entry.json
+    private const val MILLIS_PER_DAY = 86_400_000L
 
     class VerificationException(message: String, cause: Throwable? = null) :
         SecurityException(message, cause)
@@ -101,6 +102,26 @@ object FDroidSignatureVerifier {
                 "Index timestamp rolled back ($newTimestamp < $previousTimestamp)",
             )
         }
+    }
+
+    /**
+     * Stale-index replay guard: rejects a verified index older than the signed `maxAge` (in days)
+     * whenever `maxAge > 0`.
+     */
+    fun verifyMaxAge(entryTimestampMillis: Long, maxAgeDays: Int, nowMillis: Long) {
+        if (maxAgeDays <= 0) return
+        val maxAgeMillis = maxAgeDays.toLong() * MILLIS_PER_DAY
+        val ageMillis = nowMillis - entryTimestampMillis
+        if (ageMillis > maxAgeMillis) {
+            throw VerificationException(
+                "Index is expired (${ageMillis / MILLIS_PER_DAY} days old, maxAge=$maxAgeDays days)",
+            )
+        }
+    }
+
+    fun isValidSha256Hex(hex: String): Boolean {
+        val norm = normalizeHex(hex)
+        return norm.length == 64 && norm.all { it in '0'..'9' || it in 'a'..'f' }
     }
 
     fun sha256Hex(bytes: ByteArray): String {

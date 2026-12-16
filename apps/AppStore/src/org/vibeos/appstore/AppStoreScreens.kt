@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -94,10 +96,12 @@ fun ColumnScope.AppStoreInstalledContent(
         return
     }
 
-    Column(Modifier.weight(1f).clipToBounds().verticalScroll(rememberScrollState())) {
+    LazyColumn(Modifier.weight(1f).clipToBounds()) {
         if (installedApps.isNotEmpty()) {
-            Section("Installed by you")
-            installedApps.forEachIndexed { idx, app ->
+            item(key = "installed-section") {
+                Section("Installed by you")
+            }
+            itemsIndexed(installedApps, key = { _, app -> app.packageName }) { idx, app ->
                 StoreRow(
                     name = app.name,
                     about = AppStoreFormatting.formatInstalledRowSubtitle(app),
@@ -107,17 +111,21 @@ fun ColumnScope.AppStoreInstalledContent(
                 )
             }
         } else {
-            Spacer(Modifier.height(28.dp))
-            Label("No apps installed by you.", size = 17.sp, color = Rams.QuietInk)
+            item(key = "installed-empty") {
+                Spacer(Modifier.height(28.dp))
+                Label("No apps installed by you.", size = 17.sp, color = Rams.QuietInk)
+            }
         }
         if (deletedApps.isNotEmpty()) {
-            Spacer(Modifier.height(28.dp))
-            Hairline()
-            PageRow(
-                title = "Deleted",
-                state = AppStoreFormatting.formatDeletedPageRowState(deletedApps),
-                onClick = onOpenDeleted,
-            )
+            item(key = "deleted-entry") {
+                Spacer(Modifier.height(28.dp))
+                Hairline()
+                PageRow(
+                    title = "Deleted",
+                    state = AppStoreFormatting.formatDeletedPageRowState(deletedApps),
+                    onClick = onOpenDeleted,
+                )
+            }
         }
     }
 
@@ -145,6 +153,8 @@ fun ColumnScope.AppStoreUpdatesContent(
     lastCheckedMillis: Long?,
     nowMillis: Long,
     zone: ZoneId = ZoneId.systemDefault(),
+    isRefreshing: Boolean = false,
+    indexError: String? = null,
     onSearchTap: () -> Unit = {},
     onSelectTab: (Int) -> Unit = {},
     onToggleAutomaticUpdates: (Boolean) -> Unit = {},
@@ -172,9 +182,15 @@ fun ColumnScope.AppStoreUpdatesContent(
     Hairline()
 
     if (updates.isNotEmpty()) {
-        Column(Modifier.weight(1f).clipToBounds().verticalScroll(rememberScrollState())) {
-            Section("Ready")
-            updates.forEachIndexed { idx, upd ->
+        if (!indexError.isNullOrBlank()) {
+            Spacer(Modifier.height(12.dp))
+            Label(indexError, size = 15.sp, color = Rams.Red)
+        }
+        LazyColumn(Modifier.weight(1f).clipToBounds()) {
+            item(key = "updates-ready-section") {
+                Section("Ready")
+            }
+            itemsIndexed(updates, key = { _, upd -> upd.packageName }) { idx, upd ->
                 StoreRow(
                     name = upd.name,
                     about = AppStoreFormatting.formatUpdateRowSubtitle(upd),
@@ -183,8 +199,10 @@ fun ColumnScope.AppStoreUpdatesContent(
                     onClick = { onOpenApp(upd.packageName) },
                 )
             }
-            Spacer(Modifier.height(28.dp))
-            SystemNote()
+            item(key = "updates-system-note") {
+                Spacer(Modifier.height(28.dp))
+                SystemNote()
+            }
         }
         Footer {
             val totalBytes = updates.sumOf { it.downloadSizeBytes }
@@ -199,11 +217,23 @@ fun ColumnScope.AppStoreUpdatesContent(
         }
     } else {
         Spacer(Modifier.height(28.dp))
-        Label(
-            text = AppStoreFormatting.formatNoUpdatesLine(lastCheckedMillis, nowMillis, zone),
-            size = 17.sp,
-            color = Rams.QuietInk,
-        )
+        when {
+            !indexError.isNullOrBlank() -> Label(
+                text = indexError,
+                size = 17.sp,
+                color = Rams.Red,
+            )
+            isRefreshing -> Label(
+                text = "Checking for updates\u2026",
+                size = 17.sp,
+                color = Rams.QuietInk,
+            )
+            else -> Label(
+                text = AppStoreFormatting.formatNoUpdatesLine(lastCheckedMillis, nowMillis, zone),
+                size = 17.sp,
+                color = Rams.QuietInk,
+            )
+        }
         Spacer(Modifier.height(28.dp))
         SystemNote()
         Spacer(Modifier.weight(1f))
@@ -219,6 +249,9 @@ fun ColumnScope.AppStoreUpdatesContent(
 fun ColumnScope.AppStoreSearchContent(
     query: String,
     results: List<SearchResultRow>,
+    indexLoaded: Boolean = true,
+    isRefreshing: Boolean = false,
+    indexError: String? = null,
     onQueryChange: (String) -> Unit = {},
     onOpenApp: (String) -> Unit = {},
     onBack: () -> Unit = {},
@@ -256,24 +289,45 @@ fun ColumnScope.AppStoreSearchContent(
     val trimmed = query.trim()
     when {
         trimmed.isEmpty() -> {
+            if (!indexLoaded && !indexError.isNullOrBlank()) {
+                Spacer(Modifier.height(28.dp))
+                Label(indexError, size = 17.sp, color = Rams.Red)
+            } else if (!indexLoaded && isRefreshing) {
+                Spacer(Modifier.height(28.dp))
+                Label("Loading the store\u2026", size = 17.sp, color = Rams.QuietInk)
+            }
             Spacer(Modifier.weight(1f))
+            Footer {}
         }
         results.isEmpty() -> {
             Spacer(Modifier.height(28.dp))
-            Label(
-                text = "Nothing in the store matches \u201c$trimmed\u201d.",
-                size = 17.sp,
-                color = Rams.QuietInk,
-            )
+            when {
+                !indexLoaded && !indexError.isNullOrBlank() -> Label(
+                    text = indexError,
+                    size = 17.sp,
+                    color = Rams.Red,
+                )
+                !indexLoaded && isRefreshing -> Label(
+                    text = "Loading the store\u2026",
+                    size = 17.sp,
+                    color = Rams.QuietInk,
+                )
+                else -> Label(
+                    text = "Nothing in the store matches \u201c$trimmed\u201d.",
+                    size = 17.sp,
+                    color = Rams.QuietInk,
+                )
+            }
             Spacer(Modifier.weight(1f))
+            Footer {}
         }
         else -> {
             Spacer(Modifier.height(16.dp))
             Label("From F-Droid, by name, A to Z.", size = 15.sp, color = Rams.QuietInk)
             Spacer(Modifier.height(12.dp))
             Hairline()
-            Column(Modifier.weight(1f).clipToBounds().verticalScroll(rememberScrollState())) {
-                results.forEachIndexed { idx, row ->
+            LazyColumn(Modifier.weight(1f).clipToBounds()) {
+                itemsIndexed(results, key = { _, row -> row.packageName }) { idx, row ->
                     val about = if (row.installed) {
                         if (row.summary.isNotBlank()) "Installed  ·  ${row.summary}" else "Installed"
                     } else {

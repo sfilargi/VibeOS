@@ -86,6 +86,14 @@ class RamsAppStoreHostTests(unittest.TestCase):
         self.assertEqual(app.attrib.get(f"{ANDROID_NS}forceDarkAllowed"), "false")
         self.assertEqual(app.attrib.get(f"{ANDROID_NS}directBootAware"), "true")
 
+        receiver_actions = {
+            a.attrib.get(f"{ANDROID_NS}name")
+            for r in app.findall("receiver")
+            for flt in r.findall("intent-filter")
+            for a in flt.findall("action")
+        }
+        self.assertIn("android.intent.action.PACKAGE_FULLY_REMOVED", receiver_actions)
+
         # Verify privapp-permissions covers every privileged permission requested.
         privapp_path = os.path.join(
             APPSTORE_DIR,
