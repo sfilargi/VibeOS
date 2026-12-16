@@ -1,0 +1,141 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Copyright (C) 2026 The VibeOS Project
+  SPDX-License-Identifier: Apache-2.0
+
+  Identical night-mode Paper overrides for com.android.settings so dark mode never
+  darkens fallback deep-link, credential, or biometric enrollment pages.
+-->
+<resources>
+    <!-- SettingsLib Material 3 semantic palette -->
+    <color name="settingslib_materialColorPrimary">#FF262626</color>
+    <color name="settingslib_materialColorOnPrimary">#FFF2F2F0</color>
+    <color name="settingslib_materialColorPrimaryContainer">#FFDBDBD9</color>
+    <color name="settingslib_materialColorOnPrimaryContainer">#FF262626</color>
+    <color name="settingslib_materialColorPrimaryInverse">#FF262626</color>
+    <color name="settingslib_materialColorPrimaryFixed">#FFDBDBD9</color>
+    <color name="settingslib_materialColorPrimaryFixedDim">#FFC5C5C3</color>
+    <color name="settingslib_materialColorOnPrimaryFixed">#FF262626</color>
+    <color name="settingslib_materialColorOnPrimaryFixedVariant">#FF6B6B6B</color>
+
+    <color name="settingslib_materialColorSecondary">#FF262626</color>
+    <color name="settingslib_materialColorOnSecondary">#FFF2F2F0</color>
+    <color name="settingslib_materialColorSecondaryContainer">#FFDBDBD9</color>
+    <color name="settingslib_materialColorOnSecondaryContainer">#FF262626</color>
+    <color name="settingslib_materialColorSecondaryFixed">#FFDBDBD9</color>
+    <color name="settingslib_materialColorSecondaryFixedDim">#FFC5C5C3</color>
+    <color name="settingslib_materialColorOnSecondaryFixed">#FF262626</color>
+    <color name="settingslib_materialColorOnSecondaryFixedVariant">#FF6B6B6B</color>
+
+    <color name="settingslib_materialColorTertiary">#FF262626</color>
+    <color name="settingslib_materialColorOnTertiary">#FFF2F2F0</color>
+    <color name="settingslib_materialColorTertiaryContainer">#FFDBDBD9</color>
+    <color name="settingslib_materialColorOnTertiaryContainer">#FF262626</color>
+    <color name="settingslib_materialColorTertiaryFixed">#FFDBDBD9</color>
+    <color name="settingslib_materialColorTertiaryFixedDim">#FFC5C5C3</color>
+    <color name="settingslib_materialColorOnTertiaryFixed">#FF262626</color>
+    <color name="settingslib_materialColorOnTertiaryFixedVariant">#FF6B6B6B</color>
+
+    <color name="settingslib_materialColorError">#FFB43619</color>
+    <color name="settingslib_materialColorOnError">#FFF2F2F0</color>
+    <color name="settingslib_materialColorErrorContainer">#FFDBDBD9</color>
+    <color name="settingslib_materialColorOnErrorContainer">#FFA33015</color>
+
+    <color name="settingslib_materialColorOutline">#FF6B6B6B</color>
+    <color name="settingslib_materialColorOutlineVariant">#FFD2D2D0</color>
+
+    <color name="settingslib_materialColorBackground">#FFF2F2F0</color>
+    <color name="settingslib_materialColorOnBackground">#FF262626</color>
+    <color name="settingslib_materialColorSurface">#FFF2F2F0</color>
+    <color name="settingslib_materialColorOnSurface">#FF262626</color>
+    <color name="settingslib_materialColorSurfaceVariant">#FFDBDBD9</color>
+    <color name="settingslib_materialColorOnSurfaceVariant">#FF6B6B6B</color>
+    <color name="settingslib_materialColorSurfaceInverse">#FF262626</color>
+    <color name="settingslib_materialColorOnSurfaceInverse">#FFF2F2F0</color>
+    <color name="settingslib_materialColorSurfaceBright">#FFF2F2F0</color>
+    <color name="settingslib_materialColorSurfaceDim">#FFDBDBD9</color>
+    <color name="settingslib_materialColorSurfaceContainer">#FFF2F2F0</color>
+    <color name="settingslib_materialColorSurfaceContainerLow">#FFF2F2F0</color>
+    <color name="settingslib_materialColorSurfaceContainerLowest">#FFF2F2F0</color>
+    <color name="settingslib_materialColorSurfaceContainerHigh">#FFDBDBD9</color>
+    <color name="settingslib_materialColorSurfaceContainerHighest">#FFDBDBD9</color>
+
+    <!-- SettingsLib legacy surfaces, text, and switch tokens -->
+    <color name="settingslib_colorSurface">#FFF2F2F0</color>
+    <color name="settingslib_colorSurfaceHeader">#FFF2F2F0</color>
+    <color name="settingslib_colorSurfaceVariant">#FFDBDBD9</color>
+    <color name="settingslib_protection_color">#FFF2F2F0</color>
+    <color name="settingslib_text_color_primary_device_default">#FF262626</color>
+    <color name="settingslib_text_color_secondary_device_default">#FF6B6B6B</color>
+    <color name="settingslib_text_color_preference_category_title">#FF6B6B6B</color>
+    <color name="settingslib_state_on_color">#FFDBDBD9</color>
+    <color name="settingslib_state_off_color">#FFDBDBD9</color>
+    <color name="settingslib_thumb_on_color">#FFF08A1D</color>
+    <color name="settingslib_thumb_off_color">#FFC5C5C3</color>
+    <color name="settingslib_thumb_disabled_color">#FFD2D2D0</color>
+    <color name="settingslib_track_on_color">#FF262626</color>
+    <color name="settingslib_track_off_color">#FFDBDBD9</color>
+    <color name="settingslib_track_online_color">#FF262626</color>
+
+    <!-- Safety Center Material tokens -->
+    <color name="sc_materialColorPrimary">#FF262626</color>
+    <color name="sc_materialColorPrimaryContainer">#FFDBDBD9</color>
+    <color name="sc_materialColorPrimaryInverse">#FF262626</color>
+    <color name="sc_materialColorSecondary">#FF262626</color>
+    <color name="sc_materialColorSecondaryContainer">#FFDBDBD9</color>
+    <color name="sc_materialColorTertiary">#FF262626</color>
+    <color name="sc_materialColorSurfaceContainer">#FFF2F2F0</color>
+    <color name="sc_materialColorOutline">#FF6B6B6B</color>
+    <color name="sc_materialColorOutlineVariant">#FFD2D2D0</color>
+
+    <!-- Settings backgrounds, cards, switches, and neutral homepage tints -->
+    <color name="contextual_card_background">#FFF2F2F0</color>
+    <color name="contextual_card_dismissal_background">#FFDBDBD9</color>
+    <color name="gestures_setting_background_color">#FFF2F2F0</color>
+    <color name="switch_bar_state_disabled_color">#FFD2D2D0</color>
+    <color name="accessibility_text_reading_background">#FFF2F2F0</color>
+    <color name="palette_list_gradient_background">#FFF2F2F0</color>
+    <color name="homepage_generic_icon_background">#FFDBDBD9</color>
+    <color name="homepage_blue_variant_fg">#FF262626</color>
+    <color name="homepage_blue_variant_bg">#FFDBDBD9</color>
+    <color name="homepage_blue_fg">#FF262626</color>
+    <color name="homepage_blue_bg">#FFDBDBD9</color>
+    <color name="homepage_pink_fg">#FF262626</color>
+    <color name="homepage_pink_bg">#FFDBDBD9</color>
+    <color name="homepage_orange_fg">#FF262626</color>
+    <color name="homepage_orange_bg">#FFDBDBD9</color>
+    <color name="homepage_yellow_fg">#FF262626</color>
+    <color name="homepage_yellow_bg">#FFDBDBD9</color>
+    <color name="homepage_green_fg">#FF262626</color>
+    <color name="homepage_green_bg">#FFDBDBD9</color>
+    <color name="homepage_grey_fg">#FF262626</color>
+    <color name="homepage_grey_bg">#FFDBDBD9</color>
+    <color name="homepage_cyan_fg">#FF262626</color>
+    <color name="homepage_cyan_bg">#FFDBDBD9</color>
+    <color name="homepage_red_fg">#FF262626</color>
+    <color name="homepage_red_bg">#FFDBDBD9</color>
+    <color name="homepage_purple_fg">#FF262626</color>
+    <color name="homepage_purple_bg">#FFDBDBD9</color>
+
+    <!-- Biometric and UDFPS enrollment (neutral Ink / Hairline / Braun Red) -->
+    <color name="biometric_enroll_intro_color_bar">#FF262626</color>
+    <color name="biometric_enroll_intro_color_icon">#FF262626</color>
+    <color name="biometric_enroll_intro_color_outline">#FFD2D2D0</color>
+    <color name="fingerprint_enrollment_finish_color_outline">#FF262626</color>
+    <color name="fingerprint_enrollment_fp_captured_color">#FF262626</color>
+    <color name="fingerprint_enrollment_fp_captured_color_expressive">#FF262626</color>
+    <color name="fingerprint_enrollment_fp_error_color">#FFB43619</color>
+    <color name="fingerprint_enrollment_fp_error_color_expressive">#FFA33015</color>
+    <color name="fingerprint_enrollment_progress_bar_bg_color">#FFD2D2D0</color>
+    <color name="fingerprint_enrollment_progress_bar_bg_color_expressive">#FFD2D2D0</color>
+    <color name="fingerprint_enrollment_progress_bar_fill_color">#FF262626</color>
+    <color name="fingerprint_enrollment_progress_bar_fill_color_expressive">#FF262626</color>
+    <color name="fingerprint_enrollment_progress_bar_error_color">#FFB43619</color>
+    <color name="fingerprint_enrollment_progress_bar_error_color_expressive">#FFB43619</color>
+    <color name="udfps_enroll_icon">#FF262626</color>
+    <color name="udfps_moving_target_fill">#FFDBDBD9</color>
+    <color name="udfps_moving_target_fill_error">#80B43619</color>
+    <color name="udfps_enroll_progress">#FF262626</color>
+    <color name="udfps_enroll_progress_help">#80262626</color>
+    <color name="udfps_enroll_progress_help_with_talkback">#FFB43619</color>
+</resources>

@@ -1,0 +1,17 @@
+// Copyright (C) 2026 The VibeOS Project
+// SPDX-License-Identifier: Apache-2.0
+//
+// VibeOSRamsSettingsRes: static product RRO for com.android.settings.
+// Styles AOSP Settings fallback deep-link, credential (ChooseLockGeneric), and
+// biometric (BiometricEnrollActivity) surfaces in the RamsOS Paper palette across
+// day and night modes with zero <style> overrides.
+
+package {
+    default_applicable_licenses: ["Android-Apache-2.0"],
+}
+
+runtime_resource_overlay {
+    name: "VibeOSRamsSettingsRes",
+    product_specific: true,
+    certificate: "platform",
+}

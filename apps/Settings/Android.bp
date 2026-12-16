@@ -1,0 +1,63 @@
+// Copyright (C) 2026 The VibeOS Project
+// SPDX-License-Identifier: Apache-2.0
+//
+// RamsSettings: privileged RamsOS Settings app front-end covering all 7 storybook
+// screens plus native Internet, Bluetooth, and OnePlus 15R (macan) Hardware pages,
+// while leaving AOSP com.android.settings installed headless for external
+// android.settings.* deep links, FallbackHome, and Gatekeeper credential enrollment.
+
+package {
+    default_applicable_licenses: ["Android-Apache-2.0"],
+}
+
+// Reusable library linked by both the shipped RamsSettings APK and host Robolectric tests.
+android_library {
+    name: "RamsSettingsLib",
+    defaults: ["RamsCompose-defaults"],
+    manifest: "lib-manifest.xml",
+    srcs: [
+        "src/**/*.kt",
+    ],
+    resource_dirs: ["res"],
+    static_libs: [
+        "RamsDesignSystem",
+        "androidx.activity_activity",
+        "androidx.activity_activity-compose",
+        "androidx.core_core",
+        "androidx.core_core-ktx",
+    ],
+    platform_apis: true,
+}
+
+android_app {
+    name: "RamsSettings",
+    defaults: ["RamsCompose-defaults"],
+    manifest: "AndroidManifest.xml",
+    srcs: [],
+    static_libs: [
+        "RamsDesignSystem",
+        "RamsSettingsLib",
+    ],
+    platform_apis: true,
+    certificate: "platform",
+    privileged: true,
+    system_ext_specific: true,
+    required: [
+        "privapp-permissions-org.vibeos.settings.xml",
+        "default-permissions-org.vibeos.settings.xml",
+    ],
+}
+
+prebuilt_etc {
+    name: "privapp-permissions-org.vibeos.settings.xml",
+    src: "etc/privapp-permissions-org.vibeos.settings.xml",
+    sub_dir: "permissions",
+    system_ext_specific: true,
+}
+
+prebuilt_etc {
+    name: "default-permissions-org.vibeos.settings.xml",
+    src: "etc/default-permissions-org.vibeos.settings.xml",
+    sub_dir: "default-permissions",
+    system_ext_specific: true,
+}

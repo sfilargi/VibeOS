@@ -134,10 +134,12 @@ interface KeyboardPrefStore {
 class KeyboardSettingsCore(
     private val store: KeyboardPrefStore,
 ) {
-    val languages: List<KeyboardLanguage> = KeyboardLanguage.entries
+    var languages: List<KeyboardLanguage> = parseEnabledLanguages(store.getString(KEY_ENABLED_LANGUAGES))
+        private set
 
     var language: KeyboardLanguage =
-        KeyboardLanguage.fromCode(store.getString(KEY_LANGUAGE)) ?: KeyboardLanguage.English
+        (KeyboardLanguage.fromCode(store.getString(KEY_LANGUAGE)) ?: KeyboardLanguage.English)
+            .let { if (it in languages) it else languages.first() }
         private set
 
     var wordSuggestionsEnabled: Boolean = store.getBoolean(KEY_WORD_SUGGESTIONS, true)
@@ -146,14 +148,31 @@ class KeyboardSettingsCore(
     var clipboardHistoryEnabled: Boolean = store.getBoolean(KEY_CLIPBOARD_HISTORY, true)
         private set
 
-    /** The language the switch key goes to: the next one. */
+    /** The language the switch key goes to: the next enabled one. */
     val next: KeyboardLanguage
-        get() = languages[(languages.indexOf(language) + 1) % languages.size]
+        get() {
+            val active = languages
+            val idx = active.indexOf(language)
+            return if (idx < 0) active.first() else active[(idx + 1) % active.size]
+        }
+
+    fun setEnabledLanguages(raw: String?): Boolean {
+        val parsed = parseEnabledLanguages(raw)
+        if (parsed == languages) return false
+        languages = parsed
+        store.putString(KEY_ENABLED_LANGUAGES, parsed.joinToString(",") { it.code })
+        if (language !in parsed) {
+            language = parsed.first()
+            store.putString(KEY_LANGUAGE, language.code)
+        }
+        return true
+    }
 
     fun setLanguage(target: KeyboardLanguage): Boolean {
-        if (language == target) return false
-        language = target
-        store.putString(KEY_LANGUAGE, target.code)
+        val resolved = if (target in languages) target else languages.first()
+        if (language == resolved) return false
+        language = resolved
+        store.putString(KEY_LANGUAGE, resolved.code)
         return true
     }
 
@@ -178,8 +197,22 @@ class KeyboardSettingsCore(
     companion object {
         const val PREFS_NAME = "keyboard"
         const val KEY_LANGUAGE = "language"
+        const val KEY_ENABLED_LANGUAGES = "enabled_languages"
         const val KEY_WORD_SUGGESTIONS = "word_suggestions"
         const val KEY_CLIPBOARD_HISTORY = "clipboard_history"
+
+        // Settings.Secure keys shared with RamsSettings (org.vibeos.settings).
+        const val SECURE_LANGUAGES = "vibeos_keyboard_languages"
+        const val SECURE_WORD_SUGGESTIONS = "vibeos_keyboard_word_suggestions"
+        const val SECURE_CLIPBOARD_HISTORY = "vibeos_keyboard_clipboard_history"
+
+        fun parseEnabledLanguages(raw: String?): List<KeyboardLanguage> {
+            if (raw.isNullOrBlank()) return KeyboardLanguage.entries
+            val parsed = raw.split(',')
+                .mapNotNull { KeyboardLanguage.fromCode(it) }
+                .distinct()
+            return if (parsed.isEmpty()) listOf(KeyboardLanguage.English) else parsed
+        }
     }
 }
 

@@ -7,6 +7,10 @@ package org.vibeos.keyboard
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.SharedPreferences
+import android.database.ContentObserver
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -14,10 +18,12 @@ import androidx.compose.runtime.setValue
 /**
  * Keyboard settings persisted in Device-Protected (DE) storage via
  * [Context.createDeviceProtectedStorageContext] so language selection works during
- * Direct Boot (before FBE CE unlock) on the Lockscreen Bouncer.
+ * Direct Boot (before FBE CE unlock) on the Lockscreen Bouncer, and synced live with
+ * `Settings.Secure` keys written by `RamsSettings` (`org.vibeos.settings`).
  */
 class KeyboardSettings private constructor(context: Context) {
 
+    private val appContext: Context = context.applicationContext
     private val deContext: Context = context.createDeviceProtectedStorageContext()
     private val prefs: SharedPreferences =
         deContext.getSharedPreferences(KeyboardSettingsCore.PREFS_NAME, Context.MODE_PRIVATE)
@@ -38,7 +44,8 @@ class KeyboardSettings private constructor(context: Context) {
         },
     )
 
-    val languages: List<KeyboardLanguage> get() = core.languages
+    var languages by mutableStateOf(core.languages)
+        private set
 
     var language by mutableStateOf(core.language)
         private set
@@ -49,8 +56,61 @@ class KeyboardSettings private constructor(context: Context) {
     var clipboardHistoryEnabled by mutableStateOf(core.clipboardHistoryEnabled)
         private set
 
-    /** The language the switch key goes to: the next one. */
+    /** The language the switch key goes to: the next enabled one. */
     val next: KeyboardLanguage get() = core.next
+
+    private val secureObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
+        override fun onChange(selfChange: Boolean) {
+            syncFromSecureSettings()
+        }
+    }
+
+    init {
+        syncFromSecureSettings()
+        try {
+            val cr = appContext.contentResolver
+            cr.registerContentObserver(
+                Settings.Secure.getUriFor(KeyboardSettingsCore.SECURE_LANGUAGES),
+                false,
+                secureObserver,
+            )
+            cr.registerContentObserver(
+                Settings.Secure.getUriFor(KeyboardSettingsCore.SECURE_WORD_SUGGESTIONS),
+                false,
+                secureObserver,
+            )
+            cr.registerContentObserver(
+                Settings.Secure.getUriFor(KeyboardSettingsCore.SECURE_CLIPBOARD_HISTORY),
+                false,
+                secureObserver,
+            )
+        } catch (_: Throwable) {
+            // Best-effort under minimal test environments.
+        }
+    }
+
+    fun syncFromSecureSettings() {
+        try {
+            val cr = appContext.contentResolver
+            Settings.Secure.getString(cr, KeyboardSettingsCore.SECURE_LANGUAGES)?.let { raw ->
+                core.setEnabledLanguages(raw)
+                languages = core.languages
+                language = core.language
+            }
+            val words = Settings.Secure.getInt(cr, KeyboardSettingsCore.SECURE_WORD_SUGGESTIONS, -1)
+            if (words == 0 || words == 1) {
+                core.setWordSuggestions(words == 1)
+                wordSuggestionsEnabled = core.wordSuggestionsEnabled
+            }
+            val clips = Settings.Secure.getInt(cr, KeyboardSettingsCore.SECURE_CLIPBOARD_HISTORY, -1)
+            if (clips == 0 || clips == 1) {
+                core.setClipboardHistory(clips == 1)
+                clipboardHistoryEnabled = core.clipboardHistoryEnabled
+            }
+        } catch (_: Throwable) {
+            // Keep DE SharedPreferences values if SettingsProvider is unavailable.
+        }
+    }
 
     fun setLanguage(target: KeyboardLanguage): Boolean {
         val changed = core.setLanguage(target)
