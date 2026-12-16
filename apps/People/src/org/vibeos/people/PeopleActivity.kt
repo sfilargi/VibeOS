@@ -137,6 +137,7 @@ fun PeopleApp(
 ) {
     var activePeople by remember { mutableStateOf<List<Person>>(emptyList()) }
     var deletedPeople by remember { mutableStateOf<List<Person>>(emptyList()) }
+    var initialLoadDone by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var route by remember { mutableStateOf<PeopleRoute>(PeopleRoute.List) }
     var activitySummary by remember { mutableStateOf(PersonActivitySummary()) }
@@ -150,6 +151,7 @@ fun PeopleApp(
         val loadedDeleted = withContext(ioDispatcher) { repository.loadDeletedPeople() }
         activePeople = loadedActive
         deletedPeople = loadedDeleted
+        initialLoadDone = true
     }
 
     LaunchedEffect(Unit) {
@@ -174,6 +176,9 @@ fun PeopleApp(
                 if (data != null) {
                     val person = withContext(ioDispatcher) { repository.loadPersonByUri(data) }
                     if (person != null) {
+                        if (activePeople.none { it.id == person.id }) {
+                            activePeople = activePeople + person
+                        }
                         route = PeopleRoute.PersonDetail(person.id)
                     }
                 }
@@ -183,10 +188,30 @@ fun PeopleApp(
                 if (data != null) {
                     val person = withContext(ioDispatcher) { repository.loadPersonByUri(data) }
                     if (person != null) {
+                        if (activePeople.none { it.id == person.id }) {
+                            activePeople = activePeople + person
+                        }
                         route = PeopleRoute.Edit(draft = PersonDraft.fromPerson(person), isEdit = true)
                     }
                 }
             }
+        }
+    }
+
+    LaunchedEffect(route, activePeople, deletedPeople, initialLoadDone) {
+        if (!initialLoadDone) return@LaunchedEffect
+        when (val r = route) {
+            is PeopleRoute.PersonDetail -> {
+                if (activePeople.none { it.id == r.personId }) {
+                    route = PeopleRoute.List
+                }
+            }
+            is PeopleRoute.DeletedPerson -> {
+                if (deletedPeople.none { it.id == r.deletedId }) {
+                    route = PeopleRoute.Deleted
+                }
+            }
+            else -> Unit
         }
     }
 
@@ -262,9 +287,7 @@ fun PeopleApp(
 
             is PeopleRoute.PersonDetail -> {
                 val person = activePeople.firstOrNull { it.id == r.personId }
-                if (person == null) {
-                    route = PeopleRoute.List
-                } else {
+                if (person != null) {
                     PersonDetailContent(
                         person = person,
                         activitySummary = activitySummary,
@@ -284,9 +307,13 @@ fun PeopleApp(
                         },
                         onDelete = {
                             scope.launch {
-                                withContext(ioDispatcher) { repository.softDeletePerson(person, nowMillis) }
+                                val deletedId = withContext(ioDispatcher) {
+                                    repository.softDeletePerson(person, nowMillis)
+                                }
                                 reloadNow()
-                                route = PeopleRoute.List
+                                if (deletedId > 0L) {
+                                    route = PeopleRoute.List
+                                }
                             }
                         },
                         onCall = onCallNumber,
@@ -323,9 +350,7 @@ fun PeopleApp(
 
             is PeopleRoute.DeletedPerson -> {
                 val person = deletedPeople.firstOrNull { it.id == r.deletedId }
-                if (person == null) {
-                    route = PeopleRoute.Deleted
-                } else {
+                if (person != null) {
                     PeopleDeletedPersonContent(
                         person = person,
                         nowMillis = nowMillis,
@@ -335,7 +360,9 @@ fun PeopleApp(
                             scope.launch {
                                 val restoredId = withContext(ioDispatcher) { repository.putBackPerson(person) }
                                 reloadNow()
-                                route = if (restoredId > 0L) PeopleRoute.PersonDetail(restoredId) else PeopleRoute.List
+                                if (restoredId > 0L) {
+                                    route = PeopleRoute.PersonDetail(restoredId)
+                                }
                             }
                         },
                     )

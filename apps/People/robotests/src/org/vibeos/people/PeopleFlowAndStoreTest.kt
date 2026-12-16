@@ -4,9 +4,26 @@
  */
 package org.vibeos.people
 
+import android.Manifest
+import android.app.Application
+import android.content.ContentProvider
+import android.content.ContentProviderOperation
+import android.content.ContentProviderResult
+import android.content.ContentValues
 import android.content.Intent
+import android.content.pm.ProviderInfo
+import android.database.Cursor
+import android.database.MatrixCursor
 import android.net.Uri
+import android.provider.BaseColumns
+import android.provider.CallLog
 import android.provider.ContactsContract
+import android.provider.ContactsContract.CommonDataKinds.Phone
+import android.provider.ContactsContract.CommonDataKinds.StructuredName
+import android.provider.ContactsContract.CommonDataKinds.StructuredPostal
+import android.provider.ContactsContract.Data
+import android.provider.ContactsContract.RawContacts
+import android.provider.Telephony
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
@@ -16,16 +33,23 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import java.util.ArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import java.time.ZoneId
-import java.time.ZonedDateTime
 
 /**
  * End-to-end Robolectric UI flow and SQLite [PeopleDeletedStore] tests for RamsPeople:
@@ -180,6 +204,285 @@ class PeopleFlowAndStoreTest {
         } finally {
             store.close()
         }
+    }
+
+    @Test
+    fun coldStartActionViewDeepLinkSurvivesSlowListReload() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val store = PeopleDeletedStore(context, dbName = "test_people_deeplink_race.db")
+        val anna = Person(
+            id = 42L,
+            rawContactId = 142L,
+            name = "Anna Weber",
+            phones = listOf(LabeledValue(id = 420L, value = "+44 7700 900 412", kind = "Mobile", isPrimary = true)),
+        )
+        val allowListReload = CountDownLatch(1)
+        val slowRepo = object : PeopleRepository {
+            override fun loadActivePeople(): List<Person> {
+                allowListReload.await(5, TimeUnit.SECONDS)
+                return listOf(anna)
+            }
+            override fun loadDeletedPeople(): List<Person> = emptyList()
+            override fun loadPersonByUri(uri: Uri): Person = anna
+            override fun loadActivitySummary(person: Person): PersonActivitySummary = PersonActivitySummary()
+            override fun savePerson(draft: PersonDraft): Long = -1L
+            override fun setPreferredPhone(person: Person, phoneIndex: Int) = Unit
+            override fun softDeletePerson(person: Person, nowMillis: Long): Long = -1L
+            override fun putBackPerson(deletedPerson: Person): Long = -1L
+            override fun eraseAllDeleted(): Int = 0
+        }
+
+        try {
+            val viewIntent = Intent(
+                Intent.ACTION_VIEW,
+                Uri.parse("content://com.android.contacts/contacts/42"),
+            )
+            composeRule.setContent {
+                PeopleApp(
+                    repository = slowRepo,
+                    incomingIntent = viewIntent,
+                    nowProvider = { nowMillis },
+                    ioDispatcher = Dispatchers.IO,
+                )
+            }
+            // loadPersonByUri finishes BEFORE loadActivePeople: Anna's detail page MUST stay open (B-12).
+            composeRule.waitUntil(timeoutMillis = 5_000L) {
+                runCatching {
+                    composeRule.onNodeWithText("Anna Weber").assertIsDisplayed()
+                    composeRule.onNodeWithText("Call").assertIsDisplayed()
+                    true
+                }.getOrDefault(false)
+            }
+            allowListReload.countDown()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText("Anna Weber").assertIsDisplayed()
+            composeRule.onNodeWithText("Call").assertIsDisplayed()
+        } finally {
+            allowListReload.countDown()
+            store.close()
+        }
+    }
+
+    @Test
+    fun androidRepositoryEditsInPlaceSoftDeletesWithoutSyncAdapterAndHandlesMalformedUris() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val shadowApp = shadowOf(app)
+        shadowApp.grantPermissions(Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS)
+
+        val fakeContacts = RecordingContactsProvider()
+        Robolectric.buildContentProvider(RecordingContactsProvider::class.java)
+            .create(ProviderInfo().apply { authority = ContactsContract.AUTHORITY })
+        // Register our specific instance for deterministic assertions.
+        org.robolectric.shadows.ShadowContentResolver.registerProviderInternal(
+            ContactsContract.AUTHORITY,
+            fakeContacts,
+        )
+
+        val store = PeopleDeletedStore(app, dbName = "test_people_android_repo.db")
+        try {
+            val repo = AndroidPeopleRepository(app, store)
+
+            // 1. Malformed external URIs never crash and return null (B-12).
+            assertNull(repo.loadPersonByUri(Uri.parse("mailto:attacker@example.com")))
+            assertNull(repo.loadPersonByUri(Uri.parse("content://com.evil.provider/50")))
+            assertNull(repo.loadPersonByUri(Uri.parse("https://example.com/50")))
+
+            // 2. Editing an aggregated contact updates changed Data rows in place, preserves untouched
+            // StructuredName and StructuredPostal rows, and does not duplicate secondary RawContact phones.
+            val aggregatedDraft = PersonDraft(
+                personId = 50L,
+                rawContactId = 100L,
+                originalName = "Anna Weber",
+                name = "Anna Weber",
+                phones = listOf(
+                    LabeledValue(id = 1002L, value = "+44 7700 900 412", kind = "Mobile", isPrimary = true),
+                    LabeledValue(id = 2002L, value = "+44 20 7946 9999", kind = "Work", isPrimary = false),
+                    LabeledValue(id = 0L, value = "+44 7700 900 777", kind = "Home", isPrimary = false),
+                ),
+                emails = emptyList(),
+                addresses = listOf(
+                    LabeledValue(id = 1003L, value = "14 Fournier Street, E1 6QL", kind = "Home"),
+                ),
+                note = "Existing note",
+            )
+            assertEquals(50L, repo.savePerson(aggregatedDraft))
+
+            val ops = fakeContacts.appliedBatches.single()
+            assertFalse("Must not wipe existing Data rows on edit", ops.any { it.isDelete })
+            val updates = ops.filter { it.isUpdate }
+            val inserts = ops.filter { it.isInsert }
+            assertEquals("Only the edited secondary RawContact phone should be updated", 1, updates.size)
+            assertEquals("Only the newly added phone should be inserted", 1, inserts.size)
+
+            // 3. Soft delete without WRITE_CONTACTS does not insert into deleted store.
+            shadowApp.denyPermissions(Manifest.permission.WRITE_CONTACTS)
+            val anna = Person(id = 50L, rawContactId = 100L, name = "Anna Weber")
+            assertEquals(-1L, repo.softDeletePerson(anna, nowMillis))
+            assertTrue(store.loadAll().isEmpty())
+
+            // 4. Soft delete with WRITE_CONTACTS deletes by CONTACT_ID without CALLER_IS_SYNCADAPTER.
+            shadowApp.grantPermissions(Manifest.permission.WRITE_CONTACTS)
+            val deletedRowId = repo.softDeletePerson(anna, nowMillis)
+            assertTrue(deletedRowId > 0L)
+            assertEquals(1, fakeContacts.deletes.size)
+            val (delUri, delSel, delArgs) = fakeContacts.deletes.single()
+            assertNull(
+                "User delete must NOT pass CALLER_IS_SYNCADAPTER=true",
+                delUri.getQueryParameter(ContactsContract.CALLER_IS_SYNCADAPTER),
+            )
+            assertEquals("${RawContacts.CONTACT_ID} = ?", delSel)
+            assertEquals(listOf("50"), delArgs?.toList())
+            assertEquals(1, store.loadAll().size)
+
+            // 5. Put back when WRITE_CONTACTS is denied preserves the soft-deleted backup!
+            shadowApp.denyPermissions(Manifest.permission.WRITE_CONTACTS)
+            val storedDeleted = store.loadAll().single()
+            assertEquals(-1L, repo.putBackPerson(storedDeleted))
+            assertEquals("Deleted backup must be preserved when restore fails", 1, store.loadAll().size)
+        } finally {
+            store.close()
+        }
+    }
+
+    @Test
+    fun loadActivitySummaryUsesFilteredProviderQueriesInsteadOfFullTableScans() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val shadowApp = shadowOf(app)
+        shadowApp.grantPermissions(Manifest.permission.READ_CALL_LOG, Manifest.permission.READ_SMS)
+
+        val fakeCallLog = RecordingCallLogProvider()
+        val fakeMmsSms = RecordingMmsSmsProvider()
+        org.robolectric.shadows.ShadowContentResolver.registerProviderInternal(CallLog.AUTHORITY, fakeCallLog)
+        org.robolectric.shadows.ShadowContentResolver.registerProviderInternal("mms-sms", fakeMmsSms)
+
+        val store = PeopleDeletedStore(app, dbName = "test_people_activity_filter.db")
+        try {
+            val repo = AndroidPeopleRepository(app, store)
+            val anna = Person(
+                id = 1L,
+                name = "Anna Weber",
+                phones = listOf(
+                    LabeledValue(id = 10L, value = "+44 7700 900 412", kind = "Mobile", isPrimary = true),
+                ),
+            )
+            val summary = repo.loadActivitySummary(anna)
+            assertEquals(1_700_000_123_000L, summary.lastCallMillis)
+            assertTrue(summary.lastCallMissed)
+            assertEquals(1_700_000_456_000L, summary.lastMessageMillis)
+
+            // Assert CallLog was queried via CONTENT_FILTER_URI with limit=1 (never unfiltered CONTENT_URI).
+            assertEquals(1, fakeCallLog.queriedUris.size)
+            val callUri = fakeCallLog.queriedUris.single()
+            assertTrue(
+                "Expected CallLog CONTENT_FILTER_URI, got $callUri",
+                callUri.toString().startsWith(CallLog.Calls.CONTENT_FILTER_URI.toString()),
+            )
+            assertEquals("1", callUri.getQueryParameter(CallLog.Calls.LIMIT_PARAM_KEY))
+
+            // Assert SMS/MMS used canonical-addresses + threads?simple=true (never unfiltered Telephony.Sms).
+            assertEquals(2, fakeMmsSms.queriedUris.size)
+            assertEquals("content://mms-sms/canonical-addresses", fakeMmsSms.queriedUris[0].toString())
+            assertTrue(fakeMmsSms.queriedUris[1].getQueryParameter("simple") == "true")
+        } finally {
+            store.close()
+        }
+    }
+
+    private class RecordingContactsProvider : ContentProvider() {
+        val appliedBatches = mutableListOf<ArrayList<ContentProviderOperation>>()
+        val deletes = mutableListOf<Triple<Uri, String?, Array<out String>?>>()
+
+        override fun onCreate(): Boolean = true
+
+        override fun query(
+            uri: Uri,
+            projection: Array<out String>?,
+            selection: String?,
+            selectionArgs: Array<out String>?,
+            sortOrder: String?,
+        ): Cursor {
+            val cursor = MatrixCursor(
+                arrayOf(
+                    Data._ID,
+                    Data.RAW_CONTACT_ID,
+                    Data.MIMETYPE,
+                    Data.DATA1,
+                    Data.DATA2,
+                    Data.DATA3,
+                    Data.IS_PRIMARY,
+                    Data.IS_SUPER_PRIMARY,
+                ),
+            )
+            // Aggregated contact 50 with RawContact 100 and RawContact 200.
+            cursor.addRow(arrayOf<Any?>(1001L, 100L, StructuredName.CONTENT_ITEM_TYPE, "Anna Weber", null, null, 0, 0))
+            cursor.addRow(arrayOf<Any?>(1002L, 100L, Phone.CONTENT_ITEM_TYPE, "+44 7700 900 412", Phone.TYPE_MOBILE, null, 1, 1))
+            cursor.addRow(arrayOf<Any?>(1003L, 100L, StructuredPostal.CONTENT_ITEM_TYPE, "14 Fournier Street, E1 6QL", StructuredPostal.TYPE_HOME, null, 0, 0))
+            cursor.addRow(arrayOf<Any?>(1004L, 100L, ContactsContract.CommonDataKinds.Note.CONTENT_ITEM_TYPE, "Existing note", null, null, 0, 0))
+            cursor.addRow(arrayOf<Any?>(2002L, 200L, Phone.CONTENT_ITEM_TYPE, "+44 20 7946 0874", Phone.TYPE_WORK, null, 0, 0))
+            return cursor
+        }
+
+        override fun applyBatch(operations: ArrayList<ContentProviderOperation>): Array<ContentProviderResult> {
+            appliedBatches.add(ArrayList(operations))
+            return Array(operations.size) { ContentProviderResult(1) }
+        }
+
+        override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?): Int {
+            deletes.add(Triple(uri, selection, selectionArgs))
+            return 2
+        }
+
+        override fun getType(uri: Uri): String? = null
+        override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+        override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?): Int = 0
+    }
+
+    private class RecordingCallLogProvider : ContentProvider() {
+        val queriedUris = mutableListOf<Uri>()
+        override fun onCreate(): Boolean = true
+        override fun query(
+            uri: Uri,
+            projection: Array<out String>?,
+            selection: String?,
+            selectionArgs: Array<out String>?,
+            sortOrder: String?,
+        ): Cursor {
+            queriedUris.add(uri)
+            val c = MatrixCursor(arrayOf(CallLog.Calls.DATE, CallLog.Calls.TYPE))
+            c.addRow(arrayOf<Any>(1_700_000_123_000L, CallLog.Calls.MISSED_TYPE))
+            return c
+        }
+        override fun getType(uri: Uri): String? = null
+        override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+        override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?): Int = 0
+        override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?): Int = 0
+    }
+
+    private class RecordingMmsSmsProvider : ContentProvider() {
+        val queriedUris = mutableListOf<Uri>()
+        override fun onCreate(): Boolean = true
+        override fun query(
+            uri: Uri,
+            projection: Array<out String>?,
+            selection: String?,
+            selectionArgs: Array<out String>?,
+            sortOrder: String?,
+        ): Cursor {
+            queriedUris.add(uri)
+            return if (uri.path == "/canonical-addresses") {
+                MatrixCursor(arrayOf(BaseColumns._ID, "address")).apply {
+                    addRow(arrayOf<Any>(7L, "+44 7700 900 412"))
+                }
+            } else {
+                MatrixCursor(arrayOf(Telephony.Threads.DATE)).apply {
+                    addRow(arrayOf<Any>(1_700_000_456_000L))
+                }
+            }
+        }
+        override fun getType(uri: Uri): String? = null
+        override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+        override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?): Int = 0
+        override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?): Int = 0
     }
 
     private class InMemoryPeopleRepository(
