@@ -1,0 +1,23 @@
+{
+  "regions": {
+    "california": {
+      "id": "california",
+      "name": "California",
+      "country": "United States",
+      "source_url": "https://download.geofabrik.de/north-america/us/california-latest.osm.pbf",
+      "md5_url": "https://download.geofabrik.de/north-america/us/california-latest.osm.pbf.md5",
+      "bbox": [-124.5, 32.5, -114.1, 42.1],
+      "center": [-122.4194, 37.7749],
+      "center_zoom": 13,
+      "verify_queries": ["Market Street", "San Francisco", "Los Angeles"],
+      "verify_route": {
+        "from_name": "Ferry Building, San Francisco",
+        "from_lat": 37.7955,
+        "from_lon": -122.3937,
+        "to_name": "Civic Center, San Francisco",
+        "to_lat": 37.7793,
+        "to_lon": -122.4193
+      }
+    }
+  }
+}

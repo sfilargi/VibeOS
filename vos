@@ -16,6 +16,7 @@
 #   vos blobs <step>|all <dev>  vblobs: expand inventory propose generate verify; stage firmware
 #   vos test                   run the vblobs unit tests
 #   vos apks fetch|index       prebuilt apps (prebuilts/apks.txt): stage verified / check vs F-Droid's index
+#   vos maps list|fetch|build|verify [region]   offline OpenStreetMap packs for RamsMaps (ODbL)
 #   vos git <args>             git in the VibeOS repo checkout (uses the container HOME's .gitconfig)
 #   vos push [git push args]   push vendor/vibeos to GitHub (deploy key from OpenBao)
 #   vos keys init <dev>        generate the release key set into OpenBao (create-only)
@@ -399,6 +400,8 @@ case "$c" in
          run python3 -I -c 'import sys; sys.path.insert(0, "/src/vendor/vibeos/tools"); from vblobs.__main__ import main; sys.exit(main(sys.argv[1:]))' "$@" ;;
   apks) [ $# -eq 1 ] || die "usage: vos apks fetch|index"
         run python3 -I -c 'import sys; sys.path.insert(0, "/src/vendor/vibeos/tools"); from apks.__main__ import main; sys.exit(main(sys.argv[1:]))' "$@" ;;
+  maps) [ $# -ge 1 ] || die "usage: vos maps list|fetch|build|verify [region]"
+        run python3 -I -c 'import sys; sys.path.insert(0, "/src/vendor/vibeos/tools"); from maps.__main__ import main; sys.exit(main(sys.argv[1:]))' "$@" ;;
   test) run bash -c 'cd /src/vendor/vibeos/tools && python3 -m unittest discover -s vblobs/tests -t . -v' ;;
   git) cmd_git "$@" ;;
   push) cmd_push "$@" ;;
