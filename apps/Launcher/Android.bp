@@ -19,6 +19,7 @@ android_library {
     static_libs: [
         "RamsDesignSystem",
         "RamsKeyboardLib",
+        "RamsLedgerLib",
         "androidx.activity_activity",
         "androidx.activity_activity-compose",
         "androidx.core_core",

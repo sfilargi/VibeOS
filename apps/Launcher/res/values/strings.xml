@@ -2,4 +2,5 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <resources>
     <string name="app_name">RamsOS</string>
+    <string name="ledger_service_label">Ledger</string>
 </resources>

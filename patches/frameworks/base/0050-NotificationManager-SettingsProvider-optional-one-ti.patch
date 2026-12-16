@@ -1,0 +1,366 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 00:00:00 +0000
+Subject: [PATCH] NotificationManager/SettingsProvider: optional one-time
+ RamsOS Ledger upgrade
+
+On an OTA upgrade from Release 18 to Release 19, existing devices keep
+heads_up_notifications_enabled=1 in settings_global.xml and an existing
+notification_policy.xml that predates org.vibeos.launcher being added to
+config_defaultListenerAccessPackages.
+
+When ro.vibeos.ui.rams is true:
+- Run RamsHeadsUpUpgrade once in SettingsProvider.UpgradeController
+  (without bumping SETTINGS_VERSION) to switch heads_up_notifications_enabled
+  to 0 when org.vibeos.launcher is installed, recording Global marker
+  vibeos_rams_heads_up_upgrade_v1=1 so later manual changes persist.
+- Run RamsLedgerListenerUpgrade once per non-profile user at
+  PHASE_THIRD_PARTY_APPS_CAN_START in NotificationManagerService to refresh
+  config_defaultListenerAccessPackages and grant notification listener
+  access to org.vibeos.launcher/org.vibeos.rams.ledger.LedgerNotificationService
+  unless already allowed or user-set, recording Secure marker
+  vibeos_rams_ledger_listener_upgrade_v1=1 so later user revocation is
+  never overridden.
+
+Remains a complete no-op when ro.vibeos.ui.rams is false.
+
+Change-Id: I1aa1891adca9ab2a17405c0c9111fd2fc47f6c19
+---
+ .../settings/RamsHeadsUpUpgrade.java          | 85 +++++++++++++++++++
+ .../providers/settings/SettingsProvider.java  | 61 +++++++++++++
+ .../NotificationManagerService.java           | 56 ++++++++++++
+ .../RamsLedgerListenerUpgrade.java            | 84 ++++++++++++++++++
+ 4 files changed, 286 insertions(+)
+ create mode 100644 packages/SettingsProvider/src/com/android/providers/settings/RamsHeadsUpUpgrade.java
+ create mode 100644 services/core/java/com/android/server/notification/RamsLedgerListenerUpgrade.java
+
+diff --git a/packages/SettingsProvider/src/com/android/providers/settings/RamsHeadsUpUpgrade.java b/packages/SettingsProvider/src/com/android/providers/settings/RamsHeadsUpUpgrade.java
+new file mode 100644
+index 000000000000..92406e0a4cfe
+--- /dev/null
++++ b/packages/SettingsProvider/src/com/android/providers/settings/RamsHeadsUpUpgrade.java
+@@ -0,0 +1,85 @@
++/*
++ * Copyright (C) 2026 The VibeOS Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.providers.settings;
++
++/**
++ * Pure decision logic for VibeOS gated one-time RamsOS heads-up suppression upgrade (P3.1).
++ *
++ * <p>Release 18 shipped Phase 2 with {@code def_heads_up_enabled = 1} while stock notifications
++ * were still active. Release 19 introduces the RamsOS Ledger ({@code RamsLedgerLib}) and flips
++ * {@code def_heads_up_enabled = 0} in {@code VibeOSRamsSettingsProviderRes}. Because
++ * {@code SettingsProvider} only reads {@code def_heads_up_enabled} on initial database creation,
++ * devices upgrading OTA from Release 18 retain {@code heads_up_notifications_enabled = 1}.
++ *
++ * <p>When {@link #GATE_PROPERTY} is enabled, this upgrade runs once in
++ * {@code SettingsProvider.UpgradeController} before SystemUI starts: if
++ * {@link #MARKER_SETTING} is not {@code "1"} and {@link #LEDGER_HOST_PACKAGE} is installed,
++ * it sets {@code heads_up_notifications_enabled = 0} (if currently unset or {@code "1"}) and
++ * records {@link #MARKER_SETTING} = {@code "1"} so a user who later manually re-enables
++ * heads-up notifications is never overridden.
++ */
++final class RamsHeadsUpUpgrade {
++    static final String GATE_PROPERTY = "ro.vibeos.ui.rams";
++    static final String MARKER_SETTING = "vibeos_rams_heads_up_upgrade_v1";
++    static final String MARKER_DONE = "1";
++
++    static final String LEDGER_HOST_PACKAGE = "org.vibeos.launcher";
++    static final String HEADS_UP_ON = "1";
++    static final String HEADS_UP_OFF = "0";
++
++    static final class Decision {
++        final boolean recordMarker;
++        final String headsUpValue;
++
++        Decision(boolean recordMarker, String headsUpValue) {
++            this.recordMarker = recordMarker;
++            this.headsUpValue = headsUpValue;
++        }
++
++        boolean shouldWriteHeadsUp() {
++            return headsUpValue != null;
++        }
++    }
++
++    private RamsHeadsUpUpgrade() {}
++
++    static Decision evaluate(
++            boolean gateEnabled,
++            String markerValue,
++            String currentHeadsUpValue,
++            boolean ledgerHostInstalled) {
++        if (!gateEnabled) {
++            return new Decision(false, null);
++        }
++        if (MARKER_DONE.equals(markerValue)) {
++            return new Decision(false, null);
++        }
++        if (!ledgerHostInstalled) {
++            // Do not suppress heads-up or burn the marker if RamsLauncher is not installed.
++            return new Decision(false, null);
++        }
++
++        final String trimmed = currentHeadsUpValue == null ? "" : currentHeadsUpValue.trim();
++        if (trimmed.isEmpty() || HEADS_UP_ON.equals(trimmed)) {
++            return new Decision(/* recordMarker= */ true, HEADS_UP_OFF);
++        }
++
++        // Already disabled (e.g. clean install with def_heads_up_enabled=0) or custom value:
++        // leave setting untouched and record marker so later manual changes persist.
++        return new Decision(/* recordMarker= */ true, null);
++    }
++}
+diff --git a/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java b/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
+index bfa78a849e9e..9bff39c8cda8 100644
+--- a/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
++++ b/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
+@@ -4550,6 +4550,67 @@ public class SettingsProvider extends ContentProvider {
+                         getSettingsLocked(SETTINGS_TYPE_SECURE, mUserId, mDeviceId);
+                 maybeUpgradeDefaultCredentialServiceLocked(updatedSecureSettings);
+                 maybeUpgradeRamsDefaultImeLocked(updatedSecureSettings);
++                if (mUserId == UserHandle.USER_SYSTEM) {
++                    final SettingsState updatedGlobalSettings =
++                            getSettingsLocked(SETTINGS_TYPE_GLOBAL, mUserId, mDeviceId);
++                    maybeUpgradeRamsHeadsUpLocked(updatedGlobalSettings);
++                }
++            }
++
++            @SuppressWarnings("GuardedBy")
++            private void maybeUpgradeRamsHeadsUpLocked(
++                    @Nullable SettingsState globalSettings) {
++                if (globalSettings == null || mPackageManager == null) {
++                    return;
++                }
++                final boolean gateEnabled = SystemProperties.getBoolean(
++                        RamsHeadsUpUpgrade.GATE_PROPERTY, false);
++                if (!gateEnabled) {
++                    return;
++                }
++
++                final Setting markerSetting = globalSettings.getSettingLocked(
++                        RamsHeadsUpUpgrade.MARKER_SETTING);
++                final String markerValue =
++                        (markerSetting == null || markerSetting.isNull())
++                                ? null
++                                : markerSetting.getValue();
++                if (RamsHeadsUpUpgrade.MARKER_DONE.equals(markerValue)) {
++                    return;
++                }
++
++                final Setting headsUpSetting = globalSettings.getSettingLocked(
++                        Settings.Global.HEADS_UP_NOTIFICATIONS_ENABLED);
++                final String currentHeadsUp =
++                        (headsUpSetting == null || headsUpSetting.isNull())
++                                ? null
++                                : headsUpSetting.getValue();
++                final boolean ledgerHostInstalled = isImePackageAvailableForUser(
++                        RamsHeadsUpUpgrade.LEDGER_HOST_PACKAGE, UserHandle.USER_SYSTEM);
++
++                final RamsHeadsUpUpgrade.Decision decision = RamsHeadsUpUpgrade.evaluate(
++                        gateEnabled, markerValue, currentHeadsUp, ledgerHostInstalled);
++                if (decision.shouldWriteHeadsUp()) {
++                    Slog.i(
++                            LOG_TAG,
++                            "VibeOS upgrade: setting heads_up_notifications_enabled="
++                                    + decision.headsUpValue
++                                    + " for RamsOS Ledger");
++                    globalSettings.insertSettingLocked(
++                            Settings.Global.HEADS_UP_NOTIFICATIONS_ENABLED,
++                            decision.headsUpValue,
++                            null,
++                            true,
++                            SettingsState.SYSTEM_PACKAGE_NAME);
++                }
++                if (decision.recordMarker) {
++                    globalSettings.insertSettingLocked(
++                            RamsHeadsUpUpgrade.MARKER_SETTING,
++                            RamsHeadsUpUpgrade.MARKER_DONE,
++                            null,
++                            true,
++                            SettingsState.SYSTEM_PACKAGE_NAME);
++                }
+             }
+ 
+             @SuppressWarnings("GuardedBy")
+diff --git a/services/core/java/com/android/server/notification/NotificationManagerService.java b/services/core/java/com/android/server/notification/NotificationManagerService.java
+index 93e18e10adf0..79a44653e2a6 100644
+--- a/services/core/java/com/android/server/notification/NotificationManagerService.java
++++ b/services/core/java/com/android/server/notification/NotificationManagerService.java
+@@ -1092,6 +1092,61 @@ public class NotificationManagerService extends SystemService {
+                 Secure.DND_CONFIGS_MIGRATED, 1, userId);
+     }
+ 
++    private void maybeUpgradeRamsLedgerListener() {
++        final boolean gateEnabled = SystemProperties.getBoolean(
++                RamsLedgerListenerUpgrade.GATE_PROPERTY, false);
++        if (!gateEnabled) {
++            return;
++        }
++        // Refresh default listener components from config_defaultListenerAccessPackages so
++        // OTA upgrades pick up newly added default listeners even when notification_policy.xml
++        // already existed before the upgrade.
++        mListeners.loadDefaultsFromConfig();
++        final ComponentName targetComponent = new ComponentName(
++                RamsLedgerListenerUpgrade.LEDGER_PACKAGE,
++                RamsLedgerListenerUpgrade.LEDGER_SERVICE_CLASS);
++        final boolean defaultPresent = mListeners.getDefaultComponents().contains(targetComponent);
++        if (!defaultPresent) {
++            return;
++        }
++
++        final List<UserInfo> activeUsers = mUm.getUsers();
++        for (UserInfo userInfo : activeUsers) {
++            final int userId = userInfo.getUserHandle().getIdentifier();
++            final boolean isProfile = isProfileUser(userInfo);
++            final int markerValue = Secure.getIntForUser(
++                    getContext().getContentResolver(),
++                    RamsLedgerListenerUpgrade.MARKER_SETTING,
++                    0,
++                    userId);
++            final boolean alreadyAllowed =
++                    mListeners.getAllowedComponents(userId).contains(targetComponent);
++            final boolean userSet = isNotificationListenerAccessUserSet(targetComponent, userId);
++
++            final RamsLedgerListenerUpgrade.Decision decision =
++                    RamsLedgerListenerUpgrade.evaluate(
++                            gateEnabled,
++                            markerValue,
++                            isProfile,
++                            defaultPresent,
++                            alreadyAllowed,
++                            userSet);
++            if (decision.grantListener) {
++                Slog.i(TAG, "VibeOS upgrade: granting RamsOS Ledger listener access for user "
++                        + userId);
++                setNotificationListenerAccessGrantedForUserInternal(
++                        targetComponent, userId, /* granted= */ true, /* userSet= */ false);
++            }
++            if (decision.recordMarker) {
++                Secure.putIntForUser(
++                        getContext().getContentResolver(),
++                        RamsLedgerListenerUpgrade.MARKER_SETTING,
++                        RamsLedgerListenerUpgrade.MARKER_DONE,
++                        userId);
++            }
++        }
++    }
++
+     protected void migrateDefaultNAS() {
+         final List<UserInfo> activeUsers = mUm.getUsers();
+         for (UserInfo userInfo : activeUsers) {
+@@ -3855,6 +3910,7 @@ public class NotificationManagerService extends SystemService {
+                 migrateDefaultNAS();
+             }
+             migrateStatusBarIconSettings();
++            maybeUpgradeRamsLedgerListener();
+             maybeShowInitialReviewPermissionsNotification();
+ 
+             if (!refactorModesCode()) {
+diff --git a/services/core/java/com/android/server/notification/RamsLedgerListenerUpgrade.java b/services/core/java/com/android/server/notification/RamsLedgerListenerUpgrade.java
+new file mode 100644
+index 000000000000..2812b36b227e
+--- /dev/null
++++ b/services/core/java/com/android/server/notification/RamsLedgerListenerUpgrade.java
+@@ -0,0 +1,84 @@
++/*
++ * Copyright (C) 2026 The VibeOS Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.server.notification;
++
++/**
++ * Pure decision logic for VibeOS gated one-time per-user RamsOS Ledger NotificationListener
++ * upgrade (P3.1).
++ *
++ * <p>On a clean boot, {@code NotificationManagerService.loadPolicyFile()} catches
++ * {@code FileNotFoundException} and grants {@code config_defaultListenerAccessPackages}
++ * ({@code org.vibeos.launcher}) automatically. On an OTA upgrade from Release 18 to Release 19,
++ * {@code notification_policy.xml} already exists, so newly added default notification listeners
++ * are never granted to existing users.
++ *
++ * <p>When {@link #GATE_PROPERTY} is enabled, this step runs once per non-profile user at
++ * {@code PHASE_THIRD_PARTY_APPS_CAN_START}: if per-user Secure marker {@link #MARKER_SETTING}
++ * is not {@code 1}, the Ledger listener component is present in default config, and the user
++ * has not already allowed or explicitly configured it, grant notification listener access
++ * ({@code userSet = false}) and record {@link #MARKER_SETTING} = {@code 1} so a user who later
++ * revokes listener access in Settings is never overridden.
++ */
++final class RamsLedgerListenerUpgrade {
++    static final String GATE_PROPERTY = "ro.vibeos.ui.rams";
++    static final String MARKER_SETTING = "vibeos_rams_ledger_listener_upgrade_v1";
++    static final int MARKER_DONE = 1;
++
++    static final String LEDGER_PACKAGE = "org.vibeos.launcher";
++    static final String LEDGER_SERVICE_CLASS =
++            "org.vibeos.rams.ledger.LedgerNotificationService";
++
++    static final class Decision {
++        final boolean grantListener;
++        final boolean recordMarker;
++
++        Decision(boolean grantListener, boolean recordMarker) {
++            this.grantListener = grantListener;
++            this.recordMarker = recordMarker;
++        }
++    }
++
++    private RamsLedgerListenerUpgrade() {}
++
++    static Decision evaluate(
++            boolean gateEnabled,
++            int markerValue,
++            boolean isProfileUser,
++            boolean defaultComponentPresent,
++            boolean alreadyAllowed,
++            boolean userSet) {
++        if (!gateEnabled) {
++            return new Decision(false, false);
++        }
++        if (isProfileUser) {
++            return new Decision(false, false);
++        }
++        if (markerValue == MARKER_DONE) {
++            return new Decision(false, false);
++        }
++        if (!defaultComponentPresent) {
++            // Do not burn the marker if RamsLauncher LedgerNotificationService is not present.
++            return new Decision(false, false);
++        }
++        if (alreadyAllowed || userSet) {
++            // Already granted (clean boot / manual grant) or explicitly set by user: preserve
++            // current choice and record marker so future changes are respected.
++            return new Decision(false, true);
++        }
++        return new Decision(/* grantListener= */ true, /* recordMarker= */ true);
++    }
++}
+-- 
+2.47.3
+

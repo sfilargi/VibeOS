@@ -1,0 +1,240 @@
+/*
+ * Copyright (C) 2026 The VibeOS Project
+ * SPDX-License-Identifier: Apache-2.0
+ */
+package org.vibeos.rams.ledger
+
+/**
+ * Persistence contract for CE SQLite storage once the user has unlocked FBE credential storage.
+ * Decoupled from Android SQLite so pure-JVM unit tests can verify every state transition and
+ * assert zero CE storage access during Direct Boot.
+ */
+interface LedgerBackingStore {
+    /** Inserts or updates an entry by [LedgerEntry.notificationKey]; returns the stored row ID. */
+    fun upsertEntry(entry: LedgerEntry): Long
+
+    /** Returns all active (non-done) entries ordered newest first (`postedAtMillis DESC, id DESC`). */
+    fun listEntries(): List<LedgerEntry>
+
+    /** Marks the given entry read (`isNew = false`) without removing it. */
+    fun markRead(entryId: Long): Boolean
+
+    /** Marks the given entry read by notification key without removing it. */
+    fun markReadByKey(notificationKey: String): Boolean
+
+    /** Removes a single entry when the user taps Done; returns its notificationKey if found. */
+    fun removeEntry(entryId: Long): String?
+
+    /** Removes all active entries when the user taps All done; returns their notificationKeys. */
+    fun removeAllEntries(): List<String>
+
+    /** Returns true when an automated multi-sender key (e.g. automated SMS/Mail sender) is muted. */
+    fun isSenderMuted(senderKey: String): Boolean
+
+    /** Persists a per-sender mute choice for an automated SMS/Mail sender. */
+    fun setSenderMuted(senderKey: String, muted: Boolean)
+}
+
+/**
+ * Core Direct-Boot-safe retention state machine for the RamsOS Ledger (pure JVM, zero Android deps).
+ *
+ * Contract:
+ *  - While locked (Direct Boot / BFU, `unlocked == false`): never invokes [backingStoreFactory].
+ *    Tracks ONLY `notificationKey -> LedgerBucket` counts in RAM and exposes zero sender/body
+ *    entries in [snapshot] (returning [LedgerSnapshot.lockedMode] = true).
+ *  - Once unlocked (AFU, `unlocked == true`): lazily initializes CE SQLite via
+ *    [backingStoreFactory], flushes any BFU arrivals into CE storage, and keeps every entry until
+ *    [markDone] or [markAllDone] is called.
+ *  - System notification removal ([onNotificationRemoved]) after unlock NEVER removes a persisted
+ *    entry ("Each entry waits here until you say Done.").
+ *  - Opening an entry ([markRead]) clears `isNew` (extinguishing its orange lamp and decrementing
+ *    "N new") without removing the entry.
+ */
+class LedgerStateEngine(
+    initiallyUnlocked: Boolean,
+    private val backingStoreFactory: () -> LedgerBackingStore,
+    private val onCancelSystemNotification: (String) -> Unit = {},
+) {
+    private val lock = Any()
+    private var unlocked: Boolean = initiallyUnlocked
+    private var backingStore: LedgerBackingStore? = null
+
+    // Direct Boot (BFU) RAM-only state: strictly cleared on unlock.
+    private val lockedBuckets = LinkedHashMap<String, LedgerBucket>()
+    private val pendingLockedSignals = LinkedHashMap<String, NotificationSignal>()
+
+    val isUnlocked: Boolean
+        get() = synchronized(lock) { unlocked }
+
+    private fun requireStoreLocked(): LedgerBackingStore {
+        check(unlocked) { "CE LedgerBackingStore must never be accessed before FBE unlock" }
+        return backingStore ?: backingStoreFactory().also { backingStore = it }
+    }
+
+    /**
+     * Transitions from BFU RAM-only mode to unlocked CE SQLite mode, flushing any notifications
+     * that arrived before unlock into CE storage. Idempotent if already unlocked.
+     */
+    fun onUserUnlocked(): LedgerSnapshot = synchronized(lock) {
+        if (!unlocked) {
+            unlocked = true
+            val store = requireStoreLocked()
+            val pending = pendingLockedSignals.values.toList()
+            lockedBuckets.clear()
+            pendingLockedSignals.clear()
+            for (signal in pending) {
+                ingestUnlockedLocked(store, signal)
+            }
+        }
+        snapshotLocked()
+    }
+
+    /**
+     * Synchronizes the current list of active system notifications (e.g. on listener connect).
+     * Never removes previously persisted CE entries that are no longer in the system shade.
+     */
+    fun syncActiveNotifications(signals: List<NotificationSignal>): LedgerSnapshot = synchronized(lock) {
+        if (!unlocked) {
+            lockedBuckets.clear()
+            pendingLockedSignals.clear()
+            for (signal in signals) {
+                val bucket = LedgerClassifier.classifyBucket(signal) ?: continue
+                lockedBuckets[signal.key] = bucket
+                pendingLockedSignals[signal.key] = signal
+            }
+            return snapshotLocked()
+        }
+
+        val store = requireStoreLocked()
+        for (signal in signals) {
+            ingestUnlockedLocked(store, signal)
+        }
+        snapshotLocked()
+    }
+
+    /** Handles an incoming notification. Returns true if state/counts changed. */
+    fun onNotificationPosted(signal: NotificationSignal): Boolean = synchronized(lock) {
+        if (!unlocked) {
+            val bucket = LedgerClassifier.classifyBucket(signal) ?: return false
+            lockedBuckets[signal.key] = bucket
+            pendingLockedSignals[signal.key] = signal
+            return true
+        }
+        val store = requireStoreLocked()
+        ingestUnlockedLocked(store, signal)
+    }
+
+    /**
+     * Handles a notification removed by the system or posting app.
+     *  - In BFU RAM-only mode: removes from active RAM count map.
+     *  - In unlocked CE mode: intentionally keeps the persisted Ledger row until `Done`!
+     */
+    fun onNotificationRemoved(notificationKey: String): Boolean = synchronized(lock) {
+        if (!unlocked) {
+            pendingLockedSignals.remove(notificationKey)
+            return lockedBuckets.remove(notificationKey) != null
+        }
+        false
+    }
+
+    /** Marks an entry read (extinguishes the orange `new` lamp) without removing it. */
+    fun markRead(entryId: Long): Boolean = synchronized(lock) {
+        if (!unlocked) return false
+        requireStoreLocked().markRead(entryId)
+    }
+
+    /** Marks an entry read by notification key without removing it. */
+    fun markReadByKey(notificationKey: String): Boolean = synchronized(lock) {
+        if (!unlocked) return false
+        requireStoreLocked().markReadByKey(notificationKey)
+    }
+
+    /** Removes a single entry when the user taps `Done` and cancels its system notification. */
+    fun markDone(entryId: Long): Boolean {
+        val removedKey = synchronized(lock) {
+            if (!unlocked) return false
+            requireStoreLocked().removeEntry(entryId)
+        } ?: return false
+        onCancelSystemNotification(removedKey)
+        return true
+    }
+
+    /** Removes all waiting entries when the user taps `All done` and cancels active notifications. */
+    fun markAllDone(): Boolean {
+        val removedKeys = synchronized(lock) {
+            if (!unlocked) return false
+            requireStoreLocked().removeAllEntries()
+        }
+        if (removedKeys.isEmpty()) return false
+        for (key in removedKeys) {
+            onCancelSystemNotification(key)
+        }
+        return true
+    }
+
+    /** Returns true if a per-sender automated machine entry is currently muted. */
+    fun isSenderMuted(senderKey: String): Boolean = synchronized(lock) {
+        if (!unlocked) return false
+        requireStoreLocked().isSenderMuted(senderKey)
+    }
+
+    /** Updates per-sender mute state for automated SMS/Mail machine senders. */
+    fun setSenderMuted(senderKey: String, muted: Boolean) = synchronized(lock) {
+        if (!unlocked) return
+        requireStoreLocked().setSenderMuted(senderKey, muted)
+    }
+
+    /** Returns current aggregate counts (safe to call in both BFU Direct Boot and unlocked modes). */
+    fun counts(): LedgerCounts = synchronized(lock) {
+        if (!unlocked) {
+            var people = 0
+            var machines = 0
+            for (bucket in lockedBuckets.values) {
+                if (bucket == LedgerBucket.PEOPLE) people++ else machines++
+            }
+            return LedgerCounts(
+                peopleCount = people,
+                machineCount = machines,
+                newCount = people + machines,
+                lockedMode = true,
+            )
+        }
+        snapshotLocked().counts
+    }
+
+    /** Returns current UI snapshot (empty entries + `lockedMode = true` while in BFU). */
+    fun snapshot(): LedgerSnapshot = synchronized(lock) {
+        snapshotLocked()
+    }
+
+    private fun ingestUnlockedLocked(store: LedgerBackingStore, signal: NotificationSignal): Boolean {
+        val entry = LedgerClassifier.classify(signal) ?: return false
+        if (entry.bucket == LedgerBucket.MACHINES &&
+            entry.machineControlScope == MachineControlScope.PER_SENDER &&
+            entry.senderKey != null &&
+            store.isSenderMuted(entry.senderKey)
+        ) {
+            return false
+        }
+        store.upsertEntry(entry)
+        return true
+    }
+
+    private fun snapshotLocked(): LedgerSnapshot {
+        if (!unlocked) {
+            return LedgerSnapshot(
+                people = emptyList(),
+                machines = emptyList(),
+                lockedMode = true,
+            )
+        }
+        val all = requireStoreLocked().listEntries()
+        val people = all.filter { it.bucket == LedgerBucket.PEOPLE }
+        val machines = all.filter { it.bucket == LedgerBucket.MACHINES }
+        return LedgerSnapshot(
+            people = people,
+            machines = machines,
+            lockedMode = false,
+        )
+    }
+}

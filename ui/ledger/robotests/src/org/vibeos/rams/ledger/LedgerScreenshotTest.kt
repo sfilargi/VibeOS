@@ -1,0 +1,354 @@
+/*
+ * Copyright (C) 2026 The VibeOS Project
+ * SPDX-License-Identifier: Apache-2.0
+ */
+package org.vibeos.rams.ledger
+
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import java.time.LocalDateTime
+import java.time.ZoneOffset
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.vibeos.rams.design.MockScreen
+import org.vibeos.rams.design.rememberDrawerState
+import org.vibeos.rams.screenshot.RamsScreenshotRule
+import org.vibeos.rams.storybook.StorybookScreens
+
+@RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = "w424dp-h933dp-xxhdpi")
+class LedgerScreenshotTest {
+
+    @get:Rule
+    val screenshotRule = RamsScreenshotRule()
+
+    private fun utc(day: Int, hour: Int, minute: Int): Long =
+        LocalDateTime.of(2026, 12, day, hour, minute).toInstant(ZoneOffset.UTC).toEpochMilli()
+
+    private val nowMain = utc(13, 20, 10)
+
+    private fun samplePeopleEntries(): List<LedgerEntry> = listOf(
+        LedgerEntry(
+            id = 1L,
+            notificationKey = "k-anna",
+            bucket = LedgerBucket.PEOPLE,
+            from = "Anna Weber",
+            keptIn = "Phone",
+            targetAppName = "Phone",
+            text = "Missed call",
+            postedAtMillis = utc(13, 20, 2),
+            isNew = true,
+            isAutomated = false,
+            packageName = "org.vibeos.phone",
+            uid = 10010,
+        ),
+        LedgerEntry(
+            id = 2L,
+            notificationKey = "k-jonas",
+            bucket = LedgerBucket.PEOPLE,
+            from = "Jonas Berg",
+            keptIn = "Mail",
+            targetAppName = "Mail",
+            text = "Printer quote for the icon sheet",
+            postedAtMillis = utc(13, 12, 5),
+            isNew = true,
+            isAutomated = false,
+            packageName = "org.vibeos.mail",
+            uid = 10012,
+        ),
+        LedgerEntry(
+            id = 3L,
+            notificationKey = "k-mum",
+            bucket = LedgerBucket.PEOPLE,
+            from = "Mum",
+            keptIn = "Messages",
+            targetAppName = "Messages",
+            text = "Photos from Sunday are in the shared album.",
+            postedAtMillis = utc(13, 7, 30),
+            isNew = false,
+            isAutomated = false,
+            packageName = "org.vibeos.messages",
+            uid = 10011,
+        ),
+    )
+
+    private fun sampleMachineEntries(): List<LedgerEntry> = listOf(
+        LedgerEntry(
+            id = 4L,
+            notificationKey = "k-cal",
+            bucket = LedgerBucket.MACHINES,
+            from = "Calendar",
+            keptIn = null,
+            targetAppName = "Calendar",
+            text = "Tomorrow at 09:30: Design review, at the studio.",
+            postedAtMillis = utc(13, 18, 0),
+            isNew = true,
+            isAutomated = true,
+            packageName = "org.vibeos.calendar",
+            uid = 10013,
+            machineControlScope = MachineControlScope.PER_PACKAGE,
+        ),
+        LedgerEntry(
+            id = 5L,
+            notificationKey = "k-parcel",
+            bucket = LedgerBucket.MACHINES,
+            from = "Parcel service",
+            keptIn = "Messages",
+            targetAppName = "Messages",
+            text = "Your parcel arrives today between 14:00 and 16:00.",
+            postedAtMillis = utc(13, 8, 30),
+            isNew = false,
+            isAutomated = true,
+            packageName = "org.vibeos.messages",
+            uid = 10011,
+            senderKey = "org.vibeos.messages|parcel service",
+            machineControlScope = MachineControlScope.PER_SENDER,
+        ),
+        LedgerEntry(
+            id = 6L,
+            notificationKey = "k-lib",
+            bucket = LedgerBucket.MACHINES,
+            from = "Library",
+            keptIn = "Mail",
+            targetAppName = "Mail",
+            text = "Two books are due back on Friday",
+            postedAtMillis = utc(12, 16, 0),
+            isNew = false,
+            isAutomated = true,
+            packageName = "org.vibeos.mail",
+            uid = 10012,
+            senderKey = "org.vibeos.mail|library",
+            machineControlScope = MachineControlScope.PER_SENDER,
+        ),
+    )
+
+    @Test
+    fun ledgerMainMatchesStorybookGolden() {
+        val snapshot = LedgerSnapshot(
+            people = samplePeopleEntries(),
+            machines = sampleMachineEntries(),
+        )
+        val result = screenshotRule.assertMatchesReferenceComposable(
+            name = "ledger-main",
+            expectedContent = StorybookScreens.getValue("ledger-main"),
+            actualContent = {
+                MockScreen(status = "20:10") {
+                    LedgerListContent(
+                        snapshot = snapshot,
+                        nowMillis = nowMain,
+                        onClose = {},
+                        onSelectEntry = {},
+                        onAllDone = {},
+                        zoneId = ZoneOffset.UTC,
+                    )
+                }
+            },
+        )
+        assertTrue("ledger-main SSIM=${result.ssim}", result.ssim >= 0.999)
+    }
+
+    @Test
+    fun ledgerMachinesOnlyMatchesStorybookGolden() {
+        val snapshot = LedgerSnapshot(
+            people = emptyList(),
+            machines = sampleMachineEntries().take(2),
+        )
+        val result = screenshotRule.assertMatchesReferenceComposable(
+            name = "ledger-machines-only",
+            expectedContent = StorybookScreens.getValue("ledger-machines-only"),
+            actualContent = {
+                MockScreen(status = "20:10") {
+                    LedgerListContent(
+                        snapshot = snapshot,
+                        nowMillis = nowMain,
+                        onClose = {},
+                        onSelectEntry = {},
+                        onAllDone = {},
+                        zoneId = ZoneOffset.UTC,
+                    )
+                }
+            },
+        )
+        assertTrue("ledger-machines-only SSIM=${result.ssim}", result.ssim >= 0.999)
+    }
+
+    @Test
+    fun ledgerEmptyMatchesStorybookGolden() {
+        val result = screenshotRule.assertMatchesReferenceComposable(
+            name = "ledger-empty",
+            expectedContent = StorybookScreens.getValue("ledger-empty"),
+            actualContent = {
+                MockScreen(status = "20:10") {
+                    LedgerListContent(
+                        snapshot = LedgerSnapshot(),
+                        nowMillis = nowMain,
+                        onClose = {},
+                        onSelectEntry = {},
+                        onAllDone = {},
+                        zoneId = ZoneOffset.UTC,
+                    )
+                }
+            },
+        )
+        assertTrue("ledger-empty SSIM=${result.ssim}", result.ssim >= 0.999)
+    }
+
+    @Test
+    fun ledgerEntryPersonMatchesStorybookGolden() {
+        val mum = samplePeopleEntries().last()
+        val result = screenshotRule.assertMatchesReferenceComposable(
+            name = "ledger-entry",
+            expectedContent = StorybookScreens.getValue("ledger-entry"),
+            actualContent = {
+                MockScreen(status = "20:11") {
+                    LedgerEntryContent(
+                        entry = mum,
+                        nowMillis = utc(13, 20, 11),
+                        onBack = {},
+                        onOpenInApp = {},
+                        onDone = {},
+                        zoneId = ZoneOffset.UTC,
+                    )
+                }
+            },
+        )
+        assertTrue("ledger-entry SSIM=${result.ssim}", result.ssim >= 0.999)
+    }
+
+    @Test
+    fun ledgerEntryMachineMatchesStorybookGolden() {
+        val parcel = sampleMachineEntries()[1]
+        val result = screenshotRule.assertMatchesReferenceComposable(
+            name = "ledger-entry-machine",
+            expectedContent = StorybookScreens.getValue("ledger-entry-machine"),
+            actualContent = {
+                MockScreen(status = "20:12") {
+                    LedgerEntryContent(
+                        entry = parcel,
+                        nowMillis = utc(13, 20, 12),
+                        onBack = {},
+                        onOpenInApp = {},
+                        onDone = {},
+                        machineEntriesEnabled = true,
+                        onToggleMachineEntries = {},
+                        zoneId = ZoneOffset.UTC,
+                    )
+                }
+            },
+        )
+        assertTrue("ledger-entry-machine SSIM=${result.ssim}", result.ssim >= 0.999)
+    }
+
+    @Test
+    fun interactiveSheetMarksReadKeepsRowTogglesMachineAndFinishesOnDone() {
+        val ctx = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val dbStore = SqliteLedgerBackingStore(ctx, dbName = "ledger_interactive_test.db")
+        val policyCalls = mutableListOf<Pair<String, Boolean>>()
+        val fakePolicy = object : LedgerMachinePolicyController {
+            private val enabledMap = mutableMapOf<String, Boolean>()
+            override fun areEntriesEnabled(entry: LedgerEntry): Boolean =
+                enabledMap[entry.senderKey ?: entry.packageName] ?: true
+
+            override fun setEntriesEnabled(entry: LedgerEntry, enabled: Boolean): Boolean {
+                val key = entry.senderKey ?: entry.packageName
+                enabledMap[key] = enabled
+                policyCalls.add(key to enabled)
+                return enabled
+            }
+        }
+        val repo = LedgerRepository(
+            appContext = ctx,
+            initiallyUnlocked = true,
+            backingStoreFactory = { dbStore },
+            policyControllerFactory = { fakePolicy },
+            notifyCountsChanged = {},
+        )
+        repo.onNotificationPosted(
+            NotificationSignal(
+                key = "k-mum",
+                packageName = "org.vibeos.messages",
+                uid = 10011,
+                appLabel = "Messages",
+                postedAtMillis = utc(13, 7, 30),
+                title = "Mum",
+                text = "Photos from Sunday are in the shared album.",
+                category = LedgerClassifier.CATEGORY_MESSAGE,
+                extraAutomated = false,
+            ),
+        )
+        repo.onNotificationPosted(
+            NotificationSignal(
+                key = "k-parcel",
+                packageName = "org.vibeos.messages",
+                uid = 10011,
+                appLabel = "Messages",
+                postedAtMillis = utc(13, 8, 30),
+                title = "Parcel service",
+                text = "Your parcel arrives today between 14:00 and 16:00.",
+                category = LedgerClassifier.CATEGORY_MESSAGE,
+                extraAutomated = true,
+            ),
+        )
+
+        screenshotRule.composeRule.setContent {
+            val drawer = rememberDrawerState()
+            drawer.jumpTo(1f)
+            LedgerSheet(
+                drawer = drawer,
+                onClose = {},
+                repository = repo,
+                nowMillisProvider = { nowMain },
+                zoneId = ZoneOffset.UTC,
+            )
+        }
+        screenshotRule.composeRule.waitForIdle()
+
+        // Initially 2 new entries.
+        screenshotRule.composeRule.onNodeWithText("2 new").assertIsDisplayed()
+
+        // Open person entry -> marks read without removing, shows no "Ledger entries" toggle.
+        screenshotRule.composeRule.onNodeWithText("Mum").performClick()
+        screenshotRule.composeRule.waitForIdle()
+        screenshotRule.composeRule.onNodeWithText("In Messages").assertIsDisplayed()
+        screenshotRule.composeRule.onNodeWithText("Ledger entries").assertDoesNotExist()
+
+        // Back to Ledger: Mum is STILL present, and "1 new" remains.
+        screenshotRule.composeRule.onNodeWithContentDescription("Back to Ledger").performClick()
+        screenshotRule.composeRule.waitForIdle()
+        screenshotRule.composeRule.onNodeWithText("Mum").assertIsDisplayed()
+        screenshotRule.composeRule.onNodeWithText("1 new").assertIsDisplayed()
+        assertFalse(repo.snapshot.value.people.single().isNew)
+
+        // Open machine entry -> shows "Ledger entries" toggle and invokes policy controller.
+        screenshotRule.composeRule.onNodeWithText("Parcel service").performClick()
+        screenshotRule.composeRule.waitForIdle()
+        screenshotRule.composeRule.onNodeWithText("Ledger entries").assertIsDisplayed()
+        screenshotRule.composeRule.onNodeWithText("Ledger entries").performClick()
+        screenshotRule.composeRule.waitForIdle()
+        assertEquals(listOf("org.vibeos.messages|parcel service" to false), policyCalls)
+        screenshotRule.composeRule
+            .onNodeWithText("Its messages do not appear in the Ledger")
+            .assertIsDisplayed()
+
+        // Tapping Done removes only Parcel service.
+        screenshotRule.composeRule.onNodeWithText("Done").performClick()
+        screenshotRule.composeRule.waitForIdle()
+        assertTrue(repo.snapshot.value.machines.isEmpty())
+        assertEquals(1, repo.snapshot.value.people.size)
+
+        // Tapping All done empties the Ledger to "Nothing waiting." with no footer button.
+        screenshotRule.composeRule.onNodeWithText("All done").performClick()
+        screenshotRule.composeRule.waitForIdle()
+        screenshotRule.composeRule.onNodeWithText("Nothing waiting.").assertIsDisplayed()
+        screenshotRule.composeRule.onNodeWithText("All done").assertDoesNotExist()
+        dbStore.close()
+    }
+}

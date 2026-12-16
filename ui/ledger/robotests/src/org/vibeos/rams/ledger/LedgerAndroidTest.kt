@@ -1,0 +1,338 @@
+/*
+ * Copyright (C) 2026 The VibeOS Project
+ * SPDX-License-Identifier: Apache-2.0
+ */
+package org.vibeos.rams.ledger
+
+import android.app.INotificationManager
+import android.app.Notification
+import android.app.Person
+import android.content.Context
+import android.content.pm.ProviderInfo
+import android.os.Bundle
+import android.os.Process
+import android.service.notification.StatusBarNotification
+import androidx.test.core.app.ApplicationProvider
+import java.lang.reflect.Proxy
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = "w424dp-h933dp-xxhdpi")
+class LedgerAndroidTest {
+
+    @After
+    fun tearDown() {
+        LedgerRepository.setInstanceForTesting(null)
+    }
+
+    @Test
+    fun sqliteStorePersistsOrdersNewestFirstMarksReadAndMutesSenders() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val db = SqliteLedgerBackingStore(ctx, dbName = "ledger_sqlite_unit.db")
+        try {
+            val idOld = db.upsertEntry(
+                LedgerEntry(
+                    notificationKey = "k-1",
+                    bucket = LedgerBucket.PEOPLE,
+                    from = "Mum",
+                    keptIn = "Messages",
+                    targetAppName = "Messages",
+                    text = "Older",
+                    postedAtMillis = 1_000L,
+                    isNew = true,
+                    isAutomated = false,
+                    packageName = "org.vibeos.messages",
+                    uid = 10011,
+                ),
+            )
+            val idNew = db.upsertEntry(
+                LedgerEntry(
+                    notificationKey = "k-2",
+                    bucket = LedgerBucket.PEOPLE,
+                    from = "Anna Weber",
+                    keptIn = "Phone",
+                    targetAppName = "Phone",
+                    text = "Missed call",
+                    postedAtMillis = 5_000L,
+                    isNew = true,
+                    isAutomated = false,
+                    packageName = "org.vibeos.phone",
+                    uid = 10010,
+                ),
+            )
+            assertTrue(idOld > 0 && idNew > 0)
+
+            val list = db.listEntries()
+            assertEquals(listOf("Anna Weber", "Mum"), list.map { it.from })
+
+            // Marking read preserves row and clears isNew.
+            assertTrue(db.markRead(idNew))
+            val afterRead = db.listEntries()
+            assertEquals(2, afterRead.size)
+            assertFalse(afterRead.first().isNew)
+            assertTrue(afterRead.last().isNew)
+
+            // Per-sender mute round-trip.
+            assertFalse(db.isSenderMuted("org.vibeos.messages|parcel service"))
+            db.setSenderMuted("org.vibeos.messages|parcel service", true)
+            assertTrue(db.isSenderMuted("org.vibeos.messages|parcel service"))
+            db.setSenderMuted("org.vibeos.messages|parcel service", false)
+            assertFalse(db.isSenderMuted("org.vibeos.messages|parcel service"))
+
+            // Done removes single row; All done removes remainder.
+            assertEquals("k-2", db.removeEntry(idNew))
+            assertEquals(1, db.listEntries().size)
+            assertEquals(listOf("k-1"), db.removeAllEntries())
+            assertTrue(db.listEntries().isEmpty())
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun extractsRealAndroidStatusBarNotificationsAccurately() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+
+        val humanPerson = Person.Builder().setName("Mum").setBot(false).build()
+        val msgNotif = Notification.Builder(ctx, "ch")
+            .setCategory(Notification.CATEGORY_MESSAGE)
+            .setContentTitle("Mum")
+            .setContentText("Photos from Sunday are in the shared album.")
+            .setStyle(
+                Notification.MessagingStyle(humanPerson)
+                    .addMessage("Photos from Sunday are in the shared album.", 1_000L, humanPerson),
+            )
+            .setWhen(1_000L)
+            .build()
+        val msgSbn = StatusBarNotification(
+            "org.vibeos.messages",
+            "org.vibeos.messages",
+            1,
+            null,
+            10011,
+            10011,
+            msgNotif,
+            Process.myUserHandle(),
+            null,
+            1_000L,
+        )
+        val msgSignal = LedgerNotificationService.extractSignal(ctx, msgSbn)
+        val msgEntry = LedgerClassifier.classify(msgSignal)
+        assertNotNull(msgEntry)
+        assertEquals(LedgerBucket.PEOPLE, msgEntry!!.bucket)
+        assertEquals("Mum", msgEntry.from)
+        assertEquals("Messages", msgEntry.keptIn)
+
+        // Automated extra routes to MACHINES with PER_SENDER scope.
+        val autoExtras = Bundle().apply {
+            putBoolean(LedgerContract.EXTRA_AUTOMATED, true)
+            putString(LedgerContract.EXTRA_SENDER_KEY, "sms:parcel")
+        }
+        val autoNotif = Notification.Builder(ctx, "ch")
+            .setCategory(Notification.CATEGORY_MESSAGE)
+            .setContentTitle("Parcel service")
+            .setContentText("Your parcel arrives today.")
+            .addExtras(autoExtras)
+            .build()
+        val autoSbn = StatusBarNotification(
+            "org.vibeos.messages",
+            "org.vibeos.messages",
+            2,
+            null,
+            10011,
+            10011,
+            autoNotif,
+            Process.myUserHandle(),
+            null,
+            2_000L,
+        )
+        val autoEntry = LedgerClassifier.classify(LedgerNotificationService.extractSignal(ctx, autoSbn))
+        assertNotNull(autoEntry)
+        assertEquals(LedgerBucket.MACHINES, autoEntry!!.bucket)
+        assertEquals(MachineControlScope.PER_SENDER, autoEntry.machineControlScope)
+        assertEquals("sms:parcel", autoEntry.senderKey)
+
+        // Ongoing MediaStyle notification is suppressed.
+        val mediaNotif = Notification.Builder(ctx, "ch")
+            .setContentTitle("Kind of Blue")
+            .setContentText("Miles Davis")
+            .setOngoing(true)
+            .setStyle(Notification.MediaStyle())
+            .build()
+        val mediaSbn = StatusBarNotification(
+            "org.vibeos.listen",
+            "org.vibeos.listen",
+            3,
+            null,
+            10015,
+            10015,
+            mediaNotif,
+            Process.myUserHandle(),
+            null,
+            3_000L,
+        )
+        assertNull(LedgerClassifier.classify(LedgerNotificationService.extractSignal(ctx, mediaSbn)))
+    }
+
+    @Test
+    fun countProviderServesRamOnlyCountsInDirectBootWithoutTouchingCeAndUpdatesAfterUnlock() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        var ceOpened = false
+        val db = SqliteLedgerBackingStore(ctx, dbName = "ledger_provider_bfu.db")
+        val repo = LedgerRepository(
+            appContext = ctx,
+            initiallyUnlocked = false,
+            backingStoreFactory = {
+                ceOpened = true
+                db
+            },
+            notifyCountsChanged = {},
+        )
+        LedgerRepository.setInstanceForTesting(repo)
+
+        val info = ProviderInfo().apply {
+            authority = LedgerContract.COUNTS_AUTHORITY
+        }
+        Robolectric.buildContentProvider(LedgerCountProvider::class.java).create(info)
+
+        // Post notifications while locked (Direct Boot).
+        repo.onNotificationPosted(
+            NotificationSignal(
+                key = "k-p1",
+                packageName = "org.vibeos.phone",
+                uid = 10010,
+                appLabel = "Phone",
+                postedAtMillis = 1_000L,
+                title = "Anna Weber",
+                text = "Missed call",
+                category = LedgerClassifier.CATEGORY_MISSED_CALL,
+            ),
+        )
+        repo.onNotificationPosted(
+            NotificationSignal(
+                key = "k-m1",
+                packageName = "org.vibeos.calendar",
+                uid = 10013,
+                appLabel = "Calendar",
+                postedAtMillis = 2_000L,
+                title = "Calendar",
+                text = "Design review",
+                category = LedgerClassifier.CATEGORY_EVENT,
+            ),
+        )
+
+        val cursor = ctx.contentResolver.query(LedgerContract.COUNTS_URI, null, null, null, null)!!
+        cursor.use {
+            // Strictly integer count columns only — zero sender/text columns exposed.
+            assertEquals(
+                listOf(
+                    LedgerContract.COL_PEOPLE_COUNT,
+                    LedgerContract.COL_MACHINE_COUNT,
+                    LedgerContract.COL_NEW_COUNT,
+                    LedgerContract.COL_LOCKED_MODE,
+                ),
+                it.columnNames.toList(),
+            )
+            assertTrue(it.moveToFirst())
+            assertEquals(1, it.getInt(0))
+            assertEquals(1, it.getInt(1))
+            assertEquals(2, it.getInt(2))
+            assertEquals(1, it.getInt(3))
+        }
+        assertFalse("CE SQLite must not be touched during Direct Boot", ceOpened)
+
+        val lockedCounts = LedgerCountsClient.queryCounts(ctx)
+        assertEquals(1, lockedCounts.peopleCount)
+        assertEquals(1, lockedCounts.machineCount)
+        assertTrue(lockedCounts.lockedMode)
+        assertEquals("1 from people and 1 from machines in the Ledger.", lockedCounts.toLockSentence())
+
+        // After unlock: CE opens, lockedMode becomes false, counts persist.
+        repo.onUserUnlocked()
+        assertTrue(ceOpened)
+        val unlockedCounts = LedgerCountsClient.queryCounts(ctx)
+        assertEquals(1, unlockedCounts.peopleCount)
+        assertEquals(1, unlockedCounts.machineCount)
+        assertFalse(unlockedCounts.lockedMode)
+        db.close()
+    }
+
+    @Test
+    fun machinePolicyCallsINotificationManagerForAppsAndSenderMuteForAutomatedMessages() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val db = SqliteLedgerBackingStore(ctx, dbName = "ledger_policy_unit.db")
+        val engine = LedgerStateEngine(initiallyUnlocked = true, backingStoreFactory = { db })
+
+        val calls = mutableListOf<Triple<String, Int, Boolean>>()
+        val enabledByPkg = mutableMapOf("org.vibeos.calendar" to true)
+        val fakeNm = Proxy.newProxyInstance(
+            INotificationManager::class.java.classLoader,
+            arrayOf(INotificationManager::class.java),
+        ) { _, method, args ->
+            when (method.name) {
+                "areNotificationsEnabledForPackage" -> enabledByPkg[args[0] as String] ?: true
+                "setNotificationsEnabledForPackage" -> {
+                    val pkg = args[0] as String
+                    val uid = args[1] as Int
+                    val enabled = args[2] as Boolean
+                    enabledByPkg[pkg] = enabled
+                    calls.add(Triple(pkg, uid, enabled))
+                    null
+                }
+                else -> null
+            }
+        } as INotificationManager
+
+        val controller = SystemLedgerMachinePolicyController(ctx, engine) { fakeNm }
+
+        val calEntry = LedgerEntry(
+            id = 1L,
+            notificationKey = "k-cal",
+            bucket = LedgerBucket.MACHINES,
+            from = "Calendar",
+            keptIn = null,
+            targetAppName = "Calendar",
+            text = "Event",
+            postedAtMillis = 1_000L,
+            packageName = "org.vibeos.calendar",
+            uid = 10013,
+            machineControlScope = MachineControlScope.PER_PACKAGE,
+        )
+        assertTrue(controller.areEntriesEnabled(calEntry))
+        assertFalse(controller.setEntriesEnabled(calEntry, false))
+        assertEquals(listOf(Triple("org.vibeos.calendar", 10013, false)), calls)
+        assertFalse(controller.areEntriesEnabled(calEntry))
+
+        val parcelEntry = LedgerEntry(
+            id = 2L,
+            notificationKey = "k-parcel",
+            bucket = LedgerBucket.MACHINES,
+            from = "Parcel service",
+            keptIn = "Messages",
+            targetAppName = "Messages",
+            text = "Parcel arriving",
+            postedAtMillis = 2_000L,
+            packageName = "org.vibeos.messages",
+            uid = 10011,
+            senderKey = "org.vibeos.messages|parcel service",
+            machineControlScope = MachineControlScope.PER_SENDER,
+        )
+        assertTrue(controller.areEntriesEnabled(parcelEntry))
+        assertFalse(controller.setEntriesEnabled(parcelEntry, false))
+        // Must NOT call setNotificationsEnabledForPackage for Messages!
+        assertEquals(1, calls.size)
+        assertFalse(controller.areEntriesEnabled(parcelEntry))
+        assertTrue(engine.isSenderMuted("org.vibeos.messages|parcel service"))
+        db.close()
+    }
+}

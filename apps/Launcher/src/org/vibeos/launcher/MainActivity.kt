@@ -21,6 +21,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import org.vibeos.rams.ledger.LedgerSheet
 
 /**
  * Primary HOME activity for RamsOS (`org.vibeos.launcher`).
@@ -84,6 +85,13 @@ class MainActivity : ComponentActivity() {
                 onOpenControls = { expandControlsPanel() },
                 onExpandNotifications = { expandNotificationsPanel() },
                 onLayerStateChanged = { currentLayerState = it },
+                ledgerSheet = { ledger, onClose ->
+                    LedgerSheet(
+                        drawer = ledger,
+                        onClose = onClose,
+                        onStatusClick = { expandControlsPanel() },
+                    )
+                },
             )
         }
     }

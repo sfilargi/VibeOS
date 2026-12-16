@@ -16,6 +16,8 @@
     <uses-permission android:name="android.permission.QUERY_USERS" />
     <uses-permission android:name="android.permission.INTERACT_ACROSS_USERS" />
     <uses-permission android:name="android.permission.STATUS_BAR" />
+    <!-- Platform-signature permission for Ledger per-package notification toggle (INotificationManager). -->
+    <uses-permission android:name="android.permission.STATUS_BAR_SERVICE" />
 
     <application
         android:allowBackup="false"
@@ -55,5 +57,36 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+
+        <!--
+          Direct-Boot-aware Ledger NotificationListenerService (P3.1).
+          Pre-granted via config_defaultListenerAccessPackages in VibeOSRamsFrameworkRes
+          (and migrated once on OTA upgrade from Release 18 via RamsLedgerListenerUpgrade).
+        -->
+        <service
+            android:name="org.vibeos.rams.ledger.LedgerNotificationService"
+            android:directBootAware="true"
+            android:exported="true"
+            android:label="@string/ledger_service_label"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.notification.default_filter_types"
+                android:value="conversations|alerting|silent" />
+        </service>
+
+        <!--
+          Count-only ContentProvider queried by SystemUI (RamsLockscreen, P3.4) to render
+          "N from people and M from machines in the Ledger." without exposing PII or touching
+          CE storage during Direct Boot.
+        -->
+        <provider
+            android:name="org.vibeos.rams.ledger.LedgerCountProvider"
+            android:authorities="org.vibeos.launcher.ledger.counts"
+            android:directBootAware="true"
+            android:exported="true"
+            android:readPermission="android.permission.STATUS_BAR_SERVICE" />
     </application>
 </manifest>
