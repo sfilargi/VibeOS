@@ -27,6 +27,7 @@ final class PocketGuard implements SensorEventListener, KeyguardManager.Keyguard
     private final SensorManager mSensors;
     private final KeyguardManager mKeyguard;
     private Sensor mSensor;
+    private boolean mEnabled;
     private boolean mRegistered;
     private volatile boolean mNear;
 
@@ -37,9 +38,10 @@ final class PocketGuard implements SensorEventListener, KeyguardManager.Keyguard
         mKeyguard = context.getSystemService(KeyguardManager.class);
     }
 
-    void start() {
+    void start(boolean enabled) {
+        mEnabled = enabled;
         mSensor = mSensors.getDefaultSensor(SENSOR_TYPE, true);
-        Log.i(TAG, "pocket sensor: " + mSensor);
+        Log.i(TAG, "pocket sensor: " + mSensor + " enabled=" + enabled);
         if (mSensor == null) {
             return;
         }
@@ -47,15 +49,32 @@ final class PocketGuard implements SensorEventListener, KeyguardManager.Keyguard
         onKeyguardLockedStateChanged(mKeyguard.isKeyguardLocked());
     }
 
-    /** Whether the sensor is covered (only known while the device is locked). */
+    /**
+     * Enables or disables pocket-sensor registration when the active Plus key action changes.
+     * Unregisters immediately when the action is `"nothing"` or pocket-exempt (`"ring_mode"`).
+     */
+    void setEnabled(boolean enabled) {
+        if (mEnabled == enabled) {
+            return;
+        }
+        mEnabled = enabled;
+        mHandler.removeCallbacks(mRegister);
+        if (!mEnabled) {
+            unregister();
+        } else if (mSensor != null && mKeyguard.isKeyguardLocked()) {
+            mHandler.postDelayed(mRegister, REGISTER_DELAY_MS);
+        }
+    }
+
+    /** Whether the sensor is covered (only known while enabled and the device is locked). */
     boolean isNear() {
-        return mNear;
+        return mEnabled && mNear;
     }
 
     @Override
     public void onKeyguardLockedStateChanged(boolean locked) {
         mHandler.removeCallbacks(mRegister);
-        if (locked) {
+        if (locked && mEnabled) {
             mHandler.postDelayed(mRegister, REGISTER_DELAY_MS);
         } else {
             unregister();
@@ -67,7 +86,7 @@ final class PocketGuard implements SensorEventListener, KeyguardManager.Keyguard
         public void run() {
             boolean airplane = Settings.Global.getInt(mContext.getContentResolver(),
                     Settings.Global.AIRPLANE_MODE_ON, 0) != 0;
-            if (mRegistered || airplane || !mKeyguard.isDeviceLocked()) {
+            if (!mEnabled || mRegistered || airplane || !mKeyguard.isDeviceLocked()) {
                 return;
             }
             mNear = false;

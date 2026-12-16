@@ -58,9 +58,27 @@ public class PlusKeyLogicTest {
     public void gatingAndDialogs() {
         assertTrue(PlusKeyLogic.pocketExempt("ring_mode"));
         assertFalse(PlusKeyLogic.pocketExempt("flash_light"));
+        assertFalse(PlusKeyLogic.shouldUsePocketGuard(null));
+        assertFalse(PlusKeyLogic.shouldUsePocketGuard("nothing"));
+        assertFalse(PlusKeyLogic.shouldUsePocketGuard("ring_mode"));
+        assertTrue(PlusKeyLogic.shouldUsePocketGuard("flash_light"));
+        assertTrue(PlusKeyLogic.shouldUsePocketGuard("camera"));
+        assertTrue(PlusKeyLogic.shouldUsePocketGuard("no_disturb"));
+        assertTrue(PlusKeyLogic.shouldUsePocketGuard("screen_shot"));
         assertFalse(PlusKeyLogic.closesSystemDialogs("ring_mode"));
         assertFalse(PlusKeyLogic.closesSystemDialogs("screen_shot"));
         assertTrue(PlusKeyLogic.closesSystemDialogs("camera"));
+    }
+
+    @Test
+    public void torchStrengthLevelResolution() {
+        assertEquals(0, PlusKeyLogic.resolveTorchStrengthLevel(2, 1));
+        assertEquals(0, PlusKeyLogic.resolveTorchStrengthLevel(0, 4));
+        assertEquals(0, PlusKeyLogic.resolveTorchStrengthLevel(-1, 4));
+        assertEquals(0, PlusKeyLogic.resolveTorchStrengthLevel(5, 4));
+        assertEquals(1, PlusKeyLogic.resolveTorchStrengthLevel(1, 4));
+        assertEquals(3, PlusKeyLogic.resolveTorchStrengthLevel(3, 4));
+        assertEquals(4, PlusKeyLogic.resolveTorchStrengthLevel(4, 4));
     }
 
     @Test

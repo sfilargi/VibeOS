@@ -143,3 +143,41 @@ class PlusKeyLayoutMatchingTests(unittest.TestCase):
         self.assertNotIn("setShadowLayer", src)
         # Ensure keylayout regex check on overlay priority does not regress.
         self.assertIsNotNone(re.search(r"MIN_TOP_OFFSET_DP\s*=\s*56", src))
+
+    def test_torch_thermal_lockout_strength_and_pocket_guard_gating(self):
+        actions_src = open(
+            os.path.join(PLUSKEY_DIR, "src/org/vibeos/macan/pluskey/Actions.java"),
+            encoding="utf-8",
+        ).read()
+        self.assertIn("flashlight_hide_icon", actions_src)
+        self.assertIn("UserHandle.USER_SYSTEM", actions_src)
+        self.assertIn("flashlight_strength_level", actions_src)
+        self.assertIn("turnOnTorchWithStrengthLevel(", actions_src)
+
+        pocket_src = open(
+            os.path.join(PLUSKEY_DIR, "src/org/vibeos/macan/pluskey/PocketGuard.java"),
+            encoding="utf-8",
+        ).read()
+        self.assertIn("void setEnabled(boolean enabled)", pocket_src)
+        self.assertIn("if (locked && mEnabled)", pocket_src)
+
+        controller_src = open(
+            os.path.join(PLUSKEY_DIR, "src/org/vibeos/macan/pluskey/ActionKeyController.java"),
+            encoding="utf-8",
+        ).read()
+        self.assertIn("shouldUsePocketGuard(", controller_src)
+        self.assertIn("registerContentObserver(", controller_src)
+        self.assertIn("ACTION_USER_SWITCHED", controller_src)
+
+        pwm_path = os.path.join(
+            TOP,
+            "frameworks/base/services/core/java/com/android/server/policy/PhoneWindowManager.java",
+        )
+        if os.path.isfile(pwm_path):
+            pwm_src = open(pwm_path, encoding="utf-8").read()
+            self.assertIn("mActionKeyEnabled", pwm_src)
+            # isActionKeyActive() must read cached volatile boolean, not query Settings synchronously.
+            m = re.search(r"private boolean isActionKeyActive\(\)\s*\{([^}]+)\}", pwm_src)
+            self.assertIsNotNone(m)
+            self.assertNotIn("Settings.System.getStringForUser", m.group(1))
+            self.assertIn("mActionKeyEnabled", m.group(1))

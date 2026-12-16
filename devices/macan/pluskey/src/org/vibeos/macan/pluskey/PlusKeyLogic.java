@@ -99,6 +99,23 @@ final class PlusKeyLogic {
         return ACTION_RING_MODE.equals(action);
     }
 
+    /** Whether wake-up pocket sensor 33171075 should be registered while locked for [action]. */
+    static boolean shouldUsePocketGuard(String action) {
+        return action != null && !ACTION_NOTHING.equals(action) && !pocketExempt(action);
+    }
+
+    /**
+     * Resolves a persisted torch strength level (`Settings.Secure.flashlight_strength_level`)
+     * against the camera's `FLASH_INFO_STRENGTH_MAXIMUM_LEVEL`. Returns `1..maxLevel` when valid
+     * and multi-level torch is supported, or `0` to fall back to `setTorchMode(id, true)`.
+     */
+    static int resolveTorchStrengthLevel(int savedLevel, int maxLevel) {
+        if (maxLevel > 1 && savedLevel >= 1 && savedLevel <= maxLevel) {
+            return savedLevel;
+        }
+        return 0;
+    }
+
     /** Actions that close open system dialogs first (all but ring mode and screenshot). */
     static boolean closesSystemDialogs(String action) {
         return !ACTION_RING_MODE.equals(action) && !ACTION_SCREEN_SHOT.equals(action);

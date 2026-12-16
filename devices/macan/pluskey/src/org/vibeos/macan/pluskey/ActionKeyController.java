@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.database.ContentObserver;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
@@ -46,7 +47,24 @@ final class ActionKeyController {
 
     void start() {
         mActions.start();
-        mPocket.start();
+        String initialAction = currentAction();
+        mPocket.start(PlusKeyLogic.shouldUsePocketGuard(initialAction));
+        mContext.getContentResolver().registerContentObserver(
+                Settings.System.getUriFor(STATE_SETTING),
+                false,
+                new ContentObserver(mHandler) {
+                    @Override
+                    public void onChange(boolean selfChange) {
+                        syncPocketGuard();
+                    }
+                },
+                UserHandle.USER_ALL);
+        mContext.registerReceiver(new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context c, Intent intent) {
+                syncPocketGuard();
+            }
+        }, new IntentFilter(Intent.ACTION_USER_SWITCHED), Context.RECEIVER_NOT_EXPORTED);
         mContext.registerReceiver(new BroadcastReceiver() {
             @Override
             public void onReceive(Context c, Intent intent) {
@@ -61,7 +79,11 @@ final class ActionKeyController {
                 mHint.dismiss();
             }
         }, new IntentFilter(Intent.ACTION_SCREEN_OFF), Context.RECEIVER_NOT_EXPORTED);
-        Log.i(TAG, "start: action " + currentAction());
+        Log.i(TAG, "start: action " + initialAction);
+    }
+
+    private void syncPocketGuard() {
+        mPocket.setEnabled(PlusKeyLogic.shouldUsePocketGuard(currentAction()));
     }
 
     private String currentAction() {

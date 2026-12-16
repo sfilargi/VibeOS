@@ -1,0 +1,82 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 00:00:00 +0000
+Subject: [PATCH] PhoneWindowManager: cache action key state in
+ SettingsObserver
+
+Avoid synchronous Settings.System.getStringForUser IPC on the
+InputDispatcher thread during interceptKeyBeforeQueueing by observing
+mActionKeyStateSetting in SettingsObserver into a volatile
+mActionKeyEnabled boolean (Release 19 review A-11). Strict no-op when
+config_actionKeyCode == 0.
+
+Change-Id: Ib2716317d644d91dc9d1e6b47fd50b20506a42b1
+---
+ .../server/policy/PhoneWindowManager.java     | 30 +++++++++++++------
+ 1 file changed, 21 insertions(+), 9 deletions(-)
+
+diff --git a/services/core/java/com/android/server/policy/PhoneWindowManager.java b/services/core/java/com/android/server/policy/PhoneWindowManager.java
+index fbd9358539f0..8170d99d5122 100644
+--- a/services/core/java/com/android/server/policy/PhoneWindowManager.java
++++ b/services/core/java/com/android/server/policy/PhoneWindowManager.java
+@@ -731,6 +731,8 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+     private long mActionKeyLastPoke;
+     /** A long press began while not interactive: tell the handler when the device has woken. */
+     private volatile boolean mActionKeyWakePending;
++    /** Cached from mActionKeyStateSetting in updateSettings() so InputDispatcher avoids IPC. */
++    private volatile boolean mActionKeyEnabled;
+     // Palm-to-sleep key filter (config_palmSleepInputDevice): swallow KEYCODE_SLEEP from
+     // that touch input device unless the focused window is in the allow-list.
+     private String mPalmSleepInputDevice;
+@@ -1011,6 +1013,12 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+                         SETTING_VOLUME_KEY_QUICK_LAUNCH), false, this,
+                         UserHandle.USER_ALL);
+             }
++            if (mActionKeyCode != 0 && mActionKeyStateSetting != null
++                    && !mActionKeyStateSetting.isEmpty()) {
++                resolver.registerContentObserver(Settings.System.getUriFor(
++                        mActionKeyStateSetting), false, this,
++                        UserHandle.USER_ALL);
++            }
+             updateSettings();
+         }
+ 
+@@ -3067,6 +3075,18 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+             } else {
+                 mVolumeKeyQuickLaunchSetting = false;
+             }
++            if (mActionKeyCode != 0) {
++                if (mActionKeyStateSetting == null || mActionKeyStateSetting.isEmpty()) {
++                    mActionKeyEnabled = true;
++                } else {
++                    final String state = Settings.System.getStringForUser(resolver,
++                            mActionKeyStateSetting, UserHandle.USER_CURRENT);
++                    mActionKeyEnabled = state != null && !state.isEmpty()
++                            && !"nothing".equals(state);
++                }
++            } else {
++                mActionKeyEnabled = false;
++            }
+ 
+             // Configure wake gesture.
+             boolean wakeGestureEnabledSetting = Settings.Secure.getIntForUser(resolver,
+@@ -4643,15 +4663,7 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+ 
+     /** Whether a press of the action key does anything now (no wakelock or broadcast if not). */
+     private boolean isActionKeyActive() {
+-        if (!isUserSetupComplete()) {
+-            return false;
+-        }
+-        if (mActionKeyStateSetting.isEmpty()) {
+-            return true;
+-        }
+-        final String state = Settings.System.getStringForUser(mContext.getContentResolver(),
+-                mActionKeyStateSetting, mCurrentUserId);
+-        return state != null && !state.isEmpty() && !"nothing".equals(state);
++        return isUserSetupComplete() && mActionKeyEnabled;
+     }
+ 
+     private void handleActionKey(KeyEvent event) {
+-- 
+2.47.3
+

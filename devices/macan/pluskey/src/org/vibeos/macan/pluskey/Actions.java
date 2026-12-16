@@ -40,6 +40,11 @@ final class Actions {
     static final String MODE_SELFIE = "selfie";
     static final String MODE_VIDEO = "video";
 
+    /** Cross-track Oplus torch thermal lockout (user 0, set by VibeOSMacanCharging). */
+    static final String SETTING_FLASHLIGHT_HIDE_ICON = "flashlight_hide_icon";
+    /** Persisted multi-level torch strength (Settings.Secure, patches 0009/0019). */
+    static final String SETTING_FLASHLIGHT_STRENGTH_LEVEL = "flashlight_strength_level";
+
     /** OplusLinearmotorService (frameworks/base patch 0005 / devices/macan/haptics). */
     private static final String SERVICE_LINEARMOTOR = "linearmotor";
     private static final String DESCRIPTOR_LINEARMOTOR =
@@ -61,6 +66,7 @@ final class Actions {
     private final ArrayMap<String, Boolean> mTorchOn = new ArrayMap<>();
     private final ArrayMap<String, Boolean> mTorchAvailable = new ArrayMap<>();
     private String mTorchId;
+    private int mTorchMaxLevel = 1;
 
     Actions(Context context, Handler handler) {
         mContext = context;
@@ -96,9 +102,16 @@ final class Actions {
         return mAudio.getRingerModeInternal();
     }
 
+    boolean isTorchThermalLocked() {
+        return Settings.System.getIntForUser(mContext.getContentResolver(),
+                SETTING_FLASHLIGHT_HIDE_ICON, 0, UserHandle.USER_SYSTEM) == 1;
+    }
+
     boolean torchAvailable() {
         String id = torchId();
-        return id != null && !Boolean.FALSE.equals(mTorchAvailable.get(id));
+        return id != null
+                && !Boolean.FALSE.equals(mTorchAvailable.get(id))
+                && !isTorchThermalLocked();
     }
 
     boolean torchOn() {
@@ -129,6 +142,8 @@ final class Actions {
                 if (flash != null && flash && facing != null
                         && facing == CameraCharacteristics.LENS_FACING_BACK) {
                     mTorchId = id;
+                    Integer max = c.get(CameraCharacteristics.FLASH_INFO_STRENGTH_MAXIMUM_LEVEL);
+                    mTorchMaxLevel = (max != null && max > 0) ? max : 1;
                     return id;
                 }
             }
@@ -232,14 +247,31 @@ final class Actions {
 
     void toggleTorch() {
         String id = torchId();
-        if (id == null || !torchAvailable()) {
+        if (id == null) {
             Log.w(TAG, "torch unavailable");
             return;
         }
         boolean on = !torchOn();
+        if (on && !torchAvailable()) {
+            Log.w(TAG, "torch unavailable (thermal lockout or camera busy)");
+            return;
+        }
         try {
-            mCameras.setTorchMode(id, on);
-            Log.i(TAG, "torch -> " + on);
+            if (!on) {
+                mCameras.setTorchMode(id, false);
+                Log.i(TAG, "torch -> false");
+            } else {
+                int saved = Settings.Secure.getIntForUser(mContext.getContentResolver(),
+                        SETTING_FLASHLIGHT_STRENGTH_LEVEL, 0, UserHandle.USER_CURRENT);
+                int level = PlusKeyLogic.resolveTorchStrengthLevel(saved, mTorchMaxLevel);
+                if (level > 0) {
+                    mCameras.turnOnTorchWithStrengthLevel(id, level);
+                    Log.i(TAG, "torch -> true (level " + level + "/" + mTorchMaxLevel + ")");
+                } else {
+                    mCameras.setTorchMode(id, true);
+                    Log.i(TAG, "torch -> true");
+                }
+            }
         } catch (CameraAccessException | IllegalArgumentException e) {
             Log.w(TAG, "setTorchMode", e);
         }
