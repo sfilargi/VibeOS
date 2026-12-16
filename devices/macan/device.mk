@@ -216,3 +216,6 @@ $(call inherit-product, vendor/vibeos/devices/macan/screenshot-alarm/screenshot-
 
 # Face-unlock screen fill light (follow-up to face-rotate) (face-filllight/README).
 $(call inherit-product, vendor/vibeos/devices/macan/face-filllight/face-filllight.mk)
+
+# Plus key (OnePlus action button) on macan (pluskey/README).
+$(call inherit-product, vendor/vibeos/devices/macan/pluskey/pluskey.mk)
