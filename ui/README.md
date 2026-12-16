@@ -102,6 +102,7 @@ adb shell cmd role add-role-holder android.app.role.HOME org.vibeos.launcher
 
 ## What is not done yet
 
-- **On-device Phase 3 verification on `macan`:** Direct Boot BFU PIN/password unlock into FBE CE decryption, 5-try 30-second hardware lockout surviving reboot, silent ultrasonic UDFPS unlock with single `8 dp` unlit ring, secure camera occlusion (`Scenes.Occluded`), live `StatusLine` / `Controls` / `Ledger` / Volume / Power checks.
-- **Phases 4–6 (in progress across sibling tracks):** remaining standalone apps (`RamsSettings`, `RamsPeople`, `RamsPhone`, `RamsListen`, `RamsAppStore`, `RamsMail`, `RamsMaps`, Four Places promotion in `P6.6`).
+- **On-device Release 19 verification on `macan`:** Direct Boot BFU PIN/password unlock into FBE CE decryption, 5-try 30-second hardware lockout surviving reboot, silent ultrasonic UDFPS unlock with single `8 dp` unlit ring, secure camera occlusion (`Scenes.Occluded`), live `StatusLine` / `Controls` / `Ledger` / Volume / Power checks, and Four-Places Home + Place pages + shelved `All apps` + Phase 4–6 apps on OTA from Release 18.
+- **Deferred surfaces (`DECISION-2`, Rule 7):** `Watch`, `Read`, and `Machine` remain hidden until their storybooks and base-station agent protocol are defined.
+- **Browser (`DECISION-5` Option A):** `VibeOSBrowser` RamsOS UI chrome lives in the out-of-tree `dev1:/scratch/idium` Chromium fork.
 - Inclusion in non-`macan` products (`common.mk`) once `macan` on-device validation is complete.

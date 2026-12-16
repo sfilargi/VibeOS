@@ -39,6 +39,19 @@ class RamsProductWiringTests(unittest.TestCase):
             "RamsPhotos",
             "RamsFiles",
             "VibeOSRamsDocumentsUIRes",
+            "VibeOSRamsOpenEuiccRes",
+            "VibeOSRamsPermissionRes",
+            "VibeOSRamsIntentResolverRes",
+            "RamsMessages",
+            "RamsSettings",
+            "VibeOSRamsSettingsRes",
+            "RamsPhone",
+            "RamsSetup",
+            "RamsPeople",
+            "RamsAppStore",
+            "RamsListen",
+            "RamsMail",
+            "RamsMaps",
         ):
             self.assertRegex(
                 text,
@@ -77,6 +90,24 @@ class RamsProductWiringTests(unittest.TestCase):
             "RamsFilesRoboTests",
             "VibeOSCameraRoboApp",
             "VibeOSCameraRoboTests",
+            "RamsMessagesRoboApp",
+            "RamsMessagesRoboTests",
+            "RamsSettingsRoboApp",
+            "RamsSettingsRoboTests",
+            "RamsPhoneRoboApp",
+            "RamsPhoneRoboTests",
+            "RamsPeopleRoboApp",
+            "RamsPeopleRoboTests",
+            "RamsSetupRoboApp",
+            "RamsSetupRoboTests",
+            "RamsListenRoboApp",
+            "RamsListenRoboTests",
+            "RamsAppStoreRoboApp",
+            "RamsAppStoreRoboTests",
+            "RamsMailRoboApp",
+            "RamsMailRoboTests",
+            "RamsMapsRoboApp",
+            "RamsMapsRoboTests",
         ):
             self.assertNotIn(
                 forbidden,
@@ -99,7 +130,17 @@ class RamsProductWiringTests(unittest.TestCase):
             elem.attrib.get("package"): elem.attrib.get("stopped")
             for elem in root.findall("initial-package-state")
         }
-        for pkg in ("org.vibeos.launcher", "org.vibeos.keyboard"):
+        for pkg in (
+            "org.vibeos.launcher",
+            "org.vibeos.keyboard",
+            "org.vibeos.clock",
+            "org.vibeos.calendar",
+            "org.vibeos.messages",
+            "org.vibeos.settings",
+            "org.vibeos.phone",
+            "org.vibeos.people",
+            "org.vibeos.appstore",
+        ):
             self.assertEqual(
                 unstopped.get(pkg),
                 "false",

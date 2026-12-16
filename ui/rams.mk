@@ -57,6 +57,17 @@ PRODUCT_PACKAGES += \
 PRODUCT_PACKAGES += \
     RamsPhone
 
-# Phase 6 (P6.2): RamsAppStore native privileged F-Droid Index v2 client.
+# Phase 4 (P4.4, P4.5): RamsSetup offline first-boot wizard (overrides Provision)
+# and RamsPeople privileged address book (overrides Contacts, ROLE_SYSTEM_CONTACTS).
 PRODUCT_PACKAGES += \
-    RamsAppStore
+    RamsSetup \
+    RamsPeople
+
+# Phase 6 (P6.1, P6.2, P6.3, P6.5): RamsAppStore (F-Droid Index v2), RamsListen
+# (overrides Music), RamsMail (IMAP/SMTP TLS), and RamsMaps (offline OSM).
+# VibeOSBrowser (P6.4, DECISION-5 Option A) is built out-of-tree on dev1.
+PRODUCT_PACKAGES += \
+    RamsAppStore \
+    RamsListen \
+    RamsMail \
+    RamsMaps
