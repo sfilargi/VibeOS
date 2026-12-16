@@ -1,11 +1,12 @@
 // Copyright (C) 2026 The VibeOS Project
 // SPDX-License-Identifier: Apache-2.0
 //
-// VibeOS Camera app for OnePlus 15R (macan), option 3b: clean-room Material UI backed
+// VibeOS Camera app for OnePlus 15R (macan), option 3b: RamsOS Compose UI backed
 // by stock com.oplus.camera.unit.sdk + vibeos-oplus-camera-compat, replacing AOSP Camera2.
 // See README.
 
-// Pure-Java protocol, mode config, and geometry logic shared with host tests (tests/run.sh).
+// Pure-Java protocol, mode config, lens catalog, storage estimator, and geometry logic
+// shared with host tests (tests/run.sh) and VibeOSCameraUiLib.
 filegroup {
     name: "VibeOSCameraCore",
     srcs: ["core/**/*.java"],
@@ -21,11 +22,32 @@ java_library {
     installable: false,
 }
 
+// SDK-bounded RamsOS Compose UI library for Camera so both VibeOSCamera (platform_apis)
+// and host Robolectric Native Graphics tests (SDK 36) compile against the exact same UI.
+android_library {
+    name: "VibeOSCameraUiLib",
+    defaults: ["RamsCompose-defaults"],
+    manifest: "ui/AndroidManifest.xml",
+    srcs: [
+        "ui/src/**/*.kt",
+        ":VibeOSCameraCore",
+    ],
+    static_libs: [
+        "RamsDesignSystem",
+        "androidx.activity_activity",
+        "androidx.activity_activity-compose",
+        "androidx.core_core",
+        "androidx.core_core-ktx",
+    ],
+    sdk_version: "current",
+    min_sdk_version: "35",
+}
+
 android_app {
     name: "VibeOSCamera",
+    defaults: ["RamsCompose-defaults"],
     srcs: [
         "src/**/*.java",
-        ":VibeOSCameraCore",
     ],
     resource_dirs: ["res"],
     manifest: "AndroidManifest.xml",
@@ -39,8 +61,12 @@ android_app {
     ],
     enforce_uses_libs: false,
     static_libs: [
-        "androidx.appcompat_appcompat",
-        "com.google.android.material_material",
+        "RamsDesignSystem",
+        "VibeOSCameraUiLib",
+        "androidx.activity_activity",
+        "androidx.activity_activity-compose",
+        "androidx.core_core",
+        "androidx.core_core-ktx",
     ],
     optimize: {
         enabled: false,

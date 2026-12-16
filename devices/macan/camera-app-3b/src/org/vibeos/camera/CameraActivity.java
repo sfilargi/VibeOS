@@ -14,137 +14,93 @@ import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
+import android.hardware.camera2.CameraCharacteristics;
+import android.hardware.camera2.CameraManager;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.StatFs;
 import android.os.SystemClock;
 import android.provider.MediaStore;
 import android.util.Log;
+import android.util.Range;
 import android.view.KeyEvent;
-import android.view.MotionEvent;
 import android.view.OrientationEventListener;
-import android.view.ScaleGestureDetector;
-import android.view.SurfaceHolder;
 import android.view.SurfaceView;
-import android.view.View;
 import android.view.WindowManager;
-import android.widget.ImageButton;
-import android.widget.ImageView;
-import android.widget.LinearLayout;
-import android.widget.SeekBar;
-import android.widget.TextView;
-import android.widget.Toast;
 
+import androidx.activity.ComponentActivity;
 import androidx.annotation.NonNull;
-import androidx.appcompat.app.AppCompatActivity;
 
-import com.google.android.material.button.MaterialButton;
-import com.google.android.material.chip.Chip;
-import com.oplus.camera.R;
-
+import org.vibeos.camera.core.CameraLens;
 import org.vibeos.camera.core.CameraMode;
+import org.vibeos.camera.core.CameraStorageEstimator;
 import org.vibeos.camera.core.ExtCamCmdProtocol;
 import org.vibeos.camera.core.ModeConfigBuilder;
 import org.vibeos.camera.core.SecureSessionPolicy;
+import org.vibeos.camera.ui.CameraCaptureMode;
+import org.vibeos.camera.ui.CameraLensOption;
+import org.vibeos.camera.ui.CameraLightState;
+import org.vibeos.camera.ui.CameraUiCallbacks;
+import org.vibeos.camera.ui.CameraUiHost;
+import org.vibeos.camera.ui.CameraUiState;
+import org.vibeos.camera.ui.CameraUiStateHolder;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
-import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 
 /**
- * Clean-room Material 3 VibeOS Camera activity for OnePlus 15R (macan).
+ * RamsOS Compose Camera activity for OnePlus 15R (macan).
  *
- * <p>Runs under package identity {@code com.oplus.camera} so stock
- * {@code com.oplus.camera.unit.sdk.jar}, {@code camera.oemlayer.v2.so}, and VibeOS
- * cameraserver enable full T3 APS processing (TurboHDR, MFNR, AINR, AI-SR, UltraHDR,
- * Night, Portrait bokeh, Pro, and Video op modes). Automatically degrades to plain
- * Camera2 if the SDK fails.
+ * <p>Preserves package identity {@code com.oplus.camera} so stock
+ * {@code com.oplus.camera.unit.sdk.jar}, {@code camera.oemlayer.uilayer.so}, and VibeOS
+ * cameraserver enable full T3 APS processing across Main, Wide, and Front lenses while
+ * automatically degrading to {@link PlainCamera2Engine} if the SDK is unavailable or fails.
  */
-public class CameraActivity extends AppCompatActivity implements CameraEngine.Listener {
+public class CameraActivity extends ComponentActivity
+        implements CameraEngine.Listener, CameraUiCallbacks, CameraUiHost.SurfaceListener {
+
     private static final String TAG = "VibeOSCamera";
     private static final int REQ_PERMISSIONS = 1001;
-
-    private static final int[] PRO_ISO_STEPS = {50, 100, 200, 400, 800, 1600, 3200};
-    private static final long[] PRO_SHUTTER_NS = {
-        1_000_000L,      // 1/1000s
-        4_000_000L,      // 1/250s
-        16_666_667L,     // 1/60s
-        33_333_333L,     // 1/30s
-        125_000_000L,    // 1/8s
-        500_000_000L,    // 1/2s
-        2_000_000_000L,  // 2s
-    };
-    private static final String[] PRO_SHUTTER_LABELS = {
-        "1/1000", "1/250", "1/60", "1/30", "1/8", "1/2", "2s"
-    };
+    private static final String ACTION_REVIEW = "com.android.camera.action.REVIEW";
+    private static final String RAMS_PHOTOS_PACKAGE = "org.vibeos.photos";
 
     private final Handler mUiHandler = new Handler(Looper.getMainLooper());
     private final ExecutorService mIoExecutor = Executors.newSingleThreadExecutor();
+    private final CameraUiStateHolder mUiStateHolder = new CameraUiStateHolder();
 
     private ExtCamCmdDispatcher mExtCamCmd;
     private CameraEngine mEngine;
     private boolean mForcedFallback = false;
 
     private SurfaceView mPreviewView;
-    private FocusRingView mFocusRing;
-    private View mShutterFlashOverlay;
-    private View mPermissionOverlay;
-    private MaterialButton mGrantPermButton;
-
-    private TextView mStatusBadge;
-    private TextView mRecordingTimer;
-    private TextView mHdrBadge;
-    private ImageButton mFlashButton;
-    private MaterialButton mHdrButton;
-    private LinearLayout mVideoOptionsBar;
-    private Chip mChipResolution;
-    private Chip mChipFps;
-    private Chip mChipSuperEis;
-
-    private LinearLayout mZoomBar;
-    private LinearLayout mBokehBar;
-    private SeekBar mBokehSeekBar;
-    private TextView mBokehLabel;
-    private LinearLayout mProBar;
-    private SeekBar mProIsoSeek;
-    private SeekBar mProShutterSeek;
-    private SeekBar mProEvSeek;
-    private TextView mProIsoLabel;
-    private TextView mProShutterLabel;
-    private TextView mProEvLabel;
-    private MaterialButton mProAutoButton;
-
-    private LinearLayout mModeStrip;
-    private ImageView mGalleryThumb;
-    private ImageButton mShutterButton;
-    private ImageButton mSwitchCameraButton;
+    private boolean mSurfaceReady = false;
 
     private CameraMode mMode = CameraMode.PHOTO;
-    private boolean mFrontFacing = false;
-    private boolean mProUltraWide = false;
+    private List<CameraLensOption> mLenses = CameraUiState.defaultMacanLensOptions();
+    private int mSelectedLensIndex = 0;
     private float mZoomRatio = 1.0f;
-    private float mMinZoom = 0.6f;
-    private float mMaxZoom = 10.0f;
+    private float mMinZoom = CameraMode.MACAN_SAT_MIN_ZOOM;
+    private float mMaxZoom = CameraMode.MACAN_SAT_MAX_PHOTO_ZOOM;
     private String mFlashMode = ModeConfigBuilder.VALUE_OFF;
-    private String mHdrMode = ModeConfigBuilder.VALUE_AUTO;
-    private int mPortraitBlurIndex = ModeConfigBuilder.DEFAULT_BLUR_INDEX;
-    private int mVideoFps = 30;
-    private boolean mVideo4k = false;
-    private boolean mSuperEis = false;
-    private boolean mProManualExposure = false;
-    private int mProIsoIndex = 2;
-    private int mProShutterIndex = 2;
-    private int mProEvCompensation = 0;
+    private final String mHdrMode = ModeConfigBuilder.VALUE_AUTO;
 
-    private boolean mSurfaceReady = false;
     private boolean mIsCapturing = false;
     private boolean mIsRecording = false;
+    private boolean mFinishAfterStopRecording = false;
     private boolean mAutoRequestedPermissions = false;
     private long mRecordingStartElapsedMs = 0L;
+    private long mRecordingElapsedSeconds = 0L;
+    private String mStatusError = null;
+
+    private CameraStorageEstimator.StorageEstimate mStorageEstimate =
+            new CameraStorageEstimator.StorageEstimate(false, "", 1L);
 
     private final SecureSessionPolicy mSecureSession = new SecureSessionPolicy();
     private KeyguardManager mKeyguardManager;
@@ -159,7 +115,6 @@ public class CameraActivity extends AppCompatActivity implements CameraEngine.Li
     private OrientationEventListener mOrientationListener;
     private SensorManager mSensorManager;
     private Sensor mLightSensor;
-    private ScaleGestureDetector mScaleDetector;
 
     private final SensorEventListener mLightListener = new SensorEventListener() {
         @Override
@@ -179,8 +134,13 @@ public class CameraActivity extends AppCompatActivity implements CameraEngine.Li
             if (!mIsRecording) {
                 return;
             }
-            long sec = Math.max(0L, (SystemClock.elapsedRealtime() - mRecordingStartElapsedMs) / 1000L);
-            mRecordingTimer.setText(String.format(Locale.US, "%02d:%02d", sec / 60, sec % 60));
+            long sec = Math.max(
+                    0L, (SystemClock.elapsedRealtime() - mRecordingStartElapsedMs) / 1000L);
+            if (sec != mRecordingElapsedSeconds) {
+                mRecordingElapsedSeconds = sec;
+                refreshStorageEstimate();
+                publishUiState();
+            }
             mUiHandler.postDelayed(this, 500L);
         }
     };
@@ -193,6 +153,15 @@ public class CameraActivity extends AppCompatActivity implements CameraEngine.Li
         return mKeyguardManager != null && mKeyguardManager.isKeyguardLocked();
     }
 
+    private CameraLensOption currentLens() {
+        if (mLenses.isEmpty()) {
+            return new CameraLensOption(
+                    CameraLens.MAIN, CameraLens.MAIN.label, CameraLens.MAIN.defaultHasLight);
+        }
+        int idx = Math.max(0, Math.min(mSelectedLensIndex, mLenses.size() - 1));
+        return mLenses.get(idx);
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -201,7 +170,6 @@ public class CameraActivity extends AppCompatActivity implements CameraEngine.Li
         parseLaunchIntent(getIntent());
         setShowWhenLocked(mSecureSession.isSecureIntent());
         updateScreenOffReceiver();
-        setContentView(R.layout.activity_camera);
 
         mExtCamCmd = new ExtCamCmdDispatcher(this);
         mExtCamCmd.sendPreOpen(
@@ -211,13 +179,18 @@ public class CameraActivity extends AppCompatActivity implements CameraEngine.Li
         mExtCamCmd.sendIoPriority();
 
         mEngine = CameraEngineFactory.createPreferred(this, mExtCamCmd, this);
+        mLenses = detectPhysicalLenses(mEngine.isUsingOplusSdk());
+        mSelectedLensIndex = 0;
+        mZoomRatio = currentLens().getLens().zoomRatio;
 
-        bindViews();
-        setupGestures();
         setupSensors();
-        refreshAllUi();
+        refreshStorageEstimate();
+        publishUiState();
+
+        CameraUiHost.attach(this, mUiStateHolder, this, this);
+
         if (!mSecureSession.shouldRestrictToSessionMedia(isKeyguardLocked())) {
-            loadLatestThumbnailAsync();
+            loadLatestMediaAsync();
         }
     }
 
@@ -226,17 +199,16 @@ public class CameraActivity extends AppCompatActivity implements CameraEngine.Li
         super.onNewIntent(intent);
         setIntent(intent);
         resetCaptureState();
+        mStatusError = null;
+        mFinishAfterStopRecording = false;
         parseLaunchIntent(intent);
         setShowWhenLocked(mSecureSession.isSecureIntent());
         updateScreenOffReceiver();
-        if (mSecureSession.shouldRestrictToSessionMedia(isKeyguardLocked())) {
-            clearGalleryThumbUi();
-        }
-        buildModeStrip();
-        refreshAllUi();
+        refreshStorageEstimate();
+        publishUiState();
         if (!mSecureSession.shouldRestrictToSessionMedia(isKeyguardLocked())
                 && mSecureSession.latestUri() == null) {
-            loadLatestThumbnailAsync();
+            loadLatestMediaAsync();
         }
         openCameraIfReady();
     }
@@ -246,12 +218,13 @@ public class CameraActivity extends AppCompatActivity implements CameraEngine.Li
         mIsVideoCaptureIntent = false;
         mExplicitOutputUri = null;
         mMode = CameraMode.PHOTO;
-        mFrontFacing = false;
-        mProUltraWide = false;
+        mSelectedLensIndex = 0;
+        mFlashMode = ModeConfigBuilder.VALUE_OFF;
 
         String action = intent != null ? intent.getAction() : null;
         mSecureSession.onLaunchIntent(action, isSecureCameraActivity(), isKeyguardLocked());
         if (intent == null) {
+            mZoomRatio = currentLens().getLens().zoomRatio;
             return;
         }
         if (MediaStore.ACTION_IMAGE_CAPTURE.equals(action)
@@ -266,7 +239,63 @@ public class CameraActivity extends AppCompatActivity implements CameraEngine.Li
         } else if (MediaStore.INTENT_ACTION_VIDEO_CAMERA.equals(action)) {
             mMode = CameraMode.VIDEO;
         }
-        mZoomRatio = ModeConfigBuilder.clampZoom(mMode, mFrontFacing, 1.0f);
+        mZoomRatio = currentLens().getLens().zoomRatio;
+    }
+
+    private List<CameraLensOption> detectPhysicalLenses(boolean usingOplusSdk) {
+        boolean hasRearMain = usingOplusSdk;
+        boolean hasRearWide = usingOplusSdk;
+        boolean hasFront = usingOplusSdk;
+        boolean rearHasFlash = true;
+        boolean frontHasFlash = false;
+
+        CameraManager cm = (CameraManager) getSystemService(Context.CAMERA_SERVICE);
+        if (cm != null) {
+            try {
+                boolean foundRear = false;
+                boolean foundRearFlash = false;
+                int rearCount = 0;
+                for (String id : cm.getCameraIdList()) {
+                    CameraCharacteristics cc = cm.getCameraCharacteristics(id);
+                    Integer facing = cc.get(CameraCharacteristics.LENS_FACING);
+                    Boolean flashAvail = cc.get(CameraCharacteristics.FLASH_INFO_AVAILABLE);
+                    boolean hasFlash = Boolean.TRUE.equals(flashAvail);
+                    if (facing != null && facing == CameraCharacteristics.LENS_FACING_BACK) {
+                        foundRear = true;
+                        rearCount++;
+                        if (hasFlash) {
+                            foundRearFlash = true;
+                        }
+                        Range<Float> zRange = cc.get(CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE);
+                        if (zRange != null && zRange.getLower() < 0.9f) {
+                            hasRearWide = true;
+                        }
+                    } else if (facing != null && facing == CameraCharacteristics.LENS_FACING_FRONT) {
+                        hasFront = true;
+                        if (hasFlash) {
+                            frontHasFlash = true;
+                        }
+                    }
+                }
+                if (foundRear) {
+                    hasRearMain = true;
+                    rearHasFlash = foundRearFlash;
+                    if (rearCount > 1) {
+                        hasRearWide = true;
+                    }
+                }
+            } catch (Throwable t) {
+                Log.w(TAG, "Failed to query CameraManager lenses; using macan defaults", t);
+            }
+        }
+
+        List<CameraLens> detected = CameraLens.availableLenses(hasRearMain, hasRearWide, hasFront);
+        List<CameraLensOption> options = new ArrayList<>(detected.size());
+        for (CameraLens lens : detected) {
+            boolean hasLight = lens.frontFacing ? frontHasFlash : rearHasFlash;
+            options.add(new CameraLensOption(lens, lens.label, hasLight));
+        }
+        return Collections.unmodifiableList(options);
     }
 
     private void updateScreenOffReceiver() {
@@ -277,7 +306,6 @@ public class CameraActivity extends AppCompatActivity implements CameraEngine.Li
                     public void onReceive(Context context, Intent intent) {
                         if (Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) {
                             mSecureSession.clearSessionMedia();
-                            clearGalleryThumbUi();
                             finish();
                         }
                     }
@@ -296,306 +324,9 @@ public class CameraActivity extends AppCompatActivity implements CameraEngine.Li
         }
     }
 
-    private void clearGalleryThumbUi() {
-        if (mGalleryThumb != null) {
-            mGalleryThumb.setImageDrawable(null);
-        }
-    }
-
     private void resetCaptureState() {
         mIsCapturing = false;
-        if (mShutterButton != null) {
-            mShutterButton.setEnabled(true);
-        }
-    }
-
-    private void bindViews() {
-        mPreviewView = findViewById(R.id.preview_surface);
-        mFocusRing = findViewById(R.id.focus_ring);
-        mShutterFlashOverlay = findViewById(R.id.shutter_flash_overlay);
-        mPermissionOverlay = findViewById(R.id.permission_overlay);
-        mGrantPermButton = findViewById(R.id.btn_grant_permissions);
-
-        mStatusBadge = findViewById(R.id.txt_engine_badge);
-        mRecordingTimer = findViewById(R.id.txt_recording_timer);
-        mHdrBadge = findViewById(R.id.txt_hdr_badge);
-        mFlashButton = findViewById(R.id.btn_flash);
-        mHdrButton = findViewById(R.id.btn_hdr);
-
-        mVideoOptionsBar = findViewById(R.id.video_options_bar);
-        mChipResolution = findViewById(R.id.chip_resolution);
-        mChipFps = findViewById(R.id.chip_fps);
-        mChipSuperEis = findViewById(R.id.chip_super_eis);
-
-        mZoomBar = findViewById(R.id.zoom_bar);
-        mBokehBar = findViewById(R.id.bokeh_bar);
-        mBokehSeekBar = findViewById(R.id.seek_bokeh);
-        mBokehLabel = findViewById(R.id.txt_bokeh_value);
-
-        mProBar = findViewById(R.id.pro_bar);
-        mProIsoSeek = findViewById(R.id.seek_pro_iso);
-        mProShutterSeek = findViewById(R.id.seek_pro_shutter);
-        mProEvSeek = findViewById(R.id.seek_pro_ev);
-        mProIsoLabel = findViewById(R.id.txt_pro_iso);
-        mProShutterLabel = findViewById(R.id.txt_pro_shutter);
-        mProEvLabel = findViewById(R.id.txt_pro_ev);
-        mProAutoButton = findViewById(R.id.btn_pro_auto);
-
-        mModeStrip = findViewById(R.id.mode_strip);
-        mGalleryThumb = findViewById(R.id.btn_gallery);
-        mShutterButton = findViewById(R.id.btn_shutter);
-        mSwitchCameraButton = findViewById(R.id.btn_switch_camera);
-
-        mPreviewView.getHolder().addCallback(new SurfaceHolder.Callback() {
-            @Override
-            public void surfaceCreated(@NonNull SurfaceHolder holder) {
-                mSurfaceReady = true;
-                openCameraIfReady();
-            }
-
-            @Override
-            public void surfaceChanged(
-                    @NonNull SurfaceHolder holder, int format, int width, int height) {}
-
-            @Override
-            public void surfaceDestroyed(@NonNull SurfaceHolder holder) {
-                mSurfaceReady = false;
-                resetCaptureState();
-                if (mEngine != null) {
-                    mEngine.closeSession();
-                }
-            }
-        });
-
-        mGrantPermButton.setOnClickListener(v -> requestCameraPermissions());
-        mFlashButton.setOnClickListener(v -> cycleFlashMode());
-        mHdrButton.setOnClickListener(v -> cycleHdrMode());
-
-        mChipResolution.setOnClickListener(v -> {
-            if (mIsRecording) {
-                return;
-            }
-            mVideo4k = !mVideo4k;
-            if (mVideo4k) {
-                mSuperEis = false;
-            }
-            refreshTopControls();
-            openCameraIfReady();
-        });
-
-        mChipFps.setOnClickListener(v -> {
-            if (mIsRecording) {
-                return;
-            }
-            mVideoFps = (mVideoFps == 30) ? 60 : 30;
-            refreshTopControls();
-            openCameraIfReady();
-        });
-
-        mChipSuperEis.setOnClickListener(v -> {
-            if (mIsRecording) {
-                return;
-            }
-            mSuperEis = !mSuperEis;
-            if (mSuperEis) {
-                mVideo4k = false;
-            }
-            refreshTopControls();
-            openCameraIfReady();
-        });
-
-        mBokehSeekBar.setMax(ModeConfigBuilder.MAX_BLUR_INDEX - ModeConfigBuilder.MIN_BLUR_INDEX);
-        mBokehSeekBar.setProgress(mPortraitBlurIndex - ModeConfigBuilder.MIN_BLUR_INDEX);
-        mBokehSeekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override
-            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
-                mPortraitBlurIndex = progress + ModeConfigBuilder.MIN_BLUR_INDEX;
-                mBokehLabel.setText(String.format(Locale.US, "Blur %d%%", mPortraitBlurIndex));
-                if (fromUser && mEngine != null) {
-                    mEngine.setBokehIndex(mPortraitBlurIndex);
-                }
-            }
-
-            @Override
-            public void onStartTrackingTouch(SeekBar seekBar) {}
-
-            @Override
-            public void onStopTrackingTouch(SeekBar seekBar) {}
-        });
-
-        setupProControls();
-        buildModeStrip();
-
-        mShutterButton.setOnClickListener(v -> onShutterPressed());
-        mSwitchCameraButton.setOnClickListener(v -> onSwitchCameraPressed());
-        mGalleryThumb.setOnClickListener(v -> openLatestMedia());
-    }
-
-    private void setupProControls() {
-        mProIsoSeek.setMax(PRO_ISO_STEPS.length - 1);
-        mProIsoSeek.setProgress(mProIsoIndex);
-        mProShutterSeek.setMax(PRO_SHUTTER_NS.length - 1);
-        mProShutterSeek.setProgress(mProShutterIndex);
-        mProEvSeek.setMax(12); // -6..+6
-        mProEvSeek.setProgress(6 + mProEvCompensation);
-
-        SeekBar.OnSeekBarChangeListener proListener = new SeekBar.OnSeekBarChangeListener() {
-            @Override
-            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
-                if (!fromUser) {
-                    return;
-                }
-                if (seekBar == mProIsoSeek) {
-                    mProIsoIndex = progress;
-                    mProManualExposure = true;
-                } else if (seekBar == mProShutterSeek) {
-                    mProShutterIndex = progress;
-                    mProManualExposure = true;
-                } else if (seekBar == mProEvSeek) {
-                    mProEvCompensation = progress - 6;
-                    mProManualExposure = false;
-                }
-                updateProLabels();
-                if (mEngine != null) {
-                    mEngine.setProSettings(currentProSettings());
-                }
-            }
-
-            @Override
-            public void onStartTrackingTouch(SeekBar seekBar) {}
-
-            @Override
-            public void onStopTrackingTouch(SeekBar seekBar) {}
-        };
-        mProIsoSeek.setOnSeekBarChangeListener(proListener);
-        mProShutterSeek.setOnSeekBarChangeListener(proListener);
-        mProEvSeek.setOnSeekBarChangeListener(proListener);
-
-        mProAutoButton.setOnClickListener(v -> {
-            mProManualExposure = false;
-            mProEvCompensation = 0;
-            mProEvSeek.setProgress(6);
-            updateProLabels();
-            if (mEngine != null) {
-                mEngine.setProSettings(currentProSettings());
-            }
-        });
-        updateProLabels();
-    }
-
-    private void updateProLabels() {
-        mProIsoLabel.setText(mProManualExposure
-                ? ("ISO " + PRO_ISO_STEPS[mProIsoIndex]) : "ISO Auto");
-        mProShutterLabel.setText(mProManualExposure
-                ? ("S " + PRO_SHUTTER_LABELS[mProShutterIndex]) : "S Auto");
-        mProEvLabel.setText(String.format(Locale.US, "EV %+d", mProEvCompensation));
-    }
-
-    private CameraEngine.ProSettings currentProSettings() {
-        return new CameraEngine.ProSettings(
-                mProManualExposure,
-                PRO_ISO_STEPS[mProIsoIndex],
-                PRO_SHUTTER_NS[mProShutterIndex],
-                mProEvCompensation,
-                false,
-                0f);
-    }
-
-    private void buildModeStrip() {
-        mModeStrip.removeAllViews();
-        CameraMode[] modes = mIsImageCaptureIntent
-                ? new CameraMode[] {CameraMode.PHOTO}
-                : mIsVideoCaptureIntent
-                        ? new CameraMode[] {CameraMode.VIDEO}
-                        : CameraMode.values();
-        for (CameraMode mode : modes) {
-            TextView tv = new TextView(this);
-            tv.setText(modeLabel(mode));
-            tv.setTextSize(13f);
-            tv.setPadding(28, 16, 28, 16);
-            tv.setTag(mode);
-            tv.setOnClickListener(v -> selectMode(mode));
-            mModeStrip.addView(tv);
-        }
-    }
-
-    private static String modeLabel(CameraMode mode) {
-        switch (mode) {
-            case PHOTO: return "PHOTO";
-            case NIGHT: return "NIGHT";
-            case PORTRAIT: return "PORTRAIT";
-            case VIDEO: return "VIDEO";
-            case PRO: return "PRO";
-            default: return mode.name();
-        }
-    }
-
-    private void selectMode(CameraMode mode) {
-        if (mIsRecording || mode == mMode) {
-            return;
-        }
-        mMode = mode;
-        if (!mode.supportsFrontCamera) {
-            mFrontFacing = false;
-        }
-        mZoomRatio = ModeConfigBuilder.clampZoom(mMode, mFrontFacing, 1.0f);
-        mProUltraWide = false;
-        refreshAllUi();
-        openCameraIfReady();
-    }
-
-    private void setupGestures() {
-        mScaleDetector = new ScaleGestureDetector(
-                this,
-                new ScaleGestureDetector.SimpleOnScaleGestureListener() {
-                    @Override
-                    public boolean onScaleBegin(@NonNull ScaleGestureDetector detector) {
-                        if (mEngine != null && !mFrontFacing && mMode != CameraMode.PRO) {
-                            mEngine.notifyZoomGesture(
-                                    ExtCamCmdProtocol.UI_EVENT_DOUBLEFINGERZOOM_DOWN, -1f);
-                        }
-                        return true;
-                    }
-
-                    @Override
-                    public boolean onScale(@NonNull ScaleGestureDetector detector) {
-                        if (mFrontFacing || mMode == CameraMode.PRO) {
-                            return false;
-                        }
-                        float next = mZoomRatio * detector.getScaleFactor();
-                        next = Math.max(mMinZoom, Math.min(mMaxZoom, next));
-                        mZoomRatio = next;
-                        if (mEngine != null) {
-                            mEngine.setZoom(mZoomRatio, true);
-                        }
-                        rebuildZoomPills();
-                        return true;
-                    }
-
-                    @Override
-                    public void onScaleEnd(@NonNull ScaleGestureDetector detector) {
-                        if (mEngine != null && !mFrontFacing && mMode != CameraMode.PRO) {
-                            mEngine.notifyZoomGesture(
-                                    ExtCamCmdProtocol.UI_EVENT_DOUBLEFINGERZOOM_UP, -1f);
-                        }
-                    }
-                });
-
-        mPreviewView.setOnTouchListener((v, event) -> {
-            mScaleDetector.onTouchEvent(event);
-            if (!mScaleDetector.isInProgress()
-                    && event.getActionMasked() == MotionEvent.ACTION_UP
-                    && v.getWidth() > 0
-                    && v.getHeight() > 0) {
-                float nx = event.getX() / v.getWidth();
-                float ny = event.getY() / v.getHeight();
-                mFocusRing.showAt(event.getX(), event.getY());
-                if (mEngine != null) {
-                    mEngine.triggerAutoFocus(nx, ny);
-                }
-            }
-            return true;
-        });
+        publishUiState();
     }
 
     private void setupSensors() {
@@ -624,18 +355,18 @@ public class CameraActivity extends AppCompatActivity implements CameraEngine.Li
             mSensorManager.registerListener(
                     mLightListener, mLightSensor, SensorManager.SENSOR_DELAY_UI);
         }
-        if (mSecureSession.syncKeyguardState(isKeyguardLocked())) {
-            clearGalleryThumbUi();
-        } else if (!mSecureSession.shouldRestrictToSessionMedia(isKeyguardLocked())
+        mSecureSession.syncKeyguardState(isKeyguardLocked());
+        if (!mSecureSession.shouldRestrictToSessionMedia(isKeyguardLocked())
                 && mSecureSession.latestUri() == null) {
-            loadLatestThumbnailAsync();
+            loadLatestMediaAsync();
         }
+        refreshStorageEstimate();
         if (hasCameraPermission()) {
             mAutoRequestedPermissions = false;
-            mPermissionOverlay.setVisibility(View.GONE);
+            publishUiState();
             openCameraIfReady();
         } else {
-            mPermissionOverlay.setVisibility(View.VISIBLE);
+            publishUiState();
             if (!mAutoRequestedPermissions) {
                 mAutoRequestedPermissions = true;
                 requestCameraPermissions();
@@ -646,6 +377,7 @@ public class CameraActivity extends AppCompatActivity implements CameraEngine.Li
     @Override
     protected void onPause() {
         super.onPause();
+        mUiHandler.removeCallbacks(mTimerTicker);
         resetCaptureState();
         if (mOrientationListener != null) {
             mOrientationListener.disable();
@@ -664,6 +396,7 @@ public class CameraActivity extends AppCompatActivity implements CameraEngine.Li
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        mUiHandler.removeCallbacks(mTimerTicker);
         if (mScreenOffReceiver != null) {
             try {
                 unregisterReceiver(mScreenOffReceiver);
@@ -686,12 +419,213 @@ public class CameraActivity extends AppCompatActivity implements CameraEngine.Li
     public boolean onKeyDown(int keyCode, KeyEvent event) {
         if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
             if (event.getRepeatCount() == 0) {
-                onShutterPressed();
+                onPrimaryAction();
             }
             return true;
         }
         return super.onKeyDown(keyCode, event);
     }
+
+    // ---- CameraUiHost.SurfaceListener ----
+
+    @Override
+    public void onSurfaceReady(@NonNull SurfaceView surfaceView) {
+        mPreviewView = surfaceView;
+        mSurfaceReady = true;
+        openCameraIfReady();
+    }
+
+    @Override
+    public void onSurfaceDestroyed() {
+        mSurfaceReady = false;
+        mPreviewView = null;
+        resetCaptureState();
+        if (mEngine != null) {
+            mEngine.closeSession();
+        }
+    }
+
+    // ---- CameraUiCallbacks ----
+
+    @Override
+    public void onSelectMode(boolean video) {
+        if (mIsRecording || mIsCapturing) {
+            return;
+        }
+        if (mIsImageCaptureIntent && video) {
+            return;
+        }
+        if (mIsVideoCaptureIntent && !video) {
+            return;
+        }
+        CameraMode next = video ? CameraMode.VIDEO : CameraMode.PHOTO;
+        if (next == mMode) {
+            return;
+        }
+        mMode = next;
+        mFlashMode = ModeConfigBuilder.VALUE_OFF;
+        mStatusError = null;
+        refreshStorageEstimate();
+        publishUiState();
+        openCameraIfReady();
+    }
+
+    @Override
+    public void onSelectLens(int index) {
+        if (mIsRecording || mIsCapturing || index < 0 || index >= mLenses.size()) {
+            return;
+        }
+        if (index == mSelectedLensIndex) {
+            return;
+        }
+        CameraLensOption prev = currentLens();
+        mSelectedLensIndex = index;
+        CameraLensOption next = currentLens();
+        mStatusError = null;
+
+        boolean facingChanged = prev.getLens().frontFacing != next.getLens().frontFacing;
+        if (!next.getHasLight()) {
+            mFlashMode = ModeConfigBuilder.VALUE_OFF;
+        }
+        mZoomRatio = next.getLens().zoomRatio;
+        publishUiState();
+
+        if (!facingChanged
+                && mEngine != null
+                && mSurfaceReady
+                && hasCameraPermission()
+                && mZoomRatio >= mMinZoom - 0.05f
+                && mZoomRatio <= mMaxZoom + 0.05f) {
+            float clamped = Math.max(mMinZoom, Math.min(mMaxZoom, mZoomRatio));
+            mEngine.notifyZoomGesture(ExtCamCmdProtocol.UI_EVENT_TAPZOOM_DOWN, clamped);
+            mEngine.setZoom(clamped, false);
+            mEngine.notifyZoomGesture(ExtCamCmdProtocol.UI_EVENT_TAPZOOM_UP, clamped);
+        } else {
+            openCameraIfReady();
+        }
+    }
+
+    @Override
+    public void onToggleLight() {
+        CameraLensOption lens = currentLens();
+        if (!lens.getHasLight()) {
+            return;
+        }
+        // Strictly On or Off, never Auto: the person decides, not the camera.
+        if (mMode.isVideo) {
+            mFlashMode = ModeConfigBuilder.VALUE_FLASH_TORCH.equals(mFlashMode)
+                    ? ModeConfigBuilder.VALUE_OFF
+                    : ModeConfigBuilder.VALUE_FLASH_TORCH;
+        } else {
+            mFlashMode = ModeConfigBuilder.VALUE_ON.equals(mFlashMode)
+                    ? ModeConfigBuilder.VALUE_OFF
+                    : ModeConfigBuilder.VALUE_ON;
+        }
+        publishUiState();
+        if (mEngine != null) {
+            mEngine.setFlashMode(mFlashMode);
+        }
+    }
+
+    @Override
+    public void onOpenPhotos() {
+        if (mIsRecording) {
+            return;
+        }
+        boolean locked = isKeyguardLocked();
+        if (mSecureSession.shouldRestrictToSessionMedia(locked)) {
+            return;
+        }
+        if (mSecureSession.canOpenLatestMedia(locked)) {
+            Uri uri = Uri.parse(mSecureSession.latestUri());
+            String mime = mSecureSession.latestMimeType();
+            if (mime == null) {
+                try {
+                    mime = getContentResolver().getType(uri);
+                } catch (Throwable ignored) {
+                }
+            }
+            if (mime == null) {
+                mime = "image/*";
+            }
+            final String finalMime = mime;
+            if (mSecureSession.requiresKeyguardDismissalToOpen(locked)
+                    && mKeyguardManager != null) {
+                mKeyguardManager.requestDismissKeyguard(
+                        this,
+                        new KeyguardManager.KeyguardDismissCallback() {
+                            @Override
+                            public void onDismissSucceeded() {
+                                if (!isFinishing() && !isDestroyed()) {
+                                    launchPhotosReview(uri, finalMime);
+                                }
+                            }
+                        });
+                return;
+            }
+            launchPhotosReview(uri, finalMime);
+        } else {
+            launchPhotosApp();
+        }
+    }
+
+    @Override
+    public void onPrimaryAction() {
+        if (mEngine == null || !hasCameraPermission()) {
+            return;
+        }
+        if (mMode.isVideo) {
+            if (mIsRecording) {
+                mEngine.stopRecording();
+            } else {
+                refreshStorageEstimate();
+                if (mStorageEstimate.isFull) {
+                    publishUiState();
+                    return;
+                }
+                mStatusError = null;
+                mEngine.startRecording(mDeviceOrientationDegrees, mExplicitOutputUri);
+            }
+        } else {
+            if (mIsCapturing) {
+                return;
+            }
+            refreshStorageEstimate();
+            if (mStorageEstimate.isFull) {
+                publishUiState();
+                return;
+            }
+            mStatusError = null;
+            mIsCapturing = true;
+            publishUiState();
+            mEngine.takePicture(mDeviceOrientationDegrees);
+        }
+    }
+
+    @Override
+    public void onRequestPermission() {
+        requestCameraPermissions();
+    }
+
+    @Override
+    public void onClose() {
+        if (mIsRecording && mEngine != null) {
+            // "Close stops the recording and keeps it."
+            mFinishAfterStopRecording = true;
+            mEngine.stopRecording();
+            return;
+        }
+        finish();
+    }
+
+    @Override
+    public void onTapToFocus(float normalizedX, float normalizedY) {
+        if (mEngine != null && hasCameraPermission()) {
+            mEngine.triggerAutoFocus(normalizedX, normalizedY);
+        }
+    }
+
+    // ---- Permissions & Session Management ----
 
     private boolean hasCameraPermission() {
         return checkSelfPermission(Manifest.permission.CAMERA)
@@ -717,232 +651,96 @@ public class CameraActivity extends AppCompatActivity implements CameraEngine.Li
             int requestCode, @NonNull String[] permissions, @NonNull int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         if (requestCode == REQ_PERMISSIONS) {
+            publishUiState();
             if (hasCameraPermission()) {
-                mPermissionOverlay.setVisibility(View.GONE);
                 openCameraIfReady();
-            } else {
-                mPermissionOverlay.setVisibility(View.VISIBLE);
             }
         }
     }
 
     private void openCameraIfReady() {
-        if (!mSurfaceReady || !hasCameraPermission() || mEngine == null) {
+        if (!mSurfaceReady || mPreviewView == null || !hasCameraPermission() || mEngine == null) {
             return;
         }
         resetCaptureState();
+        CameraLensOption lens = currentLens();
         int displayRot = getDisplay() != null ? getDisplay().getRotation() * 90 : 0;
         CameraEngine.SessionRequest req = new CameraEngine.SessionRequest(
                 mMode,
-                mFrontFacing,
-                mProUltraWide,
-                mZoomRatio,
-                mFlashMode,
+                lens.getLens().frontFacing,
+                lens.getLens() == CameraLens.WIDE,
+                lens.getLens().zoomRatio,
+                lens.getHasLight() ? mFlashMode : ModeConfigBuilder.VALUE_OFF,
                 mHdrMode,
                 true /* ultraHdrEnabled */,
-                mPortraitBlurIndex,
-                mVideoFps,
-                mVideo4k,
-                mSuperEis,
+                ModeConfigBuilder.DEFAULT_BLUR_INDEX,
+                30 /* videoFps */,
+                false /* video4k */,
+                false /* superEisEnabled */,
                 mAmbientLux,
                 displayRot,
                 mDeviceOrientationDegrees,
-                currentProSettings(),
+                CameraEngine.ProSettings.auto(),
                 mPreviewView);
         mEngine.openSession(req);
     }
 
-    private void onShutterPressed() {
-        if (mEngine == null || !hasCameraPermission()) {
-            return;
-        }
-        if (mMode.isVideo) {
-            if (mIsRecording) {
-                mEngine.stopRecording();
-            } else {
-                mEngine.startRecording(mDeviceOrientationDegrees, mExplicitOutputUri);
-            }
-        } else {
-            if (mIsCapturing) {
-                return;
-            }
-            mIsCapturing = true;
-            mShutterButton.setEnabled(false);
-            mEngine.takePicture(mDeviceOrientationDegrees);
-        }
+    // ---- Storage & UI State ----
+
+    private void refreshStorageEstimate() {
+        long availableBytes = queryAvailableStorageBytes();
+        mStorageEstimate = mMode.isVideo
+                ? CameraStorageEstimator.estimateVideo(availableBytes)
+                : CameraStorageEstimator.estimatePhoto(availableBytes);
     }
 
-    private void onSwitchCameraPressed() {
-        if (mIsRecording || !mMode.supportsFrontCamera) {
-            return;
+    private long queryAvailableStorageBytes() {
+        try {
+            StatFs stat = new StatFs(Environment.getExternalStorageDirectory().getPath());
+            return stat.getAvailableBytes();
+        } catch (Throwable ignored) {
         }
-        mFrontFacing = !mFrontFacing;
-        mZoomRatio = ModeConfigBuilder.clampZoom(mMode, mFrontFacing, 1.0f);
-        if (mFrontFacing) {
-            mVideo4k = false;
+        try {
+            StatFs stat = new StatFs(getFilesDir().getPath());
+            return stat.getAvailableBytes();
+        } catch (Throwable ignored) {
         }
-        refreshAllUi();
-        openCameraIfReady();
+        return Long.MAX_VALUE / 4;
     }
 
-    private void cycleFlashMode() {
-        if (mMode.isVideo) {
-            mFlashMode = ModeConfigBuilder.VALUE_FLASH_TORCH.equals(mFlashMode)
-                    ? ModeConfigBuilder.VALUE_OFF : ModeConfigBuilder.VALUE_FLASH_TORCH;
-        } else {
-            if (ModeConfigBuilder.VALUE_OFF.equals(mFlashMode)) {
-                mFlashMode = ModeConfigBuilder.VALUE_AUTO;
-            } else if (ModeConfigBuilder.VALUE_AUTO.equals(mFlashMode)) {
-                mFlashMode = ModeConfigBuilder.VALUE_ON;
-            } else {
-                mFlashMode = ModeConfigBuilder.VALUE_OFF;
-            }
+    private CameraLightState currentLightState() {
+        CameraLensOption lens = currentLens();
+        if (!lens.getHasLight()) {
+            return CameraLightState.None;
         }
-        refreshTopControls();
-        if (mEngine != null) {
-            mEngine.setFlashMode(mFlashMode);
-        }
+        boolean isOn = mMode.isVideo
+                ? ModeConfigBuilder.VALUE_FLASH_TORCH.equals(mFlashMode)
+                : ModeConfigBuilder.VALUE_ON.equals(mFlashMode);
+        return isOn ? CameraLightState.On : CameraLightState.Off;
     }
 
-    private void cycleHdrMode() {
-        if (ModeConfigBuilder.VALUE_AUTO.equals(mHdrMode)) {
-            mHdrMode = ModeConfigBuilder.VALUE_ON;
-        } else if (ModeConfigBuilder.VALUE_ON.equals(mHdrMode)) {
-            mHdrMode = ModeConfigBuilder.VALUE_OFF;
-        } else {
-            mHdrMode = ModeConfigBuilder.VALUE_AUTO;
-        }
-        refreshTopControls();
-        if (mEngine != null) {
-            mEngine.setHdrMode(mHdrMode);
-        }
+    private void publishUiState() {
+        boolean locked = mSecureSession.shouldRestrictToSessionMedia(isKeyguardLocked());
+        boolean externalCapture = mIsImageCaptureIntent || mIsVideoCaptureIntent;
+        mUiStateHolder.update(
+                new CameraUiState(
+                        mMode.isVideo ? CameraCaptureMode.Video : CameraCaptureMode.Photo,
+                        mLenses,
+                        mSelectedLensIndex,
+                        currentLightState(),
+                        mIsRecording,
+                        mRecordingElapsedSeconds,
+                        locked,
+                        mStorageEstimate.counterText,
+                        mStorageEstimate.isFull,
+                        mIsCapturing,
+                        !externalCapture,
+                        !externalCapture,
+                        !hasCameraPermission(),
+                        mStatusError));
     }
 
-    private void refreshAllUi() {
-        refreshTopControls();
-        rebuildZoomPills();
-        mBokehBar.setVisibility(mMode == CameraMode.PORTRAIT ? View.VISIBLE : View.GONE);
-        mBokehLabel.setText(String.format(Locale.US, "Blur %d%%", mPortraitBlurIndex));
-        mProBar.setVisibility(mMode == CameraMode.PRO ? View.VISIBLE : View.GONE);
-        mSwitchCameraButton.setVisibility(
-                mMode.supportsFrontCamera ? View.VISIBLE : View.INVISIBLE);
-
-        for (int i = 0; i < mModeStrip.getChildCount(); i++) {
-            View child = mModeStrip.getChildAt(i);
-            if (child instanceof TextView) {
-                boolean selected = mMode == child.getTag();
-                ((TextView) child).setTextColor(selected ? 0xFFFFD54F : 0xFFBDBDBD);
-            }
-        }
-        updateShutterAppearance();
-    }
-
-    private void refreshTopControls() {
-        if (ModeConfigBuilder.VALUE_OFF.equals(mFlashMode)) {
-            mFlashButton.setImageResource(R.drawable.ic_flash_off);
-            mFlashButton.setContentDescription(getString(R.string.flash_off));
-        } else if (ModeConfigBuilder.VALUE_AUTO.equals(mFlashMode)) {
-            mFlashButton.setImageResource(R.drawable.ic_flash_auto);
-            mFlashButton.setContentDescription(getString(R.string.flash_auto));
-        } else {
-            mFlashButton.setImageResource(R.drawable.ic_flash_on);
-            mFlashButton.setContentDescription(getString(R.string.flash_on));
-        }
-
-        mHdrButton.setVisibility(mMode == CameraMode.PHOTO ? View.VISIBLE : View.GONE);
-        mHdrButton.setText("HDR " + mHdrMode.toUpperCase(Locale.US));
-
-        mVideoOptionsBar.setVisibility(mMode.isVideo ? View.VISIBLE : View.GONE);
-        mChipResolution.setText(mVideo4k ? "4K" : "1080p");
-        mChipResolution.setChecked(mVideo4k);
-        mChipResolution.setEnabled(!mFrontFacing && !mSuperEis);
-        mChipFps.setText(mVideoFps + "fps");
-        mChipFps.setChecked(mVideoFps == 60);
-        mChipSuperEis.setText("Super EIS");
-        mChipSuperEis.setChecked(mSuperEis);
-    }
-
-    private void rebuildZoomPills() {
-        mZoomBar.removeAllViews();
-        float[] presets = mMode.zoomPresets(mFrontFacing);
-        if (presets.length <= 1 && Math.abs(mZoomRatio - 1.0f) < 0.05f) {
-            mZoomBar.setVisibility(View.GONE);
-            return;
-        }
-        mZoomBar.setVisibility(View.VISIBLE);
-        for (float preset : presets) {
-            MaterialButton btn = new MaterialButton(
-                    this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
-            if (mMode == CameraMode.PRO) {
-                boolean isUw = preset < 0.9f;
-                btn.setText(isUw ? "0.6x" : "1x");
-                boolean active = (isUw == mProUltraWide);
-                btn.setTextColor(active ? 0xFFFFD54F : 0xFFFFFFFF);
-                btn.setOnClickListener(v -> {
-                    if (mProUltraWide != isUw) {
-                        mProUltraWide = isUw;
-                        rebuildZoomPills();
-                        openCameraIfReady();
-                    }
-                });
-            } else {
-                String label = (Math.abs(preset - Math.round(preset)) < 0.05f)
-                        ? String.format(Locale.US, "%dx", Math.round(preset))
-                        : String.format(Locale.US, "%.1fx", preset);
-                btn.setText(label);
-                boolean active = Math.abs(mZoomRatio - preset) < 0.15f;
-                btn.setTextColor(active ? 0xFFFFD54F : 0xFFFFFFFF);
-                btn.setOnClickListener(v -> onZoomPresetTapped(preset));
-            }
-            btn.setTextSize(12f);
-            btn.setMinWidth(0);
-            btn.setMinimumWidth(0);
-            btn.setPadding(24, 4, 24, 4);
-            mZoomBar.addView(btn);
-        }
-    }
-
-    private void onZoomPresetTapped(float targetZoom) {
-        if (mEngine == null) {
-            return;
-        }
-        float clamped = Math.max(mMinZoom, Math.min(mMaxZoom, targetZoom));
-        mEngine.notifyZoomGesture(ExtCamCmdProtocol.UI_EVENT_TAPZOOM_DOWN, clamped);
-        boolean portraitBodyChanged = mMode == CameraMode.PORTRAIT
-                && !mFrontFacing
-                && ((mZoomRatio < 1.5f) != (clamped < 1.5f));
-        mZoomRatio = clamped;
-        if (portraitBodyChanged) {
-            openCameraIfReady();
-        } else {
-            mEngine.setZoom(clamped, false);
-        }
-        mEngine.notifyZoomGesture(ExtCamCmdProtocol.UI_EVENT_TAPZOOM_UP, clamped);
-        rebuildZoomPills();
-    }
-
-    private void updateShutterAppearance() {
-        if (mMode.isVideo) {
-            mShutterButton.setImageResource(
-                    mIsRecording ? R.drawable.ic_stop_record : R.drawable.ic_record);
-            mShutterButton.setContentDescription(
-                    getString(mIsRecording ? R.string.stop_recording : R.string.start_recording));
-        } else {
-            mShutterButton.setImageResource(R.drawable.ic_shutter);
-            mShutterButton.setContentDescription(getString(R.string.take_photo));
-        }
-    }
-
-    private void flashShutterFeedback() {
-        mShutterFlashOverlay.setAlpha(0.75f);
-        mShutterFlashOverlay.setVisibility(View.VISIBLE);
-        mShutterFlashOverlay
-                .animate()
-                .alpha(0f)
-                .setDuration(140L)
-                .withEndAction(() -> mShutterFlashOverlay.setVisibility(View.GONE))
-                .start();
-    }
+    // ---- MediaStore & Photos handoff ----
 
     private void executeIo(Runnable task) {
         if (mIoExecutor.isShutdown()) {
@@ -954,7 +752,7 @@ public class CameraActivity extends AppCompatActivity implements CameraEngine.Li
         }
     }
 
-    private void loadLatestThumbnailAsync() {
+    private void loadLatestMediaAsync() {
         if (mSecureSession.shouldRestrictToSessionMedia(isKeyguardLocked())) {
             return;
         }
@@ -979,47 +777,51 @@ public class CameraActivity extends AppCompatActivity implements CameraEngine.Li
         });
     }
 
-    private void openLatestMedia() {
-        boolean locked = isKeyguardLocked();
-        if (!mSecureSession.canOpenLatestMedia(locked)) {
+    private void launchPhotosReview(Uri uri, String mimeType) {
+        Intent review = new Intent(ACTION_REVIEW);
+        review.setPackage(RAMS_PHOTOS_PACKAGE);
+        review.setDataAndType(uri, mimeType);
+        review.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        try {
+            startActivity(review);
             return;
+        } catch (Throwable ignored) {
         }
-        Uri uri = Uri.parse(mSecureSession.latestUri());
-        String mime = mSecureSession.latestMimeType();
-        if (mime == null) {
-            try {
-                mime = getContentResolver().getType(uri);
-            } catch (Throwable ignored) {
-            }
-        }
-        if (mime == null) {
-            mime = "image/*";
-        }
-        final String finalMime = mime;
-        if (mSecureSession.requiresKeyguardDismissalToOpen(locked) && mKeyguardManager != null) {
-            mKeyguardManager.requestDismissKeyguard(
-                    this,
-                    new KeyguardManager.KeyguardDismissCallback() {
-                        @Override
-                        public void onDismissSucceeded() {
-                            if (!isFinishing() && !isDestroyed()) {
-                                launchGalleryView(uri, finalMime);
-                            }
-                        }
-                    });
-            return;
-        }
-        launchGalleryView(uri, finalMime);
-    }
 
-    private void launchGalleryView(Uri uri, String mimeType) {
+        Intent anyReview = new Intent(ACTION_REVIEW);
+        anyReview.setDataAndType(uri, mimeType);
+        anyReview.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        try {
+            startActivity(anyReview);
+            return;
+        } catch (Throwable ignored) {
+        }
+
         try {
             Intent view = new Intent(Intent.ACTION_VIEW);
             view.setDataAndType(uri, mimeType);
             view.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             startActivity(view);
         } catch (Throwable t) {
-            Log.w(TAG, "No gallery app available to open media", t);
+            Log.w(TAG, "No Photos app available to open media", t);
+        }
+    }
+
+    private void launchPhotosApp() {
+        try {
+            Intent launch = getPackageManager().getLaunchIntentForPackage(RAMS_PHOTOS_PACKAGE);
+            if (launch != null) {
+                startActivity(launch);
+                return;
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
+            Intent gallery = new Intent(Intent.ACTION_MAIN);
+            gallery.addCategory(Intent.CATEGORY_APP_GALLERY);
+            startActivity(gallery);
+        } catch (Throwable t) {
+            Log.w(TAG, "No Photos app available to open", t);
         }
     }
 
@@ -1031,22 +833,17 @@ public class CameraActivity extends AppCompatActivity implements CameraEngine.Li
         mUiHandler.post(() -> {
             mMinZoom = minZoom;
             mMaxZoom = maxZoom;
-            mStatusBadge.setText(
-                    usingOplusSdk
-                            ? String.format(Locale.US, "APS 0x%X", expectedOpMode)
-                            : "Camera2");
-            rebuildZoomPills();
         });
     }
 
     @Override
     public void onHdrSceneDetected(boolean hdrActive) {
-        mUiHandler.post(() -> mHdrBadge.setVisibility(hdrActive ? View.VISIBLE : View.GONE));
+        // Nothing is drawn over the viewfinder; APS HDR runs silently in Photo mode.
     }
 
     @Override
     public void onCaptureStarted() {
-        mUiHandler.post(this::flashShutterFeedback);
+        // Capture feedback is haptic; nothing flashes over the viewfinder.
     }
 
     @Override
@@ -1054,18 +851,20 @@ public class CameraActivity extends AppCompatActivity implements CameraEngine.Li
         final Uri outputUri = mExplicitOutputUri;
         executeIo(() -> {
             Uri saved = MediaStoreSaver.saveJpeg(this, jpegBytes, outputUri);
-            Bitmap thumb = MediaStoreSaver.decodeThumbnail(jpegBytes, orientationDegrees, 144);
+            Bitmap thumb = mIsImageCaptureIntent && outputUri == null
+                    ? MediaStoreSaver.decodeThumbnail(jpegBytes, orientationDegrees, 144)
+                    : null;
             mUiHandler.post(() -> {
                 if (isFinishing() || isDestroyed()) {
                     return;
                 }
                 resetCaptureState();
+                refreshStorageEstimate();
                 if (saved != null) {
                     mSecureSession.onMediaCaptured(
                             saved.toString(), "image/jpeg", isKeyguardLocked());
-                    if (thumb != null) {
-                        mGalleryThumb.setImageBitmap(thumb);
-                    }
+                    mStatusError = null;
+                    publishUiState();
                     if (mIsImageCaptureIntent) {
                         Intent res = new Intent();
                         if (outputUri == null && thumb != null) {
@@ -1075,7 +874,8 @@ public class CameraActivity extends AppCompatActivity implements CameraEngine.Li
                         finish();
                     }
                 } else {
-                    Toast.makeText(this, R.string.error_save_failed, Toast.LENGTH_SHORT).show();
+                    mStatusError = "Could not save photo.";
+                    publishUiState();
                 }
             });
         });
@@ -1088,8 +888,8 @@ public class CameraActivity extends AppCompatActivity implements CameraEngine.Li
             if (isFinishing() || isDestroyed()) {
                 return;
             }
+            mStatusError = "Could not take photo.";
             resetCaptureState();
-            Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
         });
     }
 
@@ -1097,11 +897,12 @@ public class CameraActivity extends AppCompatActivity implements CameraEngine.Li
     public void onRecordingStarted() {
         mUiHandler.post(() -> {
             mIsRecording = true;
+            mFinishAfterStopRecording = false;
             mRecordingStartElapsedMs = SystemClock.elapsedRealtime();
-            mRecordingTimer.setVisibility(View.VISIBLE);
-            mRecordingTimer.setText("00:00");
-            mModeStrip.setEnabled(false);
-            updateShutterAppearance();
+            mRecordingElapsedSeconds = 0L;
+            mStatusError = null;
+            refreshStorageEstimate();
+            publishUiState();
             mUiHandler.postDelayed(mTimerTicker, 500L);
         });
     }
@@ -1109,13 +910,13 @@ public class CameraActivity extends AppCompatActivity implements CameraEngine.Li
     @Override
     public void onRecordingStopped(Uri savedVideoUri) {
         mUiHandler.post(() -> {
+            mUiHandler.removeCallbacks(mTimerTicker);
             if (isFinishing() || isDestroyed()) {
                 return;
             }
             mIsRecording = false;
-            mRecordingTimer.setVisibility(View.GONE);
-            mModeStrip.setEnabled(true);
-            updateShutterAppearance();
+            mRecordingElapsedSeconds = 0L;
+            refreshStorageEstimate();
             if (savedVideoUri != null) {
                 mSecureSession.onMediaCaptured(
                         savedVideoUri.toString(), "video/mp4", isKeyguardLocked());
@@ -1124,7 +925,13 @@ public class CameraActivity extends AppCompatActivity implements CameraEngine.Li
                     res.setData(savedVideoUri);
                     setResult(Activity.RESULT_OK, res);
                     finish();
+                    return;
                 }
+            }
+            publishUiState();
+            if (mFinishAfterStopRecording) {
+                mFinishAfterStopRecording = false;
+                finish();
             }
         });
     }
@@ -1142,7 +949,11 @@ public class CameraActivity extends AppCompatActivity implements CameraEngine.Li
                 mEngine.release();
             }
             mEngine = CameraEngineFactory.createFallback(this, this);
-            mStatusBadge.setText("Camera2");
+            mLenses = detectPhysicalLenses(false);
+            if (mSelectedLensIndex >= mLenses.size()) {
+                mSelectedLensIndex = 0;
+            }
+            publishUiState();
             openCameraIfReady();
         });
     }
@@ -1150,6 +961,12 @@ public class CameraActivity extends AppCompatActivity implements CameraEngine.Li
     @Override
     public void onFatalError(String message) {
         Log.e(TAG, "Fatal camera error: " + message);
-        mUiHandler.post(() -> Toast.makeText(this, message, Toast.LENGTH_LONG).show());
+        mUiHandler.post(() -> {
+            if (isFinishing() || isDestroyed()) {
+                return;
+            }
+            mStatusError = "Camera is unavailable.";
+            resetCaptureState();
+        });
     }
 }

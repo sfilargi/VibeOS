@@ -112,10 +112,43 @@ class MacanCameraApp3bTest(unittest.TestCase):
         self.assertIn("system_ext_specific: true", bp)
         self.assertIn("enforce_uses_libs: false", bp)
         # Stubs must be compile-only (libs), never packaged in APK (static_libs).
-        static_match = re.search(r"static_libs:\s*\[([^\]]*)\]", bp, re.DOTALL)
-        self.assertIsNotNone(static_match)
-        self.assertNotIn("VibeOSCameraUnitSdkStubs", static_match.group(1))
-        self.assertNotIn("vibeos-oplus-camera-compat", static_match.group(1))
+        for static_match in re.finditer(r"static_libs:\s*\[([^\]]*)\]", bp, re.DOTALL):
+            self.assertNotIn("VibeOSCameraUnitSdkStubs", static_match.group(1))
+            self.assertNotIn("vibeos-oplus-camera-compat", static_match.group(1))
+
+    def test_rams_compose_reskin_has_zero_material_and_uses_design_system(self):
+        with open(os.path.join(CAM3B, "Android.bp")) as f:
+            bp = f.read()
+        self.assertIn('defaults: ["RamsCompose-defaults"]', bp)
+        self.assertIn('"RamsDesignSystem"', bp)
+        self.assertIn('"VibeOSCameraUiLib"', bp)
+        self.assertNotIn("com.google.android.material", bp)
+        self.assertNotIn("androidx.appcompat", bp)
+
+        with open(os.path.join(CAM3B, "res/values/themes.xml")) as f:
+            themes = f.read()
+        self.assertIn('parent="Theme.RamsOS"', themes)
+        self.assertNotIn("Material", themes)
+
+        with open(os.path.join(CAM3B, "camera-app-3b.mk")) as f:
+            mk = f.read()
+        self.assertNotIn("VibeOSCameraRoboApp", mk)
+        self.assertNotIn("VibeOSCameraRoboTests", mk)
+
+        for subdir in ("src", "ui", "core"):
+            base = os.path.join(CAM3B, subdir)
+            for dirpath, _, filenames in os.walk(base):
+                for fn in filenames:
+                    if fn.endswith((".java", ".kt")):
+                        with open(os.path.join(dirpath, fn)) as f:
+                            body = f.read()
+                        self.assertNotIn("com.google.android.material", body, fn)
+                        self.assertNotIn("androidx.compose.material", body, fn)
+                        self.assertNotIn("androidx.appcompat", body, fn)
+
+        robo_run = os.path.join(CAM3B, "robotests/run.sh")
+        self.assertTrue(os.path.isfile(robo_run))
+        self.assertTrue(os.access(robo_run, os.X_OK))
 
     def test_default_permissions_match_requested_stock_grants(self):
         root = ET.parse(os.path.join(CAM3B, "vibeos-camera-default-permissions.xml")).getroot()

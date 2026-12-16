@@ -214,7 +214,7 @@ public final class PlainCamera2Engine implements CameraEngine {
         mFlashMode = request.flashMode != null ? request.flashMode : ModeConfigBuilder.VALUE_OFF;
         mProSettings = request.proSettings != null ? request.proSettings : ProSettings.auto();
 
-        String cameraId = selectCameraId(request.frontFacing);
+        String cameraId = selectCameraId(request.frontFacing, request.proUltraWide);
         if (cameraId == null) {
             mListener.onFatalError("No suitable camera found");
             return;
@@ -531,17 +531,37 @@ public final class PlainCamera2Engine implements CameraEngine {
         mPreviewBuilder = null;
     }
 
-    private String selectCameraId(boolean frontFacing) {
+    private String selectCameraId(boolean frontFacing, boolean preferUltraWide) {
         int desired = frontFacing
                 ? CameraCharacteristics.LENS_FACING_FRONT
                 : CameraCharacteristics.LENS_FACING_BACK;
         try {
+            String firstMatch = null;
+            String widestId = null;
+            float shortestFocal = Float.MAX_VALUE;
+            boolean firstCoversWide = false;
             for (String id : mCameraManager.getCameraIdList()) {
                 CameraCharacteristics cc = mCameraManager.getCameraCharacteristics(id);
                 Integer facing = cc.get(CameraCharacteristics.LENS_FACING);
                 if (facing != null && facing == desired) {
-                    return id;
+                    if (firstMatch == null) {
+                        firstMatch = id;
+                        Range<Float> zr = cc.get(CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE);
+                        firstCoversWide = zr != null && zr.getLower() < 0.9f;
+                    }
+                    float[] focals =
+                            cc.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS);
+                    if (focals != null && focals.length > 0 && focals[0] < shortestFocal) {
+                        shortestFocal = focals[0];
+                        widestId = id;
+                    }
                 }
+            }
+            if (!frontFacing && preferUltraWide && !firstCoversWide && widestId != null) {
+                return widestId;
+            }
+            if (firstMatch != null) {
+                return firstMatch;
             }
             String[] all = mCameraManager.getCameraIdList();
             return all.length > 0 ? all[0] : null;
