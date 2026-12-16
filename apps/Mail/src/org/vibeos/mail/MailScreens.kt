@@ -22,6 +22,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -626,7 +628,7 @@ private fun MailEnvelopeRow(
             Label("Automated", size = 13.sp, color = Rams.QuietInk)
         }
         Spacer(Modifier.weight(1f))
-        if (new) Light(on = true)
+        if (new) Light(on = true, modifier = Modifier.semantics { contentDescription = "New" })
     }
     Spacer(Modifier.height(2.dp))
     Label(subject, size = 15.sp, maxLines = 2, ellipsis = true)

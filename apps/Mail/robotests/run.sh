@@ -25,6 +25,7 @@ if [ "$#" -gt 0 ]; then
 else
   classes=(
     "org.vibeos.mail.MailRepositoryTest"
+    "org.vibeos.mail.MailAccessibilityTest"
     "org.vibeos.mail.MailScreenshotTest"
   )
 fi
