@@ -1,0 +1,110 @@
+/*
+ * Copyright (C) 2026 The VibeOS Project
+ * SPDX-License-Identifier: Apache-2.0
+ */
+package org.vibeos.listen
+
+import androidx.test.core.app.ApplicationProvider
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+@RunWith(RobolectricTestRunner::class)
+class ListenRepositoryTest {
+
+    private lateinit var repo: ListenRepository
+
+    @Before
+    fun setUp() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        repo = ListenRepository(ListenDatabaseHelper(context, name = null))
+    }
+
+    @After
+    fun tearDown() {
+        repo.close()
+    }
+
+    @Test
+    fun mergesEpisodesPreservingPositionSeenAndSoftDeleteState() {
+        val feedId = repo.upsertFeed("https://cityarchive.example/feed", "City Archive")
+        repo.mergeFeedEpisodes(
+            feedId = feedId,
+            feedTitle = "City Archive",
+            episodes = listOf(
+                ParsedEpisode("g1", "The buried river", "https://cityarchive.example/1.mp3", 1000L, 3480),
+                ParsedEpisode("g2", "Winter canals", "https://cityarchive.example/2.mp3", 2000L, 2400),
+            ),
+        )
+
+        val active = repo.listActiveEpisodes()
+        assertEquals(2, active.size)
+        assertEquals("Winter canals", active[0].title)
+        assertTrue(active[0].isNew)
+
+        val ep1 = active.first { it.guid == "g1" }
+        repo.markEpisodeSeen(ep1.id)
+        repo.updateEpisodePosition(ep1.id, 1860)
+        repo.softDeleteEpisode(active.first { it.guid == "g2" }.id, deletedAtMillis = 5000L)
+
+        // Re-fetching the same feed must not wipe position, read status, or soft-delete.
+        repo.mergeFeedEpisodes(
+            feedId = feedId,
+            feedTitle = "City Archive",
+            episodes = listOf(
+                ParsedEpisode("g1", "The buried river", "https://cityarchive.example/1.mp3", 1000L, 3480),
+                ParsedEpisode("g2", "Winter canals", "https://cityarchive.example/2.mp3", 2000L, 2400),
+                ParsedEpisode("g3", "New bridge", "https://cityarchive.example/3.mp3", 3000L, 1800),
+            ),
+        )
+
+        val afterMerge = repo.listActiveEpisodes()
+        assertEquals(2, afterMerge.size)
+        assertEquals(listOf("New bridge", "The buried river"), afterMerge.map { it.title })
+        val mergedEp1 = afterMerge.first { it.guid == "g1" }
+        assertFalse(mergedEp1.isNew)
+        assertEquals(1860, mergedEp1.positionSeconds)
+        assertEquals(1, repo.listDeletedEpisodes().size)
+    }
+
+    @Test
+    fun albumPlayOnAndSoftDeletePutBackAndErase() {
+        val album = Album(
+            id = "/sdcard/Music/Field Notes",
+            title = "Field Notes",
+            artist = "Lena Hartmann Trio",
+            year = 2019,
+            playOn = true,
+        )
+        repo.setAlbumPlayOn(album, false)
+        val (active1, deleted1) = repo.applyAlbumPrefs(listOf(album))
+        assertEquals(1, active1.size)
+        assertFalse(active1[0].playOn)
+        assertTrue(deleted1.isEmpty())
+
+        // 1-step soft Delete
+        repo.softDeleteAlbum(active1[0], deletedAtMillis = 9000L)
+        val (active2, deleted2) = repo.applyAlbumPrefs(listOf(album))
+        assertTrue(active2.isEmpty())
+        assertEquals(1, deleted2.size)
+
+        // Put back restores it with Play on preference preserved
+        repo.restoreAlbum(album.id)
+        val (active3, deleted3) = repo.applyAlbumPrefs(listOf(album))
+        assertEquals(1, active3.size)
+        assertFalse(active3[0].playOn)
+        assertTrue(deleted3.isEmpty())
+
+        // 2-step permanent Erase
+        repo.softDeleteAlbum(active3[0], deletedAtMillis = 9500L)
+        assertEquals(1, repo.listAllDeletedItems(listOf(album)).size)
+        val erased = repo.eraseAllDeleted()
+        assertEquals(1, erased)
+        assertTrue(repo.listAllDeletedItems().isEmpty())
+    }
+}
