@@ -19,6 +19,9 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.delay
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /**
  * Standalone RamsOS Notes activity (`org.vibeos.notes/.NotesActivity`).
@@ -29,7 +32,10 @@ class NotesActivity : ComponentActivity() {
     lateinit var repository: NotesRepository
         private set
 
+    private val ioExecutor: ExecutorService = Executors.newSingleThreadExecutor()
     private var route by mutableStateOf<NotesRoute>(NotesRoute.List)
+    private var isLoaded by mutableStateOf(false)
+    private var pendingEditorFlush: (() -> Unit)? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -41,8 +47,12 @@ class NotesActivity : ComponentActivity() {
         window.attributes.layoutInDisplayCutoutMode =
             WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
 
-        repository = NotesRepository(this)
-        handleIncomingIntent(intent)
+        repository = NotesRepository(this, preload = false)
+        if (savedInstanceState != null) {
+            route = restoreRoute(savedInstanceState)
+        } else {
+            handleIncomingIntent(intent)
+        }
 
         setContent {
             val activeNotes by repository.activeNotes.collectAsState()
@@ -54,16 +64,34 @@ class NotesActivity : ComponentActivity() {
                 deletedNotes = deletedNotes,
                 route = route,
                 nowMillis = nowMillis,
+                isLoaded = isLoaded,
                 onRouteChange = { next ->
                     nowMillis = System.currentTimeMillis()
                     route = next
                 },
-                onCreateNote = { repository.createNote() },
-                onUpdateNote = { id, text -> repository.updateNote(id, text) },
-                onDiscardIfEmpty = { id -> repository.discardIfEmpty(id) },
-                onSoftDelete = { id -> repository.softDelete(id) },
-                onPutBack = { id -> repository.putBack(id) },
-                onEraseAllDeleted = { repository.eraseAllDeleted() },
+                onCreateNote = { text, onCreated ->
+                    ioExecutor.execute {
+                        val created = repository.createNote(text)
+                        runOnUiThread {
+                            if (!isFinishing && !isDestroyed) {
+                                onCreated(created.id)
+                            }
+                        }
+                    }
+                },
+                onUpdateNote = { id, text ->
+                    ioExecutor.execute { repository.updateNote(id, text) }
+                },
+                onSoftDelete = { id ->
+                    ioExecutor.execute { repository.softDelete(id) }
+                },
+                onPutBack = { id ->
+                    ioExecutor.execute { repository.putBack(id) }
+                },
+                onEraseAllDeleted = {
+                    ioExecutor.execute { repository.eraseAllDeleted() }
+                },
+                onRegisterEditorFlush = { flush -> pendingEditorFlush = flush },
                 onCloseApp = { finish() },
             )
         }
@@ -71,24 +99,57 @@ class NotesActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        repository.refresh()
+        ioExecutor.execute {
+            repository.refresh()
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) {
+                    isLoaded = true
+                }
+            }
+        }
+    }
+
+    override fun onStop() {
+        pendingEditorFlush?.invoke()
+        super.onStop()
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        pendingEditorFlush?.invoke()
         setIntent(intent)
         handleIncomingIntent(intent)
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        when (val current = route) {
+            NotesRoute.List -> outState.putString(KEY_ROUTE_KIND, ROUTE_LIST)
+            is NotesRoute.Editor -> {
+                outState.putString(KEY_ROUTE_KIND, ROUTE_EDITOR)
+                outState.putLong(KEY_ROUTE_NOTE_ID, current.noteId)
+            }
+            NotesRoute.DeletedList -> outState.putString(KEY_ROUTE_KIND, ROUTE_DELETED_LIST)
+            is NotesRoute.DeletedDetail -> {
+                outState.putString(KEY_ROUTE_KIND, ROUTE_DELETED_DETAIL)
+                outState.putLong(KEY_ROUTE_NOTE_ID, current.noteId)
+            }
+            NotesRoute.EraseConfirm -> outState.putString(KEY_ROUTE_KIND, ROUTE_ERASE_CONFIRM)
+        }
+    }
+
     override fun onDestroy() {
-        val current = route
-        if (current is NotesRoute.Editor && ::repository.isInitialized) {
-            repository.discardIfEmpty(current.noteId)
-        }
+        pendingEditorFlush?.invoke()
         if (::repository.isInitialized) {
-            repository.close()
+            ioExecutor.execute { repository.close() }
         }
+        ioExecutor.shutdown()
         super.onDestroy()
+    }
+
+    internal fun awaitPendingIoForTest() {
+        val future = ioExecutor.submit { }
+        future.get(5, TimeUnit.SECONDS)
     }
 
     private fun handleIncomingIntent(intent: Intent?) {
@@ -96,11 +157,32 @@ class NotesActivity : ComponentActivity() {
         val mime = intent.type
         if (mime != null && !mime.startsWith("text/")) return
         val combined = SharedTextParser.combine(
-            subject = intent.getStringExtra(Intent.EXTRA_SUBJECT),
-            text = intent.getStringExtra(Intent.EXTRA_TEXT),
+            subject = intent.getCharSequenceExtra(Intent.EXTRA_SUBJECT),
+            text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT),
         ) ?: return
-        val created = repository.createNote(initialText = combined)
-        route = NotesRoute.Editor(noteId = created.id, autoFocus = false)
+        ioExecutor.execute {
+            val created = repository.createNote(initialText = combined)
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) {
+                    isLoaded = true
+                    route = NotesRoute.Editor(noteId = created.id, autoFocus = false)
+                }
+            }
+        }
+    }
+
+    private fun restoreRoute(state: Bundle): NotesRoute = when (state.getString(KEY_ROUTE_KIND)) {
+        ROUTE_EDITOR -> {
+            val id = state.getLong(KEY_ROUTE_NOTE_ID, Note.UNSAVED_ID)
+            NotesRoute.Editor(noteId = id, autoFocus = false)
+        }
+        ROUTE_DELETED_LIST -> NotesRoute.DeletedList
+        ROUTE_DELETED_DETAIL -> {
+            val id = state.getLong(KEY_ROUTE_NOTE_ID, Note.UNSAVED_ID)
+            if (id != Note.UNSAVED_ID) NotesRoute.DeletedDetail(id) else NotesRoute.DeletedList
+        }
+        ROUTE_ERASE_CONFIRM -> NotesRoute.EraseConfirm
+        else -> NotesRoute.List
     }
 
     @androidx.compose.runtime.Composable
@@ -113,5 +195,15 @@ class NotesActivity : ComponentActivity() {
                 state.longValue = System.currentTimeMillis()
             }
         }
+    }
+
+    companion object {
+        private const val KEY_ROUTE_KIND = "notes_route_kind"
+        private const val KEY_ROUTE_NOTE_ID = "notes_route_note_id"
+        private const val ROUTE_LIST = "list"
+        private const val ROUTE_EDITOR = "editor"
+        private const val ROUTE_DELETED_LIST = "deleted_list"
+        private const val ROUTE_DELETED_DETAIL = "deleted_detail"
+        private const val ROUTE_ERASE_CONFIRM = "erase_confirm"
     }
 }

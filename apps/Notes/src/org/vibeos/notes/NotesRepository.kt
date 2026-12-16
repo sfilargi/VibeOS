@@ -28,6 +28,7 @@ class NotesRepository(
     context: Context,
     databaseName: String? = NotesDatabaseHelper.DB_NAME,
     private val clock: () -> Long = { System.currentTimeMillis() },
+    preload: Boolean = true,
 ) {
     private val helper = NotesDatabaseHelper(context.applicationContext, databaseName)
 
@@ -38,7 +39,9 @@ class NotesRepository(
     val deletedNotes: StateFlow<List<Note>> = _deletedNotes.asStateFlow()
 
     init {
-        refresh()
+        if (preload) {
+            refresh()
+        }
     }
 
     fun refresh() {
@@ -65,24 +68,28 @@ class NotesRepository(
         ).firstOrNull()
     }
 
-    /** Creates a new note (possibly blank when tapping "New note") and returns it. */
+    /** Creates a new note and returns it. Text is bounded to [Note.MAX_TEXT_CHARS]. */
     fun createNote(initialText: String = ""): Note {
+        val clamped = Note.clampText(initialText)
         val now = clock()
         val values = ContentValues().apply {
-            put(COL_TEXT, initialText)
+            put(COL_TEXT, clamped)
             put(COL_EDITED_AT, now)
             putNull(COL_DELETED_AT)
         }
         val id = helper.writableDatabase.insertOrThrow(TABLE_NOTES, null, values)
-        refresh()
-        return Note(id = id, text = initialText, editedAtMillis = now, deletedAtMillis = null)
+        val created = Note(id = id, text = clamped, editedAtMillis = now, deletedAtMillis = null)
+        _activeNotes.value = (listOf(created) + _activeNotes.value.filterNot { it.id == id })
+            .sortedWith(compareByDescending<Note> { it.editedAtMillis }.thenByDescending { it.id })
+        return created
     }
 
-    /** Updates an active note's text and refreshes its edited timestamp. */
+    /** Updates an active note's text and refreshes its edited timestamp without full-table rescans. */
     fun updateNote(id: Long, text: String): Note? {
+        val clamped = Note.clampText(text)
         val now = clock()
         val values = ContentValues().apply {
-            put(COL_TEXT, text)
+            put(COL_TEXT, clamped)
             put(COL_EDITED_AT, now)
         }
         val rows = helper.writableDatabase.update(
@@ -92,8 +99,10 @@ class NotesRepository(
             arrayOf(id.toString()),
         )
         if (rows == 0) return null
-        refresh()
-        return Note(id = id, text = text, editedAtMillis = now, deletedAtMillis = null)
+        val updated = Note(id = id, text = clamped, editedAtMillis = now, deletedAtMillis = null)
+        _activeNotes.value = (listOf(updated) + _activeNotes.value.filterNot { it.id == id })
+            .sortedWith(compareByDescending<Note> { it.editedAtMillis }.thenByDescending { it.id })
+        return updated
     }
 
     /**
@@ -171,7 +180,7 @@ class NotesRepository(
         val result = mutableListOf<Note>()
         db.query(
             TABLE_NOTES,
-            arrayOf(COL_ID, COL_TEXT, COL_EDITED_AT, COL_DELETED_AT),
+            arrayOf(COL_ID, "substr($COL_TEXT, 1, ${Note.MAX_TEXT_CHARS})", COL_EDITED_AT, COL_DELETED_AT),
             selection,
             selectionArgs,
             null,

@@ -6,6 +6,7 @@ package org.vibeos.notes
 
 import android.content.Context
 import android.content.Intent
+import android.text.SpannableString
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -15,6 +16,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import org.junit.After
@@ -71,9 +73,11 @@ class NotesUiFlowTest {
                 nowMillis = nowMillis,
                 zone = zone,
                 onRouteChange = { route = it },
-                onCreateNote = { repo.createNote() },
+                onCreateNote = { text, onCreated ->
+                    val created = repo.createNote(text)
+                    onCreated(created.id)
+                },
                 onUpdateNote = { id, text -> repo.updateNote(id, text) },
-                onDiscardIfEmpty = { id -> repo.discardIfEmpty(id) },
                 onSoftDelete = { id -> repo.softDelete(id) },
                 onPutBack = { id -> repo.putBack(id) },
                 onEraseAllDeleted = { repo.eraseAllDeleted() },
@@ -128,15 +132,47 @@ class NotesUiFlowTest {
     }
 
     @Test
-    fun actionSendPlainTextCreatesAndPersistsNote() {
+    fun clearingExistingNoteAndPressingBackSoftDeletesInsteadOfHardDeleting() {
+        val existing = repo.createNote("Keep my draft")
+        var route by mutableStateOf<NotesRoute>(NotesRoute.Editor(existing.id))
+        composeRule.setContent {
+            val active by repo.activeNotes.collectAsState()
+            val deleted by repo.deletedNotes.collectAsState()
+            NotesApp(
+                activeNotes = active,
+                deletedNotes = deleted,
+                route = route,
+                nowMillis = nowMillis,
+                zone = zone,
+                onRouteChange = { route = it },
+                onCreateNote = { text, onCreated -> onCreated(repo.createNote(text).id) },
+                onUpdateNote = { id, text -> repo.updateNote(id, text) },
+                onSoftDelete = { id -> repo.softDelete(id) },
+                onPutBack = { id -> repo.putBack(id) },
+                onEraseAllDeleted = { repo.eraseAllDeleted() },
+                onCloseApp = {},
+            )
+        }
+
+        composeRule.onNodeWithContentDescription("Note text").performTextClearance()
+        composeRule.onNodeWithContentDescription("Back to Notes").performClick()
+
+        assertTrue(repo.activeNotes.value.isEmpty())
+        assertEquals(1, repo.deletedNotes.value.size)
+        assertEquals("Keep my draft", repo.deletedNotes.value.single().text)
+    }
+
+    @Test
+    fun actionSendPlainTextAndCharSequenceCreatesAndPersistsNote() {
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
-            putExtra(Intent.EXTRA_SUBJECT, "City archive")
-            putExtra(Intent.EXTRA_TEXT, "https://cityarchive.example/map")
+            putExtra(Intent.EXTRA_SUBJECT, SpannableString("City archive"))
+            putExtra(Intent.EXTRA_TEXT, SpannableString("https://cityarchive.example/map"))
         }
         val controller = Robolectric.buildActivity(NotesActivity::class.java, intent).setup()
         try {
             val activity = controller.get()
+            activity.awaitPendingIoForTest()
             val saved = activity.repository.activeNotes.value
             assertEquals(1, saved.size)
             assertEquals("City archive\nhttps://cityarchive.example/map", saved.single().text)

@@ -18,6 +18,11 @@ internal class NotesDatabaseHelper(
     databaseName: String? = DB_NAME,
 ) : SQLiteOpenHelper(context, databaseName, null, DB_VERSION) {
 
+    override fun onConfigure(db: SQLiteDatabase) {
+        super.onConfigure(db)
+        db.enableWriteAheadLogging()
+    }
+
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
             """

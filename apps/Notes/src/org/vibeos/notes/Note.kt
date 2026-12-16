@@ -33,7 +33,12 @@ data class Note(
         }
 
     companion object {
+        const val UNSAVED_ID = -1L
+        const val MAX_TEXT_CHARS = 500_000
         private val WHITESPACE = Regex("\\s+")
+
+        fun clampText(text: String): String =
+            if (text.length <= MAX_TEXT_CHARS) text else text.substring(0, MAX_TEXT_CHARS)
     }
 }
 
@@ -42,15 +47,16 @@ data class Note(
  * Returns null if neither subject nor text contains non-whitespace characters.
  */
 object SharedTextParser {
-    fun combine(subject: String?, text: String?): String? {
-        val cleanSubject = subject?.trim().orEmpty()
-        val cleanText = text?.trim().orEmpty()
-        return when {
-            cleanText.isEmpty() && cleanSubject.isEmpty() -> null
+    fun combine(subject: CharSequence?, text: CharSequence?): String? {
+        val cleanSubject = subject?.toString()?.trim().orEmpty()
+        val cleanText = text?.toString()?.trim().orEmpty()
+        val combined = when {
+            cleanText.isEmpty() && cleanSubject.isEmpty() -> return null
             cleanSubject.isEmpty() -> cleanText
             cleanText.isEmpty() -> cleanSubject
             cleanText.startsWith(cleanSubject) -> cleanText
             else -> "$cleanSubject\n$cleanText"
         }
+        return Note.clampText(combined)
     }
 }

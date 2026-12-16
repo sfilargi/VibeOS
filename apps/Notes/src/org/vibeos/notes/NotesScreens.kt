@@ -30,11 +30,14 @@ import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
@@ -75,7 +78,11 @@ import java.time.ZoneId
 /** Navigation routes inside RamsNotes. */
 sealed interface NotesRoute {
     data object List : NotesRoute
-    data class Editor(val noteId: Long, val autoFocus: Boolean = false) : NotesRoute
+    data class Editor(
+        val noteId: Long = Note.UNSAVED_ID,
+        val autoFocus: Boolean = false,
+        val sessionKey: Long = noteId,
+    ) : NotesRoute
     data object DeletedList : NotesRoute
     data class DeletedDetail(val noteId: Long) : NotesRoute
     data object EraseConfirm : NotesRoute
@@ -92,27 +99,25 @@ fun NotesApp(
     deletedNotes: List<Note>,
     route: NotesRoute,
     nowMillis: Long,
+    isLoaded: Boolean = true,
     zone: ZoneId = ZoneId.systemDefault(),
     onRouteChange: (NotesRoute) -> Unit,
-    onCreateNote: () -> Note,
+    onCreateNote: (String, (Long) -> Unit) -> Unit,
     onUpdateNote: (Long, String) -> Unit,
-    onDiscardIfEmpty: (Long) -> Unit,
     onSoftDelete: (Long) -> Unit,
     onPutBack: (Long) -> Unit,
     onEraseAllDeleted: () -> Unit,
+    onRegisterEditorFlush: ((() -> Unit)?) -> Unit = {},
     onCloseApp: () -> Unit,
 ) {
     val imeVisible = WindowInsets.isImeVisible
     val isEditor = route is NotesRoute.Editor
-
-    fun leaveEditor(noteId: Long) {
-        onDiscardIfEmpty(noteId)
-        onRouteChange(NotesRoute.List)
-    }
+    var editorSessionId by remember { mutableLongStateOf(0L) }
+    var activeEditorBack by remember { mutableStateOf<(() -> Unit)?>(null) }
 
     BackHandler(enabled = route !is NotesRoute.List) {
         when (route) {
-            is NotesRoute.Editor -> leaveEditor(route.noteId)
+            is NotesRoute.Editor -> activeEditorBack?.invoke() ?: onRouteChange(NotesRoute.List)
             is NotesRoute.DeletedDetail -> onRouteChange(NotesRoute.DeletedList)
             is NotesRoute.EraseConfirm -> onRouteChange(NotesRoute.DeletedList)
             is NotesRoute.DeletedList -> onRouteChange(NotesRoute.List)
@@ -131,10 +136,13 @@ fun NotesApp(
                     deletedCount = deletedNotes.size,
                     nowMillis = nowMillis,
                     zone = zone,
-                    onOpenNote = { id -> onRouteChange(NotesRoute.Editor(id, autoFocus = false)) },
+                    onOpenNote = { id ->
+                        val nextSession = ++editorSessionId
+                        onRouteChange(NotesRoute.Editor(id, autoFocus = false, sessionKey = nextSession))
+                    },
                     onNewNote = {
-                        val created = onCreateNote()
-                        onRouteChange(NotesRoute.Editor(created.id, autoFocus = true))
+                        val nextSession = ++editorSessionId
+                        onRouteChange(NotesRoute.Editor(Note.UNSAVED_ID, autoFocus = true, sessionKey = nextSession))
                     },
                     onOpenDeleted = { onRouteChange(NotesRoute.DeletedList) },
                     onClose = onCloseApp,
@@ -142,21 +150,122 @@ fun NotesApp(
             }
 
             is NotesRoute.Editor -> {
-                val note = activeNotes.firstOrNull { it.id == route.noteId }
-                if (note == null) {
-                    LaunchedEffect(route.noteId) { onRouteChange(NotesRoute.List) }
+                val isNewDraft = route.noteId == Note.UNSAVED_ID
+                val existingNote = if (isNewDraft) null else activeNotes.firstOrNull { it.id == route.noteId }
+                if (!isNewDraft && existingNote == null) {
+                    if (isLoaded) {
+                        LaunchedEffect(route.noteId) { onRouteChange(NotesRoute.List) }
+                    }
                 } else {
+                    val note = existingNote ?: Note(
+                        id = Note.UNSAVED_ID,
+                        text = "",
+                        editedAtMillis = nowMillis,
+                    )
+                    val sessionKey = route.sessionKey
+                    var persistedId by remember(sessionKey) { mutableLongStateOf(note.id) }
+                    var createDispatched by remember(sessionKey) { mutableStateOf(false) }
+                    var pendingTextAfterCreate by remember(sessionKey) { mutableStateOf<String?>(null) }
+                    var pendingDeleteAfterCreate by remember(sessionKey) { mutableStateOf(false) }
+                    var lastPersistedText by remember(sessionKey) { mutableStateOf(note.text) }
+                    var latestDraftText by remember(sessionKey) { mutableStateOf(note.text) }
+                    var stillOnEditor by remember(sessionKey) { mutableStateOf(true) }
+
+                    fun persistText(text: String) {
+                        val clamped = Note.clampText(text)
+                        if (clamped.isBlank()) return
+                        if (persistedId != Note.UNSAVED_ID) {
+                            if (clamped != lastPersistedText) {
+                                lastPersistedText = clamped
+                                onUpdateNote(persistedId, clamped)
+                            }
+                        } else if (!createDispatched) {
+                            createDispatched = true
+                            lastPersistedText = clamped
+                            onCreateNote(clamped) { createdId ->
+                                persistedId = createdId
+                                val later = pendingTextAfterCreate
+                                pendingTextAfterCreate = null
+                                if (pendingDeleteAfterCreate) {
+                                    pendingDeleteAfterCreate = false
+                                    onSoftDelete(createdId)
+                                } else {
+                                    if (later != null && later != clamped && later.isNotBlank()) {
+                                        lastPersistedText = later
+                                        onUpdateNote(createdId, later)
+                                    }
+                                    if (stillOnEditor) {
+                                        onRouteChange(
+                                            NotesRoute.Editor(
+                                                noteId = createdId,
+                                                autoFocus = false,
+                                                sessionKey = sessionKey,
+                                            ),
+                                        )
+                                    }
+                                }
+                            }
+                        } else {
+                            pendingTextAfterCreate = clamped
+                        }
+                    }
+
+                    fun leaveEditor() {
+                        stillOnEditor = false
+                        val text = latestDraftText
+                        if (text.isNotBlank()) {
+                            persistText(text)
+                        } else if (persistedId != Note.UNSAVED_ID) {
+                            // Never hard-delete an existing note on Back: move it to Deleted
+                            // so the previous saved content remains recoverable via Put back.
+                            onSoftDelete(persistedId)
+                        } else if (createDispatched) {
+                            pendingDeleteAfterCreate = true
+                        }
+                        onRouteChange(NotesRoute.List)
+                    }
+
+                    fun deleteCurrent() {
+                        stillOnEditor = false
+                        if (persistedId != Note.UNSAVED_ID) {
+                            if (latestDraftText.isNotBlank() && latestDraftText != lastPersistedText) {
+                                lastPersistedText = latestDraftText
+                                onUpdateNote(persistedId, latestDraftText)
+                            }
+                            onSoftDelete(persistedId)
+                        } else if (createDispatched) {
+                            pendingDeleteAfterCreate = true
+                        }
+                        onRouteChange(NotesRoute.List)
+                    }
+
+                    DisposableEffect(sessionKey) {
+                        activeEditorBack = { leaveEditor() }
+                        onRegisterEditorFlush { persistText(latestDraftText) }
+                        onDispose {
+                            stillOnEditor = false
+                            activeEditorBack = null
+                            onRegisterEditorFlush(null)
+                        }
+                    }
+
+                    LaunchedEffect(sessionKey, latestDraftText) {
+                        if (latestDraftText.isNotBlank() && latestDraftText != lastPersistedText) {
+                            delay(EDITOR_DEBOUNCE_MS)
+                            persistText(latestDraftText)
+                        }
+                    }
+
                     NoteEditorContent(
                         note = note,
+                        sessionKey = sessionKey,
                         nowMillis = nowMillis,
                         zone = zone,
                         autoFocus = route.autoFocus,
-                        onTextChange = { text -> onUpdateNote(note.id, text) },
-                        onBack = { leaveEditor(note.id) },
-                        onDelete = {
-                            onSoftDelete(note.id)
-                            onRouteChange(NotesRoute.List)
-                        },
+                        onTextChange = { text -> latestDraftText = text },
+                        onBack = { leaveEditor() },
+                        onDelete = { deleteCurrent() },
+                        onDone = { persistText(latestDraftText) },
                     )
                 }
             }
@@ -277,6 +386,8 @@ fun ColumnScope.NotesListContent(
     }
 }
 
+private const val EDITOR_DEBOUNCE_MS = 300L
+
 /**
  * Single note view and editor matching `NoteMockup` and the writing state:
  * no note title (every line is 17 sp), untitled Header with BackKey to Notes,
@@ -291,28 +402,38 @@ fun ColumnScope.NoteEditorContent(
     zone: ZoneId = ZoneId.systemDefault(),
     autoFocus: Boolean = false,
     writingOverride: Boolean? = null,
+    sessionKey: Any = note.id,
     onTextChange: (String) -> Unit = {},
     onBack: () -> Unit = {},
     onDelete: () -> Unit = {},
     onDone: (() -> Unit)? = null,
 ) {
-    var fieldValue by remember(note.id) {
+    var fieldValue by remember(sessionKey) {
         mutableStateOf(TextFieldValue(note.text, TextRange(note.text.length)))
     }
+    var lastCommittedNoteText by remember(sessionKey) { mutableStateOf(note.text) }
     LaunchedEffect(note.text) {
-        if (note.text != fieldValue.text) {
-            fieldValue = TextFieldValue(note.text, TextRange(note.text.length))
+        if (note.text != lastCommittedNoteText) {
+            lastCommittedNoteText = note.text
+            if (note.text != fieldValue.text) {
+                fieldValue = TextFieldValue(note.text, TextRange(note.text.length))
+            }
         }
     }
+
+    val liveWords = remember(fieldValue.text) {
+        Note(id = note.id, text = fieldValue.text, editedAtMillis = note.editedAtMillis).words
+    }
+    val isLiveBlank = fieldValue.text.isBlank()
 
     val focusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
-    var hasFocus by remember(note.id) { mutableStateOf(false) }
+    var hasFocus by remember(sessionKey) { mutableStateOf(false) }
     val imeVisible = WindowInsets.isImeVisible
     val isWriting = writingOverride ?: (imeVisible || hasFocus)
 
-    LaunchedEffect(note.id, autoFocus) {
+    LaunchedEffect(sessionKey, autoFocus) {
         if (autoFocus) {
             focusRequester.requestFocus()
             keyboard?.show()
@@ -324,10 +445,10 @@ fun ColumnScope.NoteEditorContent(
     Label(
         text = NoteFormatting.editedStatus(
             editedAtMillis = note.editedAtMillis,
-            words = note.words,
+            words = liveWords,
             nowMillis = nowMillis,
             zone = zone,
-            isNewBlank = note.isBlank,
+            isNewBlank = isLiveBlank && note.id == Note.UNSAVED_ID,
         ),
         size = 14.sp,
         color = Rams.QuietInk,
@@ -337,9 +458,21 @@ fun ColumnScope.NoteEditorContent(
         BasicTextField(
             value = fieldValue,
             onValueChange = { next ->
-                val textChanged = next.text != fieldValue.text
-                fieldValue = next
-                if (textChanged) onTextChange(next.text)
+                val clampedText = Note.clampText(next.text)
+                val bounded = if (clampedText.length == next.text.length) {
+                    next
+                } else {
+                    TextFieldValue(
+                        text = clampedText,
+                        selection = TextRange(
+                            next.selection.start.coerceAtMost(clampedText.length),
+                            next.selection.end.coerceAtMost(clampedText.length),
+                        ),
+                    )
+                }
+                val textChanged = bounded.text != fieldValue.text
+                fieldValue = bounded
+                if (textChanged) onTextChange(bounded.text)
             },
             modifier = Modifier
                 .fillMaxWidth()
@@ -358,7 +491,7 @@ fun ColumnScope.NoteEditorContent(
         )
     }
     Footer {
-        if (!note.isBlank) {
+        if (!isLiveBlank || note.id != Note.UNSAVED_ID) {
             HairlineButton("Delete", onClick = onDelete, color = Rams.Red)
         }
         if (isWriting) {

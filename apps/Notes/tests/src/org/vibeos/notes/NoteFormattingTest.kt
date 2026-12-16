@@ -135,5 +135,14 @@ class NoteFormattingTest {
             "City archive\nDetails",
             SharedTextParser.combine("City archive", "City archive\nDetails"),
         )
+        // CharSequence (e.g. SpannableString / StringBuilder) is accepted without dropping text.
+        assertEquals(
+            "Title\nBody from web",
+            SharedTextParser.combine(StringBuilder("Title"), StringBuilder("Body from web")),
+        )
+        // Oversized shares are clamped to Note.MAX_TEXT_CHARS to avoid CursorWindow crashes.
+        val huge = "a".repeat(Note.MAX_TEXT_CHARS + 10_000)
+        assertEquals(Note.MAX_TEXT_CHARS, SharedTextParser.combine(null, huge)?.length)
+        assertEquals(Note.MAX_TEXT_CHARS, Note.clampText(huge).length)
     }
 }
