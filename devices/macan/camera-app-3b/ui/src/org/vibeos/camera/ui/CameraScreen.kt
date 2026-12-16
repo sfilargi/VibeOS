@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -67,16 +68,31 @@ fun CameraScreen(
         callbacks.onClose()
     }
 
+    val isVideo = state.mode == CameraCaptureMode.Video
+
     RamsScreen {
         CameraContent(
             state = state,
             callbacks = callbacks,
+            videoVeilAlpha = 1f,
             viewfinderContent = {
-                LiveCameraSurface(
-                    onSurfaceReady = onSurfaceReady,
-                    onSurfaceDestroyed = onSurfaceDestroyed,
-                    onTapToFocus = callbacks::onTapToFocus,
-                )
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(Rams.Paper),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    LiveCameraSurface(
+                        modifier = if (isVideo) {
+                            Modifier.fillMaxHeight().aspectRatio(9f / 16f)
+                        } else {
+                            Modifier.fillMaxSize()
+                        },
+                        onSurfaceReady = onSurfaceReady,
+                        onSurfaceDestroyed = onSurfaceDestroyed,
+                        onTapToFocus = callbacks::onTapToFocus,
+                    )
+                }
             },
         )
     }
@@ -90,6 +106,7 @@ fun CameraScreen(
 fun ColumnScope.CameraContent(
     state: CameraUiState,
     callbacks: CameraUiCallbacks = CameraUiCallbacks.NoOp,
+    videoVeilAlpha: Float = 0.78f,
     viewfinderContent: @Composable BoxScope.() -> Unit = {
         Box(Modifier.fillMaxSize().background(Rams.LightTone))
     },
@@ -100,7 +117,7 @@ fun ColumnScope.CameraContent(
     Spacer(Modifier.height(16.dp))
 
     // 3:4 viewfinder, margin to margin, square corners, zero controls drawn over the image.
-    // In Video mode, 0.78f Paper veils mark the 9:16 recording frame without moving the window.
+    // In Video mode, Paper masks frame the centered 9:16 recording window without moving the box.
     Box(
         Modifier
             .fillMaxWidth()
@@ -115,7 +132,7 @@ fun ColumnScope.CameraContent(
             Canvas(Modifier.fillMaxSize()) {
                 val frame = size.height * 9f / 16f
                 val side = (size.width - frame) / 2f
-                val veil = Rams.Paper.copy(alpha = 0.78f)
+                val veil = Rams.Paper.copy(alpha = videoVeilAlpha)
                 drawRect(veil, Offset.Zero, Size(side, size.height))
                 drawRect(veil, Offset(size.width - side, 0f), Size(side, size.height))
             }
@@ -304,6 +321,7 @@ private fun resolveQuietLine(state: CameraUiState): String? = when {
 @SuppressLint("ClickableViewAccessibility")
 @Composable
 private fun LiveCameraSurface(
+    modifier: Modifier = Modifier.fillMaxSize(),
     onSurfaceReady: (SurfaceView) -> Unit,
     onSurfaceDestroyed: () -> Unit,
     onTapToFocus: (Float, Float) -> Unit,
@@ -313,7 +331,7 @@ private fun LiveCameraSurface(
     val latestTap by rememberUpdatedState(onTapToFocus)
 
     AndroidView(
-        modifier = Modifier.fillMaxSize(),
+        modifier = modifier,
         factory = { context ->
             SurfaceView(context).apply {
                 holder.addCallback(object : SurfaceHolder.Callback {

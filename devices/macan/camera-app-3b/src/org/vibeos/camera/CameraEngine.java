@@ -120,6 +120,14 @@ public interface CameraEngine {
 
     boolean isUsingOplusSdk();
 
+    /**
+     * True when the open session is bound to a dedicated non-SAT ultra-wide physical camera ID
+     * rather than a unified SAT logical camera covering both Wide and Main zoom ratios.
+     */
+    default boolean isSeparateUltraWideSession() {
+        return false;
+    }
+
     void openSession(SessionRequest request);
 
     void setZoom(float zoomRatio, boolean fromPinch);

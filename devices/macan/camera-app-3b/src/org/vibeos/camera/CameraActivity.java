@@ -68,6 +68,7 @@ public class CameraActivity extends ComponentActivity
 
     private static final String TAG = "VibeOSCamera";
     private static final int REQ_PERMISSIONS = 1001;
+    private static final long SCREEN_ON_IDLE_TIMEOUT_MS = 2L * 60L * 1000L;
     private static final String ACTION_REVIEW = "com.android.camera.action.REVIEW";
     private static final String RAMS_PHOTOS_PACKAGE = "org.vibeos.photos";
 
@@ -95,6 +96,7 @@ public class CameraActivity extends ComponentActivity
     private boolean mIsRecording = false;
     private boolean mFinishAfterStopRecording = false;
     private boolean mAutoRequestedPermissions = false;
+    private boolean mPromptedAudioPermission = false;
     private long mRecordingStartElapsedMs = 0L;
     private long mRecordingElapsedSeconds = 0L;
     private String mStatusError = null;
@@ -106,9 +108,9 @@ public class CameraActivity extends ComponentActivity
     private KeyguardManager mKeyguardManager;
     private BroadcastReceiver mScreenOffReceiver;
 
-    private boolean mIsImageCaptureIntent = false;
-    private boolean mIsVideoCaptureIntent = false;
-    private Uri mExplicitOutputUri;
+    private volatile boolean mIsImageCaptureIntent = false;
+    private volatile boolean mIsVideoCaptureIntent = false;
+    private volatile Uri mExplicitOutputUri;
 
     private int mDeviceOrientationDegrees = 0;
     private float mAmbientLux = -1f;
@@ -128,6 +130,12 @@ public class CameraActivity extends ComponentActivity
         public void onAccuracyChanged(Sensor sensor, int accuracy) {}
     };
 
+    private final Runnable mScreenOnTimeout = () -> {
+        if (!mIsRecording && !isFinishing() && !isDestroyed()) {
+            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        }
+    };
+
     private final Runnable mTimerTicker = new Runnable() {
         @Override
         public void run() {
@@ -138,7 +146,7 @@ public class CameraActivity extends ComponentActivity
                     0L, (SystemClock.elapsedRealtime() - mRecordingStartElapsedMs) / 1000L);
             if (sec != mRecordingElapsedSeconds) {
                 mRecordingElapsedSeconds = sec;
-                refreshStorageEstimate();
+                refreshStorageEstimateAsync();
                 publishUiState();
             }
             mUiHandler.postDelayed(this, 500L);
@@ -166,7 +174,7 @@ public class CameraActivity extends ComponentActivity
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         mKeyguardManager = getSystemService(KeyguardManager.class);
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        resetScreenOnTimeout();
         parseLaunchIntent(getIntent());
         setShowWhenLocked(mSecureSession.isSecureIntent());
         updateScreenOffReceiver();
@@ -184,7 +192,7 @@ public class CameraActivity extends ComponentActivity
         mZoomRatio = currentLens().getLens().zoomRatio;
 
         setupSensors();
-        refreshStorageEstimate();
+        refreshStorageEstimateAsync();
         publishUiState();
 
         CameraUiHost.attach(this, mUiStateHolder, this, this);
@@ -204,7 +212,7 @@ public class CameraActivity extends ComponentActivity
         parseLaunchIntent(intent);
         setShowWhenLocked(mSecureSession.isSecureIntent());
         updateScreenOffReceiver();
-        refreshStorageEstimate();
+        refreshStorageEstimateAsync();
         publishUiState();
         if (!mSecureSession.shouldRestrictToSessionMedia(isKeyguardLocked())
                 && mSecureSession.latestUri() == null) {
@@ -360,7 +368,8 @@ public class CameraActivity extends ComponentActivity
                 && mSecureSession.latestUri() == null) {
             loadLatestMediaAsync();
         }
-        refreshStorageEstimate();
+        resetScreenOnTimeout();
+        refreshStorageEstimateAsync();
         if (hasCameraPermission()) {
             mAutoRequestedPermissions = false;
             publishUiState();
@@ -378,6 +387,7 @@ public class CameraActivity extends ComponentActivity
     protected void onPause() {
         super.onPause();
         mUiHandler.removeCallbacks(mTimerTicker);
+        clearScreenOnTimeout();
         resetCaptureState();
         if (mOrientationListener != null) {
             mOrientationListener.disable();
@@ -397,6 +407,7 @@ public class CameraActivity extends ComponentActivity
     protected void onDestroy() {
         super.onDestroy();
         mUiHandler.removeCallbacks(mTimerTicker);
+        mUiHandler.removeCallbacks(mScreenOnTimeout);
         if (mScreenOffReceiver != null) {
             try {
                 unregisterReceiver(mScreenOffReceiver);
@@ -413,6 +424,25 @@ public class CameraActivity extends ComponentActivity
             mExtCamCmd = null;
         }
         mIoExecutor.shutdown();
+    }
+
+    @Override
+    public void onUserInteraction() {
+        super.onUserInteraction();
+        resetScreenOnTimeout();
+    }
+
+    private void resetScreenOnTimeout() {
+        mUiHandler.removeCallbacks(mScreenOnTimeout);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if (!mIsRecording) {
+            mUiHandler.postDelayed(mScreenOnTimeout, SCREEN_ON_IDLE_TIMEOUT_MS);
+        }
+    }
+
+    private void clearScreenOnTimeout() {
+        mUiHandler.removeCallbacks(mScreenOnTimeout);
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     }
 
     @Override
@@ -465,8 +495,13 @@ public class CameraActivity extends ComponentActivity
         mMode = next;
         mFlashMode = ModeConfigBuilder.VALUE_OFF;
         mStatusError = null;
-        refreshStorageEstimate();
+        resetScreenOnTimeout();
+        refreshStorageEstimateAsync();
         publishUiState();
+        if (mMode.isVideo && !hasAudioPermission() && !mPromptedAudioPermission) {
+            mPromptedAudioPermission = true;
+            requestAudioPermission();
+        }
         openCameraIfReady();
     }
 
@@ -482,20 +517,22 @@ public class CameraActivity extends ComponentActivity
         mSelectedLensIndex = index;
         CameraLensOption next = currentLens();
         mStatusError = null;
+        resetScreenOnTimeout();
 
-        boolean facingChanged = prev.getLens().frontFacing != next.getLens().frontFacing;
         if (!next.getHasLight()) {
             mFlashMode = ModeConfigBuilder.VALUE_OFF;
         }
         mZoomRatio = next.getLens().zoomRatio;
         publishUiState();
 
-        if (!facingChanged
+        boolean separateUltraWide =
+                mEngine != null && mEngine.isSeparateUltraWideSession();
+        boolean mustReopen = CameraLens.shouldReopenOnLensChange(
+                prev.getLens(), next.getLens(), mMinZoom, mMaxZoom, separateUltraWide);
+        if (!mustReopen
                 && mEngine != null
                 && mSurfaceReady
-                && hasCameraPermission()
-                && mZoomRatio >= mMinZoom - 0.05f
-                && mZoomRatio <= mMaxZoom + 0.05f) {
+                && hasCameraPermission()) {
             float clamped = Math.max(mMinZoom, Math.min(mMaxZoom, mZoomRatio));
             mEngine.notifyZoomGesture(ExtCamCmdProtocol.UI_EVENT_TAPZOOM_DOWN, clamped);
             mEngine.setZoom(clamped, false);
@@ -574,13 +611,19 @@ public class CameraActivity extends ComponentActivity
         if (mEngine == null || !hasCameraPermission()) {
             return;
         }
+        resetScreenOnTimeout();
         if (mMode.isVideo) {
             if (mIsRecording) {
                 mEngine.stopRecording();
             } else {
-                refreshStorageEstimate();
+                refreshStorageEstimateAsync();
                 if (mStorageEstimate.isFull) {
                     publishUiState();
+                    return;
+                }
+                if (!hasAudioPermission() && !mPromptedAudioPermission) {
+                    mPromptedAudioPermission = true;
+                    requestAudioPermission();
                     return;
                 }
                 mStatusError = null;
@@ -590,7 +633,7 @@ public class CameraActivity extends ComponentActivity
             if (mIsCapturing) {
                 return;
             }
-            refreshStorageEstimate();
+            refreshStorageEstimateAsync();
             if (mStorageEstimate.isFull) {
                 publishUiState();
                 return;
@@ -630,6 +673,15 @@ public class CameraActivity extends ComponentActivity
     private boolean hasCameraPermission() {
         return checkSelfPermission(Manifest.permission.CAMERA)
                 == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private boolean hasAudioPermission() {
+        return checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+                == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private void requestAudioPermission() {
+        requestPermissions(new String[] {Manifest.permission.RECORD_AUDIO}, REQ_PERMISSIONS);
     }
 
     private void requestCameraPermissions() {
@@ -687,11 +739,26 @@ public class CameraActivity extends ComponentActivity
 
     // ---- Storage & UI State ----
 
-    private void refreshStorageEstimate() {
-        long availableBytes = queryAvailableStorageBytes();
-        mStorageEstimate = mMode.isVideo
-                ? CameraStorageEstimator.estimateVideo(availableBytes)
-                : CameraStorageEstimator.estimatePhoto(availableBytes);
+    private void refreshStorageEstimateAsync() {
+        final boolean videoMode = mMode.isVideo;
+        executeIo(() -> {
+            long availableBytes = queryAvailableStorageBytes();
+            CameraStorageEstimator.StorageEstimate est = videoMode
+                    ? CameraStorageEstimator.estimateVideo(availableBytes)
+                    : CameraStorageEstimator.estimatePhoto(availableBytes);
+            mUiHandler.post(() -> {
+                if (isFinishing() || isDestroyed() || mMode.isVideo != videoMode) {
+                    return;
+                }
+                if (mStorageEstimate.isFull != est.isFull
+                        || !mStorageEstimate.counterText.equals(est.counterText)) {
+                    mStorageEstimate = est;
+                    publishUiState();
+                } else {
+                    mStorageEstimate = est;
+                }
+            });
+        });
     }
 
     private long queryAvailableStorageBytes() {
@@ -849,9 +916,10 @@ public class CameraActivity extends ComponentActivity
     @Override
     public void onPhotoCaptured(byte[] jpegBytes, int orientationDegrees) {
         final Uri outputUri = mExplicitOutputUri;
+        final boolean imageCaptureIntent = mIsImageCaptureIntent;
         executeIo(() -> {
             Uri saved = MediaStoreSaver.saveJpeg(this, jpegBytes, outputUri);
-            Bitmap thumb = mIsImageCaptureIntent && outputUri == null
+            Bitmap thumb = imageCaptureIntent && outputUri == null
                     ? MediaStoreSaver.decodeThumbnail(jpegBytes, orientationDegrees, 144)
                     : null;
             mUiHandler.post(() -> {
@@ -859,13 +927,13 @@ public class CameraActivity extends ComponentActivity
                     return;
                 }
                 resetCaptureState();
-                refreshStorageEstimate();
+                refreshStorageEstimateAsync();
                 if (saved != null) {
                     mSecureSession.onMediaCaptured(
                             saved.toString(), "image/jpeg", isKeyguardLocked());
                     mStatusError = null;
                     publishUiState();
-                    if (mIsImageCaptureIntent) {
+                    if (imageCaptureIntent) {
                         Intent res = new Intent();
                         if (outputUri == null && thumb != null) {
                             res.putExtra("data", thumb);
@@ -888,7 +956,7 @@ public class CameraActivity extends ComponentActivity
             if (isFinishing() || isDestroyed()) {
                 return;
             }
-            mStatusError = "Could not take photo.";
+            mStatusError = mMode.isVideo ? "Could not record video." : "Could not take photo.";
             resetCaptureState();
         });
     }
@@ -901,7 +969,8 @@ public class CameraActivity extends ComponentActivity
             mRecordingStartElapsedMs = SystemClock.elapsedRealtime();
             mRecordingElapsedSeconds = 0L;
             mStatusError = null;
-            refreshStorageEstimate();
+            resetScreenOnTimeout();
+            refreshStorageEstimateAsync();
             publishUiState();
             mUiHandler.postDelayed(mTimerTicker, 500L);
         });
@@ -916,7 +985,8 @@ public class CameraActivity extends ComponentActivity
             }
             mIsRecording = false;
             mRecordingElapsedSeconds = 0L;
-            refreshStorageEstimate();
+            resetScreenOnTimeout();
+            refreshStorageEstimateAsync();
             if (savedVideoUri != null) {
                 mSecureSession.onMediaCaptured(
                         savedVideoUri.toString(), "video/mp4", isKeyguardLocked());

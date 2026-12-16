@@ -72,6 +72,7 @@ public final class PlainCamera2Engine implements CameraEngine {
     private ProSettings mProSettings = ProSettings.auto();
     private boolean mIsRecording = false;
     private boolean mReleased = false;
+    private volatile boolean mSeparateUltraWideActive = false;
     private int mSessionGeneration = 0;
 
     public PlainCamera2Engine(Context context, Listener listener) {
@@ -86,6 +87,11 @@ public final class PlainCamera2Engine implements CameraEngine {
     @Override
     public boolean isUsingOplusSdk() {
         return false;
+    }
+
+    @Override
+    public boolean isSeparateUltraWideSession() {
+        return mSeparateUltraWideActive;
     }
 
     @Override
@@ -214,11 +220,14 @@ public final class PlainCamera2Engine implements CameraEngine {
         mFlashMode = request.flashMode != null ? request.flashMode : ModeConfigBuilder.VALUE_OFF;
         mProSettings = request.proSettings != null ? request.proSettings : ProSettings.auto();
 
-        String cameraId = selectCameraId(request.frontFacing, request.proUltraWide);
-        if (cameraId == null) {
+        SelectedCamera selected = selectCamera(request.frontFacing, request.proUltraWide);
+        if (selected == null) {
+            mSeparateUltraWideActive = false;
             mListener.onFatalError("No suitable camera found");
             return;
         }
+        String cameraId = selected.cameraId;
+        mSeparateUltraWideActive = selected.isSeparateUltraWide;
         try {
             mCharacteristics = mCameraManager.getCameraCharacteristics(cameraId);
             Integer ori = mCharacteristics.get(CameraCharacteristics.SENSOR_ORIENTATION);
@@ -529,9 +538,20 @@ public final class PlainCamera2Engine implements CameraEngine {
             mJpegReader = null;
         }
         mPreviewBuilder = null;
+        mSeparateUltraWideActive = false;
     }
 
-    private String selectCameraId(boolean frontFacing, boolean preferUltraWide) {
+    private static final class SelectedCamera {
+        final String cameraId;
+        final boolean isSeparateUltraWide;
+
+        SelectedCamera(String cameraId, boolean isSeparateUltraWide) {
+            this.cameraId = cameraId;
+            this.isSeparateUltraWide = isSeparateUltraWide;
+        }
+    }
+
+    private SelectedCamera selectCamera(boolean frontFacing, boolean preferUltraWide) {
         int desired = frontFacing
                 ? CameraCharacteristics.LENS_FACING_FRONT
                 : CameraCharacteristics.LENS_FACING_BACK;
@@ -558,13 +578,13 @@ public final class PlainCamera2Engine implements CameraEngine {
                 }
             }
             if (!frontFacing && preferUltraWide && !firstCoversWide && widestId != null) {
-                return widestId;
+                return new SelectedCamera(widestId, !widestId.equals(firstMatch));
             }
             if (firstMatch != null) {
-                return firstMatch;
+                return new SelectedCamera(firstMatch, false);
             }
             String[] all = mCameraManager.getCameraIdList();
-            return all.length > 0 ? all[0] : null;
+            return all.length > 0 ? new SelectedCamera(all[0], false) : null;
         } catch (CameraAccessException e) {
             return null;
         }

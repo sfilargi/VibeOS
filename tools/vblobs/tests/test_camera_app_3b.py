@@ -28,6 +28,7 @@ class MacanCameraApp3bTest(unittest.TestCase):
         self.assertIn("android.permission.CAMERA", perms)
         self.assertIn("android.permission.RECORD_AUDIO", perms)
         self.assertIn("com.oplus.permission.safe.CAMERA", perms)
+        self.assertNotIn("android.permission.WAKE_LOCK", perms)
 
         app = root.find("application")
         self.assertIsNotNone(app)
@@ -102,6 +103,12 @@ class MacanCameraApp3bTest(unittest.TestCase):
         self.assertIn("mAutoRequestedPermissions", act)
         self.assertIn("RejectedExecutionException", act)
         self.assertIn("resetCaptureState()", act)
+        self.assertIn("isSeparateUltraWideSession()", act)
+        self.assertIn("refreshStorageEstimateAsync()", act)
+        self.assertIn("volatile Uri mExplicitOutputUri", act)
+        self.assertIn("SCREEN_ON_IDLE_TIMEOUT_MS", act)
+        self.assertIn("hasAudioPermission()", act)
+        self.assertIn("Could not record video.", act)
 
     def test_android_bp_replaces_camera2_and_does_not_bundle_stubs(self):
         with open(os.path.join(CAM3B, "Android.bp")) as f:

@@ -55,4 +55,31 @@ public enum CameraLens {
     public static List<CameraLens> macanLenses() {
         return availableLenses(true, true, true);
     }
+
+    /**
+     * Returns true when switching from {@code prev} to {@code next} must reopen the camera
+     * session rather than adjusting SAT zoom on the open session.
+     *
+     * <p>In particular, if a non-SAT fallback opened a dedicated ultra-wide camera ID
+     * ({@code separateUltraWideSession == true}), switching back to {@link #MAIN} must reopen
+     * even though {@code 1.0f} lies inside the ultra-wide sensor's {@code [1.0, maxZoom]} range.
+     */
+    public static boolean shouldReopenOnLensChange(
+            CameraLens prev,
+            CameraLens next,
+            float minZoom,
+            float maxZoom,
+            boolean separateUltraWideSession) {
+        if (prev == null || next == null) {
+            return true;
+        }
+        if (prev.frontFacing != next.frontFacing) {
+            return true;
+        }
+        if (separateUltraWideSession && prev != next) {
+            return true;
+        }
+        float targetZoom = next.zoomRatio;
+        return targetZoom < minZoom - 0.05f || targetZoom > maxZoom + 0.05f;
+    }
 }
