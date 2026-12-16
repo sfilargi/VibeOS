@@ -6,7 +6,7 @@
 # (rrsync -wo -no-del into files/: it can add files, nothing else).
 #   1. every file but index.json, renamed into place only once complete
 #   2. each re-downloaded over HTTPS and checked against SHA256SUMS
-#   3. index.json last (RamsMaps reads it to find packs), then checked too
+#   3. index.json (RamsMaps reads it to find packs), then SHA256SUMS, each checked
 set -euo pipefail
 here=$(dirname "$(readlink -f "$0")")
 URL=https://apk.stav.cc/vibeos/maps
@@ -40,4 +40,6 @@ while read -r sum name; do [ "$name" = index.json ] || verify "$name" "$sum"; do
 echo "== index.json"
 rsync -e "$ssh_cmd" --chmod=F644 -t index.json "$HOST:maps/"
 verify index.json "$(awk '$2 == "index.json" {print $1}' SHA256SUMS)"
+rsync -e "$ssh_cmd" --chmod=F644 -t SHA256SUMS "$HOST:maps/"
+verify SHA256SUMS "$(sha256sum < SHA256SUMS | cut -d' ' -f1)"
 echo "published map packs: $URL/index.json"
