@@ -1,0 +1,3 @@
+# SPDX-License-Identifier: Apache-2.0
+# Runtime kill switch for optional RamsOS SystemUI surfaces.
+persist.vibeos.rams.systemui                 u:object_r:vibeos_rams_systemui_prop:s0 exact string

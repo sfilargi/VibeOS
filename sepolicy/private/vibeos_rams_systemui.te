@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: Apache-2.0
+# Runtime kill switch for optional RamsOS SystemUI surfaces
+# (persist.vibeos.rams.systemui). Default is on (unset or != "0"); setting it
+# to "0" reverts SystemUI to stock AOSP surfaces on the next restart or reboot.
+#
+# - SystemUI (platform_app / platform_app_all) only reads the property.
+# - system_server reads and sets it so the SystemUI crash-loop guard can flip
+#   the kill switch to "0" automatically before RescueParty escalates.
+# - shell (adb) can read it on all builds and set it on userdebug/eng builds so
+#   the owner can recover remotely over adb without an OTA.
+system_internal_prop(vibeos_rams_systemui_prop)
+
+get_prop(platform_app_all, vibeos_rams_systemui_prop)
+set_prop(system_server, vibeos_rams_systemui_prop)
+get_prop(shell, vibeos_rams_systemui_prop)
+userdebug_or_eng(`set_prop(shell, vibeos_rams_systemui_prop)')
