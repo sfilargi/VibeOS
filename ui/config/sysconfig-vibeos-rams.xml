@@ -16,4 +16,6 @@
     <!-- Phase 2: Launcher (ROLE_HOME) and Keyboard (IME) -->
     <initial-package-state package="org.vibeos.launcher" stopped="false" />
     <initial-package-state package="org.vibeos.keyboard" stopped="false" />
+    <!-- Phase 5: Clock (Direct Boot alarms) -->
+    <initial-package-state package="org.vibeos.clock" stopped="false" />
 </config>
