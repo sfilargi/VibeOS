@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0
+     System configuration for VibeOSNetworkLocation (org.vibeos.location.network):
+     - allow-in-power-save: puts org.vibeos.location.network on DeviceIdleController's
+       system power-save allowlist (AMS mDeviceIdleAllowlist), matching stock GMS
+       (google.xml) and com.qualcomm.location (qti_whitelist_system_ext.xml).
+       Required by AOSP ActiveServices.startServiceLocked -> AMS.getAppStartModeLOSP ->
+       appServicesRestrictedInBackgroundLOSP so SettingsInjector.Setting.startService()
+       can start BeaconDbSettingInjectorService via startServiceAsUser() when
+       org.vibeos.location.network is idle (ServiceWatcher binds NetworkLocationService
+       with BIND_NOT_FOREGROUND -> PROCESS_STATE_TRANSIENT_BACKGROUND, which idles after
+       60 s) or unstarted on another user/profile, without crashing Settings with
+       BackgroundServiceStartNotAllowedException. Also permits BeaconDB network location
+       lookups during Doze / Battery Saver when enabled.
+     - initial-package-state stopped="false": exempts from AOSP 17's
+       config_stopSystemPackagesByDefault on first boot and new user creation. -->
+<config>
+    <allow-in-power-save package="org.vibeos.location.network" />
+    <initial-package-state package="org.vibeos.location.network" stopped="false" />
+</config>

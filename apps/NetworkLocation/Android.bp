@@ -26,6 +26,7 @@ android_app {
     required: [
         "privapp-permissions-org.vibeos.location.network.xml",
         "default-permissions-org.vibeos.location.network.xml",
+        "sysconfig-org.vibeos.location.network.xml",
     ],
 }
 
@@ -47,5 +48,12 @@ prebuilt_etc {
     name: "default-permissions-org.vibeos.location.network.xml",
     src: "etc/default-permissions-org.vibeos.location.network.xml",
     sub_dir: "default-permissions",
+    system_ext_specific: true,
+}
+
+prebuilt_etc {
+    name: "sysconfig-org.vibeos.location.network.xml",
+    src: "etc/sysconfig-org.vibeos.location.network.xml",
+    sub_dir: "sysconfig",
     system_ext_specific: true,
 }

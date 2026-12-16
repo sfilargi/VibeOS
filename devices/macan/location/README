@@ -51,8 +51,13 @@ What was ported
        `.izatprovider.FusedLocationService`, and
        `.izatprovider.NetworkLocationService`.
      - `VibeOSNetworkLocation` (`vendor/vibeos/apps/NetworkLocation/`) — optional
-       BeaconDB network location provider (off by default); see
-       `../location-fix/README`.
+       BeaconDB network location provider (off by default) with its own
+       `/system_ext/etc/sysconfig/sysconfig-org.vibeos.location.network.xml`
+       (`<allow-in-power-save>` and `<initial-package-state stopped="false">`,
+       matching stock `com.google.android.gms` / `com.qualcomm.location` so
+       AOSP `SettingsInjector` can start `BeaconDbSettingInjectorService` via
+       `startServiceAsUser()` even after `org.vibeos.location.network` goes
+       idle); see `../location-fix/README`.
    - SELinux (`../sepolicy/local/private/`):
      - `vendor_location_app.te` (uses `vendor_location_app` from generated
        `oem_types.te`, mapped to vendor's `vendor_location_app_202504`),
@@ -170,22 +175,39 @@ On-phone verification checks
     adb shell dumpsys location | grep -A 25 'Last Known Locations:'
     # Expect fresh gps/fused fix with <15 m accuracy; TTFF <15 s once XTRA is cached.
 
-7. Confirm zero location crashes (and capture the exact failing app if any dialog appears):
+7. Confirm zero location or `SettingInjectorService` crashes (exact reproduction & check):
 
-    # Check the crash ring buffer for any location-related process or Settings crash:
-    adb logcat -b crash -d
-    # Filter specifically for location processes and Settings:
+    # 7a. Verify org.vibeos.location.network is on the system DeviceIdle / power-save allowlist
+    # (required for SettingsInjector -> startServiceAsUser(.BeaconDbSettingInjectorService)
+    # once org.vibeos.location.network's UID goes idle 60 s after boot):
+    adb shell dumpsys deviceidle whitelist | grep -E 'org\.vibeos\.location\.network|com\.qualcomm\.location'
+    # Expect: system,org.vibeos.location.network,<uid> and system,com.qualcomm.location,<uid>
+
+    # 7b. Exact reproduction of the release 15 BackgroundServiceStartNotAllowedException crash:
+    # Force org.vibeos.location.network idle (simulating >60 s after boot while ServiceWatcher
+    # holds only BIND_NOT_FOREGROUND -> PROCESS_STATE_TRANSIENT_BACKGROUND), clear crash log,
+    # open Settings > Location > Location services, and leave Settings while it loads:
+    adb logcat -b crash -c
+    adb shell am make-uid-idle org.vibeos.location.network
+    adb shell am start -a android.settings.LOCATION_SCANNING_SETTINGS
+    # Immediately press Home (or switch apps) while Location services is loading:
+    adb shell input keyevent KEYCODE_HOME
+    sleep 2
+    adb logcat -b crash -d | grep -E 'Process:|AndroidRuntime|FATAL EXCEPTION|BackgroundServiceStartNotAllowedException|vibeos\.location|android\.settings'
+    # Expect: empty (zero crashes).
+
+    # 7c. Re-open Settings > Location > Location services and stay on the screen:
+    adb shell am make-uid-idle org.vibeos.location.network
+    adb shell am start -a android.settings.LOCATION_SCANNING_SETTINGS
+    # Expect: screen stays open with zero "keeps stopping" dialog, and "Wi-Fi & mobile
+    #         network location" updates from "Loading…" to its On/Off BeaconDB summary.
+    # Repeat leaving Settings immediately while loading a second time, then check crash logs:
     adb logcat -b crash -d | grep -E 'Process:|AndroidRuntime|FATAL EXCEPTION|qualcomm\.location|vibeos\.location|location\.fused|android\.settings'
-
-    # Check ActivityManager crash history and persistent/bound location process state:
     adb shell dumpsys activity processes | grep -A 8 -E 'com\.qualcomm\.location|org\.vibeos\.location\.network|com\.android\.location\.fused'
     adb shell dumpsys activity services com.qualcomm.location
     adb shell dumpsys activity services org.vibeos.location.network
     adb shell dumpsys dropbox --print system_app_crash | tail -n 120
-    # Expect: zero crash entries for com.qualcomm.location (EmergencyLocServices),
-    #         org.vibeos.location.network (Network Location), or com.android.settings.
-    #         If a dialog still appears, the "Process:" line in `logcat -b crash -d`
-    #         (or `dumpsys dropbox --print system_app_crash`) gives the exact package
-    #         name and stack trace.
+    # Expect: zero crash entries for com.android.settings, org.vibeos.location.network
+    #         (Network Location), or com.qualcomm.location (EmergencyLocServices).
 
 Spec: ~/.cache/vibeos/home/review/location-spec-2026-12-14.md

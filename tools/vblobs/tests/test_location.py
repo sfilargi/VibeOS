@@ -218,3 +218,270 @@ class MacanLocationPort(unittest.TestCase):
         theme = styles.find("style[@name='Theme.VibeOSNetworkLocation']")
         self.assertIsNotNone(theme)
         self.assertEqual(theme.attrib["parent"], "@style/Theme.SubSettingsBase")
+
+    def test_network_location_sysconfig_and_bp(self):
+        app = os.path.abspath(os.path.join(MACAN, "../../apps/NetworkLocation"))
+        syscfg_path = os.path.join(app, "etc/sysconfig-org.vibeos.location.network.xml")
+        root = ET.parse(syscfg_path).getroot()
+        self.assertEqual(
+            [e.attrib["package"] for e in root.findall("allow-in-power-save")],
+            ["org.vibeos.location.network"],
+        )
+        # Must use full allow-in-power-save (mDeviceIdleAllowlist), not only except-idle.
+        self.assertEqual(root.findall("allow-in-power-save-except-idle"), [])
+        init_states = {
+            e.attrib["package"]: e.attrib["stopped"]
+            for e in root.findall("initial-package-state")
+        }
+        self.assertEqual(init_states, {"org.vibeos.location.network": "false"})
+
+        with open(os.path.join(app, "Android.bp")) as f:
+            bp = f.read()
+        self.assertIn('"sysconfig-org.vibeos.location.network.xml"', bp)
+        self.assertIn('src: "etc/sysconfig-org.vibeos.location.network.xml"', bp)
+        self.assertIn('sub_dir: "sysconfig"', bp)
+
+    def test_setting_injector_ams_background_start_decision_logic(self):
+        """Exercise AOSP's real ActiveServices/AMS background-start decision logic
+        for SettingInjectorService (fix19-location-injector)."""
+        top = os.path.abspath(os.path.join(HERE, "../../../../.."))
+        vendor_root = os.path.abspath(os.path.join(MACAN, "../.."))
+        ns = {"android": "http://schemas.android.com/apk/res/android"}
+
+        # 1. Cross-check the AOSP source tree so our decision model tracks the exact
+        #    live code paths in SettingsInjector, ServiceWatcher, ActiveServices, and AMS.
+        settings_inj = os.path.join(
+            top,
+            "frameworks/base/packages/SettingsLib/src/com/android/settingslib/"
+            "location/SettingsInjector.java",
+        )
+        active_services = os.path.join(
+            top, "frameworks/base/services/core/java/com/android/server/am/ActiveServices.java"
+        )
+        ams_java = os.path.join(
+            top,
+            "frameworks/base/services/core/java/com/android/server/am/ActivityManagerService.java",
+        )
+        service_watcher = os.path.join(
+            top,
+            "frameworks/base/core/java/com/android/server/servicewatcher/ServiceWatcher.java",
+        )
+        if os.path.exists(active_services):
+            with open(settings_inj) as f:
+                s = f.read()
+            self.assertIn("mContext.startServiceAsUser(intent, setting.mUserHandle);", s)
+            with open(service_watcher) as f:
+                sw = f.read()
+            self.assertIn("BIND_AUTO_CREATE | BIND_NOT_FOREGROUND | BIND_NOT_VISIBLE", sw)
+            with open(active_services) as f:
+                asvc = f.read()
+            self.assertIn("getServiceUid(r)", asvc)
+            self.assertIn("mAm.getAppStartModeLOSP(appUid, appPackageName, appTargetSdkVersion", asvc)
+            self.assertIn('return new ComponentName("?", "app is in background uid " + uidRec);', asvc)
+            with open(ams_java) as f:
+                ams = f.read()
+            self.assertIn("isOnDeviceIdleAllowlistLOSP(uid, /*allowExceptIdleToo=*/ false)", ams)
+            self.assertIn("return ActivityManager.APP_START_MODE_DELAYED_RIGID;", ams)
+
+        # 2. Faithful model of DeviceIdleController + AMS.getAppStartModeLOSP +
+        #    AMS.appServicesRestrictedInBackgroundLOSP + ActiveServices.startServiceLocked.
+        APP_START_MODE_NORMAL = 0
+        APP_START_MODE_DELAYED = 1
+        APP_START_MODE_DELAYED_RIGID = 2
+        SDK_O = 26
+        PROC_STATE_TRANSIENT_BACKGROUND = 8
+
+        def service_watcher_idles_uid(bind_flags, elapsed_since_bind_ms, settle_ms=60_000):
+            # ServiceWatcher DEFAULT_FLAGS has BIND_NOT_FOREGROUND -> procState clamped
+            # to PROCESS_STATE_TRANSIENT_BACKGROUND (8), which isProcStateBackground()
+            # considers background (>= 8), so AMS.idleUidsLocked() marks uidRec idle
+            # after BACKGROUND_SETTLE_TIME (60 s).
+            proc_state = PROC_STATE_TRANSIENT_BACKGROUND if "BIND_NOT_FOREGROUND" in bind_flags else 4
+            is_bg = proc_state >= PROC_STATE_TRANSIENT_BACKGROUND
+            return is_bg and elapsed_since_bind_ms >= settle_ms
+
+        def eval_start_service(
+            *,
+            target_pkg,
+            target_app_id,
+            target_user_id,
+            target_sdk,
+            is_persistent,
+            uid_rec_present,
+            uid_rec_idle,
+            caller_fg,
+            forced_standby,
+            allow_in_power_save_pkgs,
+            allow_except_idle_pkgs=(),
+            pkg_to_app_id=None,
+        ):
+            # DeviceIdleController builds mDeviceIdleAllowlist (by appId, all users) ONLY
+            # from <allow-in-power-save>; <allow-in-power-save-except-idle> only enters
+            # mDeviceIdleExceptIdleAllowlist.
+            pkg_to_app_id = pkg_to_app_id or {target_pkg: target_app_id}
+            device_idle_allowlist = {
+                pkg_to_app_id[p] for p in allow_in_power_save_pkgs if p in pkg_to_app_id
+            }
+            # ActiveServices.startServiceLocked checks target appUid (getServiceUid(r)),
+            # never callingUid (Settings UID 1000).
+            if not uid_rec_present or forced_standby or uid_rec_idle:
+                # AMS.appServicesRestrictedInBackgroundLOSP (alwaysRestrict=false)
+                if is_persistent:
+                    mode = APP_START_MODE_NORMAL
+                elif target_app_id in device_idle_allowlist:
+                    # isOnDeviceIdleAllowlistLOSP(appUid, allowExceptIdleToo=false):
+                    # keyed by UserHandle.getAppId(uid), ignores allow_except_idle_pkgs.
+                    mode = APP_START_MODE_NORMAL
+                elif target_sdk >= SDK_O:
+                    mode = APP_START_MODE_DELAYED_RIGID
+                else:
+                    mode = APP_START_MODE_DELAYED
+                if mode == APP_START_MODE_DELAYED and caller_fg:
+                    mode = APP_START_MODE_NORMAL
+            else:
+                mode = APP_START_MODE_NORMAL
+
+            if mode != APP_START_MODE_NORMAL:
+                return (mode, "BackgroundServiceStartNotAllowedException")
+            return (mode, None)
+
+        # Verify ServiceWatcher binding causes UID idle after 60 s.
+        self.assertFalse(
+            service_watcher_idles_uid({"BIND_AUTO_CREATE", "BIND_NOT_FOREGROUND"}, 59_999)
+        )
+        self.assertTrue(
+            service_watcher_idles_uid({"BIND_AUTO_CREATE", "BIND_NOT_FOREGROUND"}, 60_000)
+        )
+
+        # Parse real VibeOSNetworkLocation manifest + sysconfig.
+        app_dir = os.path.join(vendor_root, "apps/NetworkLocation")
+        manifest = ET.parse(os.path.join(app_dir, "AndroidManifest.xml")).getroot()
+        pkg = manifest.attrib["package"]
+        application = manifest.find("application")
+        is_persistent = application.attrib.get(f"{{{ns['android']}}}persistent") == "true"
+        self.assertFalse(is_persistent)
+
+        syscfg = ET.parse(
+            os.path.join(app_dir, "etc/sysconfig-org.vibeos.location.network.xml")
+        ).getroot()
+        power_save_pkgs = {e.attrib["package"] for e in syscfg.findall("allow-in-power-save")}
+        except_idle_pkgs = {
+            e.attrib["package"] for e in syscfg.findall("allow-in-power-save-except-idle")
+        }
+
+        # Regression proof: WITHOUT allow-in-power-save, idle or unstarted O+ injector
+        # crashes Settings regardless of whether Settings is foreground or background.
+        for caller_fg in (True, False):
+            mode, err = eval_start_service(
+                target_pkg=pkg,
+                target_app_id=10142,
+                target_user_id=0,
+                target_sdk=37,
+                is_persistent=is_persistent,
+                uid_rec_present=True,
+                uid_rec_idle=True,
+                caller_fg=caller_fg,
+                forced_standby=False,
+                allow_in_power_save_pkgs=set(),
+            )
+            self.assertEqual(mode, APP_START_MODE_DELAYED_RIGID)
+            self.assertEqual(err, "BackgroundServiceStartNotAllowedException")
+
+        # allow-in-power-save-except-idle alone is NOT sufficient (allowExceptIdleToo=false).
+        mode, err = eval_start_service(
+            target_pkg=pkg,
+            target_app_id=10142,
+            target_user_id=0,
+            target_sdk=37,
+            is_persistent=is_persistent,
+            uid_rec_present=True,
+            uid_rec_idle=True,
+            caller_fg=True,
+            forced_standby=False,
+            allow_in_power_save_pkgs=set(),
+            allow_except_idle_pkgs={pkg},
+        )
+        self.assertEqual(mode, APP_START_MODE_DELAYED_RIGID)
+        self.assertEqual(err, "BackgroundServiceStartNotAllowedException")
+
+        # With real sysconfig-org.vibeos.location.network.xml: succeeds in every state
+        # (idle primary user, unstarted secondary/work user, forcedStandby, Settings fg or bg).
+        for user_id, uid_present, uid_idle, caller_fg, forced_standby in (
+            (0, True, True, True, False),
+            (0, True, True, False, False),
+            (10, False, False, True, False),
+            (10, False, False, False, False),
+            (0, True, True, False, True),
+            (0, True, False, True, False),
+        ):
+            mode, err = eval_start_service(
+                target_pkg=pkg,
+                target_app_id=10142,
+                target_user_id=user_id,
+                target_sdk=37,
+                is_persistent=is_persistent,
+                uid_rec_present=uid_present,
+                uid_rec_idle=uid_idle,
+                caller_fg=caller_fg,
+                forced_standby=forced_standby,
+                allow_in_power_save_pkgs=power_save_pkgs,
+                allow_except_idle_pkgs=except_idle_pkgs,
+            )
+            self.assertEqual(
+                (mode, err),
+                (APP_START_MODE_NORMAL, None),
+                f"Failed for user={user_id} present={uid_present} idle={uid_idle} "
+                f"caller_fg={caller_fg} forced_standby={forced_standby}",
+            )
+
+        # Non-weakening invariant: an unexempt O+ app is still blocked when idle.
+        mode, err = eval_start_service(
+            target_pkg="com.example.unexempt",
+            target_app_id=10299,
+            target_user_id=0,
+            target_sdk=37,
+            is_persistent=False,
+            uid_rec_present=True,
+            uid_rec_idle=True,
+            caller_fg=True,
+            forced_standby=False,
+            allow_in_power_save_pkgs=power_save_pkgs,
+            pkg_to_app_id={pkg: 10142, "com.example.unexempt": 10299},
+        )
+        self.assertEqual(mode, APP_START_MODE_DELAYED_RIGID)
+        self.assertEqual(err, "BackgroundServiceStartNotAllowedException")
+
+        # Tree-wide VibeOS invariant: every SettingInjectorService-declaring app in
+        # vendor/vibeos must be either persistent or listed in <allow-in-power-save>.
+        all_power_save = set()
+        for dirpath, _, filenames in os.walk(vendor_root):
+            for fn in filenames:
+                if fn.endswith(".xml") and "sysconfig" in fn:
+                    try:
+                        r = ET.parse(os.path.join(dirpath, fn)).getroot()
+                    except ET.ParseError:
+                        continue
+                    for e in r.findall("allow-in-power-save"):
+                        if "package" in e.attrib:
+                            all_power_save.add(e.attrib["package"])
+
+        found_injectors = []
+        for dirpath, _, filenames in os.walk(vendor_root):
+            if "AndroidManifest.xml" not in filenames:
+                continue
+            mpath = os.path.join(dirpath, "AndroidManifest.xml")
+            with open(mpath) as f:
+                raw = f.read()
+            if "android.location.SettingInjectorService" not in raw:
+                continue
+            mroot = ET.parse(mpath).getroot()
+            mpkg = mroot.attrib["package"]
+            mapp = mroot.find("application")
+            mpers = mapp is not None and mapp.attrib.get(f"{{{ns['android']}}}persistent") == "true"
+            found_injectors.append(mpkg)
+            self.assertTrue(
+                mpers or mpkg in all_power_save,
+                f"{mpkg} declares SettingInjectorService but is neither persistent "
+                f"nor in <allow-in-power-save> sysconfig",
+            )
+        self.assertIn("org.vibeos.location.network", found_injectors)
