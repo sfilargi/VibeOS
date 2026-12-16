@@ -1,0 +1,65 @@
+// Copyright (C) 2026 The VibeOS Project
+// SPDX-License-Identifier: Apache-2.0
+//
+// RamsPhone: privileged RamsOS dialer and call-log app.
+// Overrides AOSP Dialer while keeping TeleService and Telecom untouched.
+// Phase 4 P4.6 implements browse/call-log, caller, and dial screens;
+// P4.7 adds RamsInCallService, incoming/active call UI, and ROLE_DIALER wiring.
+
+package {
+    default_applicable_licenses: ["Android-Apache-2.0"],
+}
+
+android_library {
+    name: "RamsPhoneLib",
+    defaults: ["RamsCompose-defaults"],
+    manifest: "lib-manifest.xml",
+    srcs: ["src/**/*.kt"],
+    resource_dirs: ["res"],
+    static_libs: [
+        "RamsDesignSystem",
+        "androidx.activity_activity",
+        "androidx.activity_activity-compose",
+        "androidx.core_core",
+        "androidx.core_core-ktx",
+        "androidx.lifecycle_lifecycle-runtime-compose",
+        "kotlinx_coroutines_android",
+    ],
+    sdk_version: "current",
+    min_sdk_version: "35",
+}
+
+android_app {
+    name: "RamsPhone",
+    defaults: ["RamsCompose-defaults"],
+    manifest: "AndroidManifest.xml",
+    overrides: ["Dialer"],
+    srcs: [],
+    static_libs: [
+        "RamsDesignSystem",
+        "RamsPhoneLib",
+    ],
+    sdk_version: "current",
+    min_sdk_version: "35",
+    privileged: true,
+    product_specific: true,
+    certificate: "platform",
+    required: [
+        "privapp-permissions-org.vibeos.phone.xml",
+        "default-permissions-org.vibeos.phone.xml",
+    ],
+}
+
+prebuilt_etc {
+    name: "privapp-permissions-org.vibeos.phone.xml",
+    src: "etc/privapp-permissions-org.vibeos.phone.xml",
+    sub_dir: "permissions",
+    product_specific: true,
+}
+
+prebuilt_etc {
+    name: "default-permissions-org.vibeos.phone.xml",
+    src: "etc/default-permissions-org.vibeos.phone.xml",
+    sub_dir: "default-permissions",
+    product_specific: true,
+}
