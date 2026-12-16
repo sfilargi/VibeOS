@@ -134,4 +134,5 @@ data class NotificationSignal(
     val senderIsBot: Boolean = false,
     val channelId: String? = null,
     val tag: String? = null,
+    val isPrivateProfile: Boolean = false,
 )

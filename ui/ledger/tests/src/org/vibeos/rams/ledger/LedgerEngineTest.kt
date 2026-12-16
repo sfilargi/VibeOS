@@ -61,6 +61,15 @@ class LedgerEngineTest {
             return keys
         }
 
+        override fun removeEntriesForUser(userId: Int): List<String> {
+            val matching = rows.entries.filter { (_, entry) ->
+                entry.uid >= 0 && entry.uid / LedgerStateEngine.PER_USER_RANGE == userId
+            }
+            val keys = matching.map { it.value.notificationKey }
+            matching.forEach { rows.remove(it.key) }
+            return keys
+        }
+
         override fun isSenderMuted(senderKey: String): Boolean = senderKey in muted
 
         override fun setSenderMuted(senderKey: String, muted: Boolean) {
@@ -483,5 +492,39 @@ class LedgerEngineTest {
             "3 from people and 3 from machines in the Ledger.",
             LedgerCounts(3, 3).toLockSentence(),
         )
+    }
+
+    @Test
+    fun suppressesPrivateProfileSignalsAndPurgesLegacyUserEntries() {
+        val store = FakeBackingStore()
+        val engine = LedgerStateEngine(initiallyUnlocked = true, backingStoreFactory = { store })
+
+        val privateMsg = NotificationSignal(
+            key = "k-priv-1",
+            packageName = "org.vibeos.messages",
+            uid = 2_010_011, // user 20
+            appLabel = "Messages",
+            postedAtMillis = 1000L,
+            title = "Secret Contact",
+            text = "Private message",
+            category = LedgerClassifier.CATEGORY_MESSAGE,
+            isPrivateProfile = true,
+        )
+        assertTrue(LedgerClassifier.shouldSuppress(privateMsg))
+        assertNull(LedgerClassifier.classify(privateMsg))
+        assertFalse(engine.onNotificationPosted(privateMsg))
+        assertTrue(engine.snapshot().isEmpty)
+
+        // Simulate a legacy pre-fix row from user 20 alongside a user 0 entry; purgeUserEntries(20)
+        // must remove only user 20's row and leave user 0 untouched.
+        val user0Msg = privateMsg.copy(key = "k-u0", uid = 10_011, title = "Mum", isPrivateProfile = false)
+        val legacyPrivateRow = privateMsg.copy(key = "k-priv-legacy", isPrivateProfile = false)
+        assertTrue(engine.onNotificationPosted(user0Msg))
+        assertTrue(engine.onNotificationPosted(legacyPrivateRow))
+        assertEquals(2, engine.snapshot().people.size)
+
+        val purged = engine.purgeUserEntries(20)
+        assertEquals(listOf("k-priv-legacy"), purged)
+        assertEquals(listOf("Mum"), engine.snapshot().people.map { it.from })
     }
 }

@@ -11,8 +11,13 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.LauncherApps
 import android.content.pm.PackageManager
+import android.content.pm.UserProperties
 import android.os.Build
+import android.os.Process
+import android.os.UserHandle
+import android.os.UserManager
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
@@ -26,6 +31,8 @@ import android.util.Log
  *    touching CE SQLite or exposing private sender/body strings.
  *  - After FBE unlock (`ACTION_USER_UNLOCKED`): transitions to CE SQLite persistence and keeps
  *    every entry until the person taps `Done` or `All done`.
+ *  - Private Space (`USER_TYPE_PROFILE_PRIVATE` / `PROFILE_API_VISIBILITY_HIDDEN`) notifications
+ *    are strictly excluded from user 0's Ledger so they never persist or leak while locked.
  */
 class LedgerNotificationService : NotificationListenerService() {
 
@@ -33,17 +40,35 @@ class LedgerNotificationService : NotificationListenerService() {
 
     private val unlockReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (intent.action == Intent.ACTION_USER_UNLOCKED) {
-                val repo = LedgerRepository.getInstance(applicationContext)
-                repo.onUserUnlocked()
-                syncCurrentActiveNotifications(repo)
+            val repo = LedgerRepository.getInstance(applicationContext)
+            when (intent.action) {
+                Intent.ACTION_USER_UNLOCKED -> {
+                    repo.onUserUnlocked()
+                    syncCurrentActiveNotifications(repo)
+                }
+                Intent.ACTION_PROFILE_UNAVAILABLE,
+                Intent.ACTION_PROFILE_INACCESSIBLE,
+                Intent.ACTION_PROFILE_REMOVED,
+                -> {
+                    val user = intent.getParcelableExtra(Intent.EXTRA_USER, UserHandle::class.java)
+                    if (user != null && isPrivateProfileUser(applicationContext, user)) {
+                        repo.purgeUserEntries(user.identifier)
+                    } else {
+                        purgePrivateProfileEntries(applicationContext, repo)
+                    }
+                }
             }
         }
     }
 
     override fun onCreate() {
         super.onCreate()
-        val filter = IntentFilter(Intent.ACTION_USER_UNLOCKED)
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_USER_UNLOCKED)
+            addAction(Intent.ACTION_PROFILE_UNAVAILABLE)
+            addAction(Intent.ACTION_PROFILE_INACCESSIBLE)
+            addAction(Intent.ACTION_PROFILE_REMOVED)
+        }
         registerReceiver(unlockReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
         unlockReceiverRegistered = true
     }
@@ -76,6 +101,9 @@ class LedgerNotificationService : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
+        if (isPrivateProfileUser(this, sbn.user)) {
+            return
+        }
         val repo = LedgerRepository.getInstance(applicationContext)
         if (!repo.engine.isUnlocked && LedgerRepository.isContextUserUnlocked(applicationContext)) {
             repo.onUserUnlocked()
@@ -89,10 +117,12 @@ class LedgerNotificationService : NotificationListenerService() {
     }
 
     private fun syncCurrentActiveNotifications(repo: LedgerRepository) {
+        purgePrivateProfileEntries(this, repo)
         val active = runCatching { activeNotifications }.getOrNull() ?: return
         val signals = ArrayList<NotificationSignal>(active.size)
         val intents = HashMap<String, PendingIntent?>(active.size)
         for (sbn in active) {
+            if (isPrivateProfileUser(this, sbn.user)) continue
             signals.add(extractSignal(this, sbn))
             intents[sbn.key] = sbn.notification?.contentIntent
         }
@@ -166,7 +196,77 @@ class LedgerNotificationService : NotificationListenerService() {
                 senderIsBot = senderIsBot,
                 channelId = n.channelId,
                 tag = sbn.tag,
+                isPrivateProfile = isPrivateProfileUser(context, sbn.user),
             )
+        }
+
+        /**
+         * Returns `true` if [user] belongs to Private Space (or an unrecognized non-self,
+         * non-managed profile on Binder failure — fail closed so Private Space notifications
+         * never enter user 0's persistent Ledger).
+         */
+        fun isPrivateProfileUser(context: Context, user: UserHandle?): Boolean {
+            if (user == null) return false
+            val myUser = Process.myUserHandle()
+            if (user == myUser) return false
+
+            val launcherApps = context.getSystemService(LauncherApps::class.java)
+            val userManager = context.getSystemService(UserManager::class.java)
+            val userType = runCatching { launcherApps?.getLauncherUserInfo(user)?.userType }.getOrNull()
+            val userProps = runCatching { userManager?.getUserProperties(user) }.getOrNull()
+            val isManaged = if (userType == null && userProps == null) {
+                runCatching { userManager?.isManagedProfile(user.identifier) }.getOrNull()
+            } else {
+                null
+            }
+            return classifyPrivateProfileUser(
+                isSameUser = false,
+                userType = userType,
+                showInLauncher = userProps?.showInLauncher,
+                profileApiVisibility = userProps?.profileApiVisibility,
+                isManagedProfile = isManaged,
+            )
+        }
+
+        fun classifyPrivateProfileUser(
+            isSameUser: Boolean,
+            userType: String?,
+            showInLauncher: Int?,
+            profileApiVisibility: Int?,
+            isManagedProfile: Boolean?,
+        ): Boolean {
+            if (isSameUser) return false
+            if (userType == UserManager.USER_TYPE_PROFILE_PRIVATE) return true
+            if (showInLauncher == UserProperties.SHOW_IN_LAUNCHER_SEPARATE) return true
+            if (profileApiVisibility == UserProperties.PROFILE_API_VISIBILITY_HIDDEN) return true
+            if (userType == null && showInLauncher == null && profileApiVisibility == null) {
+                return isManagedProfile != true
+            }
+            return false
+        }
+
+        internal fun purgePrivateProfileEntries(context: Context, repo: LedgerRepository) {
+            val launcherApps = context.getSystemService(LauncherApps::class.java)
+            val profiles = runCatching { launcherApps?.profiles }.getOrNull().orEmpty()
+            val purgedUsers = HashSet<Int>()
+            for (profile in profiles) {
+                if (isPrivateProfileUser(context, profile) && purgedUsers.add(profile.identifier)) {
+                    repo.purgeUserEntries(profile.identifier)
+                }
+            }
+            // Also sweep any pre-existing CE rows (e.g. after OTA from Release 19) whose uid
+            // resolves to a private profile even if that profile wasn't returned above.
+            val snap = repo.snapshot.value
+            val myUserId = Process.myUserHandle().identifier
+            for (entry in snap.people + snap.machines) {
+                if (entry.uid < 0) continue
+                val entryUserId = entry.uid / LedgerStateEngine.PER_USER_RANGE
+                if (entryUserId == myUserId || entryUserId in purgedUsers) continue
+                if (isPrivateProfileUser(context, UserHandle.of(entryUserId))) {
+                    purgedUsers.add(entryUserId)
+                    repo.purgeUserEntries(entryUserId)
+                }
+            }
         }
 
         private fun detectBotSender(extras: android.os.Bundle?): Boolean {

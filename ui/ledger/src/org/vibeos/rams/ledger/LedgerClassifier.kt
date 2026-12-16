@@ -39,20 +39,20 @@ object LedgerClassifier {
 
     private const val SELF_LAUNCHER_PACKAGE = "org.vibeos.launcher"
 
-    private val PHONE_PACKAGES = setOf(
+    val PHONE_PACKAGES = setOf(
         "org.vibeos.phone",
         "com.android.dialer",
         "com.android.server.telecom",
         "com.android.phone",
     )
 
-    private val MESSAGES_PACKAGES = setOf(
+    val MESSAGES_PACKAGES = setOf(
         "org.vibeos.messages",
         "com.android.messaging",
         "com.android.mms",
     )
 
-    private val MAIL_PACKAGES = setOf(
+    val MAIL_PACKAGES = setOf(
         "org.vibeos.mail",
         "com.android.email",
         "com.fsck.k9",
@@ -126,6 +126,7 @@ object LedgerClassifier {
      * Ledger.
      */
     fun shouldSuppress(signal: NotificationSignal): Boolean {
+        if (signal.isPrivateProfile) return true
         if (signal.packageName == SELF_LAUNCHER_PACKAGE) return true
         if (signal.isGroupSummary) return true
 

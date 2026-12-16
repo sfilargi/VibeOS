@@ -113,6 +113,17 @@ class LedgerRepository(
         }
     }
 
+    /** Purges any entries belonging to Android user [userId] without cancelling system notifications. */
+    fun purgeUserEntries(userId: Int): Boolean {
+        val removedKeys = engine.purgeUserEntries(userId)
+        if (removedKeys.isEmpty()) return false
+        for (key in removedKeys) {
+            pendingIntents.remove(key)
+        }
+        publishState()
+        return true
+    }
+
     fun areMachineEntriesEnabled(entry: LedgerEntry): Boolean =
         machinePolicy.areEntriesEnabled(entry)
 

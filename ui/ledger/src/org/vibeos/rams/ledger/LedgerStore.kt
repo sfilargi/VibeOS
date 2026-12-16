@@ -170,6 +170,33 @@ class SqliteLedgerBackingStore(
         return keys
     }
 
+    override fun removeEntriesForUser(userId: Int): List<String> {
+        if (userId < 0) return emptyList()
+        val minUid = userId.toLong() * LedgerStateEngine.PER_USER_RANGE
+        val maxUid = (userId.toLong() + 1L) * LedgerStateEngine.PER_USER_RANGE
+        val db = writableDatabase
+        val keys = ArrayList<String>()
+        val selection = "$COL_UID >= ? AND $COL_UID < ?"
+        val args = arrayOf(minUid.toString(), maxUid.toString())
+        db.query(
+            TABLE_ENTRIES,
+            arrayOf(COL_NOTIFICATION_KEY),
+            selection,
+            args,
+            null,
+            null,
+            null,
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                keys.add(cursor.getString(0))
+            }
+        }
+        if (keys.isNotEmpty()) {
+            db.delete(TABLE_ENTRIES, selection, args)
+        }
+        return keys
+    }
+
     override fun isSenderMuted(senderKey: String): Boolean {
         readableDatabase.query(
             TABLE_MUTED_SENDERS,

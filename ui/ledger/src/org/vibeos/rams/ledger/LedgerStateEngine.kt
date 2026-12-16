@@ -28,6 +28,12 @@ interface LedgerBackingStore {
     /** Removes all active entries when the user taps All done; returns their notificationKeys. */
     fun removeAllEntries(): List<String>
 
+    /**
+     * Removes all persisted entries belonging to Android user [userId] (e.g. a Private Space
+     * profile); returns their notificationKeys.
+     */
+    fun removeEntriesForUser(userId: Int): List<String> = emptyList()
+
     /** Returns true when an automated multi-sender key (e.g. automated SMS/Mail sender) is muted. */
     fun isSenderMuted(senderKey: String): Boolean
 
@@ -172,6 +178,28 @@ class LedgerStateEngine(
         return true
     }
 
+    /**
+     * Purges any RAM or persisted entries belonging to Android user [userId] (used to ensure
+     * Private Space notifications never linger in user 0's Ledger). Returns removed keys.
+     */
+    fun purgeUserEntries(userId: Int): List<String> = synchronized(lock) {
+        if (userId < 0) return emptyList()
+        if (!unlocked) {
+            val removed = ArrayList<String>()
+            val iter = pendingLockedSignals.entries.iterator()
+            while (iter.hasNext()) {
+                val (key, signal) = iter.next()
+                if (signal.uid >= 0 && signal.uid / PER_USER_RANGE == userId) {
+                    iter.remove()
+                    lockedBuckets.remove(key)
+                    removed.add(key)
+                }
+            }
+            return removed
+        }
+        requireStoreLocked().removeEntriesForUser(userId)
+    }
+
     /** Returns true if a per-sender automated machine entry is currently muted. */
     fun isSenderMuted(senderKey: String): Boolean = synchronized(lock) {
         if (!unlocked) return false
@@ -236,5 +264,9 @@ class LedgerStateEngine(
             machines = machines,
             lockedMode = false,
         )
+    }
+
+    companion object {
+        const val PER_USER_RANGE = 100_000
     }
 }

@@ -335,4 +335,103 @@ class LedgerAndroidTest {
         assertTrue(engine.isSenderMuted("org.vibeos.messages|parcel service"))
         db.close()
     }
+
+    @Test
+    fun privateProfileClassifierAndSqliteUserPurgePreventPrivateSpaceLeaks() {
+        // User 0 (same user) is never private.
+        assertFalse(
+            LedgerNotificationService.classifyPrivateProfileUser(
+                isSameUser = true,
+                userType = null,
+                showInLauncher = null,
+                profileApiVisibility = null,
+                isManagedProfile = null,
+            ),
+        )
+        // Private userType, SHOW_IN_LAUNCHER_SEPARATE, and PROFILE_API_VISIBILITY_HIDDEN are all excluded.
+        assertTrue(
+            LedgerNotificationService.classifyPrivateProfileUser(
+                isSameUser = false,
+                userType = android.os.UserManager.USER_TYPE_PROFILE_PRIVATE,
+                showInLauncher = android.content.pm.UserProperties.SHOW_IN_LAUNCHER_WITH_PARENT,
+                profileApiVisibility = android.content.pm.UserProperties.PROFILE_API_VISIBILITY_VISIBLE,
+                isManagedProfile = false,
+            ),
+        )
+        assertTrue(
+            LedgerNotificationService.classifyPrivateProfileUser(
+                isSameUser = false,
+                userType = null,
+                showInLauncher = android.content.pm.UserProperties.SHOW_IN_LAUNCHER_SEPARATE,
+                profileApiVisibility = null,
+                isManagedProfile = false,
+            ),
+        )
+        assertTrue(
+            LedgerNotificationService.classifyPrivateProfileUser(
+                isSameUser = false,
+                userType = null,
+                showInLauncher = null,
+                profileApiVisibility = android.content.pm.UserProperties.PROFILE_API_VISIBILITY_HIDDEN,
+                isManagedProfile = false,
+            ),
+        )
+        // Work profile is allowed.
+        assertFalse(
+            LedgerNotificationService.classifyPrivateProfileUser(
+                isSameUser = false,
+                userType = android.os.UserManager.USER_TYPE_PROFILE_MANAGED,
+                showInLauncher = android.content.pm.UserProperties.SHOW_IN_LAUNCHER_WITH_PARENT,
+                profileApiVisibility = android.content.pm.UserProperties.PROFILE_API_VISIBILITY_VISIBLE,
+                isManagedProfile = true,
+            ),
+        )
+        // Unknown non-self profile on Binder error fails closed (excluded).
+        assertTrue(
+            LedgerNotificationService.classifyPrivateProfileUser(
+                isSameUser = false,
+                userType = null,
+                showInLauncher = null,
+                profileApiVisibility = null,
+                isManagedProfile = null,
+            ),
+        )
+
+        // SQLite user purge removes only target user's UID range (20 * 100_000..21 * 100_000).
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val db = SqliteLedgerBackingStore(ctx, dbName = "ledger_private_purge.db")
+        try {
+            db.upsertEntry(
+                LedgerEntry(
+                    notificationKey = "k-u0",
+                    bucket = LedgerBucket.PEOPLE,
+                    from = "Mum",
+                    keptIn = "Messages",
+                    targetAppName = "Messages",
+                    text = "Hi",
+                    postedAtMillis = 1_000L,
+                    packageName = "org.vibeos.messages",
+                    uid = 10_011,
+                ),
+            )
+            db.upsertEntry(
+                LedgerEntry(
+                    notificationKey = "k-u20",
+                    bucket = LedgerBucket.PEOPLE,
+                    from = "Vault Contact",
+                    keptIn = "Messages",
+                    targetAppName = "Messages",
+                    text = "Secret",
+                    postedAtMillis = 2_000L,
+                    packageName = "org.vibeos.messages",
+                    uid = 2_010_011,
+                ),
+            )
+            val removed = db.removeEntriesForUser(20)
+            assertEquals(listOf("k-u20"), removed)
+            assertEquals(listOf("Mum"), db.listEntries().map { it.from })
+        } finally {
+            db.close()
+        }
+    }
 }
