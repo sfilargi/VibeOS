@@ -84,6 +84,14 @@ tree:
      `DirectProfileDownloadActivity` with `runCatching` on `LPAString.parse`,
      `android:allowBackup="false"`, and hiding 3-arg `SlotMappingFragment` on
      Oplus SEP hardware-muxed devices).
+   - `vendor/vibeos/patches/packages/apps/OpenEUICC/0002-OpenEUICC-declare-Soong-license-metadata-for-GPL-3.0.patch`
+     (Soong GPL-3.0-only, LGPL-2.1-only, and MIT license metadata).
+   - `vendor/vibeos/patches/packages/apps/OpenEUICC/0003-OpenEUICC-optional-overlay-config-to-force-light-mod.patch`
+     (optional `config_force_light_mode` overlay for the RamsOS Paper RRO).
+   - `vendor/vibeos/patches/packages/apps/OpenEUICC/0004-OpenEUICC-add-ES10a-addresses-and-SM-DS-carrier-eSIM.patch`
+     (ES10a `GetEuiccConfiguredAddresses`, ES11 SM-DS discovery returning
+     `eventId` + `rspServerAddress` records, carrier eSIM discovery flow in the
+     download wizard and once-per-app-start check on empty eUICCs).
 3. No prebuilt `.apk`, `.aar`, or `.jar` files are stored in git.
 
 ## Release signing
@@ -102,9 +110,16 @@ tree:
 
 - **LPA replacement**: Google's `EuiccGoogle` requires GMS and is excluded by
   owner policy; OpenEUICC is shipped instead (owner-approved for release 14).
-  Network traffic is strictly limited to user-initiated SM-DP+/SM-DS HTTPS
-  endpoints (`HttpInterfaceImpl.kt`); `onGetDefaultDownloadableSubscriptionList`
-  is a no-op stub (no GSMA phone-home, no analytics/telemetry).
+  Network traffic is strictly limited to user-visible SM-DP+/SM-DS HTTPS
+  endpoints (`HttpInterfaceImpl.kt`): manual downloads, the "Check for eSIMs
+  from your carrier" wizard step, and a once-per-app-start automatic check when
+  OpenEUICC's main screen opens on an eUICC with no profiles. Discovery queries
+  the eUICC's configured root SM-DS (ES10a), then `lpa.ds.gsma.com`,
+  `prod.smds.rsp.goog`, and `lpa.live.esimdiscovery.com` (deduplicated,
+  stopping at the first server that returns events; logging server hostnames
+  only and never the EID), and also offers the eUICC's configured default
+  SM-DP+ address with an empty matching ID. `onGetDefaultDownloadableSubscriptionList`
+  remains a no-op stub (no background polling, no Google account, no telemetry).
 - **MEP not declared**: Stock `my_product/etc/permissions/com.oplus.android-features.xml`
   declares only `android.hardware.telephony.euicc` (not `.mep`), and VibeOS
   matches stock.
@@ -192,3 +207,28 @@ Airplane mode):
      **eUICC Info** displays the chip's EID and firmware details without error,
      and scanning/entering a test carrier LPA activation code downloads,
      enables, switches, and deletes an eSIM profile cleanly.
+
+7. Verify carrier eSIM SM-DS discovery (no QR code needed):
+   - With Wi-Fi or mobile data active and the eUICC empty (0 profiles), open
+     **OpenEUICC** from the launcher.
+   - Expected: OpenEUICC automatically checks for carrier eSIMs once per app
+     start (inline "Checking for eSIMs from your carrier…" status in the empty
+     view). If the carrier published an event on the eUICC's root SM-DS,
+     `lpa.ds.gsma.com`, `prod.smds.rsp.goog`, or `lpa.live.esimdiscovery.com`,
+     a "Carrier eSIM available" dialog appears; tapping **Set up** opens the
+     download wizard pre-filled with the SM-DP+ address and event ID (with
+     optional confirmation code field).
+   - Also tap **+** (Download Wizard) -> confirm slot -> **Check for eSIMs from
+     your carrier**. Expected: queries the SM-DS list and offers any returned
+     events (plus the eUICC default SM-DP+ with empty activation code if
+     configured).
+   - Verify logcat records which SM-DS server answered and never logs the EID:
+     ```sh
+     adb logcat -d | grep -E "Carrier eSIM discovery|DownloadWizardDiscovery"
+     # Expected: server hostnames + event counts only; zero EID hex strings
+     ```
+   - Verify RamsOS Paper styling is intact across day and night modes:
+     ```sh
+     adb shell cmd overlay list im.angry.openeuicc
+     # Expected: [x] org.vibeos.overlay.rams.openeuiccres
+     ```

@@ -1,0 +1,2675 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 00:00:00 +0000
+Subject: [PATCH] OpenEUICC: add ES10a addresses and SM-DS carrier eSIM
+ discovery
+
+Expose ES10a GetEuiccConfiguredAddresses (default SM-DP+ and root SM-DS) and ES11 SM-DS discovery (eventId + rspServerAddress records, stage callback cancellation, cleanup, and typed error codes) through lpac-jni.
+
+Add a user-visible carrier eSIM discovery flow in the download wizard method-select step and a once-per-app-start automatic check when OpenEUICC opens on an eUICC with no profiles. Discovery queries the eUICC configured root SM-DS, lpa.ds.gsma.com, prod.smds.rsp.goog, and lpa.live.esimdiscovery.com (deduplicated, stopping at the first server that returns events, logging only server names and never the EID), and also offers the eUICC default SM-DP+ address with an empty matching ID. Discovered profiles route into the existing download wizard with confirmation-code and notification handling, using Material 3 theme tokens compatible with the RamsOS Paper RRO. OpenEuiccService.onGetDefaultDownloadableSubscriptionList remains a no-op stub so no background polling occurs.
+---
+ .../core/LocalProfileAssistantWrapper.kt      |  11 +
+ .../openeuicc/ui/EuiccManagementFragment.kt   | 155 ++++++++
+ .../ui/wizard/DownloadWizardActivity.kt       |  38 ++
+ .../wizard/DownloadWizardDiscoveryFragment.kt | 234 +++++++++++
+ .../DownloadWizardMethodSelectFragment.kt     |   6 +
+ .../DownloadWizardSlotSelectFragment.kt       |   8 +-
+ .../im/angry/openeuicc/util/SmdsDiscovery.kt  | 250 ++++++++++++
+ .../res/layout/download_discovery_item.xml    |  54 +++
+ .../src/main/res/layout/footer_no_profile.xml |  41 +-
+ .../layout/fragment_download_discovery.xml    |  60 +++
+ app-common/src/main/res/values/strings.xml    |  17 +
+ .../java/im/angry/openeuicc/testutil/Mocks.kt |   9 +
+ .../ui/wizard/DownloadWizardFlowTest.kt       |   4 +-
+ .../angry/openeuicc/util/SmdsDiscoveryTest.kt | 270 +++++++++++++
+ .../service/OpenEuiccServiceDownloadTest.kt   |   9 +
+ .../lpac_jni/EuiccConfiguredAddresses.kt      |   6 +
+ .../lpac_jni/LocalProfileAssistant.kt         |  18 +
+ .../java/net/typeblog/lpac_jni/LpacJni.kt     |  14 +
+ .../lpac_jni/SmdsDiscoveryCallback.kt         |   5 +
+ .../typeblog/lpac_jni/SmdsDiscoveryState.kt   |   8 +
+ .../net/typeblog/lpac_jni/SmdsEventRecord.kt  |   6 +
+ .../lpac_jni/impl/HttpInterfaceImpl.kt        |   3 +-
+ .../impl/LocalProfileAssistantImpl.kt         |  39 ++
+ libs/lpac-jni/src/main/jni/lpac-jni.mk        |   4 +-
+ .../main/jni/lpac-jni/lpac-discovery-parser.c | 304 ++++++++++++++
+ .../main/jni/lpac-jni/lpac-discovery-parser.h |  44 ++
+ .../src/main/jni/lpac-jni/lpac-discovery.c    | 375 ++++++++++++++++++
+ .../src/main/jni/lpac-jni/lpac-discovery.h    |   6 +
+ .../lpac-jni/src/main/jni/lpac-jni/lpac-jni.c |   2 +
+ .../src/test/jni/lpac_discovery_parser_test.c | 156 ++++++++
+ 30 files changed, 2136 insertions(+), 20 deletions(-)
+ create mode 100644 app-common/src/main/java/im/angry/openeuicc/ui/wizard/DownloadWizardDiscoveryFragment.kt
+ create mode 100644 app-common/src/main/java/im/angry/openeuicc/util/SmdsDiscovery.kt
+ create mode 100644 app-common/src/main/res/layout/download_discovery_item.xml
+ create mode 100644 app-common/src/main/res/layout/fragment_download_discovery.xml
+ create mode 100644 app-common/src/test/java/im/angry/openeuicc/util/SmdsDiscoveryTest.kt
+ create mode 100644 libs/lpac-jni/src/main/java/net/typeblog/lpac_jni/EuiccConfiguredAddresses.kt
+ create mode 100644 libs/lpac-jni/src/main/java/net/typeblog/lpac_jni/SmdsDiscoveryCallback.kt
+ create mode 100644 libs/lpac-jni/src/main/java/net/typeblog/lpac_jni/SmdsDiscoveryState.kt
+ create mode 100644 libs/lpac-jni/src/main/java/net/typeblog/lpac_jni/SmdsEventRecord.kt
+ create mode 100644 libs/lpac-jni/src/main/jni/lpac-jni/lpac-discovery-parser.c
+ create mode 100644 libs/lpac-jni/src/main/jni/lpac-jni/lpac-discovery-parser.h
+ create mode 100644 libs/lpac-jni/src/main/jni/lpac-jni/lpac-discovery.c
+ create mode 100644 libs/lpac-jni/src/main/jni/lpac-jni/lpac-discovery.h
+ create mode 100644 libs/lpac-jni/src/test/jni/lpac_discovery_parser_test.c
+
+diff --git a/app-common/src/main/java/im/angry/openeuicc/core/LocalProfileAssistantWrapper.kt b/app-common/src/main/java/im/angry/openeuicc/core/LocalProfileAssistantWrapper.kt
+index 469a2bd..ed68a2b 100644
+--- a/app-common/src/main/java/im/angry/openeuicc/core/LocalProfileAssistantWrapper.kt
++++ b/app-common/src/main/java/im/angry/openeuicc/core/LocalProfileAssistantWrapper.kt
+@@ -1,11 +1,14 @@
+ package im.angry.openeuicc.core
+ 
+ import net.typeblog.lpac_jni.ProfileDownloadInput
++import net.typeblog.lpac_jni.EuiccConfiguredAddresses
+ import net.typeblog.lpac_jni.EuiccInfo2
+ import net.typeblog.lpac_jni.LocalProfileAssistant
+ import net.typeblog.lpac_jni.LocalProfileInfo
+ import net.typeblog.lpac_jni.LocalProfileNotification
+ import net.typeblog.lpac_jni.ProfileDownloadCallback
++import net.typeblog.lpac_jni.SmdsDiscoveryCallback
++import net.typeblog.lpac_jni.SmdsEventRecord
+ 
+ class LocalProfileAssistantWrapper(orig: LocalProfileAssistant) :
+     LocalProfileAssistant {
+@@ -30,6 +33,8 @@ class LocalProfileAssistantWrapper(orig: LocalProfileAssistant) :
+         get() = lpa.eID
+     override val euiccInfo2: EuiccInfo2?
+         get() = lpa.euiccInfo2
++    override val configuredAddresses: EuiccConfiguredAddresses?
++        get() = lpa.configuredAddresses
+ 
+     override fun setEs10xMss(mss: Byte) = lpa.setEs10xMss(mss)
+ 
+@@ -44,6 +49,12 @@ class LocalProfileAssistantWrapper(orig: LocalProfileAssistant) :
+     override fun downloadProfile(input: ProfileDownloadInput, callback: ProfileDownloadCallback) =
+         lpa.downloadProfile(input, callback)
+ 
++    override fun discoverProfiles(
++        smdsAddress: String,
++        imei: String?,
++        callback: SmdsDiscoveryCallback?,
++    ): List<SmdsEventRecord> = lpa.discoverProfiles(smdsAddress, imei, callback)
++
+     override fun deleteNotification(seqNumber: Long): Boolean = lpa.deleteNotification(seqNumber)
+ 
+     override fun handleNotification(seqNumber: Long): Boolean = lpa.handleNotification(seqNumber)
+diff --git a/app-common/src/main/java/im/angry/openeuicc/ui/EuiccManagementFragment.kt b/app-common/src/main/java/im/angry/openeuicc/ui/EuiccManagementFragment.kt
+index 07f7eac..e17098e 100644
+--- a/app-common/src/main/java/im/angry/openeuicc/ui/EuiccManagementFragment.kt
++++ b/app-common/src/main/java/im/angry/openeuicc/ui/EuiccManagementFragment.kt
+@@ -9,6 +9,7 @@ import android.content.Intent
+ import android.os.Build
+ import android.os.Bundle
+ import android.text.method.PasswordTransformationMethod
++import android.util.Log
+ import android.view.LayoutInflater
+ import android.view.Menu
+ import android.view.MenuInflater
+@@ -24,6 +25,7 @@ import androidx.appcompat.app.AlertDialog
+ import androidx.core.view.isVisible
+ import androidx.core.view.updateLayoutParams
+ import androidx.fragment.app.Fragment
++import androidx.lifecycle.Lifecycle
+ import androidx.lifecycle.lifecycleScope
+ import androidx.recyclerview.widget.LinearLayoutManager
+ import androidx.recyclerview.widget.RecyclerView
+@@ -35,14 +37,18 @@ import im.angry.openeuicc.service.EuiccChannelManagerService
+ import im.angry.openeuicc.service.EuiccChannelManagerService.Companion.waitDone
+ import im.angry.openeuicc.ui.wizard.DownloadWizardActivity
+ import im.angry.openeuicc.util.*
++import kotlinx.coroutines.CancellationException
+ import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.Job
+ import kotlinx.coroutines.TimeoutCancellationException
+ import kotlinx.coroutines.flow.StateFlow
+ import kotlinx.coroutines.flow.stateIn
++import kotlinx.coroutines.isActive
+ import kotlinx.coroutines.launch
+ import kotlinx.coroutines.withContext
+ import net.typeblog.lpac_jni.LocalProfileInfo
+ import net.typeblog.lpac_jni.ProfileClass
++import java.util.concurrent.atomic.AtomicBoolean
+ 
+ open class EuiccManagementFragment : Fragment(), EuiccProfilesChangedListener,
+     EuiccChannelFragmentMarker {
+@@ -70,6 +76,11 @@ open class EuiccManagementFragment : Fragment(), EuiccProfilesChangedListener,
+     // e.g. after a failed enable / disable operation
+     private var invalid = false
+ 
++    private var autoDiscoveryStatusView: TextView? = null
++    private var autoDiscoveryRunning = false
++    private var autoDiscoveryJob: Job? = null
++    private val autoDiscoveryCancelled = AtomicBoolean(false)
++
+     // Subscribe to settings we care about outside of coroutine contexts while initializing
+     // This gives us access to the "latest" state without having to launch coroutines
+     private lateinit var disableSafeguardFlow: StateFlow<Boolean>
+@@ -132,6 +143,25 @@ open class EuiccManagementFragment : Fragment(), EuiccProfilesChangedListener,
+         refresh()
+     }
+ 
++    override fun onStop() {
++        super.onStop()
++        cancelAutoDiscovery()
++    }
++
++    override fun onDestroyView() {
++        cancelAutoDiscovery()
++        autoDiscoveryStatusView = null
++        super.onDestroyView()
++    }
++
++    private fun cancelAutoDiscovery() {
++        autoDiscoveryCancelled.set(true)
++        autoDiscoveryJob?.cancel()
++        autoDiscoveryJob = null
++        autoDiscoveryRunning = false
++        autoDiscoveryStatusView?.isVisible = false
++    }
++
+     override fun onEuiccProfilesChanged() {
+         refresh()
+     }
+@@ -185,8 +215,21 @@ open class EuiccManagementFragment : Fragment(), EuiccProfilesChangedListener,
+     ): List<View> =
+         if (profiles.isEmpty()) {
+             val view = layoutInflater.inflate(R.layout.footer_no_profile, parent, false)
++            autoDiscoveryStatusView =
++                view.requireViewById<TextView>(R.id.footer_no_profile_discovery_status).apply {
++                    isVisible = autoDiscoveryRunning
++                }
++            view.requireViewById<View>(R.id.footer_no_profile_check_carrier).setOnClickListener {
++                val intent = DownloadWizardActivity.newIntentForCarrierDiscovery(
++                    requireContext(),
++                    logicalSlotId,
++                    seId,
++                )
++                startActivity(intent)
++            }
+             listOf(view)
+         } else {
++            autoDiscoveryStatusView = null
+             listOf()
+         }
+ 
+@@ -229,9 +272,121 @@ open class EuiccManagementFragment : Fragment(), EuiccProfilesChangedListener,
+             adapter.footerViews = onCreateFooterViews(profileList, profiles)
+             adapter.notifyDataSetChanged()
+             swipeRefresh.isRefreshing = false
++
++            if (profiles.isEmpty() &&
++                logicalSlotId != -1 &&
++                isAdded &&
++                view != null &&
++                lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
++            ) {
++                val key = AutoDiscoveryGate.slotKey(slotId, portId, seId.id)
++                if (AutoDiscoveryGate.tryAcquire(key)) {
++                    startAutoCarrierDiscovery()
++                }
++            }
+         }
+     }
+ 
++    @SuppressLint("MissingPermission")
++    private fun startAutoCarrierDiscovery() {
++        autoDiscoveryCancelled.set(false)
++        autoDiscoveryRunning = true
++        autoDiscoveryStatusView?.isVisible = true
++
++        autoDiscoveryJob = viewLifecycleOwner.lifecycleScope.launch {
++            try {
++                ensureEuiccChannelManager()
++                euiccChannelManagerService.waitForForegroundTask()
++
++                val result = withEuiccChannel { channel ->
++                    val imei = runCatching {
++                        telephonyManager.getImei(channel.logicalSlotId)
++                    }.getOrNull()?.ifBlank { null }
++
++                    SmdsDiscoveryRunner.discover(
++                        backend = channel.lpa.asCarrierDiscoveryBackend(),
++                        imei = imei,
++                        isCancelled = { autoDiscoveryCancelled.get() || !isActive },
++                        logInfo = { msg -> Log.i(TAG, msg) },
++                        logWarn = { msg -> Log.w(TAG, msg) },
++                    )
++                }
++
++                if (!isAdded || autoDiscoveryCancelled.get() ||
++                    !viewLifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
++                ) {
++                    return@launch
++                }
++
++                if (result.candidates.isNotEmpty()) {
++                    showDiscoveredProfilesDialog(result.candidates)
++                }
++            } catch (_: DiscoveryCancelledException) {
++                // Cancelled when leaving screen
++            } catch (_: CancellationException) {
++                // Cancelled when leaving screen
++            } catch (e: Exception) {
++                Log.w(TAG, "Automatic carrier eSIM check failed: ${e.javaClass.simpleName}")
++            } finally {
++                autoDiscoveryRunning = false
++                autoDiscoveryStatusView?.isVisible = false
++            }
++        }
++    }
++
++    private fun showDiscoveredProfilesDialog(candidates: List<DiscoveredProfileCandidate>) {
++        val ctx = context ?: return
++        if (candidates.size == 1) {
++            val candidate = candidates.first()
++            val message = when (candidate.sourceType) {
++                DiscoveredProfileSourceType.DEFAULT_SMDP ->
++                    getString(R.string.carrier_discovery_dialog_message_default_smdp, candidate.smdpAddress)
++                DiscoveredProfileSourceType.SMDS ->
++                    getString(R.string.carrier_discovery_dialog_message_single, candidate.smdpAddress)
++            }
++            AlertDialog.Builder(ctx, R.style.AlertDialogTheme)
++                .setTitle(R.string.carrier_discovery_dialog_title_single)
++                .setMessage(message)
++                .setPositiveButton(R.string.carrier_discovery_dialog_setup) { _, _ ->
++                    launchDiscoveredProfile(candidate)
++                }
++                .setNegativeButton(android.R.string.cancel, null)
++                .show()
++        } else {
++            val labels = candidates.map { candidate ->
++                when (candidate.sourceType) {
++                    DiscoveredProfileSourceType.DEFAULT_SMDP ->
++                        "${getString(R.string.download_wizard_discovery_default_smdp_title)} (${candidate.smdpAddress})"
++                    DiscoveredProfileSourceType.SMDS ->
++                        if (candidate.matchingId != null) {
++                            "${candidate.smdpAddress} (${candidate.matchingId})"
++                        } else {
++                            candidate.smdpAddress
++                        }
++                }
++            }.toTypedArray()
++
++            AlertDialog.Builder(ctx, R.style.AlertDialogTheme)
++                .setTitle(R.string.carrier_discovery_dialog_title_multiple)
++                .setItems(labels) { _, which ->
++                    launchDiscoveredProfile(candidates[which])
++                }
++                .setNegativeButton(android.R.string.cancel, null)
++                .show()
++        }
++    }
++
++    private fun launchDiscoveredProfile(candidate: DiscoveredProfileCandidate) {
++        val intent = DownloadWizardActivity.newIntentForDiscoveredProfile(
++            requireContext(),
++            logicalSlotId,
++            seId,
++            candidate.smdpAddress,
++            candidate.matchingId,
++        )
++        startActivity(intent)
++    }
++
+     private suspend fun showSwitchFailureText() = withContext(Dispatchers.Main) {
+         val resId = R.string.toast_profile_enable_failed
+         Toast.makeText(context, resId, Toast.LENGTH_LONG).show()
+diff --git a/app-common/src/main/java/im/angry/openeuicc/ui/wizard/DownloadWizardActivity.kt b/app-common/src/main/java/im/angry/openeuicc/ui/wizard/DownloadWizardActivity.kt
+index d6f3869..7ee44d1 100644
+--- a/app-common/src/main/java/im/angry/openeuicc/ui/wizard/DownloadWizardActivity.kt
++++ b/app-common/src/main/java/im/angry/openeuicc/ui/wizard/DownloadWizardActivity.kt
+@@ -32,6 +32,9 @@ class DownloadWizardActivity : BaseEuiccAccessActivity() {
+         const val TAG = "DownloadWizardActivity"
+ 
+         private const val FIELD_LOGICAL_SLOT_ID = "selectedLogicalSlot"
++        private const val FIELD_DISCOVERED_SMDP = "discoveredSmdp"
++        private const val FIELD_DISCOVERED_MATCHING_ID = "discoveredMatchingId"
++        private const val FIELD_START_DISCOVERY = "startDiscovery"
+ 
+         fun newIntent(
+             context: Context,
+@@ -42,6 +45,25 @@ class DownloadWizardActivity : BaseEuiccAccessActivity() {
+                 .encodeSyntheticSlotId(logicalSlotId, seId)
+             putExtra(FIELD_LOGICAL_SLOT_ID, selectedSyntheticSlotId)
+         }
++
++        fun newIntentForCarrierDiscovery(
++            context: Context,
++            logicalSlotId: Int = 0,
++            seId: EuiccChannel.SecureElementId = EuiccChannel.SecureElementId.DEFAULT,
++        ) = newIntent(context, logicalSlotId, seId).apply {
++            putExtra(FIELD_START_DISCOVERY, true)
++        }
++
++        fun newIntentForDiscoveredProfile(
++            context: Context,
++            logicalSlotId: Int,
++            seId: EuiccChannel.SecureElementId,
++            smdp: String,
++            matchingId: String?,
++        ) = newIntent(context, logicalSlotId, seId).apply {
++            putExtra(FIELD_DISCOVERED_SMDP, smdp)
++            putExtra(FIELD_DISCOVERED_MATCHING_ID, matchingId)
++        }
+     }
+ 
+     data class DownloadWizardState(
+@@ -56,6 +78,7 @@ class DownloadWizardActivity : BaseEuiccAccessActivity() {
+         var downloadError: LocalProfileAssistant.ProfileDownloadException?,
+         var skipMethodSelect: Boolean,
+         var confirmationCodeRequired: Boolean,
++        var startDiscovery: Boolean,
+     )
+ 
+     private lateinit var state: DownloadWizardState
+@@ -95,8 +118,17 @@ class DownloadWizardActivity : BaseEuiccAccessActivity() {
+             downloadError = null,
+             skipMethodSelect = false,
+             confirmationCodeRequired = false,
++            startDiscovery = intent.getBooleanExtra(FIELD_START_DISCOVERY, false),
+         )
+ 
++        intent.getStringExtra(FIELD_DISCOVERED_SMDP)?.takeIf { it.isNotBlank() }?.let { smdp ->
++            state.smdp = smdp
++            state.matchingId = intent.getStringExtra(FIELD_DISCOVERED_MATCHING_ID)?.ifBlank { null }
++            state.confirmationCodeRequired = false
++            state.skipMethodSelect = true
++            state.startDiscovery = false
++        }
++
+         progressBar = requireViewById(R.id.progress)
+         nextButton = requireViewById(R.id.download_wizard_next)
+         prevButton = requireViewById(R.id.download_wizard_back)
+@@ -180,7 +212,9 @@ class DownloadWizardActivity : BaseEuiccAccessActivity() {
+         outState.putString("imei", state.imei)
+         outState.putBoolean("downloadStarted", state.downloadStarted)
+         outState.putLong("downloadTaskID", state.downloadTaskID)
++        outState.putBoolean("skipMethodSelect", state.skipMethodSelect)
+         outState.putBoolean("confirmationCodeRequired", state.confirmationCodeRequired)
++        outState.putBoolean("startDiscovery", state.startDiscovery)
+     }
+ 
+     override fun onRestoreInstanceState(savedInstanceState: Bundle) {
+@@ -199,10 +233,14 @@ class DownloadWizardActivity : BaseEuiccAccessActivity() {
+         state.downloadTaskID = savedInstanceState.getLong("downloadTaskID", state.downloadTaskID)
+         state.confirmationCode =
+             savedInstanceState.getString("confirmationCode", state.confirmationCode)
++        state.skipMethodSelect =
++            savedInstanceState.getBoolean("skipMethodSelect", state.skipMethodSelect)
+         state.confirmationCodeRequired = savedInstanceState.getBoolean(
+             "confirmationCodeRequired",
+             state.confirmationCodeRequired
+         )
++        state.startDiscovery =
++            savedInstanceState.getBoolean("startDiscovery", state.startDiscovery)
+     }
+ 
+     private fun onPrevPressed() {
+diff --git a/app-common/src/main/java/im/angry/openeuicc/ui/wizard/DownloadWizardDiscoveryFragment.kt b/app-common/src/main/java/im/angry/openeuicc/ui/wizard/DownloadWizardDiscoveryFragment.kt
+new file mode 100644
+index 0000000..13729f0
+--- /dev/null
++++ b/app-common/src/main/java/im/angry/openeuicc/ui/wizard/DownloadWizardDiscoveryFragment.kt
+@@ -0,0 +1,234 @@
++package im.angry.openeuicc.ui.wizard
++
++import android.annotation.SuppressLint
++import android.os.Bundle
++import android.util.Log
++import android.view.LayoutInflater
++import android.view.View
++import android.view.ViewGroup
++import android.widget.Button
++import android.widget.TextView
++import androidx.lifecycle.lifecycleScope
++import androidx.recyclerview.widget.DividerItemDecoration
++import androidx.recyclerview.widget.LinearLayoutManager
++import androidx.recyclerview.widget.RecyclerView
++import im.angry.openeuicc.common.R
++import im.angry.openeuicc.util.*
++import kotlinx.coroutines.CancellationException
++import kotlinx.coroutines.Job
++import kotlinx.coroutines.isActive
++import kotlinx.coroutines.launch
++import java.util.concurrent.atomic.AtomicBoolean
++
++class DownloadWizardDiscoveryFragment : DownloadWizardActivity.DownloadWizardStepFragment() {
++    companion object {
++        private const val TAG = "DownloadWizardDiscovery"
++    }
++
++    override val keepScreenOn: Boolean = true
++    override val hasNext: Boolean = false
++    override val hasPrev: Boolean = true
++
++    private lateinit var titleView: TextView
++    private lateinit var statusView: TextView
++    private lateinit var retryButton: Button
++    private lateinit var listView: RecyclerView
++
++    private val adapter = CandidateAdapter()
++    private val cancelled = AtomicBoolean(false)
++    private var discoveryJob: Job? = null
++    private var lastResult: CarrierDiscoveryResult? = null
++
++    override fun createNextFragment(): DownloadWizardActivity.DownloadWizardStepFragment? = null
++
++    override fun createPrevFragment(): DownloadWizardActivity.DownloadWizardStepFragment =
++        DownloadWizardMethodSelectFragment()
++
++    override fun onCreateView(
++        inflater: LayoutInflater,
++        container: ViewGroup?,
++        savedInstanceState: Bundle?,
++    ): View {
++        val view = inflater.inflate(R.layout.fragment_download_discovery, container, false)
++        titleView = view.requireViewById(R.id.download_discovery_title)
++        statusView = view.requireViewById(R.id.download_discovery_status)
++        retryButton = view.requireViewById(R.id.download_discovery_retry)
++        listView = view.requireViewById(R.id.download_discovery_list)
++
++        listView.adapter = adapter
++        listView.layoutManager = LinearLayoutManager(view.context, LinearLayoutManager.VERTICAL, false)
++        listView.addItemDecoration(DividerItemDecoration(requireContext(), LinearLayoutManager.VERTICAL))
++
++        retryButton.setOnClickListener {
++            lastResult = null
++            startDiscovery()
++        }
++
++        return view
++    }
++
++    override fun onStart() {
++        super.onStart()
++        state.startDiscovery = false
++        val cached = lastResult
++        if (cached != null) {
++            renderResult(cached)
++        } else {
++            startDiscovery()
++        }
++    }
++
++    override fun onStop() {
++        super.onStop()
++        cancelled.set(true)
++        discoveryJob?.cancel()
++        discoveryJob = null
++        hideProgressBar()
++    }
++
++    private fun startDiscovery() {
++        cancelled.set(false)
++        discoveryJob?.cancel()
++
++        titleView.setText(R.string.download_wizard_discovery_title)
++        statusView.setText(R.string.download_wizard_discovery_checking)
++        statusView.visibility = View.VISIBLE
++        retryButton.visibility = View.GONE
++        listView.visibility = View.GONE
++        showProgressBar(-1)
++
++        discoveryJob = viewLifecycleOwner.lifecycleScope.launch {
++            try {
++                ensureEuiccChannelManager()
++                euiccChannelManagerService.waitForForegroundTask()
++
++                val (logicalSlotId, seId) = DownloadWizardSlotSelectFragment.decodeSyntheticSlotId(
++                    state.selectedSyntheticSlotId
++                )
++
++                val result = euiccChannelManager.withEuiccChannel(logicalSlotId, seId) { channel ->
++                    SmdsDiscoveryRunner.discover(
++                        backend = channel.lpa.asCarrierDiscoveryBackend(),
++                        imei = state.imei,
++                        isCancelled = { cancelled.get() || !isActive },
++                        onServerStart = { server ->
++                            activity?.runOnUiThread {
++                                if (isAdded) {
++                                    statusView.text = getString(
++                                        R.string.download_wizard_discovery_checking_server,
++                                        server,
++                                    )
++                                }
++                            }
++                        },
++                        logInfo = { msg -> Log.i(TAG, msg) },
++                        logWarn = { msg -> Log.w(TAG, msg) },
++                    )
++                }
++
++                if (!isAdded || cancelled.get()) return@launch
++                lastResult = result
++                hideProgressBar()
++                renderResult(result)
++            } catch (_: DiscoveryCancelledException) {
++                if (isAdded) hideProgressBar()
++            } catch (_: CancellationException) {
++                if (isAdded) hideProgressBar()
++            } catch (e: Exception) {
++                Log.w(TAG, "Carrier eSIM discovery aborted: ${e.javaClass.simpleName}")
++                if (!isAdded || cancelled.get()) return@launch
++                hideProgressBar()
++                titleView.setText(R.string.download_wizard_discovery_title)
++                statusView.setText(R.string.download_wizard_discovery_network_error)
++                statusView.visibility = View.VISIBLE
++                retryButton.visibility = View.VISIBLE
++                listView.visibility = View.GONE
++            }
++        }
++    }
++
++    @SuppressLint("NotifyDataSetChanged")
++    private fun renderResult(result: CarrierDiscoveryResult) {
++        if (result.candidates.isNotEmpty()) {
++            titleView.setText(R.string.download_wizard_discovery_results_title)
++            statusView.visibility = View.GONE
++            retryButton.visibility = View.GONE
++            listView.visibility = View.VISIBLE
++            adapter.candidates = result.candidates
++            adapter.notifyDataSetChanged()
++        } else {
++            titleView.setText(R.string.download_wizard_discovery_title)
++            listView.visibility = View.GONE
++            val allFailed = result.queriedSmdsServers.isNotEmpty() &&
++                result.serverErrors.size >= result.queriedSmdsServers.size
++            statusView.setText(
++                if (allFailed) {
++                    R.string.download_wizard_discovery_network_error
++                } else {
++                    R.string.download_wizard_discovery_none_found
++                }
++            )
++            statusView.visibility = View.VISIBLE
++            retryButton.visibility = View.VISIBLE
++        }
++    }
++
++    private fun onCandidateSelected(candidate: DiscoveredProfileCandidate) {
++        state.smdp = candidate.smdpAddress
++        state.matchingId = candidate.matchingId
++        state.confirmationCode = null
++        state.confirmationCodeRequired = false
++        state.downloadStarted = false
++        state.downloadTaskID = -1
++        state.downloadError = null
++        gotoNextFragment(DownloadWizardDetailsFragment())
++    }
++
++    private inner class CandidateViewHolder(private val root: View) : RecyclerView.ViewHolder(root) {
++        private val title = root.requireViewById<TextView>(R.id.download_discovery_item_title)
++        private val subtitle = root.requireViewById<TextView>(R.id.download_discovery_item_subtitle)
++
++        fun bind(item: DiscoveredProfileCandidate) {
++            when (item.sourceType) {
++                DiscoveredProfileSourceType.SMDS -> {
++                    title.text = item.smdpAddress
++                    val server = item.discoveryServer ?: ""
++                    subtitle.text = if (item.matchingId != null) {
++                        getString(
++                            R.string.download_wizard_discovery_source_smds_with_id,
++                            server,
++                            item.matchingId,
++                        )
++                    } else {
++                        getString(R.string.download_wizard_discovery_source_smds, server)
++                    }
++                }
++
++                DiscoveredProfileSourceType.DEFAULT_SMDP -> {
++                    title.setText(R.string.download_wizard_discovery_default_smdp_title)
++                    subtitle.text = getString(
++                        R.string.download_wizard_discovery_default_smdp_subtitle,
++                        item.smdpAddress,
++                    )
++                }
++            }
++            root.setOnClickListener { onCandidateSelected(item) }
++        }
++    }
++
++    private inner class CandidateAdapter : RecyclerView.Adapter<CandidateViewHolder>() {
++        var candidates: List<DiscoveredProfileCandidate> = emptyList()
++
++        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): CandidateViewHolder {
++            val view = LayoutInflater.from(parent.context)
++                .inflate(R.layout.download_discovery_item, parent, false)
++            return CandidateViewHolder(view)
++        }
++
++        override fun getItemCount(): Int = candidates.size
++
++        override fun onBindViewHolder(holder: CandidateViewHolder, position: Int) {
++            holder.bind(candidates[position])
++        }
++    }
++}
+diff --git a/app-common/src/main/java/im/angry/openeuicc/ui/wizard/DownloadWizardMethodSelectFragment.kt b/app-common/src/main/java/im/angry/openeuicc/ui/wizard/DownloadWizardMethodSelectFragment.kt
+index 9da7d97..bcb54a9 100644
+--- a/app-common/src/main/java/im/angry/openeuicc/ui/wizard/DownloadWizardMethodSelectFragment.kt
++++ b/app-common/src/main/java/im/angry/openeuicc/ui/wizard/DownloadWizardMethodSelectFragment.kt
+@@ -56,6 +56,12 @@ class DownloadWizardMethodSelectFragment : DownloadWizardActivity.DownloadWizard
+         }
+ 
+     val downloadMethods = arrayOf(
++        DownloadMethod(
++            R.drawable.ic_task_sim_card_download,
++            R.string.download_wizard_method_carrier_discovery
++        ) {
++            gotoNextFragment(DownloadWizardDiscoveryFragment())
++        },
+         DownloadMethod(R.drawable.ic_scan_black, R.string.download_wizard_method_qr_code) {
+             barcodeScannerLauncher.launch(ScanOptions().apply {
+                 setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+diff --git a/app-common/src/main/java/im/angry/openeuicc/ui/wizard/DownloadWizardSlotSelectFragment.kt b/app-common/src/main/java/im/angry/openeuicc/ui/wizard/DownloadWizardSlotSelectFragment.kt
+index 865771b..9e8fb40 100644
+--- a/app-common/src/main/java/im/angry/openeuicc/ui/wizard/DownloadWizardSlotSelectFragment.kt
++++ b/app-common/src/main/java/im/angry/openeuicc/ui/wizard/DownloadWizardSlotSelectFragment.kt
+@@ -58,10 +58,10 @@ class DownloadWizardSlotSelectFragment : DownloadWizardActivity.DownloadWizardSt
+         get() = true
+ 
+     override fun createNextFragment(): DownloadWizardActivity.DownloadWizardStepFragment =
+-        if (state.skipMethodSelect) {
+-            DownloadWizardDetailsFragment()
+-        } else {
+-            DownloadWizardMethodSelectFragment()
++        when {
++            state.startDiscovery -> DownloadWizardDiscoveryFragment()
++            state.skipMethodSelect -> DownloadWizardDetailsFragment()
++            else -> DownloadWizardMethodSelectFragment()
+         }
+ 
+     override fun createPrevFragment(): DownloadWizardActivity.DownloadWizardStepFragment? = null
+diff --git a/app-common/src/main/java/im/angry/openeuicc/util/SmdsDiscovery.kt b/app-common/src/main/java/im/angry/openeuicc/util/SmdsDiscovery.kt
+new file mode 100644
+index 0000000..8bf2e78
+--- /dev/null
++++ b/app-common/src/main/java/im/angry/openeuicc/util/SmdsDiscovery.kt
+@@ -0,0 +1,250 @@
++package im.angry.openeuicc.util
++
++import net.typeblog.lpac_jni.EuiccConfiguredAddresses
++import net.typeblog.lpac_jni.LocalProfileAssistant
++import net.typeblog.lpac_jni.SmdsDiscoveryState
++import net.typeblog.lpac_jni.SmdsEventRecord
++import java.util.Collections
++
++enum class DiscoveredProfileSourceType {
++    SMDS,
++    DEFAULT_SMDP,
++}
++
++data class DiscoveredProfileCandidate(
++    val smdpAddress: String,
++    val matchingId: String?,
++    val sourceType: DiscoveredProfileSourceType,
++    val discoveryServer: String?,
++)
++
++data class CarrierDiscoveryResult(
++    val queriedSmdsServers: List<String>,
++    val answeringSmdsServer: String?,
++    val defaultSmdpAddress: String?,
++    val candidates: List<DiscoveredProfileCandidate>,
++    val serverErrors: Map<String, String>,
++)
++
++class DiscoveryCancelledException : Exception("Carrier eSIM discovery cancelled")
++
++interface CarrierDiscoveryBackend {
++    fun getConfiguredAddresses(): EuiccConfiguredAddresses?
++    fun discoverFromSmds(
++        smdsAddress: String,
++        imei: String?,
++        onProgress: (SmdsDiscoveryState) -> Boolean,
++    ): List<SmdsEventRecord>
++}
++
++fun LocalProfileAssistant.asCarrierDiscoveryBackend(): CarrierDiscoveryBackend =
++    object : CarrierDiscoveryBackend {
++        override fun getConfiguredAddresses(): EuiccConfiguredAddresses? = configuredAddresses
++
++        override fun discoverFromSmds(
++            smdsAddress: String,
++            imei: String?,
++            onProgress: (SmdsDiscoveryState) -> Boolean,
++        ): List<SmdsEventRecord> = discoverProfiles(smdsAddress, imei) { state ->
++            onProgress(state)
++        }
++    }
++
++object SmdsDiscoveryPolicy {
++    const val GSMA_ROOT_SMDS = "lpa.ds.gsma.com"
++    const val GOOGLE_SMDS = "prod.smds.rsp.goog"
++    const val LIVE_ESIM_DISCOVERY_SMDS = "lpa.live.esimdiscovery.com"
++
++    val WELL_KNOWN_SMDS_SERVERS: List<String> = listOf(
++        GSMA_ROOT_SMDS,
++        GOOGLE_SMDS,
++        LIVE_ESIM_DISCOVERY_SMDS,
++    )
++
++    /**
++     * Normalize an SM-DS or SM-DP+ server address from ES10a or ES11:
++     * trim whitespace, drop trailing DNS root dot, lowercase, and reject blank
++     * values or URL/path/userinfo injection characters.
++     */
++    fun normalizeServerAddress(raw: String?): String? {
++        val trimmed = raw?.trim()?.trimEnd('.')?.lowercase() ?: return null
++        if (trimmed.isEmpty()) return null
++        if (trimmed.any { it.isWhitespace() || it == '/' || it == '?' || it == '#' || it == '@' }) {
++            return null
++        }
++        return trimmed
++    }
++
++    /**
++     * Build the ordered, deduplicated list of SM-DS servers to query:
++     * 1. eUICC's configured root SM-DS (ES10a), if present and valid
++     * 2. GSMA's root SM-DS (lpa.ds.gsma.com)
++     * 3. prod.smds.rsp.goog
++     * 4. lpa.live.esimdiscovery.com
++     */
++    fun buildSmdsServerList(configuredRootDsAddress: String?): List<String> {
++        val seen = LinkedHashSet<String>()
++        normalizeServerAddress(configuredRootDsAddress)?.let { seen.add(it) }
++        for (server in WELL_KNOWN_SMDS_SERVERS) {
++            normalizeServerAddress(server)?.let { seen.add(it) }
++        }
++        return seen.toList()
++    }
++
++    /**
++     * Combine SM-DS event records and the eUICC's configured default SM-DP+ address
++     * (empty matching ID) into a deduplicated, ordered list of download candidates.
++     */
++    fun buildCandidates(
++        smdsEvents: List<SmdsEventRecord>,
++        answeringSmdsServer: String?,
++        defaultSmdpAddress: String?,
++    ): List<DiscoveredProfileCandidate> {
++        val result = mutableListOf<DiscoveredProfileCandidate>()
++        val seen = LinkedHashSet<Pair<String, String?>>()
++
++        for (event in smdsEvents) {
++            val addr = normalizeServerAddress(event.rspServerAddress) ?: continue
++            val matchingId = event.eventId?.trim()?.ifEmpty { null }
++            val key = addr to matchingId
++            if (seen.add(key)) {
++                result.add(
++                    DiscoveredProfileCandidate(
++                        smdpAddress = addr,
++                        matchingId = matchingId,
++                        sourceType = DiscoveredProfileSourceType.SMDS,
++                        discoveryServer = answeringSmdsServer,
++                    )
++                )
++            }
++        }
++
++        val normalizedDefaultDp = normalizeServerAddress(defaultSmdpAddress)
++        if (normalizedDefaultDp != null && seen.add(normalizedDefaultDp to null)) {
++            result.add(
++                DiscoveredProfileCandidate(
++                    smdpAddress = normalizedDefaultDp,
++                    matchingId = null,
++                    sourceType = DiscoveredProfileSourceType.DEFAULT_SMDP,
++                    discoveryServer = null,
++                )
++            )
++        }
++
++        return result
++    }
++}
++
++object SmdsDiscoveryRunner {
++    /**
++     * Query SM-DS servers in policy order, stopping at the first server that returns
++     * one or more valid event records, and include the eUICC's configured default
++     * SM-DP+ address (with empty matching ID) if configured.
++     *
++     * Logs only server hostnames, counts, and error codes -- never the EID.
++     */
++    fun discover(
++        backend: CarrierDiscoveryBackend,
++        imei: String? = null,
++        isCancelled: () -> Boolean = { false },
++        onServerStart: (String) -> Unit = {},
++        onStageUpdate: (String, SmdsDiscoveryState) -> Boolean = { _, _ -> true },
++        logInfo: (String) -> Unit = {},
++        logWarn: (String) -> Unit = {},
++    ): CarrierDiscoveryResult {
++        if (isCancelled()) throw DiscoveryCancelledException()
++
++        val configured = runCatching { backend.getConfiguredAddresses() }.getOrNull()
++        val defaultDp = SmdsDiscoveryPolicy.normalizeServerAddress(configured?.defaultDpAddress)
++        val servers = SmdsDiscoveryPolicy.buildSmdsServerList(configured?.rootDsAddress)
++        val effectiveImei = imei?.trim()?.ifEmpty { null }
++
++        val queried = mutableListOf<String>()
++        val errors = LinkedHashMap<String, String>()
++        var answeringServer: String? = null
++        var smdsEvents: List<SmdsEventRecord> = emptyList()
++
++        for (server in servers) {
++            if (isCancelled()) throw DiscoveryCancelledException()
++
++            onServerStart(server)
++            queried.add(server)
++
++            try {
++                val rawEvents = backend.discoverFromSmds(server, effectiveImei) { stage ->
++                    if (isCancelled()) false else onStageUpdate(server, stage)
++                }
++                val validEvents = rawEvents.mapNotNull { record ->
++                    val normalizedAddr = SmdsDiscoveryPolicy.normalizeServerAddress(record.rspServerAddress)
++                        ?: return@mapNotNull null
++                    SmdsEventRecord(
++                        eventId = record.eventId?.trim()?.ifEmpty { null },
++                        rspServerAddress = normalizedAddr,
++                    )
++                }
++
++                if (validEvents.isNotEmpty()) {
++                    answeringServer = server
++                    smdsEvents = validEvents
++                    logInfo("Carrier eSIM discovery: SM-DS $server answered with ${validEvents.size} event(s)")
++                    break
++                } else {
++                    logInfo("Carrier eSIM discovery: SM-DS $server returned 0 events")
++                }
++            } catch (e: DiscoveryCancelledException) {
++                throw e
++            } catch (e: LocalProfileAssistant.SmdsDiscoveryException) {
++                if (e.lpaErrorReason == "LPAC_DISCOVERY_ERR_CANCELLED" || isCancelled()) {
++                    throw DiscoveryCancelledException()
++                }
++                errors[server] = e.lpaErrorReason
++                logWarn("Carrier eSIM discovery: SM-DS $server failed (${e.lpaErrorReason})")
++            } catch (e: Exception) {
++                if (isCancelled()) {
++                    throw DiscoveryCancelledException()
++                }
++                val reason = e.javaClass.simpleName
++                errors[server] = reason
++                logWarn("Carrier eSIM discovery: SM-DS $server failed ($reason)")
++            }
++        }
++
++        if (defaultDp != null) {
++            logInfo("Carrier eSIM discovery: eUICC configured default SM-DP+ available ($defaultDp)")
++        }
++
++        val candidates = SmdsDiscoveryPolicy.buildCandidates(
++            smdsEvents = smdsEvents,
++            answeringSmdsServer = answeringServer,
++            defaultSmdpAddress = defaultDp,
++        )
++
++        return CarrierDiscoveryResult(
++            queriedSmdsServers = queried,
++            answeringSmdsServer = answeringServer,
++            defaultSmdpAddress = defaultDp,
++            candidates = candidates,
++            serverErrors = errors,
++        )
++    }
++}
++
++/**
++ * Ensures automatic carrier eSIM discovery on empty eUICCs runs at most once per
++ * app process start per slot/port/SE, preventing repeated network traffic on
++ * configuration changes, activity resume, or swipe-to-refresh.
++ */
++object AutoDiscoveryGate {
++    private val attemptedSlots: MutableSet<String> =
++        Collections.synchronizedSet(mutableSetOf())
++
++    fun slotKey(slotId: Int, portId: Int, seId: Int): String = "$slotId:$portId:$seId"
++
++    fun tryAcquire(key: String): Boolean = attemptedSlots.add(key)
++
++    fun hasAttempted(key: String): Boolean = attemptedSlots.contains(key)
++
++    internal fun resetForTest() {
++        attemptedSlots.clear()
++    }
++}
+diff --git a/app-common/src/main/res/layout/download_discovery_item.xml b/app-common/src/main/res/layout/download_discovery_item.xml
+new file mode 100644
+index 0000000..7d67501
+--- /dev/null
++++ b/app-common/src/main/res/layout/download_discovery_item.xml
+@@ -0,0 +1,54 @@
++<?xml version="1.0" encoding="utf-8"?>
++<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
++    xmlns:app="http://schemas.android.com/apk/res-auto"
++    android:layout_width="match_parent"
++    android:layout_height="wrap_content"
++    android:background="?attr/selectableItemBackground"
++    android:padding="20dp">
++
++    <ImageView
++        android:id="@+id/download_discovery_item_icon"
++        android:layout_width="30dp"
++        android:layout_height="30dp"
++        android:src="@drawable/ic_task_sim_card_download"
++        app:layout_constraintBottom_toBottomOf="parent"
++        app:layout_constraintStart_toStartOf="parent"
++        app:layout_constraintTop_toTopOf="parent"
++        app:tint="?attr/colorAccent" />
++
++    <TextView
++        android:id="@+id/download_discovery_item_title"
++        android:layout_width="0dp"
++        android:layout_height="wrap_content"
++        android:layout_marginStart="20dp"
++        android:layout_marginEnd="16dp"
++        android:textSize="15sp"
++        app:layout_constraintEnd_toStartOf="@id/download_discovery_item_chevron"
++        app:layout_constraintStart_toEndOf="@id/download_discovery_item_icon"
++        app:layout_constraintTop_toTopOf="parent" />
++
++    <TextView
++        android:id="@+id/download_discovery_item_subtitle"
++        android:layout_width="0dp"
++        android:layout_height="wrap_content"
++        android:layout_marginStart="20dp"
++        android:layout_marginTop="4dp"
++        android:layout_marginEnd="16dp"
++        android:textColor="?attr/colorOnSurfaceVariant"
++        android:textSize="13sp"
++        app:layout_constraintBottom_toBottomOf="parent"
++        app:layout_constraintEnd_toStartOf="@id/download_discovery_item_chevron"
++        app:layout_constraintStart_toEndOf="@id/download_discovery_item_icon"
++        app:layout_constraintTop_toBottomOf="@id/download_discovery_item_title" />
++
++    <ImageView
++        android:id="@+id/download_discovery_item_chevron"
++        android:layout_width="30dp"
++        android:layout_height="30dp"
++        android:src="@drawable/ic_chevron_right"
++        app:layout_constraintBottom_toBottomOf="parent"
++        app:layout_constraintEnd_toEndOf="parent"
++        app:layout_constraintTop_toTopOf="parent"
++        app:tint="?attr/colorAccent" />
++
++</androidx.constraintlayout.widget.ConstraintLayout>
+diff --git a/app-common/src/main/res/layout/footer_no_profile.xml b/app-common/src/main/res/layout/footer_no_profile.xml
+index b579a5e..343c9a1 100644
+--- a/app-common/src/main/res/layout/footer_no_profile.xml
++++ b/app-common/src/main/res/layout/footer_no_profile.xml
+@@ -1,21 +1,38 @@
+ <?xml version="1.0" encoding="utf-8"?>
+-<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
+-    xmlns:app="http://schemas.android.com/apk/res-auto"
++<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+     android:layout_width="match_parent"
+-    android:layout_height="match_parent">
++    android:layout_height="wrap_content"
++    android:gravity="center_horizontal"
++    android:orientation="vertical"
++    android:paddingStart="32dp"
++    android:paddingTop="16dp"
++    android:paddingEnd="32dp"
++    android:paddingBottom="16dp">
+ 
+     <TextView
+         android:layout_width="match_parent"
+         android:layout_height="wrap_content"
+-        android:layout_marginStart="40dp"
+-        android:layout_marginTop="6dp"
+-        android:layout_marginEnd="40dp"
+         android:gravity="center"
+         android:text="@string/no_profile"
+-        android:textStyle="italic"
+-        app:layout_constraintBottom_toBottomOf="parent"
+-        app:layout_constraintEnd_toEndOf="parent"
+-        app:layout_constraintStart_toStartOf="parent"
+-        app:layout_constraintTop_toTopOf="parent" />
++        android:textStyle="italic" />
+ 
+-</androidx.constraintlayout.widget.ConstraintLayout>
++    <TextView
++        android:id="@+id/footer_no_profile_discovery_status"
++        android:layout_width="match_parent"
++        android:layout_height="wrap_content"
++        android:layout_marginTop="12dp"
++        android:gravity="center"
++        android:text="@string/download_wizard_discovery_checking"
++        android:textColor="?attr/colorOnSurfaceVariant"
++        android:textSize="14sp"
++        android:visibility="gone" />
++
++    <com.google.android.material.button.MaterialButton
++        android:id="@+id/footer_no_profile_check_carrier"
++        style="@style/Widget.Material3.Button.OutlinedButton"
++        android:layout_width="wrap_content"
++        android:layout_height="wrap_content"
++        android:layout_marginTop="16dp"
++        android:text="@string/download_wizard_method_carrier_discovery" />
++
++</LinearLayout>
+diff --git a/app-common/src/main/res/layout/fragment_download_discovery.xml b/app-common/src/main/res/layout/fragment_download_discovery.xml
+new file mode 100644
+index 0000000..be21627
+--- /dev/null
++++ b/app-common/src/main/res/layout/fragment_download_discovery.xml
+@@ -0,0 +1,60 @@
++<?xml version="1.0" encoding="utf-8"?>
++<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
++    xmlns:app="http://schemas.android.com/apk/res-auto"
++    android:layout_width="match_parent"
++    android:layout_height="match_parent">
++
++    <TextView
++        android:id="@+id/download_discovery_title"
++        android:layout_width="wrap_content"
++        android:layout_height="wrap_content"
++        android:layout_marginStart="40dp"
++        android:layout_marginTop="20dp"
++        android:layout_marginEnd="40dp"
++        android:gravity="center_horizontal"
++        android:text="@string/download_wizard_discovery_title"
++        android:textSize="20sp"
++        app:layout_constrainedWidth="true"
++        app:layout_constraintEnd_toEndOf="parent"
++        app:layout_constraintStart_toStartOf="parent"
++        app:layout_constraintTop_toTopOf="parent" />
++
++    <TextView
++        android:id="@+id/download_discovery_status"
++        android:layout_width="0dp"
++        android:layout_height="wrap_content"
++        android:layout_marginStart="40dp"
++        android:layout_marginTop="12dp"
++        android:layout_marginEnd="40dp"
++        android:gravity="center_horizontal"
++        android:text="@string/download_wizard_discovery_checking"
++        android:textColor="?attr/colorOnSurfaceVariant"
++        android:textSize="14sp"
++        app:layout_constraintEnd_toEndOf="parent"
++        app:layout_constraintStart_toStartOf="parent"
++        app:layout_constraintTop_toBottomOf="@id/download_discovery_title" />
++
++    <com.google.android.material.button.MaterialButton
++        android:id="@+id/download_discovery_retry"
++        style="@style/Widget.Material3.Button.OutlinedButton"
++        android:layout_width="wrap_content"
++        android:layout_height="wrap_content"
++        android:layout_marginTop="16dp"
++        android:text="@string/download_wizard_discovery_retry"
++        android:visibility="gone"
++        app:layout_constraintEnd_toEndOf="parent"
++        app:layout_constraintStart_toStartOf="parent"
++        app:layout_constraintTop_toBottomOf="@id/download_discovery_status" />
++
++    <androidx.recyclerview.widget.RecyclerView
++        android:id="@+id/download_discovery_list"
++        android:layout_width="0dp"
++        android:layout_height="0dp"
++        android:layout_marginTop="16dp"
++        android:visibility="gone"
++        app:layout_constraintBottom_toBottomOf="parent"
++        app:layout_constraintEnd_toEndOf="parent"
++        app:layout_constraintStart_toStartOf="parent"
++        app:layout_constraintTop_toBottomOf="@id/download_discovery_status" />
++
++</androidx.constraintlayout.widget.ConstraintLayout>
+diff --git a/app-common/src/main/res/values/strings.xml b/app-common/src/main/res/values/strings.xml
+index 8d3ca77..4035ef6 100644
+--- a/app-common/src/main/res/values/strings.xml
++++ b/app-common/src/main/res/values/strings.xml
+@@ -86,10 +86,27 @@
+     <string name="download_wizard_slot_active_profile">Active Profile:</string>
+     <string name="download_wizard_slot_free_space">Free Space:</string>
+     <string name="download_wizard_method_select">How would you like to download the eSIM profile?</string>
++    <string name="download_wizard_method_carrier_discovery">Check for eSIMs from your carrier</string>
+     <string name="download_wizard_method_qr_code">Scan a QR code with camera</string>
+     <string name="download_wizard_method_gallery">Load a QR code from gallery</string>
+     <string name="download_wizard_method_clipboard">Load from Clipboard</string>
+     <string name="download_wizard_method_manual">Enter manually</string>
++    <string name="download_wizard_discovery_title">Checking for carrier eSIMs</string>
++    <string name="download_wizard_discovery_results_title">Available carrier eSIMs</string>
++    <string name="download_wizard_discovery_checking">Checking for eSIMs from your carrier…</string>
++    <string name="download_wizard_discovery_checking_server">Checking %s…</string>
++    <string name="download_wizard_discovery_none_found">No eSIMs from your carrier were found for this device.</string>
++    <string name="download_wizard_discovery_network_error">Could not reach eSIM discovery servers. Check your internet connection and try again.</string>
++    <string name="download_wizard_discovery_retry">Check again</string>
++    <string name="download_wizard_discovery_source_smds">Found via %s</string>
++    <string name="download_wizard_discovery_source_smds_with_id">Found via %1$s\nActivation ID: %2$s</string>
++    <string name="download_wizard_discovery_default_smdp_title">Default carrier server</string>
++    <string name="download_wizard_discovery_default_smdp_subtitle">%s (empty activation code)</string>
++    <string name="carrier_discovery_dialog_title_single">Carrier eSIM available</string>
++    <string name="carrier_discovery_dialog_title_multiple">Carrier eSIMs available</string>
++    <string name="carrier_discovery_dialog_message_single">An eSIM profile is available from %s. Set it up now?</string>
++    <string name="carrier_discovery_dialog_message_default_smdp">Your device has a default carrier eSIM server configured (%s). Check and set it up now?</string>
++    <string name="carrier_discovery_dialog_setup">Set up</string>
+     <string name="download_wizard_details">Input or confirm details for downloading your eSIM:</string>
+     <string name="download_wizard_progress">Downloading your eSIM…</string>
+     <string name="download_wizard_progress_step_preparing">Preparing</string>
+diff --git a/app-common/src/test/java/im/angry/openeuicc/testutil/Mocks.kt b/app-common/src/test/java/im/angry/openeuicc/testutil/Mocks.kt
+index 4db0a76..99ec059 100644
+--- a/app-common/src/test/java/im/angry/openeuicc/testutil/Mocks.kt
++++ b/app-common/src/test/java/im/angry/openeuicc/testutil/Mocks.kt
+@@ -8,6 +8,7 @@ import kotlinx.coroutines.CompletableDeferred
+ import kotlinx.coroutines.flow.Flow
+ import kotlinx.coroutines.flow.flowOf
+ import net.typeblog.lpac_jni.ApduInterface
++import net.typeblog.lpac_jni.EuiccConfiguredAddresses
+ import net.typeblog.lpac_jni.EuiccInfo2
+ import net.typeblog.lpac_jni.LocalProfileAssistant
+ import net.typeblog.lpac_jni.LocalProfileInfo
+@@ -15,6 +16,8 @@ import net.typeblog.lpac_jni.LocalProfileNotification
+ import net.typeblog.lpac_jni.ProfileDownloadCallback
+ import net.typeblog.lpac_jni.ProfileDownloadInput
+ import net.typeblog.lpac_jni.ProfileDownloadState
++import net.typeblog.lpac_jni.SmdsDiscoveryCallback
++import net.typeblog.lpac_jni.SmdsEventRecord
+ 
+ /**
+  * Mocks for the dependencies *below* EuiccChannelManagerService (manager →
+@@ -117,6 +120,12 @@ class MockLpa(
+     override val notifications = emptyList<LocalProfileNotification>()
+     override val eID = "mock-eid"
+     override val euiccInfo2: EuiccInfo2? = null
++    override val configuredAddresses: EuiccConfiguredAddresses? = null
++    override fun discoverProfiles(
++        smdsAddress: String,
++        imei: String?,
++        callback: SmdsDiscoveryCallback?,
++    ): List<SmdsEventRecord> = emptyList()
+     override fun setEs10xMss(mss: Byte) {}
+     override fun enableProfile(iccid: String, refresh: Boolean): Boolean = true
+     override fun disableProfile(iccid: String, refresh: Boolean): Boolean = true
+diff --git a/app-common/src/test/java/im/angry/openeuicc/ui/wizard/DownloadWizardFlowTest.kt b/app-common/src/test/java/im/angry/openeuicc/ui/wizard/DownloadWizardFlowTest.kt
+index e27bbbe..715e5b2 100644
+--- a/app-common/src/test/java/im/angry/openeuicc/ui/wizard/DownloadWizardFlowTest.kt
++++ b/app-common/src/test/java/im/angry/openeuicc/ui/wizard/DownloadWizardFlowTest.kt
+@@ -166,8 +166,8 @@ class DownloadWizardFlowTest {
+ 
+         // ---- Pick the manual entry -> details form ----
+         val methodList = activity.findViewById<RecyclerView>(R.id.download_method_list)
+-        awaitMainLooper { (methodList.adapter?.itemCount ?: 0) == 4 }
+-        clickListItem(methodList, 3) // download_wizard_method_manual
++        awaitMainLooper { (methodList.adapter?.itemCount ?: 0) == 5 }
++        clickListItem(methodList, 4) // download_wizard_method_manual
+         assertTrue(currentFragment() is DownloadWizardDetailsFragment)
+ 
+         // ---- Fill the form exactly as the user would ----
+diff --git a/app-common/src/test/java/im/angry/openeuicc/util/SmdsDiscoveryTest.kt b/app-common/src/test/java/im/angry/openeuicc/util/SmdsDiscoveryTest.kt
+new file mode 100644
+index 0000000..e02082f
+--- /dev/null
++++ b/app-common/src/test/java/im/angry/openeuicc/util/SmdsDiscoveryTest.kt
+@@ -0,0 +1,270 @@
++package im.angry.openeuicc.util
++
++import net.typeblog.lpac_jni.EuiccConfiguredAddresses
++import net.typeblog.lpac_jni.LocalProfileAssistant
++import net.typeblog.lpac_jni.SmdsDiscoveryState
++import net.typeblog.lpac_jni.SmdsEventRecord
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertFalse
++import org.junit.Assert.assertNull
++import org.junit.Assert.assertTrue
++import org.junit.Assert.fail
++import org.junit.Before
++import org.junit.Test
++
++class SmdsDiscoveryTest {
++
++    @Before
++    fun setUp() {
++        AutoDiscoveryGate.resetForTest()
++    }
++
++    @Test
++    fun buildSmdsServerList_withoutConfiguredRoot_usesWellKnownOrder() {
++        assertEquals(
++            listOf(
++                "lpa.ds.gsma.com",
++                "prod.smds.rsp.goog",
++                "lpa.live.esimdiscovery.com",
++            ),
++            SmdsDiscoveryPolicy.buildSmdsServerList(null),
++        )
++        assertEquals(
++            listOf(
++                "lpa.ds.gsma.com",
++                "prod.smds.rsp.goog",
++                "lpa.live.esimdiscovery.com",
++            ),
++            SmdsDiscoveryPolicy.buildSmdsServerList("   "),
++        )
++    }
++
++    @Test
++    fun buildSmdsServerList_placesCustomConfiguredRootFirst() {
++        assertEquals(
++            listOf(
++                "smds.carrier.example",
++                "lpa.ds.gsma.com",
++                "prod.smds.rsp.goog",
++                "lpa.live.esimdiscovery.com",
++            ),
++            SmdsDiscoveryPolicy.buildSmdsServerList("  SMDS.Carrier.Example. "),
++        )
++    }
++
++    @Test
++    fun buildSmdsServerList_deduplicatesConfiguredRootCaseInsensitively() {
++        assertEquals(
++            listOf(
++                "lpa.live.esimdiscovery.com",
++                "lpa.ds.gsma.com",
++                "prod.smds.rsp.goog",
++            ),
++            SmdsDiscoveryPolicy.buildSmdsServerList("LPA.LIVE.ESIMDISCOVERY.COM."),
++        )
++        assertEquals(
++            listOf(
++                "lpa.ds.gsma.com",
++                "prod.smds.rsp.goog",
++                "lpa.live.esimdiscovery.com",
++            ),
++            SmdsDiscoveryPolicy.buildSmdsServerList("lpa.ds.gsma.com"),
++        )
++    }
++
++    @Test
++    fun buildSmdsServerList_rejectsMalformedConfiguredRoot() {
++        for (bad in listOf("https://evil.example/path", "user@host", "host?a=1", "host#frag", "a b.com")) {
++            assertEquals(
++                listOf("lpa.ds.gsma.com", "prod.smds.rsp.goog", "lpa.live.esimdiscovery.com"),
++                SmdsDiscoveryPolicy.buildSmdsServerList(bad),
++            )
++        }
++    }
++
++    @Test
++    fun runner_stopsAtFirstServerReturningEvents_andNeverLogsEid() {
++        val fakeEid = "89049032000001000000012345678901"
++        val queried = mutableListOf<String>()
++        val logs = mutableListOf<String>()
++
++        val backend = object : CarrierDiscoveryBackend {
++            override fun getConfiguredAddresses() = EuiccConfiguredAddresses(
++                defaultDpAddress = null,
++                rootDsAddress = "smds.custom.example",
++            )
++
++            override fun discoverFromSmds(
++                smdsAddress: String,
++                imei: String?,
++                onProgress: (SmdsDiscoveryState) -> Boolean,
++            ): List<SmdsEventRecord> {
++                queried.add(smdsAddress)
++                assertTrue(onProgress(SmdsDiscoveryState.Connecting()))
++                return when (smdsAddress) {
++                    "smds.custom.example" -> emptyList()
++                    "lpa.ds.gsma.com" -> listOf(
++                        SmdsEventRecord("EVT-1", "SMDP.CARRIER.EXAMPLE"),
++                        SmdsEventRecord("EVT-1", "smdp.carrier.example"), // duplicate
++                        SmdsEventRecord("EVT-2", "smdp.carrier.example"),
++                    )
++                    else -> fail("Should have stopped after lpa.ds.gsma.com") as Nothing
++                }
++            }
++        }
++
++        val result = SmdsDiscoveryRunner.discover(
++            backend = backend,
++            imei = "  ",
++            logInfo = { logs.add(it) },
++            logWarn = { logs.add(it) },
++        )
++
++        assertEquals(listOf("smds.custom.example", "lpa.ds.gsma.com"), queried)
++        assertEquals("lpa.ds.gsma.com", result.answeringSmdsServer)
++        assertNull(result.defaultSmdpAddress)
++        assertEquals(2, result.candidates.size)
++        assertEquals(
++            DiscoveredProfileCandidate(
++                smdpAddress = "smdp.carrier.example",
++                matchingId = "EVT-1",
++                sourceType = DiscoveredProfileSourceType.SMDS,
++                discoveryServer = "lpa.ds.gsma.com",
++            ),
++            result.candidates[0],
++        )
++        assertEquals("EVT-2", result.candidates[1].matchingId)
++        assertTrue(logs.any { it.contains("lpa.ds.gsma.com") })
++        assertTrue(logs.none { it.contains(fakeEid) })
++    }
++
++    @Test
++    fun runner_continuesPastServerErrors_andIncludesDefaultSmdpWithEmptyMatchingId() {
++        val queried = mutableListOf<String>()
++        val observedImeis = mutableListOf<String?>()
++
++        val backend = object : CarrierDiscoveryBackend {
++            override fun getConfiguredAddresses() = EuiccConfiguredAddresses(
++                defaultDpAddress = "default-smdp.carrier.example",
++                rootDsAddress = null,
++            )
++
++            override fun discoverFromSmds(
++                smdsAddress: String,
++                imei: String?,
++                onProgress: (SmdsDiscoveryState) -> Boolean,
++            ): List<SmdsEventRecord> {
++                queried.add(smdsAddress)
++                observedImeis.add(imei)
++                when (smdsAddress) {
++                    "lpa.ds.gsma.com" -> throw LocalProfileAssistant.SmdsDiscoveryException(
++                        lpaErrorReason = "LPAC_DISCOVERY_ERR_INITIATE_AUTH",
++                        lastHttpResponse = null,
++                        lastHttpException = null,
++                        lastApduResponse = null,
++                        lastApduException = null,
++                    )
++                    "prod.smds.rsp.goog" -> return emptyList()
++                    "lpa.live.esimdiscovery.com" -> return emptyList()
++                    else -> fail("Unexpected server: $smdsAddress")
++                }
++                return emptyList()
++            }
++        }
++
++        val result = SmdsDiscoveryRunner.discover(
++            backend = backend,
++            imei = "   ",
++        )
++
++        assertEquals(
++            listOf("lpa.ds.gsma.com", "prod.smds.rsp.goog", "lpa.live.esimdiscovery.com"),
++            queried,
++        )
++        assertEquals(listOf(null, null, null), observedImeis)
++        assertNull(result.answeringSmdsServer)
++        assertEquals("default-smdp.carrier.example", result.defaultSmdpAddress)
++        assertEquals(mapOf("lpa.ds.gsma.com" to "LPAC_DISCOVERY_ERR_INITIATE_AUTH"), result.serverErrors)
++        assertEquals(
++            listOf(
++                DiscoveredProfileCandidate(
++                    smdpAddress = "default-smdp.carrier.example",
++                    matchingId = null,
++                    sourceType = DiscoveredProfileSourceType.DEFAULT_SMDP,
++                    discoveryServer = null,
++                )
++            ),
++            result.candidates,
++        )
++    }
++
++    @Test
++    fun buildCandidates_deduplicatesDefaultSmdpOnlyWhenEmptyMatchingIdAlreadyPresent() {
++        val withEmptyId = SmdsDiscoveryPolicy.buildCandidates(
++            smdsEvents = listOf(SmdsEventRecord(null, "smdp.carrier.example")),
++            answeringSmdsServer = "lpa.ds.gsma.com",
++            defaultSmdpAddress = "SMDP.CARRIER.EXAMPLE",
++        )
++        assertEquals(1, withEmptyId.size)
++        assertEquals(DiscoveredProfileSourceType.SMDS, withEmptyId[0].sourceType)
++
++        val withSpecificId = SmdsDiscoveryPolicy.buildCandidates(
++            smdsEvents = listOf(SmdsEventRecord("EVT-9", "smdp.carrier.example")),
++            answeringSmdsServer = "lpa.ds.gsma.com",
++            defaultSmdpAddress = "smdp.carrier.example",
++        )
++        assertEquals(2, withSpecificId.size)
++        assertEquals("EVT-9", withSpecificId[0].matchingId)
++        assertEquals(DiscoveredProfileSourceType.DEFAULT_SMDP, withSpecificId[1].sourceType)
++        assertNull(withSpecificId[1].matchingId)
++    }
++
++    @Test
++    fun runner_abortsImmediatelyOnCancellation() {
++        var cancelled = false
++        val queried = mutableListOf<String>()
++        val backend = object : CarrierDiscoveryBackend {
++            override fun getConfiguredAddresses() = EuiccConfiguredAddresses(null, null)
++            override fun discoverFromSmds(
++                smdsAddress: String,
++                imei: String?,
++                onProgress: (SmdsDiscoveryState) -> Boolean,
++            ): List<SmdsEventRecord> {
++                queried.add(smdsAddress)
++                cancelled = true
++                assertFalse(onProgress(SmdsDiscoveryState.Authenticating()))
++                throw LocalProfileAssistant.SmdsDiscoveryException(
++                    lpaErrorReason = "LPAC_DISCOVERY_ERR_CANCELLED",
++                    lastHttpResponse = null,
++                    lastHttpException = null,
++                    lastApduResponse = null,
++                    lastApduException = null,
++                )
++            }
++        }
++
++        try {
++            SmdsDiscoveryRunner.discover(
++                backend = backend,
++                isCancelled = { cancelled },
++            )
++            fail("Expected DiscoveryCancelledException")
++        } catch (_: DiscoveryCancelledException) {
++            // expected
++        }
++        assertEquals(listOf("lpa.ds.gsma.com"), queried)
++    }
++
++    @Test
++    fun autoDiscoveryGate_runsAtMostOncePerSlotPerProcess() {
++        val key0 = AutoDiscoveryGate.slotKey(1, 0, 0)
++        val key1 = AutoDiscoveryGate.slotKey(1, 1, 0)
++
++        assertFalse(AutoDiscoveryGate.hasAttempted(key0))
++        assertTrue(AutoDiscoveryGate.tryAcquire(key0))
++        assertTrue(AutoDiscoveryGate.hasAttempted(key0))
++        assertFalse(AutoDiscoveryGate.tryAcquire(key0))
++        assertTrue(AutoDiscoveryGate.tryAcquire(key1))
++        assertFalse(AutoDiscoveryGate.tryAcquire(key1))
++    }
++}
+diff --git a/app/src/test/java/im/angry/openeuicc/service/OpenEuiccServiceDownloadTest.kt b/app/src/test/java/im/angry/openeuicc/service/OpenEuiccServiceDownloadTest.kt
+index b8e8369..07dd2b5 100644
+--- a/app/src/test/java/im/angry/openeuicc/service/OpenEuiccServiceDownloadTest.kt
++++ b/app/src/test/java/im/angry/openeuicc/service/OpenEuiccServiceDownloadTest.kt
+@@ -27,6 +27,7 @@ import kotlinx.coroutines.Deferred
+ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.async
+ import kotlinx.coroutines.runBlocking
++import net.typeblog.lpac_jni.EuiccConfiguredAddresses
+ import net.typeblog.lpac_jni.EuiccInfo2
+ import net.typeblog.lpac_jni.HttpInterface
+ import net.typeblog.lpac_jni.LocalProfileAssistant
+@@ -38,6 +39,8 @@ import net.typeblog.lpac_jni.ProfileDownloadInput
+ import net.typeblog.lpac_jni.ProfileDownloadState
+ import net.typeblog.lpac_jni.RemoteProfileAccessRule
+ import net.typeblog.lpac_jni.RemoteProfileInfo
++import net.typeblog.lpac_jni.SmdsDiscoveryCallback
++import net.typeblog.lpac_jni.SmdsEventRecord
+ import org.junit.Assert.assertEquals
+ import org.junit.Assert.assertNotEquals
+ import org.junit.Assert.assertNull
+@@ -517,6 +520,12 @@ class CarrierLpa : LocalProfileAssistant {
+     override val eID: String
+         get() = lock.withLock { OpenEuiccServiceDownloadTest.EID }
+     override val euiccInfo2: EuiccInfo2? = null
++    override val configuredAddresses: EuiccConfiguredAddresses? = null
++    override fun discoverProfiles(
++        smdsAddress: String,
++        imei: String?,
++        callback: SmdsDiscoveryCallback?,
++    ): List<SmdsEventRecord> = emptyList()
+     override fun setEs10xMss(mss: Byte) {}
+     override fun disableProfile(iccid: String, refresh: Boolean): Boolean = true
+     override fun deleteProfile(iccid: String): Boolean = true
+diff --git a/libs/lpac-jni/src/main/java/net/typeblog/lpac_jni/EuiccConfiguredAddresses.kt b/libs/lpac-jni/src/main/java/net/typeblog/lpac_jni/EuiccConfiguredAddresses.kt
+new file mode 100644
+index 0000000..2942599
+--- /dev/null
++++ b/libs/lpac-jni/src/main/java/net/typeblog/lpac_jni/EuiccConfiguredAddresses.kt
+@@ -0,0 +1,6 @@
++package net.typeblog.lpac_jni
++
++data class EuiccConfiguredAddresses(
++    val defaultDpAddress: String?,
++    val rootDsAddress: String?,
++)
+diff --git a/libs/lpac-jni/src/main/java/net/typeblog/lpac_jni/LocalProfileAssistant.kt b/libs/lpac-jni/src/main/java/net/typeblog/lpac_jni/LocalProfileAssistant.kt
+index dd83ded..c4c5f4c 100644
+--- a/libs/lpac-jni/src/main/java/net/typeblog/lpac_jni/LocalProfileAssistant.kt
++++ b/libs/lpac-jni/src/main/java/net/typeblog/lpac_jni/LocalProfileAssistant.kt
+@@ -12,6 +12,15 @@ interface LocalProfileAssistant {
+         val lastApduException: Exception?,
+     ) : Exception("Failed to download profile")
+ 
++    @Suppress("ArrayInDataClass")
++    data class SmdsDiscoveryException(
++        val lpaErrorReason: String,
++        val lastHttpResponse: HttpResponse?,
++        val lastHttpException: Exception?,
++        val lastApduResponse: ByteArray?,
++        val lastApduException: Exception?,
++    ) : Exception("SM-DS discovery failed: $lpaErrorReason")
++
+     class ProfileRenameException() : Exception("Failed to rename profile")
+     class ProfileNameTooLongException() : Exception("Profile name too long")
+     class ProfileNameIsInvalidUTF8Exception() : Exception("Profile name is invalid UTF-8")
+@@ -24,6 +33,9 @@ interface LocalProfileAssistant {
+     // Extended EuiccInfo for use with LUIs, containing information such as firmware version
+     val euiccInfo2: EuiccInfo2?
+ 
++    // ES10a configured default SM-DP+ and root SM-DS addresses
++    val configuredAddresses: EuiccConfiguredAddresses?
++
+     /**
+      * Set the max segment size (mss) for all es10x commands. This can help with removable
+      * eUICCs that may run at a baud rate too fast for the modem.
+@@ -39,6 +51,12 @@ interface LocalProfileAssistant {
+ 
+     fun downloadProfile(input: ProfileDownloadInput, callback: ProfileDownloadCallback)
+ 
++    fun discoverProfiles(
++        smdsAddress: String,
++        imei: String? = null,
++        callback: SmdsDiscoveryCallback? = null,
++    ): List<SmdsEventRecord>
++
+     fun deleteNotification(seqNumber: Long): Boolean
+     fun handleNotification(seqNumber: Long): Boolean
+ 
+diff --git a/libs/lpac-jni/src/main/java/net/typeblog/lpac_jni/LpacJni.kt b/libs/lpac-jni/src/main/java/net/typeblog/lpac_jni/LpacJni.kt
+index dd9282d..59c765b 100644
+--- a/libs/lpac-jni/src/main/java/net/typeblog/lpac_jni/LpacJni.kt
++++ b/libs/lpac-jni/src/main/java/net/typeblog/lpac_jni/LpacJni.kt
+@@ -17,6 +17,9 @@ internal object LpacJni {
+     external fun euiccSetMss(handle: Long, mss: Byte)
+     external fun euiccFini(handle: Long)
+ 
++    // es10a
++    external fun es10aGetEuiccConfiguredAddresses(handle: Long): EuiccConfiguredAddresses?
++
+     // es10c
+     // null returns signify errors
+     external fun es10cGetEid(handle: Long): String?
+@@ -40,6 +43,17 @@ internal object LpacJni {
+     external fun downloadErrCodeToString(code: Int): String
+     external fun handleNotification(handle: Long, seqNumber: Long): Int
+ 
++    // es11 + es10b SM-DS discovery
++    external fun discoverProfiles(
++        handle: Long,
++        smdsAddress: String,
++        imei: String?,
++        callback: SmdsDiscoveryCallback?,
++        outEvents: MutableList<SmdsEventRecord>,
++    ): Int
++
++    external fun discoveryErrCodeToString(code: Int): String
++
+     // Cancel any ongoing es9p and/or es10b sessions
+     external fun cancelSessions(handle: Long)
+ 
+diff --git a/libs/lpac-jni/src/main/java/net/typeblog/lpac_jni/SmdsDiscoveryCallback.kt b/libs/lpac-jni/src/main/java/net/typeblog/lpac_jni/SmdsDiscoveryCallback.kt
+new file mode 100644
+index 0000000..dbf112e
+--- /dev/null
++++ b/libs/lpac-jni/src/main/java/net/typeblog/lpac_jni/SmdsDiscoveryCallback.kt
+@@ -0,0 +1,5 @@
++package net.typeblog.lpac_jni
++
++fun interface SmdsDiscoveryCallback {
++    fun onStatusUpdate(state: SmdsDiscoveryState): Boolean
++}
+diff --git a/libs/lpac-jni/src/main/java/net/typeblog/lpac_jni/SmdsDiscoveryState.kt b/libs/lpac-jni/src/main/java/net/typeblog/lpac_jni/SmdsDiscoveryState.kt
+new file mode 100644
+index 0000000..c4bdb89
+--- /dev/null
++++ b/libs/lpac-jni/src/main/java/net/typeblog/lpac_jni/SmdsDiscoveryState.kt
+@@ -0,0 +1,8 @@
++package net.typeblog.lpac_jni
++
++sealed class SmdsDiscoveryState {
++    class Preparing : SmdsDiscoveryState()
++    class Connecting : SmdsDiscoveryState()
++    class Authenticating : SmdsDiscoveryState()
++    class FetchingEvents : SmdsDiscoveryState()
++}
+diff --git a/libs/lpac-jni/src/main/java/net/typeblog/lpac_jni/SmdsEventRecord.kt b/libs/lpac-jni/src/main/java/net/typeblog/lpac_jni/SmdsEventRecord.kt
+new file mode 100644
+index 0000000..24d1caa
+--- /dev/null
++++ b/libs/lpac-jni/src/main/java/net/typeblog/lpac_jni/SmdsEventRecord.kt
+@@ -0,0 +1,6 @@
++package net.typeblog.lpac_jni
++
++data class SmdsEventRecord(
++    val eventId: String?,
++    val rspServerAddress: String,
++)
+diff --git a/libs/lpac-jni/src/main/java/net/typeblog/lpac_jni/impl/HttpInterfaceImpl.kt b/libs/lpac-jni/src/main/java/net/typeblog/lpac_jni/impl/HttpInterfaceImpl.kt
+index 3cfb3af..12e77e9 100644
+--- a/libs/lpac-jni/src/main/java/net/typeblog/lpac_jni/impl/HttpInterfaceImpl.kt
++++ b/libs/lpac-jni/src/main/java/net/typeblog/lpac_jni/impl/HttpInterfaceImpl.kt
+@@ -50,7 +50,8 @@ class HttpInterfaceImpl(
+             val proxy = runBlocking { httpProxyFlow.first().toUri().normalizeScheme() }
+             val conn = parsedUrl.openConnection(proxy) as HttpsURLConnection
+ 
+-            conn.connectTimeout = 2000
++            conn.connectTimeout = 5000
++            conn.readTimeout = 15000
+ 
+             if (url.contains("handleNotification")) {
+                 conn.connectTimeout = 1000
+diff --git a/libs/lpac-jni/src/main/java/net/typeblog/lpac_jni/impl/LocalProfileAssistantImpl.kt b/libs/lpac-jni/src/main/java/net/typeblog/lpac_jni/impl/LocalProfileAssistantImpl.kt
+index 91c572e..f21c5a5 100644
+--- a/libs/lpac-jni/src/main/java/net/typeblog/lpac_jni/impl/LocalProfileAssistantImpl.kt
++++ b/libs/lpac-jni/src/main/java/net/typeblog/lpac_jni/impl/LocalProfileAssistantImpl.kt
+@@ -3,6 +3,7 @@ package net.typeblog.lpac_jni.impl
+ import android.util.Log
+ import net.typeblog.lpac_jni.ProfileDownloadInput
+ import net.typeblog.lpac_jni.ApduInterface
++import net.typeblog.lpac_jni.EuiccConfiguredAddresses
+ import net.typeblog.lpac_jni.EuiccInfo2
+ import net.typeblog.lpac_jni.HttpInterface
+ import net.typeblog.lpac_jni.HttpInterface.HttpResponse
+@@ -12,6 +13,8 @@ import net.typeblog.lpac_jni.LocalProfileNotification
+ import net.typeblog.lpac_jni.LpacJni
+ import net.typeblog.lpac_jni.ProfileClass
+ import net.typeblog.lpac_jni.ProfileDownloadCallback
++import net.typeblog.lpac_jni.SmdsDiscoveryCallback
++import net.typeblog.lpac_jni.SmdsEventRecord
+ import net.typeblog.lpac_jni.Version
+ import java.util.concurrent.locks.ReentrantLock
+ import kotlin.concurrent.withLock
+@@ -204,6 +207,11 @@ class LocalProfileAssistantImpl(
+             }
+         }
+ 
++    override val configuredAddresses: EuiccConfiguredAddresses?
++        get() = lock.withLock {
++            LpacJni.es10aGetEuiccConfiguredAddresses(contextHandle)
++        }
++
+     override fun enableProfile(iccid: String, refresh: Boolean): Boolean = lock.withLock {
+         LpacJni.es10cEnableProfile(contextHandle, iccid, refresh) == 0
+     }
+@@ -243,6 +251,37 @@ class LocalProfileAssistantImpl(
+         }
+     }
+ 
++    override fun discoverProfiles(
++        smdsAddress: String,
++        imei: String?,
++        callback: SmdsDiscoveryCallback?,
++    ): List<SmdsEventRecord> = lock.withLock {
++        val outEvents = mutableListOf<SmdsEventRecord>()
++        val res = LpacJni.discoverProfiles(
++            contextHandle,
++            smdsAddress,
++            imei?.ifBlank { null },
++            callback,
++            outEvents,
++        )
++
++        if (res != 0) {
++            val err = LocalProfileAssistant.SmdsDiscoveryException(
++                lpaErrorReason = LpacJni.discoveryErrCodeToString(-res),
++                httpInterface.lastHttpResponse,
++                httpInterface.lastHttpException,
++                apduInterface.lastApduResponse,
++                apduInterface.lastApduException,
++            )
++
++            LpacJni.cancelSessions(contextHandle)
++
++            throw err
++        }
++
++        outEvents.toList()
++    }
++
+     override fun deleteNotification(seqNumber: Long): Boolean = lock.withLock {
+         LpacJni.es10bDeleteNotification(contextHandle, seqNumber) == 0
+     }
+diff --git a/libs/lpac-jni/src/main/jni/lpac-jni.mk b/libs/lpac-jni/src/main/jni/lpac-jni.mk
+index 98e5cd2..7b8ab88 100644
+--- a/libs/lpac-jni/src/main/jni/lpac-jni.mk
++++ b/libs/lpac-jni/src/main/jni/lpac-jni.mk
+@@ -34,7 +34,9 @@ include $(CLEAR_VARS)
+ LOCAL_MODULE := lpac-jni
+ LOCAL_STATIC_LIBRARIES := lpac-euicc
+ LOCAL_C_INCLUDES := \
+-	$(LOCAL_PATH)/lpac
++	$(LOCAL_PATH)/lpac \
++	$(LOCAL_PATH)/lpac/cjson-ext \
++	$(LOCAL_PATH)/cjson
+ LOCAL_SRC_FILES := \
+ 	$(call all-c-files-under, lpac-jni)
+ include $(BUILD_SHARED_LIBRARY)
+diff --git a/libs/lpac-jni/src/main/jni/lpac-jni/lpac-discovery-parser.c b/libs/lpac-jni/src/main/jni/lpac-jni/lpac-discovery-parser.c
+new file mode 100644
+index 0000000..1b4e198
+--- /dev/null
++++ b/libs/lpac-jni/src/main/jni/lpac-jni/lpac-discovery-parser.c
+@@ -0,0 +1,304 @@
++#include "lpac-discovery-parser.h"
++
++#include <cjson/cJSON.h>
++#include <euicc/es9p_errors.h>
++
++#include <ctype.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++
++static void init_default_status(struct lpac_es11_status *status) {
++    if (status == NULL) {
++        return;
++    }
++    snprintf(status->subject_code, sizeof(status->subject_code), "%s", "0.0.0");
++    snprintf(status->reason_code, sizeof(status->reason_code), "%s", "0.0.0");
++    snprintf(status->subject_identifier, sizeof(status->subject_identifier), "%s", "unknown");
++    snprintf(status->message, sizeof(status->message), "%s", "unknown");
++}
++
++static char *dup_trimmed(const char *src, size_t *out_len) {
++    const char *start = src;
++    const char *end;
++    size_t len;
++    char *copy;
++
++    while (*start != '\0' && isspace((unsigned char) *start)) {
++        start++;
++    }
++    end = start + strlen(start);
++    while (end > start && isspace((unsigned char) *(end - 1))) {
++        end--;
++    }
++
++    len = (size_t) (end - start);
++    if (out_len != NULL) {
++        *out_len = len;
++    }
++    if (len == 0) {
++        return NULL;
++    }
++
++    copy = malloc(len + 1);
++    if (copy == NULL) {
++        return NULL;
++    }
++    memcpy(copy, start, len);
++    copy[len] = '\0';
++    return copy;
++}
++
++static int is_valid_server_address(const char *addr) {
++    if (addr == NULL || addr[0] == '\0') {
++        return 0;
++    }
++    for (const char *p = addr; *p != '\0'; p++) {
++        unsigned char c = (unsigned char) *p;
++        if (isspace(c) || c == '/' || c == '?' || c == '#' || c == '@' || c < 0x21 || c > 0x7E) {
++            return 0;
++        }
++    }
++    return 1;
++}
++
++int lpac_es11_parse_authenticate_client_response(
++    const char *json_body,
++    struct lpac_smds_event_record **out_records,
++    size_t *out_count,
++    struct lpac_es11_status *out_status) {
++    int fret = LPAC_DISCOVERY_OK;
++    cJSON *root = NULL;
++    cJSON *header = NULL;
++    cJSON *func_status = NULL;
++    cJSON *status_str_item = NULL;
++    cJSON *status_code_data = NULL;
++    cJSON *event_entries = NULL;
++    struct lpac_smds_event_record *records = NULL;
++    size_t count = 0;
++    struct lpac_es11_status local_status;
++
++    if (out_records == NULL || out_count == NULL) {
++        return -LPAC_DISCOVERY_ERR_INVALID_ARGS;
++    }
++
++    *out_records = NULL;
++    *out_count = 0;
++    init_default_status(&local_status);
++    init_default_status(out_status);
++
++    if (json_body == NULL || json_body[0] == '\0') {
++        return -LPAC_DISCOVERY_ERR_PARSE;
++    }
++
++    root = cJSON_Parse(json_body);
++    if (root == NULL || !cJSON_IsObject(root)) {
++        snprintf(local_status.subject_identifier, sizeof(local_status.subject_identifier), "%s", "root");
++        snprintf(local_status.message, sizeof(local_status.message), "%s", "Not JSON object");
++        fret = -LPAC_DISCOVERY_ERR_PARSE;
++        goto out;
++    }
++
++    header = cJSON_GetObjectItemCaseSensitive(root, "header");
++    if (header == NULL || !cJSON_IsObject(header)) {
++        snprintf(local_status.subject_identifier, sizeof(local_status.subject_identifier), "%s", "header");
++        snprintf(local_status.message, sizeof(local_status.message), "%s", "Critical object missing");
++        fret = -LPAC_DISCOVERY_ERR_PARSE;
++        goto out;
++    }
++
++    func_status = cJSON_GetObjectItemCaseSensitive(header, "functionExecutionStatus");
++    if (func_status == NULL || !cJSON_IsObject(func_status)) {
++        snprintf(local_status.subject_identifier, sizeof(local_status.subject_identifier), "%s", "functionExecutionStatus");
++        snprintf(local_status.message, sizeof(local_status.message), "%s", "Critical object missing");
++        fret = -LPAC_DISCOVERY_ERR_PARSE;
++        goto out;
++    }
++
++    status_code_data = cJSON_GetObjectItemCaseSensitive(func_status, "statusCodeData");
++    if (status_code_data != NULL && cJSON_IsObject(status_code_data)) {
++        cJSON *item;
++        item = cJSON_GetObjectItemCaseSensitive(status_code_data, "reasonCode");
++        if (cJSON_IsString(item) && item->valuestring != NULL) {
++            snprintf(local_status.reason_code, sizeof(local_status.reason_code), "%s", item->valuestring);
++        }
++        item = cJSON_GetObjectItemCaseSensitive(status_code_data, "subjectCode");
++        if (cJSON_IsString(item) && item->valuestring != NULL) {
++            snprintf(local_status.subject_code, sizeof(local_status.subject_code), "%s", item->valuestring);
++        }
++        item = cJSON_GetObjectItemCaseSensitive(status_code_data, "subjectIdentifier");
++        if (cJSON_IsString(item) && item->valuestring != NULL) {
++            snprintf(local_status.subject_identifier, sizeof(local_status.subject_identifier), "%s", item->valuestring);
++        }
++        item = cJSON_GetObjectItemCaseSensitive(status_code_data, "message");
++        if (cJSON_IsString(item) && item->valuestring != NULL) {
++            snprintf(local_status.message, sizeof(local_status.message), "%s", item->valuestring);
++        } else {
++            const char *msg = es9p_error_message(local_status.subject_code, local_status.reason_code);
++            if (msg != NULL) {
++                snprintf(local_status.message, sizeof(local_status.message), "%s", msg);
++            } else {
++                snprintf(local_status.message, sizeof(local_status.message),
++                         "subject-code: %s, reason-code: %s",
++                         local_status.subject_code, local_status.reason_code);
++            }
++        }
++    }
++
++    status_str_item = cJSON_GetObjectItemCaseSensitive(func_status, "status");
++    if (status_str_item == NULL || !cJSON_IsString(status_str_item) || status_str_item->valuestring == NULL) {
++        snprintf(local_status.subject_identifier, sizeof(local_status.subject_identifier), "%s", "status");
++        snprintf(local_status.message, sizeof(local_status.message), "%s", "Missing execution status");
++        fret = -LPAC_DISCOVERY_ERR_PARSE;
++        goto out;
++    }
++
++    if (strcmp(status_str_item->valuestring, "Failed") == 0) {
++        // SGP.22 8.9.5 / 3.9: "No Event identified by the Event ID for the EID exists"
++        if (strcmp(local_status.subject_code, "8.9.5") == 0 &&
++            strcmp(local_status.reason_code, "3.9") == 0) {
++            fret = LPAC_DISCOVERY_OK;
++            goto out;
++        }
++        fret = -LPAC_DISCOVERY_ERR_AUTH_CLIENT;
++        goto out;
++    }
++
++    if (strcmp(status_str_item->valuestring, "Executed-Success") != 0 &&
++        strcmp(status_str_item->valuestring, "Executed-WithWarning") != 0) {
++        fret = -LPAC_DISCOVERY_ERR_PARSE;
++        goto out;
++    }
++
++    event_entries = cJSON_GetObjectItemCaseSensitive(root, "eventEntries");
++    if (event_entries == NULL || cJSON_IsNull(event_entries)) {
++        // Conditional field in SGP.22 ES11: absent or null means no pending events.
++        fret = LPAC_DISCOVERY_OK;
++        goto out;
++    }
++
++    if (!cJSON_IsArray(event_entries)) {
++        snprintf(local_status.subject_identifier, sizeof(local_status.subject_identifier), "%s", "eventEntries");
++        snprintf(local_status.message, sizeof(local_status.message), "%s", "eventEntries is not an array");
++        fret = -LPAC_DISCOVERY_ERR_PARSE;
++        goto out;
++    }
++
++    int array_size = cJSON_GetArraySize(event_entries);
++    if (array_size <= 0) {
++        fret = LPAC_DISCOVERY_OK;
++        goto out;
++    }
++
++    records = calloc((size_t) array_size, sizeof(struct lpac_smds_event_record));
++    if (records == NULL) {
++        fret = -LPAC_DISCOVERY_ERR_NOMEM;
++        goto out;
++    }
++
++    for (int i = 0; i < array_size; i++) {
++        cJSON *entry = cJSON_GetArrayItem(event_entries, i);
++        cJSON *j_addr;
++        cJSON *j_event_id;
++        size_t addr_len = 0;
++        char *addr = NULL;
++        char *event_id = NULL;
++
++        if (entry == NULL || !cJSON_IsObject(entry)) {
++            fret = -LPAC_DISCOVERY_ERR_PARSE;
++            goto err;
++        }
++
++        j_addr = cJSON_GetObjectItemCaseSensitive(entry, "rspServerAddress");
++        if (j_addr == NULL || !cJSON_IsString(j_addr) || j_addr->valuestring == NULL) {
++            fret = -LPAC_DISCOVERY_ERR_PARSE;
++            goto err;
++        }
++
++        addr = dup_trimmed(j_addr->valuestring, &addr_len);
++        if (addr == NULL) {
++            fret = addr_len > 0 ? -LPAC_DISCOVERY_ERR_NOMEM : -LPAC_DISCOVERY_ERR_PARSE;
++            goto err;
++        }
++        if (!is_valid_server_address(addr)) {
++            free(addr);
++            fret = -LPAC_DISCOVERY_ERR_PARSE;
++            goto err;
++        }
++
++        j_event_id = cJSON_GetObjectItemCaseSensitive(entry, "eventId");
++        if (j_event_id != NULL && !cJSON_IsNull(j_event_id)) {
++            size_t event_id_len = 0;
++            if (!cJSON_IsString(j_event_id) || j_event_id->valuestring == NULL) {
++                free(addr);
++                fret = -LPAC_DISCOVERY_ERR_PARSE;
++                goto err;
++            }
++            event_id = dup_trimmed(j_event_id->valuestring, &event_id_len);
++            if (event_id == NULL && event_id_len > 0) {
++                free(addr);
++                fret = -LPAC_DISCOVERY_ERR_NOMEM;
++                goto err;
++            }
++        }
++
++        records[count].rsp_server_address = addr;
++        records[count].event_id = event_id;
++        count++;
++    }
++
++    *out_records = records;
++    *out_count = count;
++    records = NULL;
++    count = 0;
++    fret = LPAC_DISCOVERY_OK;
++    goto out;
++
++err:
++    lpac_smds_event_records_free(records, count);
++    records = NULL;
++    count = 0;
++
++out:
++    if (out_status != NULL) {
++        *out_status = local_status;
++    }
++    cJSON_Delete(root);
++    return fret;
++}
++
++void lpac_smds_event_records_free(struct lpac_smds_event_record *records, size_t count) {
++    if (records == NULL) {
++        return;
++    }
++    for (size_t i = 0; i < count; i++) {
++        free(records[i].event_id);
++        free(records[i].rsp_server_address);
++    }
++    free(records);
++}
++
++const char *lpac_discovery_err_to_string(int code) {
++    switch (code) {
++        case LPAC_DISCOVERY_OK:
++            return "LPAC_DISCOVERY_OK";
++        case LPAC_DISCOVERY_ERR_INVALID_ARGS:
++            return "LPAC_DISCOVERY_ERR_INVALID_ARGS";
++        case LPAC_DISCOVERY_ERR_CANCELLED:
++            return "LPAC_DISCOVERY_ERR_CANCELLED";
++        case LPAC_DISCOVERY_ERR_EUICC_CHALLENGE:
++            return "LPAC_DISCOVERY_ERR_EUICC_CHALLENGE";
++        case LPAC_DISCOVERY_ERR_INITIATE_AUTH:
++            return "LPAC_DISCOVERY_ERR_INITIATE_AUTH";
++        case LPAC_DISCOVERY_ERR_AUTH_SERVER:
++            return "LPAC_DISCOVERY_ERR_AUTH_SERVER";
++        case LPAC_DISCOVERY_ERR_AUTH_CLIENT:
++            return "LPAC_DISCOVERY_ERR_AUTH_CLIENT";
++        case LPAC_DISCOVERY_ERR_PARSE:
++            return "LPAC_DISCOVERY_ERR_PARSE";
++        case LPAC_DISCOVERY_ERR_NOMEM:
++            return "LPAC_DISCOVERY_ERR_NOMEM";
++        default:
++            return "LPAC_DISCOVERY_ERR_UNKNOWN";
++    }
++}
+diff --git a/libs/lpac-jni/src/main/jni/lpac-jni/lpac-discovery-parser.h b/libs/lpac-jni/src/main/jni/lpac-jni/lpac-discovery-parser.h
+new file mode 100644
+index 0000000..e194f7d
+--- /dev/null
++++ b/libs/lpac-jni/src/main/jni/lpac-jni/lpac-discovery-parser.h
+@@ -0,0 +1,44 @@
++#pragma once
++
++#include <stddef.h>
++
++enum lpac_discovery_err {
++    LPAC_DISCOVERY_OK = 0,
++    LPAC_DISCOVERY_ERR_INVALID_ARGS = 1,
++    LPAC_DISCOVERY_ERR_CANCELLED = 2,
++    LPAC_DISCOVERY_ERR_EUICC_CHALLENGE = 3,
++    LPAC_DISCOVERY_ERR_INITIATE_AUTH = 4,
++    LPAC_DISCOVERY_ERR_AUTH_SERVER = 5,
++    LPAC_DISCOVERY_ERR_AUTH_CLIENT = 6,
++    LPAC_DISCOVERY_ERR_PARSE = 7,
++    LPAC_DISCOVERY_ERR_NOMEM = 8,
++};
++
++struct lpac_smds_event_record {
++    char *event_id;
++    char *rsp_server_address;
++};
++
++struct lpac_es11_status {
++    char subject_code[8 + 1];
++    char reason_code[8 + 1];
++    char subject_identifier[128 + 1];
++    char message[128 + 1];
++};
++
++/**
++ * Parse a GSMA SGP.22 ES11 AuthenticateClient JSON response into event records.
++ *
++ * Returns 0 (LPAC_DISCOVERY_OK) on success (including when there are 0 events,
++ * or when the SM-DS reports 8.9.5/3.9 "no events for this EID"), or a negative
++ * lpac_discovery_err code on failure.
++ */
++int lpac_es11_parse_authenticate_client_response(
++    const char *json_body,
++    struct lpac_smds_event_record **out_records,
++    size_t *out_count,
++    struct lpac_es11_status *out_status);
++
++void lpac_smds_event_records_free(struct lpac_smds_event_record *records, size_t count);
++
++const char *lpac_discovery_err_to_string(int code);
+diff --git a/libs/lpac-jni/src/main/jni/lpac-jni/lpac-discovery.c b/libs/lpac-jni/src/main/jni/lpac-jni/lpac-discovery.c
+new file mode 100644
+index 0000000..852bdbb
+--- /dev/null
++++ b/libs/lpac-jni/src/main/jni/lpac-jni/lpac-discovery.c
+@@ -0,0 +1,375 @@
++#include <cjson/cJSON.h>
++#include <euicc/es10a.h>
++#include <euicc/es10b.h>
++#include <euicc/es9p.h>
++#include <euicc/euicc.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <syslog.h>
++
++#include "lpac-discovery.h"
++#include "lpac-discovery-parser.h"
++
++static const char *es11_headers[] = {
++    "User-Agent: gsma-rsp-lpad",
++    "X-Admin-Protocol: gsma/rsp/v2.2.2",
++    "Content-Type: application/json",
++    NULL,
++};
++
++static jclass configured_addresses_class;
++static jmethodID configured_addresses_constructor;
++
++static jclass smds_event_record_class;
++static jmethodID smds_event_record_constructor;
++
++static jobject discovery_state_preparing;
++static jobject discovery_state_connecting;
++static jobject discovery_state_authenticating;
++static jobject discovery_state_fetching_events;
++
++static jmethodID discovery_on_state_update;
++static jmethodID list_add_method;
++
++static jobject new_global_state_object(JNIEnv *env, const char *class_name) {
++    jclass cls = (*env)->FindClass(env, class_name);
++    jmethodID ctor = (*env)->GetMethodID(env, cls, "<init>", "()V");
++    jobject local = (*env)->NewObject(env, cls, ctor);
++    jobject global = (*env)->NewGlobalRef(env, local);
++    (*env)->DeleteLocalRef(env, local);
++    (*env)->DeleteLocalRef(env, cls);
++    return global;
++}
++
++void lpac_discovery_init() {
++    LPAC_JNI_SETUP_ENV;
++
++    jclass _configured_addresses_class = (*env)->FindClass(
++        env, "net/typeblog/lpac_jni/EuiccConfiguredAddresses");
++    configured_addresses_class = (*env)->NewGlobalRef(env, _configured_addresses_class);
++    (*env)->DeleteLocalRef(env, _configured_addresses_class);
++    configured_addresses_constructor = (*env)->GetMethodID(
++        env, configured_addresses_class, "<init>",
++        "(Ljava/lang/String;Ljava/lang/String;)V");
++
++    jclass _smds_event_record_class = (*env)->FindClass(
++        env, "net/typeblog/lpac_jni/SmdsEventRecord");
++    smds_event_record_class = (*env)->NewGlobalRef(env, _smds_event_record_class);
++    (*env)->DeleteLocalRef(env, _smds_event_record_class);
++    smds_event_record_constructor = (*env)->GetMethodID(
++        env, smds_event_record_class, "<init>",
++        "(Ljava/lang/String;Ljava/lang/String;)V");
++
++    discovery_state_preparing = new_global_state_object(
++        env, "net/typeblog/lpac_jni/SmdsDiscoveryState$Preparing");
++    discovery_state_connecting = new_global_state_object(
++        env, "net/typeblog/lpac_jni/SmdsDiscoveryState$Connecting");
++    discovery_state_authenticating = new_global_state_object(
++        env, "net/typeblog/lpac_jni/SmdsDiscoveryState$Authenticating");
++    discovery_state_fetching_events = new_global_state_object(
++        env, "net/typeblog/lpac_jni/SmdsDiscoveryState$FetchingEvents");
++
++    jclass discovery_callback_class = (*env)->FindClass(
++        env, "net/typeblog/lpac_jni/SmdsDiscoveryCallback");
++    discovery_on_state_update = (*env)->GetMethodID(
++        env, discovery_callback_class, "onStatusUpdate",
++        "(Lnet/typeblog/lpac_jni/SmdsDiscoveryState;)Z");
++    (*env)->DeleteLocalRef(env, discovery_callback_class);
++
++    jclass list_class = (*env)->FindClass(env, "java/util/List");
++    list_add_method = (*env)->GetMethodID(env, list_class, "add", "(Ljava/lang/Object;)Z");
++    (*env)->DeleteLocalRef(env, list_class);
++}
++
++static jboolean notify_discovery_state(JNIEnv *env, jobject callback, jobject state) {
++    if (callback == NULL) {
++        return JNI_TRUE;
++    }
++    jboolean cont = (*env)->CallBooleanMethod(env, callback, discovery_on_state_update, state);
++    if ((*env)->ExceptionCheck(env)) {
++        (*env)->ExceptionClear(env);
++        return JNI_FALSE;
++    }
++    return cont;
++}
++
++static int es11_authenticate_client_records(
++    struct euicc_ctx *ctx,
++    struct lpac_smds_event_record **out_records,
++    size_t *out_count) {
++    int fret = LPAC_DISCOVERY_OK;
++    cJSON *req_root = NULL;
++    char *req_body = NULL;
++    char *full_url = NULL;
++    uint32_t rcode = 0;
++    uint8_t *rbuf = NULL;
++    uint32_t rlen = 0;
++    char *resp_str = NULL;
++    struct lpac_es11_status parsed_status;
++    const char *url_prefix = "https://";
++    const char *url_postfix = "/gsma/rsp2/es9plus/authenticateClient";
++
++    *out_records = NULL;
++    *out_count = 0;
++
++    if (ctx->http.interface == NULL ||
++        ctx->http.server_address == NULL ||
++        ctx->http._internal.transaction_id_http == NULL ||
++        ctx->http._internal.b64_authenticate_server_response == NULL) {
++        return -LPAC_DISCOVERY_ERR_AUTH_CLIENT;
++    }
++
++    req_root = cJSON_CreateObject();
++    if (req_root == NULL) {
++        return -LPAC_DISCOVERY_ERR_NOMEM;
++    }
++
++    if (cJSON_AddStringToObject(req_root, "transactionId", ctx->http._internal.transaction_id_http) == NULL ||
++        cJSON_AddStringToObject(req_root, "authenticateServerResponse",
++                                ctx->http._internal.b64_authenticate_server_response) == NULL) {
++        fret = -LPAC_DISCOVERY_ERR_NOMEM;
++        goto out;
++    }
++
++    req_body = cJSON_PrintUnformatted(req_root);
++    if (req_body == NULL) {
++        fret = -LPAC_DISCOVERY_ERR_NOMEM;
++        goto out;
++    }
++    cJSON_Delete(req_root);
++    req_root = NULL;
++
++    full_url = malloc(strlen(url_prefix) + strlen(ctx->http.server_address) + strlen(url_postfix) + 1);
++    if (full_url == NULL) {
++        fret = -LPAC_DISCOVERY_ERR_NOMEM;
++        goto out;
++    }
++    snprintf(full_url, strlen(url_prefix) + strlen(ctx->http.server_address) + strlen(url_postfix) + 1,
++             "%s%s%s", url_prefix, ctx->http.server_address, url_postfix);
++
++    if (ctx->http.interface->transmit(
++            ctx, full_url, &rcode, &rbuf, &rlen,
++            (const uint8_t *) req_body, (uint32_t) strlen(req_body), es11_headers) < 0) {
++        snprintf(ctx->http.status.subjectCode, sizeof(ctx->http.status.subjectCode), "%s", "0.0.0");
++        snprintf(ctx->http.status.reasonCode, sizeof(ctx->http.status.reasonCode), "%s", "0.0.0");
++        snprintf(ctx->http.status.subjectIdentifier, sizeof(ctx->http.status.subjectIdentifier), "%s", "unknown");
++        snprintf(ctx->http.status.message, sizeof(ctx->http.status.message), "%s", "HTTP transport failed");
++        fret = -LPAC_DISCOVERY_ERR_AUTH_CLIENT;
++        goto out;
++    }
++
++    if (rcode / 100 != 2) {
++        snprintf(ctx->http.status.subjectCode, sizeof(ctx->http.status.subjectCode), "%s", "0.0.0");
++        snprintf(ctx->http.status.reasonCode, sizeof(ctx->http.status.reasonCode), "%s", "0.0.0");
++        snprintf(ctx->http.status.subjectIdentifier, sizeof(ctx->http.status.subjectIdentifier), "%u", rcode);
++        snprintf(ctx->http.status.message, sizeof(ctx->http.status.message), "%s", "HTTP status code error");
++        fret = -LPAC_DISCOVERY_ERR_AUTH_CLIENT;
++        goto out;
++    }
++
++    resp_str = malloc((size_t) rlen + 1);
++    if (resp_str == NULL) {
++        fret = -LPAC_DISCOVERY_ERR_NOMEM;
++        goto out;
++    }
++    if (rlen > 0 && rbuf != NULL) {
++        memcpy(resp_str, rbuf, rlen);
++    }
++    resp_str[rlen] = '\0';
++
++    fret = lpac_es11_parse_authenticate_client_response(resp_str, out_records, out_count, &parsed_status);
++    snprintf(ctx->http.status.subjectCode, sizeof(ctx->http.status.subjectCode), "%s", parsed_status.subject_code);
++    snprintf(ctx->http.status.reasonCode, sizeof(ctx->http.status.reasonCode), "%s", parsed_status.reason_code);
++    snprintf(ctx->http.status.subjectIdentifier, sizeof(ctx->http.status.subjectIdentifier), "%s", parsed_status.subject_identifier);
++    snprintf(ctx->http.status.message, sizeof(ctx->http.status.message), "%s", parsed_status.message);
++
++    if (fret == LPAC_DISCOVERY_OK) {
++        free(ctx->http._internal.b64_authenticate_server_response);
++        ctx->http._internal.b64_authenticate_server_response = NULL;
++    }
++
++out:
++    free(resp_str);
++    free(rbuf);
++    free(full_url);
++    if (req_body != NULL) {
++        cJSON_free(req_body);
++    }
++    cJSON_Delete(req_root);
++    return fret;
++}
++
++JNIEXPORT jobject JNICALL
++Java_net_typeblog_lpac_1jni_LpacJni_es10aGetEuiccConfiguredAddresses(JNIEnv *env, jobject thiz, jlong handle) {
++    struct euicc_ctx *ctx = (struct euicc_ctx *) handle;
++    struct es10a_euicc_configured_addresses addresses;
++    jstring j_default_dp = NULL;
++    jstring j_root_ds = NULL;
++    jobject result = NULL;
++
++    if (ctx == NULL) {
++        return NULL;
++    }
++
++    if (es10a_get_euicc_configured_addresses(ctx, &addresses) < 0) {
++        return NULL;
++    }
++
++    if (addresses.defaultDpAddress != NULL && addresses.defaultDpAddress[0] != '\0') {
++        j_default_dp = toJString(env, addresses.defaultDpAddress);
++    }
++    if (addresses.rootDsAddress != NULL && addresses.rootDsAddress[0] != '\0') {
++        j_root_ds = toJString(env, addresses.rootDsAddress);
++    }
++
++    result = (*env)->NewObject(
++        env, configured_addresses_class, configured_addresses_constructor,
++        j_default_dp, j_root_ds);
++
++    if (j_default_dp != NULL) {
++        (*env)->DeleteLocalRef(env, j_default_dp);
++    }
++    if (j_root_ds != NULL) {
++        (*env)->DeleteLocalRef(env, j_root_ds);
++    }
++
++    es10a_euicc_configured_addresses_free(&addresses);
++    return result;
++}
++
++JNIEXPORT jint JNICALL
++Java_net_typeblog_lpac_1jni_LpacJni_discoverProfiles(
++    JNIEnv *env, jobject thiz, jlong handle,
++    jstring smds, jstring imei, jobject callback, jobject out_events) {
++    struct euicc_ctx *ctx = (struct euicc_ctx *) handle;
++    const char *_smds = NULL;
++    const char *_imei = NULL;
++    const char *effective_imei = NULL;
++    struct lpac_smds_event_record *records = NULL;
++    size_t record_count = 0;
++    int ret = LPAC_DISCOVERY_OK;
++
++    if (ctx == NULL || smds == NULL || out_events == NULL) {
++        return -LPAC_DISCOVERY_ERR_INVALID_ARGS;
++    }
++
++    _smds = (*env)->GetStringUTFChars(env, smds, NULL);
++    if (_smds == NULL || _smds[0] == '\0') {
++        ret = -LPAC_DISCOVERY_ERR_INVALID_ARGS;
++        goto out;
++    }
++
++    if (imei != NULL) {
++        _imei = (*env)->GetStringUTFChars(env, imei, NULL);
++        if (_imei != NULL && _imei[0] != '\0') {
++            effective_imei = _imei;
++        }
++    }
++
++    // Ensure no stale HTTP transaction buffers exist before starting discovery.
++    euicc_http_cleanup(ctx);
++    ctx->http.server_address = _smds;
++
++    if (!notify_discovery_state(env, callback, discovery_state_preparing)) {
++        ret = -LPAC_DISCOVERY_ERR_CANCELLED;
++        goto out;
++    }
++
++    ret = es10b_get_euicc_challenge_and_info(ctx);
++    syslog(LOG_INFO, "discovery es10b_get_euicc_challenge_and_info %d", ret);
++    if (ret < 0) {
++        ret = -LPAC_DISCOVERY_ERR_EUICC_CHALLENGE;
++        goto out;
++    }
++
++    if (!notify_discovery_state(env, callback, discovery_state_connecting)) {
++        ret = -LPAC_DISCOVERY_ERR_CANCELLED;
++        goto out;
++    }
++
++    ret = es9p_initiate_authentication(ctx);
++    syslog(LOG_INFO, "discovery es9p_initiate_authentication %d", ret);
++    if (ret < 0) {
++        ret = -LPAC_DISCOVERY_ERR_INITIATE_AUTH;
++        goto out;
++    }
++
++    if (!notify_discovery_state(env, callback, discovery_state_authenticating)) {
++        ret = -LPAC_DISCOVERY_ERR_CANCELLED;
++        goto out;
++    }
++
++    ret = es10b_authenticate_server(ctx, NULL, effective_imei);
++    syslog(LOG_INFO, "discovery es10b_authenticate_server %d", ret);
++    if (ret < 0) {
++        ret = -LPAC_DISCOVERY_ERR_AUTH_SERVER;
++        goto out;
++    }
++
++    if (!notify_discovery_state(env, callback, discovery_state_fetching_events)) {
++        ret = -LPAC_DISCOVERY_ERR_CANCELLED;
++        goto out;
++    }
++
++    ret = es11_authenticate_client_records(ctx, &records, &record_count);
++    syslog(LOG_INFO, "discovery es11_authenticate_client %d count=%zu", ret, record_count);
++    if (ret < 0) {
++        goto out;
++    }
++
++    for (size_t i = 0; i < record_count; i++) {
++        jstring j_event_id = records[i].event_id != NULL ? toJString(env, records[i].event_id) : NULL;
++        jstring j_addr = toJString(env, records[i].rsp_server_address);
++        jobject j_record = (*env)->NewObject(
++            env, smds_event_record_class, smds_event_record_constructor,
++            j_event_id, j_addr);
++
++        if (j_event_id != NULL) {
++            (*env)->DeleteLocalRef(env, j_event_id);
++        }
++        if (j_addr != NULL) {
++            (*env)->DeleteLocalRef(env, j_addr);
++        }
++
++        if (j_record == NULL || (*env)->ExceptionCheck(env)) {
++            (*env)->ExceptionClear(env);
++            if (j_record != NULL) {
++                (*env)->DeleteLocalRef(env, j_record);
++            }
++            ret = -LPAC_DISCOVERY_ERR_NOMEM;
++            goto out;
++        }
++
++        (*env)->CallBooleanMethod(env, out_events, list_add_method, j_record);
++        (*env)->DeleteLocalRef(env, j_record);
++        if ((*env)->ExceptionCheck(env)) {
++            (*env)->ExceptionClear(env);
++            ret = -LPAC_DISCOVERY_ERR_NOMEM;
++            goto out;
++        }
++    }
++
++    euicc_http_cleanup(ctx);
++    ret = LPAC_DISCOVERY_OK;
++
++out:
++    // Clear server_address before releasing _smds so no dangling pointer remains.
++    // On non-zero return, Java side captures last HTTP/APDU diagnostics and then
++    // calls cancelSessions() which cancels any open eUICC session and calls
++    // euicc_http_cleanup(ctx).
++    ctx->http.server_address = NULL;
++    lpac_smds_event_records_free(records, record_count);
++    if (_smds != NULL) {
++        (*env)->ReleaseStringUTFChars(env, smds, _smds);
++    }
++    if (_imei != NULL) {
++        (*env)->ReleaseStringUTFChars(env, imei, _imei);
++    }
++    return ret;
++}
++
++JNIEXPORT jstring JNICALL
++Java_net_typeblog_lpac_1jni_LpacJni_discoveryErrCodeToString(JNIEnv *env, jobject thiz, jint code) {
++    return toJString(env, lpac_discovery_err_to_string((int) code));
++}
+diff --git a/libs/lpac-jni/src/main/jni/lpac-jni/lpac-discovery.h b/libs/lpac-jni/src/main/jni/lpac-jni/lpac-discovery.h
+new file mode 100644
+index 0000000..cee05e1
+--- /dev/null
++++ b/libs/lpac-jni/src/main/jni/lpac-jni/lpac-discovery.h
+@@ -0,0 +1,6 @@
++#pragma once
++
++#include <jni.h>
++#include "lpac-jni.h"
++
++void lpac_discovery_init();
+diff --git a/libs/lpac-jni/src/main/jni/lpac-jni/lpac-jni.c b/libs/lpac-jni/src/main/jni/lpac-jni/lpac-jni.c
+index 446aa03..262abaa 100644
+--- a/libs/lpac-jni/src/main/jni/lpac-jni/lpac-jni.c
++++ b/libs/lpac-jni/src/main/jni/lpac-jni/lpac-jni.c
+@@ -6,6 +6,7 @@
+ #include <string.h>
+ #include <syslog.h>
+ #include "lpac-jni.h"
++#include "lpac-discovery.h"
+ #include "lpac-download.h"
+ #include "lpac-notifications.h"
+ #include "interface-wrapper.h"
+@@ -21,6 +22,7 @@ jint JNI_OnLoad(JavaVM *vm, void *reserved) {
+     jvm = vm;
+     interface_wrapper_init();
+     lpac_download_init();
++    lpac_discovery_init();
+ 
+     LPAC_JNI_SETUP_ENV;
+     string_class = (*env)->FindClass(env, "java/lang/String");
+diff --git a/libs/lpac-jni/src/test/jni/lpac_discovery_parser_test.c b/libs/lpac-jni/src/test/jni/lpac_discovery_parser_test.c
+new file mode 100644
+index 0000000..79a2e2d
+--- /dev/null
++++ b/libs/lpac-jni/src/test/jni/lpac_discovery_parser_test.c
+@@ -0,0 +1,156 @@
++#include "lpac-discovery-parser.h"
++
++#include <assert.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++
++static void test_single_event_success(void) {
++    const char *json =
++        "{"
++        "  \"header\": {\"functionExecutionStatus\": {\"status\": \"Executed-Success\"}},"
++        "  \"transactionId\": \"tx-1\","
++        "  \"eventEntries\": ["
++        "    {\"eventId\": \"EVT-12345\", \"rspServerAddress\": \"smdp.carrier.example\"}"
++        "  ]"
++        "}";
++    struct lpac_smds_event_record *records = NULL;
++    size_t count = 99;
++    struct lpac_es11_status status;
++
++    int rc = lpac_es11_parse_authenticate_client_response(json, &records, &count, &status);
++    assert(rc == LPAC_DISCOVERY_OK);
++    assert(count == 1);
++    assert(records != NULL);
++    assert(strcmp(records[0].rsp_server_address, "smdp.carrier.example") == 0);
++    assert(records[0].event_id != NULL);
++    assert(strcmp(records[0].event_id, "EVT-12345") == 0);
++    lpac_smds_event_records_free(records, count);
++}
++
++static void test_multiple_events_trim_and_optional_event_id(void) {
++    const char *json =
++        "{"
++        "  \"header\": {\"functionExecutionStatus\": {\"status\": \"Executed-WithWarning\"}},"
++        "  \"eventEntries\": ["
++        "    {\"eventId\": \"  MATCH-A  \", \"rspServerAddress\": \" smdp1.example:8443 \"},"
++        "    {\"eventId\": \"   \", \"rspServerAddress\": \"smdp2.example\"},"
++        "    {\"eventId\": null, \"rspServerAddress\": \"smdp3.example\"},"
++        "    {\"rspServerAddress\": \"smdp4.example\"}"
++        "  ]"
++        "}";
++    struct lpac_smds_event_record *records = NULL;
++    size_t count = 0;
++
++    int rc = lpac_es11_parse_authenticate_client_response(json, &records, &count, NULL);
++    assert(rc == LPAC_DISCOVERY_OK);
++    assert(count == 4);
++    assert(strcmp(records[0].rsp_server_address, "smdp1.example:8443") == 0);
++    assert(records[0].event_id != NULL && strcmp(records[0].event_id, "MATCH-A") == 0);
++    assert(strcmp(records[1].rsp_server_address, "smdp2.example") == 0);
++    assert(records[1].event_id == NULL);
++    assert(strcmp(records[2].rsp_server_address, "smdp3.example") == 0);
++    assert(records[2].event_id == NULL);
++    assert(strcmp(records[3].rsp_server_address, "smdp4.example") == 0);
++    assert(records[3].event_id == NULL);
++    lpac_smds_event_records_free(records, count);
++}
++
++static void test_empty_or_absent_event_entries(void) {
++    const char *cases[] = {
++        "{\"header\":{\"functionExecutionStatus\":{\"status\":\"Executed-Success\"}},\"eventEntries\":[]}",
++        "{\"header\":{\"functionExecutionStatus\":{\"status\":\"Executed-Success\"}}}",
++        "{\"header\":{\"functionExecutionStatus\":{\"status\":\"Executed-Success\"}},\"eventEntries\":null}",
++        "{\"header\":{\"functionExecutionStatus\":{\"status\":\"Failed\",\"statusCodeData\":{\"subjectCode\":\"8.9.5\",\"reasonCode\":\"3.9\"}}}}",
++    };
++
++    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
++        struct lpac_smds_event_record *records = (struct lpac_smds_event_record *) 0x1;
++        size_t count = 7;
++        int rc = lpac_es11_parse_authenticate_client_response(cases[i], &records, &count, NULL);
++        assert(rc == LPAC_DISCOVERY_OK);
++        assert(records == NULL);
++        assert(count == 0);
++    }
++}
++
++static void test_failed_status_extracts_status_code_data(void) {
++    const char *json =
++        "{"
++        "  \"header\": {"
++        "    \"functionExecutionStatus\": {"
++        "      \"status\": \"Failed\","
++        "      \"statusCodeData\": {"
++        "        \"subjectCode\": \"8.1.2\","
++        "        \"reasonCode\": \"6.1\","
++        "        \"subjectIdentifier\": \"EUM\""
++        "      }"
++        "    }"
++        "  }"
++        "}";
++    struct lpac_smds_event_record *records = NULL;
++    size_t count = 0;
++    struct lpac_es11_status status;
++
++    int rc = lpac_es11_parse_authenticate_client_response(json, &records, &count, &status);
++    assert(rc == -LPAC_DISCOVERY_ERR_AUTH_CLIENT);
++    assert(records == NULL);
++    assert(count == 0);
++    assert(strcmp(status.subject_code, "8.1.2") == 0);
++    assert(strcmp(status.reason_code, "6.1") == 0);
++    assert(strcmp(status.subject_identifier, "EUM") == 0);
++    assert(strstr(status.message, "EUM Certificate is invalid") != NULL);
++}
++
++static void test_malformed_and_injection_cases_fail_cleanly(void) {
++    const char *bad_cases[] = {
++        "",
++        "not json",
++        "[]",
++        "{}",
++        "{\"header\":{}}",
++        "{\"header\":{\"functionExecutionStatus\":{}}}",
++        "{\"header\":{\"functionExecutionStatus\":{\"status\":\"Bogus\"}}}",
++        "{\"header\":{\"functionExecutionStatus\":{\"status\":\"Executed-Success\"}},\"eventEntries\":\"not-array\"}",
++        "{\"header\":{\"functionExecutionStatus\":{\"status\":\"Executed-Success\"}},\"eventEntries\":[123]}",
++        "{\"header\":{\"functionExecutionStatus\":{\"status\":\"Executed-Success\"}},\"eventEntries\":[{\"eventId\":\"a\"}]}",
++        "{\"header\":{\"functionExecutionStatus\":{\"status\":\"Executed-Success\"}},\"eventEntries\":[{\"rspServerAddress\":\"   \"}]}",
++        "{\"header\":{\"functionExecutionStatus\":{\"status\":\"Executed-Success\"}},\"eventEntries\":[{\"rspServerAddress\":\"https://evil.example/path\"}]}",
++        "{\"header\":{\"functionExecutionStatus\":{\"status\":\"Executed-Success\"}},\"eventEntries\":[{\"rspServerAddress\":\"user@evil.example\"}]}",
++        "{\"header\":{\"functionExecutionStatus\":{\"status\":\"Executed-Success\"}},\"eventEntries\":[{\"rspServerAddress\":\"smdp.example?q=1\"}]}",
++        "{\"header\":{\"functionExecutionStatus\":{\"status\":\"Executed-Success\"}},\"eventEntries\":[{\"rspServerAddress\":\"smdp.example\",\"eventId\":42}]}",
++        // Second entry invalid: must free first entry cleanly
++        "{\"header\":{\"functionExecutionStatus\":{\"status\":\"Executed-Success\"}},\"eventEntries\":[{\"rspServerAddress\":\"ok.example\",\"eventId\":\"1\"},{\"rspServerAddress\":\"bad/path\"}]}",
++    };
++
++    for (size_t i = 0; i < sizeof(bad_cases) / sizeof(bad_cases[0]); i++) {
++        struct lpac_smds_event_record *records = NULL;
++        size_t count = 0;
++        int rc = lpac_es11_parse_authenticate_client_response(bad_cases[i], &records, &count, NULL);
++        assert(rc == -LPAC_DISCOVERY_ERR_PARSE);
++        assert(records == NULL);
++        assert(count == 0);
++    }
++
++    assert(lpac_es11_parse_authenticate_client_response(NULL, NULL, NULL, NULL) ==
++           -LPAC_DISCOVERY_ERR_INVALID_ARGS);
++}
++
++static void test_err_to_string(void) {
++    assert(strcmp(lpac_discovery_err_to_string(LPAC_DISCOVERY_OK), "LPAC_DISCOVERY_OK") == 0);
++    assert(strcmp(lpac_discovery_err_to_string(LPAC_DISCOVERY_ERR_CANCELLED), "LPAC_DISCOVERY_ERR_CANCELLED") == 0);
++    assert(strcmp(lpac_discovery_err_to_string(LPAC_DISCOVERY_ERR_INITIATE_AUTH), "LPAC_DISCOVERY_ERR_INITIATE_AUTH") == 0);
++    assert(strcmp(lpac_discovery_err_to_string(LPAC_DISCOVERY_ERR_AUTH_CLIENT), "LPAC_DISCOVERY_ERR_AUTH_CLIENT") == 0);
++    assert(strcmp(lpac_discovery_err_to_string(999), "LPAC_DISCOVERY_ERR_UNKNOWN") == 0);
++}
++
++int main(void) {
++    test_single_event_success();
++    test_multiple_events_trim_and_optional_event_id();
++    test_empty_or_absent_event_entries();
++    test_failed_status_extracts_status_code_data();
++    test_malformed_and_injection_cases_fail_cleanly();
++    test_err_to_string();
++    printf("OK (6 C tests)\n");
++    return 0;
++}
+-- 
+2.47.3
+
