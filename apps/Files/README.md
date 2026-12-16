@@ -15,16 +15,20 @@ Storage Access Framework (`ACTION_OPEN_DOCUMENT`, `CREATE_DOCUMENT`, `OPEN_DOCUM
 - Provides recursive prefix-first search, `New folder`, `Rename`, multi-`Select` with indicator
   lights, flat destination `Move` and `Copy`, and fixed `Share` (`In Messages`, `In Mail`) via
   `FileProvider` (`org.vibeos.files.provider`).
-- Implements the unified RamsOS Delete/Erase model backed by `/storage/emulated/0/.RamsDeleted/`:
-  1-step reversible `Delete` records JSON origin metadata (`index.json`) so `Put back` restores to
-  the exact original folder; 2-step permanent `Erase` removes items for good only after the
-  explicit confirmation page.
-- Includes a built-in viewer for PDF (`PdfRenderer`), raster images (`BitmapFactory`), and UTF-8
-  text files (`"Opens in Files"`), resolves installed external viewers via `PackageManager`, and
-  reports `"No app on this phone opens it"` with an empty right footer slot when none is installed.
-- Handles `MAIN`/`LAUNCHER`/`APP_FILES`, `ACTION_VIEW_DOWNLOADS`, and `ACTION_VIEW` (`file://` /
-  `content://` PDF and plain text, including optional `EXTRA_BACK_LABEL` and `EXTRA_ORIGIN_INFO`
-  from Mail attachments).
+- Implements the unified RamsOS Delete/Erase model backed by `/storage/emulated/0/.RamsDeleted/`
+  (with `.nomedia`) and app-private metadata (`filesDir/rams_files_meta/{index,origins}.json`):
+  1-step reversible `Delete` records JSON origin metadata so `Put back` restores to
+  the exact original folder (preserving descendant origins on folders); 2-step permanent `Erase`
+  removes items for good only after the explicit confirmation page.
+- Includes a built-in viewer for PDF (`PdfRenderer` with retained session and uniform aspect scaling),
+  raster images (`ImageDecoder` with EXIF orientation), and UTF-8 text files (`"Opens in Files"`),
+  supporting both local files and `content://` URIs, resolves installed external viewers via
+  `PackageManager`, and reports `"No app on this phone opens it"` with an empty right footer slot
+  when none is installed.
+- Handles `MAIN`/`LAUNCHER`/`APP_FILES`, `ACTION_VIEW_DOWNLOADS`, `ACTION_VIEW` (`file://` /
+  `content://` PDF and plain text, with `EXTRA_BACK_LABEL` and `EXTRA_ORIGIN_INFO` restricted to
+  platform-signed callers / Mail provider), and `ACTION_SEND` / `ACTION_SEND_MULTIPLE` ("Share ->
+  In Files" folder copy flow).
 
 ## Build
 

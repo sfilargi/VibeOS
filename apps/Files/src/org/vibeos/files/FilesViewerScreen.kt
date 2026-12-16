@@ -4,11 +4,13 @@
  */
 package org.vibeos.files
 
+import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color as AndroidColor
+import android.graphics.ImageDecoder
 import android.graphics.pdf.PdfRenderer
+import android.net.Uri
 import android.os.ParcelFileDescriptor
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
@@ -32,8 +34,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
@@ -47,12 +51,21 @@ import org.vibeos.rams.design.Label
 import org.vibeos.rams.design.Name
 import org.vibeos.rams.design.PairRow
 import org.vibeos.rams.design.Rams
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.InputStream
+
+/** Source backing the built-in viewer: either a local storage file or a `content://` URI. */
+sealed class ViewerSource {
+    data class LocalFile(val file: File) : ViewerSource()
+    data class ContentUri(val uri: Uri) : ViewerSource()
+}
 
 /**
  * Built-in RamsFiles viewer for files that report `"Opens in Files"` (PDF via [PdfRenderer],
- * raster images via [BitmapFactory], and UTF-8 plain text). Square corners on all shown media,
- * explicit Previous/Next page buttons (no hidden swipe gestures), and Paper surface throughout.
+ * raster images via [ImageDecoder] with automatic EXIF orientation, and UTF-8 plain text).
+ * Square corners on all shown media, explicit Previous/Next page buttons (no hidden swipe
+ * gestures), and Paper surface throughout.
  */
 @Composable
 fun ColumnScope.FilesViewerContent(
@@ -62,40 +75,128 @@ fun ColumnScope.FilesViewerContent(
     onBack: () -> Unit,
     onClose: () -> Unit,
 ) {
-    Header(null, back = displayName, onBack = onBack, onClose = onClose)
+    FilesViewerContent(
+        source = ViewerSource.LocalFile(file),
+        displayName = displayName,
+        viewerKind = viewerKind,
+        backLabel = displayName,
+        onBack = onBack,
+        onClose = onClose,
+    )
+}
+
+@Composable
+fun ColumnScope.FilesViewerContent(
+    source: ViewerSource,
+    displayName: String,
+    viewerKind: InternalViewerKind,
+    backLabel: String = displayName,
+    onBack: () -> Unit,
+    onClose: () -> Unit,
+) {
+    Header(null, back = backLabel, onBack = onBack, onClose = onClose)
     Name(displayName)
     Spacer(Modifier.height(12.dp))
     Hairline()
     Spacer(Modifier.height(16.dp))
 
     when (viewerKind) {
-        InternalViewerKind.Pdf -> PdfViewerBody(file = file)
-        InternalViewerKind.Image -> ImageViewerBody(file = file)
-        InternalViewerKind.Text -> TextViewerBody(file = file)
+        InternalViewerKind.Pdf -> PdfViewerBody(source = source)
+        InternalViewerKind.Image -> ImageViewerBody(source = source, displayName = displayName)
+        InternalViewerKind.Text -> TextViewerBody(source = source)
+    }
+}
+
+private class PdfDocumentSession(
+    private val pfd: ParcelFileDescriptor,
+    private val renderer: PdfRenderer,
+) {
+    private val lock = Any()
+    private var closed = false
+
+    val pageCount: Int
+        get() = synchronized(lock) {
+            if (closed) 0 else renderer.pageCount
+        }
+
+    fun renderPage(pageIndex: Int): PdfRenderResult = synchronized(lock) {
+        if (closed) return PdfRenderResult(null, 0, null)
+        val count = renderer.pageCount
+        if (count <= 0) {
+            return PdfRenderResult(null, 0, "This document has no pages.")
+        }
+        val safeIndex = pageIndex.coerceIn(0, count - 1)
+        return try {
+            renderer.openPage(safeIndex).use { page ->
+                val (targetWidth, targetHeight) = FilesFormatting.computePdfRenderSize(
+                    pageWidth = page.width,
+                    pageHeight = page.height,
+                )
+                val bitmap = Bitmap.createBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888)
+                val canvas = Canvas(bitmap)
+                canvas.drawColor(AndroidColor.WHITE)
+                page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                PdfRenderResult(bitmap.asImageBitmap(), count, null)
+            }
+        } catch (_: Exception) {
+            PdfRenderResult(null, count, "Could not open this PDF.")
+        }
+    }
+
+    fun close() = synchronized(lock) {
+        if (closed) return
+        closed = true
+        try {
+            renderer.close()
+        } catch (_: Exception) {
+        }
+        try {
+            pfd.close()
+        } catch (_: Exception) {
+        }
     }
 }
 
 @Composable
-private fun ColumnScope.PdfViewerBody(file: File) {
-    var pageIndex by remember(file) { mutableIntStateOf(0) }
-    var pageCount by remember(file) { mutableIntStateOf(0) }
-    var pageBitmap by remember(file) { mutableStateOf<Bitmap?>(null) }
-    var errorMessage by remember(file) { mutableStateOf<String?>(null) }
+private fun ColumnScope.PdfViewerBody(source: ViewerSource) {
+    val context = LocalContext.current
+    var pageIndex by remember(source) { mutableIntStateOf(0) }
+    var pageCount by remember(source) { mutableIntStateOf(0) }
+    var pageBitmap by remember(source) { mutableStateOf<ImageBitmap?>(null) }
+    var errorMessage by remember(source) { mutableStateOf<String?>(null) }
+    var session by remember(source) { mutableStateOf<PdfDocumentSession?>(null) }
 
-    DisposableEffect(file) {
+    DisposableEffect(source) {
         onDispose {
-            pageBitmap?.recycle()
-            pageBitmap = null
+            val current = session
+            session = null
+            current?.close()
         }
     }
 
-    LaunchedEffect(file, pageIndex) {
-        val result = withContext(Dispatchers.IO) {
-            renderPdfPage(file, pageIndex)
+    LaunchedEffect(source) {
+        val opened = withContext(Dispatchers.IO) {
+            openPdfSession(context, source)
         }
-        val old = pageBitmap
+        if (opened == null) {
+            errorMessage = "Could not open this PDF."
+        } else {
+            val prev = session
+            session = opened
+            prev?.close()
+            pageCount = opened.pageCount
+            if (opened.pageCount <= 0) {
+                errorMessage = "This document has no pages."
+            }
+        }
+    }
+
+    LaunchedEffect(session, pageIndex) {
+        val activeSession = session ?: return@LaunchedEffect
+        val result = withContext(Dispatchers.IO) {
+            activeSession.renderPage(pageIndex)
+        }
         pageBitmap = result.bitmap
-        old?.recycle()
         pageCount = result.pageCount
         errorMessage = result.error
     }
@@ -111,7 +212,7 @@ private fun ColumnScope.PdfViewerBody(file: File) {
         when {
             errorMessage != null -> Label(errorMessage!!, size = 17.sp, color = Rams.QuietInk)
             bmp != null -> Image(
-                bitmap = bmp.asImageBitmap(),
+                bitmap = bmp,
                 contentDescription = "Page ${pageIndex + 1} of $pageCount",
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Fit,
@@ -156,21 +257,20 @@ private fun ColumnScope.PdfViewerBody(file: File) {
 }
 
 @Composable
-private fun ColumnScope.ImageViewerBody(file: File) {
-    var bitmap by remember(file) { mutableStateOf<Bitmap?>(null) }
-    var errorMessage by remember(file) { mutableStateOf<String?>(null) }
+private fun ColumnScope.ImageViewerBody(
+    source: ViewerSource,
+    displayName: String,
+) {
+    val context = LocalContext.current
+    var bitmap by remember(source) { mutableStateOf<ImageBitmap?>(null) }
+    var errorMessage by remember(source) { mutableStateOf<String?>(null) }
 
-    DisposableEffect(file) {
-        onDispose {
-            bitmap?.recycle()
-            bitmap = null
+    LaunchedEffect(source) {
+        val decoded = withContext(Dispatchers.IO) {
+            decodeOrientedImage(context, source, maxDimension = 1600)
         }
-    }
-
-    LaunchedEffect(file) {
-        val decoded = withContext(Dispatchers.IO) { decodeSampledBitmap(file, maxDimension = 1600) }
         if (decoded != null) {
-            bitmap = decoded
+            bitmap = decoded.asImageBitmap()
         } else {
             errorMessage = "Could not open this image."
         }
@@ -187,8 +287,8 @@ private fun ColumnScope.ImageViewerBody(file: File) {
         when {
             errorMessage != null -> Label(errorMessage!!, size = 17.sp, color = Rams.QuietInk)
             bmp != null -> Image(
-                bitmap = bmp.asImageBitmap(),
-                contentDescription = file.name,
+                bitmap = bmp,
+                contentDescription = displayName,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Fit,
             )
@@ -199,32 +299,21 @@ private fun ColumnScope.ImageViewerBody(file: File) {
 }
 
 @Composable
-private fun ColumnScope.TextViewerBody(file: File) {
-    var text by remember(file) { mutableStateOf<String?>(null) }
-    var truncated by remember(file) { mutableStateOf(false) }
-    var errorMessage by remember(file) { mutableStateOf<String?>(null) }
+private fun ColumnScope.TextViewerBody(source: ViewerSource) {
+    val context = LocalContext.current
+    var text by remember(source) { mutableStateOf<String?>(null) }
+    var truncated by remember(source) { mutableStateOf(false) }
+    var errorMessage by remember(source) { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(file) {
-        withContext(Dispatchers.IO) {
-            try {
-                val maxBytes = 256 * 1024
-                val total = file.length()
-                val isTruncated = total > maxBytes
-                val bytes = file.inputStream().use { input ->
-                    val buf = ByteArray(minOf(total, maxBytes.toLong()).toInt())
-                    var read = 0
-                    while (read < buf.size) {
-                        val n = input.read(buf, read, buf.size - read)
-                        if (n <= 0) break
-                        read += n
-                    }
-                    if (read == buf.size) buf else buf.copyOf(read)
-                }
-                text = String(bytes, Charsets.UTF_8)
-                truncated = isTruncated
-            } catch (_: Exception) {
-                errorMessage = "Could not open this file."
-            }
+    LaunchedEffect(source) {
+        val result = withContext(Dispatchers.IO) {
+            readTextPreview(context, source, maxBytes = 256 * 1024)
+        }
+        if (result != null) {
+            text = result.first
+            truncated = result.second
+        } else {
+            errorMessage = "Could not open this file."
         }
     }
 
@@ -255,48 +344,89 @@ private fun ColumnScope.TextViewerBody(file: File) {
 }
 
 private data class PdfRenderResult(
-    val bitmap: Bitmap?,
+    val bitmap: ImageBitmap?,
     val pageCount: Int,
     val error: String?,
 )
 
-private fun renderPdfPage(file: File, pageIndex: Int): PdfRenderResult {
+private fun openPdfSession(context: Context, source: ViewerSource): PdfDocumentSession? {
+    var pfd: ParcelFileDescriptor? = null
     return try {
-        ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
-            PdfRenderer(pfd).use { renderer ->
-                val count = renderer.pageCount
-                if (count <= 0) {
-                    return PdfRenderResult(null, 0, "This document has no pages.")
-                }
-                val safeIndex = pageIndex.coerceIn(0, count - 1)
-                renderer.openPage(safeIndex).use { page ->
-                    val targetWidth = 1128 // 424dp - 48dp margins at 3x density
-                    val scale = targetWidth.toFloat() / page.width.coerceAtLeast(1)
-                    val targetHeight = (page.height * scale).toInt().coerceIn(1, 2400)
-                    val bitmap = Bitmap.createBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888)
-                    val canvas = Canvas(bitmap)
-                    canvas.drawColor(AndroidColor.WHITE)
-                    page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                    PdfRenderResult(bitmap, count, null)
-                }
-            }
-        }
+        pfd = when (source) {
+            is ViewerSource.LocalFile ->
+                ParcelFileDescriptor.open(source.file, ParcelFileDescriptor.MODE_READ_ONLY)
+            is ViewerSource.ContentUri ->
+                context.contentResolver.openFileDescriptor(source.uri, "r")
+        } ?: return null
+        val renderer = PdfRenderer(pfd)
+        PdfDocumentSession(pfd, renderer)
     } catch (_: Exception) {
-        PdfRenderResult(null, 0, "Could not open this PDF.")
+        try {
+            pfd?.close()
+        } catch (_: Exception) {
+        }
+        null
     }
 }
 
-private fun decodeSampledBitmap(file: File, maxDimension: Int): Bitmap? {
+private fun decodeOrientedImage(
+    context: Context,
+    source: ViewerSource,
+    maxDimension: Int,
+): Bitmap? {
     return try {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(file.absolutePath, bounds)
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-        var sample = 1
-        while (bounds.outWidth / sample > maxDimension || bounds.outHeight / sample > maxDimension) {
-            sample *= 2
+        val decoderSource = when (source) {
+            is ViewerSource.LocalFile -> ImageDecoder.createSource(source.file)
+            is ViewerSource.ContentUri -> ImageDecoder.createSource(context.contentResolver, source.uri)
         }
-        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-        BitmapFactory.decodeFile(file.absolutePath, opts)
+        ImageDecoder.decodeBitmap(decoderSource) { decoder, info, _ ->
+            val w = info.size.width
+            val h = info.size.height
+            if (w > maxDimension || h > maxDimension) {
+                val scale = maxDimension.toFloat() / maxOf(w, h).toFloat()
+                decoder.setTargetSize(
+                    (w * scale).toInt().coerceAtLeast(1),
+                    (h * scale).toInt().coerceAtLeast(1),
+                )
+            }
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        }
+    } catch (_: Throwable) {
+        null
+    }
+}
+
+private fun readTextPreview(
+    context: Context,
+    source: ViewerSource,
+    maxBytes: Int,
+): Pair<String, Boolean>? {
+    return try {
+        val stream: InputStream = when (source) {
+            is ViewerSource.LocalFile -> source.file.inputStream()
+            is ViewerSource.ContentUri -> context.contentResolver.openInputStream(source.uri) ?: return null
+        }
+        stream.use { input ->
+            val out = ByteArrayOutputStream()
+            val buf = ByteArray(8192)
+            var total = 0
+            var truncated = false
+            while (true) {
+                val remaining = (maxBytes + 1) - total
+                val toRead = minOf(buf.size, remaining)
+                val n = input.read(buf, 0, toRead)
+                if (n <= 0) break
+                if (total + n > maxBytes) {
+                    val keep = maxBytes - total
+                    if (keep > 0) out.write(buf, 0, keep)
+                    truncated = true
+                    break
+                }
+                out.write(buf, 0, n)
+                total += n
+            }
+            String(out.toByteArray(), Charsets.UTF_8) to truncated
+        }
     } catch (_: Exception) {
         null
     }

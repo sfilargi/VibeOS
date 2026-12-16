@@ -93,6 +93,8 @@ class RamsFilesHostTests(unittest.TestCase):
         has_launcher = False
         has_downloads = False
         has_pdf_view = False
+        has_send = False
+        has_send_multiple = False
         for flt in act.findall("intent-filter"):
             actions = {a.attrib.get(f"{ANDROID_NS}name") for a in flt.findall("action")}
             cats = {c.attrib.get(f"{ANDROID_NS}name") for c in flt.findall("category")}
@@ -103,9 +105,15 @@ class RamsFilesHostTests(unittest.TestCase):
                 has_downloads = True
             if "android.intent.action.VIEW" in actions and "application/pdf" in mimes:
                 has_pdf_view = True
+            if "android.intent.action.SEND" in actions and "*/*" in mimes:
+                has_send = True
+            if "android.intent.action.SEND_MULTIPLE" in actions and "*/*" in mimes:
+                has_send_multiple = True
         self.assertTrue(has_launcher)
         self.assertTrue(has_downloads)
         self.assertTrue(has_pdf_view)
+        self.assertTrue(has_send, "FilesActivity missing ACTION_SEND filter for Share -> In Files")
+        self.assertTrue(has_send_multiple, "FilesActivity missing ACTION_SEND_MULTIPLE filter")
 
         providers = app.findall("provider")
         self.assertEqual(len(providers), 1)
@@ -201,3 +209,17 @@ class RamsFilesHostTests(unittest.TestCase):
         self.assertTrue(os.path.isfile(os.path.join(DOCS_RRO_DIR, "README.md")))
         self.assertTrue(os.access(os.path.join(FILES_DIR, "tests/run.sh"), os.X_OK))
         self.assertTrue(os.access(os.path.join(FILES_DIR, "robotests/run.sh"), os.X_OK))
+
+    def test_no_manual_bitmap_recycle_or_file_uri_exposure(self):
+        with open(
+            os.path.join(FILES_DIR, "src/org/vibeos/files/FilesViewerScreen.kt"),
+            encoding="utf-8",
+        ) as f:
+            viewer = f.read()
+        self.assertNotIn(".recycle()", viewer)
+        with open(
+            os.path.join(FILES_DIR, "src/org/vibeos/files/FilesActivity.kt"),
+            encoding="utf-8",
+        ) as f:
+            activity = f.read()
+        self.assertNotIn("Uri.fromFile(", activity)

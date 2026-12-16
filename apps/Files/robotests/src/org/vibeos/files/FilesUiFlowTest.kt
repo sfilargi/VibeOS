@@ -78,69 +78,131 @@ class FilesUiFlowTest {
         }
 
         // Top Files screen lists Documents and Downloads.
+        composeRule.waitUntil(5_000L) {
+            composeRule.onAllNodes(androidx.compose.ui.test.hasText("Documents")).fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithText("Documents").assertIsDisplayed().performClick()
 
         // Inside Documents: create a new folder "Invoices".
         composeRule.onNodeWithText("New folder").performClick()
         composeRule.onNodeWithContentDescription("Name").performTextInput("Invoices")
         composeRule.onNodeWithText("Save").performClick()
-        assertTrue(File(tempRoot, "Documents/Invoices").isDirectory)
+        composeRule.waitUntil(5_000L) { File(tempRoot, "Documents/Invoices").isDirectory }
+        composeRule.waitUntil(5_000L) {
+            composeRule.onAllNodes(androidx.compose.ui.test.hasText("Invoices")).fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithText("Invoices").assertIsDisplayed()
 
         // Open Notes.txt -> verify "Opens in Files" -> open built-in Text viewer -> go back.
         composeRule.onNodeWithText("Notes.txt").performClick()
+        composeRule.waitUntil(5_000L) {
+            composeRule.onAllNodes(androidx.compose.ui.test.hasText("Opens in Files", substring = true))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithText("Opens in Files", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("Open").performClick()
+        composeRule.waitUntil(5_000L) {
+            composeRule.onAllNodes(androidx.compose.ui.test.hasText("Braun T3 radio notes"))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithText("Braun T3 radio notes").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("Back to Notes.txt").performClick()
 
         // Rename Notes.txt -> T3.txt.
+        composeRule.waitUntil(5_000L) {
+            composeRule.onAllNodes(androidx.compose.ui.test.hasText("Rename")).fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithText("Rename").performClick()
         composeRule.onNodeWithContentDescription("Name").performTextClearance()
         composeRule.onNodeWithContentDescription("Name").performTextInput("T3.txt")
         composeRule.onNodeWithText("Save").performClick()
-        assertTrue(File(tempRoot, "Documents/T3.txt").exists())
+        composeRule.waitUntil(5_000L) { File(tempRoot, "Documents/T3.txt").exists() }
+        composeRule.waitUntil(5_000L) {
+            composeRule.onAllNodes(androidx.compose.ui.test.hasText("T3.txt")).fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithText("T3.txt").assertIsDisplayed()
 
         // Share -> In Mail triggers share callback with T3.txt.
         composeRule.onNodeWithText("Share").performClick()
+        composeRule.waitUntil(5_000L) {
+            composeRule.onAllNodes(androidx.compose.ui.test.hasText("T3.txt", substring = true))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithText("In Mail").performClick()
         assertEquals(listOf("T3.txt"), sharedFiles.map { it.name })
         assertEquals(true, sharedToMail)
         composeRule.onNodeWithContentDescription("Back to T3.txt").performClick()
 
         // 1-step Delete moves T3.txt into .RamsDeleted and returns to Documents.
+        composeRule.waitUntil(5_000L) {
+            composeRule.onAllNodes(androidx.compose.ui.test.hasText("Delete")).fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithText("Delete").performClick()
-        assertFalse(File(tempRoot, "Documents/T3.txt").exists())
+        composeRule.waitUntil(5_000L) { !File(tempRoot, "Documents/T3.txt").exists() }
         assertEquals(1, repo.listDeleted().size)
 
         // Check unsupported file ("Budget.ods") hides Open button.
+        composeRule.waitUntil(5_000L) {
+            composeRule.onAllNodes(androidx.compose.ui.test.hasText("Budget.ods")).fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithText("Budget.ods").performClick()
+        composeRule.waitUntil(5_000L) {
+            composeRule.onAllNodes(androidx.compose.ui.test.hasText("No app on this phone opens it", substring = true))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithText("No app on this phone opens it", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("Open").assertDoesNotExist()
         composeRule.onNodeWithContentDescription("Back to Documents").performClick()
 
         // Return to Files root -> open Deleted -> Put back -> verify restored.
         composeRule.onNodeWithContentDescription("Back to Files").performClick()
+        composeRule.waitUntil(5_000L) {
+            composeRule.onAllNodes(androidx.compose.ui.test.hasText("Deleted")).fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithText("Deleted").performClick()
+        composeRule.waitUntil(5_000L) {
+            composeRule.onAllNodes(androidx.compose.ui.test.hasText("T3.txt")).fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithText("T3.txt").performClick()
+        composeRule.waitUntil(5_000L) {
+            composeRule.onAllNodes(androidx.compose.ui.test.hasText("Put back")).fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithText("Put back").performClick()
-        assertTrue(File(tempRoot, "Documents/T3.txt").exists())
-        assertTrue(repo.listDeleted().isEmpty())
+        composeRule.waitUntil(5_000L) { File(tempRoot, "Documents/T3.txt").exists() && repo.listDeleted().isEmpty() }
 
         // Delete again via Select -> then 2-step Erase removes for good.
         composeRule.onNodeWithContentDescription("Back to Files").performClick()
+        composeRule.waitUntil(5_000L) {
+            composeRule.onAllNodes(androidx.compose.ui.test.hasText("Documents")).fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithText("Documents").performClick()
+        composeRule.waitUntil(5_000L) {
+            composeRule.onAllNodes(androidx.compose.ui.test.hasText("Select")).fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithText("Select").performClick()
+        composeRule.waitUntil(5_000L) {
+            composeRule.onAllNodes(androidx.compose.ui.test.hasText("T3.txt")).fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithText("T3.txt").performClick()
         composeRule.onNodeWithText("Delete 1").performClick()
-        assertFalse(File(tempRoot, "Documents/T3.txt").exists())
+        composeRule.waitUntil(5_000L) { !File(tempRoot, "Documents/T3.txt").exists() }
 
         composeRule.onNodeWithContentDescription("Back to Files").performClick()
+        composeRule.waitUntil(5_000L) {
+            composeRule.onAllNodes(androidx.compose.ui.test.hasText("Deleted")).fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithText("Deleted").performClick()
+        composeRule.waitUntil(5_000L) {
+            composeRule.onAllNodes(androidx.compose.ui.test.hasText("Erase deleted files"))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithText("Erase deleted files").performClick()
+        composeRule.waitUntil(5_000L) {
+            composeRule.onAllNodes(androidx.compose.ui.test.hasText("Erase 1 file"))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithText("Erase 1 file").performClick()
-        assertTrue(repo.listDeleted().isEmpty())
+        composeRule.waitUntil(5_000L) { repo.listDeleted().isEmpty() }
         assertFalse(File(tempRoot, "Documents/T3.txt").exists())
     }
 
@@ -189,5 +251,61 @@ class FilesUiFlowTest {
         assertEquals("Downloads/Spoof.txt", thirdPartyRoute?.relativePath)
         assertNull(thirdPartyRoute?.backLabelOverride)
         assertNull(repo.getEntry("Downloads/Spoof.txt")?.originInfo)
+    }
+
+    @Test
+    fun actionSendCopiesSharedItemsIntoChosenFolder() {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val photoUri1 = Uri.parse("content://media/external/images/media/101")
+        val photoUri2 = Uri.parse("content://media/external/images/media/102")
+        val shadowCr = Shadows.shadowOf(context.contentResolver)
+        shadowCr.registerInputStream(photoUri1, ByteArrayInputStream("img1".toByteArray()))
+        shadowCr.registerInputStream(photoUri2, ByteArrayInputStream("img2".toByteArray()))
+
+        val sendIntent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+            type = "image/jpeg"
+            putParcelableArrayListExtra(Intent.EXTRA_STREAM, arrayListOf(photoUri1, photoUri2))
+        }
+        val items = FilesActivity.extractSharedIncomingItems(context, sendIntent)
+        assertEquals(2, items.size)
+        assertEquals("101.jpg", items[0].displayName)
+        assertEquals("102.jpg", items[1].displayName)
+
+        composeRule.setContent {
+            RamsFilesApp(
+                repository = repo,
+                initialRoute = FilesRoute.SaveShared(items = items, backLabel = "Photos"),
+                onSaveSharedItems = { incoming, dest ->
+                    FilesActivity.copySharedItemsToFolder(context, incoming, dest, repo)
+                },
+            )
+        }
+
+        // Choose Documents and tap Copy -> saves copies into Documents and navigates there.
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodes(androidx.compose.ui.test.hasText("Documents")).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("Documents").performClick()
+        composeRule.onNode(
+            androidx.compose.ui.test.hasText("Copy") and androidx.compose.ui.test.hasClickAction(),
+        ).performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            File(tempRoot, "Documents/101.jpg").isFile && File(tempRoot, "Documents/102.jpg").isFile
+        }
+        assertTrue(File(tempRoot, "Documents/101.jpg").isFile)
+        assertTrue(File(tempRoot, "Documents/102.jpg").isFile)
+    }
+
+    @Test
+    fun directContentViewerRouteRecognizesPdfAndTextContentUris() {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val pdfUri = Uri.parse("content://com.example.docs/file/Handbook.pdf")
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(pdfUri, "application/pdf")
+        }
+        val route = FilesActivity.resolveDirectContentViewerRoute(context, intent)
+        assertTrue(route != null)
+        assertEquals("Handbook.pdf", route!!.displayName)
+        assertEquals(InternalViewerKind.Pdf, route.viewerKind)
     }
 }

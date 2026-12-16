@@ -69,6 +69,7 @@ data class DeletedEntry(
     val deletedAtMs: Long,
     val trashFileName: String,
     val originInfo: String? = null,
+    val descendantOrigins: Map<String, String> = emptyMap(),
 ) {
     val originalParentDisplayName: String
         get() = FilesFormatting.displayNameOfFolder(originalParentPath)
@@ -327,6 +328,32 @@ object FilesFormatting {
         return "$countWord, ${formatSize(totalBytes)}, now in $currentFolderName."
     }
 
+    /** Summary line when saving shared files into a chosen folder (`ACTION_SEND` / `SEND_MULTIPLE`). */
+    fun formatSaveSharedSummary(count: Int, totalBytes: Long): String {
+        val countWord = formatCount(count, "file", "files")
+        val copyWord = if (count == 1) "a copy" else "copies"
+        return if (totalBytes > 0L) {
+            "$countWord, ${formatSize(totalBytes)}. Choose a folder for $copyWord."
+        } else {
+            "$countWord. Choose a folder for $copyWord."
+        }
+    }
+
+    /** Computes aspect-preserving PDF render dimensions bounded by [maxWidth] x [maxHeight]. */
+    fun computePdfRenderSize(
+        pageWidth: Int,
+        pageHeight: Int,
+        maxWidth: Int = 1128,
+        maxHeight: Int = 2400,
+    ): Pair<Int, Int> {
+        val w = pageWidth.coerceAtLeast(1).toFloat()
+        val h = pageHeight.coerceAtLeast(1).toFloat()
+        val scale = minOf(maxWidth.toFloat() / w, maxHeight.toFloat() / h)
+        val targetW = (w * scale).roundToLong().toInt().coerceIn(1, maxWidth)
+        val targetH = (h * scale).roundToLong().toInt().coerceIn(1, maxHeight)
+        return targetW to targetH
+    }
+
     /** Summary line on the Share page (`"A copy of Icon sheet v4.pdf, 2.4 MB. The file stays here."`). */
     fun formatShareSummary(items: List<FileEntry>): String {
         if (items.size == 1) {
@@ -467,6 +494,7 @@ object FilesFormatting {
         movingFolderPaths: Set<String>,
         pluralItems: Boolean,
         includeRoot: Boolean = currentParentPath.isNotEmpty(),
+        markCurrentLocation: Boolean = true,
     ): List<FolderDestination> {
         val normCurrent = normalizeRelativePath(currentParentPath)
         val normMoving = movingFolderPaths.map { normalizeRelativePath(it) }.toSet()
@@ -500,7 +528,7 @@ object FilesFormatting {
 
         val result = mutableListOf<FolderDestination>()
         if (includeRoot) {
-            val isHere = normCurrent.isEmpty()
+            val isHere = markCurrentLocation && normCurrent.isEmpty()
             result.add(
                 FolderDestination(
                     relativePath = "",
@@ -515,7 +543,7 @@ object FilesFormatting {
             )
         }
         for (path in ordered) {
-            val isHere = path == normCurrent
+            val isHere = markCurrentLocation && path == normCurrent
             val parent = parentPathOf(path)
             val location = if (isHere) {
                 if (pluralItems) "Where they are now" else "Where it is now"

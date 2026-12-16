@@ -236,4 +236,140 @@ class FilesRepositoryAndModelTest {
         }
         assertTrue("Expected traversal outside storage root to be rejected", blocked)
     }
+
+    @Test
+    fun tamperedTrashIndexCannotTraverseOrDeleteOutsideTrash() {
+        repo.createFolder("", "Documents")
+        val precious = File(tempRoot, "Documents/keep.txt").apply { writeText("important") }
+        val trashDir = File(tempRoot, ".RamsDeleted").apply { mkdirs() }
+        File(trashDir, "items").mkdirs()
+        File(trashDir, "index.json").writeText(
+            """
+            [
+              {
+                "id":"../../Documents",
+                "name":"keep.txt",
+                "isDirectory":false,
+                "originalRelativePath":"Documents/keep.txt",
+                "originalParentPath":"Documents",
+                "sizeBytes":9,
+                "deletedAtMs":1000,
+                "trashFileName":"keep.txt"
+              }
+            ]
+            """.trimIndent(),
+        )
+
+        assertTrue("Tampered traversal entry must be rejected from listDeleted", repo.listDeleted().isEmpty())
+        assertNull("Tampered traversal entry must not restore", repo.putBack("../../Documents"))
+        assertTrue("Documents/keep.txt must remain intact after putBack", precious.exists())
+        repo.eraseAllDeleted()
+        assertTrue("Documents/keep.txt must remain intact after eraseAllDeleted", precious.exists())
+    }
+
+    @Test
+    fun privateMetaDirMigratesLegacyMetadataAndIsolatesJson() {
+        val privateMeta = Files.createTempDirectory("rams-files-meta-").toFile()
+        try {
+            // Seed legacy external metadata via default repo (Release 19 layout).
+            repo.createFolder("", "Downloads")
+            File(tempRoot, "Downloads/report.pdf").writeText("pdf")
+            repo.setOriginInfo("Downloads/report.pdf", "Browser")
+            repo.deleteEntries(listOf("Downloads/report.pdf"), nowMs = 5000L)
+            assertTrue(File(tempRoot, ".RamsDeleted/index.json").exists())
+            assertTrue(File(tempRoot, ".RamsDeleted/.nomedia").exists())
+
+            // Open with private metaDir (Release 20 layout) -> migrates & removes legacy JSON.
+            val migratedRepo = FilesRepository(tempRoot, metaDir = privateMeta)
+            val deleted = migratedRepo.listDeleted()
+            assertEquals(1, deleted.size)
+            assertEquals("report.pdf", deleted[0].name)
+            assertEquals("Browser", deleted[0].originInfo)
+            assertTrue(File(privateMeta, "index.json").exists())
+            assertFalse(File(tempRoot, ".RamsDeleted/index.json").exists())
+        } finally {
+            privateMeta.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun circularSymlinksAreSkippedWithoutInfiniteRecursion() {
+        val docs = File(tempRoot, "Documents").apply { mkdirs() }
+        File(docs, "real.txt").writeText("hello")
+        val loopLink = File(docs, "loop")
+        Files.createSymbolicLink(loopLink.toPath(), docs.toPath())
+
+        val entries = repo.listDirectory("Documents")
+        assertEquals(listOf("real.txt"), entries.map { it.name })
+        assertEquals(5L, repo.computeFolderSize("Documents"))
+        assertEquals(listOf("Documents"), repo.listAllFolderPaths())
+        assertEquals(listOf("real.txt"), repo.search("real").map { it.name })
+    }
+
+    @Test
+    fun folderDeleteAndPutBackPreserveDescendantOrigins() {
+        repo.createFolder("", "Mail")
+        File(tempRoot, "Mail/Ticket.pdf").writeText("ticket")
+        repo.setOriginInfo("Mail/Ticket.pdf", "A mail from Rail tickets")
+
+        val deleted = repo.deleteEntries(listOf("Mail"), nowMs = 1000L)
+        assertEquals(1, deleted.size)
+        assertEquals(mapOf("Ticket.pdf" to "A mail from Rail tickets"), deleted[0].descendantOrigins)
+
+        // Create a conflicting Mail folder so putBack restores to "Mail (2)".
+        repo.createFolder("", "Mail")
+        val restored = repo.putBack(deleted[0].id)
+        assertNotNull(restored)
+        assertEquals("Mail (2)", restored!!.relativePath)
+        assertEquals(
+            "A mail from Rail tickets",
+            repo.getEntry("Mail (2)/Ticket.pdf")?.originInfo,
+        )
+    }
+
+    @Test
+    fun corruptTrashIndexSalvagesOrphanSlotsAndStrictJsonRejectsTruncatedLiterals() {
+        repo.createFolder("", "Documents")
+        File(tempRoot, "Documents/saved.txt").writeText("important")
+        repo.deleteEntries(listOf("Documents/saved.txt"), nowMs = 2000L)
+        // Corrupt index.json on disk.
+        File(tempRoot, ".RamsDeleted/index.json").writeText("[{\"id\": t")
+
+        val salvaged = repo.listDeleted()
+        assertEquals(1, salvaged.size)
+        assertEquals("saved.txt", salvaged[0].name)
+
+        var jsonRejected = false
+        try {
+            RamsJson.parseDeletedList("[{\"id\": t}]")
+        } catch (_: IllegalArgumentException) {
+            jsonRejected = true
+        }
+        assertTrue("Expected strict JSON parser to reject malformed literal", jsonRejected)
+    }
+
+    @Test
+    fun caseOnlyRenamePreservesOriginMetadata() {
+        repo.createFolder("", "Documents")
+        File(tempRoot, "Documents/notes.txt").writeText("hello")
+        repo.setOriginInfo("Documents/notes.txt", "Local note")
+
+        val renamed = repo.renameEntry("Documents/notes.txt", "Notes.txt")
+        assertEquals("Documents/Notes.txt", renamed.relativePath)
+        assertEquals("Local note", renamed.originInfo)
+        assertTrue(File(tempRoot, "Documents/Notes.txt").exists())
+    }
+
+    @Test
+    fun pdfRenderSizePreservesAspectRatioForTallPages() {
+        // Tall page (1:4 ratio): width must shrink proportionally when height hits 2400 cap.
+        val (w, h) = FilesFormatting.computePdfRenderSize(pageWidth = 300, pageHeight = 1200)
+        assertEquals(2400, h)
+        assertEquals(600, w)
+
+        // Standard A4 portrait (~1:1.414): width hits 1128, height stays well under 2400.
+        val (a4w, a4h) = FilesFormatting.computePdfRenderSize(pageWidth = 595, pageHeight = 842)
+        assertEquals(1128, a4w)
+        assertEquals(1596, a4h)
+    }
 }

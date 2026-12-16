@@ -18,6 +18,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -72,6 +75,7 @@ fun ColumnScope.FilesMainContent(
     storageSummary: StorageSummary,
     nowMs: Long,
     zoneId: ZoneId = ZoneId.systemDefault(),
+    errorMessage: String? = null,
     onSearchChange: (String) -> Unit,
     onOpenFolder: (FileEntry) -> Unit,
     onOpenFile: (FileEntry) -> Unit,
@@ -99,92 +103,114 @@ fun ColumnScope.FilesMainContent(
         folders to files
     }
 
-    Column(
+    LazyColumn(
         Modifier
             .weight(1f)
-            .clipToBounds()
-            .verticalScroll(rememberScrollState()),
+            .clipToBounds(),
     ) {
         if (isSearching && displayFolders.isEmpty() && displayFiles.isEmpty()) {
-            Spacer(Modifier.height(28.dp))
-            Label(
-                "No files called “${searchQuery.trim()}”.",
-                size = 17.sp,
-                color = Rams.QuietInk,
-            )
+            item(key = "empty_search") {
+                Column {
+                    Spacer(Modifier.height(28.dp))
+                    Label(
+                        "No files called “${searchQuery.trim()}”.",
+                        size = 17.sp,
+                        color = Rams.QuietInk,
+                    )
+                }
+            }
         } else if (!isSearching && displayFolders.isEmpty() && displayFiles.isEmpty()) {
-            Spacer(Modifier.height(28.dp))
-            Label("No files.", size = 17.sp, color = Rams.QuietInk)
-            if (deletedCount > 0) {
-                Spacer(Modifier.height(28.dp))
-                Hairline()
-                PageRow(
-                    title = "Deleted",
-                    state = FilesFormatting.formatDeletedPageRowSubtitle(deletedCount, deletedTotalBytes),
-                    onClick = onOpenDeleted,
-                    tabularState = true,
-                )
+            item(key = "empty_root") {
+                Column {
+                    Spacer(Modifier.height(28.dp))
+                    Label("No files.", size = 17.sp, color = Rams.QuietInk)
+                    if (deletedCount > 0) {
+                        Spacer(Modifier.height(28.dp))
+                        Hairline()
+                        PageRow(
+                            title = "Deleted",
+                            state = FilesFormatting.formatDeletedPageRowSubtitle(deletedCount, deletedTotalBytes),
+                            onClick = onOpenDeleted,
+                            tabularState = true,
+                        )
+                    }
+                }
             }
         } else {
             if (displayFolders.isNotEmpty()) {
-                Section("Folders")
-                displayFolders.forEachIndexed { idx, folder ->
-                    if (idx > 0) Hairline()
-                    val about = if (isSearching && folder.parentRelativePath.isNotEmpty()) {
-                        "In ${folder.parentDisplayName}  ·  ${
-                            FilesFormatting.formatFolderCounts(folder.folderCount, folder.fileCount)
-                        }"
-                    } else {
-                        FilesFormatting.formatFolderSubtitle(
-                            folder.folderCount,
-                            folder.fileCount,
-                            folder.appNote,
+                item(key = "hdr:folders") { Section("Folders") }
+                itemsIndexed(
+                    items = displayFolders,
+                    key = { _, folder -> "dir:${folder.relativePath}" },
+                ) { idx, folder ->
+                    Column {
+                        if (idx > 0) Hairline()
+                        val about = if (isSearching && folder.parentRelativePath.isNotEmpty()) {
+                            "In ${folder.parentDisplayName}  ·  ${
+                                FilesFormatting.formatFolderCounts(folder.folderCount, folder.fileCount)
+                            }"
+                        } else {
+                            FilesFormatting.formatFolderSubtitle(
+                                folder.folderCount,
+                                folder.fileCount,
+                                folder.appNote,
+                            )
+                        }
+                        val sizeText = if (folder.sizeBytes <= 0L) {
+                            ""
+                        } else {
+                            FilesFormatting.formatSize(folder.sizeBytes)
+                        }
+                        FileItemRow(
+                            name = folder.name,
+                            about = about,
+                            size = sizeText,
+                            onClick = { onOpenFolder(folder) },
                         )
                     }
-                    val sizeText = if (folder.folderCount == 0 && folder.fileCount == 0 && folder.sizeBytes == 0L) {
-                        ""
-                    } else {
-                        FilesFormatting.formatSize(folder.sizeBytes)
-                    }
-                    FileItemRow(
-                        name = folder.name,
-                        about = about,
-                        size = sizeText,
-                        onClick = { onOpenFolder(folder) },
-                    )
                 }
             }
             if (displayFiles.isNotEmpty()) {
-                Section("Files")
-                displayFiles.forEachIndexed { idx, file ->
-                    if (idx > 0) Hairline()
-                    val timeText = FilesFormatting.formatTimestamp(file.lastModifiedMs, nowMs, zoneId)
-                    val about = if (isSearching) {
-                        "In ${file.parentDisplayName}  ·  $timeText"
-                    } else {
-                        timeText
+                item(key = "hdr:files") { Section("Files") }
+                itemsIndexed(
+                    items = displayFiles,
+                    key = { _, file -> "file:${file.relativePath}" },
+                ) { idx, file ->
+                    Column {
+                        if (idx > 0) Hairline()
+                        val timeText = FilesFormatting.formatTimestamp(file.lastModifiedMs, nowMs, zoneId)
+                        val about = if (isSearching) {
+                            "In ${file.parentDisplayName}  ·  $timeText"
+                        } else {
+                            timeText
+                        }
+                        FileItemRow(
+                            name = file.name,
+                            about = about,
+                            size = FilesFormatting.formatSize(file.sizeBytes),
+                            onClick = { onOpenFile(file) },
+                        )
                     }
-                    FileItemRow(
-                        name = file.name,
-                        about = about,
-                        size = FilesFormatting.formatSize(file.sizeBytes),
-                        onClick = { onOpenFile(file) },
-                    )
                 }
             }
             if (!isSearching && deletedCount > 0) {
-                Spacer(Modifier.height(28.dp))
-                Hairline()
-                PageRow(
-                    title = "Deleted",
-                    state = FilesFormatting.formatDeletedPageRowSubtitle(deletedCount, deletedTotalBytes),
-                    onClick = onOpenDeleted,
-                    tabularState = true,
-                )
+                item(key = "deleted_row") {
+                    Column {
+                        Spacer(Modifier.height(28.dp))
+                        Hairline()
+                        PageRow(
+                            title = "Deleted",
+                            state = FilesFormatting.formatDeletedPageRowSubtitle(deletedCount, deletedTotalBytes),
+                            onClick = onOpenDeleted,
+                            tabularState = true,
+                        )
+                    }
+                }
             }
         }
     }
 
+    InlineErrorLine(errorMessage)
     NewFolderPairRow(onNewFolder = onNewFolder)
     Footer {
         Label(
@@ -209,6 +235,7 @@ fun ColumnScope.FilesFolderContent(
     files: List<FileEntry>,
     nowMs: Long,
     zoneId: ZoneId = ZoneId.systemDefault(),
+    errorMessage: String? = null,
     onBack: () -> Unit,
     onClose: () -> Unit,
     onOpenFolder: (FileEntry) -> Unit,
@@ -231,18 +258,18 @@ fun ColumnScope.FilesFolderContent(
             onClick = onRenameFolder,
         )
         Spacer(Modifier.weight(1f))
+        InlineErrorLine(errorMessage)
         NewFolderPairRow(onNewFolder = onNewFolder)
         Footer {}
         return
     }
 
-    Column(
+    LazyColumn(
         Modifier
             .weight(1f)
-            .clipToBounds()
-            .verticalScroll(rememberScrollState()),
+            .clipToBounds(),
     ) {
-        FolderEntriesList(
+        folderEntriesItems(
             folders = folders,
             files = files,
             selectedPaths = null,
@@ -252,14 +279,19 @@ fun ColumnScope.FilesFolderContent(
                 if (entry.isDirectory) onOpenFolder(entry) else onOpenFile(entry)
             },
         )
-        Spacer(Modifier.height(28.dp))
-        Hairline()
-        PageRow(
-            title = "Rename this folder",
-            state = FilesFormatting.formatRenameFolderSubtitle(folderName, parentName),
-            onClick = onRenameFolder,
-        )
+        item(key = "rename_folder") {
+            Column {
+                Spacer(Modifier.height(28.dp))
+                Hairline()
+                PageRow(
+                    title = "Rename this folder",
+                    state = FilesFormatting.formatRenameFolderSubtitle(folderName, parentName),
+                    onClick = onRenameFolder,
+                )
+            }
+        }
     }
+    InlineErrorLine(errorMessage)
     NewFolderPairRow(onNewFolder = onNewFolder)
     Footer {
         Label(
@@ -280,6 +312,7 @@ fun ColumnScope.FilesFileContent(
     openCapability: OpenCapability,
     nowMs: Long,
     zoneId: ZoneId = ZoneId.systemDefault(),
+    errorMessage: String? = null,
     onBack: () -> Unit,
     onClose: () -> Unit,
     onRename: () -> Unit,
@@ -319,6 +352,7 @@ fun ColumnScope.FilesFileContent(
         PageRow("Share", "A copy in Messages or Mail", onClick = onShare)
         Hairline()
     }
+    InlineErrorLine(errorMessage)
     MoveCopyPairRow(enabled = true, onMove = onMove, onCopy = onCopy)
     Footer {
         HairlineButton("Delete", onClick = onDelete, color = Rams.Red)
@@ -335,6 +369,7 @@ fun ColumnScope.FilesRenameContent(
     originalName: String,
     draftName: String,
     validation: NameValidation,
+    errorMessage: String? = null,
     onDraftChange: (String) -> Unit,
     onBack: () -> Unit,
     onSave: () -> Unit,
@@ -352,6 +387,9 @@ fun ColumnScope.FilesRenameContent(
     )
     if (validation is NameValidation.Invalid) {
         Label(validation.message, size = 14.sp, color = Rams.Red)
+        Spacer(Modifier.height(8.dp))
+    } else if (!errorMessage.isNullOrBlank()) {
+        Label(errorMessage, size = 14.sp, color = Rams.Red)
         Spacer(Modifier.height(8.dp))
     }
     BackNote("Back keeps the name as it was.")
@@ -372,6 +410,7 @@ fun ColumnScope.FilesNewFolderContent(
     parentName: String,
     draftName: String,
     validation: NameValidation,
+    errorMessage: String? = null,
     onDraftChange: (String) -> Unit,
     onBack: () -> Unit,
     onSave: () -> Unit,
@@ -392,6 +431,9 @@ fun ColumnScope.FilesNewFolderContent(
     )
     if (validation is NameValidation.Invalid) {
         Label(validation.message, size = 14.sp, color = Rams.Red)
+        Spacer(Modifier.height(8.dp))
+    } else if (!errorMessage.isNullOrBlank()) {
+        Label(errorMessage, size = 14.sp, color = Rams.Red)
         Spacer(Modifier.height(8.dp))
     }
     BackNote("Back makes no folder.")
@@ -415,6 +457,7 @@ fun ColumnScope.FilesSelectContent(
     selectedPaths: Set<String>,
     nowMs: Long,
     zoneId: ZoneId = ZoneId.systemDefault(),
+    errorMessage: String? = null,
     onToggleSelect: (FileEntry) -> Unit,
     onMove: () -> Unit,
     onCopy: () -> Unit,
@@ -429,13 +472,12 @@ fun ColumnScope.FilesSelectContent(
         folders.none { it.relativePath in selectedPaths }
 
     Header("Select", back = backLabel, onBack = onBack, onClose = onClose)
-    Column(
+    LazyColumn(
         Modifier
             .weight(1f)
-            .clipToBounds()
-            .verticalScroll(rememberScrollState()),
+            .clipToBounds(),
     ) {
-        FolderEntriesList(
+        folderEntriesItems(
             folders = folders,
             files = files,
             selectedPaths = selectedPaths,
@@ -444,6 +486,7 @@ fun ColumnScope.FilesSelectContent(
             onEntryClick = onToggleSelect,
         )
     }
+    InlineErrorLine(errorMessage)
     MoveCopyPairRow(
         enabled = hasSelection,
         onMove = onMove,
@@ -472,6 +515,8 @@ fun ColumnScope.FilesMoveCopyContent(
     summaryText: String,
     destinations: List<FolderDestination>,
     chosenPath: String?,
+    errorMessage: String? = null,
+    busy: Boolean = false,
     onChooseDestination: (String) -> Unit,
     onNewFolder: () -> Unit,
     onConfirm: () -> Unit,
@@ -479,35 +524,40 @@ fun ColumnScope.FilesMoveCopyContent(
     onClose: () -> Unit,
 ) {
     val actionWord = if (isCopy) "Copy" else "Move"
-    val canAct = chosenPath != null && destinations.any {
+    val canAct = !busy && chosenPath != null && destinations.any {
         it.relativePath == chosenPath && !it.isCurrentLocation
     }
 
     Header(actionWord, back = backLabel, onBack = onBack, onClose = onClose)
     Spacer(Modifier.height(16.dp))
     Label(summaryText, size = 15.sp, color = Rams.QuietInk)
-    Column(
+    LazyColumn(
         Modifier
             .weight(1f)
-            .clipToBounds()
-            .verticalScroll(rememberScrollState()),
+            .clipToBounds(),
     ) {
-        Section("To the folder")
-        destinations.forEachIndexed { idx, dest ->
-            if (idx > 0) Hairline()
-            FileItemRow(
-                name = dest.name,
-                about = dest.locationLabel,
-                size = "",
-                chosen = if (dest.isCurrentLocation) null else (dest.relativePath == chosenPath),
-                onClick = if (dest.isCurrentLocation) {
-                    null
-                } else {
-                    { onChooseDestination(dest.relativePath) }
-                },
-            )
+        item(key = "hdr:to_folder") { Section("To the folder") }
+        itemsIndexed(
+            items = destinations,
+            key = { _, dest -> "dest:${dest.relativePath}" },
+        ) { idx, dest ->
+            Column {
+                if (idx > 0) Hairline()
+                FileItemRow(
+                    name = dest.name,
+                    about = dest.locationLabel,
+                    size = "",
+                    chosen = if (dest.isCurrentLocation) null else (dest.relativePath == chosenPath),
+                    onClick = if (dest.isCurrentLocation) {
+                        null
+                    } else {
+                        { onChooseDestination(dest.relativePath) }
+                    },
+                )
+            }
         }
     }
+    InlineErrorLine(errorMessage)
     NewFolderPairRow(onNewFolder = onNewFolder)
     Footer {
         Spacer(Modifier.weight(1f))
@@ -561,28 +611,36 @@ fun ColumnScope.FilesDeletedContent(
     }
 
     val totalBytes = entries.sumOf { it.sizeBytes }
-    Column(
+    LazyColumn(
         Modifier
             .weight(1f)
-            .clipToBounds()
-            .verticalScroll(rememberScrollState()),
+            .clipToBounds(),
     ) {
-        entries.forEachIndexed { idx, entry ->
-            if (idx > 0) Hairline()
-            FileItemRow(
-                name = entry.name,
-                about = FilesFormatting.formatDeletedRowSubtitle(entry, nowMs, zoneId),
-                size = FilesFormatting.formatSize(entry.sizeBytes),
-                onClick = { onOpenDeletedEntry(entry) },
-            )
+        itemsIndexed(
+            items = entries,
+            key = { _, entry -> "del:${entry.id}" },
+        ) { idx, entry ->
+            Column {
+                if (idx > 0) Hairline()
+                FileItemRow(
+                    name = entry.name,
+                    about = FilesFormatting.formatDeletedRowSubtitle(entry, nowMs, zoneId),
+                    size = FilesFormatting.formatSize(entry.sizeBytes),
+                    onClick = { onOpenDeletedEntry(entry) },
+                )
+            }
         }
-        Section("Erase")
-        PageRow(
-            title = "Erase deleted files",
-            state = FilesFormatting.formatErasePageRowSubtitle(entries.size, totalBytes),
-            onClick = onOpenErase,
-            tabularState = true,
-        )
+        item(key = "erase_section") {
+            Column {
+                Section("Erase")
+                PageRow(
+                    title = "Erase deleted files",
+                    state = FilesFormatting.formatErasePageRowSubtitle(entries.size, totalBytes),
+                    onClick = onOpenErase,
+                    tabularState = true,
+                )
+            }
+        }
     }
 }
 
@@ -592,6 +650,7 @@ fun ColumnScope.FilesDeletedFileContent(
     entry: DeletedEntry,
     nowMs: Long,
     zoneId: ZoneId = ZoneId.systemDefault(),
+    errorMessage: String? = null,
     onPutBack: () -> Unit,
     onBack: () -> Unit,
     onClose: () -> Unit,
@@ -622,6 +681,7 @@ fun ColumnScope.FilesDeletedFileContent(
         }
         Hairline()
     }
+    InlineErrorLine(errorMessage)
     Footer {
         Spacer(Modifier.weight(1f))
         ForwardButton("Put back", onClick = onPutBack)
@@ -633,6 +693,7 @@ fun ColumnScope.FilesDeletedFileContent(
 fun ColumnScope.FilesEraseContent(
     count: Int,
     totalBytes: Long,
+    errorMessage: String? = null,
     onEraseForGood: () -> Unit,
     onBack: () -> Unit,
     onClose: () -> Unit,
@@ -646,12 +707,15 @@ fun ColumnScope.FilesEraseContent(
     Spacer(Modifier.height(12.dp))
     Label("Back keeps them in Deleted.", size = 15.sp, color = Rams.QuietInk)
     Spacer(Modifier.weight(1f))
+    InlineErrorLine(errorMessage)
+    val canErase = count > 0
     Footer {
         HairlineButton(
             text = FilesFormatting.formatEraseButtonLabel(count),
             onClick = onEraseForGood,
-            color = Rams.Red,
-            main = true,
+            color = if (canErase) Rams.Red else Rams.QuietInk,
+            main = canErase,
+            enabled = canErase,
         )
     }
 }
@@ -678,7 +742,14 @@ fun ColumnScope.FilesPermissionNeededContent(
 /* Shared private parts matching mockup/apps/Files.kt geometry verbatim. */
 
 @Composable
-private fun FolderEntriesList(
+private fun InlineErrorLine(errorMessage: String?) {
+    if (!errorMessage.isNullOrBlank()) {
+        Spacer(Modifier.height(8.dp))
+        Label(errorMessage, size = 14.sp, color = Rams.Red)
+    }
+}
+
+private fun LazyListScope.folderEntriesItems(
     folders: List<FileEntry>,
     files: List<FileEntry>,
     selectedPaths: Set<String>?,
@@ -687,30 +758,39 @@ private fun FolderEntriesList(
     onEntryClick: (FileEntry) -> Unit,
 ) {
     if (folders.isNotEmpty()) {
-        Section("Folders")
-        folders.forEachIndexed { idx, folder ->
-            if (idx > 0) Hairline()
-            val empty = folder.folderCount == 0 && folder.fileCount == 0 && folder.sizeBytes == 0L
-            FileItemRow(
-                name = folder.name,
-                about = FilesFormatting.formatFolderCounts(folder.folderCount, folder.fileCount),
-                size = if (empty) "" else FilesFormatting.formatSize(folder.sizeBytes),
-                chosen = selectedPaths?.let { folder.relativePath in it },
-                onClick = { onEntryClick(folder) },
-            )
+        item(key = "hdr:folders") { Section("Folders") }
+        itemsIndexed(
+            items = folders,
+            key = { _, folder -> "dir:${folder.relativePath}" },
+        ) { idx, folder ->
+            Column {
+                if (idx > 0) Hairline()
+                FileItemRow(
+                    name = folder.name,
+                    about = FilesFormatting.formatFolderCounts(folder.folderCount, folder.fileCount),
+                    size = if (folder.sizeBytes <= 0L) "" else FilesFormatting.formatSize(folder.sizeBytes),
+                    chosen = selectedPaths?.let { folder.relativePath in it },
+                    onClick = { onEntryClick(folder) },
+                )
+            }
         }
     }
     if (files.isNotEmpty()) {
-        Section("Files")
-        files.forEachIndexed { idx, file ->
-            if (idx > 0) Hairline()
-            FileItemRow(
-                name = file.name,
-                about = FilesFormatting.formatTimestamp(file.lastModifiedMs, nowMs, zoneId),
-                size = FilesFormatting.formatSize(file.sizeBytes),
-                chosen = selectedPaths?.let { file.relativePath in it },
-                onClick = { onEntryClick(file) },
-            )
+        item(key = "hdr:files") { Section("Files") }
+        itemsIndexed(
+            items = files,
+            key = { _, file -> "file:${file.relativePath}" },
+        ) { idx, file ->
+            Column {
+                if (idx > 0) Hairline()
+                FileItemRow(
+                    name = file.name,
+                    about = FilesFormatting.formatTimestamp(file.lastModifiedMs, nowMs, zoneId),
+                    size = FilesFormatting.formatSize(file.sizeBytes),
+                    chosen = selectedPaths?.let { file.relativePath in it },
+                    onClick = { onEntryClick(file) },
+                )
+            }
         }
     }
 }
@@ -756,8 +836,19 @@ internal fun FileItemRow(
             }
         }
         Row(Modifier.fillMaxWidth()) {
-            Label(about, Modifier.weight(1f), size = 13.sp, color = Rams.QuietInk, maxLines = 1, tabular = true)
-            Label(size, size = 13.sp, color = Rams.QuietInk, tabular = true)
+            Label(
+                about,
+                Modifier.weight(1f),
+                size = 13.sp,
+                color = Rams.QuietInk,
+                maxLines = 1,
+                ellipsis = true,
+                tabular = true,
+            )
+            if (size.isNotEmpty()) {
+                Spacer(Modifier.width(8.dp))
+                Label(size, size = 13.sp, color = Rams.QuietInk, tabular = true)
+            }
         }
     }
 }
