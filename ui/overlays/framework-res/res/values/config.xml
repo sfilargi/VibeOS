@@ -3,4 +3,6 @@
 <resources>
     <!-- Pre-grant NotificationListenerService access to RamsLauncher LedgerNotificationService (P3.1). -->
     <string name="config_defaultListenerAccessPackages" translatable="false">org.vibeos.launcher</string>
+    <!-- Assign ROLE_SYSTEM_GALLERY to RamsPhotos (P5.6, static role auto-updates on OTA). -->
+    <string name="config_systemGallery" translatable="false">org.vibeos.photos</string>
 </resources>
