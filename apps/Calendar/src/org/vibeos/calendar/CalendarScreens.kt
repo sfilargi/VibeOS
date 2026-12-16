@@ -22,10 +22,16 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -71,7 +77,12 @@ import java.time.ZoneId
 sealed interface CalendarRoute {
     data class Month(val yearMonth: YearMonth) : CalendarRoute
     data class Day(val date: LocalDate) : CalendarRoute
-    data class EventDetail(val eventId: Long, val backDate: LocalDate) : CalendarRoute
+    data class EventDetail(
+        val eventId: Long,
+        val backDate: LocalDate,
+        val occurrenceStartMillis: Long? = null,
+        val occurrenceEndMillis: Long? = null,
+    ) : CalendarRoute
     data class Editor(val draft: EventDraft, val backDate: LocalDate?) : CalendarRoute
     data class PickDay(
         val draft: EventDraft,
@@ -91,6 +102,7 @@ sealed interface CalendarRoute {
 
 /**
  * Root stateful coordinator for RamsCalendar, wired to [CalendarStore].
+ * All [CalendarStore] reads and writes run on [ioDispatcher] (off the main UI thread).
  */
 @Composable
 fun CalendarApp(
@@ -99,14 +111,19 @@ fun CalendarApp(
     nowMillis: Long,
     zone: ZoneId = ZoneId.systemDefault(),
     revision: Int = 0,
+    ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     onRouteChange: (CalendarRoute) -> Unit,
     onDataChanged: () -> Unit,
     onCloseApp: () -> Unit,
 ) {
+    val scope = rememberCoroutineScope()
     val today = remember(nowMillis, zone) {
         Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
     }
-    val deletedEvents = remember(store, revision) { store.listDeletedEvents() }
+    var deletedEvents by remember { mutableStateOf<List<CalendarEvent>>(emptyList()) }
+    LaunchedEffect(store, revision) {
+        deletedEvents = withContext(ioDispatcher) { store.listDeletedEvents() }
+    }
 
     val navigateBack: () -> Unit = {
         when (route) {
@@ -133,11 +150,19 @@ fun CalendarApp(
     RamsScreen {
         when (route) {
             is CalendarRoute.Month -> {
-                val summary = remember(store, route.yearMonth, zone, revision) {
-                    store.queryMonthSummary(route.yearMonth, zone)
+                var summary by remember(route.yearMonth) {
+                    mutableStateOf(MonthSummary(emptySet(), 0))
                 }
-                val nextEvent = remember(store, nowMillis, zone, revision) {
-                    store.queryNextEvent(nowMillis, zone)
+                var nextEvent by remember { mutableStateOf<CalendarEvent?>(null) }
+                LaunchedEffect(store, route.yearMonth, zone, revision) {
+                    summary = withContext(ioDispatcher) {
+                        store.queryMonthSummary(route.yearMonth, zone)
+                    }
+                }
+                LaunchedEffect(store, nowMillis, zone, revision) {
+                    nextEvent = withContext(ioDispatcher) {
+                        store.queryNextEvent(nowMillis, zone)
+                    }
                 }
                 CalendarMonthContent(
                     yearMonth = route.yearMonth,
@@ -156,7 +181,14 @@ fun CalendarApp(
                         } else {
                             Instant.ofEpochMilli(ev.startMillis).atZone(zone).toLocalDate()
                         }
-                        onRouteChange(CalendarRoute.EventDetail(ev.id, date))
+                        onRouteChange(
+                            CalendarRoute.EventDetail(
+                                eventId = ev.id,
+                                backDate = date,
+                                occurrenceStartMillis = ev.startMillis,
+                                occurrenceEndMillis = ev.endMillis,
+                            ),
+                        )
                     },
                     onPrevMonth = {
                         onRouteChange(CalendarRoute.Month(route.yearMonth.minusMonths(1)))
@@ -185,8 +217,11 @@ fun CalendarApp(
             }
 
             is CalendarRoute.Day -> {
-                val dayEvents = remember(store, route.date, zone, revision) {
-                    store.queryDayEvents(route.date, zone)
+                var dayEvents by remember(route.date) { mutableStateOf<List<CalendarEvent>>(emptyList()) }
+                LaunchedEffect(store, route.date, zone, revision) {
+                    dayEvents = withContext(ioDispatcher) {
+                        store.queryDayEvents(route.date, zone)
+                    }
                 }
                 CalendarDayContent(
                     date = route.date,
@@ -196,7 +231,14 @@ fun CalendarApp(
                     onBack = navigateBack,
                     onClose = onCloseApp,
                     onSelectEvent = { ev ->
-                        onRouteChange(CalendarRoute.EventDetail(ev.id, route.date))
+                        onRouteChange(
+                            CalendarRoute.EventDetail(
+                                eventId = ev.id,
+                                backDate = route.date,
+                                occurrenceStartMillis = ev.startMillis,
+                                occurrenceEndMillis = ev.endMillis,
+                            ),
+                        )
                     },
                     onPrevDay = {
                         onRouteChange(CalendarRoute.Day(route.date.minusDays(1)))
@@ -216,10 +258,14 @@ fun CalendarApp(
             }
 
             is CalendarRoute.EventDetail -> {
-                val event = remember(store, route.eventId, revision) {
-                    store.queryEventById(route.eventId)
+                var masterEvent by remember(route.eventId) { mutableStateOf<CalendarEvent?>(null) }
+                var eventLoaded by remember(route.eventId, revision) { mutableStateOf(false) }
+                LaunchedEffect(store, route.eventId, revision) {
+                    masterEvent = withContext(ioDispatcher) { store.queryEventById(route.eventId) }
+                    eventLoaded = true
                 }
-                if (event == null) {
+                val loaded = masterEvent
+                if (loaded == null && eventLoaded) {
                     CalendarDayContent(
                         date = route.backDate,
                         events = emptyList(),
@@ -228,41 +274,35 @@ fun CalendarApp(
                         onBack = { onRouteChange(CalendarRoute.Month(YearMonth.from(route.backDate))) },
                         onClose = onCloseApp,
                     )
-                } else {
+                } else if (loaded != null) {
+                    val displayEvent = if (route.occurrenceStartMillis != null && route.occurrenceEndMillis != null) {
+                        loaded.copy(
+                            startMillis = route.occurrenceStartMillis,
+                            endMillis = route.occurrenceEndMillis,
+                        )
+                    } else {
+                        loaded
+                    }
                     CalendarEventContent(
-                        event = event,
+                        event = displayEvent,
                         backLabel = CalendarMath.formatDayHeader(route.backDate),
                         zone = zone,
                         onBack = navigateBack,
                         onClose = onCloseApp,
                         onEdit = {
-                            val startZdt = Instant.ofEpochMilli(event.startMillis).atZone(zone)
-                            val endZdt = Instant.ofEpochMilli(event.endMillis).atZone(zone)
-                            val day = if (event.allDay) {
-                                CalendarMath.allDayStartDate(event.startMillis)
-                            } else {
-                                startZdt.toLocalDate()
-                            }
-                            val draft = EventDraft(
-                                editingEventId = event.id,
-                                title = event.title,
-                                place = event.location,
-                                description = event.description,
-                                day = day,
-                                allDay = event.allDay,
-                                startHour = if (event.allDay) 9 else startZdt.hour,
-                                startMinute = if (event.allDay) 0 else startZdt.minute,
-                                endHour = if (event.allDay) 10 else endZdt.hour,
-                                endMinute = if (event.allDay) 0 else endZdt.minute,
-                                repeat = RepeatRule.fromRrule(event.rrule),
-                                alert = AlertOption.fromMinutes(event.alertMinutes),
-                            )
+                            val draft = CalendarMath.draftFromEvent(loaded, zone)
                             onRouteChange(CalendarRoute.Editor(draft = draft, backDate = route.backDate))
                         },
                         onDelete = {
-                            store.softDeleteEvent(event, nowMillis)
-                            onDataChanged()
-                            onRouteChange(CalendarRoute.Day(route.backDate))
+                            scope.launch {
+                                val deleted = withContext(ioDispatcher) {
+                                    store.softDeleteEvent(loaded, nowMillis)
+                                }
+                                if (deleted) {
+                                    onDataChanged()
+                                    onRouteChange(CalendarRoute.Day(route.backDate))
+                                }
+                            }
                         },
                     )
                 }
@@ -312,10 +352,13 @@ fun CalendarApp(
                         )
                     },
                     onSave = {
-                        if (route.draft.canSave) {
-                            store.saveEvent(route.draft, zone)
-                            onDataChanged()
-                            onRouteChange(CalendarRoute.Day(route.draft.day))
+                        val draftToSave = route.draft
+                        if (draftToSave.canSave) {
+                            scope.launch {
+                                withContext(ioDispatcher) { store.saveEvent(draftToSave, zone) }
+                                onDataChanged()
+                                onRouteChange(CalendarRoute.Day(draftToSave.day))
+                            }
                         }
                     },
                     onBack = navigateBack,
@@ -324,8 +367,13 @@ fun CalendarApp(
             }
 
             is CalendarRoute.PickDay -> {
-                val summary = remember(store, route.viewingMonth, zone, revision) {
-                    store.queryMonthSummary(route.viewingMonth, zone)
+                var summary by remember(route.viewingMonth) {
+                    mutableStateOf(MonthSummary(emptySet(), 0))
+                }
+                LaunchedEffect(store, route.viewingMonth, zone, revision) {
+                    summary = withContext(ioDispatcher) {
+                        store.queryMonthSummary(route.viewingMonth, zone)
+                    }
                 }
                 val editorTitle = if (route.draft.editingEventId != null) "Edit" else "New event"
                 CalendarPickDayContent(
@@ -417,13 +465,18 @@ fun CalendarApp(
                         event = deleted,
                         zone = zone,
                         onPutBack = {
-                            store.putBackDeletedEvent(deleted.id, zone)
-                            onDataChanged()
-                            val remaining = store.listDeletedEvents()
-                            if (remaining.isEmpty()) {
-                                onRouteChange(CalendarRoute.Month(route.returnMonth))
-                            } else {
-                                onRouteChange(CalendarRoute.DeletedList(route.returnMonth))
+                            scope.launch {
+                                val remaining = withContext(ioDispatcher) {
+                                    store.putBackDeletedEvent(deleted.id, zone)
+                                    store.listDeletedEvents()
+                                }
+                                deletedEvents = remaining
+                                onDataChanged()
+                                if (remaining.isEmpty()) {
+                                    onRouteChange(CalendarRoute.Month(route.returnMonth))
+                                } else {
+                                    onRouteChange(CalendarRoute.DeletedList(route.returnMonth))
+                                }
                             }
                         },
                         onBack = navigateBack,
@@ -436,9 +489,12 @@ fun CalendarApp(
                 CalendarEraseContent(
                     deletedCount = deletedEvents.size,
                     onEraseAll = {
-                        store.eraseAllDeletedEvents()
-                        onDataChanged()
-                        onRouteChange(CalendarRoute.Month(route.returnMonth))
+                        scope.launch {
+                            withContext(ioDispatcher) { store.eraseAllDeletedEvents() }
+                            deletedEvents = emptyList()
+                            onDataChanged()
+                            onRouteChange(CalendarRoute.Month(route.returnMonth))
+                        }
                     },
                     onBack = navigateBack,
                     onClose = onCloseApp,
@@ -722,7 +778,9 @@ fun ColumnScope.CalendarEditorContent(
             label = "Repeats",
             options = RepeatRule.choiceLabels,
             chosen = draft.repeat.ordinal,
-            onChoose = { onDraftChange(draft.copy(repeat = RepeatRule.fromIndex(it))) },
+            onChoose = {
+                onDraftChange(draft.copy(repeat = RepeatRule.fromIndex(it), repeatModified = true))
+            },
         )
         Spacer(Modifier.height(20.dp))
         Hairline()
@@ -731,7 +789,9 @@ fun ColumnScope.CalendarEditorContent(
             label = "Alert",
             options = AlertOption.choiceLabels,
             chosen = draft.alert.ordinal,
-            onChoose = { onDraftChange(draft.copy(alert = AlertOption.fromIndex(it))) },
+            onChoose = {
+                onDraftChange(draft.copy(alert = AlertOption.fromIndex(it), alertModified = true))
+            },
         )
         Spacer(Modifier.height(20.dp))
         Hairline()

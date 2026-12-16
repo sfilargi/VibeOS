@@ -80,7 +80,7 @@ class CalendarProviderRepository(
             resolver.query(
                 uri,
                 INSTANCE_PROJECTION,
-                "${CalendarContract.Instances.ALL_DAY} = 0 AND ${CalendarContract.Instances.BEGIN} >= ?",
+                "${CalendarContract.Instances.ALL_DAY} = 0 AND ${CalendarContract.Instances.BEGIN} >= ? AND $VISIBLE_INSTANCE_SELECTION",
                 arrayOf(nowMillis.toString()),
                 "${CalendarContract.Instances.BEGIN} ASC",
             )?.use { cursor ->
@@ -99,10 +99,10 @@ class CalendarProviderRepository(
                 val rawEnd = if (c.isNull(6)) 0L else c.getLong(6)
                 val allDay = c.getInt(7) != 0
                 val duration = if (c.isNull(9)) null else c.getString(9)
-                val end = when {
-                    rawEnd > start -> rawEnd
-                    allDay -> start + 86_400_000L
-                    else -> start + parseDurationMillis(duration)
+                val end = if (rawEnd > start) {
+                    rawEnd
+                } else {
+                    start + CalendarMath.parseRfc5545DurationMillis(duration, allDay)
                 }
                 CalendarEvent(
                     id = c.getLong(0),
@@ -126,13 +126,21 @@ class CalendarProviderRepository(
 
     override fun saveEvent(draft: EventDraft, zone: ZoneId): Long? {
         if (!draft.canSave) return null
-        val calendarId = ensureWritableCalendarId() ?: return null
+        val editingId = draft.editingEventId
+        val insertCalendarId = if (editingId == null) {
+            ensureWritableCalendarId() ?: return null
+        } else {
+            null
+        }
         val (startMillis, endMillis) = CalendarMath.draftBounds(draft, zone)
         val eventTz = if (draft.allDay) ZoneOffset.UTC.id else zone.id
-        val rrule = draft.repeat.rrule
+        val rrule = draft.effectiveRrule()
+        val alertMinutes = draft.effectiveAlertMinutes()
 
         val values = ContentValues().apply {
-            put(CalendarContract.Events.CALENDAR_ID, calendarId)
+            if (insertCalendarId != null) {
+                put(CalendarContract.Events.CALENDAR_ID, insertCalendarId)
+            }
             put(CalendarContract.Events.TITLE, draft.title.trim())
             put(CalendarContract.Events.EVENT_LOCATION, draft.place.trim())
             put(CalendarContract.Events.DESCRIPTION, draft.description.trim())
@@ -151,39 +159,44 @@ class CalendarProviderRepository(
                 putNull(CalendarContract.Events.DURATION)
                 put(CalendarContract.Events.DTEND, endMillis)
             }
-            put(CalendarContract.Events.HAS_ALARM, if (draft.alert.minutes != null) 1 else 0)
+            put(CalendarContract.Events.HAS_ALARM, if (alertMinutes != null) 1 else 0)
         }
 
         val eventId = runCatching {
-            val editingId = draft.editingEventId
             if (editingId != null) {
                 val uri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, editingId)
-                resolver.update(uri, values, null, null)
-                editingId
+                val updated = resolver.update(uri, values, null, null)
+                if (updated > 0) editingId else null
             } else {
                 val inserted = resolver.insert(CalendarContract.Events.CONTENT_URI, values)
                 inserted?.let { ContentUris.parseId(it) }
             }
         }.getOrNull() ?: return null
 
-        replaceReminder(eventId, draft.alert.minutes)
+        replaceReminder(eventId, alertMinutes)
         return eventId
     }
 
     override fun softDeleteEvent(event: CalendarEvent, nowMillis: Long): Boolean {
         val full = queryEventById(event.id) ?: event
-        deletedStore.insertDeleted(full, nowMillis)
         val uri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, event.id)
-        return runCatching {
-            resolver.delete(uri, null, null) > 0
-        }.getOrDefault(false)
+        val deletedRows = runCatching {
+            resolver.delete(uri, null, null)
+        }.getOrDefault(0)
+        if (deletedRows <= 0) return false
+        deletedStore.insertDeleted(full, nowMillis)
+        return true
     }
 
     override fun listDeletedEvents(): List<CalendarEvent> = deletedStore.listDeleted()
 
     override fun putBackDeletedEvent(deletedId: Long, zone: ZoneId): Long? {
         val deleted = deletedStore.getDeleted(deletedId) ?: return null
-        val calendarId = ensureWritableCalendarId() ?: deleted.calendarId
+        val calendarId = if (isCalendarWritable(deleted.calendarId)) {
+            deleted.calendarId
+        } else {
+            ensureWritableCalendarId() ?: deleted.calendarId
+        }
         val values = ContentValues().apply {
             put(CalendarContract.Events.CALENDAR_ID, calendarId)
             put(CalendarContract.Events.TITLE, deleted.title)
@@ -209,6 +222,7 @@ class CalendarProviderRepository(
         }.getOrNull() ?: return null
 
         replaceReminder(restoredId, deleted.alertMinutes)
+        restoreAttendees(restoredId, deleted.attendees)
         deletedStore.removeDeleted(deletedId)
         return restoredId
     }
@@ -228,7 +242,7 @@ class CalendarProviderRepository(
             resolver.query(
                 uri,
                 INSTANCE_PROJECTION,
-                null,
+                VISIBLE_INSTANCE_SELECTION,
                 null,
                 "${CalendarContract.Instances.BEGIN} ASC",
             )?.use { cursor ->
@@ -306,6 +320,49 @@ class CalendarProviderRepository(
         }
     }
 
+    private fun restoreAttendees(eventId: Long, attendees: List<String>) {
+        if (attendees.isEmpty()) return
+        runCatching {
+            for (entry in attendees) {
+                val trimmed = entry.trim()
+                if (trimmed.isEmpty()) continue
+                val av = ContentValues().apply {
+                    put(CalendarContract.Attendees.EVENT_ID, eventId)
+                    if (trimmed.contains("@")) {
+                        put(CalendarContract.Attendees.ATTENDEE_EMAIL, trimmed)
+                    } else {
+                        put(CalendarContract.Attendees.ATTENDEE_NAME, trimmed)
+                    }
+                    put(
+                        CalendarContract.Attendees.ATTENDEE_RELATIONSHIP,
+                        CalendarContract.Attendees.RELATIONSHIP_ATTENDEE,
+                    )
+                    put(
+                        CalendarContract.Attendees.ATTENDEE_TYPE,
+                        CalendarContract.Attendees.TYPE_REQUIRED,
+                    )
+                }
+                resolver.insert(CalendarContract.Attendees.CONTENT_URI, av)
+            }
+        }
+    }
+
+    private fun isCalendarWritable(calendarId: Long): Boolean {
+        if (calendarId <= 0L) return false
+        return runCatching {
+            resolver.query(
+                CalendarContract.Calendars.CONTENT_URI,
+                arrayOf(CalendarContract.Calendars._ID),
+                "${CalendarContract.Calendars._ID} = ? AND ${CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL} >= ? AND ${CalendarContract.Calendars.VISIBLE} = 1 AND ${CalendarContract.Calendars.DELETED} = 0",
+                arrayOf(
+                    calendarId.toString(),
+                    CalendarContract.Calendars.CAL_ACCESS_CONTRIBUTOR.toString(),
+                ),
+                null,
+            )?.use { it.moveToFirst() } ?: false
+        }.getOrDefault(false)
+    }
+
     /**
      * Returns the first writable visible calendar id, creating an offline local calendar if none exists.
      */
@@ -314,7 +371,7 @@ class CalendarProviderRepository(
             resolver.query(
                 CalendarContract.Calendars.CONTENT_URI,
                 arrayOf(CalendarContract.Calendars._ID),
-                "${CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL} >= ?",
+                "${CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL} >= ? AND ${CalendarContract.Calendars.VISIBLE} = 1 AND ${CalendarContract.Calendars.DELETED} = 0",
                 arrayOf(CalendarContract.Calendars.CAL_ACCESS_CONTRIBUTOR.toString()),
                 "${CalendarContract.Calendars.IS_PRIMARY} DESC, ${CalendarContract.Calendars._ID} ASC",
             )?.use { c ->
@@ -346,15 +403,15 @@ class CalendarProviderRepository(
         }.getOrNull()
     }
 
-    private fun parseDurationMillis(duration: String?): Long {
-        if (duration.isNullOrBlank()) return 3_600_000L
-        return runCatching { java.time.Duration.parse(duration).toMillis() }.getOrDefault(3_600_000L)
-    }
-
     companion object {
         private const val LOCAL_ACCOUNT_NAME = "local"
         private const val LOCAL_CALENDAR_NAME = "Calendar"
         private const val NEXT_EVENT_WINDOW_MS = 30L * 24L * 60L * 60L * 1000L
+
+        private val VISIBLE_INSTANCE_SELECTION =
+            "${CalendarContract.Instances.VISIBLE} = 1 " +
+                "AND (${CalendarContract.Instances.STATUS} IS NULL OR ${CalendarContract.Instances.STATUS} != ${CalendarContract.Events.STATUS_CANCELED}) " +
+                "AND (${CalendarContract.Instances.SELF_ATTENDEE_STATUS} IS NULL OR ${CalendarContract.Instances.SELF_ATTENDEE_STATUS} != ${CalendarContract.Attendees.ATTENDEE_STATUS_DECLINED})"
 
         private val INSTANCE_PROJECTION = arrayOf(
             CalendarContract.Instances.EVENT_ID,

@@ -111,12 +111,34 @@ class CalendarFlowAndProviderTest {
             assertTrue(fakeProvider.events.isEmpty())
             assertEquals(1, repo.listDeletedEvents().size)
 
+            // Read-only / missing event delete returning 0 must NOT insert a duplicate ghost in Deleted
+            assertEquals(false, repo.softDeleteEvent(loaded, nowMillis))
+            assertEquals(1, repo.listDeletedEvents().size)
+
             // 1-step Put back restores to CalendarProvider and clears Deleted
             val deletedId = repo.listDeletedEvents().first().id
             val restoredId = repo.putBackDeletedEvent(deletedId, zone)
             assertNotNull(restoredId)
             assertEquals(1, fakeProvider.events.size)
             assertTrue(repo.listDeletedEvents().isEmpty())
+
+            // Editing a synced event on a secondary calendar preserves CALENDAR_ID and custom RRULE
+            val syncedId = 99L
+            fakeProvider.events[syncedId] = ContentValues().apply {
+                put(CalendarContract.Events.CALENDAR_ID, 7L)
+                put(CalendarContract.Events.TITLE, "Synced standup")
+                put(CalendarContract.Events.DTSTART, loaded.startMillis)
+                put(CalendarContract.Events.DURATION, "PT30M")
+                put(CalendarContract.Events.RRULE, "FREQ=DAILY;INTERVAL=2")
+                put(CalendarContract.Events.ALL_DAY, 0)
+                put(CalendarContract.Events.EVENT_TIMEZONE, "UTC")
+            }
+            val syncedLoaded = repo.queryEventById(syncedId)!!
+            val editedDraft = CalendarMath.draftFromEvent(syncedLoaded, zone).copy(title = "Renamed standup")
+            assertEquals(syncedId, repo.saveEvent(editedDraft, zone))
+            assertEquals(7L, fakeProvider.events[syncedId]?.getAsLong(CalendarContract.Events.CALENDAR_ID))
+            assertEquals("FREQ=DAILY;INTERVAL=2", fakeProvider.events[syncedId]?.getAsString(CalendarContract.Events.RRULE))
+            fakeProvider.events.remove(syncedId)
 
             // Delete again and permanently Erase
             val restored = repo.queryEventById(restoredId!!)!!
@@ -424,7 +446,8 @@ private class FakeCalendarContentProvider : ContentProvider() {
                     ),
                 )
                 alerts.filter {
-                    it.alarmTime == alarmTime && it.state == CalendarContract.CalendarAlerts.STATE_SCHEDULED
+                    alarmTime != null && it.alarmTime <= alarmTime &&
+                        it.state == CalendarContract.CalendarAlerts.STATE_SCHEDULED
                 }.forEach { a ->
                     c.addRow(
                         arrayOf(a.id, a.eventId, a.title, a.location, a.beginMillis, if (a.allDay) 1 else 0),
@@ -463,7 +486,8 @@ private class FakeCalendarContentProvider : ContentProvider() {
         return when {
             path.startsWith("/events") -> {
                 val id = ContentUris.parseId(uri)
-                events[id] = ContentValues(v)
+                val existing = events[id] ?: return 0
+                existing.putAll(v)
                 1
             }
             path.startsWith("/calendar_alerts") -> {

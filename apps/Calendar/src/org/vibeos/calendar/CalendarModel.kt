@@ -128,7 +128,17 @@ data class EventDraft(
     val endMinute: Int = 0,
     val repeat: RepeatRule = RepeatRule.Once,
     val alert: AlertOption = AlertOption.None,
+    val originalRrule: String? = null,
+    val repeatModified: Boolean = false,
+    val originalAlertMinutes: Int? = null,
+    val alertModified: Boolean = false,
 ) {
     val canSave: Boolean
         get() = title.trim().isNotEmpty()
+
+    fun effectiveRrule(): String? =
+        if (editingEventId != null && !repeatModified) originalRrule else repeat.rrule
+
+    fun effectiveAlertMinutes(): Int? =
+        if (editingEventId != null && !alertModified) originalAlertMinutes else alert.minutes
 }

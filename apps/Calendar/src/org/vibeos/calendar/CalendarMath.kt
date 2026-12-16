@@ -190,6 +190,157 @@ object CalendarMath {
     }
 
     /**
+     * Parses RFC 5545 DURATION strings used by Android CalendarProvider (`P1W`, `P3D`, `P3600S`,
+     * `P1DT2H30M`, `PT1H30M`, etc.). Falls back to 1 day for all-day events or 1 hour for timed.
+     */
+    fun parseRfc5545DurationMillis(duration: String?, allDay: Boolean): Long {
+        val defaultMs = if (allDay) 86_400_000L else 3_600_000L
+        val raw = duration?.trim()?.uppercase(Locale.US).orEmpty()
+        if (raw.isEmpty()) return defaultMs
+        val body = when {
+            raw.startsWith("+P") -> raw.substring(2)
+            raw.startsWith("P") -> raw.substring(1)
+            else -> return defaultMs
+        }
+        if (body.isEmpty()) return defaultMs
+
+        var totalSeconds = 0L
+        var inTime = false
+        var numStart = -1
+        var matchedAny = false
+
+        for (i in body.indices) {
+            val ch = body[i]
+            if (ch == 'T') {
+                if (numStart != -1 || inTime) return defaultMs
+                inTime = true
+                continue
+            }
+            if (ch in '0'..'9') {
+                if (numStart == -1) numStart = i
+                continue
+            }
+            if (numStart == -1) return defaultMs
+            val value = body.substring(numStart, i).toLongOrNull() ?: return defaultMs
+            numStart = -1
+            val mult = when (ch) {
+                'W' -> if (inTime) return defaultMs else 7L * 86_400L
+                'D' -> if (inTime) return defaultMs else 86_400L
+                'H' -> 3_600L
+                'M' -> 60L
+                'S' -> 1L
+                else -> return defaultMs
+            }
+            totalSeconds += value * mult
+            matchedAny = true
+        }
+        if (!matchedAny || numStart != -1 || totalSeconds <= 0L) return defaultMs
+        return totalSeconds * 1_000L
+    }
+
+    fun draftFromEvent(event: CalendarEvent, zone: ZoneId): EventDraft {
+        val startZdt = Instant.ofEpochMilli(event.startMillis).atZone(zone)
+        val endZdt = Instant.ofEpochMilli(event.endMillis).atZone(zone)
+        val day = if (event.allDay) {
+            allDayStartDate(event.startMillis)
+        } else {
+            startZdt.toLocalDate()
+        }
+        return EventDraft(
+            editingEventId = event.id,
+            title = event.title,
+            place = event.location,
+            description = event.description,
+            day = day,
+            allDay = event.allDay,
+            startHour = if (event.allDay) 9 else startZdt.hour,
+            startMinute = if (event.allDay) 0 else startZdt.minute,
+            endHour = if (event.allDay) 10 else endZdt.hour,
+            endMinute = if (event.allDay) 0 else endZdt.minute,
+            repeat = RepeatRule.fromRrule(event.rrule),
+            alert = AlertOption.fromMinutes(event.alertMinutes),
+            originalRrule = event.rrule,
+            repeatModified = false,
+            originalAlertMinutes = event.alertMinutes,
+            alertModified = false,
+        )
+    }
+
+    /**
+     * Builds an [EventDraft] from `ACTION_INSERT` / `ACTION_EDIT` extras, converting all-day
+     * `EXTRA_EVENT_BEGIN_TIME` in [ZoneOffset.UTC] so UTC- timezones never shift back a day.
+     */
+    fun draftFromIntentExtras(
+        title: String?,
+        place: String?,
+        description: String?,
+        allDay: Boolean?,
+        beginMillis: Long,
+        endMillis: Long,
+        zone: ZoneId,
+        baseEvent: CalendarEvent? = null,
+    ): EventDraft {
+        val base = baseEvent?.let { draftFromEvent(it, zone) }
+        val resolvedAllDay = allDay ?: base?.allDay ?: false
+        val day: LocalDate
+        val startHour: Int
+        val startMinute: Int
+        val endHour: Int
+        val endMinute: Int
+        if (beginMillis > 0L) {
+            if (resolvedAllDay) {
+                day = allDayStartDate(beginMillis)
+                startHour = base?.startHour ?: 9
+                startMinute = base?.startMinute ?: 0
+                endHour = base?.endHour ?: 10
+                endMinute = base?.endMinute ?: 0
+            } else {
+                val startZdt = Instant.ofEpochMilli(beginMillis).atZone(zone)
+                day = startZdt.toLocalDate()
+                startHour = startZdt.hour
+                startMinute = startZdt.minute
+                val endZdt = if (endMillis > beginMillis) {
+                    Instant.ofEpochMilli(endMillis).atZone(zone)
+                } else {
+                    startZdt.plusHours(1)
+                }
+                endHour = endZdt.hour
+                endMinute = endZdt.minute
+            }
+        } else if (base != null) {
+            day = base.day
+            startHour = base.startHour
+            startMinute = base.startMinute
+            endHour = base.endHour
+            endMinute = base.endMinute
+        } else {
+            day = LocalDate.now(zone)
+            startHour = 9
+            startMinute = 0
+            endHour = 10
+            endMinute = 0
+        }
+        return EventDraft(
+            editingEventId = base?.editingEventId,
+            title = title ?: base?.title.orEmpty(),
+            place = place ?: base?.place.orEmpty(),
+            description = description ?: base?.description.orEmpty(),
+            day = day,
+            allDay = resolvedAllDay,
+            startHour = startHour,
+            startMinute = startMinute,
+            endHour = endHour,
+            endMinute = endMinute,
+            repeat = base?.repeat ?: RepeatRule.Once,
+            alert = base?.alert ?: AlertOption.None,
+            originalRrule = base?.originalRrule,
+            repeatModified = false,
+            originalAlertMinutes = base?.originalAlertMinutes,
+            alertModified = false,
+        )
+    }
+
+    /**
      * Returns all local calendar dates in [yearMonth] overlapped by [event].
      */
     fun eventDaysInMonth(event: CalendarEvent, yearMonth: YearMonth, zone: ZoneId): Set<Int> {

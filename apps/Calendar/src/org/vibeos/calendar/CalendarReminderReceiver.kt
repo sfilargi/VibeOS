@@ -14,6 +14,7 @@ import android.content.Context
 import android.content.Intent
 import android.provider.CalendarContract
 import java.time.ZoneId
+import java.util.concurrent.Executors
 
 /**
  * Handles `CalendarContract.ACTION_EVENT_REMINDER` broadcasts from system `CalendarProvider`
@@ -24,6 +25,22 @@ class CalendarReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         if (intent?.action != CalendarContract.ACTION_EVENT_REMINDER) return
         val alarmTime = intent.data?.lastPathSegment?.toLongOrNull() ?: return
+        val appContext = context.applicationContext ?: context
+        val pending = goAsync()
+        if (pending == null) {
+            processReminder(appContext, alarmTime)
+        } else {
+            reminderExecutor.execute {
+                try {
+                    processReminder(appContext, alarmTime)
+                } finally {
+                    pending.finish()
+                }
+            }
+        }
+    }
+
+    private fun processReminder(context: Context, alarmTime: Long) {
         val alerts = queryFiringAlerts(context, alarmTime)
         if (alerts.isEmpty()) return
 
@@ -37,9 +54,10 @@ class CalendarReminderReceiver : BroadcastReceiver() {
                 putExtra(CalendarActivity.EXTRA_EVENT_ID, alert.eventId)
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             }
+            val notifId = alert.alertId.toInt()
             val pending = PendingIntent.getActivity(
                 context,
-                alert.eventId.toInt(),
+                notifId,
                 openIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
@@ -51,7 +69,7 @@ class CalendarReminderReceiver : BroadcastReceiver() {
                 .setContentIntent(pending)
                 .setAutoCancel(true)
                 .build()
-            nm.notify(alert.eventId.toInt(), notification)
+            nm.notify(notifId, notification)
             markAlertFired(context, alert.alertId)
         }
     }
@@ -88,7 +106,7 @@ class CalendarReminderReceiver : BroadcastReceiver() {
             context.contentResolver.query(
                 CalendarContract.CalendarAlerts.CONTENT_URI,
                 projection,
-                "${CalendarContract.CalendarAlerts.ALARM_TIME} = ? AND ${CalendarContract.CalendarAlerts.STATE} = ?",
+                "${CalendarContract.CalendarAlerts.ALARM_TIME} <= ? AND ${CalendarContract.CalendarAlerts.STATE} = ?",
                 arrayOf(
                     alarmTime.toString(),
                     CalendarContract.CalendarAlerts.STATE_SCHEDULED.toString(),
@@ -139,5 +157,6 @@ class CalendarReminderReceiver : BroadcastReceiver() {
 
     companion object {
         const val CHANNEL_ID = "calendar_reminders"
+        private val reminderExecutor = Executors.newSingleThreadExecutor()
     }
 }

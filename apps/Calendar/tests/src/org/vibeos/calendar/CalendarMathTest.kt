@@ -194,4 +194,59 @@ class CalendarMathTest {
         assertFalse(CalendarMath.eventOccursOnDate(ev, date.plusDays(1), laZone))
         assertEquals(setOf(13), CalendarMath.eventDaysInMonth(ev, YearMonth.of(2026, 12), laZone))
     }
+
+    @Test
+    fun parseRfc5545DurationHandlesWeeksDaysSecondsAndMultiDayAllDay() {
+        assertEquals(3_600_000L, CalendarMath.parseRfc5545DurationMillis("P3600S", allDay = false))
+        assertEquals(7L * 86_400_000L, CalendarMath.parseRfc5545DurationMillis("P1W", allDay = true))
+        assertEquals(3L * 86_400_000L, CalendarMath.parseRfc5545DurationMillis("P3D", allDay = true))
+        assertEquals(95_400_000L, CalendarMath.parseRfc5545DurationMillis("P1DT2H30M", allDay = false))
+        assertEquals(5_400_000L, CalendarMath.parseRfc5545DurationMillis("PT1H30M", allDay = false))
+        assertEquals(86_400_000L, CalendarMath.parseRfc5545DurationMillis(null, allDay = true))
+        assertEquals(3_600_000L, CalendarMath.parseRfc5545DurationMillis("garbage", allDay = false))
+    }
+
+    @Test
+    fun editingEventPreservesCustomRruleUntilRepeatModified() {
+        val ev = CalendarEvent(
+            id = 9L,
+            calendarId = 4L,
+            title = "Standup",
+            startMillis = millis(2026, 12, 14, 9, 0),
+            endMillis = millis(2026, 12, 14, 9, 30),
+            rrule = "FREQ=DAILY;INTERVAL=2;BYDAY=MO,WE,FR",
+            alertMinutes = 30,
+        )
+        val draft = CalendarMath.draftFromEvent(ev, utc)
+        assertEquals(9L, draft.editingEventId)
+        assertEquals("FREQ=DAILY;INTERVAL=2;BYDAY=MO,WE,FR", draft.effectiveRrule())
+        assertEquals(30, draft.effectiveAlertMinutes())
+
+        // Changing title/place leaves custom RRULE and alert untouched.
+        val titleChanged = draft.copy(title = "Morning standup")
+        assertEquals("FREQ=DAILY;INTERVAL=2;BYDAY=MO,WE,FR", titleChanged.effectiveRrule())
+        assertEquals(30, titleChanged.effectiveAlertMinutes())
+
+        // Explicitly changing Repeats updates the RRULE.
+        val repeatChanged = titleChanged.copy(repeat = RepeatRule.Weekly, repeatModified = true)
+        assertEquals("FREQ=WEEKLY", repeatChanged.effectiveRrule())
+    }
+
+    @Test
+    fun actionInsertAllDayUsesUtcMidnightWithoutNegativeTimezoneShift() {
+        val laZone = ZoneId.of("America/Los_Angeles")
+        val targetDate = LocalDate.of(2026, 12, 20)
+        val (utcStart, utcEnd) = CalendarMath.allDayUtcBounds(targetDate)
+        val draft = CalendarMath.draftFromIntentExtras(
+            title = "Holiday",
+            place = null,
+            description = null,
+            allDay = true,
+            beginMillis = utcStart,
+            endMillis = utcEnd,
+            zone = laZone,
+        )
+        assertEquals(targetDate, draft.day)
+        assertTrue(draft.allDay)
+    }
 }

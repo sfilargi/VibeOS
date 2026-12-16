@@ -72,12 +72,15 @@ class RamsCalendarHostTests(unittest.TestCase):
         app = root.find("application")
         self.assertIsNotNone(app)
         self.assertEqual(app.attrib.get(f"{ANDROID_NS}theme"), "@style/Theme.RamsOS")
+        self.assertEqual(app.attrib.get(f"{ANDROID_NS}enableOnBackInvokedCallback"), "true")
 
         acts = app.findall("activity")
         self.assertEqual(len(acts), 1)
         act = acts[0]
         self.assertEqual(act.attrib.get(f"{ANDROID_NS}name"), ".CalendarActivity")
         self.assertEqual(act.attrib.get(f"{ANDROID_NS}exported"), "true")
+        self.assertEqual(act.attrib.get(f"{ANDROID_NS}screenOrientation"), "portrait")
+        self.assertIn("orientation", act.attrib.get(f"{ANDROID_NS}configChanges", ""))
 
         has_launcher = False
         has_insert_edit = False
