@@ -61,7 +61,9 @@ class PeopleActivity : ComponentActivity() {
         ActivityResultContracts.StartActivityForResult(),
     ) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
-            pendingImportUri = result.data?.data
+            val data = result.data
+            pendingImportUri = data?.data
+                ?: data?.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
         }
     }
 
@@ -69,7 +71,9 @@ class PeopleActivity : ComponentActivity() {
         ActivityResultContracts.StartActivityForResult(),
     ) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
-            pendingExportUri = result.data?.data
+            val data = result.data
+            pendingExportUri = data?.data
+                ?: data?.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
         }
     }
 
@@ -271,7 +275,6 @@ fun PeopleApp(
 
     LaunchedEffect(pendingImportUri) {
         val uri = pendingImportUri ?: return@LaunchedEffect
-        onConsumePendingImport()
         val inspection = withContext(ioDispatcher) {
             runCatching { onInspectVCardUri(uri) }.getOrNull()
         }
@@ -286,12 +289,13 @@ fun PeopleApp(
             )
             else -> PeopleRoute.ImportConfirm(inspection)
         }
+        onConsumePendingImport()
     }
 
     LaunchedEffect(pendingExportUri) {
         val uri = pendingExportUri ?: return@LaunchedEffect
-        onConsumePendingExport()
         onStartVCardExport(uri)
+        onConsumePendingExport()
     }
 
     LaunchedEffect(incomingIntent) {

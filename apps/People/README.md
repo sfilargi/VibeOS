@@ -37,9 +37,11 @@ adb shell dumpsys package org.vibeos.people | grep -E "INTERNET|CONTACTS|NOTIFIC
 # Expected: READ_CONTACTS, WRITE_CONTACTS, POST_NOTIFICATIONS granted; no INTERNET
 
 # 3. Manual checks on device:
-# - In People -> Files -> Import from file: pick an iPhone/iCloud exported .vcf, verify
-#   confirm count dialog, progress notification with Cancel, completion notification
-#   "Imported N contacts", and custom labels / phonetic names / birthday / anniversary / photo.
+# - In People -> Files -> Import from file: tap the FILE NAME (not only the right-hand
+#   preview icon) of an iPhone/iCloud exported .vcf in DocumentsUI, verify it returns to
+#   RamsPeople and opens the confirm count screen ("Import N people from <file>?"), progress
+#   notification with Cancel, completion notification "Imported N contacts", and custom
+#   labels / phonetic names / birthday / anniversary / photo.
 # - Tap a .vcf attachment in Files, Mail, or Messages -> verify Open-with opens "Import to People"
 #   with the contact count confirmation screen.
 # - In People -> Files -> Export to file: save contacts.vcf, inspect VERSION:3.0 and PHOTO lines.

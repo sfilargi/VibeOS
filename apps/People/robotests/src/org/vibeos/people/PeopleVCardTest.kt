@@ -29,6 +29,9 @@ import android.provider.ContactsContract.CommonDataKinds.Website
 import android.provider.ContactsContract.Data
 import android.provider.ContactsContract.RawContacts
 import android.util.Base64
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
@@ -413,6 +416,58 @@ class PeopleVCardTest {
         composeRule.onNodeWithText("Import 12 people from iPhone_Contacts.vcf?").assertIsDisplayed()
         composeRule.onNode(hasText("Import") and hasClickAction()).performClick()
         assertEquals(inspection, startedImport)
+    }
+
+    @Test
+    fun pendingImportUriConsumedAfterAsyncInspectionDoesNotCancelEffect() {
+        val sampleUri = Uri.parse("content://com.android.externalstorage.documents/document/primary%3ADownload%2Fcontacts.vcf")
+        val inspection = VCardInspection(
+            uri = sampleUri,
+            displayName = "contacts.vcf",
+            mimeType = "text/x-vcard",
+            entryCount = 3,
+            firstVersion = VCardVersionHint.V30,
+        )
+        val emptyRepo = object : PeopleRepository {
+            override fun loadActivePeople(): List<Person> = emptyList()
+            override fun loadDeletedPeople(): List<Person> = emptyList()
+            override fun loadPersonByUri(uri: Uri): Person? = null
+            override fun loadActivitySummary(person: Person): PersonActivitySummary = PersonActivitySummary()
+            override fun savePerson(draft: PersonDraft): Long = -1L
+            override fun setPreferredPhone(person: Person, phoneIndex: Int) = Unit
+            override fun softDeletePerson(person: Person, nowMillis: Long): Long = -1L
+            override fun putBackPerson(deletedPerson: Person): Long = -1L
+            override fun eraseAllDeleted(): Int = 0
+        }
+
+        val pendingUriState = mutableStateOf<Uri?>(sampleUri)
+        var consumedCount = 0
+
+        composeRule.setContent {
+            PeopleApp(
+                repository = emptyRepo,
+                pendingImportUri = pendingUriState.value,
+                onConsumePendingImport = {
+                    pendingUriState.value = null
+                    consumedCount++
+                },
+                onInspectVCardUri = {
+                    // Yield on Dispatchers.IO so recomposition happens while inspection runs.
+                    Thread.sleep(25)
+                    inspection
+                },
+                ioDispatcher = Dispatchers.IO,
+            )
+        }
+
+        // Simulate DocumentsUI returning RESULT_OK after tapping the file name.
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            runCatching {
+                composeRule.onNodeWithText("Import 3 people from contacts.vcf?").assertIsDisplayed()
+                consumedCount == 1
+            }.getOrDefault(false)
+        }
+        assertNull("pendingImportUri should be cleared once consumed", pendingUriState.value)
     }
 
     private fun extractValues(op: ContentProviderOperation): ContentValues {
