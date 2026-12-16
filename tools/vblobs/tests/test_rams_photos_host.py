@@ -107,6 +107,23 @@ class RamsPhotosHostTests(unittest.TestCase):
         self.assertTrue(has_view, "PhotosActivity missing VIEW image/* & video/* filter")
         self.assertTrue(has_review, "PhotosActivity missing com.android.camera.action.REVIEW filter")
 
+        queries = root.find("queries")
+        self.assertIsNotNone(queries, "Photos manifest missing <queries> for RamsOS share targets")
+        queried_pkgs = {
+            p.attrib.get(f"{ANDROID_NS}name") for p in queries.findall("package")
+        }
+        self.assertIn("org.vibeos.messages", queried_pkgs)
+        self.assertIn("org.vibeos.mail", queried_pkgs)
+        self.assertIn("org.vibeos.files", queried_pkgs)
+
+    def test_no_trash_expiry_refresh_loop(self):
+        repo_path = os.path.join(
+            PHOTOS_DIR, "src/org/vibeos/photos/PhotosRepository.kt"
+        )
+        with open(repo_path, encoding="utf-8") as f:
+            text = f.read()
+        self.assertNotIn("extendExpiryIfNeeded", text)
+
     def test_framework_overlay_assigns_system_gallery_role(self):
         root = ET.parse(FRAMEWORK_CONFIG).getroot()
         strings = {s.attrib.get("name"): (s.text or "").strip() for s in root.findall("string")}

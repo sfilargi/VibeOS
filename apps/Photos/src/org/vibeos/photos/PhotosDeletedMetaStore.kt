@@ -12,7 +12,7 @@ import android.database.sqlite.SQLiteOpenHelper
 /**
  * Lightweight local SQLite store recording the exact timestamp (`deleted_at_millis`) when a
  * MediaStore item was moved to Deleted, so RamsPhotos can group deleted items by deletion day
- * and display "Deleted today at 20:14. Kept here until erased." accurately.
+ * and display "Deleted today at 20:14. Kept here for 30 days." accurately.
  */
 class PhotosDeletedMetaStore(context: Context) : SQLiteOpenHelper(
     context.applicationContext,

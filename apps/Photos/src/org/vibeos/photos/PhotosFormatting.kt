@@ -98,7 +98,7 @@ object PhotosFormatting {
         }
     }
 
-    /** State line on a deleted item's page ("Deleted today at 20:14. Kept here until erased."). */
+    /** State line on a deleted item's page ("Deleted today at 20:14. Kept here for 30 days."). */
     fun formatDeletedStateLine(
         deletedAtMillis: Long,
         today: LocalDate,
@@ -106,7 +106,7 @@ object PhotosFormatting {
     ): String {
         val day = formatDeletedDayHeading(deletedAtMillis, today, zone)
         val time = formatGridTime(deletedAtMillis, zone)
-        return "$day at $time. Kept here until erased."
+        return "$day at $time. Kept here for 30 days."
     }
 
     /** Footer count on the main grid ("248 photos, 6 videos", "1 photo", etc.). */
@@ -121,8 +121,7 @@ object PhotosFormatting {
     fun formatDeletedRowSubtitle(deletedItems: List<MediaItem>): String {
         val count = deletedItems.size
         val noun = itemsNoun(deletedItems)
-        val pronoun = if (count == 1) "it" else "them"
-        return "$count $noun, kept until you erase $pronoun"
+        return "$count $noun, kept for 30 days"
     }
 
     /** Summary line on the Share screen ("A copy of 1 photo, 3.1 MB. The photo stays here."). */
@@ -269,6 +268,30 @@ object PhotosFormatting {
                 items = dayItems,
             )
         }
+    }
+
+    /**
+     * Returns display (width, height) after applying clockwise rotation in degrees
+     * (swapping width and height for 90° and 270°).
+     */
+    fun orientedDimensions(width: Int, height: Int, orientationDegrees: Int): Pair<Int, Int> {
+        val normalized = ((orientationDegrees % 360) + 360) % 360
+        return if (normalized == 90 || normalized == 270) {
+            height to width
+        } else {
+            width to height
+        }
+    }
+
+    /**
+     * Computes cache size in KiB for an ARGB_8888 bitmap, guaranteed >= 1 so
+     * [android.util.LruCache] never throws on tiny images.
+     */
+    fun bitmapCacheSizeKiB(width: Int, height: Int): Int {
+        if (width <= 0 || height <= 0) return 1
+        return ((width.toLong() * height.toLong() * 4L) / 1024L)
+            .coerceIn(1L, Int.MAX_VALUE.toLong())
+            .toInt()
     }
 
     private fun itemsNoun(items: List<MediaItem>): String {

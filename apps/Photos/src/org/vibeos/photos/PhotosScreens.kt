@@ -18,9 +18,17 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -30,6 +38,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import org.vibeos.rams.design.Footer
 import org.vibeos.rams.design.ForwardButton
 import org.vibeos.rams.design.Grid
@@ -84,14 +95,12 @@ fun ColumnScope.PhotosGridContent(
         return
     }
 
-    val listModifier = if (scrollable) {
-        Modifier.weight(1f).clipToBounds().verticalScroll(rememberScrollState())
-    } else {
-        Modifier.weight(1f).clipToBounds()
-    }
-    Column(listModifier) {
+    LazyColumn(
+        modifier = Modifier.weight(1f).clipToBounds(),
+        userScrollEnabled = scrollable,
+    ) {
         dayGroups.forEach { group ->
-            DaySection(
+            daySection(
                 label = group.label,
                 items = group.items,
                 captionFor = { PhotosFormatting.formatGridTime(it.takenAtMillis, zone) },
@@ -102,13 +111,17 @@ fun ColumnScope.PhotosGridContent(
             )
         }
         if (deletedItems.isNotEmpty()) {
-            Spacer(Modifier.height(16.dp))
-            Hairline()
-            PageRow(
-                title = "Deleted",
-                state = PhotosFormatting.formatDeletedRowSubtitle(deletedItems),
-                onClick = onOpenDeleted,
-            )
+            item(key = "deleted_row") {
+                Column {
+                    Spacer(Modifier.height(16.dp))
+                    Hairline()
+                    PageRow(
+                        title = "Deleted",
+                        state = PhotosFormatting.formatDeletedRowSubtitle(deletedItems),
+                        onClick = onOpenDeleted,
+                    )
+                }
+            }
         }
     }
     Spacer(Modifier.height(8.dp))
@@ -140,14 +153,12 @@ fun ColumnScope.PhotosSelectContent(
     mediaSlot: MediaSlot = { item, isThumb, mod -> MediaStoreImage(item, isThumb, mod) },
 ) {
     Header("Select", back = "Photos", onBack = onBack)
-    val listModifier = if (scrollable) {
-        Modifier.weight(1f).clipToBounds().verticalScroll(rememberScrollState())
-    } else {
-        Modifier.weight(1f).clipToBounds()
-    }
-    Column(listModifier) {
+    LazyColumn(
+        modifier = Modifier.weight(1f).clipToBounds(),
+        userScrollEnabled = scrollable,
+    ) {
         dayGroups.forEach { group ->
-            DaySection(
+            daySection(
                 label = group.label,
                 items = group.items,
                 captionFor = { PhotosFormatting.formatGridTime(it.takenAtMillis, zone) },
@@ -189,6 +200,7 @@ fun ColumnScope.PhotosDetailContent(
     backLabel: String = "Photos",
     hasEarlier: Boolean = true,
     hasLater: Boolean = true,
+    canDelete: Boolean = true,
     isPlayingVideo: Boolean = false,
     zone: ZoneId = ZoneId.systemDefault(),
     onBack: () -> Unit = {},
@@ -250,7 +262,9 @@ fun ColumnScope.PhotosDetailContent(
         )
     }
     Footer {
-        HairlineButton("Delete", onClick = onDelete, color = Rams.Red)
+        if (canDelete) {
+            HairlineButton("Delete", onClick = onDelete, color = Rams.Red)
+        }
         Spacer(Modifier.weight(1f))
         ForwardButton("Share", onClick = onShare)
     }
@@ -309,10 +323,9 @@ fun ColumnScope.PhotosDeletedContent(
         return
     }
 
-    val scroll = rememberScrollState()
-    Column(Modifier.weight(1f).clipToBounds().verticalScroll(scroll)) {
+    LazyColumn(Modifier.weight(1f).clipToBounds()) {
         deletedGroups.forEach { group ->
-            DaySection(
+            daySection(
                 label = group.label,
                 items = group.items,
                 captionFor = { PhotosFormatting.formatDeletedGridDate(it.takenAtMillis, zone) },
@@ -322,12 +335,16 @@ fun ColumnScope.PhotosDeletedContent(
                 mediaSlot = mediaSlot,
             )
         }
-        Section("Erase")
-        PageRow(
-            title = "Erase deleted photos",
-            state = PhotosFormatting.formatEraseRowSubtitle(totalDeletedCount),
-            onClick = onOpenErase,
-        )
+        item(key = "erase_section") {
+            Column {
+                Section("Erase")
+                PageRow(
+                    title = "Erase deleted photos",
+                    state = PhotosFormatting.formatEraseRowSubtitle(totalDeletedCount),
+                    onClick = onOpenErase,
+                )
+            }
+        }
     }
 }
 
@@ -396,18 +413,19 @@ fun ColumnScope.PhotosEraseContent(
         color = Rams.QuietInk,
     )
     Spacer(Modifier.weight(1f))
+    val canErase = deletedItems.isNotEmpty()
     Footer {
         HairlineButton(
             text = PhotosFormatting.formatEraseButtonLabel(deletedItems),
             onClick = onConfirmErase,
-            color = Rams.Red,
-            main = true,
+            color = if (canErase) Rams.Red else Rams.QuietInk,
+            main = canErase,
+            enabled = canErase,
         )
     }
 }
 
-@Composable
-private fun DaySection(
+private fun LazyListScope.daySection(
     label: String,
     items: List<MediaItem>,
     captionFor: (MediaItem) -> String,
@@ -416,27 +434,37 @@ private fun DaySection(
     onItemClick: (MediaItem) -> Unit,
     mediaSlot: MediaSlot,
 ) {
-    Section(label)
-    Spacer(Modifier.height(8.dp))
-    items.chunked(4).forEach { row ->
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            row.forEach { item ->
-                PhotoCell(
-                    item = item,
-                    caption = captionFor(item),
-                    choosing = choosing,
-                    chosen = item.id in selectedIds,
-                    onClick = { onItemClick(item) },
-                    mediaSlot = mediaSlot,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-            repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+    item(key = "hdr:$label") {
+        Column {
+            Section(label)
+            Spacer(Modifier.height(8.dp))
         }
-        Spacer(Modifier.height(12.dp))
+    }
+    val rows = items.chunked(4)
+    items(
+        items = rows,
+        key = { row -> "row:$label:${row.first().id}" },
+    ) { row ->
+        Column {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                row.forEach { item ->
+                    PhotoCell(
+                        item = item,
+                        caption = captionFor(item),
+                        choosing = choosing,
+                        chosen = item.id in selectedIds,
+                        onClick = { onItemClick(item) },
+                        mediaSlot = mediaSlot,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+            Spacer(Modifier.height(12.dp))
+        }
     }
 }
 
@@ -494,27 +522,56 @@ private fun InlineVideoPlayer(
     onFinished: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    AndroidView(
-        modifier = modifier,
-        factory = { context ->
-            VideoView(context).apply {
-                setVideoURI(Uri.parse(uriString))
-                setOnPreparedListener { mp ->
-                    mp.isLooping = false
-                    start()
-                }
-                setOnCompletionListener { onFinished() }
-                setOnErrorListener { _, _, _ ->
-                    onFinished()
-                    true
+    val currentOnFinished by rememberUpdatedState(onFinished)
+    val lifecycleOwner = LocalLifecycleOwner.current
+    key(uriString) {
+        var videoViewRef by remember { mutableStateOf<VideoView?>(null) }
+
+        DisposableEffect(lifecycleOwner) {
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_PAUSE) {
+                    try {
+                        videoViewRef?.stopPlayback()
+                    } catch (_: Throwable) {
+                    }
+                    currentOnFinished()
                 }
             }
-        },
-        onRelease = { view ->
-            try {
-                view.stopPlayback()
-            } catch (_: Throwable) {
+            lifecycleOwner.lifecycle.addObserver(observer)
+            onDispose {
+                lifecycleOwner.lifecycle.removeObserver(observer)
+                try {
+                    videoViewRef?.stopPlayback()
+                } catch (_: Throwable) {
+                }
+                videoViewRef = null
             }
-        },
-    )
+        }
+
+        AndroidView(
+            modifier = modifier,
+            factory = { context ->
+                VideoView(context).apply {
+                    videoViewRef = this
+                    setVideoURI(Uri.parse(uriString))
+                    setOnPreparedListener { mp ->
+                        mp.isLooping = false
+                        start()
+                    }
+                    setOnCompletionListener { currentOnFinished() }
+                    setOnErrorListener { _, _, _ ->
+                        currentOnFinished()
+                        true
+                    }
+                }
+            },
+            onRelease = { view ->
+                try {
+                    view.stopPlayback()
+                } catch (_: Throwable) {
+                }
+                if (videoViewRef === view) videoViewRef = null
+            },
+        )
+    }
 }

@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,7 +66,7 @@ import org.vibeos.rams.design.Section
 @Composable
 fun PhotosGridMockup() = MockScreen(status = "20:10") {
     Header("Photos")
-    Column(Modifier.weight(1f).clipToBounds()) {
+    Column(Modifier.weight(1f).clipToBounds().verticalScroll(rememberScrollState())) {
         Day("Today", today)
         Day("Yesterday", yesterday)
         Day("Friday 11 December", friday)
@@ -86,7 +88,7 @@ fun PhotosGridEndMockup() = MockScreen(status = "20:10") {
         Day("Sunday 4 October", october4)
         Spacer(Modifier.height(16.dp))
         Hairline()
-        PageRow("Deleted", "7 photos, kept until you erase them")
+        PageRow("Deleted", "7 photos, kept for 30 days")
     }
     Spacer(Modifier.height(8.dp))
     Footer {
@@ -153,7 +155,7 @@ fun PhotosVideoMockup() = MockScreen(status = "20:12") {
 @Composable
 fun PhotosSelectMockup() = MockScreen(status = "20:13") {
     Header("Select", back = "Photos")
-    Column(Modifier.weight(1f).clipToBounds()) {
+    Column(Modifier.weight(1f).clipToBounds().verticalScroll(rememberScrollState())) {
         Day("Today", today, choosing = true)
         Day("Yesterday", yesterday, choosing = true)
         Day("Friday 11 December", friday, choosing = true)
@@ -204,7 +206,7 @@ fun PhotosDeletedMockup() = MockScreen(status = "20:15") {
 @Composable
 fun PhotosDeletedPhotoMockup() = MockScreen(status = "20:15") {
     Header(null, back = "Deleted")
-    Picture("Today at 12:31", "Deleted today at 20:14. Kept here until erased.", Pic(11, aspect = 3f / 4f))
+    Picture("Today at 12:31", "Deleted today at 20:14. Kept here for 30 days.", Pic(11, aspect = 3f / 4f))
     Spacer(Modifier.weight(1f))
     Footer {
         Spacer(Modifier.weight(1f))

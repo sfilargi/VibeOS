@@ -34,7 +34,7 @@ class PhotosFormattingTest {
             PhotosFormatting.formatDeletedDayHeading(millis(2026, 12, 9, 10, 0), today, zone),
         )
         assertEquals(
-            "Deleted today at 20:14. Kept here until erased.",
+            "Deleted today at 20:14. Kept here for 30 days.",
             PhotosFormatting.formatDeletedStateLine(millis(2026, 12, 13, 20, 14), today, zone),
         )
     }
@@ -77,14 +77,14 @@ class PhotosFormattingTest {
             PhotosFormatting.formatShareSummary(onePhoto),
         )
         assertEquals(
-            "1 photo, kept until you erase it",
+            "1 photo, kept for 30 days",
             PhotosFormatting.formatDeletedRowSubtitle(onePhoto),
         )
 
         val sevenPhotos = (1L..7L).map {
             MediaItem(id = it, contentUri = "c://$it", takenAtMillis = 0L, sizeBytes = 1_000_000L)
         }
-        assertEquals("7 photos, kept until you erase them", PhotosFormatting.formatDeletedRowSubtitle(sevenPhotos))
+        assertEquals("7 photos, kept for 30 days", PhotosFormatting.formatDeletedRowSubtitle(sevenPhotos))
         assertEquals("All 7, for good", PhotosFormatting.formatEraseRowSubtitle(7))
         assertEquals(
             "The 7 photos in Deleted are erased from this phone. It cannot be undone. " +
@@ -112,5 +112,22 @@ class PhotosFormattingTest {
         assertEquals("Main lens", PhotosFormatting.inferLensLabel(focalLength35mm = 24))
         assertEquals("Front lens", PhotosFormatting.inferLensLabel(lensModel = "Front camera"))
         assertNull(PhotosFormatting.inferLensLabel())
+    }
+
+    @Test
+    fun orientedDimensionsSwapForPortraitRotations() {
+        assertEquals(4000 to 3000, PhotosFormatting.orientedDimensions(4000, 3000, 0))
+        assertEquals(3000 to 4000, PhotosFormatting.orientedDimensions(4000, 3000, 90))
+        assertEquals(4000 to 3000, PhotosFormatting.orientedDimensions(4000, 3000, 180))
+        assertEquals(3000 to 4000, PhotosFormatting.orientedDimensions(4000, 3000, 270))
+        assertEquals(3000 to 4000, PhotosFormatting.orientedDimensions(4000, 3000, -90))
+    }
+
+    @Test
+    fun bitmapCacheSizeIsAlwaysAtLeastOneKiB() {
+        assertEquals(1, PhotosFormatting.bitmapCacheSizeKiB(1, 1))
+        assertEquals(1, PhotosFormatting.bitmapCacheSizeKiB(10, 10))
+        assertEquals(1, PhotosFormatting.bitmapCacheSizeKiB(0, 0))
+        assertEquals(4, PhotosFormatting.bitmapCacheSizeKiB(32, 32))
     }
 }

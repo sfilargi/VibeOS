@@ -4,10 +4,12 @@
  */
 package org.vibeos.photos
 
+import android.content.ContentResolver
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.database.Cursor
+import android.graphics.BitmapFactory
 import android.media.ExifInterface
 import android.media.MediaMetadataRetriever
 import android.net.Uri
@@ -29,6 +31,7 @@ interface PhotosDataSource {
     fun trashItems(items: List<MediaItem>, nowMillis: Long = System.currentTimeMillis()): Boolean
     fun restoreItem(item: MediaItem): Boolean
     fun eraseItems(items: List<MediaItem>): Boolean
+    fun close() {}
 }
 
 /**
@@ -37,9 +40,7 @@ interface PhotosDataSource {
  * Uses `MediaStore.MediaColumns.IS_TRASHED` for 1-step soft Delete and `Put back`, and
  * `ContentResolver.delete` for 2-step permanent Erase. Because `ROLE_SYSTEM_GALLERY` grants
  * `write_media_images` and `write_media_video` app-ops, these writes proceed without extra
- * OS confirmation dialogs. On each load of trashed media, any item within 15 days of
- * MediaProvider's 30-day `DATE_EXPIRES` window has `IS_TRASHED = 1` refreshed so deleted
- * photos stay in Deleted until the person explicitly taps `Erase`.
+ * OS confirmation dialogs. Deleted items follow Android MediaProvider's 30-day trash expiry.
  */
 class MediaStorePhotosRepository(
     context: Context,
@@ -68,7 +69,7 @@ class MediaStorePhotosRepository(
             )
             putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_EXCLUDE)
         }
-        return queryFiles(args, isTrashed = false, deletedMetaMap = emptyMap())
+        return queryFiles(args, isTrashed = false, deletedMetaMap = emptyMap()) ?: emptyList()
     }
 
     override fun loadTrashedMedia(): List<MediaItem> {
@@ -91,8 +92,15 @@ class MediaStorePhotosRepository(
             )
             putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_ONLY)
         }
-        val trashed = queryFiles(args, isTrashed = true, deletedMetaMap = metaMap)
-        extendExpiryIfNeeded(trashed)
+        val trashed = queryFiles(args, isTrashed = true, deletedMetaMap = metaMap) ?: return emptyList()
+        // Prune metadata rows for items that have expired or been removed outside Photos.
+        if (metaMap.isNotEmpty()) {
+            val presentIds = trashed.mapTo(HashSet(trashed.size)) { it.id }
+            val staleIds = metaMap.keys.filter { it !in presentIds }
+            if (staleIds.isNotEmpty()) {
+                deletedMeta.remove(staleIds)
+            }
+        }
         return trashed.sortedWith(
             compareByDescending<MediaItem> { it.deletedAtMillis ?: it.takenAtMillis }
                 .thenByDescending { it.id },
@@ -100,43 +108,53 @@ class MediaStorePhotosRepository(
     }
 
     override fun loadSingleUri(uri: Uri): MediaItem? {
-        // First try querying as a MediaStore item directly.
-        try {
-            val args = Bundle().apply {
-                putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_INCLUDE)
-            }
-            resolver.query(uri, SINGLE_PROJECTION, args, null)?.use { cursor ->
-                if (cursor.moveToFirst()) {
-                    val idIdx = cursor.getColumnIndex(MediaStore.MediaColumns._ID)
-                    val id = if (idIdx >= 0) cursor.getLong(idIdx) else -1L
-                    val name = cursor.getStringOrEmpty(MediaStore.MediaColumns.DISPLAY_NAME)
-                    val mime = cursor.getStringOrEmpty(MediaStore.MediaColumns.MIME_TYPE)
-                        .ifEmpty { resolver.getType(uri) ?: "image/jpeg" }
-                    val isVideo = mime.startsWith("video/")
-                    val taken = readTakenMillis(cursor)
-                    val size = cursor.getLongOrZero(MediaStore.MediaColumns.SIZE)
-                    val duration = cursor.getLongOrZero(MediaStore.MediaColumns.DURATION)
-                    val width = cursor.getIntOrZero(MediaStore.MediaColumns.WIDTH)
-                    val height = cursor.getIntOrZero(MediaStore.MediaColumns.HEIGHT)
-                    val trashed = cursor.getIntOrZero(MediaStore.MediaColumns.IS_TRASHED) == 1
-                    val item = MediaItem(
-                        id = id,
-                        contentUri = uri.toString(),
-                        displayName = name,
-                        mimeType = mime,
-                        isVideo = isVideo,
-                        takenAtMillis = taken,
-                        sizeBytes = size,
-                        durationMillis = duration,
-                        width = width,
-                        height = height,
-                        isTrashed = trashed,
-                    )
-                    return item.copy(lensLabel = if (!isVideo) readLensLabel(item) else null)
+        // Only query MediaStore columns directly when the URI belongs to MediaStore.
+        val isMediaStoreUri = uri.scheme == ContentResolver.SCHEME_CONTENT &&
+            uri.authority == MediaStore.AUTHORITY
+        if (isMediaStoreUri) {
+            try {
+                val args = Bundle().apply {
+                    putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_INCLUDE)
                 }
+                resolver.query(uri, SINGLE_PROJECTION, args, null)?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val idIdx = cursor.getColumnIndex(MediaStore.MediaColumns._ID)
+                        val id = if (idIdx >= 0) cursor.getLong(idIdx) else -1L
+                        val name = cursor.getStringOrEmpty(MediaStore.MediaColumns.DISPLAY_NAME)
+                        val mime = cursor.getStringOrEmpty(MediaStore.MediaColumns.MIME_TYPE)
+                            .ifEmpty { resolver.getType(uri) ?: "image/jpeg" }
+                        val isVideo = mime.startsWith("video/")
+                        val taken = readTakenMillis(cursor)
+                        val size = cursor.getLongOrZero(MediaStore.MediaColumns.SIZE)
+                        val duration = cursor.getLongOrZero(MediaStore.MediaColumns.DURATION)
+                        val rawWidth = cursor.getIntOrZero(MediaStore.MediaColumns.WIDTH)
+                        val rawHeight = cursor.getIntOrZero(MediaStore.MediaColumns.HEIGHT)
+                        val orientation = cursor.getIntOrZero(MediaStore.MediaColumns.ORIENTATION)
+                        val (width, height) = PhotosFormatting.orientedDimensions(
+                            rawWidth,
+                            rawHeight,
+                            orientation,
+                        )
+                        val trashed = cursor.getIntOrZero(MediaStore.MediaColumns.IS_TRASHED) == 1
+                        val item = MediaItem(
+                            id = id,
+                            contentUri = uri.toString(),
+                            displayName = name,
+                            mimeType = mime,
+                            isVideo = isVideo,
+                            takenAtMillis = taken,
+                            sizeBytes = size,
+                            durationMillis = duration,
+                            width = width,
+                            height = height,
+                            isTrashed = trashed,
+                        )
+                        return item.copy(lensLabel = if (!isVideo) readLensLabel(item) else null)
+                    }
+                }
+            } catch (t: Throwable) {
+                Log.w(TAG, "Direct MediaStore query failed for $uri, falling back", t)
             }
-        } catch (t: Throwable) {
-            Log.w(TAG, "Direct MediaStore query failed for $uri, falling back", t)
         }
 
         // Fallback for non-MediaStore content:// or file:// URIs.
@@ -178,10 +196,15 @@ class MediaStorePhotosRepository(
                 retriever.setDataSource(appContext, uri)
                 duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
                     ?.toLongOrNull() ?: 0L
-                width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
+                val rawWidth = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
                     ?.toIntOrNull() ?: 0
-                height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
+                val rawHeight = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
                     ?.toIntOrNull() ?: 0
+                val rotation = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)
+                    ?.toIntOrNull() ?: 0
+                val (w, h) = PhotosFormatting.orientedDimensions(rawWidth, rawHeight, rotation)
+                width = w
+                height = h
             } catch (_: Throwable) {
             } finally {
                 try {
@@ -189,9 +212,14 @@ class MediaStorePhotosRepository(
                 } catch (_: Throwable) {
                 }
             }
+        } else {
+            val (w, h) = readExternalImageDimensions(uri)
+            width = w
+            height = h
         }
+        val syntheticId = -((uri.toString().hashCode().toLong() and 0x7FFF_FFFFL) + 1L)
         val item = MediaItem(
-            id = uri.hashCode().toLong(),
+            id = syntheticId,
             contentUri = uri.toString(),
             displayName = name,
             mimeType = mime,
@@ -303,11 +331,49 @@ class MediaStorePhotosRepository(
         return allOk
     }
 
+    override fun close() {
+        deletedMeta.close()
+    }
+
+    private fun readExternalImageDimensions(uri: Uri): Pair<Int, Int> {
+        var rawW = 0
+        var rawH = 0
+        var orientationDeg = 0
+        try {
+            resolver.openInputStream(uri)?.use { stream ->
+                val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeStream(stream, null, opts)
+                rawW = opts.outWidth.coerceAtLeast(0)
+                rawH = opts.outHeight.coerceAtLeast(0)
+            }
+        } catch (_: Throwable) {
+        }
+        try {
+            resolver.openInputStream(uri)?.use { stream ->
+                val exif = ExifInterface(stream)
+                orientationDeg = when (
+                    exif.getAttributeInt(
+                        ExifInterface.TAG_ORIENTATION,
+                        ExifInterface.ORIENTATION_NORMAL,
+                    )
+                ) {
+                    ExifInterface.ORIENTATION_ROTATE_90,
+                    ExifInterface.ORIENTATION_TRANSPOSE -> 90
+                    ExifInterface.ORIENTATION_ROTATE_270,
+                    ExifInterface.ORIENTATION_TRANSVERSE -> 270
+                    else -> 0
+                }
+            }
+        } catch (_: Throwable) {
+        }
+        return PhotosFormatting.orientedDimensions(rawW, rawH, orientationDeg)
+    }
+
     private fun queryFiles(
         args: Bundle,
         isTrashed: Boolean,
         deletedMetaMap: Map<Long, Long>,
-    ): List<MediaItem> {
+    ): List<MediaItem>? {
         val result = mutableListOf<MediaItem>()
         val filesUri = MediaStore.Files.getContentUri("external")
         try {
@@ -320,6 +386,7 @@ class MediaStorePhotosRepository(
                 val durationCol = cursor.getColumnIndex(MediaStore.MediaColumns.DURATION)
                 val widthCol = cursor.getColumnIndex(MediaStore.MediaColumns.WIDTH)
                 val heightCol = cursor.getColumnIndex(MediaStore.MediaColumns.HEIGHT)
+                val orientationCol = cursor.getColumnIndex(MediaStore.MediaColumns.ORIENTATION)
                 val dateModifiedCol = cursor.getColumnIndex(MediaStore.MediaColumns.DATE_MODIFIED)
 
                 while (cursor.moveToNext()) {
@@ -343,6 +410,14 @@ class MediaStorePhotosRepository(
                     } else {
                         null
                     }
+                    val rawWidth = if (widthCol >= 0) cursor.getInt(widthCol) else 0
+                    val rawHeight = if (heightCol >= 0) cursor.getInt(heightCol) else 0
+                    val orientation = if (orientationCol >= 0) cursor.getInt(orientationCol) else 0
+                    val (width, height) = PhotosFormatting.orientedDimensions(
+                        rawWidth,
+                        rawHeight,
+                        orientation,
+                    )
                     result += MediaItem(
                         id = id,
                         contentUri = itemUri.toString(),
@@ -356,8 +431,8 @@ class MediaStorePhotosRepository(
                         takenAtMillis = takenMillis,
                         sizeBytes = if (sizeCol >= 0) cursor.getLong(sizeCol) else 0L,
                         durationMillis = if (durationCol >= 0) cursor.getLong(durationCol) else 0L,
-                        width = if (widthCol >= 0) cursor.getInt(widthCol) else 0,
-                        height = if (heightCol >= 0) cursor.getInt(heightCol) else 0,
+                        width = width,
+                        height = height,
                         isTrashed = isTrashed,
                         deletedAtMillis = deletedAt,
                     )
@@ -365,29 +440,9 @@ class MediaStorePhotosRepository(
             }
         } catch (t: Throwable) {
             Log.w(TAG, "Failed to query MediaStore (trashed=$isTrashed)", t)
+            return null
         }
         return result
-    }
-
-    /**
-     * Re-stamps `IS_TRASHED = 1` on trashed items so MediaProvider's 30-day auto-expiry window
-     * is extended whenever Photos loads Deleted; items stay until the user explicitly taps Erase.
-     */
-    private fun extendExpiryIfNeeded(trashed: List<MediaItem>) {
-        if (trashed.isEmpty()) return
-        val refreshValues = ContentValues().apply {
-            put(MediaStore.MediaColumns.IS_TRASHED, 1)
-        }
-        val extras = Bundle().apply {
-            putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_INCLUDE)
-        }
-        for (item in trashed) {
-            try {
-                resolver.update(Uri.parse(item.contentUri), refreshValues, extras)
-            } catch (_: Throwable) {
-                // Best-effort refresh; ignore if item was removed concurrently.
-            }
-        }
     }
 
     private fun readTakenMillis(cursor: Cursor): Long {
@@ -442,6 +497,7 @@ class MediaStorePhotosRepository(
             MediaStore.MediaColumns.DURATION,
             MediaStore.MediaColumns.WIDTH,
             MediaStore.MediaColumns.HEIGHT,
+            MediaStore.MediaColumns.ORIENTATION,
         )
 
         private val SINGLE_PROJECTION = arrayOf(
@@ -455,6 +511,7 @@ class MediaStorePhotosRepository(
             MediaStore.MediaColumns.DURATION,
             MediaStore.MediaColumns.WIDTH,
             MediaStore.MediaColumns.HEIGHT,
+            MediaStore.MediaColumns.ORIENTATION,
             MediaStore.MediaColumns.IS_TRASHED,
         )
     }

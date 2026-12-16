@@ -4,6 +4,8 @@
  */
 package org.vibeos.photos
 
+import android.content.ClipData
+import android.content.ContentResolver
 import android.content.Intent
 import android.database.ContentObserver
 import android.net.Uri
@@ -45,9 +47,15 @@ class PhotosActivity : ComponentActivity() {
     private val pendingIntent = mutableStateOf<Intent?>(null)
     private val reloadSignal = mutableStateOf(0)
 
-    private val mediaObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val debouncedReload = Runnable {
+        reloadSignal.value = reloadSignal.value + 1
+    }
+
+    private val mediaObserver = object : ContentObserver(mainHandler) {
         override fun onChange(selfChange: Boolean) {
-            reloadSignal.value = reloadSignal.value + 1
+            mainHandler.removeCallbacks(debouncedReload)
+            mainHandler.postDelayed(debouncedReload, OBSERVER_DEBOUNCE_MS)
         }
     }
 
@@ -95,9 +103,16 @@ class PhotosActivity : ComponentActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        mainHandler.removeCallbacks(debouncedReload)
         try {
             contentResolver.unregisterContentObserver(mediaObserver)
         } catch (_: Throwable) {
+        }
+        if (::repository.isInitialized) {
+            try {
+                repository.close()
+            } catch (_: Throwable) {
+            }
         }
     }
 
@@ -116,11 +131,17 @@ class PhotosActivity : ComponentActivity() {
             Intent(Intent.ACTION_SEND).apply {
                 type = items.first().mimeType.ifEmpty { mime }
                 putExtra(Intent.EXTRA_STREAM, uris.first())
+                clipData = ClipData.newRawUri(null, uris.first())
             }
         } else {
             Intent(Intent.ACTION_SEND_MULTIPLE).apply {
                 type = mime
                 putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+                val clip = ClipData.newRawUri(null, uris.first())
+                for (i in 1 until uris.size) {
+                    clip.addItem(ClipData.Item(uris[i]))
+                }
+                clipData = clip
             }
         }
         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -139,6 +160,7 @@ class PhotosActivity : ComponentActivity() {
 
     companion object {
         const val ACTION_REVIEW = "com.android.camera.action.REVIEW"
+        private const val OBSERVER_DEBOUNCE_MS = 300L
     }
 }
 
@@ -192,8 +214,11 @@ fun PhotosApp(
             }
             activeItems = active
             deletedItems = trashed
+            val isMediaStoreUri = uri.scheme == ContentResolver.SCHEME_CONTENT &&
+                uri.authority == MediaStore.AUTHORITY
             val matched = active.firstOrNull {
-                it.contentUri == uri.toString() || (single != null && it.id == single.id)
+                it.contentUri == uri.toString() ||
+                    (isMediaStoreUri && single != null && single.id > 0L && it.id == single.id)
             }
             val fromCamera = action == PhotosActivity.ACTION_REVIEW
             if (matched != null) {
@@ -234,7 +259,7 @@ fun PhotosApp(
                 route = PhotosRoute.Grid
             }
             is PhotosRoute.Detail -> {
-                if (current.fromCamera) {
+                if (current.fromCamera || current.externalItem != null) {
                     onFinish()
                 } else {
                     route = PhotosRoute.Grid
@@ -320,10 +345,11 @@ fun PhotosApp(
             }
 
             is PhotosRoute.Detail -> {
-                val index = orderedActive.indexOfFirst { it.id == current.itemId }
+                val isExternal = current.externalItem != null
+                val index = if (isExternal) -1 else orderedActive.indexOfFirst { it.id == current.itemId }
                 val baseItem = when {
+                    isExternal -> current.externalItem
                     index >= 0 -> orderedActive[index]
-                    current.externalItem != null -> current.externalItem
                     else -> null
                 }
                 if (baseItem == null) {
@@ -341,14 +367,15 @@ fun PhotosApp(
                         baseItem
                     }
                     // Ordered newest-first: index + 1 is Earlier (older), index - 1 is Later (newer).
-                    val hasEarlier = index >= 0 && index < orderedActive.lastIndex
-                    val hasLater = index > 0
+                    val hasEarlier = !isExternal && index >= 0 && index < orderedActive.lastIndex
+                    val hasLater = !isExternal && index > 0
                     PhotosDetailContent(
                         item = displayItem,
                         today = today,
                         backLabel = if (current.fromCamera) "Camera" else "Photos",
                         hasEarlier = hasEarlier,
                         hasLater = hasLater,
+                        canDelete = !isExternal,
                         isPlayingVideo = isPlayingVideo,
                         zone = zone,
                         onBack = ::navigateBack,
@@ -406,9 +433,14 @@ fun PhotosApp(
                     val idSet = current.itemIds.toSet()
                     orderedActive.filter { it.id in idSet }
                 }
+                val shareBackLabel = when {
+                    current.returnToDetailId == null -> "Select"
+                    current.returnFromCamera -> "Camera"
+                    else -> "Photos"
+                }
                 PhotosShareContent(
                     items = itemsToShare,
-                    backLabel = "Photos",
+                    backLabel = shareBackLabel,
                     onShareTo = { target -> onShareIntent(target, itemsToShare) },
                     onBack = ::navigateBack,
                 )
@@ -449,18 +481,23 @@ fun PhotosApp(
             }
 
             PhotosRoute.Erase -> {
-                PhotosEraseContent(
-                    deletedItems = deletedItems,
-                    onConfirmErase = {
-                        val snapshot = deletedItems
-                        scope.launch {
-                            withContext(Dispatchers.IO) { repository.eraseItems(snapshot) }
-                            reload()
-                            route = PhotosRoute.Grid
-                        }
-                    },
-                    onBack = ::navigateBack,
-                )
+                if (deletedItems.isEmpty()) {
+                    LaunchedEffect(Unit) { route = PhotosRoute.Deleted }
+                } else {
+                    PhotosEraseContent(
+                        deletedItems = deletedItems,
+                        onConfirmErase = {
+                            val snapshot = deletedItems
+                            if (snapshot.isEmpty()) return@PhotosEraseContent
+                            scope.launch {
+                                withContext(Dispatchers.IO) { repository.eraseItems(snapshot) }
+                                reload()
+                                route = PhotosRoute.Grid
+                            }
+                        },
+                        onBack = ::navigateBack,
+                    )
+                }
             }
         }
     }

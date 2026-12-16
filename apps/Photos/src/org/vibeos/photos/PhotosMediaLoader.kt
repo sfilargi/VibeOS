@@ -42,7 +42,7 @@ object PhotosMediaLoader {
         (Runtime.getRuntime().maxMemory() / 1024L / 8L).toInt().coerceIn(8 * 1024, 64 * 1024),
     ) {
         override fun sizeOf(key: String, value: ImageBitmap): Int {
-            return (value.width * value.height * 4) / 1024
+            return PhotosFormatting.bitmapCacheSizeKiB(value.width, value.height)
         }
     }
 

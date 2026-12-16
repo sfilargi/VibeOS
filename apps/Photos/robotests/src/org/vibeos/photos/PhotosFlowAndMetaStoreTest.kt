@@ -92,6 +92,7 @@ class PhotosFlowAndMetaStoreTest {
 
         store.clearAll()
         assertTrue(store.loadAll().isEmpty())
+        store.close()
     }
 
     @Test
@@ -204,5 +205,85 @@ class PhotosFlowAndMetaStoreTest {
         composeRule.onNodeWithText("Earlier").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("Back to Camera").assertIsDisplayed().performClick()
         assertTrue(finished)
+    }
+
+    @Test
+    fun externalActionViewDoesNotCollideWithGalleryIdHidesDeleteAndFinishesOnBack() {
+        val galleryPhoto = MediaItem(
+            id = 42L,
+            contentUri = "content://media/external/images/media/42",
+            displayName = "Gallery.jpg",
+            takenAtMillis = millis(2026, 12, 12, 18, 12),
+            sizeBytes = 3_100_000L,
+            lensLabel = "Main lens",
+        )
+        val externalPhoto = MediaItem(
+            id = 42L, // intentionally same numeric ID as galleryPhoto to test non-MediaStore isolation
+            contentUri = "content://com.thirdparty.provider/image/42",
+            displayName = "External.jpg",
+            takenAtMillis = millis(2026, 12, 13, 9, 30),
+            sizeBytes = 500_000L,
+        )
+        val repo = object : PhotosDataSource {
+            override fun loadActiveMedia(): List<MediaItem> = listOf(galleryPhoto)
+            override fun loadTrashedMedia(): List<MediaItem> = emptyList()
+            override fun loadSingleUri(uri: Uri): MediaItem? =
+                if (uri.toString() == externalPhoto.contentUri) externalPhoto else null
+            override fun readLensLabel(item: MediaItem): String? = item.lensLabel
+            override fun trashItems(items: List<MediaItem>, nowMillis: Long): Boolean = true
+            override fun restoreItem(item: MediaItem): Boolean = true
+            override fun eraseItems(items: List<MediaItem>): Boolean = true
+        }
+        var finished = false
+        val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(Uri.parse(externalPhoto.contentUri), "image/jpeg")
+        }
+
+        composeRule.setContent {
+            PhotosApp(
+                repository = repo,
+                incomingIntent = viewIntent,
+                today = today,
+                zone = zone,
+                onFinish = { finished = true },
+                mediaSlot = solidSlot,
+            )
+        }
+
+        // Must show external photo (Today at 09:30), NOT gallery photo (Yesterday at 18:12).
+        composeRule.onNodeWithText("Today at 09:30").assertIsDisplayed()
+        composeRule.onNodeWithText("Delete").assertDoesNotExist()
+        composeRule.onNodeWithText("Earlier").assertDoesNotExist()
+        composeRule.onNodeWithText("Later").assertDoesNotExist()
+        composeRule.onNodeWithText("Share").assertIsDisplayed()
+
+        // Back from external ACTION_VIEW finishes the activity.
+        composeRule.onNodeWithContentDescription("Back to Photos").performClick()
+        assertTrue(finished)
+    }
+
+    @Test
+    fun shareScreenBackLabelReflectsSelectAndCameraOrigins() {
+        val photo = MediaItem(
+            id = 1L,
+            contentUri = "content://media/external/images/media/1",
+            takenAtMillis = millis(2026, 12, 13, 20, 9),
+            sizeBytes = 2_800_000L,
+        )
+        val repo = FakePhotosDataSource(listOf(photo))
+
+        composeRule.setContent {
+            PhotosApp(
+                repository = repo,
+                today = today,
+                zone = zone,
+                mediaSlot = solidSlot,
+            )
+        }
+
+        composeRule.onNodeWithText("Select").performClick()
+        composeRule.onNodeWithContentDescription("Photo 20:09, not selected").performClick()
+        composeRule.onNodeWithText("Share").performClick()
+        composeRule.onNodeWithContentDescription("Back to Select").assertIsDisplayed()
     }
 }
