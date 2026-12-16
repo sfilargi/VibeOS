@@ -407,7 +407,13 @@ class MapPackManager(private val context: Context) {
         const val DEFAULT_BASE_URL = "https://$ALLOWED_REMOTE_HOST/vibeos/maps"
         const val DEFAULT_INDEX_URL = "$DEFAULT_BASE_URL/index.json"
         const val DEFAULT_NOTICE =
-            "Map data © OpenStreetMap contributors (ODbL-1.0, https://www.openstreetmap.org/copyright)."
+            "Contains information from OpenStreetMap, which is made available here under the Open Database License (ODbL).\n" +
+                "Map data © OpenStreetMap contributors (ODbL-1.0):\n" +
+                "https://www.openstreetmap.org/copyright\n" +
+                "https://opendatacommons.org/licenses/odbl/1-0/\n\n" +
+                "Each offline .vmap pack is an unencrypted ZIP containing the ODbL-1.0 Derivative Databases " +
+                "(places.sqlite, routing.vrg, tiles.pmtiles).\n" +
+                "Builder source and VRG1 format: https://github.com/sfilargi/VibeOS (tools/maps/builder.cpp, Apache-2.0)."
 
         const val MAX_INDEX_JSON_BYTES = 1 * 1024 * 1024 // 1 MiB
         const val MAX_METADATA_FILE_BYTES = 1 * 1024 * 1024 // 1 MiB

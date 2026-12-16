@@ -384,6 +384,7 @@ class MapsActivity : ComponentActivity() {
                                 position = if (positionToggleOn) currentPosition else null,
                                 scale = true,
                                 onPan = { dx, dy, w -> viewport = GeoMath.panViewport(viewport, dx, dy, w) },
+                                onAttributionClick = { screen = MapsRoute.OfflinePacks(backToSearch = false) },
                             )
                         },
                         onOpenSearch = {

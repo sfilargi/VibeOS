@@ -116,6 +116,45 @@ fun ColumnScope.OfflineMapsContent(
                 if (idx < remotePacks.lastIndex) Hairline()
             }
         }
+
+        val activePackForNotice = installedPacks.firstOrNull { it.id == activePackId }
+            ?: installedPacks.firstOrNull()
+        Section("Map data and licence")
+        Spacer(Modifier.height(10.dp))
+        Label(
+            text = "Contains information from OpenStreetMap, which is made available here under the Open Database License (ODbL).\n" +
+                "https://www.openstreetmap.org/copyright\n" +
+                "https://opendatacommons.org/licenses/odbl/1-0/",
+            size = 13.sp,
+            color = Rams.QuietInk,
+        )
+        Spacer(Modifier.height(10.dp))
+        Label(
+            text = "Each offline .vmap pack itself is an unencrypted ZIP containing the ODbL-1.0 Derivative Databases " +
+                "(places.sqlite, routing.vrg, tiles.pmtiles). Builder source and VRG1 format: " +
+                "https://github.com/sfilargi/VibeOS (tools/maps/builder.cpp).",
+            size = 13.sp,
+            color = Rams.QuietInk,
+        )
+        val packNotice = activePackForNotice?.noticeText?.trim().orEmpty()
+        if (packNotice.isNotEmpty()) {
+            Spacer(Modifier.height(12.dp))
+            Hairline()
+            Spacer(Modifier.height(10.dp))
+            Label(
+                text = "Pack notice (${activePackForNotice?.name})",
+                size = 13.sp,
+                color = Rams.Ink,
+            )
+            Spacer(Modifier.height(6.dp))
+            Label(
+                text = packNotice,
+                size = 12.sp,
+                color = Rams.QuietInk,
+                tabular = true,
+            )
+        }
+        Spacer(Modifier.height(12.dp))
     }
 
     var confirmRemoveId by remember(activePackId, busy) { mutableStateOf<String?>(null) }

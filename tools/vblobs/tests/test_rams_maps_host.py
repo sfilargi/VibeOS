@@ -301,3 +301,28 @@ class RamsMapsHostTests(unittest.TestCase):
             self.assertIn("bicycle", res["routes"])
             self.assertIn("car", res["routes"])
             self.assertIn("transit", res["routes"])
+
+            top_notice = open(os.path.join(out_dir, "NOTICE.txt"), encoding="utf-8").read()
+            self.assertIn("Contains information from OpenStreetMap", top_notice)
+            self.assertIn("Derivative Database", top_notice)
+            self.assertIn("https://github.com/sfilargi/VibeOS", top_notice)
+            self.assertIn("tools/maps/builder.cpp", top_notice)
+            self.assertEqual(
+                maps_tool._dated_source_filename(
+                    "https://download.geofabrik.de/north-america/us/california-latest.osm.pbf",
+                    "2026-12-15",
+                ),
+                "california-261215.osm.pbf",
+            )
+
+    def test_odbl_attribution_and_notice_ui_wired(self):
+        canvas_kt = open(os.path.join(MAPS_DIR, "src/org/vibeos/maps/MapCanvas.kt"), encoding="utf-8").read()
+        self.assertIn("© OpenStreetMap", canvas_kt)
+        self.assertIn("drawMapAttribution", canvas_kt)
+
+        offline_kt = open(os.path.join(MAPS_DIR, "src/org/vibeos/maps/OfflineMapsScreen.kt"), encoding="utf-8").read()
+        self.assertIn("noticeText", offline_kt)
+        self.assertIn("https://www.openstreetmap.org/copyright", offline_kt)
+        self.assertIn("https://opendatacommons.org/licenses/odbl/1-0/", offline_kt)
+        self.assertIn("Derivative Databases", offline_kt)
+        self.assertIn("https://github.com/sfilargi/VibeOS", offline_kt)

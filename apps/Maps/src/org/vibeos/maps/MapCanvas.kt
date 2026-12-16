@@ -4,8 +4,11 @@
  */
 package org.vibeos.maps
 
+import android.graphics.Paint
+import android.graphics.Typeface
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -17,8 +20,11 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -58,6 +64,7 @@ fun VectorMapWindow(
     mark: GeoPoint? = null,
     scale: Boolean = false,
     onPan: ((dxPx: Float, dyPx: Float, widthPx: Float) -> Unit)? = null,
+    onAttributionClick: (() -> Unit)? = null,
 ) {
     val dragMod = if (onPan != null) {
         Modifier.pointerInput(viewport.acrossMeters) {
@@ -69,8 +76,21 @@ fun VectorMapWindow(
     } else {
         Modifier
     }
+    val attrTapMod = if (onAttributionClick != null && tiles.isNotEmpty()) {
+        Modifier.pointerInput(onAttributionClick) {
+            detectTapGestures { offset ->
+                val hitW = 148.dp.toPx()
+                val hitH = 44.dp.toPx()
+                if (offset.x >= size.width - hitW && offset.y >= size.height - hitH) {
+                    onAttributionClick()
+                }
+            }
+        }
+    } else {
+        Modifier
+    }
 
-    Canvas(modifier.fillMaxWidth().clipToBounds().then(dragMod)) {
+    Canvas(modifier.fillMaxWidth().clipToBounds().then(dragMod).then(attrTapMod)) {
         val worldMeters = GeoMath.mercatorSpanMetersAtLat(viewport.center.lat)
         val fracAcross = viewport.acrossMeters / worldMeters
         val pxPerWorld = size.width / fracAcross
@@ -282,6 +302,11 @@ fun VectorMapWindow(
             val barLenPx = (spec.meters * k).toFloat().coerceIn(36.dp.toPx(), size.width * 0.42f)
             drawScaleBar(barLenPx, spec.label)
         }
+
+        // 8. OpenStreetMap ODbL-1.0 attribution (bottom-right, opposite scale bar)
+        if (tiles.isNotEmpty()) {
+            drawMapAttribution("© OpenStreetMap")
+        }
     }
 }
 
@@ -392,4 +417,22 @@ private fun DrawScope.drawScaleBar(lengthPx: Float, label: String) {
     drawLine(Rams.Ink, Offset(x, y - tick), Offset(x, y + w / 2f), w)
     drawLine(Rams.Ink, Offset(x + lengthPx, y - tick), Offset(x + lengthPx, y + w / 2f), w)
     drawCenteredText(label, x + lengthPx / 2f, y - 6.dp.toPx(), 12.sp.toPx(), Rams.Ink)
+}
+
+private val attributionPaint = ThreadLocal.withInitial {
+    Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.RIGHT
+        typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+    }
+}
+
+private fun DrawScope.drawMapAttribution(text: String) {
+    val paint = attributionPaint.get()!!
+    val x = size.width - 12.dp.toPx()
+    val baseline = size.height - 14.dp.toPx()
+    drawIntoCanvas { canvas ->
+        paint.textSize = 11.sp.toPx()
+        paint.color = Rams.QuietInk.toArgb()
+        canvas.nativeCanvas.drawText(text, x, baseline, paint)
+    }
 }
