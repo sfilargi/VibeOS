@@ -7,6 +7,7 @@ package org.vibeos.rams.systemui.keyguard
 import android.Manifest
 import android.app.admin.DevicePolicyManager
 import android.content.BroadcastReceiver
+import android.content.ContentProvider
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -17,6 +18,7 @@ import android.hardware.camera2.CameraManager
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.os.UserHandle
 import android.os.UserManager
 import android.provider.CalendarContract
 import android.provider.MediaStore
@@ -97,6 +99,7 @@ data class RamsLockscreenBridgeState(
  */
 class RamsLockscreenController(
     context: Context,
+    private val targetUserId: Int = context.userId,
     private val clockNow: () -> LocalDateTime = { LocalDateTime.now() },
     private val epochMillisNow: () -> Long = { System.currentTimeMillis() },
     private val localeProvider: () -> Locale = { Locale.getDefault() },
@@ -105,14 +108,24 @@ class RamsLockscreenController(
     private val ioExecutor: Executor = DEFAULT_IO_EXECUTOR,
     private val mainHandler: Handler = Handler(Looper.getMainLooper()),
 ) {
-    private val appContext: Context = context.applicationContext ?: context
-    private val userManager: UserManager? = appContext.getSystemService(UserManager::class.java)
+    // Keep the user-scoped Context (e.g. UserTracker.userContext) intact rather than falling
+    // back to applicationContext, which in SystemUI always belongs to USER_SYSTEM (user 0).
+    private val userContext: Context = context
+    private val userManager: UserManager? = userContext.getSystemService(UserManager::class.java)
     private val devicePolicyManager: DevicePolicyManager? =
-        appContext.getSystemService(DevicePolicyManager::class.java)
+        userContext.getSystemService(DevicePolicyManager::class.java)
     private val cameraManager: CameraManager? =
-        appContext.getSystemService(CameraManager::class.java)
+        userContext.getSystemService(CameraManager::class.java)
 
-    private val ledgerCountsUri: Uri = Uri.parse(RamsLockscreenLedgerContract.COUNTS_URI_STRING)
+    private val ledgerCountsUri: Uri =
+        if (targetUserId == UserHandle.myUserId()) {
+            Uri.parse(RamsLockscreenLedgerContract.COUNTS_URI_STRING)
+        } else {
+            ContentProvider.maybeAddUserId(
+                Uri.parse(RamsLockscreenLedgerContract.COUNTS_URI_STRING),
+                targetUserId,
+            )
+        }
 
     private val _state = MutableStateFlow(
         RamsLockscreenSystemState(
@@ -213,7 +226,7 @@ class RamsLockscreenController(
             addAction(DevicePolicyManager.ACTION_DEVICE_POLICY_MANAGER_STATE_CHANGED)
         }
         runCatching {
-            appContext.registerReceiver(
+            userContext.registerReceiver(
                 broadcastReceiver,
                 filter,
                 /* broadcastPermission = */ null,
@@ -223,25 +236,53 @@ class RamsLockscreenController(
         }
 
         runCatching {
-            appContext.contentResolver.registerContentObserver(
-                Settings.Secure.getUriFor(Settings.Secure.LOCK_SCREEN_ALLOW_PRIVATE_NOTIFICATIONS),
-                /* notifyForDescendants = */ false,
-                settingsObserver,
-            )
-            appContext.contentResolver.registerContentObserver(
-                Settings.Secure.getUriFor(Settings.Secure.LOCK_SCREEN_SHOW_NOTIFICATIONS),
-                /* notifyForDescendants = */ false,
-                settingsObserver,
-            )
+            val allowPrivateUri =
+                Settings.Secure.getUriFor(Settings.Secure.LOCK_SCREEN_ALLOW_PRIVATE_NOTIFICATIONS)
+            val showNotifUri =
+                Settings.Secure.getUriFor(Settings.Secure.LOCK_SCREEN_SHOW_NOTIFICATIONS)
+            if (targetUserId == UserHandle.myUserId()) {
+                userContext.contentResolver.registerContentObserver(
+                    allowPrivateUri,
+                    /* notifyForDescendants = */ false,
+                    settingsObserver,
+                )
+                userContext.contentResolver.registerContentObserver(
+                    showNotifUri,
+                    /* notifyForDescendants = */ false,
+                    settingsObserver,
+                )
+            } else {
+                userContext.contentResolver.registerContentObserver(
+                    allowPrivateUri,
+                    /* notifyForDescendants = */ false,
+                    settingsObserver,
+                    targetUserId,
+                )
+                userContext.contentResolver.registerContentObserver(
+                    showNotifUri,
+                    /* notifyForDescendants = */ false,
+                    settingsObserver,
+                    targetUserId,
+                )
+            }
             settingsObserverRegistered = true
         }
 
         runCatching {
-            appContext.contentResolver.registerContentObserver(
-                ledgerCountsUri,
-                /* notifyForDescendants = */ false,
-                ledgerObserver,
-            )
+            if (targetUserId == UserHandle.myUserId()) {
+                userContext.contentResolver.registerContentObserver(
+                    ledgerCountsUri,
+                    /* notifyForDescendants = */ false,
+                    ledgerObserver,
+                )
+            } else {
+                userContext.contentResolver.registerContentObserver(
+                    Uri.parse(RamsLockscreenLedgerContract.COUNTS_URI_STRING),
+                    /* notifyForDescendants = */ false,
+                    ledgerObserver,
+                    targetUserId,
+                )
+            }
             ledgerObserverRegistered = true
         }
 
@@ -261,19 +302,19 @@ class RamsLockscreenController(
         started = false
 
         if (receiverRegistered) {
-            runCatching { appContext.unregisterReceiver(broadcastReceiver) }
+            runCatching { userContext.unregisterReceiver(broadcastReceiver) }
             receiverRegistered = false
         }
         if (settingsObserverRegistered) {
-            runCatching { appContext.contentResolver.unregisterContentObserver(settingsObserver) }
+            runCatching { userContext.contentResolver.unregisterContentObserver(settingsObserver) }
             settingsObserverRegistered = false
         }
         if (ledgerObserverRegistered) {
-            runCatching { appContext.contentResolver.unregisterContentObserver(ledgerObserver) }
+            runCatching { userContext.contentResolver.unregisterContentObserver(ledgerObserver) }
             ledgerObserverRegistered = false
         }
         if (calendarObserverRegistered) {
-            runCatching { appContext.contentResolver.unregisterContentObserver(calendarObserver) }
+            runCatching { userContext.contentResolver.unregisterContentObserver(calendarObserver) }
             calendarObserverRegistered = false
         }
         if (torchCallbackRegistered) {
@@ -295,23 +336,30 @@ class RamsLockscreenController(
     fun refreshPolicyAndUnlockState() {
         val unlocked = readUserUnlocked()
         val showNotifications = runCatching {
-            Settings.Secure.getInt(
-                appContext.contentResolver,
+            Settings.Secure.getIntForUser(
+                userContext.contentResolver,
                 Settings.Secure.LOCK_SCREEN_SHOW_NOTIFICATIONS,
                 1,
+                targetUserId,
             ) != 0
         }.getOrDefault(true)
         // Fail closed (default 0) matching AOSP NotificationLockscreenUserManagerImpl.
         val allowPrivate = runCatching {
-            Settings.Secure.getInt(
-                appContext.contentResolver,
+            Settings.Secure.getIntForUser(
+                userContext.contentResolver,
                 Settings.Secure.LOCK_SCREEN_ALLOW_PRIVATE_NOTIFICATIONS,
                 0,
+                targetUserId,
             ) != 0
         }.getOrDefault(false)
 
         val dpmFeatures = runCatching {
-            devicePolicyManager?.getKeyguardDisabledFeatures(null) ?: 0
+            val dpm = devicePolicyManager ?: return@runCatching 0
+            if (targetUserId == UserHandle.myUserId()) {
+                dpm.getKeyguardDisabledFeatures(null)
+            } else {
+                dpm.getKeyguardDisabledFeatures(null, targetUserId)
+            }
         }.getOrDefault(0)
         val disableUnredacted =
             (dpmFeatures and DevicePolicyManager.KEYGUARD_DISABLE_UNREDACTED_NOTIFICATIONS) != 0
@@ -320,10 +368,15 @@ class RamsLockscreenController(
         val disableSecureCamera =
             (dpmFeatures and DevicePolicyManager.KEYGUARD_DISABLE_SECURE_CAMERA) != 0
         val dpmCameraDisabled = runCatching {
-            devicePolicyManager?.getCameraDisabled(null) == true
+            val dpm = devicePolicyManager ?: return@runCatching false
+            if (targetUserId == UserHandle.myUserId()) {
+                dpm.getCameraDisabled(null)
+            } else {
+                dpm.getCameraDisabled(null, targetUserId)
+            }
         }.getOrDefault(false)
         val hasCameraHardware = runCatching {
-            appContext.packageManager?.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) == true
+            userContext.packageManager?.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) == true
         }.getOrDefault(true)
         val cameraAvailable = RamsLockscreenLogic.canLaunchSecureCamera(
             cameraHardwarePresent = hasCameraHardware,
@@ -425,28 +478,49 @@ class RamsLockscreenController(
     fun launchSecureCamera(): Boolean {
         if (!_state.value.cameraAvailable) return false
         return runCatching {
-            appContext.startActivity(buildSecureCameraIntent())
+            val intent = buildSecureCameraIntent()
+            if (targetUserId == UserHandle.myUserId()) {
+                userContext.startActivity(intent)
+            } else {
+                userContext.startActivityAsUser(intent, UserHandle.of(targetUserId))
+            }
             true
         }.getOrDefault(false)
     }
 
     private fun readUserUnlocked(): Boolean =
         isUserUnlockedProvider?.invoke()
-            ?: runCatching { userManager?.isUserUnlocked == true }.getOrDefault(false)
+            ?: runCatching {
+                val um = userManager ?: return@runCatching false
+                if (targetUserId == UserHandle.myUserId()) {
+                    um.isUserUnlocked
+                } else {
+                    um.isUserUnlocked(targetUserId)
+                }
+            }.getOrDefault(false)
 
     private fun readHasCalendarPermission(): Boolean =
         hasReadCalendarPermissionProvider?.invoke()
-            ?: (ContextCompat.checkSelfPermission(appContext, Manifest.permission.READ_CALENDAR) ==
+            ?: (ContextCompat.checkSelfPermission(userContext, Manifest.permission.READ_CALENDAR) ==
                 PackageManager.PERMISSION_GRANTED)
 
     private fun ensureCalendarObserverIfUnlocked() {
         if (calendarObserverRegistered || !readUserUnlocked()) return
         runCatching {
-            appContext.contentResolver.registerContentObserver(
-                CalendarContract.CONTENT_URI,
-                /* notifyForDescendants = */ true,
-                calendarObserver,
-            )
+            if (targetUserId == UserHandle.myUserId()) {
+                userContext.contentResolver.registerContentObserver(
+                    CalendarContract.CONTENT_URI,
+                    /* notifyForDescendants = */ true,
+                    calendarObserver,
+                )
+            } else {
+                userContext.contentResolver.registerContentObserver(
+                    CalendarContract.CONTENT_URI,
+                    /* notifyForDescendants = */ true,
+                    calendarObserver,
+                    targetUserId,
+                )
+            }
             calendarObserverRegistered = true
         }
     }
@@ -477,7 +551,7 @@ class RamsLockscreenController(
     private fun queryLedgerCounts(): RamsLockscreenLedgerCounts {
         val unlocked = readUserUnlocked()
         return runCatching {
-            appContext.contentResolver.query(
+            userContext.contentResolver.query(
                 ledgerCountsUri,
                 null,
                 null,
@@ -504,12 +578,18 @@ class RamsLockscreenController(
     private fun queryNextCalendarEvent(now: LocalDateTime, locale: Locale): String? {
         val startMs = epochMillisNow()
         val endMs = startMs + SEVEN_DAYS_MILLIS
-        val uri = CalendarContract.Instances.CONTENT_URI.buildUpon()
+        val baseUri = CalendarContract.Instances.CONTENT_URI.buildUpon()
             .appendPath(startMs.toString())
             .appendPath(endMs.toString())
             .build()
+        val uri =
+            if (targetUserId == UserHandle.myUserId()) {
+                baseUri
+            } else {
+                ContentProvider.maybeAddUserId(baseUri, targetUserId)
+            }
         return runCatching {
-            appContext.contentResolver.query(
+            userContext.contentResolver.query(
                 uri,
                 arrayOf(CalendarContract.Instances.TITLE, CalendarContract.Instances.BEGIN),
                 "${CalendarContract.Instances.ALL_DAY} = 0 AND ${CalendarContract.Instances.BEGIN} >= ?",
@@ -554,12 +634,14 @@ class RamsLockscreenController(
     }
 }
 
-/** Remembers and lifecycle-manages a [RamsLockscreenController]. */
+/** Remembers and lifecycle-manages a [RamsLockscreenController] scoped to [userContext]/[userId]. */
 @Composable
-fun rememberRamsLockscreenController(): RamsLockscreenController {
-    val context = LocalContext.current
-    val controller = remember(context.applicationContext) {
-        RamsLockscreenController(context)
+fun rememberRamsLockscreenController(
+    userContext: Context = LocalContext.current,
+    userId: Int = userContext.userId,
+): RamsLockscreenController {
+    val controller = remember(userContext, userId) {
+        RamsLockscreenController(context = userContext, targetUserId = userId)
     }
     DisposableEffect(controller) {
         controller.start()

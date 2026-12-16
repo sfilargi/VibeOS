@@ -109,6 +109,18 @@ class RamsLockscreenHostTests(unittest.TestCase):
         self.assertTrue(os.access(os.path.join(KEYGUARD_ROBO, "run.sh"), os.X_OK))
         self.assertTrue(os.access(RUN, os.X_OK))
 
+    def test_lockscreen_controller_scopes_queries_to_target_user(self):
+        ctrl_path = os.path.join(KEYGUARD_SRC, "RamsLockscreenController.kt")
+        with open(ctrl_path, encoding="utf-8") as f:
+            src = f.read()
+        self.assertIn("targetUserId: Int = context.userId", src)
+        self.assertIn("Settings.Secure.getIntForUser(", src)
+        self.assertIn("getKeyguardDisabledFeatures(null, targetUserId)", src)
+        self.assertIn("getCameraDisabled(null, targetUserId)", src)
+        self.assertIn("um.isUserUnlocked(targetUserId)", src)
+        self.assertIn("ContentProvider.maybeAddUserId(", src)
+        self.assertNotIn("context.applicationContext", src)
+
 
 if __name__ == "__main__":
     unittest.main()

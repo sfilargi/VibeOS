@@ -289,9 +289,18 @@ fun LiveRamsLockscreen(
     modifier: Modifier = Modifier,
     locale: Locale = Locale.getDefault(),
     enableInternalSwipeUp: Boolean = true,
+    userContext: Context? = null,
+    userId: Int? = null,
     controller: RamsLockscreenController? = null,
 ) {
-    val activeController = controller ?: rememberRamsLockscreenController()
+    val activeController = controller ?: if (userContext != null) {
+        rememberRamsLockscreenController(
+            userContext = userContext,
+            userId = userId ?: userContext.userId,
+        )
+    } else {
+        rememberRamsLockscreenController()
+    }
     val systemState by activeController.state.collectAsStateWithLifecycle()
 
     val showLedgerSentence = RamsLockscreenLogic.canShowLedgerCounts(

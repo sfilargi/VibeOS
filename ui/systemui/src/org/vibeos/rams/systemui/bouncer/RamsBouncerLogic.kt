@@ -753,4 +753,25 @@ object RamsBouncerLogic {
             )
         }
     }
+
+    /**
+     * Merges updated repository metadata from [base] into the active [current] SIM flow state.
+     *
+     * Promotes [SimLockStage.Pin] -> [SimLockStage.PukCode] when Telephony reports `PUK_REQUIRED`,
+     * without resetting `errorMessage` or clobbering in-progress 3-step PUK entry (`PukCode`,
+     * `NewPin`, `ConfirmPin`).
+     */
+    fun syncSimFlowMetadata(
+        current: SimFlowState,
+        base: SimFlowState,
+    ): SimFlowState {
+        val promotedToPuk = base.isPukLocked && current.stage == SimLockStage.Pin
+        return current.copy(
+            isPukLocked = current.isPukLocked || base.isPukLocked,
+            stage = if (promotedToPuk) SimLockStage.PukCode else current.stage,
+            carrierName = base.carrierName,
+            isLockedEsim = base.isLockedEsim,
+            activeModemCount = base.activeModemCount,
+        )
+    }
 }

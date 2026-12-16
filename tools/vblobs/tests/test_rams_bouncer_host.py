@@ -72,6 +72,14 @@ class RamsBouncerHostTests(unittest.TestCase):
         self.assertIn("RamsBouncerLogic.zeroizeChars(", src)
         self.assertIn("finally {", src)
 
+    def test_sim_bouncer_preserves_state_on_puk_required_broadcast(self):
+        sim_path = os.path.join(BOUNCER_SRC, "RamsSimBouncer.kt")
+        with open(sim_path, encoding="utf-8") as f:
+            src = f.read()
+        self.assertIn("remember(baseSim.subscriptionId)", src)
+        self.assertNotIn("remember(baseSim.subscriptionId, baseSim.isPukLocked)", src)
+        self.assertIn("RamsBouncerLogic.syncSimFlowMetadata(", src)
+
     def test_robolectric_config_uses_sdk_36_and_native_graphics(self):
         props_path = os.path.join(BOUNCER_ROBO, "config/robolectric.properties")
         with open(props_path, encoding="utf-8") as f:

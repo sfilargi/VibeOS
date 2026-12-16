@@ -65,18 +65,20 @@ fun RamsSimBouncer(
         subscriptionId = -1,
         isPukLocked = false,
     )
-    var simFlow by remember(baseSim.subscriptionId, baseSim.isPukLocked) {
+    var simFlow by remember(baseSim.subscriptionId) {
         mutableStateOf(baseSim)
     }
     val idleTracker = rememberIdleTracker(bridge::elapsedRealtimeMs)
 
-    // Keep metadata (carrierName, isLockedEsim, activeModemCount) synced without clobbering PUK progress.
-    LaunchedEffect(baseSim.carrierName, baseSim.isLockedEsim, baseSim.activeModemCount) {
-        simFlow = simFlow.copy(
-            carrierName = baseSim.carrierName,
-            isLockedEsim = baseSim.isLockedEsim,
-            activeModemCount = baseSim.activeModemCount,
-        )
+    // Keep metadata synced and promote Pin -> PukCode when Telephony broadcasts PUK_REQUIRED
+    // without wiping errorMessage or clobbering in-progress 3-step PUK entry.
+    LaunchedEffect(
+        baseSim.isPukLocked,
+        baseSim.carrierName,
+        baseSim.isLockedEsim,
+        baseSim.activeModemCount,
+    ) {
+        simFlow = RamsBouncerLogic.syncSimFlowMetadata(simFlow, baseSim)
     }
 
     fun clearDigits() {

@@ -99,8 +99,16 @@ class RamsSystemUiIntegrationHostTests(unittest.TestCase):
 
     def test_security_invariants_in_rams_systemui_hosts(self) -> None:
         bouncer = (RAMS_SYSUI_HOSTS / "RamsBouncerHost.kt").read_text(encoding="utf-8")
-        # Must delegate credential checks to AuthenticationInteractor (zeroes LockscreenCredential).
-        self.assertIn("authenticationInteractor.authenticate(", bouncer)
+        # Must delegate credential checks to BouncerInteractor.authenticate (applicationScope)
+        # so onEarlyMatched bouncer disposal cannot cancel credential.zeroize() / userPresent().
+        self.assertIn("bouncerInteractor.authenticate(", bouncer)
+        self.assertNotIn("authenticationInteractor.authenticate(", bouncer)
+        self.assertIn("bouncerInteractor.onIntentionalUserInput()", bouncer)
+        self.assertNotIn("bouncerInteractor.onDown()", bouncer)
+        self.assertIn("authenticationInteractor.triggerAuthWarmUp()", bouncer)
+        self.assertIn("authTickFlow.update", bouncer)
+        self.assertIn("it !is AuthenticationMethodModel.Biometric", bouncer)
+        self.assertIn("keyguardDismissActionInteractor.clearDismissAction()", bouncer)
         self.assertIn("RamsBouncerLogic.zeroizeChars(password)", bouncer)
         self.assertIn("authenticationInteractor.lockoutEndTime", bouncer)
         self.assertIn("lockPatternUtils.getStrongAuthForUser(", bouncer)
@@ -111,12 +119,31 @@ class RamsSystemUiIntegrationHostTests(unittest.TestCase):
         self.assertIn("bouncerActionButtonInteractor.onReturnToCallButtonClicked()", bouncer)
         self.assertNotIn("getSharedPreferences(", bouncer, "Bouncer must remain Direct-Boot safe")
 
+        # BouncerOverlay must check RamsUiConfig.isEnabled before instantiating stock ViewModel.
+        bouncer_overlay = (
+            SYSUI_ROOT / "compose/features/src/com/android/systemui/bouncer/ui/composable/BouncerOverlay.kt"
+        ).read_text(encoding="utf-8")
+        self.assertLess(
+            bouncer_overlay.index("RamsUiConfig.isEnabled("),
+            bouncer_overlay.index('rememberViewModel("BouncerOverlay")'),
+            "BouncerOverlay must short-circuit into RamsBouncerHost before creating stock ViewModel",
+        )
+
+        # RamsStatusBarHost must not do synchronous runningTask Binder IPC on main thread.
+        status_bar_host = (RAMS_SYSUI_HOSTS / "RamsStatusBarHost.kt").read_text(encoding="utf-8")
+        self.assertIn("withContext(backgroundDispatcher)", status_bar_host)
+        self.assertIn("refreshRequests.tryEmit(Unit)", status_bar_host)
+
         lockscreen = (RAMS_SYSUI_HOSTS / "RamsLockscreenHost.kt").read_text(encoding="utf-8")
         # DECISION-8: armed single 8 dp unlit ink ring while listening and bouncer is closed.
         self.assertIn("deviceEntryUdfpsInteractor.isListeningForUdfps", lockscreen)
         self.assertIn("Overlays.Bouncer in sceneInteractor.get().currentOverlaysAsState", lockscreen)
         self.assertIn("UdfpsLockState.Armed(", lockscreen)
         self.assertIn("UdfpsLockState.NotArmed", lockscreen)
+        # Multi-user isolation: observes UserTracker and passes userContext/userId into LiveRamsLockscreen.
+        self.assertIn("userTracker.addCallback(", lockscreen)
+        self.assertIn("userContext = activeUserContext", lockscreen)
+        self.assertIn("userId = activeUserId", lockscreen)
         # Secure camera occlusion and DPM checks.
         self.assertIn("cameraGestureHelper", lockscreen)
         self.assertIn("KEYGUARD_DISABLE_SECURE_CAMERA", lockscreen)

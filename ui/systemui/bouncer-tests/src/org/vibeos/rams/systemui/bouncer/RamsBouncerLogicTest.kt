@@ -301,4 +301,40 @@ class RamsBouncerLogicTest {
         assertNull(unlocked.errorMessage)
         assertNotNull(RamsBouncerLogic.simFooterActionLabel(SimLockStage.PukConfirmPin))
     }
+
+    @Test
+    fun syncSimFlowMetadataPreservesErrorAndPukProgressOnPukRequiredBroadcast() {
+        val afterThirdWrongPin = RamsBouncerLogic.applySimVerificationResult(
+            RamsBouncerLogic.initialSimFlowState(subscriptionId = 2, isPukLocked = false),
+            SimVerificationResult(SimPinResultType.Incorrect, attemptsRemaining = 0),
+        )
+        assertEquals(SimLockStage.PukCode, afterThirdWrongPin.stage)
+        assertEquals("SIM is locked. Enter SIM PUK to unlock.", afterThirdWrongPin.errorMessage)
+
+        // Telephony subsequently broadcasts SIM_STATE_PUK_REQUIRED -> baseSim has isPukLocked=true,
+        // errorMessage=null. Sync must preserve the local errorMessage and stage.
+        val broadcastBase = RamsBouncerLogic.initialSimFlowState(
+            subscriptionId = 2,
+            isPukLocked = true,
+            carrierName = "Carrier",
+        )
+        val synced = RamsBouncerLogic.syncSimFlowMetadata(afterThirdWrongPin, broadcastBase)
+        assertTrue(synced.isPukLocked)
+        assertEquals(SimLockStage.PukCode, synced.stage)
+        assertEquals("SIM is locked. Enter SIM PUK to unlock.", synced.errorMessage)
+        assertEquals("Carrier", synced.carrierName)
+
+        // If the user already progressed to PukNewPin, broadcast must not reset stage or enteredPuk.
+        val inNewPin = (RamsBouncerLogic.advanceSimFlow(synced, "12345678") as SimFlowStep.StateChanged).state
+        assertEquals(SimLockStage.PukNewPin, inNewPin.stage)
+        val syncedInNewPin = RamsBouncerLogic.syncSimFlowMetadata(inNewPin, broadcastBase)
+        assertEquals(SimLockStage.PukNewPin, syncedInNewPin.stage)
+        assertEquals("12345678", syncedInNewPin.enteredPuk)
+
+        // External transition while still in Pin stage promotes cleanly to PukCode.
+        val pinState = RamsBouncerLogic.initialSimFlowState(subscriptionId = 2, isPukLocked = false)
+        val promoted = RamsBouncerLogic.syncSimFlowMetadata(pinState, broadcastBase)
+        assertTrue(promoted.isPukLocked)
+        assertEquals(SimLockStage.PukCode, promoted.stage)
+    }
 }
