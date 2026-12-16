@@ -197,4 +197,52 @@ class CalculatorEngineTest {
         assertEquals("−12 345.670", CalculatorFormatting.formatFigure("-12345.670"))
         assertEquals("0.", CalculatorFormatting.formatFigure("0."))
     }
+
+    @Test
+    fun largeIntegerPlusDecimalDoesNotCorruptIntegerDigits() {
+        val s = enter(input = "123456789012345 + 0.1 =")
+        assertEquals("123 456 789 012 345.1", s.figureLine)
+        assertNull(s.warning)
+
+        val s2 = enter(input = "123456789012 + 0.5 =")
+        assertEquals("123 456 789 012.5", s2.figureLine)
+        assertNull(s2.warning)
+    }
+
+    @Test
+    fun erasingNegativeResultClearsBareMinusAndAllowsChaining() {
+        val erased = enter(input = "5 − 12 = + E E")
+        assertTrue(erased.isEmpty)
+        assertEquals("0", erased.figureLine)
+
+        val chained = enter(erased, "+ 3 =")
+        assertNull(chained.warning)
+        assertEquals("3", chained.figureLine)
+
+        // Erasing a multi-digit negative number never leaves "-05" when replacing leading zero.
+        val negZeroState = CalculatorState(current = "-0")
+        val replaced = CalculatorEngine.digit(negZeroState, '5')
+        assertEquals("-5", replaced.current)
+    }
+
+    @Test
+    fun overflowAndUnderflowReportDistinctWarnings() {
+        var big = enter(input = "100000000000000 × 100000000000000 =")
+        repeat(7) {
+            if (!big.isError) {
+                big = enter(big, "× 100000000000000 =")
+            }
+        }
+        assertTrue(big.isError)
+        assertEquals(CalculatorEngine.OVERFLOW_WARNING, big.warning)
+
+        var tiny = enter(input = "0.0000000000001 × 0.0000000000001 =")
+        repeat(8) {
+            if (!tiny.isError) {
+                tiny = enter(tiny, "× 0.0000000000001 =")
+            }
+        }
+        assertTrue(tiny.isError)
+        assertEquals(CalculatorEngine.UNDERFLOW_WARNING, tiny.warning)
+    }
 }

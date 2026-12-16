@@ -95,7 +95,9 @@ object CalculatorEngine {
     const val MAX_DIGITS = 15
     const val DIVIDE_BY_ZERO_WARNING = "Cannot divide by 0."
     const val OVERFLOW_WARNING = "Result is too large."
+    const val UNDERFLOW_WARNING = "Result is too small."
 
+    private const val MAX_LARGE_FRACTION_SCALE = 12
     private val DIVIDE_CONTEXT = MathContext(15, RoundingMode.HALF_UP)
     private val DISPLAY_CONTEXT = MathContext(12, RoundingMode.HALF_UP)
 
@@ -109,6 +111,8 @@ object CalculatorEngine {
         val next = when {
             cur.isEmpty() -> d.toString()
             cur == "0" -> if (d == '0') "0" else d.toString()
+            cur == "-0" -> if (d == '0') "-0" else "-$d"
+            cur == "-" -> "-$d"
             countDigits(cur) >= MAX_DIGITS -> cur
             else -> cur + d
         }
@@ -120,7 +124,11 @@ object CalculatorEngine {
         val cur = base.current
         if (cur.contains('.')) return base
 
-        val next = if (cur.isEmpty()) "0." else "$cur."
+        val next = when {
+            cur.isEmpty() -> "0."
+            cur == "-" -> "-0."
+            else -> "$cur."
+        }
         return base.copy(current = next)
     }
 
@@ -173,7 +181,7 @@ object CalculatorEngine {
 
         if (state.current.isNotEmpty()) {
             val shortened = state.current.dropLast(1)
-            return state.copy(current = shortened)
+            return state.copy(current = if (shortened == "-") "" else shortened)
         }
 
         // Current is empty and terms is non-empty: remove the trailing operator and restore its operand.
@@ -242,7 +250,7 @@ object CalculatorEngine {
                 Operator.MULTIPLY -> {
                     val lhs = reducedValues.removeAt(reducedValues.lastIndex)
                     val product = lhs.multiply(rhs)
-                    if (isOutOfRange(product)) return EvalOutcome.Error(OVERFLOW_WARNING)
+                    rangeError(product)?.let { return EvalOutcome.Error(it) }
                     reducedValues.add(product)
                 }
                 Operator.DIVIDE -> {
@@ -251,7 +259,7 @@ object CalculatorEngine {
                     }
                     val lhs = reducedValues.removeAt(reducedValues.lastIndex)
                     val quotient = lhs.divide(rhs, DIVIDE_CONTEXT)
-                    if (isOutOfRange(quotient)) return EvalOutcome.Error(OVERFLOW_WARNING)
+                    rangeError(quotient)?.let { return EvalOutcome.Error(it) }
                     reducedValues.add(quotient)
                 }
                 Operator.ADD, Operator.SUBTRACT -> {
@@ -270,23 +278,33 @@ object CalculatorEngine {
                 Operator.SUBTRACT -> acc.subtract(rhs)
                 Operator.MULTIPLY, Operator.DIVIDE -> acc
             }
-            if (isOutOfRange(acc)) return EvalOutcome.Error(OVERFLOW_WARNING)
+            rangeError(acc)?.let { return EvalOutcome.Error(it) }
         }
 
         return EvalOutcome.Value(acc)
     }
 
-    private fun isOutOfRange(value: BigDecimal): Boolean {
-        if (value.compareTo(BigDecimal.ZERO) == 0) return false
+    private fun rangeError(value: BigDecimal): String? {
+        if (value.compareTo(BigDecimal.ZERO) == 0) return null
         val mag = value.precision() - value.scale()
-        return mag > 100 || value.scale() > 100
+        return when {
+            mag > 100 -> OVERFLOW_WARNING
+            mag < -100 || value.scale() > 100 -> UNDERFLOW_WARNING
+            else -> null
+        }
     }
 
     private fun formatResultRaw(value: BigDecimal): String {
         if (value.compareTo(BigDecimal.ZERO) == 0) return "0"
         val stripped = value.stripTrailingZeros()
         val rounded = if (stripped.precision() > DISPLAY_CONTEXT.precision && stripped.scale() > 0) {
-            stripped.round(DISPLAY_CONTEXT).stripTrailingZeros()
+            val intDigits = (stripped.precision() - stripped.scale()).coerceAtLeast(0)
+            if (intDigits < DISPLAY_CONTEXT.precision) {
+                stripped.round(DISPLAY_CONTEXT).stripTrailingZeros()
+            } else {
+                val targetScale = minOf(stripped.scale(), MAX_LARGE_FRACTION_SCALE)
+                stripped.setScale(targetScale, RoundingMode.HALF_UP).stripTrailingZeros()
+            }
         } else {
             stripped
         }
@@ -295,7 +313,7 @@ object CalculatorEngine {
 
     private fun normalizeCommittedFigure(raw: String): String {
         val trimmed = if (raw.endsWith('.')) raw.dropLast(1) else raw
-        return trimmed.ifEmpty { "0" }
+        return if (trimmed.isEmpty() || trimmed == "-") "0" else trimmed
     }
 
     private fun countDigits(raw: String): Int = raw.count { it in '0'..'9' }

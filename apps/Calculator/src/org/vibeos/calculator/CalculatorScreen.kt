@@ -9,8 +9,10 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
@@ -169,6 +171,10 @@ private fun CalculatorDisplay(
         if (figure != null) {
             Label(
                 text = figure,
+                modifier = Modifier.horizontalScroll(
+                    state = rememberScrollState(),
+                    reverseScrolling = true,
+                ),
                 size = figureFontSize(figure),
                 weight = FontWeight.Light,
                 color = if (typed) Rams.Ink else Rams.QuietInk,
