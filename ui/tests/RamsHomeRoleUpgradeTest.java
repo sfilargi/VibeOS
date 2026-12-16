@@ -5,6 +5,7 @@
 
 package com.android.server.policy.role;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
@@ -211,5 +212,22 @@ public class RamsHomeRoleUpgradeTest {
                 true, user10Marker, true, Collections.singletonList("com.android.launcher3"), true);
         assertFalse(u10Boot2.promoteTarget);
         assertFalse(u10Boot2.recordMarker);
+    }
+
+    @Test
+    public void roleUpdateTimeout_staysStrictlyBelowUserSwitchTimeoutForSecondaryUsers() {
+        assertEquals(
+                RamsHomeRoleUpgrade.SYSTEM_USER_TIMEOUT_MILLIS,
+                RamsHomeRoleUpgrade.roleUpdateTimeoutMillis(0));
+        assertTrue(RamsHomeRoleUpgrade.roleUpdateTimeoutMillis(0) <= 5_000L);
+
+        // AOSP UserController.DEFAULT_USER_SWITCH_TIMEOUT_MS is 3,000 ms.
+        for (int secondaryUserId : new int[] {10, 11, 99}) {
+            long timeoutMs = RamsHomeRoleUpgrade.roleUpdateTimeoutMillis(secondaryUserId);
+            assertEquals(RamsHomeRoleUpgrade.SECONDARY_USER_TIMEOUT_MILLIS, timeoutMs);
+            assertTrue(
+                    "Secondary user timeout must stay strictly below 3000ms user-switch watchdog",
+                    timeoutMs > 0 && timeoutMs < 3_000L);
+        }
     }
 }
