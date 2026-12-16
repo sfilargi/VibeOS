@@ -293,6 +293,31 @@ object MessagesFormatting {
         return ParsedSmsIntent(recipients, body)
     }
 
+    /** Aggregated outcome of a multi-part SMS send across its individual part callbacks. */
+    enum class MultipartSendOutcome {
+        InProgress,
+        AllSent,
+        Failed,
+    }
+
+    /**
+     * Evaluates the overall status of a multipart SMS from per-part send results (`partIndex -> ok`).
+     * Any failed part permanently fails the message even if other parts succeed later; the message
+     * is marked [MultipartSendOutcome.AllSent] only once all [partCount] distinct parts succeed.
+     */
+    fun evaluateMultipartSendOutcome(
+        partCount: Int,
+        partResults: Map<Int, Boolean>,
+    ): MultipartSendOutcome {
+        if (partResults.values.any { !it }) return MultipartSendOutcome.Failed
+        val required = partCount.coerceAtLeast(1)
+        return if (partResults.size >= required) {
+            MultipartSendOutcome.AllSent
+        } else {
+            MultipartSendOutcome.InProgress
+        }
+    }
+
     private fun decodeUriComponent(value: String): String = try {
         URLDecoder.decode(value.replace("+", "%2B"), StandardCharsets.UTF_8.name())
     } catch (_: Exception) {

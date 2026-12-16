@@ -15,6 +15,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
@@ -163,42 +164,126 @@ class MessagesBehaviorTest {
     }
 
     @Test
-    fun deletedStorePersistsSoftDeleteRestoreDeliveryStatusAndPendingQueue() {
+    fun unreadThreadRowExposesTalkBackNewSemantics() {
+        val threads = listOf(
+            MessageThread(
+                threadId = 1L,
+                address = "+447700900142",
+                displayName = "Anna Weber",
+                senderKind = SenderKind.Person,
+                messages = listOf(
+                    ChatMessage(
+                        id = 101L,
+                        threadId = 1L,
+                        address = "+447700900142",
+                        text = "Running late.",
+                        timestampMillis = 1_765_617_120_000L,
+                        isMine = false,
+                        isRead = false,
+                    ),
+                ),
+                unread = true,
+            ),
+            MessageThread(
+                threadId = 2L,
+                address = "+447700900318",
+                displayName = "Jonas Berg",
+                senderKind = SenderKind.Person,
+                messages = listOf(
+                    ChatMessage(
+                        id = 201L,
+                        threadId = 2L,
+                        address = "+447700900318",
+                        text = "Thanks.",
+                        timestampMillis = 1_765_610_000_000L,
+                        isMine = false,
+                        isRead = true,
+                    ),
+                ),
+                unread = false,
+            ),
+        )
+
+        composeRule.setContent {
+            RamsScreen {
+                MessagesListContent(
+                    activeThreads = threads,
+                    deletedCount = 0,
+                    nowMillis = 1_765_656_600_000L,
+                    zone = ZoneId.of("UTC"),
+                )
+            }
+        }
+
+        composeRule.onNodeWithContentDescription("Anna Weber, new").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Jonas Berg").assertIsDisplayed()
+    }
+
+    @Test
+    fun deletedStorePersistsPrivateArchiveDeliveryStatusAndPendingQueues() {
         val store = MessagesDeletedStore(context, "test_messages_deleted_${System.nanoTime()}.db")
         try {
-            store.markThreadDeleted(
-                MessagesDeletedStore.DeletedThreadRecord(
-                    threadId = 42L,
+            val deletedId = store.saveArchivedThread(
+                MessagesDeletedStore.ArchivedThreadRecord(
+                    originalThreadId = 42L,
                     address = "+447700900318",
                     displayName = "Jonas Berg",
                     isAutomated = false,
                     snippet = "Thanks.",
                     deletedAtMillis = 1_000L,
                     lastMessageMillis = 900L,
+                    state = MessagesDeletedStore.STATE_DELETED,
+                    smsMessages = listOf(
+                        MessagesDeletedStore.ArchivedSmsRecord(
+                            origSmsId = 10L,
+                            address = "+447700900318",
+                            dateMillis = 900L,
+                            dateSentMillis = 890L,
+                            type = 1,
+                            body = "Thanks.",
+                            subscriptionId = 2,
+                        ),
+                    ),
                 ),
             )
-            assertEquals(setOf(42L), store.getDeletedThreadIds())
-            assertEquals(1, store.getDeletedThreads().size)
+            val archived = store.getArchivedThreads()
+            assertEquals(1, archived.size)
+            assertEquals(deletedId, archived.first().deletedId)
+            assertEquals(1, archived.first().smsMessages.size)
+            assertEquals(2, archived.first().smsMessages.first().subscriptionId)
 
-            assertTrue(store.restoreThread(42L))
-            assertTrue(store.getDeletedThreadIds().isEmpty())
+            store.removeArchivedThread(deletedId)
+            assertTrue(store.getArchivedThreads().isEmpty())
 
             store.putDeliveryStatus(MessagesDeletedStore.smsKey(7L), DeliveryState.WaitingForConnection, 2_000L)
             val statuses = store.getAllDeliveryStatuses()
             assertEquals(DeliveryState.WaitingForConnection, statuses["sms:7"]?.state)
 
-            store.enqueuePendingSms(
-                MessagesDeletedStore.PendingSmsRecord(
-                    smsId = 7L,
-                    threadId = 1L,
-                    address = "+447700900142",
-                    body = "Queued while in flight mode",
+            store.enqueuePendingMms(
+                MessagesDeletedStore.PendingMmsRecord(
+                    mmsId = 99L,
+                    pduFileName = "tx-99.pdu",
+                    subscriptionId = 1,
                     createdAtMillis = 2_000L,
                 ),
             )
-            assertEquals(1, store.getPendingSms().size)
-            store.removePendingSms(7L)
-            assertTrue(store.getPendingSms().isEmpty())
+            assertEquals(1, store.getPendingMms().size)
+            assertEquals("tx-99.pdu", store.removePendingMms(99L))
+            assertTrue(store.getPendingMms().isEmpty())
+
+            val dlId = store.upsertPendingMmsDownload(
+                MessagesDeletedStore.PendingMmsDownloadRecord(
+                    contentLocation = "http://mmsc.example/dl/1",
+                    senderAddress = "+447700900142",
+                    transactionId = "tx-dl-1",
+                    subscriptionId = 1,
+                    attempts = 1,
+                    createdAtMillis = 3_000L,
+                ),
+            )
+            assertEquals(1, store.getPendingMmsDownloads().size)
+            store.removePendingMmsDownload(dlId)
+            assertTrue(store.getPendingMmsDownloads().isEmpty())
         } finally {
             store.close()
         }

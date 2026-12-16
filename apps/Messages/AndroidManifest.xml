@@ -137,15 +137,20 @@
             </intent-filter>
         </receiver>
 
-        <!-- Flushes waiting messages when leaving flight mode or after reboot -->
+        <!-- Recovers pending operations and re-arms the queue job after reboot -->
         <receiver
             android:name=".receiver.QueueFlushReceiver"
             android:exported="true">
             <intent-filter>
-                <action android:name="android.intent.action.AIRPLANE_MODE" />
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>
         </receiver>
+
+        <!-- Persisted JobService flushing offline SMS/MMS queues & retrying MMS downloads -->
+        <service
+            android:name=".service.PendingQueueJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
 
         <!-- Internal ContentProvider for MmsService PDU exchange & attachment viewing -->
         <provider

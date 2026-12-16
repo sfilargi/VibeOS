@@ -26,6 +26,7 @@ else
   classes=(
     "org.vibeos.messages.MessagesScreenshotTest"
     "org.vibeos.messages.MessagesBehaviorTest"
+    "org.vibeos.messages.MessagesRepositoryTest"
   )
 fi
 

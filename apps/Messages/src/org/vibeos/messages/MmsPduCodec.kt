@@ -6,6 +6,7 @@ package org.vibeos.messages
 
 import java.io.ByteArrayOutputStream
 import java.nio.charset.StandardCharsets
+import java.util.Base64
 
 /**
  * Pure-JVM OMA MMS Encapsulation (WAP-209 / OMA-TS-MMS_ENC) PDU codec.
@@ -51,6 +52,7 @@ object MmsPduCodec {
 
     // Well-known WAP content types (short-integer value & 0x7F)
     private const val CT_MULTIPART_MIXED = 0x23
+    private const val CT_MULTIPART_ALTERNATIVE = 0x26
     private const val CT_MULTIPART_RELATED = 0x33
     private const val CT_TEXT_PLAIN = 0x03
     private const val CT_IMAGE_GIF = 0x1D
@@ -58,19 +60,44 @@ object MmsPduCodec {
     private const val CT_IMAGE_TIFF = 0x1F
     private const val CT_IMAGE_PNG = 0x20
 
+    // Part header tokens (WAP-230 / AOSP PduPart)
+    private const val PART_HDR_CONTENT_LOCATION = 0x8E
+    private const val PART_HDR_DEP_CONTENT_DISPOSITION = 0xAE
+    private const val PART_HDR_CONTENT_ID = 0xC0
+    private const val PART_HDR_CONTENT_DISPOSITION = 0xC5
+
+    private const val MAX_PART_COUNT = 128
+    private const val MAX_MULTIPART_DEPTH = 4
+
+    private class MalformedPduException : Exception()
+
+    private data class PartHeaderInfo(
+        val contentType: String,
+        val fileName: String?,
+        val transferEncoding: String?,
+    )
+
     private val WELL_KNOWN_CONTENT_TYPES = mapOf(
         0x00 to "*/*",
         0x01 to "text/*",
         0x02 to "text/html",
         0x03 to "text/plain",
+        0x06 to "text/x-vCalendar",
         0x07 to "text/x-vcard",
+        0x0C to "multipart/mixed",
+        0x0F to "multipart/alternative",
         0x1C to "image/*",
         0x1D to "image/gif",
         0x1E to "image/jpeg",
         0x1F to "image/tiff",
         0x20 to "image/png",
+        0x21 to "image/vnd.wap.wbmp",
+        0x22 to "application/vnd.wap.multipart.*",
         0x23 to "application/vnd.wap.multipart.mixed",
+        0x26 to "application/vnd.wap.multipart.alternative",
         0x33 to "application/vnd.wap.multipart.related",
+        0x4F to "audio/*",
+        0x50 to "video/*",
     )
 
     data class NotificationInd(
@@ -108,7 +135,7 @@ object MmsPduCodec {
     )
 
     /** Decodes an `M-Notification.ind` WAP Push payload, or returns `null` if invalid/other type. */
-    fun parseNotificationInd(pdu: ByteArray): NotificationInd? {
+    fun parseNotificationInd(pdu: ByteArray): NotificationInd? = try {
         val reader = PduReader(pdu)
         var messageType = -1
         var transactionId = ""
@@ -117,7 +144,18 @@ object MmsPduCodec {
         var messageSize = 0L
 
         while (reader.hasRemaining()) {
+            val prevPos = reader.position
             val header = reader.readUnsignedByte()
+            if (header in 0x20..0x7F) {
+                // Custom ASCII text header: Token-text name + value (AOSP PduParser parity)
+                reader.unreadByte()
+                reader.readTextString()
+                if (reader.hasRemaining()) {
+                    reader.skipShortOrTextValue()
+                }
+                if (reader.position <= prevPos) throw MalformedPduException()
+                continue
+            }
             if (header < 0x80) break
             when (header) {
                 HDR_MESSAGE_TYPE -> messageType = reader.readUnsignedByte()
@@ -137,20 +175,26 @@ object MmsPduCodec {
                 }
                 else -> reader.skipUnknownHeaderValue()
             }
+            if (reader.position <= prevPos) throw MalformedPduException()
         }
         if (messageType != TYPE_NOTIFICATION_IND || contentLocation.isBlank()) {
-            return null
+            null
+        } else {
+            NotificationInd(
+                transactionId = transactionId,
+                contentLocation = contentLocation.trim(),
+                from = from?.let(::stripPlmnType),
+                messageSize = messageSize,
+            )
         }
-        return NotificationInd(
-            transactionId = transactionId,
-            contentLocation = contentLocation.trim(),
-            from = from?.let(::stripPlmnType),
-            messageSize = messageSize,
-        )
+    } catch (_: MalformedPduException) {
+        null
+    } catch (_: RuntimeException) {
+        null
     }
 
     /** Decodes a downloaded `M-Retrieve.conf` MMS PDU including its multipart MIME parts. */
-    fun parseRetrieveConf(pdu: ByteArray, fallbackNowMillis: Long = System.currentTimeMillis()): RetrievedMms? {
+    fun parseRetrieveConf(pdu: ByteArray, fallbackNowMillis: Long = System.currentTimeMillis()): RetrievedMms? = try {
         val reader = PduReader(pdu)
         var messageType = -1
         var from: String? = null
@@ -160,7 +204,18 @@ object MmsPduCodec {
         var contentType: String? = null
 
         while (reader.hasRemaining()) {
+            val prevPos = reader.position
             val header = reader.readUnsignedByte()
+            if (header in 0x20..0x7F) {
+                // Custom ASCII text header: Token-text name + value (AOSP PduParser parity)
+                reader.unreadByte()
+                reader.readTextString()
+                if (reader.hasRemaining()) {
+                    reader.skipShortOrTextValue()
+                }
+                if (reader.position <= prevPos) throw MalformedPduException()
+                continue
+            }
             if (header < 0x80) break
             when (header) {
                 HDR_MESSAGE_TYPE -> messageType = reader.readUnsignedByte()
@@ -184,24 +239,33 @@ object MmsPduCodec {
                 }
                 else -> reader.skipUnknownHeaderValue()
             }
+            if (reader.position <= prevPos) throw MalformedPduException()
         }
-        if (messageType != TYPE_RETRIEVE_CONF) return null
-
-        val parts = if (contentType != null && contentType.contains("multipart", ignoreCase = true)) {
-            parseMultipartBody(reader)
-        } else if (contentType != null && reader.hasRemaining()) {
-            listOf(MmsPartData(contentType, null, reader.readRemaining()))
+        if (messageType != TYPE_RETRIEVE_CONF) {
+            null
         } else {
-            emptyList()
-        }
+            val parts = when {
+                contentType != null && isMultipartAlternative(contentType) ->
+                    parseMultipartBody(reader, depth = 0).take(1)
+                contentType != null && contentType.contains("multipart", ignoreCase = true) ->
+                    parseMultipartBody(reader, depth = 0)
+                contentType != null && reader.hasRemaining() ->
+                    listOf(MmsPartData(contentType, null, reader.readRemaining()))
+                else -> emptyList()
+            }
 
-        return RetrievedMms(
-            from = from?.let(::stripPlmnType),
-            recipients = recipients,
-            subject = subject,
-            dateMillis = dateMillis,
-            parts = parts,
-        )
+            RetrievedMms(
+                from = from?.let(::stripPlmnType),
+                recipients = recipients,
+                subject = subject,
+                dateMillis = dateMillis,
+                parts = parts,
+            )
+        }
+    } catch (_: MalformedPduException) {
+        null
+    } catch (_: RuntimeException) {
+        null
     }
 
     /** Encodes an outgoing `M-Send.req` PDU ready for `SmsManager.sendMultimediaMessage()`. */
@@ -277,14 +341,18 @@ object MmsPduCodec {
         return (if (idx >= 0) address.substring(0, idx) else address).trim()
     }
 
+    private fun isMultipartAlternative(contentType: String): Boolean =
+        contentType.equals("application/vnd.wap.multipart.alternative", ignoreCase = true) ||
+            contentType.equals("multipart/alternative", ignoreCase = true)
+
     private fun parseFromHeader(reader: PduReader): String? {
         val len = reader.readValueLength()
-        val endPos = (reader.position + len).coerceAtMost(reader.size)
-        if (len <= 0 || !reader.hasRemaining()) return null
+        val endPos = reader.requireEndPos(len)
+        if (len == 0) return null
         val token = reader.readUnsignedByte()
         val result = if (token == 0x80 && reader.position < endPos) {
             // Address-present-token followed by Encoded-string-value
-            reader.readEncodedString()
+            reader.readEncodedString(endPos)
         } else {
             null
         }
@@ -292,82 +360,207 @@ object MmsPduCodec {
         return result
     }
 
-    private fun parseMultipartBody(reader: PduReader): List<MmsPartData> {
+    private fun parseMultipartBody(reader: PduReader, depth: Int): List<MmsPartData> {
+        if (depth > MAX_MULTIPART_DEPTH) throw MalformedPduException()
         if (!reader.hasRemaining()) return emptyList()
         val partCount = reader.readUintVar()
-        if (partCount <= 0 || partCount > 128) return emptyList()
+        if (partCount < 0 || partCount > MAX_PART_COUNT) throw MalformedPduException()
+        if (partCount == 0) return emptyList()
         val result = ArrayList<MmsPartData>(partCount)
         for (i in 0 until partCount) {
-            if (!reader.hasRemaining()) break
+            if (!reader.hasRemaining()) throw MalformedPduException()
             val headersLen = reader.readUintVar()
             val dataLen = reader.readUintVar()
-            if (headersLen < 0 || dataLen < 0 || reader.position + headersLen + dataLen > reader.size) {
-                break
+            if (headersLen < 0 || dataLen < 0) throw MalformedPduException()
+            val totalEnd = reader.position.toLong() + headersLen.toLong() + dataLen.toLong()
+            if (totalEnd < reader.position.toLong() || totalEnd > reader.size.toLong()) {
+                throw MalformedPduException()
             }
-            val headerEnd = reader.position + headersLen
-            val (ct, fileName) = parsePartHeaders(reader, headerEnd)
+            val headerEnd = (reader.position.toLong() + headersLen.toLong()).toInt()
+            val headerInfo = parsePartHeaders(reader, headerEnd)
             reader.position = headerEnd
-            val payload = reader.readBytes(dataLen)
-            // Skip SMIL layout descriptions; keep human text and binary attachments.
-            if (!ct.equals("application/smil", ignoreCase = true)) {
-                result += MmsPartData(ct, fileName, payload)
+            val rawPayload = reader.readBytes(dataLen)
+            if (isMultipartAlternative(headerInfo.contentType)) {
+                val nested = parseMultipartBody(PduReader(rawPayload), depth + 1)
+                nested.firstOrNull()?.let { result += it }
+            } else if (!headerInfo.contentType.equals("application/smil", ignoreCase = true)) {
+                val payload = decodeTransferEncoding(rawPayload, headerInfo.transferEncoding)
+                result += MmsPartData(headerInfo.contentType, headerInfo.fileName, payload)
             }
         }
         return result
     }
 
-    private fun parsePartHeaders(reader: PduReader, endPos: Int): Pair<String, String?> {
+    private fun parsePartHeaders(reader: PduReader, endPos: Int): PartHeaderInfo {
+        if (reader.position >= endPos) {
+            return PartHeaderInfo("application/octet-stream", null, null)
+        }
         var fileName: String? = null
-        val first = reader.peekUnsignedByte()
+        var transferEncoding: String? = null
+        val first = reader.peekUnsignedByte(endPos)
         val contentType: String = when {
             first in 0x00..0x1F -> {
-                val len = reader.readValueLength()
-                val ctEnd = (reader.position + len).coerceAtMost(endPos)
-                val ct = readContentTypeMedia(reader)
-                // Scan parameters inside Content-Type (name=0x85 or 0x97)
+                val len = reader.readValueLength(endPos)
+                val ctEnd = reader.requireEndPos(len, endPos)
+                val ct = readContentTypeMedia(reader, ctEnd)
+                // Scan parameters inside Content-Type (name=0x85/0x97, filename=0x86/0x98, charset=0x81)
                 while (reader.position < ctEnd) {
-                    val param = reader.readUnsignedByte()
+                    val prevPos = reader.position
+                    val param = reader.readUnsignedByte(ctEnd)
                     when (param) {
-                        0x85, 0x97 -> fileName = reader.readTextString()
+                        0x85, 0x97, 0x86, 0x98 -> fileName = reader.readTextString(ctEnd)
                         0x81 -> {
                             // Charset parameter (short-integer or uintvar)
-                            val b = reader.peekUnsignedByte()
-                            if (b >= 0x80) reader.readUnsignedByte() else reader.readUintVar()
+                            val b = reader.peekUnsignedByte(ctEnd)
+                            if (b >= 0x80) {
+                                reader.readUnsignedByte(ctEnd)
+                            } else {
+                                val cs = reader.readUintVar(ctEnd)
+                                if (cs < 0) throw MalformedPduException()
+                            }
                         }
                         else -> {
                             if (param < 0x80) {
                                 reader.position = ctEnd
                             } else {
-                                reader.skipShortOrTextValue()
+                                reader.skipShortOrTextValue(ctEnd)
                             }
                         }
                     }
+                    if (reader.position <= prevPos) reader.position = ctEnd
                 }
                 reader.position = ctEnd
                 ct
             }
-            else -> readContentTypeMedia(reader)
+            else -> readContentTypeMedia(reader, endPos)
         }
-        // Scan remaining part headers (Content-Location 0x8E)
+        // Scan remaining part headers (Content-Location 0x8E, Content-ID 0xC0,
+        // Content-Disposition 0xAE/0xC5, and text headers such as Content-Transfer-Encoding).
         while (reader.position < endPos) {
-            val h = reader.readUnsignedByte()
-            if (h == 0x8E) {
-                val loc = reader.readTextString()
-                if (fileName.isNullOrBlank() && loc.isNotBlank()) fileName = loc
-            } else {
-                reader.position = endPos
+            val prevPos = reader.position
+            val h = reader.readUnsignedByte(endPos)
+            when {
+                h == PART_HDR_CONTENT_LOCATION -> {
+                    val loc = reader.readTextString(endPos)
+                    if (fileName.isNullOrBlank() && loc.isNotBlank()) fileName = loc
+                }
+                h == PART_HDR_CONTENT_ID -> {
+                    reader.readQuotedString(endPos)
+                }
+                h == PART_HDR_DEP_CONTENT_DISPOSITION || h == PART_HDR_CONTENT_DISPOSITION -> {
+                    val dispLen = reader.readValueLength(endPos)
+                    val dispEnd = reader.requireEndPos(dispLen, endPos)
+                    if (reader.position < dispEnd) {
+                        val dispVal = reader.peekUnsignedByte(dispEnd)
+                        if (dispVal in 0x80..0x82) {
+                            reader.readUnsignedByte(dispEnd)
+                        } else {
+                            reader.readTextString(dispEnd)
+                        }
+                        while (reader.position < dispEnd) {
+                            val paramPrev = reader.position
+                            val p = reader.readUnsignedByte(dispEnd)
+                            if (p == 0x86 || p == 0x98) {
+                                val fn = reader.readTextString(dispEnd)
+                                if (fileName.isNullOrBlank() && fn.isNotBlank()) fileName = fn
+                            } else if (p >= 0x80) {
+                                reader.skipShortOrTextValue(dispEnd)
+                            } else {
+                                reader.position = dispEnd
+                            }
+                            if (reader.position <= paramPrev) reader.position = dispEnd
+                        }
+                    }
+                    reader.position = dispEnd
+                }
+                h in 0x20..0x7F -> {
+                    reader.unreadByte()
+                    val hdrName = reader.readTextString(endPos)
+                    val hdrValue = if (reader.position < endPos) reader.readTextString(endPos) else ""
+                    if (hdrName.equals("Content-Transfer-Encoding", ignoreCase = true) && hdrValue.isNotBlank()) {
+                        transferEncoding = hdrValue.trim()
+                    }
+                }
+                h >= 0x80 -> {
+                    reader.skipShortOrTextValue(endPos)
+                }
+                else -> {
+                    reader.position = endPos
+                }
             }
+            if (reader.position <= prevPos) reader.position = endPos
         }
-        return contentType to fileName
+        return PartHeaderInfo(contentType, fileName, transferEncoding)
     }
 
-    private fun readContentTypeMedia(reader: PduReader): String {
-        val b = reader.peekUnsignedByte()
+    private fun decodeTransferEncoding(data: ByteArray, encoding: String?): ByteArray {
+        val enc = encoding?.trim()?.lowercase() ?: return data
+        return when (enc) {
+            "base64" -> decodeBase64(data)
+            "quoted-printable" -> decodeQuotedPrintable(data)
+            else -> data
+        }
+    }
+
+    private fun decodeBase64(data: ByteArray): ByteArray {
+        // Strip non-base64 whitespace/line breaks safely via MIME decoder.
+        return try {
+            Base64.getMimeDecoder().decode(data)
+        } catch (_: IllegalArgumentException) {
+            throw MalformedPduException()
+        }
+    }
+
+    private fun decodeQuotedPrintable(data: ByteArray): ByteArray {
+        val out = ByteArrayOutputStream(data.size)
+        var i = 0
+        while (i < data.size) {
+            val b = data[i].toInt() and 0xFF
+            if (b == '='.code) {
+                if (i + 1 < data.size && data[i + 1].toInt() == '\r'.code &&
+                    i + 2 < data.size && data[i + 2].toInt() == '\n'.code
+                ) {
+                    i += 3
+                    continue
+                }
+                if (i + 1 < data.size && data[i + 1].toInt() == '\n'.code) {
+                    i += 2
+                    continue
+                }
+                if (i + 2 < data.size) {
+                    val hi = hexDigit(data[i + 1].toInt() and 0xFF)
+                    val lo = hexDigit(data[i + 2].toInt() and 0xFF)
+                    if (hi >= 0 && lo >= 0) {
+                        out.write((hi shl 4) or lo)
+                        i += 3
+                        continue
+                    }
+                }
+                out.write(b)
+                i++
+            } else {
+                out.write(b)
+                i++
+            }
+        }
+        return out.toByteArray()
+    }
+
+    private fun hexDigit(c: Int): Int = when (c) {
+        in '0'.code..'9'.code -> c - '0'.code
+        in 'A'.code..'F'.code -> c - 'A'.code + 10
+        in 'a'.code..'f'.code -> c - 'a'.code + 10
+        else -> -1
+    }
+
+    private fun readContentTypeMedia(reader: PduReader, limit: Int = reader.size): String {
+        val b = reader.peekUnsignedByte(limit)
+        if (b < 0) return "application/octet-stream"
         return if (b >= 0x80) {
-            reader.readUnsignedByte()
+            reader.readUnsignedByte(limit)
             WELL_KNOWN_CONTENT_TYPES[b and 0x7F] ?: "application/octet-stream"
         } else {
-            reader.readTextString().ifBlank { "application/octet-stream" }
+            reader.readTextString(limit).ifBlank { "application/octet-stream" }
         }
     }
 
@@ -454,118 +647,148 @@ object MmsPduCodec {
 
         fun hasRemaining(): Boolean = position < data.size
 
-        fun peekUnsignedByte(): Int = if (position < data.size) data[position].toInt() and 0xFF else -1
+        fun unreadByte() {
+            if (position > 0) position--
+        }
 
-        fun readUnsignedByte(): Int {
-            if (position >= data.size) return -1
+        fun peekUnsignedByte(limit: Int = data.size): Int =
+            if (position < limit) data[position].toInt() and 0xFF else -1
+
+        fun readUnsignedByte(limit: Int = data.size): Int {
+            if (position >= limit) return -1
             return data[position++].toInt() and 0xFF
         }
 
+        fun requireEndPos(len: Int, limit: Int = data.size): Int {
+            if (len < 0) throw MalformedPduException()
+            val end = position.toLong() + len.toLong()
+            if (end < position.toLong() || end > limit.toLong()) throw MalformedPduException()
+            return end.toInt()
+        }
+
         fun readBytes(count: Int): ByteArray {
-            val actual = count.coerceAtMost(data.size - position).coerceAtLeast(0)
-            val slice = data.copyOfRange(position, position + actual)
-            position += actual
+            if (count < 0 || position.toLong() + count.toLong() > data.size.toLong()) {
+                throw MalformedPduException()
+            }
+            val slice = data.copyOfRange(position, position + count)
+            position += count
             return slice
         }
 
         fun readRemaining(): ByteArray = readBytes(data.size - position)
 
-        fun readUintVar(): Int {
-            var value = 0
+        fun readUintVar(limit: Int = data.size): Int {
+            var value = 0L
             var count = 0
-            while (position < data.size && count < 5) {
-                val b = readUnsignedByte()
-                value = (value shl 7) or (b and 0x7F)
+            while (count < 5) {
+                if (position >= limit) return -1
+                val b = readUnsignedByte(limit)
+                value = (value shl 7) or (b and 0x7F).toLong()
                 count++
-                if ((b and 0x80) == 0) break
+                if ((b and 0x80) == 0) {
+                    return if (value > Int.MAX_VALUE.toLong()) -1 else value.toInt()
+                }
             }
-            return value
+            // More than 5 octets (continuation bit still set on 5th byte).
+            return -1
         }
 
-        fun readValueLength(): Int {
-            val first = readUnsignedByte()
+        fun readValueLength(limit: Int = data.size): Int {
+            val first = readUnsignedByte(limit)
             return when {
-                first < 0 -> 0
+                first < 0 -> -1
                 first < 31 -> first
-                first == 31 -> readUintVar()
-                else -> 0
+                first == 31 -> readUintVar(limit)
+                else -> -1
             }
         }
 
-        fun skipValueLength() {
-            val len = readValueLength()
-            position = (position + len).coerceAtMost(data.size)
+        fun skipValueLength(limit: Int = data.size) {
+            val len = readValueLength(limit)
+            position = requireEndPos(len, limit)
         }
 
-        fun readLongInteger(): Long {
-            val len = readUnsignedByte()
-            if (len <= 0 || len > 8) return 0L
+        fun readLongInteger(limit: Int = data.size): Long {
+            val len = readUnsignedByte(limit)
+            if (len <= 0 || len > 8 || position.toLong() + len.toLong() > limit.toLong()) {
+                throw MalformedPduException()
+            }
             var value = 0L
             for (i in 0 until len) {
-                if (!hasRemaining()) break
-                value = (value shl 8) or readUnsignedByte().toLong()
+                value = (value shl 8) or readUnsignedByte(limit).toLong()
             }
             return value
         }
 
-        fun readTextString(): String {
-            if (!hasRemaining()) return ""
-            if (peekUnsignedByte() == 0x7F) readUnsignedByte() // Quote escape
+        fun readTextString(limit: Int = data.size): String {
+            if (position >= limit) return ""
+            if (peekUnsignedByte(limit) == 0x7F) position++ // Quote escape
             val start = position
-            while (position < data.size && data[position].toInt() != 0) {
+            while (position < limit && data[position].toInt() != 0) {
                 position++
             }
             val text = String(data, start, position - start, StandardCharsets.UTF_8)
-            if (position < data.size && data[position].toInt() == 0) position++
+            if (position < limit && data[position].toInt() == 0) position++
             return text
         }
 
-        fun readEncodedString(): String {
-            if (!hasRemaining()) return ""
-            val first = peekUnsignedByte()
+        fun readQuotedString(limit: Int = data.size): String {
+            if (position >= limit) return ""
+            if (peekUnsignedByte(limit) == 0x22) position++ // '"'
+            return readTextString(limit)
+        }
+
+        fun readEncodedString(limit: Int = data.size): String {
+            if (position >= limit) return ""
+            val first = peekUnsignedByte(limit)
             return if (first in 0x00..0x1F) {
-                val len = readValueLength()
-                val endPos = (position + len).coerceAtMost(data.size)
+                val len = readValueLength(limit)
+                val endPos = requireEndPos(len, limit)
                 if (position < endPos) {
-                    val charsetByte = peekUnsignedByte()
-                    if (charsetByte >= 0x80) readUnsignedByte() else readUintVar()
+                    val charsetByte = peekUnsignedByte(endPos)
+                    if (charsetByte >= 0x80) {
+                        readUnsignedByte(endPos)
+                    } else {
+                        val cs = readUintVar(endPos)
+                        if (cs < 0) throw MalformedPduException()
+                    }
                 }
-                val text = readTextString()
+                val text = readTextString(endPos)
                 position = endPos
                 text
             } else {
-                readTextString()
+                readTextString(limit)
             }
         }
 
-        fun readContentType(): String {
-            if (!hasRemaining()) return "application/octet-stream"
-            val first = peekUnsignedByte()
+        fun readContentType(limit: Int = data.size): String {
+            if (position >= limit) return "application/octet-stream"
+            val first = peekUnsignedByte(limit)
             return if (first in 0x00..0x1F) {
-                val len = readValueLength()
-                val endPos = (position + len).coerceAtMost(data.size)
-                val ct = readContentTypeMedia(this)
+                val len = readValueLength(limit)
+                val endPos = requireEndPos(len, limit)
+                val ct = readContentTypeMedia(this, endPos)
                 position = endPos
                 ct
             } else {
-                readContentTypeMedia(this)
+                readContentTypeMedia(this, limit)
             }
         }
 
-        fun skipShortOrTextValue() {
-            if (!hasRemaining()) return
-            val b = peekUnsignedByte()
+        fun skipShortOrTextValue(limit: Int = data.size) {
+            if (position >= limit) return
+            val b = peekUnsignedByte(limit)
             if (b >= 0x80) {
-                readUnsignedByte()
+                readUnsignedByte(limit)
             } else if (b in 0x00..0x1F) {
-                skipValueLength()
+                skipValueLength(limit)
             } else {
-                readTextString()
+                readTextString(limit)
             }
         }
 
-        fun skipUnknownHeaderValue() {
-            skipShortOrTextValue()
+        fun skipUnknownHeaderValue(limit: Int = data.size) {
+            skipShortOrTextValue(limit)
         }
     }
 }

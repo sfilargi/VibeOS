@@ -17,7 +17,8 @@ import java.io.FileNotFoundException
 
 /**
  * Internal ContentProvider serving:
- *  - `content://org.vibeos.messages.mmsfile/pdu/<name>` -> `cacheDir/mms/<name>` (for MmsService)
+ *  - `content://org.vibeos.messages.mmsfile/pdu/<name>` -> `cacheDir/mms/<name>` (ephemeral MmsService PDUs)
+ *  - `content://org.vibeos.messages.mmsfile/outbox/<name>` -> `filesDir/mms_outbox/<name>` (persisted offline outgoing MMS PDUs)
  *  - `content://org.vibeos.messages.mmsfile/attachment/<name>` -> `filesDir/mms_attachments/<name>`
  *    (for viewing received MMS images/files in RamsPhotos or RamsFiles with URI grant).
  */
@@ -91,6 +92,7 @@ class MmsFileProvider : ContentProvider() {
         }
         val baseDir = when (kind) {
             PATH_PDU -> pduDir(ctx)
+            PATH_OUTBOX -> outboxDir(ctx)
             PATH_ATTACHMENT -> attachmentDir(ctx)
             else -> return null
         }
@@ -103,13 +105,19 @@ class MmsFileProvider : ContentProvider() {
     companion object {
         const val AUTHORITY = "org.vibeos.messages.mmsfile"
         const val PATH_PDU = "pdu"
+        const val PATH_OUTBOX = "outbox"
         const val PATH_ATTACHMENT = "attachment"
 
         fun pduDir(context: Context): File = File(context.cacheDir, "mms").apply { mkdirs() }
+        fun outboxDir(context: Context): File = File(context.filesDir, "mms_outbox").apply { mkdirs() }
         fun attachmentDir(context: Context): File = File(context.filesDir, "mms_attachments").apply { mkdirs() }
+        fun deletedPartsDir(context: Context): File = File(context.filesDir, "deleted_mms_parts").apply { mkdirs() }
 
         fun pduUri(fileName: String): Uri =
             Uri.Builder().scheme("content").authority(AUTHORITY).appendPath(PATH_PDU).appendPath(fileName).build()
+
+        fun outboxUri(fileName: String): Uri =
+            Uri.Builder().scheme("content").authority(AUTHORITY).appendPath(PATH_OUTBOX).appendPath(fileName).build()
 
         fun attachmentUri(fileName: String): Uri =
             Uri.Builder().scheme("content").authority(AUTHORITY).appendPath(PATH_ATTACHMENT).appendPath(fileName).build()

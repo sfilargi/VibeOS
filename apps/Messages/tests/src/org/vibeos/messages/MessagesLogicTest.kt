@@ -15,6 +15,8 @@ import java.io.ByteArrayOutputStream
 import java.nio.charset.StandardCharsets
 import java.time.ZoneId
 import java.time.ZonedDateTime
+import java.util.Base64
+import java.util.Random
 
 class MessagesLogicTest {
 
@@ -193,5 +195,189 @@ class MessagesLogicTest {
         assertEquals("image/jpeg", parsedRet.parts[1].contentType)
         assertEquals("sunday.jpg", parsedRet.parts[1].fileName)
         assertArrayEquals(imageBytes, parsedRet.parts[1].data)
+    }
+
+    @Test
+    fun mmsCodecHandlesCustomTextHeadersContentIdTransferEncodingAndAlternative() {
+        // 1. M-Notification.ind with custom carrier ASCII text header before Content-Location
+        val notifWithCustom = ByteArrayOutputStream().apply {
+            write(0x8C); write(MmsPduCodec.TYPE_NOTIFICATION_IND)
+            write(0x98); write("notif-custom\u0000".toByteArray(StandardCharsets.US_ASCII))
+            write("X-Carrier-Trace\u0000abc-123\u0000".toByteArray(StandardCharsets.US_ASCII))
+            write(0x8D); write(0x92)
+            write(0x83); write("http://mmsc.carrier.example/m/99\u0000".toByteArray(StandardCharsets.US_ASCII))
+        }.toByteArray()
+        val parsedNotif = MmsPduCodec.parseNotificationInd(notifWithCustom)
+        assertNotNull(parsedNotif)
+        assertEquals("http://mmsc.carrier.example/m/99", parsedNotif!!.contentLocation)
+
+        // 2. M-Retrieve.conf with custom text header, Content-ID before Content-Location,
+        //    base64 part, quoted-printable part, and nested multipart/alternative.
+        val rawPng = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A)
+        val b64Png = Base64.getEncoder().encode(rawPng)
+        val qpText = "Caf=C3=A9 =\r\nmeeting".toByteArray(StandardCharsets.US_ASCII)
+
+        // Build nested multipart.alternative body containing 2 alternatives (text/plain first, text/html second)
+        val altText = "Plain choice".toByteArray(StandardCharsets.UTF_8)
+        val altHtml = "<p>HTML choice</p>".toByteArray(StandardCharsets.UTF_8)
+        val nestedAltBody = ByteArrayOutputStream().apply {
+            write(2) // 2 alternative parts
+            write(1); write(altText.size); write(0x80 or 0x03); write(altText)
+            write(1); write(altHtml.size); write(0x80 or 0x02); write(altHtml)
+        }.toByteArray()
+
+        val retrieve = ByteArrayOutputStream().apply {
+            write(0x8C); write(MmsPduCodec.TYPE_RETRIEVE_CONF)
+            write(0x98); write("ret-carrier\u0000".toByteArray(StandardCharsets.US_ASCII))
+            write("X-Carrier-Proxy\u0000gw4\u0000".toByteArray(StandardCharsets.US_ASCII))
+            write(0x8D); write(0x92)
+            write(0x84); write(0x80 or 0x23) // multipart/mixed
+            write(3) // 3 parts
+
+            // Part 1: image/png with Content-ID (0xC0) BEFORE Content-Location (0x8E) + Content-Transfer-Encoding: base64
+            val p1Hdr = ByteArrayOutputStream().apply {
+                write(0x80 or 0x20) // image/png
+                write(0xC0); write("\"<cid-1>\u0000".toByteArray(StandardCharsets.US_ASCII))
+                write(0x8E); write("logo.png\u0000".toByteArray(StandardCharsets.US_ASCII))
+                write("Content-Transfer-Encoding\u0000base64\u0000".toByteArray(StandardCharsets.US_ASCII))
+            }.toByteArray()
+            write(p1Hdr.size); write(b64Png.size); write(p1Hdr); write(b64Png)
+
+            // Part 2: text/plain with quoted-printable encoding
+            val p2Hdr = ByteArrayOutputStream().apply {
+                write(0x80 or 0x03) // text/plain
+                write("Content-Transfer-Encoding\u0000quoted-printable\u0000".toByteArray(StandardCharsets.US_ASCII))
+            }.toByteArray()
+            write(p2Hdr.size); write(qpText.size); write(p2Hdr); write(qpText)
+
+            // Part 3: nested application/vnd.wap.multipart.alternative (0x26)
+            write(1); write(nestedAltBody.size); write(0x80 or 0x26); write(nestedAltBody)
+        }.toByteArray()
+
+        val parsed = MmsPduCodec.parseRetrieveConf(retrieve)
+        assertNotNull(parsed)
+        assertEquals(3, parsed!!.parts.size)
+        assertEquals("image/png", parsed.parts[0].contentType)
+        assertEquals("logo.png", parsed.parts[0].fileName)
+        assertArrayEquals(rawPng, parsed.parts[0].data)
+        assertEquals("Café meeting", parsed.parts[1].textOrNull())
+        assertEquals("Plain choice", parsed.parts[2].textOrNull())
+    }
+
+    @Test
+    fun mmsCodecRejectsHostileOverflowNegativeUintvarAndLoopsCleanly() {
+        // 1. Negative 5-byte uintvar (0x8F 0xFF 0xFF 0xFF 0x7D -> -3 in signed 32-bit) in From length-quote
+        val negativeFromLoop = byteArrayOf(
+            0x8C.toByte(), MmsPduCodec.TYPE_NOTIFICATION_IND.toByte(),
+            0x89.toByte(), 0x1F, // From + Value-length quote
+            0x8F.toByte(), 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte(), 0x7D,
+            0x83.toByte(), 'h'.code.toByte(), 0x00,
+        )
+        assertNull(MmsPduCodec.parseNotificationInd(negativeFromLoop))
+
+        // 2. Negative 5-byte uintvar in Expiry skipValueLength
+        val negativeExpiryLoop = byteArrayOf(
+            0x8C.toByte(), MmsPduCodec.TYPE_RETRIEVE_CONF.toByte(),
+            0x88.toByte(), 0x1F,
+            0x8F.toByte(), 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte(), 0x7D,
+        )
+        assertNull(MmsPduCodec.parseRetrieveConf(negativeExpiryLoop))
+
+        // 3. Signed 32-bit int overflow in parseMultipartBody: headersLen = 0x7FFFFFF5, dataLen = 0
+        val overflowMultipart = ByteArrayOutputStream().apply {
+            write(0x8C); write(MmsPduCodec.TYPE_RETRIEVE_CONF)
+            write(0x84); write(0x80 or 0x23) // multipart/mixed
+            write(1) // 1 part
+            // uintvar for 0x7FFFFFF5 = 0x87 0xFF 0xFF 0xFF 0x75
+            write(0x87); write(0xFF); write(0xFF); write(0xFF); write(0x75)
+            write(0) // dataLen = 0
+            write(0x83)
+        }.toByteArray()
+        assertNull(MmsPduCodec.parseRetrieveConf(overflowMultipart))
+
+        // 4. Truncated uintvar at EOF & 5-byte runaway continuation uintvar
+        val truncatedUintvar = byteArrayOf(
+            0x8C.toByte(), MmsPduCodec.TYPE_RETRIEVE_CONF.toByte(),
+            0x84.toByte(), (0x80 or 0x23).toByte(),
+            0x81.toByte(),
+        )
+        assertNull(MmsPduCodec.parseRetrieveConf(truncatedUintvar))
+
+        val runawayUintvar = byteArrayOf(
+            0x8C.toByte(), MmsPduCodec.TYPE_RETRIEVE_CONF.toByte(),
+            0x96.toByte(), 0x1F, // Subject + length quote
+            0x80.toByte(), 0x80.toByte(), 0x80.toByte(), 0x80.toByte(), 0x80.toByte(),
+        )
+        assertNull(MmsPduCodec.parseRetrieveConf(runawayUintvar))
+
+        // 5. Invalid Long-integer length (0 and 9)
+        val badDateLen = byteArrayOf(
+            0x8C.toByte(), MmsPduCodec.TYPE_RETRIEVE_CONF.toByte(),
+            0x85.toByte(), 0x09,
+        )
+        assertNull(MmsPduCodec.parseRetrieveConf(badDateLen))
+
+        // 6. Exhaustive truncation fuzz of a valid M-Retrieve.conf
+        val validRet = MmsPduCodec.encodeSendReq(
+            transactionId = "tx",
+            recipients = listOf("+447700900142"),
+            text = "Hello",
+            attachments = listOf(MmsPduCodec.OutgoingPart("image/jpeg", "a.jpg", byteArrayOf(1, 2, 3, 4))),
+            nowMillis = millis(2026, 12, 13, 10, 0),
+        ).apply { this[1] = MmsPduCodec.TYPE_RETRIEVE_CONF.toByte() }
+        for (len in 0..validRet.size) {
+            val slice = validRet.copyOf(len)
+            MmsPduCodec.parseRetrieveConf(slice)
+            MmsPduCodec.parseNotificationInd(slice)
+        }
+
+        // 7. Deterministic seeded random + structured mutation fuzzing (must never throw or hang)
+        val rng = Random(20261216L)
+        val hostileTokens = byteArrayOf(0x00, 0x1F, 0x7F, 0x80.toByte(), 0x84.toByte(), 0x88.toByte(), 0x89.toByte(), 0x8F.toByte(), 0xFF.toByte())
+        for (i in 0 until 500) {
+            val size = rng.nextInt(128)
+            val buf = ByteArray(size)
+            rng.nextBytes(buf)
+            if (size >= 2 && i % 2 == 0) {
+                buf[0] = 0x8C.toByte()
+                buf[1] = if (i % 4 == 0) MmsPduCodec.TYPE_NOTIFICATION_IND.toByte() else MmsPduCodec.TYPE_RETRIEVE_CONF.toByte()
+                for (j in 2 until size) {
+                    if (rng.nextInt(3) == 0) {
+                        buf[j] = hostileTokens[rng.nextInt(hostileTokens.size)]
+                    }
+                }
+            }
+            MmsPduCodec.parseNotificationInd(buf)
+            MmsPduCodec.parseRetrieveConf(buf)
+        }
+    }
+
+    @Test
+    fun evaluatesMultipartSmsOutcomeWithoutClearingPartialFailure() {
+        // 2-part success progression
+        assertEquals(
+            MessagesFormatting.MultipartSendOutcome.InProgress,
+            MessagesFormatting.evaluateMultipartSendOutcome(2, mapOf(0 to true)),
+        )
+        assertEquals(
+            MessagesFormatting.MultipartSendOutcome.AllSent,
+            MessagesFormatting.evaluateMultipartSendOutcome(2, mapOf(0 to true, 1 to true)),
+        )
+
+        // Part 0 fails, then Part 1 succeeds -> MUST stay Failed
+        assertEquals(
+            MessagesFormatting.MultipartSendOutcome.Failed,
+            MessagesFormatting.evaluateMultipartSendOutcome(2, mapOf(0 to false)),
+        )
+        assertEquals(
+            MessagesFormatting.MultipartSendOutcome.Failed,
+            MessagesFormatting.evaluateMultipartSendOutcome(2, mapOf(0 to false, 1 to true)),
+        )
+
+        // 3-part: part 0 ok, part 1 fail, part 2 ok -> Failed
+        assertEquals(
+            MessagesFormatting.MultipartSendOutcome.Failed,
+            MessagesFormatting.evaluateMultipartSendOutcome(3, mapOf(0 to true, 1 to false, 2 to true)),
+        )
     }
 }

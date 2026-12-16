@@ -15,5 +15,14 @@
             android:name="org.vibeos.messages.ComposeSmsActivity"
             android:exported="true"
             android:theme="@style/Theme.RamsOS" />
+        <service
+            android:name="org.vibeos.messages.service.PendingQueueJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+        <provider
+            android:name="org.vibeos.messages.MmsFileProvider"
+            android:authorities="org.vibeos.messages.mmsfile"
+            android:exported="false"
+            android:grantUriPermissions="true" />
     </application>
 </manifest>

@@ -4,7 +4,10 @@
  */
 package org.vibeos.messages
 
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.database.ContentObserver
 import android.net.Uri
 import android.os.Bundle
@@ -15,11 +18,20 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.view.WindowCompat
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.vibeos.rams.design.RamsScreen
 
 /** Navigation destinations within RamsMessages. */
@@ -36,10 +48,13 @@ sealed interface MessagesRoute {
 /**
  * Main RamsMessages activity hosting thread list, no-bubble transcript, contact picker,
  * soft-Deleted conversations, 2-step Erase, and `ACTION_SEND` / `ACTION_SEND_MULTIPLE` sharing.
+ *
+ * All ContentProvider, SQLite, attachment, and SmsManager I/O executes on `Dispatchers.IO`.
  */
 open class MessagesActivity : ComponentActivity() {
 
     private lateinit var repository: MessagesRepository
+    private val activityScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private var activeThreads by mutableStateOf<List<MessageThread>>(emptyList())
     private var deletedThreads by mutableStateOf<List<MessageThread>>(emptyList())
@@ -50,10 +65,30 @@ open class MessagesActivity : ComponentActivity() {
     private var searchQuery by mutableStateOf("")
     private var pendingAttachments by mutableStateOf<List<MessageAttachment>>(emptyList())
     private var nowMillis by mutableLongStateOf(System.currentTimeMillis())
+    private var initialLoadDone by mutableStateOf(false)
+
+    private var refreshJob: Job? = null
+    private var airplaneReceiverRegistered = false
 
     private val smsObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
         override fun onChange(selfChange: Boolean) {
-            refreshData()
+            scheduleRefresh(debounceMillis = OBSERVER_DEBOUNCE_MILLIS)
+        }
+    }
+
+    private val airplaneModeReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent?) {
+            if (intent?.action != Intent.ACTION_AIRPLANE_MODE_CHANGED) return
+            val stateOn = intent.getBooleanExtra("state", false)
+            if (!stateOn) {
+                activityScope.launch {
+                    withContext(Dispatchers.IO) {
+                        repository.flushPendingMessages()
+                        repository.retryPendingMmsDownloads()
+                    }
+                    refreshDataNow()
+                }
+            }
         }
     }
 
@@ -61,8 +96,6 @@ open class MessagesActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         repository = MessagesRepository(applicationContext)
-        refreshData()
-        handleIncomingIntent(intent)
 
         runCatching {
             contentResolver.registerContentObserver(Telephony.MmsSms.CONTENT_URI, true, smsObserver)
@@ -72,54 +105,105 @@ open class MessagesActivity : ComponentActivity() {
         setContent {
             MessagesRoot()
         }
+
+        activityScope.launch {
+            refreshDataNow()
+            handleIncomingIntentAsync(intent)
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (!airplaneReceiverRegistered) {
+            runCatching {
+                registerReceiver(
+                    airplaneModeReceiver,
+                    IntentFilter(Intent.ACTION_AIRPLANE_MODE_CHANGED),
+                    Context.RECEIVER_NOT_EXPORTED,
+                )
+                airplaneReceiverRegistered = true
+            }
+        }
     }
 
     override fun onResume() {
         super.onResume()
-        repository.flushPendingMessages()
-        refreshData()
+        activityScope.launch {
+            withContext(Dispatchers.IO) {
+                repository.flushPendingMessages()
+                repository.retryPendingMmsDownloads()
+            }
+            refreshDataNow()
+        }
+    }
+
+    override fun onStop() {
+        if (airplaneReceiverRegistered) {
+            runCatching { unregisterReceiver(airplaneModeReceiver) }
+            airplaneReceiverRegistered = false
+        }
+        super.onStop()
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        refreshData()
-        handleIncomingIntent(intent)
+        activityScope.launch {
+            refreshDataNow()
+            handleIncomingIntentAsync(intent)
+        }
     }
 
     override fun onDestroy() {
         runCatching { contentResolver.unregisterContentObserver(smsObserver) }
+        activityScope.cancel()
         super.onDestroy()
     }
 
-    private fun refreshData() {
-        nowMillis = System.currentTimeMillis()
-        val (active, deleted) = repository.loadAllThreads()
-        activeThreads = active
-        deletedThreads = deleted
+    private fun scheduleRefresh(debounceMillis: Long = 0L) {
+        refreshJob?.cancel()
+        refreshJob = activityScope.launch {
+            if (debounceMillis > 0L) {
+                delay(debounceMillis)
+            }
+            refreshDataNow()
+        }
+    }
+
+    private suspend fun refreshDataNow() {
         val currentRoute = route
-        if (currentRoute is MessagesRoute.Conversation) {
-            val matched = active.firstOrNull { it.threadId == currentRoute.threadId }
-            if (matched != null) {
-                ephemeralThread = null
-                if (matched.unread) {
+        val activeConversationId = (currentRoute as? MessagesRoute.Conversation)?.threadId
+        val result = withContext(Dispatchers.IO) {
+            val (loadedActive, loadedDeleted) = repository.loadAllThreads()
+            var finalActive = loadedActive
+            if (activeConversationId != null) {
+                val matched = loadedActive.firstOrNull { it.threadId == activeConversationId }
+                if (matched != null && matched.unread) {
                     repository.markThreadRead(matched.threadId)
-                    activeThreads = active.map {
+                    finalActive = loadedActive.map {
                         if (it.threadId == matched.threadId) it.copy(unread = false) else it
                     }
                 }
             }
+            finalActive to loadedDeleted
         }
+        nowMillis = System.currentTimeMillis()
+        activeThreads = result.first
+        deletedThreads = result.second
+        if (activeConversationId != null && result.first.any { it.threadId == activeConversationId }) {
+            ephemeralThread = null
+        }
+        initialLoadDone = true
     }
 
-    private fun handleIncomingIntent(intent: Intent?) {
+    private suspend fun handleIncomingIntentAsync(intent: Intent?) {
         if (intent == null) return
         val action = intent.action
 
         // 1. Opened from a Ledger notification
         val extraThreadId = intent.getLongExtra(MessagesNotifier.EXTRA_THREAD_ID, -1L)
         if (extraThreadId > 0L) {
-            openThreadById(extraThreadId, intent.getStringExtra(MessagesNotifier.EXTRA_ADDRESS))
+            openThreadByIdAsync(extraThreadId, intent.getStringExtra(MessagesNotifier.EXTRA_ADDRESS))
             return
         }
 
@@ -134,9 +218,9 @@ open class MessagesActivity : ComponentActivity() {
                 }
                 val firstRecipient = parsed.recipients.firstOrNull()
                 if (firstRecipient != null) {
-                    openThreadForAddress(firstRecipient)
+                    openThreadForAddressAsync(firstRecipient)
                 } else {
-                    openNewMessagePicker()
+                    openNewMessagePickerAsync()
                 }
                 return
             }
@@ -159,38 +243,46 @@ open class MessagesActivity : ComponentActivity() {
                 if (multiple != null) uris.addAll(multiple)
             }
             if (uris.isNotEmpty()) {
-                pendingAttachments = uris.map { repository.describeAttachmentUri(it, intent.type) }
+                val fallbackMime = intent.type
+                pendingAttachments = withContext(Dispatchers.IO) {
+                    uris.map { repository.describeAttachmentUri(it, fallbackMime) }
+                }
             }
-            openNewMessagePicker()
+            openNewMessagePickerAsync()
         }
     }
 
-    private fun openThreadById(threadId: Long, fallbackAddress: String?) {
+    private suspend fun openThreadByIdAsync(threadId: Long, fallbackAddress: String?) {
         val existing = activeThreads.firstOrNull { it.threadId == threadId }
         if (existing != null) {
-            repository.markThreadRead(existing.threadId)
+            if (existing.unread) {
+                withContext(Dispatchers.IO) { repository.markThreadRead(existing.threadId) }
+            }
             ephemeralThread = null
             route = MessagesRoute.Conversation(existing.threadId)
-            refreshData()
+            refreshDataNow()
         } else if (!fallbackAddress.isNullOrBlank()) {
-            openThreadForAddress(fallbackAddress)
+            openThreadForAddressAsync(fallbackAddress)
         }
     }
 
-    private fun openThreadForAddress(address: String) {
-        val thread = repository.findOrPrepareThreadForAddress(address)
-        if (thread.unread) {
-            repository.markThreadRead(thread.threadId)
+    private suspend fun openThreadForAddressAsync(address: String) {
+        val thread = withContext(Dispatchers.IO) {
+            val prepared = repository.findOrPrepareThreadForAddress(address)
+            if (prepared.unread) {
+                repository.markThreadRead(prepared.threadId)
+            }
+            prepared
         }
         ephemeralThread = if (thread.messages.isEmpty()) thread else null
         route = MessagesRoute.Conversation(thread.threadId)
-        refreshData()
+        refreshDataNow()
     }
 
-    private fun openNewMessagePicker() {
-        contacts = repository.loadContacts()
+    private suspend fun openNewMessagePickerAsync() {
         searchQuery = ""
         route = MessagesRoute.NewMessage
+        contacts = withContext(Dispatchers.IO) { repository.loadContacts() }
     }
 
     private fun currentThread(threadId: Long): MessageThread? =
@@ -202,15 +294,20 @@ open class MessagesActivity : ComponentActivity() {
         val attachments = pendingAttachments
         if (text.isEmpty() && attachments.isEmpty()) return
 
-        if (attachments.isNotEmpty()) {
-            repository.sendMmsMessage(thread.address, text, attachments)
-        } else {
-            repository.sendTextMessage(thread.address, text)
-        }
         draftText = ""
         pendingAttachments = emptyList()
         ephemeralThread = null
-        refreshData()
+
+        activityScope.launch {
+            withContext(Dispatchers.IO) {
+                if (attachments.isNotEmpty()) {
+                    repository.sendMmsMessage(thread.address, text, attachments)
+                } else {
+                    repository.sendTextMessage(thread.address, text)
+                }
+            }
+            refreshDataNow()
+        }
     }
 
     private fun openAttachment(attachment: MessageAttachment) {
@@ -243,6 +340,24 @@ open class MessagesActivity : ComponentActivity() {
 
     @Composable
     private fun MessagesRoot() {
+        // Redirect out of deleted/missing routes only after initial async load completes,
+        // never mutating Compose state during composition.
+        LaunchedEffect(route, activeThreads, deletedThreads, ephemeralThread, initialLoadDone) {
+            if (!initialLoadDone) return@LaunchedEffect
+            when (val r = route) {
+                is MessagesRoute.Conversation -> {
+                    if (currentThread(r.threadId) == null) route = MessagesRoute.List
+                }
+                is MessagesRoute.Details -> {
+                    if (currentThread(r.threadId) == null) route = MessagesRoute.List
+                }
+                is MessagesRoute.DeletedDetail -> {
+                    if (deletedThreads.none { it.threadId == r.threadId }) route = MessagesRoute.Deleted
+                }
+                else -> Unit
+            }
+        }
+
         BackHandler(enabled = route !is MessagesRoute.List) {
             route = when (val r = route) {
                 is MessagesRoute.Details -> MessagesRoute.Conversation(r.threadId)
@@ -263,13 +378,19 @@ open class MessagesActivity : ComponentActivity() {
                         deletedCount = deletedThreads.size,
                         nowMillis = nowMillis,
                         onOpenThread = { thread ->
-                            repository.markThreadRead(thread.threadId)
                             draftText = ""
                             ephemeralThread = null
                             route = MessagesRoute.Conversation(thread.threadId)
-                            refreshData()
+                            if (thread.unread) {
+                                activeThreads = activeThreads.map {
+                                    if (it.threadId == thread.threadId) it.copy(unread = false) else it
+                                }
+                                activityScope.launch {
+                                    withContext(Dispatchers.IO) { repository.markThreadRead(thread.threadId) }
+                                }
+                            }
                         },
-                        onNewMessage = { openNewMessagePicker() },
+                        onNewMessage = { activityScope.launch { openNewMessagePickerAsync() } },
                         onOpenDeleted = { route = MessagesRoute.Deleted },
                         onClose = { finish() },
                     )
@@ -277,9 +398,7 @@ open class MessagesActivity : ComponentActivity() {
 
                 is MessagesRoute.Conversation -> {
                     val thread = currentThread(r.threadId)
-                    if (thread == null) {
-                        route = MessagesRoute.List
-                    } else {
+                    if (thread != null) {
                         ConversationContent(
                             thread = thread,
                             draft = draftText,
@@ -293,10 +412,12 @@ open class MessagesActivity : ComponentActivity() {
                             onOpenAttachment = ::openAttachment,
                             onOpenDetails = { route = MessagesRoute.Details(thread.threadId) },
                             onDeleteThread = {
-                                repository.softDeleteThread(thread)
                                 ephemeralThread = null
                                 route = MessagesRoute.List
-                                refreshData()
+                                activityScope.launch {
+                                    withContext(Dispatchers.IO) { repository.softDeleteThread(thread) }
+                                    refreshDataNow()
+                                }
                             },
                             onBack = {
                                 ephemeralThread = null
@@ -308,19 +429,19 @@ open class MessagesActivity : ComponentActivity() {
 
                 is MessagesRoute.Details -> {
                     val thread = currentThread(r.threadId)
-                    if (thread == null) {
-                        route = MessagesRoute.List
-                    } else {
+                    if (thread != null) {
                         ThreadDetailsContent(
                             thread = thread,
                             onOpenInPeople = thread.contactLookupUri?.let { uri ->
                                 { openContactInPeople(uri) }
                             },
                             onDelete = {
-                                repository.softDeleteThread(thread)
                                 ephemeralThread = null
                                 route = MessagesRoute.List
-                                refreshData()
+                                activityScope.launch {
+                                    withContext(Dispatchers.IO) { repository.softDeleteThread(thread) }
+                                    refreshDataNow()
+                                }
                             },
                             onBack = { route = MessagesRoute.Conversation(r.threadId) },
                         )
@@ -342,8 +463,12 @@ open class MessagesActivity : ComponentActivity() {
                         query = searchQuery,
                         onQueryChange = { searchQuery = it },
                         sharingSummary = sharingSummary,
-                        onPickContact = { contact -> openThreadForAddress(contact.phoneNumber) },
-                        onPickRawNumber = { number -> openThreadForAddress(number) },
+                        onPickContact = { contact ->
+                            activityScope.launch { openThreadForAddressAsync(contact.phoneNumber) }
+                        },
+                        onPickRawNumber = { number ->
+                            activityScope.launch { openThreadForAddressAsync(number) }
+                        },
                         onBack = {
                             pendingAttachments = emptyList()
                             route = MessagesRoute.List
@@ -363,16 +488,16 @@ open class MessagesActivity : ComponentActivity() {
 
                 is MessagesRoute.DeletedDetail -> {
                     val thread = deletedThreads.firstOrNull { it.threadId == r.threadId }
-                    if (thread == null) {
-                        route = MessagesRoute.Deleted
-                    } else {
+                    if (thread != null) {
                         DeletedThreadDetailContent(
                             thread = thread,
                             nowMillis = nowMillis,
                             onPutBack = {
-                                repository.restoreThread(thread.threadId)
                                 route = MessagesRoute.List
-                                refreshData()
+                                activityScope.launch {
+                                    withContext(Dispatchers.IO) { repository.restoreThread(thread.threadId) }
+                                    refreshDataNow()
+                                }
                             },
                             onBack = { route = MessagesRoute.Deleted },
                         )
@@ -383,14 +508,20 @@ open class MessagesActivity : ComponentActivity() {
                     EraseThreadsContent(
                         deletedCount = deletedThreads.size,
                         onConfirmErase = {
-                            repository.eraseAllDeletedThreads()
                             route = MessagesRoute.List
-                            refreshData()
+                            activityScope.launch {
+                                withContext(Dispatchers.IO) { repository.eraseAllDeletedThreads() }
+                                refreshDataNow()
+                            }
                         },
                         onBack = { route = MessagesRoute.Deleted },
                     )
                 }
             }
         }
+    }
+
+    companion object {
+        private const val OBSERVER_DEBOUNCE_MILLIS = 100L
     }
 }

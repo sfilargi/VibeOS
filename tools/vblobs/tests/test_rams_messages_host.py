@@ -114,6 +114,27 @@ class RamsMessagesHostTest(unittest.TestCase):
         self.assertTrue(sendto_ok, "Missing ROLE_SMS required SENDTO smsto/sms/mms/mmsto activity")
         self.assertTrue(send_share_ok, "Missing ACTION_SEND share handler for Photos/Files")
 
+        # 5. Persisted JobService for offline SMS/MMS flush & MMS download retry (B-10 / B-4)
+        job_svc_ok = False
+        for svc in app.findall("service"):
+            if (
+                svc.attrib.get(ANDROID_NS + "name") == ".service.PendingQueueJobService"
+                and svc.attrib.get(ANDROID_NS + "permission") == "android.permission.BIND_JOB_SERVICE"
+                and svc.attrib.get(ANDROID_NS + "exported") == "false"
+            ):
+                job_svc_ok = True
+        self.assertTrue(job_svc_ok, "Missing unexported BIND_JOB_SERVICE PendingQueueJobService")
+
+        # 6. Static AIRPLANE_MODE receiver filter is dead on API 26+ and must not be registered
+        for recv in app.findall("receiver"):
+            for filt in recv.findall("intent-filter"):
+                actions = {a.attrib.get(ANDROID_NS + "name") for a in filt.findall("action")}
+                self.assertNotIn(
+                    "android.intent.action.AIRPLANE_MODE",
+                    actions,
+                    "Static AIRPLANE_MODE receiver is blocked on API 26+; use JobScheduler",
+                )
+
     def test_build_files_and_no_material_dependencies(self) -> None:
         bp_text = BP.read_text(encoding="utf-8")
         self.assertIn('name: "RamsMessages"', bp_text)
