@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Copyright (C) 2026 The VibeOS Project
+  SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- Enable unranked alphabetical monochrome RamsOS chooser sheet. -->
+    <bool name="config_ramsIntentResolverEnabled">true</bool>
+
+    <!-- Single-column vertical list of 64dp RamsOS AppRows. -->
+    <integer name="config_chooser_max_targets_per_row">1</integer>
+</resources>

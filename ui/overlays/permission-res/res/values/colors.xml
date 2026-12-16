@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Copyright (C) 2026 The VibeOS Project
+  SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- RamsOS neutral Paper and Ink tokens for PermissionController overlayable colours. -->
+    <color name="permission_rationale_overview_background">#FFF2F2F0</color>
+    <color name="system_notification_accent_color">#FF262626</color>
+</resources>

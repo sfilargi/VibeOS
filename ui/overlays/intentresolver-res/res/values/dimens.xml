@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Copyright (C) 2026 The VibeOS Project
+  SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <dimen name="chooser_row_height">64dp</dimen>
+    <dimen name="chooser_icon_size">44dp</dimen>
+    <dimen name="chooser_grid_target_name_text_size">18sp</dimen>
+    <dimen name="chooser_grid_activity_name_text_size">14sp</dimen>
+    <dimen name="chooser_headline_text_size">28sp</dimen>
+    <dimen name="chooser_edge_margin_normal">24dp</dimen>
+    <dimen name="chooser_list_padding">0dp</dimen>
+</resources>

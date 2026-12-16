@@ -1,0 +1,1230 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 00:00:00 +0000
+Subject: [PATCH] PermissionController: add gated RamsOS Paper permission grant
+ dialog
+
+Add an opt-in overlayable boolean config_ramsPermissionUiEnabled (default
+false so non-RamsOS targets remain unchanged). When enabled by
+VibeOSRamsPermissionRes, runtime permission prompts render on a flat Paper
+card with 10dp corners and a 1px QuietInk border, stating standard requests
+in one plain sentence with two equal round-ended LightTone SecureButtons
+(Refuse left, Allow or While using right, neither pre-lit nor red) and
+zero Lottie animations.
+
+Every AOSP permission security check remains intact, including
+GrantPermissions.FilterTouches, SYSTEM_FLAG_HIDE_NON_SYSTEM_OVERLAY_WINDOWS,
+enter-animation touch blocking, SecureButton obscured-window filtering,
+keyguard dismissal, enhanced confirmation mode, and location precision.
+
+Change-Id: I8fdad0c67b764d46c3557039a2118a66d2b572fc
+---
+ .../res/color/rams_permission_button_text.xml |  20 +
+ .../drawable/rams_permission_button_bg.xml    |  32 ++
+ .../res/drawable/rams_permission_card_bg.xml  |  24 +
+ .../rams_permission_choice_indicator.xml      |  20 +
+ .../drawable/rams_permission_light_off.xml    |  24 +
+ .../res/drawable/rams_permission_light_on.xml |  34 ++
+ .../res/layout/grant_permissions_rams.xml     | 464 ++++++++++++++++++
+ PermissionController/res/values/config.xml    |   3 +
+ .../res/values/overlayable.xml                |   1 +
+ PermissionController/res/values/strings.xml   |  14 +
+ .../ui/GrantPermissionsActivity.java          |   9 +
+ .../GrantPermissionsViewHandlerImpl.kt        | 131 ++++-
+ .../handheld/RamsPermissionPromptFormatter.kt | 195 ++++++++
+ 13 files changed, 953 insertions(+), 18 deletions(-)
+ create mode 100644 PermissionController/res/color/rams_permission_button_text.xml
+ create mode 100644 PermissionController/res/drawable/rams_permission_button_bg.xml
+ create mode 100644 PermissionController/res/drawable/rams_permission_card_bg.xml
+ create mode 100644 PermissionController/res/drawable/rams_permission_choice_indicator.xml
+ create mode 100644 PermissionController/res/drawable/rams_permission_light_off.xml
+ create mode 100644 PermissionController/res/drawable/rams_permission_light_on.xml
+ create mode 100644 PermissionController/res/layout/grant_permissions_rams.xml
+ create mode 100644 PermissionController/src/com/android/permissioncontroller/permission/ui/handheld/RamsPermissionPromptFormatter.kt
+
+diff --git a/PermissionController/res/color/rams_permission_button_text.xml b/PermissionController/res/color/rams_permission_button_text.xml
+new file mode 100644
+index 0000000000..6dcb22bd04
+--- /dev/null
++++ b/PermissionController/res/color/rams_permission_button_text.xml
+@@ -0,0 +1,20 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++
++  Licensed under the Apache License, Version 2.0 (the "License");
++  you may not use this file except in compliance with the License.
++  You may obtain a copy of the License at
++
++       http://www.apache.org/licenses/LICENSE-2.0
++
++  Unless required by applicable law or agreed to in writing, software
++  distributed under the License is distributed on an "AS IS" BASIS,
++  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++  See the License for the specific language governing permissions and
++  limitations under the License.
++-->
++<selector xmlns:android="http://schemas.android.com/apk/res/android">
++    <item android:state_pressed="true" android:color="#FFF2F2F0" />
++    <item android:color="#FF262626" />
++</selector>
+diff --git a/PermissionController/res/drawable/rams_permission_button_bg.xml b/PermissionController/res/drawable/rams_permission_button_bg.xml
+new file mode 100644
+index 0000000000..549c5f773c
+--- /dev/null
++++ b/PermissionController/res/drawable/rams_permission_button_bg.xml
+@@ -0,0 +1,32 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++
++  Licensed under the Apache License, Version 2.0 (the "License");
++  you may not use this file except in compliance with the License.
++  You may obtain a copy of the License at
++
++       http://www.apache.org/licenses/LICENSE-2.0
++
++  Unless required by applicable law or agreed to in writing, software
++  distributed under the License is distributed on an "AS IS" BASIS,
++  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++  See the License for the specific language governing permissions and
++  limitations under the License.
++-->
++<selector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:enterFadeDuration="0"
++    android:exitFadeDuration="0">
++    <item android:state_pressed="true">
++        <shape android:shape="rectangle">
++            <solid android:color="#FF262626" />
++            <corners android:radius="24dp" />
++        </shape>
++    </item>
++    <item>
++        <shape android:shape="rectangle">
++            <solid android:color="#FFDBDBD9" />
++            <corners android:radius="24dp" />
++        </shape>
++    </item>
++</selector>
+diff --git a/PermissionController/res/drawable/rams_permission_card_bg.xml b/PermissionController/res/drawable/rams_permission_card_bg.xml
+new file mode 100644
+index 0000000000..a45137b42a
+--- /dev/null
++++ b/PermissionController/res/drawable/rams_permission_card_bg.xml
+@@ -0,0 +1,24 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++
++  Licensed under the Apache License, Version 2.0 (the "License");
++  you may not use this file except in compliance with the License.
++  You may obtain a copy of the License at
++
++       http://www.apache.org/licenses/LICENSE-2.0
++
++  Unless required by applicable law or agreed to in writing, software
++  distributed under the License is distributed on an "AS IS" BASIS,
++  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++  See the License for the specific language governing permissions and
++  limitations under the License.
++-->
++<shape xmlns:android="http://schemas.android.com/apk/res/android"
++    android:shape="rectangle">
++    <solid android:color="#FFF2F2F0" />
++    <corners android:radius="10dp" />
++    <stroke
++        android:width="1px"
++        android:color="#FF6B6B6B" />
++</shape>
+diff --git a/PermissionController/res/drawable/rams_permission_choice_indicator.xml b/PermissionController/res/drawable/rams_permission_choice_indicator.xml
+new file mode 100644
+index 0000000000..c109fa1771
+--- /dev/null
++++ b/PermissionController/res/drawable/rams_permission_choice_indicator.xml
+@@ -0,0 +1,20 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++
++  Licensed under the Apache License, Version 2.0 (the "License");
++  you may not use this file except in compliance with the License.
++  You may obtain a copy of the License at
++
++       http://www.apache.org/licenses/LICENSE-2.0
++
++  Unless required by applicable law or agreed to in writing, software
++  distributed under the License is distributed on an "AS IS" BASIS,
++  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++  See the License for the specific language governing permissions and
++  limitations under the License.
++-->
++<selector xmlns:android="http://schemas.android.com/apk/res/android">
++    <item android:state_checked="true" android:drawable="@drawable/rams_permission_light_on" />
++    <item android:drawable="@drawable/rams_permission_light_off" />
++</selector>
+diff --git a/PermissionController/res/drawable/rams_permission_light_off.xml b/PermissionController/res/drawable/rams_permission_light_off.xml
+new file mode 100644
+index 0000000000..068682cd37
+--- /dev/null
++++ b/PermissionController/res/drawable/rams_permission_light_off.xml
+@@ -0,0 +1,24 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++
++  Licensed under the Apache License, Version 2.0 (the "License");
++  you may not use this file except in compliance with the License.
++  You may obtain a copy of the License at
++
++       http://www.apache.org/licenses/LICENSE-2.0
++
++  Unless required by applicable law or agreed to in writing, software
++  distributed under the License is distributed on an "AS IS" BASIS,
++  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++  See the License for the specific language governing permissions and
++  limitations under the License.
++-->
++<shape xmlns:android="http://schemas.android.com/apk/res/android"
++    android:shape="oval">
++    <size android:width="8dp" android:height="8dp" />
++    <solid android:color="@android:color/transparent" />
++    <stroke
++        android:width="1.5dp"
++        android:color="#FF262626" />
++</shape>
+diff --git a/PermissionController/res/drawable/rams_permission_light_on.xml b/PermissionController/res/drawable/rams_permission_light_on.xml
+new file mode 100644
+index 0000000000..e29d383b86
+--- /dev/null
++++ b/PermissionController/res/drawable/rams_permission_light_on.xml
+@@ -0,0 +1,34 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++
++  Licensed under the Apache License, Version 2.0 (the "License");
++  you may not use this file except in compliance with the License.
++  You may obtain a copy of the License at
++
++       http://www.apache.org/licenses/LICENSE-2.0
++
++  Unless required by applicable law or agreed to in writing, software
++  distributed under the License is distributed on an "AS IS" BASIS,
++  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++  See the License for the specific language governing permissions and
++  limitations under the License.
++-->
++<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
++    <item>
++        <shape android:shape="oval">
++            <size android:width="8dp" android:height="8dp" />
++            <solid android:color="#FF262626" />
++        </shape>
++    </item>
++    <item
++        android:left="1.5dp"
++        android:top="1.5dp"
++        android:right="1.5dp"
++        android:bottom="1.5dp">
++        <shape android:shape="oval">
++            <size android:width="5dp" android:height="5dp" />
++            <solid android:color="#FFF08A1D" />
++        </shape>
++    </item>
++</layer-list>
+diff --git a/PermissionController/res/layout/grant_permissions_rams.xml b/PermissionController/res/layout/grant_permissions_rams.xml
+new file mode 100644
+index 0000000000..aaa2d9343e
+--- /dev/null
++++ b/PermissionController/res/layout/grant_permissions_rams.xml
+@@ -0,0 +1,464 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++
++  Licensed under the Apache License, Version 2.0 (the "License");
++  you may not use this file except in compliance with the License.
++  You may obtain a copy of the License at
++
++       http://www.apache.org/licenses/LICENSE-2.0
++
++  Unless required by applicable law or agreed to in writing, software
++  distributed under the License is distributed on an "AS IS" BASIS,
++  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++  See the License for the specific language governing permissions and
++  limitations under the License.
++-->
++<ScrollView
++    xmlns:android="http://schemas.android.com/apk/res/android"
++    android:layout_width="match_parent"
++    android:layout_height="match_parent"
++    android:fillViewport="true"
++    android:scrollbars="none"
++    android:forceDarkAllowed="false">
++
++    <LinearLayout
++        android:id="@+id/grant_singleton"
++        android:layout_width="match_parent"
++        android:layout_height="wrap_content"
++        android:gravity="center"
++        android:orientation="vertical"
++        android:paddingHorizontal="12dp"
++        android:paddingVertical="24dp"
++        android:importantForAccessibility="no"
++        android:focusable="false"
++        android:forceDarkAllowed="false">
++
++        <!-- RamsOS Paper card: 10dp corners, 1px QuietInk border, 0dp elevation.
++             Outer 12dp + inner 12dp = 24dp Grid.Margin on 424dp display -> 376dp inner width,
++             giving two equal 183.5 x 48dp buttons with 9dp gap. -->
++        <LinearLayout
++            android:id="@+id/grant_dialog"
++            android:layout_width="match_parent"
++            android:layout_height="wrap_content"
++            android:background="@drawable/rams_permission_card_bg"
++            android:elevation="0dp"
++            android:orientation="vertical"
++            android:paddingHorizontal="12dp"
++            android:paddingTop="20dp"
++            android:paddingBottom="20dp"
++            android:importantForAccessibility="no"
++            android:focusable="false"
++            android:forceDarkAllowed="false">
++
++            <!-- Retained hidden so GrantPermissionsViewHandlerImpl non-null checks hold
++                 without showing decorative icons. -->
++            <ImageView
++                android:id="@+id/permission_icon"
++                android:layout_width="0dp"
++                android:layout_height="0dp"
++                android:importantForAccessibility="no"
++                android:visibility="gone" />
++
++            <TextView
++                android:id="@+id/permission_message"
++                android:layout_width="match_parent"
++                android:layout_height="wrap_content"
++                android:accessibilityHeading="true"
++                android:fontFamily="sans-serif-medium"
++                android:gravity="start"
++                android:lineSpacingExtra="3dp"
++                android:textColor="#FF262626"
++                android:textSize="17sp" />
++
++            <TextView
++                android:id="@+id/detail_message"
++                android:layout_width="match_parent"
++                android:layout_height="wrap_content"
++                android:layout_marginTop="8dp"
++                android:fontFamily="sans-serif"
++                android:gravity="start"
++                android:lineSpacingExtra="2dp"
++                android:textColor="#FF6B6B6B"
++                android:textColorLink="#FF262626"
++                android:textSize="15sp"
++                android:visibility="gone" />
++
++            <!-- Optional data-safety rationale row (kept accessible when provided). -->
++            <LinearLayout
++                android:id="@+id/permission_rationale_container"
++                android:layout_width="match_parent"
++                android:layout_height="wrap_content"
++                android:layout_marginTop="14dp"
++                android:background="@drawable/rams_permission_card_bg"
++                android:gravity="center_vertical"
++                android:minHeight="48dp"
++                android:orientation="horizontal"
++                android:paddingHorizontal="12dp"
++                android:paddingVertical="10dp"
++                android:visibility="gone">
++
++                <TextView
++                    android:id="@+id/permission_rationale_message"
++                    android:layout_width="0dp"
++                    android:layout_height="wrap_content"
++                    android:layout_weight="1"
++                    android:fontFamily="sans-serif"
++                    android:textColor="#FF6B6B6B"
++                    android:textSize="14sp" />
++            </LinearLayout>
++
++            <!-- Location precision choice (Precise / Approximate) using RamsOS Choice pills,
++                 with zero Lottie cartoons. -->
++            <LinearLayout
++                android:id="@+id/permission_location_accuracy"
++                android:layout_width="match_parent"
++                android:layout_height="wrap_content"
++                android:layout_marginTop="16dp"
++                android:orientation="vertical"
++                android:visibility="gone">
++
++                <RadioGroup
++                    android:id="@+id/permission_location_accuracy_radio_container"
++                    android:layout_width="match_parent"
++                    android:layout_height="wrap_content"
++                    android:orientation="horizontal"
++                    android:visibility="gone">
++
++                    <RadioButton
++                        android:id="@+id/permission_location_accuracy_radio_fine"
++                        android:layout_width="0dp"
++                        android:layout_height="48dp"
++                        android:layout_weight="1"
++                        android:background="@drawable/rams_permission_button_bg"
++                        android:button="@null"
++                        android:drawablePadding="10dp"
++                        android:drawableStart="@drawable/rams_permission_choice_indicator"
++                        android:ellipsize="end"
++                        android:fontFamily="sans-serif-medium"
++                        android:gravity="center_vertical|start"
++                        android:maxLines="1"
++                        android:minHeight="48dp"
++                        android:paddingHorizontal="16dp"
++                        android:stateListAnimator="@null"
++                        android:text="@string/permgrouprequest_finelocation_imagetext"
++                        android:textColor="@color/rams_permission_button_text"
++                        android:textSize="15sp" />
++
++                    <Space
++                        android:layout_width="9dp"
++                        android:layout_height="0dp" />
++
++                    <RadioButton
++                        android:id="@+id/permission_location_accuracy_radio_coarse"
++                        android:layout_width="0dp"
++                        android:layout_height="48dp"
++                        android:layout_weight="1"
++                        android:background="@drawable/rams_permission_button_bg"
++                        android:button="@null"
++                        android:drawablePadding="10dp"
++                        android:drawableStart="@drawable/rams_permission_choice_indicator"
++                        android:ellipsize="end"
++                        android:fontFamily="sans-serif-medium"
++                        android:gravity="center_vertical|start"
++                        android:maxLines="1"
++                        android:minHeight="48dp"
++                        android:paddingHorizontal="16dp"
++                        android:stateListAnimator="@null"
++                        android:text="@string/permgrouprequest_coarselocation_imagetext"
++                        android:textColor="@color/rams_permission_button_text"
++                        android:textSize="15sp" />
++                </RadioGroup>
++
++                <TextView
++                    android:id="@+id/rams_location_single_note"
++                    android:layout_width="match_parent"
++                    android:layout_height="wrap_content"
++                    android:fontFamily="sans-serif"
++                    android:textColor="#FF6B6B6B"
++                    android:textSize="14sp"
++                    android:visibility="gone" />
++
++                <!-- Hidden placeholders keeping LOCATION_RES_ID_TO_NUM IDs non-null. -->
++                <ImageView
++                    android:id="@+id/permission_location_accuracy_fine_only"
++                    android:layout_width="0dp"
++                    android:layout_height="0dp"
++                    android:importantForAccessibility="no"
++                    android:visibility="gone" />
++
++                <ImageView
++                    android:id="@+id/permission_location_accuracy_coarse_only"
++                    android:layout_width="0dp"
++                    android:layout_height="0dp"
++                    android:importantForAccessibility="no"
++                    android:visibility="gone" />
++            </LinearLayout>
++
++            <!-- Optional secondary allow choice when AOSP offers one-time or limited photo access. -->
++            <LinearLayout
++                android:id="@+id/rams_secondary_allow_row"
++                android:layout_width="match_parent"
++                android:layout_height="wrap_content"
++                android:layout_marginTop="16dp"
++                android:orientation="vertical"
++                android:visibility="gone">
++
++                <com.android.permissioncontroller.permission.ui.widget.SecureButton
++                    android:id="@+id/permission_allow_one_time_button"
++                    android:layout_width="match_parent"
++                    android:layout_height="48dp"
++                    android:background="@drawable/rams_permission_button_bg"
++                    android:elevation="0dp"
++                    android:ellipsize="end"
++                    android:fontFamily="sans-serif-medium"
++                    android:gravity="center"
++                    android:maxLines="1"
++                    android:minHeight="48dp"
++                    android:paddingHorizontal="12dp"
++                    android:stateListAnimator="@null"
++                    android:text="@string/rams_grant_dialog_button_one_time"
++                    android:textAllCaps="false"
++                    android:textColor="@color/rams_permission_button_text"
++                    android:textSize="16sp"
++                    android:visibility="gone" />
++
++                <com.android.permissioncontroller.permission.ui.widget.SecureButton
++                    android:id="@+id/permission_allow_selected_button"
++                    android:layout_width="match_parent"
++                    android:layout_height="48dp"
++                    android:background="@drawable/rams_permission_button_bg"
++                    android:elevation="0dp"
++                    android:ellipsize="end"
++                    android:fontFamily="sans-serif-medium"
++                    android:gravity="center"
++                    android:maxLines="1"
++                    android:minHeight="48dp"
++                    android:paddingHorizontal="12dp"
++                    android:stateListAnimator="@null"
++                    android:text="@string/rams_grant_dialog_button_select_photos"
++                    android:textAllCaps="false"
++                    android:textColor="@color/rams_permission_button_text"
++                    android:textSize="16sp"
++                    android:visibility="gone" />
++            </LinearLayout>
++
++            <!-- Primary equal two-button row: Refuse (left) and Allow / While using (right). -->
++            <LinearLayout
++                android:id="@+id/rams_primary_button_row"
++                android:layout_width="match_parent"
++                android:layout_height="wrap_content"
++                android:layout_marginTop="16dp"
++                android:orientation="horizontal">
++
++                <FrameLayout
++                    android:id="@+id/rams_primary_deny_slot"
++                    android:layout_width="0dp"
++                    android:layout_height="48dp"
++                    android:layout_weight="1">
++
++                    <com.android.permissioncontroller.permission.ui.widget.SecureButton
++                        android:id="@+id/permission_deny_button"
++                        android:layout_width="match_parent"
++                        android:layout_height="48dp"
++                        android:background="@drawable/rams_permission_button_bg"
++                        android:elevation="0dp"
++                        android:ellipsize="end"
++                        android:fontFamily="sans-serif-medium"
++                        android:gravity="center"
++                        android:maxLines="1"
++                        android:minHeight="48dp"
++                        android:paddingHorizontal="12dp"
++                        android:stateListAnimator="@null"
++                        android:text="@string/rams_grant_dialog_button_refuse"
++                        android:textAllCaps="false"
++                        android:textColor="@color/rams_permission_button_text"
++                        android:textSize="16sp"
++                        android:visibility="gone" />
++
++                    <com.android.permissioncontroller.permission.ui.widget.SecureButton
++                        android:id="@+id/permission_deny_and_dont_ask_again_button"
++                        android:layout_width="match_parent"
++                        android:layout_height="48dp"
++                        android:background="@drawable/rams_permission_button_bg"
++                        android:elevation="0dp"
++                        android:ellipsize="end"
++                        android:fontFamily="sans-serif-medium"
++                        android:gravity="center"
++                        android:maxLines="1"
++                        android:minHeight="48dp"
++                        android:paddingHorizontal="12dp"
++                        android:stateListAnimator="@null"
++                        android:text="@string/rams_grant_dialog_button_refuse"
++                        android:textAllCaps="false"
++                        android:textColor="@color/rams_permission_button_text"
++                        android:textSize="16sp"
++                        android:visibility="gone" />
++
++                    <com.android.permissioncontroller.permission.ui.widget.SecureButton
++                        android:id="@+id/permission_no_upgrade_button"
++                        android:layout_width="match_parent"
++                        android:layout_height="48dp"
++                        android:background="@drawable/rams_permission_button_bg"
++                        android:elevation="0dp"
++                        android:ellipsize="end"
++                        android:fontFamily="sans-serif-medium"
++                        android:gravity="center"
++                        android:maxLines="1"
++                        android:minHeight="48dp"
++                        android:paddingHorizontal="12dp"
++                        android:stateListAnimator="@null"
++                        android:text="@string/rams_grant_dialog_button_keep_current"
++                        android:textAllCaps="false"
++                        android:textColor="@color/rams_permission_button_text"
++                        android:textSize="16sp"
++                        android:visibility="gone" />
++
++                    <com.android.permissioncontroller.permission.ui.widget.SecureButton
++                        android:id="@+id/permission_no_upgrade_and_dont_ask_again_button"
++                        android:layout_width="match_parent"
++                        android:layout_height="48dp"
++                        android:background="@drawable/rams_permission_button_bg"
++                        android:elevation="0dp"
++                        android:ellipsize="end"
++                        android:fontFamily="sans-serif-medium"
++                        android:gravity="center"
++                        android:maxLines="1"
++                        android:minHeight="48dp"
++                        android:paddingHorizontal="12dp"
++                        android:stateListAnimator="@null"
++                        android:text="@string/rams_grant_dialog_button_keep_current"
++                        android:textAllCaps="false"
++                        android:textColor="@color/rams_permission_button_text"
++                        android:textSize="16sp"
++                        android:visibility="gone" />
++
++                    <com.android.permissioncontroller.permission.ui.widget.SecureButton
++                        android:id="@+id/permission_no_upgrade_one_time_button"
++                        android:layout_width="match_parent"
++                        android:layout_height="48dp"
++                        android:background="@drawable/rams_permission_button_bg"
++                        android:elevation="0dp"
++                        android:ellipsize="end"
++                        android:fontFamily="sans-serif-medium"
++                        android:gravity="center"
++                        android:maxLines="1"
++                        android:minHeight="48dp"
++                        android:paddingHorizontal="12dp"
++                        android:stateListAnimator="@null"
++                        android:text="@string/rams_grant_dialog_button_keep_current"
++                        android:textAllCaps="false"
++                        android:textColor="@color/rams_permission_button_text"
++                        android:textSize="16sp"
++                        android:visibility="gone" />
++
++                    <com.android.permissioncontroller.permission.ui.widget.SecureButton
++                        android:id="@+id/permission_no_upgrade_one_time_and_dont_ask_again_button"
++                        android:layout_width="match_parent"
++                        android:layout_height="48dp"
++                        android:background="@drawable/rams_permission_button_bg"
++                        android:elevation="0dp"
++                        android:ellipsize="end"
++                        android:fontFamily="sans-serif-medium"
++                        android:gravity="center"
++                        android:maxLines="1"
++                        android:minHeight="48dp"
++                        android:paddingHorizontal="12dp"
++                        android:stateListAnimator="@null"
++                        android:text="@string/rams_grant_dialog_button_keep_current"
++                        android:textAllCaps="false"
++                        android:textColor="@color/rams_permission_button_text"
++                        android:textSize="16sp"
++                        android:visibility="gone" />
++
++                    <com.android.permissioncontroller.permission.ui.widget.SecureButton
++                        android:id="@+id/permission_dont_allow_more_selected_button"
++                        android:layout_width="match_parent"
++                        android:layout_height="48dp"
++                        android:background="@drawable/rams_permission_button_bg"
++                        android:elevation="0dp"
++                        android:ellipsize="end"
++                        android:fontFamily="sans-serif-medium"
++                        android:gravity="center"
++                        android:maxLines="1"
++                        android:minHeight="48dp"
++                        android:paddingHorizontal="12dp"
++                        android:stateListAnimator="@null"
++                        android:text="@string/rams_grant_dialog_button_refuse"
++                        android:textAllCaps="false"
++                        android:textColor="@color/rams_permission_button_text"
++                        android:textSize="16sp"
++                        android:visibility="gone" />
++                </FrameLayout>
++
++                <Space
++                    android:layout_width="9dp"
++                    android:layout_height="0dp" />
++
++                <FrameLayout
++                    android:id="@+id/rams_primary_allow_slot"
++                    android:layout_width="0dp"
++                    android:layout_height="48dp"
++                    android:layout_weight="1">
++
++                    <com.android.permissioncontroller.permission.ui.widget.SecureButton
++                        android:id="@+id/permission_allow_button"
++                        android:layout_width="match_parent"
++                        android:layout_height="48dp"
++                        android:background="@drawable/rams_permission_button_bg"
++                        android:elevation="0dp"
++                        android:ellipsize="end"
++                        android:fontFamily="sans-serif-medium"
++                        android:gravity="center"
++                        android:maxLines="1"
++                        android:minHeight="48dp"
++                        android:paddingHorizontal="12dp"
++                        android:stateListAnimator="@null"
++                        android:text="@string/rams_grant_dialog_button_allow"
++                        android:textAllCaps="false"
++                        android:textColor="@color/rams_permission_button_text"
++                        android:textSize="16sp"
++                        android:visibility="gone" />
++
++                    <com.android.permissioncontroller.permission.ui.widget.SecureButton
++                        android:id="@+id/permission_allow_foreground_only_button"
++                        android:layout_width="match_parent"
++                        android:layout_height="48dp"
++                        android:background="@drawable/rams_permission_button_bg"
++                        android:elevation="0dp"
++                        android:ellipsize="end"
++                        android:fontFamily="sans-serif-medium"
++                        android:gravity="center"
++                        android:maxLines="1"
++                        android:minHeight="48dp"
++                        android:paddingHorizontal="12dp"
++                        android:stateListAnimator="@null"
++                        android:text="@string/rams_grant_dialog_button_while_using"
++                        android:textAllCaps="false"
++                        android:textColor="@color/rams_permission_button_text"
++                        android:textSize="16sp"
++                        android:visibility="gone" />
++
++                    <com.android.permissioncontroller.permission.ui.widget.SecureButton
++                        android:id="@+id/permission_allow_all_button"
++                        android:layout_width="match_parent"
++                        android:layout_height="48dp"
++                        android:background="@drawable/rams_permission_button_bg"
++                        android:elevation="0dp"
++                        android:ellipsize="end"
++                        android:fontFamily="sans-serif-medium"
++                        android:gravity="center"
++                        android:maxLines="1"
++                        android:minHeight="48dp"
++                        android:paddingHorizontal="12dp"
++                        android:stateListAnimator="@null"
++                        android:text="@string/rams_grant_dialog_button_allow_all"
++                        android:textAllCaps="false"
++                        android:textColor="@color/rams_permission_button_text"
++                        android:textSize="16sp"
++                        android:visibility="gone" />
++                </FrameLayout>
++            </LinearLayout>
++        </LinearLayout>
++    </LinearLayout>
++</ScrollView>
+diff --git a/PermissionController/res/values/config.xml b/PermissionController/res/values/config.xml
+index dc0d8588dc..98c7d911fe 100644
+--- a/PermissionController/res/values/config.xml
++++ b/PermissionController/res/values/config.xml
+@@ -66,4 +66,7 @@
+ 
+     <!-- Whether to show the assistant personal context settings toggle. -->
+     <bool name="config_showAssistantPersonalContextSettings">true</bool>
++
++    <!-- Whether to render the runtime permission grant dialog with the RamsOS Paper card. -->
++    <bool name="config_ramsPermissionUiEnabled">false</bool>
+ </resources>
+diff --git a/PermissionController/res/values/overlayable.xml b/PermissionController/res/values/overlayable.xml
+index 6e7ee281ba..88e7a88f94 100644
+--- a/PermissionController/res/values/overlayable.xml
++++ b/PermissionController/res/values/overlayable.xml
+@@ -532,6 +532,7 @@
+             <item type="bool" name="config_useMaterial3PermissionGrantDialog" />
+             <item type="string" name="config_headlineFontFamily" />
+             <item type="bool" name="config_useFocusIndicatorInPermissionDialogBeforeUserSetupComplete"/>
++            <item type="bool" name="config_ramsPermissionUiEnabled" />
+             <!-- END GENERAL CONFIGS -->
+ 
+             <!-- START WARNING BANNER PREFERENCE STYLE -->
+diff --git a/PermissionController/res/values/strings.xml b/PermissionController/res/values/strings.xml
+index ca8812bffe..020e30b26b 100644
+--- a/PermissionController/res/values/strings.xml
++++ b/PermissionController/res/values/strings.xml
+@@ -2357,4 +2357,18 @@
+     <string name="request_location_button_permissions_dialog_subtitle">When you share, this app will have access to precise location until you close the app</string>
+ 
+     <!-- END LOCATION BUTTON GRANT DIALOG -->
++
++    <!-- START RAMSOS PERMISSION GRANT DIALOG -->
++    <string name="rams_grant_dialog_button_refuse">Refuse</string>
++    <string name="rams_grant_dialog_button_allow">Allow</string>
++    <string name="rams_grant_dialog_button_while_using">While using</string>
++    <string name="rams_grant_dialog_button_one_time">Only this time</string>
++    <string name="rams_grant_dialog_button_select_photos">Select photos</string>
++    <string name="rams_grant_dialog_button_allow_all">Allow all</string>
++    <string name="rams_grant_dialog_button_keep_current">Keep current</string>
++    <string name="rams_grant_dialog_button_keep_approximate">Keep approximate</string>
++    <string name="rams_grant_dialog_button_precise">Precise location</string>
++    <string name="rams_location_approximate_note">Approximate location only.</string>
++    <string name="rams_location_precise_note">Precise location.</string>
++    <!-- END RAMSOS PERMISSION GRANT DIALOG -->
+ </resources>
+diff --git a/PermissionController/src/com/android/permissioncontroller/permission/ui/GrantPermissionsActivity.java b/PermissionController/src/com/android/permissioncontroller/permission/ui/GrantPermissionsActivity.java
+index 2582be28cb..7474ef74d0 100644
+--- a/PermissionController/src/com/android/permissioncontroller/permission/ui/GrantPermissionsActivity.java
++++ b/PermissionController/src/com/android/permissioncontroller/permission/ui/GrantPermissionsActivity.java
+@@ -87,6 +87,7 @@ import com.android.permissioncontroller.DeviceUtils;
+ import com.android.permissioncontroller.R;
+ import com.android.permissioncontroller.ecm.EnhancedConfirmationStatsLogUtils;
+ import com.android.permissioncontroller.permission.ui.auto.GrantPermissionsAutoViewHandler;
++import com.android.permissioncontroller.permission.ui.handheld.RamsPermissionPromptFormatter;
+ import com.android.permissioncontroller.permission.ui.model.DenyButton;
+ import com.android.permissioncontroller.permission.ui.model.GrantPermissionsViewModel;
+ import com.android.permissioncontroller.permission.ui.model.GrantPermissionsViewModel.RequestInfo;
+@@ -785,6 +786,14 @@ public class GrantPermissionsActivity extends FragmentActivity
+                         this,
+                         isMessageDeviceAware,
+                         messageId);
++        if (getResources().getBoolean(R.bool.config_ramsPermissionUiEnabled)) {
++            message = RamsPermissionPromptFormatter.formatRequestSentence(
++                    appLabel,
++                    info.getGroupName(),
++                    info.getPrompt().name(),
++                    isMessageDeviceAware,
++                    message);
++        }
+ 
+         int detailMessageId = getDetailMessageId(info.getGroupName(), info.getPrompt());
+         Spanned detailMessage = null;
+diff --git a/PermissionController/src/com/android/permissioncontroller/permission/ui/handheld/GrantPermissionsViewHandlerImpl.kt b/PermissionController/src/com/android/permissioncontroller/permission/ui/handheld/GrantPermissionsViewHandlerImpl.kt
+index f86ab91746..aa59d0f8d2 100644
+--- a/PermissionController/src/com/android/permissioncontroller/permission/ui/handheld/GrantPermissionsViewHandlerImpl.kt
++++ b/PermissionController/src/com/android/permissioncontroller/permission/ui/handheld/GrantPermissionsViewHandlerImpl.kt
+@@ -96,6 +96,8 @@ class GrantPermissionsViewHandlerImpl(
+         )
+     private val LOCATION_ACCURACY_IMAGE_DIAMETER =
+         mActivity.resources.getDimension(R.dimen.location_accuracy_image_size)
++    private val isRamsUiEnabled: Boolean =
++        mActivity.resources.getBoolean(R.bool.config_ramsPermissionUiEnabled)
+ 
+     // Configuration of the current dialog
+     private var groupName: String? = null
+@@ -130,6 +132,9 @@ class GrantPermissionsViewHandlerImpl(
+     private var buttons: Array<Button?> = arrayOfNulls(NEXT_BUTTON)
+     private var locationViews: Array<View?> = arrayOfNulls(NEXT_LOCATION_DIALOG)
+     private var rootView: ViewGroup? = null
++    private var ramsSecondaryAllowRow: View? = null
++    private var ramsPrimaryAllowSlot: View? = null
++    private var ramsLocationSingleNote: TextView? = null
+ 
+     override fun saveInstanceState(arguments: Bundle) {
+         arguments.putString(ARG_GROUP_NAME, groupName)
+@@ -199,20 +204,24 @@ class GrantPermissionsViewHandlerImpl(
+         updateButtons()
+         updateLocationVisibilities()
+ 
+-        // Animate change in size
+-        // Grow or shrink the content container to size of new content
+-        val growShrinkToNewContentSize = ChangeBounds()
+-        growShrinkToNewContentSize.duration = ANIMATION_DURATION_MILLIS
+-        growShrinkToNewContentSize.interpolator =
+-            AnimationUtils.loadInterpolator(mActivity, android.R.interpolator.fast_out_slow_in)
+-        TransitionManager.beginDelayedTransition(rootView, growShrinkToNewContentSize)
++        if (!isRamsUiEnabled) {
++            // Animate change in size
++            // Grow or shrink the content container to size of new content
++            val growShrinkToNewContentSize = ChangeBounds()
++            growShrinkToNewContentSize.duration = ANIMATION_DURATION_MILLIS
++            growShrinkToNewContentSize.interpolator =
++                AnimationUtils.loadInterpolator(mActivity, android.R.interpolator.fast_out_slow_in)
++            TransitionManager.beginDelayedTransition(rootView, growShrinkToNewContentSize)
++        }
+     }
+ 
+     override fun createView(): View {
+         val useMaterial3PermissionGrantDialog =
+             mActivity.resources.getBoolean(R.bool.config_useMaterial3PermissionGrantDialog)
+         val layoutResource =
+-            if (KotlinUtils.isLocationPermissionNewRadioButtonsEnabled(mActivity)) {
++            if (isRamsUiEnabled) {
++                R.layout.grant_permissions_rams
++            } else if (KotlinUtils.isLocationPermissionNewRadioButtonsEnabled(mActivity)) {
+                 R.layout.grant_permissions_new_location_design
+             } else if (SettingsThemeHelper.isExpressiveTheme(mActivity)) {
+                 R.layout.grant_permissions_expressive
+@@ -223,6 +232,12 @@ class GrantPermissionsViewHandlerImpl(
+             }
+         val rootView = LayoutInflater.from(mActivity).inflate(layoutResource, null) as ViewGroup
+         this.rootView = rootView
++        if (isRamsUiEnabled) {
++            rootView.isForceDarkAllowed = false
++            ramsSecondaryAllowRow = rootView.findViewById(R.id.rams_secondary_allow_row)
++            ramsPrimaryAllowSlot = rootView.findViewById(R.id.rams_primary_allow_slot)
++            ramsLocationSingleNote = rootView.findViewById(R.id.rams_location_single_note)
++        }
+ 
+         // Uses the vertical gravity of the PermissionGrantSingleton style to position the window
+         val gravity = rootView.requireViewById<LinearLayout>(R.id.grant_singleton).gravity
+@@ -272,7 +287,9 @@ class GrantPermissionsViewHandlerImpl(
+             locationViews[LOCATION_RES_ID_TO_NUM.valueAt(i)] = locationView
+         }
+ 
+-        initializeAnimatedImages()
++        if (!isRamsUiEnabled) {
++            initializeAnimatedImages()
++        }
+ 
+         // Set location accuracy radio buttons' click listeners
+         coarseRadioButton = locationViews[COARSE_RADIO_BUTTON] as RadioButton
+@@ -332,7 +349,10 @@ class GrantPermissionsViewHandlerImpl(
+     }
+ 
+     override fun updateWindowAttributes(outLayoutParams: LayoutParams) {
+-        // No-op
++        if (isRamsUiEnabled) {
++            outLayoutParams.width = LayoutParams.MATCH_PARENT
++            outLayoutParams.dimAmount = 0.22f
++        }
+     }
+ 
+     private fun setButtonVisibilities(visibilities: BooleanArray?) {
+@@ -358,7 +378,7 @@ class GrantPermissionsViewHandlerImpl(
+     }
+ 
+     private fun updateDescription() {
+-        if (groupIcon != null) {
++        if (!isRamsUiEnabled && groupIcon != null) {
+             iconView!!.setImageDrawable(groupIcon!!.loadDrawable(mActivity))
+         }
+         messageView!!.text = groupMessage
+@@ -384,6 +404,10 @@ class GrantPermissionsViewHandlerImpl(
+     }
+ 
+     private fun updateButtons() {
++        if (isRamsUiEnabled) {
++            updateRamsButtons()
++            return
++        }
+         for (i in 0 until BUTTON_RES_ID_TO_NUM.size) {
+             val pos = BUTTON_RES_ID_TO_NUM.valueAt(i)
+             buttons[pos]?.visibility =
+@@ -424,6 +448,60 @@ class GrantPermissionsViewHandlerImpl(
+         }
+     }
+ 
++    private fun ramsLabelForRole(role: RamsPermissionPromptFormatter.ButtonRole): String? =
++        when (role) {
++            RamsPermissionPromptFormatter.ButtonRole.REFUSE ->
++                mActivity.resources.getString(R.string.rams_grant_dialog_button_refuse)
++            RamsPermissionPromptFormatter.ButtonRole.KEEP_APPROXIMATE ->
++                mActivity.resources.getString(R.string.rams_grant_dialog_button_keep_approximate)
++            RamsPermissionPromptFormatter.ButtonRole.KEEP_CURRENT ->
++                mActivity.resources.getString(R.string.rams_grant_dialog_button_keep_current)
++            RamsPermissionPromptFormatter.ButtonRole.DONT_SELECT_MORE ->
++                mActivity.resources.getString(R.string.grant_dialog_button_dont_select_more)
++            RamsPermissionPromptFormatter.ButtonRole.ALLOW ->
++                mActivity.resources.getString(R.string.rams_grant_dialog_button_allow)
++            RamsPermissionPromptFormatter.ButtonRole.WHILE_USING ->
++                mActivity.resources.getString(R.string.rams_grant_dialog_button_while_using)
++            RamsPermissionPromptFormatter.ButtonRole.PRECISE_LOCATION ->
++                mActivity.resources.getString(R.string.rams_grant_dialog_button_precise)
++            RamsPermissionPromptFormatter.ButtonRole.ALLOW_ALL ->
++                mActivity.resources.getString(R.string.rams_grant_dialog_button_allow_all)
++            RamsPermissionPromptFormatter.ButtonRole.ONE_TIME ->
++                mActivity.resources.getString(R.string.rams_grant_dialog_button_one_time)
++            RamsPermissionPromptFormatter.ButtonRole.SELECT_PHOTOS ->
++                mActivity.resources.getString(R.string.rams_grant_dialog_button_select_photos)
++            RamsPermissionPromptFormatter.ButtonRole.NONE -> null
++        }
++
++    private fun updateRamsButtons() {
++        val plan =
++            RamsPermissionPromptFormatter.resolveButtonPlan(
++                buttonVisibilities,
++                locationVisibilities,
++            )
++        for (i in 0 until BUTTON_RES_ID_TO_NUM.size) {
++            val pos = BUTTON_RES_ID_TO_NUM.valueAt(i)
++            val button = buttons[pos] ?: continue
++            button.visibility = if (buttonVisibilities[pos]) View.VISIBLE else View.GONE
++            val role =
++                when (pos) {
++                    plan.leftDenyButtonIndex -> plan.leftDenyRole
++                    plan.rightAllowButtonIndex -> plan.rightAllowRole
++                    plan.secondaryAllowButtonIndex -> plan.secondaryAllowRole
++                    else -> RamsPermissionPromptFormatter.ButtonRole.NONE
++                }
++            val label = ramsLabelForRole(role)
++            if (label != null) {
++                button.text = label
++            }
++            button.requestLayout()
++        }
++        ramsSecondaryAllowRow?.visibility =
++            if (plan.secondaryAllowButtonIndex >= 0) View.VISIBLE else View.GONE
++        ramsPrimaryAllowSlot?.visibility =
++            if (plan.rightAllowButtonIndex >= 0) View.VISIBLE else View.INVISIBLE
++    }
++
+     override fun hasLocationAccuracyButtonBeenClicked(): Boolean = isLocationAccuracyButtonClicked
+ 
+     private fun updateLocationVisibilities() {
+@@ -441,6 +519,7 @@ class GrantPermissionsViewHandlerImpl(
+                     }
+             }
+             if (locationVisibilities[DIALOG_WITH_BOTH_LOCATIONS]) {
++                ramsLocationSingleNote?.visibility = View.GONE
+                 coarseRadioButton?.visibility = View.VISIBLE
+                 fineRadioButton?.visibility = View.VISIBLE
+                 if (selectedPrecision == 0) {
+@@ -450,13 +529,20 @@ class GrantPermissionsViewHandlerImpl(
+                     fineRadioButton?.isChecked = selectedPrecision == FINE_RADIO_BUTTON
+                     coarseRadioButton?.isChecked = selectedPrecision == COARSE_RADIO_BUTTON
+                 }
+-                if (coarseRadioButton?.isChecked == true) {
+-                    runLocationAccuracyAnimation(false)
+-                } else if (fineRadioButton?.isChecked == true) {
+-                    runLocationAccuracyAnimation(true)
++                if (!isRamsUiEnabled) {
++                    if (coarseRadioButton?.isChecked == true) {
++                        runLocationAccuracyAnimation(false)
++                    } else if (fineRadioButton?.isChecked == true) {
++                        runLocationAccuracyAnimation(true)
++                    }
+                 }
+             } else if (locationVisibilities[DIALOG_WITH_COARSE_LOCATION_ONLY]) {
+-                if (KotlinUtils.isLocationPermissionNewRadioButtonsEnabled(mActivity)) {
++                if (isRamsUiEnabled) {
++                    locationViews[DIALOG_WITH_COARSE_LOCATION_ONLY]?.visibility = View.GONE
++                    ramsLocationSingleNote?.text =
++                        mActivity.resources.getString(R.string.rams_location_approximate_note)
++                    ramsLocationSingleNote?.visibility = View.VISIBLE
++                } else if (KotlinUtils.isLocationPermissionNewRadioButtonsEnabled(mActivity)) {
+                     (locationViews[DIALOG_WITH_COARSE_LOCATION_ONLY] as RadioButton).let {
+                         it.setBackgroundDrawable(coarseOnLayerDrawable)
+                         it.isChecked = true
+@@ -469,7 +555,12 @@ class GrantPermissionsViewHandlerImpl(
+                     coarseOnDrawable?.start()
+                 }
+             } else if (locationVisibilities[DIALOG_WITH_FINE_LOCATION_ONLY]) {
+-                if (KotlinUtils.isLocationPermissionNewRadioButtonsEnabled(mActivity)) {
++                if (isRamsUiEnabled) {
++                    locationViews[DIALOG_WITH_FINE_LOCATION_ONLY]?.visibility = View.GONE
++                    ramsLocationSingleNote?.text =
++                        mActivity.resources.getString(R.string.rams_location_precise_note)
++                    ramsLocationSingleNote?.visibility = View.VISIBLE
++                } else if (KotlinUtils.isLocationPermissionNewRadioButtonsEnabled(mActivity)) {
+                     (locationViews[DIALOG_WITH_FINE_LOCATION_ONLY] as RadioButton).let {
+                         it.setBackgroundDrawable(fineOnLayerDrawable)
+                         it.isChecked = true
+@@ -483,6 +574,7 @@ class GrantPermissionsViewHandlerImpl(
+                 }
+             }
+         } else {
++            ramsLocationSingleNote?.visibility = View.GONE
+             locationViews[LOCATION_ACCURACY_LAYOUT]?.visibility = View.GONE
+             for (i in LOCATION_ACCURACY_DIALOGS) {
+                 locationVisibilities[i] = false
+@@ -492,6 +584,9 @@ class GrantPermissionsViewHandlerImpl(
+     }
+ 
+     private fun runLocationAccuracyAnimation(isFineSelected: Boolean) {
++        if (isRamsUiEnabled) {
++            return
++        }
+         if (KotlinUtils.isLocationPermissionNewRadioButtonsEnabled(mActivity)) {
+             runLocationAccuracyAnimationNew(isFineSelected)
+         } else {
+@@ -616,7 +711,7 @@ class GrantPermissionsViewHandlerImpl(
+         var affectedForegroundPermissions: List<String>? = null
+         if (locationVisibilities[DIALOG_WITH_BOTH_LOCATIONS]) {
+             val radioGroup =
+-                if (KotlinUtils.isLocationPermissionNewRadioButtonsEnabled(mActivity)) {
++                if (!isRamsUiEnabled && KotlinUtils.isLocationPermissionNewRadioButtonsEnabled(mActivity)) {
+                     rootView?.findViewById<RadioGroup>(
+                         R.id.permission_location_accuracy_radio_group
+                     )
+diff --git a/PermissionController/src/com/android/permissioncontroller/permission/ui/handheld/RamsPermissionPromptFormatter.kt b/PermissionController/src/com/android/permissioncontroller/permission/ui/handheld/RamsPermissionPromptFormatter.kt
+new file mode 100644
+index 0000000000..ae46ef1bce
+--- /dev/null
++++ b/PermissionController/src/com/android/permissioncontroller/permission/ui/handheld/RamsPermissionPromptFormatter.kt
+@@ -0,0 +1,195 @@
++/*
++ * Copyright (C) 2026 The VibeOS Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.permissioncontroller.permission.ui.handheld
++
++/**
++ * Pure-Kotlin formatting and button-layout logic for RamsOS runtime permission prompts.
++ *
++ * Intentionally holds zero Android framework imports so host JVM tests can execute this
++ * exact production logic directly.
++ */
++object RamsPermissionPromptFormatter {
++
++    // Mirrors GrantPermissionsActivity button indices.
++    const val ALLOW_BUTTON = 0
++    const val ALLOW_ALWAYS_BUTTON = 1
++    const val ALLOW_FOREGROUND_BUTTON = 2
++    const val DENY_BUTTON = 3
++    const val DENY_AND_DONT_ASK_AGAIN_BUTTON = 4
++    const val ALLOW_ONE_TIME_BUTTON = 5
++    const val NO_UPGRADE_BUTTON = 6
++    const val NO_UPGRADE_AND_DONT_ASK_AGAIN_BUTTON = 7
++    const val NO_UPGRADE_OT_BUTTON = 8
++    const val NO_UPGRADE_OT_AND_DONT_ASK_AGAIN_BUTTON = 9
++    const val ALLOW_ALL_BUTTON = 11
++    const val ALLOW_SELECTED_BUTTON = 12
++    const val DONT_ALLOW_MORE_SELECTED_BUTTON = 13
++
++    // Mirrors GrantPermissionsActivity location visibility indices.
++    const val LOCATION_ACCURACY_LAYOUT = 0
++    const val DIALOG_WITH_BOTH_LOCATIONS = 3
++    const val DIALOG_WITH_FINE_LOCATION_ONLY = 4
++    const val DIALOG_WITH_COARSE_LOCATION_ONLY = 5
++
++    private val PERMISSION_GROUP_NOUNS: Map<String, String> = mapOf(
++        "android.permission-group.LOCATION" to "Location",
++        "android.permission-group.CAMERA" to "Camera",
++        "android.permission-group.MICROPHONE" to "Microphone",
++        "android.permission-group.CONTACTS" to "People",
++        "android.permission-group.CALENDAR" to "Calendar",
++        "android.permission-group.SMS" to "Messages",
++        "android.permission-group.PHONE" to "Phone",
++        "android.permission-group.CALL_LOG" to "Call log",
++        "android.permission-group.STORAGE" to "Files",
++        "android.permission-group.READ_MEDIA_VISUAL" to "Photos and videos",
++        "android.permission-group.READ_MEDIA_AURAL" to "Music and audio",
++        "android.permission-group.NEARBY_DEVICES" to "Nearby devices",
++        "android.permission-group.NOTIFICATIONS" to "Ledger",
++        "android.permission-group.ACTIVITY_RECOGNITION" to "Physical activity",
++        "android.permission-group.SENSORS" to "Body sensors",
++    )
++
++    private val PRESERVE_FALLBACK_PROMPTS: Set<String> = setOf(
++        "LOCATION_FINE_UPGRADE",
++        "LOCATION_COARSE_ONLY",
++        "UPGRADE_SETTINGS_LINK",
++        "OT_UPGRADE_SETTINGS_LINK",
++        "SETTINGS_LINK_FOR_BG",
++        "SETTINGS_LINK_WITH_OT",
++        "SELECT_MORE_PHOTOS",
++    )
++
++    enum class ButtonRole {
++        NONE,
++        REFUSE,
++        KEEP_APPROXIMATE,
++        KEEP_CURRENT,
++        DONT_SELECT_MORE,
++        ALLOW,
++        WHILE_USING,
++        PRECISE_LOCATION,
++        ALLOW_ALL,
++        ONE_TIME,
++        SELECT_PHOTOS,
++    }
++
++    data class ButtonPlan(
++        val leftDenyButtonIndex: Int,
++        val leftDenyRole: ButtonRole,
++        val rightAllowButtonIndex: Int,
++        val rightAllowRole: ButtonRole,
++        val secondaryAllowButtonIndex: Int,
++        val secondaryAllowRole: ButtonRole,
++    )
++
++    /**
++     * Returns the RamsOS noun for a standard Android runtime permission group, or null for
++     * unknown / custom groups.
++     */
++    @JvmStatic
++    fun permissionLabelForGroup(groupName: String?): String? =
++        if (groupName == null) null else PERMISSION_GROUP_NOUNS[groupName]
++
++    /**
++     * Formats a runtime permission request into one plain RamsOS sentence
++     * ("<App> asks to reach <Permission>."), while preserving AOSP's explicit wording whenever
++     * the prompt conveys a narrower or special scope (e.g. approximate-only, fine upgrade,
++     * background-location redirect, select-more-photos, or remote device).
++     */
++    @JvmStatic
++    fun formatRequestSentence(
++        appLabel: String?,
++        groupName: String?,
++        promptName: String?,
++        isDeviceAware: Boolean,
++        fallbackMessage: CharSequence?,
++    ): CharSequence {
++        val fallback = fallbackMessage ?: ""
++        if (isDeviceAware || (promptName != null && promptName in PRESERVE_FALLBACK_PROMPTS)) {
++            return fallback
++        }
++        val cleanApp = appLabel?.trim().orEmpty()
++        val noun = permissionLabelForGroup(groupName)
++        if (cleanApp.isEmpty() || noun == null) {
++            return fallback
++        }
++        return "$cleanApp asks to reach $noun."
++    }
++
++    /**
++     * Resolves which AOSP buttons occupy RamsOS's equal left (deny) and right (allow) slots
++     * and optional secondary allow row, ensuring no button is pre-lit or coloured red.
++     */
++    @JvmStatic
++    fun resolveButtonPlan(
++        buttonVisibilities: BooleanArray,
++        locationVisibilities: BooleanArray,
++    ): ButtonPlan {
++        fun isVisible(arr: BooleanArray, idx: Int): Boolean = idx in arr.indices && arr[idx]
++
++        val isFineUpgrade =
++            isVisible(locationVisibilities, LOCATION_ACCURACY_LAYOUT) &&
++                isVisible(locationVisibilities, DIALOG_WITH_FINE_LOCATION_ONLY)
++
++        val (leftIdx, leftRole) = when {
++            isVisible(buttonVisibilities, DENY_BUTTON) ->
++                DENY_BUTTON to if (isFineUpgrade) ButtonRole.KEEP_APPROXIMATE else ButtonRole.REFUSE
++            isVisible(buttonVisibilities, DENY_AND_DONT_ASK_AGAIN_BUTTON) ->
++                DENY_AND_DONT_ASK_AGAIN_BUTTON to
++                    if (isFineUpgrade) ButtonRole.KEEP_APPROXIMATE else ButtonRole.REFUSE
++            isVisible(buttonVisibilities, NO_UPGRADE_BUTTON) ->
++                NO_UPGRADE_BUTTON to ButtonRole.KEEP_CURRENT
++            isVisible(buttonVisibilities, NO_UPGRADE_AND_DONT_ASK_AGAIN_BUTTON) ->
++                NO_UPGRADE_AND_DONT_ASK_AGAIN_BUTTON to ButtonRole.KEEP_CURRENT
++            isVisible(buttonVisibilities, NO_UPGRADE_OT_BUTTON) ->
++                NO_UPGRADE_OT_BUTTON to ButtonRole.KEEP_CURRENT
++            isVisible(buttonVisibilities, NO_UPGRADE_OT_AND_DONT_ASK_AGAIN_BUTTON) ->
++                NO_UPGRADE_OT_AND_DONT_ASK_AGAIN_BUTTON to ButtonRole.KEEP_CURRENT
++            isVisible(buttonVisibilities, DONT_ALLOW_MORE_SELECTED_BUTTON) ->
++                DONT_ALLOW_MORE_SELECTED_BUTTON to ButtonRole.DONT_SELECT_MORE
++            else -> -1 to ButtonRole.NONE
++        }
++
++        val (rightIdx, rightRole) = when {
++            isVisible(buttonVisibilities, ALLOW_BUTTON) ->
++                ALLOW_BUTTON to ButtonRole.ALLOW
++            isVisible(buttonVisibilities, ALLOW_FOREGROUND_BUTTON) ->
++                ALLOW_FOREGROUND_BUTTON to
++                    if (isFineUpgrade) ButtonRole.PRECISE_LOCATION else ButtonRole.WHILE_USING
++            isVisible(buttonVisibilities, ALLOW_ALL_BUTTON) ->
++                ALLOW_ALL_BUTTON to ButtonRole.ALLOW_ALL
++            else -> -1 to ButtonRole.NONE
++        }
++
++        val (secondaryIdx, secondaryRole) = when {
++            isVisible(buttonVisibilities, ALLOW_ONE_TIME_BUTTON) ->
++                ALLOW_ONE_TIME_BUTTON to ButtonRole.ONE_TIME
++            isVisible(buttonVisibilities, ALLOW_SELECTED_BUTTON) ->
++                ALLOW_SELECTED_BUTTON to ButtonRole.SELECT_PHOTOS
++            else -> -1 to ButtonRole.NONE
++        }
++
++        return ButtonPlan(
++            leftDenyButtonIndex = leftIdx,
++            leftDenyRole = leftRole,
++            rightAllowButtonIndex = rightIdx,
++            rightAllowRole = rightRole,
++            secondaryAllowButtonIndex = secondaryIdx,
++            secondaryAllowRole = secondaryRole,
++        )
++    }
++}
+-- 
+2.47.3
+

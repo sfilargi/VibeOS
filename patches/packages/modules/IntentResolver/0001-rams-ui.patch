@@ -1,0 +1,1191 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 00:00:00 +0000
+Subject: [PATCH] IntentResolver: add gated alphabetical monochrome RamsOS
+ chooser sheet
+
+Add an opt-in overlayable boolean config_ramsIntentResolverEnabled (default
+false so non-RamsOS targets remain unchanged) and expose chooser_row_divider
+and chooser_gradient_background as overlayable colours. When enabled by
+VibeOSRamsIntentResolverRes, ChooserActivity disables AppPredictor,
+ShortcutLoader Direct Share queries, pinned-target promotion, and chooser
+usage count recording, presenting all resolved share targets in a single
+alphabetical list of 64dp RamsOS rows with 44dp monochrome glyph or
+monogram tiles on flat Paper.
+
+Change-Id: I68633d2613e6fe44655306a2bcc9b2e00a5f5eee
+---
+ java/res/drawable/chooser_rams_row_bg.xml     |  26 ++
+ java/res/layout/chooser_rams_row.xml          |  89 ++++++
+ java/res/values/config.xml                    |   3 +
+ java/res/values/overlayable.xml               |   3 +
+ .../intentresolver/ChooserActivity.java       |  53 +++-
+ .../intentresolver/ChooserListAdapter.java    | 105 ++++++-
+ .../intentresolver/ChooserListController.java |  19 +-
+ .../intentresolver/RamsAppTileDrawable.kt     | 283 ++++++++++++++++++
+ .../android/intentresolver/RamsChooserSpec.kt | 179 +++++++++++
+ .../RamsAlphabeticalResolverComparator.java   | 117 ++++++++
+ .../widget/ChooserTargetView.kt               |  10 +-
+ 11 files changed, 879 insertions(+), 8 deletions(-)
+ create mode 100644 java/res/drawable/chooser_rams_row_bg.xml
+ create mode 100644 java/res/layout/chooser_rams_row.xml
+ create mode 100644 java/src/com/android/intentresolver/RamsAppTileDrawable.kt
+ create mode 100644 java/src/com/android/intentresolver/RamsChooserSpec.kt
+ create mode 100644 java/src/com/android/intentresolver/model/RamsAlphabeticalResolverComparator.java
+
+diff --git a/java/res/drawable/chooser_rams_row_bg.xml b/java/res/drawable/chooser_rams_row_bg.xml
+new file mode 100644
+index 00000000..21d1d3a9
+--- /dev/null
++++ b/java/res/drawable/chooser_rams_row_bg.xml
+@@ -0,0 +1,26 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++
++  Licensed under the Apache License, Version 2.0 (the "License");
++  you may not use this file except in compliance with the License.
++  You may obtain a copy of the License at
++
++       http://www.apache.org/licenses/LICENSE-2.0
++
++  Unless required by applicable law or agreed to in writing, software
++  distributed under the License is distributed on an "AS IS" BASIS,
++  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++  See the License for the specific language governing permissions and
++  limitations under the License.
++-->
++<selector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:enterFadeDuration="0"
++    android:exitFadeDuration="0">
++    <item android:state_pressed="true">
++        <color android:color="#FFDBDBD9" />
++    </item>
++    <item>
++        <color android:color="#FFF2F2F0" />
++    </item>
++</selector>
+diff --git a/java/res/layout/chooser_rams_row.xml b/java/res/layout/chooser_rams_row.xml
+new file mode 100644
+index 00000000..59139551
+--- /dev/null
++++ b/java/res/layout/chooser_rams_row.xml
+@@ -0,0 +1,89 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++
++  Licensed under the Apache License, Version 2.0 (the "License");
++  you may not use this file except in compliance with the License.
++  You may obtain a copy of the License at
++
++       http://www.apache.org/licenses/LICENSE-2.0
++
++  Unless required by applicable law or agreed to in writing, software
++  distributed under the License is distributed on an "AS IS" BASIS,
++  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++  See the License for the specific language governing permissions and
++  limitations under the License.
++-->
++<com.android.intentresolver.widget.ChooserTargetItemView
++    xmlns:android="http://schemas.android.com/apk/res/android"
++    xmlns:app="http://schemas.android.com/apk/res-auto"
++    android:id="@+id/item"
++    android:layout_width="match_parent"
++    android:layout_height="wrap_content"
++    android:background="@drawable/chooser_rams_row_bg"
++    android:defaultFocusHighlightEnabled="false"
++    android:focusable="true"
++    android:forceDarkAllowed="false"
++    android:orientation="vertical"
++    app:focusInnerOutlineColor="#FF262626"
++    app:focusOutlineColor="#FF6B6B6B"
++    app:focusOutlineCornerRadius="10dp"
++    app:focusOutlineWidth="1dp">
++
++    <!-- 64dp RamsOS AppRow: 24dp margin + 44dp tile + 17dp gap = 85dp text column. -->
++    <LinearLayout
++        android:layout_width="match_parent"
++        android:layout_height="64dp"
++        android:gravity="center_vertical"
++        android:minHeight="64dp"
++        android:orientation="horizontal"
++        android:paddingHorizontal="24dp">
++
++        <ImageView
++            android:id="@android:id/icon"
++            android:layout_width="44dp"
++            android:layout_height="44dp"
++            android:importantForAccessibility="no"
++            android:scaleType="fitCenter" />
++
++        <LinearLayout
++            android:layout_width="0dp"
++            android:layout_height="wrap_content"
++            android:layout_marginStart="17dp"
++            android:layout_weight="1"
++            android:orientation="vertical">
++
++            <com.android.intentresolver.widget.BadgeTextView
++                android:id="@android:id/text1"
++                android:layout_width="match_parent"
++                android:layout_height="wrap_content"
++                android:ellipsize="end"
++                android:fontFamily="sans-serif"
++                android:gravity="start"
++                android:maxLines="1"
++                android:textColor="@color/chooser_grid_item_text1_color"
++                android:textSize="18sp" />
++
++            <TextView
++                android:id="@android:id/text2"
++                android:layout_width="match_parent"
++                android:layout_height="wrap_content"
++                android:ellipsize="end"
++                android:fontFamily="sans-serif"
++                android:gravity="start"
++                android:maxLines="1"
++                android:textColor="@color/chooser_grid_item_text2_color"
++                android:textSize="14sp"
++                android:visibility="gone" />
++        </LinearLayout>
++    </LinearLayout>
++
++    <!-- 1px Hairline starting at the 85dp text column (RowLine). -->
++    <View
++        android:layout_width="match_parent"
++        android:layout_height="1px"
++        android:layout_marginEnd="24dp"
++        android:layout_marginStart="85dp"
++        android:background="@color/chooser_row_divider" />
++
++</com.android.intentresolver.widget.ChooserTargetItemView>
+diff --git a/java/res/values/config.xml b/java/res/values/config.xml
+index 925f1f52..8f189499 100644
+--- a/java/res/values/config.xml
++++ b/java/res/values/config.xml
+@@ -45,4 +45,7 @@
+     <string name="config_systemImageEditor" translatable="false">@*android:string/config_systemImageEditor</string>
+ 
+     <integer name="config_chooser_max_targets_per_row">5</integer>
++
++    <!-- Whether to render ChooserActivity as an unranked alphabetical RamsOS Paper sheet. -->
++    <bool name="config_ramsIntentResolverEnabled">false</bool>
+ </resources>
+diff --git a/java/res/values/overlayable.xml b/java/res/values/overlayable.xml
+index 5a5e1160..60974dae 100644
+--- a/java/res/values/overlayable.xml
++++ b/java/res/values/overlayable.xml
+@@ -18,7 +18,10 @@
+   <overlayable name="IntentResolver">
+       <policy type="odm|oem|product|signature|system|vendor">
+           <item type="bool" name="show_preview_at_top"/>
++          <item type="bool" name="config_ramsIntentResolverEnabled"/>
+ 
++          <item type="color" name="chooser_row_divider"/>
++          <item type="color" name="chooser_gradient_background"/>
+           <item type="color" name="chooser_action_button_bg_color"/>
+           <item type="color" name="chooser_action_button_drawable_tint_color"/>
+           <item type="color" name="chooser_action_button_text_color"/>
+diff --git a/java/src/com/android/intentresolver/ChooserActivity.java b/java/src/com/android/intentresolver/ChooserActivity.java
+index e8d93fba..71f111b2 100644
+--- a/java/src/com/android/intentresolver/ChooserActivity.java
++++ b/java/src/com/android/intentresolver/ChooserActivity.java
+@@ -129,6 +129,7 @@ import com.android.intentresolver.logging.EventLog;
+ import com.android.intentresolver.measurements.Tracer;
+ import com.android.intentresolver.model.AbstractResolverComparator;
+ import com.android.intentresolver.model.AppPredictionServiceResolverComparator;
++import com.android.intentresolver.model.RamsAlphabeticalResolverComparator;
+ import com.android.intentresolver.model.ResolverRankerServiceResolverComparator;
+ import com.android.intentresolver.platform.AppPredictionAvailable;
+ import com.android.intentresolver.platform.FallbackImageEditor;
+@@ -1476,6 +1477,9 @@ public class ChooserActivity extends Hilt_ChooserActivity implements
+                 ? R.layout.chooser_grid_preview
+                 : R.layout.chooser_grid_scrollable_preview;
+         setContentView(layoutId);
++        if (isRamsUiEnabled()) {
++            applyRamsChrome();
++        }
+         mTabHost = findViewById(R.id.profile_tabhost);
+         mViewPager = requireViewById(R.id.profile_pager);
+         mChooserMultiProfilePagerAdapter.setupViewPager(mViewPager);
+@@ -1592,14 +1596,44 @@ public class ChooserActivity extends Hilt_ChooserActivity implements
+         }
+     }
+ 
++    private boolean isRamsUiEnabled() {
++        try {
++            return getResources().getBoolean(R.bool.config_ramsIntentResolverEnabled);
++        } catch (android.content.res.Resources.NotFoundException e) {
++            return false;
++        }
++    }
++
++    private void applyRamsChrome() {
++        Window window = getWindow();
++        if (window != null) {
++            window.getDecorView().setForceDarkAllowed(false);
++            android.view.WindowInsetsController insetsController = window.getInsetsController();
++            if (insetsController != null) {
++                int lightBars = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
++                        | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
++                insetsController.setSystemBarsAppearance(lightBars, lightBars);
++            }
++        }
++        View dragHandle = findViewById(R.id.drag);
++        if (dragHandle != null) {
++            dragHandle.setVisibility(View.GONE);
++        }
++        View header = findViewById(R.id.chooser_header);
++        if (header != null) {
++            header.setElevation(0f);
++        }
++    }
++
+     private ProfileRecord createProfileRecord(
+             Profile profile,
+             IntentFilter targetIntentFilter,
+             List<ChooserTarget> callerTargets,
+             AppPredictorFactory factory) {
+         UserHandle userHandle = profile.getPrimary().getHandle();
+-        AppPredictor appPredictor = factory.create(userHandle);
+-        ShortcutLoader shortcutLoader = ActivityManager.isLowRamDeviceStatic()
++        final boolean ramsEnabled = isRamsUiEnabled();
++        AppPredictor appPredictor = ramsEnabled ? null : factory.create(userHandle);
++        ShortcutLoader shortcutLoader = (ramsEnabled || ActivityManager.isLowRamDeviceStatic())
+                     ? null
+                     : createShortcutLoader(
+                             this,
+@@ -1608,7 +1642,10 @@ public class ChooserActivity extends Hilt_ChooserActivity implements
+                             targetIntentFilter,
+                             shortcutsResult -> onShortcutsLoaded(userHandle, shortcutsResult));
+         ProfileRecord record = new ProfileRecord(
+-                profile, appPredictor, shortcutLoader, callerTargets);
++                profile,
++                appPredictor,
++                shortcutLoader,
++                ramsEnabled ? Collections.emptyList() : callerTargets);
+         mProfileRecords.put(userHandle.getIdentifier(), record);
+         return record;
+     }
+@@ -2214,7 +2251,8 @@ public class ChooserActivity extends Hilt_ChooserActivity implements
+                     }
+                 },
+                 chooserListAdapter,
+-                /*shouldShowDirectTargets =*/ shouldShowContentPreview()
++                /*shouldShowDirectTargets =*/ !isRamsUiEnabled()
++                        && shouldShowContentPreview()
+                         && !ActivityManager.isLowRamDeviceStatic(),
+                 mMaxTargetsPerRow);
+     }
+@@ -2265,7 +2303,12 @@ public class ChooserActivity extends Hilt_ChooserActivity implements
+     protected ChooserListController createListController(UserHandle userHandle) {
+         AppPredictor appPredictor = getAppPredictor(userHandle);
+         AbstractResolverComparator resolverComparator;
+-        if (appPredictor != null) {
++        if (isRamsUiEnabled()) {
++            resolverComparator = new RamsAlphabeticalResolverComparator(
++                    this,
++                    mRequest.getTargetIntent(),
++                    getResolverRankerServiceUserHandleList(userHandle));
++        } else if (appPredictor != null) {
+             resolverComparator = new AppPredictionServiceResolverComparator(
+                     this,
+                     mRequest.getTargetIntent(),
+diff --git a/java/src/com/android/intentresolver/ChooserListAdapter.java b/java/src/com/android/intentresolver/ChooserListAdapter.java
+index 4c51ad11..e789a6c3 100644
+--- a/java/src/com/android/intentresolver/ChooserListAdapter.java
++++ b/java/src/com/android/intentresolver/ChooserListAdapter.java
+@@ -162,6 +162,8 @@ public class ChooserListAdapter extends ResolverListAdapter implements ChooserLi
+     private boolean mAnimateItems = true;
+     private boolean mTargetsEnabled = true;
+     private boolean mDirectTargetsEnabled = true;
++    private final boolean mRamsUiEnabled;
++    private final int mRamsTileSizePx;
+ 
+     public ChooserListAdapter(
+             Context context,
+@@ -237,6 +239,8 @@ public class ChooserListAdapter extends ResolverListAdapter implements ChooserLi
+         mTargetDataLoader = targetDataLoader;
+         mBgExecutor = bgExecutor;
+         mMainExecutor = mainExecutor;
++        mRamsUiEnabled = isRamsIntentResolverEnabled(context);
++        mRamsTileSizePx = Math.round(44f * context.getResources().getDisplayMetrics().density);
+         createPlaceHolders();
+         mEventLog = eventLog;
+         mShortcutSelectionLogic = new ShortcutSelectionLogic(
+@@ -320,10 +324,27 @@ public class ChooserListAdapter extends ResolverListAdapter implements ChooserLi
+         return mIsInitialAppTargetLoad;
+     }
+ 
++    private static boolean isRamsIntentResolverEnabled(Context context) {
++        try {
++            return context.getResources().getBoolean(R.bool.config_ramsIntentResolverEnabled);
++        } catch (android.content.res.Resources.NotFoundException e) {
++            return false;
++        }
++    }
++
+     /**
+      * Returns whether there are targets to load in alpha targets row.
+      */
+     public boolean hasAlphaTargets() {
++        if (mRamsUiEnabled) {
++            return RamsChooserSpec.computeCounts(
++                    /* ramsEnabled= */ true,
++                    mSortedList.size(),
++                    getDisplayResolveInfoCount(),
++                    mCallerTargets.size(),
++                    mServiceTargets.size(),
++                    mMaxRankedTargets).getHasAlphaTargets();
++        }
+         return (getCallerTargetCount() + getDisplayResolveInfoCount()) > mMaxRankedTargets;
+     }
+ 
+@@ -363,6 +384,9 @@ public class ChooserListAdapter extends ResolverListAdapter implements ChooserLi
+ 
+     private void createPlaceHolders() {
+         mServiceTargets.clear();
++        if (mRamsUiEnabled) {
++            return;
++        }
+         for (int i = 0; i < mMaxRankedTargets; ++i) {
+             mServiceTargets.add(mPlaceHolderTargetInfo);
+         }
+@@ -370,6 +394,9 @@ public class ChooserListAdapter extends ResolverListAdapter implements ChooserLi
+ 
+     @Override
+     protected View onCreateView(ViewGroup parent) {
++        if (mRamsUiEnabled) {
++            return mInflater.inflate(R.layout.chooser_rams_row, parent, false);
++        }
+         return mInflater.inflate(R.layout.chooser_grid_item_hover, parent, false);
+     }
+ 
+@@ -388,6 +415,11 @@ public class ChooserListAdapter extends ResolverListAdapter implements ChooserLi
+ 
+         resetViewHolder(holder);
+ 
++        if (mRamsUiEnabled) {
++            bindRamsRow(holder, info, isEnabled);
++            return;
++        }
++
+         if (info == null) {
+             holder.icon.setImageDrawable(loadIconPlaceholder());
+             return;
+@@ -458,6 +490,34 @@ public class ChooserListAdapter extends ResolverListAdapter implements ChooserLi
+         }
+     }
+ 
++    private void bindRamsRow(ViewHolder holder, @Nullable TargetInfo info, boolean isEnabled) {
++        if (info == null) {
++            holder.icon.setImageDrawable(null);
++            return;
++        }
++        if (info.isDisplayResolveInfo()) {
++            DisplayResolveInfo dri = (DisplayResolveInfo) info;
++            if (!dri.hasDisplayLabel()) {
++                loadLabel(dri);
++            }
++        }
++        final CharSequence displayLabel = Objects.requireNonNullElse(info.getDisplayLabel(), "");
++        final CharSequence extendedInfo = Objects.requireNonNullElse(info.getExtendedInfo(), "");
++        holder.bindLabel(displayLabel, extendedInfo);
++
++        final ComponentName component = info.getResolvedComponentName();
++        final String packageName = component != null ? component.getPackageName() : null;
++        final RamsAppTileDrawable tile =
++                RamsAppTileDrawable.create(packageName, displayLabel, mRamsTileSizePx);
++        tile.setAlpha(info.isSuspended() || !isEnabled ? 128 : 255);
++        holder.icon.setImageDrawable(tile);
++        holder.icon.setColorFilter(null);
++
++        if (info.isMultiDisplayResolveInfo()) {
++            bindGroupIndicator(holder, mContext.getDrawable(R.drawable.chooser_group_background));
++        }
++    }
++
+     private void resetViewHolder(ViewHolder holder) {
+         holder.reset();
+         holder.itemView.setBackground(holder.defaultItemViewBackground);
+@@ -518,7 +578,7 @@ public class ChooserListAdapter extends ResolverListAdapter implements ChooserLi
+      */
+     @Override
+     public void updateAlphabeticalList(boolean rebuildComplete, Runnable onCompleted) {
+-        if (getDisplayResolveInfoCount() == 0) {
++        if (getDisplayResolveInfoCount() == 0 && (!mRamsUiEnabled || mCallerTargets.isEmpty())) {
+             Log.d(TAG, "getDisplayResolveInfoCount() == 0");
+             if (rebuildComplete) {
+                 markAppTargetsLoaded();
+@@ -603,6 +663,15 @@ public class ChooserListAdapter extends ResolverListAdapter implements ChooserLi
+ 
+     @Override
+     public int getUnfilteredCount() {
++        if (mRamsUiEnabled) {
++            return RamsChooserSpec.computeCounts(
++                    /* ramsEnabled= */ true,
++                    mSortedList.size(),
++                    super.getUnfilteredCount(),
++                    mCallerTargets.size(),
++                    0,
++                    mMaxRankedTargets).getUnfilteredCount();
++        }
+         int appTargets = super.getUnfilteredCount();
+         if (appTargets > mMaxRankedTargets) {
+             // TODO: what does this condition mean?
+@@ -614,6 +683,9 @@ public class ChooserListAdapter extends ResolverListAdapter implements ChooserLi
+ 
+     @Override
+     public int getCallerTargetCount() {
++        if (mRamsUiEnabled) {
++            return 0;
++        }
+         return mCallerTargets.size();
+     }
+ 
+@@ -622,6 +694,9 @@ public class ChooserListAdapter extends ResolverListAdapter implements ChooserLi
+      */
+     @Override
+     public int getSelectableServiceTargetCount() {
++        if (mRamsUiEnabled) {
++            return 0;
++        }
+         int count = 0;
+         for (TargetInfo info : mServiceTargets) {
+             if (info.isSelectableTargetInfo()) {
+@@ -639,6 +714,9 @@ public class ChooserListAdapter extends ResolverListAdapter implements ChooserLi
+ 
+     @Override
+     public int getServiceTargetCount() {
++        if (mRamsUiEnabled) {
++            return 0;
++        }
+         if (hasSendAction(getTargetIntent()) && !ActivityManager.isLowRamDeviceStatic()) {
+             return Math.min(mServiceTargets.size(), mMaxRankedTargets);
+         }
+@@ -648,6 +726,9 @@ public class ChooserListAdapter extends ResolverListAdapter implements ChooserLi
+ 
+     @Override
+     public int getAlphaTargetCount() {
++        if (mRamsUiEnabled) {
++            return mSortedList.size();
++        }
+         int groupedCount = mSortedList.size();
+         int ungroupedCount = mCallerTargets.size() + getDisplayResolveInfoCount();
+         return (ungroupedCount > mMaxRankedTargets) ? groupedCount : 0;
+@@ -658,6 +739,9 @@ public class ChooserListAdapter extends ResolverListAdapter implements ChooserLi
+      */
+     @Override
+     public int getRankedTargetCount() {
++        if (mRamsUiEnabled) {
++            return 0;
++        }
+         int spacesAvailable = mMaxRankedTargets - getCallerTargetCount();
+         return Math.min(spacesAvailable, super.getCount());
+     }
+@@ -719,6 +803,22 @@ public class ChooserListAdapter extends ResolverListAdapter implements ChooserLi
+             return null;
+         }
+ 
++        if (mRamsUiEnabled) {
++            if (position >= 0 && position < mSortedList.size()) {
++                return mSortedList.get(position);
++            }
++            if (!filtered && position >= 0) {
++                if (position < mCallerTargets.size()) {
++                    return mCallerTargets.get(position);
++                }
++                int displayIndex = position - mCallerTargets.size();
++                if (displayIndex < getDisplayResolveInfoCount()) {
++                    return getDisplayResolveInfo(displayIndex);
++                }
++            }
++            return null;
++        }
++
+         int offset = 0;
+ 
+         // Direct share targets
+@@ -785,6 +885,9 @@ public class ChooserListAdapter extends ResolverListAdapter implements ChooserLi
+             boolean isShortcutResult,
+             Map<ChooserTarget, ShortcutInfo> directShareToShortcutInfos,
+             Map<ChooserTarget, AppTarget> directShareToAppTargets) {
++        if (mRamsUiEnabled) {
++            return 0;
++        }
+         // Avoid inserting any potentially late results.
+         if (isDirectTargetRowEmptyState()) {
+             Log.d(TAG, "Direct target row is locked to the empty state.");
+diff --git a/java/src/com/android/intentresolver/ChooserListController.java b/java/src/com/android/intentresolver/ChooserListController.java
+index b779fb85..5c3d10fc 100644
+--- a/java/src/com/android/intentresolver/ChooserListController.java
++++ b/java/src/com/android/intentresolver/ChooserListController.java
+@@ -38,6 +38,7 @@ public class ChooserListController extends ResolverListController {
+     private final SharedPreferences mPinnedComponents;
+     private final int mRankedGroupSize;
+     private final ChooserRequest mRequest;
++    private final boolean mRamsUiEnabled;
+     @Nullable
+     private final CharSequence mChooserTitle;
+ 
+@@ -61,6 +62,15 @@ public class ChooserListController extends ResolverListController {
+         mChooserTitle = chooserTitle;
+         mPinnedComponents = pinnedComponents;
+         mRankedGroupSize = rankedGroupSize;
++        mRamsUiEnabled = isRamsIntentResolverEnabled(context);
++    }
++
++    private static boolean isRamsIntentResolverEnabled(Context context) {
++        try {
++            return context.getResources().getBoolean(R.bool.config_ramsIntentResolverEnabled);
++        } catch (android.content.res.Resources.NotFoundException e) {
++            return false;
++        }
+     }
+ 
+     @Override
+@@ -70,6 +80,9 @@ public class ChooserListController extends ResolverListController {
+ 
+     @Override
+     public boolean isComponentPinned(ComponentName name) {
++        if (mRamsUiEnabled) {
++            return false;
++        }
+         return mPinnedComponents.getBoolean(name.flattenToString(), false);
+     }
+ 
+@@ -82,7 +95,11 @@ public class ChooserListController extends ResolverListController {
+     public void sort(List<ResolvedComponentInfo> inputList) {
+         Trace.beginSection("ChooserListController#sort");
+         try {
+-            topK(inputList, mRankedGroupSize);
++            if (mRamsUiEnabled) {
++                super.sort(inputList);
++            } else {
++                topK(inputList, mRankedGroupSize);
++            }
+         } finally {
+             Trace.endSection();
+         }
+diff --git a/java/src/com/android/intentresolver/RamsAppTileDrawable.kt b/java/src/com/android/intentresolver/RamsAppTileDrawable.kt
+new file mode 100644
+index 00000000..2357eec0
+--- /dev/null
++++ b/java/src/com/android/intentresolver/RamsAppTileDrawable.kt
+@@ -0,0 +1,283 @@
++/*
++ * Copyright (C) 2026 The VibeOS Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.intentresolver
++
++import android.graphics.Canvas
++import android.graphics.ColorFilter
++import android.graphics.Paint
++import android.graphics.Path
++import android.graphics.PixelFormat
++import android.graphics.RectF
++import android.graphics.Typeface
++import android.graphics.drawable.Drawable
++import androidx.core.graphics.PathParser
++import com.android.intentresolver.RamsChooserSpec.RamsGlyph
++import java.time.LocalDate
++
++/**
++ * Monochrome RamsOS 44dp app tile drawable on the 64-unit grid matching RamsDesignSystem's
++ * AppTile: flat Paper (#F2F2F0) surface, 1px QuietInk (#6B6B6B) border, 14.5-unit (10dp at 44dp)
++ * corners, and 2.5-unit Ink (#262626) monoline glyph or centred uppercase monogram.
++ */
++class RamsAppTileDrawable(
++    private val glyph: RamsGlyph,
++    private val monogram: Char,
++    private val sizePx: Int,
++    private val dayOfMonth: Int = LocalDate.now().dayOfMonth,
++) : Drawable() {
++
++    private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
++        style = Paint.Style.FILL
++        color = COLOR_PAPER
++    }
++    private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
++        style = Paint.Style.STROKE
++        color = COLOR_QUIET_INK
++    }
++    private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
++        style = Paint.Style.STROKE
++        strokeCap = Paint.Cap.ROUND
++        strokeJoin = Paint.Join.ROUND
++        strokeWidth = GLYPH_STROKE_UNITS
++        color = COLOR_INK
++    }
++    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
++        style = Paint.Style.FILL
++        color = COLOR_INK
++    }
++    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
++        style = Paint.Style.FILL
++        color = COLOR_INK
++        textAlign = Paint.Align.CENTER
++    }
++    private val rect = RectF()
++
++    override fun getIntrinsicWidth(): Int = sizePx
++
++    override fun getIntrinsicHeight(): Int = sizePx
++
++    override fun draw(canvas: Canvas) {
++        val b = bounds
++        val w = if (b.width() > 0) b.width().toFloat() else sizePx.toFloat()
++        val h = if (b.height() > 0) b.height().toFloat() else sizePx.toFloat()
++        if (w <= 0f || h <= 0f) return
++
++        val side = minOf(w, h)
++        val scale = side / GRID_UNITS
++        val hairUnits = 1f / scale
++
++        canvas.save()
++        canvas.translate(b.left + (w - side) / 2f, b.top + (h - side) / 2f)
++        canvas.scale(scale, scale)
++
++        rect.set(0f, 0f, GRID_UNITS, GRID_UNITS)
++        canvas.drawRoundRect(rect, CORNER_UNITS, CORNER_UNITS, bgPaint)
++
++        borderPaint.strokeWidth = hairUnits
++        rect.set(hairUnits / 2f, hairUnits / 2f, GRID_UNITS - hairUnits / 2f, GRID_UNITS - hairUnits / 2f)
++        canvas.drawRoundRect(rect, CORNER_UNITS, CORNER_UNITS, borderPaint)
++
++        drawGlyph(canvas)
++        canvas.restore()
++    }
++
++    private fun drawGlyph(canvas: Canvas) {
++        when (glyph) {
++            RamsGlyph.Phone -> {
++                canvas.save()
++                canvas.translate(8f, 8f)
++                canvas.scale(2f, 2f)
++                strokePaint.strokeWidth = 1.25f
++                canvas.drawPath(GlyphPaths.phone, strokePaint)
++                strokePaint.strokeWidth = GLYPH_STROKE_UNITS
++                canvas.restore()
++            }
++            RamsGlyph.Messages -> {
++                canvas.drawPath(GlyphPaths.bubble, strokePaint)
++                canvas.drawLine(18f, 26f, 46f, 26f, strokePaint)
++                canvas.drawLine(18f, 34f, 38f, 34f, strokePaint)
++            }
++            RamsGlyph.Mail -> {
++                canvas.drawPath(GlyphPaths.envelope, strokePaint)
++                canvas.drawPath(GlyphPaths.flap, strokePaint)
++            }
++            RamsGlyph.Camera -> {
++                canvas.drawPath(GlyphPaths.camera, strokePaint)
++                canvas.drawCircle(32f, 35f, 8f, strokePaint)
++                canvas.drawCircle(47f, 28f, 1.8f, fillPaint)
++            }
++            RamsGlyph.People -> {
++                canvas.drawCircle(32f, 23f, 8.5f, strokePaint)
++                canvas.drawPath(GlyphPaths.shoulders, strokePaint)
++            }
++            RamsGlyph.Photos -> {
++                canvas.drawPath(GlyphPaths.frame, strokePaint)
++                canvas.drawPath(GlyphPaths.mountains, strokePaint)
++                canvas.drawCircle(42f, 24f, 3.5f, strokePaint)
++            }
++            RamsGlyph.Listen -> {
++                canvas.drawLine(38f, 15f, 38f, 42f, strokePaint)
++                canvas.drawCircle(32.5f, 42f, 5.5f, strokePaint)
++                canvas.drawPath(GlyphPaths.noteFlag, strokePaint)
++            }
++            RamsGlyph.Calendar -> {
++                canvas.drawPath(GlyphPaths.calendar, strokePaint)
++                canvas.drawLine(12f, 25f, 52f, 25f, strokePaint)
++                canvas.drawLine(22f, 11f, 22f, 19f, strokePaint)
++                canvas.drawLine(42f, 11f, 42f, 19f, strokePaint)
++                textPaint.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
++                textPaint.textSize = 15f
++                canvas.drawText(dayOfMonth.toString(), 32f, 44.5f, textPaint)
++            }
++            RamsGlyph.Notes -> {
++                canvas.drawPath(GlyphPaths.page, strokePaint)
++                canvas.drawLine(21f, 23f, 43f, 23f, strokePaint)
++                canvas.drawLine(21f, 31f, 43f, 31f, strokePaint)
++                canvas.drawLine(21f, 39f, 35f, 39f, strokePaint)
++            }
++            RamsGlyph.Clock -> {
++                canvas.drawCircle(32f, 32f, 20f, strokePaint)
++                canvas.drawLine(32f, 32f, 25f, 28f, strokePaint)
++                canvas.drawLine(32f, 32f, 43f, 25.5f, strokePaint)
++                canvas.drawCircle(32f, 32f, 2f, fillPaint)
++            }
++            RamsGlyph.Calculator -> {
++                canvas.drawPath(GlyphPaths.calculator, strokePaint)
++                canvas.drawLine(22f, 20f, 42f, 20f, strokePaint)
++                for (row in 0..2) {
++                    for (col in 0..2) {
++                        canvas.drawCircle(24f + col * 8f, 32f + row * 8f, 2.2f, fillPaint)
++                    }
++                }
++            }
++            RamsGlyph.Maps -> {
++                canvas.drawPath(GlyphPaths.map, strokePaint)
++                canvas.drawLine(24f, 13f, 24f, 45f, strokePaint)
++                canvas.drawLine(40f, 19f, 40f, 51f, strokePaint)
++            }
++            RamsGlyph.Browser -> {
++                canvas.drawCircle(32f, 32f, 20f, strokePaint)
++                rect.set(24f, 12f, 40f, 52f)
++                canvas.drawOval(rect, strokePaint)
++                canvas.drawLine(12f, 32f, 52f, 32f, strokePaint)
++            }
++            RamsGlyph.Files -> {
++                canvas.drawPath(GlyphPaths.folder, strokePaint)
++                canvas.drawLine(10f, 27f, 54f, 27f, strokePaint)
++            }
++            RamsGlyph.Settings -> {
++                val knobs = arrayOf(20f to 24f, 32f to 40f, 44f to 29f)
++                for ((y, x) in knobs) {
++                    canvas.drawLine(12f, y, 52f, y, strokePaint)
++                    canvas.drawCircle(x, y, 4.5f, bgPaint)
++                    canvas.drawCircle(x, y, 4.5f, strokePaint)
++                }
++            }
++            RamsGlyph.AppStore -> {
++                canvas.drawLine(32f, 12f, 32f, 38f, strokePaint)
++                canvas.drawLine(23f, 29f, 32f, 38f, strokePaint)
++                canvas.drawLine(41f, 29f, 32f, 38f, strokePaint)
++                canvas.drawPath(GlyphPaths.tray, strokePaint)
++            }
++            RamsGlyph.Monogram -> {
++                textPaint.typeface = Typeface.create("sans-serif", Typeface.NORMAL)
++                textPaint.textSize = 26f
++                canvas.drawText(monogram.uppercase(), 32f, 41f, textPaint)
++            }
++        }
++    }
++
++    override fun setAlpha(alpha: Int) {
++        bgPaint.alpha = alpha
++        borderPaint.alpha = alpha
++        strokePaint.alpha = alpha
++        fillPaint.alpha = alpha
++        textPaint.alpha = alpha
++        invalidateSelf()
++    }
++
++    override fun setColorFilter(colorFilter: ColorFilter?) {
++        bgPaint.colorFilter = colorFilter
++        borderPaint.colorFilter = colorFilter
++        strokePaint.colorFilter = colorFilter
++        fillPaint.colorFilter = colorFilter
++        textPaint.colorFilter = colorFilter
++        invalidateSelf()
++    }
++
++    @Deprecated("Deprecated in Java")
++    override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
++
++    private object GlyphPaths {
++        private fun parse(d: String): Path = PathParser.createPathFromPathData(d)
++
++        val phone: Path = parse(
++            "M6.62 10.79c1.44 2.83 3.76 5.14 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 " +
++                "1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1-9.39 0-17-7.61-17-17 " +
++                "0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 " +
++                "1.02l-2.2 2.2z",
++        )
++        val bubble: Path = parse(
++            "M14 16 H50 A4 4 0 0 1 54 20 V40 A4 4 0 0 1 50 44 H28 L19 51 V44 H14 A4 4 0 0 1 10 40 V20 A4 4 0 0 1 14 16 Z",
++        )
++        val envelope: Path = parse(
++            "M13 18 H51 A3 3 0 0 1 54 21 V43 A3 3 0 0 1 51 46 H13 A3 3 0 0 1 10 43 V21 A3 3 0 0 1 13 18 Z",
++        )
++        val flap: Path = parse("M11 20 L32 35 L53 20")
++        val camera: Path = parse(
++            "M12 22 H22 L26 16 H38 L42 22 H52 A3 3 0 0 1 55 25 V45 A3 3 0 0 1 52 48 H12 A3 3 0 0 1 9 45 V25 A3 3 0 0 1 12 22 Z",
++        )
++        val frame: Path = parse(
++            "M13 14 H51 A3 3 0 0 1 54 17 V47 A3 3 0 0 1 51 50 H13 A3 3 0 0 1 10 47 V17 A3 3 0 0 1 13 14 Z",
++        )
++        val mountains: Path = parse("M11 44 L24 31 L33 40 L40 33 L53 46")
++        val noteFlag: Path = parse("M38 15 C40 21 46 22 47 29")
++        val calendar: Path = parse(
++            "M15 16 H49 A3 3 0 0 1 52 19 V49 A3 3 0 0 1 49 52 H15 A3 3 0 0 1 12 49 V19 A3 3 0 0 1 15 16 Z",
++        )
++        val page: Path = parse(
++            "M17 12 H47 A3 3 0 0 1 50 15 V49 A3 3 0 0 1 47 52 H17 A3 3 0 0 1 14 49 V15 A3 3 0 0 1 17 12 Z",
++        )
++        val calculator: Path = parse(
++            "M20 10 H44 A4 4 0 0 1 48 14 V50 A4 4 0 0 1 44 54 H20 A4 4 0 0 1 16 50 V14 A4 4 0 0 1 20 10 Z",
++        )
++        val map: Path = parse("M10 18 L24 13 L40 19 L54 14 V46 L40 51 L24 45 L10 50 Z")
++        val folder: Path = parse(
++            "M10 20 A3 3 0 0 1 13 17 H25 L29 21 H51 A3 3 0 0 1 54 24 V45 A3 3 0 0 1 51 48 H13 A3 3 0 0 1 10 45 Z",
++        )
++        val shoulders: Path = parse("M15 51 C15 41.5 22.5 36.5 32 36.5 C41.5 36.5 49 41.5 49 51")
++        val tray: Path = parse("M12 37 V47 A3 3 0 0 0 15 50 H49 A3 3 0 0 0 52 47 V37")
++    }
++
++    companion object {
++        private const val GRID_UNITS = 64f
++        private const val CORNER_UNITS = 14.5f
++        private const val GLYPH_STROKE_UNITS = 2.5f
++        private const val COLOR_PAPER = 0xFFF2F2F0.toInt()
++        private const val COLOR_INK = 0xFF262626.toInt()
++        private const val COLOR_QUIET_INK = 0xFF6B6B6B.toInt()
++
++        @JvmStatic
++        fun create(packageName: String?, label: CharSequence?, sizePx: Int): RamsAppTileDrawable {
++            return RamsAppTileDrawable(
++                glyph = RamsChooserSpec.resolveGlyph(packageName),
++                monogram = RamsChooserSpec.monogramChar(label),
++                sizePx = sizePx,
++            )
++        }
++    }
++}
+diff --git a/java/src/com/android/intentresolver/RamsChooserSpec.kt b/java/src/com/android/intentresolver/RamsChooserSpec.kt
+new file mode 100644
+index 00000000..9b7e8b2c
+--- /dev/null
++++ b/java/src/com/android/intentresolver/RamsChooserSpec.kt
+@@ -0,0 +1,179 @@
++/*
++ * Copyright (C) 2026 The VibeOS Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.intentresolver
++
++import java.text.Collator
++import java.util.Locale
++
++/**
++ * Pure-Kotlin RamsOS share/chooser specification shared between Android runtime code
++ * ([ChooserListAdapter], [RamsAppTileDrawable], [RamsAlphabeticalResolverComparator]) and
++ * host JVM unit tests.
++ *
++ * Intentionally holds zero Android framework imports so host tests execute the exact
++ * production logic directly.
++ */
++object RamsChooserSpec {
++
++    /** Canonical RamsOS monochrome glyph identities (16 system tools + Monogram). */
++    enum class RamsGlyph {
++        Phone,
++        Messages,
++        People,
++        Mail,
++        Camera,
++        Photos,
++        Listen,
++        Calendar,
++        Notes,
++        Clock,
++        Calculator,
++        Maps,
++        Browser,
++        Files,
++        Settings,
++        AppStore,
++        Monogram,
++    }
++
++    /**
++     * Authoritative package-to-glyph mapping matching RamsLauncher's LauncherCatalogSpec.
++     * Any package not listed here renders as a monochrome [RamsGlyph.Monogram].
++     */
++    val PACKAGE_TO_GLYPH: Map<String, RamsGlyph> = mapOf(
++        "org.vibeos.phone" to RamsGlyph.Phone,
++        "com.android.dialer" to RamsGlyph.Phone,
++        "org.vibeos.messages" to RamsGlyph.Messages,
++        "com.android.messaging" to RamsGlyph.Messages,
++        "org.vibeos.people" to RamsGlyph.People,
++        "com.android.contacts" to RamsGlyph.People,
++        "org.vibeos.mail" to RamsGlyph.Mail,
++        "com.oplus.camera" to RamsGlyph.Camera,
++        "com.android.camera2" to RamsGlyph.Camera,
++        "org.vibeos.photos" to RamsGlyph.Photos,
++        "com.android.gallery3d" to RamsGlyph.Photos,
++        "org.vibeos.listen" to RamsGlyph.Listen,
++        "com.android.music" to RamsGlyph.Listen,
++        "org.vibeos.calendar" to RamsGlyph.Calendar,
++        "com.android.calendar" to RamsGlyph.Calendar,
++        "org.vibeos.notes" to RamsGlyph.Notes,
++        "org.vibeos.clock" to RamsGlyph.Clock,
++        "com.android.deskclock" to RamsGlyph.Clock,
++        "org.vibeos.calculator" to RamsGlyph.Calculator,
++        "com.android.calculator2" to RamsGlyph.Calculator,
++        "org.vibeos.maps" to RamsGlyph.Maps,
++        "org.vibeos.browser" to RamsGlyph.Browser,
++        "org.chromium.webview_shell" to RamsGlyph.Browser,
++        "org.vibeos.files" to RamsGlyph.Files,
++        "com.android.documentsui" to RamsGlyph.Files,
++        "com.google.android.documentsui" to RamsGlyph.Files,
++        "org.vibeos.settings" to RamsGlyph.Settings,
++        "com.android.settings" to RamsGlyph.Settings,
++        "org.vibeos.appstore" to RamsGlyph.AppStore,
++        "org.fdroid.fdroid" to RamsGlyph.AppStore,
++    )
++
++    data class AdapterCounts(
++        val serviceCount: Int,
++        val callerCount: Int,
++        val rankedCount: Int,
++        val alphaCount: Int,
++        val unfilteredCount: Int,
++        val hasAlphaTargets: Boolean,
++    )
++
++    /** Maps a package name to its RamsOS [RamsGlyph], or [RamsGlyph.Monogram] for 3rd-party apps. */
++    @JvmStatic
++    fun resolveGlyph(packageName: String?): RamsGlyph =
++        if (packageName == null) RamsGlyph.Monogram else PACKAGE_TO_GLYPH[packageName] ?: RamsGlyph.Monogram
++
++    /** Extracts a single uppercase monogram character from an app label. */
++    @JvmStatic
++    fun monogramChar(label: CharSequence?): Char {
++        val trimmed = label?.toString()?.trim().orEmpty()
++        val ch = trimmed.firstOrNull { it.isLetterOrDigit() } ?: trimmed.firstOrNull() ?: '?'
++        return ch.uppercaseChar()
++    }
++
++    /**
++     * Deterministic locale-aware alphabetical comparator for chooser targets.
++     * Sorts strictly by display label (case-insensitive via primary/secondary Collator),
++     * then package name, then user identifier.
++     */
++    @JvmStatic
++    fun compareAlphabetically(
++        labelA: String?,
++        pkgA: String?,
++        userA: Int,
++        labelB: String?,
++        pkgB: String?,
++        userB: Int,
++        locale: Locale,
++    ): Int {
++        val collator = Collator.getInstance(locale).apply { strength = Collator.SECONDARY }
++        val aLabel = labelA?.trim().orEmpty()
++        val bLabel = labelB?.trim().orEmpty()
++        val labelCmp = collator.compare(aLabel, bLabel)
++        if (labelCmp != 0) return labelCmp
++        val pkgCmp = (pkgA ?: "").compareTo(pkgB ?: "")
++        if (pkgCmp != 0) return pkgCmp
++        return userA.compareTo(userB)
++    }
++
++    /**
++     * Computes chooser section counts for stock vs RamsOS mode.
++     * In RamsOS mode, Direct Share and usage-ranked sections are always 0, and every resolved
++     * target appears strictly in the single alphabetical list.
++     */
++    @JvmStatic
++    fun computeCounts(
++        ramsEnabled: Boolean,
++        sortedSize: Int,
++        displaySize: Int,
++        callerSize: Int,
++        serviceSize: Int,
++        maxRanked: Int,
++    ): AdapterCounts {
++        if (ramsEnabled) {
++            return AdapterCounts(
++                serviceCount = 0,
++                callerCount = 0,
++                rankedCount = 0,
++                alphaCount = sortedSize,
++                unfilteredCount = displaySize + callerSize,
++                hasAlphaTargets = (displaySize + callerSize) > 0,
++            )
++        }
++        val effectiveService = minOf(serviceSize, maxRanked)
++        val spacesAvailable = maxOf(0, maxRanked - callerSize)
++        val ranked = minOf(spacesAvailable, displaySize)
++        val ungrouped = callerSize + displaySize
++        val hasAlpha = ungrouped > maxRanked
++        val alpha = if (hasAlpha) sortedSize else 0
++        val unfiltered =
++            (if (displaySize > maxRanked) displaySize + maxRanked else displaySize) +
++                serviceSize + callerSize
++        return AdapterCounts(
++            serviceCount = effectiveService,
++            callerCount = callerSize,
++            rankedCount = ranked,
++            alphaCount = alpha,
++            unfilteredCount = unfiltered,
++            hasAlphaTargets = hasAlpha,
++        )
++    }
++}
+diff --git a/java/src/com/android/intentresolver/model/RamsAlphabeticalResolverComparator.java b/java/src/com/android/intentresolver/model/RamsAlphabeticalResolverComparator.java
+new file mode 100644
+index 00000000..3b7198c9
+--- /dev/null
++++ b/java/src/com/android/intentresolver/model/RamsAlphabeticalResolverComparator.java
+@@ -0,0 +1,117 @@
++/*
++ * Copyright (C) 2026 The VibeOS Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.intentresolver.model;
++
++import android.content.Context;
++import android.content.Intent;
++import android.content.pm.PackageManager;
++import android.content.pm.ResolveInfo;
++import android.os.Message;
++import android.os.UserHandle;
++
++import com.android.intentresolver.RamsChooserSpec;
++import com.android.intentresolver.ResolvedComponentInfo;
++import com.android.intentresolver.chooser.TargetInfo;
++
++import java.util.HashMap;
++import java.util.List;
++import java.util.Locale;
++import java.util.Map;
++
++/**
++ * Unranked alphabetical comparator used when RamsOS chooser mode is enabled.
++ * Never binds ResolverRankerService or AppPredictionService and never records usage history.
++ */
++public final class RamsAlphabeticalResolverComparator extends AbstractResolverComparator {
++
++    private final PackageManager mDefaultPm;
++    private final Locale mLocale;
++    private final Map<String, String> mLabelCache = new HashMap<>();
++
++    public RamsAlphabeticalResolverComparator(
++            Context launchedFromContext,
++            Intent intent,
++            List<UserHandle> resolvedActivityUserSpaceList) {
++        super(launchedFromContext, intent, resolvedActivityUserSpaceList, /* promoteToFirst= */ null);
++        mDefaultPm = launchedFromContext.getPackageManager();
++        mLocale = launchedFromContext.getResources().getConfiguration().getLocales().get(0);
++    }
++
++    @Override
++    public void doCompute(List<ResolvedComponentInfo> targets) {
++        mLabelCache.clear();
++        if (targets != null) {
++            for (ResolvedComponentInfo target : targets) {
++                ResolveInfo ri = target.getResolveInfoAt(0);
++                if (ri != null) {
++                    resolveLabel(ri);
++                }
++            }
++        }
++        mHandler.removeMessages(RANKER_RESULT_TIMEOUT);
++        afterCompute();
++    }
++
++    @Override
++    public int compare(ResolveInfo lhs, ResolveInfo rhs) {
++        if (lhs == null && rhs == null) return 0;
++        if (lhs == null) return -1;
++        if (rhs == null) return 1;
++        String lhsPkg = lhs.activityInfo != null ? lhs.activityInfo.packageName : "";
++        String rhsPkg = rhs.activityInfo != null ? rhs.activityInfo.packageName : "";
++        int lhsUser = lhs.userHandle != null ? lhs.userHandle.getIdentifier() : 0;
++        int rhsUser = rhs.userHandle != null ? rhs.userHandle.getIdentifier() : 0;
++        return RamsChooserSpec.compareAlphabetically(
++                resolveLabel(lhs), lhsPkg, lhsUser,
++                resolveLabel(rhs), rhsPkg, rhsUser,
++                mLocale);
++    }
++
++    @Override
++    public float getScore(TargetInfo targetInfo) {
++        return 0f;
++    }
++
++    @Override
++    public void handleResultMessage(Message message) {
++        // Alphabetical sorting does not consult external ranker services.
++    }
++
++    @Override
++    public void updateChooserCounts(String packageName, UserHandle user, String action) {
++        // RamsOS does not record or rank chooser usage counts.
++    }
++
++    private String resolveLabel(ResolveInfo ri) {
++        String key = (ri.activityInfo != null
++                ? ri.activityInfo.packageName + "/" + ri.activityInfo.name
++                : "") + "#" + (ri.userHandle != null ? ri.userHandle.getIdentifier() : 0);
++        String cached = mLabelCache.get(key);
++        if (cached != null) {
++            return cached;
++        }
++        PackageManager pm = (ri.userHandle != null && mPmMap.containsKey(ri.userHandle))
++                ? mPmMap.get(ri.userHandle)
++                : mDefaultPm;
++        CharSequence raw = pm != null ? ri.loadLabel(pm) : null;
++        String label = raw != null
++                ? raw.toString()
++                : (ri.activityInfo != null ? ri.activityInfo.packageName : "");
++        mLabelCache.put(key, label);
++        return label;
++    }
++}
+diff --git a/java/src/com/android/intentresolver/widget/ChooserTargetView.kt b/java/src/com/android/intentresolver/widget/ChooserTargetView.kt
+index b8411088..aad60f15 100644
+--- a/java/src/com/android/intentresolver/widget/ChooserTargetView.kt
++++ b/java/src/com/android/intentresolver/widget/ChooserTargetView.kt
+@@ -47,7 +47,15 @@ class ChooserTargetView : RecyclerView, TargetListScrollStateQuery {
+     ) : super(context, attrs, defStyleAttr)
+ 
+     init {
+-        addItemDecoration(dividerDecoration)
++        val ramsEnabled =
++            try {
++                resources.getBoolean(R.bool.config_ramsIntentResolverEnabled)
++            } catch (e: android.content.res.Resources.NotFoundException) {
++                false
++            }
++        if (!ramsEnabled) {
++            addItemDecoration(dividerDecoration)
++        }
+         addItemDecoration(footerDecoration)
+     }
+ 
+-- 
+2.47.3
+
