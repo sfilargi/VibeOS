@@ -1,0 +1,55 @@
+// Copyright (C) 2026 The VibeOS Project
+// SPDX-License-Identifier: Apache-2.0
+//
+// RamsPhotos: privileged RamsOS gallery app holding ROLE_SYSTEM_GALLERY.
+// Overrides AOSP Gallery2 while keeping MediaProvider and Photopicker APEX intact.
+
+package {
+    default_applicable_licenses: ["Android-Apache-2.0"],
+}
+
+android_library {
+    name: "RamsPhotosLib",
+    defaults: ["RamsCompose-defaults"],
+    manifest: "lib-manifest.xml",
+    srcs: ["src/**/*.kt"],
+    resource_dirs: ["res"],
+    static_libs: [
+        "RamsDesignSystem",
+        "androidx.activity_activity",
+        "androidx.activity_activity-compose",
+        "androidx.core_core",
+        "androidx.core_core-ktx",
+        "androidx.lifecycle_lifecycle-runtime-compose",
+        "kotlinx_coroutines_android",
+    ],
+    sdk_version: "current",
+    min_sdk_version: "35",
+}
+
+android_app {
+    name: "RamsPhotos",
+    defaults: ["RamsCompose-defaults"],
+    manifest: "AndroidManifest.xml",
+    overrides: ["Gallery2"],
+    srcs: [],
+    static_libs: [
+        "RamsDesignSystem",
+        "RamsPhotosLib",
+    ],
+    sdk_version: "current",
+    min_sdk_version: "35",
+    privileged: true,
+    product_specific: true,
+    certificate: "platform",
+    required: [
+        "privapp-permissions-org.vibeos.photos.xml",
+    ],
+}
+
+prebuilt_etc {
+    name: "privapp-permissions-org.vibeos.photos.xml",
+    src: "etc/privapp-permissions-org.vibeos.photos.xml",
+    sub_dir: "permissions",
+    product_specific: true,
+}

@@ -1,0 +1,116 @@
+/*
+ * Copyright (C) 2026 The VibeOS Project
+ * SPDX-License-Identifier: Apache-2.0
+ */
+package org.vibeos.photos
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZonedDateTime
+
+class PhotosFormattingTest {
+
+    private val zone = ZoneId.of("UTC")
+    private val today = LocalDate.of(2026, 12, 13)
+
+    private fun millis(y: Int, m: Int, d: Int, h: Int, min: Int): Long =
+        ZonedDateTime.of(y, m, d, h, min, 0, 0, zone).toInstant().toEpochMilli()
+
+    @Test
+    fun dayHeadingsAndThingNamesMatchBritishEnglish() {
+        assertEquals("Today", PhotosFormatting.formatDayHeading(millis(2026, 12, 13, 20, 9), today, zone))
+        assertEquals("Yesterday", PhotosFormatting.formatDayHeading(millis(2026, 12, 12, 18, 12), today, zone))
+        assertEquals("Friday 11 December", PhotosFormatting.formatDayHeading(millis(2026, 12, 11, 8, 3), today, zone))
+        assertEquals("Tuesday 11 November 2025", PhotosFormatting.formatDayHeading(millis(2025, 11, 11, 9, 0), today, zone))
+
+        assertEquals("Today at 20:09", PhotosFormatting.formatThingName(millis(2026, 12, 13, 20, 9), today, zone))
+        assertEquals("Yesterday at 18:12", PhotosFormatting.formatThingName(millis(2026, 12, 12, 18, 12), today, zone))
+        assertEquals("Deleted today", PhotosFormatting.formatDeletedDayHeading(millis(2026, 12, 13, 20, 14), today, zone))
+        assertEquals(
+            "Deleted Wednesday 9 December",
+            PhotosFormatting.formatDeletedDayHeading(millis(2026, 12, 9, 10, 0), today, zone),
+        )
+        assertEquals(
+            "Deleted today at 20:14. Kept here until erased.",
+            PhotosFormatting.formatDeletedStateLine(millis(2026, 12, 13, 20, 14), today, zone),
+        )
+    }
+
+    @Test
+    fun photoAndVideoStateLinesFormatLensDurationAndSize() {
+        val photo = MediaItem(
+            id = 1L,
+            contentUri = "content://media/external/images/media/1",
+            takenAtMillis = millis(2026, 12, 12, 18, 12),
+            sizeBytes = 3_100_000L,
+            lensLabel = "Main lens",
+        )
+        assertEquals("Main lens  ·  3.1 MB", PhotosFormatting.formatPhotoStateLine(photo))
+
+        val video = MediaItem(
+            id = 2L,
+            contentUri = "content://media/external/video/media/2",
+            isVideo = true,
+            takenAtMillis = millis(2026, 12, 12, 17, 40),
+            sizeBytes = 48_000_000L,
+            durationMillis = 42_000L,
+        )
+        assertEquals("Video  ·  0:42  ·  48 MB", PhotosFormatting.formatPhotoStateLine(video))
+        assertEquals("1:05:12", PhotosFormatting.formatDuration(3_912_000L))
+    }
+
+    @Test
+    fun countsShareAndEraseCopyHandleSingularAndPlural() {
+        assertEquals("248 photos, 6 videos", PhotosFormatting.formatFooterCount(248, 6))
+        assertEquals("1 photo", PhotosFormatting.formatFooterCount(1, 0))
+        assertEquals("1 video", PhotosFormatting.formatFooterCount(0, 1))
+        assertEquals("", PhotosFormatting.formatFooterCount(0, 0))
+
+        val onePhoto = listOf(
+            MediaItem(id = 1L, contentUri = "c://1", takenAtMillis = 0L, sizeBytes = 3_100_000L),
+        )
+        assertEquals(
+            "A copy of 1 photo, 3.1 MB. The photo stays here.",
+            PhotosFormatting.formatShareSummary(onePhoto),
+        )
+        assertEquals(
+            "1 photo, kept until you erase it",
+            PhotosFormatting.formatDeletedRowSubtitle(onePhoto),
+        )
+
+        val sevenPhotos = (1L..7L).map {
+            MediaItem(id = it, contentUri = "c://$it", takenAtMillis = 0L, sizeBytes = 1_000_000L)
+        }
+        assertEquals("7 photos, kept until you erase them", PhotosFormatting.formatDeletedRowSubtitle(sevenPhotos))
+        assertEquals("All 7, for good", PhotosFormatting.formatEraseRowSubtitle(7))
+        assertEquals(
+            "The 7 photos in Deleted are erased from this phone. It cannot be undone. " +
+                "Copies you shared stay where you sent them.",
+            PhotosFormatting.formatEraseWarning(sevenPhotos),
+        )
+        assertEquals("Erase 7 photos", PhotosFormatting.formatEraseButtonLabel(sevenPhotos))
+    }
+
+    @Test
+    fun groupByDayOrdersNewestFirst() {
+        val older = MediaItem(id = 1L, contentUri = "c://1", takenAtMillis = millis(2026, 12, 12, 15, 0))
+        val newer = MediaItem(id = 2L, contentUri = "c://2", takenAtMillis = millis(2026, 12, 13, 20, 9))
+        val mid = MediaItem(id = 3L, contentUri = "c://3", takenAtMillis = millis(2026, 12, 13, 12, 2))
+
+        val groups = PhotosFormatting.groupByDay(listOf(older, mid, newer), today, zone)
+        assertEquals(listOf("Today", "Yesterday"), groups.map { it.label })
+        assertEquals(listOf(2L, 3L), groups[0].items.map { it.id })
+        assertEquals(listOf(1L), groups[1].items.map { it.id })
+    }
+
+    @Test
+    fun inferLensLabelMapsFocalLengthsAndModelNames() {
+        assertEquals("Wide lens", PhotosFormatting.inferLensLabel(focalLength35mm = 16))
+        assertEquals("Main lens", PhotosFormatting.inferLensLabel(focalLength35mm = 24))
+        assertEquals("Front lens", PhotosFormatting.inferLensLabel(lensModel = "Front camera"))
+        assertNull(PhotosFormatting.inferLensLabel())
+    }
+}
