@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Copyright (C) 2026 The VibeOS Project
+  SPDX-License-Identifier: Apache-2.0
+
+  Privileged permission allowlist for RamsClock (/product/priv-app/RamsClock).
+-->
+<permissions>
+    <privapp-permissions package="org.vibeos.clock">
+        <permission name="android.permission.START_ACTIVITIES_FROM_BACKGROUND" />
+        <permission name="android.permission.SCHEDULE_EXACT_ALARM" />
+    </privapp-permissions>
+</permissions>

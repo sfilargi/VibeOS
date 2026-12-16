@@ -95,6 +95,44 @@ object AlarmSchedule {
     }
 
     /**
+     * Returns all enabled alarms due at the trigger moment so simultaneous same-minute alarms are
+     * never skipped when [AlarmScheduler] schedules a single `REQ_NEXT_ALARM` slot.
+     *
+     * Includes [primaryAlarmId] (if enabled) plus any enabled alarm whose snooze time or next
+     * scheduled occurrence (evaluated just before `minOf(triggerMillis, nowMillis)`) is
+     * `<= maxOf(triggerMillis, nowMillis)`. Audible alarms are ordered before [AlarmSound.SILENT]
+     * alarms so a silent alarm never delays an audible one scheduled for the same minute.
+     */
+    fun findDueAlarms(
+        alarms: List<Alarm>,
+        primaryAlarmId: Long,
+        triggerMillis: Long?,
+        nowMillis: Long,
+        zone: ZoneId,
+    ): List<Alarm> {
+        val cutoffMillis = if (triggerMillis != null) maxOf(nowMillis, triggerMillis) else nowMillis
+        val windowStart = (if (triggerMillis != null) minOf(nowMillis, triggerMillis) else nowMillis) - 1L
+        val due = ArrayList<Alarm>()
+        for (alarm in alarms) {
+            if (!alarm.enabled) continue
+            val isPrimary = primaryAlarmId > 0L && alarm.id == primaryAlarmId
+            val snoozedDue = alarm.snoozedUntilMillis != null && alarm.snoozedUntilMillis <= cutoffMillis
+            val scheduledTrigger = nextTriggerMillis(alarm, windowStart, zone)
+            val scheduledDue = scheduledTrigger != null && scheduledTrigger <= cutoffMillis
+            if (isPrimary || snoozedDue || scheduledDue) {
+                due.add(alarm)
+            }
+        }
+        return due.sortedWith(
+            compareBy<Alarm>(
+                { it.sound == AlarmSound.SILENT },
+                { it.id != primaryAlarmId },
+                { it.id },
+            ),
+        )
+    }
+
+    /**
      * Formats the "Next" summary line: e.g. `"Mon 06:45, in 10 h 35 min"`.
      */
     fun formatNextSummary(triggerMillis: Long, nowMillis: Long, zone: ZoneId): String {

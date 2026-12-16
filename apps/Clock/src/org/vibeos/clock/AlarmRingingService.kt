@@ -13,25 +13,43 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.media.MediaPlayer
-import android.media.RingtoneManager
+import android.os.Handler
 import android.os.IBinder
-import android.os.PowerManager
+import android.os.Looper
 import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.VibratorManager
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONArray
+import org.json.JSONObject
+import org.vibeos.clock.lib.R
 
 /**
- * Direct Boot aware foreground service that plays `STREAM_ALARM` audio + vibration, posts a
- * `CATEGORY_ALARM` full-screen notification (suppressed from Ledger by `RamsLedgerLib`), and
- * launches [ClockRingingActivity] over the lock screen.
+ * Direct Boot aware foreground service that plays `STREAM_ALARM` audio from APK-bundled raw
+ * resources + vibration, requests transient `USAGE_ALARM` audio focus, auto-silences after 10 min
+ * (matching AOSP DeskClock), posts a `CATEGORY_ALARM` full-screen notification (suppressed from
+ * Ledger by `RamsLedgerLib`), and launches [ClockRingingActivity] over the lock screen and active
+ * unlocked apps.
  */
 class AlarmRingingService : Service() {
 
-    private var wakeLock: PowerManager.WakeLock? = null
     private var mediaPlayer: MediaPlayer? = null
+    private var audioManager: AudioManager? = null
+    private var audioFocusRequest: AudioFocusRequest? = null
     private var vibratorManager: VibratorManager? = null
     private var currentAlert: RingingAlert? = null
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val autoSilenceRunnable = Runnable {
+        clearPendingAlerts()
+        stopRinging()
+        stopSelf()
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -49,6 +67,10 @@ class AlarmRingingService : Service() {
                         System.currentTimeMillis(),
                     ),
                 )
+                val queued = parseQueuedAlerts(intent.getStringExtra(EXTRA_QUEUED_ALERTS_JSON))
+                synchronized(pendingLock) {
+                    pendingAlerts.addAll(queued)
+                }
                 beginRinging(alert)
             }
 
@@ -63,7 +85,7 @@ class AlarmRingingService : Service() {
                     alert?.snoozeMinutes ?: 10,
                 ).coerceIn(1, 60)
                 if (alarmId > 0L) {
-                    val storage = ClockStorage(this)
+                    val storage = ClockStorage.getInstance(this)
                     val alarm = storage.findAlarm(alarmId)
                     if (alarm != null) {
                         val snoozeUntil = System.currentTimeMillis() + snoozeMin * 60_000L
@@ -73,27 +95,37 @@ class AlarmRingingService : Service() {
                         AlarmScheduler.syncNextAlarm(this, storage)
                     }
                 }
-                stopRinging()
-                stopSelf()
+                advanceOrStop()
             }
 
             ACTION_STOP -> {
-                stopRinging()
-                stopSelf()
+                advanceOrStop()
             }
         }
         return START_NOT_STICKY
     }
 
     override fun onDestroy() {
+        clearPendingAlerts()
         stopRinging()
         super.onDestroy()
     }
 
+    private fun advanceOrStop() {
+        val next = pollNextPendingAlert(System.currentTimeMillis())
+        if (next != null) {
+            beginRinging(next)
+        } else {
+            stopRinging()
+            stopSelf()
+        }
+    }
+
     private fun beginRinging(alert: RingingAlert) {
-        stopRinging()
+        stopPlaybackAndTimers()
         currentAlert = alert
-        acquireWakeLock()
+        _activeAlert.value = alert
+        AlarmWakeLock.acquire(this, AlarmWakeLock.RINGING_TIMEOUT_MILLIS)
         ensureChannel()
 
         val fullScreenIntent = ClockRingingActivity.createIntent(this, alert)
@@ -118,6 +150,7 @@ class AlarmRingingService : Service() {
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setOngoing(true)
             .setAutoCancel(false)
+            .setContentIntent(fullScreenPi)
             .setFullScreenIntent(fullScreenPi, true)
             .addAction(Notification.Action.Builder(null, "Stop", stopPi).build())
 
@@ -142,34 +175,41 @@ class AlarmRingingService : Service() {
         )
 
         startAudioAndVibration(alert.sound)
+
+        val elapsed = (System.currentTimeMillis() - alert.firedAtMillis).coerceAtLeast(0L)
+        val remainingAutoSilence = (AUTO_SILENCE_MILLIS - elapsed).coerceIn(1_000L, AUTO_SILENCE_MILLIS)
+        mainHandler.postDelayed(autoSilenceRunnable, remainingAutoSilence)
+
         try {
             startActivity(fullScreenIntent)
         } catch (_: Exception) {
-            // Full-screen intent on the notification handles locked / background launches.
+            // Full-screen intent on the notification handles locked / fallback launches.
         }
     }
 
     private fun startAudioAndVibration(sound: AlarmSound) {
-        if (sound != AlarmSound.SILENT) {
+        val rawResId = rawResIdFor(sound)
+        if (rawResId != null) {
+            val attrs = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_ALARM)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+
             try {
-                val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-                    ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-                if (uri != null) {
-                    val attrs = AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_ALARM)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                        .build()
-                    mediaPlayer = MediaPlayer().apply {
-                        setAudioAttributes(attrs)
-                        setDataSource(this@AlarmRingingService, uri)
-                        isLooping = true
-                        prepare()
-                        start()
-                    }
-                }
+                val am = getSystemService(AudioManager::class.java)
+                audioManager = am
+                val focusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+                    .setAudioAttributes(attrs)
+                    .setWillPauseWhenDucked(false)
+                    .build()
+                am?.requestAudioFocus(focusRequest)
+                audioFocusRequest = focusRequest
             } catch (_: Exception) {
-                mediaPlayer?.release()
-                mediaPlayer = null
+                audioFocusRequest = null
+            }
+
+            if (!startRawResourcePlayer(rawResId, attrs) && rawResId != R.raw.alarm_bell) {
+                startRawResourcePlayer(R.raw.alarm_bell, attrs)
             }
         }
 
@@ -189,8 +229,35 @@ class AlarmRingingService : Service() {
         }
     }
 
-    private fun stopRinging() {
-        currentAlert = null
+    private fun startRawResourcePlayer(rawResId: Int, attrs: AudioAttributes): Boolean {
+        return try {
+            resources.openRawResourceFd(rawResId).use { afd ->
+                val mp = MediaPlayer().apply {
+                    setAudioAttributes(attrs)
+                    setOnErrorListener { player, _, _ ->
+                        runCatching { player.release() }
+                        if (mediaPlayer === player) {
+                            mediaPlayer = null
+                        }
+                        true
+                    }
+                    setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+                    isLooping = true
+                    prepare()
+                    start()
+                }
+                mediaPlayer = mp
+                true
+            }
+        } catch (_: Exception) {
+            runCatching { mediaPlayer?.release() }
+            mediaPlayer = null
+            false
+        }
+    }
+
+    private fun stopPlaybackAndTimers() {
+        mainHandler.removeCallbacks(autoSilenceRunnable)
         try {
             mediaPlayer?.stop()
         } catch (_: Exception) {
@@ -202,29 +269,25 @@ class AlarmRingingService : Service() {
         mediaPlayer = null
 
         try {
+            audioFocusRequest?.let { req -> audioManager?.abandonAudioFocusRequest(req) }
+        } catch (_: Exception) {
+        }
+        audioFocusRequest = null
+        audioManager = null
+
+        try {
             vibratorManager?.defaultVibrator?.cancel()
         } catch (_: Exception) {
         }
         vibratorManager = null
-
-        try {
-            wakeLock?.let { if (it.isHeld) it.release() }
-        } catch (_: Exception) {
-        }
-        wakeLock = null
-
-        stopForeground(STOP_FOREGROUND_REMOVE)
     }
 
-    private fun acquireWakeLock() {
-        try {
-            val pm = getSystemService(PowerManager::class.java) ?: return
-            wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "RamsClock:AlarmRinging").apply {
-                setReferenceCounted(false)
-                acquire(10 * 60_000L)
-            }
-        } catch (_: Exception) {
-        }
+    private fun stopRinging() {
+        stopPlaybackAndTimers()
+        currentAlert = null
+        _activeAlert.value = null
+        AlarmWakeLock.release()
+        stopForeground(STOP_FOREGROUND_REMOVE)
     }
 
     private fun ensureChannel() {
@@ -247,23 +310,116 @@ class AlarmRingingService : Service() {
         const val ACTION_SNOOZE = "org.vibeos.clock.RING_SNOOZE"
         const val ACTION_STOP = "org.vibeos.clock.RING_STOP"
 
+        /** Default auto-silence duration matching AOSP DeskClock (10 minutes). */
+        const val AUTO_SILENCE_MILLIS: Long = 10 * 60_000L
+
+        const val EXTRA_QUEUED_ALERTS_JSON = "queued_alerts_json"
+
         private const val CHANNEL_RINGING = "rams_clock_ringing"
         private const val NOTIF_ID_RINGING = 2001
         private const val REQ_FULLSCREEN = 2010
         private const val REQ_STOP = 2011
         private const val REQ_SNOOZE = 2012
 
+        private val _activeAlert = MutableStateFlow<RingingAlert?>(null)
+        val activeAlert: StateFlow<RingingAlert?> = _activeAlert.asStateFlow()
+
+        private val pendingLock = Any()
+        private val pendingAlerts = ArrayDeque<RingingAlert>()
+
+        fun hasPendingAlerts(): Boolean = synchronized(pendingLock) {
+            pendingAlerts.isNotEmpty()
+        }
+
+        internal fun clearPendingAlerts() = synchronized(pendingLock) {
+            pendingAlerts.clear()
+        }
+
+        fun resetStateForTests() {
+            clearPendingAlerts()
+            _activeAlert.value = null
+            AlarmWakeLock.release()
+        }
+
+        private fun pollNextPendingAlert(nowMillis: Long): RingingAlert? = synchronized(pendingLock) {
+            while (pendingAlerts.isNotEmpty()) {
+                val candidate = pendingAlerts.removeFirst()
+                val elapsed = (nowMillis - candidate.firedAtMillis).coerceAtLeast(0L)
+                if (elapsed < AUTO_SILENCE_MILLIS) {
+                    return@synchronized candidate
+                }
+            }
+            null
+        }
+
+        /** Maps each [AlarmSound] to its Direct-Boot-safe APK raw resource, or `null` for silent. */
+        fun rawResIdFor(sound: AlarmSound): Int? = when (sound) {
+            AlarmSound.BELL -> R.raw.alarm_bell
+            AlarmSound.CHIME -> R.raw.alarm_chime
+            AlarmSound.TONE -> R.raw.alarm_tone
+            AlarmSound.SILENT -> null
+        }
+
         fun startRinging(context: Context, alert: RingingAlert) {
+            startRinging(context, listOf(alert))
+        }
+
+        fun startRinging(context: Context, alerts: List<RingingAlert>) {
+            val primary = alerts.firstOrNull() ?: return
             val intent = Intent(context, AlarmRingingService::class.java).apply {
                 action = ACTION_START
-                putExtra(ClockRingingActivity.EXTRA_IS_TIMER, alert.isTimer)
-                putExtra(ClockRingingActivity.EXTRA_ALARM_ID, alert.alarmId)
-                putExtra(ClockRingingActivity.EXTRA_LABEL, alert.label)
-                putExtra(ClockRingingActivity.EXTRA_SNOOZE_MINUTES, alert.snoozeMinutes)
-                putExtra(ClockRingingActivity.EXTRA_SOUND, alert.sound.name)
-                putExtra(ClockRingingActivity.EXTRA_FIRED_AT, alert.firedAtMillis)
+                putExtra(ClockRingingActivity.EXTRA_IS_TIMER, primary.isTimer)
+                putExtra(ClockRingingActivity.EXTRA_ALARM_ID, primary.alarmId)
+                putExtra(ClockRingingActivity.EXTRA_LABEL, primary.label)
+                putExtra(ClockRingingActivity.EXTRA_SNOOZE_MINUTES, primary.snoozeMinutes)
+                putExtra(ClockRingingActivity.EXTRA_SOUND, primary.sound.name)
+                putExtra(ClockRingingActivity.EXTRA_FIRED_AT, primary.firedAtMillis)
+                if (alerts.size > 1) {
+                    putExtra(EXTRA_QUEUED_ALERTS_JSON, serializeAlerts(alerts.drop(1)))
+                }
             }
             context.startForegroundService(intent)
+        }
+
+        internal fun serializeAlerts(alerts: List<RingingAlert>): String {
+            val arr = JSONArray()
+            for (alert in alerts) {
+                arr.put(
+                    JSONObject().apply {
+                        put("isTimer", alert.isTimer)
+                        put("alarmId", alert.alarmId)
+                        put("label", alert.label)
+                        put("snoozeMinutes", alert.snoozeMinutes)
+                        put("sound", alert.sound.name)
+                        put("firedAtMillis", alert.firedAtMillis)
+                    },
+                )
+            }
+            return arr.toString()
+        }
+
+        internal fun parseQueuedAlerts(raw: String?): List<RingingAlert> {
+            if (raw.isNullOrBlank()) return emptyList()
+            return try {
+                val arr = JSONArray(raw)
+                val out = ArrayList<RingingAlert>(arr.length())
+                for (i in 0 until arr.length()) {
+                    val obj = arr.getJSONObject(i)
+                    out.add(
+                        RingingAlert(
+                            isTimer = obj.optBoolean("isTimer", false),
+                            alarmId = obj.optLong("alarmId", -1L),
+                            label = obj.optString("label", ""),
+                            snoozeMinutes = obj.optInt("snoozeMinutes", 10).coerceIn(1, 60),
+                            sound = AlarmSound.fromName(obj.optString("sound", AlarmSound.BELL.name)),
+                            firedAtMillis = obj.optLong("firedAtMillis", System.currentTimeMillis()),
+                        ),
+                    )
+                }
+                out
+            } catch (_: Exception) {
+                emptyList()
+            }
         }
     }
 }

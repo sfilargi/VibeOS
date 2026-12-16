@@ -168,8 +168,14 @@ fun ClockApp(
                     selectedDays = draftDays,
                     alarmForDetails = previewAlarm,
                     canDelete = draftAlarmId != null,
-                    onDigit = { draftBuffer = draftBuffer.append(it) },
-                    onErase = { draftBuffer = draftBuffer.erase() },
+                    onDigit = {
+                        draftBuffer = draftBuffer.append(it)
+                        draftOnceEpochDay = null
+                    },
+                    onErase = {
+                        draftBuffer = draftBuffer.erase()
+                        draftOnceEpochDay = null
+                    },
                     onToggleDay = { day ->
                         draftDays = if (day in draftDays) draftDays - day else draftDays + day
                         if (draftDays.isNotEmpty()) draftOnceEpochDay = null

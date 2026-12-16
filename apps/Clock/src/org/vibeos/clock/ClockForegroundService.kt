@@ -25,17 +25,29 @@ class ClockForegroundService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val storage = ClockStorage(this)
+        ensureChannel()
+        val storage = ClockStorage.getInstance(this)
         val timer = storage.loadTimer()
         val stopwatch = storage.loadStopwatch()
 
         if (timer !is TimerState.Running && stopwatch !is StopwatchState.Running) {
+            // Fulfill startForegroundService() contract before stopping so rapid Start->Stop
+            // never throws ForegroundServiceDidNotStartInTimeException.
+            val minimalNotif = Notification.Builder(this, CHANNEL_ONGOING)
+                .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+                .setContentTitle("Clock")
+                .setOngoing(true)
+                .build()
+            startForeground(
+                NOTIF_ID_ONGOING,
+                minimalNotif,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
+            )
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return START_NOT_STICKY
         }
 
-        ensureChannel()
         val route = if (timer is TimerState.Running) {
             ClockActivity.ROUTE_TIMER
         } else {

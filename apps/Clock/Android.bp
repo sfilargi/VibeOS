@@ -42,6 +42,17 @@ android_app {
     ],
     sdk_version: "current",
     min_sdk_version: "35",
+    privileged: true,
     product_specific: true,
     certificate: "platform",
+    required: [
+        "privapp-permissions-org.vibeos.clock.xml",
+    ],
+}
+
+prebuilt_etc {
+    name: "privapp-permissions-org.vibeos.clock.xml",
+    src: "etc/privapp-permissions-org.vibeos.clock.xml",
+    sub_dir: "permissions",
+    product_specific: true,
 }

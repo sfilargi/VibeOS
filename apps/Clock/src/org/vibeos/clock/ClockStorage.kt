@@ -6,6 +6,7 @@ package org.vibeos.clock
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.provider.Settings
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -18,11 +19,17 @@ import java.time.DayOfWeek
  *
  * Always operates on [Context.createDeviceProtectedStorageContext] so alarms can be read,
  * rescheduled, snoozed, and dismissed before Credential-Encrypted (CE) storage is unlocked (BFU).
+ * Prefer [getInstance] so in-process components share live [StateFlow] updates.
  */
-class ClockStorage(context: Context) {
+class ClockStorage private constructor(
+    context: Context,
+    observePrefs: Boolean,
+) {
+
+    constructor(context: Context) : this(context, observePrefs = false)
 
     private val deContext: Context = context.createDeviceProtectedStorageContext()
-    private val prefs: SharedPreferences =
+    internal val prefs: SharedPreferences =
         deContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     private val _alarms = MutableStateFlow(loadAlarms())
@@ -33,6 +40,15 @@ class ClockStorage(context: Context) {
 
     private val _stopwatch = MutableStateFlow(loadStopwatch())
     val stopwatch: StateFlow<StopwatchState> = _stopwatch.asStateFlow()
+
+    private val prefListener: SharedPreferences.OnSharedPreferenceChangeListener? =
+        if (observePrefs) {
+            SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> refresh() }.also {
+                prefs.registerOnSharedPreferenceChangeListener(it)
+            }
+        } else {
+            null
+        }
 
     fun refresh() {
         _alarms.value = loadAlarms()
@@ -234,6 +250,20 @@ class ClockStorage(context: Context) {
         _stopwatch.value = state
     }
 
+    fun loadBootCount(): Int = prefs.getInt(KEY_BOOT_COUNT, -1)
+
+    fun saveBootCount(bootCount: Int) {
+        prefs.edit().putInt(KEY_BOOT_COUNT, bootCount).commit()
+    }
+
+    fun recordBootCountIfUnset(context: Context) {
+        if (loadBootCount() >= 0) return
+        val current = readSystemBootCount(context)
+        if (current >= 0) {
+            saveBootCount(current)
+        }
+    }
+
     companion object {
         const val PREFS_NAME = "rams_clock_de"
         private const val KEY_ALARMS = "alarms_json"
@@ -246,5 +276,31 @@ class ClockStorage(context: Context) {
         private const val KEY_SW_ACCUM = "sw_accum"
         private const val KEY_SW_START_ELAPSED = "sw_start_elapsed"
         private const val KEY_SW_WALL = "sw_wall"
+        private const val KEY_BOOT_COUNT = "boot_count"
+
+        @Volatile
+        private var instance: ClockStorage? = null
+
+        fun getInstance(context: Context): ClockStorage {
+            val deContext = context.createDeviceProtectedStorageContext()
+            val targetPrefs = deContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val existing = instance
+            if (existing != null && existing.prefs === targetPrefs) {
+                return existing
+            }
+            return synchronized(this) {
+                val current = instance
+                if (current != null && current.prefs === targetPrefs) {
+                    current
+                } else {
+                    ClockStorage(deContext, observePrefs = true).also { instance = it }
+                }
+            }
+        }
+
+        fun readSystemBootCount(context: Context): Int =
+            runCatching {
+                Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, -1)
+            }.getOrDefault(-1)
     }
 }

@@ -42,7 +42,7 @@ class ClockActivity : ComponentActivity() {
         window.attributes.layoutInDisplayCutoutMode =
             WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
 
-        storage = ClockStorage(this)
+        storage = ClockStorage.getInstance(this)
         applyRouteIntent(intent)
 
         setContent {
@@ -91,6 +91,7 @@ class ClockActivity : ComponentActivity() {
                     AlarmScheduler.syncNextAlarm(this, storage)
                 },
                 onStartTimer = { durationMillis ->
+                    storage.recordBootCountIfUnset(this)
                     val elapsed = SystemClock.elapsedRealtime()
                     val wall = System.currentTimeMillis()
                     val running = TimerState.Running(
@@ -108,6 +109,7 @@ class ClockActivity : ComponentActivity() {
                     ClockForegroundService.sync(this, storage)
                 },
                 onStartStopwatch = {
+                    storage.recordBootCountIfUnset(this)
                     val elapsed = SystemClock.elapsedRealtime()
                     val wall = System.currentTimeMillis()
                     val acc = when (val cur = storage.loadStopwatch()) {

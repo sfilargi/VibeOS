@@ -9,6 +9,7 @@ import android.graphics.Color
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -22,7 +23,8 @@ import org.vibeos.rams.design.RamsScreen
 
 /**
  * Full-screen ringing activity (`showWhenLocked="true"`, `turnScreenOn="true"`, `directBootAware="true"`)
- * launched via [AlarmRingingService]'s `fullScreenIntent` over the lock screen and during Direct Boot.
+ * launched by [AlarmRingingService] over the lock screen, during Direct Boot, and over active
+ * unlocked apps.
  */
 class ClockRingingActivity : ComponentActivity() {
 
@@ -32,6 +34,22 @@ class ClockRingingActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        val liveAlert = AlarmRingingService.activeAlert.value
+        if (liveAlert == null) {
+            finish()
+            return
+        }
+
+        // Prevent predictive-back / Back button from abandoning a ringing alarm.
+        onBackPressedDispatcher.addCallback(
+            this,
+            object : OnBackPressedCallback(true) {
+                override fun handleOnBackPressed() {
+                    // Intentionally ignored: user must tap Snooze or Stop.
+                }
+            },
+        )
 
         setShowWhenLocked(true)
         setTurnScreenOn(true)
@@ -44,9 +62,19 @@ class ClockRingingActivity : ComponentActivity() {
         window.attributes.layoutInDisplayCutoutMode =
             WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
 
-        alert = parseAlert(intent)
+        alert = liveAlert
 
         setContent {
+            LaunchedEffect(Unit) {
+                AlarmRingingService.activeAlert.collect { active ->
+                    if (active == null) {
+                        finish()
+                    } else {
+                        alert = active
+                    }
+                }
+            }
+
             var nowMillis by androidx.compose.runtime.remember {
                 mutableLongStateOf(
                     alert.firedAtMillis.takeIf { it > 0L } ?: System.currentTimeMillis(),
@@ -66,14 +94,18 @@ class ClockRingingActivity : ComponentActivity() {
                     onSnooze = if (!alert.isTimer) {
                         {
                             sendServiceAction(AlarmRingingService.ACTION_SNOOZE)
-                            finish()
+                            if (!AlarmRingingService.hasPendingAlerts()) {
+                                finish()
+                            }
                         }
                     } else {
                         null
                     },
                     onStop = {
                         sendServiceAction(AlarmRingingService.ACTION_STOP)
-                        finish()
+                        if (!AlarmRingingService.hasPendingAlerts()) {
+                            finish()
+                        }
                     },
                 )
             }
@@ -83,7 +115,17 @@ class ClockRingingActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        alert = parseAlert(intent)
+        val liveAlert = AlarmRingingService.activeAlert.value
+        if (liveAlert == null) {
+            finish()
+        } else {
+            alert = liveAlert
+        }
+    }
+
+    override fun onDestroy() {
+        window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        super.onDestroy()
     }
 
     private fun sendServiceAction(action: String) {
@@ -115,17 +157,5 @@ class ClockRingingActivity : ComponentActivity() {
                 putExtra(EXTRA_SOUND, alert.sound.name)
                 putExtra(EXTRA_FIRED_AT, alert.firedAtMillis)
             }
-
-        private fun parseAlert(intent: Intent?): RingingAlert {
-            if (intent == null) return RingingAlert(isTimer = false)
-            return RingingAlert(
-                isTimer = intent.getBooleanExtra(EXTRA_IS_TIMER, false),
-                alarmId = intent.getLongExtra(EXTRA_ALARM_ID, -1L),
-                label = intent.getStringExtra(EXTRA_LABEL).orEmpty(),
-                snoozeMinutes = intent.getIntExtra(EXTRA_SNOOZE_MINUTES, 10).coerceIn(1, 60),
-                sound = AlarmSound.fromName(intent.getStringExtra(EXTRA_SOUND)),
-                firedAtMillis = intent.getLongExtra(EXTRA_FIRED_AT, System.currentTimeMillis()),
-            )
-        }
     }
 }

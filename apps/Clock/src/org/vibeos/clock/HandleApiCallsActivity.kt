@@ -21,7 +21,7 @@ class HandleApiCallsActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val storage = ClockStorage(this)
+        val storage = ClockStorage.getInstance(this)
         handleIntent(intent, storage)
         finish()
     }
@@ -71,6 +71,7 @@ class HandleApiCallsActivity : Activity() {
         val lengthSeconds = intent.getIntExtra(AlarmClock.EXTRA_LENGTH, -1)
         val skipUi = intent.getBooleanExtra(AlarmClock.EXTRA_SKIP_UI, false)
         if (lengthSeconds > 0) {
+            storage.recordBootCountIfUnset(this)
             val durationMillis = lengthSeconds * 1000L
             val elapsed = SystemClock.elapsedRealtime()
             val wall = System.currentTimeMillis()
@@ -89,40 +90,54 @@ class HandleApiCallsActivity : Activity() {
     }
 
     private fun handleDismissAlarm(storage: ClockStorage) {
-        startService(
-            Intent(this, AlarmRingingService::class.java).apply {
-                action = AlarmRingingService.ACTION_STOP
-            },
-        )
-        // Also disarm the next upcoming snoozed or one-shot alarm if nothing is actively ringing.
+        val active = AlarmRingingService.activeAlert.value
+        if (active != null && !active.isTimer) {
+            startService(
+                Intent(this, AlarmRingingService::class.java).apply {
+                    action = AlarmRingingService.ACTION_STOP
+                },
+            )
+            return
+        }
+        // Also disarm the next upcoming snoozed alarm if no alarm is actively ringing.
         val next = AlarmSchedule.nextUpcomingAlarm(
             storage.loadAlarms(),
             System.currentTimeMillis(),
             java.time.ZoneId.systemDefault(),
         )
         if (next != null && next.first.snoozedUntilMillis != null) {
-            storage.upsertAlarm(next.first.copy(snoozedUntilMillis = null))
+            val updated = if (next.first.daysOfWeek.isEmpty()) {
+                next.first.copy(enabled = false, snoozedUntilMillis = null)
+            } else {
+                next.first.copy(snoozedUntilMillis = null)
+            }
+            storage.upsertAlarm(updated)
             AlarmScheduler.syncNextAlarm(this, storage)
         }
     }
 
     private fun handleSnoozeAlarm() {
-        startService(
-            Intent(this, AlarmRingingService::class.java).apply {
-                action = AlarmRingingService.ACTION_SNOOZE
-            },
-        )
+        val active = AlarmRingingService.activeAlert.value
+        if (active != null && !active.isTimer) {
+            startService(
+                Intent(this, AlarmRingingService::class.java).apply {
+                    action = AlarmRingingService.ACTION_SNOOZE
+                },
+            )
+        }
     }
 
     private fun handleDismissTimer(storage: ClockStorage) {
         storage.saveTimer(TimerState.Idle)
         AlarmScheduler.cancelTimerExpiration(this)
         ClockForegroundService.sync(this, storage)
-        startService(
-            Intent(this, AlarmRingingService::class.java).apply {
-                action = AlarmRingingService.ACTION_STOP
-            },
-        )
+        if (AlarmRingingService.activeAlert.value?.isTimer == true) {
+            startService(
+                Intent(this, AlarmRingingService::class.java).apply {
+                    action = AlarmRingingService.ACTION_STOP
+                },
+            )
+        }
     }
 
     private fun openClock(route: String) {

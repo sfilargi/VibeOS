@@ -88,8 +88,14 @@ data class Alarm(
 /**
  * Right-to-left 4-digit time entry buffer (`HH:MM`) for the alarm editor.
  * Groups not yet reached stay in quiet ink (`typedGroups`).
+ *
+ * When pre-filled from an existing alarm ([fromTime]), [pristine] is `true` so the first digit
+ * tapped replaces the existing time immediately instead of requiring four `Erase` taps.
  */
-data class AlarmDigitBuffer(val digits: String = "") {
+data class AlarmDigitBuffer(
+    val digits: String = "",
+    val pristine: Boolean = false,
+) {
 
     val padded: String
         get() = digits.padStart(MAX_DIGITS, '0')
@@ -115,18 +121,22 @@ data class AlarmDigitBuffer(val digits: String = "") {
 
     fun append(digit: String): AlarmDigitBuffer {
         if (digit.length != 1 || !digit[0].isDigit()) return this
+        if (pristine) return AlarmDigitBuffer(digits = digit, pristine = false)
         if (digits.length >= MAX_DIGITS) return this
-        return AlarmDigitBuffer(digits + digit)
+        return AlarmDigitBuffer(digits = digits + digit, pristine = false)
     }
 
     fun erase(): AlarmDigitBuffer =
-        if (digits.isEmpty()) this else AlarmDigitBuffer(digits.dropLast(1))
+        if (digits.isEmpty()) this else AlarmDigitBuffer(digits = digits.dropLast(1), pristine = false)
 
     companion object {
         const val MAX_DIGITS = 4
 
         fun fromTime(hour: Int, minute: Int): AlarmDigitBuffer =
-            AlarmDigitBuffer("%02d%02d".format(hour.coerceIn(0, 23), minute.coerceIn(0, 59)))
+            AlarmDigitBuffer(
+                digits = "%02d%02d".format(hour.coerceIn(0, 23), minute.coerceIn(0, 59)),
+                pristine = true,
+            )
     }
 }
 

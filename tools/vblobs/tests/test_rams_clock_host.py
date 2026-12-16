@@ -57,7 +57,63 @@ class RamsClockHostTests(unittest.TestCase):
         self.assertIn('sdk_version: "current"', bp)
         self.assertIn('min_sdk_version: "35"', bp)
         self.assertIn('certificate: "platform"', bp)
+        self.assertIn("privileged: true", bp)
         self.assertIn("product_specific: true", bp)
+        self.assertIn('"privapp-permissions-org.vibeos.clock.xml"', bp)
+
+    def test_privapp_permissions_match_manifest_and_framework_levels(self):
+        manifest_root = ET.parse(os.path.join(CLOCK_DIR, "AndroidManifest.xml")).getroot()
+        manifest_perms = {
+            el.attrib.get(f"{ANDROID_NS}name")
+            for el in manifest_root.findall("uses-permission")
+        }
+        self.assertIn("android.permission.START_ACTIVITIES_FROM_BACKGROUND", manifest_perms)
+        self.assertIn("android.permission.SCHEDULE_EXACT_ALARM", manifest_perms)
+
+        priv_path = os.path.join(CLOCK_DIR, "etc/privapp-permissions-org.vibeos.clock.xml")
+        self.assertTrue(os.path.isfile(priv_path), "Missing privapp-permissions-org.vibeos.clock.xml")
+        priv_root = ET.parse(priv_path).getroot()
+        block = priv_root.find("privapp-permissions")
+        self.assertIsNotNone(block)
+        self.assertEqual(block.attrib.get("package"), "org.vibeos.clock")
+        priv_perms = {el.attrib.get("name") for el in block.findall("permission")}
+        self.assertIn("android.permission.START_ACTIVITIES_FROM_BACKGROUND", priv_perms)
+        self.assertIn("android.permission.SCHEDULE_EXACT_ALARM", priv_perms)
+        self.assertTrue(priv_perms.issubset(manifest_perms))
+
+        fw_manifest = os.path.join(TOP, "frameworks/base/core/res/AndroidManifest.xml")
+        if os.path.isfile(fw_manifest):
+            fw_root = ET.parse(fw_manifest).getroot()
+            levels = {
+                el.attrib.get(f"{ANDROID_NS}name"): el.attrib.get(f"{ANDROID_NS}protectionLevel", "")
+                for el in fw_root.findall("permission")
+            }
+            for perm in priv_perms:
+                self.assertIn(
+                    "privileged",
+                    levels.get(perm, ""),
+                    f"Non-privileged permission {perm} listed in privapp-permissions",
+                )
+            for perm in manifest_perms:
+                if "privileged" in levels.get(perm, ""):
+                    self.assertIn(
+                        perm,
+                        priv_perms,
+                        f"Privileged manifest permission {perm} missing from privapp-permissions",
+                    )
+
+    def test_bundled_direct_boot_alarm_sounds_are_distinct_ogg_files(self):
+        raw_dir = os.path.join(CLOCK_DIR, "res/raw")
+        payloads = {}
+        for filename in ("alarm_bell.ogg", "alarm_chime.ogg", "alarm_tone.ogg"):
+            path = os.path.join(raw_dir, filename)
+            self.assertTrue(os.path.isfile(path), f"Missing bundled alarm tone {path}")
+            with open(path, "rb") as f:
+                data = f.read()
+            self.assertGreater(len(data), 1024, f"Alarm tone {filename} unexpectedly tiny")
+            self.assertTrue(data.startswith(b"OggS"), f"Alarm tone {filename} is not an Ogg file")
+            payloads[filename] = data
+        self.assertEqual(len(set(payloads.values())), 3, "Bell, Chime, and Tone must be distinct")
 
     def test_manifest_direct_boot_ringing_and_alarmclock_intents(self):
         manifest_path = os.path.join(CLOCK_DIR, "AndroidManifest.xml")

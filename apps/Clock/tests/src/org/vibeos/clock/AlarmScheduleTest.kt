@@ -66,6 +66,106 @@ class AlarmScheduleTest {
     }
 
     @Test
+    fun alarmDigitBufferFromTimeIsPristineAndReplacesOnFirstDigit() {
+        val prefilled = AlarmDigitBuffer.fromTime(6, 45)
+        assertTrue(prefilled.pristine)
+        assertEquals(listOf("06", "45"), prefilled.groups)
+        assertEquals(2, prefilled.typedGroups)
+        assertTrue(prefilled.isValid)
+
+        // First digit replaces existing time immediately instead of requiring four Erase taps.
+        val replaced = prefilled.append("7")
+        assertFalse(replaced.pristine)
+        assertEquals("7", replaced.digits)
+        assertEquals(listOf("00", "07"), replaced.groups)
+        val newTime = replaced.append("3").append("0")
+        assertEquals(listOf("07", "30"), newTime.groups)
+        assertEquals(7, newTime.hour)
+        assertEquals(30, newTime.minute)
+
+        // Erasing from pristine drops one digit and leaves pristine = false so user can tweak minutes.
+        val erased = prefilled.erase()
+        assertFalse(erased.pristine)
+        assertEquals("064", erased.digits)
+        val tweaked = erased.append("0")
+        assertEquals(listOf("06", "40"), tweaked.groups)
+    }
+
+    @Test
+    fun findDueAlarmsReturnsAllSimultaneousAlarmsWithAudibleFirst() {
+        val triggerAt = millis(2026, 12, 14, 7, 0)
+        val nowSlightlyAfter = triggerAt + 50L
+        val nowSlightlyBefore = triggerAt - 50L
+
+        val silentFirst = Alarm(
+            id = 1L,
+            hour = 7,
+            minute = 0,
+            label = "Silent",
+            sound = AlarmSound.SILENT,
+            enabled = true,
+        )
+        val audibleSecond = Alarm(
+            id = 2L,
+            hour = 7,
+            minute = 0,
+            label = "Wake up",
+            sound = AlarmSound.BELL,
+            enabled = true,
+        )
+        val nextMinute = Alarm(
+            id = 3L,
+            hour = 7,
+            minute = 1,
+            label = "Later",
+            sound = AlarmSound.CHIME,
+            enabled = true,
+        )
+        val disabledSameMinute = Alarm(
+            id = 4L,
+            hour = 7,
+            minute = 0,
+            label = "Off",
+            sound = AlarmSound.TONE,
+            enabled = false,
+        )
+
+        val alarms = listOf(silentFirst, audibleSecond, nextMinute, disabledSameMinute)
+
+        // Slightly after scheduled time: both 07:00 alarms are due; audible ordered before silent.
+        val dueAfter = AlarmSchedule.findDueAlarms(
+            alarms = alarms,
+            primaryAlarmId = silentFirst.id,
+            triggerMillis = triggerAt,
+            nowMillis = nowSlightlyAfter,
+            zone = utc,
+        )
+        assertEquals(listOf(audibleSecond.id, silentFirst.id), dueAfter.map { it.id })
+
+        // Slightly early delivery from AlarmManager still catches both 07:00 alarms.
+        val dueBefore = AlarmSchedule.findDueAlarms(
+            alarms = alarms,
+            primaryAlarmId = audibleSecond.id,
+            triggerMillis = triggerAt,
+            nowMillis = nowSlightlyBefore,
+            zone = utc,
+        )
+        assertEquals(listOf(audibleSecond.id, silentFirst.id), dueBefore.map { it.id })
+
+        // Simultaneous snoozed alarms both trigger.
+        val snoozedA = Alarm(id = 10L, hour = 6, minute = 0, enabled = true, snoozedUntilMillis = triggerAt)
+        val snoozedB = Alarm(id = 11L, hour = 6, minute = 5, enabled = true, snoozedUntilMillis = triggerAt)
+        val dueSnoozed = AlarmSchedule.findDueAlarms(
+            alarms = listOf(snoozedA, snoozedB),
+            primaryAlarmId = snoozedA.id,
+            triggerMillis = triggerAt,
+            nowMillis = nowSlightlyAfter,
+            zone = utc,
+        )
+        assertEquals(listOf(snoozedA.id, snoozedB.id), dueSnoozed.map { it.id })
+    }
+
+    @Test
     fun timerDigitBufferMatchesMockupRightToLeftEntry() {
         var buf = TimerDigitBuffer()
         assertEquals(listOf("00", "00", "00"), buf.groups)
