@@ -22,4 +22,6 @@
     <initial-package-state package="org.vibeos.calendar" stopped="false" />
     <!-- Phase 4: Messages (ROLE_SMS SMS_DELIVER / WAP_PUSH_DELIVER broadcasts) -->
     <initial-package-state package="org.vibeos.messages" stopped="false" />
+    <!-- Phase 4: Settings (PRE_BOOT_COMPLETED launcher migration receiver) -->
+    <initial-package-state package="org.vibeos.settings" stopped="false" />
 </config>
