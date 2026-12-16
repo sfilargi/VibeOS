@@ -5,4 +5,6 @@
     <string name="config_defaultListenerAccessPackages" translatable="false">org.vibeos.launcher</string>
     <!-- Assign ROLE_SYSTEM_GALLERY to RamsPhotos (P5.6, static role auto-updates on OTA). -->
     <string name="config_systemGallery" translatable="false">org.vibeos.photos</string>
+    <!-- Assign ROLE_SYSTEM_CONTACTS to RamsPeople (P4.5, static role auto-updates on OTA). -->
+    <string name="config_systemContacts" translatable="false">org.vibeos.people</string>
 </resources>
