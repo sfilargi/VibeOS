@@ -101,8 +101,8 @@ accept com.android.nfc:array/antenna_x
 accept com.android.nfc:array/antenna_y
 accept com.android.nfc:bool/device_foldable
 accept com.android.nfc:bool/enable_euicc_support
-accept com.android.nfc:bool/enable_notify_dispatch_failed
-accept com.android.nfc:bool/enable_notify_read_failed
+deny com.android.nfc:bool/enable_notify_dispatch_failed owner 2026-12-16: no "No supported application for this NFC tag" toasts (AOSP default false)
+deny com.android.nfc:bool/enable_notify_read_failed owner 2026-12-16: no NFC tag read-error toasts (AOSP default false)
 accept com.android.nfc:bool/enable_oem_extension
 accept com.android.nfc:bool/enable_reader_option_support
 accept com.android.nfc:bool/enable_secure_nfc_support

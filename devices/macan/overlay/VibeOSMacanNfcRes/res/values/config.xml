@@ -14,10 +14,6 @@
     <!-- product/overlay/NfcResCommon_Sys.apk -->
     <bool name="enable_euicc_support">true</bool>
     <!-- product/overlay/NfcResCommon_Sys.apk -->
-    <bool name="enable_notify_dispatch_failed">true</bool>
-    <!-- product/overlay/NfcResCommon_Sys.apk -->
-    <bool name="enable_notify_read_failed">true</bool>
-    <!-- product/overlay/NfcResCommon_Sys.apk -->
     <bool name="enable_oem_extension">false</bool>
     <!-- product/overlay/NfcResCommon_Sys.apk -->
     <bool name="enable_reader_option_support">true</bool>
