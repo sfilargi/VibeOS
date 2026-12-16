@@ -61,6 +61,11 @@ class DisplayCctHostTest(unittest.TestCase):
         self.assertIn("OplusAdaptiveTonePreferenceController", display_xml)
         self.assertIn("OplusScreenColorTemperaturePreferenceController", display_xml)
 
+        rgb_cpp = _read("frameworks/native/services/sensorservice/OplusFusionRgbSensor.cpp")
+        self.assertIn("shouldSuppressFusionRgbRawLight(", rgb_cpp)
+        self.assertIn("mLastRawCctAlgo", rgb_cpp)
+        self.assertIn("mLastRawCctTimestampNs", rgb_cpp)
+
 
 if __name__ == "__main__":
     unittest.main()
