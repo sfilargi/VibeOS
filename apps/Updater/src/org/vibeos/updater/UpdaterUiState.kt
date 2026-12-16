@@ -190,4 +190,12 @@ object UpdaterReducer {
             errorMessage = "The update failed (error $errorCode).",
         )
     }
+
+    fun onStartError(state: UpdaterUiState, reason: String?): UpdaterUiState {
+        val detail = reason?.trim()?.ifEmpty { null } ?: "Unknown error"
+        return state.copy(
+            phase = UpdaterPhase.ERROR,
+            errorMessage = "Could not start update: $detail",
+        )
+    }
 }

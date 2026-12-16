@@ -106,6 +106,17 @@ class UpdaterScreenScreenshotTest {
         assertTrue(failed.isError)
         assertEquals("The update failed (error 20).", failed.statusText)
         assertTrue(failed.actionEnabled)
+
+        // Synchronous Engine.apply() exception transitions to ERROR without crashing.
+        val applyFailed = UpdaterReducer.onStartError(
+            baseState.copy(phase = UpdaterPhase.PREPARING, availableBuild = 2026121601L),
+            "Update already running",
+        )
+        assertEquals(UpdaterPhase.ERROR, applyFailed.phase)
+        assertTrue(applyFailed.isError)
+        assertEquals("Could not start update: Update already running", applyFailed.statusText)
+        assertEquals("Install", applyFailed.actionLabel)
+        assertTrue(applyFailed.actionEnabled)
     }
 
     @Test

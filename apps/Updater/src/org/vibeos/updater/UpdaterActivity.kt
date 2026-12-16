@@ -9,6 +9,7 @@ import android.os.PowerManager
 import android.os.SystemProperties
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
@@ -50,7 +51,7 @@ open class UpdaterActivity : ComponentActivity(), Engine.Listener {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.setDecorFitsSystemWindows(false)
+        enableEdgeToEdge()
 
         val currentBuild = UpdaterFormat.currentBuild(
             version = SystemProperties.get("ro.vibeos.version", "?"),
@@ -58,10 +59,44 @@ open class UpdaterActivity : ComponentActivity(), Engine.Listener {
             slot = SystemProperties.get("ro.boot.slot_suffix", "?"),
         )
         val channel = UpdaterFormat.channel(getString(R.string.update_channel))
+
+        val restoredRelease = if (savedInstanceState != null && savedInstanceState.containsKey(KEY_RELEASE_URL)) {
+            val url = savedInstanceState.getString(KEY_RELEASE_URL)
+            if (!url.isNullOrEmpty()) {
+                Releases.Release(
+                    savedInstanceState.getLong(KEY_RELEASE_BUILD, 0L),
+                    url,
+                    savedInstanceState.getBoolean(KEY_RELEASE_INCREMENTAL, false),
+                )
+            } else {
+                null
+            }
+        } else {
+            null
+        }
+        release = restoredRelease
+
+        val restoredPhase = savedInstanceState?.getString(KEY_PHASE)
+            ?.let { runCatching { UpdaterPhase.valueOf(it) }.getOrNull() }
+            ?: UpdaterPhase.IDLE
+        val safePhase = when (restoredPhase) {
+            UpdaterPhase.AVAILABLE -> if (restoredRelease != null) UpdaterPhase.AVAILABLE else UpdaterPhase.IDLE
+            UpdaterPhase.UP_TO_DATE, UpdaterPhase.ERROR -> restoredPhase
+            else -> UpdaterPhase.IDLE
+        }
+
         uiState = UpdaterUiState(
             currentBuild = currentBuild,
             channel = channel,
+            phase = safePhase,
+            availableBuild = restoredRelease?.build,
+            availableIncremental = restoredRelease?.incremental ?: false,
             totalBytes = lastPayloadSizeBytes,
+            errorMessage = if (safePhase == UpdaterPhase.ERROR) {
+                savedInstanceState?.getString(KEY_ERROR_MESSAGE)
+            } else {
+                null
+            },
         )
 
         CheckJobService.schedule(this)
@@ -74,6 +109,17 @@ open class UpdaterActivity : ComponentActivity(), Engine.Listener {
                     onAction = ::handleAction,
                 )
             }
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(KEY_PHASE, uiState.phase.name)
+        uiState.errorMessage?.let { outState.putString(KEY_ERROR_MESSAGE, it) }
+        release?.let {
+            outState.putLong(KEY_RELEASE_BUILD, it.build)
+            outState.putString(KEY_RELEASE_URL, it.url)
+            outState.putBoolean(KEY_RELEASE_INCREMENTAL, it.incremental)
         }
     }
 
@@ -112,6 +158,7 @@ open class UpdaterActivity : ComponentActivity(), Engine.Listener {
             try {
                 val found = Releases.check(this)
                 runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
                     release = found
                     uiState = if (found == null) {
                         uiState.copy(
@@ -132,6 +179,7 @@ open class UpdaterActivity : ComponentActivity(), Engine.Listener {
             } catch (e: Exception) {
                 val reason = e.message?.ifBlank { null } ?: e.javaClass.simpleName
                 runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
                     uiState = uiState.copy(
                         phase = UpdaterPhase.ERROR,
                         errorMessage = "Could not check for updates: $reason",
@@ -153,16 +201,20 @@ open class UpdaterActivity : ComponentActivity(), Engine.Listener {
                 val payload = Releases.payload(target)
                 lastPayloadSizeBytes = payload.size
                 runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
                     uiState = uiState.copy(totalBytes = payload.size)
-                    Engine.get().apply(payload)
+                    try {
+                        Engine.get().apply(payload)
+                    } catch (e: Exception) {
+                        val reason = e.message?.ifBlank { null } ?: e.javaClass.simpleName
+                        uiState = UpdaterReducer.onStartError(uiState, reason)
+                    }
                 }
             } catch (e: Exception) {
                 val reason = e.message?.ifBlank { null } ?: e.javaClass.simpleName
                 runOnUiThread {
-                    uiState = uiState.copy(
-                        phase = UpdaterPhase.ERROR,
-                        errorMessage = "Could not start update: $reason",
-                    )
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    uiState = UpdaterReducer.onStartError(uiState, reason)
                 }
             }
         }
@@ -182,6 +234,12 @@ open class UpdaterActivity : ComponentActivity(), Engine.Listener {
     }
 
     companion object {
+        private const val KEY_PHASE = "updater_phase"
+        private const val KEY_ERROR_MESSAGE = "updater_error_message"
+        private const val KEY_RELEASE_BUILD = "updater_release_build"
+        private const val KEY_RELEASE_URL = "updater_release_url"
+        private const val KEY_RELEASE_INCREMENTAL = "updater_release_incremental"
+
         @Volatile
         internal var lastPayloadSizeBytes: Long = -1L
     }
