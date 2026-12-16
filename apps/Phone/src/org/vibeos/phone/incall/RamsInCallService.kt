@@ -40,8 +40,9 @@ import org.vibeos.phone.PhoneLookupMatch
  *   with `fullScreenIntent` for incoming calls and `setWhen(connectTimeMillis)` for active calls
  *   so SystemUI's `OngoingCallInteractor` renders green `"On a call  MM:SS"` in `RamsStatusLine`
  *   when `InCallActivity` is closed (`CloseKey`).
- * - Manages `PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK` only while `InCallActivity` is visible
- *   and audio is routed to the earpiece.
+ * - Manages `PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK` matching AOSP Dialer: held whenever a
+ *   live call is on the earpiece (even when `InCallActivity` is closed or stopped) and released
+ *   on speaker/Bluetooth/headset switch, incoming ringing, or disconnect.
  */
 class RamsInCallService : InCallService(), CallControlDelegate {
     private val mainHandler = Handler(Looper.getMainLooper())

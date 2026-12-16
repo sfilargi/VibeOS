@@ -398,10 +398,18 @@ class InCallFlowTest {
         assertTrue(visibilityEvents.last())
         assertFalse(controller.get().isFinishing)
 
-        // Stopping InCallActivity (e.g. CloseKey) clears visibility so proximity wake lock releases.
+        // Stopping InCallActivity (e.g. CloseKey) clears visibility while proximity wake lock
+        // remains held on earpiece (matching AOSP Dialer).
         controller.pause().stop()
         assertFalse(repo.inCallActivityVisible.value)
         assertFalse(visibilityEvents.last())
+        assertTrue(
+            InCallFormatting.shouldAcquireProximityWakeLock(
+                phase = ActiveCallPhase.ACTIVE,
+                route = AudioOutputRoute.EARPIECE,
+                inCallUiVisible = repo.inCallActivityVisible.value,
+            ),
+        )
 
         // Restarting with no call finishes immediately.
         repo.updateCallState(null)

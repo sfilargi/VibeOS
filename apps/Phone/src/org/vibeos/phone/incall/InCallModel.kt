@@ -236,18 +236,20 @@ object InCallFormatting {
 
     /**
      * Policy for holding `PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK`:
-     * active ONLY when the in-call UI is visible on screen, audio is routed to the earpiece,
-     * and the call is dialing or active (never on speaker, Bluetooth, wired headset, ringing,
-     * or after the user closes the call screen to look elsewhere).
+     * matches stock AOSP Dialer (`ProximitySensor.updateProximitySensorMode`) — active whenever
+     * audio is routed to the earpiece and a call is dialing, active, or on hold, even when
+     * `InCallActivity` is closed or stopped. Released on speaker, Bluetooth, wired headset,
+     * incoming ringing, or disconnect.
      */
     fun shouldAcquireProximityWakeLock(
         phase: ActiveCallPhase,
         route: AudioOutputRoute,
-        inCallUiVisible: Boolean,
+        @Suppress("UNUSED_PARAMETER") inCallUiVisible: Boolean = true,
     ): Boolean {
-        if (!inCallUiVisible) return false
         if (route != AudioOutputRoute.EARPIECE) return false
-        return phase == ActiveCallPhase.DIALING || phase == ActiveCallPhase.ACTIVE
+        return phase == ActiveCallPhase.DIALING ||
+            phase == ActiveCallPhase.ACTIVE ||
+            phase == ActiveCallPhase.HOLDING
     }
 
     /**

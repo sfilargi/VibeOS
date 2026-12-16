@@ -89,7 +89,7 @@ class InCallFormattingTest {
     }
 
     @Test
-    fun proximityWakeLockOnlyHeldWhenVisibleOnEarpieceAndDialingOrActive() {
+    fun proximityWakeLockHeldOnEarpieceWhileOffHookEvenWhenBackgrounded() {
         assertTrue(
             InCallFormatting.shouldAcquireProximityWakeLock(
                 phase = ActiveCallPhase.ACTIVE,
@@ -104,10 +104,31 @@ class InCallFormattingTest {
                 inCallUiVisible = true,
             ),
         )
-        // Never held when user closed call screen to look elsewhere.
-        assertFalse(
+        assertTrue(
+            InCallFormatting.shouldAcquireProximityWakeLock(
+                phase = ActiveCallPhase.HOLDING,
+                route = AudioOutputRoute.EARPIECE,
+                inCallUiVisible = true,
+            ),
+        )
+        // Follows AOSP Dialer: stays held on earpiece even when InCallActivity is closed/stopped.
+        assertTrue(
             InCallFormatting.shouldAcquireProximityWakeLock(
                 phase = ActiveCallPhase.ACTIVE,
+                route = AudioOutputRoute.EARPIECE,
+                inCallUiVisible = false,
+            ),
+        )
+        assertTrue(
+            InCallFormatting.shouldAcquireProximityWakeLock(
+                phase = ActiveCallPhase.DIALING,
+                route = AudioOutputRoute.EARPIECE,
+                inCallUiVisible = false,
+            ),
+        )
+        assertTrue(
+            InCallFormatting.shouldAcquireProximityWakeLock(
+                phase = ActiveCallPhase.HOLDING,
                 route = AudioOutputRoute.EARPIECE,
                 inCallUiVisible = false,
             ),
@@ -134,10 +155,17 @@ class InCallFormattingTest {
                 inCallUiVisible = true,
             ),
         )
-        // Never held while incoming call is ringing or disconnected.
+        // Never held while incoming call is ringing, disconnecting, or disconnected.
         assertFalse(
             InCallFormatting.shouldAcquireProximityWakeLock(
                 phase = ActiveCallPhase.INCOMING,
+                route = AudioOutputRoute.EARPIECE,
+                inCallUiVisible = true,
+            ),
+        )
+        assertFalse(
+            InCallFormatting.shouldAcquireProximityWakeLock(
+                phase = ActiveCallPhase.DISCONNECTING,
                 route = AudioOutputRoute.EARPIECE,
                 inCallUiVisible = true,
             ),
