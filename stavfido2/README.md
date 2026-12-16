@@ -35,7 +35,9 @@ no Gradle / network fetches during the platform build.
   - `framework-res/`: static RRO targeting `android` (`priority="955"`) that
     sets `config_enabledCredentialProviderService` and
     `config_primaryCredentialProviderService` to
-    `org.stavkey.fido2/org.stavkey.fido2.provider.StavCredentialService`.
+    `org.stavkey.fido2/org.stavkey.fido2.provider.StavCredentialService`, and
+    adds `org.stavkey.fido2` to `vendor_required_apps_managed_profile` so Work
+    Profiles retain `StavFido2` during managed profile provisioning.
   - `sysconfig-org.stavkey.fido2.xml`: installs to
     `/product/etc/sysconfig/sysconfig-org.stavkey.fido2.xml` with
     `<initial-package-state package="org.stavkey.fido2" stopped="false" />`.
@@ -101,29 +103,43 @@ no Gradle / network fetches during the platform build.
   - When another app is chosen as Preferred service, stavfido2 stays available
     as an independent switch under **Additional services** so both can run side
     by side.
-- **Upgrade from Release 17 (OTA)**:
+- **Upgrade from Release 17 / Release 18 (OTA)**:
   - Existing users' `SettingsProvider` databases are already at AOSP version
     238, so v216/v219 do not re-run on OTA upgrade.
   - Instead, `SettingsProvider`'s `UpgradeController.upgradeIfNeededLocked()`
-    runs a VibeOS-gated one-time per-user migration (patch `0048`, enabled only
-    when `ro.vibeos.credman.default_upgrade=true`; AOSP `SETTINGS_VERSION`
-    remains `238` so future upstream AOSP upgrades never collide):
-    - On the first boot of Release 18 (during `SettingsProvider.onCreate()`
-      over every alive user, before `CredentialManagerService` starts), for each
-      user where `Settings.Secure.vibeos_credman_default_upgrade_v1` is not yet
-      `"1"`:
-      - If **both** `credential_service` and `credential_service_primary` are
-        `null` or empty (the user never chose any provider), it populates both
+    runs VibeOS-gated one-time per-user migrations (enabled only when
+    `ro.vibeos.credman.default_upgrade=true`; AOSP `SETTINGS_VERSION` remains
+    `238` so future upstream AOSP upgrades never collide):
+    - **v1 (`vibeos_credman_default_upgrade_v1`)** on OTA from Release 17 (or
+      first boot):
+      - If the user has a third-party Autofill-only provider in
+        `autofill_service` (excluding CredMan placeholders) while
+        `credential_service` and `credential_service_primary` are null or blank,
+        it populates **only** `credential_service` so stavfido2 is enabled as an
+        independently toggleable *Additional service* while keeping the user's
+        Autofill app as *Preferred service*.
+      - Otherwise, if and only if **both** `credential_service` and
+        `credential_service_primary` are strictly `null` (never set; an explicit
+        `""` **None** choice on Release 17 is left alone), it populates both
         from `config_enabledCredentialProviderService` and
         `config_primaryCredentialProviderService` via
-        `insertSettingOverrideableByRestoreLocked` — identical to a first boot.
-      - If **either** setting is already non-empty (the user already chose a
-        provider such as Bitwarden / KeePassDX, or v216/v219 already populated
-        defaults on a fresh boot/new user), both settings are left untouched.
-      - In both cases it records
-        `Settings.Secure.vibeos_credman_default_upgrade_v1=1` for that user so
-        the migration never runs again and never overrides a later user choice
-        (including switching Preferred service to **None** and rebooting).
+        `insertSettingOverrideableByRestoreLocked`.
+      - If either setting is already set (another provider, explicit **None**,
+        or first-boot v216/v219 defaults), both settings are left untouched.
+      - Records both `vibeos_credman_default_upgrade_v1=1` and
+        `vibeos_credman_default_upgrade_v2=1`.
+    - **v2 (`vibeos_credman_default_upgrade_v2`)** on OTA from Release 18:
+      - Repairs any Release 18 Autofill-only user whose `credential_service_primary`
+        was written to `org.stavkey.fido2/...` by Release 18's v1 step by
+        clearing `credential_service_primary` to `""` while keeping
+        `credential_service` intact so stavfido2 is cleanly toggleable under
+        *Additional services*, and records `vibeos_credman_default_upgrade_v2=1`.
+  - **Work Profiles**: `vendor_required_apps_managed_profile` keeps
+    `org.stavkey.fido2` installed in newly provisioned Work Profiles (and on
+    OTA from Release 17). For a Work Profile already provisioned on Release 18
+    before this overlay entry existed, run
+    `adb shell pm install-existing --user <work_user_id> org.stavkey.fido2` to
+    re-enable it.
   - **If stavfido2 was previously installed from StavStore**: because the
     StavStore APK was signed with its standalone key while VibeOS signs the
     system app with VibeOS `releasekey`, uninstall the StavStore copy
@@ -191,11 +207,21 @@ no Gradle / network fetches during the platform build.
    adb shell settings get secure vibeos_credman_default_upgrade_v1
    # Expected: 1
 
+   adb shell settings get secure vibeos_credman_default_upgrade_v2
+   # Expected: 1
+
    adb shell settings get secure credential_service
    # Expected: org.stavkey.fido2/org.stavkey.fido2.provider.StavCredentialService
 
    adb shell settings get secure credential_service_primary
    # Expected: org.stavkey.fido2/org.stavkey.fido2.provider.StavCredentialService
+   ```
+
+   If a Work Profile exists (`adb shell pm list users`), verify `org.stavkey.fido2`
+   remains installed there:
+   ```sh
+   adb shell pm list packages --user <work_user_id> org.stavkey.fido2
+   # Expected: package:org.stavkey.fido2
    ```
 
 3. Verify Settings UI switchability and that turning it off survives reboot:

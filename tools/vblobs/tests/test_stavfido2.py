@@ -119,6 +119,10 @@ class StavFido2IntegrationTest(unittest.TestCase):
             arrays.get("config_primaryCredentialProviderService"),
             [EXPECTED_COMPONENT],
         )
+        self.assertEqual(
+            arrays.get("vendor_required_apps_managed_profile"),
+            ["org.stavkey.fido2"],
+        )
 
         sysconfig_root = ET.parse(
             os.path.join(INTEGRATION_DIR, "sysconfig-org.stavkey.fido2.xml")
@@ -145,20 +149,27 @@ class StavFido2IntegrationTest(unittest.TestCase):
         patches = sorted(
             f
             for f in os.listdir(FW_PATCH_DIR)
-            if "default-credentia" in f and f.endswith(".patch")
+            if f.endswith(".patch")
+            and "CredentialServiceDefaultUpgrade" in _read(os.path.join(FW_PATCH_DIR, f))
         )
-        self.assertEqual(
-            len(patches), 1, f"expected 1 credman upgrade patch in {FW_PATCH_DIR}, got {patches}"
+        self.assertGreaterEqual(
+            len(patches), 2, f"expected base + fix credman upgrade patches in {FW_PATCH_DIR}, got {patches}"
         )
-        text = _read(os.path.join(FW_PATCH_DIR, patches[0]))
-        self.assertIn("ro.vibeos.credman.default_upgrade", text)
-        self.assertIn("vibeos_credman_default_upgrade_v1", text)
-        self.assertIn("CredentialServiceDefaultUpgrade", text)
-        self.assertIn("insertSettingOverrideableByRestoreLocked", text)
-        self.assertIn("config_enabledCredentialProviderService", text)
-        self.assertIn("config_primaryCredentialProviderService", text)
+        combined = "\n".join(_read(os.path.join(FW_PATCH_DIR, p)) for p in patches)
+        for needle in (
+            "ro.vibeos.credman.default_upgrade",
+            "vibeos_credman_default_upgrade_v1",
+            "vibeos_credman_default_upgrade_v2",
+            "CredentialServiceDefaultUpgrade",
+            "insertSettingOverrideableByRestoreLocked",
+            "config_enabledCredentialProviderService",
+            "config_primaryCredentialProviderService",
+            "Settings.Secure.AUTOFILL_SERVICE",
+            "config_defaultCredentialManagerAutofillService",
+        ):
+            self.assertIn(needle, combined, f"missing {needle!r} across {patches}")
         # Must never bump AOSP SETTINGS_VERSION (avoids collision with upstream AOSP upgrades).
-        self.assertNotIn("SETTINGS_VERSION =", text)
+        self.assertNotIn("SETTINGS_VERSION =", combined)
 
     def test_checkout_manifest_and_browser_allowlist_sync(self) -> None:
         if not os.path.isdir(STAVFIDO2_DIR):

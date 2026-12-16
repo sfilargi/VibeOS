@@ -19,4 +19,12 @@
     <string-array name="config_primaryCredentialProviderService" translatable="false">
         <item>org.stavkey.fido2/org.stavkey.fido2.provider.StavCredentialService</item>
     </string-array>
+
+    <!-- Retain stavfido2 inside Work Profiles (OverlayPackagesProvider removes
+         launchable system apps absent from required_apps_managed_profile /
+         vendor_required_apps_managed_profile), keeping NFC security keys
+         available consistently with the default provider settings above. -->
+    <string-array name="vendor_required_apps_managed_profile" translatable="false">
+        <item>org.stavkey.fido2</item>
+    </string-array>
 </resources>

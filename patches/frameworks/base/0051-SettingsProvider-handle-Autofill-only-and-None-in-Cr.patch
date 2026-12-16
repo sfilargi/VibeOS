@@ -1,0 +1,313 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 00:00:00 +0000
+Subject: [PATCH] SettingsProvider: handle Autofill-only and None in CredMan
+ upgrade
+
+Read Settings.Secure.AUTOFILL_SERVICE (filtering out CredMan autofill
+placeholders) in CredentialServiceDefaultUpgrade so users with an
+Autofill-only password manager get stavfido2 enabled in
+credential_service without setting credential_service_primary (avoiding
+the Settings UI bug where a primary provider behind a top Autofill app
+appears OFF and cannot be toggled off).
+
+Distinguish untouched null settings from explicit "" ("None") choices
+on earlier releases so an explicit "None" choice is left alone.
+
+Add a one-time v2 repair step (vibeos_credman_default_upgrade_v2) for
+devices reaching Release 19 by OTA from Release 18 (where v1 is already
+1): if a third-party Autofill provider is active and
+credential_service_primary matches the default CredMan primary provider
+from a different package, clear credential_service_primary to "" while
+preserving credential_service. Remains gated by
+ro.vibeos.credman.default_upgrade.
+
+Change-Id: If0540a7c3b347985339bc7a8e197623a80da7cfa
+---
+ .../CredentialServiceDefaultUpgrade.java      | 134 +++++++++++++++---
+ .../providers/settings/SettingsProvider.java  |  39 ++++-
+ 2 files changed, 152 insertions(+), 21 deletions(-)
+
+diff --git a/packages/SettingsProvider/src/com/android/providers/settings/CredentialServiceDefaultUpgrade.java b/packages/SettingsProvider/src/com/android/providers/settings/CredentialServiceDefaultUpgrade.java
+index f9a914f2ab79..1e31d8891a0f 100644
+--- a/packages/SettingsProvider/src/com/android/providers/settings/CredentialServiceDefaultUpgrade.java
++++ b/packages/SettingsProvider/src/com/android/providers/settings/CredentialServiceDefaultUpgrade.java
+@@ -21,29 +21,51 @@ import java.util.List;
+ 
+ /**
+  * Pure decision logic for VibeOS's gated one-time Credential Manager default provider
+- * upgrade step.
++ * upgrade steps (v1 initial migration and v2 Autofill-only primary repair).
+  *
+  * <p>On an OTA upgrade from a release that did not ship default Credential Manager
+  * provider overlays, existing users' Settings databases are already past AOSP upgrade
+- * steps v216/v219. When {@link #GATE_PROPERTY} is enabled, this step runs once per user
+- * and populates {@code credential_service} and {@code credential_service_primary} from
+- * the framework default arrays if and only if both settings are currently null or empty.
+- * A per-user marker ({@link #MARKER_SETTING}) is recorded in Secure settings so the
+- * migration never runs again and never overrides a later user choice (including turning
+- * the provider off).
++ * steps v216/v219. When {@link #GATE_PROPERTY} is enabled:
++ * <ul>
++ *   <li><b>v1 ({@link #MARKER_SETTING})</b>: runs once per user when not yet marked done.
++ *       If the user has a third-party Autofill-only provider (non-blank {@code autofill_service}
++ *       excluding CredMan placeholders) and both {@code credential_service} and
++ *       {@code credential_service_primary} are null or blank, enables {@code credential_service}
++ *       only (leaving {@code credential_service_primary} untouched so the Autofill provider stays
++ *       the preferred service and the default CredMan provider is a toggleable additional service).
++ *       Otherwise, if and only if both {@code credential_service} and
++ *       {@code credential_service_primary} are strictly {@code null} (never set; an explicit
++ *       {@code ""} "None" choice is left alone), populates both from the framework default arrays.
++ *       Records both v1 and v2 markers.</li>
++ *   <li><b>v2 ({@link #MARKER_SETTING_V2})</b>: runs once per user arriving by OTA from a build
++ *       where v1 already ran. If a third-party Autofill provider is configured and
++ *       {@code credential_service_primary} still equals the default primary provider (from a
++ *       different package), clears {@code credential_service_primary} to {@code ""} while keeping
++ *       {@code credential_service} intact so the provider becomes cleanly toggleable under
++ *       Additional services. Records the v2 marker so it never runs again.</li>
++ * </ul>
+  */
+ final class CredentialServiceDefaultUpgrade {
+     static final String GATE_PROPERTY = "ro.vibeos.credman.default_upgrade";
+     static final String MARKER_SETTING = "vibeos_credman_default_upgrade_v1";
++    static final String MARKER_SETTING_V2 = "vibeos_credman_default_upgrade_v2";
+     static final String MARKER_DONE = "1";
++    static final String AUTOFILL_CREDMAN_ONLY_PROVIDER_PLACEHOLDER =
++            "credential-autofill-service";
+ 
+     static final class Decision {
+         final boolean recordMarker;
++        final boolean recordMarkerV2;
+         final String enabledServices;
+         final String primaryServices;
+ 
+-        Decision(boolean recordMarker, String enabledServices, String primaryServices) {
++        Decision(
++                boolean recordMarker,
++                boolean recordMarkerV2,
++                String enabledServices,
++                String primaryServices) {
+             this.recordMarker = recordMarker;
++            this.recordMarkerV2 = recordMarkerV2;
+             this.enabledServices = enabledServices;
+             this.primaryServices = primaryServices;
+         }
+@@ -79,46 +101,118 @@ final class CredentialServiceDefaultUpgrade {
+         return value == null || value.trim().isEmpty();
+     }
+ 
++    static boolean hasThirdPartyAutofillProvider(
++            String currentAutofill, String credmanAutofillPlaceholder) {
++        if (isBlank(currentAutofill)) {
++            return false;
++        }
++        final String trimmed = currentAutofill.trim();
++        if (AUTOFILL_CREDMAN_ONLY_PROVIDER_PLACEHOLDER.equals(trimmed)) {
++            return false;
++        }
++        if (!isBlank(credmanAutofillPlaceholder)
++                && credmanAutofillPlaceholder.trim().equals(trimmed)) {
++            return false;
++        }
++        return true;
++    }
++
++    private static String extractPackageName(String flattenedComponent) {
++        if (isBlank(flattenedComponent)) {
++            return null;
++        }
++        final String trimmed = flattenedComponent.trim();
++        final int slash = trimmed.indexOf('/');
++        return slash > 0 ? trimmed.substring(0, slash) : null;
++    }
++
++    private static boolean containsPackage(String colonDelimitedComponents, String packageName) {
++        if (isBlank(colonDelimitedComponents) || isBlank(packageName)) {
++            return false;
++        }
++        final String targetPkg = packageName.trim();
++        for (String entry : colonDelimitedComponents.split(":", -1)) {
++            if (targetPkg.equals(extractPackageName(entry))) {
++                return true;
++            }
++        }
++        return false;
++    }
++
+     /**
+-     * Evaluates what the one-time upgrade should write for a single user.
++     * Evaluates what the one-time upgrade (v1 and v2) should write for a single user.
+      *
+      * @param gateEnabled value of {@link #GATE_PROPERTY}
+      * @param markerValue current value of {@link #MARKER_SETTING} (null if unset)
++     * @param markerV2Value current value of {@link #MARKER_SETTING_V2} (null if unset)
+      * @param currentEnabled current value of Settings.Secure.CREDENTIAL_SERVICE (null if unset)
+      * @param currentPrimary current value of Settings.Secure.CREDENTIAL_SERVICE_PRIMARY
+      *     (null if unset)
++     * @param currentAutofill current value of Settings.Secure.AUTOFILL_SERVICE (null if unset)
++     * @param credmanAutofillPlaceholder value of config_defaultCredentialManagerAutofillService
++     *     (null if unset)
+      * @param defaultEnabledProviders config_enabledCredentialProviderService resource array
+      * @param defaultPrimaryProviders config_primaryCredentialProviderService resource array
+      */
+     static Decision evaluate(
+             boolean gateEnabled,
+             String markerValue,
++            String markerV2Value,
+             String currentEnabled,
+             String currentPrimary,
++            String currentAutofill,
++            String credmanAutofillPlaceholder,
+             String[] defaultEnabledProviders,
+             String[] defaultPrimaryProviders) {
+         if (!gateEnabled) {
+-            return new Decision(false, null, null);
++            return new Decision(false, false, null, null);
+         }
+-        if (MARKER_DONE.equals(markerValue)) {
+-            return new Decision(false, null, null);
++        final boolean v1Done = MARKER_DONE.equals(markerValue);
++        final boolean v2Done = MARKER_DONE.equals(markerV2Value);
++        if (v1Done && v2Done) {
++            return new Decision(false, false, null, null);
+         }
+ 
+         final String defaultEnabled = joinProviders(defaultEnabledProviders);
+         final String defaultPrimary = joinProviders(defaultPrimaryProviders);
+         if (defaultEnabled == null && defaultPrimary == null) {
+-            // No default providers are configured in resources; do not burn the one-shot
++            // No default providers are configured in resources; do not burn either one-shot
+             // marker if the overlay is absent.
+-            return new Decision(false, null, null);
++            return new Decision(false, false, null, null);
++        }
++
++        final boolean hasAutofill =
++                hasThirdPartyAutofillProvider(currentAutofill, credmanAutofillPlaceholder);
++
++        if (!v1Done) {
++            if (hasAutofill && isBlank(currentEnabled) && isBlank(currentPrimary)) {
++                // Autofill-only provider (Settings writes "" to credman keys when selecting one):
++                // enable the default CredMan provider as an Additional service only, never as
++                // primary, so the Autofill app stays Preferred and the toggle works cleanly.
++                return new Decision(true, true, defaultEnabled, null);
++            }
++            if (!hasAutofill && currentEnabled == null && currentPrimary == null) {
++                // Untouched user (both keys absent/null): populate both defaults.
++                // An explicit "" ("None") choice from an earlier release is left alone.
++                return new Decision(true, true, defaultEnabled, defaultPrimary);
++            }
++            // User already chose a provider (or explicit "None", or fresh-boot v216/v219
++            // already populated defaults): leave both settings untouched and record both markers.
++            return new Decision(true, true, null, null);
+         }
+ 
+-        if (isBlank(currentEnabled) && isBlank(currentPrimary)) {
+-            return new Decision(true, defaultEnabled, defaultPrimary);
++        // v1 already ran (e.g. OTA from Release 18), v2 has not yet run.
++        // Repair the Release 18 v1 bug where an Autofill-only user had the default CredMan
++        // provider written to CREDENTIAL_SERVICE_PRIMARY, leaving it shown OFF and untoggleable
++        // under Additional services.
++        if (hasAutofill
++                && defaultPrimary != null
++                && currentPrimary != null
++                && defaultPrimary.equals(currentPrimary.trim())
++                && !containsPackage(defaultPrimary, extractPackageName(currentAutofill))) {
++            return new Decision(false, true, null, "");
+         }
+ 
+-        // The user already chose a provider (or first-boot v216/v219 already populated
+-        // defaults): leave both settings untouched and record the marker so a later
+-        // user choice to disable all providers is never overridden.
+-        return new Decision(true, null, null);
++        return new Decision(false, true, null, null);
+     }
+ }
+diff --git a/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java b/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
+index 9bff39c8cda8..b90e97477fa4 100644
+--- a/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
++++ b/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
+@@ -4745,7 +4745,14 @@ public class SettingsProvider extends ContentProvider {
+                         (markerSetting == null || markerSetting.isNull())
+                                 ? null
+                                 : markerSetting.getValue();
+-                if (CredentialServiceDefaultUpgrade.MARKER_DONE.equals(markerValue)) {
++                final Setting markerV2Setting = secureSettings.getSettingLocked(
++                        CredentialServiceDefaultUpgrade.MARKER_SETTING_V2);
++                final String markerV2Value =
++                        (markerV2Setting == null || markerV2Setting.isNull())
++                                ? null
++                                : markerV2Setting.getValue();
++                if (CredentialServiceDefaultUpgrade.MARKER_DONE.equals(markerValue)
++                        && CredentialServiceDefaultUpgrade.MARKER_DONE.equals(markerV2Value)) {
+                     return;
+                 }
+ 
+@@ -4762,6 +4769,12 @@ public class SettingsProvider extends ContentProvider {
+                         (primarySetting == null || primarySetting.isNull())
+                                 ? null
+                                 : primarySetting.getValue();
++                final Setting autofillSetting =
++                        secureSettings.getSettingLocked(Settings.Secure.AUTOFILL_SERVICE);
++                final String currentAutofill =
++                        (autofillSetting == null || autofillSetting.isNull())
++                                ? null
++                                : autofillSetting.getValue();
+ 
+                 final Resources resources = getContext().getResources();
+                 final String[] defaultEnabled = readStringArrayOrNull(
+@@ -4770,13 +4783,20 @@ public class SettingsProvider extends ContentProvider {
+                 final String[] defaultPrimary = readStringArrayOrNull(
+                         resources,
+                         com.android.internal.R.array.config_primaryCredentialProviderService);
++                final String credmanAutofillPlaceholder = readStringOrNull(
++                        resources,
++                        com.android.internal.R.string
++                                .config_defaultCredentialManagerAutofillService);
+ 
+                 final CredentialServiceDefaultUpgrade.Decision decision =
+                         CredentialServiceDefaultUpgrade.evaluate(
+                                 gateEnabled,
+                                 markerValue,
++                                markerV2Value,
+                                 currentEnabled,
+                                 currentPrimary,
++                                currentAutofill,
++                                credmanAutofillPlaceholder,
+                                 defaultEnabled,
+                                 defaultPrimary);
+ 
+@@ -4816,6 +4836,14 @@ public class SettingsProvider extends ContentProvider {
+                             true,
+                             SettingsState.SYSTEM_PACKAGE_NAME);
+                 }
++                if (decision.recordMarkerV2) {
++                    secureSettings.insertSettingLocked(
++                            CredentialServiceDefaultUpgrade.MARKER_SETTING_V2,
++                            CredentialServiceDefaultUpgrade.MARKER_DONE,
++                            null,
++                            true,
++                            SettingsState.SYSTEM_PACKAGE_NAME);
++                }
+             }
+ 
+             @Nullable
+@@ -4828,6 +4856,15 @@ public class SettingsProvider extends ContentProvider {
+                 }
+             }
+ 
++            @Nullable
++            private static String readStringOrNull(Resources resources, int resId) {
++                try {
++                    return resources.getString(resId);
++                } catch (Resources.NotFoundException e) {
++                    return null;
++                }
++            }
++
+             private SettingsState getGlobalSettingsLocked() {
+                 // Global settings are applicable only for the default device, hence pass
+                 // Context.DEVICE_ID_DEFAULT as the deviceId.
+-- 
+2.47.3
+
