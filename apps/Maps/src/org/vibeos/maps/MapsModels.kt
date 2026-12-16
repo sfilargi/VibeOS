@@ -18,8 +18,11 @@ data class MapViewport(
     val center: GeoPoint,
     val acrossMeters: Double = 1000.0,
 ) {
-    fun wider(): MapViewport = copy(acrossMeters = (acrossMeters * 1.6).coerceAtMost(MAX_ACROSS_METERS))
-    fun closer(): MapViewport = copy(acrossMeters = (acrossMeters / 1.6).coerceAtLeast(MIN_ACROSS_METERS))
+    fun wider(maxAcrossMeters: Double = MAX_ACROSS_METERS): MapViewport =
+        copy(acrossMeters = (acrossMeters * 1.6).coerceAtMost(maxAcrossMeters.coerceAtLeast(MIN_ACROSS_METERS)))
+
+    fun closer(minAcrossMeters: Double = MIN_ACROSS_METERS): MapViewport =
+        copy(acrossMeters = (acrossMeters / 1.6).coerceAtLeast(minAcrossMeters.coerceAtLeast(MIN_ACROSS_METERS)))
 
     companion object {
         const val MIN_ACROSS_METERS = 150.0

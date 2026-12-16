@@ -25,6 +25,7 @@ if [ "$#" -gt 0 ]; then
 else
   classes=(
     "org.vibeos.maps.MapsRepositoryAndPrivacyTest"
+    "org.vibeos.maps.MapsGesturesTest"
     "org.vibeos.maps.MapsScreenshotTest"
   )
 fi

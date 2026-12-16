@@ -275,6 +275,56 @@ class GeoMathAndRoutingTest {
         }
     }
 
+    @Test
+    fun transformViewportKeepsFocalPointStationaryAndRespectsPackZoomBounds() {
+        val sf = GeoPoint(37.7749, -122.4194)
+        val vp = MapViewport(sf, 2000.0)
+        val w = 1000f
+        val h = 1200f
+        val focalX = 750f
+        val focalY = 300f
+
+        // Compute geographic Mercator point under (focalX, focalY) before zoom
+        val worldM = GeoMath.mercatorSpanMetersAtLat(vp.center.lat)
+        val oldFracPerPx = (vp.acrossMeters / worldM) / w
+        val origMx = GeoMath.lonToMercatorX(vp.center.lon) + (focalX - w * 0.5) * oldFracPerPx
+        val origMy = GeoMath.latToMercatorY(vp.center.lat) + (focalY - h * 0.5) * oldFracPerPx
+
+        val zoomed = GeoMath.transformViewport(
+            viewport = vp,
+            widthPx = w,
+            heightPx = h,
+            zoomFactor = 2.0,
+            focalX = focalX,
+            focalY = focalY,
+        )
+        assertEquals(1000.0, zoomed.acrossMeters, 1e-6)
+
+        // Verify the same geographic point still projects to (focalX, focalY)
+        val newWorldM = GeoMath.mercatorSpanMetersAtLat(zoomed.center.lat)
+        val newFracPerPx = (zoomed.acrossMeters / newWorldM) / w
+        val screenX = (origMx - GeoMath.lonToMercatorX(zoomed.center.lon)) / newFracPerPx + w * 0.5
+        val screenY = (origMy - GeoMath.latToMercatorY(zoomed.center.lat)) / newFracPerPx + h * 0.5
+        assertEquals(focalX.toDouble(), screenX, 0.5)
+        assertEquals(focalY.toDouble(), screenY, 0.5)
+
+        // Pack zoom bounds clamp zooming in & out cleanly
+        val (minA, maxA) = GeoMath.packAcrossBounds(sf.lat, packMinZoom = 10, packMaxZoom = 12)
+        assertTrue("minAcross ($minA) must be > MIN_ACROSS_METERS for maxZoom=12", minA > MapViewport.MIN_ACROSS_METERS)
+        assertTrue("maxAcross ($maxA) must be < MAX_ACROSS_METERS for minZoom=10", maxA < MapViewport.MAX_ACROSS_METERS)
+        assertTrue(minA < maxA)
+
+        val clampedIn = GeoMath.transformViewport(vp, w, h, zoomFactor = 1000.0, minAcrossMeters = minA, maxAcrossMeters = maxA)
+        assertEquals(minA, clampedIn.acrossMeters, 1e-6)
+
+        val clampedOut = GeoMath.transformViewport(vp, w, h, zoomFactor = 0.0001, minAcrossMeters = minA, maxAcrossMeters = maxA)
+        assertEquals(maxA, clampedOut.acrossMeters, 1e-6)
+
+        // Quick-scale drag down zooms in (> 1), drag up zooms out (< 1)
+        assertTrue(GeoMath.quickScaleZoomFactor(deltaYPx = 90f, sensitivityPx = 180f) > 1.5)
+        assertTrue(GeoMath.quickScaleZoomFactor(deltaYPx = -90f, sensitivityPx = 180f) < 0.7)
+    }
+
     private fun ByteArrayOutputStream.writeVarint(value: Long) {
         var v = value
         while (v >= 0x80L) {

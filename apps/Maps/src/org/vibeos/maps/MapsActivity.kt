@@ -19,10 +19,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.vibeos.rams.design.RamsScreen
@@ -82,6 +84,7 @@ class MapsActivity : ComponentActivity() {
     private var currentPosition by mutableStateOf<GeoPoint?>(null)
     private var installedPacks by mutableStateOf<List<InstalledMapPack>>(emptyList())
     private var activePack by mutableStateOf<InstalledMapPack?>(null)
+    private var packZoomRange by mutableStateOf<Pair<Int, Int>?>(null)
     private var viewport by mutableStateOf(MapViewport(GeoPoint(37.7749, -122.4194), 1000.0))
     private var screen by mutableStateOf<MapsRoute>(MapsRoute.Map)
     private var pendingPositionEnable = false
@@ -230,9 +233,15 @@ class MapsActivity : ComponentActivity() {
             tileReader = opened.first
             router = opened.second
         }
+        packZoomRange = opened.first?.header?.let { it.minZoom to it.maxZoom }
         activePack = pack
         if (pack != null && resetViewport) {
-            viewport = MapViewport(pack.center, 1000.0)
+            val (minA, maxA) = GeoMath.packAcrossBounds(
+                pack.center.lat,
+                packZoomRange?.first,
+                packZoomRange?.second,
+            )
+            viewport = MapViewport(pack.center, 1000.0.coerceIn(minA, maxA))
         }
     }
 
@@ -323,20 +332,26 @@ class MapsActivity : ComponentActivity() {
             else -> viewport
         }
 
-        // Reload vector tiles off main thread whenever effective viewport or active pack changes
-        LaunchedEffect(effectiveViewport, activePack) {
-            visibleTiles = withContext(Dispatchers.IO) {
-                val r = synchronized(readerLock) { tileReader }
-                if (r != null) {
-                    try {
-                        r.queryViewportTiles(effectiveViewport, aspectHeightOverWidth = 1.45)
-                    } catch (_: Exception) {
-                        emptyList()
+        // Reload vector tiles off main thread whenever effective viewport or active pack changes.
+        // Using snapshotFlow + conflate ensures rapid continuous pinch/pan/fling updates never
+        // cancel in-flight tile queries while immediately catching up to the latest viewport.
+        LaunchedEffect(Unit) {
+            snapshotFlow { effectiveViewport to activePack }
+                .conflate()
+                .collect { (vp, _) ->
+                    visibleTiles = withContext(Dispatchers.IO) {
+                        val r = synchronized(readerLock) { tileReader }
+                        if (r != null) {
+                            try {
+                                r.queryViewportTiles(vp, aspectHeightOverWidth = 1.45)
+                            } catch (_: Exception) {
+                                emptyList()
+                            }
+                        } else {
+                            emptyList()
+                        }
                     }
-                } else {
-                    emptyList()
                 }
-            }
         }
 
         // Run offline FTS4 search whenever query changes
@@ -374,6 +389,11 @@ class MapsActivity : ComponentActivity() {
         RamsScreen {
             when (val s = screen) {
                 MapsRoute.Map -> {
+                    val (minAcross, maxAcross) = GeoMath.packAcrossBounds(
+                        viewport.center.lat,
+                        packZoomRange?.first,
+                        packZoomRange?.second,
+                    )
                     MapsMapContent(
                         positionOn = positionToggleOn,
                         mapContent = { mod ->
@@ -383,7 +403,9 @@ class MapsActivity : ComponentActivity() {
                                 modifier = mod,
                                 position = if (positionToggleOn) currentPosition else null,
                                 scale = true,
-                                onPan = { dx, dy, w -> viewport = GeoMath.panViewport(viewport, dx, dy, w) },
+                                minAcrossMeters = minAcross,
+                                maxAcrossMeters = maxAcross,
+                                onViewportChange = { viewport = it },
                                 onAttributionClick = { screen = MapsRoute.OfflinePacks(backToSearch = false) },
                             )
                         },
@@ -392,8 +414,8 @@ class MapsActivity : ComponentActivity() {
                             screen = MapsRoute.Search
                         },
                         onTogglePosition = { requestPositionToggle(it) },
-                        onWider = { viewport = viewport.wider() },
-                        onCloser = { viewport = viewport.closer() },
+                        onWider = { viewport = viewport.wider(maxAcross) },
+                        onCloser = { viewport = viewport.closer(minAcross) },
                         onOpenRoute = {
                             formFrom = if (currentPosition != null) "Your position" else "Map centre"
                             formTo = ""
@@ -665,6 +687,7 @@ class MapsActivity : ComponentActivity() {
                                     if (activePack?.id == pack.id) {
                                         visibleTiles = emptyList()
                                         activePack = null
+                                        packZoomRange = null
                                         withContext(Dispatchers.IO) { closeActiveReaders() }
                                     }
                                     withContext(Dispatchers.IO) { packManager.removePack(pack.id) }

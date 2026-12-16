@@ -6,7 +6,7 @@ Standalone RamsOS offline street-plan, place search, and turn-by-turn routing ap
 
 - **Zero Google libraries, zero telemetry, zero background tracking:**
   - Draws offline OpenStreetMap vector tiles (`.pmtiles` v3 + MVT v2.1) directly onto Compose `Canvas` in RamsOS's 3-tone Braun street palette (`Paper` `#F2F2F0` streets, `15%` Ink `#DCDCD9` blocks, `#BFC6CA` water, `4 dp` Ink active route, `2 dp` QuietInk alternate route, `Rams.Orange` position light).
-  - North is always up; pan follows the finger 1:1; zoom uses equal `Wider` / `Closer` buttons in `PairRow`.
+  - North is always up (no bearing/rotation support by design, so two-finger rotate is intentionally omitted); supports 1:1 finger pan + inertial fling, continuous pinch-zoom about the focal point with conflated live tile zoom-level switching, double-tap zoom in at tap point, two-finger tap zoom out, one-finger double-tap-and-drag quick scale (down = zoom in, up = zoom out), bottom-right ODbL attribution tap, and equal `Wider` / `Closer` buttons in `PairRow`, all clamped to the active pack's `minZoom`/`maxZoom` bounds.
   - **`Your position` is off by default:** `LocationManager.GPS_PROVIDER` is bound *only* while the user switches `Your position` on or while directions run. Tapping `Stop`, tapping `Close`, or leaving the app unregisters the listener immediately and stores zero location history.
   - **Offline search (`places.sqlite`, SQLite FTS4 — AOSP 17 `libsqlite.so` native):** exact token-prefix matching sorted strictly nearest the middle of the map first, with zero typo guessing or "popular nearby" suggestions, plus alphabetical `Saved` places toggled on/off per place.
   - **Offline 4-mode routing (`routing.vrg`):** `On foot`, `Bicycle`, `Car`, and `Transit` A\* solver offering candidate routes quickest first (with distinct alternative when available), `88 sp` Light metre countdown, and **never auto-rerouting** when off route (`Off the route by N metres`, offering `New route` in `PairRow` left).
@@ -49,4 +49,7 @@ Pack artifacts land in `~/.cache/vibeos/releases/maps/` (`california.vmap`, `ind
 
 - Product wiring into `vendor/vibeos/ui/rams.mk` is owned by task `P6.6`.
 - Publishing `~/.cache/vibeos/releases/maps/` to `https://apk.stav.cc/vibeos/maps/` is owned by the release session.
-- On-device verification on OnePlus 15R (`macan`) with live hardware `GPS_PROVIDER` fixes and the California offline pack loaded.
+- On-device verification on OnePlus 15R (`macan`) with live hardware `GPS_PROVIDER` fixes, California offline pack loaded, and live multi-touch checks:
+  - Pinch-zoom in/out about an off-center landmark -> landmark stays pinned under fingers, scale bar updates continuously, vector tiles switch cleanly between z6/8/10/12/14, and zoom stops at pack min/max bounds.
+  - Double-tap off-center -> smooth 2x zoom in toward tap point; two-finger tap -> smooth 0.5x zoom out; double-tap-and-drag down/up -> continuous quick scale.
+  - Single-finger pan + fling continues smoothly; tapping `© OpenStreetMap` in bottom-right opens Offline maps.

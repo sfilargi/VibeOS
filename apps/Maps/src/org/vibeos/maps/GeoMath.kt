@@ -10,10 +10,12 @@ import kotlin.math.asin
 import kotlin.math.atan
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sinh
@@ -262,6 +264,40 @@ object GeoMath {
         return z.coerceIn(0, 16)
     }
 
+    /** Ground span in metres corresponding to tile zoom [z] at [lat] (inverse of [idealZoomForViewport]). */
+    fun acrossMetersForZoom(lat: Double, z: Int): Double {
+        val clampedZ = z.coerceIn(0, 22)
+        return mercatorSpanMetersAtLat(lat) * 1.5 / 2.0.pow(clampedZ.toDouble())
+    }
+
+    /**
+     * Computes `(minAcrossMeters, maxAcrossMeters)` respecting an active pack's `[packMinZoom, packMaxZoom]`.
+     * Allows crisp vector overzoom up to 4 levels past [packMaxZoom] (e.g. z=14 -> ~180 m street view)
+     * and 1 level wider than [packMinZoom], always bounded by [MapViewport.MIN_ACROSS_METERS] and
+     * [MapViewport.MAX_ACROSS_METERS].
+     */
+    fun packAcrossBounds(
+        lat: Double,
+        packMinZoom: Int?,
+        packMaxZoom: Int?,
+    ): Pair<Double, Double> {
+        val minAcross = if (packMaxZoom != null) {
+            acrossMetersForZoom(lat, (packMaxZoom + PACK_VECTOR_OVERZOOM_LEVELS).coerceAtMost(22))
+                .coerceIn(MapViewport.MIN_ACROSS_METERS, MapViewport.MAX_ACROSS_METERS)
+        } else {
+            MapViewport.MIN_ACROSS_METERS
+        }
+        val maxAcross = if (packMinZoom != null) {
+            acrossMetersForZoom(lat, (packMinZoom - 1).coerceAtLeast(0))
+                .coerceIn(minAcross, MapViewport.MAX_ACROSS_METERS)
+        } else {
+            MapViewport.MAX_ACROSS_METERS
+        }
+        return minAcross to maxAcross
+    }
+
+    private const val PACK_VECTOR_OVERZOOM_LEVELS = 4
+
     /** Pan [viewport] by a screen finger drag ([dxPx], [dyPx]) across a window of [widthPx]. */
     fun panViewport(viewport: MapViewport, dxPx: Float, dyPx: Float, widthPx: Float): MapViewport {
         if (widthPx <= 1f) return viewport
@@ -270,6 +306,59 @@ object GeoMath {
         val nx = (lonToMercatorX(viewport.center.lon) - dxPx * fracPerPx).coerceIn(0.0, 1.0)
         val ny = (latToMercatorY(viewport.center.lat) - dyPx * fracPerPx).coerceIn(0.001, 0.999)
         return viewport.copy(center = GeoPoint(mercatorYToLat(ny), mercatorXToLon(nx)))
+    }
+
+    /**
+     * Applies simultaneous focal-point zoom ([zoomFactor] > 1 zooms in, < 1 zooms out) and screen
+     * pan ([panDxPx], [panDyPx]) about ([focalX], [focalY]) in a canvas of [widthPx] x [heightPx],
+     * keeping the geographic point under the focal point stationary and clamping `acrossMeters` to
+     * `[minAcrossMeters, maxAcrossMeters]`.
+     */
+    fun transformViewport(
+        viewport: MapViewport,
+        widthPx: Float,
+        heightPx: Float,
+        panDxPx: Float = 0f,
+        panDyPx: Float = 0f,
+        zoomFactor: Double = 1.0,
+        focalX: Float = widthPx * 0.5f,
+        focalY: Float = heightPx * 0.5f,
+        minAcrossMeters: Double = MapViewport.MIN_ACROSS_METERS,
+        maxAcrossMeters: Double = MapViewport.MAX_ACROSS_METERS,
+    ): MapViewport {
+        if (widthPx <= 1f || heightPx <= 1f) return viewport
+        val safeZoom = if (zoomFactor.isFinite() && zoomFactor > 0.0) zoomFactor else 1.0
+        val lo = minAcrossMeters.coerceAtLeast(MapViewport.MIN_ACROSS_METERS)
+        val hi = maxAcrossMeters.coerceAtLeast(lo)
+        val oldAcross = viewport.acrossMeters.coerceAtLeast(1.0)
+        val newAcross = (oldAcross / safeZoom).coerceIn(lo, hi)
+
+        val worldMeters = mercatorSpanMetersAtLat(viewport.center.lat)
+        val oldFracPerPx = (oldAcross / worldMeters) / widthPx.toDouble()
+        val newFracPerPx = (newAcross / worldMeters) / widthPx.toDouble()
+
+        val dfx = focalX.toDouble() - widthPx.toDouble() * 0.5
+        val dfy = focalY.toDouble() - heightPx.toDouble() * 0.5
+
+        val focalMx = lonToMercatorX(viewport.center.lon) + dfx * oldFracPerPx
+        val focalMy = latToMercatorY(viewport.center.lat) + dfy * oldFracPerPx
+
+        val newCx = (focalMx - (dfx + panDxPx.toDouble()) * newFracPerPx).coerceIn(0.0, 1.0)
+        val newCy = (focalMy - (dfy + panDyPx.toDouble()) * newFracPerPx).coerceIn(0.001, 0.999)
+        return MapViewport(
+            center = GeoPoint(mercatorYToLat(newCy), mercatorXToLon(newCx)),
+            acrossMeters = newAcross,
+        )
+    }
+
+    /**
+     * Converts a vertical quick-scale drag delta ([deltaYPx] > 0 downward = zoom in, < 0 upward = zoom out)
+     * into a continuous multiplicative zoom factor.
+     */
+    fun quickScaleZoomFactor(deltaYPx: Float, sensitivityPx: Float): Double {
+        if (!deltaYPx.isFinite() || sensitivityPx <= 1f) return 1.0
+        val exponent = (deltaYPx / sensitivityPx).toDouble().coerceIn(-1.5, 1.5)
+        return exp(exponent)
     }
 
     /** PMTiles v3 Hilbert zxy -> tileId. */
