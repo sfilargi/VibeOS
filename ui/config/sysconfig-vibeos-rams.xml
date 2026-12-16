@@ -18,4 +18,6 @@
     <initial-package-state package="org.vibeos.keyboard" stopped="false" />
     <!-- Phase 5: Clock (Direct Boot alarms) -->
     <initial-package-state package="org.vibeos.clock" stopped="false" />
+    <!-- Phase 5: Calendar (EVENT_REMINDER broadcasts) -->
+    <initial-package-state package="org.vibeos.calendar" stopped="false" />
 </config>
