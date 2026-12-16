@@ -27,3 +27,15 @@ PRODUCT_PACKAGES += \
     RamsKeyboard \
     RamsLauncher \
     sysconfig-vibeos-rams.xml
+
+# Phase 5: Essential tools and local media (VibeOSCamera is wired via
+# devices/macan/camera-app-3b/camera-app-3b.mk; DocumentsUI stays installed
+# headless under VibeOSRamsDocumentsUIRes to preserve SAF pickers).
+PRODUCT_PACKAGES += \
+    RamsNotes \
+    RamsCalculator \
+    RamsClock \
+    RamsCalendar \
+    RamsPhotos \
+    RamsFiles \
+    VibeOSRamsDocumentsUIRes
