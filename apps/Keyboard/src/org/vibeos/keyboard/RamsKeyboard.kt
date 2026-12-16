@@ -51,6 +51,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -69,6 +70,8 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -77,18 +80,19 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.findViewTreeLifecycleOwner
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.vibeos.rams.design.Device
 import org.vibeos.rams.design.Grid
 import org.vibeos.rams.design.HairlineButton
+import org.vibeos.rams.design.KeyHitArea
 import org.vibeos.rams.design.Label
 import org.vibeos.rams.design.Lamp
 import org.vibeos.rams.design.Motion
 import org.vibeos.rams.design.Rams
 import org.vibeos.rams.design.RowLine
 import org.vibeos.rams.design.Toggle
+import org.vibeos.rams.design.keyHitTarget
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -104,6 +108,10 @@ private val Edge = Grid.KeyboardGap
 private val RowsHeight = KeyHeight * 3 + KeyGap * 2
 private val KeyShape = RoundedCornerShape(Grid.KeyCorner)
 private const val MAX_KEYCAP_FONT_SCALE = 1.25f
+
+object RamsKeyboardTags {
+    const val KEY_AREA = "rams_keyboard_key_area"
+}
 
 /**
  * Caps font scaling inside fixed-geometry keycaps so accessibility font sizes up to 2.0x stay
@@ -448,27 +456,37 @@ fun RamsKeyboardTray(
     val recentCount = clips.count { !it.pinned }
     val pinnedCount = clips.count { it.pinned }
     val canEraseRecent = recentCount > 0
+    val density = LocalDensity.current
+    val keyGapPx = with(density) { KeyGap.roundToPx() }
+    val topHalfGap = with(density) { (keyGapPx / 2).toDp() }
+    val bottomHalfGap = with(density) { (keyGapPx - keyGapPx / 2).toDp() }
 
     BoxWithConstraints(
         modifier
             .fillMaxWidth()
             .clip(trayShape)
             .background(Rams.KeyboardTray)
-            .padding(start = Edge, end = Edge, top = 12.dp, bottom = trayBottom),
+            .padding(top = 12.dp),
     ) {
-        val column1 = (maxWidth - KeyGap * 9) / 10f
+        val contentWidth = maxWidth - Edge * 2
+        val column1 = (contentWidth - KeyGap * 9) / 10f
         fun span(units: Float): Dp = column1 * units + KeyGap * (units - 1f)
+
+        val clipboardOpen = layer == KeyboardLayer.Clipboard && clipboardEnabled
 
         Column(Modifier.fillMaxWidth()) {
             // Top strip (48 dp tall): suggestions while writing a word, clipboard controls when
-            // open, or Paste / Cut / Copy / Select all / Clipboard key when idle.
+            // open, or Paste / Cut / Copy / Select all / Clipboard key when idle. Adjacent strip
+            // keys share the inter-key gap via touch padding so no dead zones sit between them.
             Row(
-                Modifier.fillMaxWidth().height(KeyHeight),
-                horizontalArrangement = Arrangement.spacedBy(KeyGap),
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = Edge)
+                    .height(KeyHeight),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 when {
-                    layer == KeyboardLayer.Clipboard && clipboardEnabled -> {
+                    clipboardOpen -> {
                         if (canEraseRecent) {
                             HairlineButton(
                                 text = "Erase recent",
@@ -487,38 +505,65 @@ fun RamsKeyboardTray(
                         WordsStrip(words = words, onWord = onWord)
                     }
                     else -> {
-                        if (freshClip != null) {
+                        val hasPaste = freshClip != null
+                        val hasCopyCut = hasSelection && allowCopyCut && onEdit != null
+                        val hasSelectAll = onEdit != null && hasText
+                        val hasClipboard = clipboardEnabled
+                        if (hasPaste) {
                             PasteKey(
-                                clip = freshClip,
+                                clip = freshClip!!,
                                 onTap = { onPasteFresh(freshClip) },
                                 modifier = Modifier.weight(1f),
+                                touchPaddingEnd = if (hasCopyCut || hasSelectAll || hasClipboard) topHalfGap else 0.dp,
                             )
                         } else {
                             Spacer(Modifier.weight(1f))
                         }
-                        if (hasSelection && allowCopyCut && onEdit != null) {
-                            StripKey("Cut", onTap = { onEdit(EditAction.Cut) })
-                            StripKey("Copy", onTap = { onEdit(EditAction.Copy) })
+                        if (hasCopyCut) {
+                            StripKey(
+                                word = "Cut",
+                                onTap = { onEdit!!(EditAction.Cut) },
+                                touchPaddingStart = if (hasPaste) bottomHalfGap else 0.dp,
+                                touchPaddingEnd = topHalfGap,
+                            )
+                            StripKey(
+                                word = "Copy",
+                                onTap = { onEdit!!(EditAction.Copy) },
+                                touchPaddingStart = bottomHalfGap,
+                                touchPaddingEnd = if (hasSelectAll || hasClipboard) topHalfGap else 0.dp,
+                            )
                         }
-                        if (onEdit != null && hasText) {
-                            StripKey("Select all", onTap = { onEdit(EditAction.SelectAll) })
+                        if (hasSelectAll) {
+                            StripKey(
+                                word = "Select all",
+                                onTap = { onEdit!!(EditAction.SelectAll) },
+                                touchPaddingStart = if (hasPaste || hasCopyCut) bottomHalfGap else 0.dp,
+                                touchPaddingEnd = if (hasClipboard) topHalfGap else 0.dp,
+                            )
                         }
-                        if (clipboardEnabled) {
+                        if (hasClipboard) {
                             ClipboardKey(
                                 width = span(1.5f),
                                 open = false,
                                 onTap = onToggleClipboard,
+                                touchPaddingStart = if (hasPaste || hasCopyCut || hasSelectAll) bottomHalfGap else 0.dp,
                             )
                         }
                     }
                 }
             }
 
-            Spacer(Modifier.height(KeyGap))
+            if (clipboardOpen) {
+                Spacer(Modifier.height(KeyGap))
 
-            // Middle 3-row area (fixed 156 dp height so nothing above shifts between states).
-            Box(Modifier.fillMaxWidth().height(RowsHeight).clipToBounds()) {
-                if (layer == KeyboardLayer.Clipboard && clipboardEnabled) {
+                // Clipboard panel (fixed 156 dp height) keeps its own scrolling and touch handling.
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = Edge)
+                        .height(RowsHeight)
+                        .clipToBounds(),
+                ) {
                     Box(Modifier.fillMaxSize().padding(horizontal = Grid.Margin - Edge)) {
                         when {
                             confirmEraseRecent -> EraseClipsPanel(
@@ -539,103 +584,180 @@ fun RamsKeyboardTray(
                             )
                         }
                     }
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(KeyGap)) {
-                        when {
-                            layer == KeyboardLayer.Symbols -> {
-                                val rows = KeyboardLayouts.SYMBOLS_ROWS
-                                KeyRow { rows[0].forEach { LetterKey(it, span(1f), onType) } }
-                                KeyRow { rows[1].forEach { LetterKey(it, span(1f), onType) } }
-                                KeyRow {
-                                    CommandKey(
-                                        word = "#+=",
-                                        width = span(1f),
-                                        description = "More symbols",
-                                        onTap = onToggleSymbolsMore,
-                                    )
-                                    rows[2].forEach { LetterKey(it, span(1f), onType) }
-                                    CommandKey("Erase", span(2f), repeat = true, onTap = onDelete)
-                                }
-                            }
-                            layer == KeyboardLayer.SymbolsMore -> {
-                                val rows = KeyboardLayouts.SYMBOLS_MORE_ROWS
-                                KeyRow { rows[0].forEach { LetterKey(it, span(1f), onType) } }
-                                KeyRow { rows[1].forEach { LetterKey(it, span(1f), onType) } }
-                                KeyRow {
-                                    CommandKey(
-                                        word = "123",
-                                        width = span(1f),
-                                        description = "Numbers and symbols",
-                                        onTap = onToggleSymbolsMore,
-                                    )
-                                    rows[2].forEach { LetterKey(it, span(1f), onType) }
-                                    CommandKey("Erase", span(2f), repeat = true, onTap = onDelete)
-                                }
-                            }
-                            language == KeyboardLanguage.Greek -> {
-                                val rows = language.rows
-                                KeyRow { rows[0].forEach { LetterKey(it, span(1f), onType) } }
-                                KeyRow {
-                                    rows[1].forEach { LetterKey(it, span(1f), onType) }
-                                    AccentKey(accent, span(1f), onToggleAccent)
-                                }
-                                KeyRow {
-                                    ShiftKey(shift, span(1f), onToggleShift)
-                                    rows[2].forEach { LetterKey(it, span(1f), onType) }
-                                    CommandKey("Erase", span(2f), repeat = true, onTap = onDelete)
-                                }
-                            }
-                            else -> {
-                                val rows = language.rows
-                                KeyRow { rows[0].forEach { LetterKey(it, span(1f), onType) } }
-                                KeyRow { rows[1].forEach { LetterKey(it, span(1f), onType) } }
-                                KeyRow {
-                                    ShiftKey(shift, span(1f), onToggleShift)
-                                    rows[2].forEach { LetterKey(it, span(1f), onType) }
-                                    CommandKey("Erase", span(2f), repeat = true, onTap = onDelete)
+                }
+
+                Spacer(Modifier.height(topHalfGap))
+
+                // Bottom row keeps gap-free nearest-key routing to tray side and bottom edges.
+                KeyHitArea(
+                    Modifier
+                        .fillMaxWidth()
+                        .semantics { testTag = RamsKeyboardTags.KEY_AREA },
+                ) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(start = Edge, end = Edge, top = bottomHalfGap, bottom = trayBottom),
+                    ) {
+                        BottomKeyRow(
+                            language = language,
+                            multiLanguage = multiLanguage,
+                            nextLanguage = nextLanguage,
+                            layer = layer,
+                            enterIsAction = enterIsAction,
+                            span = ::span,
+                            onType = onType,
+                            onSpace = onSpace,
+                            onEnter = onEnter,
+                            onToggleSymbols = onToggleSymbols,
+                            onSwitchLanguage = onSwitchLanguage,
+                        )
+                    }
+                }
+            } else {
+                Spacer(Modifier.height(topHalfGap))
+
+                // Whole key area: starts half the gap below the top strip and extends to the tray's
+                // left, right, and bottom edges with a single nearest-key touch handler.
+                KeyHitArea(
+                    Modifier
+                        .fillMaxWidth()
+                        .semantics { testTag = RamsKeyboardTags.KEY_AREA },
+                ) {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(start = Edge, end = Edge, top = bottomHalfGap, bottom = trayBottom),
+                    ) {
+                        // Middle 3-row area (fixed 156 dp height so nothing above shifts between states).
+                        Box(Modifier.fillMaxWidth().height(RowsHeight).clipToBounds()) {
+                            Column(verticalArrangement = Arrangement.spacedBy(KeyGap)) {
+                                when {
+                                    layer == KeyboardLayer.Symbols -> {
+                                        val rows = KeyboardLayouts.SYMBOLS_ROWS
+                                        KeyRow { rows[0].forEach { LetterKey(it, span(1f), onType) } }
+                                        KeyRow { rows[1].forEach { LetterKey(it, span(1f), onType) } }
+                                        KeyRow {
+                                            CommandKey(
+                                                word = "#+=",
+                                                width = span(1f),
+                                                description = "More symbols",
+                                                onTap = onToggleSymbolsMore,
+                                            )
+                                            rows[2].forEach { LetterKey(it, span(1f), onType) }
+                                            CommandKey("Erase", span(2f), repeat = true, onTap = onDelete)
+                                        }
+                                    }
+                                    layer == KeyboardLayer.SymbolsMore -> {
+                                        val rows = KeyboardLayouts.SYMBOLS_MORE_ROWS
+                                        KeyRow { rows[0].forEach { LetterKey(it, span(1f), onType) } }
+                                        KeyRow { rows[1].forEach { LetterKey(it, span(1f), onType) } }
+                                        KeyRow {
+                                            CommandKey(
+                                                word = "123",
+                                                width = span(1f),
+                                                description = "Numbers and symbols",
+                                                onTap = onToggleSymbolsMore,
+                                            )
+                                            rows[2].forEach { LetterKey(it, span(1f), onType) }
+                                            CommandKey("Erase", span(2f), repeat = true, onTap = onDelete)
+                                        }
+                                    }
+                                    language == KeyboardLanguage.Greek -> {
+                                        val rows = language.rows
+                                        KeyRow { rows[0].forEach { LetterKey(it, span(1f), onType) } }
+                                        KeyRow {
+                                            rows[1].forEach { LetterKey(it, span(1f), onType) }
+                                            AccentKey(accent, span(1f), onToggleAccent)
+                                        }
+                                        KeyRow {
+                                            ShiftKey(shift, span(1f), onToggleShift)
+                                            rows[2].forEach { LetterKey(it, span(1f), onType) }
+                                            CommandKey("Erase", span(2f), repeat = true, onTap = onDelete)
+                                        }
+                                    }
+                                    else -> {
+                                        val rows = language.rows
+                                        KeyRow { rows[0].forEach { LetterKey(it, span(1f), onType) } }
+                                        KeyRow { rows[1].forEach { LetterKey(it, span(1f), onType) } }
+                                        KeyRow {
+                                            ShiftKey(shift, span(1f), onToggleShift)
+                                            rows[2].forEach { LetterKey(it, span(1f), onType) }
+                                            CommandKey("Erase", span(2f), repeat = true, onTap = onDelete)
+                                        }
+                                    }
                                 }
                             }
                         }
+
+                        Spacer(Modifier.height(KeyGap))
+
+                        BottomKeyRow(
+                            language = language,
+                            multiLanguage = multiLanguage,
+                            nextLanguage = nextLanguage,
+                            layer = layer,
+                            enterIsAction = enterIsAction,
+                            span = ::span,
+                            onType = onType,
+                            onSpace = onSpace,
+                            onEnter = onEnter,
+                            onToggleSymbols = onToggleSymbols,
+                            onSwitchLanguage = onSwitchLanguage,
+                        )
                     }
                 }
             }
+        }
+    }
+}
 
-            Spacer(Modifier.height(KeyGap))
-
-            // Bottom row: 123/ABC (or ΑΒΓ in Greek), language switch, comma, space, period, Enter.
-            KeyRow {
-                val isSymbols = layer == KeyboardLayer.Symbols || layer == KeyboardLayer.SymbolsMore
-                CommandKey(
-                    word = if (isSymbols) language.lettersLabel else "123",
-                    width = span(1.5f),
-                    description = if (isSymbols) "Letters" else "Numbers and symbols",
-                    onTap = onToggleSymbols,
-                )
-                if (multiLanguage) {
-                    CommandKey(
-                        word = nextLanguage.shortName,
-                        width = span(1f),
-                        description = "Switch to ${nextLanguage.nativeName}",
-                        onTap = onSwitchLanguage,
-                    )
-                }
-                LetterKey(',', span(1f), onType)
-                KeyCap(
-                    width = span(if (multiLanguage) 4f else 5f),
-                    tone = KeyTone.Type,
-                    description = if (multiLanguage) "Space, ${language.nativeName}" else "Space",
-                    onTap = onSpace,
-                )
-                LetterKey('.', span(1f), onType)
-                KeyCap(
-                    width = span(1.5f),
-                    tone = if (enterIsAction) KeyTone.Act else KeyTone.Command,
-                    description = if (enterIsAction) "Enter" else "New line",
-                    onTap = onEnter,
-                ) { ink ->
-                    Mark(EnterMark, ink)
-                }
-            }
+@Composable
+private fun BottomKeyRow(
+    language: KeyboardLanguage,
+    multiLanguage: Boolean,
+    nextLanguage: KeyboardLanguage,
+    layer: KeyboardLayer,
+    enterIsAction: Boolean,
+    span: (Float) -> Dp,
+    onType: (String) -> Unit,
+    onSpace: () -> Unit,
+    onEnter: () -> Unit,
+    onToggleSymbols: () -> Unit,
+    onSwitchLanguage: () -> Unit,
+) {
+    // Bottom row: 123/ABC (or ΑΒΓ in Greek), language switch, comma, space, period, Enter.
+    KeyRow {
+        val isSymbols = layer == KeyboardLayer.Symbols || layer == KeyboardLayer.SymbolsMore
+        CommandKey(
+            word = if (isSymbols) language.lettersLabel else "123",
+            width = span(1.5f),
+            description = if (isSymbols) "Letters" else "Numbers and symbols",
+            onTap = onToggleSymbols,
+        )
+        if (multiLanguage) {
+            CommandKey(
+                word = nextLanguage.shortName,
+                width = span(1f),
+                description = "Switch to ${nextLanguage.nativeName}",
+                onTap = onSwitchLanguage,
+            )
+        }
+        LetterKey(',', span(1f), onType)
+        KeyCap(
+            width = span(if (multiLanguage) 4f else 5f),
+            tone = KeyTone.Type,
+            description = if (multiLanguage) "Space, ${language.nativeName}" else "Space",
+            onTap = onSpace,
+        )
+        LetterKey('.', span(1f), onType)
+        KeyCap(
+            width = span(1.5f),
+            tone = if (enterIsAction) KeyTone.Act else KeyTone.Command,
+            description = if (enterIsAction) "Enter" else "New line",
+            onTap = onEnter,
+        ) { ink ->
+            Mark(EnterMark, ink)
         }
     }
 }
@@ -658,8 +780,6 @@ private fun KeyCap(
     onTap: () -> Unit,
     content: @Composable (ink: Color) -> Unit = {},
 ) {
-    val view = LocalView.current
-    val scope = rememberCoroutineScope()
     val press = remember { Animatable(0f) }
     val tap by rememberUpdatedState(onTap)
 
@@ -682,31 +802,12 @@ private fun KeyCap(
                 role = Role.Button
                 onClick { tap(); true }
             }
-            .pointerInput(repeat) {
-                detectTapGestures(onPress = {
-                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                    press.snapTo(1f)
-                    if (repeat) {
-                        coroutineScope {
-                            var fired = false
-                            val auto = launch {
-                                delay(400)
-                                while (true) {
-                                    tap()
-                                    fired = true
-                                    delay(60)
-                                }
-                            }
-                            val released = tryAwaitRelease()
-                            auto.cancel()
-                            if (released && !fired) tap()
-                        }
-                    } else if (tryAwaitRelease()) {
-                        tap()
-                    }
-                    scope.launch { press.animateTo(0f, Motion.release()) }
-                })
-            },
+            .keyHitTarget(
+                press = press,
+                repeat = repeat,
+                haptic = HapticFeedbackConstants.KEYBOARD_TAP,
+                onTap = { tap() },
+            ),
         contentAlignment = Alignment.Center,
     ) {
         content(lerp(baseInk, Rams.Paper, p))
@@ -780,6 +881,8 @@ internal fun ClipboardKey(
     open: Boolean,
     onTap: () -> Unit,
     height: Dp = KeyHeight,
+    touchPaddingStart: Dp = 0.dp,
+    touchPaddingEnd: Dp = 0.dp,
 ) {
     val view = LocalView.current
     val scope = rememberCoroutineScope()
@@ -789,10 +892,8 @@ internal fun ClipboardKey(
     val ink = lerp(Rams.Ink, Rams.Paper, p)
     Box(
         Modifier
-            .width(width)
+            .width(width + touchPaddingStart + touchPaddingEnd)
             .height(height)
-            .clip(KeyShape)
-            .background(lerp(Rams.DarkTone, Rams.Ink, p))
             .clearAndSetSemantics {
                 contentDescription = if (open) "Close clipboard" else "Clipboard"
                 role = Role.Button
@@ -805,7 +906,10 @@ internal fun ClipboardKey(
                     if (tryAwaitRelease()) tap()
                     scope.launch { press.animateTo(0f, Motion.release()) }
                 })
-            },
+            }
+            .padding(start = touchPaddingStart, end = touchPaddingEnd)
+            .clip(KeyShape)
+            .background(lerp(Rams.DarkTone, Rams.Ink, p)),
         contentAlignment = Alignment.Center,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -823,15 +927,22 @@ private fun KeyLight(on: Boolean) {
 }
 
 @Composable
-internal fun StripKey(word: String, onTap: () -> Unit, height: Dp = KeyHeight) {
+internal fun StripKey(
+    word: String,
+    onTap: () -> Unit,
+    height: Dp = KeyHeight,
+    touchPaddingStart: Dp = 0.dp,
+    touchPaddingEnd: Dp = 0.dp,
+) {
     val press = remember { Animatable(0f) }
     val p = press.value
     Box(
         Modifier
             .height(height)
+            .pressable(press, word, onTap = onTap)
+            .padding(start = touchPaddingStart, end = touchPaddingEnd)
             .clip(KeyShape)
             .background(lerp(Rams.DarkTone, Rams.Ink, p))
-            .pressable(press, word, onTap = onTap)
             .padding(horizontal = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -842,16 +953,24 @@ internal fun StripKey(word: String, onTap: () -> Unit, height: Dp = KeyHeight) {
 }
 
 @Composable
-internal fun PasteKey(clip: Clip, onTap: () -> Unit, modifier: Modifier, height: Dp = KeyHeight) {
+internal fun PasteKey(
+    clip: Clip,
+    onTap: () -> Unit,
+    modifier: Modifier,
+    height: Dp = KeyHeight,
+    touchPaddingStart: Dp = 0.dp,
+    touchPaddingEnd: Dp = 0.dp,
+) {
     val press = remember { Animatable(0f) }
     val p = press.value
     val ink = lerp(Rams.Ink, Rams.Paper, p)
     Row(
         modifier
             .height(height)
+            .pressable(press, "Paste ${if (clip.sensitive) "hidden text" else clip.text}", onTap = onTap)
+            .padding(start = touchPaddingStart, end = touchPaddingEnd)
             .clip(KeyShape)
             .background(lerp(Rams.DarkTone, Rams.Ink, p))
-            .pressable(press, "Paste ${if (clip.sensitive) "hidden text" else clip.text}", onTap = onTap)
             .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -864,21 +983,72 @@ internal fun PasteKey(clip: Clip, onTap: () -> Unit, modifier: Modifier, height:
 }
 
 @Composable
-private fun RowScope.WordsStrip(words: WordStrip, onWord: (String) -> Unit) {
-    WordPlace(words.suggestions.getOrNull(1), onWord)
-    WordRule()
-    WordPlace(words.suggestions.getOrNull(0), onWord)
-    WordRule()
-    WordPlace(words.suggestions.getOrNull(2), onWord)
+private fun WordsStrip(words: WordStrip, onWord: (String) -> Unit) {
+    val density = LocalDensity.current
+    BoxWithConstraints(
+        Modifier
+            .fillMaxWidth()
+            .fillMaxHeight()
+            .drawBehind {
+                val totalPx = size.width.toInt()
+                val gapPx = KeyGap.roundToPx()
+                val rulePx = 1.dp.roundToPx()
+                val slotPx = ((totalPx - gapPx * 4 - rulePx * 2) / 3).coerceAtLeast(0)
+                val ruleH = 20.dp.toPx()
+                val top = (size.height - ruleH) * 0.5f
+                val x1 = (slotPx + gapPx).toFloat()
+                val x2 = (totalPx - slotPx - gapPx - rulePx).toFloat()
+                drawRect(Rams.Hairline, topLeft = Offset(x1, top), size = Size(rulePx.toFloat(), ruleH))
+                drawRect(Rams.Hairline, topLeft = Offset(x2, top), size = Size(rulePx.toFloat(), ruleH))
+            },
+    ) {
+        val totalPx = constraints.maxWidth
+        val gapPx = with(density) { KeyGap.roundToPx() }
+        val rulePx = with(density) { 1.dp.roundToPx() }
+        val slotPx = ((totalPx - gapPx * 4 - rulePx * 2) / 3).coerceAtLeast(0)
+        val leftOuterPx = slotPx + gapPx + rulePx / 2
+        val rightOuterPx = slotPx + gapPx + (rulePx - rulePx / 2)
+        val midStartPadPx = (slotPx + gapPx * 2 + rulePx) - leftOuterPx
+        val midEndPadPx = (totalPx - rightOuterPx) - (totalPx - slotPx - gapPx * 2 - rulePx)
+
+        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+            WordPlace(
+                word = words.suggestions.getOrNull(1),
+                onWord = onWord,
+                modifier = Modifier.width(with(density) { leftOuterPx.toDp() }),
+                visualPaddingStart = 0.dp,
+                visualPaddingEnd = with(density) { (leftOuterPx - slotPx).toDp() },
+            )
+            WordPlace(
+                word = words.suggestions.getOrNull(0),
+                onWord = onWord,
+                modifier = Modifier.weight(1f),
+                visualPaddingStart = with(density) { midStartPadPx.toDp() },
+                visualPaddingEnd = with(density) { midEndPadPx.toDp() },
+            )
+            WordPlace(
+                word = words.suggestions.getOrNull(2),
+                onWord = onWord,
+                modifier = Modifier.width(with(density) { rightOuterPx.toDp() }),
+                visualPaddingStart = with(density) { (rightOuterPx - slotPx).toDp() },
+                visualPaddingEnd = 0.dp,
+            )
+        }
+    }
 }
 
 @Composable
-private fun RowScope.WordPlace(word: String?, onWord: (String) -> Unit) {
+private fun WordPlace(
+    word: String?,
+    onWord: (String) -> Unit,
+    modifier: Modifier,
+    visualPaddingStart: Dp,
+    visualPaddingEnd: Dp,
+) {
     val press = remember { Animatable(0f) }
     val p = press.value
     Box(
-        Modifier
-            .weight(1f)
+        modifier
             .fillMaxHeight()
             .then(
                 if (word != null) {
@@ -887,6 +1057,7 @@ private fun RowScope.WordPlace(word: String?, onWord: (String) -> Unit) {
                     Modifier
                 },
             )
+            .padding(start = visualPaddingStart, end = visualPaddingEnd)
             .drawBehind {
                 if (p > 0f) {
                     val r = size.height / 2f
@@ -901,11 +1072,6 @@ private fun RowScope.WordPlace(word: String?, onWord: (String) -> Unit) {
             }
         }
     }
-}
-
-@Composable
-private fun WordRule() {
-    Box(Modifier.width(1.dp).height(20.dp).background(Rams.Hairline))
 }
 
 @Composable

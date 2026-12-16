@@ -20,7 +20,14 @@ fi
 jdk="$top/prebuilts/jdk/jdk25/linux-x86/bin/java"
 [ -x "$jdk" ] || jdk="$top/prebuilts/jdk/jdk21/linux-x86/bin/java"
 
-test_class="${1:-org.vibeos.keyboard.RamsKeyboardScreenshotTest}"
+if [ "$#" -gt 0 ]; then
+  test_classes=("$@")
+else
+  test_classes=(
+    org.vibeos.keyboard.RamsKeyboardScreenshotTest
+    org.vibeos.keyboard.RamsKeyboardHitboxTest
+  )
+fi
 
 cd "$tc"
 # shellcheck disable=SC2086
@@ -51,4 +58,4 @@ exec "$jdk" \
   --add-opens=jdk.compiler/com.sun.tools.javac.util=ALL-UNNAMED \
   -cp "RamsKeyboardRoboTests.jar:$android_all" \
   org.junit.runner.JUnitCore \
-  "$test_class"
+  "${test_classes[@]}"

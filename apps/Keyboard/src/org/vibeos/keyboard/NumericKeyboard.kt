@@ -7,7 +7,6 @@ package org.vibeos.keyboard
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,7 +23,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -32,27 +30,26 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import org.vibeos.rams.design.Device
 import org.vibeos.rams.design.Grid
 import org.vibeos.rams.design.HairlineButton
+import org.vibeos.rams.design.KeyHitArea
 import org.vibeos.rams.design.Label
-import org.vibeos.rams.design.Motion
 import org.vibeos.rams.design.Rams
+import org.vibeos.rams.design.keyHitTarget
 
 private enum class NumericKeyTone { Digit, Command, Act }
 
@@ -117,22 +114,30 @@ fun NumericKeyboard(
     val pinnedCount = clips.count { it.pinned }
     val canEraseRecent = recentCount > 0
 
+    val density = LocalDensity.current
+    val rowGapPx = with(density) { rowGap.roundToPx() }
+    val topHalfRowGap = with(density) { (rowGapPx / 2).toDp() }
+    val bottomHalfRowGap = with(density) { (rowGapPx - rowGapPx / 2).toDp() }
+    val stripGapPx = with(density) { Grid.KeyboardGap.roundToPx() }
+    val stripHalfGapA = with(density) { (stripGapPx / 2).toDp() }
+    val stripHalfGapB = with(density) { (stripGapPx - stripGapPx / 2).toDp() }
+
     Column(
         modifier
             .fillMaxWidth()
             .clip(trayShape)
-            .background(Rams.KeyboardTray)
-            .padding(
-                start = Grid.Margin,
-                end = Grid.Margin,
-                top = metrics.topPaddingDp.dp,
-                bottom = trayBottom,
-            ),
+            .background(Rams.KeyboardTray),
     ) {
         if (showStrip) {
             Row(
-                Modifier.fillMaxWidth().height(stripHeight),
-                horizontalArrangement = Arrangement.spacedBy(Grid.KeyboardGap),
+                Modifier
+                    .fillMaxWidth()
+                    .padding(
+                        start = Grid.Margin,
+                        end = Grid.Margin,
+                        top = metrics.topPaddingDp.dp,
+                    )
+                    .height(stripHeight),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (clipboardOpen) {
@@ -151,36 +156,69 @@ fun NumericKeyboard(
                         height = stripHeight,
                     )
                 } else {
-                    if (freshClip != null) {
+                    val hasPaste = freshClip != null
+                    val hasCopyCut = hasSelection && allowCopyCut && onEdit != null
+                    val hasSelectAll = onEdit != null && hasText
+                    if (hasPaste) {
                         PasteKey(
-                            clip = freshClip,
+                            clip = freshClip!!,
                             onTap = { onPasteFresh(freshClip) },
                             modifier = Modifier.weight(1f),
                             height = stripHeight,
+                            touchPaddingEnd = stripHalfGapA,
                         )
                     } else {
                         Spacer(Modifier.weight(1f))
                     }
-                    if (hasSelection && allowCopyCut && onEdit != null) {
-                        StripKey("Cut", onTap = { onEdit(EditAction.Cut) }, height = stripHeight)
-                        StripKey("Copy", onTap = { onEdit(EditAction.Copy) }, height = stripHeight)
+                    if (hasCopyCut) {
+                        StripKey(
+                            word = "Cut",
+                            onTap = { onEdit!!(EditAction.Cut) },
+                            height = stripHeight,
+                            touchPaddingStart = if (hasPaste) stripHalfGapB else 0.dp,
+                            touchPaddingEnd = stripHalfGapA,
+                        )
+                        StripKey(
+                            word = "Copy",
+                            onTap = { onEdit!!(EditAction.Copy) },
+                            height = stripHeight,
+                            touchPaddingStart = stripHalfGapB,
+                            touchPaddingEnd = stripHalfGapA,
+                        )
                     }
-                    if (onEdit != null && hasText) {
-                        StripKey("Select all", onTap = { onEdit(EditAction.SelectAll) }, height = stripHeight)
+                    if (hasSelectAll) {
+                        StripKey(
+                            word = "Select all",
+                            onTap = { onEdit!!(EditAction.SelectAll) },
+                            height = stripHeight,
+                            touchPaddingStart = if (hasPaste || hasCopyCut) stripHalfGapB else 0.dp,
+                            touchPaddingEnd = stripHalfGapA,
+                        )
                     }
                     ClipboardKey(
                         width = 60.dp,
                         open = false,
                         onTap = onToggleClipboard,
                         height = stripHeight,
+                        touchPaddingStart = if (hasPaste || hasCopyCut || hasSelectAll) stripHalfGapB else 0.dp,
                     )
                 }
             }
-            Spacer(Modifier.height(rowGap))
         }
 
-        Box(Modifier.fillMaxWidth().height(padAreaHeight).clipToBounds()) {
-            if (clipboardOpen && clipboardEnabled) {
+        if (clipboardOpen && clipboardEnabled) {
+            if (showStrip) {
+                Spacer(Modifier.height(rowGap))
+            } else {
+                Spacer(Modifier.height(metrics.topPaddingDp.dp))
+            }
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(start = Grid.Margin, end = Grid.Margin, bottom = trayBottom)
+                    .height(padAreaHeight)
+                    .clipToBounds(),
+            ) {
                 Box(Modifier.fillMaxSize()) {
                     when {
                         confirmEraseRecent -> EraseClipsPanel(
@@ -201,79 +239,102 @@ fun NumericKeyboard(
                         )
                     }
                 }
-            } else {
-                Column(
-                    Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(rowGap),
+            }
+        } else {
+            if (showStrip) {
+                Spacer(Modifier.height(topHalfRowGap))
+            }
+            val keyAreaTopPad = if (showStrip) bottomHalfRowGap else metrics.topPaddingDp.dp
+            KeyHitArea(
+                Modifier
+                    .fillMaxWidth()
+                    .semantics { testTag = RamsKeyboardTags.KEY_AREA },
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            start = Grid.Margin,
+                            end = Grid.Margin,
+                            top = keyAreaTopPad,
+                            bottom = trayBottom,
+                        )
+                        .height(padAreaHeight)
+                        .clipToBounds(),
                 ) {
-                    val digitRows = listOf(
-                        listOf("1", "2", "3"),
-                        listOf("4", "5", "6"),
-                        listOf("7", "8", "9"),
-                        listOf(row4Left, "0", row4Right),
-                    )
-                    digitRows.forEach { row ->
-                        Row(
-                            Modifier.fillMaxWidth().height(keyHeight),
-                            horizontalArrangement = Arrangement.spacedBy(Grid.KeyGap),
-                        ) {
-                            row.forEach { symbol ->
-                                if (symbol == null) {
-                                    Spacer(Modifier.weight(1f))
-                                } else {
-                                    NumericKey(
-                                        modifier = Modifier.weight(1f),
-                                        height = keyHeight,
-                                        tone = NumericKeyTone.Digit,
-                                        description = symbolDescription(symbol),
-                                        onTap = { onDigit(symbol) },
-                                    ) { ink ->
-                                        WithKeyCapFontScale {
-                                            Label(
-                                                text = symbol,
-                                                size = metrics.digitSp.sp,
-                                                weight = FontWeight.Light,
-                                                color = ink,
-                                                maxLines = 1,
-                                            )
+                    Column(
+                        Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(rowGap),
+                    ) {
+                        val digitRows = listOf(
+                            listOf("1", "2", "3"),
+                            listOf("4", "5", "6"),
+                            listOf("7", "8", "9"),
+                            listOf(row4Left, "0", row4Right),
+                        )
+                        digitRows.forEach { row ->
+                            Row(
+                                Modifier.fillMaxWidth().height(keyHeight),
+                                horizontalArrangement = Arrangement.spacedBy(Grid.KeyGap),
+                            ) {
+                                row.forEach { symbol ->
+                                    if (symbol == null) {
+                                        Spacer(Modifier.weight(1f))
+                                    } else {
+                                        NumericKey(
+                                            modifier = Modifier.weight(1f),
+                                            height = keyHeight,
+                                            tone = NumericKeyTone.Digit,
+                                            description = symbolDescription(symbol),
+                                            onTap = { onDigit(symbol) },
+                                        ) { ink ->
+                                            WithKeyCapFontScale {
+                                                Label(
+                                                    text = symbol,
+                                                    size = metrics.digitSp.sp,
+                                                    weight = FontWeight.Light,
+                                                    color = ink,
+                                                    maxLines = 1,
+                                                )
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
-                    }
 
-                    // Row 5: Enter (orange when acting) at left, spacer middle, repeating Erase at right.
-                    Row(
-                        Modifier.fillMaxWidth().height(keyHeight),
-                        horizontalArrangement = Arrangement.spacedBy(Grid.KeyGap),
-                    ) {
-                        NumericKey(
-                            modifier = Modifier.weight(1f),
-                            height = keyHeight,
-                            tone = if (enterIsAction) NumericKeyTone.Act else NumericKeyTone.Command,
-                            description = if (enterIsAction) "Enter" else "New line",
-                            onTap = onEnter,
-                        ) { ink ->
-                            Mark(EnterMark, ink)
-                        }
-                        Spacer(Modifier.weight(1f))
-                        NumericKey(
-                            modifier = Modifier.weight(1f),
-                            height = keyHeight,
-                            tone = NumericKeyTone.Command,
-                            description = "Erase",
-                            repeat = true,
-                            onTap = onErase,
-                        ) { ink ->
-                            WithKeyCapFontScale {
-                                Label(
-                                    text = "Erase",
-                                    size = metrics.commandSp.sp,
-                                    weight = FontWeight.Medium,
-                                    color = ink,
-                                    maxLines = 1,
-                                )
+                        // Row 5: Enter (orange when acting) at left, spacer middle, repeating Erase at right.
+                        Row(
+                            Modifier.fillMaxWidth().height(keyHeight),
+                            horizontalArrangement = Arrangement.spacedBy(Grid.KeyGap),
+                        ) {
+                            NumericKey(
+                                modifier = Modifier.weight(1f),
+                                height = keyHeight,
+                                tone = if (enterIsAction) NumericKeyTone.Act else NumericKeyTone.Command,
+                                description = if (enterIsAction) "Enter" else "New line",
+                                onTap = onEnter,
+                            ) { ink ->
+                                Mark(EnterMark, ink)
+                            }
+                            Spacer(Modifier.weight(1f))
+                            NumericKey(
+                                modifier = Modifier.weight(1f),
+                                height = keyHeight,
+                                tone = NumericKeyTone.Command,
+                                description = "Erase",
+                                repeat = true,
+                                onTap = onErase,
+                            ) { ink ->
+                                WithKeyCapFontScale {
+                                    Label(
+                                        text = "Erase",
+                                        size = metrics.commandSp.sp,
+                                        weight = FontWeight.Medium,
+                                        color = ink,
+                                        maxLines = 1,
+                                    )
+                                }
                             }
                         }
                     }
@@ -300,8 +361,6 @@ private fun NumericKey(
     onTap: () -> Unit,
     content: @Composable (ink: Color) -> Unit,
 ) {
-    val view = LocalView.current
-    val scope = rememberCoroutineScope()
     val press = remember { Animatable(0f) }
     val tap by rememberUpdatedState(onTap)
 
@@ -324,31 +383,12 @@ private fun NumericKey(
                 role = Role.Button
                 onClick { tap(); true }
             }
-            .pointerInput(repeat) {
-                detectTapGestures(onPress = {
-                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                    press.snapTo(1f)
-                    if (repeat) {
-                        coroutineScope {
-                            var fired = false
-                            val auto = launch {
-                                delay(400)
-                                while (true) {
-                                    tap()
-                                    fired = true
-                                    delay(60)
-                                }
-                            }
-                            val released = tryAwaitRelease()
-                            auto.cancel()
-                            if (released && !fired) tap()
-                        }
-                    } else if (tryAwaitRelease()) {
-                        tap()
-                    }
-                    scope.launch { press.animateTo(0f, Motion.release()) }
-                })
-            },
+            .keyHitTarget(
+                press = press,
+                repeat = repeat,
+                haptic = HapticFeedbackConstants.KEYBOARD_TAP,
+                onTap = { tap() },
+            ),
         contentAlignment = Alignment.Center,
     ) {
         content(lerp(baseInk, Rams.Paper, p))
