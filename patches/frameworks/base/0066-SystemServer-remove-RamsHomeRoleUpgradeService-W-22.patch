@@ -1,0 +1,447 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 00:00:00 +0000
+Subject: [PATCH] SystemServer: remove RamsHomeRoleUpgradeService (W-22)
+
+RamsLauncher now overrides Launcher3QuickStep and provides QuickStep and Recents directly. Because com.android.launcher3 is absent from RamsOS images, AOSP RoleService detects the package-state hash change on OTA boot for every user, RoleControllerServiceImpl purges the absent com.android.launcher3 holder, and HomeRoleBehavior automatically assigns ROLE_HOME to org.vibeos.launcher (priority 10) without blocking UserController.mHandler or prompting the user.
+
+Delete RamsHomeRoleUpgrade, RamsHomeRoleUpgradeService, and its SystemServer startup hook while keeping RamsImeDefaultUpgrade in SettingsProvider intact.
+
+Change-Id: I712474974c67b3adfd5498267654004845c562ed
+---
+ .../policy/role/RamsHomeRoleUpgrade.java      | 151 -----------
+ .../role/RamsHomeRoleUpgradeService.java      | 237 ------------------
+ .../java/com/android/server/SystemServer.java |   8 -
+ 3 files changed, 396 deletions(-)
+ delete mode 100644 services/core/java/com/android/server/policy/role/RamsHomeRoleUpgrade.java
+ delete mode 100644 services/core/java/com/android/server/policy/role/RamsHomeRoleUpgradeService.java
+
+diff --git a/services/core/java/com/android/server/policy/role/RamsHomeRoleUpgrade.java b/services/core/java/com/android/server/policy/role/RamsHomeRoleUpgrade.java
+deleted file mode 100644
+index 6c2f0e4e8bde..000000000000
+--- a/services/core/java/com/android/server/policy/role/RamsHomeRoleUpgrade.java
++++ /dev/null
+@@ -1,151 +0,0 @@
+-/*
+- * Copyright (C) 2026 The VibeOS Project
+- *
+- * Licensed under the Apache License, Version 2.0 (the "License");
+- * you may not use this file except in compliance with the License.
+- * You may obtain a copy of the License at
+- *
+- *      http://www.apache.org/licenses/LICENSE-2.0
+- *
+- * Unless required by applicable law or agreed to in writing, software
+- * distributed under the License is distributed on an "AS IS" BASIS,
+- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+- * See the License for the specific language governing permissions and
+- * limitations under the License.
+- */
+-
+-package com.android.server.policy.role;
+-
+-import java.util.List;
+-
+-/**
+- * Pure decision logic for VibeOS's gated one-time RamsLauncher {@code ROLE_HOME} upgrade step.
+- *
+- * <p>On an OTA upgrade from a release where {@code com.android.launcher3} already held
+- * {@code android.app.role.HOME}, {@code RoleControllerServiceImpl.onGrantDefaultRoles()}
+- * preserves existing holders that still qualify (and headless {@code Launcher3QuickStep}
+- * keeps its {@code CATEGORY_HOME} intent filter at priority {@code -500} for QuickStep).
+- * When {@link #GATE_PROPERTY} is enabled, this step runs once per user on first start:
+- * if and only if the current {@code ROLE_HOME} holder is exactly {@link #LEGACY_HOME_PACKAGE}
+- * and {@link #TARGET_HOME_PACKAGE} is installed and enabled for that user, promote
+- * {@link #TARGET_HOME_PACKAGE} to {@code ROLE_HOME}. A per-user Secure marker
+- * ({@link #MARKER_SETTING}) is recorded so the migration never runs again and never overrides
+- * a later user choice (a third-party launcher or switching back to Launcher3).
+- */
+-public final class RamsHomeRoleUpgrade {
+-    public static final String GATE_PROPERTY = "ro.vibeos.ui.rams";
+-    public static final String MARKER_SETTING = "vibeos_rams_home_upgrade_v1";
+-    public static final String MARKER_DONE = "1";
+-    public static final String LEGACY_HOME_PACKAGE = "com.android.launcher3";
+-    public static final String TARGET_HOME_PACKAGE = "org.vibeos.launcher";
+-    public static final int USER_SYSTEM_ID = 0;
+-
+-    /** Maximum synchronous wait during SystemServer startup for USER_SYSTEM (user 0). */
+-    public static final long SYSTEM_USER_TIMEOUT_MILLIS = 5_000L;
+-
+-    /**
+-     * Maximum synchronous wait on {@code UserController.mHandler} for secondary users.
+-     * Kept strictly below AOSP's 3,000 ms {@code DEFAULT_USER_SWITCH_TIMEOUT_MS} so a slow
+-     * {@code RoleControllerService} never trips {@code USER_SWITCH_TIMEOUT_MSG}.
+-     */
+-    public static final long SECONDARY_USER_TIMEOUT_MILLIS = 2_000L;
+-
+-    public static final class Decision {
+-        public final boolean promoteTarget;
+-        public final boolean recordMarker;
+-
+-        public Decision(boolean promoteTarget, boolean recordMarker) {
+-            this.promoteTarget = promoteTarget;
+-            this.recordMarker = recordMarker;
+-        }
+-    }
+-
+-    private RamsHomeRoleUpgrade() {}
+-
+-    /**
+-     * Returns whether {@code RamsHomeRoleUpgradeService} should run in {@code onUserStarting}.
+-     * Only {@code USER_SYSTEM} (user 0) dispatches {@code onUserStarting} serially in
+-     * {@code SystemServiceManager}; non-system users run {@code startOtherServices} services
+-     * in parallel on a thread pool, which would race {@code RoleService.onUserStarting}.
+-     */
+-    public static boolean shouldRunOnUserStarting(int userId) {
+-        return userId == USER_SYSTEM_ID;
+-    }
+-
+-    /**
+-     * Returns whether {@code RamsHomeRoleUpgradeService} should run in {@code onUserSwitching}
+-     * and {@code onUserUnlocking}. For non-system users, both run serially on
+-     * {@code UserController.mHandler} strictly after {@code USER_START_MSG} (and
+-     * {@code RoleService.onUserStarting}) completes.
+-     */
+-    public static boolean shouldRunOnUserSwitchingOrUnlocking(int userId) {
+-        return userId != USER_SYSTEM_ID;
+-    }
+-
+-    /**
+-     * Returns the maximum synchronous wait duration in milliseconds when promoting
+-     * {@code ROLE_HOME} for {@code userId}.
+-     */
+-    public static long roleUpdateTimeoutMillis(int userId) {
+-        return userId == USER_SYSTEM_ID
+-                ? SYSTEM_USER_TIMEOUT_MILLIS
+-                : SECONDARY_USER_TIMEOUT_MILLIS;
+-    }
+-
+-    /**
+-     * Evaluates what the one-time {@code ROLE_HOME} upgrade should do for a single user.
+-     *
+-     * @param gateEnabled value of {@link #GATE_PROPERTY}
+-     * @param markerValue current value of {@link #MARKER_SETTING} (null if unset)
+-     * @param roleAvailable whether {@code android.app.role.HOME} is available for this user
+-     *     (false for work/private profiles)
+-     * @param currentHolders current holders of {@code android.app.role.HOME} for this user
+-     * @param targetInstalled whether {@link #TARGET_HOME_PACKAGE} is installed and enabled
+-     *     for this user
+-     */
+-    public static Decision evaluate(
+-            boolean gateEnabled,
+-            String markerValue,
+-            boolean roleAvailable,
+-            List<String> currentHolders,
+-            boolean targetInstalled) {
+-        if (!gateEnabled) {
+-            return new Decision(false, false);
+-        }
+-        if (MARKER_DONE.equals(markerValue)) {
+-            return new Decision(false, false);
+-        }
+-        if (!roleAvailable) {
+-            // Work profiles and private spaces do not hold ROLE_HOME.
+-            return new Decision(false, false);
+-        }
+-        if (!targetInstalled) {
+-            // Do not burn the one-shot marker if RamsLauncher is absent or disabled for this user.
+-            return new Decision(false, false);
+-        }
+-        if (currentHolders == null || currentHolders.isEmpty()) {
+-            // RoleController has not populated ROLE_HOME yet; do not burn the marker prematurely.
+-            return new Decision(false, false);
+-        }
+-        if (currentHolders.size() == 1 && LEGACY_HOME_PACKAGE.equals(currentHolders.get(0))) {
+-            return new Decision(true, true);
+-        }
+-        // Current holder is already RamsLauncher (clean boot / new user) or a third-party
+-        // launcher: leave it untouched and record the marker so a later user switch back to
+-        // Launcher3 is never overridden.
+-        return new Decision(false, true);
+-    }
+-
+-    /**
+-     * Returns whether the marker should be recorded after executing {@code decision}.
+-     * If promotion was requested, the marker is only recorded when {@code RoleManager} reports
+-     * success, allowing a retry on the next boot if the role update failed or timed out.
+-     */
+-    public static boolean shouldRecordMarkerAfterExecution(
+-            Decision decision, boolean promotionSucceeded) {
+-        if (decision == null || !decision.recordMarker) {
+-            return false;
+-        }
+-        return !decision.promoteTarget || promotionSucceeded;
+-    }
+-}
+diff --git a/services/core/java/com/android/server/policy/role/RamsHomeRoleUpgradeService.java b/services/core/java/com/android/server/policy/role/RamsHomeRoleUpgradeService.java
+deleted file mode 100644
+index 23b4abf034b3..000000000000
+--- a/services/core/java/com/android/server/policy/role/RamsHomeRoleUpgradeService.java
++++ /dev/null
+@@ -1,237 +0,0 @@
+-/*
+- * Copyright (C) 2026 The VibeOS Project
+- *
+- * Licensed under the Apache License, Version 2.0 (the "License");
+- * you may not use this file except in compliance with the License.
+- * You may obtain a copy of the License at
+- *
+- *      http://www.apache.org/licenses/LICENSE-2.0
+- *
+- * Unless required by applicable law or agreed to in writing, software
+- * distributed under the License is distributed on an "AS IS" BASIS,
+- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+- * See the License for the specific language governing permissions and
+- * limitations under the License.
+- */
+-
+-package com.android.server.policy.role;
+-
+-import android.annotation.NonNull;
+-import android.annotation.Nullable;
+-import android.annotation.UserIdInt;
+-import android.app.role.RoleManager;
+-import android.content.ContentResolver;
+-import android.content.Context;
+-import android.content.pm.ApplicationInfo;
+-import android.content.pm.PackageManager;
+-import android.os.Binder;
+-import android.os.SystemProperties;
+-import android.os.UserHandle;
+-import android.provider.Settings;
+-import android.util.Slog;
+-
+-import com.android.server.SystemService;
+-
+-import java.util.Collections;
+-import java.util.List;
+-import java.util.concurrent.CompletableFuture;
+-import java.util.concurrent.ExecutionException;
+-import java.util.concurrent.TimeUnit;
+-import java.util.concurrent.TimeoutException;
+-import java.util.concurrent.atomic.AtomicBoolean;
+-
+-/**
+- * Gated one-time per-user OTA upgrade service for RamsOS {@code ROLE_HOME}.
+- *
+- * <p>Registered in {@code SystemServer} immediately after {@code RoleService} when
+- * {@link RamsHomeRoleUpgrade#GATE_PROPERTY} is {@code true}. For {@code USER_SYSTEM} (user 0),
+- * {@code SystemServiceManager} dispatches {@link #onUserStarting} serially in registration order,
+- * so this runs right after {@code RoleService.onUserStarting} finishes
+- * {@code maybeGrantDefaultRolesSync} and before {@code ActivityManagerService} launches the home
+- * activity. For non-system users ({@code userId != 0}), {@code SystemServiceManager} runs
+- * {@code startOtherServices} {@link #onUserStarting} callbacks in parallel on a thread pool, so
+- * non-system users are handled in {@link #onUserSwitching} and {@link #onUserUnlocking}, both of
+- * which execute serially on {@code UserController.mHandler} strictly after {@code USER_START_MSG}
+- * (including {@code RoleService.onUserStarting}) has finished.
+- */
+-public final class RamsHomeRoleUpgradeService extends SystemService {
+-    private static final String TAG = "RamsHomeRoleUpgrade";
+-
+-    public RamsHomeRoleUpgradeService(@NonNull Context context) {
+-        super(context);
+-    }
+-
+-    @Override
+-    public void onStart() {
+-        // No binder service to publish; work runs per user in lifecycle callbacks.
+-    }
+-
+-    @Override
+-    public void onUserStarting(@NonNull TargetUser user) {
+-        if (!RamsHomeRoleUpgrade.shouldRunOnUserStarting(user.getUserIdentifier())) {
+-            return;
+-        }
+-        runForUser(user);
+-    }
+-
+-    @Override
+-    public void onUserSwitching(@Nullable TargetUser from, @NonNull TargetUser to) {
+-        if (!RamsHomeRoleUpgrade.shouldRunOnUserSwitchingOrUnlocking(to.getUserIdentifier())) {
+-            return;
+-        }
+-        runForUser(to);
+-    }
+-
+-    @Override
+-    public void onUserUnlocking(@NonNull TargetUser user) {
+-        if (!RamsHomeRoleUpgrade.shouldRunOnUserSwitchingOrUnlocking(user.getUserIdentifier())) {
+-            return;
+-        }
+-        runForUser(user);
+-    }
+-
+-    private void runForUser(@NonNull TargetUser user) {
+-        final boolean gateEnabled = SystemProperties.getBoolean(
+-                RamsHomeRoleUpgrade.GATE_PROPERTY, false);
+-        if (!gateEnabled) {
+-            return;
+-        }
+-
+-        final int userId = user.getUserIdentifier();
+-        final UserHandle userHandle = user.getUserHandle();
+-        final long ident = Binder.clearCallingIdentity();
+-        try {
+-            maybeUpgradeHomeRoleForUser(userHandle, userId);
+-        } catch (RuntimeException e) {
+-            Slog.e(TAG, "Unexpected error during ROLE_HOME upgrade for user " + userId, e);
+-        } finally {
+-            Binder.restoreCallingIdentity(ident);
+-        }
+-    }
+-
+-    private void maybeUpgradeHomeRoleForUser(@NonNull UserHandle userHandle, @UserIdInt int userId) {
+-        final Context context = getContext();
+-        final ContentResolver resolver = context.getContentResolver();
+-        final String markerValue = Settings.Secure.getStringForUser(
+-                resolver, RamsHomeRoleUpgrade.MARKER_SETTING, userId);
+-        if (RamsHomeRoleUpgrade.MARKER_DONE.equals(markerValue)) {
+-            return;
+-        }
+-
+-        final RoleManager roleManager = context.getSystemService(RoleManager.class);
+-        if (roleManager == null) {
+-            Slog.w(TAG, "RoleManager unavailable during user " + userId + " start");
+-            return;
+-        }
+-
+-        final Context userContext = context.createContextAsUser(userHandle, /* flags= */ 0);
+-        final RoleManager userRoleManager = userContext.getSystemService(RoleManager.class);
+-        final boolean roleAvailable = userRoleManager != null
+-                && userRoleManager.isRoleAvailable(RoleManager.ROLE_HOME);
+-        final List<String> currentHolders = roleAvailable
+-                ? roleManager.getRoleHoldersAsUser(RoleManager.ROLE_HOME, userHandle)
+-                : Collections.emptyList();
+-        final boolean targetInstalled = isPackageEnabledForUser(
+-                userContext.getPackageManager(), RamsHomeRoleUpgrade.TARGET_HOME_PACKAGE);
+-
+-        final RamsHomeRoleUpgrade.Decision decision = RamsHomeRoleUpgrade.evaluate(
+-                /* gateEnabled= */ true,
+-                markerValue,
+-                roleAvailable,
+-                currentHolders,
+-                targetInstalled);
+-
+-        final AtomicBoolean markerRecorded = new AtomicBoolean(false);
+-        boolean promotionSucceeded = false;
+-        if (decision.promoteTarget) {
+-            promotionSucceeded = promoteHomeRoleWithBoundedWait(
+-                    roleManager, resolver, userHandle, userId, markerRecorded);
+-        }
+-
+-        if (RamsHomeRoleUpgrade.shouldRecordMarkerAfterExecution(decision, promotionSucceeded)) {
+-            recordMarkerOnce(resolver, userId, markerRecorded);
+-        }
+-    }
+-
+-    private static void recordMarkerOnce(
+-            @NonNull ContentResolver resolver,
+-            @UserIdInt int userId,
+-            @NonNull AtomicBoolean markerRecorded) {
+-        if (!markerRecorded.compareAndSet(false, true)) {
+-            return;
+-        }
+-        final long ident = Binder.clearCallingIdentity();
+-        try {
+-            Settings.Secure.putStringForUser(
+-                    resolver,
+-                    RamsHomeRoleUpgrade.MARKER_SETTING,
+-                    RamsHomeRoleUpgrade.MARKER_DONE,
+-                    userId);
+-        } finally {
+-            Binder.restoreCallingIdentity(ident);
+-        }
+-    }
+-
+-    private static boolean isPackageEnabledForUser(
+-            @NonNull PackageManager pm, @NonNull String packageName) {
+-        try {
+-            final ApplicationInfo ai = pm.getApplicationInfo(
+-                    packageName,
+-                    PackageManager.ApplicationInfoFlags.of(
+-                            PackageManager.MATCH_DIRECT_BOOT_AWARE
+-                                    | PackageManager.MATCH_DIRECT_BOOT_UNAWARE));
+-            return ai != null && ai.enabled;
+-        } catch (PackageManager.NameNotFoundException e) {
+-            return false;
+-        }
+-    }
+-
+-    private static boolean promoteHomeRoleWithBoundedWait(
+-            @NonNull RoleManager roleManager,
+-            @NonNull ContentResolver resolver,
+-            @NonNull UserHandle userHandle,
+-            @UserIdInt int userId,
+-            @NonNull AtomicBoolean markerRecorded) {
+-        final long timeoutMs = RamsHomeRoleUpgrade.roleUpdateTimeoutMillis(userId);
+-        final CompletableFuture<Boolean> future = new CompletableFuture<>();
+-        roleManager.addRoleHolderAsUser(
+-                RoleManager.ROLE_HOME,
+-                RamsHomeRoleUpgrade.TARGET_HOME_PACKAGE,
+-                RoleManager.MANAGE_HOLDERS_FLAG_DONT_KILL_APP,
+-                userHandle,
+-                Runnable::run,
+-                ok -> {
+-                    final boolean succeeded = Boolean.TRUE.equals(ok);
+-                    if (succeeded) {
+-                        recordMarkerOnce(resolver, userId, markerRecorded);
+-                    }
+-                    future.complete(succeeded);
+-                });
+-        try {
+-            final boolean ok = Boolean.TRUE.equals(
+-                    future.get(timeoutMs, TimeUnit.MILLISECONDS));
+-            if (ok) {
+-                Slog.i(TAG, "VibeOS upgrade: promoted "
+-                        + RamsHomeRoleUpgrade.TARGET_HOME_PACKAGE
+-                        + " to ROLE_HOME for user " + userId);
+-            } else {
+-                Slog.w(TAG, "VibeOS upgrade: RoleManager rejected promoting "
+-                        + RamsHomeRoleUpgrade.TARGET_HOME_PACKAGE
+-                        + " to ROLE_HOME for user " + userId);
+-            }
+-            return ok;
+-        } catch (InterruptedException e) {
+-            Thread.currentThread().interrupt();
+-            Slog.w(TAG, "Interrupted while promoting ROLE_HOME for user " + userId, e);
+-            return false;
+-        } catch (TimeoutException e) {
+-            Slog.w(TAG, "Timed out after " + timeoutMs
+-                    + "ms waiting to promote ROLE_HOME for user " + userId
+-                    + "; continuing asynchronously", e);
+-            return false;
+-        } catch (ExecutionException e) {
+-            Slog.w(TAG, "Failed to promote ROLE_HOME for user " + userId, e);
+-            return false;
+-        }
+-    }
+-}
+diff --git a/services/java/com/android/server/SystemServer.java b/services/java/com/android/server/SystemServer.java
+index 6966120baefa..70c52b01f13a 100644
+--- a/services/java/com/android/server/SystemServer.java
++++ b/services/java/com/android/server/SystemServer.java
+@@ -245,8 +245,6 @@ import com.android.server.pm.verify.domain.DomainVerificationService;
+ import com.android.server.policy.AppOpsPolicy;
+ import com.android.server.policy.PermissionPolicyService;
+ import com.android.server.policy.PhoneWindowManager;
+-import com.android.server.policy.role.RamsHomeRoleUpgrade;
+-import com.android.server.policy.role.RamsHomeRoleUpgradeService;
+ import com.android.server.policy.role.RoleServicePlatformHelperImpl;
+ import com.android.server.power.PowerManagerService;
+ import com.android.server.power.ShutdownThread;
+@@ -1715,12 +1713,6 @@ public final class SystemServer implements Dumpable {
+             mSystemServiceManager.startService(ROLE_SERVICE_CLASS);
+             t.traceEnd();
+ 
+-            if (SystemProperties.getBoolean(RamsHomeRoleUpgrade.GATE_PROPERTY, false)) {
+-                t.traceBegin("StartRamsHomeRoleUpgradeService");
+-                mSystemServiceManager.startService(RamsHomeRoleUpgradeService.class);
+-                t.traceEnd();
+-            }
+-
+             t.traceBegin("StartSupervisionService");
+             mSystemServiceManager.startService(SupervisionService.Lifecycle.class);
+             t.traceEnd();
+-- 
+2.47.3
+
