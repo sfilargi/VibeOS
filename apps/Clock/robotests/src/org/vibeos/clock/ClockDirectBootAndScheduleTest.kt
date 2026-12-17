@@ -542,4 +542,25 @@ class ClockDirectBootAndScheduleTest {
         AlarmTriggerReceiver().onReceive(app, Intent(AlarmScheduler.ACTION_TIMER_EXPIRED))
         assertEquals(TimerState.Idle, storage.timer.value)
     }
+
+    @Test
+    fun exactAlarmSchedulingNeverSilentlyDowngradesToInexact() {
+        val storage = ClockStorage(app)
+        storage.upsertAlarm(Alarm(id = 0L, hour = 7, minute = 30, enabled = true))
+
+        // Revoke exact alarm capability in ShadowAlarmManager so setAlarmClock/setExactAndAllowWhileIdle
+        // throw SecurityException; AlarmScheduler must log and return failure without scheduling an
+        // inexact Doze-deferred alarm.
+        ShadowAlarmManager.setCanScheduleExactAlarms(false)
+        val alarmManager = app.getSystemService(AlarmManager::class.java)!!
+        val shadowAm = Shadows.shadowOf(alarmManager)
+
+        val scheduled = AlarmScheduler.syncNextAlarm(app, storage)
+        assertNull(scheduled)
+        assertTrue("Must not downgrade alarm to inexact setAndAllowWhileIdle", shadowAm.scheduledAlarms.isEmpty())
+
+        val timerOk = AlarmScheduler.scheduleTimerExpiration(app, 999_999L)
+        assertFalse(timerOk)
+        assertTrue("Must not downgrade timer to inexact setAndAllowWhileIdle", shadowAm.scheduledAlarms.isEmpty())
+    }
 }

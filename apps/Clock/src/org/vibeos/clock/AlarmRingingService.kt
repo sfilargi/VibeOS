@@ -22,6 +22,7 @@ import android.os.Looper
 import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.VibratorManager
+import android.util.Log
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -182,8 +183,8 @@ class AlarmRingingService : Service() {
 
         try {
             startActivity(fullScreenIntent)
-        } catch (_: Exception) {
-            // Full-screen intent on the notification handles locked / fallback launches.
+        } catch (e: Exception) {
+            Log.w(TAG, "Direct startActivity(ClockRingingActivity) failed; fullScreenIntent remains active", e)
         }
     }
 
@@ -197,35 +198,47 @@ class AlarmRingingService : Service() {
 
             try {
                 val am = getSystemService(AudioManager::class.java)
-                audioManager = am
-                val focusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
-                    .setAudioAttributes(attrs)
-                    .setWillPauseWhenDucked(false)
-                    .build()
-                am?.requestAudioFocus(focusRequest)
-                audioFocusRequest = focusRequest
-            } catch (_: Exception) {
+                if (am == null) {
+                    Log.e(TAG, "AudioManager unavailable; cannot request alarm audio focus")
+                } else {
+                    audioManager = am
+                    val focusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+                        .setAudioAttributes(attrs)
+                        .setWillPauseWhenDucked(false)
+                        .build()
+                    val focusRes = am.requestAudioFocus(focusRequest)
+                    if (focusRes != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+                        Log.w(TAG, "AudioManager.requestAudioFocus returned $focusRes")
+                    }
+                    audioFocusRequest = focusRequest
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "AudioManager.requestAudioFocus failed", e)
                 audioFocusRequest = null
             }
 
-            if (!startRawResourcePlayer(rawResId, attrs) && rawResId != R.raw.alarm_bell) {
-                startRawResourcePlayer(R.raw.alarm_bell, attrs)
+            if (!startRawResourcePlayer(rawResId, attrs)) {
+                Log.e(TAG, "Alarm audio playback failed for sound=$sound (rawResId=$rawResId)")
             }
         }
 
         try {
             val vm = getSystemService(VibratorManager::class.java)
-            vibratorManager = vm
-            val vib = vm?.defaultVibrator
-            if (vib != null && vib.hasVibrator()) {
-                val effect = VibrationEffect.createWaveform(longArrayOf(0L, 400L, 600L), 0)
-                val vibAttrs = VibrationAttributes.Builder()
-                    .setUsage(VibrationAttributes.USAGE_ALARM)
-                    .build()
-                vib.vibrate(effect, vibAttrs)
+            if (vm == null) {
+                Log.e(TAG, "VibratorManager unavailable; cannot vibrate for alarm")
+            } else {
+                vibratorManager = vm
+                val vib = vm.defaultVibrator
+                if (vib.hasVibrator()) {
+                    val effect = VibrationEffect.createWaveform(longArrayOf(0L, 400L, 600L), 0)
+                    val vibAttrs = VibrationAttributes.Builder()
+                        .setUsage(VibrationAttributes.USAGE_ALARM)
+                        .build()
+                    vib.vibrate(effect, vibAttrs)
+                }
             }
-        } catch (_: Exception) {
-            // Ignore vibration failures in headless/test environments.
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to start alarm vibration", e)
         }
     }
 
@@ -234,8 +247,13 @@ class AlarmRingingService : Service() {
             resources.openRawResourceFd(rawResId).use { afd ->
                 val mp = MediaPlayer().apply {
                     setAudioAttributes(attrs)
-                    setOnErrorListener { player, _, _ ->
-                        runCatching { player.release() }
+                    setOnErrorListener { player, what, extra ->
+                        Log.e(TAG, "MediaPlayer error what=$what extra=$extra for rawResId=$rawResId")
+                        try {
+                            player.release()
+                        } catch (re: Exception) {
+                            Log.w(TAG, "MediaPlayer.release failed in onError", re)
+                        }
                         if (mediaPlayer === player) {
                             mediaPlayer = null
                         }
@@ -249,8 +267,13 @@ class AlarmRingingService : Service() {
                 mediaPlayer = mp
                 true
             }
-        } catch (_: Exception) {
-            runCatching { mediaPlayer?.release() }
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to start alarm MediaPlayer for rawResId=$rawResId", e)
+            try {
+                mediaPlayer?.release()
+            } catch (re: Exception) {
+                Log.w(TAG, "MediaPlayer.release failed after start error", re)
+            }
             mediaPlayer = null
             false
         }
@@ -260,24 +283,28 @@ class AlarmRingingService : Service() {
         mainHandler.removeCallbacks(autoSilenceRunnable)
         try {
             mediaPlayer?.stop()
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.w(TAG, "MediaPlayer.stop failed", e)
         }
         try {
             mediaPlayer?.release()
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.w(TAG, "MediaPlayer.release failed", e)
         }
         mediaPlayer = null
 
         try {
             audioFocusRequest?.let { req -> audioManager?.abandonAudioFocusRequest(req) }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.w(TAG, "AudioManager.abandonAudioFocusRequest failed", e)
         }
         audioFocusRequest = null
         audioManager = null
 
         try {
             vibratorManager?.defaultVibrator?.cancel()
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.w(TAG, "Vibrator.cancel failed", e)
         }
         vibratorManager = null
     }
@@ -306,6 +333,7 @@ class AlarmRingingService : Service() {
     }
 
     companion object {
+        private const val TAG = "RamsClockRinging"
         const val ACTION_START = "org.vibeos.clock.RING_START"
         const val ACTION_SNOOZE = "org.vibeos.clock.RING_SNOOZE"
         const val ACTION_STOP = "org.vibeos.clock.RING_STOP"
@@ -417,7 +445,8 @@ class AlarmRingingService : Service() {
                     )
                 }
                 out
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to parse queued alerts JSON", e)
                 emptyList()
             }
         }

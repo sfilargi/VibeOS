@@ -62,3 +62,6 @@ flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug \
 5. **BFU timer across unlock & rapid Start→Stop:**
    - Start a 2-minute timer while unlocked or before unlock, unlock the phone (firing `BOOT_COMPLETED`), and confirm the timer keeps running.
    - Rapidly tap `Start` then `Stop` on Timer/Stopwatch and check `adb logcat -d | grep ForegroundServiceDidNotStartInTimeException` returns no matches.
+6. **Exact alarm scheduling & diagnostics (W-42):**
+   - Schedule an alarm and a timer, then run `adb shell dumpsys alarm | grep org.vibeos.clock` and `adb logcat -d -s RamsClockScheduler RamsClockRinging RamsClock:AlarmRinging`.
+   - Expected: alarm is registered via `setAlarmClock`, timer via `setExactAndAllowWhileIdle` (no silent downgrade to inexact `setAndAllowWhileIdle`), and any audio/vibrator/wakelock error is logged explicitly.

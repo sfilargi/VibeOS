@@ -8,7 +8,7 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.os.Build
+import android.util.Log
 import java.time.ZoneId
 
 /**
@@ -23,6 +23,7 @@ object AlarmScheduler {
     const val EXTRA_ALARM_ID = "alarm_id"
     const val EXTRA_TRIGGER_MILLIS = "trigger_millis"
 
+    private const val TAG = "RamsClockScheduler"
     private const val REQ_NEXT_ALARM = 1001
     private const val REQ_SHOW_ALARMS = 1002
     private const val REQ_TIMER = 1003
@@ -39,7 +40,11 @@ object AlarmScheduler {
         nowMillis: Long = System.currentTimeMillis(),
         zone: ZoneId = ZoneId.systemDefault(),
     ): Pair<Alarm, Long>? {
-        val alarmManager = context.getSystemService(AlarmManager::class.java) ?: return null
+        val alarmManager = context.getSystemService(AlarmManager::class.java)
+        if (alarmManager == null) {
+            Log.e(TAG, "AlarmManager unavailable; cannot sync next alarm")
+            return null
+        }
         val deContext = context.createDeviceProtectedStorageContext()
         val alarms = storage.loadAlarms()
         val next = AlarmSchedule.nextUpcomingAlarm(alarms, nowMillis, zone)
@@ -72,13 +77,13 @@ object AlarmScheduler {
         )
 
         val info = AlarmManager.AlarmClockInfo(triggerMillis, showPi)
-        try {
+        return try {
             alarmManager.setAlarmClock(info, triggerPi)
-        } catch (_: SecurityException) {
-            // Fallback if exact alarm permission is revoked at runtime on a non-system install.
-            alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerMillis, triggerPi)
+            next
+        } catch (e: Throwable) {
+            Log.e(TAG, "AlarmManager.setAlarmClock failed for alarmId=${alarm.id} trigger=$triggerMillis", e)
+            null
         }
-        return next
     }
 
     private fun cancelPendingAlarm(context: Context, alarmManager: AlarmManager) {
@@ -97,31 +102,28 @@ object AlarmScheduler {
         }
     }
 
-    fun scheduleTimerExpiration(context: Context, endElapsedRealtime: Long) {
-        val alarmManager = context.getSystemService(AlarmManager::class.java) ?: return
+    fun scheduleTimerExpiration(context: Context, endElapsedRealtime: Long): Boolean {
+        val alarmManager = context.getSystemService(AlarmManager::class.java)
+        if (alarmManager == null) {
+            Log.e(TAG, "AlarmManager unavailable; cannot schedule timer expiration")
+            return false
+        }
         val deContext = context.createDeviceProtectedStorageContext()
         val pi = timerPendingIntent(deContext, PendingIntent.FLAG_UPDATE_CURRENT)
-        val canExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarmManager.canScheduleExactAlarms()
-        try {
-            if (canExact) {
-                alarmManager.setExactAndAllowWhileIdle(
-                    AlarmManager.ELAPSED_REALTIME_WAKEUP,
-                    endElapsedRealtime,
-                    pi,
-                )
-            } else {
-                alarmManager.setAndAllowWhileIdle(
-                    AlarmManager.ELAPSED_REALTIME_WAKEUP,
-                    endElapsedRealtime,
-                    pi,
-                )
-            }
-        } catch (_: SecurityException) {
-            alarmManager.setAndAllowWhileIdle(
+        return try {
+            alarmManager.setExactAndAllowWhileIdle(
                 AlarmManager.ELAPSED_REALTIME_WAKEUP,
                 endElapsedRealtime,
                 pi,
             )
+            true
+        } catch (e: Throwable) {
+            Log.e(
+                TAG,
+                "AlarmManager.setExactAndAllowWhileIdle failed for timer endElapsedRealtime=$endElapsedRealtime",
+                e,
+            )
+            false
         }
     }
 

@@ -6,6 +6,7 @@ package org.vibeos.clock
 
 import android.content.Context
 import android.os.PowerManager
+import android.util.Log
 
 /**
  * Shared CPU WakeLock handed off from [AlarmTriggerReceiver] to [AlarmRingingService] so the
@@ -23,7 +24,11 @@ object AlarmWakeLock {
     @Synchronized
     fun acquire(context: Context, timeoutMillis: Long = RINGING_TIMEOUT_MILLIS) {
         try {
-            val pm = context.getSystemService(PowerManager::class.java) ?: return
+            val pm = context.getSystemService(PowerManager::class.java)
+            if (pm == null) {
+                Log.e(TAG, "PowerManager unavailable; cannot acquire alarm WakeLock")
+                return
+            }
             val existing = wakeLock
             if (existing != null) {
                 existing.acquire(timeoutMillis)
@@ -33,7 +38,8 @@ object AlarmWakeLock {
                 setReferenceCounted(false)
                 acquire(timeoutMillis)
             }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to acquire alarm WakeLock", e)
         }
     }
 
@@ -41,7 +47,8 @@ object AlarmWakeLock {
     fun release() {
         try {
             wakeLock?.let { if (it.isHeld) it.release() }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to release alarm WakeLock", e)
         }
         wakeLock = null
     }
@@ -49,7 +56,8 @@ object AlarmWakeLock {
     @Synchronized
     fun isHeld(): Boolean = try {
         wakeLock?.isHeld == true
-    } catch (_: Exception) {
+    } catch (e: Exception) {
+        Log.w(TAG, "Failed to query alarm WakeLock held state", e)
         false
     }
 }
