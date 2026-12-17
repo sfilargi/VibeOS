@@ -172,10 +172,33 @@ class RamsSystemUiIntegrationHostTests(unittest.TestCase):
         self.assertIn("lockNow(null)", global_actions)
         self.assertIn("createLaunchEmergencyDialerIntent(", global_actions)
         self.assertIn("RamsPowerMenuLogic.shouldShowLockNow(", global_actions)
+        # W-20: fail-safe logged catches on isSecure and profile lockdown.
+        self.assertNotIn("runCatching { lockPatternUtils.isSecure(", global_actions)
+        lockdown_body = global_actions.split("fun performLockdown()")[1].split(
+            "fun launchEmergencyDialer"
+        )[0]
+        self.assertNotIn("runCatching", lockdown_body)
+        self.assertIn("Failed to lock profile", global_actions)
+
+        # W-20: RamsBouncerHost logs and fails closed on StrongAuth / SIM IPC errors.
+        self.assertNotIn("runCatching { lockPatternUtils.getStrongAuthForUser(", bouncer)
+        self.assertNotIn("runCatching {\n                                telephonyManager", bouncer)
+        self.assertIn("STRONG_AUTH_REQUIRED_AFTER_USER_LOCKDOWN", bouncer)
+        self.assertIn("Failed to supply SIM PIN", bouncer)
+        self.assertIn("Failed to supply SIM PUK", bouncer)
 
         volume = (RAMS_SYSUI_HOSTS / "RamsVolumeDialogHost.kt").read_text(encoding="utf-8")
         self.assertIn("audioManager.disableSafeMediaVolume()", volume)
         self.assertIn("volumeDialogController.setStreamVolume(", volume)
+        # W-20: real dismiss-timeout hold state replaces the 2 s delay() keep-alive loop.
+        self.assertNotIn("delay(2_000L)", volume)
+        self.assertIn("setDismissTimeoutHeld(", volume)
+        vol_vis = (
+            SYSUI_ROOT
+            / "src/com/android/systemui/volume/dialog/domain/interactor/"
+            "VolumeDialogVisibilityInteractor.kt"
+        ).read_text(encoding="utf-8")
+        self.assertIn("fun setDismissTimeoutHeld(", vol_vis)
 
         # Zero Material imports in any RamsOS SystemUI glue file.
         for kt in sorted(RAMS_SYSUI_HOSTS.glob("*.kt")):
