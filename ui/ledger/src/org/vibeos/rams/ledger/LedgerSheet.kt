@@ -186,7 +186,6 @@ fun LedgerSheet(
                 },
                 machineEntriesEnabled = machineEnabled,
                 onToggleMachineEntries = { next ->
-                    machineEnabled = next
                     val targetEntry = openedEntry
                     scope.launch {
                         val applied = withContext(ioDispatcher) {

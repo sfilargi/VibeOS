@@ -589,4 +589,48 @@ class LedgerAndroidTest {
             inner.close()
         }
     }
+
+    @Test
+    fun machinePolicyReturnsActualOsStateWhenUidOrNotificationManagerFails() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val db = SqliteLedgerBackingStore(ctx, dbName = "ledger_policy_fail_unit.db")
+        val engine = LedgerStateEngine(initiallyUnlocked = true, backingStoreFactory = { db })
+        try {
+            val missingPkgEntry = LedgerEntry(
+                id = 10L,
+                notificationKey = "k-missing",
+                bucket = LedgerBucket.MACHINES,
+                from = "Missing",
+                keptIn = null,
+                targetAppName = "Missing",
+                text = "Notice",
+                postedAtMillis = 1_000L,
+                packageName = "com.example.not.installed",
+                uid = -1,
+                machineControlScope = MachineControlScope.PER_PACKAGE,
+            )
+            // Null INotificationManager must NOT return false (fake mute).
+            val nullNmController = SystemLedgerMachinePolicyController(ctx, engine) { null }
+            assertTrue(nullNmController.setEntriesEnabled(missingPkgEntry.copy(uid = 10099), false))
+
+            // Unresolvable UID must NOT return false (fake mute).
+            val throwingNm = Proxy.newProxyInstance(
+                INotificationManager::class.java.classLoader,
+                arrayOf(INotificationManager::class.java),
+            ) { _, method, _ ->
+                when (method.name) {
+                    "setNotificationsEnabledForPackage" -> throw SecurityException("denied")
+                    "areNotificationsEnabledForPackage" -> true
+                    else -> null
+                }
+            } as INotificationManager
+            val controller = SystemLedgerMachinePolicyController(ctx, engine) { throwingNm }
+            assertTrue(controller.setEntriesEnabled(missingPkgEntry, false))
+
+            // When setNotificationsEnabledForPackage throws, must return actual OS state (true).
+            assertTrue(controller.setEntriesEnabled(missingPkgEntry.copy(uid = 10099), false))
+        } finally {
+            db.close()
+        }
+    }
 }
