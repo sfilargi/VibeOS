@@ -144,11 +144,28 @@ class RamsSystemUiIntegrationHostTests(unittest.TestCase):
         self.assertIn("userTracker.addCallback(", lockscreen)
         self.assertIn("userContext = activeUserContext", lockscreen)
         self.assertIn("userId = activeUserId", lockscreen)
+        # W-09/W-57: authoritative NotificationLockscreenUserManager privacy wiring + no pre-HAL UDFPS guess.
+        self.assertIn("NotificationLockscreenUserManager", lockscreen)
+        self.assertIn("userAllowsNotificationsInPublic(", lockscreen)
+        self.assertIn("userAllowsPrivateNotificationsInPublic(", lockscreen)
+        self.assertNotIn("else -> UdfpsSensorPixels()", lockscreen)
         # Secure camera occlusion and DPM checks.
         self.assertIn("cameraGestureHelper", lockscreen)
         self.assertIn("KEYGUARD_DISABLE_SECURE_CAMERA", lockscreen)
         self.assertIn("deviceEntryInteractor.get().attemptDeviceEntry(", lockscreen)
         self.assertIn("enableInternalSwipeUp = false", lockscreen)
+
+        # W-10/W-37: RamsControlsHost wires real SystemUI interactors + compile-time Oplus flashlight flag.
+        controls = (RAMS_SYSUI_HOSTS / "RamsControlsHost.kt").read_text(encoding="utf-8")
+        self.assertIn("airplaneModeInteractor", controls)
+        self.assertIn("systemSettings", controls)
+        self.assertIn("volumeDialogStateInteractor", controls)
+        self.assertIn("volumeDialogController", controls)
+        self.assertIn("R.bool.config_flashlightOplusCompat", controls)
+
+        # W-37: RamsUiConfig no longer registers redundant broadcast expand fallback.
+        ui_config = (RAMS_SYSUI_HOSTS / "RamsUiConfig.kt").read_text(encoding="utf-8")
+        self.assertNotIn("RamsControlsExpandReceiver", ui_config)
 
         global_actions = (RAMS_SYSUI_HOSTS / "RamsGlobalActionsHost.kt").read_text(encoding="utf-8")
         self.assertIn("STRONG_AUTH_REQUIRED_AFTER_USER_LOCKDOWN", global_actions)
