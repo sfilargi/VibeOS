@@ -1,0 +1,10 @@
+// SPDX-License-Identifier: Apache-2.0
+
+vintf_compatibility_matrix {
+    name: "vibeos_macan_product_compatibility_matrix",
+    stem: "compatibility_matrix.xml",
+    product_specific: true,
+    srcs: [
+        "compatibility_matrix.xml",
+    ],
+}

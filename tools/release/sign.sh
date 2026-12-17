@@ -92,13 +92,15 @@ if [ -f "/src/vendor/vibeos/devices/$dev/ports.txt" ]; then
   python3 -I -c 'import sys; sys.path.insert(0, "/src/vendor/vibeos/tools"); from vblobs.__main__ import main; sys.exit(main(sys.argv[1:]))' \
     ports-check "$dev" "$dir/tf" if-present $listing
 fi
+echo "== VINTF compatibility check (HAL + kernel + sepolicy)"
+check_target_files_vintf -p "$H" "$dir/tf"
 (cd tf && zip -q -0 -r -X ../target_files.zip .)
 # The final images, for fastboot installs (devices/<device>/flash-vibeos.sh).
 rm -rf images && mv tf/IMAGES images
 rm -rf tf signed-target_files.zip
 
 echo "== ota_from_target_files"
-ota=(ota_from_target_files -p "$H" -k "$KEYS/releasekey" --skip_compatibility_check)
+ota=(ota_from_target_files -p "$H" -k "$KEYS/releasekey")
 "${ota[@]}" target_files.zip "$dev-ota_update-$n.zip"
 for old in $(ls "$rel" | grep -E '^[0-9]{10}$' | sort -n | awk -v n="$n" '$1 < n' | tail -2); do
   if [ -f "$rel/$old/target_files.zip" ]; then

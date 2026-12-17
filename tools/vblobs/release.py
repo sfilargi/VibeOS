@@ -24,10 +24,11 @@ import re
 import shutil
 import struct
 import subprocess
+import sys
 import tempfile
 import zipfile
 
-from .config import Device, tool
+from .config import Device, SRC, tool
 from . import myproduct
 from .stock import _make_readonly
 
@@ -351,7 +352,95 @@ def assemble(dev: Device, tf: str, avb_key: str, algorithm: str = "SHA256_RSA409
     # against the OEM keys, our images and the stock hashtrees by descriptor.
     _avbtool("verify_image", "--image", os.path.join(images, "vbmeta.img"),
              "--follow_chain_partitions")
+    populate_vintf_metadata(dev, tf)
     return check_release(dev, tf)
+
+
+def _set_misc_info_prop(misc_path: str, key: str, value: str) -> None:
+    """Set or replace key=value in target-files META/misc_info.txt."""
+    lines = []
+    if os.path.exists(misc_path):
+        with open(misc_path) as f:
+            lines = f.read().splitlines()
+    out, replaced = [], False
+    for line in lines:
+        k, sep, _ = line.partition("=")
+        if sep and k == key:
+            out.append(f"{key}={value}")
+            replaced = True
+        else:
+            out.append(line)
+    if not replaced:
+        out.append(f"{key}={value}")
+    with open(misc_path, "w") as f:
+        f.write("\n".join(out) + "\n")
+
+
+def _extract_erofs_path(img: str, inner: str, dest: str) -> None:
+    if os.path.isdir(dest):
+        shutil.rmtree(dest)
+    elif os.path.lexists(dest):
+        os.unlink(dest)
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    r = subprocess.run([tool("fsck.erofs"), f"--extract={dest}", f"--path={inner}",
+                        "--no-preserve", img], capture_output=True, text=True)
+    if r.returncode != 0:
+        raise SystemExit(f"vblobs: cannot extract {inner} from {img}: {r.stderr.strip()}")
+
+
+def populate_vintf_metadata(dev: Device, tf: str) -> None:
+    """Extract stock vendor/odm VINTF manifests, build.props, and boot kernel
+    version/configs into target-files so check_target_files_vintf and
+    ota_from_target_files run the full real VINTF + kernel compatibility gate."""
+    vintf_cfg = release_cfg(dev).get("vintf")
+    if not vintf_cfg:
+        return
+    images = os.path.join(tf, "IMAGES")
+    meta = os.path.join(tf, "META")
+    os.makedirs(meta, exist_ok=True)
+
+    # Stock vendor/odm manifests and build.props from the already-verified images.
+    vendor_img = os.path.join(images, "vendor.img")
+    _extract_erofs_path(vendor_img, "/build.prop", os.path.join(tf, "VENDOR", "build.prop"))
+    _extract_erofs_path(vendor_img, "/etc/vintf", os.path.join(tf, "VENDOR", "etc", "vintf"))
+
+    odm_img = os.path.join(images, "odm.img")
+    _extract_erofs_path(odm_img, "/etc/build.prop", os.path.join(tf, "ODM", "etc", "build.prop"))
+    _extract_erofs_path(odm_img, "/etc/vintf", os.path.join(tf, "ODM", "etc", "vintf"))
+
+    # On stock, odm/etc/vintf/manifest/network_manifest.xml is a symlink to
+    # //proc/oplusManifest/network_manifest, which the kernel resolves at boot
+    # to odm/etc/vintf/<odm_network_manifest> (DSDS on macan). Resolve it for
+    # offline host checkvintf.
+    odm_net = vintf_cfg.get("odm_network_manifest")
+    if odm_net:
+        nm_link = os.path.join(tf, "ODM", "etc", "vintf", "manifest", "network_manifest.xml")
+        nm_src = os.path.join(tf, "ODM", "etc", "vintf", odm_net)
+        if os.path.islink(nm_link):
+            if not os.path.isfile(nm_src):
+                raise SystemExit(f"vblobs: missing {nm_src} for odm_network_manifest")
+            os.unlink(nm_link)
+            shutil.copy2(nm_src, nm_link)
+
+    # Stock kernel version and configs from the already-verified boot.img.
+    boot_img = os.path.join(images, "boot.img")
+    extract_kernel = os.path.join(SRC, "build", "make", "tools", "extract_kernel.py")
+    if not os.path.isfile(extract_kernel):
+        raise SystemExit(f"vblobs: missing {extract_kernel}")
+    with tempfile.TemporaryDirectory() as tmp:
+        subprocess.run([tool("unpack_bootimg"), "--boot_img", boot_img, "--out", tmp],
+                       check=True, stdout=subprocess.DEVNULL)
+        subprocess.run([sys.executable, extract_kernel,
+                        "--tools", f"lz4:{tool('lz4')}",
+                        "--input", os.path.join(tmp, "kernel"),
+                        "--output-release", os.path.join(meta, "kernel_version.txt"),
+                        "--output-configs", os.path.join(meta, "kernel_configs.txt")],
+                       check=True)
+
+    vendor_sku = vintf_cfg.get("vendor_sku")
+    if vendor_sku:
+        _set_misc_info_prop(os.path.join(meta, "misc_info.txt"),
+                            "vintf_vendor_manifest_skus", vendor_sku)
 
 
 def add_partitions_to_meta(tf: str, names: list[str], group: str) -> None:

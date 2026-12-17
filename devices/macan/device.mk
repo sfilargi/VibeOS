@@ -21,8 +21,12 @@ PRODUCT_ENABLE_UFFD_GC := true
 
 PRODUCT_CHARACTERISTICS := nosdcard
 
-# The device manifest and kernel requirements live in the stock images.
-PRODUCT_OTA_ENFORCE_VINTF_KERNEL_REQUIREMENTS := false
+# Device-specific framework compatibility matrix for stock vendor/odm HALs
+# (installed to /product/etc/vintf/compatibility_matrix.xml). Kernel version
+# and config metadata are extracted from verified stock boot.img during
+# `vblobs assemble` so check_target_files_vintf and ota_from_target_files run
+# the full VINTF HAL, SEPolicy, and kernel compatibility gate.
+PRODUCT_PACKAGES += vibeos_macan_product_compatibility_matrix
 
 # The stock vendor still serves HIDL HALs (cryptoeng@1.0, esim@1.0,
 # fingerprint@2.1, ...). AOSP adds the HIDL framework services only for

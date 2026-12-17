@@ -82,6 +82,10 @@
       "chain": {"boot": 4, "dtbo": 3, "recovery": 1, "vbmeta_system": 2, "vbmeta_vendor": 5},
       "include": ["init_boot", "vendor_boot", "system_dlkm", "vendor_dlkm"]
     },
-    "vbmeta_system": {"include": ["system", "system_ext", "product", "pvmfw", "my_product"]}
+    "vbmeta_system": {"include": ["system", "system_ext", "product", "pvmfw", "my_product"]},
+    "vintf": {
+      "vendor_sku": "alor",
+      "odm_network_manifest": "telephony_manifest_dsds.xml"
+    }
   }
 }

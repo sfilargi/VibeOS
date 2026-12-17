@@ -141,6 +141,34 @@ class ReleaseTest(unittest.TestCase):
         for p in r.get("ours_dynamic", []):
             self.assertIn(p, included)
 
+    def test_set_misc_info_prop(self):
+        misc = os.path.join(self.tmp.name, "misc_info.txt")
+        with open(misc, "w") as f:
+            f.write("vintf_enforce=true\n")
+        release._set_misc_info_prop(misc, "vintf_vendor_manifest_skus", "alor")
+        self.assertEqual(open(misc).read(),
+                         "vintf_enforce=true\nvintf_vendor_manifest_skus=alor\n")
+        release._set_misc_info_prop(misc, "vintf_vendor_manifest_skus", "canoe")
+        self.assertEqual(open(misc).read(),
+                         "vintf_enforce=true\nvintf_vendor_manifest_skus=canoe\n")
+
+    def test_macan_vintf_config_and_matrix(self):
+        import xml.etree.ElementTree as ET
+        here = os.path.dirname(os.path.abspath(__file__))
+        macan = os.path.join(here, "..", "..", "..", "devices", "macan")
+        with open(os.path.join(macan, "device.json")) as f:
+            cfg = json.load(f)
+        vintf = cfg["release"]["vintf"]
+        self.assertEqual(vintf["vendor_sku"], "alor")
+        self.assertEqual(vintf["odm_network_manifest"], "telephony_manifest_dsds.xml")
+        root = ET.parse(os.path.join(macan, "vintf", "compatibility_matrix.xml")).getroot()
+        self.assertEqual(root.tag, "compatibility-matrix")
+        self.assertEqual(root.attrib["type"], "framework")
+        hals = {h.findtext("name") for h in root.findall("hal")}
+        self.assertIn("android.hardware.audio.core", hals)
+        self.assertIn("vendor.oplus.hardware.touch", hals)
+        self.assertIn("vendor.qti.hardware.radio.qtiradio", hals)
+
 
 if __name__ == "__main__":
     unittest.main()
