@@ -19,15 +19,18 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -449,8 +452,14 @@ fun RamsKeyboardTray(
     bottomClearance: Dp? = null,
     formatClock: (Long) -> String = ::defaultClock,
 ) {
-    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val trayBottom = bottomClearance ?: maxOf(Grid.KeyboardLow, navBottom)
+    // Pad by all bottom system bars (navigationBars + IME captionBar) matching CTS MockIme
+    // (MockIme.java:1084-1120) and WindowInsets.Type.systemBars(), keeping Grid.KeyboardLow as
+    // the lower bound. System-bar clearance sits outside KeyHitArea so taps on the IME nav bar
+    // never route to keys.
+    val systemBottomInsets = WindowInsets.systemBars.only(WindowInsetsSides.Bottom)
+    val systemBottom = systemBottomInsets.asPaddingValues().calculateBottomPadding()
+    val outerBottom = if (bottomClearance != null) 0.dp else systemBottom
+    val keyAreaBottom = bottomClearance ?: (Grid.KeyboardLow - systemBottom).coerceAtLeast(0.dp)
     val trayShape = RoundedCornerShape(topStart = Device.Corner, topEnd = Device.Corner)
 
     val recentCount = clips.count { !it.pinned }
@@ -466,7 +475,8 @@ fun RamsKeyboardTray(
             .fillMaxWidth()
             .clip(trayShape)
             .background(Rams.KeyboardTray)
-            .padding(top = 12.dp),
+            .consumeWindowInsets(systemBottomInsets)
+            .padding(top = 12.dp, bottom = outerBottom),
     ) {
         val contentWidth = maxWidth - Edge * 2
         val column1 = (contentWidth - KeyGap * 9) / 10f
@@ -597,7 +607,7 @@ fun RamsKeyboardTray(
                     Box(
                         Modifier
                             .fillMaxWidth()
-                            .padding(start = Edge, end = Edge, top = bottomHalfGap, bottom = trayBottom),
+                            .padding(start = Edge, end = Edge, top = bottomHalfGap, bottom = keyAreaBottom),
                     ) {
                         BottomKeyRow(
                             language = language,
@@ -627,7 +637,7 @@ fun RamsKeyboardTray(
                     Column(
                         Modifier
                             .fillMaxWidth()
-                            .padding(start = Edge, end = Edge, top = bottomHalfGap, bottom = trayBottom),
+                            .padding(start = Edge, end = Edge, top = bottomHalfGap, bottom = keyAreaBottom),
                     ) {
                         // Middle 3-row area (fixed 156 dp height so nothing above shifts between states).
                         Box(Modifier.fillMaxWidth().height(RowsHeight).clipToBounds()) {

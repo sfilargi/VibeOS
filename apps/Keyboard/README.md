@@ -89,3 +89,10 @@ bash vendor/vibeos/apps/Keyboard/tests/run.sh
    adb shell zcat /product/etc/NOTICE.xml.gz | grep -E "FrequencyWords|CC BY-SA 4.0|Hermit Dave"
    # Expected: matching attribution lines from assets/dict/NOTICE.txt
    ```
+8. **IME navigation bar (`captionBar`) clearance & Wi-Fi password field:**
+   Open RamsSettings → Internet → tap a secured Wi-Fi network to open the password screen with `RamsKeyboard` visible, then check:
+   ```bash
+   adb shell dumpsys input_method | grep NavigationBarFrame
+   # Expected: NavigationBarFrame frame top equals the keyboard tray's bottom key row bottom or lower (frame.top >= bottomRow.bottom)
+   ```
+   Tap `123` (bottom-left): verify the keyboard switches to the Symbols layer and stays open (does not dismiss the IME via Back). Verify neither word suggestions nor the clipboard/Paste strip appear on the Wi-Fi password field.

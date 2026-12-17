@@ -4,12 +4,16 @@
  */
 package org.vibeos.keyboard
 
+import android.graphics.Insets as AndroidInsets
+import android.view.View
+import android.view.WindowInsets as AndroidWindowInsets
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -548,6 +552,164 @@ class RamsKeyboardHitboxTest {
             composeRule.mainClock.autoAdvance = true
         }
         assertEquals(setOf("paper", "papers", "paperback"), picked.toSet())
+    }
+
+    @Test
+    fun captionBarInsetKeepsAllLetterKeysAboveBottom48Dp() {
+        var hostView: View? = null
+        var densityPx = 3f
+        composeRule.setContent {
+            hostView = LocalView.current
+            densityPx = LocalDensity.current.density
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+                RamsKeyboardTray(
+                    language = KeyboardLanguage.English,
+                    multiLanguage = true,
+                    nextLanguage = KeyboardLanguage.Greek,
+                    layer = KeyboardLayer.Letters,
+                    shift = ShiftState.Off,
+                    accent = AccentState.Off,
+                    enterIsAction = true,
+                    hasSelection = false,
+                    hasText = false,
+                    words = null,
+                    clipboardEnabled = true,
+                    freshClip = sampleClip,
+                    clips = listOf(sampleClip),
+                    confirmEraseRecent = false,
+                    onType = {},
+                    onSpace = {},
+                    onDelete = {},
+                    onEnter = {},
+                    onToggleShift = {},
+                    onToggleAccent = {},
+                    onToggleSymbols = {},
+                    onSwitchLanguage = {},
+                    onWord = {},
+                    onEdit = {},
+                    onPasteFresh = {},
+                    onToggleClipboard = {},
+                    onPasteClip = {},
+                    onTogglePin = {},
+                    onEraseRecentClick = {},
+                    modifier = Modifier.testTag("tray"),
+                    bottomClearance = null,
+                    formatClock = ::utcClock,
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        val zeroHeight = composeRule.onNodeWithTag("tray").fetchSemanticsNode().boundsInRoot.height
+        val zeroAreaBottom = composeRule.onNodeWithTag(RamsKeyboardTags.KEY_AREA).fetchSemanticsNode().boundsInRoot.bottom
+        val zeroTrayBottom = composeRule.onNodeWithTag("tray").fetchSemanticsNode().boundsInRoot.bottom
+        assertEquals("Without insets, key area reaches tray bottom", zeroTrayBottom, zeroAreaBottom, 1f)
+
+        val captionPx = (48f * densityPx).toInt()
+        composeRule.runOnIdle {
+            val insets = AndroidWindowInsets.Builder()
+                .setInsets(AndroidWindowInsets.Type.captionBar(), AndroidInsets.of(0, 0, 0, captionPx))
+                .setVisible(AndroidWindowInsets.Type.captionBar(), true)
+                .setInsets(AndroidWindowInsets.Type.navigationBars(), AndroidInsets.NONE)
+                .setVisible(AndroidWindowInsets.Type.navigationBars(), false)
+                .build()
+            hostView!!.dispatchApplyWindowInsets(insets)
+        }
+        composeRule.waitForIdle()
+
+        val trayBounds = composeRule.onNodeWithTag("tray").fetchSemanticsNode().boundsInRoot
+        val areaBounds = composeRule.onNodeWithTag(RamsKeyboardTags.KEY_AREA).fetchSemanticsNode().boundsInRoot
+        val captionTop = trayBounds.bottom - captionPx
+
+        assertEquals(
+            "Tray height must grow by (48 - KeyboardLow) dp under 48 dp captionBar",
+            zeroHeight + (48f - Grid.KeyboardLow.value) * densityPx,
+            trayBounds.height,
+            1.5f,
+        )
+        assertTrue(
+            "KeyHitArea bottom (${areaBounds.bottom}) must not enter bottom 48 dp captionBar (top=$captionTop)",
+            areaBounds.bottom <= captionTop + 0.5f,
+        )
+
+        val expectedKeys = expectedTrayKeys(
+            language = KeyboardLanguage.English,
+            multiLanguage = true,
+            nextLanguage = KeyboardLanguage.Greek,
+            layer = KeyboardLayer.Letters,
+        )
+        for ((desc, _) in expectedKeys) {
+            val b = composeRule.onNodeWithContentDescription(desc).fetchSemanticsNode().boundsInRoot
+            assertTrue(
+                "Key '$desc' bottom (${b.bottom}) intersects bottom 48 dp captionBar (top=$captionTop)",
+                b.bottom <= captionTop + 0.5f,
+            )
+        }
+    }
+
+    @Test
+    fun captionBarInsetKeepsAllNumericKeysAboveBottom48Dp() {
+        var hostView: View? = null
+        var densityPx = 3f
+        composeRule.setContent {
+            hostView = LocalView.current
+            densityPx = LocalDensity.current.density
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+                NumericKeyboard(
+                    inputMode = InputMode.Number,
+                    allowDecimal = true,
+                    allowSigned = true,
+                    enterIsAction = true,
+                    onDigit = {},
+                    onErase = {},
+                    onEnter = {},
+                    clipboardEnabled = true,
+                    freshClip = sampleClip,
+                    clips = listOf(sampleClip),
+                    modifier = Modifier.testTag("tray"),
+                    bottomClearance = null,
+                    formatClock = ::utcClock,
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        val zeroHeight = composeRule.onNodeWithTag("tray").fetchSemanticsNode().boundsInRoot.height
+        val captionPx = (48f * densityPx).toInt()
+        composeRule.runOnIdle {
+            val insets = AndroidWindowInsets.Builder()
+                .setInsets(AndroidWindowInsets.Type.captionBar(), AndroidInsets.of(0, 0, 0, captionPx))
+                .setVisible(AndroidWindowInsets.Type.captionBar(), true)
+                .setInsets(AndroidWindowInsets.Type.navigationBars(), AndroidInsets.NONE)
+                .setVisible(AndroidWindowInsets.Type.navigationBars(), false)
+                .build()
+            hostView!!.dispatchApplyWindowInsets(insets)
+        }
+        composeRule.waitForIdle()
+
+        val trayBounds = composeRule.onNodeWithTag("tray").fetchSemanticsNode().boundsInRoot
+        val areaBounds = composeRule.onNodeWithTag(RamsKeyboardTags.KEY_AREA).fetchSemanticsNode().boundsInRoot
+        val captionTop = trayBounds.bottom - captionPx
+
+        assertEquals(
+            "Numeric tray height must grow by (48 - KeyboardLow) dp under 48 dp captionBar",
+            zeroHeight + (48f - Grid.KeyboardLow.value) * densityPx,
+            trayBounds.height,
+            1.5f,
+        )
+        assertTrue(
+            "Numeric KeyHitArea bottom (${areaBounds.bottom}) must not enter bottom 48 dp captionBar (top=$captionTop)",
+            areaBounds.bottom <= captionTop + 0.5f,
+        )
+
+        val expectedDescs = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "Decimal point", "0", "Minus", "Enter", "Erase")
+        for (desc in expectedDescs) {
+            val b = composeRule.onNodeWithContentDescription(desc).fetchSemanticsNode().boundsInRoot
+            assertTrue(
+                "Numeric key '$desc' bottom (${b.bottom}) intersects bottom 48 dp captionBar (top=$captionTop)",
+                b.bottom <= captionTop + 0.5f,
+            )
+        }
     }
 
     @Test

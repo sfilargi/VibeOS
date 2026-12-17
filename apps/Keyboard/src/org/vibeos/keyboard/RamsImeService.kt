@@ -14,6 +14,7 @@ import android.view.inputmethod.ExtractedTextRequest
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
 import android.view.inputmethod.InputMethodSubtype
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -133,6 +134,10 @@ class RamsImeService : InputMethodService() {
                 inputSessionId = inputSessionId,
                 onSwitchLanguage = { switchLanguage() },
             )
+        }.apply {
+            // Consume applied window insets at the IME input view boundary (MockIme.java:1113-1119;
+            // WindowInsets.android.kt:114-118, 703).
+            consumeWindowInsets = true
         }
     }
 

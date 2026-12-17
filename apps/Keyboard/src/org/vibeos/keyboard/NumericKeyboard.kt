@@ -13,12 +13,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -98,8 +101,14 @@ fun NumericKeyboard(
     val showStrip = clipboardEnabled
     val metrics = InputPolicy.numericLayoutMetrics(screenHeightDp = screenHeightDp, showStrip = showStrip)
 
-    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val trayBottom = bottomClearance ?: maxOf(metrics.bottomMinDp.dp, navBottom)
+    // Pad by all bottom system bars (navigationBars + IME captionBar) matching CTS MockIme
+    // (MockIme.java:1084-1120) and WindowInsets.Type.systemBars(), keeping metrics.bottomMinDp as
+    // the lower bound. System-bar clearance sits outside KeyHitArea so taps on the IME nav bar
+    // never route to keys.
+    val systemBottomInsets = WindowInsets.systemBars.only(WindowInsetsSides.Bottom)
+    val systemBottom = systemBottomInsets.asPaddingValues().calculateBottomPadding()
+    val outerBottom = if (bottomClearance != null) 0.dp else systemBottom
+    val keyAreaBottom = bottomClearance ?: (metrics.bottomMinDp.dp - systemBottom).coerceAtLeast(0.dp)
     val trayShape = RoundedCornerShape(topStart = Device.Corner, topEnd = Device.Corner)
 
     val keyHeight = metrics.keyHeightDp.dp
@@ -126,7 +135,9 @@ fun NumericKeyboard(
         modifier
             .fillMaxWidth()
             .clip(trayShape)
-            .background(Rams.KeyboardTray),
+            .background(Rams.KeyboardTray)
+            .consumeWindowInsets(systemBottomInsets)
+            .padding(bottom = outerBottom),
     ) {
         if (showStrip) {
             Row(
@@ -215,7 +226,7 @@ fun NumericKeyboard(
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .padding(start = Grid.Margin, end = Grid.Margin, bottom = trayBottom)
+                    .padding(start = Grid.Margin, end = Grid.Margin, bottom = keyAreaBottom)
                     .height(padAreaHeight)
                     .clipToBounds(),
             ) {
@@ -257,7 +268,7 @@ fun NumericKeyboard(
                             start = Grid.Margin,
                             end = Grid.Margin,
                             top = keyAreaTopPad,
-                            bottom = trayBottom,
+                            bottom = keyAreaBottom,
                         )
                         .height(padAreaHeight)
                         .clipToBounds(),
