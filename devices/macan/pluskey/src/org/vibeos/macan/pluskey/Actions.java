@@ -147,10 +147,16 @@ final class Actions {
                     return id;
                 }
             }
-        } catch (CameraAccessException e) {
-            Log.w(TAG, "camera list", e);
+        } catch (CameraAccessException | IllegalArgumentException e) {
+            Log.w(TAG, "failed to resolve torch camera id", e);
+            invalidateTorchCache();
         }
         return null;
+    }
+
+    private void invalidateTorchCache() {
+        mTorchId = null;
+        mTorchMaxLevel = 1;
     }
 
     // ---- haptic ----
@@ -273,7 +279,8 @@ final class Actions {
                 }
             }
         } catch (CameraAccessException | IllegalArgumentException e) {
-            Log.w(TAG, "setTorchMode", e);
+            Log.w(TAG, "setTorchMode failed for camera " + id, e);
+            invalidateTorchCache();
         }
         collapseShade();
     }

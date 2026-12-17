@@ -180,6 +180,10 @@ Not run: no phone access.
   4. Other actions (adb shell settings put system oplus_action_button_switch_state <value>)
      no_disturb:  hold -> adb shell settings get global zen_mode   # toggles 0 <-> 1
      flash_light: hold -> adb shell dumpsys media.camera | grep -i torch
+                  # Resilience during camera HAL restart: PID of org.vibeos.macan.pluskey
+                  # stays unchanged if torch is queried/toggled mid-teardown; cached camera ID
+                  # invalidates on CameraAccessException/IllegalArgumentException and recovers
+                  # on the next press once cameraserver/provider is back.
      camera:      hold -> camera opens (STILL_IMAGE_CAMERA; STILL_IMAGE_CAMERA_SECURE when
                   locked & secured); test camera_mode photo/video/selfie.
      screen_shot: hold -> screenshot saved (no haptic).
