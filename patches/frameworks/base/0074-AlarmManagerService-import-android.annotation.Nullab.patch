@@ -1,0 +1,29 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 00:00:00 +0000
+Subject: [PATCH] AlarmManagerService: import android.annotation.Nullable for
+ mOplusAlarmConfig (W-05)
+
+Add the missing android.annotation.Nullable import required by the
+@Nullable annotation on mOplusAlarmConfig in service-jobscheduler.
+
+Change-Id: I482af42e4072a527762cbb2eefabfe02301d580d
+---
+ .../java/com/android/server/alarm/AlarmManagerService.java       | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/apex/jobscheduler/service/java/com/android/server/alarm/AlarmManagerService.java b/apex/jobscheduler/service/java/com/android/server/alarm/AlarmManagerService.java
+index f0e229ce8c14..159840e3d667 100644
+--- a/apex/jobscheduler/service/java/com/android/server/alarm/AlarmManagerService.java
++++ b/apex/jobscheduler/service/java/com/android/server/alarm/AlarmManagerService.java
+@@ -74,6 +74,7 @@ import android.annotation.ElapsedRealtimeLong;
+ import android.annotation.EnforcePermission;
+ import android.annotation.IntDef;
+ import android.annotation.NonNull;
++import android.annotation.Nullable;
+ import android.annotation.SuppressLint;
+ import android.annotation.UserIdInt;
+ import android.app.Activity;
+-- 
+2.47.3
+
