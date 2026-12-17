@@ -844,14 +844,16 @@ public class CameraActivity extends ComponentActivity
         try {
             StatFs stat = new StatFs(Environment.getExternalStorageDirectory().getPath());
             return stat.getAvailableBytes();
-        } catch (Throwable ignored) {
+        } catch (RuntimeException e) {
+            Log.w(TAG, "Failed to query external storage StatFs", e);
         }
         try {
             StatFs stat = new StatFs(getFilesDir().getPath());
             return stat.getAvailableBytes();
-        } catch (Throwable ignored) {
+        } catch (RuntimeException e) {
+            Log.w(TAG, "Failed to query app storage StatFs; hiding storage counter", e);
         }
-        return Long.MAX_VALUE / 4;
+        return CameraStorageEstimator.UNKNOWN_AVAILABLE_BYTES;
     }
 
     private CameraLightState currentLightState() {

@@ -69,6 +69,18 @@ public class CameraStorageAndLensTest {
         CameraStorageEstimator.StorageEstimate zero = CameraStorageEstimator.estimatePhoto(0L);
         assertTrue(zero.isFull);
         assertEquals("No room left", zero.counterText);
+
+        CameraStorageEstimator.StorageEstimate unknownPhoto =
+                CameraStorageEstimator.estimatePhoto(CameraStorageEstimator.UNKNOWN_AVAILABLE_BYTES);
+        assertFalse(unknownPhoto.isFull);
+        assertEquals("", unknownPhoto.counterText);
+        assertEquals(CameraStorageEstimator.UNKNOWN_AVAILABLE_BYTES, unknownPhoto.remainingUnits);
+
+        CameraStorageEstimator.StorageEstimate unknownVideo =
+                CameraStorageEstimator.estimateVideo(CameraStorageEstimator.UNKNOWN_AVAILABLE_BYTES);
+        assertFalse(unknownVideo.isFull);
+        assertEquals("", unknownVideo.counterText);
+        assertEquals(CameraStorageEstimator.UNKNOWN_AVAILABLE_BYTES, unknownVideo.remainingUnits);
     }
 
     @Test

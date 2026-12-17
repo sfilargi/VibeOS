@@ -26,6 +26,9 @@ public final class CameraStorageEstimator {
     public static final long ESTIMATED_VIDEO_BYTES_PER_MINUTE =
             ESTIMATED_VIDEO_BYTES_PER_SECOND * 60L;
 
+    /** Sentinel returned when available storage cannot be queried (UI hides the counter). */
+    public static final long UNKNOWN_AVAILABLE_BYTES = -1L;
+
     public static final String NO_ROOM_LEFT = "No room left";
 
     /** Result of estimating remaining storage capacity for the active capture mode. */
@@ -53,6 +56,9 @@ public final class CameraStorageEstimator {
 
     /** Estimates remaining still photos for {@code availableBytes}. */
     public static StorageEstimate estimatePhoto(long availableBytes) {
+        if (availableBytes < 0L) {
+            return new StorageEstimate(false, "", UNKNOWN_AVAILABLE_BYTES);
+        }
         long usable = usableBytes(availableBytes);
         long photos = usable / ESTIMATED_PHOTO_BYTES;
         if (photos <= 0L) {
@@ -63,6 +69,9 @@ public final class CameraStorageEstimator {
 
     /** Estimates remaining video minutes for {@code availableBytes}. */
     public static StorageEstimate estimateVideo(long availableBytes) {
+        if (availableBytes < 0L) {
+            return new StorageEstimate(false, "", UNKNOWN_AVAILABLE_BYTES);
+        }
         long usable = usableBytes(availableBytes);
         long minutes = usable / ESTIMATED_VIDEO_BYTES_PER_MINUTE;
         if (minutes <= 0L) {

@@ -289,40 +289,13 @@ public final class OplusCameraUnitEngine implements CameraEngine {
             // Do not call CameraUnitImpl.release(): it sets ContextHolder/ApsContextHolder to
             // null before ConsumerImpl's CameraHandlerThreads exit, crashing in
             // ApsUtils.isSystemCamera() -> CameraPerformance.disableKeyThreadValue().
-            ensureSdkContext(mAppContext);
             mCameraUnit = null;
             mSdkInitialized = false;
             mThread.quitSafely();
         });
     }
 
-    /**
-     * Pre-populates the SDK's static {@code ContextHolder} and {@code ApsContextHolder} with the
-     * process {@code Application} context before any SDK class or {@code CameraHandlerThread} runs,
-     * preventing NPE in {@code ApsUtils.isSystemCamera()}.
-     */
-    private static void ensureSdkContext(Context appContext) {
-        if (appContext == null) {
-            return;
-        }
-        Context app = appContext.getApplicationContext();
-        if (app == null) {
-            app = appContext;
-        }
-        invokeStaticSetContext("com.oplus.ocs.camera.common.util.ContextHolder", app);
-        invokeStaticSetContext("com.oplus.ocs.camera.consumer.apsAdapter.ApsContextHolder", app);
-    }
-
-    private static void invokeStaticSetContext(String className, Context appContext) {
-        try {
-            Class<?> cls = Class.forName(className);
-            cls.getMethod("setContext", Context.class).invoke(null, appContext);
-        } catch (Throwable ignored) {
-        }
-    }
-
     private boolean ensureSdkInitializedLocked() {
-        ensureSdkContext(mAppContext);
         if (mSdkInitialized && mCameraUnit != null) {
             return true;
         }

@@ -91,8 +91,9 @@ class MacanCameraApp3bTest(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(CAM3B, "core/org/vibeos/camera/core/CaptureFallbackController.java")))
 
         # C-5 & R21/R22: OplusCameraUnitEngine reuses generation-bound preview callback, keeps
-        # the isSystemCamera NPE fix (ensureSdkContext + no mCameraUnit.release()), removes all
-        # fallback triggers, and sets stock Qualcomm ZSL + capture parameters.
+        # the process-scoped CameraUnitImpl singleton (no mCameraUnit.release(), no reflective
+        # ContextHolder pre-seeding), removes all fallback triggers, and sets stock Qualcomm ZSL
+        # + capture parameters.
         with open(os.path.join(CAM3B, "src/org/vibeos/camera/OplusCameraUnitEngine.java")) as f:
             eng = f.read()
         self.assertNotIn("mRepeatingRefreshNoopCallback", eng)
@@ -100,8 +101,7 @@ class MacanCameraApp3bTest(unittest.TestCase):
         self.assertNotIn("mCameraUnit.release()", eng)
         self.assertNotIn("triggerFallbackLocked", eng)
         self.assertNotIn("PlainCamera2Engine", eng)
-        self.assertIn("ensureSdkContext", eng)
-        self.assertIn("ApsContextHolder", eng)
+        self.assertNotIn("invokeStaticSetContext", eng)
         self.assertIn("CAPTURE_TIMEOUT_MS", eng)
         self.assertIn("CaptureRequest.CONTROL_ENABLE_ZSL", eng)
         self.assertIn("buildTakePictureParameters", eng)
