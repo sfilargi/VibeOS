@@ -71,7 +71,7 @@ class AppStoreRepositoryTest {
         val before = repo.buildDetailState("org.atlas.maps")
         assertNotNull(before)
         assertFalse(before!!.installed)
-        assertTrue(before.reachRows.all { !it.enabled })
+        assertTrue(before.reachRows.all { it.enabled == false })
 
         // User enables Location before installing, leaving Internet OFF.
         repo.toggleReach("org.atlas.maps", ReachKind.Location, true)
@@ -339,6 +339,90 @@ class AppStoreRepositoryTest {
         }
     }
 
+    @Test
+    fun systemReachEnforcesFirewallBeforeDbAndReturnsUnknownOnReadFailure() {
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val pkgName = ctx.packageName
+        var firewallThrows = true
+        var readThrows = false
+        var liveRule = android.net.ConnectivityManager.FIREWALL_RULE_ALLOW
+        val callOrder = ArrayList<String>()
+
+        val controller = SystemReachController(
+            context = ctx,
+            db = db,
+            readUidFirewallRuleOp = { _, _, _ ->
+                if (readThrows) throw NoSuchMethodException("getUidFirewallRule blocked")
+                liveRule
+            },
+            setUidFirewallRuleOp = { _, _, _, rule ->
+                callOrder.add("firewall:$rule")
+                if (firewallThrows) throw SecurityException("Firewall denied")
+                liveRule = rule
+            },
+            setFirewallChainEnabledOp = { _, _, _ ->
+                callOrder.add("chain:true")
+            },
+            setNotificationsEnabledOp = { _, _, _ -> },
+            areNotificationsEnabledOp = { _, _ -> true },
+        )
+
+        // When OS firewall throws, DB must NOT be updated.
+        val failRes = controller.setReachEnabled(pkgName, ReachKind.Internet, false)
+        assertTrue(failRes.isFailure)
+        assertTrue(db.getReachPolicies(pkgName).isEmpty())
+
+        // Live OS state takes precedence over any stale DB row.
+        db.setReachPolicy(pkgName, ReachKind.Internet, false)
+        liveRule = android.net.ConnectivityManager.FIREWALL_RULE_ALLOW
+        assertEquals(
+            mapOf(ReachKind.Internet to true),
+            controller.readReachStates(pkgName, listOf(ReachKind.Internet)),
+        )
+
+        // When OS enforcement succeeds, DB is updated afterwards.
+        firewallThrows = false
+        val okRes = controller.setReachEnabled(pkgName, ReachKind.Internet, false)
+        assertTrue(okRes.isSuccess)
+        assertEquals(mapOf(ReachKind.Internet to false), db.getReachPolicies(pkgName))
+        assertEquals(
+            mapOf(ReachKind.Internet to false),
+            controller.readReachStates(pkgName, listOf(ReachKind.Internet)),
+        )
+
+        // When reading firewall rule fails (U-14), state is null ("Unknown"), never false.
+        readThrows = true
+        val unknownMap = controller.readReachStates(pkgName, listOf(ReachKind.Internet))
+        assertTrue(ReachKind.Internet in unknownMap)
+        assertEquals(null, unknownMap[ReachKind.Internet])
+        assertEquals("Unknown.", AppStoreFormatting.formatDefaultReachStateLine(ReachKind.Internet, null))
+    }
+
+    @Test
+    fun toggleReachFailureSurfacesErrorAndPreservesLiveState() {
+        fakePkg.installed["org.example.bank"] = InstalledSystemPackage(
+            packageName = "org.example.bank",
+            label = "Bank",
+            versionName = "6.2",
+            versionCode = 62L,
+            apkSizeBytes = 50_000_000L,
+            dataSizeBytes = 12_000_000L,
+            signerSha256 = BANK_SIGNER,
+            requestedPermissions = listOf("android.permission.INTERNET"),
+        )
+        fakeReach.states["org.example.bank"] = linkedMapOf(ReachKind.Internet to true)
+        repo.loadInitialState()
+
+        fakeReach.failNextError = SecurityException("Firewall call failed")
+        val res = repo.toggleReach("org.example.bank", ReachKind.Internet, false)
+        assertTrue(res.isFailure)
+
+        val detail = repo.buildDetailState("org.example.bank")!!
+        assertEquals(true, detail.reachRows.first { it.kind == ReachKind.Internet }.enabled)
+        assertNotNull(detail.errorMessage)
+        assertTrue(detail.errorMessage!!.contains("internet"))
+    }
+
     private fun sampleCatalogIndex(): FDroidIndex = FDroidIndex(
         repoName = "F-Droid",
         repoAddress = FDroidRepoConfig.DEFAULT_REPO_URL,
@@ -499,28 +583,41 @@ class AppStoreRepositoryTest {
     }
 
     private class FakeReachController(private val db: AppStoreDatabaseHelper) : ReachController {
-        val states = LinkedHashMap<String, MutableMap<ReachKind, Boolean>>()
+        val states = LinkedHashMap<String, MutableMap<ReachKind, Boolean?>>()
         val lastApplied = LinkedHashMap<String, Map<ReachKind, Boolean>>()
         var firewallReapplyCount = 0
+        var failNextError: Throwable? = null
 
         override fun readReachStates(
             packageName: String,
             requestedReach: List<ReachKind>,
-        ): Map<ReachKind, Boolean> {
+        ): Map<ReachKind, Boolean?> {
             val pkgMap = states[packageName].orEmpty()
-            return requestedReach.associateWith { pkgMap[it] ?: false }
+            return requestedReach.associateWith {
+                if (it in pkgMap) pkgMap[it] else false
+            }
         }
 
-        override fun setReachEnabled(packageName: String, kind: ReachKind, enabled: Boolean) {
+        override fun setReachEnabled(packageName: String, kind: ReachKind, enabled: Boolean): Result<Unit> {
+            failNextError?.let { err ->
+                failNextError = null
+                return Result.failure(err)
+            }
             db.setReachPolicy(packageName, kind, enabled)
             states.getOrPut(packageName) { LinkedHashMap() }[kind] = enabled
+            return Result.success(Unit)
         }
 
-        override fun applyAllReach(packageName: String, states: Map<ReachKind, Boolean>) {
+        override fun applyAllReach(packageName: String, states: Map<ReachKind, Boolean>): Result<Unit> {
             lastApplied[packageName] = LinkedHashMap(states)
+            var firstError: Throwable? = null
             for ((k, v) in states) {
-                setReachEnabled(packageName, k, v)
+                val res = setReachEnabled(packageName, k, v)
+                if (res.isFailure && firstError == null) {
+                    firstError = res.exceptionOrNull()
+                }
             }
+            return if (firstError == null) Result.success(Unit) else Result.failure(firstError)
         }
 
         override fun reapplyNetworkFirewall() {

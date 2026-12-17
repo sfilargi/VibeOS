@@ -165,24 +165,28 @@ object AppStoreFormatting {
 
     fun formatDefaultReachStateLine(
         kind: ReachKind,
-        enabled: Boolean,
+        enabled: Boolean?,
         askedForByVersion: String? = null,
     ): String {
-        val base = when (kind) {
-            ReachKind.Internet ->
-                if (enabled) "It connects to the internet." else "It cannot connect."
-            ReachKind.Ledger ->
-                if (enabled) "It writes in the Ledger." else "It cannot write in the Ledger."
-            ReachKind.Location ->
-                if (enabled) "It sees where you are." else "It cannot see where you are."
-            ReachKind.Camera ->
-                if (enabled) "It uses the camera." else "It cannot use the camera."
-            ReachKind.Microphone ->
-                if (enabled) "It uses the microphone." else "It cannot use the microphone."
-            ReachKind.People ->
-                if (enabled) "It reads People." else "It cannot read People."
+        val base = if (enabled == null) {
+            "Unknown."
+        } else {
+            when (kind) {
+                ReachKind.Internet ->
+                    if (enabled) "It connects to the internet." else "It cannot connect."
+                ReachKind.Ledger ->
+                    if (enabled) "It writes in the Ledger." else "It cannot write in the Ledger."
+                ReachKind.Location ->
+                    if (enabled) "It sees where you are." else "It cannot see where you are."
+                ReachKind.Camera ->
+                    if (enabled) "It uses the camera." else "It cannot use the camera."
+                ReachKind.Microphone ->
+                    if (enabled) "It uses the microphone." else "It cannot use the microphone."
+                ReachKind.People ->
+                    if (enabled) "It reads People." else "It cannot read People."
+            }
         }
-        return if (askedForByVersion != null && !enabled) {
+        return if (askedForByVersion != null && enabled != true) {
             "Asked for by $askedForByVersion. $base"
         } else {
             base

@@ -149,7 +149,7 @@ data class InstalledAppRecord(
     val authorName: String = "",
     val antiFeatures: List<String> = emptyList(),
     val requestedReach: List<ReachKind> = emptyList(),
-    val reachStates: Map<ReachKind, Boolean> = emptyMap(),
+    val reachStates: Map<ReachKind, Boolean?> = emptyMap(),
     val update: UpdateCandidate? = null,
 )
 
@@ -206,7 +206,7 @@ data class InstallProgress(
 data class ReachRowItem(
     val kind: ReachKind,
     val stateLine: String,
-    val enabled: Boolean,
+    val enabled: Boolean?,
 )
 
 /** Complete presentation model for an app detail screen (not installed, installing, or installed). */

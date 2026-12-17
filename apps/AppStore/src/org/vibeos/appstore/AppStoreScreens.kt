@@ -382,12 +382,25 @@ fun ColumnScope.AppStoreAppDetailContent(
         Section("It asks to reach")
         if (detail.reachRows.isNotEmpty()) {
             detail.reachRows.forEach { row ->
-                SwitchRow(
-                    title = row.kind.title,
-                    state = row.stateLine,
-                    on = row.enabled,
-                    onToggle = { next -> onToggleReach(row.kind, next) },
-                )
+                if (row.enabled == null) {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = Grid.Row)
+                            .padding(vertical = 10.dp),
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Label(row.kind.title, size = 17.sp)
+                        Label(row.stateLine, size = 13.sp, color = Rams.QuietInk)
+                    }
+                } else {
+                    SwitchRow(
+                        title = row.kind.title,
+                        state = row.stateLine,
+                        on = row.enabled,
+                        onToggle = { next -> onToggleReach(row.kind, next) },
+                    )
+                }
                 Hairline()
             }
             Spacer(Modifier.height(12.dp))

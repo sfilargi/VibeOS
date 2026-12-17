@@ -127,7 +127,14 @@ class AppStoreBootReceiver : BroadcastReceiver() {
                 val pkg = intent.data?.schemeSpecificPart ?: return
                 val policies = db.getReachPolicies(pkg)
                 if (policies.isNotEmpty()) {
-                    reach.applyAllReach(pkg, policies)
+                    val result = reach.applyAllReach(pkg, policies)
+                    if (result.isFailure) {
+                        Log.e(
+                            "RamsAppStoreBoot",
+                            "Failed to apply reach policies for $pkg on $action",
+                            result.exceptionOrNull(),
+                        )
+                    }
                 }
             }
             Intent.ACTION_PACKAGE_FULLY_REMOVED -> {

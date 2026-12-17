@@ -151,7 +151,8 @@ class AppStoreRepository(
             val allReach = (installed.requestedReach + (update?.newReach.orEmpty())).distinct()
                 .sortedBy { it.ordinal }
             val reachRows = allReach.map { kind ->
-                val enabled = installed.reachStates[kind] ?: false
+                val isNewFromUpdate = kind in newReachSet && kind !in installed.requestedReach
+                val enabled = if (isNewFromUpdate) false else installed.reachStates[kind]
                 val askedBy = if (kind in newReachSet) update?.toVersionName else null
                 ReachRowItem(
                     kind = kind,
@@ -210,17 +211,24 @@ class AppStoreRepository(
     }
 
     /** Toggles a reach permission before, during, or after installation. */
-    fun toggleReach(packageName: String, kind: ReachKind, enabled: Boolean) {
+    fun toggleReach(packageName: String, kind: ReachKind, enabled: Boolean): Result<Unit> {
         val isInstalled = _state.value.installedApps.any { it.packageName == packageName }
-        if (isInstalled) {
-            reachController.setReachEnabled(packageName, kind, enabled)
+        return if (isInstalled) {
+            clearPackageError(packageName)
+            val result = reachController.setReachEnabled(packageName, kind, enabled)
+            if (result.isFailure) {
+                Log.e(TAG, "Failed to set ${kind.name} reach=$enabled for $packageName", result.exceptionOrNull())
+                setPackageError(packageName, "Could not change ${kind.title.lowercase()} access.")
+            }
             rebuildSnapshot()
+            result
         } else {
             val currentMap = _state.value.pendingPreInstallReach.toMutableMap()
             val pkgMap = currentMap[packageName].orEmpty().toMutableMap()
             pkgMap[kind] = enabled
             currentMap[packageName] = pkgMap
             _state.value = _state.value.copy(pendingPreInstallReach = currentMap)
+            Result.success(Unit)
         }
     }
 
@@ -308,7 +316,11 @@ class AppStoreRepository(
 
             // Re-merge any pre-install toggle changed during Installing stage and apply immediately.
             val finalReach = computeDesiredReach(packageName, installed, version)
-            reachController.applyAllReach(packageName, finalReach)
+            val applyResult = reachController.applyAllReach(packageName, finalReach)
+            if (applyResult.isFailure) {
+                Log.e(TAG, "Failed to apply reach policies for $packageName after install", applyResult.exceptionOrNull())
+                setPackageError(packageName, "Installed, but could not apply all access rules.")
+            }
 
             // Clear pending pre-install map for this package.
             val pending = _state.value.pendingPreInstallReach.toMutableMap()
@@ -348,12 +360,17 @@ class AppStoreRepository(
                 desiredReach[kind] = preChoices[kind] ?: false
             }
         } else {
-            val existing = reachController.readReachStates(
-                packageName,
-                ReachKind.fromPermissions(installed.requestedPermissions, installed.targetSdkVersion),
-            )
+            val installedReach = ReachKind.fromPermissions(installed.requestedPermissions, installed.targetSdkVersion)
+            val existing = reachController.readReachStates(packageName, installedReach)
             for (kind in version.reachKinds) {
-                desiredReach[kind] = existing[kind] ?: false
+                if (kind in installedReach) {
+                    val live = existing[kind]
+                    if (live != null) {
+                        desiredReach[kind] = live
+                    }
+                } else {
+                    desiredReach[kind] = false
+                }
             }
         }
         return desiredReach
@@ -422,7 +439,11 @@ class AppStoreRepository(
                 apkSizeBytes = current.apkSizeBytes,
                 dataSizeBytes = current.dataSizeBytes,
                 keptSummary = "App data and settings",
-                reachStates = current.reachStates,
+                reachStates = buildMap {
+                    for ((k, v) in current.reachStates) {
+                        if (v != null) put(k, v)
+                    }
+                },
                 deletedAtMillis = clockMillis(),
             )
             db.saveDeletedApp(record)
@@ -443,7 +464,11 @@ class AppStoreRepository(
         return try {
             packageController.restorePackage(packageName)
             db.removeDeletedApp(packageName)
-            reachController.applyAllReach(packageName, record.reachStates)
+            val applyResult = reachController.applyAllReach(packageName, record.reachStates)
+            if (applyResult.isFailure) {
+                Log.e(TAG, "Failed to restore reach policies for $packageName", applyResult.exceptionOrNull())
+                setPackageError(packageName, "Restored, but could not apply all access rules.")
+            }
             rebuildSnapshot()
             Result.success(Unit)
         } catch (t: Throwable) {

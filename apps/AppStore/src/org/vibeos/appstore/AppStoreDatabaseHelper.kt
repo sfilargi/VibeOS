@@ -122,6 +122,14 @@ class AppStoreDatabaseHelper(context: Context) : SQLiteOpenHelper(
         writableDatabase.delete("reach_policies", "package_name = ?", arrayOf(packageName))
     }
 
+    fun removeReachPolicy(packageName: String, kind: ReachKind) {
+        writableDatabase.delete(
+            "reach_policies",
+            "package_name = ? AND reach_kind = ?",
+            arrayOf(packageName, kind.name),
+        )
+    }
+
     /** Atomically replaces all persisted reach policies for [packageName]. */
     fun replaceReachPolicies(packageName: String, policies: Map<ReachKind, Boolean>) {
         val db = writableDatabase
