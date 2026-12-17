@@ -353,6 +353,36 @@ class QuickStepController private constructor(private val appContext: Context) {
         }
     }
 
+    /** Called by the 3-button navigation bar Home button (matches Launcher3 `OverviewCommandHelper.HOME`). */
+    fun navigateHomeFromNavBar() {
+        mainHandler.post {
+            val home = homeHost
+            if (home != null && home.isActivityResumed) {
+                if (home.isRecentsOpen) {
+                    home.closeRecents()
+                    notifyOverviewShown(false)
+                } else if (home.hasOpenLayer) {
+                    home.resetToHome()
+                }
+                return@post
+            }
+            val fallback = fallbackRecentsHost
+            if (fallback != null && fallback.isActivityResumed) {
+                fallback.dismissRecents(toHome = true)
+                notifyOverviewShown(false)
+                return@post
+            }
+            val homeIntent = Intent(Intent.ACTION_MAIN)
+                .addCategory(Intent.CATEGORY_HOME)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            try {
+                appContext.startActivity(homeIntent)
+            } catch (e: RuntimeException) {
+                Log.e(TAG, "Failed to launch Home activity from 3-button Home key", e)
+            }
+        }
+    }
+
     fun notifyOverviewShown(shown: Boolean) {
         val proxy = systemUiProxy ?: return
         try {

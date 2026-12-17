@@ -142,6 +142,7 @@ class RamsLauncherHostTests(unittest.TestCase):
         allowlisted = {el.attrib["name"] for el in privapp_block.findall("permission")}
         expected_priv = {
             "android.permission.ACCESS_HIDDEN_PROFILES_FULL",
+            "android.permission.ALLOW_SLIPPERY_TOUCHES",
             "android.permission.BROADCAST_CLOSE_SYSTEM_DIALOGS",
             "android.permission.CONTROL_REMOTE_APP_TRANSITION_ANIMATIONS",
             "android.permission.START_TASKS_FROM_RECENTS",
@@ -156,6 +157,7 @@ class RamsLauncherHostTests(unittest.TestCase):
             self.assertNotIn(unused_priv, requested)
             self.assertNotIn(unused_priv, allowlisted)
         for required_recents_sig in (
+            "android.permission.INTERNAL_SYSTEM_WINDOW",
             "android.permission.MANAGE_ACTIVITY_TASKS",
             "android.permission.MONITOR_INPUT",
             "android.permission.REMOVE_TASKS",

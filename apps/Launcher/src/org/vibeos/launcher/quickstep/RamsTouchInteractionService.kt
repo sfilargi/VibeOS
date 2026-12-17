@@ -23,22 +23,27 @@ import android.view.Display
 import android.view.InputEvent
 import android.view.MotionEvent
 import com.android.systemui.shared.recents.ILauncherProxy
+import com.android.systemui.shared.recents.ISystemUiProxy
 import com.android.systemui.shared.system.InputChannelCompat
 import com.android.systemui.shared.system.InputMonitorCompat
 import java.io.FileDescriptor
 import java.io.PrintWriter
+import org.vibeos.launcher.navbar.PhoneNavBarController
 
 /**
  * SystemUI QuickStep provider service (`android.intent.action.QUICKSTEP_SERVICE`) for RamsLauncher.
  *
- * Bound directly by SystemUI's `LauncherProxyService` via `config_recentsComponentName`. Owns the
- * bottom-bar `InputMonitorCompat` in gesture navigation mode and forwards 3-button / Alt+Tab
- * Overview commands and Shell proxies to [QuickStepController].
+ * Bound directly by SystemUI's `LauncherProxyService` via `config_recentsComponentName`. Owns:
+ *  - the bottom-bar `InputMonitorCompat` in gesture navigation mode,
+ *  - the phone `TYPE_NAVIGATION_BAR` window via [PhoneNavBarController] (required when AOSP 17
+ *    SystemUI's `TaskbarDelegate` is active on phones with `enable_taskbar_on_phones=true`), and
+ *  - 3-button / Alt+Tab Overview command forwarding to [QuickStepController].
  */
 class RamsTouchInteractionService : Service() {
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private lateinit var controller: QuickStepController
+    private lateinit var navBarController: PhoneNavBarController
 
     private var inputMonitor: InputMonitorCompat? = null
     private var inputReceiver: InputChannelCompat.InputEventReceiver? = null
@@ -46,16 +51,24 @@ class RamsTouchInteractionService : Service() {
 
     private val navModeObserver = object : ContentObserver(mainHandler) {
         override fun onChange(selfChange: Boolean) {
-            refreshNavigationModeAndMonitor()
+            val mode = refreshNavigationModeAndMonitor()
+            navBarController.onNavModeChanged(mode)
         }
     }
 
     private val proxyBinder = object : ILauncherProxy.Stub() {
         override fun onInitialize(params: Bundle) {
             controller.onInitialize(params)
+            val sysUiProxy = params.getBinder(ISystemUiProxy.DESCRIPTOR)
+                ?.let { ISystemUiProxy.Stub.asInterface(it) }
             mainHandler.post {
                 isBoundToSystemUi = true
-                refreshNavigationModeAndMonitor()
+                val mode = refreshNavigationModeAndMonitor()
+                navBarController.onSystemUiConnected(
+                    proxy = sysUiProxy,
+                    navBarMode = mode,
+                    sysuiFlags = controller.sysuiStateFlags,
+                )
             }
         }
 
@@ -73,12 +86,16 @@ class RamsTouchInteractionService : Service() {
 
         override fun onSystemUiStateChanged(stateFlags: Long, displayId: Int) {
             controller.onSystemUiStateChanged(stateFlags, displayId)
+            mainHandler.post {
+                navBarController.onSystemUiStateChanged(stateFlags, displayId)
+            }
         }
 
         override fun onUnbind(reply: IRemoteCallback?) {
             mainHandler.post {
                 isBoundToSystemUi = false
                 disposeInputMonitor()
+                navBarController.onSystemUiDisconnected()
                 controller.onServiceDisconnected()
                 if (reply != null) {
                     try {
@@ -96,28 +113,94 @@ class RamsTouchInteractionService : Service() {
             }
         }
 
-        // SystemUI / Taskbar / Assistant / Desktop callbacks unused on single-display RamsOS phones.
+        // Phone navigation bar SystemUI -> Launcher callbacks (matches Launcher3 TISBinder.kt).
+        override fun onAssistantAvailable(available: Boolean, longPressHomeEnabled: Boolean) {
+            mainHandler.post {
+                navBarController.onAssistantAvailable(longPressHomeEnabled)
+            }
+        }
+
+        override fun onTransitionModeUpdated(barMode: Int, checkBarModes: Boolean) {
+            mainHandler.post {
+                navBarController.onTransitionModeUpdated(barMode, checkBarModes)
+            }
+        }
+
+        override fun onNavButtonsDarkIntensityChanged(darkIntensity: Float) {
+            mainHandler.post {
+                navBarController.onNavButtonsDarkIntensityChanged(darkIntensity)
+            }
+        }
+
+        override fun onNavigationBarLumaSamplingEnabled(displayId: Int, enable: Boolean) {
+            mainHandler.post {
+                navBarController.onNavigationBarLumaSamplingEnabled(displayId, enable)
+            }
+        }
+
+        override fun updateWallpaperVisibility(displayId: Int, visible: Boolean) {
+            mainHandler.post {
+                navBarController.updateWallpaperVisibility(displayId, visible)
+            }
+        }
+
+        override fun checkNavBarModes(displayId: Int) {
+            mainHandler.post {
+                navBarController.checkNavBarModes(displayId)
+            }
+        }
+
+        override fun finishBarAnimations(displayId: Int) {
+            mainHandler.post {
+                navBarController.finishBarAnimations(displayId)
+            }
+        }
+
+        override fun touchAutoDim(displayid: Int, reset: Boolean) {
+            mainHandler.post {
+                navBarController.touchAutoDim(displayid, reset)
+            }
+        }
+
+        override fun transitionTo(displayId: Int, barMode: Int, animate: Boolean) {
+            mainHandler.post {
+                navBarController.transitionTo(displayId, barMode, animate)
+            }
+        }
+
+        override fun appTransitionPending(pending: Boolean) {
+            mainHandler.post {
+                navBarController.onAppTransitionPending(pending)
+            }
+        }
+
+        override fun onDisplayAddSystemDecorations(displayId: Int) {
+            mainHandler.post {
+                navBarController.onDisplayAddSystemDecorations(displayId)
+            }
+        }
+
+        override fun onDisplayRemoved(displayId: Int) {
+            mainHandler.post {
+                navBarController.onDisplayRemoved(displayId)
+            }
+        }
+
+        override fun onDisplayRemoveSystemDecorations(displayId: Int) {
+            mainHandler.post {
+                navBarController.onDisplayRemoveSystemDecorations(displayId)
+            }
+        }
+
+        // Tablet/desktop/rotation-suggestion/assistant-gesture callbacks out of scope for phone navbar.
         override fun onActiveNavBarRegionChanges(activeRegion: Region?) {}
-        override fun onAssistantAvailable(available: Boolean, longPressHomeEnabled: Boolean) {}
         override fun onAssistantVisibilityChanged(visibility: Float) {}
         override fun onAssistantOverrideInvoked(invocationType: Int) {}
         override fun onRotationProposal(rotation: Int, isValid: Boolean) {}
         override fun disable(displayId: Int, state1: Int, state2: Int, animate: Boolean) {}
         override fun onSystemBarAttributesChanged(displayId: Int, behavior: Int) {}
-        override fun onTransitionModeUpdated(barMode: Int, checkBarModes: Boolean) {}
-        override fun onNavButtonsDarkIntensityChanged(darkIntensity: Float) {}
-        override fun onNavigationBarLumaSamplingEnabled(displayId: Int, enable: Boolean) {}
         override fun enterStageSplitFromRunningApp(displayId: Int, leftOrTop: Boolean) {}
         override fun onTaskbarToggled() {}
-        override fun updateWallpaperVisibility(displayId: Int, visible: Boolean) {}
-        override fun checkNavBarModes(displayId: Int) {}
-        override fun finishBarAnimations(displayId: Int) {}
-        override fun touchAutoDim(displayid: Int, reset: Boolean) {}
-        override fun transitionTo(displayId: Int, barMode: Int, animate: Boolean) {}
-        override fun appTransitionPending(pending: Boolean) {}
-        override fun onDisplayAddSystemDecorations(displayId: Int) {}
-        override fun onDisplayRemoved(displayId: Int) {}
-        override fun onDisplayRemoveSystemDecorations(displayId: Int) {}
         override fun onActionCornerActivated(action: Int, displayId: Int) {}
         override fun invokeContextualSearch(entryPoint: Int, config: ContextualSearchConfig?) {}
     }
@@ -125,6 +208,12 @@ class RamsTouchInteractionService : Service() {
     override fun onCreate() {
         super.onCreate()
         controller = QuickStepController.get(this)
+        navBarController = PhoneNavBarController(
+            serviceContext = this,
+            onNavigateHome = { controller.navigateHomeFromNavBar() },
+            onToggleOverview = { controller.onOverviewToggle() },
+            mainHandler = mainHandler,
+        )
         try {
             contentResolver.registerContentObserver(
                 Settings.Secure.getUriFor(SETTINGS_NAVIGATION_MODE),
@@ -144,7 +233,9 @@ class RamsTouchInteractionService : Service() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        refreshNavigationModeAndMonitor()
+        val mode = refreshNavigationModeAndMonitor()
+        navBarController.onNavModeChanged(mode)
+        navBarController.onConfigurationChanged(newConfig)
     }
 
     override fun onDestroy() {
@@ -154,6 +245,7 @@ class RamsTouchInteractionService : Service() {
             Log.w(TAG, "Failed to unregister navigation_mode ContentObserver", e)
         }
         disposeInputMonitor()
+        navBarController.destroy()
         controller.onServiceDisconnected()
         super.onDestroy()
     }
@@ -162,10 +254,11 @@ class RamsTouchInteractionService : Service() {
         writer.println("RamsTouchInteractionService:")
         writer.println("  boundToSystemUi=$isBoundToSystemUi")
         writer.println("  inputMonitor=${inputMonitor != null}")
+        navBarController.dump(writer)
         controller.dump(writer)
     }
 
-    private fun refreshNavigationModeAndMonitor() {
+    private fun refreshNavigationModeAndMonitor(): Int {
         val mode = readNavigationMode()
         controller.updateNavBarMode(mode)
         if (NavBarMode.isSwipeUpEnabled(mode)) {
@@ -173,6 +266,7 @@ class RamsTouchInteractionService : Service() {
         } else {
             disposeInputMonitor()
         }
+        return mode
     }
 
     private fun readNavigationMode(): Int {

@@ -31,6 +31,7 @@ else
     "org.vibeos.launcher.AllAppsDrawerTest"
     "org.vibeos.launcher.FourPlacesScreenshotTest"
     "org.vibeos.launcher.RecentsOverlayTest"
+    "org.vibeos.launcher.PhoneNavBarRoboTest"
   )
 fi
 

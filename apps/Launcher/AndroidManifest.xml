@@ -20,8 +20,11 @@
     <uses-permission android:name="android.permission.ACCESS_HIDDEN_PROFILES" />
     <!-- Privileged Private Space task metadata / launch access for Recents. -->
     <uses-permission android:name="android.permission.ACCESS_HIDDEN_PROFILES_FULL" />
-    <!-- Platform-signature permission for Ledger per-package notification toggle & QuickStep service. -->
+    <!-- Platform-signature permission for Ledger per-package notification toggle, QuickStep service, and TYPE_NAVIGATION_BAR window. -->
     <uses-permission android:name="android.permission.STATUS_BAR_SERVICE" />
+    <!-- Internal system window token & FLAG_SLIPPERY permission for TYPE_NAVIGATION_BAR (matches Launcher3). -->
+    <uses-permission android:name="android.permission.INTERNAL_SYSTEM_WINDOW" />
+    <uses-permission android:name="android.permission.ALLOW_SLIPPERY_TOUCHES" />
     <!-- Normal permission to show Wi-Fi/Offline status on the Tools Place Controls row. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 

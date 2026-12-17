@@ -3,4 +3,10 @@
 <resources>
     <string name="app_name">RamsOS</string>
     <string name="ledger_service_label">Ledger</string>
+    <string name="navbar_phone_a11y_title">Navigation bar</string>
+    <string name="navbar_button_back">Back</string>
+    <string name="navbar_button_home">Home</string>
+    <string name="navbar_button_recents">Overview</string>
+    <string name="navbar_button_ime_switcher">Choose input method</string>
+    <string name="navbar_button_a11y">Accessibility</string>
 </resources>

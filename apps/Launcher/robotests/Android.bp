@@ -16,6 +16,7 @@ android_app {
     srcs: [],
     static_libs: [
         "RamsDesignSystem",
+        "RamsLauncherRes",
         "RamsStorybookCatalog",
         "androidx.activity_activity",
         "androidx.compose.ui_ui-test",

@@ -25,6 +25,7 @@ runtime_cp="$kotlinc_lib/kotlin-stdlib.jar:$junit_cp"
     "$here/../src/org/vibeos/launcher/LauncherCatalogSpec.kt" \
     "$here/../src/org/vibeos/launcher/places/PlacesSpec.kt" \
     "$here/../src/org/vibeos/launcher/quickstep/GestureStateMachine.kt" \
+    "$here/../src/org/vibeos/launcher/navbar/PhoneNavBarSpec.kt" \
     "$here/../src/org/vibeos/launcher/recents/RecentsModel.kt" \
     $(find "$here/src" -name '*.kt' | sort)
 
@@ -32,4 +33,5 @@ runtime_cp="$kotlinc_lib/kotlin-stdlib.jar:$junit_cp"
     org.junit.runner.JUnitCore \
     org.vibeos.launcher.LauncherCatalogSpecTest \
     org.vibeos.launcher.PlacesSpecTest \
-    org.vibeos.launcher.QuickStepAndRecentsSpecTest
+    org.vibeos.launcher.QuickStepAndRecentsSpecTest \
+    org.vibeos.launcher.PhoneNavBarSpecTest

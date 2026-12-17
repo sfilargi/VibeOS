@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<resources>
+    <!-- Stock OnePlus 15R gesture handle dimensions (oplus-framework-res & SystemUI verified). -->
+    <dimen name="navbar_handle_width_portrait">120dp</dimen>
+    <dimen name="navbar_handle_width_landscape">200dp</dimen>
+    <dimen name="navbar_handle_height">4dp</dimen>
+    <dimen name="navbar_handle_radius">2dp</dimen>
+    <dimen name="navbar_handle_bottom_margin">7dp</dimen>
+
+    <!-- AOSP Launcher3 phone 3-button layout dimensions (res/values/dimens.xml). -->
+    <dimen name="navbar_phone_home_button_size">80dp</dimen>
+    <dimen name="navbar_phone_content_padding">8dp</dimen>
+    <dimen name="navbar_button_icon_size">44dp</dimen>
+    <dimen name="navbar_key_button_ripple_max_width">95dp</dimen>
+</resources>

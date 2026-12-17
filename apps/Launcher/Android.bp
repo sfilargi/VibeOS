@@ -8,6 +8,16 @@ package {
     default_applicable_licenses: ["Android-Apache-2.0"],
 }
 
+// Resources-only library (sdk_version "current") linked by both RamsLauncherLib
+// and RamsLauncherRoboApp so Robolectric resolves org.vibeos.launcher.lib.R.
+android_library {
+    name: "RamsLauncherRes",
+    manifest: "lib-manifest.xml",
+    resource_dirs: ["res"],
+    sdk_version: "current",
+    min_sdk_version: "35",
+}
+
 // Reusable implementation library linked by both the shipped RamsLauncher APK
 // and the host Robolectric test suite (RamsLauncherRoboTests).
 android_library {
@@ -15,10 +25,10 @@ android_library {
     defaults: ["RamsCompose-defaults"],
     manifest: "lib-manifest.xml",
     srcs: ["src/**/*.kt"],
-    resource_dirs: ["res"],
     static_libs: [
         "RamsDesignSystem",
         "RamsKeyboardLib",
+        "RamsLauncherRes",
         "RamsLedgerLib",
         "SystemUISharedLib",
         "androidx.activity_activity",
