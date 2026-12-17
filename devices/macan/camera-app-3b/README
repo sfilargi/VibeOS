@@ -1,6 +1,6 @@
 VibeOS Camera App for OnePlus 15R (macan) — RamsOS Compose UI on CameraUnit SDK (Option 3b)
 
-Track: camera-app-3b (HAL/SDK bridge) + ui-p5-5 (RamsOS Compose UI reskin) + fix21-camera (APS JNI libs & isSystemCamera NPE fix) + fix22-camera (remove all Camera2 fallbacks, surface real SDK errors & provider-restart recovery, align ZSL/capture/video requests with stock OplusCamera).
+Track: camera-app-3b (HAL/SDK bridge) + ui-p5-5 (RamsOS Compose UI reskin) + fix21-camera (APS JNI libs & isSystemCamera NPE fix) + fix22-camera (remove all Camera2 fallbacks, surface real SDK errors & provider-restart recovery, align ZSL/capture/video requests with stock OplusCamera) + wa-camera (W-03 SDK lens/flash discovery, W-27 runtime SDK sizes/zoom/ExtCamCmd support mask, W-29 Selfie launch extras, W-49 drop reflective ContextHolder pre-seeding & bogus StatFs fallback).
 RE specs:
 - ~/.cache/vibeos/home/review/camera-app-3b-spec-2026-12-14.md
 - ~/.cache/vibeos/home/review/fix21-camera-spec-2026-12-14.md
@@ -56,9 +56,12 @@ RamsOS Compose UI (`VibeOSCameraUiLib`, `ui/src/org/vibeos/camera/ui/`):
     (`SecureCameraActivity`) and recording states.
   - `Footer`: live `StatFs` storage counter (`CameraStorageEstimator`: `"4,200 photos left"`,
     `"1 h 50 min left"`, or red `"No room left"` with `"Make room in Photos or Files."` disabling
-    `Take photo` / `Record` in `Rams.QuietInk`) at left; `Take photo` / `Record` / `Stop` at right.
+    `Take photo` / `Record` in `Rams.QuietInk`; hides the counter on `StatFs` errors via `-1`
+    sentinel) at left; `Take photo` / `Record` / `Stop` at right.
   - Supports `MAIN`, `STILL_IMAGE_CAMERA`, `STILL_IMAGE_CAMERA_SECURE`, `VIDEO_CAMERA`,
-    `IMAGE_CAPTURE`, `IMAGE_CAPTURE_SECURE`, and `VIDEO_CAPTURE`.
+    `IMAGE_CAPTURE`, `IMAGE_CAPTURE_SECURE`, and `VIDEO_CAPTURE`, plus front-camera launch
+    extras (`android.intent.extra.USE_FRONT_CAMERA`, `com.google.assistant.extra.USE_FRONT_CAMERA`,
+    `android.intent.extras.CAMERA_FACING=1`) for Plus Key "Camera -> Selfie".
 
 Engine & HAL pipeline (`core/` + `src/`):
 - `OplusCameraUnitEngine` (sole engine, zero fallback):
@@ -85,11 +88,23 @@ Engine & HAL pipeline (`core/` + `src/`):
       `com.oplus.preview.eis.record.state=null`), calls `device.startRecording()` then `recorder.start()`;
       on stop sets `com.oplus.preview.eis.record.state=0`, calls `device.stopRecording()` (SDK sends
       `KEY_END_OF_STREAM={1}`), then stops/releases `MediaRecorder` and finalizes `MediaStore`.
-  - Process-scoped `CameraUnitImpl` reuse with pre-seeded `ContextHolder`/`ApsContextHolder`
-    (prevents `ApsUtils.isSystemCamera(ApsUtils.java:914)` NPE during background SDK thread exit).
+  - Runtime hardware capability discovery (zero hardcoded macan defaults):
+    - Lenses, flash availability, and wide zoom ratio come from `CameraUnitInterface.getAllSupportCameraType()`
+      and `CameraDeviceInfoInterface` after SDK init (never pre-seeded or probed via UI-thread `CameraManager`).
+    - Preview sizes come from `CameraDeviceInfoInterface.getSupportPreviewSize(SURFACE_TYPE_PREVIEW_IMAGE)`
+      (`5` -> `SurfaceHolder.class`), picture sizes from `getSupportPictureSize()`, video sizes from
+      `getSupportVideoSize(configFeatures)` (with `getSupportVideoSize()` / `MediaRecorder` stream-map
+      fallback), and zoom limits from `getPreviewParameterRange("com.oplus.preview.zoom.ratio")` /
+      `CONTROL_ZOOM_RATIO_RANGE`, surfacing errors cleanly if unavailable.
+    - ExtCamCmd support bitmask is read at runtime from `com.oplus.cam.cmd.support.value` via
+      `CameraConfigHelper.getConfigValue()` (with `CameraCharacteristics` fallback).
+  - Process-scoped `CameraUnitImpl` reuse without calling `CameraUnitImpl.release()`
+    (prevents `ApsUtils.isSystemCamera(ApsUtils.java:914)` NPE during background SDK thread exit;
+    `CameraUnitImpl.initialize()` itself sets `ContextHolder` / `ApsContextHolder`).
   - `CameraServiceLifecycle` + `CameraManager.AvailabilityCallback`: surfaces real SDK/capture/recording
     errors (short message + error code) visibly and logs full details under tag `VibeOSCamera` with
-    zero silent retries and zero fallback paths. If the camera HAL provider restarts, displays
+    zero silent retries and zero fallback paths. If the camera HAL provider restarts (including
+    `CameraAccessException` / `IllegalArgumentException` during SDK init), displays
     `"Camera service restarted"` without crashing and reopens via the CameraUnit SDK once the active
     camera becomes available again.
   - System-camera APS JNI stack in `/system_ext/lib64/` (byte-identical via `devices/macan/ports.txt`):
@@ -169,7 +184,18 @@ On-phone checks (userdebug; no adb used during build):
      - Video (`Main`, `Wide`, `Front`): Operating mode `0x800b`, playable MP4s saved in `DCIM/Camera/VID_*.mp4`
      - Zero NullPointerException in `ApsUtils.isSystemCamera` after closing/destroying Camera
 
-4. Verify provider-restart resilience (no app crash):
+4. Verify provider-restart resilience (no app crash) and SDK runtime discovery:
+   adb logcat -d -b main | grep -E "VibeOSCamera: (CameraUnit SDK lenses|ExtCamCmd support mask|configure mode=)"
+   Expected:
+     - `VibeOSCamera: ExtCamCmd support mask=7 from CameraConfigHelper(7)`
+     - `VibeOSCamera: CameraUnit SDK lenses=[Main(light=true,zoom=1.0), Wide(light=true,zoom=0.6), Front(light=false,zoom=1.0)]`
+     - Zero `"using macan defaults"` log lines
    If the camera provider ever restarts while Camera is open, the UI shows `"Camera service restarted"`
    without crashing and automatically reopens preview via `OplusCameraUnitEngine` when camera 0/1
    returns (`VibeOSCamera: Camera 0 available again after service restart; reopening via SDK`).
+
+5. Verify Plus Key "Camera -> Selfie" front-camera launch extras:
+   adb shell am start -a android.media.action.STILL_IMAGE_CAMERA --ez android.intent.extra.USE_FRONT_CAMERA true --ei android.intent.extras.CAMERA_FACING 1
+   Expected:
+     - Camera opens directly on `Front` (`VibeOSCamera: openCamera type=front_main mode=photo_mode`),
+       `Front` lens pill selected, `Flash` button absent.
