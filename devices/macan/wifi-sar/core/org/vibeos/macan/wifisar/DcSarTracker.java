@@ -60,6 +60,10 @@ public final class DcSarTracker {
         mStatsAvailable = available;
     }
 
+    public boolean isStatsAvailable() {
+        return mStatsAvailable;
+    }
+
     public void setTestConfig(boolean enabled, int dutyState) {
         mTestEnabled = enabled;
         mTestDutyState = Math.max(0, Math.min(3, dutyState));

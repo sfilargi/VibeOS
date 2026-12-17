@@ -90,6 +90,7 @@ public final class WifiSarController {
 
     private SarTelephonyCallback mTelephonyCallback;
     private boolean mTelephonyRegistered;
+    private boolean mCountryCallbackRegistered;
     private int mWriteRetryCount;
 
     // Cached side-effect outputs to avoid redundant writes/broadcasts
@@ -133,7 +134,9 @@ public final class WifiSarController {
                 refreshWifiStaAndCountry();
                 refreshAudioHeadSar();
                 String actualProp = SystemProperties.get(PROP_WIFI_SAR_IDX, "<unset>");
-                ref.set(mEngine.describeState() + " actual_prop=" + actualProp);
+                ref.set(mEngine.describeState()
+                        + " countryCbOk=" + mCountryCallbackRegistered
+                        + " actual_prop=" + actualProp);
             } finally {
                 latch.countDown();
             }
@@ -187,8 +190,8 @@ public final class WifiSarController {
                             }
                         }
                     });
-        } catch (Exception e) {
-            Log.w(TAG, "failed to observe " + SETTING_DISABLE_SAR, e);
+        } catch (SecurityException | IllegalArgumentException e) {
+            Log.e(TAG, "failed to observe " + SETTING_DISABLE_SAR, e);
         }
 
         try {
@@ -203,8 +206,8 @@ public final class WifiSarController {
                             }
                         }
                     });
-        } catch (Exception e) {
-            Log.w(TAG, "failed to observe " + SETTING_AUDIO_DEVICE_ROUTE, e);
+        } catch (SecurityException | IllegalArgumentException e) {
+            Log.e(TAG, "failed to observe " + SETTING_AUDIO_DEVICE_ROUTE, e);
         }
     }
 
@@ -231,8 +234,8 @@ public final class WifiSarController {
                             onStateChanged("audio_comm_device");
                         }
                     });
-        } catch (Exception e) {
-            Log.w(TAG, "failed to register communication device listener", e);
+        } catch (SecurityException | IllegalArgumentException | IllegalStateException e) {
+            Log.e(TAG, "failed to register communication device listener", e);
         }
         try {
             mAudioManager.addOnModeChangedListener(
@@ -241,8 +244,8 @@ public final class WifiSarController {
                             onStateChanged("audio_mode");
                         }
                     });
-        } catch (Exception e) {
-            Log.w(TAG, "failed to register audio mode listener", e);
+        } catch (SecurityException | IllegalArgumentException | IllegalStateException e) {
+            Log.e(TAG, "failed to register audio mode listener", e);
         }
     }
 
@@ -259,7 +262,7 @@ public final class WifiSarController {
                     && comm != null
                     && comm.getType() == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE;
             return mEngine.setAudioManagerHeadSar(earpiece);
-        } catch (Exception e) {
+        } catch (SecurityException | IllegalStateException e) {
             Log.w(TAG, "failed to query AudioManager earpiece state", e);
             return false;
         }
@@ -272,8 +275,8 @@ public final class WifiSarController {
         try {
             boolean on = mBluetoothAdapter.getState() == BluetoothAdapter.STATE_ON;
             mEngine.setBluetoothAdapterOn(on);
-        } catch (Exception e) {
-            Log.w(TAG, "failed to query BluetoothAdapter state", e);
+        } catch (SecurityException e) {
+            Log.e(TAG, "failed to query BluetoothAdapter state", e);
         }
     }
 
@@ -439,8 +442,8 @@ public final class WifiSarController {
                     }
                 }
             });
-        } catch (Exception e) {
-            Log.w(TAG, "failed to register SoftApCallback", e);
+        } catch (SecurityException | IllegalArgumentException | IllegalStateException e) {
+            Log.e(TAG, "failed to register SoftApCallback", e);
         }
 
         // Active Wi-Fi country code callback (supplemented by WifiManager.getCountryCode())
@@ -459,8 +462,10 @@ public final class WifiSarController {
                             // Stock CountryState keeps previous country bits on inactive.
                         }
                     });
-        } catch (Exception e) {
-            Log.w(TAG, "registerActiveCountryCodeChangedCallback unavailable; using polling", e);
+            mCountryCallbackRegistered = true;
+        } catch (SecurityException | UnsupportedOperationException | IllegalArgumentException e) {
+            mCountryCallbackRegistered = false;
+            Log.e(TAG, "failed to register ActiveCountryCodeChangedCallback", e);
         }
 
         // Wi-Fi TX duty-cycle stats for DC SAR v2
@@ -476,9 +481,10 @@ public final class WifiSarController {
                         }
                     });
             mEngine.dcTracker().setStatsAvailable(true);
-        } catch (Exception e) {
+        } catch (SecurityException | IllegalArgumentException | IllegalStateException e) {
             // BDF monotonicity proof guarantees DC=00 is strictly <= all other DC states.
-            Log.w(TAG, "usability stats unavailable; falling back to conservative DC=00", e);
+            Log.e(TAG, "failed to register OnWifiUsabilityStatsListener; DC SAR pinned to DC=00",
+                    e);
             mEngine.dcTracker().setStatsAvailable(false);
         }
     }
@@ -518,7 +524,7 @@ public final class WifiSarController {
                         changed |= mEngine.setStaState(false, 0);
                     }
                 }
-            } catch (Exception e) {
+            } catch (SecurityException | IllegalStateException e) {
                 Log.w(TAG, "failed to refresh Wi-Fi STA info", e);
             }
         }
@@ -531,14 +537,14 @@ public final class WifiSarController {
         if (mWifiManager != null) {
             try {
                 cc = mWifiManager.getCountryCode();
-            } catch (Exception e) {
+            } catch (SecurityException | IllegalStateException e) {
                 Log.w(TAG, "WifiManager.getCountryCode failed", e);
             }
         }
         if ((cc == null || cc.trim().isEmpty()) && mTelephonyManager != null) {
             try {
                 cc = mTelephonyManager.getNetworkCountryIso();
-            } catch (Exception e) {
+            } catch (SecurityException | IllegalStateException e) {
                 Log.w(TAG, "TelephonyManager.getNetworkCountryIso failed", e);
             }
         }
@@ -560,13 +566,13 @@ public final class WifiSarController {
             try {
                 mTelephonyManager.registerTelephonyCallback(mExecutor, mTelephonyCallback);
                 mTelephonyRegistered = true;
-            } catch (Exception e) {
-                Log.w(TAG, "failed to register TelephonyCallback", e);
+            } catch (SecurityException | IllegalStateException e) {
+                Log.e(TAG, "failed to register TelephonyCallback", e);
             }
         } else if (!shouldListen && mTelephonyRegistered) {
             try {
                 mTelephonyManager.unregisterTelephonyCallback(mTelephonyCallback);
-            } catch (Exception e) {
+            } catch (SecurityException | IllegalStateException e) {
                 Log.w(TAG, "failed to unregister TelephonyCallback", e);
             }
             mTelephonyRegistered = false;
@@ -590,7 +596,7 @@ public final class WifiSarController {
             try {
                 Settings.System.putInt(
                         mContext.getContentResolver(), SETTING_WIFI_DBS_ENABLE, dbs);
-            } catch (Exception e) {
+            } catch (SecurityException | IllegalArgumentException e) {
                 Log.w(TAG, "failed to update " + SETTING_WIFI_DBS_ENABLE, e);
             }
         }
@@ -605,7 +611,7 @@ public final class WifiSarController {
                 intent.putExtra(EXTRA_WIFI_2G_ENABLE, is2g);
                 intent.putExtra(EXTRA_WIFI_5G_BAND, band5g);
                 mContext.sendBroadcast(intent);
-            } catch (Exception e) {
+            } catch (SecurityException | IllegalArgumentException e) {
                 Log.w(TAG, "failed to broadcast " + ACTION_WIFI_SAR_STATE_CHANGED, e);
             }
         }

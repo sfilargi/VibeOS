@@ -361,7 +361,8 @@ public final class WifiSarEngine {
                 + ",on=" + mBtAdapterOn + ")"
                 + " dc=" + getEffectiveDcState()
                 + "(raw=" + mDcTracker.getRawDutyState()
-                + ",duty=" + mDcTracker.getLastTxDuty() + "%)"
+                + ",duty=" + mDcTracker.getLastTxDuty() + "%"
+                + ",statsOk=" + mDcTracker.isStatsAvailable() + ")"
                 + " disabled=" + mTestModeSarDisabled;
     }
 }

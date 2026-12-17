@@ -69,21 +69,32 @@ for VibeOS on macan, driving the immutable stock vendor/odm Wi-Fi SAR stack.
    VibeOS computes `ISHEADSAR` as the logical OR of `Settings.Global
    audio_device_route == 1` and AOSP `AudioManager` routing
    (`(MODE_IN_CALL || MODE_IN_COMMUNICATION) && communicationDevice == TYPE_BUILTIN_EARPIECE`).
-4. **Bluetooth TX state fallback (`BluetoothAdapter.STATE_ON`)**:
-   Stock's `Bluetooth.apk` broadcasts `oplus.bluetooth.sar.TX_STATUS`
-   (`is_transmiting`) from native HCI TX-mode hooks. Because Bluetooth SAR
-   (W2.15) is deferred, `VibeOSMacanWifiSar` honors `oplus.bluetooth.sar.TX_STATUS`
-   when received and otherwise sets `ISBTTXING = 1` whenever Bluetooth is ON
-   (`STATE_ON`) and `0` when OFF. Exhaustive verification of stock
-   `/odm/etc/wifi/bdwlan.b0e.txt` (EU/CE) and `bdwlan.b0i.txt` (IN) proves
-   `BT=1 <= BT=0` across all channels and modulations for all 320 pairs (0
-   violations).
-5. **DC SAR fallback on stats unavailability**:
-   `VibeOSMacanWifiSar` tracks live TX duty cycle via
-   `WifiManager.addOnWifiUsabilityStatsListener`. If registration ever fails,
-   it pins `DCSAR = 00`, which is proven monotonically `<=` states `01/10/11`
-   across all 160 EU/CE/IN states in `bdwlan.b0e.txt` and `bdwlan.b0i.txt` (0
-   violations).
+4. **Bluetooth TX state fallback (`BluetoothAdapter.STATE_ON`, DECISION)**:
+   Verified from stock `system_ext/framework/oplus_bluetooth_common_ext.jar`
+   (`OplusBtDualSync.processDeviceModeChangeEvent`, `[1408a8]`): stock computes
+   `is_transmiting = (hciMode != HCI_HOLD_MODE(1) && hciMode != HCI_SNIFF_MODE(3)
+   && hciMode != HCI_PARK_MODE(5)) || HeadsetService.isAudioOn()` from native
+   HCI ACL mode-change callbacks (`btm_pm_proc_mode_change`) inside the
+   `com.android.bt` Bluetooth APEX and broadcasts `oplus.bluetooth.sar.TX_STATUS`.
+   AOSP 17 keeps `btm_pm_proc_mode_change` private inside the `com.android.bt`
+   APEX (`packages/modules/Bluetooth/system/stack/acl/btm_pm.cc`) with no public
+   or system API. Porting stock's exact BT TX hook therefore requires patching
+   the `com.android.bt` APEX (`packages/modules/Bluetooth`). Until an owner
+   decision authorizes patching the Bluetooth APEX for W2.15,
+   `VibeOSMacanWifiSar` honors `oplus.bluetooth.sar.TX_STATUS` when received and
+   otherwise sets `ISBTTXING = 1` whenever Bluetooth is ON (`STATE_ON`) and `0`
+   when OFF. Exhaustive verification of stock `/odm/etc/wifi/bdwlan.b0e.txt`
+   (EU/CE) and `bdwlan.b0i.txt` (IN) proves `BT=1 <= BT=0` across all channels
+   and modulations for all 320 pairs (0 violations; affects only WWAN+BT rows in
+   EU/CE/IN, zero impact in FCC/US where `wifisar.cfg` has 0 rows).
+5. **Callback registration diagnostics (`statsOk` / `countryCbOk`)**:
+   `VibeOSMacanWifiSar` narrows all callback-registration catches to specific
+   exceptions (`SecurityException` / `IllegalArgumentException` /
+   `IllegalStateException` / `UnsupportedOperationException`), logs failures at
+   `Log.e` with the real exception, and surfaces `statsOk=` and `countryCbOk=`
+   in the `DUMP` broadcast output. If `addOnWifiUsabilityStatsListener` ever
+   fails, `DCSAR` pins to `00` (proven monotonically `<=` states `01/10/11`
+   across all 160 EU/CE/IN states in `bdwlan.b0e.txt` and `bdwlan.b0i.txt`).
 6. **Compiled macan config**:
    Stock's `/my_product/etc/wifisarconfig.xml` (regions V2.18, DC thresholds
    `20,40,60`, offset `10`) is compiled into `WifiSarConfig.macanDefault()` so
@@ -131,7 +142,9 @@ after any state change for the stock 2000 ms debounce):
    adb shell am broadcast -a org.vibeos.macan.wifisar.DUMP -n org.vibeos.macan.wifisar/.DumpReceiver
    adb shell getprop sys.oplus.wlan.sar_idx
    ```
-   Expected: `data="prop=<val> ... actual_prop=<val>"` matching `getprop sys.oplus.wlan.sar_idx`:
+   Expected: `data="prop=<val> ... dc=<N>(raw=<M>,duty=<P>%,statsOk=true) ... countryCbOk=true actual_prop=<val>"`
+   matching `getprop sys.oplus.wlan.sar_idx` (both `statsOk=true` and `countryCbOk=true`,
+   and zero `Log.e` registration errors in `logcat -s VibeOSWifiSar:E`):
    - Wi-Fi disconnected/off: `0:0:0`
    - Connected to 5 GHz (e.g. ch 36 / 5180 MHz, Band 1) in US (FCC `100`), BT off,
      idle modem, no earpiece, low TX duty (`DC=11`): `1110010000100:0:1`

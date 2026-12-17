@@ -272,7 +272,11 @@ public final class WifiSarEngineTest {
         assertEquals("1000100000010", engine.computeIndexBits());
 
         // Bits 10..11: DCSAR (state 3 = 11, state 1 = 01, state 2 = 10)
+        assertFalse(engine.dcTracker().isStatsAvailable());
+        assertTrue(engine.describeState().contains("statsOk=false"));
         engine.dcTracker().setStatsAvailable(true);
+        assertTrue(engine.dcTracker().isStatsAvailable());
+        assertTrue(engine.describeState().contains("statsOk=true"));
         assertEquals("1110100000010", engine.computeIndexBits());
         engine.dcTracker().updateFromDuty(55); // state 1 -> 01
         assertEquals("1010100000010", engine.computeIndexBits());
