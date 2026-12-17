@@ -1163,23 +1163,40 @@ class SettingsRepository(private val context: Context) {
     @SuppressLint("MissingPermission")
     @Suppress("DEPRECATION")
     private fun readOwnPhoneNumber(): String {
-        try {
-            val subs = subscriptionManager?.activeSubscriptionInfoList.orEmpty()
+        val sm = subscriptionManager
+        val tm = telephonyManager
+        if (sm == null && tm == null) {
+            Log.w(TAG, "Telephony services unavailable while reading own phone number")
+            return "Unknown"
+        }
+        return try {
+            val subs = sm?.activeSubscriptionInfoList.orEmpty()
+            var hadError = false
             for (sub in subs) {
                 val num = try {
-                    subscriptionManager?.getPhoneNumber(sub.subscriptionId)
-                } catch (_: Throwable) {
-                    sub.number
+                    sm?.getPhoneNumber(sub.subscriptionId)
+                } catch (e: Throwable) {
+                    Log.w(TAG, "SubscriptionManager.getPhoneNumber failed for subId=${sub.subscriptionId}", e)
+                    hadError = true
+                    null
                 }
                 if (!num.isNullOrBlank()) return num
             }
-            val line1 = telephonyManager?.line1Number
+            val line1 = try {
+                tm?.line1Number
+            } catch (e: Throwable) {
+                Log.w(TAG, "TelephonyManager.getLine1Number failed", e)
+                hadError = true
+                null
+            }
             if (!line1.isNullOrBlank()) return line1
+            if (hadError || sm == null) return "Unknown"
             if (subs.isNotEmpty()) return "Number not stored on SIM"
-        } catch (_: Throwable) {
-            // Fall through to No SIM.
+            "No SIM"
+        } catch (e: Throwable) {
+            Log.w(TAG, "Failed to read own phone number", e)
+            "Unknown"
         }
-        return "No SIM"
     }
 
     @SuppressLint("MissingPermission")
@@ -1311,8 +1328,13 @@ class SettingsRepository(private val context: Context) {
 
     @SuppressLint("MissingPermission")
     private fun readSimSummary(): String {
+        val sm = subscriptionManager
+        if (sm == null) {
+            Log.w(TAG, "SubscriptionManager unavailable while reading SIM summary")
+            return "Unknown"
+        }
         return try {
-            val subs = subscriptionManager?.activeSubscriptionInfoList.orEmpty()
+            val subs = sm.activeSubscriptionInfoList.orEmpty()
             if (subs.isEmpty()) {
                 "No SIM"
             } else {
@@ -1323,8 +1345,9 @@ class SettingsRepository(private val context: Context) {
                     if (sub.isEmbedded) "$name (eSIM)" else name
                 }
             }
-        } catch (_: Throwable) {
-            "No SIM"
+        } catch (e: Throwable) {
+            Log.w(TAG, "Failed to read SIM summary", e)
+            "Unknown"
         }
     }
 

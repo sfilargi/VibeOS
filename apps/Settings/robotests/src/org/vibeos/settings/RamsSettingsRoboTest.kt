@@ -721,4 +721,26 @@ class RamsSettingsRoboTest {
         // Silence must return false when NotificationManager is unavailable.
         assertFalse(repo.setSilenceOn(true))
     }
+
+    @Test
+    fun telephonyErrorReturnsUnknownAndAbsentSimReturnsNoSim() {
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+
+        // No active SIMs without errors -> "No SIM".
+        val normalRepo = SettingsRepository(ctx)
+        assertEquals("No SIM", normalRepo.readState().about.phoneNumber)
+        assertEquals("No SIM", normalRepo.readState().internet.simSummary)
+
+        // Unavailable Telephony / Subscription services -> "Unknown", never "No SIM".
+        val noTelephonyCtx = object : android.content.ContextWrapper(ctx) {
+            override fun getSystemService(name: String): Any? = when (name) {
+                android.content.Context.TELEPHONY_SUBSCRIPTION_SERVICE,
+                android.content.Context.TELEPHONY_SERVICE -> null
+                else -> super.getSystemService(name)
+            }
+        }
+        val errRepo = SettingsRepository(noTelephonyCtx)
+        assertEquals("Unknown", errRepo.readState().about.phoneNumber)
+        assertEquals("Unknown", errRepo.readState().internet.simSummary)
+    }
 }
