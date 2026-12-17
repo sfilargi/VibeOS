@@ -46,6 +46,13 @@ flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug \
   ./vos blobs policy-check macan
   ```
 
+## On-Phone Verification Checks
+
+- Pull down from Home (or tap `Ledger`) to open the notification sheet with enough entries to overflow the screen.
+- Drag slowly up and down on the Ledger list: the list follows the finger reliably from the first pixels past touch slop without stalling.
+- Drag upward on the `Ledger` header to dismiss the sheet back to Home.
+- Tap and long-press empty Paper areas on the open Ledger sheet: Home underneath never opens or reacts.
+
 ## How to Use (Downstream Tasks)
 
 - **SystemUI `RamsLockscreen` (P3.4):** Query `LedgerCountsClient.queryCounts(context)` and observe changes via `LedgerCountsClient.registerObserver(context) { counts -> ... }`, rendering `counts.toLockSentence()`.

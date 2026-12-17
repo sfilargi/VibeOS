@@ -4,12 +4,21 @@
  */
 package org.vibeos.rams.ledger
 
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import java.time.LocalDateTime
 import java.time.ZoneOffset
 import java.util.concurrent.CopyOnWriteArrayList
@@ -22,6 +31,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.vibeos.rams.design.DrawerState
 import org.vibeos.rams.design.MockScreen
 import org.vibeos.rams.design.rememberDrawerState
 import org.vibeos.rams.screenshot.RamsScreenshotRule
@@ -384,6 +394,101 @@ class LedgerScreenshotTest {
         screenshotRule.composeRule.waitForIdle()
         screenshotRule.composeRule.onNodeWithText("Nothing waiting.").assertIsDisplayed()
         screenshotRule.composeRule.onNodeWithText("All done").assertDoesNotExist()
+        dbStore.close()
+    }
+
+    @Test
+    fun slowSubSlopDragScrollsLedgerListAndTapDoesNotReachHome() {
+        val ctx = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val dbStore = SqliteLedgerBackingStore(ctx, dbName = "ledger_slow_scroll_test.db")
+        val repo = LedgerRepository(
+            appContext = ctx,
+            initiallyUnlocked = true,
+            backingStoreFactory = { dbStore },
+            notifyCountsChanged = {},
+        )
+        for (i in 1..20) {
+            repo.onNotificationPosted(
+                NotificationSignal(
+                    key = "k-person-$i",
+                    packageName = "org.vibeos.messages",
+                    uid = 10011,
+                    appLabel = "Messages",
+                    postedAtMillis = utc(13, 8, i),
+                    title = "Person ${i.toString().padStart(2, '0')}",
+                    text = "Message body number $i waiting in the Ledger.",
+                    category = LedgerClassifier.CATEGORY_MESSAGE,
+                    extraAutomated = false,
+                ),
+            )
+        }
+
+        var homeClicks = 0
+        var homeLongClicks = 0
+        lateinit var drawer: DrawerState
+
+        val rule = screenshotRule.composeRule
+        rule.setContent {
+            drawer = rememberDrawerState()
+            androidx.compose.runtime.LaunchedEffect(drawer) {
+                drawer.travelPx = 2800f
+                drawer.jumpTo(1f)
+            }
+            Box(Modifier.fillMaxSize()) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .combinedClickable(
+                            onClick = { homeClicks++ },
+                            onLongClick = { homeLongClicks++ },
+                        ),
+                )
+                LedgerSheet(
+                    drawer = drawer,
+                    onClose = {},
+                    repository = repo,
+                    nowMillisProvider = { nowMain },
+                    zoneId = ZoneOffset.UTC,
+                    ioDispatcher = Dispatchers.IO,
+                )
+            }
+        }
+        rule.waitForIdle()
+
+        val initialY = rule.onNodeWithText("From people").fetchSemanticsNode().positionInRoot.y
+
+        // Slow upward drag made of 2 px sub-slop steps over 300 px must scroll the Ledger list.
+        rule.onRoot().performTouchInput {
+            val x = centerX
+            var y = 1800f
+            down(Offset(x, y))
+            repeat(150) {
+                y -= 2f
+                advanceEventTime(16L)
+                moveTo(Offset(x, y))
+            }
+            up()
+        }
+        rule.waitForIdle()
+
+        val afterScrollY = rule.onNodeWithText("From people").fetchSemanticsNode().positionInRoot.y
+        assertTrue(
+            "Slow 2 px step drag must scroll LedgerSheet list (initialY=$initialY, afterY=$afterScrollY)",
+            initialY - afterScrollY > 100f,
+        )
+        assertEquals(1f, drawer.progress, 0.001f)
+
+        // Tap and long-press on the sheet must not reach Home underneath.
+        rule.onRoot().performTouchInput {
+            click(Offset(40f, 2200f))
+        }
+        rule.waitForIdle()
+        rule.onRoot().performTouchInput {
+            longClick(Offset(40f, 2200f))
+        }
+        rule.waitForIdle()
+        assertEquals(0, homeClicks)
+        assertEquals(0, homeLongClicks)
         dbStore.close()
     }
 }

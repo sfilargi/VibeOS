@@ -31,7 +31,6 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
@@ -129,6 +128,12 @@ fun LedgerSheet(
 
     val sheetModifier = modifier
         .fillMaxSize()
+        // Non-consuming pointer input node placed before graphicsLayer translation stops
+        // hit-testing from reaching Home underneath without cancelling child drag slop
+        // detection (NodeCoordinator.kt:1486-1500, :1690; Material3 Surface.kt:131;
+        // DragGestureDetector.kt:920-925), and keeps local coordinates untranslated so
+        // 1:1 sheet drags are never dropped by HitPathTracker.kt:621-644.
+        .pointerInput(Unit) {}
         .graphicsLayer { translationY = -(1f - drawer.progress) * size.height }
         .drawBehind {
             drawLine(
@@ -137,14 +142,6 @@ fun LedgerSheet(
                 end = Offset(size.width, size.height - 1f),
                 strokeWidth = 1f,
             )
-        }
-        .pointerInput(Unit) {
-            awaitPointerEventScope {
-                while (true) {
-                    val event = awaitPointerEvent(PointerEventPass.Final)
-                    event.changes.forEach { if (!it.isConsumed) it.consume() }
-                }
-            }
         }
         .draggable(
             state = rememberDraggableState { deltaPx -> drawer.dragBy(-deltaPx) },
