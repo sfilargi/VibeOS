@@ -33,7 +33,6 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -55,6 +54,7 @@ import org.vibeos.rams.design.Device
 import org.vibeos.rams.design.Grid
 import org.vibeos.rams.design.Label
 import org.vibeos.rams.design.Rams
+import org.vibeos.rams.design.rememberTopDisplayCutoutRect
 
 /** Semantics test tags for [RamsStatusLine] instrumentation and host Robolectric tests. */
 object RamsStatusLineTags {
@@ -94,7 +94,6 @@ fun RamsStatusLine(
     onPullDownControls: (() -> Unit)? = onOpenControls,
     onReturnToCall: (() -> Unit)? = null,
 ) {
-    val view = LocalView.current
     val density = LocalDensity.current
     val touchSlop = LocalViewConfiguration.current.touchSlop
 
@@ -109,8 +108,7 @@ fun RamsStatusLine(
     )
     val hasCallTarget = right != null && right.isCall && onReturnToCall != null
 
-    val resolvedCutout = cutoutRectPx
-        ?: remember(view) { view.rootWindowInsets?.displayCutout?.boundingRectTop }
+    val resolvedCutout = cutoutRectPx ?: rememberTopDisplayCutoutRect()
 
     val pullDownModifier = if (onPullDownControls != null) {
         Modifier.detectPullDownGesture(
@@ -326,7 +324,7 @@ fun LiveRamsStatusLine(
     cutoutRectPx: Rect? = null,
     bandHeight: Dp = Device.HoleCentre * 2,
     backgroundColor: Color = Rams.Paper,
-    locale: Locale = Locale.ENGLISH,
+    locale: Locale = Locale.getDefault(),
     onOpenControls: (() -> Unit)? = null,
     onPullDownControls: (() -> Unit)? = null,
     onReturnToCall: (() -> Unit)? = null,

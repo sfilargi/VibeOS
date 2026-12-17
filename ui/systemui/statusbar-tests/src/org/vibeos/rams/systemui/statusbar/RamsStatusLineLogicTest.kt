@@ -39,6 +39,7 @@ class RamsStatusLineLogicTest {
             batteryPercent = 84,
             charging = false,
             ongoingCall = OngoingCallState.None,
+            locale = Locale.ENGLISH,
         )
         assertTrue(inputs.showTime)
         assertEquals("20:10", inputs.timeText)
@@ -398,6 +399,19 @@ class RamsStatusLineLogicTest {
         assertEquals(400 - 24 - 72, asymmetric.leftWidthPx)
         assertEquals(80 + 48, asymmetric.gapWidthPx)
         assertEquals((1272 - 72) - (480 + 24), asymmetric.rightWidthPx)
+    }
+
+    @Test
+    fun formatDateCandidates_defaultsToLocaleGetDefault() {
+        val original = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale.GERMAN)
+            val candidates = RamsStatusLineLogic.formatDateCandidates(sundayDate)
+            val expected = RamsStatusLineLogic.formatDateCandidates(sundayDate, Locale.GERMAN)
+            assertEquals(expected, candidates)
+        } finally {
+            Locale.setDefault(original)
+        }
     }
 
     private fun approxWidthAt1x(text: String, mediumWeight: Boolean): Int =

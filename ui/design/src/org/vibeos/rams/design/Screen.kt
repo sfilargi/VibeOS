@@ -4,6 +4,7 @@
  */
 package org.vibeos.rams.design
 
+import android.view.View
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -28,8 +29,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -165,6 +170,56 @@ fun Glass(modifier: Modifier = Modifier) {
 }
 
 /**
+ * Reactively observes the current view's top display cutout bounding rect across attach,
+ * window-insets dispatch, rotation, and layout changes without clobbering Compose's internal
+ * `OnApplyWindowInsetsListener`.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun rememberTopDisplayCutoutRect(): android.graphics.Rect? {
+    val view = LocalView.current
+    val density = LocalDensity.current
+    val layoutDirection = LocalLayoutDirection.current
+    val cutout = WindowInsets.displayCutout
+    val insetTop = cutout.getTop(density)
+    val insetLeft = cutout.getLeft(density, layoutDirection)
+    val insetRight = cutout.getRight(density, layoutDirection)
+
+    var topRect by remember(view) {
+        mutableStateOf(
+            view.rootWindowInsets?.displayCutout?.boundingRectTop
+                ?.takeIf { !it.isEmpty }
+                ?.let { android.graphics.Rect(it) },
+        )
+    }
+
+    DisposableEffect(view, insetTop, insetLeft, insetRight) {
+        fun refresh() {
+            val rect = view.rootWindowInsets?.displayCutout?.boundingRectTop
+            topRect = if (rect != null && !rect.isEmpty) android.graphics.Rect(rect) else null
+        }
+        refresh()
+        val attachListener = object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) {
+                refresh()
+            }
+
+            override fun onViewDetachedFromWindow(v: View) = Unit
+        }
+        val layoutListener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            refresh()
+        }
+        view.addOnAttachStateChangeListener(attachListener)
+        view.addOnLayoutChangeListener(layoutListener)
+        onDispose {
+            view.removeOnAttachStateChangeListener(attachListener)
+            view.removeOnLayoutChangeListener(layoutListener)
+        }
+    }
+    return topRect
+}
+
+/**
  * Live / structured one-line status bar flanking the camera punch-hole:
  *  - Left half: tabular Medium 14 sp time + Regular 14 sp [Rams.QuietInk] date (shortening through
  *    [StatusLineState.shortDateCandidates] under large font scale), or full connection notice
@@ -180,15 +235,13 @@ fun StatusLine(
     onStatusClick: (() -> Unit)? = null,
     onCallClick: (() -> Unit)? = null,
 ) {
-    val view = LocalView.current
     val density = LocalDensity.current
-    val gap = cutoutWidthDp?.let { it + Device.HoleClearance * 2 } ?: remember(view, density) {
-        val rect = view.rootWindowInsets?.displayCutout?.boundingRectTop
-        if (rect != null && !rect.isEmpty) {
-            with(density) { rect.width().toDp() + Device.HoleClearance * 2 }
-        } else {
-            Device.Hole + Device.HoleClearance * 2
-        }
+    val liveCutoutRect = if (cutoutWidthDp == null) rememberTopDisplayCutoutRect() else null
+    val gap = when {
+        cutoutWidthDp != null -> cutoutWidthDp + Device.HoleClearance * 2
+        liveCutoutRect != null && !liveCutoutRect.isEmpty ->
+            with(density) { liveCutoutRect.width().toDp() + Device.HoleClearance * 2 }
+        else -> Device.Hole + Device.HoleClearance * 2
     }
 
     val connection = StatusLineSpec.connectionNotice(state.flightMode, state.online)

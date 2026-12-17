@@ -109,7 +109,7 @@ object RamsStatusLineLogic {
      */
     fun formatDateCandidates(
         date: LocalDate,
-        locale: Locale = Locale.ENGLISH,
+        locale: Locale = Locale.getDefault(),
     ): List<String> = listOf(
         date.format(DateTimeFormatter.ofPattern("EEE d MMM", locale)),
         date.format(DateTimeFormatter.ofPattern("d MMM", locale)),
@@ -341,7 +341,7 @@ object RamsStatusLineLogic {
         batteryPercent: Int,
         charging: Boolean,
         ongoingCall: OngoingCallState,
-        locale: Locale = Locale.ENGLISH,
+        locale: Locale = Locale.getDefault(),
     ): RamsStatusLineInputs = RamsStatusLineInputs(
         showTime = shouldShowTime(
             isLockscreenVisible = isLockscreenVisible,

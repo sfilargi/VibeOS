@@ -324,6 +324,25 @@ class RamsStatusLineRoboTest {
             // Invoking system actions under Robolectric never throws.
             controller.openControls()
             controller.returnToCall()
+
+            // Fallback TelecomManager.isInCall must NOT invent a fake call start time.
+            val telecom = context.getSystemService(android.telecom.TelecomManager::class.java)!!
+            org.robolectric.Shadows.shadowOf(telecom).setIsInCall(true)
+            controller.refreshTelecomCallState()
+            assertTrue(controller.state.value.telecomInCall)
+            assertEquals(null, controller.state.value.telecomCallStartTimeMs)
+            val resolved = RamsStatusLineLogic.resolveOngoingCallState(
+                externalInCall = null,
+                externalStartTimeMs = 0L,
+                externalCallUiVisible = false,
+                telecomInCall = controller.state.value.telecomInCall,
+                telecomStartTimeMs = controller.state.value.telecomCallStartTimeMs,
+                nowEpochMs = 2_000_000L,
+            )
+            assertEquals(
+                "On a call",
+                RamsStatusLineLogic.rightNotice(80, false, resolved)?.text,
+            )
         } finally {
             controller.stop()
             Settings.Global.putInt(context.contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0)

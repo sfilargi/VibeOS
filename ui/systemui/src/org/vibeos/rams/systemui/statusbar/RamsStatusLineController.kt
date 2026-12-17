@@ -19,6 +19,7 @@ import android.os.Looper
 import android.provider.Settings
 import android.telecom.TelecomManager
 import android.telephony.TelephonyManager
+import android.util.Log
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
@@ -154,6 +155,8 @@ class RamsStatusLineController(
             )
         }.onSuccess {
             receiverRegistered = true
+        }.onFailure { err ->
+            Log.e(TAG, "Failed to register status-line broadcast receiver", err)
         }.getOrNull()
         applyBatteryIntent(stickyBattery)
 
@@ -164,12 +167,16 @@ class RamsStatusLineController(
                 airplaneModeObserver,
             )
             observerRegistered = true
+        }.onFailure { err ->
+            Log.e(TAG, "Failed to register airplane mode observer", err)
         }
 
         connectivityManager?.let { cm ->
             runCatching {
                 cm.registerDefaultNetworkCallback(networkCallback, mainHandler)
                 networkCallbackRegistered = true
+            }.onFailure { err ->
+                Log.e(TAG, "Failed to register default network callback", err)
             }
         }
     }
@@ -181,26 +188,41 @@ class RamsStatusLineController(
 
         if (receiverRegistered) {
             runCatching { appContext.unregisterReceiver(broadcastReceiver) }
+                .onFailure { err -> Log.w(TAG, "Failed to unregister status-line receiver", err) }
             receiverRegistered = false
         }
         if (observerRegistered) {
             runCatching { appContext.contentResolver.unregisterContentObserver(airplaneModeObserver) }
+                .onFailure { err -> Log.w(TAG, "Failed to unregister airplane mode observer", err) }
             observerRegistered = false
         }
         if (networkCallbackRegistered) {
             runCatching { connectivityManager?.unregisterNetworkCallback(networkCallback) }
+                .onFailure { err -> Log.w(TAG, "Failed to unregister default network callback", err) }
             networkCallbackRegistered = false
         }
     }
 
     /** Expands the Quick Settings / Controls panel via platform [StatusBarManager]. */
     fun openControls() {
-        runCatching { statusBarManager?.expandSettingsPanel() }
+        val sbm = statusBarManager
+        if (sbm == null) {
+            Log.e(TAG, "StatusBarManager unavailable; cannot expand Controls")
+            return
+        }
+        runCatching { sbm.expandSettingsPanel() }
+            .onFailure { err -> Log.e(TAG, "StatusBarManager.expandSettingsPanel() failed", err) }
     }
 
     /** Returns the user to the active call screen via [TelecomManager.showInCallScreen]. */
     fun returnToCall() {
-        runCatching { telecomManager?.showInCallScreen(/* showDialpad = */ false) }
+        val tm = telecomManager
+        if (tm == null) {
+            Log.e(TAG, "TelecomManager unavailable; cannot show in-call screen")
+            return
+        }
+        runCatching { tm.showInCallScreen(/* showDialpad = */ false) }
+            .onFailure { err -> Log.e(TAG, "TelecomManager.showInCallScreen() failed", err) }
     }
 
     /** Refreshes the wall-clock timestamp immediately. */
@@ -230,6 +252,8 @@ class RamsStatusLineController(
                 Settings.Global.AIRPLANE_MODE_ON,
                 0,
             ) == 1
+        }.onFailure { err ->
+            Log.w(TAG, "Failed to read AIRPLANE_MODE_ON", err)
         }.getOrDefault(false)
         _state.update { it.copy(flightMode = flightMode) }
     }
@@ -238,6 +262,8 @@ class RamsStatusLineController(
     fun refreshConnectivity() {
         val caps = runCatching {
             connectivityManager?.let { cm -> cm.getNetworkCapabilities(cm.activeNetwork) }
+        }.onFailure { err ->
+            Log.w(TAG, "Failed to read active network capabilities", err)
         }.getOrNull()
         applyNetworkCapabilities(caps)
     }
@@ -247,21 +273,27 @@ class RamsStatusLineController(
         _state.update { it.copy(online = online) }
     }
 
-    /** Re-reads `TelecomManager.isInCall` immediately. */
+    /**
+     * Re-reads `TelecomManager.isInCall` immediately.
+     *
+     * Never invents a call connect timestamp when only `isInCall` is known (real call
+     * start times come from SystemUI's `OngoingCallInteractor`); `RamsStatusLineLogic`
+     * renders `"On a call"` without a timer whenever `telecomCallStartTimeMs` is null.
+     */
     fun refreshTelecomCallState() {
-        val inCall = runCatching { telecomManager?.isInCall == true }.getOrDefault(false)
-        val nowMs = epochMillisNow()
+        val inCall = runCatching { telecomManager?.isInCall == true }
+            .onFailure { err -> Log.w(TAG, "Failed to query TelecomManager.isInCall", err) }
+            .getOrDefault(false)
         _state.update { current ->
-            val startTimeMs = when {
-                !inCall -> null
-                current.telecomCallStartTimeMs != null -> current.telecomCallStartTimeMs
-                else -> nowMs
-            }
             current.copy(
                 telecomInCall = inCall,
-                telecomCallStartTimeMs = startTimeMs,
+                telecomCallStartTimeMs = null,
             )
         }
+    }
+
+    companion object {
+        private const val TAG = "RamsStatusLineController"
     }
 }
 
