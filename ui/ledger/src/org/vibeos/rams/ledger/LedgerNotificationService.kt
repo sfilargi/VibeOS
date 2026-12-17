@@ -4,9 +4,11 @@
  */
 package org.vibeos.rams.ledger
 
+import android.Manifest
 import android.app.Notification
 import android.app.PendingIntent
 import android.app.Person
+import android.app.role.RoleManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -18,8 +20,10 @@ import android.os.Build
 import android.os.Process
 import android.os.UserHandle
 import android.os.UserManager
+import android.provider.Telephony
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import android.telecom.TelecomManager
 import android.util.Log
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -217,6 +221,8 @@ class LedgerNotificationService : NotificationListenerService() {
 
             val senderIsBot = detectBotSender(extras)
             val appLabel = resolvePackageLabel(context, sbn.packageName)
+            val isDialerRole = isRoleHolder(context, sbn.packageName, RoleManager.ROLE_DIALER)
+            val isSmsRole = isRoleHolder(context, sbn.packageName, RoleManager.ROLE_SMS)
 
             val postedAt = when {
                 n.`when` > 0L -> n.`when`
@@ -250,6 +256,8 @@ class LedgerNotificationService : NotificationListenerService() {
                 channelId = n.channelId,
                 tag = sbn.tag,
                 isPrivateProfile = isPrivateProfileUser(context, sbn.user),
+                isDialerRole = isDialerRole,
+                isSmsRole = isSmsRole,
             )
         }
 
@@ -365,6 +373,52 @@ class LedgerNotificationService : NotificationListenerService() {
             }
             if (messagingUser?.isBot == true) return true
             return false
+        }
+
+        internal fun isRoleHolder(
+            context: Context,
+            packageName: String,
+            roleName: String,
+        ): Boolean {
+            if (packageName.isEmpty()) return false
+            val roleManager = context.getSystemService(RoleManager::class.java)
+            if (roleManager != null) {
+                val canQueryRoleHolders =
+                    context.checkSelfPermission(Manifest.permission.GET_ROLE_HOLDERS) ==
+                        PackageManager.PERMISSION_GRANTED ||
+                        context.checkSelfPermission(Manifest.permission.MANAGE_ROLE_HOLDERS) ==
+                        PackageManager.PERMISSION_GRANTED
+                if (canQueryRoleHolders) {
+                    val holders = runCatching { roleManager.getRoleHolders(roleName) }
+                        .onFailure { err ->
+                            Log.w(TAG, "RoleManager.getRoleHolders($roleName) failed", err)
+                        }
+                        .getOrNull()
+                    if (holders != null) {
+                        return packageName in holders
+                    }
+                }
+            }
+            return when (roleName) {
+                RoleManager.ROLE_DIALER -> {
+                    val defaultDialer = runCatching {
+                        context.getSystemService(TelecomManager::class.java)?.defaultDialerPackage
+                    }.onFailure { err ->
+                        Log.w(TAG, "TelecomManager.getDefaultDialerPackage() failed", err)
+                    }.getOrNull()
+                    defaultDialer == packageName
+                }
+                RoleManager.ROLE_SMS -> {
+                    val defaultSms = runCatching {
+                        roleManager?.getSmsRoleHolder(Process.myUserHandle().identifier)
+                            ?: Telephony.Sms.getDefaultSmsPackage(context)
+                    }.onFailure { err ->
+                        Log.w(TAG, "Failed to resolve ROLE_SMS holder", err)
+                    }.getOrNull()
+                    defaultSms == packageName
+                }
+                else -> false
+            }
         }
 
         private fun resolvePackageLabel(context: Context, packageName: String): String =

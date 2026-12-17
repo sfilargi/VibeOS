@@ -39,60 +39,9 @@ object LedgerClassifier {
 
     private const val SELF_LAUNCHER_PACKAGE = "org.vibeos.launcher"
 
-    val PHONE_PACKAGES = setOf(
-        "org.vibeos.phone",
-        "com.android.dialer",
-        "com.android.server.telecom",
-        "com.android.phone",
-    )
-
-    val MESSAGES_PACKAGES = setOf(
-        "org.vibeos.messages",
-        "com.android.messaging",
-        "com.android.mms",
-    )
-
-    val MAIL_PACKAGES = setOf(
-        "org.vibeos.mail",
-        "com.android.email",
-        "com.fsck.k9",
-        "net.thunderbird.android",
-    )
-
-    private val MULTI_SENDER_COMM_PACKAGES = PHONE_PACKAGES + MESSAGES_PACKAGES + MAIL_PACKAGES
-
-    private val KNOWN_APP_LABELS = mapOf(
-        "org.vibeos.phone" to "Phone",
-        "com.android.dialer" to "Phone",
-        "com.android.server.telecom" to "Phone",
-        "com.android.phone" to "Phone",
-        "org.vibeos.messages" to "Messages",
-        "com.android.messaging" to "Messages",
-        "com.android.mms" to "Messages",
-        "org.vibeos.mail" to "Mail",
-        "com.android.email" to "Mail",
-        "org.vibeos.calendar" to "Calendar",
-        "com.android.calendar" to "Calendar",
-        "org.vibeos.clock" to "Clock",
-        "com.android.deskclock" to "Clock",
-        "org.vibeos.people" to "People",
-        "com.android.contacts" to "People",
-        "org.vibeos.listen" to "Listen",
-        "com.android.music" to "Listen",
-        "org.vibeos.photos" to "Photos",
-        "com.android.gallery3d" to "Photos",
-        "org.vibeos.files" to "Files",
-        "com.android.documentsui" to "Files",
-        "org.vibeos.notes" to "Notes",
-        "org.vibeos.maps" to "Maps",
-        "org.vibeos.browser" to "Browser",
-        "org.vibeos.appstore" to "App store",
-        "org.fdroid.fdroid" to "App store",
-        "org.vibeos.settings" to "Settings",
-        "com.android.settings" to "Settings",
-        "org.vibeos.updater" to "System",
-        "android" to "System",
-        "com.android.systemui" to "System",
+    private val SYSTEM_NOTIFICATION_PACKAGES = setOf(
+        "android",
+        "com.android.systemui",
     )
 
     private val MACHINE_ONLY_CATEGORIES = setOf(
@@ -174,21 +123,21 @@ object LedgerClassifier {
             return LedgerBucket.MACHINES
         }
 
-        // Missed calls and non-ongoing call notices are always From people.
+        // Missed calls, non-ongoing call notices, and the current ROLE_DIALER holder are From people.
         if (signal.category == CATEGORY_MISSED_CALL) {
             return LedgerBucket.PEOPLE
         }
         if (signal.category == CATEGORY_CALL && !signal.isOngoing) {
             return LedgerBucket.PEOPLE
         }
-        if (signal.packageName in PHONE_PACKAGES) {
+        if (signal.isDialerRole) {
             return LedgerBucket.PEOPLE
         }
 
-        // Human messages (SMS / MessagingStyle / CATEGORY_MESSAGE).
+        // Human messages (CATEGORY_MESSAGE / MessagingStyle / current ROLE_SMS holder).
         val isMessage = signal.category == CATEGORY_MESSAGE ||
             signal.hasMessagingStyle ||
-            signal.packageName in MESSAGES_PACKAGES
+            signal.isSmsRole
         if (isMessage) {
             // If explicitly marked non-automated, always PEOPLE; otherwise filter 4-6 digit
             // SMS shortcodes only when extraAutomated wasn't explicitly false.
@@ -199,9 +148,8 @@ object LedgerClassifier {
             return LedgerBucket.PEOPLE
         }
 
-        // Human mail.
-        val isMail = signal.category == CATEGORY_EMAIL || signal.packageName in MAIL_PACKAGES
-        if (isMail) {
+        // Human mail (CATEGORY_EMAIL).
+        if (signal.category == CATEGORY_EMAIL) {
             return LedgerBucket.PEOPLE
         }
 
@@ -236,7 +184,10 @@ object LedgerClassifier {
             appName
         }
 
-        val isMultiSenderComm = signal.packageName in MULTI_SENDER_COMM_PACKAGES ||
+        val isMultiSenderComm = signal.isDialerRole ||
+            signal.isSmsRole ||
+            signal.category == CATEGORY_MISSED_CALL ||
+            signal.category == CATEGORY_CALL ||
             signal.category == CATEGORY_MESSAGE ||
             signal.category == CATEGORY_EMAIL ||
             signal.hasMessagingStyle
@@ -281,7 +232,7 @@ object LedgerClassifier {
 
     fun resolveAppName(signal: NotificationSignal): String {
         signal.extraKeptApp?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
-        KNOWN_APP_LABELS[signal.packageName]?.let { return it }
+        if (signal.packageName in SYSTEM_NOTIFICATION_PACKAGES) return "System"
         return signal.appLabel.trim()
     }
 }

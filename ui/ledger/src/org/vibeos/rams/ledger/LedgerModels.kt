@@ -135,4 +135,6 @@ data class NotificationSignal(
     val channelId: String? = null,
     val tag: String? = null,
     val isPrivateProfile: Boolean = false,
+    val isDialerRole: Boolean = false,
+    val isSmsRole: Boolean = false,
 )

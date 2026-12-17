@@ -615,4 +615,61 @@ class LedgerEngineTest {
         assertEquals(listOf("k-priv-legacy"), purged)
         assertEquals(listOf("Mum"), engine.snapshot().people.map { it.from })
     }
+
+    @Test
+    fun classifiesThirdPartyDialerAndSmsRolesWithoutHardcodedPackageLists() {
+        val thirdPartyDialer = NotificationSignal(
+            key = "k-role-dialer",
+            packageName = "org.example.customdialer",
+            uid = 10201,
+            appLabel = "Custom Dialer",
+            postedAtMillis = 1000L,
+            title = "Alex",
+            text = "Missed call",
+            category = null,
+            isDialerRole = true,
+        )
+        val thirdPartySms = NotificationSignal(
+            key = "k-role-sms",
+            packageName = "org.example.customsms",
+            uid = 10202,
+            appLabel = "Custom SMS",
+            postedAtMillis = 2000L,
+            title = "Sam",
+            text = "See you soon",
+            category = null,
+            isSmsRole = true,
+        )
+        val thirdPartyShortcodeSms = thirdPartySms.copy(
+            key = "k-role-sms-code",
+            title = "45678",
+            text = "Verification code 9999",
+        )
+        val nonRoleNoCategory = NotificationSignal(
+            key = "k-other",
+            packageName = "com.fsck.k9",
+            uid = 10203,
+            appLabel = "K-9 Mail",
+            postedAtMillis = 3000L,
+            title = "Sync notice",
+            text = "Folder refreshed",
+            category = null,
+        )
+
+        val dialerEntry = LedgerClassifier.classify(thirdPartyDialer)!!
+        assertEquals(LedgerBucket.PEOPLE, dialerEntry.bucket)
+        assertEquals("Custom Dialer", dialerEntry.keptIn)
+
+        val smsEntry = LedgerClassifier.classify(thirdPartySms)!!
+        assertEquals(LedgerBucket.PEOPLE, smsEntry.bucket)
+        assertEquals("Custom SMS", smsEntry.keptIn)
+
+        val codeEntry = LedgerClassifier.classify(thirdPartyShortcodeSms)!!
+        assertEquals(LedgerBucket.MACHINES, codeEntry.bucket)
+        assertEquals(MachineControlScope.PER_SENDER, codeEntry.machineControlScope)
+
+        val nonRoleEntry = LedgerClassifier.classify(nonRoleNoCategory)!!
+        assertEquals(LedgerBucket.MACHINES, nonRoleEntry.bucket)
+        assertEquals("K-9 Mail", nonRoleEntry.keptIn)
+    }
 }

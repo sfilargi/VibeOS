@@ -646,4 +646,35 @@ class LedgerAndroidTest {
             LedgerRepository.isContextUserUnlocked(noUserMgrContext),
         )
     }
+
+    @Test
+    fun extractSignalResolvesDefaultDialerRoleDynamically() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val customDialerPkg = "org.example.customdialer"
+        installPackageWithSignature(ctx, customDialerPkg, "Custom Dialer", "11223344")
+        val telecom = ctx.getSystemService(android.telecom.TelecomManager::class.java)!!
+        shadowOf(telecom).setDefaultDialerPackage(customDialerPkg)
+
+        val notif = Notification.Builder(ctx, "ch")
+            .setContentTitle("Alex")
+            .setContentText("Missed call")
+            .build()
+        val sbn = StatusBarNotification(
+            customDialerPkg,
+            customDialerPkg,
+            7,
+            null,
+            10777,
+            10777,
+            notif,
+            Process.myUserHandle(),
+            null,
+            5_000L,
+        )
+        val signal = LedgerNotificationService.extractSignal(ctx, sbn)
+        assertTrue("Expected ROLE_DIALER holder to set isDialerRole", signal.isDialerRole)
+        val entry = LedgerClassifier.classify(signal)!!
+        assertEquals(LedgerBucket.PEOPLE, entry.bucket)
+        assertEquals("Custom Dialer", entry.keptIn)
+    }
 }

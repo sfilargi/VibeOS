@@ -48,7 +48,6 @@ import org.vibeos.launcher.InstalledApp
 import org.vibeos.launcher.KnownTool
 import org.vibeos.rams.design.Glyph
 import org.vibeos.rams.design.Place
-import org.vibeos.rams.ledger.LedgerClassifier
 import org.vibeos.rams.ledger.LedgerEntry
 import org.vibeos.rams.ledger.LedgerRepository
 import org.vibeos.rams.ledger.LedgerSnapshot
@@ -279,9 +278,21 @@ private fun buildPlacePageUiState(
     return when (place) {
         Place.Communication -> {
             val allEntries = ledgerSnapshot.people + ledgerSnapshot.machines
-            val newPhone = newEntriesForTool(allEntries, "Phone", LedgerClassifier.PHONE_PACKAGES)
-            val newMessages = newEntriesForTool(allEntries, "Messages", LedgerClassifier.MESSAGES_PACKAGES)
-            val newMail = newEntriesForTool(allEntries, "Mail", LedgerClassifier.MAIL_PACKAGES)
+            val newPhone = newEntriesForTool(
+                allEntries,
+                "Phone",
+                setOfNotNull(canonical[KnownTool.Phone]?.packageName, "com.android.server.telecom", "com.android.phone"),
+            )
+            val newMessages = newEntriesForTool(
+                allEntries,
+                "Messages",
+                setOfNotNull(canonical[KnownTool.Messages]?.packageName),
+            )
+            val newMail = newEntriesForTool(
+                allEntries,
+                "Mail",
+                setOfNotNull(canonical[KnownTool.Mail]?.packageName),
+            )
 
             val rows = mutableListOf<PlaceAppRowModel>()
             canonical[KnownTool.Phone]?.let { app ->

@@ -5,15 +5,15 @@
 ## What It Is
 
 - **Strict People / Machines Classifier (`LedgerClassifier.kt`):**
-  - Routes missed/non-ongoing calls, human messages (`CATEGORY_MESSAGE` / `MessagingStyle` without automated/bot flags), and human mail (`CATEGORY_EMAIL` / known Mail packages without automated flag) into **From people**.
+  - Routes missed/non-ongoing calls, active `ROLE_DIALER` / `ROLE_SMS` holders (resolved dynamically via `RoleManager` / `TelecomManager` / `Telephony.Sms` instead of hardcoded package lists), human messages (`CATEGORY_MESSAGE` / `MessagingStyle` without automated/bot flags), and human mail (`CATEGORY_EMAIL` without automated flag) into **From people**.
   - Routes calendar reminders, system notices, automated SMS/Mail (`LedgerContract.EXTRA_AUTOMATED`, bot `Person`, 4–6 digit shortcodes), and all other apps into **From machines**.
   - Suppresses group summaries and ongoing foreground surfaces (`MediaStyle`, active `CallStyle`, ongoing foreground services, ringing alarm full-screen alerts) that already have dedicated surfaces (`StatusLine` `"On a call"`, `Listen`, `Clock`).
 - **Retention & Direct Boot Safety (`LedgerStateEngine.kt`, `LedgerStore.kt`):**
-  - Before FBE unlock (Direct Boot / BFU), computes `(peopleCount, machineCount)` strictly in RAM without opening CE SQLite or exposing sender/body text.
+  - Before FBE unlock (Direct Boot / BFU), computes `(peopleCount, machineCount)` strictly in RAM without opening CE SQLite or exposing sender/body text; `isContextUserUnlocked` fails closed (`false`) if `UserManager` is unavailable or throws.
   - Once unlocked, persists entries in CE SQLite (`rams_ledger.db`) newest-first. System notification dismissal never removes a Ledger row; opening an entry or tapping `"In <App>"` extinguishes the orange `new` lamp without removing it. Only tapping `Done` or `All done` removes rows and cancels active system notifications.
 - **Machine `"Ledger entries"` Control (`LedgerMachinePolicy.kt`):**
   - People entries never display a mute switch.
-  - Standalone machine apps wire `"Ledger entries"` to `INotificationManager.setNotificationsEnabledForPackage(pkg, uid, enabled)` via `RamsLauncher`'s platform-signed `STATUS_BAR_SERVICE` permission.
+  - Standalone machine apps wire `"Ledger entries"` to `INotificationManager.setNotificationsEnabledForPackage(pkg, uid, enabled)` via `RamsLauncher`'s platform-signed `STATUS_BAR_SERVICE` permission, reading back the confirmed OS state and logging all UID/binder failures rather than flipping the switch on failure.
   - Automated SMS/Mail senders (`MachineControlScope.PER_SENDER`) wire `"Ledger entries"` to a CE per-sender mute table so muting `"Parcel service"` inside Messages never blocks human messages from Messages.
 - **System Integration & OTA Upgrade:**
   - `LedgerNotificationService` (`directBootAware="true"`) and count-only `LedgerCountProvider` (`content://org.vibeos.launcher.ledger.counts`, `readPermission="android.permission.STATUS_BAR_SERVICE"`) are hosted in `RamsLauncher` (`org.vibeos.launcher`).
