@@ -95,19 +95,29 @@ class RamsOpenEuiccOverlayTests(unittest.TestCase):
         self.assertIn('name: "VibeOSRamsOpenEuiccRes"', bp)
         self.assertIn("product_specific: true", bp)
         self.assertIn('certificate: "platform"', bp)
-        self.assertIn('sdk_version: "28"', bp)
+        self.assertNotIn("sdk_version", bp)
 
         root = ET.parse(OPENEUICC_RRO_DIR / "AndroidManifest.xml").getroot()
         self.assertEqual(root.attrib.get("package"), "org.vibeos.overlay.rams.openeuiccres")
         overlay = root.find("overlay")
         self.assertIsNotNone(overlay)
         self.assertEqual(overlay.attrib.get(f"{ANDROID_NS}targetPackage"), "im.angry.openeuicc")
+        self.assertEqual(overlay.attrib.get(f"{ANDROID_NS}targetName"), "OpenEUICC")
         self.assertEqual(overlay.attrib.get(f"{ANDROID_NS}isStatic"), "true")
         self.assertEqual(overlay.attrib.get(f"{ANDROID_NS}priority"), "980")
+        self.assertIsNone(root.find("uses-sdk"))
 
-        uses_sdk = root.find("uses-sdk")
-        self.assertIsNotNone(uses_sdk)
-        self.assertEqual(uses_sdk.attrib.get(f"{ANDROID_NS}targetSdkVersion"), "28")
+        # Verify every overlaid color and bool is declared in OpenEUICC's <overlayable name="OpenEUICC">.
+        overlayable_path = REPO.parents[1] / "packages" / "apps" / "OpenEUICC" / "app-common" / "src" / "main" / "res" / "values" / "overlayable.xml"
+        if overlayable_path.is_file():
+            ov_root = ET.parse(overlayable_path).getroot()
+            ov = ov_root.find("overlayable[@name='OpenEUICC']")
+            self.assertIsNotNone(ov)
+            declared = {(el.attrib.get("type"), el.attrib.get("name")) for el in ov.findall(".//item")}
+            self.assertIn(("bool", "config_force_light_mode"), declared)
+            day_colors = _parse_colors(OPENEUICC_RRO_DIR / "res" / "values" / "colors.xml")
+            for color_name in day_colors:
+                self.assertIn(("color", color_name), declared)
 
     def test_openeuicc_rro_no_style_overrides_and_day_night_paper_parity(self):
         for xml_file in OPENEUICC_RRO_DIR.rglob("*.xml"):

@@ -1,0 +1,187 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 00:00:00 +0000
+Subject: [PATCH] OpenEUICC: declare Material3 color tokens in overlayable.xml
+
+Expose the 160 Material 3 color tokens (m3_sys_color_*) in OpenEUICC
+<overlayable name="OpenEUICC"> under policy system|product|vendor so
+VibeOSRamsOpenEuiccRes can target current SDK with android:targetName="OpenEUICC"
+instead of pinning sdk_version 28 to bypass overlayable enforcement.
+---
+ .../src/main/res/values/overlayable.xml       | 160 ++++++++++++++++++
+ 1 file changed, 160 insertions(+)
+
+diff --git a/app-common/src/main/res/values/overlayable.xml b/app-common/src/main/res/values/overlayable.xml
+index 733f039..d66f4ce 100644
+--- a/app-common/src/main/res/values/overlayable.xml
++++ b/app-common/src/main/res/values/overlayable.xml
+@@ -4,6 +4,166 @@
+         <policy type="system|product|vendor">
+             <item type="integer" name="config_es10x_mss_default" />
+             <item type="bool" name="config_force_light_mode" />
++            <item type="color" name="m3_sys_color_dark_background" />
++            <item type="color" name="m3_sys_color_dark_error" />
++            <item type="color" name="m3_sys_color_dark_error_container" />
++            <item type="color" name="m3_sys_color_dark_inverse_on_surface" />
++            <item type="color" name="m3_sys_color_dark_inverse_primary" />
++            <item type="color" name="m3_sys_color_dark_inverse_surface" />
++            <item type="color" name="m3_sys_color_dark_on_background" />
++            <item type="color" name="m3_sys_color_dark_on_error" />
++            <item type="color" name="m3_sys_color_dark_on_error_container" />
++            <item type="color" name="m3_sys_color_dark_on_primary" />
++            <item type="color" name="m3_sys_color_dark_on_primary_container" />
++            <item type="color" name="m3_sys_color_dark_on_secondary" />
++            <item type="color" name="m3_sys_color_dark_on_secondary_container" />
++            <item type="color" name="m3_sys_color_dark_on_surface" />
++            <item type="color" name="m3_sys_color_dark_on_surface_variant" />
++            <item type="color" name="m3_sys_color_dark_on_tertiary" />
++            <item type="color" name="m3_sys_color_dark_on_tertiary_container" />
++            <item type="color" name="m3_sys_color_dark_outline" />
++            <item type="color" name="m3_sys_color_dark_outline_variant" />
++            <item type="color" name="m3_sys_color_dark_primary" />
++            <item type="color" name="m3_sys_color_dark_primary_container" />
++            <item type="color" name="m3_sys_color_dark_secondary" />
++            <item type="color" name="m3_sys_color_dark_secondary_container" />
++            <item type="color" name="m3_sys_color_dark_surface" />
++            <item type="color" name="m3_sys_color_dark_surface_bright" />
++            <item type="color" name="m3_sys_color_dark_surface_container" />
++            <item type="color" name="m3_sys_color_dark_surface_container_high" />
++            <item type="color" name="m3_sys_color_dark_surface_container_highest" />
++            <item type="color" name="m3_sys_color_dark_surface_container_low" />
++            <item type="color" name="m3_sys_color_dark_surface_container_lowest" />
++            <item type="color" name="m3_sys_color_dark_surface_dim" />
++            <item type="color" name="m3_sys_color_dark_surface_variant" />
++            <item type="color" name="m3_sys_color_dark_tertiary" />
++            <item type="color" name="m3_sys_color_dark_tertiary_container" />
++            <item type="color" name="m3_sys_color_dynamic_dark_background" />
++            <item type="color" name="m3_sys_color_dynamic_dark_error" />
++            <item type="color" name="m3_sys_color_dynamic_dark_error_container" />
++            <item type="color" name="m3_sys_color_dynamic_dark_inverse_on_surface" />
++            <item type="color" name="m3_sys_color_dynamic_dark_inverse_primary" />
++            <item type="color" name="m3_sys_color_dynamic_dark_inverse_surface" />
++            <item type="color" name="m3_sys_color_dynamic_dark_on_background" />
++            <item type="color" name="m3_sys_color_dynamic_dark_on_error" />
++            <item type="color" name="m3_sys_color_dynamic_dark_on_error_container" />
++            <item type="color" name="m3_sys_color_dynamic_dark_on_primary" />
++            <item type="color" name="m3_sys_color_dynamic_dark_on_primary_container" />
++            <item type="color" name="m3_sys_color_dynamic_dark_on_secondary" />
++            <item type="color" name="m3_sys_color_dynamic_dark_on_secondary_container" />
++            <item type="color" name="m3_sys_color_dynamic_dark_on_surface" />
++            <item type="color" name="m3_sys_color_dynamic_dark_on_surface_variant" />
++            <item type="color" name="m3_sys_color_dynamic_dark_on_tertiary" />
++            <item type="color" name="m3_sys_color_dynamic_dark_on_tertiary_container" />
++            <item type="color" name="m3_sys_color_dynamic_dark_outline" />
++            <item type="color" name="m3_sys_color_dynamic_dark_outline_variant" />
++            <item type="color" name="m3_sys_color_dynamic_dark_primary" />
++            <item type="color" name="m3_sys_color_dynamic_dark_primary_container" />
++            <item type="color" name="m3_sys_color_dynamic_dark_secondary" />
++            <item type="color" name="m3_sys_color_dynamic_dark_secondary_container" />
++            <item type="color" name="m3_sys_color_dynamic_dark_surface" />
++            <item type="color" name="m3_sys_color_dynamic_dark_surface_bright" />
++            <item type="color" name="m3_sys_color_dynamic_dark_surface_container" />
++            <item type="color" name="m3_sys_color_dynamic_dark_surface_container_high" />
++            <item type="color" name="m3_sys_color_dynamic_dark_surface_container_highest" />
++            <item type="color" name="m3_sys_color_dynamic_dark_surface_container_low" />
++            <item type="color" name="m3_sys_color_dynamic_dark_surface_container_lowest" />
++            <item type="color" name="m3_sys_color_dynamic_dark_surface_dim" />
++            <item type="color" name="m3_sys_color_dynamic_dark_surface_variant" />
++            <item type="color" name="m3_sys_color_dynamic_dark_tertiary" />
++            <item type="color" name="m3_sys_color_dynamic_dark_tertiary_container" />
++            <item type="color" name="m3_sys_color_dynamic_light_background" />
++            <item type="color" name="m3_sys_color_dynamic_light_error" />
++            <item type="color" name="m3_sys_color_dynamic_light_error_container" />
++            <item type="color" name="m3_sys_color_dynamic_light_inverse_on_surface" />
++            <item type="color" name="m3_sys_color_dynamic_light_inverse_primary" />
++            <item type="color" name="m3_sys_color_dynamic_light_inverse_surface" />
++            <item type="color" name="m3_sys_color_dynamic_light_on_background" />
++            <item type="color" name="m3_sys_color_dynamic_light_on_error" />
++            <item type="color" name="m3_sys_color_dynamic_light_on_error_container" />
++            <item type="color" name="m3_sys_color_dynamic_light_on_primary" />
++            <item type="color" name="m3_sys_color_dynamic_light_on_primary_container" />
++            <item type="color" name="m3_sys_color_dynamic_light_on_secondary" />
++            <item type="color" name="m3_sys_color_dynamic_light_on_secondary_container" />
++            <item type="color" name="m3_sys_color_dynamic_light_on_surface" />
++            <item type="color" name="m3_sys_color_dynamic_light_on_surface_variant" />
++            <item type="color" name="m3_sys_color_dynamic_light_on_tertiary" />
++            <item type="color" name="m3_sys_color_dynamic_light_on_tertiary_container" />
++            <item type="color" name="m3_sys_color_dynamic_light_outline" />
++            <item type="color" name="m3_sys_color_dynamic_light_outline_variant" />
++            <item type="color" name="m3_sys_color_dynamic_light_primary" />
++            <item type="color" name="m3_sys_color_dynamic_light_primary_container" />
++            <item type="color" name="m3_sys_color_dynamic_light_secondary" />
++            <item type="color" name="m3_sys_color_dynamic_light_secondary_container" />
++            <item type="color" name="m3_sys_color_dynamic_light_surface" />
++            <item type="color" name="m3_sys_color_dynamic_light_surface_bright" />
++            <item type="color" name="m3_sys_color_dynamic_light_surface_container" />
++            <item type="color" name="m3_sys_color_dynamic_light_surface_container_high" />
++            <item type="color" name="m3_sys_color_dynamic_light_surface_container_highest" />
++            <item type="color" name="m3_sys_color_dynamic_light_surface_container_low" />
++            <item type="color" name="m3_sys_color_dynamic_light_surface_container_lowest" />
++            <item type="color" name="m3_sys_color_dynamic_light_surface_dim" />
++            <item type="color" name="m3_sys_color_dynamic_light_surface_variant" />
++            <item type="color" name="m3_sys_color_dynamic_light_tertiary" />
++            <item type="color" name="m3_sys_color_dynamic_light_tertiary_container" />
++            <item type="color" name="m3_sys_color_dynamic_on_primary_fixed" />
++            <item type="color" name="m3_sys_color_dynamic_on_primary_fixed_variant" />
++            <item type="color" name="m3_sys_color_dynamic_on_secondary_fixed" />
++            <item type="color" name="m3_sys_color_dynamic_on_secondary_fixed_variant" />
++            <item type="color" name="m3_sys_color_dynamic_on_tertiary_fixed" />
++            <item type="color" name="m3_sys_color_dynamic_on_tertiary_fixed_variant" />
++            <item type="color" name="m3_sys_color_dynamic_primary_fixed" />
++            <item type="color" name="m3_sys_color_dynamic_primary_fixed_dim" />
++            <item type="color" name="m3_sys_color_dynamic_secondary_fixed" />
++            <item type="color" name="m3_sys_color_dynamic_secondary_fixed_dim" />
++            <item type="color" name="m3_sys_color_dynamic_tertiary_fixed" />
++            <item type="color" name="m3_sys_color_dynamic_tertiary_fixed_dim" />
++            <item type="color" name="m3_sys_color_light_background" />
++            <item type="color" name="m3_sys_color_light_error" />
++            <item type="color" name="m3_sys_color_light_error_container" />
++            <item type="color" name="m3_sys_color_light_inverse_on_surface" />
++            <item type="color" name="m3_sys_color_light_inverse_primary" />
++            <item type="color" name="m3_sys_color_light_inverse_surface" />
++            <item type="color" name="m3_sys_color_light_on_background" />
++            <item type="color" name="m3_sys_color_light_on_error" />
++            <item type="color" name="m3_sys_color_light_on_error_container" />
++            <item type="color" name="m3_sys_color_light_on_primary" />
++            <item type="color" name="m3_sys_color_light_on_primary_container" />
++            <item type="color" name="m3_sys_color_light_on_secondary" />
++            <item type="color" name="m3_sys_color_light_on_secondary_container" />
++            <item type="color" name="m3_sys_color_light_on_surface" />
++            <item type="color" name="m3_sys_color_light_on_surface_variant" />
++            <item type="color" name="m3_sys_color_light_on_tertiary" />
++            <item type="color" name="m3_sys_color_light_on_tertiary_container" />
++            <item type="color" name="m3_sys_color_light_outline" />
++            <item type="color" name="m3_sys_color_light_outline_variant" />
++            <item type="color" name="m3_sys_color_light_primary" />
++            <item type="color" name="m3_sys_color_light_primary_container" />
++            <item type="color" name="m3_sys_color_light_secondary" />
++            <item type="color" name="m3_sys_color_light_secondary_container" />
++            <item type="color" name="m3_sys_color_light_surface" />
++            <item type="color" name="m3_sys_color_light_surface_bright" />
++            <item type="color" name="m3_sys_color_light_surface_container" />
++            <item type="color" name="m3_sys_color_light_surface_container_high" />
++            <item type="color" name="m3_sys_color_light_surface_container_highest" />
++            <item type="color" name="m3_sys_color_light_surface_container_low" />
++            <item type="color" name="m3_sys_color_light_surface_container_lowest" />
++            <item type="color" name="m3_sys_color_light_surface_dim" />
++            <item type="color" name="m3_sys_color_light_surface_variant" />
++            <item type="color" name="m3_sys_color_light_tertiary" />
++            <item type="color" name="m3_sys_color_light_tertiary_container" />
++            <item type="color" name="m3_sys_color_on_primary_fixed" />
++            <item type="color" name="m3_sys_color_on_primary_fixed_variant" />
++            <item type="color" name="m3_sys_color_on_secondary_fixed" />
++            <item type="color" name="m3_sys_color_on_secondary_fixed_variant" />
++            <item type="color" name="m3_sys_color_on_tertiary_fixed" />
++            <item type="color" name="m3_sys_color_on_tertiary_fixed_variant" />
++            <item type="color" name="m3_sys_color_primary_fixed" />
++            <item type="color" name="m3_sys_color_primary_fixed_dim" />
++            <item type="color" name="m3_sys_color_secondary_fixed" />
++            <item type="color" name="m3_sys_color_secondary_fixed_dim" />
++            <item type="color" name="m3_sys_color_tertiary_fixed" />
++            <item type="color" name="m3_sys_color_tertiary_fixed_dim" />
+         </policy>
+     </overlayable>
+ </resources>
+-- 
+2.47.3
+
