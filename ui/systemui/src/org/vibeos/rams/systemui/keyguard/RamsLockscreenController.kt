@@ -13,8 +13,6 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.database.ContentObserver
-import android.hardware.camera2.CameraCharacteristics
-import android.hardware.camera2.CameraManager
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -23,6 +21,7 @@ import android.os.UserManager
 import android.provider.CalendarContract
 import android.provider.MediaStore
 import android.provider.Settings
+import android.util.Log
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
@@ -54,25 +53,24 @@ import kotlinx.coroutines.flow.update
 data class RamsLockscreenSystemState(
     val now: LocalDateTime = LocalDateTime.now(),
     val isUserUnlocked: Boolean = false,
-    val showLockscreenNotifications: Boolean = true,
+    val showLockscreenNotifications: Boolean = false,
     val allowPrivateNotifications: Boolean = false,
-    val dpmDisableUnredactedNotifications: Boolean = false,
-    val dpmDisableSecureNotifications: Boolean = false,
+    val dpmDisableUnredactedNotifications: Boolean = true,
+    val dpmDisableSecureNotifications: Boolean = true,
     val nextEvent: String? = null,
     val ledgerCounts: RamsLockscreenLedgerCounts = RamsLockscreenLedgerCounts(),
-    val hasTorch: Boolean = false,
-    val torchOn: Boolean = false,
-    val cameraAvailable: Boolean = true,
+    val cameraAvailable: Boolean = false,
 )
 
 /**
- * Bridge snapshot supplied by `SystemUI-core` in P3.7 (`LockscreenScene` / `LockscreenContent`).
+ * Bridge snapshot supplied by `SystemUI-core` (`RamsLockscreenHost`).
  *
  * Keeps `RamsSystemUILib` decoupled from `SystemUI-core` while letting SystemUI inject:
- *  - `FlashlightController` state & toggle (preserving `macan` Oplus flashlight patches 0009/0019);
+ *  - `FlashlightInteractor` state & toggle (preserving `macan` Oplus flashlight patches 0009/0019);
  *  - `UdfpsOverlayInteractor` + `DeviceEntryUdfpsInteractor` armed state & sensor coordinates
  *    (Owner DECISION-8 Option B: 8 dp unlit ink ring while armed);
- *  - `KeyguardOcclusionInteractor` / `ActivityStarter` secure camera launch (`Scenes.Occluded`);
+ *  - `NotificationLockscreenUserManager` authoritative lockscreen notification privacy flags;
+ *  - `KeyguardOcclusionInteractor` / `CameraGestureHelper` secure camera launch (`Scenes.Occluded`);
  *  - Optional `ActiveNotificationsInteractor` Ledger count override;
  *  - Flexiglass `Overlays.Bouncer` unlock transition callback.
  */
@@ -82,6 +80,8 @@ data class RamsLockscreenBridgeState(
     val torchOn: Boolean? = null,
     val hasTorch: Boolean? = null,
     val cameraAvailable: Boolean? = null,
+    val showLockscreenNotifications: Boolean? = null,
+    val allowPrivateNotifications: Boolean? = null,
     val ledgerCounts: RamsLockscreenLedgerCounts? = null,
     val onToggleTorch: (() -> Unit)? = null,
     val onOpenCamera: (() -> Unit)? = null,
@@ -94,8 +94,11 @@ data class RamsLockscreenBridgeState(
  * Observes clock ticks, user unlock (`ACTION_USER_UNLOCKED`), lockscreen privacy settings
  * (`LOCK_SCREEN_ALLOW_PRIVATE_NOTIFICATIONS`, `LOCK_SCREEN_SHOW_NOTIFICATIONS`),
  * `DevicePolicyManager` keyguard restrictions, `LedgerCountProvider` aggregate counts,
- * `CameraManager` torch state, and (strictly when unlocked + permitted) 7-day
- * `CalendarContract.Instances` next events.
+ * and (strictly when unlocked + permitted) 7-day `CalendarContract.Instances` next events.
+ *
+ * All DPM and privacy checks fail closed on error and log failures explicitly.
+ * Torch state/control is delegated exclusively to SystemUI's `FlashlightInteractor` via
+ * [RamsLockscreenBridgeState] so Oplus multi-level strength and thermal lockout stay intact.
  */
 class RamsLockscreenController(
     context: Context,
@@ -114,8 +117,12 @@ class RamsLockscreenController(
     private val userManager: UserManager? = userContext.getSystemService(UserManager::class.java)
     private val devicePolicyManager: DevicePolicyManager? =
         userContext.getSystemService(DevicePolicyManager::class.java)
-    private val cameraManager: CameraManager? =
-        userContext.getSystemService(CameraManager::class.java)
+
+    @Volatile
+    private var bridgeShowLockscreenNotifications: Boolean? = null
+
+    @Volatile
+    private var bridgeAllowPrivateNotifications: Boolean? = null
 
     private val ledgerCountsUri: Uri =
         if (targetUserId == UserHandle.myUserId()) {
@@ -140,10 +147,6 @@ class RamsLockscreenController(
     private var settingsObserverRegistered = false
     private var ledgerObserverRegistered = false
     private var calendarObserverRegistered = false
-    private var torchCallbackRegistered = false
-
-    @Volatile
-    private var torchCameraId: String? = null
 
     private val broadcastReceiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, intent: Intent) {
@@ -190,18 +193,24 @@ class RamsLockscreenController(
         }
     }
 
-    private val torchCallback = object : CameraManager.TorchCallback() {
-        override fun onTorchModeChanged(cameraId: String, enabled: Boolean) {
-            if (torchCameraId == null || cameraId == torchCameraId) {
-                torchCameraId = cameraId
-                _state.update { it.copy(hasTorch = true, torchOn = enabled) }
-            }
+    /**
+     * Supplies authoritative SystemUI interactor policy flags from `NotificationLockscreenUserManager`
+     * (via `RamsLockscreenHost`), immediately re-evaluating calendar/notification visibility.
+     */
+    fun setBridgePolicyOverrides(
+        showLockscreenNotifications: Boolean?,
+        allowPrivateNotifications: Boolean?,
+    ) {
+        if (bridgeShowLockscreenNotifications == showLockscreenNotifications &&
+            bridgeAllowPrivateNotifications == allowPrivateNotifications
+        ) {
+            return
         }
-
-        override fun onTorchModeUnavailable(cameraId: String) {
-            if (cameraId == torchCameraId) {
-                _state.update { it.copy(torchOn = false) }
-            }
+        bridgeShowLockscreenNotifications = showLockscreenNotifications
+        bridgeAllowPrivateNotifications = allowPrivateNotifications
+        if (started) {
+            refreshPolicyAndUnlockState()
+            refreshNextEventAsync()
         }
     }
 
@@ -212,7 +221,6 @@ class RamsLockscreenController(
 
         refreshClock()
         refreshPolicyAndUnlockState()
-        resolveTorchHardware()
         refreshLedgerCountsAsync()
         refreshNextEventAsync()
 
@@ -233,6 +241,8 @@ class RamsLockscreenController(
                 mainHandler,
             )
             receiverRegistered = true
+        }.onFailure { err ->
+            Log.e(TAG, "Failed to register lockscreen broadcast receiver for user $targetUserId", err)
         }
 
         runCatching {
@@ -266,6 +276,8 @@ class RamsLockscreenController(
                 )
             }
             settingsObserverRegistered = true
+        }.onFailure { err ->
+            Log.e(TAG, "Failed to register lockscreen settings observer for user $targetUserId", err)
         }
 
         runCatching {
@@ -284,16 +296,11 @@ class RamsLockscreenController(
                 )
             }
             ledgerObserverRegistered = true
+        }.onFailure { err ->
+            Log.w(TAG, "Failed to register Ledger counts observer for user $targetUserId", err)
         }
 
         ensureCalendarObserverIfUnlocked()
-
-        cameraManager?.let { cm ->
-            runCatching {
-                cm.registerTorchCallback(torchCallback, mainHandler)
-                torchCallbackRegistered = true
-            }
-        }
     }
 
     /** Unregisters all receivers, observers, and callbacks cleanly. */
@@ -303,23 +310,23 @@ class RamsLockscreenController(
 
         if (receiverRegistered) {
             runCatching { userContext.unregisterReceiver(broadcastReceiver) }
+                .onFailure { err -> Log.w(TAG, "Failed to unregister lockscreen receiver", err) }
             receiverRegistered = false
         }
         if (settingsObserverRegistered) {
             runCatching { userContext.contentResolver.unregisterContentObserver(settingsObserver) }
+                .onFailure { err -> Log.w(TAG, "Failed to unregister settings observer", err) }
             settingsObserverRegistered = false
         }
         if (ledgerObserverRegistered) {
             runCatching { userContext.contentResolver.unregisterContentObserver(ledgerObserver) }
+                .onFailure { err -> Log.w(TAG, "Failed to unregister ledger observer", err) }
             ledgerObserverRegistered = false
         }
         if (calendarObserverRegistered) {
             runCatching { userContext.contentResolver.unregisterContentObserver(calendarObserver) }
+                .onFailure { err -> Log.w(TAG, "Failed to unregister calendar observer", err) }
             calendarObserverRegistered = false
-        }
-        if (torchCallbackRegistered) {
-            runCatching { cameraManager?.unregisterTorchCallback(torchCallback) }
-            torchCallbackRegistered = false
         }
     }
 
@@ -332,52 +339,102 @@ class RamsLockscreenController(
     /**
      * Re-reads user unlock state, `Settings.Secure` lockscreen notification preferences,
      * and `DevicePolicyManager` keyguard restrictions immediately.
+     *
+     * Every error path fails closed (hiding notifications, private content, and camera)
+     * and logs the real cause.
      */
     fun refreshPolicyAndUnlockState() {
         val unlocked = readUserUnlocked()
-        val showNotifications = runCatching {
+        val bridgeShow = bridgeShowLockscreenNotifications
+        val bridgePrivate = bridgeAllowPrivateNotifications
+
+        val showNotifications = bridgeShow ?: runCatching {
             Settings.Secure.getIntForUser(
                 userContext.contentResolver,
                 Settings.Secure.LOCK_SCREEN_SHOW_NOTIFICATIONS,
                 1,
                 targetUserId,
             ) != 0
-        }.getOrDefault(true)
+        }.onFailure { err ->
+            Log.e(
+                TAG,
+                "Failed to read LOCK_SCREEN_SHOW_NOTIFICATIONS for user $targetUserId; failing closed",
+                err,
+            )
+        }.getOrDefault(false)
+
         // Fail closed (default 0) matching AOSP NotificationLockscreenUserManagerImpl.
-        val allowPrivate = runCatching {
+        val allowPrivate = bridgePrivate ?: runCatching {
             Settings.Secure.getIntForUser(
                 userContext.contentResolver,
                 Settings.Secure.LOCK_SCREEN_ALLOW_PRIVATE_NOTIFICATIONS,
                 0,
                 targetUserId,
             ) != 0
+        }.onFailure { err ->
+            Log.e(
+                TAG,
+                "Failed to read LOCK_SCREEN_ALLOW_PRIVATE_NOTIFICATIONS for user $targetUserId; failing closed",
+                err,
+            )
         }.getOrDefault(false)
 
         val dpmFeatures = runCatching {
-            val dpm = devicePolicyManager ?: return@runCatching 0
+            val dpm = devicePolicyManager
+            if (dpm == null) {
+                Log.e(TAG, "DevicePolicyManager unavailable for user $targetUserId; failing closed")
+                return@runCatching DPM_FAIL_CLOSED_FEATURES
+            }
             if (targetUserId == UserHandle.myUserId()) {
                 dpm.getKeyguardDisabledFeatures(null)
             } else {
                 dpm.getKeyguardDisabledFeatures(null, targetUserId)
             }
-        }.getOrDefault(0)
+        }.onFailure { err ->
+            Log.e(
+                TAG,
+                "Failed to query DevicePolicyManager.getKeyguardDisabledFeatures for user $targetUserId; failing closed",
+                err,
+            )
+        }.getOrDefault(DPM_FAIL_CLOSED_FEATURES)
+
         val disableUnredacted =
-            (dpmFeatures and DevicePolicyManager.KEYGUARD_DISABLE_UNREDACTED_NOTIFICATIONS) != 0
+            if (bridgePrivate != null) {
+                !bridgePrivate
+            } else {
+                (dpmFeatures and DevicePolicyManager.KEYGUARD_DISABLE_UNREDACTED_NOTIFICATIONS) != 0
+            }
         val disableSecureNotifications =
-            (dpmFeatures and DevicePolicyManager.KEYGUARD_DISABLE_SECURE_NOTIFICATIONS) != 0
+            if (bridgeShow != null) {
+                !bridgeShow
+            } else {
+                (dpmFeatures and DevicePolicyManager.KEYGUARD_DISABLE_SECURE_NOTIFICATIONS) != 0
+            }
         val disableSecureCamera =
             (dpmFeatures and DevicePolicyManager.KEYGUARD_DISABLE_SECURE_CAMERA) != 0
         val dpmCameraDisabled = runCatching {
-            val dpm = devicePolicyManager ?: return@runCatching false
+            val dpm = devicePolicyManager
+            if (dpm == null) {
+                Log.e(TAG, "DevicePolicyManager unavailable for user $targetUserId; disabling camera")
+                return@runCatching true
+            }
             if (targetUserId == UserHandle.myUserId()) {
                 dpm.getCameraDisabled(null)
             } else {
                 dpm.getCameraDisabled(null, targetUserId)
             }
-        }.getOrDefault(false)
+        }.onFailure { err ->
+            Log.e(
+                TAG,
+                "Failed to query DevicePolicyManager.getCameraDisabled for user $targetUserId; failing closed",
+                err,
+            )
+        }.getOrDefault(true)
         val hasCameraHardware = runCatching {
             userContext.packageManager?.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) == true
-        }.getOrDefault(true)
+        }.onFailure { err ->
+            Log.e(TAG, "Failed to query FEATURE_CAMERA_ANY; failing closed", err)
+        }.getOrDefault(false)
         val cameraAvailable = RamsLockscreenLogic.canLaunchSecureCamera(
             cameraHardwarePresent = hasCameraHardware,
             dpmCameraDisabled = dpmCameraDisabled,
@@ -460,17 +517,6 @@ class RamsLockscreenController(
         }
     }
 
-    /** Toggles the rear flashlight via [CameraManager.setTorchMode]. */
-    fun toggleTorch() {
-        val cm = cameraManager ?: return
-        val id = torchCameraId ?: findTorchCameraId(cm)?.also { torchCameraId = it } ?: return
-        val target = !_state.value.torchOn
-        runCatching {
-            cm.setTorchMode(id, target)
-            _state.update { it.copy(hasTorch = true, torchOn = target) }
-        }
-    }
-
     /**
      * Launches the secure camera over the locked keyguard via
      * [MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA_SECURE] (no-op if disabled by policy).
@@ -485,18 +531,26 @@ class RamsLockscreenController(
                 userContext.startActivityAsUser(intent, UserHandle.of(targetUserId))
             }
             true
+        }.onFailure { err ->
+            Log.e(TAG, "Failed to launch secure camera for user $targetUserId", err)
         }.getOrDefault(false)
     }
 
     private fun readUserUnlocked(): Boolean =
         isUserUnlockedProvider?.invoke()
             ?: runCatching {
-                val um = userManager ?: return@runCatching false
+                val um = userManager
+                if (um == null) {
+                    Log.w(TAG, "UserManager unavailable for user $targetUserId; failing closed as locked")
+                    return@runCatching false
+                }
                 if (targetUserId == UserHandle.myUserId()) {
                     um.isUserUnlocked
                 } else {
                     um.isUserUnlocked(targetUserId)
                 }
+            }.onFailure { err ->
+                Log.w(TAG, "Failed to query isUserUnlocked for user $targetUserId; failing closed", err)
             }.getOrDefault(false)
 
     private fun readHasCalendarPermission(): Boolean =
@@ -522,31 +576,10 @@ class RamsLockscreenController(
                 )
             }
             calendarObserverRegistered = true
+        }.onFailure { err ->
+            Log.w(TAG, "Failed to register Calendar observer for user $targetUserId", err)
         }
     }
-
-    private fun resolveTorchHardware() {
-        val cm = cameraManager ?: return
-        val id = findTorchCameraId(cm)
-        torchCameraId = id
-        _state.update { it.copy(hasTorch = id != null) }
-    }
-
-    private fun findTorchCameraId(cm: CameraManager): String? = runCatching {
-        val ids = cm.cameraIdList
-        var fallback: String? = null
-        for (id in ids) {
-            val chars = cm.getCameraCharacteristics(id)
-            val hasFlash = chars.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
-            if (!hasFlash) continue
-            val facing = chars.get(CameraCharacteristics.LENS_FACING)
-            if (facing == CameraCharacteristics.LENS_FACING_BACK) {
-                return@runCatching id
-            }
-            if (fallback == null) fallback = id
-        }
-        fallback
-    }.getOrNull()
 
     private fun queryLedgerCounts(): RamsLockscreenLedgerCounts {
         val unlocked = readUserUnlocked()
@@ -572,6 +605,8 @@ class RamsLockscreenController(
                     lockedMode = if (lockedIdx >= 0) cursor.getInt(lockedIdx) != 0 else !unlocked,
                 )
             } ?: RamsLockscreenLedgerCounts(lockedMode = !unlocked)
+        }.onFailure { err ->
+            Log.w(TAG, "Failed to query LedgerCountProvider for user $targetUserId", err)
         }.getOrDefault(RamsLockscreenLedgerCounts(lockedMode = !unlocked))
     }
 
@@ -609,11 +644,19 @@ class RamsLockscreenController(
                     locale = locale,
                 )
             }
+        }.onFailure { err ->
+            Log.w(TAG, "Failed to query next calendar event for user $targetUserId", err)
         }.getOrNull()
     }
 
     companion object {
+        private const val TAG = "RamsLockscreenCtrl"
         private const val SEVEN_DAYS_MILLIS: Long = 7L * 24L * 3600L * 1000L
+
+        private const val DPM_FAIL_CLOSED_FEATURES: Int =
+            DevicePolicyManager.KEYGUARD_DISABLE_UNREDACTED_NOTIFICATIONS or
+                DevicePolicyManager.KEYGUARD_DISABLE_SECURE_NOTIFICATIONS or
+                DevicePolicyManager.KEYGUARD_DISABLE_SECURE_CAMERA
 
         private val DEFAULT_IO_EXECUTOR: Executor = Executors.newSingleThreadExecutor { runnable ->
             Thread(runnable, "RamsLockscreenIO").apply { isDaemon = true }

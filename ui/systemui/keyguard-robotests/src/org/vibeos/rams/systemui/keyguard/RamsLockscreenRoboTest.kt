@@ -541,6 +541,109 @@ class RamsLockscreenRoboTest {
         assertTrue((camIntent.flags and Intent.FLAG_ACTIVITY_NEW_TASK) != 0)
     }
 
+    @Test
+    fun dpmUnavailableFailsClosedOnNotificationsAndCamera() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        FakeCalendarProvider.reset(throwOnQuery = true)
+        Robolectric.buildContentProvider(FakeCalendarProvider::class.java).create(
+            ProviderInfo().apply { authority = CalendarContract.AUTHORITY },
+        )
+        Settings.Secure.putInt(
+            ctx.contentResolver,
+            Settings.Secure.LOCK_SCREEN_SHOW_NOTIFICATIONS,
+            1,
+        )
+        Settings.Secure.putInt(
+            ctx.contentResolver,
+            Settings.Secure.LOCK_SCREEN_ALLOW_PRIVATE_NOTIFICATIONS,
+            1,
+        )
+        val noDpmContext = object : android.content.ContextWrapper(ctx) {
+            override fun getSystemService(name: String): Any? =
+                if (name == Context.DEVICE_POLICY_SERVICE) null else super.getSystemService(name)
+        }
+        val fixedNow = LocalDateTime.of(2026, 12, 13, 20, 39)
+        val controller = RamsLockscreenController(
+            context = noDpmContext,
+            clockNow = { fixedNow },
+            epochMillisNow = { fixedNow.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli() },
+            localeProvider = { Locale.UK },
+            isUserUnlockedProvider = { true },
+            hasReadCalendarPermissionProvider = { true },
+            ioExecutor = syncExecutor,
+        )
+        controller.start()
+        try {
+            val st = controller.state.value
+            assertTrue("DPM unavailable must disable secure notifications", st.dpmDisableSecureNotifications)
+            assertTrue("DPM unavailable must disable unredacted notifications", st.dpmDisableUnredactedNotifications)
+            assertFalse("DPM unavailable must disable lockscreen camera", st.cameraAvailable)
+            assertNull("Calendar next event must stay null when DPM is unavailable", st.nextEvent)
+            assertEquals(0, FakeCalendarProvider.queryCount.get())
+            assertFalse(
+                RamsLockscreenLogic.canShowLedgerCounts(
+                    showLockscreenNotifications = st.showLockscreenNotifications,
+                    dpmDisableSecureNotifications = st.dpmDisableSecureNotifications,
+                ),
+            )
+        } finally {
+            controller.stop()
+        }
+    }
+
+    @Test
+    fun bridgePolicyOverridesGateCalendarAndHideTorchWithoutBridgeCallback() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        FakeCalendarProvider.reset(throwOnQuery = true)
+        Robolectric.buildContentProvider(FakeCalendarProvider::class.java).create(
+            ProviderInfo().apply { authority = CalendarContract.AUTHORITY },
+        )
+        Settings.Secure.putInt(ctx.contentResolver, Settings.Secure.LOCK_SCREEN_SHOW_NOTIFICATIONS, 1)
+        Settings.Secure.putInt(ctx.contentResolver, Settings.Secure.LOCK_SCREEN_ALLOW_PRIVATE_NOTIFICATIONS, 1)
+
+        val fixedNow = LocalDateTime.of(2026, 12, 13, 20, 39)
+        val controller = RamsLockscreenController(
+            context = ctx,
+            clockNow = { fixedNow },
+            epochMillisNow = { fixedNow.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli() },
+            localeProvider = { Locale.UK },
+            isUserUnlockedProvider = { true },
+            hasReadCalendarPermissionProvider = { true },
+            ioExecutor = syncExecutor,
+        )
+        controller.setBridgePolicyOverrides(
+            showLockscreenNotifications = false,
+            allowPrivateNotifications = false,
+        )
+        controller.start()
+        try {
+            assertEquals(0, FakeCalendarProvider.queryCount.get())
+            assertFalse(controller.state.value.showLockscreenNotifications)
+            assertFalse(controller.state.value.allowPrivateNotifications)
+
+            // Without FlashlightInteractor bridge callback, Torch button must stay hidden.
+            screenshotRule.composeRule.setContent {
+                LiveRamsLockscreen(
+                    bridge = RamsLockscreenBridgeState(
+                        udfpsState = UdfpsLockState.NotArmed,
+                        showLockscreenNotifications = false,
+                        allowPrivateNotifications = false,
+                        hasTorch = true,
+                        onToggleTorch = null,
+                        onUnlock = {},
+                    ),
+                    locale = Locale.UK,
+                    controller = controller,
+                )
+            }
+            screenshotRule.composeRule.waitForIdle()
+            screenshotRule.composeRule.onNodeWithTag(RamsLockscreenTags.TORCH_BUTTON).assertDoesNotExist()
+            screenshotRule.composeRule.onNodeWithTag(RamsLockscreenTags.LEDGER_SENTENCE).assertDoesNotExist()
+        } finally {
+            controller.stop()
+        }
+    }
+
     private fun countNonPaperPixels(
         bitmap: Bitmap,
         left: Int,

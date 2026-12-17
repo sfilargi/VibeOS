@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -296,21 +297,42 @@ fun LiveRamsLockscreen(
     } else {
         rememberRamsLockscreenController()
     }
+    LaunchedEffect(activeController, bridge.showLockscreenNotifications, bridge.allowPrivateNotifications) {
+        activeController.setBridgePolicyOverrides(
+            showLockscreenNotifications = bridge.showLockscreenNotifications,
+            allowPrivateNotifications = bridge.allowPrivateNotifications,
+        )
+    }
     val systemState by activeController.state.collectAsStateWithLifecycle()
 
+    val effectiveShowNotifications =
+        bridge.showLockscreenNotifications ?: systemState.showLockscreenNotifications
+    val effectiveDpmDisableSecure =
+        if (bridge.showLockscreenNotifications != null) {
+            !bridge.showLockscreenNotifications
+        } else {
+            systemState.dpmDisableSecureNotifications
+        }
     val showLedgerSentence = RamsLockscreenLogic.canShowLedgerCounts(
-        showLockscreenNotifications = systemState.showLockscreenNotifications,
-        dpmDisableSecureNotifications = systemState.dpmDisableSecureNotifications,
+        showLockscreenNotifications = effectiveShowNotifications,
+        dpmDisableSecureNotifications = effectiveDpmDisableSecure,
     )
+    val effectiveNextEvent = if (bridge.allowPrivateNotifications == false || !effectiveShowNotifications) {
+        null
+    } else {
+        systemState.nextEvent
+    }
     val effectiveCounts = bridge.ledgerCounts ?: systemState.ledgerCounts
-    val effectiveHasTorch = bridge.hasTorch ?: systemState.hasTorch
-    val effectiveTorchOn = bridge.torchOn ?: systemState.torchOn
+    // Torch is wired exclusively through SystemUI's FlashlightInteractor (preserving Oplus
+    // multi-level strength & thermal lockout). Never fall back to raw CameraManager.
+    val effectiveHasTorch = bridge.hasTorch == true && bridge.onToggleTorch != null
+    val effectiveTorchOn = if (effectiveHasTorch) bridge.torchOn == true else false
     val effectiveCameraAvailable = bridge.cameraAvailable ?: systemState.cameraAvailable
 
     val uiState = RamsLockscreenUiState(
         time = RamsLockscreenLogic.formatLockTime(systemState.now),
         date = RamsLockscreenLogic.formatLockDate(systemState.now, locale),
-        nextEvent = systemState.nextEvent,
+        nextEvent = effectiveNextEvent,
         ledgerCounts = effectiveCounts,
         showLedgerSentence = showLedgerSentence,
         hasTorch = effectiveHasTorch,
@@ -321,7 +343,7 @@ fun LiveRamsLockscreen(
 
     RamsLockscreen(
         state = uiState,
-        onToggleTorch = bridge.onToggleTorch ?: activeController::toggleTorch,
+        onToggleTorch = bridge.onToggleTorch ?: {},
         onOpenCamera = bridge.onOpenCamera ?: {
             activeController.launchSecureCamera()
             Unit
