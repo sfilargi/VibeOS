@@ -1,0 +1,67 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 00:00:00 +0000
+Subject: [PATCH] SystemUI: use canBypass and drop 0..255 brightness fallback
+ in FaceFillLightController
+
+Use KeyguardBypassController.canBypass() in stopFillLightControl() to match the onBiometricAuthenticated() call site instead of getBypassEnabled().
+
+Remove the gamma-encoded Settings.System.SCREEN_BRIGHTNESS / 255.0f fallback in readCurrentScreenBrightness(), which mixed a non-linear integer scale with linear 0..1 LayoutParams.screenBrightness; log an error if DisplayManager.getBrightness() fails or returns an invalid value.
+
+Change-Id: I9ae05eaac8e825cc2c297ebe31a7d1d8c1c4abfc
+---
+ .../ui/filllight/FaceFillLightController.java   | 17 ++++++-----------
+ 1 file changed, 6 insertions(+), 11 deletions(-)
+
+diff --git a/packages/SystemUI/src/com/android/systemui/deviceentry/ui/filllight/FaceFillLightController.java b/packages/SystemUI/src/com/android/systemui/deviceentry/ui/filllight/FaceFillLightController.java
+index f24e62d99f1c..dd2b1261c3c8 100644
+--- a/packages/SystemUI/src/com/android/systemui/deviceentry/ui/filllight/FaceFillLightController.java
++++ b/packages/SystemUI/src/com/android/systemui/deviceentry/ui/filllight/FaceFillLightController.java
+@@ -509,7 +509,7 @@ public class FaceFillLightController implements CoreStartable, Dumpable {
+             unregisterSensorListener();
+             return;
+         }
+-        if (delay && mShowFillLight && mKeyguardBypassController.getBypassEnabled()) {
++        if (delay && mShowFillLight && mKeyguardBypassController.canBypass()) {
+             mMainHandler.removeCallbacks(mDelayedStopTask);
+             mMainHandler.postDelayed(
+                     mDelayedStopTask, FaceFillLightPolicy.HIDE_DELAY_ON_DISMISS_MS);
+@@ -584,7 +584,7 @@ public class FaceFillLightController implements CoreStartable, Dumpable {
+         mView.applyColorScheme(FaceFillLightPolicy.shouldInvertColors(
+                 inversionEnabled, supportsUdfps, fpUnlockEnabled));
+ 
+-        final float actualBrightness = readCurrentScreenBrightness(userId);
++        final float actualBrightness = readCurrentScreenBrightness();
+         final float maskAlpha = FaceFillLightPolicy.computeBlackMaskAlpha(
+                 actualBrightness, mTargetBrightness);
+         mView.applyBlackMaskAlpha(maskAlpha);
+@@ -650,22 +650,17 @@ public class FaceFillLightController implements CoreStartable, Dumpable {
+         anim.start();
+     }
+ 
+-    private float readCurrentScreenBrightness(int userId) {
++    private float readCurrentScreenBrightness() {
+         try {
+             final float live = mDisplayManager.getBrightness(Display.DEFAULT_DISPLAY);
+             if (!Float.isNaN(live) && live >= 0.0f) {
+                 return FaceFillLightPolicy.clampBrightness(live);
+             }
++            Log.e(TAG, "DisplayManager.getBrightness returned invalid brightness: " + live);
+         } catch (RuntimeException e) {
+-            Log.w(TAG, "DisplayManager.getBrightness failed, falling back to Settings", e);
++            Log.e(TAG, "DisplayManager.getBrightness failed", e);
+         }
+-        final ContentResolver resolver = mContext.getContentResolver();
+-        if (resolver == null) {
+-            return 0.0f;
+-        }
+-        final int raw = Settings.System.getIntForUser(
+-                resolver, Settings.System.SCREEN_BRIGHTNESS, 0, userId);
+-        return FaceFillLightPolicy.clampBrightness(raw / 255.0f);
++        return 0.0f;
+     }
+ 
+     private int resolveUdfpsIconLocation(int displayHeightPx) {
+-- 
+2.47.3
+

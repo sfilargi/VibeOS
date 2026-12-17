@@ -141,8 +141,9 @@ Deviations from stock
   OplusAutomaticBrightnessController) on auto-brightness wakeups and
   screen_brightness / 255.0f in manual mode. VibeOS reads AOSP
   DisplayManager.getBrightness(Display.DEFAULT_DISPLAY) directly (accurate in
-  both auto and manual brightness modes), falling back to
-  Settings.System.SCREEN_BRIGHTNESS / 255.0f if unavailable.
+  both auto and manual brightness modes on the linear 0..1 scale) and logs an
+  error without substituting gamma-encoded Settings.System.SCREEN_BRIGHTNESS /
+  255.0f if DisplayManager returns an error or invalid value.
 - UDFPS icon location lookup: stock reads persist.vendor.fingerprint.optical.iconlocation
   (labeled oppo_fingerprint_prop, which requires extra SELinux grants in
   SystemUI). VibeOS derives the exact same bottom-margin offset (displayHeight
