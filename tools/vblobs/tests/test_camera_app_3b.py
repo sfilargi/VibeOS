@@ -131,6 +131,8 @@ class MacanCameraApp3bTest(unittest.TestCase):
         self.assertIn("volatile Uri mExplicitOutputUri", act)
         self.assertIn("SCREEN_ON_IDLE_TIMEOUT_MS", act)
         self.assertIn("hasAudioPermission()", act)
+        self.assertIn("EXTRA_USE_FRONT_CAMERA", act)
+        self.assertIn("EXTRA_CAMERA_FACING", act)
 
     def test_android_bp_replaces_camera2_and_does_not_bundle_stubs(self):
         with open(os.path.join(CAM3B, "Android.bp")) as f:

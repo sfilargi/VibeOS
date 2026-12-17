@@ -131,4 +131,21 @@ public class CameraStorageAndLensTest {
         assertTrue(CameraLens.shouldReopenOnLensChange(
                 CameraLens.MAIN, CameraLens.FRONT, 0.6f, 10.0f));
     }
+
+    @Test
+    public void selfieLaunchIntentExtrasSelectFrontLens() {
+        assertFalse(CameraLens.isFrontCameraRequested(false, false, -1));
+        assertFalse(CameraLens.isFrontCameraRequested(false, false, CameraLens.CAMERA_FACING_BACK));
+        assertTrue(CameraLens.isFrontCameraRequested(true, false, -1));
+        assertTrue(CameraLens.isFrontCameraRequested(false, true, -1));
+        assertTrue(CameraLens.isFrontCameraRequested(false, false, CameraLens.CAMERA_FACING_FRONT));
+        assertTrue(CameraLens.isFrontCameraRequested(true, false, CameraLens.CAMERA_FACING_FRONT));
+
+        List<CameraLens> all = Arrays.asList(CameraLens.MAIN, CameraLens.WIDE, CameraLens.FRONT);
+        assertEquals(2, CameraLens.selectLensIndex(all, CameraLens.FRONT));
+        assertEquals(0, CameraLens.selectLensIndex(all, CameraLens.MAIN));
+
+        List<CameraLens> rearOnly = Arrays.asList(CameraLens.MAIN, CameraLens.WIDE);
+        assertEquals(0, CameraLens.selectLensIndex(rearOnly, CameraLens.FRONT));
+    }
 }

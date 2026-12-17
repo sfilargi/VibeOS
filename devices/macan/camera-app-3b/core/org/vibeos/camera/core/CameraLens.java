@@ -17,6 +17,13 @@ public enum CameraLens {
     WIDE("Wide", false, CameraMode.MACAN_SAT_MIN_ZOOM, true),
     FRONT("Front", true, 1.0f, false);
 
+    public static final String EXTRA_USE_FRONT_CAMERA = "android.intent.extra.USE_FRONT_CAMERA";
+    public static final String EXTRA_ASSISTANT_USE_FRONT_CAMERA =
+            "com.google.assistant.extra.USE_FRONT_CAMERA";
+    public static final String EXTRA_CAMERA_FACING = "android.intent.extras.CAMERA_FACING";
+    public static final int CAMERA_FACING_BACK = 0;
+    public static final int CAMERA_FACING_FRONT = 1;
+
     public final String label;
     public final boolean frontFacing;
     public final float zoomRatio;
@@ -54,6 +61,30 @@ public enum CameraLens {
     /** Returns the verified OnePlus 15R (macan) physical lens list: Main, Wide, Front. */
     public static List<CameraLens> macanLenses() {
         return availableLenses(true, true, true);
+    }
+
+    /**
+     * Resolves whether a camera launch intent requests the front/selfie camera, matching stock
+     * {@code OplusCamera} ({@code CameraEntry}) and Plus Key {@code Actions.launchCamera()}.
+     */
+    public static boolean isFrontCameraRequested(
+            boolean useFrontExtra, boolean assistantUseFrontExtra, int cameraFacingExtra) {
+        return useFrontExtra
+                || assistantUseFrontExtra
+                || cameraFacingExtra == CAMERA_FACING_FRONT;
+    }
+
+    /** Returns the index of {@code target} in {@code lenses}, or 0 if not present. */
+    public static int selectLensIndex(List<CameraLens> lenses, CameraLens target) {
+        if (lenses == null || lenses.isEmpty() || target == null) {
+            return 0;
+        }
+        for (int i = 0; i < lenses.size(); i++) {
+            if (lenses.get(i) == target) {
+                return i;
+            }
+        }
+        return 0;
     }
 
     /**

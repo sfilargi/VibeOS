@@ -88,6 +88,7 @@ public class CameraActivity extends ComponentActivity
 
     private CameraMode mMode = CameraMode.PHOTO;
     private List<CameraLensOption> mLenses = CameraUiState.defaultMacanLensOptions();
+    private CameraLens mPreferredLens = CameraLens.MAIN;
     private int mSelectedLensIndex = 0;
     private float mZoomRatio = 1.0f;
     private float mMinZoom = CameraMode.MACAN_SAT_MIN_ZOOM;
@@ -214,7 +215,7 @@ public class CameraActivity extends ComponentActivity
 
         mEngine = CameraEngineFactory.create(this, mExtCamCmd, this);
         mLenses = detectPhysicalLenses();
-        mSelectedLensIndex = 0;
+        mSelectedLensIndex = resolvePreferredLensIndex();
         mZoomRatio = currentLens().getLens().zoomRatio;
         mServiceLifecycle.setActiveCameraFacing(currentLens().getLens().frontFacing);
 
@@ -278,6 +279,7 @@ public class CameraActivity extends ComponentActivity
         mIsVideoCaptureIntent = false;
         mExplicitOutputUri = null;
         mMode = CameraMode.PHOTO;
+        mPreferredLens = CameraLens.MAIN;
         mSelectedLensIndex = 0;
         mFlashMode = ModeConfigBuilder.VALUE_OFF;
 
@@ -299,7 +301,24 @@ public class CameraActivity extends ComponentActivity
         } else if (MediaStore.INTENT_ACTION_VIDEO_CAMERA.equals(action)) {
             mMode = CameraMode.VIDEO;
         }
+
+        boolean useFront = intent.getBooleanExtra(CameraLens.EXTRA_USE_FRONT_CAMERA, false);
+        boolean assistantFront =
+                intent.getBooleanExtra(CameraLens.EXTRA_ASSISTANT_USE_FRONT_CAMERA, false);
+        int facing = intent.getIntExtra(CameraLens.EXTRA_CAMERA_FACING, -1);
+        if (CameraLens.isFrontCameraRequested(useFront, assistantFront, facing)) {
+            mPreferredLens = CameraLens.FRONT;
+        }
+        mSelectedLensIndex = resolvePreferredLensIndex();
         mZoomRatio = currentLens().getLens().zoomRatio;
+    }
+
+    private int resolvePreferredLensIndex() {
+        List<CameraLens> raw = new ArrayList<>(mLenses.size());
+        for (CameraLensOption opt : mLenses) {
+            raw.add(opt.getLens());
+        }
+        return CameraLens.selectLensIndex(raw, mPreferredLens);
     }
 
     private List<CameraLensOption> detectPhysicalLenses() {
