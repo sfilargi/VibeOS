@@ -35,12 +35,15 @@ class RamsBouncerHostTests(unittest.TestCase):
             "RamsSimBouncer.kt",
             "RamsBouncerLogic.kt",
             "RamsBouncerContract.kt",
-            "RamsBouncerSecurityController.kt",
             "README.md",
         )
         for name in expected:
             path = os.path.join(BOUNCER_SRC, name)
             self.assertTrue(os.path.isfile(path), f"Missing required bouncer file: {path}")
+        self.assertFalse(
+            os.path.exists(os.path.join(BOUNCER_SRC, "RamsBouncerSecurityController.kt")),
+            "Superseded RamsBouncerSecurityController.kt must not ship in production",
+        )
 
     def test_zero_material_imports_or_deps(self):
         forbidden = (
@@ -64,11 +67,10 @@ class RamsBouncerHostTests(unittest.TestCase):
                             f"Forbidden Material token {token!r} in {path}",
                         )
 
-    def test_security_controller_zeroizes_credentials_in_finally(self):
-        controller_path = os.path.join(BOUNCER_SRC, "RamsBouncerSecurityController.kt")
-        with open(controller_path, encoding="utf-8") as f:
+    def test_password_bouncer_zeroizes_credentials_in_finally(self):
+        password_path = os.path.join(BOUNCER_SRC, "RamsPasswordBouncer.kt")
+        with open(password_path, encoding="utf-8") as f:
             src = f.read()
-        self.assertIn("credential.zeroize()", src)
         self.assertIn("RamsBouncerLogic.zeroizeChars(", src)
         self.assertIn("finally {", src)
 

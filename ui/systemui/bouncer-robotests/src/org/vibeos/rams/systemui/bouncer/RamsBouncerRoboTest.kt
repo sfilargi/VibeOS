@@ -43,7 +43,7 @@ import org.vibeos.rams.systemui.statusbar.RamsStatusLineInputs
 /**
  * Host Robolectric Compose, security-interactor, and Native Graphics (RNG) screenshot
  * verification for [RamsBouncer], [RamsPinBouncer], [RamsPasswordBouncer], [RamsPatternBouncer],
- * [RamsSimBouncer], and [RamsBouncerSecurityController] at exact OnePlus 15R (`macan`) geometry
+ * and [RamsSimBouncer] at exact OnePlus 15R (`macan`) geometry
  * (`424 x 933 dp`, `1272 x 2800 px @ 480 dpi`).
  */
 @RunWith(RobolectricTestRunner::class)
@@ -131,8 +131,7 @@ class RamsBouncerRoboTest {
         val backend = FakeLockCredentialBackend(expectedPin = "2580")
         val unlocked = AtomicBoolean(false)
         val emergencyCalled = AtomicBoolean(false)
-        val controller = RamsBouncerSecurityController(
-            context = context,
+        val controller = TestBouncerBridge(
             lockBackend = backend,
             userIdProvider = { 0 },
             elapsedClockMs = { 10_000L },
@@ -214,8 +213,7 @@ class RamsBouncerRoboTest {
             failedAttempts = 5,
         )
         val unlocked = AtomicBoolean(false)
-        val controller = RamsBouncerSecurityController(
-            context = context,
+        val controller = TestBouncerBridge(
             lockBackend = backend,
             userIdProvider = { 0 },
             elapsedClockMs = { clock.get() },
@@ -273,8 +271,7 @@ class RamsBouncerRoboTest {
         val clock = AtomicLong(50_000L)
         val dismissed = AtomicBoolean(false)
         val backend = FakeLockCredentialBackend(expectedPin = "2580")
-        val controller = RamsBouncerSecurityController(
-            context = context,
+        val controller = TestBouncerBridge(
             lockBackend = backend,
             userIdProvider = { 0 },
             elapsedClockMs = { clock.get() },
@@ -361,8 +358,7 @@ class RamsBouncerRoboTest {
             expectedPin = "2580",
             strongAuthFlags = bootFlags,
         )
-        val controller = RamsBouncerSecurityController(
-            context = context,
+        val controller = TestBouncerBridge(
             lockBackend = backend,
             userIdProvider = { 0 },
             elapsedClockMs = { 5_000L },
@@ -387,8 +383,7 @@ class RamsBouncerRoboTest {
         )
         val unlocked = AtomicBoolean(false)
         val returnToCall = AtomicBoolean(false)
-        val controller = RamsBouncerSecurityController(
-            context = context,
+        val controller = TestBouncerBridge(
             lockBackend = backend,
             userIdProvider = { 0 },
             elapsedClockMs = { 10_000L },
@@ -452,8 +447,7 @@ class RamsBouncerRoboTest {
             patternVisible = true,
         )
         val unlocked = AtomicBoolean(false)
-        val controller = RamsBouncerSecurityController(
-            context = context,
+        val controller = TestBouncerBridge(
             lockBackend = backend,
             userIdProvider = { 0 },
             elapsedClockMs = { 10_000L },
@@ -553,8 +547,7 @@ class RamsBouncerRoboTest {
             expectedPuk = "12345678",
             pinAttemptsRemaining = 1,
         )
-        val controller = RamsBouncerSecurityController(
-            context = context,
+        val controller = TestBouncerBridge(
             lockBackend = FakeLockCredentialBackend(),
             simBackend = simBackend,
             userIdProvider = { 0 },
@@ -687,7 +680,7 @@ class RamsBouncerRoboTest {
         private var strongAuthFlags: Int = LockPatternUtils.StrongAuthTracker.STRONG_AUTH_NOT_REQUIRED,
         private val maxAttemptsForWipe: Int = 0,
         private val patternVisible: Boolean = true,
-    ) : LockCredentialBackend {
+    ) : TestLockCredentialBackend {
         val checkCount = AtomicInteger(0)
         var lastCredential: LockscreenCredential? = null
         var throwOnCheck = false
@@ -746,7 +739,7 @@ class RamsBouncerRoboTest {
         private val expectedPuk: String,
         private var pinAttemptsRemaining: Int = 3,
         private var pukAttemptsRemaining: Int = 10,
-    ) : SimTelephonyBackend {
+    ) : TestSimTelephonyBackend {
         var unlockedSubId: Int = -1
         var disabledEsimSubId: Int = -1
         var lastPuk: String? = null

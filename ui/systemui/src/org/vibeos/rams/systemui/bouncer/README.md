@@ -23,9 +23,11 @@ with zero Material dependencies and full AOSP security parity:
 
 ## Security Guarantees
 - **Direct Boot (BFU) safe:** zero Credential-Encrypted (CE) storage access.
-- **Credential zeroization:** `RamsBouncerSecurityController` wraps every `LockscreenCredential` in
-  `try { checkCredential(...) } finally { credential.zeroize() }` and overwrites transient `CharArray`/digit
-  buffers; SystemUI `AuthenticationInteractor` also calls `credential.zeroize()` and delayed GC.
+- **Credential zeroization:** `RamsBouncerHost` delegates authentication to SystemUI's
+  `BouncerInteractor.authenticate` (which calls `credential.zeroize()` and delayed GC), and
+  `RamsPasswordBouncer` / `RamsBouncerHost` overwrite transient `CharArray` buffers in `finally`.
+  The standalone `RamsBouncerSecurityController` was deleted (W-35); host Robolectric test
+  doubles live strictly under `bouncer-robotests/`.
 - **Framework lockout persistence:** reads lockout deadlines exclusively from
   `AuthenticationInteractor.lockoutEndTime` / `LockPatternUtils.getLockoutEndTime` against monotonic
   `SystemClock.elapsedRealtime()`, disabling all touch and hardware-key credential input until expiry.
