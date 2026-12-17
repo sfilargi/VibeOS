@@ -3,6 +3,8 @@ vendor.sys.location.                         u:object_r:vendor_sys_location_prop
 persist.vendor.sys.location.                 u:object_r:vendor_sys_location_prop:s0
 # NFC vendor extension and Secure Element compat properties (nfc-se/W6.14-W6.16).
 ro.oplus.nfc.hce_accesscard                  u:object_r:exported_system_prop:s0
+persist.sys.nfc.chip_name                    u:object_r:vibeos_nfc_prop:s0
+persist.sys.oplus.nfc.                       u:object_r:vibeos_nfc_prop:s0
 ro.vibeos.se.                                u:object_r:vibeos_se_prop:s0
 persist.vibeos.se.                           u:object_r:vibeos_se_prop:s0
 # Screenshot, screen recorder privacy, and power-off alarm (screenshot-alarm/).

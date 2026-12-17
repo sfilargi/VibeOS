@@ -12,20 +12,12 @@ allow init oppo_block_device:lnk_file relabelto;
 attribute subsys_hal_transfer_client;
 typeattribute system_app subsys_hal_transfer_client;
 
-# Tap to wake (touch/): VibeOSMacanTouch (system_app) writes the panel's gesture node
-# through vendor.oplus.hardware.touch.IOplusTouch/default. The vendor policy already
-# lets system_app call the HAL; finding it is granted to this attribute (declared by
-# the vendor policy too). Stock does this from system_server instead.
-attribute hal_oplus_touch_aidl_client;
-typeattribute system_app hal_oplus_touch_aidl_client;
-
-# Panel seed (touch/PanelSeed): VibeOSMacanTouch (system_app) sets the panel's colour
-# register set for the colour mode through
-# vendor.oplus.hardware.displaypanelfeature.IDisplayPanelFeature/default. The vendor
-# policy grants this attribute (declared there too; stock puts platform_app in it)
-# find and binder call/transfer to the HAL. Stock does this from surfaceflinger.
+# Shared display panel HAL client attribute: vendor policy declares it and
+# grants service_manager find plus binder call/transfer with
+# vendor.oplus.hardware.displaypanelfeature.IDisplayPanelFeature/default.
+# Assigned only to vibeos_touch_app (touch/PanelSeed) and vibeos_aod_app (aod/),
+# not to all system_app.
 attribute hal_displaypanelfeature_client;
-typeattribute system_app hal_displaypanelfeature_client;
 
 # Virtual light sensor (aod/W5.7): SensorService (system_server) queries optional
 # per-device screen-light leak calibration from
@@ -34,14 +26,3 @@ typeattribute system_app hal_displaypanelfeature_client;
 # attribute find and binder call to hal_oplus_sensor_aidl_default.
 attribute hal_oplus_sensor_aidl_client;
 typeattribute system_server hal_oplus_sensor_aidl_client;
-
-# NFC vendor extensions (nfc-se/W6.14): VibeOSMacanNfcSe (system_app) probes
-# vendor.oplus.hardware.nfc.IOplusNfc/default (chip version & init) and
-# vendor.oplus.hardware.nfcExtns.INfcExtns/default (optional factory RF tests).
-# Stock vendor policy declares both attributes and grants them service_manager
-# find and binder call/transfer with their HAL servers.
-attribute hal_oplus_nfc_client;
-typeattribute system_app hal_oplus_nfc_client;
-
-attribute hal_nfcextns_client;
-typeattribute system_app hal_nfcextns_client;

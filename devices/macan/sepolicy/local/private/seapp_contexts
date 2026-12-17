@@ -29,3 +29,12 @@ user=system seinfo=platform name=org.vibeos.macan.screenshotalarm domain=vibeos_
 # RAM Expansion Settings UI (perf-battery/W7.9): isolate persist.sys.oplus.nandswap*
 # write access to VibeOSMacanRamExpand.
 user=system seinfo=platform name=org.vibeos.macan.ramexpand domain=vibeos_ramexpand_app type=system_app_data_file
+# Touch gestures and panel seed (touch/): isolate IOplusTouch and
+# IDisplayPanelFeature access to VibeOSMacanTouch instead of all system_app.
+user=system seinfo=platform name=org.vibeos.macan.touch domain=vibeos_touch_app type=system_app_data_file
+# Always-on display panel plumbing (aod/): isolate IDisplayPanelFeature access
+# to VibeOSMacanAod instead of all system_app.
+user=system seinfo=platform name=org.vibeos.macan.aod domain=vibeos_aod_app type=system_app_data_file
+# NFC vendor extensions and Multi-SE (nfc-se/W6.14): isolate IOplusNfc and
+# INfcExtns access to VibeOSMacanNfcSe instead of all system_app.
+user=system seinfo=platform name=org.vibeos.macan.nfcse domain=vibeos_nfc_se_app type=system_app_data_file
