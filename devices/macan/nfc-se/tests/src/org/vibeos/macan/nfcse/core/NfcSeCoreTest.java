@@ -259,13 +259,23 @@ public class NfcSeCoreTest {
         assertEquals(Arrays.asList("SIM1", "SIM2"),
                 SeAccessPolicy.filterReaders(all, "com.example.random", false, false, true, false));
 
-        // Allow-listed payment app: eSE1 visible.
+        // Shipped VibeOS/AOSP allow-listed apps: eSE1 visible.
         assertEquals(all,
-                SeAccessPolicy.filterReaders(all, "com.unionpay.tsmservice", false, false, true, false));
+                SeAccessPolicy.filterReaders(all, "com.android.nfc", false, false, true, false));
         assertEquals(all,
-                SeAccessPolicy.filterReaders(all, "com.google.android.apps.walletnfcrel", false, false, true, false));
+                SeAccessPolicy.filterReaders(all, "com.android.se", false, false, true, false));
+        assertEquals(all,
+                SeAccessPolicy.filterReaders(all, "android.omapi.cts", false, false, true, false));
         assertEquals(all,
                 SeAccessPolicy.filterReaders(all, "org.vibeos.macan.nfcse", false, false, true, false));
+
+        // Unshipped stock OEM/GMS/China packages are pruned and do NOT bypass the allowlist.
+        assertEquals(Arrays.asList("SIM1", "SIM2"),
+                SeAccessPolicy.filterReaders(all, "com.finshell.wallet", false, false, true, false));
+        assertEquals(Arrays.asList("SIM1", "SIM2"),
+                SeAccessPolicy.filterReaders(all, "com.google.android.apps.walletnfcrel", false, false, true, false));
+        assertEquals(Arrays.asList("SIM1", "SIM2"),
+                SeAccessPolicy.filterReaders(all, "com.unionpay.tsmservice", false, false, true, false));
 
         // Caller holding ACCESS_ESE or SECURE_ELEMENT_PRIVILEGED_OPERATION: eSE1 visible.
         assertEquals(all,

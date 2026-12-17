@@ -21,29 +21,12 @@ import java.util.regex.Pattern;
 public final class SeAccessPolicy {
     public static final String CPLC_RESULT_NO_ESE = "no-ese";
 
-    /** Stock OplusSeAccessController.WHITE_LIST_APP_TO_ACCESS_ESE + VibeOSMacanNfcSe. */
+    /** Shipped VibeOS packages + AOSP OMAPI CTS allowed to enumerate eSE1 without ACCESS_ESE. */
     public static final Set<String> ESE_ALLOWLIST = Collections.unmodifiableSet(new HashSet<>(
             Arrays.asList(
                     "com.android.nfc",
-                    "org.simalliance.openmobileapi.service",
-                    "com.uniriho.szt",
-                    "com.unionpay.tsmservice",
-                    "com.umpay.qingdaonfc",
-                    "cn.com.bmac.nfc",
-                    "com.finshell.wallet",
-                    "com.heytap.wallet",
-                    "android.omapi.cts",
                     "com.android.se",
-                    "cn.oneplus.wallet",
-                    "com.heytap.tas",
-                    "cn.gov.pbc.dcep",
-                    "com.oplus.cardigitalkey",
-                    "com.oplus.digitalcarkey",
-                    "com.google.android.gms",
-                    "com.google.android.gsf",
-                    "com.google.android.apps.walletnfcrel",
-                    "com.szt.pay",
-                    "cn.com.bmac.xjt",
+                    "android.omapi.cts",
                     "org.vibeos.macan.nfcse"
             )));
 

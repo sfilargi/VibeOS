@@ -71,3 +71,18 @@ class NfcSeHostTests(unittest.TestCase):
         self.assertIn("mSuppressSwitchCallback", act)
         self.assertIn("mOmapiExecutor.shutdownNow()", act)
         self.assertIn("mBgExecutor.shutdownNow()", act)
+
+    def test_secure_element_oplus_compat_pruned_and_narrow_catches(self):
+        compat_path = os.path.join(
+            TOP, "packages/apps/SecureElement/src/com/android/se/OplusSeCompat.java"
+        )
+        if not os.path.isfile(compat_path):
+            self.skipTest("packages/apps/SecureElement not present")
+        with open(compat_path, encoding="utf-8") as f:
+            compat = f.read()
+        self.assertNotIn("com.oplus.euicc", compat)
+        self.assertNotIn("com.finshell.wallet", compat)
+        self.assertNotIn("com.google.android.gms", compat)
+        self.assertNotIn("catch (Throwable", compat)
+        for kept in ("com.android.nfc", "com.android.se", "android.omapi.cts", "org.vibeos.macan.nfcse"):
+            self.assertIn(f'"{kept}"', compat)
