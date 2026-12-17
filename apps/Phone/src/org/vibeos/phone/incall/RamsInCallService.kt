@@ -19,6 +19,7 @@ import android.telecom.TelecomManager
 import android.telecom.VideoProfile
 import android.telephony.PhoneNumberUtils
 import android.telephony.TelephonyManager
+import android.util.Log
 import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
@@ -87,7 +88,11 @@ class RamsInCallService : InCallService(), CallControlDelegate {
         dtmfScheduler.stopActive()
         releaseProximityWakeLock()
         for (tracked in trackedCalls.toList()) {
-            runCatching { tracked.call.unregisterCallback(tracked.callback) }
+            try {
+                tracked.call.unregisterCallback(tracked.callback)
+            } catch (e: Throwable) {
+                Log.w(TAG, "Failed to unregister callback for ${tracked.id} in onDestroy", e)
+            }
         }
         trackedCalls.clear()
         stopForegroundNotification()
@@ -133,7 +138,11 @@ class RamsInCallService : InCallService(), CallControlDelegate {
         val idx = trackedCalls.indexOfFirst { it.call === call }
         if (idx >= 0) {
             val removed = trackedCalls.removeAt(idx)
-            runCatching { removed.call.unregisterCallback(removed.callback) }
+            try {
+                removed.call.unregisterCallback(removed.callback)
+            } catch (e: Throwable) {
+                Log.w(TAG, "Failed to unregister callback for ${removed.id} in onCallRemoved", e)
+            }
         }
         if (trackedCalls.isEmpty()) {
             dtmfScheduler.stopActive()
@@ -180,7 +189,11 @@ class RamsInCallService : InCallService(), CallControlDelegate {
             primary != null && callPhase(primary) == ActiveCallPhase.INCOMING -> primary
             else -> waitingTrackedCall(primary)
         } ?: return
-        runCatching { target.call.answer(VideoProfile.STATE_AUDIO_ONLY) }
+        try {
+            target.call.answer(VideoProfile.STATE_AUDIO_ONLY)
+        } catch (e: Throwable) {
+            Log.e(TAG, "Failed to answer call ${target.id}", e)
+        }
     }
 
     override fun decline() {
@@ -189,7 +202,11 @@ class RamsInCallService : InCallService(), CallControlDelegate {
             primary != null && callPhase(primary) == ActiveCallPhase.INCOMING -> primary
             else -> waitingTrackedCall(primary)
         } ?: return
-        runCatching { target.call.reject(Call.REJECT_REASON_DECLINED) }
+        try {
+            target.call.reject(Call.REJECT_REASON_DECLINED)
+        } catch (e: Throwable) {
+            Log.e(TAG, "Failed to decline call ${target.id}", e)
+        }
     }
 
     override fun answerWaitingCall() {
@@ -197,7 +214,11 @@ class RamsInCallService : InCallService(), CallControlDelegate {
         val target = waitingTrackedCall(primary)
             ?: primary?.takeIf { callPhase(it) == ActiveCallPhase.INCOMING }
             ?: return
-        runCatching { target.call.answer(VideoProfile.STATE_AUDIO_ONLY) }
+        try {
+            target.call.answer(VideoProfile.STATE_AUDIO_ONLY)
+        } catch (e: Throwable) {
+            Log.e(TAG, "Failed to answer waiting call ${target.id}", e)
+        }
     }
 
     override fun declineWaitingCall() {
@@ -205,25 +226,43 @@ class RamsInCallService : InCallService(), CallControlDelegate {
         val target = waitingTrackedCall(primary)
             ?: primary?.takeIf { callPhase(it) == ActiveCallPhase.INCOMING }
             ?: return
-        runCatching { target.call.reject(Call.REJECT_REASON_DECLINED) }
+        try {
+            target.call.reject(Call.REJECT_REASON_DECLINED)
+        } catch (e: Throwable) {
+            Log.e(TAG, "Failed to decline waiting call ${target.id}", e)
+        }
     }
 
     override fun swapCalls() {
         val primary = primaryTrackedCall() ?: return
         val held = heldTrackedCall(primary)
         if (held != null) {
-            runCatching { held.call.unhold() }
+            try {
+                held.call.unhold()
+            } catch (e: Throwable) {
+                Log.e(TAG, "Failed to unhold call ${held.id}", e)
+            }
             return
         }
         when (callPhase(primary)) {
-            ActiveCallPhase.HOLDING -> runCatching { primary.call.unhold() }
+            ActiveCallPhase.HOLDING -> try {
+                primary.call.unhold()
+            } catch (e: Throwable) {
+                Log.e(TAG, "Failed to unhold primary call ${primary.id}", e)
+            }
             ActiveCallPhase.ACTIVE -> {
                 val details = primary.call.details
                 when {
-                    details?.can(Call.Details.CAPABILITY_SWAP_CONFERENCE) == true ->
-                        runCatching { primary.call.swapConference() }
-                    details?.can(Call.Details.CAPABILITY_HOLD) == true ->
-                        runCatching { primary.call.hold() }
+                    details?.can(Call.Details.CAPABILITY_SWAP_CONFERENCE) == true -> try {
+                        primary.call.swapConference()
+                    } catch (e: Throwable) {
+                        Log.e(TAG, "Failed to swap conference on ${primary.id}", e)
+                    }
+                    details?.can(Call.Details.CAPABILITY_HOLD) == true -> try {
+                        primary.call.hold()
+                    } catch (e: Throwable) {
+                        Log.e(TAG, "Failed to hold primary call ${primary.id}", e)
+                    }
                 }
             }
             else -> Unit
@@ -232,28 +271,47 @@ class RamsInCallService : InCallService(), CallControlDelegate {
 
     override fun endHeldCall() {
         val held = heldTrackedCall() ?: return
-        runCatching { held.call.disconnect() }
+        try {
+            held.call.disconnect()
+        } catch (e: Throwable) {
+            Log.e(TAG, "Failed to disconnect held call ${held.id}", e)
+        }
     }
 
     override fun endCall() {
         val primary = primaryTrackedCall() ?: return
-        runCatching { primary.call.disconnect() }
+        try {
+            primary.call.disconnect()
+        } catch (e: Throwable) {
+            Log.e(TAG, "Failed to disconnect primary call ${primary.id}", e)
+        }
     }
 
     override fun silenceRinger() {
         val primary = primaryTrackedCall()
-        if (primary != null) {
-            primary.ringerSilenced = true
+        val telecom = getSystemService(TelecomManager::class.java)
+        if (telecom == null) {
+            Log.e(TAG, "TelecomManager unavailable; cannot silence ringer")
+            return
         }
-        runCatching {
-            getSystemService(TelecomManager::class.java)?.silenceRinger()
+        try {
+            telecom.silenceRinger()
+            if (primary != null) {
+                primary.ringerSilenced = true
+            }
+        } catch (e: Throwable) {
+            Log.e(TAG, "TelecomManager.silenceRinger failed", e)
         }
         publishStateAndNotification()
     }
 
     override fun setCallMuted(muted: Boolean) {
-        runCatching { setMuted(muted) }
-        this.isMuted = muted
+        try {
+            setMuted(muted)
+        } catch (e: Throwable) {
+            Log.e(TAG, "InCallService.setMuted($muted) failed", e)
+        }
+        // Only update this.isMuted from Telecom's authoritative onMuteStateChanged callback.
         publishStateAndNotification()
     }
 
@@ -261,8 +319,12 @@ class RamsInCallService : InCallService(), CallControlDelegate {
         val target = selectTargetEndpoint(
             enableSpeaker = enabled,
             availableEndpoints = availableEndpoints,
-        ) ?: return
-        runCatching {
+        )
+        if (target == null) {
+            Log.w(TAG, "No target CallEndpoint for enableSpeaker=$enabled (available=${availableEndpoints.size})")
+            return
+        }
+        try {
             requestCallEndpointChange(
                 target,
                 mainExecutor,
@@ -273,10 +335,17 @@ class RamsInCallService : InCallService(), CallControlDelegate {
                     }
 
                     override fun onError(error: CallEndpointException) {
+                        Log.e(
+                            TAG,
+                            "requestCallEndpointChange failed for endpointType=${target.endpointType}: ${error.message}",
+                            error,
+                        )
                         publishStateAndNotification()
                     }
                 },
             )
+        } catch (e: Throwable) {
+            Log.e(TAG, "requestCallEndpointChange threw for endpointType=${target.endpointType}", e)
         }
     }
 
@@ -423,27 +492,28 @@ class RamsInCallService : InCallService(), CallControlDelegate {
 
     private fun postCallNotification(state: ActiveCallUiState) {
         val notification = CallNotificationHelper.buildCallNotification(this, state)
-        val startedFg = runCatching {
+        try {
             startForeground(
                 CallNotificationHelper.CALL_NOTIFICATION_ID,
                 notification,
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL,
             )
             inForeground = true
-            true
-        }.getOrDefault(false)
-        if (!startedFg) {
-            runCatching {
-                getSystemService(NotificationManager::class.java)
-                    ?.notify(CallNotificationHelper.CALL_NOTIFICATION_ID, notification)
-            }
+        } catch (e: Throwable) {
+            Log.e(
+                TAG,
+                "startForeground(FOREGROUND_SERVICE_TYPE_PHONE_CALL) failed for call ${state.callId}",
+                e,
+            )
         }
         val waiting = state.waitingCall
         if (waiting != null) {
             val waitingNotif = CallNotificationHelper.buildWaitingCallNotification(this, waiting)
-            runCatching {
+            try {
                 getSystemService(NotificationManager::class.java)
                     ?.notify(CallNotificationHelper.WAITING_CALL_NOTIFICATION_ID, waitingNotif)
+            } catch (e: Throwable) {
+                Log.w(TAG, "Failed to post waiting call notification", e)
             }
         } else {
             CallNotificationHelper.cancelWaitingCallNotification(this)
@@ -452,7 +522,11 @@ class RamsInCallService : InCallService(), CallControlDelegate {
 
     private fun stopForegroundNotification() {
         if (inForeground) {
-            runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+            try {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+            } catch (e: Throwable) {
+                Log.w(TAG, "stopForeground failed", e)
+            }
             inForeground = false
         }
         CallNotificationHelper.cancelCallNotification(this)
@@ -461,7 +535,11 @@ class RamsInCallService : InCallService(), CallControlDelegate {
 
     private fun launchInCallActivity(openKeypad: Boolean) {
         val intent = InCallActivity.createIntent(this, openKeypad = openKeypad)
-        runCatching { startActivity(intent) }
+        try {
+            startActivity(intent)
+        } catch (e: Throwable) {
+            Log.e(TAG, "Failed to launch InCallActivity (openKeypad=$openKeypad)", e)
+        }
     }
 
     private fun maybeStartContactLookup(tracked: TrackedCall) {
@@ -522,22 +600,34 @@ class RamsInCallService : InCallService(), CallControlDelegate {
             PROXIMITY_WAKE_LOCK_TAG,
         ).also { proximityWakeLock = it }
         if (!lock.isHeld) {
-            runCatching { lock.acquire() }
+            try {
+                lock.acquire()
+            } catch (e: Throwable) {
+                Log.w(TAG, "Failed to acquire proximity WakeLock", e)
+            }
         }
     }
 
     private fun releaseProximityWakeLock() {
         val lock = proximityWakeLock ?: return
         if (lock.isHeld) {
-            runCatching { lock.release(PowerManager.RELEASE_FLAG_WAIT_FOR_NO_PROXIMITY) }
+            try {
+                lock.release(PowerManager.RELEASE_FLAG_WAIT_FOR_NO_PROXIMITY)
+            } catch (e: Throwable) {
+                Log.w(TAG, "Failed to release proximity WakeLock", e)
+            }
         }
     }
 
-    private fun isEmergencyNumberSafe(number: String): Boolean = runCatching {
+    private fun isEmergencyNumberSafe(number: String): Boolean = try {
         getSystemService(TelephonyManager::class.java)?.isEmergencyNumber(number) == true
-    }.getOrDefault(false)
+    } catch (e: Throwable) {
+        Log.w(TAG, "TelephonyManager.isEmergencyNumber failed", e)
+        false
+    }
 
     companion object {
+        private const val TAG = "RamsInCallService"
         private const val PROXIMITY_WAKE_LOCK_TAG = "org.vibeos.phone:incall-proximity"
         private const val DTMF_TONE_DURATION_MS = 180L
 
@@ -614,7 +704,11 @@ class DtmfToneScheduler(
 
     fun play(playTone: () -> Unit, stopTone: () -> Unit) {
         stopActive()
-        runCatching { playTone() }
+        try {
+            playTone()
+        } catch (e: Throwable) {
+            Log.w("RamsInCallService", "playDtmfTone failed", e)
+        }
         activeStopAction = stopTone
         lateinit var task: Runnable
         task = Runnable {
@@ -622,7 +716,13 @@ class DtmfToneScheduler(
                 pendingStop = null
                 val action = activeStopAction
                 activeStopAction = null
-                action?.let { runCatching { it() } }
+                action?.let {
+                    try {
+                        it()
+                    } catch (e: Throwable) {
+                        Log.w("RamsInCallService", "stopDtmfTone failed", e)
+                    }
+                }
             }
         }
         pendingStop = task
@@ -634,6 +734,12 @@ class DtmfToneScheduler(
         pendingStop = null
         val action = activeStopAction
         activeStopAction = null
-        action?.let { runCatching { it() } }
+        action?.let {
+            try {
+                it()
+            } catch (e: Throwable) {
+                Log.w("RamsInCallService", "stopDtmfTone failed during stopActive", e)
+            }
+        }
     }
 }

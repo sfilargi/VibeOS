@@ -533,6 +533,26 @@ class InCallFlowTest {
         assertTrue(cancelled.contains(scheduled[2]))
     }
 
+    @Test
+    fun inCallServiceMuteStateOnlyUpdatesFromOnMuteStateChanged() {
+        val service = Robolectric.setupService(RamsInCallService::class.java)
+        val field = RamsInCallService::class.java.getDeclaredField("isMuted").apply {
+            isAccessible = true
+        }
+        assertEquals(false, field.getBoolean(service))
+
+        // Calling setCallMuted when Telecom is unbound throws/fails inside InCallService.setMuted;
+        // isMuted MUST NOT optimistically flip to true.
+        service.setCallMuted(true)
+        assertEquals(false, field.getBoolean(service))
+
+        // Only Telecom's authoritative callback updates isMuted.
+        service.onMuteStateChanged(true)
+        assertEquals(true, field.getBoolean(service))
+        service.onMuteStateChanged(false)
+        assertEquals(false, field.getBoolean(service))
+    }
+
     private class RecordingCallDelegate(
         private val repo: CallStateRepository,
     ) : CallControlDelegate {
