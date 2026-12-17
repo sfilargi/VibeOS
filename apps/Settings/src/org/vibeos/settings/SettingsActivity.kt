@@ -130,7 +130,7 @@ class SettingsActivity : ComponentActivity() {
                         onBack = { navigateBack() },
                         onBrightnessChange = { pct ->
                             repo.setBrightnessPercent(pct)
-                            uiState = uiState.copy(display = uiState.display.copy(brightnessPercent = pct))
+                            refreshState()
                         },
                         onAutoBrightnessToggle = { on ->
                             repo.setAutoBrightness(on)

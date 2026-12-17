@@ -195,20 +195,16 @@ class SettingsRepository(private val context: Context) {
         // Display
         val linear = isLinearBrightness()
         val brightnessFloat = try {
-            displayManager?.getBrightness(Display.DEFAULT_DISPLAY) ?: Float.NaN
-        } catch (_: Throwable) {
+            displayManager?.getBrightness(Display.DEFAULT_DISPLAY)
+                ?: Float.NaN.also { Log.e(TAG, "DisplayManager unavailable while reading brightness") }
+        } catch (e: Throwable) {
+            Log.e(TAG, "DisplayManager.getBrightness failed", e)
             Float.NaN
         }
         val brightnessPercent = if (!brightnessFloat.isNaN()) {
             SettingsLogic.brightnessFloatToPercent(brightnessFloat, linear = linear)
         } else {
-            val raw = Settings.System.getIntForUser(
-                cr,
-                Settings.System.SCREEN_BRIGHTNESS,
-                165,
-                userId,
-            )
-            ((raw.coerceIn(0, 255) / 255f) * 100f).toInt()
+            0
         }
         val autoBrightness = Settings.System.getIntForUser(
             cr,
@@ -373,18 +369,19 @@ class SettingsRepository(private val context: Context) {
 
     // --- Display & Sound & System Toggles ---
 
-    fun setBrightnessPercent(percent: Int) {
+    fun setBrightnessPercent(percent: Int): Boolean {
+        val dm = displayManager
+        if (dm == null) {
+            Log.e(TAG, "DisplayManager unavailable; cannot set brightness")
+            return false
+        }
         val value = SettingsLogic.percentToBrightnessFloat(percent, linear = isLinearBrightness())
-        try {
-            displayManager?.setBrightness(Display.DEFAULT_DISPLAY, value)
+        return try {
+            dm.setBrightness(Display.DEFAULT_DISPLAY, value)
+            true
         } catch (e: Throwable) {
-            Log.w(TAG, "DisplayManager.setBrightness failed; falling back to Settings.System", e)
-            Settings.System.putIntForUser(
-                cr,
-                Settings.System.SCREEN_BRIGHTNESS,
-                ((percent.coerceIn(0, 100) / 100f) * 255f).toInt(),
-                currentUserId(),
-            )
+            Log.e(TAG, "DisplayManager.setBrightness failed for percent=$percent (float=$value)", e)
+            false
         }
     }
 
@@ -467,36 +464,38 @@ class SettingsRepository(private val context: Context) {
         Settings.System.putIntForUser(cr, Settings.System.DTMF_TONE_WHEN_DIALING, v, userId)
     }
 
-    fun setSilenceOn(enabled: Boolean) {
-        val nm = notificationManager ?: return
+    fun setSilenceOn(enabled: Boolean): Boolean {
+        val nm = notificationManager
+        if (nm == null) {
+            Log.e(TAG, "NotificationManager unavailable; cannot set zen mode")
+            return false
+        }
         val zen = if (enabled) {
             Settings.Global.ZEN_MODE_IMPORTANT_INTERRUPTIONS
         } else {
             Settings.Global.ZEN_MODE_OFF
         }
-        try {
+        return try {
             nm.setZenMode(zen, null, TAG, true)
-        } catch (_: Throwable) {
-            try {
-                nm.setInterruptionFilter(
-                    if (enabled) {
-                        NotificationManager.INTERRUPTION_FILTER_PRIORITY
-                    } else {
-                        NotificationManager.INTERRUPTION_FILTER_ALL
-                    },
-                )
-            } catch (e: Throwable) {
-                Log.w(TAG, "Unable to set silence / zen mode", e)
-            }
+            true
+        } catch (e: Throwable) {
+            Log.e(TAG, "NotificationManager.setZenMode failed for enabled=$enabled (zen=$zen)", e)
+            false
         }
     }
 
-    fun setFlightModeOn(enabled: Boolean) {
-        try {
-            connectivityManager?.setAirplaneMode(enabled)
+    fun setFlightModeOn(enabled: Boolean): Boolean {
+        val cm = connectivityManager
+        if (cm == null) {
+            Log.e(TAG, "ConnectivityManager unavailable; cannot set airplane mode")
+            return false
+        }
+        return try {
+            cm.setAirplaneMode(enabled)
+            true
         } catch (e: Throwable) {
-            Log.w(TAG, "ConnectivityManager.setAirplaneMode failed", e)
-            Settings.Global.putInt(cr, Settings.Global.AIRPLANE_MODE_ON, if (enabled) 1 else 0)
+            Log.e(TAG, "ConnectivityManager.setAirplaneMode failed for enabled=$enabled", e)
+            false
         }
     }
 
@@ -1096,7 +1095,8 @@ class SettingsRepository(private val context: Context) {
         val filter = try {
             notificationManager?.currentInterruptionFilter
                 ?: NotificationManager.INTERRUPTION_FILTER_ALL
-        } catch (_: Throwable) {
+        } catch (e: Throwable) {
+            Log.w(TAG, "Failed to read NotificationManager.currentInterruptionFilter", e)
             NotificationManager.INTERRUPTION_FILTER_ALL
         }
         return filter != NotificationManager.INTERRUPTION_FILTER_ALL &&

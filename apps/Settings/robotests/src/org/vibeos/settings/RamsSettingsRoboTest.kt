@@ -689,4 +689,36 @@ class RamsSettingsRoboTest {
         assertEquals(Settings.ACTION_WIFI_SETTINGS, wifiIntent.action)
         assertEquals(AospSettingsTargets.PKG_AOSP_SETTINGS, wifiIntent.`package`)
     }
+
+    @Test
+    fun brightnessAndFlightModeNeverWriteLegacyFallbacks() {
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val cr = ctx.contentResolver
+        // Pre-seed legacy 0..255 brightness and AIRPLANE_MODE_ON=0.
+        Settings.System.putInt(cr, Settings.System.SCREEN_BRIGHTNESS, 200)
+        Settings.Global.putInt(cr, Settings.Global.AIRPLANE_MODE_ON, 0)
+
+        // Wrap context with null DisplayManager / ConnectivityManager to simulate service failure.
+        val noServiceCtx = object : android.content.ContextWrapper(ctx) {
+            override fun getSystemService(name: String): Any? = when (name) {
+                android.content.Context.DISPLAY_SERVICE,
+                android.content.Context.CONNECTIVITY_SERVICE,
+                android.content.Context.NOTIFICATION_SERVICE -> null
+                else -> super.getSystemService(name)
+            }
+        }
+        val repo = SettingsRepository(noServiceCtx)
+
+        // Flight mode must NOT write raw AIRPLANE_MODE_ON when ConnectivityManager is unavailable.
+        assertFalse(repo.setFlightModeOn(true))
+        assertEquals(0, Settings.Global.getInt(cr, Settings.Global.AIRPLANE_MODE_ON, -1))
+
+        // Brightness must NOT fall back to 0..255 Settings.System on read or write.
+        assertFalse(repo.setBrightnessPercent(50))
+        assertEquals(200, Settings.System.getInt(cr, Settings.System.SCREEN_BRIGHTNESS, -1))
+        assertEquals(0, repo.readState().display.brightnessPercent)
+
+        // Silence must return false when NotificationManager is unavailable.
+        assertFalse(repo.setSilenceOn(true))
+    }
 }
