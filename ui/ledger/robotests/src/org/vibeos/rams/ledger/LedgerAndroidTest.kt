@@ -633,4 +633,17 @@ class LedgerAndroidTest {
             db.close()
         }
     }
+
+    @Test
+    fun isContextUserUnlockedFailsClosedWhenUserManagerUnavailable() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val noUserMgrContext = object : android.content.ContextWrapper(ctx) {
+            override fun getSystemService(name: String): Any? =
+                if (name == Context.USER_SERVICE) null else super.getSystemService(name)
+        }
+        assertFalse(
+            "isContextUserUnlocked must fail closed (false) when UserManager is null",
+            LedgerRepository.isContextUserUnlocked(noUserMgrContext),
+        )
+    }
 }

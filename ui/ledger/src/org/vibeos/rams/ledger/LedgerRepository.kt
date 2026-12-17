@@ -34,6 +34,8 @@ class LedgerRepository(
     private val notifyCountsChanged: () -> Unit = {
         runCatching {
             appContext.contentResolver.notifyChange(LedgerContract.COUNTS_URI, null)
+        }.onFailure { err ->
+            Log.w(TAG, "Failed to notify LedgerCountProvider observers", err)
         }
     },
     initialLoadOnInit: Boolean = true,
@@ -203,6 +205,8 @@ class LedgerRepository(
             }
             val defaultDialer = runCatching {
                 hostContext.getSystemService(TelecomManager::class.java)?.defaultDialerPackage
+            }.onFailure { err ->
+                Log.w(TAG, "Failed to query defaultDialerPackage", err)
             }.getOrNull()
             if (!defaultDialer.isNullOrBlank()) {
                 pm.getLaunchIntentForPackage(defaultDialer)?.let {
@@ -286,7 +290,13 @@ class LedgerRepository(
 
         internal fun isContextUserUnlocked(context: Context): Boolean {
             val um = context.getSystemService(UserManager::class.java)
-            return um?.isUserUnlocked ?: true
+            if (um == null) {
+                Log.w(TAG, "UserManager unavailable; failing closed as locked")
+                return false
+            }
+            return runCatching { um.isUserUnlocked }
+                .onFailure { err -> Log.w(TAG, "UserManager.isUserUnlocked failed; failing closed", err) }
+                .getOrDefault(false)
         }
     }
 }

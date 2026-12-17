@@ -49,7 +49,9 @@ class LedgerNotificationService : NotificationListenerService() {
         override fun onReceive(context: Context, intent: Intent) {
             val action = intent.action ?: return
             val user = intent.getParcelableExtra(Intent.EXTRA_USER, UserHandle::class.java)
-            val pending = runCatching { goAsync() }.getOrNull()
+            val pending = runCatching { goAsync() }
+                .onFailure { err -> Log.w(TAG, "goAsync() failed for action=$action", err) }
+                .getOrNull()
             val submitted = enqueueWork {
                 try {
                     val appCtx = applicationContext
@@ -109,6 +111,7 @@ class LedgerNotificationService : NotificationListenerService() {
     override fun onDestroy() {
         if (unlockReceiverRegistered) {
             runCatching { unregisterReceiver(unlockReceiver) }
+                .onFailure { err -> Log.w(TAG, "unregisterReceiver failed", err) }
             unlockReceiverRegistered = false
         }
         LedgerRepository.getInstanceIfCreated()?.attachCancelCallback(null)
@@ -161,7 +164,9 @@ class LedgerNotificationService : NotificationListenerService() {
 
     private fun syncCurrentActiveNotifications(repo: LedgerRepository) {
         purgePrivateProfileEntries(this, repo)
-        val active = runCatching { activeNotifications }.getOrNull() ?: return
+        val active = runCatching { activeNotifications }
+            .onFailure { err -> Log.e(TAG, "Failed to read activeNotifications", err) }
+            .getOrNull() ?: return
         val signals = ArrayList<NotificationSignal>(active.size)
         val intents = HashMap<String, PendingIntent?>(active.size)
         for (sbn in active) {
@@ -259,6 +264,8 @@ class LedgerNotificationService : NotificationListenerService() {
             return runCatching {
                 context.packageManager.checkSignatures(context.packageName, packageName) ==
                     PackageManager.SIGNATURE_MATCH
+            }.onFailure { err ->
+                Log.w(TAG, "checkSignatures failed for $packageName", err)
             }.getOrDefault(false)
         }
 
@@ -274,10 +281,16 @@ class LedgerNotificationService : NotificationListenerService() {
 
             val launcherApps = context.getSystemService(LauncherApps::class.java)
             val userManager = context.getSystemService(UserManager::class.java)
-            val userType = runCatching { launcherApps?.getLauncherUserInfo(user)?.userType }.getOrNull()
-            val userProps = runCatching { userManager?.getUserProperties(user) }.getOrNull()
+            val userType = runCatching { launcherApps?.getLauncherUserInfo(user)?.userType }
+                .onFailure { err -> Log.w(TAG, "getLauncherUserInfo failed for $user", err) }
+                .getOrNull()
+            val userProps = runCatching { userManager?.getUserProperties(user) }
+                .onFailure { err -> Log.w(TAG, "getUserProperties failed for $user", err) }
+                .getOrNull()
             val isManaged = if (userType == null && userProps == null) {
-                runCatching { userManager?.isManagedProfile(user.identifier) }.getOrNull()
+                runCatching { userManager?.isManagedProfile(user.identifier) }
+                    .onFailure { err -> Log.w(TAG, "isManagedProfile failed for $user", err) }
+                    .getOrNull()
             } else {
                 null
             }
@@ -309,7 +322,9 @@ class LedgerNotificationService : NotificationListenerService() {
 
         internal fun purgePrivateProfileEntries(context: Context, repo: LedgerRepository) {
             val launcherApps = context.getSystemService(LauncherApps::class.java)
-            val profiles = runCatching { launcherApps?.profiles }.getOrNull().orEmpty()
+            val profiles = runCatching { launcherApps?.profiles }
+                .onFailure { err -> Log.w(TAG, "Failed to query LauncherApps.profiles", err) }
+                .getOrNull().orEmpty()
             val purgedUsers = HashSet<Int>()
             for (profile in profiles) {
                 if (isPrivateProfileUser(context, profile) && purgedUsers.add(profile.identifier)) {
@@ -360,6 +375,8 @@ class LedgerNotificationService : NotificationListenerService() {
                     PackageManager.ApplicationInfoFlags.of(0),
                 )
                 pm.getApplicationLabel(appInfo).toString()
+            }.onFailure { err ->
+                Log.w(TAG, "Failed to resolve application label for $packageName", err)
             }.getOrDefault("")
     }
 }

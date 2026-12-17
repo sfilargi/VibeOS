@@ -13,6 +13,7 @@ import android.database.MatrixCursor
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 
 /**
  * Direct-Boot-aware, count-only [ContentProvider] hosted in `RamsLauncher` and protected by
@@ -76,6 +77,8 @@ class LedgerCountProvider : ContentProvider() {
  * via [LedgerContract.COUNTS_URI].
  */
 object LedgerCountsClient {
+    private const val TAG = "LedgerCountsClient"
+
     fun queryCounts(context: Context): LedgerCounts {
         return runCatching {
             context.contentResolver.query(
@@ -97,6 +100,8 @@ object LedgerCountsClient {
                     lockedMode = lockedIdx >= 0 && cursor.getInt(lockedIdx) != 0,
                 )
             } ?: LedgerCounts()
+        }.onFailure { err ->
+            Log.w(TAG, "Failed to query LedgerCountProvider", err)
         }.getOrDefault(LedgerCounts())
     }
 
@@ -116,6 +121,8 @@ object LedgerCountsClient {
                 false,
                 observer,
             )
+        }.onFailure { err ->
+            Log.w(TAG, "Failed to register LedgerCountProvider observer", err)
         }
         return observer
     }
