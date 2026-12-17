@@ -22,12 +22,14 @@ cp=$cp:$top/prebuilts/metalava/org/hamcrest/hamcrest-core/1.3/hamcrest-core-1.3.
 alarm_policy="$top/frameworks/base/apex/jobscheduler/service/java/com/android/server/alarm/OplusAlarmAlignmentPolicy.java"
 power_policy="$top/frameworks/base/services/core/java/com/android/server/power/OplusScreenOffPowerPolicy.java"
 bs_policy="$top/frameworks/base/services/core/java/com/android/server/power/batterysaver/OplusBatterySaverPolicy.java"
+lpm_brightness="$top/frameworks/base/services/core/java/com/android/server/display/brightness/clamper/OplusLowPowerBrightnessConfig.java"
 ram_expand_core="$here/../app/core/org/vibeos/macan/ramexpand/RamExpandCore.java"
 
 "$jdk/javac" -Xlint:-options -d "$out/classes" -cp "$cp" \
     "$alarm_policy" \
     "$power_policy" \
     "$bs_policy" \
+    "$lpm_brightness" \
     "$ram_expand_core" \
     $(find "$here/src" -name '*.java' | sort)
 tests=$(cd "$here/src" && find . -name '*Test.java' | sed 's|^\./||; s|\.java$||; s|/|.|g' | sort)

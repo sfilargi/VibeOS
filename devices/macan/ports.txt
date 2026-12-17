@@ -91,3 +91,9 @@ system:/app/ExtensionsService/ExtensionsService.apk  4ce6eec567d3f78bd612ef8f2de
 # to keep the generic system image clean; packages/modules/Nfc patch adds
 # /system_ext/lib64/ as a fallback search path in NfcVendorExtn.cc.
 system:/lib64/libnfc_vendor_extn.so  0c8edc6b9c793860649cc0fdce1bc57bf470d94788096c38d1b38de48934af11  lib  to=system_ext
+
+# --- Stock display brightness config (perf-battery/README, W-06) ---
+# Byte-identical stock /system_ext/etc/display_brightness_config_common.xml
+# containing <PowerSaveBrightnessReduce> nit/battery dimming curves parsed by
+# BrightnessLowPowerModeModifier (OplusLowPowerBrightnessConfig).
+system_ext:/etc/display_brightness_config_common.xml  1b2f26cd6907592ed6d234bd41947e31931a5ad47dec737e60bd137a25375ed9  etc

@@ -1,0 +1,612 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 00:00:00 +0000
+Subject: [PATCH] Display/Power: parse stock PowerSaveBrightnessReduce curve in
+ BrightnessLowPowerModeModifier
+
+Replace the hardcoded 0.70/0.85 Battery Saver dimming workaround and 0.5f sentinel in OplusBatterySaverPolicy and PowerManagerService with stock nit-space <PowerSaveBrightnessReduce> curve evaluation in BrightnessLowPowerModeModifier.
+
+Parse /system_ext/etc/display_brightness_config_common.xml via OplusLowPowerBrightnessConfig, apply the resulting factor in nit space through DisplayDeviceConfig, refresh when battery level crosses a configured level boundary, and log Slog.e without substituting hardcoded defaults if the XML is missing or malformed.
+
+Change-Id: I1bebcff1b1be210235b05db778269196e975a9d5
+---
+ .../clamper/BrightnessClamperController.java  |   5 +-
+ .../BrightnessLowPowerModeModifier.java       | 173 +++++++++++-
+ .../OplusLowPowerBrightnessConfig.java        | 255 ++++++++++++++++++
+ .../server/power/PowerManagerService.java     |  19 --
+ .../batterysaver/OplusBatterySaverPolicy.java |  35 +--
+ 5 files changed, 431 insertions(+), 56 deletions(-)
+ create mode 100644 services/core/java/com/android/server/display/brightness/clamper/OplusLowPowerBrightnessConfig.java
+
+diff --git a/services/core/java/com/android/server/display/brightness/clamper/BrightnessClamperController.java b/services/core/java/com/android/server/display/brightness/clamper/BrightnessClamperController.java
+index bd9a818ae412..b8aa7ca609a2 100644
+--- a/services/core/java/com/android/server/display/brightness/clamper/BrightnessClamperController.java
++++ b/services/core/java/com/android/server/display/brightness/clamper/BrightnessClamperController.java
+@@ -134,6 +134,9 @@ public class BrightnessClamperController {
+                     if (m instanceof DisplayDeviceDataListener l) {
+                         mDisplayDeviceDataListeners.add(l);
+                     }
++                    if (m instanceof BrightnessLowPowerModeModifier lpm) {
++                        lpm.setExternalChangeListener(mClamperChangeListenerExternal);
++                    }
+                     if (m instanceof StatefulModifier s) {
+                         mStatefulModifiers.add(s);
+                     }
+@@ -398,7 +401,7 @@ public class BrightnessClamperController {
+             }
+ 
+             modifiers.add(new DisplayDimModifier(data.mDisplayId, context));
+-            modifiers.add(new BrightnessLowPowerModeModifier());
++            modifiers.add(new BrightnessLowPowerModeModifier(context, handler, data));
+             if (data.mDisplayDeviceConfig.isEvenDimmerAvailable()) {
+                 modifiers.add(new BrightnessLowLuxModifier(handler, listener, context,
+                         data.mDisplayDeviceConfig));
+diff --git a/services/core/java/com/android/server/display/brightness/clamper/BrightnessLowPowerModeModifier.java b/services/core/java/com/android/server/display/brightness/clamper/BrightnessLowPowerModeModifier.java
+index a21b23f27e55..7e3e63f1156e 100644
+--- a/services/core/java/com/android/server/display/brightness/clamper/BrightnessLowPowerModeModifier.java
++++ b/services/core/java/com/android/server/display/brightness/clamper/BrightnessLowPowerModeModifier.java
+@@ -16,28 +16,188 @@
+ 
+ package com.android.server.display.brightness.clamper;
+ 
++import android.annotation.Nullable;
++import android.content.BroadcastReceiver;
++import android.content.Context;
++import android.content.Intent;
++import android.content.IntentFilter;
+ import android.hardware.display.DisplayManagerInternal;
++import android.os.BatteryManager;
++import android.os.BatteryManagerInternal;
++import android.os.Handler;
+ import android.os.PowerManager;
++import android.os.SystemProperties;
+ import android.util.IndentingPrintWriter;
++import android.util.Slog;
++import android.view.Display;
+ 
++import com.android.server.LocalServices;
++import com.android.server.display.DisplayDeviceConfig;
+ import com.android.server.display.brightness.BrightnessReason;
+ 
++import java.io.File;
++import java.io.IOException;
+ import java.io.PrintWriter;
+ 
+-class BrightnessLowPowerModeModifier extends BrightnessModifier {
++class BrightnessLowPowerModeModifier extends BrightnessModifier
++        implements BrightnessClamperController.DisplayDeviceDataListener {
++    private static final String TAG = "BrightnessLowPowerModeModifier";
++    private static final String PROP_BATTERY_SAVER_STOCK = "ro.vibeos.perf.battery_saver_stock";
++
++    private final boolean mStockCurveEnabled;
++    @Nullable
++    private final Context mContext;
++    @Nullable
++    private final OplusLowPowerBrightnessConfig mConfig;
++    @Nullable
++    private DisplayDeviceConfig mDisplayDeviceConfig;
++    @Nullable
++    private BrightnessClamperController.ClamperChangeListener mExternalChangeListener;
++    @Nullable
++    private BroadcastReceiver mBatteryReceiver;
++    private int mBatteryLevel = -1;
++    private boolean mLastShouldApply = false;
++    private boolean mLoggedMissingConfig = false;
++
++    BrightnessLowPowerModeModifier() {
++        mStockCurveEnabled = false;
++        mContext = null;
++        mConfig = null;
++        mDisplayDeviceConfig = null;
++    }
++
++    BrightnessLowPowerModeModifier(Context context, Handler handler,
++            BrightnessClamperController.DisplayDeviceData data) {
++        mStockCurveEnabled =
++                SystemProperties.getBoolean(PROP_BATTERY_SAVER_STOCK, false)
++                        && data.mDisplayId == Display.DEFAULT_DISPLAY;
++        mContext = context;
++        mDisplayDeviceConfig = data.mDisplayDeviceConfig;
++        OplusLowPowerBrightnessConfig loaded = null;
++        if (mStockCurveEnabled) {
++            try {
++                loaded = OplusLowPowerBrightnessConfig.loadFromFile(
++                        new File(OplusLowPowerBrightnessConfig.DEFAULT_CONFIG_PATH));
++            } catch (IOException e) {
++                Slog.e(TAG, "Failed to load stock PowerSaveBrightnessReduce config from "
++                        + OplusLowPowerBrightnessConfig.DEFAULT_CONFIG_PATH, e);
++            }
++            final BatteryManagerInternal bmi =
++                    LocalServices.getService(BatteryManagerInternal.class);
++            if (bmi != null) {
++                mBatteryLevel = bmi.getBatteryLevel();
++            }
++            if (context != null) {
++                mBatteryReceiver = new BroadcastReceiver() {
++                    @Override
++                    public void onReceive(Context ctx, Intent intent) {
++                        final int newLevel = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
++                        if (newLevel < 0 || newLevel == mBatteryLevel) {
++                            return;
++                        }
++                        final int oldLevel = mBatteryLevel;
++                        mBatteryLevel = newLevel;
++                        if (mLastShouldApply && mConfig != null && mExternalChangeListener != null
++                                && mConfig.findLevelId(oldLevel)
++                                        != mConfig.findLevelId(newLevel)) {
++                            mExternalChangeListener.onChanged();
++                        }
++                    }
++                };
++                context.registerReceiver(mBatteryReceiver,
++                        new IntentFilter(Intent.ACTION_BATTERY_CHANGED),
++                        /* broadcastPermission= */ null, handler);
++            }
++        }
++        mConfig = loaded;
++    }
++
++    void setExternalChangeListener(
++            @Nullable BrightnessClamperController.ClamperChangeListener listener) {
++        mExternalChangeListener = listener;
++    }
++
++    @Override
++    public void onDisplayChanged(BrightnessClamperController.DisplayDeviceData displayData) {
++        mDisplayDeviceConfig = displayData.mDisplayDeviceConfig;
++    }
++
++    @Override
++    public void stop() {
++        if (mBatteryReceiver != null && mContext != null) {
++            try {
++                mContext.unregisterReceiver(mBatteryReceiver);
++            } catch (IllegalArgumentException e) {
++                Slog.w(TAG, "Failed to unregister battery receiver", e);
++            }
++            mBatteryReceiver = null;
++        }
++    }
+ 
+     @Override
+     boolean shouldApply(DisplayManagerInternal.DisplayPowerRequest request) {
++        mLastShouldApply = request.lowPowerMode;
+         return request.lowPowerMode;
+     }
+ 
+-
+     @Override
+     float getBrightnessAdjusted(float currentBrightness,
+             DisplayManagerInternal.DisplayPowerRequest request) {
+-        final float brightnessFactor =
+-                Math.min(request.screenLowPowerBrightnessFactor, 1);
+-        return Math.max((currentBrightness * brightnessFactor), PowerManager.BRIGHTNESS_MIN);
++        if (!mStockCurveEnabled) {
++            final float brightnessFactor =
++                    Math.min(request.screenLowPowerBrightnessFactor, 1);
++            return Math.max((currentBrightness * brightnessFactor), PowerManager.BRIGHTNESS_MIN);
++        }
++        if (mConfig == null) {
++            if (!mLoggedMissingConfig) {
++                mLoggedMissingConfig = true;
++                Slog.e(TAG, "Stock PowerSaveBrightnessReduce config not loaded; leaving "
++                        + "brightness unmodified");
++            }
++            return currentBrightness;
++        }
++        if (mDisplayDeviceConfig == null) {
++            Slog.e(TAG, "DisplayDeviceConfig missing; leaving brightness unmodified");
++            return currentBrightness;
++        }
++        final int batteryLevel = resolveBatteryLevel();
++        if (batteryLevel < 0) {
++            Slog.e(TAG, "Battery level unavailable (" + batteryLevel
++                    + "); leaving brightness unmodified");
++            return currentBrightness;
++        }
++        final float backlight = mDisplayDeviceConfig.getBacklightFromBrightness(currentBrightness);
++        final float curNit = mDisplayDeviceConfig.getNitsFromBacklight(backlight);
++        if (Float.isNaN(curNit) || curNit <= 0.0f) {
++            Slog.e(TAG, "Invalid nits from DisplayDeviceConfig: brightness=" + currentBrightness
++                    + " backlight=" + backlight + " nits=" + curNit);
++            return currentBrightness;
++        }
++        final float factor = mConfig.computeBrightnessFactor(batteryLevel, curNit);
++        if (Float.compare(factor, 1.0f) == 0) {
++            return currentBrightness;
++        }
++        final float targetNit = curNit * factor;
++        final float targetBacklight = mDisplayDeviceConfig.getBacklightFromNits(targetNit);
++        final float targetBrightness =
++                mDisplayDeviceConfig.getBrightnessFromBacklight(targetBacklight);
++        if (Float.isNaN(targetBrightness)) {
++            Slog.e(TAG, "Invalid targetBrightness from targetNit=" + targetNit);
++            return currentBrightness;
++        }
++        return Math.max(Math.min(targetBrightness, currentBrightness), PowerManager.BRIGHTNESS_MIN);
++    }
++
++    private int resolveBatteryLevel() {
++        final BatteryManagerInternal bmi = LocalServices.getService(BatteryManagerInternal.class);
++        if (bmi != null) {
++            final int live = bmi.getBatteryLevel();
++            if (live >= 0) {
++                mBatteryLevel = live;
++                return live;
++            }
++        }
++        return mBatteryLevel;
+     }
+ 
+     @Override
+@@ -50,6 +210,9 @@ class BrightnessLowPowerModeModifier extends BrightnessModifier {
+     public void dump(PrintWriter pw) {
+         pw.println("BrightnessLowPowerModeModifier:");
+         IndentingPrintWriter ipw = new IndentingPrintWriter(pw, "    ");
++        ipw.println("mStockCurveEnabled=" + mStockCurveEnabled);
++        ipw.println("mConfigLoaded=" + (mConfig != null));
++        ipw.println("mBatteryLevel=" + mBatteryLevel);
+         super.dump(ipw);
+     }
+ 
+diff --git a/services/core/java/com/android/server/display/brightness/clamper/OplusLowPowerBrightnessConfig.java b/services/core/java/com/android/server/display/brightness/clamper/OplusLowPowerBrightnessConfig.java
+new file mode 100644
+index 000000000000..641b5802dc9a
+--- /dev/null
++++ b/services/core/java/com/android/server/display/brightness/clamper/OplusLowPowerBrightnessConfig.java
+@@ -0,0 +1,255 @@
++/*
++ * Copyright (C) 2026 The VibeOS Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.server.display.brightness.clamper;
++
++import org.w3c.dom.Document;
++import org.w3c.dom.Element;
++import org.w3c.dom.Node;
++import org.w3c.dom.NodeList;
++
++import java.io.File;
++import java.io.FileInputStream;
++import java.io.IOException;
++import java.io.InputStream;
++import java.util.ArrayList;
++import java.util.Collections;
++import java.util.List;
++
++import javax.xml.parsers.DocumentBuilder;
++import javax.xml.parsers.DocumentBuilderFactory;
++
++/**
++ * Pure Java parser and evaluator for stock OnePlus {@code <PowerSaveBrightnessReduce>}
++ * in {@code /system_ext/etc/display_brightness_config_common.xml}, matching
++ * {@code OplusDisplayGlobalConfig}, {@code PowerSaveReduceBrightnessConfig}, and
++ * {@code OplusFeatureLowPowerModeBrightness}.
++ *
++ * <p>Kept free of Android runtime dependencies so host JUnit tests compile and verify
++ * this exact file directly against stock XML.
++ */
++public final class OplusLowPowerBrightnessConfig {
++    public static final String DEFAULT_CONFIG_PATH =
++            "/system_ext/etc/display_brightness_config_common.xml";
++
++    public static final class Level {
++        public final int id;
++        public final int batteryMin;
++        public final int batteryMax;
++        public final float baseFactor;
++        public final float[] nits;
++        public final float[] ratios;
++        public final boolean enabled;
++
++        public Level(int id, int batteryMin, int batteryMax, float baseFactor,
++                float[] nits, float[] ratios, boolean enabled) {
++            this.id = id;
++            this.batteryMin = batteryMin;
++            this.batteryMax = batteryMax;
++            this.baseFactor = baseFactor;
++            this.nits = nits.clone();
++            this.ratios = ratios.clone();
++            this.enabled = enabled;
++        }
++    }
++
++    private final List<Level> mLevels;
++
++    private OplusLowPowerBrightnessConfig(List<Level> levels) {
++        mLevels = Collections.unmodifiableList(levels);
++    }
++
++    public List<Level> getLevels() {
++        return mLevels;
++    }
++
++    public static OplusLowPowerBrightnessConfig loadFromFile(File file) throws IOException {
++        if (file == null || !file.isFile()) {
++            throw new IOException("Config file does not exist: " + file);
++        }
++        try (InputStream in = new FileInputStream(file)) {
++            return parseXml(in);
++        }
++    }
++
++    public static OplusLowPowerBrightnessConfig parseXml(InputStream in) throws IOException {
++        final Document doc;
++        try {
++            DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
++            factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
++            DocumentBuilder builder = factory.newDocumentBuilder();
++            doc = builder.parse(in);
++        } catch (Exception e) {
++            throw new IOException("Failed to parse PowerSaveBrightnessReduce XML", e);
++        }
++
++        NodeList sections = doc.getElementsByTagName("PowerSaveBrightnessReduce");
++        if (sections.getLength() == 0) {
++            throw new IOException("Missing <PowerSaveBrightnessReduce> entries");
++        }
++
++        List<Level> levels = new ArrayList<>();
++        for (int i = 0; i < sections.getLength(); i++) {
++            Node node = sections.item(i);
++            if (node.getNodeType() != Node.ELEMENT_NODE) {
++                continue;
++            }
++            Element el = (Element) node;
++            int id = parseRequiredInt(el.getAttribute("id"), "PowerSaveBrightnessReduce@id");
++            int[] range = parseRange(el.getAttribute("batteryLevelRange"));
++            float baseFactor = parseRequiredFloat(el.getAttribute("baseFactor"),
++                    "PowerSaveBrightnessReduce@baseFactor");
++            float[] nits = parseFloatList(getChildText(el, "nit"));
++            float[] ratios = parseFloatList(getChildText(el, "ratio"));
++            if (nits.length != ratios.length) {
++                throw new IOException("Mismatched <nit> (" + nits.length + ") and <ratio> ("
++                        + ratios.length + ") lengths in PowerSaveBrightnessReduce id=" + id);
++            }
++            int switchVal = parseRequiredInt(getChildText(el, "switch"), "switch");
++            levels.add(new Level(id, range[0], range[1], baseFactor, nits, ratios,
++                    switchVal == 1));
++        }
++
++        if (levels.isEmpty()) {
++            throw new IOException("No valid <PowerSaveBrightnessReduce> entries");
++        }
++        return new OplusLowPowerBrightnessConfig(levels);
++    }
++
++    /** Returns the id of the active level for {@code batteryLevel}, or {@code -1} if none. */
++    public int findLevelId(int batteryLevel) {
++        Level level = findLevel(batteryLevel);
++        return level != null ? level.id : -1;
++    }
++
++    private Level findLevel(int batteryLevel) {
++        for (int i = 0; i < mLevels.size(); i++) {
++            Level level = mLevels.get(i);
++            if (level.enabled && batteryLevel > level.batteryMin
++                    && batteryLevel <= level.batteryMax) {
++                return level;
++            }
++        }
++        return null;
++    }
++
++    /**
++     * Computes stock {@code OplusFeatureLowPowerModeBrightness} nit-space brightness multiplier:
++     * {@code (1.0f - delta / curNit) * (1.0f - baseFactor)}.
++     */
++    public float computeBrightnessFactor(int batteryLevel, float curNit) {
++        Level level = findLevel(batteryLevel);
++        if (level == null) {
++            return 1.0f;
++        }
++        float delta = calcReduceNitDelta(curNit, level.nits, level.ratios);
++        float deltaRatio = (curNit > 0.0f) ? (delta / curNit) : 0.0f;
++        float factor = (1.0f - deltaRatio) * (1.0f - level.baseFactor);
++        return Math.max(0.0f, Math.min(1.0f, factor));
++    }
++
++    /**
++     * Stock {@code OplusFeatureLowPowerModeBrightness.calcReduceNitDelta}: linearly interpolates
++     * {@code x * y} between adjacent {@code (nit, ratio)} breakpoints and clamps to
++     * {@code [min(x1*y1, x2*y2), max(x1*y1, x2*y2)]}. Returns {@code 0f} when empty or outside
++     * {@code [nits[0], nits[last]]}.
++     */
++    public static float calcReduceNitDelta(float curNit, float[] nits, float[] ratios) {
++        if (nits == null || ratios == null || nits.length < 2 || nits.length != ratios.length) {
++            return 0.0f;
++        }
++        if (Float.isNaN(curNit) || curNit < nits[0] || curNit > nits[nits.length - 1]) {
++            return 0.0f;
++        }
++        for (int i = 0; i < nits.length - 1; i++) {
++            float x1 = nits[i];
++            float x2 = nits[i + 1];
++            if (curNit >= x1 && curNit <= x2) {
++                float y1 = ratios[i];
++                float y2 = ratios[i + 1];
++                float p1 = x1 * y1;
++                float p2 = x2 * y2;
++                if (x2 <= x1) {
++                    return p1;
++                }
++                float delta = (((curNit - x1) / (x2 - x1)) * (p2 - p1)) + p1;
++                float lo = Math.min(p1, p2);
++                float hi = Math.max(p1, p2);
++                return Math.max(lo, Math.min(hi, delta));
++            }
++        }
++        return 0.0f;
++    }
++
++    private static String getChildText(Element parent, String tag) {
++        NodeList list = parent.getElementsByTagName(tag);
++        if (list.getLength() == 0) {
++            return "";
++        }
++        String text = list.item(0).getTextContent();
++        return text != null ? text.trim() : "";
++    }
++
++    private static int parseRequiredInt(String s, String field) throws IOException {
++        if (s == null || s.trim().isEmpty()) {
++            throw new IOException("Missing integer field: " + field);
++        }
++        try {
++            return Integer.parseInt(s.trim());
++        } catch (NumberFormatException e) {
++            throw new IOException("Invalid integer for " + field + ": " + s, e);
++        }
++    }
++
++    private static float parseRequiredFloat(String s, String field) throws IOException {
++        if (s == null || s.trim().isEmpty()) {
++            throw new IOException("Missing float field: " + field);
++        }
++        try {
++            return Float.parseFloat(s.trim());
++        } catch (NumberFormatException e) {
++            throw new IOException("Invalid float for " + field + ": " + s, e);
++        }
++    }
++
++    private static int[] parseRange(String s) throws IOException {
++        if (s == null || s.trim().isEmpty()) {
++            throw new IOException("Missing batteryLevelRange");
++        }
++        String[] parts = s.trim().split(",");
++        if (parts.length != 2) {
++            throw new IOException("Invalid batteryLevelRange: " + s);
++        }
++        int left = parseRequiredInt(parts[0], "batteryLevelRange[0]");
++        int right = parseRequiredInt(parts[1], "batteryLevelRange[1]");
++        if (right < left) {
++            throw new IOException("Inverted batteryLevelRange: " + s);
++        }
++        return new int[] {left, right};
++    }
++
++    private static float[] parseFloatList(String s) throws IOException {
++        if (s == null || s.trim().isEmpty()) {
++            return new float[0];
++        }
++        String[] parts = s.trim().split(",");
++        float[] out = new float[parts.length];
++        for (int i = 0; i < parts.length; i++) {
++            out[i] = parseRequiredFloat(parts[i], "list[" + i + "]");
++        }
++        return out;
++    }
++}
+diff --git a/services/core/java/com/android/server/power/PowerManagerService.java b/services/core/java/com/android/server/power/PowerManagerService.java
+index 8a2a1a7e4495..dade2f96140f 100644
+--- a/services/core/java/com/android/server/power/PowerManagerService.java
++++ b/services/core/java/com/android/server/power/PowerManagerService.java
+@@ -3599,12 +3599,6 @@ public final class PowerManagerService extends SystemService
+             final int oldBatteryLevel = mBatteryLevel;
+             mBatteryLevel = mBatteryManagerInternal.getBatteryLevel();
+             mBatteryLevelLow = mBatteryManagerInternal.getBatteryLevelLow();
+-            if (mOplusBatterySaverStockEnabled
+-                    && (oldBatteryLevel <= OplusBatterySaverPolicy.STOCK_LOW_BATTERY_THRESHOLD)
+-                            != (mBatteryLevel
+-                                    <= OplusBatterySaverPolicy.STOCK_LOW_BATTERY_THRESHOLD)) {
+-                mDirty |= DIRTY_SETTINGS;
+-            }
+             final int batteryHealth = mBatteryManagerInternal.getBatteryHealth();
+             final boolean isDreaming = getGlobalWakefulnessLocked() == WAKEFULNESS_DREAMING;
+             if (!dreamPolicyEnabled()) {
+@@ -4861,19 +4855,6 @@ public final class PowerManagerService extends SystemService
+                         ? mBatterySaverStateMachine.getBatterySaverPolicy()
+                                 .getBatterySaverPolicy(ServiceType.SCREEN_BRIGHTNESS)
+                         : new PowerSaveState.Builder().build();
+-                if (mOplusBatterySaverStockEnabled && screenBrightnessState.batterySaverEnabled) {
+-                    final float adjustedFactor = OplusBatterySaverPolicy.resolveBrightnessFactor(
+-                            screenBrightnessState.brightnessFactor, mBatteryLevel);
+-                    if (Float.compare(adjustedFactor, screenBrightnessState.brightnessFactor)
+-                            != 0) {
+-                        screenBrightnessState = new PowerSaveState.Builder()
+-                                .setBatterySaverEnabled(screenBrightnessState.batterySaverEnabled)
+-                                .setGlobalBatterySaverEnabled(
+-                                        screenBrightnessState.globalBatterySaverEnabled)
+-                                .setBrightnessFactor(adjustedFactor)
+-                                .build();
+-                    }
+-                }
+                 boolean ready = powerGroup.updateLocked(screenBrightnessOverride, overrideTag,
+                         shouldUseProximitySensorLocked(), shouldBoostScreenBrightness(),
+                         mDozeScreenStateOverrideFromDreamManager,
+diff --git a/services/core/java/com/android/server/power/batterysaver/OplusBatterySaverPolicy.java b/services/core/java/com/android/server/power/batterysaver/OplusBatterySaverPolicy.java
+index 7c8b6da07769..66224597317f 100644
+--- a/services/core/java/com/android/server/power/batterysaver/OplusBatterySaverPolicy.java
++++ b/services/core/java/com/android/server/power/batterysaver/OplusBatterySaverPolicy.java
+@@ -25,10 +25,10 @@ package com.android.server.power.batterysaver;
+  *   <li>Keeps vibration, network firewall, SoundTrigger, optional sensors, Always-On Display,
+  *       dark/night mode, and launch boost unrestricted.</li>
+  *   <li>Enables screen brightness adjustment per {@code Settings.System.power_save_backlight_state}
+- *       (default {@code 1}), using stock's {@code display_brightness_config_common.xml}
+- *       battery-level factor ({@code 0.70} at {@code <= 20%}, {@code 0.85} above {@code 20%})
+- *       when the policy uses AOSP's default {@code 0.5f}, and supports
+- *       {@code Settings.Global.blind_zone_brightness_mode} while Battery Saver is off.</li>
++ *       (default {@code 1}), and supports {@code Settings.Global.blind_zone_brightness_mode} while
++ *       Battery Saver is off. The nit-space dimming curve itself is parsed from stock
++ *       {@code /system_ext/etc/display_brightness_config_common.xml} in
++ *       {@code BrightnessLowPowerModeModifier}.</li>
+  *   <li>Selectively disables touch haptic feedback ({@code haptic_feedback_enabled}) on Battery
+  *       Saver entry and restores it on exit if the user did not re-enable it.</li>
+  * </ul>
+@@ -72,18 +72,6 @@ public final class OplusBatterySaverPolicy {
+     /** Stock Settings.System key set while editing customize power-save toggles. */
+     public static final String SETTING_IN_CUSTOMIZE_POWER_SAVE = "in_customize_power_save";
+ 
+-    /** AOSP default config_batterySaver_full_adjustBrightnessFactor. */
+-    public static final float AOSP_DEFAULT_BRIGHTNESS_FACTOR = 0.5f;
+-
+-    /** Stock display_brightness_config_common.xml low-battery breakpoint (0..20%). */
+-    public static final int STOCK_LOW_BATTERY_THRESHOLD = 20;
+-
+-    /** Stock display_brightness_config_common.xml factor for battery 0..20% (1 - 0.3). */
+-    public static final float STOCK_LOW_BATTERY_BRIGHTNESS_FACTOR = 0.70f;
+-
+-    /** Stock display_brightness_config_common.xml factor for battery 21..100% (1 - 0.15). */
+-    public static final float STOCK_NORMAL_BATTERY_BRIGHTNESS_FACTOR = 0.85f;
+-
+     private OplusBatterySaverPolicy() {}
+ 
+     /**
+@@ -124,21 +112,6 @@ public final class OplusBatterySaverPolicy {
+         return powerSaveBacklightEnabled;
+     }
+ 
+-    /**
+-     * Maps AOSP's unmodified {@code 0.5f} brightness factor to stock's
+-     * {@code display_brightness_config_common.xml} {@code PowerSaveBrightnessReduce} ratio
+-     * ({@code 0.70f} at {@code <= 20%} battery, {@code 0.85f} above {@code 20%}). Explicit
+-     * non-default factors (e.g. from {@code battery_saver_constants}) are preserved verbatim.
+-     */
+-    public static float resolveBrightnessFactor(float rawFactor, int batteryLevel) {
+-        if (Float.compare(rawFactor, AOSP_DEFAULT_BRIGHTNESS_FACTOR) == 0 && batteryLevel >= 0) {
+-            return batteryLevel <= STOCK_LOW_BATTERY_THRESHOLD
+-                    ? STOCK_LOW_BATTERY_BRIGHTNESS_FACTOR
+-                    : STOCK_NORMAL_BATTERY_BRIGHTNESS_FACTOR;
+-        }
+-        return rawFactor;
+-    }
+-
+     /** Stock {@code BatterySaverPolicyExtImpl} forces {@code soundTriggerMode = ALL_ENABLED}. */
+     public static int resolveSoundTriggerMode(int policyLevel, int rawSoundTriggerMode) {
+         return policyLevel != POLICY_LEVEL_OFF
+-- 
+2.47.3
+

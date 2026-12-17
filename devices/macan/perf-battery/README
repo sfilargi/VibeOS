@@ -152,10 +152,15 @@ RE specifications:
          (user 0, default `true`; AOSP default `false`). When Battery Saver is off
          (`POLICY_LEVEL_OFF`), enabled only if both `power_save_backlight_state == 1`
          and `Settings.Global.blind_zone_brightness_mode == 1` (default `false`).
-       - `adjustBrightnessFactor`: `0.5f` in `BatterySaverPolicy`; when unmodified
-         at `0.5f`, `PowerManagerService` applies stock `display_brightness_config_common.xml`
-         `PowerSaveBrightnessReduce` ratios (`0.70f` for battery `0..20%`, `0.85f`
-         for battery `21..100%`) instead of AOSP's 50% dim.
+       - `adjustBrightnessFactor`: `BrightnessLowPowerModeModifier` parses stock
+         `<PowerSaveBrightnessReduce>` from
+         `/system_ext/etc/display_brightness_config_common.xml` (ported
+         byte-identically via `devices/macan/ports.txt`) and applies stock's
+         exact nit-space dimming curve (`0.70` for battery `1..20%`; for
+         `21..100%`, `1.00` at `<=70 nit`, linear ramp `70..88 nit`, `0.80` at
+         `88..200 nit`, linear ramp `200..210 nit`, `0.85` at `210..2000 nit`)
+         via `DisplayDeviceConfig` nits/backlight conversion, updating live on
+         battery level boundary crossings.
        - `soundTriggerMode = 0` (`SOUND_TRIGGER_MODE_ALL_ENABLED`; AOSP default `1`)
        - `enableDataSaver = false` (matches AOSP/stock default)
        - `forceAllAppsStandby = true` (matches AOSP/stock default)
@@ -206,33 +211,26 @@ RE specifications:
      Expansion off. Because AOSP `mmd` allocates writeback out of user `/data`
      storage, turning RAM Expansion OFF disables `mmd` writeback (`0 B` used on
      `/data`) while keeping stock's 12 GiB per-SKU compressed ZRAM intact.
-3. **Battery Saver brightness factor uses battery-level step (`0.70` / `0.85`) instead of stock's full nit-LUT curve:**
-   - Stock `OplusFeatureLowPowerModeBrightness` applies `display_brightness_config_common.xml`
-     (`0.70` for battery `0..20%`; `1.0` below 70 nit, `0.80` at 88..200 nit,
-     `0.85` at 210..2000 nit for battery `21..100%`). On AOSP without Oplus's
-     nit-LUT display post-processor, `PowerManagerService` maps AOSP's default
-     `0.5f` factor to `0.70f` (`<= 20%`) and `0.85f` (`> 20%`), preventing AOSP's
-     harsh 50% dim while preserving explicit `battery_saver_constants` overrides.
-4. **Ceiling alarm alignment (`Math.max` across policies) instead of stock's mode-1 round-nearest override:**
+3. **Ceiling alarm alignment (`Math.max` across policies) instead of stock's mode-1 round-nearest override:**
    - Stock's `Alarm.updateWhenElapsed()` overwrites `mWhenElapsed` directly with
      `mPolicyWhenElapsed[4]` using round-nearest, which can pull an alarm earlier
      than its requested trigger time or earlier than Doze / App Standby deferral.
      VibeOS uses ceiling alignment onto the 5-min / 15-min grid and keeps AOSP's
      `Math.max` across all 5 policy slots so alarms never fire early and never
      weaken Doze, App Standby, or Battery Saver.
-5. **Wakelock suppression via AOSP `WakeLock.mDisabled` instead of `OplusProxyWakeLock` / GuardElf force-stop:**
+4. **Wakelock suppression via AOSP `WakeLock.mDisabled` instead of `OplusProxyWakeLock` / GuardElf force-stop:**
    - Stock's `OplusPartialWakeLockCheck` delegates 3rd-party enforcement to the
      proprietary GuardElf / Battery app (and `OplusProxyWakeLock` depends on
      HANS). Suppressing offending 3rd-party UIDs via AOSP's existing
      `WakeLock.mDisabled` path (cleared on screen-on, plug-in, or foreground)
      eliminates drain without force-stopping apps or unlinking binder death.
-6. **No `OplusAlarmManagerHelper.setInexactAlarm` blanket exact-to-inexact downgrade:**
+5. **No `OplusAlarmManagerHelper.setInexactAlarm` blanket exact-to-inexact downgrade:**
    - Stock converts non-whitelisted `windowLength == 0` exact alarms to inexact
      using a 64-package OnePlus whitelist (`sys_alarm_filterpackages_list.xml`).
      Android 14+ already restricts `SCHEDULE_EXACT_ALARM` by permission/app-op,
      so VibeOS preserves granted exact alarms in normal 5-min mode and aligns
      non-system exact alarms only in 15-min ACME offline mode.
-7. **RAM Expansion screen omits stock's RAM compression chart / shutdown-password check:**
+6. **RAM Expansion screen omits stock's RAM compression chart / shutdown-password check:**
    - Stock `RamExpandFragment` also embeds an Athena RAM-compression bar chart
      (`RamProgressShowPreference` / `AthenaServiceClient`) and ColorOS's
      `VERIFICATION_PASSWORD_WHEN_SHUTDOWN` gate. Those depend on proprietary

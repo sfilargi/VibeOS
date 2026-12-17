@@ -75,17 +75,6 @@ public class OplusBatterySaverPolicyTest {
     }
 
     @Test
-    public void brightnessFactorMatchesStockBatteryLevelTable() {
-        assertEquals(0.70f, OplusBatterySaverPolicy.resolveBrightnessFactor(0.5f, 0), 1e-6f);
-        assertEquals(0.70f, OplusBatterySaverPolicy.resolveBrightnessFactor(0.5f, 20), 1e-6f);
-        assertEquals(0.85f, OplusBatterySaverPolicy.resolveBrightnessFactor(0.5f, 21), 1e-6f);
-        assertEquals(0.85f, OplusBatterySaverPolicy.resolveBrightnessFactor(0.5f, 100), 1e-6f);
-        // Explicit admin / DeviceConfig factor overrides are preserved verbatim.
-        assertEquals(0.60f, OplusBatterySaverPolicy.resolveBrightnessFactor(0.60f, 15), 1e-6f);
-        assertEquals(0.5f, OplusBatterySaverPolicy.resolveBrightnessFactor(0.5f, -1), 1e-6f);
-    }
-
-    @Test
     public void hapticFeedbackBackupAndRestoreLogic() {
         assertTrue(OplusBatterySaverPolicy.shouldDisableHapticOnEnter(true, true));
         assertFalse(OplusBatterySaverPolicy.shouldDisableHapticOnEnter(false, true));
