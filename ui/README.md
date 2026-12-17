@@ -12,19 +12,14 @@ Shared RamsOS UI foundations, static Resource Overlays (RROs), host screenshot v
 - `ledger/` — `RamsLedgerLib` static library (`org.vibeos.rams.ledger`): People/Machines notification classifier, Direct-Boot-safe RAM counts + CE SQLite persistence, `LedgerNotificationService`, `LedgerCountProvider`, and 5-screen Compose UI wired into `RamsLauncher`.
 - `systemui/` — `RamsSystemUILib` static library (`org.vibeos.rams.systemui`): `RamsStatusLine`, `RamsControlsSheet` (with Auto-brightness), `RamsLockscreen` (DECISION-8 single `8 dp` unlit ink UDFPS ring), `RamsBouncer` (PIN/Password/Pattern/SIM PIN/PUK), `RamsVolumeDialog`, and `RamsPowerMenu`. Linked into `SystemUI-core` behind `R.bool.config_vibeosRamsUiEnabled` via `patches/frameworks/base/0055-SystemUI-optional-RamsOS-surfaces-and-keyguard-integ.patch`.
 - `overlays/settingsprovider-res/` — `VibeOSRamsSettingsProviderRes` static product RRO (animation scale, haptics on, notification bubbles off, `def_heads_up_enabled` hook, priority `980`; AOSP 17 `SettingsProvider` has no `def_input_method` key, so `InputMethodManagerService` selects `RamsKeyboard` automatically once it overrides `LatinIME`).
-- `overlays/launcher3-res/` — `VibeOSRamsLauncher3Res` static product RRO (enables headless QuickStep mode and Paper `#F2F2F0` Recents styling on `com.android.launcher3`, priority `980`).
 - `screenshot/` — Host-only Robolectric Native Graphics screenshot harness (`RamsStorybookCatalog`, `RamsScreenshotRuleLib`, `RamsScreenshotStubApp`, `RamsDesignSystemRoboTests`; never added to `PRODUCT_PACKAGES`).
-- `tests/` — Host JVM JUnit 4 tests (`RamsHomeRoleUpgradeTest.java`, `RamsImeDefaultUpgradeTest.java`, `run_upgrade_tests.sh`) compiled directly against `frameworks/base`'s one-time OTA upgrade decision classes.
+- `tests/` — Host JVM JUnit 4 tests (`RamsImeDefaultUpgradeTest.java`, `run_upgrade_tests.sh`) compiled directly against `frameworks/base`'s one-time OTA IME upgrade decision class.
 
-## OTA Upgrade Migration (Release 17 → Release 18)
+## OTA Upgrade Migration
 
-Both migrations are gated behind `ro.vibeos.ui.rams=true` (set in `rams.mk`, default `false` in AOSP so non-RamsOS products are unaffected) and implemented in `vendor/vibeos/patches/frameworks/base/0049-SystemServer-SettingsProvider-optional-one-time-Rams.patch` without bumping AOSP `SETTINGS_VERSION`:
-
-1. **`ROLE_HOME` (`RamsHomeRoleUpgradeService` / `RamsHomeRoleUpgrade`):**
-   - On OTA from Release 17, `com.android.launcher3` already holds `android.app.role.HOME`. Because headless `Launcher3QuickStep` keeps its `CATEGORY_HOME` filter (at priority `-500` for `OverviewComponentObserver`), `RoleControllerServiceImpl.onGrantDefaultRoles()` keeps `com.android.launcher3` as the holder instead of invoking `HomeRoleBehavior.getFallbackHolderAsUser()`.
-   - `RamsHomeRoleUpgradeService` is registered in `SystemServer` immediately after `RoleService` (only when `ro.vibeos.ui.rams=true`), so its `onUserStarting()` runs synchronously right after `RoleService.onUserStarting()` (`maybeGrantDefaultRolesSync`) and before `ActivityManagerService` launches the home activity.
-   - If the per-user Secure marker `vibeos_rams_home_upgrade_v1` is not `"1"`, `ROLE_HOME` is available for that user (skipping work/private profiles), `org.vibeos.launcher` is installed and enabled, and the sole current `ROLE_HOME` holder is exactly `com.android.launcher3`, it promotes `org.vibeos.launcher` via `RoleManager.addRoleHolderAsUser(..., MANAGE_HOLDERS_FLAG_DONT_KILL_APP, ...)`.
-   - On success (or when the user already holds `org.vibeos.launcher` or a third-party launcher), it writes `Settings.Secure.vibeos_rams_home_upgrade_v1=1` for that user so it never runs again and never overrides a third-party launcher or a user who later switches back to `Launcher3`. On transient failure/timeout, the marker is not written so the next boot retries cleanly.
+1. **`ROLE_HOME` (native AOSP `RoleService` / `HomeRoleBehavior`):**
+   - `RamsLauncher` overrides `Launcher3QuickStep` and `Launcher3` in `vendor/vibeos/apps/Launcher/Android.bp`, so `com.android.launcher3` is completely absent from RamsOS builds and `VibeOSRamsFrameworkRes` points `config_recentsComponentName` at `org.vibeos.launcher/org.vibeos.launcher.recents.RecentsActivity`.
+   - On OTA from an image where `com.android.launcher3` held `ROLE_HOME`, `RoleService.onUserStarting()` sees the package-state hash change (`RoleServicePlatformHelperImpl.computePackageStateHash`), `RoleControllerServiceImpl.onGrantDefaultRoles()` purges the absent `com.android.launcher3`, and `HomeRoleBehavior.getFallbackHolderAsUser()` automatically grants `ROLE_HOME` and the `CATEGORY_HOME` preferred activity to `org.vibeos.launcher` (`priority="10"`) with zero user prompt for both user 0 and secondary users while leaving any user-chosen third-party launcher untouched. The legacy `RamsHomeRoleUpgradeService` (W-22) has been removed.
 
 2. **Default IME (`RamsImeDefaultUpgrade` in `SettingsProvider.UpgradeController`):**
    - On OTA where `RamsKeyboard` (`overrides: ["LatinIME"]`) removes `LatinIME`, AOSP 17 `InputMethodManagerService` resets `default_input_method` automatically only when `LatinIME` was the sole enabled IME (and only persists after unlock). If a user also had another non-auxiliary IME enabled in `enabled_input_methods`, `IMMS.postInputMethodSettingUpdatedLocked()` skips `reenableImesLocked()` and falls back to the other IME without ever enabling `RamsKeyboard`; locked secondary users also keep the stale `LatinIME` setting on disk until unlock.
@@ -37,7 +32,7 @@ Build Phase 1–2 modules or the full `macan` product image inside `./vos` with 
 ```sh
 flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug \
     ./vos build RamsDesignSystem VibeOSRamsFrameworkRes VibeOSRamsSystemUIRes \
-    VibeOSRamsSettingsProviderRes VibeOSRamsLauncher3Res RamsKeyboard \
+    VibeOSRamsSettingsProviderRes RamsKeyboard \
     RamsLauncher sysconfig-vibeos-rams.xml
 
 flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug \
@@ -66,38 +61,26 @@ adb shell getprop ro.vibeos.ui.rams
 adb shell cmd overlay list android
 adb shell cmd overlay list com.android.systemui
 adb shell cmd overlay list com.android.providers.settings
-adb shell cmd overlay list com.android.launcher3
 adb shell cmd role get-role-holders android.app.role.HOME
 adb shell settings get secure default_input_method
 adb shell ime list -s
-adb shell pm list packages | grep -E 'latin|vibeos\.(launcher|keyboard)'
+adb shell pm list packages | grep -E 'launcher3|latin|vibeos\.(launcher|keyboard)'
 adb shell cmd uimode night yes
 ```
 
-Expected: `ro.vibeos.ui.rams` is `true`; all four `org.vibeos.overlay.rams.*` overlays are `[x]` enabled; `ROLE_HOME` is `org.vibeos.launcher`; `default_input_method` is `org.vibeos.keyboard/.RamsImeService` with `LatinIME` absent; bottom swipe-up gesture returns to `RamsLauncher` and swipe-up-and-hold opens Paper-styled Recents; copying text no longer spawns the stock bottom-left clipboard chip; toggling dark mode leaves system dialogs and `DeviceDefault` surfaces `#F2F2F0` Paper.
+Expected: `ro.vibeos.ui.rams` is `true`; all three `org.vibeos.overlay.rams.*` base overlays are `[x]` enabled; `com.android.launcher3` and `LatinIME` are absent; `ROLE_HOME` is `org.vibeos.launcher`; `default_input_method` is `org.vibeos.keyboard/.RamsImeService`; SystemUI `LauncherProxyService` binds `org.vibeos.launcher/.quickstep.RamsTouchInteractionService`; bottom swipe-up gesture returns to `RamsLauncher` with zero wallpaper flash and swipe-up-and-hold opens Paper-styled Recents.
 
-On a device upgraded via OTA from Release 17 → Release 18, additionally verify the one-time per-user migrations:
+On a device upgraded via OTA, additionally verify the per-user defaults:
 
 ```sh
-# 1. Confirm markers and migrated defaults for owner (user 0) and any secondary user (--user <id>):
-adb shell settings get secure vibeos_rams_home_upgrade_v1
 adb shell settings get secure vibeos_rams_ime_upgrade_v1
 adb shell cmd role get-role-holders android.app.role.HOME
 adb shell settings get secure default_input_method
 adb shell settings get secure enabled_input_methods
 
-# Expected: both markers are "1", ROLE_HOME is "org.vibeos.launcher",
+# Expected: vibeos_rams_ime_upgrade_v1 is "1", ROLE_HOME is "org.vibeos.launcher",
 # default_input_method is "org.vibeos.keyboard/.RamsImeService",
 # enabled_input_methods contains "org.vibeos.keyboard/.RamsImeService" (no com.android.inputmethod.latin/.LatinIME).
-
-# 2. Confirm a user who manually switches back to Launcher3 is never overridden after reboot:
-adb shell cmd role add-role-holder android.app.role.HOME com.android.launcher3
-adb reboot
-# After reboot:
-adb shell cmd role get-role-holders android.app.role.HOME
-# Expected: "com.android.launcher3" (marker=1 prevented re-migration).
-# Restore RamsLauncher:
-adb shell cmd role add-role-holder android.app.role.HOME org.vibeos.launcher
 ```
 
 ## What is not done yet

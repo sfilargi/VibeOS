@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<resources>
+    <!--
+      Read by SystemUI EdgeBackGestureHandler from the config_recentsComponentName package
+      (EdgeBackGestureHandler.java:511-528). Empty: no activities block edge-back.
+    -->
+    <string-array name="back_gesture_blocking_activities" />
+</resources>

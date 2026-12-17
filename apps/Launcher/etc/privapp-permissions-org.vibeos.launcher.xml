@@ -2,9 +2,15 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <permissions>
     <!--
-      Intentionally empty: RamsLauncher uses only normal/runtime/signature permissions
-      (QUERY_ALL_PACKAGES, READ_CALENDAR, EXPAND_STATUS_BAR, ACCESS_HIDDEN_PROFILES,
-      STATUS_BAR_SERVICE). Add privileged permissions here only when an API enforces them.
+      Privileged permissions required by RamsLauncher as the unified Home, QuickStep, and
+      Recents provider (config_recentsComponentName). Every permission listed here is declared
+      in AndroidManifest.xml and enforced by WM Shell / ActivityTaskManager / LauncherApps.
     -->
-    <privapp-permissions package="org.vibeos.launcher" />
+    <privapp-permissions package="org.vibeos.launcher">
+        <permission name="android.permission.ACCESS_HIDDEN_PROFILES_FULL" />
+        <permission name="android.permission.BROADCAST_CLOSE_SYSTEM_DIALOGS" />
+        <permission name="android.permission.CONTROL_REMOTE_APP_TRANSITION_ANIMATIONS" />
+        <permission name="android.permission.START_TASKS_FROM_RECENTS" />
+        <permission name="android.permission.STOP_APP_SWITCHES" />
+    </privapp-permissions>
 </permissions>

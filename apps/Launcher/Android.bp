@@ -20,6 +20,7 @@ android_library {
         "RamsDesignSystem",
         "RamsKeyboardLib",
         "RamsLedgerLib",
+        "SystemUISharedLib",
         "androidx.activity_activity",
         "androidx.activity_activity-compose",
         "androidx.core_core",
@@ -42,6 +43,16 @@ android_app {
     certificate: "platform",
     privileged: true,
     system_ext_specific: true,
+    optimize: {
+        enabled: true,
+        optimize: true,
+        shrink: true,
+        proguard_flags_files: ["proguard.flags"],
+    },
+    overrides: [
+        "Launcher3QuickStep",
+        "Launcher3",
+    ],
     required: [
         "privapp-permissions-org.vibeos.launcher.xml",
         "default-permissions-org.vibeos.launcher.xml",

@@ -45,20 +45,23 @@ class RamsLauncherHostTests(unittest.TestCase):
                         f"Forbidden Material reference {token!r} found in {path}",
                     )
 
-    def test_android_bp_privileged_system_ext_and_compose_defaults(self):
+    def test_android_bp_privileged_system_ext_overrides_launcher3(self):
         with open(os.path.join(LAUNCHER_DIR, "Android.bp"), encoding="utf-8") as f:
             bp = f.read()
         self.assertIn('name: "RamsLauncherLib"', bp)
         self.assertIn('name: "RamsLauncher"', bp)
+        self.assertIn('"SystemUISharedLib"', bp)
         self.assertIn('defaults: ["RamsCompose-defaults"]', bp)
         self.assertIn("platform_apis: true", bp)
         self.assertIn('certificate: "platform"', bp)
         self.assertIn("privileged: true", bp)
         self.assertIn("system_ext_specific: true", bp)
+        self.assertIn('"Launcher3QuickStep"', bp)
+        self.assertIn('"Launcher3"', bp)
         self.assertIn('"privapp-permissions-org.vibeos.launcher.xml"', bp)
         self.assertIn('"default-permissions-org.vibeos.launcher.xml"', bp)
 
-    def test_manifest_role_home_priority_and_no_launcher_icon(self):
+    def test_manifest_role_home_quickstep_service_and_recents_activity(self):
         manifest_path = os.path.join(LAUNCHER_DIR, "AndroidManifest.xml")
         root = ET.parse(manifest_path).getroot()
         self.assertEqual(root.attrib.get("package"), "org.vibeos.launcher")
@@ -68,10 +71,13 @@ class RamsLauncherHostTests(unittest.TestCase):
         self.assertEqual(app.attrib.get(f"{ANDROID_NS}theme"), "@style/Theme.RamsOS")
         self.assertEqual(app.attrib.get(f"{ANDROID_NS}directBootAware"), "true")
 
-        activities = app.findall("activity")
-        self.assertEqual(len(activities), 1)
-        main = activities[0]
-        self.assertEqual(main.attrib.get(f"{ANDROID_NS}name"), ".MainActivity")
+        activities = {
+            el.attrib.get(f"{ANDROID_NS}name"): el
+            for el in app.findall("activity")
+        }
+        self.assertEqual(set(activities.keys()), {".MainActivity", ".recents.RecentsActivity"})
+
+        main = activities[".MainActivity"]
         self.assertEqual(main.attrib.get(f"{ANDROID_NS}launchMode"), "singleTask")
         self.assertEqual(main.attrib.get(f"{ANDROID_NS}exported"), "true")
         self.assertEqual(main.attrib.get(f"{ANDROID_NS}screenOrientation"), "portrait")
@@ -91,6 +97,36 @@ class RamsLauncherHostTests(unittest.TestCase):
         home_actions = {a.attrib.get(f"{ANDROID_NS}name") for a in home_filter.findall("action")}
         self.assertIn("android.intent.action.MAIN", home_actions)
 
+        recents = activities[".recents.RecentsActivity"]
+        self.assertEqual(recents.attrib.get(f"{ANDROID_NS}launchMode"), "singleTask")
+        self.assertEqual(recents.attrib.get(f"{ANDROID_NS}excludeFromRecents"), "true")
+        self.assertEqual(recents.attrib.get(f"{ANDROID_NS}taskAffinity"), "")
+        self.assertEqual(recents.attrib.get(f"{ANDROID_NS}resumeWhilePausing"), "true")
+
+        services = {
+            el.attrib.get(f"{ANDROID_NS}name"): el
+            for el in app.findall("service")
+        }
+        self.assertIn(".quickstep.RamsTouchInteractionService", services)
+        tis = services[".quickstep.RamsTouchInteractionService"]
+        self.assertEqual(tis.attrib.get(f"{ANDROID_NS}directBootAware"), "true")
+        self.assertEqual(tis.attrib.get(f"{ANDROID_NS}exported"), "true")
+        self.assertEqual(
+            tis.attrib.get(f"{ANDROID_NS}permission"),
+            "android.permission.STATUS_BAR_SERVICE",
+        )
+        tis_actions = {
+            a.attrib.get(f"{ANDROID_NS}name")
+            for f in tis.findall("intent-filter")
+            for a in f.findall("action")
+        }
+        self.assertIn("android.intent.action.QUICKSTEP_SERVICE", tis_actions)
+
+        # EdgeBackGestureHandler reads back_gesture_blocking_activities from the recents package.
+        arrays_root = ET.parse(os.path.join(LAUNCHER_DIR, "res/values/arrays.xml")).getroot()
+        array_names = {el.attrib.get("name") for el in arrays_root.findall("string-array")}
+        self.assertIn("back_gesture_blocking_activities", array_names)
+
     def test_privapp_and_default_permissions_match_manifest(self):
         manifest_root = ET.parse(os.path.join(LAUNCHER_DIR, "AndroidManifest.xml")).getroot()
         requested = {
@@ -104,7 +140,14 @@ class RamsLauncherHostTests(unittest.TestCase):
         privapp_block = privapp_root.find("./privapp-permissions[@package='org.vibeos.launcher']")
         self.assertIsNotNone(privapp_block)
         allowlisted = {el.attrib["name"] for el in privapp_block.findall("permission")}
-        self.assertEqual(allowlisted, set())
+        expected_priv = {
+            "android.permission.ACCESS_HIDDEN_PROFILES_FULL",
+            "android.permission.BROADCAST_CLOSE_SYSTEM_DIALOGS",
+            "android.permission.CONTROL_REMOTE_APP_TRANSITION_ANIMATIONS",
+            "android.permission.START_TASKS_FROM_RECENTS",
+            "android.permission.STOP_APP_SWITCHES",
+        }
+        self.assertEqual(allowlisted, expected_priv)
         for unused_priv in (
             "android.permission.INTERACT_ACROSS_USERS",
             "android.permission.QUERY_USERS",
@@ -112,6 +155,14 @@ class RamsLauncherHostTests(unittest.TestCase):
         ):
             self.assertNotIn(unused_priv, requested)
             self.assertNotIn(unused_priv, allowlisted)
+        for required_recents_sig in (
+            "android.permission.MANAGE_ACTIVITY_TASKS",
+            "android.permission.MONITOR_INPUT",
+            "android.permission.REMOVE_TASKS",
+            "android.permission.READ_FRAME_BUFFER",
+            "android.permission.STATUS_BAR_SERVICE",
+        ):
+            self.assertIn(required_recents_sig, requested)
         self.assertIn("android.permission.EXPAND_STATUS_BAR", requested)
         self.assertIn("android.permission.ACCESS_HIDDEN_PROFILES", requested)
         self.assertTrue(allowlisted.issubset(requested))

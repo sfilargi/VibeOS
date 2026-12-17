@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- SPDX-License-Identifier: Apache-2.0 -->
-<selector xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:color="#FF262626" android:state_enabled="true" />
-    <item android:color="#FF6B6B6B" android:state_enabled="false" />
-</selector>

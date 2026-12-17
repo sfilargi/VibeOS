@@ -18,10 +18,22 @@
     <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
     <!-- Access Private Space profiles when holding ROLE_HOME (normal permission, not privileged). -->
     <uses-permission android:name="android.permission.ACCESS_HIDDEN_PROFILES" />
-    <!-- Platform-signature permission for Ledger per-package notification toggle (INotificationManager). -->
+    <!-- Privileged Private Space task metadata / launch access for Recents. -->
+    <uses-permission android:name="android.permission.ACCESS_HIDDEN_PROFILES_FULL" />
+    <!-- Platform-signature permission for Ledger per-package notification toggle & QuickStep service. -->
     <uses-permission android:name="android.permission.STATUS_BAR_SERVICE" />
     <!-- Normal permission to show Wi-Fi/Offline status on the Tools Place Controls row. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <!-- QuickStep / Recents permissions (signature|recents and privileged recents). -->
+    <uses-permission android:name="android.permission.MANAGE_ACTIVITY_TASKS" />
+    <uses-permission android:name="android.permission.MONITOR_INPUT" />
+    <uses-permission android:name="android.permission.CONTROL_REMOTE_APP_TRANSITION_ANIMATIONS" />
+    <uses-permission android:name="android.permission.START_TASKS_FROM_RECENTS" />
+    <uses-permission android:name="android.permission.REMOVE_TASKS" />
+    <uses-permission android:name="android.permission.READ_FRAME_BUFFER" />
+    <uses-permission android:name="android.permission.BROADCAST_CLOSE_SYSTEM_DIALOGS" />
+    <uses-permission android:name="android.permission.STOP_APP_SWITCHES" />
 
     <application
         android:allowBackup="false"
@@ -32,9 +44,9 @@
         android:theme="@style/Theme.RamsOS">
 
         <!--
-          Primary HOME activity. Priority 10 puts RamsLauncher above headless
-          Launcher3QuickStep (-500, P2.5) and Settings/.FallbackHome (-1000)
-          so RoleManager selects org.vibeos.launcher for ROLE_HOME automatically.
+          Primary unified HOME + Recents activity. Priority 10 puts RamsLauncher above
+          Settings/.FallbackHome (-1000) and third-party launchers (0) so RoleManager
+          selects org.vibeos.launcher for ROLE_HOME automatically.
           Intentionally omits CATEGORY_LAUNCHER so RamsLauncher never lists itself
           inside All apps.
         -->
@@ -62,6 +74,38 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+
+        <!--
+          SystemUI QuickStep provider bound via config_recentsComponentName's package
+          (LauncherProxyService). Handles bottom gesture navigation and 3-button Overview.
+        -->
+        <service
+            android:name=".quickstep.RamsTouchInteractionService"
+            android:directBootAware="true"
+            android:exported="true"
+            android:permission="android.permission.STATUS_BAR_SERVICE">
+            <intent-filter>
+                <action android:name="android.intent.action.QUICKSTEP_SERVICE" />
+            </intent-filter>
+        </service>
+
+        <!--
+          Fallback ACTIVITY_TYPE_RECENTS host referenced by framework config_recentsComponentName
+          when a third-party launcher holds ROLE_HOME.
+        -->
+        <activity
+            android:name=".recents.RecentsActivity"
+            android:clearTaskOnLaunch="true"
+            android:configChanges="mcc|mnc|fontScale|uiMode|density|screenSize|smallestScreenSize|screenLayout|orientation|keyboard|keyboardHidden|navigation"
+            android:directBootAware="true"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:resumeWhilePausing="true"
+            android:screenOrientation="behind"
+            android:stateNotNeeded="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.RamsOS" />
 
         <!--
           Direct-Boot-aware Ledger NotificationListenerService (P3.1).

@@ -4,6 +4,7 @@
  */
 package org.vibeos.launcher
 
+import android.graphics.Bitmap
 import android.graphics.Rect
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.foundation.background
@@ -36,9 +37,12 @@ import org.vibeos.launcher.places.PlacesAllAppsDrawer
 import org.vibeos.launcher.places.PlacesSpec
 import org.vibeos.launcher.places.rememberPlacePageState
 import org.vibeos.launcher.places.rememberTorchState
+import org.vibeos.launcher.recents.RecentTaskEntry
+import org.vibeos.launcher.recents.RecentsOverlay
 import org.vibeos.rams.design.DrawerState
 import org.vibeos.rams.design.Place
 import org.vibeos.rams.design.Rams
+import org.vibeos.rams.design.StatusLineState
 
 /**
  * Root layer coordinator for `RamsLauncher`:
@@ -69,6 +73,13 @@ fun LauncherRoot(
     privateSpace: PrivateSpaceState? = null,
     onSetPrivateSpaceLocked: (Boolean) -> Unit = {},
     onLayerStateChanged: ((LauncherLayerState) -> Unit)? = null,
+    recentsOpen: Boolean = false,
+    recentTasks: List<RecentTaskEntry> = emptyList(),
+    recentThumbnails: Map<Int, Bitmap> = emptyMap(),
+    onOpenRecentTask: (RecentTaskEntry) -> Unit = {},
+    onDismissRecentTask: (RecentTaskEntry) -> Unit = {},
+    onClearAllRecents: () -> Unit = {},
+    onCloseRecents: () -> Unit = {},
     allAppsSheet: (@Composable (
         drawer: DrawerState,
         apps: List<InstalledApp>,
@@ -100,16 +111,25 @@ fun LauncherRoot(
     val ledgerShown by remember { derivedStateOf { ledger.progress > 0f } }
 
     // Keep LauncherLayerState in sync with live DrawerState progress and report to observers.
-    LaunchedEffect(drawerShown, ledgerShown, activePlace, query, keyboardVisible) {
+    LaunchedEffect(drawerShown, ledgerShown, activePlace, query, keyboardVisible, recentsOpen) {
         val synced = layerState.copy(
             drawerOpen = drawerShown,
             ledgerOpen = ledgerShown,
             activePlaceName = activePlace?.title,
             searchQuery = if (drawerShown) query else "",
             keyboardVisible = if (drawerShown) keyboardVisible else false,
+            recentsOpen = recentsOpen,
         )
         layerState = synced
         onLayerStateChanged?.invoke(synced)
+    }
+
+    LaunchedEffect(recentsOpen) {
+        if (recentsOpen) {
+            activePlace = null
+            drawer.animateTo(0f)
+            ledger.animateTo(0f)
+        }
     }
 
     // Closing All apps always forgets the search query and returns the list to the top.
@@ -309,6 +329,24 @@ fun LauncherRoot(
 
         if (ledgerShown && ledgerSheet != null) {
             ledgerSheet(ledger) { ledger.animateTo(0f) }
+        }
+
+        if (recentsOpen) {
+            RecentsOverlay(
+                tasks = recentTasks,
+                thumbnails = recentThumbnails,
+                status = StatusLineState(
+                    time = timeText,
+                    date = statusDateCandidates.firstOrNull(),
+                    shortDateCandidates = statusDateCandidates,
+                ),
+                dayOfMonth = dayOfMonth,
+                onStatusClick = onOpenControls,
+                onOpenTask = onOpenRecentTask,
+                onDismissTask = onDismissRecentTask,
+                onClearAll = onClearAllRecents,
+                onClose = onCloseRecents,
+            )
         }
     }
 }

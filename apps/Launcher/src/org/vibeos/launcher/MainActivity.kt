@@ -11,6 +11,7 @@ import android.graphics.Color
 import android.graphics.Rect
 import android.os.Bundle
 import android.util.Log
+import android.view.View
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -19,18 +20,23 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import org.vibeos.launcher.quickstep.HomeHostCallbacks
+import org.vibeos.launcher.quickstep.QuickStepController
 import org.vibeos.rams.ledger.LedgerSheet
 
 /**
- * Primary HOME activity for RamsOS (`org.vibeos.launcher`).
+ * Primary unified HOME + Recents activity for RamsOS (`org.vibeos.launcher`).
  *
- * Owns `ROLE_HOME` via `android:priority="10"` while headless `Launcher3QuickStep` handles
- * system gesture navigation and Paper-styled Recents (Owner DECISION-4 Option A).
+ * Owns `ROLE_HOME` via `android:priority="10"` and coordinates directly with
+ * [org.vibeos.launcher.quickstep.RamsTouchInteractionService] via [QuickStepController] so
+ * bottom-edge gestures on Home stay in-process with zero wallpaper flash, and app-to-Home /
+ * app-to-Recents transitions land cleanly on flat Paper.
  */
-class MainActivity : ComponentActivity() {
+class MainActivity : ComponentActivity(), HomeHostCallbacks {
 
     /** Incremented on every `CATEGORY_HOME` intent so [LauncherRoot] returns to the Index. */
     private val homePresses = mutableIntStateOf(0)
@@ -38,8 +44,23 @@ class MainActivity : ComponentActivity() {
     /** Incremented on `ACTION_ALL_APPS` intents to open the All apps sheet. */
     private val allAppsTriggers = mutableIntStateOf(0)
 
+    /** True while in-window Paper Recents is displayed over Home. */
+    private val recentsVisible = mutableStateOf(false)
+
+    @Volatile
+    override var isActivityResumed: Boolean = false
+        private set
+
+    override val isRecentsOpen: Boolean
+        get() = recentsVisible.value
+
+    override val hasOpenLayer: Boolean
+        get() = !currentLayerState.isAtHome && !recentsVisible.value
+
     internal lateinit var repository: InstalledAppsRepository
         private set
+
+    private lateinit var quickStep: QuickStepController
 
     /** Latest launcher layer state, read-only for tests and diagnostics. */
     var currentLayerState: LauncherLayerState = LauncherLayerState()
@@ -60,6 +81,9 @@ class MainActivity : ComponentActivity() {
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
 
+        quickStep = QuickStepController.get(this)
+        quickStep.attachHomeHost(this)
+
         // Bind LauncherApps on this Activity so startMainActivity receives the activity token.
         repository = InstalledAppsRepository(
             source = SystemLauncherAppsSource(this),
@@ -77,6 +101,8 @@ class MainActivity : ComponentActivity() {
             val layoutMode by repository.layoutMode.collectAsState()
             val privateSpace by repository.privateSpace.collectAsState()
             val catalogLoaded by repository.catalogLoaded.collectAsState()
+            val recentTasks by quickStep.recentsRepository.tasks.collectAsState()
+            val recentThumbnails by quickStep.recentsRepository.thumbnails.collectAsState()
 
             LauncherRoot(
                 primaryApps = primaryApps,
@@ -91,6 +117,30 @@ class MainActivity : ComponentActivity() {
                 privateSpace = privateSpace,
                 onSetPrivateSpaceLocked = { lock -> repository.setPrivateSpaceLocked(lock) },
                 onLayerStateChanged = { currentLayerState = it },
+                recentsOpen = recentsVisible.value,
+                recentTasks = recentTasks,
+                recentThumbnails = recentThumbnails,
+                onOpenRecentTask = { entry ->
+                    recentsVisible.value = false
+                    quickStep.notifyOverviewShown(false)
+                    quickStep.recentsRepository.launchTask(entry)
+                },
+                onDismissRecentTask = { entry ->
+                    quickStep.recentsRepository.dismissTask(entry)
+                    if (quickStep.recentsRepository.tasks.value.isEmpty()) {
+                        closeRecents()
+                        quickStep.notifyOverviewShown(false)
+                    }
+                },
+                onClearAllRecents = {
+                    quickStep.recentsRepository.clearAllTasks()
+                    closeRecents()
+                    quickStep.notifyOverviewShown(false)
+                },
+                onCloseRecents = {
+                    closeRecents()
+                    quickStep.notifyOverviewShown(false)
+                },
                 ledgerSheet = { ledger, onClose ->
                     LedgerSheet(
                         drawer = ledger,
@@ -107,7 +157,20 @@ class MainActivity : ComponentActivity() {
         repository.refresh()
     }
 
+    override fun onResume() {
+        super.onResume()
+        isActivityResumed = true
+    }
+
+    override fun onPause() {
+        isActivityResumed = false
+        super.onPause()
+    }
+
     override fun onDestroy() {
+        if (::quickStep.isInitialized) {
+            quickStep.detachHomeHost(this)
+        }
         if (::repository.isInitialized) {
             repository.stop()
         }
@@ -118,20 +181,46 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         when {
             HomeIntentClassifier.isAllAppsIntent(intent.action) -> {
+                recentsVisible.value = false
                 allAppsTriggers.intValue++
             }
             HomeIntentClassifier.isHomeResetIntent(intent.action, intent.categories) -> {
+                recentsVisible.value = false
+                if (::quickStep.isInitialized) {
+                    quickStep.notifyOverviewShown(false)
+                }
                 homePresses.intValue++
             }
         }
     }
+
+    override fun openRecents(previousAppTaskId: Int) {
+        runOnUiThread {
+            recentsVisible.value = true
+        }
+    }
+
+    override fun closeRecents() {
+        runOnUiThread {
+            recentsVisible.value = false
+        }
+    }
+
+    override fun resetToHome() {
+        runOnUiThread {
+            recentsVisible.value = false
+            homePresses.intValue++
+        }
+    }
+
+    override fun getDecorView(): View? = window?.decorView
 
     private fun launchFromTile(app: InstalledApp, sourceBounds: Rect?) {
         val optionsBundle = sourceBounds?.let { bounds ->
             val decor = window.decorView
             val origin = IntArray(2)
             decor.getLocationOnScreen(origin)
-            runCatching {
+            try {
                 ActivityOptions.makeClipRevealAnimation(
                     decor,
                     bounds.left - origin[0],
@@ -139,7 +228,10 @@ class MainActivity : ComponentActivity() {
                     bounds.width().coerceAtLeast(1),
                     bounds.height().coerceAtLeast(1),
                 ).toBundle()
-            }.getOrNull()
+            } catch (e: RuntimeException) {
+                Log.w(TAG, "makeClipRevealAnimation failed", e)
+                null
+            }
         }
         if (!repository.launch(app, sourceBounds, optionsBundle)) {
             Log.w(TAG, "Launch failed for ${app.componentName.flattenToShortString()}; refreshing catalog")
@@ -152,14 +244,18 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun expandControlsPanel() {
-        runCatching {
+        try {
             getSystemService(StatusBarManager::class.java)?.expandSettingsPanel()
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "expandSettingsPanel failed", e)
         }
     }
 
     private fun expandNotificationsPanel() {
-        runCatching {
+        try {
             getSystemService(StatusBarManager::class.java)?.expandNotificationsPanel()
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "expandNotificationsPanel failed", e)
         }
     }
 }

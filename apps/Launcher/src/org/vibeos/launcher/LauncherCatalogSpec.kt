@@ -279,10 +279,11 @@ data class LauncherLayerState(
     val activePlaceName: String? = null,
     val searchQuery: String = "",
     val keyboardVisible: Boolean = false,
+    val recentsOpen: Boolean = false,
 ) {
     /** True when Home is unobstructed by any launcher layer. */
     val isAtHome: Boolean
-        get() = !drawerOpen && !ledgerOpen && !controlsOpen && activePlaceName == null
+        get() = !drawerOpen && !ledgerOpen && !controlsOpen && !recentsOpen && activePlaceName == null
 
     /** Pressing HOME closes every open launcher layer and clears transient drawer search state. */
     fun resetToHome(): LauncherLayerState = copy(
@@ -292,14 +293,16 @@ data class LauncherLayerState(
         activePlaceName = null,
         searchQuery = "",
         keyboardVisible = false,
+        recentsOpen = false,
     )
 
-    /** Opening All apps dismisses Ledger/Controls/Place layers so only one layer is active. */
+    /** Opening All apps dismisses Ledger/Controls/Place/Recents layers so only one layer is active. */
     fun openDrawer(): LauncherLayerState = copy(
         drawerOpen = true,
         ledgerOpen = false,
         controlsOpen = false,
         activePlaceName = null,
+        recentsOpen = false,
     )
 
     /** Closing All apps forgets the search query and hides the keyboard. */

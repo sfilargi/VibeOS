@@ -17,7 +17,6 @@ MACAN_DEVICE_MK = REPO / "devices" / "macan" / "device.mk"
 KEYBOARD_BP = REPO / "apps" / "Keyboard" / "Android.bp"
 KEYBOARD_METHOD_XML = REPO / "apps" / "Keyboard" / "res" / "xml" / "method.xml"
 LAUNCHER_BP = REPO / "apps" / "Launcher" / "Android.bp"
-LAUNCHER3_RRO_BP = UI_DIR / "overlays" / "launcher3-res" / "Android.bp"
 
 
 class RamsProductWiringTests(unittest.TestCase):
@@ -28,7 +27,6 @@ class RamsProductWiringTests(unittest.TestCase):
             "VibeOSRamsFrameworkRes",
             "VibeOSRamsSystemUIRes",
             "VibeOSRamsSettingsProviderRes",
-            "VibeOSRamsLauncher3Res",
             "RamsKeyboard",
             "RamsLauncher",
             "sysconfig-vibeos-rams.xml",
@@ -147,8 +145,8 @@ class RamsProductWiringTests(unittest.TestCase):
                 f"Expected <initial-package-state package=\"{pkg}\" stopped=\"false\" /> in sysconfig-vibeos-rams.xml",
             )
 
-    def test_phase2_modules_use_platform_cert_and_override_latinime(self):
-        for bp_path in (KEYBOARD_BP, LAUNCHER_BP, LAUNCHER3_RRO_BP):
+    def test_phase2_modules_use_platform_cert_and_override_latinime_and_launcher3(self):
+        for bp_path in (KEYBOARD_BP, LAUNCHER_BP):
             bp = bp_path.read_text(encoding="utf-8")
             self.assertIn(
                 'certificate: "platform"',
@@ -158,6 +156,9 @@ class RamsProductWiringTests(unittest.TestCase):
 
         kb_bp = KEYBOARD_BP.read_text(encoding="utf-8")
         self.assertRegex(kb_bp, r'overrides:\s*\[\s*"LatinIME"\s*\]')
+
+        launcher_bp = LAUNCHER_BP.read_text(encoding="utf-8")
+        self.assertIn('"Launcher3QuickStep"', launcher_bp)
 
         method_root = ET.parse(KEYBOARD_METHOD_XML).getroot()
         android_ns = "{http://schemas.android.com/apk/res/android}"

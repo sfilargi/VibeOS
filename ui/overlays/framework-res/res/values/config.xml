@@ -11,4 +11,6 @@
     <string name="config_defaultSms" translatable="false">org.vibeos.messages</string>
     <!-- Assign ROLE_DIALER to RamsPhone (P4.7, overrides Dialer; auto-updates on OTA). -->
     <string name="config_defaultDialer" translatable="false">org.vibeos.phone</string>
+    <!-- Assign QuickStep service and fallback Recents component to RamsLauncher (replaces Launcher3QuickStep). -->
+    <string name="config_recentsComponentName" translatable="false">org.vibeos.launcher/org.vibeos.launcher.recents.RecentsActivity</string>
 </resources>
