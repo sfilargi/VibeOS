@@ -19,6 +19,7 @@ public class EsimSwitchPolicyTest {
         int gpio = EsimSwitchContract.GPIO_ESIM;
         int setting = EsimSwitchContract.GPIO_ESIM;
         boolean seOpenResult = true;
+        boolean modemNotifySucceeds = true;
         boolean halSetSucceeds = true;
         boolean slotMappingSucceeds = true;
         boolean disableProfileSucceeds = true;
@@ -44,8 +45,9 @@ public class EsimSwitchPolicyTest {
         }
 
         @Override
-        public void notifyModemEsimStatus(int value) {
+        public boolean notifyModemEsimStatus(int value) {
             log.add("notifyModem:" + value);
+            return modemNotifySucceeds;
         }
 
         @Override
@@ -314,6 +316,27 @@ public class EsimSwitchPolicyTest {
                 "setSlotMapping:1",
                 "setEsimGpio:0",
                 "notifyModem:0",
+                "closeEse"
+        ), ops.log);
+    }
+
+    @Test
+    public void modemNotifyFailureAbortsBeforeGpioAndClosesWakeChannel() {
+        FakeOps ops = new FakeOps();
+        ops.gpio = EsimSwitchContract.GPIO_PSIM2;
+        ops.setting = EsimSwitchContract.GPIO_PSIM2;
+        ops.modemNotifySucceeds = false;
+
+        EsimSwitchPolicy.SwitchResult res =
+                EsimSwitchPolicy.executeSwitch(EsimSwitchContract.GPIO_ESIM, ops);
+
+        assertEquals(EsimSwitchPolicy.SwitchResult.FAILED_MODEM_NOTIFY, res);
+        assertEquals(EsimSwitchContract.GPIO_PSIM2, ops.gpio);
+        assertEquals(EsimSwitchContract.GPIO_PSIM2, ops.setting);
+        assertEquals(List.of(
+                "getEsimGpio",
+                "openEse",
+                "notifyModem:1",
                 "closeEse"
         ), ops.log);
     }

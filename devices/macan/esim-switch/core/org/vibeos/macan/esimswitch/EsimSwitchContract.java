@@ -84,4 +84,22 @@ public final class EsimSwitchContract {
         /** oneway void setEsimStatus(int serial, int status) */
         public static final int TX_SET_ESIM_STATUS = 262;
     }
+
+    /**
+     * Frozen vendor.oplus.hardware.radio.IOplusRadio AIDL V4 contract (qcrilNrd).
+     * Stock OplusEsimController.EventHandler (case 1000) falls back to
+     * IOplusRadio.setModemEsimStatus (QMI OEM 0x73) if ISubsysRadio fails.
+     */
+    public static final class IOplusRadio {
+        private IOplusRadio() {}
+
+        public static final String SERVICE_NAME =
+                "vendor.oplus.hardware.radio.IRadioStable/OplusRadio0";
+        public static final String DESCRIPTOR = "vendor.oplus.hardware.radio.IOplusRadio";
+        public static final int VERSION = 4;
+        public static final String HASH = "b7cf8b22189136b5b3c941619ea32666a1c1139d";
+
+        /** oneway void setModemEsimStatus(int serial, boolean status) */
+        public static final int TX_SET_MODEM_ESIM_STATUS = 16;
+    }
 }

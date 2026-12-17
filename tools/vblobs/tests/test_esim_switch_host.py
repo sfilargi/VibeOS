@@ -70,6 +70,12 @@ class EsimSwitchJavaTests(unittest.TestCase):
         with open(os.path.join(sepolicy_dir, "vibeos_esim_switch_app.te")) as f:
             app_te = f.read()
         self.assertIn("typeattribute vibeos_esim_switch_app hal_esim_client;", app_te)
+        self.assertIn("hal_client_domain(vibeos_esim_switch_app, hal_telephony)", app_te)
+
+        with open(os.path.join(ESIM_SWITCH, "src/org/vibeos/macan/esimswitch/OplusEsimHal.java")) as f:
+            hal = f.read()
+        self.assertIn("TX_SET_MODEM_ESIM_STATUS", hal)
+        self.assertIn("notifyViaOplusRadio", hal)
 
         with open(os.path.join(sepolicy_dir, "seapp_contexts")) as f:
             seapp = f.read()

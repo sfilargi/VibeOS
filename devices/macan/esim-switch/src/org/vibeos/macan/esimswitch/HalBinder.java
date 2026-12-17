@@ -25,8 +25,17 @@ final class HalBinder {
     private IBinder mBinder;
 
     HalBinder(String descriptor, String instance, int version, String hash) {
+        this(descriptor + "/" + instance, descriptor, version, hash, true);
+    }
+
+    static HalBinder forService(String serviceName, String descriptor, int version, String hash) {
+        return new HalBinder(serviceName, descriptor, version, hash, true);
+    }
+
+    private HalBinder(String serviceName, String descriptor, int version, String hash,
+            boolean unused) {
         this.descriptor = descriptor;
-        mInstance = descriptor + "/" + instance;
+        mInstance = serviceName;
         mVersion = version;
         mHash = hash;
     }

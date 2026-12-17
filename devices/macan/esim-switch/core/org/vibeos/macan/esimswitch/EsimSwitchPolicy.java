@@ -37,6 +37,7 @@ public final class EsimSwitchPolicy {
         BLOCKED_AIRPLANE_MODE,
         FAILED_DISABLE_PROFILE,
         FAILED_SE_WAKE,
+        FAILED_MODEM_NOTIFY,
         FAILED_HAL_GPIO,
         FAILED_SLOT_MAPPING,
     }
@@ -55,7 +56,7 @@ public final class EsimSwitchPolicy {
     public interface SwitchOps {
         int getEsimGpio();
         int setEsimGpio(int value);
-        void notifyModemEsimStatus(int value);
+        boolean notifyModemEsimStatus(int value);
         boolean openEseWakeChannel();
         void closeEseWakeChannel();
         Collection<SlotMappingSpec.Entry> getSimSlotMapping();
@@ -197,8 +198,11 @@ public final class EsimSwitchPolicy {
         }
 
         try {
-            // 1. Best-effort modem feature notification (ISubsysRadio.setEsimStatus).
-            ops.notifyModemEsimStatus(targetGpio);
+            // 1. Stock modem feature notification (ISubsysRadio.setEsimStatus -> IOplusRadio.setModemEsimStatus).
+            //    Abort before mutating hardware GPIO if neither modem HAL can be reached.
+            if (!ops.notifyModemEsimStatus(targetGpio)) {
+                return SwitchResult.FAILED_MODEM_NOTIFY;
+            }
 
             // 2. Drive hardware mux via IOplusEsim.setEsimGpio (also persists property + oplusreserve1).
             int halRet = ops.setEsimGpio(targetGpio);

@@ -10,13 +10,14 @@ binder_use(vibeos_esim_switch_app)
 allow vibeos_esim_switch_app system_app_data_file:dir create_dir_perms;
 allow vibeos_esim_switch_app system_app_data_file:file create_file_perms;
 
-# Vendor HAL clients: IOplusEsim/default and best-effort ISubsysRadio/slot1.
-# Vendor policy declares both attributes, grants service_manager find and binder
-# call/transfer to their HAL servers, and excludes both client attributes from
-# the corresponding vendor neverallows.
+# Vendor HAL clients: IOplusEsim/default, ISubsysRadio/slot1, and stock fallback
+# IOplusRadio (IRadioStable/OplusRadio0 via hal_telephony) for setModemEsimStatus.
+# Vendor policy declares these attributes, grants service_manager find and binder
+# call/transfer to their HAL servers, and excludes them from vendor neverallows.
 attribute hal_esim_client;
 typeattribute vibeos_esim_switch_app hal_esim_client;
 typeattribute vibeos_esim_switch_app subsys_hal_transfer_client;
+hal_client_domain(vibeos_esim_switch_app, hal_telephony)
 
 # Core services used by EsimSwitchActivity, EsimSwitchController,
 # EsimSwitchService, and Sn220uWakeHelper (Telephony/Euicc/Telecom/OMAPI/UI).

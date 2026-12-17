@@ -18,11 +18,15 @@ Full reverse-engineering evidence:
       `ServiceManager.checkService()` with interface version and hash
       verification and binder death recovery.
     - Implements `getEsimGpio()` (tx 1) and `setEsimGpio(int)` (tx 3).
-    - Sends best-effort oneway modem notification via stock
+    - Notifies the modem matching stock `OplusEsimController.updateModemFeature()` +
+      `EventHandler case 1000`: tries
       `vendor.oplus.hardware.subsys_interface.subsys_radio.ISubsysRadio/slot1`
       (AIDL V2, hash `507c5696808c6f2221968dbf619c00cc1ea5c1af`,
-      `setEsimStatus` tx 262) without disturbing any existing callback owner
-      or blocking if unavailable.
+      `setEsimStatus` tx 262) and falls back to
+      `vendor.oplus.hardware.radio.IRadioStable/OplusRadio0`
+      (`IOplusRadio` V4, hash `b7cf8b22189136b5b3c941619ea32666a1c1139d`,
+      `setModemEsimStatus` tx 16, QMI OEM `0x73`) without disturbing any
+      existing callback owner. Aborts before touching GPIO if both HALs fail.
   - **Stock switch sequence (`EsimSwitchPolicy.java`, `EsimSwitchController.java`,
     `EsimSwitchService.java`, `Sn220uWakeHelper.java`)**:
     - Every hardware switch runs inside a short-lived `shortService` foreground
@@ -38,7 +42,9 @@ Full reverse-engineering evidence:
          touching hardware if disabling fails or times out.
       2. Opens an OMAPI `SEService` logical channel on reader `"eSE1"` to wake
          the NXP SN220U chip out of DPD (`OplusEsimController.openChannel()`).
-      3. Sends best-effort `ISubsysRadio.setEsimStatus(0)`.
+      3. Notifies the modem via `ISubsysRadio.setEsimStatus(0)` with stock
+         fallback to `IOplusRadio.setModemEsimStatus(false)` (aborts before
+         touching GPIO if both fail).
       4. Calls `IOplusEsim.setEsimGpio(0)` — the stock ODM daemon sets
          `/dev/esim-gpio=0`, `/dev/esim-det=1`, `/dev/esim-en=1`, pulses
          `/dev/nfc-gpio0` for 20 ms, persists `0` to `oplusreserve1`, and sets
@@ -125,13 +131,7 @@ Full reverse-engineering evidence:
    state via `IOplusEsim.getEsimGpio()` (with `Settings.System.esim_switch_status`
    fallback) matches stock `OplusEsimController.getEsimGpio()` without weakening
    vendor property SELinux restrictions.
-4. **Best-effort `ISubsysRadio.setEsimStatus` without `IOplusRadio.setModemEsimStatus` fallback**:
-   `system_app` already has `subsys_hal_transfer_client` access to
-   `ISubsysRadio/slot1`; stock only falls back to `IOplusRadio` if subsystem
-   fails. Omitting an `IOplusRadio` client avoids extra vendor radio SELinux
-   surface while still notifying the modem via `ISubsysRadio` and switching the
-   slot via standard AOSP `IRadioConfig` V4 `setSimType`.
-5. **Airplane mode disables the toggle instead of closing the activity**:
+4. **Airplane mode disables the toggle instead of closing the activity**:
    Stock finishes `EsimSettingsActivity` when Airplane mode turns on. Disabling
    the switch with an explanatory summary lets the user see why switching is
    unavailable without an abrupt screen exit.

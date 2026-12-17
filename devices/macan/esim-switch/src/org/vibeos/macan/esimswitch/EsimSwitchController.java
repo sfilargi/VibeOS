@@ -256,8 +256,8 @@ final class EsimSwitchController implements EsimSwitchPolicy.SwitchOps {
     }
 
     @Override
-    public void notifyModemEsimStatus(int value) {
-        mHal.notifyModemEsimStatus(value);
+    public boolean notifyModemEsimStatus(int value) {
+        return mHal.notifyModemEsimStatus(value);
     }
 
     @Override
