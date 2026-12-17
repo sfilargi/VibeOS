@@ -188,6 +188,23 @@ void testMedianFilter() {
     checkNear(f.filter(480.0f, ts), 480.0, 1e-5, 1e-5, "gap > 2s resets queue");
 }
 
+void testDisplayStateCwbGate() {
+    check(android::isDisplayStateCwbAllowed(android::kDisplayStateOn),
+          "STATE_ON allows CWB capture");
+    check(android::isDisplayStateCwbAllowed(android::kDisplayStateVr),
+          "STATE_VR allows CWB capture");
+    check(!android::isDisplayStateCwbAllowed(android::kDisplayStateUnknown),
+          "STATE_UNKNOWN blocks CWB capture");
+    check(!android::isDisplayStateCwbAllowed(android::kDisplayStateOff),
+          "STATE_OFF blocks CWB capture");
+    check(!android::isDisplayStateCwbAllowed(android::kDisplayStateDoze),
+          "STATE_DOZE (AOD) blocks CWB capture");
+    check(!android::isDisplayStateCwbAllowed(android::kDisplayStateDozeSuspend),
+          "STATE_DOZE_SUSPEND (AOD) blocks CWB capture");
+    check(!android::isDisplayStateCwbAllowed(android::kDisplayStateOnSuspend),
+          "STATE_ON_SUSPEND blocks CWB capture");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -207,9 +224,10 @@ int main(int argc, char** argv) {
     testCompensationAndLuxBands(profile);
     testDeviceCalibrationScaling(profile);
     testMedianFilter();
+    testDisplayStateCwbGate();
 
     if (gFailures == 0) {
-        std::printf("OK (4 C++ test groups passed)\n");
+        std::printf("OK (5 C++ test groups passed)\n");
         return 0;
     }
     std::fprintf(stderr, "FAILED (%d assertions)\n", gFailures);

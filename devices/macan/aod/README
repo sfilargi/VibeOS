@@ -44,11 +44,17 @@ What was ported
        /product/etc/vibeos/fusionlight_profile.json (macan_fusionlight_profile.json).
      * Polls vendor.oplus.hardware.cwb.ICwbService/default (AIDL V2, hash
        4fb4cb02257f0df716d661457e6c7f315e5eea4a, tx 11 getCwbValue, featureId=1,
-       rect 764,68,808,118) every 240 ms while active and backlight > 0.
-     * Loads optional per-device factory leak calibration once from
-       vendor.oplus.hardware.oplusSensor.ISensorFeature/default (AIDL V1, hash
-       11597a0080b32caa5e6b8494d84965bb46d77eb6, tx 2 getSensorCalibrationData);
-       falls back to Golden calibration (ratio 1.0) if unavailable.
+       rect 764,68,808,118) every 240 ms ONLY while active, backlight > 0, and
+       display power state is STATE_ON / STATE_VR (propagated from system_server
+       SensorService DisplayListener via JNI, zero CWB polling during OFF/DOZE/AOD).
+     * Never falls back to raw screen-contaminated lux when profile or CWB is
+       unavailable while backlight > 0; logs ALOGE and holds last valid
+       compensated lux instead.
+     * Subscribes to vendor.oplus.hardware.oplusSensor.ISensorFeature/default
+       via IServiceManager::registerForNotifications (AIDL V1, hash
+       11597a0080b32caa5e6b8494d84965bb46d77eb6, tx 2 getSensorCalibrationData)
+       to apply per-device factory leak calibration on service registration
+       without polling retries.
      * Implements stock OplusFusionLightNextGen 3-tier cubic RGB+greyscale leakage
        subtraction, 9-segment cubic linearity, IR-ratio bands (LIR/HIR/SuperHIR),
        screen-off and low-C channel-count policies, LowLightAccuracy (1.5 lux) clamp,

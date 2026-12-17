@@ -89,20 +89,22 @@ int main(int argc, char** argv) {
         assert(warmCct > 2000.0 && warmCct < daylightCct);
     }
 
-    // 6. OplusFusionRgbSensor raw-light suppression prevents interleaved 33171070/33171074 samples.
+    // 6. Deterministic mode/algo gating between 33171070 (CWB) and 33171074 (DSP native),
+    // matching stock libsensorserviceextimpl.so OplusFusionRGBSensor::process.
     {
-        const int64_t t0 = 10'000'000'000LL;
-        // Without raw CCT sensor or before any 33171074 sample: never suppress 33171070.
-        assert(!shouldSuppressFusionRgbRawLight(false, 1, t0, t0 + 100'000'000LL));
-        assert(!shouldSuppressFusionRgbRawLight(true, 1, 0, t0));
-        // When 33171074 reports algo == 5 (CWB fusion): do not suppress 33171070.
-        assert(!shouldSuppressFusionRgbRawLight(true, kHighPwmCctAlgoFusion, t0, t0 + 100'000'000LL));
-        // When 33171074 recently reported algo != 5 (DSP native): suppress 33171070.
-        assert(shouldSuppressFusionRgbRawLight(true, 1, t0, t0 + 200'000'000LL));
-        assert(shouldSuppressFusionRgbRawLight(true, 0, t0, t0 - 10'000'000LL));
-        assert(shouldSuppressFusionRgbRawLight(true, 1, t0, t0 + kRawCctFreshnessNs));
-        // If 33171074 goes stale (> kRawCctFreshnessNs): fall back to 33171070 CWB.
-        assert(!shouldSuppressFusionRgbRawLight(true, 1, t0, t0 + kRawCctFreshnessNs + 1));
+        // Normal mode (0) + non-fusion algo (0, 1, 2): DSP-native 33171074 owns output.
+        assert(!fusionRgbNeedsCwbPath(0, 0));
+        assert(!fusionRgbNeedsCwbPath(0, 1));
+        assert(!fusionRgbNeedsCwbPath(0, 2));
+        // High-PWM fusion algo == 5: CWB 33171070 owns output.
+        assert(fusionRgbNeedsCwbPath(0, kHighPwmCctAlgoFusion));
+        // PWM turbo (bit 0) or HBM/DC mode (bit 1): CWB 33171070 owns output regardless of algo.
+        assert(fusionRgbNeedsCwbPath(1, 0));
+        assert(fusionRgbNeedsCwbPath(2, 1));
+        assert(fusionRgbNeedsCwbPath(3, 0));
+        assert(fusionRgbNeedsCwbPath(3, kHighPwmCctAlgoFusion));
+        // Higher unrelated mode bits without bit 0/1 and algo != 5 stay on DSP-native 33171074.
+        assert(!fusionRgbNeedsCwbPath(4, 1));
     }
 
     std::cout << "OK (6 C++ CCT test groups passed; daylight=" << daylightCct << "K)\n";

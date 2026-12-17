@@ -36,12 +36,14 @@ Colour temperature (warm/cool) and Adaptive tone ("Natural tone")
      - Vendor HAL exposes tcs3720 high_pwm_light (33171070), tcs3720 high_pwm_cct
        (33171074, algo==5 when screen on), and stk37600 rgb_rear (33171052).
      - OplusFusionRgbSensor in SensorService registers virtual sensor type 33171001
-       (qti.sensor.rgb, "OPLUS Fusion RGB Sensor"), sharing OplusFusionLightSensor's
-       CWB capture thread and /product/etc/vibeos/fusionlight_profile.json (with
-       stock CCTCoeffLIR/CCTCoeffHIR tables). On 33171070 events it subtracts panel
-       light leakage, multiplies by CIE XYZ coefficients, and computes McCamy CCT
-       (data[0]) and compensated lux (data[9]); on 33171074 events with algo != 5
-       it passes through raw CCT/lux.
+       (qti.sensor.rgb, "OPLUS Fusion RGB Sensor", SENSOR_FLAG_ON_CHANGE_MODE),
+       sharing OplusFusionLightSensor's display-state-gated CWB capture thread and
+       /product/etc/vibeos/fusionlight_profile.json (with stock
+       CCTCoeffLIR/CCTCoeffHIR tables). Uses stock's stateless deterministic
+       mode/algo predicate (fusionRgbNeedsCwbPath: (mode & 0x3) != 0 || algo == 5)
+       on each event's own data[2]/data[8] to route CWB-mode events strictly
+       through 33171070 (subtracting panel leakage and computing McCamy CCT) and
+       DSP-native events strictly through 33171074.
 
   2. ColorDisplayService controller (frameworks/base patch):
      - OplusColorTemperatureController applies a 4x4 diagonal RGB matrix through
