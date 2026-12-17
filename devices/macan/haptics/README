@@ -7,17 +7,15 @@ RE specification: `~/.cache/vibeos/home/review/haptics-spec-2026-12-14.md`.
 
 ## What was ported
 
-1. **Vendor `IOplusVibrator` V2 + `IRichtapVibrator` V2 client (`OplusVibratorHal`)**
+1. **Vendor `IOplusVibrator` V2 client (`OplusVibratorHal`)**
    - Connects via `IBinder.getExtension()` on `android.hardware.vibrator.IVibrator/default` with
      frozen AIDL contract verification (`IOplusVibrator` V2, hash
-     `b103e6d812aa472b9c5b7deefd7986fa729ce1a8`; fallback `IRichtapVibrator` V2, hash
-     `298dd3bb711fa1f23baaf23ba7ba03997fef4459`) and `linkToDeath` auto-reconnect.
+     `b103e6d812aa472b9c5b7deefd7986fa729ce1a8`) and `linkToDeath` auto-reconnect.
    - Queries `getSupportFeatures()` (TX 21) to detect Awinic `LedVibratorDevice` vs. Qualcomm
      `InputFFDevice`, calling `linearMotorVibratorOn` (TX 15), `linearMotorVibratorOff` (TX 14),
      `setVmax` (TX 19, 100-step rounded as stock), `getStatus` (TX 18),
      `setVibratorTouchStyle` / `getVibratorTouchStyle` (TX 26/27), and
      `setPowerOnVibratorSwitch` (TX 28, synced to `haptic_feedback_enabled`).
-   - Also exposes RichTap extension transactions (TX 1..13) for RichTap-backed callers.
 
 2. **Stock waveform table & haptic feedback provider (`OplusWaveformTable`, `OplusHapticsController`)**
    - Ports stock `effect_waveform.xml`, `effect_waveform_override.xml`, and

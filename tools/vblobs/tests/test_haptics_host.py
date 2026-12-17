@@ -17,3 +17,15 @@ class HapticsJavaTests(unittest.TestCase):
         r = subprocess.run(["bash", RUN], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("OK (", r.stdout)
+
+    def test_vibrator_hal_prunes_dead_richtap_and_logs_remote_errors(self):
+        hal_path = os.path.join(
+            TOP,
+            "frameworks/base/services/core/java/com/android/server/vibrator/OplusVibratorHal.java",
+        )
+        with open(hal_path, "r", encoding="utf-8") as f:
+            hal = f.read()
+        self.assertNotIn("RICHTAP_DESCRIPTOR", hal)
+        self.assertNotIn("richtapPerform", hal)
+        self.assertIn('Slog.w(TAG, "remoteInt(', hal)
+        self.assertIn('Slog.w(TAG, "remoteString(', hal)
