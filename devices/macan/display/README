@@ -48,11 +48,19 @@ Colour temperature (warm/cool) and Adaptive tone ("Natural tone")
        AOSP DisplayTransformManager at LEVEL_COLOR_MATRIX_DISPLAY_WHITE_BALANCE
        (125), composing cleanly with Night Light (100), Saturation (150),
        Grayscale (200), Color Filter (225), Extra Dim/RBC (250), and Inversion (300).
-     - Reads stock per-mode EyeProtect spline XMLs from /my_product/vendor/etc/EyeProtect/
-       (303 -> p_7_a0020_cm2_vivid_standard_eyeprotect_data.xml, default 7435 K;
-        301 -> p_7_a0020_cm2_standard_eyeprotect_data.xml, default 6899 K;
-        307 -> p_7_a0020_cm2_vivid_enhance_eyeprotect_data.xml, default 7440 K;
-        fallback -> p_7_a0020_eyeprotect_data.xml) and /my_product/vendor/etc/p_7_a0020_sensor_lock.xml.
+     - Resolves the LCD panel id prefix dynamically via stock
+       vendor.oplus.hardware.misc.IOplusMisc/default (V1, hash checked,
+       miscReadNodeFile(0, 83) -> /proc/devinfo/lcd, yielding p_7_a0020 on
+       macan) and reads stock per-mode EyeProtect spline XMLs from
+       /my_product/vendor/etc/EyeProtect/
+       (303 -> <panelId>_cm2_vivid_standard_eyeprotect_data.xml, default 7435 K;
+        301 -> <panelId>_cm2_standard_eyeprotect_data.xml, default 6899 K;
+        307 -> <panelId>_cm2_vivid_enhance_eyeprotect_data.xml, default 7440 K;
+        other -> <panelId>_eyeprotect_data.xml) and
+       /my_product/vendor/etc/<panelId>_sensor_lock.xml. Registers only virtual
+       sensor 33171001 (qti.sensor.rgb) + rear 33171052; logs Slog.e without
+       raw-sensor or built-in curve fallbacks if sensor 33171001, IOplusMisc, or
+       XML is missing.
      - Warm/cool control uses stock storage and semantics:
        * Settings.System.eyeprotect_rgb ("R,G,B[,1,1]", 900..1000) and
          color_temperate_ball_mode (1=Warmer 1000/980/928, 2=Default 1000/1000/1000,

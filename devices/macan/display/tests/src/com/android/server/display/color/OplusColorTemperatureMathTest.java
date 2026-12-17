@@ -22,6 +22,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 
 import com.android.server.display.color.OplusColorTemperatureMath.AmbientToneFilter;
 import com.android.server.display.color.OplusColorTemperatureMath.EyeProtectProfile;
@@ -48,6 +49,21 @@ public class OplusColorTemperatureMathTest {
             + "  <Default>6899</Default>\n"
             + "</root>";
 
+    // Exact stock p_7_a0020_cm2_vivid_standard_eyeprotect_data.xml (Natural mode 303).
+    private static final String STOCK_MODE_303_XML =
+            "<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n"
+            + "<root>\n"
+            + "  <Color_Temp>2372,2649,2983,3304,3652,3995,4307,4649,4968,5310,5655,6036,"
+            + "6440,6769,7073,7435,7735,8047,8451,8827,9223,9644,10152</Color_Temp>\n"
+            + "  <Red>1000,1000,1000,1000,1000,1000,1000,1000,1000,1000,1000,1000,"
+            + "1000,1000,1000,1000,980,965,950,935,925,910,900</Red>\n"
+            + "  <Green>700,740,780,815,845,870,890,910,925,940,955,965,"
+            + "975,985,990,1000,985,970,960,950,940,930,920</Green>\n"
+            + "  <Blue>330,395,465,530,595,650,700,745,785,825,860,895,"
+            + "930,955,975,1000,1000,1000,1000,1000,1000,1000,1000</Blue>\n"
+            + "  <Default>7435</Default>\n"
+            + "</root>";
+
     // Exact stock p_7_a0020_sensor_lock.xml excerpt.
     private static final String STOCK_SENSOR_LOCK_XML =
             "<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n"
@@ -65,15 +81,33 @@ public class OplusColorTemperatureMathTest {
             + "</root>";
 
     @Test
+    public void testDevInfoPanelIdParsing() {
+        String stockDevInfo =
+                "Device version:\t\tA0020\n"
+                + "Device manufacture:\t\tP_7\n";
+        assertEquals("p_7_a0020", OplusColorTemperatureMath.parsePanelIdFromDevInfo(stockDevInfo));
+        assertEquals("boe_nt37705_v1", OplusColorTemperatureMath.parsePanelIdFromDevInfo(
+                "Device manufacture: BOE\nDevice version: NT37705-V1\n"));
+        assertEquals("p_7_a0020", OplusColorTemperatureMath.parsePanelIdFromDevInfo(
+                "Device manufacture: P  7\r\nDevice version: A0020\r\n"));
+        assertNull(OplusColorTemperatureMath.parsePanelIdFromDevInfo(null));
+        assertNull(OplusColorTemperatureMath.parsePanelIdFromDevInfo(""));
+        assertNull(OplusColorTemperatureMath.parsePanelIdFromDevInfo("Device version: A0020\n"));
+        assertNull(OplusColorTemperatureMath.parsePanelIdFromDevInfo("Device manufacture: P_7\n"));
+    }
+
+    @Test
     public void testModeToEyeProtectFilenameMapping() {
         assertEquals("p_7_a0020_cm2_vivid_standard_eyeprotect_data.xml",
-                OplusColorTemperatureMath.eyeProtectFilenameForMode(303));
+                OplusColorTemperatureMath.eyeProtectFilenameForMode("p_7_a0020", 303));
         assertEquals("p_7_a0020_cm2_standard_eyeprotect_data.xml",
-                OplusColorTemperatureMath.eyeProtectFilenameForMode(301));
+                OplusColorTemperatureMath.eyeProtectFilenameForMode("p_7_a0020", 301));
         assertEquals("p_7_a0020_cm2_vivid_enhance_eyeprotect_data.xml",
-                OplusColorTemperatureMath.eyeProtectFilenameForMode(307));
+                OplusColorTemperatureMath.eyeProtectFilenameForMode("p_7_a0020", 307));
         assertEquals("p_7_a0020_eyeprotect_data.xml",
-                OplusColorTemperatureMath.eyeProtectFilenameForMode(0));
+                OplusColorTemperatureMath.eyeProtectFilenameForMode("p_7_a0020", 0));
+        assertEquals("/my_product/vendor/etc/p_7_a0020_sensor_lock.xml",
+                OplusColorTemperatureMath.sensorLockPathForPanel("p_7_a0020"));
     }
 
     @Test
@@ -90,13 +124,23 @@ public class OplusColorTemperatureMathTest {
         assertArrayEquals(new int[]{1000, 1000, 1000}, p301.evaluateRgb(6899));
         assertArrayEquals(new int[]{1000, 950, 870}, p301.evaluateRgb(5465));
 
-        EyeProtectProfile p303 = OplusColorTemperatureMath.createFallbackProfile();
+        EyeProtectProfile p303 = OplusColorTemperatureMath.parseEyeProtectXml(STOCK_MODE_303_XML);
         assertEquals(7435, p303.defaultCct);
         assertArrayEquals(new int[]{1000, 1000, 1000}, p303.evaluateRgb(7435));
         assertArrayEquals(new int[]{1000, 940, 825}, p303.evaluateRgb(5310));
         assertArrayEquals(new int[]{925, 940, 1000}, p303.evaluateRgb(9223));
         // Input clamped at 9500 K.
         assertArrayEquals(p303.evaluateRgb(9500), p303.evaluateRgb(12000));
+
+        // Missing <Default> must throw rather than substituting a fallback constant.
+        try {
+            OplusColorTemperatureMath.parseEyeProtectXml(
+                    "<root><Color_Temp>3000,6000</Color_Temp><Red>1000,1000</Red>"
+                    + "<Green>900,1000</Green><Blue>800,1000</Blue></root>");
+            fail("Expected exception for missing <Default>");
+        } catch (IllegalArgumentException expected) {
+            // expected
+        }
     }
 
     @Test
@@ -108,10 +152,18 @@ public class OplusColorTemperatureMathTest {
         assertEquals(5300, cfg.lockCct);
         assertEquals(7775, cfg.hbmLux);
         assertEquals(78, cfg.hbmCct);
+
+        // Incomplete XML must throw rather than substituting defaults.
+        try {
+            OplusColorTemperatureMath.parseSensorLockXml("<root></root>");
+            fail("Expected exception for incomplete sensor_lock XML");
+        } catch (IllegalArgumentException expected) {
+            // expected
+        }
     }
 
     @Test
-    public void testWarmCoolPresetsAndSliderLevel() {
+    public void testWarmCoolPresetsAndSliderLevel() throws Exception {
         assertArrayEquals(new int[]{944, 984, 1000},
                 OplusColorTemperatureMath.parseEyeprotectRgb("944,984,1000,1,1"));
         assertArrayEquals(new int[]{1000, 1000, 1000},
@@ -141,7 +193,7 @@ public class OplusColorTemperatureMathTest {
         assertEquals(0.0f, OplusColorTemperatureMath.cctToLevel(9500, 7435), 1e-4f);
         assertEquals(0.34f, OplusColorTemperatureMath.cctToLevel(6465, 7435), 1e-4f);
 
-        EyeProtectProfile p303 = OplusColorTemperatureMath.createFallbackProfile();
+        EyeProtectProfile p303 = OplusColorTemperatureMath.parseEyeProtectXml(STOCK_MODE_303_XML);
         // Default state -> identity.
         assertArrayEquals(new int[]{1000, 1000, 1000},
                 OplusColorTemperatureMath.computeManualWarmCoolRgb(p303, null, 0.17f));
@@ -157,8 +209,9 @@ public class OplusColorTemperatureMathTest {
     }
 
     @Test
-    public void testAmbientToScreenCurveAndHbmOffset() {
-        SensorLockConfig cfg = SensorLockConfig.defaults();
+    public void testAmbientToScreenCurveAndHbmOffset() throws Exception {
+        SensorLockConfig cfg =
+                OplusColorTemperatureMath.parseSensorLockXml(STOCK_SENSOR_LOCK_XML);
 
         // transX continuity at x = 36: sqrt(36) == 6.0 and (6 + 54)/10 == 6.0.
         assertEquals(6.0f, OplusColorTemperatureMath.transX(36f), 1e-5f);
@@ -182,8 +235,10 @@ public class OplusColorTemperatureMathTest {
     }
 
     @Test
-    public void testDualSensorSelectionAndLowLuxLockAndAntiShake() {
-        AmbientToneFilter filter = new AmbientToneFilter(SensorLockConfig.defaults());
+    public void testDualSensorSelectionAndLowLuxLockAndAntiShake() throws Exception {
+        SensorLockConfig cfg =
+                OplusColorTemperatureMath.parseSensorLockXml(STOCK_SENSOR_LOCK_XML);
+        AmbientToneFilter filter = new AmbientToneFilter(cfg);
 
         // First valid sample triggers immediately with 2 s initial duration.
         AmbientToneFilter.Result r1 = filter.onFrontSample(6000f, 500f, 1000L);
