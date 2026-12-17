@@ -30,6 +30,7 @@ else
     "org.vibeos.launcher.HomeScreenScreenshotTest"
     "org.vibeos.launcher.AllAppsDrawerTest"
     "org.vibeos.launcher.FourPlacesScreenshotTest"
+    "org.vibeos.launcher.PlaceDetailScreenTest"
     "org.vibeos.launcher.RecentsOverlayTest"
     "org.vibeos.launcher.PhoneNavBarRoboTest"
   )

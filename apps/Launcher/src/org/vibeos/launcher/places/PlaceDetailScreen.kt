@@ -71,14 +71,10 @@ fun PlaceDetailScreen(
     RamsScreen(
         modifier = modifier
             .fillMaxSize()
-            .pointerInput(Unit) {
-                awaitPointerEventScope {
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        event.changes.forEach { if (!it.isConsumed) it.consume() }
-                    }
-                }
-            },
+            // Non-consuming pointer input node stops hit-testing from reaching Home underneath
+            // without cancelling child drag slop detection (NodeCoordinator.kt:1486-1500, :1690;
+            // Material3 Surface.kt:131; DragGestureDetector.kt:920-925).
+            .pointerInput(Unit) {},
         status = statusState,
         onStatusClick = onOpenControls,
     ) {
