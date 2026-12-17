@@ -12,6 +12,8 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.database.ContentObserver;
 import android.hardware.camera2.CameraManager;
+import android.media.AudioAttributes;
+import android.media.AudioDeviceAttributes;
 import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
 import android.os.Handler;
@@ -53,6 +55,11 @@ final class AudioController {
 
     private static final String THERMAL_CHANNEL_ID = "VOLID";
     private static final int THERMAL_NOTIFICATION_ID = 6;
+    private static final AudioAttributes MUSIC_ATTRIBUTES =
+            new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build();
 
     private final Context mContext;
     private final ContentResolver mResolver;
@@ -410,8 +417,14 @@ final class AudioController {
     }
 
     private boolean isMusicRoutedToSpeaker() {
-        int devices = mAudioManager.getDevicesForStream(AudioManager.STREAM_MUSIC);
-        return devices == AudioParamsPolicy.DEVICE_BUILTIN_SPEAKER;
+        List<AudioDeviceAttributes> devices =
+                mAudioManager.getDevicesForAttributes(MUSIC_ATTRIBUTES);
+        for (AudioDeviceAttributes device : devices) {
+            if (device.getType() == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private String getForegroundPackageName() {
