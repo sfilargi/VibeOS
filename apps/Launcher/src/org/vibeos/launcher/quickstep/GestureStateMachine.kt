@@ -251,8 +251,8 @@ data class GestureReleaseInput(
  *      - Downward fling / short drag / cancel -> Return to app
  *  - From HOME_IDLE (single unified launcher, zero WM transition):
  *      - Horizontal swipe right along bottom bar -> Quick-switch to most recent app (if any)
- *      - Swipe up and hold -> Recents (in-place inside MainActivity, zero wallpaper flash)
- *      - Quick swipe up -> Home (stay on Home, zero shrink / zero wallpaper flash)
+ *      - Swipe up and hold -> Recents (in-place inside MainActivity over the wallpaper scrim)
+ *      - Quick swipe up -> Home (stay on Home, zero window shrink)
  *  - From HOME_LAYER_OPEN (All apps / Ledger / Place open):
  *      - Swipe up and hold -> Recents
  *      - Quick swipe up -> Home (close layer)

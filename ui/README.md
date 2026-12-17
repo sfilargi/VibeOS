@@ -68,7 +68,7 @@ adb shell pm list packages | grep -E 'launcher3|latin|vibeos\.(launcher|keyboard
 adb shell cmd uimode night yes
 ```
 
-Expected: `ro.vibeos.ui.rams` is `true`; all three `org.vibeos.overlay.rams.*` base overlays are `[x]` enabled; `com.android.launcher3` and `LatinIME` are absent; `ROLE_HOME` is `org.vibeos.launcher`; `default_input_method` is `org.vibeos.keyboard/.RamsImeService`; SystemUI `LauncherProxyService` binds `org.vibeos.launcher/.quickstep.RamsTouchInteractionService`; bottom swipe-up gesture returns to `RamsLauncher` with zero wallpaper flash and swipe-up-and-hold opens Paper-styled Recents.
+Expected: `ro.vibeos.ui.rams` is `true`; all three `org.vibeos.overlay.rams.*` base overlays are `[x]` enabled; `com.android.launcher3` and `LatinIME` are absent; `ROLE_HOME` is `org.vibeos.launcher`; `default_input_method` is `org.vibeos.keyboard/.RamsImeService`; SystemUI `LauncherProxyService` binds `org.vibeos.launcher/.quickstep.RamsTouchInteractionService`; Home renders transparently over the system wallpaper with contrast-adapted text and system bar icons (no paper flash on boot), bottom swipe-up gesture returns smoothly to Home over the wallpaper, and swipe-up-and-hold opens Recents over the wallpaper scrim.
 
 On a device upgraded via OTA, additionally verify the per-user defaults:
 

@@ -38,6 +38,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
@@ -102,10 +103,14 @@ data class PlaceDescriptions(
 )
 
 /**
- * Full-screen production Home surface wrapped in [RamsScreen].
+ * Full-screen production Home surface wrapped in transparent [RamsScreen] over the system
+ * wallpaper.
  *
- * StatusLine time/date is omitted on Home (the large 88 sp clock gives the time there,
- * per DESIGN-RULES.md), keeping the top 59 dp band clear of the camera punch-hole.
+ * Text, hairlines, and optional text shadow adapt to the wallpaper's `HINT_SUPPORTS_DARK_TEXT`
+ * flag (matching stock OplusLauncher `Themes.java:14-31` / `oplauncher-res.txt:13205-13208,
+ * 133645-133662` and AOSP Launcher3 `Themes.java:45-60` / `styles.xml:62-66, 111-116`).
+ * StatusLine time/date is omitted on Home (the large 88 sp clock gives the time there),
+ * keeping the top 59 dp band clear of the camera punch-hole.
  */
 @Composable
 fun HomeScreen(
@@ -115,11 +120,17 @@ fun HomeScreen(
     onLedger: () -> Unit,
     onAllApps: () -> Unit,
     modifier: Modifier = Modifier,
+    supportsDarkText: Boolean = false,
     onOpenPlace: (Place) -> Unit = {},
 ) {
+    val density = LocalDensity.current.density
+    val surfaceColors = remember(supportsDarkText, density) {
+        HomeSurfaceColors.fromWallpaperHints(supportsDarkText, density)
+    }
     RamsScreen(
         modifier = modifier,
         status = null,
+        background = Color.Transparent,
     ) {
         HomeScreenContent(
             state = state,
@@ -128,6 +139,7 @@ fun HomeScreen(
             onLedger = onLedger,
             onAllApps = onAllApps,
             onOpenPlace = onOpenPlace,
+            colors = surfaceColors,
         )
     }
 }
@@ -208,6 +220,7 @@ fun ColumnScope.HomeScreenContent(
     onLedger: () -> Unit,
     onAllApps: () -> Unit,
     onOpenPlace: (Place) -> Unit = {},
+    colors: HomeSurfaceColors = HomeSurfaceColors.Paper,
 ) {
     val scrollState = rememberScrollState()
     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
@@ -223,6 +236,10 @@ fun ColumnScope.HomeScreenContent(
                     time = state.time,
                     date = state.date,
                     nextEvent = state.nextEvent,
+                    textColor = colors.primaryText,
+                    quietColor = colors.secondaryText,
+                    hairlineColor = colors.hairline,
+                    textShadow = colors.textShadow,
                 )
             }
             when (state.layoutMode) {
@@ -230,12 +247,14 @@ fun ColumnScope.HomeScreenContent(
                     FiveToolsPrimaryList(
                         primaryApps = state.primaryApps,
                         dayOfMonth = state.dayOfMonth,
+                        colors = colors,
                         onLaunchApp = onLaunchApp,
                     )
                 }
                 HomeLayoutMode.FourPlaces -> {
                     FourPlacesUpperList(
                         descriptions = state.placeDescriptions,
+                        colors = colors,
                         onOpenPlace = onOpenPlace,
                     )
                 }
@@ -251,6 +270,10 @@ fun ColumnScope.HomeScreenContent(
                 showSignal = state.showMachineSignal,
                 line = false,
                 onClick = { onOpenPlace(Place.Machine) },
+                textColor = colors.primaryText,
+                quietColor = colors.secondaryText,
+                hairlineColor = colors.hairline,
+                textShadow = colors.textShadow,
             )
         }
         else -> {
@@ -282,6 +305,7 @@ fun ColumnScope.HomeScreenContent(
 private fun FiveToolsPrimaryList(
     primaryApps: List<InstalledApp>,
     dayOfMonth: Int?,
+    colors: HomeSurfaceColors,
     onLaunchApp: (InstalledApp, Rect?) -> Unit,
 ) {
     val view = LocalView.current
@@ -300,6 +324,10 @@ private fun FiveToolsPrimaryList(
                 boundsHolder.update(view, coords, tileSizePx)
             },
             onClick = { onLaunchApp(app, boundsHolder.snapshotOrNull()) },
+            textColor = colors.primaryText,
+            quietColor = colors.secondaryText,
+            hairlineColor = colors.hairline,
+            textShadow = colors.textShadow,
         )
     }
 }
@@ -307,23 +335,36 @@ private fun FiveToolsPrimaryList(
 @Composable
 private fun FourPlacesUpperList(
     descriptions: PlaceDescriptions,
+    colors: HomeSurfaceColors,
     onOpenPlace: (Place) -> Unit,
 ) {
     PlaceRow(
         place = Place.Communication,
         description = descriptions.communication,
         onClick = { onOpenPlace(Place.Communication) },
+        textColor = colors.primaryText,
+        quietColor = colors.secondaryText,
+        hairlineColor = colors.hairline,
+        textShadow = colors.textShadow,
     )
     PlaceRow(
         place = Place.Entertainment,
         description = descriptions.entertainment,
         onClick = { onOpenPlace(Place.Entertainment) },
+        textColor = colors.primaryText,
+        quietColor = colors.secondaryText,
+        hairlineColor = colors.hairline,
+        textShadow = colors.textShadow,
     )
     PlaceRow(
         place = Place.Tools,
         description = descriptions.tools,
         line = false,
         onClick = { onOpenPlace(Place.Tools) },
+        textColor = colors.primaryText,
+        quietColor = colors.secondaryText,
+        hairlineColor = colors.hairline,
+        textShadow = colors.textShadow,
     )
 }
 

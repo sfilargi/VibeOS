@@ -586,8 +586,8 @@ class QuickStepController private constructor(private val appContext: Context) {
      * Tracks a single bottom-edge pointer sequence from `ACTION_DOWN` through `ACTION_UP`/`CANCEL`.
      *
      * When [origin] is a Home state (`HOME_IDLE` / `HOME_LAYER_OPEN` / `HOME_RECENTS`), handles the
-     * entire gesture **in-process** with zero WM Shell transition so Home never shrinks and the
-     * wallpaper never flashes. When [origin] is `APP`, drives a live [RecentsTransitionSession].
+     * entire gesture **in-process** with zero WM Shell transition so Home never shrinks or
+     * re-attaches. When [origin] is `APP`, drives a live [RecentsTransitionSession].
      */
     private inner class GestureInputSession(
         private val origin: GestureOrigin,
@@ -926,8 +926,8 @@ class QuickStepController private constructor(private val appContext: Context) {
             }
 
             // Shell starts opening ACTIVITY_TYPE_HOME at alpha 0f (RecentsTransitionHandler.java:1019).
-            // Reveal Home immediately once drawn (or right away if already resumed) so the Paper
-            // Home surface sits solidly behind the closing app with zero wallpaper flash.
+            // Reveal Home immediately once drawn (or right away if already resumed) so Home sits
+            // cleanly over the wallpaper behind the closing app.
             revealOpeningHomeWhenDrawn()
             applyClosingTransform(currentTransform)
 

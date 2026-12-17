@@ -23,6 +23,7 @@ runtime_cp="$kotlinc_lib/kotlin-stdlib.jar:$junit_cp"
     -cp "$runtime_cp" \
     -d "$out/classes" \
     "$here/../src/org/vibeos/launcher/LauncherCatalogSpec.kt" \
+    "$here/../src/org/vibeos/launcher/WallpaperContrastSpec.kt" \
     "$here/../src/org/vibeos/launcher/places/PlacesSpec.kt" \
     "$here/../src/org/vibeos/launcher/quickstep/GestureStateMachine.kt" \
     "$here/../src/org/vibeos/launcher/navbar/PhoneNavBarSpec.kt" \
@@ -32,6 +33,7 @@ runtime_cp="$kotlinc_lib/kotlin-stdlib.jar:$junit_cp"
 "$jdk/java" -cp "$out/classes:$runtime_cp" \
     org.junit.runner.JUnitCore \
     org.vibeos.launcher.LauncherCatalogSpecTest \
+    org.vibeos.launcher.WallpaperContrastSpecTest \
     org.vibeos.launcher.PlacesSpecTest \
     org.vibeos.launcher.QuickStepAndRecentsSpecTest \
     org.vibeos.launcher.PhoneNavBarSpecTest

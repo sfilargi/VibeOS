@@ -40,6 +40,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -56,7 +57,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
+import org.vibeos.launcher.HomeSurfaceColors
 import org.vibeos.launcher.LauncherCatalogSpec
+import org.vibeos.launcher.WallpaperContrastSpec
 import org.vibeos.launcher.toGlyph
 import org.vibeos.rams.design.AppTile
 import org.vibeos.rams.design.Footer
@@ -72,12 +75,14 @@ import org.vibeos.rams.design.StatusLineState
 import org.vibeos.rams.design.hairline
 
 /**
- * Paper-styled Recents screen matching RamsOS design rules (`DESIGN-RULES.md`):
- *  - Flat opaque `Rams.Paper` (`#F2F2F0`) surface — zero wallpaper bleed, zero blur.
+ * Recents overlay rendered over the system wallpaper with a translucent scrim:
+ *  - Scrim follows stock OplusLauncher `OverviewState.java:201` (0.25f) over `Scrim.java:38`
+ *    (`wallpaper_popup_scrim` `#1B1B1B` -> `#401B1B1B`), with foreground chrome adapted to
+ *    wallpaper `HINT_SUPPORTS_DARK_TEXT` (matching Launcher3 `RecentsActivity.java:426-427`).
  *  - Horizontal snap-scrolling cards (`reverseLayout = true`, newest app centered first, older
  *    apps to the left, matching stock OxygenOS & AOSP).
  *  - Swipe up on any card to dismiss (`removeTask`); tap card to resume (`startActivityFromRecents`);
- *    tap empty Paper background or Close/Back to return to Home; `"Clear all"` in footer left.
+ *    tap empty background or Close/Back to return to Home; `"Clear all"` in footer left.
  */
 @Composable
 fun RecentsOverlay(
@@ -91,8 +96,14 @@ fun RecentsOverlay(
     modifier: Modifier = Modifier,
     onStatusClick: (() -> Unit)? = null,
     dayOfMonth: Int? = null,
+    supportsDarkText: Boolean = false,
 ) {
     BackHandler(onBack = onClose)
+
+    val density = LocalDensity.current.density
+    val surfaceColors = remember(supportsDarkText, density) {
+        HomeSurfaceColors.fromWallpaperHints(supportsDarkText, density)
+    }
 
     RamsScreen(
         modifier = modifier
@@ -104,12 +115,18 @@ fun RecentsOverlay(
             ),
         status = status,
         onStatusClick = onStatusClick,
+        background = Color(WallpaperContrastSpec.RECENTS_SCRIM_ARGB),
+        statusTextColor = surfaceColors.primaryText,
+        statusQuietColor = surfaceColors.secondaryText,
+        statusTextShadow = surfaceColors.textShadow,
     ) {
         Header(
             title = "Recent",
             close = true,
             onClose = onClose,
             closeDescription = "Close recent apps",
+            titleColor = surfaceColors.primaryText,
+            titleShadow = surfaceColors.textShadow,
         )
 
         Box(
@@ -128,7 +145,8 @@ fun RecentsOverlay(
                     Label(
                         text = "No recent apps.",
                         size = 17.sp,
-                        color = Rams.QuietInk,
+                        color = surfaceColors.secondaryText,
+                        shadow = surfaceColors.textShadow,
                         modifier = Modifier.padding(start = Grid.Text - Grid.Margin),
                     )
                 }
@@ -137,6 +155,7 @@ fun RecentsOverlay(
                     tasks = tasks,
                     thumbnails = thumbnails,
                     dayOfMonth = dayOfMonth,
+                    surfaceColors = surfaceColors,
                     onOpenTask = onOpenTask,
                     onDismissTask = onDismissTask,
                 )
@@ -161,6 +180,7 @@ private fun RecentsCardCarousel(
     tasks: List<RecentTaskEntry>,
     thumbnails: Map<Int, Bitmap>,
     dayOfMonth: Int?,
+    surfaceColors: HomeSurfaceColors,
     onOpenTask: (RecentTaskEntry) -> Unit,
     onDismissTask: (RecentTaskEntry) -> Unit,
 ) {
@@ -191,6 +211,7 @@ private fun RecentsCardCarousel(
                     cardWidth = cardWidth,
                     cardHeight = cardHeight,
                     dayOfMonth = dayOfMonth,
+                    surfaceColors = surfaceColors,
                     onOpen = { onOpenTask(task) },
                     onDismiss = { onDismissTask(task) },
                 )
@@ -206,6 +227,7 @@ private fun RecentsTaskCard(
     cardWidth: Dp,
     cardHeight: Dp,
     dayOfMonth: Int?,
+    surfaceColors: HomeSurfaceColors,
     onOpen: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -276,9 +298,10 @@ private fun RecentsTaskCard(
                 text = task.displayTitle,
                 size = 17.sp,
                 weight = FontWeight.Medium,
-                color = Rams.Ink,
+                color = surfaceColors.primaryText,
                 maxLines = 1,
                 ellipsis = true,
+                shadow = surfaceColors.textShadow,
                 modifier = Modifier.weight(1f),
             )
         }

@@ -7,7 +7,6 @@ package org.vibeos.launcher
 import android.graphics.Bitmap
 import android.graphics.Rect
 import androidx.activity.compose.PredictiveBackHandler
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
@@ -41,7 +40,6 @@ import org.vibeos.launcher.recents.RecentTaskEntry
 import org.vibeos.launcher.recents.RecentsOverlay
 import org.vibeos.rams.design.DrawerState
 import org.vibeos.rams.design.Place
-import org.vibeos.rams.design.Rams
 import org.vibeos.rams.design.StatusLineState
 
 /**
@@ -65,6 +63,7 @@ fun LauncherRoot(
     onOpenControls: () -> Unit,
     onExpandNotifications: () -> Unit,
     modifier: Modifier = Modifier,
+    supportsDarkText: Boolean = false,
     timeOverride: String? = null,
     dateOverride: String? = null,
     nextEventOverride: String? = null,
@@ -221,42 +220,46 @@ fun LauncherRoot(
     Box(
         modifier
             .fillMaxSize()
-            .background(Rams.Paper)
             .onSizeChanged { size ->
                 val heightPx = size.height.toFloat().coerceAtLeast(1f)
                 drawer.travelPx = heightPx
                 ledger.travelPx = heightPx
             },
     ) {
-        HomeScreen(
-            state = homeState,
-            onLaunchApp = onLaunchApp,
-            onControls = onOpenControls,
-            onLedger = openLedgerAction,
-            onAllApps = { drawer.animateTo(1f) },
-            onOpenPlace = { place: Place ->
-                if (place != Place.Machine) {
-                    activePlace = place
-                }
-            },
-            modifier = Modifier.draggable(
-                state = rememberDraggableState { deltaPx ->
-                    when {
-                        ledgerSheet != null && ledger.progress > 0f -> ledger.dragBy(-deltaPx)
-                        drawer.progress > 0f -> drawer.dragBy(deltaPx)
-                        ledgerSheet != null && deltaPx > 0f -> ledger.dragBy(-deltaPx)
-                        deltaPx < 0f -> drawer.dragBy(deltaPx)
+        // Hide Home face while translucent Recents is showing over the wallpaper so Home
+        // typography never bleeds behind task cards (Launcher3 OverviewState.java:110-117).
+        if (!recentsOpen) {
+            HomeScreen(
+                state = homeState,
+                onLaunchApp = onLaunchApp,
+                onControls = onOpenControls,
+                onLedger = openLedgerAction,
+                onAllApps = { drawer.animateTo(1f) },
+                supportsDarkText = supportsDarkText,
+                onOpenPlace = { place: Place ->
+                    if (place != Place.Machine) {
+                        activePlace = place
                     }
                 },
-                orientation = Orientation.Vertical,
-                onDragStopped = { velocity ->
-                    when {
-                        ledgerSheet != null && ledger.progress > 0f -> ledger.settle(-velocity)
-                        drawer.progress > 0f -> drawer.settle(velocity)
-                    }
-                },
-            ),
-        )
+                modifier = Modifier.draggable(
+                    state = rememberDraggableState { deltaPx ->
+                        when {
+                            ledgerSheet != null && ledger.progress > 0f -> ledger.dragBy(-deltaPx)
+                            drawer.progress > 0f -> drawer.dragBy(deltaPx)
+                            ledgerSheet != null && deltaPx > 0f -> ledger.dragBy(-deltaPx)
+                            deltaPx < 0f -> drawer.dragBy(deltaPx)
+                        }
+                    },
+                    orientation = Orientation.Vertical,
+                    onDragStopped = { velocity ->
+                        when {
+                            ledgerSheet != null && ledger.progress > 0f -> ledger.settle(-velocity)
+                            drawer.progress > 0f -> drawer.settle(velocity)
+                        }
+                    },
+                ),
+            )
+        }
 
         val openedPlace = activePlace
         if (openedPlace != null && openedPlace != Place.Machine) {
@@ -341,6 +344,7 @@ fun LauncherRoot(
                     shortDateCandidates = statusDateCandidates,
                 ),
                 dayOfMonth = dayOfMonth,
+                supportsDarkText = supportsDarkText,
                 onStatusClick = onOpenControls,
                 onOpenTask = onOpenRecentTask,
                 onDismissTask = onDismissRecentTask,

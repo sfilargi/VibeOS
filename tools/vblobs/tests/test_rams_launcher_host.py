@@ -81,6 +81,7 @@ class RamsLauncherHostTests(unittest.TestCase):
         self.assertEqual(main.attrib.get(f"{ANDROID_NS}launchMode"), "singleTask")
         self.assertEqual(main.attrib.get(f"{ANDROID_NS}exported"), "true")
         self.assertEqual(main.attrib.get(f"{ANDROID_NS}screenOrientation"), "portrait")
+        self.assertEqual(main.attrib.get(f"{ANDROID_NS}theme"), "@style/Theme.RamsLauncher.Home")
 
         home_filter = None
         for flt in main.findall("intent-filter"):
@@ -102,6 +103,17 @@ class RamsLauncherHostTests(unittest.TestCase):
         self.assertEqual(recents.attrib.get(f"{ANDROID_NS}excludeFromRecents"), "true")
         self.assertEqual(recents.attrib.get(f"{ANDROID_NS}taskAffinity"), "")
         self.assertEqual(recents.attrib.get(f"{ANDROID_NS}resumeWhilePausing"), "true")
+        self.assertEqual(recents.attrib.get(f"{ANDROID_NS}theme"), "@style/Theme.RamsLauncher.Home")
+
+        # Verify Theme.RamsLauncher.Home sets transparent wallpaper window attributes.
+        styles_root = ET.parse(os.path.join(LAUNCHER_DIR, "res/values/styles.xml")).getroot()
+        home_style = styles_root.find("./style[@name='Theme.RamsLauncher.Home']")
+        self.assertIsNotNone(home_style, "Missing Theme.RamsLauncher.Home in res/values/styles.xml")
+        items = {el.attrib["name"]: (el.text or "").strip() for el in home_style.findall("item")}
+        self.assertEqual(items.get("android:windowBackground"), "@android:color/transparent")
+        self.assertEqual(items.get("android:windowShowWallpaper"), "true")
+        self.assertEqual(items.get("android:windowIsTranslucent"), "false")
+        self.assertEqual(items.get("android:colorBackgroundCacheHint"), "@null")
 
         services = {
             el.attrib.get(f"{ANDROID_NS}name"): el

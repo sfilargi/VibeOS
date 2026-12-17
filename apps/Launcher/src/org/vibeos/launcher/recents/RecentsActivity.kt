@@ -6,15 +6,12 @@ package org.vibeos.launcher.recents
 
 import android.app.StatusBarManager
 import android.content.Intent
-import android.graphics.Color
 import android.os.Bundle
 import android.util.Log
 import android.view.View
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
-import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -23,6 +20,10 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import java.util.Locale
+import org.vibeos.launcher.LauncherSystemUiController
+import org.vibeos.launcher.LauncherWallpaperColorHints
+import org.vibeos.launcher.SystemUiStateResolver
+import org.vibeos.launcher.WallpaperContrastSpec
 import org.vibeos.launcher.formatHomeTime
 import org.vibeos.launcher.formatStatusDateCandidates
 import org.vibeos.launcher.quickstep.FallbackRecentsHostCallbacks
@@ -36,12 +37,17 @@ import org.vibeos.rams.design.StatusLineState
  *
  * When RamsLauncher holds `ROLE_HOME` (default VibeOS), Recents is hosted directly inside
  * [org.vibeos.launcher.MainActivity] with zero window switch. When a user selects a third-party
- * Home app, WM Shell launches this activity (`ACTIVITY_TYPE_RECENTS`) to present the exact same
- * Paper-styled Recents screen.
+ * Home app, WM Shell launches this activity (`ACTIVITY_TYPE_RECENTS`) over the system wallpaper
+ * with the same Recents scrim and wallpaper-hint contrast (matching AOSP Launcher3
+ * `RecentsActivity.java:426-427` and stock OplusLauncher `oplauncher-manifest.txt:812-813`).
  */
 class RecentsActivity : ComponentActivity(), FallbackRecentsHostCallbacks {
 
     private lateinit var quickStep: QuickStepController
+    lateinit var wallpaperColorHints: LauncherWallpaperColorHints
+        private set
+    lateinit var systemUiController: LauncherSystemUiController
+        private set
 
     @Volatile
     override var isActivityResumed: Boolean = false
@@ -50,16 +56,26 @@ class RecentsActivity : ComponentActivity(), FallbackRecentsHostCallbacks {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
-        )
+        WindowCompat.setDecorFitsSystemWindows(window, false)
         window.attributes.layoutInDisplayCutoutMode =
             WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         WindowCompat.getInsetsController(window, window.decorView).apply {
             hide(WindowInsetsCompat.Type.statusBars())
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
+
+        systemUiController = LauncherSystemUiController(window)
+        wallpaperColorHints = LauncherWallpaperColorHints(this) { hints ->
+            systemUiController.updateUiState(
+                SystemUiStateResolver.UI_STATE_BASE_WINDOW,
+                WallpaperContrastSpec.supportsDarkText(hints),
+            )
+        }
+        systemUiController.updateUiState(
+            SystemUiStateResolver.UI_STATE_BASE_WINDOW,
+            wallpaperColorHints.supportsDarkText,
+        )
+        wallpaperColorHints.start()
 
         quickStep = QuickStepController.get(this)
         quickStep.attachFallbackRecentsHost(this)
@@ -68,6 +84,8 @@ class RecentsActivity : ComponentActivity(), FallbackRecentsHostCallbacks {
         setContent {
             val tasks by quickStep.recentsRepository.tasks.collectAsState()
             val thumbnails by quickStep.recentsRepository.thumbnails.collectAsState()
+            val colorHints by wallpaperColorHints.colorHints.collectAsState()
+            val supportsDarkText = WallpaperContrastSpec.supportsDarkText(colorHints)
             val config = LocalConfiguration.current
             val locale = remember(config) {
                 val locales = config.locales
@@ -88,6 +106,7 @@ class RecentsActivity : ComponentActivity(), FallbackRecentsHostCallbacks {
                     shortDateCandidates = dateCandidates,
                 ),
                 dayOfMonth = now.dayOfMonth,
+                supportsDarkText = supportsDarkText,
                 onStatusClick = { expandControlsPanel() },
                 onOpenTask = { entry ->
                     quickStep.recentsRepository.launchTask(entry)
@@ -120,6 +139,9 @@ class RecentsActivity : ComponentActivity(), FallbackRecentsHostCallbacks {
     }
 
     override fun onDestroy() {
+        if (::wallpaperColorHints.isInitialized) {
+            wallpaperColorHints.stop()
+        }
         if (::quickStep.isInitialized) {
             quickStep.detachFallbackRecentsHost(this)
             quickStep.notifyOverviewShown(false)

@@ -27,6 +27,8 @@ else
     "org.vibeos.launcher.InstalledAppsRepositoryTest"
     "org.vibeos.launcher.HomeIntentResetTest"
     "org.vibeos.launcher.LauncherRootLayerResetTest"
+    "org.vibeos.launcher.HomeWallpaperWindowTest"
+    "org.vibeos.launcher.HomeWallpaperRenderingTest"
     "org.vibeos.launcher.HomeScreenScreenshotTest"
     "org.vibeos.launcher.AllAppsDrawerTest"
     "org.vibeos.launcher.FourPlacesScreenshotTest"

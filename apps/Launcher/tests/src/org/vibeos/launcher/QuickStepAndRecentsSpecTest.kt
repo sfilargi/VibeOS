@@ -219,7 +219,7 @@ class QuickStepAndRecentsSpecTest {
 
     @Test
     fun homeOriginGesturesStayInProcessWithoutRecentsOnQuickSwipe() {
-        // Quick swipe up on Home stays on HOME (no wallpaper flash / no unintended Recents).
+        // Quick swipe up on Home stays on HOME (no window shrink / no unintended Recents).
         assertEquals(
             GestureTarget.HOME,
             GestureClassifier.classifyRelease(releaseInput(origin = GestureOrigin.HOME_IDLE)),

@@ -7,16 +7,13 @@ package org.vibeos.launcher
 import android.app.ActivityOptions
 import android.app.StatusBarManager
 import android.content.Intent
-import android.graphics.Color
 import android.graphics.Rect
 import android.os.Bundle
 import android.util.Log
 import android.view.View
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
-import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -33,8 +30,8 @@ import org.vibeos.rams.ledger.LedgerSheet
  *
  * Owns `ROLE_HOME` via `android:priority="10"` and coordinates directly with
  * [org.vibeos.launcher.quickstep.RamsTouchInteractionService] via [QuickStepController] so
- * bottom-edge gestures on Home stay in-process with zero wallpaper flash, and app-to-Home /
- * app-to-Recents transitions land cleanly on flat Paper.
+ * bottom-edge gestures on Home stay in-process over the system wallpaper, and app-to-Home /
+ * app-to-Recents transitions land cleanly over the wallpaper and scrim.
  */
 class MainActivity : ComponentActivity(), HomeHostCallbacks {
 
@@ -44,7 +41,7 @@ class MainActivity : ComponentActivity(), HomeHostCallbacks {
     /** Incremented on `ACTION_ALL_APPS` intents to open the All apps sheet. */
     private val allAppsTriggers = mutableIntStateOf(0)
 
-    /** True while in-window Paper Recents is displayed over Home. */
+    /** True while in-window Recents is displayed over the wallpaper scrim. */
     private val recentsVisible = mutableStateOf(false)
 
     @Volatile
@@ -60,6 +57,12 @@ class MainActivity : ComponentActivity(), HomeHostCallbacks {
     internal lateinit var repository: InstalledAppsRepository
         private set
 
+    lateinit var wallpaperColorHints: LauncherWallpaperColorHints
+        private set
+
+    lateinit var systemUiController: LauncherSystemUiController
+        private set
+
     private lateinit var quickStep: QuickStepController
 
     /** Latest launcher layer state, read-only for tests and diagnostics. */
@@ -69,17 +72,31 @@ class MainActivity : ComponentActivity(), HomeHostCallbacks {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Flat Paper surface with dark system bar icons, edge-to-edge under the cutout.
-        enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
-        )
+        // Transparent edge-to-edge window over the system wallpaper (Theme.RamsLauncher.Home).
+        // System bar icon contrast follows wallpaper HINT_SUPPORTS_DARK_TEXT on Home/Recents
+        // and flips to light bars (dark icons) when an opaque Paper overlay is open, matching
+        // Launcher3 Launcher.java:506-507 / ScrimView.java:125 and stock OplusLauncher
+        // Launcher.java:2599 / OplusAllAppsTransitionController.java:1030.
+        WindowCompat.setDecorFitsSystemWindows(window, false)
         window.attributes.layoutInDisplayCutoutMode =
             WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         WindowCompat.getInsetsController(window, window.decorView).apply {
             hide(WindowInsetsCompat.Type.statusBars())
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
+
+        systemUiController = LauncherSystemUiController(window)
+        wallpaperColorHints = LauncherWallpaperColorHints(this) { hints ->
+            systemUiController.updateUiState(
+                SystemUiStateResolver.UI_STATE_BASE_WINDOW,
+                WallpaperContrastSpec.supportsDarkText(hints),
+            )
+        }
+        systemUiController.updateUiState(
+            SystemUiStateResolver.UI_STATE_BASE_WINDOW,
+            wallpaperColorHints.supportsDarkText,
+        )
+        wallpaperColorHints.start()
 
         quickStep = QuickStepController.get(this)
         quickStep.attachHomeHost(this)
@@ -103,6 +120,8 @@ class MainActivity : ComponentActivity(), HomeHostCallbacks {
             val catalogLoaded by repository.catalogLoaded.collectAsState()
             val recentTasks by quickStep.recentsRepository.tasks.collectAsState()
             val recentThumbnails by quickStep.recentsRepository.thumbnails.collectAsState()
+            val colorHints by wallpaperColorHints.colorHints.collectAsState()
+            val supportsDarkText = WallpaperContrastSpec.supportsDarkText(colorHints)
 
             LauncherRoot(
                 primaryApps = primaryApps,
@@ -113,10 +132,14 @@ class MainActivity : ComponentActivity(), HomeHostCallbacks {
                 onLaunchApp = { app, bounds -> launchFromTile(app, bounds) },
                 onOpenControls = { expandControlsPanel() },
                 onExpandNotifications = { expandNotificationsPanel() },
+                supportsDarkText = supportsDarkText,
                 catalogLoaded = catalogLoaded,
                 privateSpace = privateSpace,
                 onSetPrivateSpaceLocked = { lock -> repository.setPrivateSpaceLocked(lock) },
-                onLayerStateChanged = { currentLayerState = it },
+                onLayerStateChanged = { state ->
+                    currentLayerState = state
+                    updateOverlaySystemBarContrast(state)
+                },
                 recentsOpen = recentsVisible.value,
                 recentTasks = recentTasks,
                 recentThumbnails = recentThumbnails,
@@ -168,6 +191,9 @@ class MainActivity : ComponentActivity(), HomeHostCallbacks {
     }
 
     override fun onDestroy() {
+        if (::wallpaperColorHints.isInitialized) {
+            wallpaperColorHints.stop()
+        }
         if (::quickStep.isInitialized) {
             quickStep.detachHomeHost(this)
         }
@@ -175,6 +201,17 @@ class MainActivity : ComponentActivity(), HomeHostCallbacks {
             repository.stop()
         }
         super.onDestroy()
+    }
+
+    private fun updateOverlaySystemBarContrast(state: LauncherLayerState) {
+        if (!::systemUiController.isInitialized) return
+        val hasOpaquePaperOverlay =
+            state.drawerOpen || state.ledgerOpen || state.activePlaceName != null
+        if (hasOpaquePaperOverlay) {
+            systemUiController.updateUiState(SystemUiStateResolver.UI_STATE_SCRIM_VIEW, isLight = true)
+        } else {
+            systemUiController.updateUiState(SystemUiStateResolver.UI_STATE_SCRIM_VIEW, 0)
+        }
     }
 
     override fun onNewIntent(intent: Intent) {

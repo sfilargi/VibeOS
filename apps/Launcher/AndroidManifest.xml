@@ -64,7 +64,7 @@
             android:screenOrientation="portrait"
             android:stateNotNeeded="true"
             android:taskAffinity=""
-            android:theme="@style/Theme.RamsOS"
+            android:theme="@style/Theme.RamsLauncher.Home"
             android:windowSoftInputMode="adjustNothing">
             <intent-filter android:priority="10">
                 <action android:name="android.intent.action.MAIN" />
@@ -108,7 +108,7 @@
             android:screenOrientation="behind"
             android:stateNotNeeded="true"
             android:taskAffinity=""
-            android:theme="@style/Theme.RamsOS" />
+            android:theme="@style/Theme.RamsLauncher.Home" />
 
         <!--
           Direct-Boot-aware Ledger NotificationListenerService (P3.1).
