@@ -197,6 +197,45 @@ class UpdaterScreenScreenshotTest {
         )
     }
 
+    @Test
+    fun checkJobServiceAwaitsEngineLatchAndReschedulesOnIoException() {
+        val service = org.robolectric.Robolectric.setupService(CheckJobService::class.java)
+
+        // 1. Timeout when update_engine never reports status -> requests reschedule.
+        val unbound = Engine.createForTesting()
+        val timedOutReschedule = service.runCheck(
+            unbound,
+            { null },
+            20L,
+            java.util.concurrent.TimeUnit.MILLISECONDS,
+        )
+        assertTrue("Timeout awaiting update_engine bind should request reschedule", timedOutReschedule)
+
+        // 2. Latch unblocks as soon as onStatusUpdate fires; transient IOException requests reschedule.
+        val ready = Engine.createForTesting()
+        val callbackThread = Thread {
+            ready.dispatchStatusUpdate(android.os.UpdateEngine.UpdateStatusConstants.IDLE, 0f)
+        }
+        callbackThread.start()
+        val ioReschedule = service.runCheck(
+            ready,
+            { throw java.io.IOException("Simulated transient network failure") },
+            2L,
+            java.util.concurrent.TimeUnit.SECONDS,
+        )
+        callbackThread.join(1_000L)
+        assertTrue("Transient IOException should request reschedule", ioReschedule)
+
+        // 3. Clean check with no update -> does not request reschedule.
+        val cleanReschedule = service.runCheck(
+            ready,
+            { null },
+            2L,
+            java.util.concurrent.TimeUnit.SECONDS,
+        )
+        assertEquals(false, cleanReschedule)
+    }
+
     private fun assertDimensionsAndPaperSurface(bitmap: Bitmap) {
         assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, bitmap.width)
         assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, bitmap.height)

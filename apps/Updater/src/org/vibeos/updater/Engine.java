@@ -5,11 +5,16 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.UpdateEngine;
 import android.os.UpdateEngineCallback;
+import android.util.Log;
 
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 /** One update_engine binding per process, shared by the UI and the background job. */
-final class Engine {
+public final class Engine {
+    private static final String TAG = "VibeOSUpdater";
+
     interface Listener {
         void onStatus(int status, float percent);
 
@@ -18,8 +23,9 @@ final class Engine {
 
     private static Engine sInstance;
 
-    private final UpdateEngine mEngine = new UpdateEngine();
+    private final UpdateEngine mEngine;
     private final CopyOnWriteArrayList<Listener> mListeners = new CopyOnWriteArrayList<>();
+    private final CountDownLatch mReadyLatch = new CountDownLatch(1);
     private volatile int mStatus = -1;
     private volatile float mPercent;
 
@@ -31,14 +37,11 @@ final class Engine {
     }
 
     private Engine() {
-        mEngine.bind(new UpdateEngineCallback() {
+        mEngine = new UpdateEngine();
+        boolean bound = mEngine.bind(new UpdateEngineCallback() {
             @Override
             public void onStatusUpdate(int status, float percent) {
-                mStatus = status;
-                mPercent = percent;
-                for (Listener l : mListeners) {
-                    l.onStatus(status, percent);
-                }
+                dispatchStatusUpdate(status, percent);
             }
 
             @Override
@@ -48,6 +51,35 @@ final class Engine {
                 }
             }
         }, new Handler(Looper.getMainLooper()));
+        if (!bound) {
+            Log.e(TAG, "UpdateEngine.bind returned false");
+        }
+    }
+
+    /** Creates an unbound Engine instance for host unit tests without invoking UpdateEngine.bind. */
+    public static Engine createForTesting() {
+        return new Engine(null);
+    }
+
+    private Engine(UpdateEngine engine) {
+        mEngine = engine;
+    }
+
+    public void dispatchStatusUpdate(int status, float percent) {
+        mStatus = status;
+        mPercent = percent;
+        mReadyLatch.countDown();
+        for (Listener l : mListeners) {
+            l.onStatus(status, percent);
+        }
+    }
+
+    /**
+     * Blocks until update_engine delivers its first onStatusUpdate callback or the timeout
+     * elapses. Returns true if a status was received.
+     */
+    public boolean awaitReady(long timeout, TimeUnit unit) throws InterruptedException {
+        return mReadyLatch.await(timeout, unit);
     }
 
     void addListener(Listener l) {
@@ -62,7 +94,7 @@ final class Engine {
     }
 
     /** Last status reported by update_engine, or -1 before the first report. */
-    int status() {
+    public int status() {
         return mStatus;
     }
 
