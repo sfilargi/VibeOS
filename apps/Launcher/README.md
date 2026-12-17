@@ -89,6 +89,14 @@ adb shell dumpsys package org.vibeos.launcher | grep -E "MANAGE_ACTIVITY_TASKS|M
 # - Open two apps -> swipe right/left along the bottom bar: quick-switches between them.
 # - Switch Settings -> System -> Navigation mode -> 3-button navigation -> tap Overview button: opens Paper Recents cleanly; tap again to return.
 # - Switch back to Gesture navigation -> confirm gestures resume immediately without reboot.
+#
+# 6. Drawer, Places, and Place detail slow-drag scrolling & touch-blocking checks (interactive)
+# - Open All apps (both Four Places shelves and Five-Tools A-Z list), drag slowly up and down:
+#   the list follows the finger from the first pixels past touch slop without stalling.
+# - Pull down when the list is at the top: the drawer follows 1:1 and closes past halfway (or on downward flick).
+# - While the drawer is partially open, push up on the list: it finishes opening and hands remaining travel to the list.
+# - Open a Place detail page (e.g. Tools) with overflowing rows and drag slowly up and down: the list scrolls smoothly.
+# - Tap and long-press empty Paper areas in open All apps or Place detail: Home underneath never opens or reacts.
 ```
 
 ## What Is Not Done Yet

@@ -213,16 +213,14 @@ fun AllAppsDrawer(
                     onClose = onClose,
                 )
             }
+            // Non-consuming pointer input node placed before graphicsLayer translation stops
+            // hit-testing from reaching Home underneath without cancelling child drag slop
+            // detection (NodeCoordinator.kt:1486-1500, :1690; Material3 Surface.kt:131;
+            // DragGestureDetector.kt:920-925), and keeps local coordinates untranslated so
+            // 1:1 sheet drags are never dropped by HitPathTracker.kt:621-644.
+            .pointerInput(Unit) {}
             .graphicsLayer { translationY = (1f - drawer.progress) * drawer.travelPx }
-            .drawBehind { drawLine(Rams.Hairline, Offset.Zero, Offset(size.width, 0f), 1f) }
-            .pointerInput(Unit) {
-                awaitPointerEventScope {
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        event.changes.forEach { if (!it.isConsumed) it.consume() }
-                    }
-                }
-            },
+            .drawBehind { drawLine(Rams.Hairline, Offset.Zero, Offset(size.width, 0f), 1f) },
     ) {
         AllAppsDrawerContent(
             apps = visibleApps,
@@ -747,20 +745,31 @@ fun AllAppsKeyboardTrayBleed(
 /**
  * Pull down at the top of the list to close the drawer; push up while it is arriving to finish
  * opening in one continuous finger motion.
+ *
+ * Aligns with Material3 `ConsumeSwipeWithinBottomSheetBoundsNestedScrollConnection`
+ * (`SheetDefaults.kt:611-669`) and Launcher3 `AllAppsSwipeController` / `FastScrollRecyclerView`
+ * (`AllAppsSwipeController.java:63-79`, `FastScrollRecyclerView.java:135-148`): the list owns
+ * scrolling, while the drawer consumes only the actual sheet delta during upward pre-scroll
+ * (when partially open) and leftover downward post-scroll (at the top of the list).
  */
 internal class DrawerScrollConnection(private val drawer: DrawerState) : NestedScrollConnection {
+    private fun dragDrawer(deltaY: Float): Offset {
+        val before = drawer.progress
+        drawer.dragBy(deltaY)
+        val consumedY = (before - drawer.progress) * drawer.travelPx.coerceAtLeast(1f)
+        return Offset(0f, consumedY)
+    }
+
     override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
         if (source == NestedScrollSource.UserInput && available.y < 0f && drawer.progress < 1f) {
-            drawer.dragBy(available.y)
-            return Offset(0f, available.y)
+            return dragDrawer(available.y)
         }
         return Offset.Zero
     }
 
     override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-        if (source == NestedScrollSource.UserInput && available.y > 0f) {
-            drawer.dragBy(available.y)
-            return Offset(0f, available.y)
+        if (source == NestedScrollSource.UserInput && available.y > 0f && drawer.progress > 0f) {
+            return dragDrawer(available.y)
         }
         return Offset.Zero
     }
@@ -768,7 +777,7 @@ internal class DrawerScrollConnection(private val drawer: DrawerState) : NestedS
     override suspend fun onPreFling(available: Velocity): Velocity {
         if (drawer.progress < 1f) {
             drawer.settle(available.y)
-            return available
+            return Velocity(0f, available.y)
         }
         return Velocity.Zero
     }

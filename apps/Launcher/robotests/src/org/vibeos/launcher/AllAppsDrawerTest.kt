@@ -8,11 +8,22 @@ import android.content.ComponentName
 import android.graphics.Rect
 import android.os.Process
 import android.view.KeyEvent as AndroidKeyEvent
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -29,8 +40,10 @@ import org.vibeos.keyboard.KeyboardLanguage
 import org.vibeos.keyboard.KeyboardLayer
 import org.vibeos.keyboard.RamsKeyboardTray
 import org.vibeos.keyboard.ShiftState
+import org.vibeos.rams.design.DrawerState
 import org.vibeos.rams.design.Glyph
 import org.vibeos.rams.design.MockScreen
+import org.vibeos.rams.design.rememberDrawerState
 import org.vibeos.rams.screenshot.RamsScreenshotRule
 import org.vibeos.rams.storybook.Catalog
 import org.vibeos.rams.storybook.STORYBOOK_DAY
@@ -390,6 +403,175 @@ class AllAppsDrawerTest {
         )
         assertTrue(hidden)
         assertFalse(closed)
+    }
+
+    @Test
+    fun slowSubSlopDragScrollsAllAppsListPullDownClosesAndPushUpOpens() {
+        val user = Process.myUserHandle()
+        val apps = (1..30).map { i ->
+            sampleApp(
+                pkg = "com.example.app$i",
+                label = "App ${i.toString().padStart(2, '0')}",
+                glyph = Glyph.Monogram,
+                user = user,
+                isWork = false,
+            )
+        }
+        lateinit var drawer: DrawerState
+        lateinit var listState: LazyListState
+
+        val rule = screenshotRule.composeRule
+        rule.setContent {
+            drawer = rememberDrawerState()
+            listState = rememberLazyListState()
+            androidx.compose.runtime.LaunchedEffect(drawer) {
+                drawer.travelPx = 2800f
+                drawer.jumpTo(1f)
+            }
+            AllAppsDrawer(
+                drawer = drawer,
+                apps = apps,
+                listState = listState,
+                query = "",
+                onQuery = {},
+                keyboardVisible = false,
+                onKeyboard = {},
+                timeText = "20:16",
+                dayOfMonth = STORYBOOK_DAY,
+                onLaunchApp = { _, _ -> },
+                onClose = {},
+            )
+        }
+        rule.waitForIdle()
+        assertEquals(0, listState.firstVisibleItemIndex)
+        assertEquals(0, listState.firstVisibleItemScrollOffset)
+
+        // Slow upward drag made of 2 px sub-slop steps over 300 px must scroll the list.
+        rule.onRoot().performTouchInput {
+            val x = centerX
+            var y = 1800f
+            down(Offset(x, y))
+            repeat(150) {
+                y -= 2f
+                advanceEventTime(16L)
+                moveTo(Offset(x, y))
+            }
+            up()
+        }
+        rule.waitForIdle()
+        val scrolledPx = listState.firstVisibleItemIndex * 100 + listState.firstVisibleItemScrollOffset
+        assertTrue(
+            "Slow 2 px step drag must scroll AllAppsDrawer list (index=${listState.firstVisibleItemIndex}, offset=${listState.firstVisibleItemScrollOffset})",
+            scrolledPx > 100,
+        )
+        assertEquals(1f, drawer.progress, 0.001f)
+
+        // Slow downward drag returns to the top of the list.
+        rule.onRoot().performTouchInput {
+            val x = centerX
+            var y = 1200f
+            down(Offset(x, y))
+            repeat(200) {
+                y += 2f
+                advanceEventTime(16L)
+                moveTo(Offset(x, y))
+            }
+            up()
+        }
+        rule.waitForIdle()
+        assertEquals(0, listState.firstVisibleItemIndex)
+        assertEquals(0, listState.firstVisibleItemScrollOffset)
+
+        // Pull down at the top of the list past halfway closes the drawer.
+        rule.onRoot().performTouchInput {
+            val x = centerX
+            var y = 800f
+            down(Offset(x, y))
+            repeat(400) {
+                y += 4f
+                moveTo(Offset(x, y))
+            }
+            up()
+        }
+        rule.waitForIdle()
+        assertEquals("Pulling down at top of list must close the drawer", 0f, drawer.progress, 0.001f)
+
+        // Push up while partially open finishes opening and hands remaining travel to the list.
+        rule.runOnUiThread { drawer.jumpTo(0.4f) }
+        rule.waitForIdle()
+        rule.onRoot().performTouchInput {
+            val x = centerX
+            var y = 2400f
+            down(Offset(x, y))
+            repeat(500) {
+                y -= 4f
+                moveTo(Offset(x, y))
+            }
+            up()
+        }
+        rule.waitForIdle()
+        assertEquals("Pushing up while opening must finish opening the drawer", 1f, drawer.progress, 0.001f)
+        assertTrue(
+            "Remaining upward drag past fully open must scroll the list",
+            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0,
+        )
+    }
+
+    @Test
+    fun tappingEmptyAreaOfOpenAllAppsDrawerDoesNotInvokeHomeHandlers() {
+        val user = Process.myUserHandle()
+        val apps = listOf(
+            sampleApp("org.vibeos.calculator", "Calculator", Glyph.Calculator, user, isWork = false),
+        )
+        var homeClicks = 0
+        var homeLongClicks = 0
+
+        val rule = screenshotRule.composeRule
+        rule.setContent {
+            val drawer = rememberDrawerState()
+            val listState = rememberLazyListState()
+            androidx.compose.runtime.LaunchedEffect(drawer) {
+                drawer.travelPx = 2800f
+                drawer.jumpTo(1f)
+            }
+            Box(Modifier.fillMaxSize()) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .combinedClickable(
+                            onClick = { homeClicks++ },
+                            onLongClick = { homeLongClicks++ },
+                        ),
+                )
+                AllAppsDrawer(
+                    drawer = drawer,
+                    apps = apps,
+                    listState = listState,
+                    query = "",
+                    onQuery = {},
+                    keyboardVisible = false,
+                    onKeyboard = {},
+                    timeText = "20:16",
+                    dayOfMonth = STORYBOOK_DAY,
+                    onLaunchApp = { _, _ -> },
+                    onClose = {},
+                )
+            }
+        }
+        rule.waitForIdle()
+
+        // Tap and long-press on the empty lower half of the open All apps drawer.
+        rule.onRoot().performTouchInput {
+            click(Offset(centerX, 2200f))
+        }
+        rule.waitForIdle()
+        rule.onRoot().performTouchInput {
+            longClick(Offset(centerX, 2200f))
+        }
+        rule.waitForIdle()
+
+        assertEquals("Tap on open AllAppsDrawer must not reach Home click handler", 0, homeClicks)
+        assertEquals("Long-press on open AllAppsDrawer must not reach Home long-click handler", 0, homeLongClicks)
     }
 
     private fun storybookAllApps(): List<InstalledApp> {
