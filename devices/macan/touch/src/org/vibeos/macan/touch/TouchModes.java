@@ -29,6 +29,7 @@ import android.os.BatteryManager;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.PowerManager;
+import android.os.RemoteException;
 import android.os.UserHandle;
 import android.provider.Settings;
 import android.util.Log;
@@ -38,7 +39,6 @@ import android.view.Display;
 import org.xmlpull.v1.XmlPullParser;
 
 import java.io.StringReader;
-import java.util.List;
 
 /**
  * Drives stock OnePlus touch modes and auxiliary touch HAL nodes on macan through
@@ -813,10 +813,9 @@ final class TouchModes {
         String act = "";
         boolean fullscreen = true;
         try {
-            ActivityManager am = mContext.getSystemService(ActivityManager.class);
-            List<ActivityManager.RunningTaskInfo> tasks = am != null ? am.getRunningTasks(1) : null;
-            if (tasks != null && !tasks.isEmpty()) {
-                ActivityManager.RunningTaskInfo top = tasks.get(0);
+            ActivityTaskManager.RootTaskInfo top =
+                    ActivityTaskManager.getService().getFocusedRootTaskInfo();
+            if (top != null) {
                 if (top.topActivity != null) {
                     pkg = top.topActivity.getPackageName();
                     act = top.topActivity.getClassName();
@@ -824,8 +823,8 @@ final class TouchModes {
                 fullscreen = top.getWindowingMode() == WindowConfiguration.WINDOWING_MODE_FULLSCREEN;
             }
             return new TopTask(pkg, act, fullscreen);
-        } catch (RuntimeException e) {
-            Log.w(TAG, "getRunningTasks: " + e);
+        } catch (RemoteException | RuntimeException e) {
+            Log.w(TAG, "getFocusedRootTaskInfo failed", e);
             return null;
         }
     }

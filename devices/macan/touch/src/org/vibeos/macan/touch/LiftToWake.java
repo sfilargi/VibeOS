@@ -40,8 +40,7 @@ import java.util.List;
  *     registered at {@link SensorManager#SENSOR_DELAY_NORMAL} with {@code maxReportLatencyUs = 0}.
  * <li>Lift ({@code values[0] == 0.0f}): wakes via {@link PowerManager#wakeUp} with
  *     {@link PowerManager#WAKE_REASON_APPLICATION} and stock reason
- *     {@code "oplus.wakeup.gesture:LIFT_HAND"} (with {@code FULL_WAKE_LOCK | ACQUIRE_CAUSES_WAKEUP}
- *     fallback if still non-interactive). Keeps sensor registered for 4000 ms after lift wake
+ *     {@code "oplus.wakeup.gesture:LIFT_HAND"}. Keeps sensor registered for 4000 ms after lift wake
  *     (750 ms screen-on debounce) so immediate put-down can turn the screen off.
  * <li>Put down ({@code values[0] == 1.0f}): after 500 ms, sleeps the device if still
  *     interactive with keyguard locked and unoccluded.
@@ -52,7 +51,6 @@ final class LiftToWake {
     private static final String WAKE_REASON_LIFT = "oplus.wakeup.gesture:LIFT_HAND";
     private static final long SCREEN_WAKELOCK_MS = 2_000L;
     private static final long EVENT_WAKELOCK_MS = 2_000L;
-    private static final long WAKE_FALLBACK_LOCK_MS = 5_000L;
 
     private static volatile LiftToWake sInstance;
 
@@ -371,26 +369,11 @@ final class LiftToWake {
             mPower.wakeUp(SystemClock.uptimeMillis(),
                     PowerManager.WAKE_REASON_APPLICATION, WAKE_REASON_LIFT);
         } catch (RuntimeException e) {
-            Log.e(TAG, "lift to wake: PowerManager.wakeUp failed: " + e);
+            Log.e(TAG, "lift to wake: PowerManager.wakeUp failed", e);
         }
         boolean after = mPower.isInteractive();
-        boolean usedFallback = false;
-        if (!after) {
-            usedFallback = true;
-            try {
-                PowerManager.WakeLock wl = mPower.newWakeLock(PowerManager.FULL_WAKE_LOCK
-                        | PowerManager.ACQUIRE_CAUSES_WAKEUP | PowerManager.ON_AFTER_RELEASE,
-                        WAKE_REASON_LIFT);
-                wl.acquire(WAKE_FALLBACK_LOCK_MS);
-                wl.release();
-            } catch (RuntimeException e) {
-                Log.e(TAG, "lift to wake: wake lock fallback failed: " + e);
-            }
-            after = mPower.isInteractive();
-        }
         Log.i(TAG, "lift to wake: wake reason=" + WAKE_REASON_LIFT
-                + " interactive=" + before + "->" + after
-                + (usedFallback ? " fallback=wakelock" : ""));
+                + " interactive=" + before + "->" + after);
     }
 
     private void sleepDevice() {

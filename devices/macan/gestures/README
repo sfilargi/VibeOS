@@ -49,13 +49,11 @@ What was ported
        (pulsing AOSP ambient display for doze_pulse_duration_visible = 10000 ms, set by
        devices/macan/aod).
      * A second tap within 500 ms and 5.0 mm (when double-tap-to-wake is enabled)
-       synthesizes double-tap wake using stock's FULL_WAKE_LOCK | ACQUIRE_CAUSES_WAKEUP |
-       ON_AFTER_RELEASE lock ("OplusBlackScreenGestureDoubleTapController:blackGestureWake",
-       5000 ms, immediate release, PowerManager.wakeUp fallback).
+       synthesizes double-tap wake via PowerManager.wakeUp(uptime, WAKE_REASON_GESTURE,
+       "oplus.wakeup.gesture:DOUBLE_TAP_SCREEN").
    - Swipe-up handling (type 23):
-     * Wakes with stock's FULL_WAKE_LOCK | ACQUIRE_CAUSES_WAKEUP | ON_AFTER_RELEASE lock
-       ("oplus.wakeup.gesture:SWIPE_UP_ON_PANORAMIC", 5000 ms, immediate release,
-       PowerManager.wakeUp fallback) and invokes
+     * Wakes via PowerManager.wakeUp(uptime, WAKE_REASON_GESTURE,
+       "oplus.wakeup.gesture:SWIPE_UP_ON_PANORAMIC") and invokes
        WindowManagerGlobal.getWindowManagerService().dismissKeyguard(null, null) (AOSP
        equivalent of stock OplusWindowManager.requestKeyguard("unlockOrShowSecurity")).
 
@@ -90,9 +88,7 @@ What was ported
        stale Sensor handle and re-probes immediately; non-wakeup fallback caches are also
        re-probed on registration so a transient early-boot fallback cannot latch.
      * values[0] == 0.0f (lifted): calls PowerManager.wakeUp(uptime,
-       WAKE_REASON_APPLICATION, "oplus.wakeup.gesture:LIFT_HAND"), with a
-       FULL_WAKE_LOCK | ACQUIRE_CAUSES_WAKEUP | ON_AFTER_RELEASE fallback if the device is
-       still non-interactive.
+       WAKE_REASON_APPLICATION, "oplus.wakeup.gesture:LIFT_HAND").
      * Screen on after lift: keeps tilt sensor registered for 4000 ms (protected by
        750 ms screen-on debounce) so immediate put-down can turn the screen off; non-lift
        screen-on unregisters immediately (0 ms).

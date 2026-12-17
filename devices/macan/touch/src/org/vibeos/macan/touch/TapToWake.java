@@ -53,7 +53,7 @@ final class TapToWake {
     private static final String ACTION_DOZE_PULSE = "com.android.systemui.doze.pulse";
     private static final String PKG_SYSTEMUI = "com.android.systemui";
     private static final String WAKE_TAG_DOUBLE_TAP =
-            "OplusBlackScreenGestureDoubleTapController:blackGestureWake";
+            "oplus.wakeup.gesture:DOUBLE_TAP_SCREEN";
     private static final String WAKE_TAG_SWIPE_UP =
             "oplus.wakeup.gesture:SWIPE_UP_ON_PANORAMIC";
 
@@ -416,7 +416,7 @@ final class TapToWake {
                 + (ev.clockwise >= 0 ? " cw=" + ev.clockwise : ""));
         if (ev.type == GestureLogic.GESTURE_DOUBLE_TAP) {
             if (dbl) {
-                wakeWithLock(WAKE_TAG_DOUBLE_TAP);
+                wakeDevice(WAKE_TAG_DOUBLE_TAP);
             }
         } else if (ev.type == GestureLogic.GESTURE_SINGLE_TAP) {
             if (aod) {
@@ -438,7 +438,7 @@ final class TapToWake {
         if (outcome == GestureLogic.TapOutcome.DOUBLE_TAP) {
             clearTapExpiry();
             Log.i(TAG, "synthesized double tap from single-tap mode");
-            wakeWithLock(WAKE_TAG_DOUBLE_TAP);
+            wakeDevice(WAKE_TAG_DOUBLE_TAP);
             return;
         }
         if (dbl) {
@@ -462,7 +462,7 @@ final class TapToWake {
 
     private void handleSwipeUp() {
         // Stock SystemUI PanoramicAodGestureController$PanoramicAodGestureCallback.onSwipeUp.
-        wakeWithLock(WAKE_TAG_SWIPE_UP);
+        wakeDevice(WAKE_TAG_SWIPE_UP);
         try {
             IWindowManager wm = WindowManagerGlobal.getWindowManagerService();
             if (wm != null) {
@@ -473,15 +473,11 @@ final class TapToWake {
         }
     }
 
-    private void wakeWithLock(String tag) {
-        PowerManager.WakeLock wl = mPower.newWakeLock(PowerManager.FULL_WAKE_LOCK
-                | PowerManager.ACQUIRE_CAUSES_WAKEUP | PowerManager.ON_AFTER_RELEASE, tag);
-        wl.acquire(5000);
-        wl.release();
-        if (!mPower.isInteractive()) {
-            // The wake lock did not wake the device (TURN_SCREEN_ON denied?): wake directly.
-            Log.w(TAG, "wake lock did not wake the device (" + tag + "); waking directly");
+    private void wakeDevice(String tag) {
+        try {
             mPower.wakeUp(SystemClock.uptimeMillis(), PowerManager.WAKE_REASON_GESTURE, tag);
+        } catch (RuntimeException e) {
+            Log.e(TAG, "PowerManager.wakeUp failed (" + tag + ")", e);
         }
     }
 

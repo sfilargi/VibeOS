@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package org.vibeos.macan.audio;
 
-import android.app.ActivityManager;
+import android.app.ActivityTaskManager;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -18,6 +18,7 @@ import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.os.RemoteException;
 import android.os.SystemClock;
 import android.os.SystemProperties;
 import android.os.UserHandle;
@@ -415,16 +416,13 @@ final class AudioController {
 
     private String getForegroundPackageName() {
         try {
-            ActivityManager am = mContext.getSystemService(ActivityManager.class);
-            if (am == null) {
-                return null;
+            ActivityTaskManager.RootTaskInfo top =
+                    ActivityTaskManager.getService().getFocusedRootTaskInfo();
+            if (top != null && top.topActivity != null) {
+                return top.topActivity.getPackageName();
             }
-            List<ActivityManager.RunningTaskInfo> tasks = am.getRunningTasks(1);
-            if (tasks != null && !tasks.isEmpty() && tasks.get(0).topActivity != null) {
-                return tasks.get(0).topActivity.getPackageName();
-            }
-        } catch (RuntimeException e) {
-            Log.w(TAG, "getForegroundPackageName failed: " + e);
+        } catch (RemoteException | RuntimeException e) {
+            Log.w(TAG, "getFocusedRootTaskInfo failed", e);
         }
         return null;
     }

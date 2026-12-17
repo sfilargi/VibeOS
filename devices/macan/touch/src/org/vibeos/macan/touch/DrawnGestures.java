@@ -11,6 +11,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.database.ContentObserver;
 import android.hardware.camera2.CameraAccessException;
 import android.hardware.camera2.CameraCharacteristics;
@@ -37,6 +38,8 @@ import android.view.IWindowManager;
 import android.view.KeyEvent;
 import android.view.WindowManagerGlobal;
 import android.widget.Toast;
+
+import java.util.List;
 
 /**
  * Stock OxygenOS screen-off drawn gestures on macan (W4.5; OplusGestureUI
@@ -161,8 +164,7 @@ final class DrawnGestures {
         // Stock default for ^ (type 3) is Calculator if installed (switch stays off).
         if (Settings.Secure.getStringForUser(cr, TouchKeys.SECURE_UP_V_ACTION,
                 UserHandle.USER_CURRENT) == null) {
-            DrawnGestureLogic.ActionSpec calc = findInstalledApp(
-                    new String[] {"com.android.calculator2", "com.google.android.calculator"});
+            DrawnGestureLogic.ActionSpec calc = findAppByCategory(Intent.CATEGORY_APP_CALCULATOR);
             if (calc.isBound()) {
                 Settings.Secure.putStringForUser(cr, TouchKeys.SECURE_UP_V_ACTION,
                         DrawnGestureLogic.encodeCustomAction(calc), UserHandle.USER_CURRENT);
@@ -170,13 +172,22 @@ final class DrawnGestures {
         }
     }
 
-    private DrawnGestureLogic.ActionSpec findInstalledApp(String[] candidatePackages) {
+    private DrawnGestureLogic.ActionSpec findAppByCategory(String category) {
         PackageManager pm = mContext.getPackageManager();
-        for (String pkg : candidatePackages) {
-            Intent launch = pm.getLaunchIntentForPackage(pkg);
-            if (launch != null && launch.getComponent() != null) {
-                ComponentName cn = launch.getComponent();
-                return DrawnGestureLogic.ActionSpec.openApp(cn.getPackageName(), cn.getClassName());
+        Intent query = new Intent(Intent.ACTION_MAIN).addCategory(category);
+        int userId = ActivityManager.getCurrentUser();
+        ResolveInfo resolved = pm.resolveActivityAsUser(
+                query, PackageManager.MATCH_DEFAULT_ONLY, userId);
+        if (resolved != null && resolved.activityInfo != null
+                && !"android".equals(resolved.activityInfo.packageName)) {
+            return DrawnGestureLogic.ActionSpec.openApp(
+                    resolved.activityInfo.packageName, resolved.activityInfo.name);
+        }
+        List<ResolveInfo> matches = pm.queryIntentActivitiesAsUser(query, 0, userId);
+        for (ResolveInfo ri : matches) {
+            if (ri.activityInfo != null && !"android".equals(ri.activityInfo.packageName)) {
+                return DrawnGestureLogic.ActionSpec.openApp(
+                        ri.activityInfo.packageName, ri.activityInfo.name);
             }
         }
         return DrawnGestureLogic.ActionSpec.NONE;
