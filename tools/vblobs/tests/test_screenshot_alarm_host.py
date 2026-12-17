@@ -96,3 +96,15 @@ class ScreenshotAlarmHostTests(unittest.TestCase):
             ctrl = f.read()
         self.assertIn("setSkipVirtualDisplay", ctrl)
         self.assertNotIn("setSkipScreenshot", ctrl)
+        # W-21: 3-finger no-pilfer allowlist is parsed dynamically from stock XML.
+        self.assertIn("loadNoPilferPackages(", ctrl)
+        det_path = os.path.join(
+            TOP,
+            "frameworks/base/services/core/java/com/android/server/wm/"
+            "OplusThreeFingerGestureDetector.java",
+        )
+        with open(det_path) as f:
+            det = f.read()
+        self.assertNotIn("NO_PILFER_PACKAGES", det)
+        self.assertNotIn("com.mugzone.malody", det)
+        self.assertIn("/system_ext/etc/oplus/sys_input_gesture_package_list.xml", det)

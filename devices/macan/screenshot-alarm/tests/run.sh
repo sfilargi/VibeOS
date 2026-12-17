@@ -25,5 +25,5 @@ scroll_dir="$top/frameworks/base/packages/SystemUI/src/com/android/systemui/scre
     "$scroll_dir/OplusLongshotStitcher.java"
 
 tests=$(cd "$here/src" && find . -name '*Test.java' | sed 's|^\./||; s|\.java$||; s|/|.|g' | sort)
-"$jdk/java" -cp "$out/classes:$cp" \
+"$jdk/java" -Dvibeos.top="$top" -cp "$out/classes:$cp" \
     org.junit.runner.JUnitCore $tests

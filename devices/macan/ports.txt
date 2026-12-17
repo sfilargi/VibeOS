@@ -106,3 +106,11 @@ system_ext:/etc/display_brightness_config_common.xml  1b2f26cd6907592ed6d234bd41
 # /system_ext/etc/oplus/sys_alarm_filterpackages_list.xml because VibeOS does
 # not mount stock /my_stock.
 my_stock:/oplus/sys_alarm_filterpackages_list.xml  e5a4dfa9f2cd21d78e958ccd8d3455b34c934ec7922d2b4f1396a56fd2c77fa6  etc  to=system_ext  sub_dir=oplus
+
+# --- Stock 3-finger gesture no-pilfer allowlist (screenshot-alarm/README, W-21) ---
+# Byte-identical stock /product/etc/permissions/sys_input_gesture_package_list.xml
+# containing 43 <allowpackage> multi-touch game/tester exemptions parsed at runtime
+# by OplusScreenshotPrivacyController (OplusThreeFingerGestureDetector). Installed
+# to /system_ext/etc/oplus/sys_input_gesture_package_list.xml so AOSP SystemConfig
+# does not reject its <filter-conf> root tag when scanning /product/etc/permissions/.
+product:/etc/permissions/sys_input_gesture_package_list.xml  3914aa938ea45e38b54e8e8fd27899e8db44a7c71b389d59b5aae526c3d40a54  etc  to=system_ext  sub_dir=oplus

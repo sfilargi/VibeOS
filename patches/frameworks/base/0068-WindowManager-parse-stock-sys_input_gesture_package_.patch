@@ -1,0 +1,205 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 00:00:00 +0000
+Subject: [PATCH] WindowManager: parse stock sys_input_gesture_package_list.xml
+ at startup (W-21)
+
+Drop the hardcoded 22-package NO_PILFER_PACKAGES list (and its
+com.mugzone.malody typo) in OplusThreeFingerGestureDetector. Load and
+parse all 43 <allowpackage> entries dynamically at startup from the
+byte-identical stock sys_input_gesture_package_list.xml installed at
+/system_ext/etc/oplus/sys_input_gesture_package_list.xml, logging
+Slog.e if the file cannot be read or parsed.
+
+Change-Id: I2938b7def0ef141d1e45644e74a9b14a650fbd55
+---
+ .../wm/OplusScreenshotPrivacyController.java  |  20 +++-
+ .../wm/OplusThreeFingerGestureDetector.java   | 100 ++++++++++++------
+ 2 files changed, 88 insertions(+), 32 deletions(-)
+
+diff --git a/services/core/java/com/android/server/wm/OplusScreenshotPrivacyController.java b/services/core/java/com/android/server/wm/OplusScreenshotPrivacyController.java
+index b792e440e1bb..5206ff3be7ea 100644
+--- a/services/core/java/com/android/server/wm/OplusScreenshotPrivacyController.java
++++ b/services/core/java/com/android/server/wm/OplusScreenshotPrivacyController.java
+@@ -46,8 +46,12 @@ import com.android.internal.util.ScreenshotRequest;
+ import com.android.server.LocalServices;
+ import com.android.server.statusbar.StatusBarManagerInternal;
+ 
++import java.io.File;
++import java.io.IOException;
+ import java.util.ArrayList;
++import java.util.Collections;
+ import java.util.List;
++import java.util.Set;
+ 
+ /**
+  * Coordinates stock OnePlus 15R (CPH2771) WindowManager-side screenshot and screen recorder
+@@ -67,6 +71,7 @@ final class OplusScreenshotPrivacyController {
+     private final WindowManagerService mWms;
+     private final ScreenshotHelper mScreenshotHelper;
+     private final OplusThreeFingerGestureDetector mDetector = new OplusThreeFingerGestureDetector();
++    private volatile Set<String> mNoPilferPackages = Collections.emptySet();
+ 
+     private HandlerThread mInputThread;
+     private Handler mHandler;
+@@ -103,6 +108,18 @@ final class OplusScreenshotPrivacyController {
+         mInputThread.start();
+         mHandler = new Handler(mInputThread.getLooper());
+ 
++        try {
++            mNoPilferPackages = OplusThreeFingerGestureDetector.loadNoPilferPackages(
++                    new File(OplusThreeFingerGestureDetector.DEFAULT_GESTURE_LIST_PATH));
++            Slog.i(TAG, "Loaded " + mNoPilferPackages.size()
++                    + " three-finger no-pilfer packages from "
++                    + OplusThreeFingerGestureDetector.DEFAULT_GESTURE_LIST_PATH);
++        } catch (IOException e) {
++            mNoPilferPackages = Collections.emptySet();
++            Slog.e(TAG, "Failed to load three-finger no-pilfer package list from "
++                    + OplusThreeFingerGestureDetector.DEFAULT_GESTURE_LIST_PATH, e);
++        }
++
+         ContentResolver cr = mWms.mContext.getContentResolver();
+         // Clear stale active-recording runtime state on boot so a crash during a previous
+         // recording can never leave status/nav bars hidden from recordings.
+@@ -393,7 +410,8 @@ final class OplusScreenshotPrivacyController {
+                     mDisplayWidth, mDisplayHeight, mDisplayIsLandscape);
+             if (result == OplusThreeFingerGestureDetector.Result.PILFER_AND_COLLAPSE) {
+                 String focusedPkg = getFocusedPackageName();
+-                if (!OplusThreeFingerGestureDetector.shouldSkipPilfer(focusedPkg)
++                if (!OplusThreeFingerGestureDetector.shouldSkipPilfer(
++                                mNoPilferPackages, focusedPkg)
+                         && mInputMonitor != null) {
+                     mInputMonitor.pilferPointers();
+                 }
+diff --git a/services/core/java/com/android/server/wm/OplusThreeFingerGestureDetector.java b/services/core/java/com/android/server/wm/OplusThreeFingerGestureDetector.java
+index 2ef7eac170f9..c4e5fd212f9c 100644
+--- a/services/core/java/com/android/server/wm/OplusThreeFingerGestureDetector.java
++++ b/services/core/java/com/android/server/wm/OplusThreeFingerGestureDetector.java
+@@ -16,11 +16,22 @@
+ 
+ package com.android.server.wm;
+ 
+-import java.util.Arrays;
++import org.w3c.dom.Document;
++import org.w3c.dom.Element;
++import org.w3c.dom.Node;
++import org.w3c.dom.NodeList;
++
++import java.io.File;
++import java.io.FileInputStream;
++import java.io.IOException;
++import java.io.InputStream;
+ import java.util.Collections;
+ import java.util.HashSet;
+ import java.util.Set;
+ 
++import javax.xml.parsers.DocumentBuilder;
++import javax.xml.parsers.DocumentBuilderFactory;
++
+ /**
+  * Plain-Java three-finger swipe-down screenshot gesture detector matching stock OnePlus 15R
+  * (CPH2771) OplusMultiPointerDetector, OplusMultiGestureThreeStrategy, and
+@@ -59,34 +70,9 @@ public final class OplusThreeFingerGestureDetector {
+     public static final String GLOBAL_GAME_MODE = "debug_gamemode_value";
+     public static final String GLOBAL_MINI_GAME_MODE = "mini_gamemode_value";
+ 
+-    /**
+-     * Multi-touch tester and rhythm/competitive game packages that stock exempts from
+-     * pilferPointers() (product/etc/permissions/sys_input_gesture_package_list.xml).
+-     */
+-    private static final Set<String> NO_PILFER_PACKAGES = Collections.unmodifiableSet(
+-            new HashSet<>(Arrays.asList(
+-                    "com.the511plus.MultiTouchTester",
+-                    "com.easylabs.multitouch",
+-                    "com.batterypoweredgames.mtvistest",
+-                    "com.PigeonGames.Phigros",
+-                    "com.mugzone.malody",
+-                    "org.flos.phira",
+-                    "com.tencent.tmgp.pubgmhd",
+-                    "com.tencent.ig",
+-                    "com.pubg.krmobile",
+-                    "com.pubg.imobile",
+-                    "com.activision.callofduty.shooter",
+-                    "com.garena.game.codm",
+-                    "com.dts.freefireth",
+-                    "com.dts.freefiremax",
+-                    "com.tencent.tmgp.sgame",
+-                    "com.mobile.legends",
+-                    "com.riotgames.league.wildrift",
+-                    "com.rayark.cytus2",
+-                    "com.rayark.deemo2",
+-                    "com.prpr.musedash",
+-                    "com.lowiro.arcaea",
+-                    "android.view.surfacecontrol.cts")));
++    /** Installed path of the byte-identical stock {@code sys_input_gesture_package_list.xml}. */
++    public static final String DEFAULT_GESTURE_LIST_PATH =
++            "/system_ext/etc/oplus/sys_input_gesture_package_list.xml";
+ 
+     public enum Action {
+         DOWN,
+@@ -150,8 +136,60 @@ public final class OplusThreeFingerGestureDetector {
+         return mTracking;
+     }
+ 
+-    public static boolean shouldSkipPilfer(String focusedPackage) {
+-        return focusedPackage != null && NO_PILFER_PACKAGES.contains(focusedPackage);
++    /** Loads {@code <allowpackage>} entries from stock {@code sys_input_gesture_package_list.xml}. */
++    public static Set<String> loadNoPilferPackages(File file) throws IOException {
++        if (file == null || !file.isFile()) {
++            throw new IOException("Three-finger gesture package list does not exist: " + file);
++        }
++        try (InputStream in = new FileInputStream(file)) {
++            return parseNoPilferPackages(in);
++        }
++    }
++
++    /** Parses {@code <allowpackage>} entries from stock {@code sys_input_gesture_package_list.xml}. */
++    public static Set<String> parseNoPilferPackages(InputStream in) throws IOException {
++        final Document doc;
++        try {
++            DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
++            factory.setValidating(false);
++            factory.setExpandEntityReferences(false);
++            DocumentBuilder builder = factory.newDocumentBuilder();
++            doc = builder.parse(in);
++        } catch (Exception e) {
++            throw new IOException("Failed to parse sys_input_gesture_package_list.xml", e);
++        }
++
++        final Element root = doc.getDocumentElement();
++        if (root == null || !"filter-conf".equals(root.getTagName())) {
++            throw new IOException("Unexpected root element in gesture package list: "
++                    + (root == null ? "null" : root.getTagName()));
++        }
++
++        final Set<String> allowPackages = new HashSet<>();
++        final NodeList children = root.getChildNodes();
++        for (int i = 0; i < children.getLength(); i++) {
++            final Node node = children.item(i);
++            if (node.getNodeType() != Node.ELEMENT_NODE) {
++                continue;
++            }
++            if (!"allowpackage".equals(node.getNodeName())) {
++                continue;
++            }
++            final String raw = node.getTextContent();
++            if (raw != null) {
++                final String pkg = raw.trim();
++                if (!pkg.isEmpty()) {
++                    allowPackages.add(pkg);
++                }
++            }
++        }
++        return Collections.unmodifiableSet(allowPackages);
++    }
++
++    public static boolean shouldSkipPilfer(Set<String> noPilferPackages, String focusedPackage) {
++        return noPilferPackages != null
++                && focusedPackage != null
++                && noPilferPackages.contains(focusedPackage);
+     }
+ 
+     public void reset() {
+-- 
+2.47.3
+

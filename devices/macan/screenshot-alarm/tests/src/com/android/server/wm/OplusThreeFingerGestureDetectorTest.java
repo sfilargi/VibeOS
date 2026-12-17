@@ -4,11 +4,19 @@ package com.android.server.wm;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 
 import com.android.server.wm.OplusThreeFingerGestureDetector.Action;
 import com.android.server.wm.OplusThreeFingerGestureDetector.Result;
 
+import org.junit.Assume;
 import org.junit.Test;
+
+import java.io.ByteArrayInputStream;
+import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.Set;
 
 public class OplusThreeFingerGestureDetectorTest {
     private static final int PORTRAIT_W = 1272;
@@ -133,9 +141,66 @@ public class OplusThreeFingerGestureDetectorTest {
         assertTrue(OplusThreeFingerGestureDetector.shouldAllowThreeFingerGesture(
                 true, false, false, false, false, true));
 
-        assertTrue(OplusThreeFingerGestureDetector.shouldSkipPilfer("com.PigeonGames.Phigros"));
-        assertTrue(OplusThreeFingerGestureDetector.shouldSkipPilfer("com.tencent.ig"));
-        assertFalse(OplusThreeFingerGestureDetector.shouldSkipPilfer("com.android.settings"));
+        final String sampleXml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                + "<filter-conf>\n"
+                + "  <allowpackage>com.PigeonGames.Phigros</allowpackage>\n"
+                + "  <allowpackage>com.tencent.ig</allowpackage>\n"
+                + "  <allowpackage>me.mugzone.malody</allowpackage>\n"
+                + "  <allowforceinjectbackpackage>com.oplus.cast</allowforceinjectbackpackage>\n"
+                + "</filter-conf>\n";
+        final Set<String> parsed;
+        try {
+            parsed = OplusThreeFingerGestureDetector.parseNoPilferPackages(
+                    new ByteArrayInputStream(sampleXml.getBytes(StandardCharsets.UTF_8)));
+        } catch (IOException e) {
+            throw new AssertionError(e);
+        }
+        assertEquals(3, parsed.size());
+        assertTrue(OplusThreeFingerGestureDetector.shouldSkipPilfer(parsed, "com.PigeonGames.Phigros"));
+        assertTrue(OplusThreeFingerGestureDetector.shouldSkipPilfer(parsed, "com.tencent.ig"));
+        assertTrue(OplusThreeFingerGestureDetector.shouldSkipPilfer(parsed, "me.mugzone.malody"));
+        assertFalse(OplusThreeFingerGestureDetector.shouldSkipPilfer(parsed, "com.oplus.cast"));
+        assertFalse(OplusThreeFingerGestureDetector.shouldSkipPilfer(parsed, "com.android.settings"));
+        assertFalse(OplusThreeFingerGestureDetector.shouldSkipPilfer(null, "com.tencent.ig"));
+    }
+
+    @Test
+    public void parsesStockGesturePackageListCompletely() throws IOException {
+        final String top = System.getProperty("vibeos.top", ".");
+        final File staged = new File(top,
+                "vendor/oneplus/macan/ports/product/etc/permissions/sys_input_gesture_package_list.xml");
+        Assume.assumeTrue("Staged stock XML not present (run `./vos blobs ports macan`)",
+                staged.isFile());
+
+        final Set<String> pkgs = OplusThreeFingerGestureDetector.loadNoPilferPackages(staged);
+        assertEquals(43, pkgs.size());
+        assertTrue(pkgs.contains("com.roblox.client"));
+        assertTrue(pkgs.contains("com.gamestar.perfectpiano"));
+        assertTrue(pkgs.contains("game.taptap.morizero.milthm"));
+        assertTrue(pkgs.contains("me.mugzone.malody"));
+        assertFalse("Old typo must not be present", pkgs.contains("com.mugzone.malody"));
+        assertTrue(pkgs.contains("com.tencent.tmgp.speedmobile"));
+        assertTrue(pkgs.contains("com.antutu.ABenchMark"));
+        assertTrue(pkgs.contains("android.view.surfacecontrol.cts"));
+        assertFalse("Non-<allowpackage> tags must be ignored", pkgs.contains("com.oplus.cast"));
+    }
+
+    @Test
+    public void parseRejectsMissingOrInvalidGestureXml() {
+        try {
+            OplusThreeFingerGestureDetector.loadNoPilferPackages(
+                    new File("/nonexistent/sys_input_gesture_package_list.xml"));
+            fail("Expected IOException for missing file");
+        } catch (IOException expected) {
+            // expected
+        }
+        try {
+            OplusThreeFingerGestureDetector.parseNoPilferPackages(
+                    new ByteArrayInputStream("<wrong-root/>".getBytes(StandardCharsets.UTF_8)));
+            fail("Expected IOException for wrong root element");
+        } catch (IOException expected) {
+            // expected
+        }
     }
 
     @Test

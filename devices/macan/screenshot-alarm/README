@@ -66,9 +66,15 @@ What was ported
        - `200 ms` per-finger down window (`TIME_RESET_DELAY`).
        - Spatial spread check across the 3 pointers (`<= width` portrait,
          `<= 0.8 * height` landscape, `<= 0.5 * width` wide screens; rejects `<= 0` coords).
-       - `pilferPointers()` on 3-finger down (exempting stock's multi-touch tester
-         and rhythm/competitive game allowlist) and `StatusBarManagerInternal.collapsePanels()`
-         (unless focus is `com.android.systemui`).
+       - `pilferPointers()` on 3-finger down, exempting all 43 `<allowpackage>`
+         multi-touch tester and rhythm/competitive game packages parsed at
+         runtime from byte-identical stock `sys_input_gesture_package_list.xml`
+         (ported from `product:/etc/permissions/sys_input_gesture_package_list.xml`
+         via `devices/macan/ports.txt` to
+         `/system_ext/etc/oplus/sys_input_gesture_package_list.xml` so AOSP
+         `SystemConfig` does not reject its `<filter-conf>` root tag), plus
+         `StatusBarManagerInternal.collapsePanels()` (unless focus is
+         `com.android.systemui`).
        - Swipe-down verification on `ACTION_POINTER_UP`: all 3 pointers angle `>= 20°`
          from horizontal, vertical span `> 150 px`, horizontal span `< 1000 px`,
          pointer 0 moving downward (`firstY <= lastY`).
@@ -255,7 +261,9 @@ On-phone verification checks
    # Expected: Opens "Screenshot & screen recording" settings page.
 
    # Swipe down with 3 fingers anywhere on screen (and on lockscreen / in landscape):
+   adb shell ls -l /system_ext/etc/oplus/sys_input_gesture_package_list.xml
    adb logcat -d -s OplusScreenshotPrivacy
+   # Expected: "Loaded 43 three-finger no-pilfer packages from /system_ext/etc/oplus/sys_input_gesture_package_list.xml"
    # Expected: "Three-finger screenshot monitor registered"
    # Expected: "Three-finger swipe down detected; taking screenshot"
    # Expected: Preview floating window appears (with "Capture more" on scrollable apps
