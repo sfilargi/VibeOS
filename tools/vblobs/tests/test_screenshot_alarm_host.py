@@ -108,3 +108,14 @@ class ScreenshotAlarmHostTests(unittest.TestCase):
         self.assertNotIn("NO_PILFER_PACKAGES", det)
         self.assertNotIn("com.mugzone.malody", det)
         self.assertIn("/system_ext/etc/oplus/sys_input_gesture_package_list.xml", det)
+        # W-19: OplusLongshotController logs all catch sites and aborts with StopReason.ERROR.
+        ls_path = os.path.join(
+            TOP,
+            "frameworks/base/packages/SystemUI/src/com/android/systemui/screenshot/scroll/"
+            "OplusLongshotController.kt",
+        )
+        with open(ls_path) as f:
+            ls = f.read()
+        self.assertNotIn("catch (_: Exception)", ls)
+        self.assertNotIn("catch (_: RuntimeException)", ls)
+        self.assertIn("StopReason.ERROR", ls)
