@@ -3,8 +3,8 @@
 #   deny   <target>:<type>/<name> <reason>
 # A stock key in neither list, or a listed key gone from stock, fails the step.
 
-accept android:array/config_autoBrightnessLcdBacklightValues
-accept android:array/config_autoBrightnessLevels
+deny android:array/config_autoBrightnessLcdBacklightValues legacy 0..255 auto-brightness curve; superseded by display_port_147.xml (display/ overlay)
+deny android:array/config_autoBrightnessLevels legacy auto-brightness lux thresholds; superseded by display_port_147.xml (display/ overlay)
 deny android:array/config_availableColorModes lists every vendor intent; stock offers 303/301/307 (display/ overlay)
 accept android:array/config_mobile_tcp_buffers
 accept android:array/config_network_type_tcp_buffers
@@ -21,7 +21,7 @@ accept android:array/networkAttributes
 accept android:array/radioAttributes
 deny android:array/required_apps_managed_device lists OnePlus/CodeAurora apps VibeOS does not ship
 deny android:bool/config_adaptive_sleep_available needs the attention service above, not shipped
-accept android:bool/config_automatic_brightness_available
+deny android:bool/config_automatic_brightness_available shadowed by display/framework-res/res/values/brightness.xml (priority 950)
 accept android:bool/config_bluetooth_hfp_inband_ringing_support
 accept android:bool/config_bluetooth_le_peripheral_mode_supported
 accept android:bool/config_camera_sound_forced
@@ -30,16 +30,16 @@ accept android:bool/config_cellBroadcastAppLinks
 accept android:bool/config_device_volte_available
 accept android:bool/config_device_vt_available
 accept android:bool/config_device_wfc_ims_available
-accept android:bool/config_dozeAfterScreenOff
-accept android:bool/config_dozeAlwaysOnDisplayAvailable
-accept android:bool/config_dozeAlwaysOnEnabled
+deny android:bool/config_dozeAfterScreenOff obsolete pre-AOSP-17 key; replaced by config_dozeAfterScreenOffByDefault in aod/overlay/framework-res (priority 960)
+deny android:bool/config_dozeAlwaysOnDisplayAvailable shadowed by aod/overlay/framework-res (priority 960)
+deny android:bool/config_dozeAlwaysOnEnabled shadowed by aod/overlay/framework-res (priority 960)
 accept android:bool/config_dual_bar
 accept android:bool/config_enableMultiUserUI
 accept android:bool/config_enable_iwlan_handover_policy
 accept android:bool/config_enhanced_iwlan_handover_check
 accept android:bool/config_honor_data_retry_timer_for_emergency_network
 accept android:bool/config_hotswapCapable
-accept android:bool/config_powerDecoupleInteractiveModeFromDisplay
+deny android:bool/config_powerDecoupleInteractiveModeFromDisplay stock overlay has false; aod/overlay/framework-res (priority 960) sets true matching stock OplusFeatureAOD
 accept android:bool/config_setColorTransformAccelerated
 accept android:bool/config_showNavigationBar
 accept android:bool/config_sms_decode_gsm_8bit_data
@@ -71,7 +71,7 @@ accept android:integer/config_defaultPeakRefreshRate
 accept android:integer/config_defaultRefreshRate
 accept android:integer/config_default_cellular_usage_setting
 accept android:integer/config_multiuserMaximumUsers
-accept android:integer/config_screenBrightnessDoze
+deny android:integer/config_screenBrightnessDoze legacy 0..255 int (17); superseded by config_screenBrightnessDozeFloat in aod/overlay/framework-res (priority 960)
 accept android:integer/config_volte_replacement_rat
 accept android:integer/max_allowed_data_mode
 deny android:string/config_defaultAttentionService names com.aiunit.aon (OnePlus), not shipped
