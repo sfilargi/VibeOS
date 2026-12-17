@@ -548,19 +548,29 @@ class ClockDirectBootAndScheduleTest {
         val storage = ClockStorage(app)
         storage.upsertAlarm(Alarm(id = 0L, hour = 7, minute = 30, enabled = true))
 
-        // Revoke exact alarm capability in ShadowAlarmManager so setAlarmClock/setExactAndAllowWhileIdle
-        // throw SecurityException; AlarmScheduler must log and return failure without scheduling an
-        // inexact Doze-deferred alarm.
+        // Even if canScheduleExactAlarms() reports false, RamsClock holds USE_EXACT_ALARM and
+        // must still call setAlarmClock / setExactAndAllowWhileIdle rather than branching to
+        // inexact setAndAllowWhileIdle.
         ShadowAlarmManager.setCanScheduleExactAlarms(false)
         val alarmManager = app.getSystemService(AlarmManager::class.java)!!
         val shadowAm = Shadows.shadowOf(alarmManager)
 
         val scheduled = AlarmScheduler.syncNextAlarm(app, storage)
-        assertNull(scheduled)
-        assertTrue("Must not downgrade alarm to inexact setAndAllowWhileIdle", shadowAm.scheduledAlarms.isEmpty())
+        assertNotNull(scheduled)
+        assertNotNull("Expected setAlarmClock() to populate nextAlarmClock", alarmManager.nextAlarmClock)
 
         val timerOk = AlarmScheduler.scheduleTimerExpiration(app, 999_999L)
-        assertFalse(timerOk)
-        assertTrue("Must not downgrade timer to inexact setAndAllowWhileIdle", shadowAm.scheduledAlarms.isEmpty())
+        assertTrue(timerOk)
+        val timerAlarm = shadowAm.scheduledAlarms.lastOrNull { it.triggerAtTime == 999_999L }
+        assertNotNull("Expected timer expiration alarm to be scheduled", timerAlarm)
+        assertTrue("Expected exact allowWhileIdle timer alarm", timerAlarm!!.allowWhileIdle)
+
+        // When AlarmManager is unavailable, both helpers return failure cleanly without faking success.
+        val noAlarmCtx = object : ContextWrapper(app) {
+            override fun getSystemService(name: String): Any? =
+                if (name == Context.ALARM_SERVICE) null else super.getSystemService(name)
+        }
+        assertNull(AlarmScheduler.syncNextAlarm(noAlarmCtx, storage))
+        assertFalse(AlarmScheduler.scheduleTimerExpiration(noAlarmCtx, 999_999L))
     }
 }
