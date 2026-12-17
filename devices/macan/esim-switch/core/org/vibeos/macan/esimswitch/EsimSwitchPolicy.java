@@ -40,6 +40,7 @@ public final class EsimSwitchPolicy {
         FAILED_MODEM_NOTIFY,
         FAILED_HAL_GPIO,
         FAILED_SLOT_MAPPING,
+        FAILED_FOREGROUND_SERVICE,
     }
 
     public static final class ActiveProfile {

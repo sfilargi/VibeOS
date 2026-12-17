@@ -159,8 +159,23 @@ final class EsimSwitchController implements EsimSwitchPolicy.SwitchOps {
         try {
             EsimSwitchService.start(mContext, targetGpio);
         } catch (RuntimeException e) {
-            Log.w(TAG, "Failed to start EsimSwitchService, running with wake lock only: " + e);
-            runForegroundSwitch(targetGpio, null);
+            Log.e(TAG, "Failed to start foreground EsimSwitchService; aborting slot-1 switch to target="
+                    + targetGpio, e);
+            PendingSwitch aborted;
+            synchronized (mSwitchLock) {
+                aborted = mPendingSwitch;
+                mPendingSwitch = null;
+            }
+            try {
+                if (aborted != null && aborted.wakeLock != null && aborted.wakeLock.isHeld()) {
+                    aborted.wakeLock.release();
+                }
+            } finally {
+                mBusy.set(false);
+            }
+            if (aborted != null && aborted.callback != null) {
+                aborted.callback.accept(EsimSwitchPolicy.SwitchResult.FAILED_FOREGROUND_SERVICE);
+            }
         }
     }
 

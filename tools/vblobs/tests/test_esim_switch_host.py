@@ -61,6 +61,12 @@ class EsimSwitchJavaTests(unittest.TestCase):
         self.assertIn("Context.RECEIVER_NOT_EXPORTED", activity)
         self.assertNotIn("Context.RECEIVER_EXPORTED", activity)
 
+        with open(os.path.join(ESIM_SWITCH, "src/org/vibeos/macan/esimswitch/EsimSwitchController.java")) as f:
+            ctrl = f.read()
+        self.assertNotIn("running with wake lock only", ctrl)
+        self.assertNotIn("runForegroundSwitch(targetGpio, null)", ctrl)
+        self.assertIn("FAILED_FOREGROUND_SERVICE", ctrl)
+
     def test_selinux_narrows_hal_esim_client_off_system_app(self):
         sepolicy_dir = os.path.join(MACAN, "sepolicy/local/private")
         with open(os.path.join(sepolicy_dir, "oem_core.te")) as f:

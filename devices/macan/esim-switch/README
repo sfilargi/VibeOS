@@ -33,7 +33,9 @@ Full reverse-engineering evidence:
       service (`EsimSwitchService`) with a bounded partial wake lock (60 s) so
       the process cannot be frozen or killed mid-switch, and re-validates call
       and Airplane mode guards on the worker thread right before mutating
-      hardware.
+      hardware. If `startForegroundService()` fails, the switch is logged with
+      `Log.e` and aborted (`FAILED_FOREGROUND_SERVICE`) rather than running in
+      freeze-eligible background state.
     - **eSIM -> SIM 2 (`1 -> 0`)**:
       1. Disables any active embedded (eSIM) subscription via
          `EuiccManager.switchToSubscription(INVALID_SUBSCRIPTION_ID, portIndex, pi)`
