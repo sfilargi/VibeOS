@@ -16,6 +16,10 @@ final class PanelHal {
     private final HalBinder mHal =
             new HalBinder(PanelContract.DESCRIPTOR, PanelContract.VERSION, PanelContract.HASH);
 
+    void registerLifecycleCallbacks(Runnable onDied, Runnable onRegistered) {
+        mHal.registerLifecycleCallbacks(onDied, onRegistered);
+    }
+
     Integer set(int feature, int value) {
         IBinder b = mHal.get();
         if (b == null) {

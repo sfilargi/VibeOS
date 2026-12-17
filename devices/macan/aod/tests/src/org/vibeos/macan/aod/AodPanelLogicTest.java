@@ -14,10 +14,12 @@ public class AodPanelLogicTest {
     private static final class FakeSink implements AodPanelLogic.PanelSink {
         final List<String> writes = new ArrayList<>();
         final List<Boolean> sensorStates = new ArrayList<>();
+        boolean succeed = true;
 
         @Override
-        public void setPanelFeature(int featureId, int value) {
-            writes.add(featureId + "=" + value);
+        public boolean setPanelFeature(int featureId, int value) {
+            writes.add(featureId + "=" + value + (succeed ? "" : ":FAIL"));
+            return succeed;
         }
 
         @Override
@@ -185,5 +187,88 @@ public class AodPanelLogicTest {
         logic.onDisplayStateChanged(AodPanelLogic.DISPLAY_STATE_ON);
         assertEquals(null, sched.pending);
         assertEquals(1, sched.cancels);
+    }
+
+    @Test
+    public void failedWritesDoNotLatchCachedState() {
+        FakeSink sink = new FakeSink();
+        FakeScheduler sched = new FakeScheduler();
+        AodPanelLogic logic = new AodPanelLogic(sink, sched);
+
+        sink.succeed = false;
+        logic.onBoot(true);
+        assertEquals(List.of("217=0:FAIL", "245=1:FAIL"), sink.writes);
+
+        // Same auto-brightness value must retry because previous write failed.
+        sink.succeed = true;
+        logic.onAutoBrightnessSettingChanged(true);
+        assertEquals(List.of("217=0:FAIL", "245=1:FAIL", "245=1"), sink.writes);
+
+        // Failed initial AOD lux write must not latch mInitialApplied or mLastWrittenAodMode.
+        logic.onDisplayStateChanged(AodPanelLogic.DISPLAY_STATE_DOZE);
+        sink.succeed = false;
+        logic.onLuxAodEvent(1.0f);
+        assertEquals(List.of("217=0:FAIL", "245=1:FAIL", "245=1", "7=0:FAIL"), sink.writes);
+        assertEquals(-1, sched.lastDelayMs);
+
+        // Next lux event applies immediately (not debounced) and succeeds.
+        sink.succeed = true;
+        logic.onLuxAodEvent(1.0f);
+        assertEquals(
+                List.of("217=0:FAIL", "245=1:FAIL", "245=1", "7=0:FAIL", "7=0"), sink.writes);
+        assertEquals(-1, sched.lastDelayMs);
+
+        // Failed debounced write must not suppress a subsequent event for the same target.
+        sink.succeed = false;
+        logic.onLuxAodEvent(0.0f);
+        sched.fire();
+        assertEquals(
+                List.of("217=0:FAIL", "245=1:FAIL", "245=1", "7=0:FAIL", "7=0", "7=1:FAIL"),
+                sink.writes);
+
+        sink.succeed = true;
+        logic.onLuxAodEvent(0.0f);
+        assertTrue(sched.pending != null);
+        sched.fire();
+        assertEquals(
+                List.of("217=0:FAIL", "245=1:FAIL", "245=1", "7=0:FAIL", "7=0", "7=1:FAIL", "7=1"),
+                sink.writes);
+    }
+
+    @Test
+    public void halReconnectResyncsActiveFeaturesOnlyAfterBoot() {
+        FakeSink sink = new FakeSink();
+        FakeScheduler sched = new FakeScheduler();
+        AodPanelLogic logic = new AodPanelLogic(sink, sched);
+
+        // Reconnect before boot does nothing.
+        logic.onHalReconnected();
+        assertTrue(sink.writes.isEmpty());
+
+        logic.onBoot(true);
+        assertEquals(List.of("217=0", "245=1"), sink.writes);
+
+        // While awake (not dozing), HAL death + reconnect re-syncs 217 and 245, never 7.
+        logic.onDisplayStateChanged(AodPanelLogic.DISPLAY_STATE_ON);
+        logic.onHalDied();
+        logic.onHalReconnected();
+        assertEquals(List.of("217=0", "245=1", "217=0", "245=1"), sink.writes);
+
+        // While dozing with an active AOD mode, reconnect also re-applies feature 7.
+        logic.onDisplayStateChanged(AodPanelLogic.DISPLAY_STATE_DOZE);
+        logic.onLuxAodEvent(0.0f);
+        assertEquals(List.of("217=0", "245=1", "217=0", "245=1", "7=1"), sink.writes);
+
+        logic.onHalDied();
+        logic.onHalReconnected();
+        assertEquals(
+                List.of("217=0", "245=1", "217=0", "245=1", "7=1", "217=0", "245=1", "7=1"),
+                sink.writes);
+
+        // Leaving doze clears desired AOD mode; subsequent reconnect does not write feature 7.
+        logic.onDisplayStateChanged(AodPanelLogic.DISPLAY_STATE_OFF);
+        sink.writes.clear();
+        logic.onHalReconnected();
+        assertEquals(List.of("217=0", "245=1"), sink.writes);
     }
 }

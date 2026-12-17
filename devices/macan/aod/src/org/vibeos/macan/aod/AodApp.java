@@ -89,9 +89,16 @@ public final class AodApp extends Application {
 
         AodPanelLogic.PanelSink sink = new AodPanelLogic.PanelSink() {
             @Override
-            public void setPanelFeature(int featureId, int value) {
+            public boolean setPanelFeature(int featureId, int value) {
                 Integer ret = mPanelHal.set(featureId, value);
-                Log.i(TAG, "panel feature " + featureId + " <- " + value + " (ret=" + ret + ")");
+                boolean ok = ret != null && ret == 0;
+                if (ok) {
+                    Log.i(TAG, "panel feature " + featureId + " <- " + value + " (ret=0)");
+                } else {
+                    Log.w(TAG, "panel feature " + featureId + " <- " + value
+                            + " failed (ret=" + ret + ")");
+                }
+                return ok;
             }
 
             @Override
@@ -138,6 +145,9 @@ public final class AodApp extends Application {
         };
 
         mLogic = new AodPanelLogic(sink, scheduler);
+        mPanelHal.registerLifecycleCallbacks(
+                () -> mHandler.post(mLogic::onHalDied),
+                () -> mHandler.post(mLogic::onHalReconnected));
 
         if (mDisplayManager != null) {
             mDisplayManager.registerDisplayListener(mDisplayListener, mHandler);

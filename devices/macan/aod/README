@@ -20,6 +20,9 @@ What was ported
        writes feature 7 when the display is OFF or ON (matching OplusOSAodManager).
      * Mirrors Settings.System.SCREEN_BRIGHTNESS_MODE to panel feature 245
        (OMMDP_AUTO_BRIGHTNESS: 0 = manual, 1 = auto).
+     * Only caches written feature values when IDisplayPanelFeature returns 0, and
+       subscribes to ServiceManager.registerForNotifications + linkToDeath to re-sync
+       features 217, 245, and (while dozing) 7 after a display panel HAL restart.
    - Framework overlay VibeOSMacanAodFrameworkRes (priority 960):
      * Enables config_dozeAfterScreenOffByDefault,
        config_powerDecoupleAutoSuspendModeFromDisplay, and

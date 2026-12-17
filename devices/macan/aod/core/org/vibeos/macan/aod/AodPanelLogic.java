@@ -38,7 +38,8 @@ public final class AodPanelLogic {
     public static final int DISPLAY_STATE_DOZE_SUSPEND = 4;
 
     public interface PanelSink {
-        void setPanelFeature(int featureId, int value);
+        /** Returns true iff the panel HAL accepted the write (ret == 0). */
+        boolean setPanelFeature(int featureId, int value);
         void setLuxAodSensorEnabled(boolean enabled);
     }
 
@@ -50,11 +51,15 @@ public final class AodPanelLogic {
     private final PanelSink mSink;
     private final Scheduler mScheduler;
 
+    private boolean mBooted;
+    private boolean mLongruiApplied;
     private boolean mInDoze;
     private boolean mInitialApplied;
     private int mLastWrittenAodMode = -1;
+    private int mDesiredAodMode = -1;
     private int mPendingAodMode = -1;
     private int mLastAutoBrightnessMode = -1;
+    private int mDesiredAutoBrightnessMode = -1;
 
     private final Runnable mApplyPendingRunnable = new Runnable() {
         @Override
@@ -83,17 +88,43 @@ public final class AodPanelLogic {
 
     /** Initializes panel features at boot: classic Longrui AOD and auto-brightness mode. */
     public void onBoot(boolean autoBrightnessEnabled) {
-        mSink.setPanelFeature(FEATURE_LONGRUI_AOD, LONGRUI_CLASSIC_AOD);
+        mBooted = true;
+        applyLongruiMode();
         onAutoBrightnessSettingChanged(autoBrightnessEnabled);
+    }
+
+    /** Clears cached written state when the display panel HAL dies. */
+    public void onHalDied() {
+        mLongruiApplied = false;
+        mLastAutoBrightnessMode = -1;
+        mLastWrittenAodMode = -1;
+    }
+
+    /**
+     * Re-syncs active panel features after the display panel HAL connects or restarts.
+     * No-op before {@link #onBoot(boolean)} has run.
+     */
+    public void onHalReconnected() {
+        if (!mBooted) {
+            return;
+        }
+        onHalDied();
+        applyLongruiMode();
+        if (mDesiredAutoBrightnessMode >= 0) {
+            applyAutoBrightnessMode(mDesiredAutoBrightnessMode);
+        }
+        if (mInDoze && mDesiredAodMode >= 0) {
+            if (applyAodModeLocked(mDesiredAodMode)) {
+                mInitialApplied = true;
+            }
+        }
     }
 
     /** Syncs Settings.System.SCREEN_BRIGHTNESS_MODE -> IDisplayPanelFeature id 245. */
     public void onAutoBrightnessSettingChanged(boolean enabled) {
         int mode = enabled ? 1 : 0;
-        if (mode != mLastAutoBrightnessMode) {
-            mLastAutoBrightnessMode = mode;
-            mSink.setPanelFeature(FEATURE_AUTO_BRIGHTNESS, mode);
-        }
+        mDesiredAutoBrightnessMode = mode;
+        applyAutoBrightnessMode(mode);
     }
 
     /** Tracks Display.DEFAULT_DISPLAY state transitions. */
@@ -103,12 +134,14 @@ public final class AodPanelLogic {
             mInDoze = true;
             mInitialApplied = false;
             mLastWrittenAodMode = -1;
+            mDesiredAodMode = -1;
             cancelPending();
             mSink.setLuxAodSensorEnabled(true);
         } else if (!nowDoze && mInDoze) {
             mInDoze = false;
             mInitialApplied = false;
             mLastWrittenAodMode = -1;
+            mDesiredAodMode = -1;
             cancelPending();
             mSink.setLuxAodSensorEnabled(false);
         }
@@ -123,8 +156,9 @@ public final class AodPanelLogic {
         int targetMode = mapLuxAodValueToPanelMode(sensorValue);
         if (!mInitialApplied) {
             cancelPending();
-            mInitialApplied = true;
-            applyAodModeLocked(targetMode);
+            if (applyAodModeLocked(targetMode)) {
+                mInitialApplied = true;
+            }
             return;
         }
         if (targetMode == mLastWrittenAodMode) {
@@ -151,10 +185,28 @@ public final class AodPanelLogic {
         }
     }
 
-    private void applyAodModeLocked(int mode) {
-        if (mode != mLastWrittenAodMode) {
-            mLastWrittenAodMode = mode;
-            mSink.setPanelFeature(FEATURE_AOD_LIGHT_MODE, mode);
+    private void applyLongruiMode() {
+        if (!mLongruiApplied && mSink.setPanelFeature(FEATURE_LONGRUI_AOD, LONGRUI_CLASSIC_AOD)) {
+            mLongruiApplied = true;
         }
+    }
+
+    private void applyAutoBrightnessMode(int mode) {
+        if (mode != mLastAutoBrightnessMode
+                && mSink.setPanelFeature(FEATURE_AUTO_BRIGHTNESS, mode)) {
+            mLastAutoBrightnessMode = mode;
+        }
+    }
+
+    private boolean applyAodModeLocked(int mode) {
+        mDesiredAodMode = mode;
+        if (mode == mLastWrittenAodMode) {
+            return true;
+        }
+        if (mSink.setPanelFeature(FEATURE_AOD_LIGHT_MODE, mode)) {
+            mLastWrittenAodMode = mode;
+            return true;
+        }
+        return false;
     }
 }
