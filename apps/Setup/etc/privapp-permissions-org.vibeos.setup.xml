@@ -2,6 +2,10 @@
 <!--
   Copyright (C) 2026 The VibeOS Project
   SPDX-License-Identifier: Apache-2.0
+
+  Privileged permission allowlist for RamsSetup (/system_ext/priv-app/RamsSetup).
+  Signature-only permissions (such as NETWORK_SETTINGS) are granted via
+  certificate: "platform" and do not belong in privapp-permissions.
 -->
 <permissions>
     <privapp-permissions package="org.vibeos.setup">

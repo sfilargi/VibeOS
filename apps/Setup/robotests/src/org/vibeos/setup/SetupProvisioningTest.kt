@@ -316,6 +316,29 @@ class SetupProvisioningTest {
         )
     }
 
+    @Test
+    fun completeSetupPropagatesLaunchFailureAndErrorMessageRenders() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val result = SetupProvisioner.completeSetup(
+            context = context,
+            activityClass = SetupActivity::class.java,
+            launchHome = { throw SecurityException("Simulated HOME launch failure") },
+        )
+        assertTrue(result.isFailure)
+
+        screenshotRule.captureScreen("setup-error-banner") {
+            MockScreen(status = null) {
+                SetupScreenContent(
+                    state = SetupUiState(
+                        step = SetupStep.NETWORK,
+                        errorMessage = "Could not change Wi-Fi state.",
+                    ),
+                )
+            }
+        }
+        screenshotRule.composeRule.onNodeWithText("Could not change Wi-Fi state.").assertIsDisplayed()
+    }
+
     private fun assertDimensionsAndPaperSurface(bitmap: Bitmap) {
         assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, bitmap.width)
         assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, bitmap.height)

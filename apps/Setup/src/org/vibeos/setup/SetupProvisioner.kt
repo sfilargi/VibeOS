@@ -46,9 +46,10 @@ object SetupProvisioner {
     }
 
     /** Marks both device provisioning and per-user setup as complete. */
-    fun writeProvisioningComplete(resolver: ContentResolver) {
-        Settings.Global.putInt(resolver, Settings.Global.DEVICE_PROVISIONED, 1)
-        Settings.Secure.putInt(resolver, Settings.Secure.USER_SETUP_COMPLETE, 1)
+    fun writeProvisioningComplete(resolver: ContentResolver): Boolean {
+        val deviceOk = Settings.Global.putInt(resolver, Settings.Global.DEVICE_PROVISIONED, 1)
+        val userOk = Settings.Secure.putInt(resolver, Settings.Secure.USER_SETUP_COMPLETE, 1)
+        return deviceOk && userOk && isAlreadyProvisioned(resolver)
     }
 
     /** Disables [activityClass] with [PackageManager.DONT_KILL_APP] so Setup never runs again. */
@@ -97,24 +98,33 @@ object SetupProvisioner {
         context: Context,
         activityClass: Class<*> = SetupActivity::class.java,
         launchHome: (Intent) -> Unit = { context.startActivity(it) },
-    ) {
-        writeProvisioningComplete(context.contentResolver)
+    ): Result<Unit> = runCatching {
+        if (!writeProvisioningComplete(context.contentResolver)) {
+            throw IllegalStateException("Failed to persist DEVICE_PROVISIONED / USER_SETUP_COMPLETE")
+        }
         disableSetupComponent(context, activityClass)
         disableSetupComponent(context, SetupOtaCleanupReceiver::class.java)
         launchHome(buildHomeIntent())
+    }.onFailure { err ->
+        Log.e(TAG, "Failed to complete setup provisioning", err)
     }
 
     /**
      * Applies the chosen system locale and ensures RamsKeyboard is enabled as the default IME
      * with its matching en_US / el_GR subtype selected when available.
      */
-    fun applyLanguageAndKeyboard(context: Context, language: SetupLanguage) {
-        runCatching {
+    fun applyLanguageAndKeyboard(context: Context, language: SetupLanguage): Result<Unit> {
+        val localeResult = runCatching {
             LocalePicker.updateLocale(language.locale)
         }.onFailure { err ->
-            Log.w(TAG, "Locale update skipped: ${err.message}")
+            Log.e(TAG, "Locale update failed for ${language.locale}", err)
         }
-        ensureRamsKeyboardDefault(context, language)
+        val imeResult = ensureRamsKeyboardDefault(context, language)
+        return when {
+            localeResult.isFailure -> localeResult
+            imeResult.isFailure -> imeResult
+            else -> Result.success(Unit)
+        }
     }
 
     /**
@@ -122,7 +132,7 @@ object SetupProvisioner {
      * `default_input_method`, selecting the matching subtype hash when [InputMethodManager]
      * exposes it.
      */
-    fun ensureRamsKeyboardDefault(context: Context, language: SetupLanguage) {
+    fun ensureRamsKeyboardDefault(context: Context, language: SetupLanguage): Result<Unit> = runCatching {
         val resolver = context.contentResolver
         val existing = Settings.Secure.getString(resolver, Settings.Secure.ENABLED_INPUT_METHODS)
             .orEmpty()
@@ -130,36 +140,40 @@ object SetupProvisioner {
         if (entries.none { it == RAMS_IME_ID || it.startsWith("$RAMS_IME_ID;") }) {
             entries.add(0, RAMS_IME_ID)
         }
-        runCatching {
-            Settings.Secure.putString(
-                resolver,
-                Settings.Secure.ENABLED_INPUT_METHODS,
-                entries.joinToString(":"),
+        val enabledOk = Settings.Secure.putString(
+            resolver,
+            Settings.Secure.ENABLED_INPUT_METHODS,
+            entries.joinToString(":"),
+        )
+        val defaultOk = Settings.Secure.putString(
+            resolver,
+            Settings.Secure.DEFAULT_INPUT_METHOD,
+            RAMS_IME_ID,
+        )
+        if (!enabledOk || !defaultOk) {
+            throw IllegalStateException(
+                "Failed to write IME settings (enabledOk=$enabledOk, defaultOk=$defaultOk)",
             )
-            Settings.Secure.putString(
-                resolver,
-                Settings.Secure.DEFAULT_INPUT_METHOD,
-                RAMS_IME_ID,
-            )
-        }.onFailure { err ->
-            Log.w(TAG, "IME settings update skipped: ${err.message}")
         }
 
-        val imm = context.getSystemService(InputMethodManager::class.java) ?: return
-        val ramsInfo = imm.inputMethodList.firstOrNull { it.id == RAMS_IME_ID } ?: return
+        val imm = context.getSystemService(InputMethodManager::class.java) ?: return@runCatching
+        val ramsInfo = imm.inputMethodList.firstOrNull { it.id == RAMS_IME_ID } ?: return@runCatching
         for (i in 0 until ramsInfo.subtypeCount) {
             val subtype = ramsInfo.getSubtypeAt(i)
             if (subtype.locale.equals(language.imeSubtypeLocale, ignoreCase = true)) {
-                runCatching {
-                    Settings.Secure.putInt(
-                        resolver,
-                        Settings.Secure.SELECTED_INPUT_METHOD_SUBTYPE,
-                        subtype.hashCode(),
-                    )
+                val subtypeOk = Settings.Secure.putInt(
+                    resolver,
+                    Settings.Secure.SELECTED_INPUT_METHOD_SUBTYPE,
+                    subtype.hashCode(),
+                )
+                if (!subtypeOk) {
+                    throw IllegalStateException("Failed to write SELECTED_INPUT_METHOD_SUBTYPE")
                 }
                 break
             }
         }
+    }.onFailure { err ->
+        Log.e(TAG, "IME settings update failed for ${language.name}", err)
     }
 
     fun buildEuiccIntent(pm: PackageManager): Intent? {

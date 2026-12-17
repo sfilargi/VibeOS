@@ -39,6 +39,12 @@ flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug \
   ./vos blobs policy-check macan
   ```
 
+## On-Phone Verification
+
+- `adb shell dumpsys package org.vibeos.setup | grep -E 'NETWORK_SETTINGS|WRITE_SECURE_SETTINGS|SET_TIME_ZONE|CHANGE_CONFIGURATION'` — confirm all required permissions are granted.
+- On a wiped-data boot, connect to Wi-Fi in step 2 (`Network`) and return to Setup: verify the Wi-Fi row shows `"Connected to <SSID>"` (not `"On, not connected"` / `<unknown ssid>`).
+- Toggle Wi-Fi, Automatic time/time zone, and select an IANA time zone; confirm live OS state matches and check `adb logcat -d -s RamsSetup` for zero hidden failures.
+
 ## What Is Not Done Yet
 
 - Product wiring: add `RamsSetup` to `PRODUCT_PACKAGES` in `vendor/vibeos/ui/rams.mk` during Phase 4 product wiring (keep `RamsSetupRoboApp` and `RamsSetupRoboTests` excluded).

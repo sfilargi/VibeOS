@@ -63,6 +63,15 @@ fun ColumnScope.SetupScreenContent(
         onBack = onBack,
     )
 
+    if (!state.errorMessage.isNullOrBlank()) {
+        Spacer(Modifier.height(10.dp))
+        Label(
+            text = state.errorMessage,
+            size = 14.sp,
+            color = Rams.Red,
+        )
+    }
+
     when (state.step) {
         SetupStep.LANGUAGE -> LanguageStepBody(
             state = state,

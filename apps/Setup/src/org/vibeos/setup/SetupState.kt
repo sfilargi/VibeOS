@@ -73,6 +73,7 @@ data class SetupUiState(
     val hasScreenLock: Boolean = false,
     val hasFingerprint: Boolean = false,
     val canEnrollFingerprint: Boolean = true,
+    val errorMessage: String? = null,
 ) {
     fun filteredTimeZones(): List<TimeZoneOption> {
         val q = timeZoneQuery.trim()

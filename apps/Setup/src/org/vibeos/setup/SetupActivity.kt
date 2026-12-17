@@ -123,12 +123,22 @@ class SetupActivity : ComponentActivity() {
             Settings.Global.getInt(contentResolver, Settings.Global.AUTO_TIME_ZONE, 1) == 1
 
         val wifiManager = getSystemService(WifiManager::class.java)
-        val wifiEnabled = runCatching { wifiManager?.isWifiEnabled == true }.getOrDefault(false)
+        val wifiEnabled = try {
+            wifiManager?.isWifiEnabled == true
+        } catch (err: Throwable) {
+            Log.w(TAG, "Failed to read WifiManager.isWifiEnabled", err)
+            false
+        }
         val wifiSummary = if (!wifiEnabled) {
             "Off"
         } else {
             @Suppress("DEPRECATION")
-            val rawSsid = runCatching { wifiManager?.connectionInfo?.ssid }.getOrNull()
+            val rawSsid = try {
+                wifiManager?.connectionInfo?.ssid
+            } catch (err: Throwable) {
+                Log.w(TAG, "Failed to read WifiManager.connectionInfo", err)
+                null
+            }
             val cleaned = rawSsid?.trim('"')?.takeIf { it.isNotEmpty() && it != "<unknown ssid>" }
             if (cleaned != null) "Connected to $cleaned" else "On, not connected"
         }
@@ -137,12 +147,20 @@ class SetupActivity : ComponentActivity() {
         val esimAvailable = SetupProvisioner.buildEuiccIntent(packageManager) != null
 
         val keyguard = getSystemService(KeyguardManager::class.java)
-        val hasScreenLock = runCatching { keyguard?.isDeviceSecure == true }.getOrDefault(false)
+        val hasScreenLock = try {
+            keyguard?.isDeviceSecure == true
+        } catch (err: Throwable) {
+            Log.w(TAG, "Failed to read KeyguardManager.isDeviceSecure", err)
+            false
+        }
 
         val biometricManager = getSystemService(BiometricManager::class.java)
-        val bioResult = runCatching {
+        val bioResult = try {
             biometricManager?.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG)
-        }.getOrNull()
+        } catch (err: Throwable) {
+            Log.w(TAG, "Failed to query BiometricManager.canAuthenticate", err)
+            null
+        }
         val canEnrollFingerprint = bioResult != BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE &&
             bioResult != BiometricManager.BIOMETRIC_ERROR_HW_UNAVAILABLE
         val hasFingerprint = bioResult == BiometricManager.BIOMETRIC_SUCCESS
@@ -164,8 +182,12 @@ class SetupActivity : ComponentActivity() {
     }
 
     private fun readSimSummary(): String {
-        val tm = getSystemService(TelephonyManager::class.java) ?: return "No SIM inserted"
-        return runCatching {
+        val tm = getSystemService(TelephonyManager::class.java)
+        if (tm == null) {
+            Log.w(TAG, "TelephonyManager unavailable while reading SIM status")
+            return "Unknown"
+        }
+        return try {
             when (tm.simState) {
                 TelephonyManager.SIM_STATE_READY -> {
                     val name = tm.simOperatorName?.takeIf { it.isNotBlank() }
@@ -176,12 +198,26 @@ class SetupActivity : ComponentActivity() {
                 TelephonyManager.SIM_STATE_ABSENT -> "No SIM inserted"
                 else -> "SIM detected"
             }
-        }.getOrDefault("No SIM inserted")
+        } catch (err: Throwable) {
+            Log.w(TAG, "Failed to read TelephonyManager.simState", err)
+            "Unknown"
+        }
     }
 
     private fun selectLanguage(language: SetupLanguage) {
-        uiState = uiState.copy(language = language)
-        SetupProvisioner.applyLanguageAndKeyboard(this, language)
+        val result = SetupProvisioner.applyLanguageAndKeyboard(this, language)
+        if (result.isFailure) {
+            val actualLocale = resources.configuration.locales.get(0) ?: Locale.getDefault()
+            uiState = uiState.copy(
+                language = SetupLanguage.fromLocale(actualLocale),
+                errorMessage = "Could not apply language settings.",
+            )
+        } else {
+            uiState = uiState.copy(
+                language = language,
+                errorMessage = null,
+            )
+        }
     }
 
     private fun openEuicc() {
@@ -191,12 +227,26 @@ class SetupActivity : ComponentActivity() {
 
     private fun toggleWifi(enabled: Boolean) {
         val wifiManager = getSystemService(WifiManager::class.java)
+        if (wifiManager == null) {
+            Log.e(TAG, "WifiManager unavailable; cannot toggle Wi-Fi to $enabled")
+            uiState = uiState.copy(errorMessage = "Could not change Wi-Fi state.")
+            refreshSystemState()
+            return
+        }
         @Suppress("DEPRECATION")
-        runCatching { wifiManager?.setWifiEnabled(enabled) }
-        uiState = uiState.copy(
-            wifiEnabled = enabled,
-            wifiSummary = if (enabled) "On, not connected" else "Off",
-        )
+        val ok = try {
+            wifiManager.setWifiEnabled(enabled)
+        } catch (err: Throwable) {
+            Log.e(TAG, "WifiManager.setWifiEnabled($enabled) threw", err)
+            false
+        }
+        if (!ok) {
+            Log.e(TAG, "WifiManager.setWifiEnabled($enabled) returned false")
+            uiState = uiState.copy(errorMessage = "Could not change Wi-Fi state.")
+        } else {
+            uiState = uiState.copy(errorMessage = null)
+        }
+        refreshSystemState()
     }
 
     private fun openWifiSettings() {
@@ -204,45 +254,69 @@ class SetupActivity : ComponentActivity() {
     }
 
     private fun setAutoTime(enabled: Boolean) {
-        runCatching {
+        val ok = try {
             Settings.Global.putInt(contentResolver, Settings.Global.AUTO_TIME, if (enabled) 1 else 0)
+        } catch (err: Throwable) {
+            Log.e(TAG, "Failed to write AUTO_TIME=$enabled", err)
+            false
         }
-        uiState = uiState.copy(autoTime = enabled)
+        uiState = uiState.copy(
+            errorMessage = if (ok) null else "Could not update automatic time.",
+        )
+        refreshSystemState()
     }
 
     private fun setAutoTimeZone(enabled: Boolean) {
-        runCatching {
+        val ok = try {
             Settings.Global.putInt(
                 contentResolver,
                 Settings.Global.AUTO_TIME_ZONE,
                 if (enabled) 1 else 0,
             )
+        } catch (err: Throwable) {
+            Log.e(TAG, "Failed to write AUTO_TIME_ZONE=$enabled", err)
+            false
         }
-        uiState = uiState.copy(autoTimeZone = enabled)
+        uiState = uiState.copy(
+            errorMessage = if (ok) null else "Could not update automatic time zone.",
+        )
+        refreshSystemState()
     }
 
     private fun openTimeZonePicker() {
         uiState = uiState.copy(
             step = SetupStep.TIME_ZONE_PICKER,
             timeZoneQuery = "",
+            errorMessage = null,
         )
     }
 
     private fun selectTimeZone(option: TimeZoneOption) {
-        runCatching {
-            Settings.Global.putInt(contentResolver, Settings.Global.AUTO_TIME_ZONE, 0)
-            getSystemService(AlarmManager::class.java)?.setTimeZone(option.id)
+        val ok = try {
+            val autoOffOk = Settings.Global.putInt(contentResolver, Settings.Global.AUTO_TIME_ZONE, 0)
+            val alarmManager = getSystemService(AlarmManager::class.java)
+                ?: throw IllegalStateException("AlarmManager unavailable")
+            alarmManager.setTimeZone(option.id)
+            autoOffOk
+        } catch (err: Throwable) {
+            Log.e(TAG, "Failed to set time zone ${option.id}", err)
+            false
         }
-        val now = Instant.now()
-        val zone = runCatching { ZoneId.of(option.id) }.getOrElse { ZoneId.of("UTC") }
+        if (!ok) {
+            uiState = uiState.copy(
+                step = SetupStep.DATE_TIME,
+                timeZoneQuery = "",
+                errorMessage = "Could not set time zone.",
+            )
+            refreshSystemState()
+            return
+        }
         uiState = uiState.copy(
             step = SetupStep.DATE_TIME,
-            autoTimeZone = false,
-            timeZoneId = option.id,
-            timeZoneSummary = SetupTimeZones.formatSummary(option.id, now),
-            formattedDateTime = SetupTimeZones.formatDateTime(now, zone),
             timeZoneQuery = "",
+            errorMessage = null,
         )
+        refreshSystemState()
     }
 
     private fun openPinEnroll() {
@@ -256,7 +330,11 @@ class SetupActivity : ComponentActivity() {
     private fun navigateNext() {
         val next = when (uiState.step) {
             SetupStep.LANGUAGE -> {
-                SetupProvisioner.ensureRamsKeyboardDefault(this, uiState.language)
+                val imeResult = SetupProvisioner.ensureRamsKeyboardDefault(this, uiState.language)
+                if (imeResult.isFailure) {
+                    uiState = uiState.copy(errorMessage = "Could not configure keyboard settings.")
+                    return
+                }
                 SetupStep.NETWORK
             }
             SetupStep.NETWORK -> SetupStep.DATE_TIME
@@ -267,7 +345,8 @@ class SetupActivity : ComponentActivity() {
                 return
             }
         }
-        uiState = uiState.copy(step = next)
+        uiState = uiState.copy(step = next, errorMessage = null)
+        refreshSystemState()
     }
 
     private fun navigateBack() {
@@ -278,23 +357,29 @@ class SetupActivity : ComponentActivity() {
             SetupStep.TIME_ZONE_PICKER -> SetupStep.DATE_TIME
             SetupStep.LOCK -> SetupStep.DATE_TIME
         }
-        uiState = uiState.copy(step = prev)
+        uiState = uiState.copy(step = prev, errorMessage = null)
     }
 
     private fun finishProvisioning() {
-        SetupProvisioner.completeSetup(
+        val result = SetupProvisioner.completeSetup(
             context = this,
             activityClass = SetupActivity::class.java,
             launchHome = { homeIntent -> startActivity(homeIntent) },
         )
+        if (result.isFailure) {
+            uiState = uiState.copy(errorMessage = "Could not finish setup. Please try again.")
+            return
+        }
         finish()
     }
 
     private fun launchSafely(intent: Intent) {
-        runCatching {
+        try {
             startActivity(intent)
-        }.onFailure { err ->
-            Log.w(TAG, "Unable to launch ${intent.action}: ${err.message}")
+            uiState = uiState.copy(errorMessage = null)
+        } catch (err: Throwable) {
+            Log.e(TAG, "Unable to launch ${intent.action}", err)
+            uiState = uiState.copy(errorMessage = "Could not open the requested screen.")
         }
     }
 
