@@ -583,7 +583,7 @@ class MessagesRepositoryTest {
 
         // 2. Incoming SMS insert failure: returns null and posts no notification for fake thread 1.
         val nm = context.getSystemService(android.app.NotificationManager::class.java)!!
-        shadowOf(nm).cancelAll()
+        nm.cancelAll()
         val incomingThread = repo.onIncomingSms("+447700900142", "Incoming fail", nowMillis)
         assertEquals(null, incomingThread)
         assertTrue(shadowOf(nm).allNotifications.isEmpty())
