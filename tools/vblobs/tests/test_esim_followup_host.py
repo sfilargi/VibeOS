@@ -1,7 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Host tests for OpenEUICC macan follow-up fixes:
+"""Host tests for OpenEUICC macan follow-up fixes (W-02 + U-01):
 1. Macan RRO config_es10x_mss_default=255 + one-time legacy preference migration
-2. Profile switch modem reload check + eUICC-only slot power-cycle fallback
+2. Prefer TelephonyManagerApduInterface (IRadioSim) for eUICCs even when
+   isRemovable==true, close ISD-R immediately after profile switch, propagate
+   isEs10=true in PhoneInterfaceManager, and verify slot power-cycle workaround
+   is removed
 3. On-demand SM-DS OpenEuiccService.onGetDefaultDownloadableSubscriptionList
 """
 
@@ -16,6 +19,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 VIBEOS = os.path.normpath(os.path.join(HERE, "..", "..", ".."))
 TREE = os.path.normpath(os.path.join(VIBEOS, "..", ".."))
 OPENEUICC = os.path.join(TREE, "packages", "apps", "OpenEUICC")
+TELEPHONY = os.path.join(TREE, "packages", "services", "Telephony")
 MACAN_ESIM = os.path.join(VIBEOS, "devices", "macan", "esim")
 MACAN_RRO = os.path.join(MACAN_ESIM, "overlay")
 KOTLINC = os.path.join(TREE, "external", "kotlinc", "bin", "kotlinc")
@@ -30,7 +34,7 @@ ANDROID_NS = "{http://schemas.android.com/apk/res/android}"
 
 
 class EsimFollowupHostTests(unittest.TestCase):
-    def test_macan_openeuicc_rro_sets_mss_255_and_switch_power_cycle_only_for_macan(self):
+    def test_macan_openeuicc_rro_sets_mss_255_and_drops_power_cycle_flag(self):
         # 1. Macan static product RRO
         with open(os.path.join(MACAN_RRO, "Android.bp"), encoding="utf-8") as f:
             bp = f.read()
@@ -51,7 +55,7 @@ class EsimFollowupHostTests(unittest.TestCase):
         ints = {el.get("name"): el.text for el in cfg.findall("integer")}
         bools = {el.get("name"): el.text for el in cfg.findall("bool")}
         self.assertEqual(ints.get("config_es10x_mss_default"), "255")
-        self.assertEqual(bools.get("config_power_cycle_slot_on_switch_refresh"), "true")
+        self.assertNotIn("config_power_cycle_slot_on_switch_refresh", bools)
 
         # 2. Wired in macan esim.mk (not in product-wide RamsOS UI overlay)
         with open(os.path.join(MACAN_ESIM, "esim.mk"), encoding="utf-8") as f:
@@ -64,7 +68,8 @@ class EsimFollowupHostTests(unittest.TestCase):
         self.assertIsNone(rams_cfg.find("integer[@name='config_es10x_mss_default']"))
         self.assertIsNone(rams_cfg.find("bool[@name='config_power_cycle_slot_on_switch_refresh']"))
 
-        # 3. Upstream OpenEUICC defaults remain safe no-ops for other devices
+        # 3. Upstream OpenEUICC defaults remain safe no-ops for other devices and
+        #    slot power-cycle flag is removed.
         if os.path.isdir(OPENEUICC):
             oe_cfg = ET.parse(
                 os.path.join(OPENEUICC, "app-common", "src", "main", "res", "values", "config.xml")
@@ -72,14 +77,14 @@ class EsimFollowupHostTests(unittest.TestCase):
             oe_ints = {el.get("name"): el.text for el in oe_cfg.findall("integer")}
             oe_bools = {el.get("name"): el.text for el in oe_cfg.findall("bool")}
             self.assertEqual(oe_ints.get("config_es10x_mss_default"), "63")
-            self.assertEqual(oe_bools.get("config_power_cycle_slot_on_switch_refresh"), "false")
+            self.assertNotIn("config_power_cycle_slot_on_switch_refresh", oe_bools)
 
             ov = ET.parse(
                 os.path.join(OPENEUICC, "app-common", "src", "main", "res", "values", "overlayable.xml")
             ).getroot()
             items = {(el.get("type"), el.get("name")) for el in ov.findall(".//item")}
             self.assertIn(("integer", "config_es10x_mss_default"), items)
-            self.assertIn(("bool", "config_power_cycle_slot_on_switch_refresh"), items)
+            self.assertNotIn(("bool", "config_power_cycle_slot_on_switch_refresh"), items)
 
     @unittest.skipUnless(
         os.path.isdir(OPENEUICC)
@@ -88,7 +93,7 @@ class EsimFollowupHostTests(unittest.TestCase):
         and os.path.exists(JUNIT_JAR),
         "needs OpenEUICC checkout, kotlinc, JDK, and JUnit",
     )
-    def test_kotlin_mss_migration_and_switch_refresh_unit_tests(self):
+    def test_kotlin_mss_migration_and_channel_selection_unit_tests(self):
         with tempfile.TemporaryDirectory() as tmp:
             jar_path = os.path.join(tmp, "esim-followup-tests.jar")
             util_main = os.path.join(
@@ -99,9 +104,9 @@ class EsimFollowupHostTests(unittest.TestCase):
             )
             srcs = [
                 os.path.join(util_main, "Es10xMssMigration.kt"),
-                os.path.join(util_main, "ProfileSwitchRefresh.kt"),
+                os.path.join(util_main, "EuiccChannelSelectionPolicy.kt"),
                 os.path.join(util_test, "Es10xMssMigrationTest.kt"),
-                os.path.join(util_test, "ProfileSwitchRefreshTest.kt"),
+                os.path.join(util_test, "EuiccChannelSelectionPolicyTest.kt"),
             ]
             env = os.environ.copy()
             env["JAVA_HOME"] = os.path.dirname(os.path.dirname(JAVA))
@@ -116,18 +121,36 @@ class EsimFollowupHostTests(unittest.TestCase):
                 f"{jar_path}:{KOTLIN_STDLIB}:{cp}",
                 "org.junit.runner.JUnitCore",
                 "im.angry.openeuicc.util.Es10xMssMigrationTest",
-                "im.angry.openeuicc.util.ProfileSwitchRefreshTest",
+                "im.angry.openeuicc.util.EuiccChannelSelectionPolicyTest",
             ]
             run = subprocess.run(run_cmd, capture_output=True, text=True, env=env)
             self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
             self.assertIn("OK (", run.stdout)
 
-    def test_privileged_power_cycle_guards_and_no_background_polling(self):
+    def test_iradiosim_channel_selection_is_es10_close_and_no_power_cycle_workaround(self):
         if not os.path.isdir(OPENEUICC):
             self.skipTest("packages/apps/OpenEUICC not fetched in this checkout")
 
-        # 1. PrivilegedEuiccChannelManager verifies target eUICC slot (never slot 0 / non-eUICC)
-        #    and MODIFY_PHONE_STATE before calling setSimPowerStateForSlot.
+        # 1. PrivilegedEuiccChannelFactory prefers TelephonyManager (IRadioSim) when isEuicc==true
+        factory_path = os.path.join(
+            OPENEUICC,
+            "app",
+            "src",
+            "main",
+            "java",
+            "im",
+            "angry",
+            "openeuicc",
+            "core",
+            "PrivilegedEuiccChannelFactory.kt",
+        )
+        with open(factory_path, encoding="utf-8") as f:
+            factory = f.read()
+        self.assertIn("EuiccChannelSelectionPolicy.shouldTryOmapiFirst(", factory)
+        self.assertIn("isEuicc = port.card.isEuicc", factory)
+
+        # 2. Slot power-cycle workaround is completely removed from PrivilegedEuiccChannelManager
+        #    and ProfileSwitchRefresh.kt is deleted.
         mgr_path = os.path.join(
             OPENEUICC,
             "app",
@@ -142,17 +165,29 @@ class EsimFollowupHostTests(unittest.TestCase):
         )
         with open(mgr_path, encoding="utf-8") as f:
             mgr = f.read()
-        self.assertIn("isTargetEuiccSlotActive", mgr)
-        self.assertIn("if (!card.isEuicc) return false", mgr)
-        self.assertIn("Manifest.permission.MODIFY_PHONE_STATE", mgr)
-        self.assertIn("tm.setSimPowerStateForSlot(logicalSlotId, state", mgr)
-        self.assertIn("TelephonyManager.CARD_POWER_DOWN", mgr)
-        self.assertIn("TelephonyManager.CARD_POWER_UP", mgr)
-        self.assertNotIn("enableProfile(", mgr)
-        self.assertNotIn("disableProfile(", mgr)
+        self.assertNotIn("setSimPowerStateForSlot", mgr)
+        self.assertNotIn("CARD_POWER_DOWN", mgr)
+        self.assertNotIn("CARD_POWER_UP", mgr)
+        self.assertNotIn("ensureModemReloadedAfterSwitch", mgr)
+        self.assertFalse(
+            os.path.exists(
+                os.path.join(
+                    OPENEUICC,
+                    "app-common",
+                    "src",
+                    "main",
+                    "java",
+                    "im",
+                    "angry",
+                    "openeuicc",
+                    "util",
+                    "ProfileSwitchRefresh.kt",
+                )
+            )
+        )
 
-        # 2. EuiccChannelManagerService gates slot power-cycle behind config resource
-        #    and still throws SwitchingProfilesRefreshException if recovery fails.
+        # 3. EuiccChannelManagerService closes ISD-R immediately after profile switch
+        #    and notifies SubscriptionManager after reconnect, with zero power-cycle fallback.
         svc_mgr_path = os.path.join(
             OPENEUICC,
             "app-common",
@@ -167,13 +202,25 @@ class EsimFollowupHostTests(unittest.TestCase):
         )
         with open(svc_mgr_path, encoding="utf-8") as f:
             svc_mgr = f.read()
-        self.assertIn("R.bool.config_power_cycle_slot_on_switch_refresh", svc_mgr)
-        self.assertIn("ensureModemReloadedAfterSwitch(", svc_mgr)
+        self.assertNotIn("config_power_cycle_slot_on_switch_refresh", svc_mgr)
+        self.assertNotIn("ensureModemReloadedAfterSwitch", svc_mgr)
+        self.assertIn("euiccChannelManager.closeChannelsForPort(slotId, portId)", svc_mgr)
+        self.assertIn("euiccChannelManager.notifyEuiccProfilesChanged(logicalSlotId)", svc_mgr)
         self.assertIn("throw SwitchingProfilesRefreshException()", svc_mgr)
 
-        # 3. OpenEuiccService.onGetDefaultDownloadableSubscriptionList handles
-        #    forceDeactivateSim / RESULT_MUST_DEACTIVATE_SIM, runs SM-DS discovery
-        #    strictly on demand, and has no background timers or EID access.
+        # 4. PhoneInterfaceManager propagates isEs10=true on ISD-R transmit and close.
+        if os.path.isdir(TELEPHONY):
+            pim_path = os.path.join(
+                TELEPHONY, "src", "com", "android", "phone", "PhoneInterfaceManager.java"
+            )
+            with open(pim_path, encoding="utf-8") as f:
+                pim = f.read()
+            self.assertIn("mEs10LogicalChannels", pim)
+            self.assertIn("AID_ISDR.equals(", pim)
+            self.assertIn("uiccProfile.iccCloseLogicalChannel(\n                                    channelId, true /* isEs10 */", pim)
+            self.assertIn("true /* isEs10Command */", pim)
+
+        # 5. OpenEuiccService.onGetDefaultDownloadableSubscriptionList remains intact.
         euicc_svc_path = os.path.join(
             OPENEUICC,
             "app",
@@ -202,10 +249,14 @@ class EsimFollowupHostTests(unittest.TestCase):
         for forbidden in ("WorkManager", "JobScheduler", "AlarmManager", "PeriodicWorkRequest"):
             self.assertNotIn(forbidden, euicc_svc)
 
-    def test_patch_0005_present_and_clean(self):
-        patches_dir = os.path.join(VIBEOS, "patches", "packages", "apps", "OpenEUICC")
-        patch_files = sorted(f for f in os.listdir(patches_dir) if f.startswith("0005-") and f.endswith(".patch"))
-        self.assertEqual(len(patch_files), 1, f"Expected one 0005-*.patch in {patches_dir}, got {patch_files}")
+    def test_patches_present_and_clean(self):
+        oe_patches = os.path.join(VIBEOS, "patches", "packages", "apps", "OpenEUICC")
+        patch_0005 = sorted(f for f in os.listdir(oe_patches) if f.startswith("0005-") and f.endswith(".patch"))
+        self.assertEqual(len(patch_0005), 1, f"Expected one 0005-*.patch in {oe_patches}, got {patch_0005}")
+
+        tel_patches = os.path.join(VIBEOS, "patches", "packages", "services", "Telephony")
+        patch_0001 = sorted(f for f in os.listdir(tel_patches) if f.startswith("0001-") and f.endswith(".patch"))
+        self.assertEqual(len(patch_0001), 1, f"Expected one 0001-*.patch in {tel_patches}, got {patch_0001}")
 
 
 if __name__ == "__main__":

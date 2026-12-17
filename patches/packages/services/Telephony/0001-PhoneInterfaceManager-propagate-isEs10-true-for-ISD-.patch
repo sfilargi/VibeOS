@@ -1,0 +1,116 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 00:00:00 +0000
+Subject: [PATCH] PhoneInterfaceManager: propagate isEs10=true for ISD-R
+ logical channels
+
+Track logical channels opened on GSMA SGP.22 ISD-R (AID_ISDR) in
+PhoneInterfaceManager and forward isEs10=true to UiccProfile when
+transmitting APDUs and closing those channels.
+
+Previously, PhoneInterfaceManager called the deprecated UiccPort
+overloads which hardcoded isEs10=false, unlike AOSP EuiccPort /
+ApduSender (CloseLogicalChannelInvocation and
+TransmitApduLogicalChannelInvocation). On QCRIL (IRadioSim V2.1+),
+omitting isEs10=true on iccCloseLogicalChannelWithSessionInfo prevented
+native modem REFRESH after ES10c EnableProfile/DisableProfile when the
+LPA communicated via TelephonyManager.
+
+Change-Id: Ia97c786a04fa2f4cbba02a7d656b1a5c9efe0197
+---
+ .../android/phone/PhoneInterfaceManager.java  | 51 +++++++++++++++++--
+ 1 file changed, 46 insertions(+), 5 deletions(-)
+
+diff --git a/src/com/android/phone/PhoneInterfaceManager.java b/src/com/android/phone/PhoneInterfaceManager.java
+index c634fc09d..b40d8a253 100644
+--- a/src/com/android/phone/PhoneInterfaceManager.java
++++ b/src/com/android/phone/PhoneInterfaceManager.java
+@@ -522,6 +522,21 @@ public class PhoneInterfaceManager extends ITelephony.Stub {
+     private Map<Integer, AtomicBoolean> mCurrentlyModifyingSimAutoPinManagementStatePerSub =
+             new HashMap<>();
+ 
++    /**
++     * Tracks logical channels opened on ISD-R (GSMA SGP.22 ES10) keyed by (phoneId, channelId),
++     * accessed strictly on {@link MainThreadHandler}, so transmit and close propagate
++     * {@code isEs10=true} down to {@code IRadioSim} matching {@code EuiccPort}/{@code ApduSender}.
++     */
++    private final Set<Long> mEs10LogicalChannels = new HashSet<>();
++
++    private static long es10ChannelKey(int phoneId, int channelId) {
++        return (((long) phoneId) << 32) | (channelId & 0xFFFFFFFFL);
++    }
++
++    private boolean isEs10LogicalChannel(@NonNull UiccPort uiccPort, int channelId) {
++        return mEs10LogicalChannels.contains(es10ChannelKey(uiccPort.getPhoneId(), channelId));
++    }
++
+     /**
+      * With support for MEP(multiple enabled profile) in Android T, a SIM card can have more than
+      * one ICCID active at the same time.
+@@ -718,10 +733,19 @@ public class PhoneInterfaceManager extends ITelephony.Stub {
+                     } else {
+                         onCompleted = obtainMessage(EVENT_TRANSMIT_APDU_LOGICAL_CHANNEL_DONE,
+                                 request);
+-                        uiccPort.iccTransmitApduLogicalChannel(
+-                                iccArgument.channel, iccArgument.cla, iccArgument.command,
+-                                iccArgument.p1, iccArgument.p2, iccArgument.p3, iccArgument.data,
+-                                onCompleted);
++                        UiccProfile uiccProfile = uiccPort.getUiccProfile();
++                        if (uiccProfile != null
++                                && isEs10LogicalChannel(uiccPort, iccArgument.channel)) {
++                            uiccProfile.iccTransmitApduLogicalChannel(
++                                    iccArgument.channel, iccArgument.cla, iccArgument.command,
++                                    iccArgument.p1, iccArgument.p2, iccArgument.p3,
++                                    iccArgument.data, true /* isEs10Command */, onCompleted);
++                        } else {
++                            uiccPort.iccTransmitApduLogicalChannel(
++                                    iccArgument.channel, iccArgument.cla, iccArgument.command,
++                                    iccArgument.p1, iccArgument.p2, iccArgument.p3,
++                                    iccArgument.data, onCompleted);
++                        }
+                     }
+                     break;
+ 
+@@ -901,6 +925,14 @@ public class PhoneInterfaceManager extends ITelephony.Stub {
+                                     (IccLogicalChannelRequest) request.argument;
+                             channelRequest.channel = channelId;
+                             uiccPort.onLogicalChannelOpened(channelRequest);
++                            long es10Key = es10ChannelKey(uiccPort.getPhoneId(), channelId);
++                            if (channelRequest.aid != null
++                                    && AID_ISDR.equals(
++                                            IccUtils.getFormattedAid(channelRequest.aid))) {
++                                mEs10LogicalChannels.add(es10Key);
++                            } else {
++                                mEs10LogicalChannels.remove(es10Key);
++                            }
+                         }
+                     } else {
+                         if (ar.result == null) {
+@@ -937,7 +969,14 @@ public class PhoneInterfaceManager extends ITelephony.Stub {
+                         notifyRequester(request);
+                     } else {
+                         onCompleted = obtainMessage(EVENT_CLOSE_CHANNEL_DONE, request);
+-                        uiccPort.iccCloseLogicalChannel((Integer) request.argument, onCompleted);
++                        int channelId = (Integer) request.argument;
++                        UiccProfile uiccProfile = uiccPort.getUiccProfile();
++                        if (uiccProfile != null && isEs10LogicalChannel(uiccPort, channelId)) {
++                            uiccProfile.iccCloseLogicalChannel(
++                                    channelId, true /* isEs10 */, onCompleted);
++                        } else {
++                            uiccPort.iccCloseLogicalChannel(channelId, onCompleted);
++                        }
+                     }
+                     break;
+ 
+@@ -952,6 +991,8 @@ public class PhoneInterfaceManager extends ITelephony.Stub {
+                         } else {
+                             final int channelId = (Integer) request.argument;
+                             uiccPort.onLogicalChannelClosed(channelId);
++                            mEs10LogicalChannels.remove(
++                                    es10ChannelKey(uiccPort.getPhoneId(), channelId));
+                         }
+                     } else {
+                         request.result = false;
+-- 
+2.47.3
+

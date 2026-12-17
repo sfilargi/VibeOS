@@ -3,9 +3,7 @@
 //
 // VibeOSMacanOpenEuiccRes: macan-only static product RRO configuring OpenEUICC
 // for the OnePlus 15R built-in NXP SN220U eUICC (slot 1):
-// - config_es10x_mss_default=255 (MSS=63 fails ES10b LoadBPP initialiseSecureChannel)
-// - config_power_cycle_slot_on_switch_refresh=true (power-cycle slot 1 via
-//   TelephonyManager.setSimPowerStateForSlot if native REFRESH does not reload modem)
+// - config_es10x_mss_default=255 (matches AOSP RequestBuilder.MAX_APDU_DATA_LEN=0xFF)
 
 package {
     default_applicable_licenses: ["Android-Apache-2.0"],
