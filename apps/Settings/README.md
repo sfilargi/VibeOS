@@ -46,6 +46,7 @@ adb shell am start -a org.vibeos.settings.ACTION_BLUETOOTH
 # Verify Wi-Fi (W-13), Display/Flight/Silence (W-39), and About phone number (W-60):
 adb logcat -d -s RamsSettings
 # In Internet: tap a saved network -> connects without re-entering password; tap a WPA3-SAE or OWE AP -> joins cleanly; tap an Enterprise (EAP) AP -> opens AOSP Wi-Fi settings.
+# On the Wi-Fi password screen with RamsKeyboard open: verify no word suggestions and no clipboard/Paste strip appear; tap "123" and verify symbols open without dismissing the IME (`adb shell dumpsys input_method | grep NavigationBarFrame` frame top equals the bottom key row bottom or lower).
 # Toggle Flight mode and Silence, move Brightness slider, and confirm live OS state in `settings get global airplane_mode_on`, `settings get global zen_mode`, and `dumpsys display`.
 # Open About the phone with SIM inserted vs removed and confirm real number / "Number not stored on SIM" / "No SIM" (and "Unknown" on telephony failure).
 # External AOSP Settings deep links remain functional and Paper-styled:

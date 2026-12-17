@@ -465,7 +465,10 @@ fun ColumnScope.MailAccountSetupContent(
             example = "App password",
             singleLine = true,
             visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Password,
+                autoCorrectEnabled = false,
+            ),
         )
 
         Section("Receiving (IMAP)")

@@ -16,7 +16,12 @@ import android.net.Uri
 import android.os.UserHandle
 import android.os.UserManager
 import android.provider.Settings
+import android.text.InputType
+import android.view.View
+import android.view.inputmethod.EditorInfo
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -32,6 +37,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.vibeos.keyboard.InputPolicy
 import org.vibeos.rams.design.MockScreen
 import org.vibeos.rams.screenshot.RamsScreenshotRule
 import org.vibeos.rams.storybook.StorybookScreens
@@ -742,5 +748,43 @@ class RamsSettingsRoboTest {
         val errRepo = SettingsRepository(noTelephonyCtx)
         assertEquals("Unknown", errRepo.readState().about.phoneNumber)
         assertEquals("Unknown", errRepo.readState().internet.simSummary)
+    }
+
+    @Test
+    fun wifiPasswordFieldExposesPasswordEditorInfoToRamsKeyboard() {
+        var hostView: View? = null
+        screenshotRule.composeRule.setContent {
+            hostView = LocalView.current
+            MockScreen(status = "20:10") {
+                SettingsWifiConnectContent(
+                    ssid = "Studio",
+                    secured = true,
+                )
+            }
+        }
+        screenshotRule.composeRule.onNodeWithContentDescription("Password").performClick()
+        screenshotRule.composeRule.waitForIdle()
+
+        val editorInfo = EditorInfo()
+        val ic = hostView!!.onCreateInputConnection(editorInfo)
+        assertNotNull("Focusing Wi-Fi password field must open an InputConnection", ic)
+        val expectedInputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        assertEquals(
+            "Wi-Fi password EditorInfo.inputType must match AOSP textPassword (0x81)",
+            expectedInputType,
+            editorInfo.inputType,
+        )
+        assertTrue(
+            "RamsKeyboard InputPolicy.isPasswordField must recognize Wi-Fi password field",
+            InputPolicy.isPasswordField(editorInfo.inputType),
+        )
+        assertFalse(
+            "RamsKeyboard must suppress word suggestions on Wi-Fi password field",
+            InputPolicy.allowsWords(editorInfo.inputType),
+        )
+        assertFalse(
+            "RamsKeyboard must suppress clipboard history on Wi-Fi password field",
+            InputPolicy.allowsClipboard(editorInfo.inputType),
+        )
     }
 }
