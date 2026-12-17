@@ -9,6 +9,7 @@ import android.os.SystemProperties;
 import android.provider.Settings;
 import android.se.omapi.Reader;
 import android.se.omapi.SEService;
+import android.util.Log;
 import android.util.TypedValue;
 import android.view.MenuItem;
 import android.view.View;
@@ -46,6 +47,7 @@ public final class NfcSeSettingsActivity extends Activity {
     private Button mResetHceButton;
     private TextView mStatusText;
     private volatile SEService mSeService;
+    private volatile String mSeServiceError;
     private ExecutorService mOmapiExecutor;
     private ExecutorService mBgExecutor;
     private boolean mSuppressRadioCallback;
@@ -167,7 +169,8 @@ public final class NfcSeSettingsActivity extends Activity {
         if (se != null && se.isConnected()) {
             try {
                 se.shutdown();
-            } catch (Throwable ignored) {
+            } catch (IllegalStateException e) {
+                Log.w(HalBinder.TAG, "SEService shutdown failed in onPause", e);
             }
         }
         if (mOmapiExecutor != null) {
@@ -284,10 +287,16 @@ public final class NfcSeSettingsActivity extends Activity {
         if (mOmapiExecutor != null) {
             mOmapiExecutor.shutdownNow();
         }
+        mSeServiceError = null;
         mOmapiExecutor = Executors.newSingleThreadExecutor();
         try {
             mSeService = new SEService(this, mOmapiExecutor, this::updateStatusAsync);
-        } catch (Throwable ignored) {
+        } catch (SecurityException e) {
+            Log.e(HalBinder.TAG, "SEService bind permission denied", e);
+            mSeServiceError = "error: " + e.getClass().getSimpleName();
+        } catch (IllegalStateException e) {
+            Log.e(HalBinder.TAG, "SEService bind failed", e);
+            mSeServiceError = "error: " + e.getClass().getSimpleName();
         }
     }
 
@@ -331,9 +340,15 @@ public final class NfcSeSettingsActivity extends Activity {
                                         ? " (present)" : " (absent)");
                     }
                 }
-            } catch (Throwable t) {
+            } catch (SecurityException e) {
+                Log.e(HalBinder.TAG, "SEService.getReaders permission denied", e);
+                sb.append("permission denied");
+            } catch (IllegalStateException e) {
+                Log.e(HalBinder.TAG, "SEService.getReaders failed", e);
                 sb.append("unavailable");
             }
+        } else if (mSeServiceError != null) {
+            sb.append(mSeServiceError);
         } else {
             sb.append("connecting...");
         }

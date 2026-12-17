@@ -98,3 +98,21 @@ class NfcSeHostTests(unittest.TestCase):
         with open(os.path.join(NFC_SE, "src/org/vibeos/macan/nfcse/NfcSeApp.java")) as f:
             app = f.read()
         self.assertIn("mOplusNfcHal.probeChipVersionBlocking()", app)
+
+    def test_nfc_se_no_blanket_throwable_catches_and_loud_security_errors(self):
+        src_dir = os.path.join(NFC_SE, "src/org/vibeos/macan/nfcse")
+        for fname in sorted(os.listdir(src_dir)):
+            if not fname.endswith(".java"):
+                continue
+            with open(os.path.join(src_dir, fname), encoding="utf-8") as f:
+                src = f.read()
+            self.assertNotIn("catch (Throwable", src, f"Blanket Throwable catch in {fname}")
+
+        with open(os.path.join(src_dir, "NfcSeApp.java"), encoding="utf-8") as f:
+            app = f.read()
+        self.assertIn("throw e;", app)
+
+        with open(os.path.join(src_dir, "NfcSeSettingsActivity.java"), encoding="utf-8") as f:
+            act = f.read()
+        self.assertIn("Log.e(HalBinder.TAG, \"SEService bind permission denied\"", act)
+        self.assertIn("mSeServiceError", act)

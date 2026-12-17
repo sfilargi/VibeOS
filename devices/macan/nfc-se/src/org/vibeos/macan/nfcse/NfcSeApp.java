@@ -44,20 +44,17 @@ public final class NfcSeApp extends Application {
             }
         }, "VibeOSNfcChipProbe").start();
 
-        // Register oplus_nfc_service if SELinux allows it.
+        // Register oplus_nfc_service; let SecurityException fail loudly if SELinux denies it.
         try {
             ServiceManager.addService(OplusNfcAdapterService.SERVICE_NAME, mAdapterService);
             Log.i(HalBinder.TAG, "Registered binder service: " + OplusNfcAdapterService.SERVICE_NAME);
-        } catch (Throwable t) {
-            Log.w(HalBinder.TAG, "Failed to register " + OplusNfcAdapterService.SERVICE_NAME
-                    + ": " + t.getMessage());
+        } catch (SecurityException e) {
+            Log.e(HalBinder.TAG, "SecurityException registering "
+                    + OplusNfcAdapterService.SERVICE_NAME, e);
+            throw e;
         }
 
-        try {
-            mMultiSeController.start();
-        } catch (Throwable t) {
-            Log.w(HalBinder.TAG, "MultiSeController start failed: " + t.getMessage());
-        }
+        mMultiSeController.start();
     }
 
     static NfcSeApp get() {

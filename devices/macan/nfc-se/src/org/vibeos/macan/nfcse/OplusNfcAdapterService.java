@@ -23,9 +23,11 @@ import org.vibeos.macan.nfcse.core.MultiSeRouter;
 import org.vibeos.macan.nfcse.core.SeAccessPolicy;
 
 import java.io.FileDescriptor;
+import java.io.IOException;
 import java.io.PrintWriter;
 import java.util.Collections;
 import java.util.Map;
+import java.util.NoSuchElementException;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -269,27 +271,37 @@ final class OplusNfcAdapterService extends Binder {
             byte[] rsp = channel.transmit(CMD_GET_CPLC);
             String parsed = SeAccessPolicy.parseFullCplcResponse(rsp);
             return parsed != null ? parsed : "";
-        } catch (Throwable t) {
-            Log.w(HalBinder.TAG, "getCplc via OMAPI failed: " + t.getMessage());
+        } catch (SecurityException e) {
+            Log.e(HalBinder.TAG, "getCplc via OMAPI permission denied", e);
+            return "";
+        } catch (IOException | NoSuchElementException | IllegalStateException e) {
+            Log.e(HalBinder.TAG, "getCplc via OMAPI failed", e);
+            return "";
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            Log.e(HalBinder.TAG, "getCplc via OMAPI interrupted", e);
             return "";
         } finally {
             if (channel != null) {
                 try {
                     channel.close();
-                } catch (Throwable ignored) {
+                } catch (IllegalStateException e) {
+                    Log.w(HalBinder.TAG, "Failed to close OMAPI channel", e);
                 }
             }
             if (session != null && !session.isClosed()) {
                 try {
                     session.closeChannels();
                     session.close();
-                } catch (Throwable ignored) {
+                } catch (IllegalStateException e) {
+                    Log.w(HalBinder.TAG, "Failed to close OMAPI session", e);
                 }
             }
             if (seService != null && seService.isConnected()) {
                 try {
                     seService.shutdown();
-                } catch (Throwable ignored) {
+                } catch (IllegalStateException e) {
+                    Log.w(HalBinder.TAG, "Failed to shut down SEService", e);
                 }
             }
             executor.shutdownNow();
@@ -357,8 +369,11 @@ final class OplusNfcAdapterService extends Binder {
                 Log.w(HalBinder.TAG, "setHceTypeAConfig: NCI status=" + status);
             }
             return ok;
-        } catch (Throwable t) {
-            Log.w(HalBinder.TAG, "setHceTypeAConfig failed: " + t.getMessage());
+        } catch (SecurityException e) {
+            Log.e(HalBinder.TAG, "setHceTypeAConfig permission denied", e);
+            return false;
+        } catch (IllegalStateException | IllegalArgumentException | UnsupportedOperationException e) {
+            Log.e(HalBinder.TAG, "setHceTypeAConfig failed", e);
             return false;
         } finally {
             Binder.restoreCallingIdentity(token);
@@ -384,8 +399,11 @@ final class OplusNfcAdapterService extends Binder {
                 return true;
             }
             return false;
-        } catch (Throwable t) {
-            Log.w(HalBinder.TAG, "setDH85Config failed: " + t.getMessage());
+        } catch (SecurityException e) {
+            Log.e(HalBinder.TAG, "setDH85Config permission denied", e);
+            return false;
+        } catch (IllegalStateException | IllegalArgumentException | UnsupportedOperationException e) {
+            Log.e(HalBinder.TAG, "setDH85Config failed", e);
             return false;
         } finally {
             Binder.restoreCallingIdentity(token);
@@ -435,8 +453,11 @@ final class OplusNfcAdapterService extends Binder {
                 }
             }
             return 0;
-        } catch (Throwable t) {
-            Log.w(HalBinder.TAG, "setSeInterfaceMode(" + activate + ") failed: " + t.getMessage());
+        } catch (SecurityException e) {
+            Log.e(HalBinder.TAG, "setSeInterfaceMode(" + activate + ") permission denied", e);
+            return -1;
+        } catch (IllegalStateException | IllegalArgumentException | UnsupportedOperationException e) {
+            Log.e(HalBinder.TAG, "setSeInterfaceMode(" + activate + ") failed", e);
             return -1;
         } finally {
             Binder.restoreCallingIdentity(token);

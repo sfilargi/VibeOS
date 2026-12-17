@@ -128,8 +128,10 @@ final class MultiSeController {
                 }
             }
             applyRoute(adapter, effective, reason);
-        } catch (Throwable t) {
-            Log.w(HalBinder.TAG, "refreshAndApply(" + reason + ") failed: " + t.getMessage());
+        } catch (SecurityException e) {
+            Log.e(HalBinder.TAG, "refreshAndApply(" + reason + ") permission denied", e);
+        } catch (IllegalStateException | IllegalArgumentException | UnsupportedOperationException e) {
+            Log.e(HalBinder.TAG, "refreshAndApply(" + reason + ") failed", e);
         }
     }
 
@@ -143,8 +145,10 @@ final class MultiSeController {
                     activeNfcee = list;
                 }
             }
-        } catch (Throwable t) {
-            Log.w(HalBinder.TAG, "getActiveNfceeList failed: " + t.getMessage());
+        } catch (SecurityException e) {
+            Log.e(HalBinder.TAG, "getActiveNfceeList permission denied", e);
+        } catch (IllegalStateException | UnsupportedOperationException e) {
+            Log.e(HalBinder.TAG, "getActiveNfceeList failed", e);
         }
         boolean hasUicc = mContext.getPackageManager().hasSystemFeature(
                 PackageManager.FEATURE_NFC_OFF_HOST_CARD_EMULATION_UICC);
@@ -175,8 +179,10 @@ final class MultiSeController {
             String activeSe = Settings.Global.getString(
                     mContext.getContentResolver(), MultiSeRouter.SETTING_MULTISE_ACTIVE);
             applyRoute(adapter, activeSe, reason);
-        } catch (Throwable t) {
-            Log.w(HalBinder.TAG, "applyActiveSeFromSettings(" + reason + ") failed: " + t.getMessage());
+        } catch (SecurityException e) {
+            Log.e(HalBinder.TAG, "applyActiveSeFromSettings(" + reason + ") permission denied", e);
+        } catch (IllegalStateException | IllegalArgumentException | UnsupportedOperationException e) {
+            Log.e(HalBinder.TAG, "applyActiveSeFromSettings(" + reason + ") failed", e);
         }
     }
 
@@ -198,9 +204,10 @@ final class MultiSeController {
             mLastAppliedRoute = route;
             Log.i(HalBinder.TAG, "applyRoute(" + reason + "): activeSe=" + activeSe
                     + " -> " + route);
-        } catch (Throwable t) {
-            Log.w(HalBinder.TAG, "overwriteRoutingTable failed for " + activeSe
-                    + ": " + t.getMessage());
+        } catch (SecurityException e) {
+            Log.e(HalBinder.TAG, "overwriteRoutingTable permission denied for " + activeSe, e);
+        } catch (IllegalStateException | IllegalArgumentException | UnsupportedOperationException e) {
+            Log.e(HalBinder.TAG, "overwriteRoutingTable failed for " + activeSe, e);
         }
     }
 

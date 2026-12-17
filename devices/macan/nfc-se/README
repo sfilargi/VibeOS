@@ -112,6 +112,17 @@ engineering specification and verified evidence.
 6. **eSE allow-list enforcement is runtime-toggleable (`persist.vibeos.se.ese_allowlist_enforce`)**:
    Defaults to `true` (exact stock behavior); can be set to `false` to rely
    strictly on GPAC ARA-M rules on the eSE without hiding `eSE1` from unlisted apps.
+   Unshipped stock OEM/GMS/China packages and `com.oplus.euicc` are pruned from
+   `OplusSeCompat.ESE_ALLOWLIST` / `isEsimUpgradeSystemApp()`, keeping only
+   shipped VibeOS/AOSP packages (`com.android.nfc`, `com.android.se`,
+   `android.omapi.cts`, `org.vibeos.macan.nfcse`, and `com.android.phone`).
+7. **No hardcoded chip fallback or swallowed SE/NFC errors**:
+   `OplusNfcHal` waits for the declared `IOplusNfc/default` HAL on a background
+   thread and logs `Log.e` / reports `"unknown"` (`-1`) if the HAL fails,
+   rather than substituting `SN220T`. `NfcSeApp`, `MultiSeController`,
+   `OplusNfcAdapterService`, and `NfcSeSettingsActivity` catch only narrow
+   checked/IPC exceptions and log `SecurityException` / `SEService` errors
+   loudly (`ServiceManager.addService` rethrows `SecurityException`).
 
 ## Left out and why
 
