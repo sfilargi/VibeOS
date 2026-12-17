@@ -235,6 +235,36 @@ class PhoneFlowAndStoreTest {
     }
 
     @Test
+    fun failedCallPlacementSurfacesErrorInDialScreenAndCountryIsoUsesTelephony() {
+        val repo = FakeCallLogRepository()
+        composeRule.setContent {
+            PhoneApp(
+                repository = repo,
+                nowProvider = { now },
+                zone = zone,
+                ioDispatcher = Dispatchers.Unconfined,
+                onPlaceCall = { false },
+            )
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Dial").performClick()
+        composeRule.waitForIdle()
+        for (digit in listOf("9", "1", "1")) {
+            composeRule.onNodeWithContentDescription(digit).performClick()
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Call").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Could not place call.").assertIsDisplayed()
+
+        // TelephonyManager country ISO takes priority over locale.
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val tm = ctx.getSystemService(android.telephony.TelephonyManager::class.java)
+        Shadows.shadowOf(tm).setNetworkCountryIso("us")
+        assertEquals("US", AndroidCallLogRepository.resolveCountryIso(ctx))
+    }
+
+    @Test
     fun deleteCallsPutBackAndTwoStepEraseWorkEndToEnd() {
         val repo = FakeCallLogRepository(
             initialCalls = listOf(

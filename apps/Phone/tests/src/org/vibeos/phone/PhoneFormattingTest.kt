@@ -127,4 +127,13 @@ class PhoneFormattingTest {
         assertFalse(withheld.isKnownContact)
         assertFalse(withheld.isDialable)
     }
+
+    @Test
+    fun countryIsoPrefersNetworkThenSimThenLocaleAndNeverHardcodesGb() {
+        assertEquals("DE", PhoneFormatting.resolveCountryIso("de", "us", "FR"))
+        assertEquals("US", PhoneFormatting.resolveCountryIso("", "us", "FR"))
+        assertEquals("FR", PhoneFormatting.resolveCountryIso(null, "  ", "fr"))
+        assertEquals(null, PhoneFormatting.resolveCountryIso(null, "", ""))
+        assertEquals(null, PhoneFormatting.resolveCountryIso("123", "?", "INVALID"))
+    }
 }

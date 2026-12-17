@@ -51,6 +51,7 @@ fun ColumnScope.PhoneCallerContent(
     onDeleteCalls: () -> Unit,
     onCall: () -> Unit,
     scrollable: Boolean = true,
+    errorMessage: String? = null,
 ) {
     Header(null, back = "Phone", onBack = onBack, onClose = onClose)
     Name(caller.displayTitle, tabular = caller.isTitleTabular)
@@ -107,6 +108,11 @@ fun ColumnScope.PhoneCallerContent(
                 }
             }
         }
+    }
+
+    if (!errorMessage.isNullOrBlank()) {
+        Label(errorMessage, size = 14.sp, color = Rams.Red)
+        Spacer(Modifier.height(8.dp))
     }
 
     Footer {

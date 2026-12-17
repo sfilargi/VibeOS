@@ -146,6 +146,7 @@ fun PhoneApp(
     var route by remember { mutableStateOf<PhoneRoute>(PhoneRoute.Recent) }
     var dialInput by remember { mutableStateOf("") }
     var dialLookup by remember { mutableStateOf<DialLookupState>(DialLookupState.Empty) }
+    var callError by remember { mutableStateOf<String?>(null) }
     var inPeopleSubtitle by remember { mutableStateOf("Open in People") }
     val scope = rememberCoroutineScope()
 
@@ -239,6 +240,7 @@ fun PhoneApp(
     }
 
     fun navigateBack() {
+        callError = null
         route = when (route) {
             is PhoneRoute.Recent -> {
                 onCloseApp()
@@ -266,11 +268,13 @@ fun PhoneApp(
                     zone = zone,
                     onOpenCaller = { entry ->
                         // Opening a call row opens CallerScreen; NEVER dials on single touch.
+                        callError = null
                         route = PhoneRoute.Caller(entry)
                     },
                     onOpenDial = {
                         dialInput = ""
                         dialLookup = DialLookupState.Empty
+                        callError = null
                         route = PhoneRoute.Dial()
                     },
                     onOpenDeleted = { route = PhoneRoute.Deleted },
@@ -303,9 +307,11 @@ fun PhoneApp(
                     },
                     onCall = {
                         if (caller.isDialable) {
-                            onPlaceCall(caller.number)
+                            val ok = onPlaceCall(caller.number)
+                            callError = if (ok) null else "Could not place call."
                         }
                     },
+                    errorMessage = callError,
                 )
             }
 
@@ -313,8 +319,12 @@ fun PhoneApp(
                 PhoneDialContent(
                     displayNumber = dialInput,
                     lookupState = dialLookup,
-                    onDigit = { digit -> dialInput += digit },
+                    onDigit = { digit ->
+                        callError = null
+                        dialInput += digit
+                    },
                     onErase = {
+                        callError = null
                         if (dialInput.isNotEmpty()) {
                             dialInput = dialInput.dropLast(1)
                         }
@@ -322,11 +332,13 @@ fun PhoneApp(
                     onCall = {
                         val dialable = PhoneFormatting.extractDialableNumber(dialInput)
                         if (dialable.isNotEmpty()) {
-                            onPlaceCall(dialable)
+                            val ok = onPlaceCall(dialable)
+                            callError = if (ok) null else "Could not place call."
                         }
                     },
                     onBack = { navigateBack() },
                     onClose = onCloseApp,
+                    errorMessage = callError,
                 )
             }
 

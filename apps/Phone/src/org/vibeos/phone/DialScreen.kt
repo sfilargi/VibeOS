@@ -38,6 +38,7 @@ fun ColumnScope.PhoneDialContent(
     onCall: () -> Unit,
     onBack: () -> Unit,
     onClose: () -> Unit,
+    errorMessage: String? = null,
 ) {
     val canCall = PhoneFormatting.extractDialableNumber(displayNumber).isNotEmpty()
 
@@ -46,6 +47,16 @@ fun ColumnScope.PhoneDialContent(
         number = displayNumber,
         who = PhoneFormatting.formatDialLookupLine(lookupState),
     )
+    if (!errorMessage.isNullOrBlank()) {
+        Spacer(Modifier.height(8.dp))
+        Label(
+            text = errorMessage,
+            modifier = Modifier.fillMaxWidth(),
+            size = 14.sp,
+            color = Rams.Red,
+            align = TextAlign.Center,
+        )
+    }
     Spacer(Modifier.weight(1f))
     Keypad(
         starHash = true,

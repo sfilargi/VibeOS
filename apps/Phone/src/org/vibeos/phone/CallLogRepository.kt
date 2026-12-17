@@ -17,6 +17,7 @@ import android.provider.ContactsContract
 import android.telecom.TelecomManager
 import android.telephony.PhoneNumberUtils
 import android.telephony.TelephonyManager
+import android.util.Log
 import java.util.Locale
 
 /** Data contract for RamsPhone call log, People lookup, and reversible soft-delete. */
@@ -69,7 +70,7 @@ class AndroidCallLogRepository(private val context: Context) : CallLogRepository
         )
         val canReadContacts = hasPermission(Manifest.permission.READ_CONTACTS)
         val lookupCache = HashMap<String, PhoneLookupMatch?>()
-        val countryIso = Locale.getDefault().country.ifBlank { "GB" }
+        val countryIso = resolveCountryIso(appContext)
         val entries = mutableListOf<CallEntry>()
 
         runCatching {
@@ -354,15 +355,46 @@ class AndroidCallLogRepository(private val context: Context) : CallLogRepository
         return label?.takeIf { it.isNotEmpty() }
     }
 
-    private fun formatNumberForDisplay(raw: String, countryIso: String): String {
+    private fun formatNumberForDisplay(raw: String, countryIso: String?): String {
         if (raw.isBlank()) return ""
-        return runCatching {
+        if (countryIso.isNullOrBlank()) return raw
+        return try {
             PhoneNumberUtils.formatNumber(raw, countryIso)?.takeIf { it.isNotBlank() } ?: raw
-        }.getOrDefault(raw)
+        } catch (e: Throwable) {
+            Log.w(TAG, "PhoneNumberUtils.formatNumber failed for countryIso=$countryIso", e)
+            raw
+        }
     }
 
     companion object {
+        private const val TAG = "RamsPhoneCallLog"
         internal const val SQLITE_IN_CHUNK_SIZE = 500
+
+        /**
+         * Resolves ISO 3166-1 alpha-2 country code via TelephonyManager
+         * (`networkCountryIso` -> `simCountryIso` -> `Locale.getDefault().country`),
+         * returning `null` if none is available.
+         */
+        fun resolveCountryIso(context: Context): String? {
+            val tm = context.getSystemService(TelephonyManager::class.java)
+            val networkIso = try {
+                tm?.networkCountryIso
+            } catch (e: Throwable) {
+                Log.w(TAG, "Failed to read TelephonyManager.networkCountryIso", e)
+                null
+            }
+            val simIso = try {
+                tm?.simCountryIso
+            } catch (e: Throwable) {
+                Log.w(TAG, "Failed to read TelephonyManager.simCountryIso", e)
+                null
+            }
+            return PhoneFormatting.resolveCountryIso(
+                networkCountryIso = networkIso,
+                simCountryIso = simIso,
+                localeCountry = Locale.getDefault().country,
+            )
+        }
 
         fun mapCallKind(type: Int): CallKind = when (type) {
             CallLog.Calls.INCOMING_TYPE -> CallKind.INCOMING
@@ -408,31 +440,51 @@ class AndroidCallLogRepository(private val context: Context) : CallLogRepository
             val telecom = context.getSystemService(TelecomManager::class.java)
             val telephony = context.getSystemService(TelephonyManager::class.java)
 
-            val isEmergency = runCatching { telephony?.isEmergencyNumber(dialable) == true }
-                .getOrDefault(false)
+            val isEmergency = try {
+                telephony?.isEmergencyNumber(dialable) == true
+            } catch (e: Throwable) {
+                Log.w(TAG, "TelephonyManager.isEmergencyNumber failed", e)
+                false
+            }
             if (isEmergency) {
-                val emergencyIntent = Intent("com.android.phone.EmergencyDialer.DIAL", telUri)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                return runCatching {
+                // Emergency calls always route through the stock EmergencyDialer path.
+                val emergencyIntent = (
+                    try {
+                        telecom?.createLaunchEmergencyDialerIntent(dialable)
+                    } catch (e: Throwable) {
+                        Log.e(TAG, "TelecomManager.createLaunchEmergencyDialerIntent failed", e)
+                        null
+                    } ?: Intent(Intent.ACTION_DIAL_EMERGENCY, telUri)
+                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                return try {
                     context.startActivity(emergencyIntent)
                     true
-                }.getOrDefault(false)
+                } catch (e: Throwable) {
+                    Log.e(TAG, "Failed to launch EmergencyDialer", e)
+                    false
+                }
             }
 
             val hasCallPerm =
                 context.checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED
             if (hasCallPerm && telecom != null) {
-                val placed = runCatching {
+                val placed = try {
                     telecom.placeCall(telUri, Bundle())
                     true
-                }.getOrDefault(false)
+                } catch (e: Throwable) {
+                    Log.e(TAG, "TelecomManager.placeCall failed", e)
+                    false
+                }
                 if (placed) return true
             }
-            return runCatching {
+            return try {
                 val intent = Intent(if (hasCallPerm) Intent.ACTION_CALL else Intent.ACTION_DIAL, telUri)
                 context.startActivity(intent)
                 true
-            }.getOrDefault(false)
+            } catch (e: Throwable) {
+                Log.e(TAG, "Failed to launch dial/call intent", e)
+                false
+            }
         }
     }
 }

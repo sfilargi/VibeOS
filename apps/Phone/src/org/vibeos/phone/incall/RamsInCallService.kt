@@ -20,7 +20,6 @@ import android.telecom.VideoProfile
 import android.telephony.PhoneNumberUtils
 import android.telephony.TelephonyManager
 import android.util.Log
-import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.runBlocking
@@ -394,12 +393,19 @@ class RamsInCallService : InCallService(), CallControlDelegate {
             details?.handlePresentation ?: TelecomManager.PRESENTATION_ALLOWED,
         )
         val rawNumber = details?.handle?.schemeSpecificPart?.trim().orEmpty()
-        val countryIso = Locale.getDefault().country.ifBlank { "GB" }
+        val countryIso = AndroidCallLogRepository.resolveCountryIso(this)
         val formattedNumber = if (rawNumber.isNotEmpty() && presentation == NumberPresentation.ALLOWED) {
-            runCatching {
-                PhoneNumberUtils.formatNumber(rawNumber, countryIso)?.takeIf { it.isNotBlank() }
-                    ?: rawNumber
-            }.getOrDefault(rawNumber)
+            if (!countryIso.isNullOrBlank()) {
+                try {
+                    PhoneNumberUtils.formatNumber(rawNumber, countryIso)?.takeIf { it.isNotBlank() }
+                        ?: rawNumber
+                } catch (e: Throwable) {
+                    Log.w(TAG, "PhoneNumberUtils.formatNumber failed for countryIso=$countryIso", e)
+                    rawNumber
+                }
+            } else {
+                rawNumber
+            }
         } else {
             ""
         }
@@ -432,12 +438,19 @@ class RamsInCallService : InCallService(), CallControlDelegate {
             details?.handlePresentation ?: TelecomManager.PRESENTATION_ALLOWED,
         )
         val rawNumber = details?.handle?.schemeSpecificPart?.trim().orEmpty()
-        val countryIso = Locale.getDefault().country.ifBlank { "GB" }
+        val countryIso = AndroidCallLogRepository.resolveCountryIso(this)
         val formattedNumber = if (rawNumber.isNotEmpty() && presentation == NumberPresentation.ALLOWED) {
-            runCatching {
-                PhoneNumberUtils.formatNumber(rawNumber, countryIso)?.takeIf { it.isNotBlank() }
-                    ?: rawNumber
-            }.getOrDefault(rawNumber)
+            if (!countryIso.isNullOrBlank()) {
+                try {
+                    PhoneNumberUtils.formatNumber(rawNumber, countryIso)?.takeIf { it.isNotBlank() }
+                        ?: rawNumber
+                } catch (e: Throwable) {
+                    Log.w(TAG, "PhoneNumberUtils.formatNumber failed for countryIso=$countryIso", e)
+                    rawNumber
+                }
+            } else {
+                rawNumber
+            }
         } else {
             ""
         }

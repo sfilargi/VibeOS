@@ -257,4 +257,22 @@ object PhoneFormatting {
         }
         return ByteArray(bytes.size) { bytes[it] }.toString(Charsets.UTF_8)
     }
+
+    /**
+     * Resolves an ISO 3166-1 alpha-2 country code from Telephony network -> SIM -> system locale,
+     * returning `null` if none is valid (never hardcoding a region such as `"GB"`).
+     */
+    fun resolveCountryIso(
+        networkCountryIso: String?,
+        simCountryIso: String?,
+        localeCountry: String?,
+    ): String? {
+        for (candidate in arrayOf(networkCountryIso, simCountryIso, localeCountry)) {
+            val cleaned = candidate?.trim()?.uppercase(Locale.ROOT)
+            if (cleaned != null && cleaned.length == 2 && cleaned.all { it in 'A'..'Z' }) {
+                return cleaned
+            }
+        }
+        return null
+    }
 }
