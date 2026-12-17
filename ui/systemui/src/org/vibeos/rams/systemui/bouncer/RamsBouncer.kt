@@ -333,35 +333,50 @@ internal fun RamsBouncerFooter(
     onSubmit: () -> Unit = {},
 ) {
     Footer {
-        when (actionButton) {
-            BouncerActionButtonState.EmergencyCall -> HairlineButton(
-                text = "Emergency call",
-                onClick = onEmergencyCall,
-                modifier = Modifier.semantics { testTag = RamsBouncerTags.EMERGENCY_BUTTON },
-                color = Rams.Green,
-                main = true,
-            )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(Grid.KeyGap),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                when (actionButton) {
+                    BouncerActionButtonState.EmergencyCall -> HairlineButton(
+                        text = "Emergency call",
+                        onClick = onEmergencyCall,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .semantics { testTag = RamsBouncerTags.EMERGENCY_BUTTON },
+                        color = Rams.Green,
+                        main = true,
+                    )
 
-            BouncerActionButtonState.ReturnToCall -> HairlineButton(
-                text = "Return to call",
-                onClick = onReturnToCall,
-                modifier = Modifier.semantics { testTag = RamsBouncerTags.RETURN_TO_CALL_BUTTON },
-                color = Rams.Green,
-                main = true,
-            )
+                    BouncerActionButtonState.ReturnToCall -> HairlineButton(
+                        text = "Return to call",
+                        onClick = onReturnToCall,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .semantics { testTag = RamsBouncerTags.RETURN_TO_CALL_BUTTON },
+                        color = Rams.Green,
+                        main = true,
+                    )
 
-            BouncerActionButtonState.None -> Unit
-        }
-        Spacer(Modifier.weight(1f))
-        if (rightLabel != null) {
-            ForwardButton(
-                text = rightLabel,
-                arrow = rightArrow,
-                onClick = onSubmit,
-                modifier = Modifier.semantics { testTag = RamsBouncerTags.SUBMIT_BUTTON },
-                color = if (canSubmit) Rams.Ink else Rams.QuietInk,
-                enabled = canSubmit,
-            )
+                    BouncerActionButtonState.None -> Unit
+                }
+            }
+            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                if (rightLabel != null) {
+                    ForwardButton(
+                        text = rightLabel,
+                        arrow = rightArrow,
+                        onClick = onSubmit,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .semantics { testTag = RamsBouncerTags.SUBMIT_BUTTON },
+                        color = if (canSubmit) Rams.Ink else Rams.QuietInk,
+                        enabled = canSubmit,
+                    )
+                }
+            }
         }
     }
 }
@@ -392,7 +407,7 @@ internal fun rememberLockoutRemainingSeconds(
             remaining = secs
             if (secs <= 0) break
             val remMs = RamsBouncerLogic.remainingLockoutMs(lockoutEndElapsedMs, now)
-            val stepMs = ((remMs - 1L) % 1000L + 1L).coerceIn(50L, 500L)
+            val stepMs = ((remMs - 1L) % 1000L + 1L).coerceIn(50L, 1000L)
             delay(stepMs)
         }
     }
@@ -426,7 +441,7 @@ internal fun RamsBouncerIdleEffect(
                 onTimeout()
                 break
             }
-            delay(rem.coerceAtMost(500L))
+            delay(rem)
         }
     }
 }

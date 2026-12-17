@@ -63,13 +63,13 @@ data class RamsLockscreenLedgerCounts(
 }
 
 /**
- * Verified ultrasonic UDFPS sensor coordinates in physical pixels (defaulting to
- * OnePlus 15R `macan`: `[636, 2089, 98]` px @ 480 dpi / 3.0x density).
+ * Ultrasonic UDFPS sensor coordinates in physical pixels supplied by the fingerprint HAL
+ * (`UdfpsOverlayInteractor` / `DeviceEntryUdfpsInteractor`).
  */
 data class UdfpsSensorPixels(
-    val centerXPx: Float = DEFAULT_CENTER_X_PX,
-    val centerYPx: Float = DEFAULT_CENTER_Y_PX,
-    val radiusPx: Float = DEFAULT_RADIUS_PX,
+    val centerXPx: Float,
+    val centerYPx: Float,
+    val radiusPx: Float,
 ) {
     val leftPx: Float get() = centerXPx - radiusPx
     val topPx: Float get() = centerYPx - radiusPx
@@ -112,7 +112,11 @@ data class UdfpsSensorPixels(
         const val DEFAULT_CENTER_Y_PX: Float = 2089f
         const val DEFAULT_RADIUS_PX: Float = 98f
 
-        val MACAN: UdfpsSensorPixels = UdfpsSensorPixels()
+        val MACAN: UdfpsSensorPixels = UdfpsSensorPixels(
+            centerXPx = DEFAULT_CENTER_X_PX,
+            centerYPx = DEFAULT_CENTER_Y_PX,
+            radiusPx = DEFAULT_RADIUS_PX,
+        )
     }
 }
 
@@ -121,11 +125,12 @@ data class UdfpsSensorPixels(
  *
  * When [Armed], the lock face draws a single 8 dp unlit ink ring (`Light(false)`) centred
  * on [sensor] with zero fingerprint icon, zero animation, and zero ripple. When [NotArmed]
- * (e.g. BFU StrongAuth required, lockout, no enrolled prints, or Bouncer open), nothing is drawn.
+ * (e.g. BFU StrongAuth required, lockout, no enrolled prints, Bouncer open, or HAL sensor
+ * bounds not yet received), nothing is drawn.
  */
 sealed interface UdfpsLockState {
     data object NotArmed : UdfpsLockState
-    data class Armed(val sensor: UdfpsSensorPixels = UdfpsSensorPixels.MACAN) : UdfpsLockState
+    data class Armed(val sensor: UdfpsSensorPixels) : UdfpsLockState
 }
 
 /**

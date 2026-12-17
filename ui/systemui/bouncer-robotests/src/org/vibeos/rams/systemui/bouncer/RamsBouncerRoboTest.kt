@@ -295,9 +295,9 @@ class RamsBouncerRoboTest {
         rule.onNodeWithContentDescription("3 digits entered").assertIsDisplayed()
         assertFalse(dismissed.get())
 
-        // Advance monotonic clock past 20-second idle threshold and let Compose clock tick.
+        // Advance monotonic clock past 20-second idle threshold and advance Compose timer full duration.
         clock.addAndGet(RamsBouncerLogic.IDLE_TIMEOUT_MS + 100L)
-        rule.mainClock.advanceTimeBy(1_000L)
+        rule.mainClock.advanceTimeBy(RamsBouncerLogic.IDLE_TIMEOUT_MS + 100L)
         rule.waitForIdle()
 
         assertTrue("Expected 20-second idle timeout to return to Lock", dismissed.get())

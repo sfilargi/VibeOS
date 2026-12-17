@@ -7,6 +7,8 @@ package org.vibeos.rams.design
 import android.content.Context
 import android.view.View
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -31,6 +33,7 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.assertWidthIsEqualTo
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -524,6 +527,38 @@ class RamsDesignControlsTest {
         for ((_, label) in expectedKeys) {
             assertTrue("Key '$label' was never hit", (hitCounts[label] ?: 0) > 0)
         }
+    }
+
+    @Test
+    fun pairRowSharesWidthEquallyWithoutClippingOnNarrowDisplay() {
+        composeRule.setContent {
+            // 360 dp display (Display size: Larger) minus 2 * 24 dp margins = 312 dp content width.
+            Column(Modifier.width(312.dp)) {
+                PairRow(
+                    left = {
+                        LightButton("Torch", on = false, modifier = Modifier.fillMaxWidth(), onClick = {})
+                    },
+                    right = {
+                        HairlineButton("Camera", onClick = {}, modifier = Modifier.fillMaxWidth())
+                    },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        val torchBounds = composeRule.onNodeWithText("Torch").getUnclippedBoundsInRoot()
+        val cameraBounds = composeRule.onNodeWithText("Camera").getUnclippedBoundsInRoot()
+        val expectedWidthDp = (312f - GridSpec.KEY_GAP_DP) / 2f // 151.5 dp
+        assertEquals(expectedWidthDp, (torchBounds.right - torchBounds.left).value, 1f)
+        assertEquals(expectedWidthDp, (cameraBounds.right - cameraBounds.left).value, 1f)
+        assertTrue(
+            "Camera button right edge (${cameraBounds.right.value} dp) must not exceed 312 dp container",
+            cameraBounds.right.value <= 312.5f,
+        )
+        assertTrue(
+            "Gap between paired buttons must be >= KeyGap",
+            cameraBounds.left.value - torchBounds.right.value >= GridSpec.KEY_GAP_DP - 1f,
+        )
     }
 
     private fun buildGridCoords(extentPx: Float, stepPx: Float): List<Float> {

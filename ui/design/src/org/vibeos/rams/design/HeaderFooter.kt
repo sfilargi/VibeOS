@@ -5,6 +5,7 @@
 package org.vibeos.rams.design
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -146,8 +147,9 @@ fun Name(
 }
 
 /**
- * The row directly above the footer: two equal [Grid.Button]-width controls at the margins,
- * or a single secondary act at the left. Followed by 8 dp separation above [Footer].
+ * The row directly above the footer: two equal `weight(1f)` controls separated by [Grid.KeyGap]
+ * (`183.5 dp` each on macan's `424 dp` display, shrinking evenly without clipping under larger
+ * display sizes), or a single secondary act at the left. Followed by 8 dp separation above [Footer].
  */
 @Composable
 fun PairRow(
@@ -155,10 +157,17 @@ fun PairRow(
     right: @Composable () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        left()
-        Spacer(Modifier.weight(1f))
-        right()
+    Row(
+        modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(Grid.KeyGap),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            left()
+        }
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+            right()
+        }
     }
     Spacer(Modifier.height(8.dp))
 }

@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
@@ -212,12 +211,10 @@ fun ColumnScope.RamsLockscreenContent(
                     text = "Torch",
                     on = state.torchOn,
                     modifier = Modifier
-                        .width(Grid.Button)
+                        .fillMaxWidth()
                         .semantics { testTag = RamsLockscreenTags.TORCH_BUTTON },
                     onClick = onToggleTorch,
                 )
-            } else {
-                Spacer(Modifier.width(Grid.Button))
             }
         },
         right = {
@@ -226,11 +223,9 @@ fun ColumnScope.RamsLockscreenContent(
                     text = "Camera",
                     onClick = onOpenCamera,
                     modifier = Modifier
-                        .width(Grid.Button)
+                        .fillMaxWidth()
                         .semantics { testTag = RamsLockscreenTags.CAMERA_BUTTON },
                 )
-            } else {
-                Spacer(Modifier.width(Grid.Button))
             }
         },
         modifier = Modifier.semantics { testTag = RamsLockscreenTags.PAIR_ROW },
