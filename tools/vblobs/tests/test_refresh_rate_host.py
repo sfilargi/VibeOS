@@ -43,8 +43,11 @@ class RefreshRateJavaTests(unittest.TestCase):
         self.assertIn("BackgroundThread.getHandler()", ctrl)
         # B-15: observe Settings.Global.LOW_POWER_MODE for LTPS 60 Hz physical lock.
         self.assertIn("Settings.Global.LOW_POWER_MODE", ctrl)
-        # B-31: reset fallback gear tracker when horae disconnects.
-        self.assertIn("mFallbackGearTracker.reset()", ctrl)
+        # W-04: horae subscribed via ServiceManager.registerForNotifications; no fallback trackers.
+        self.assertIn("ServiceManager.registerForNotifications(", ctrl)
+        self.assertIn("mThermalGear = -1;", ctrl)
+        self.assertNotIn("HoraeGearTracker", ctrl)
+        self.assertNotIn("NonShellThermalFallbackTracker", ctrl)
 
         manifest_path = os.path.join(
             TOP, "vendor/vibeos/devices/macan/refresh-rate/AndroidManifest.xml"

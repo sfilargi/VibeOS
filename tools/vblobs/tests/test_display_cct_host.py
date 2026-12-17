@@ -62,9 +62,18 @@ class DisplayCctHostTest(unittest.TestCase):
         self.assertIn("OplusScreenColorTemperaturePreferenceController", display_xml)
 
         rgb_cpp = _read("frameworks/native/services/sensorservice/OplusFusionRgbSensor.cpp")
-        self.assertIn("shouldSuppressFusionRgbRawLight(", rgb_cpp)
-        self.assertIn("mLastRawCctAlgo", rgb_cpp)
-        self.assertIn("mLastRawCctTimestampNs", rgb_cpp)
+        self.assertIn("SENSOR_FLAG_ON_CHANGE_MODE", rgb_cpp)
+        self.assertIn("fusionRgbNeedsCwbPath(", rgb_cpp)
+        self.assertNotIn("shouldSuppressFusionRgbRawLight(", rgb_cpp)
+        self.assertNotIn("mLastRawCctTimestampNs", rgb_cpp)
+
+        cct_ctrl = _read(
+            "frameworks/base/services/core/java/com/android/server/display/color/OplusColorTemperatureController.java"
+        )
+        self.assertIn("IOPLUS_MISC_INSTANCE", cct_ctrl)
+        self.assertIn("parsePanelIdFromDevInfo(", cct_ctrl)
+        self.assertNotIn("mFrontIsRawFallback", cct_ctrl)
+        self.assertNotIn("createFallbackProfile(", cct_ctrl)
 
 
 if __name__ == "__main__":

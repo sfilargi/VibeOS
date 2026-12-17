@@ -17,4 +17,4 @@ class AodHostTests(unittest.TestCase):
         r = subprocess.run(["bash", RUN], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("OK (", r.stdout)
-        self.assertIn("4 C++ test groups passed", r.stdout)
+        self.assertIn("5 C++ test groups passed", r.stdout)

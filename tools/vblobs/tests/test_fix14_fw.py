@@ -103,10 +103,13 @@ class Fix14FwRegressionTest(unittest.TestCase):
         act_idx = cpp.index("status_t OplusFusionLightSensor::activate(")
         self.assertNotIn(".join()", cpp[act_idx:])
         self.assertIn("mCwbWakeRequested", cpp)
-        self.assertIn("computeCwbPollDelayMs(", cpp)
-        self.assertIn("kMaxDeviceCalRetries", cpp)
+        self.assertIn("isDisplayStateCwbAllowed(", cpp)
+        self.assertIn("registerForNotifications(", cpp)
+        self.assertIn("unregisterForNotifications(", cpp)
+        self.assertNotIn("computeCwbPollDelayMs(", cpp)
+        self.assertNotIn("kMaxDeviceCalRetries", cpp)
 
-        # Compile and run a C++ host unit test for computeCwbPollDelayMs().
+        # Compile and run a C++ host unit test for display-state CWB gating & RGB mode routing.
         cxx = shutil.which("g++")
         if not cxx:
             clangs = sorted((TREE_ROOT / "prebuilts" / "clang" / "host" / "linux-x86").glob("clang-r*/bin/clang++"))
@@ -119,22 +122,23 @@ class Fix14FwRegressionTest(unittest.TestCase):
 #include "OplusFusionLightMath.h"
 
 int main() {
-    using android::computeCwbPollDelayMs;
-    assert(computeCwbPollDelayMs(240, 0) == 240);
-    assert(computeCwbPollDelayMs(240, -1) == 240);
-    assert(computeCwbPollDelayMs(240, 1) == 480);
-    assert(computeCwbPollDelayMs(240, 2) == 960);
-    assert(computeCwbPollDelayMs(240, 3) == 1920);
-    assert(computeCwbPollDelayMs(240, 4) == 3000);
-    assert(computeCwbPollDelayMs(240, 10) == 3000);
-    assert(computeCwbPollDelayMs(10, 0) == 50);
-    assert(computeCwbPollDelayMs(5000, 0) == 2000);
+    using android::fusionRgbNeedsCwbPath;
+    using android::isDisplayStateCwbAllowed;
+    assert(isDisplayStateCwbAllowed(android::kDisplayStateOn));
+    assert(isDisplayStateCwbAllowed(android::kDisplayStateVr));
+    assert(!isDisplayStateCwbAllowed(android::kDisplayStateOff));
+    assert(!isDisplayStateCwbAllowed(android::kDisplayStateDoze));
+    assert(!isDisplayStateCwbAllowed(android::kDisplayStateDozeSuspend));
+    assert(!fusionRgbNeedsCwbPath(0, 1));
+    assert(fusionRgbNeedsCwbPath(0, android::kHighPwmCctAlgoFusion));
+    assert(fusionRgbNeedsCwbPath(1, 0));
+    assert(fusionRgbNeedsCwbPath(2, 1));
     return 0;
 }
 """
         with tempfile.TemporaryDirectory() as tmp:
-            src_path = pathlib.Path(tmp) / "backoff_test.cpp"
-            bin_path = pathlib.Path(tmp) / "backoff_test"
+            src_path = pathlib.Path(tmp) / "fusion_gate_test.cpp"
+            bin_path = pathlib.Path(tmp) / "fusion_gate_test"
             src_path.write_text(test_src, encoding="utf-8")
             subprocess.run(
                 [
