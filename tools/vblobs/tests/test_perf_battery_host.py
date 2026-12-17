@@ -61,6 +61,18 @@ class PerfBatteryHostTests(unittest.TestCase):
         # B-18: ACME uses non-wakeup ELAPSED_REALTIME alarm, not uptimeMillis sendEmptyMessageDelayed.
         self.assertIn("mOplusAcmeCheckTrigger", ams)
         self.assertNotIn("sendEmptyMessageDelayed(AlarmHandler.OPLUS_ACME_CHECK", ams)
+        # W-05: alarm alignment parses stock XML dynamically and drops hardcoded allowlists.
+        self.assertIn("OplusAlarmAlignmentPolicy.loadConfig(", ams)
+        alarm_policy_path = os.path.join(
+            TOP,
+            "frameworks/base/apex/jobscheduler/service/java/com/android/server/alarm/"
+            "OplusAlarmAlignmentPolicy.java",
+        )
+        with open(alarm_policy_path, "r", encoding="utf-8") as f:
+            alarm_policy = f.read()
+        self.assertNotIn("NORMAL_EXEMPT_PACKAGES", alarm_policy)
+        self.assertNotIn("com.whatsapp", alarm_policy)
+        self.assertIn("/system_ext/etc/oplus/sys_alarm_filterpackages_list.xml", alarm_policy)
 
         pms_path = os.path.join(
             TOP,

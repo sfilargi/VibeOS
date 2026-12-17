@@ -43,7 +43,7 @@ from .config import SRC, Device, tool
 from .generate import OPAQUE_CC, _bp_module
 
 FLAG = {"system": None, "system_ext": "system_ext_specific", "product": "product_specific"}
-SRC_IMAGES = set(FLAG) | {"my_product"}
+SRC_IMAGES = set(FLAG) | {"my_product", "my_stock"}
 KINDS = ("app", "lib", "bin", "etc", "jar", "link")
 
 
@@ -62,6 +62,9 @@ def installed_path(e: dict) -> str:
         return f"/{sub}/{e['name']}/{e['name']}.apk"
     if e["kind"] == "lib" and e.get("zip_entry"):
         return f"/lib64/{base}"
+    if e["kind"] == "etc" and "sub_dir" in e:
+        sub_dir = e["sub_dir"].strip("/")
+        return f"/etc/{sub_dir}/{base}" if sub_dir else f"/etc/{base}"
     return e["path"]
 
 
@@ -97,6 +100,10 @@ def parse(text: str) -> list[dict]:
             e["kind"] != "lib" or not e["zip_entry"] or e["zip_entry"].startswith("/")
         ):
             raise SystemExit(f"vblobs: ports.txt:{n}: invalid zip_entry {e['zip_entry']!r}")
+        if "sub_dir" in e and (
+            e["kind"] != "etc" or not e["sub_dir"] or e["sub_dir"].startswith("/") or ".." in e["sub_dir"].split("/")
+        ):
+            raise SystemExit(f"vblobs: ports.txt:{n}: invalid sub_dir {e['sub_dir']!r}")
         out.append(e)
     return out
 
@@ -132,13 +139,19 @@ def module(e: dict) -> tuple[str, str]:
             props["stem"] = base
         return name, _bp_module("cc_prebuilt_binary", props)
     if e["kind"] == "etc":
-        sub = os.path.dirname(e["path"])
-        if not (sub == "/etc" or sub.startswith("/etc/")):
-            raise SystemExit(f"vblobs: ports.txt: {rel}: etc files must be under /etc")
-        name = "port_" + e["path"].strip("/").replace("/", "_")
+        if "sub_dir" in e:
+            sub_dir = e["sub_dir"].strip("/")
+            inst_path = f"/etc/{sub_dir}/{base}" if sub_dir else f"/etc/{base}"
+        else:
+            sub = os.path.dirname(e["path"])
+            if not (sub == "/etc" or sub.startswith("/etc/")):
+                raise SystemExit(f"vblobs: ports.txt: {rel}: etc files must be under /etc")
+            sub_dir = sub[len("/etc/"):] if sub != "/etc" else ""
+            inst_path = e["path"]
+        name = e.get("name") or ("port_" + inst_path.strip("/").replace("/", "_"))
         props = {"name": name, **flag, "src": rel, "filename": base}
-        if sub != "/etc":
-            props["sub_dir"] = sub[len("/etc/"):]
+        if sub_dir:
+            props["sub_dir"] = sub_dir
         return name, _bp_module("prebuilt_etc", props)
     if e["kind"] == "jar":
         stem = os.path.splitext(base)[0]

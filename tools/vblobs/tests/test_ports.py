@@ -81,6 +81,26 @@ class Ports(unittest.TestCase):
         with self.assertRaises(SystemExit):
             parse("my_product:/etc/vibrator/effect_waveform.xml ab etc\n")
 
+    def test_my_stock_etc_with_sub_dir(self):
+        e = parse("my_stock:/oplus/sys_alarm_filterpackages_list.xml ab etc to=system_ext sub_dir=oplus\n")[0]
+        self.assertEqual(image_path(e), "/oplus/sys_alarm_filterpackages_list.xml")
+        self.assertEqual(installed(e), "system_ext")
+        self.assertEqual(installed_path(e), "/etc/oplus/sys_alarm_filterpackages_list.xml")
+        name, bp = module(e)
+        self.assertEqual(name, "port_etc_oplus_sys_alarm_filterpackages_list.xml")
+        self.assertIn("system_ext_specific: true", bp)
+        self.assertIn('sub_dir: "oplus"', bp)
+        self.assertIn('filename: "sys_alarm_filterpackages_list.xml"', bp)
+        self.assertIn('src: "my_stock/oplus/sys_alarm_filterpackages_list.xml"', bp)
+        # my_stock cannot be installed directly; to=<partition> is required.
+        with self.assertRaises(SystemExit):
+            parse("my_stock:/oplus/sys_alarm_filterpackages_list.xml ab etc sub_dir=oplus\n")
+        # sub_dir only allowed on etc and must be relative.
+        with self.assertRaises(SystemExit):
+            parse("system_ext:/lib64/libx.so ab lib sub_dir=oplus\n")
+        with self.assertRaises(SystemExit):
+            parse("my_stock:/oplus/a.xml ab etc to=system_ext sub_dir=/oplus\n")
+
     def test_apk_signature_ignored_content_not(self):
         stock = _zip({"classes.dex": b"dex", "AndroidManifest.xml": b"m", "META-INF/CERT.RSA": b"a"},
                      stored={"classes.dex"})

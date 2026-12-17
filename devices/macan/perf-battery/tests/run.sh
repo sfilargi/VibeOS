@@ -33,7 +33,7 @@ ram_expand_core="$here/../app/core/org/vibeos/macan/ramexpand/RamExpandCore.java
     "$ram_expand_core" \
     $(find "$here/src" -name '*.java' | sort)
 tests=$(cd "$here/src" && find . -name '*Test.java' | sed 's|^\./||; s|\.java$||; s|/|.|g' | sort)
-"$jdk/java" -cp "$out/classes:$cp" org.junit.runner.JUnitCore $tests
+"$jdk/java" -Dvibeos.top="$top" -cp "$out/classes:$cp" org.junit.runner.JUnitCore $tests
 
 cxx=""
 for cand in clang++ g++ "$top"/prebuilts/clang/host/linux-x86/clang-*/bin/clang++; do

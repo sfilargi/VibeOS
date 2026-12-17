@@ -97,3 +97,12 @@ system:/lib64/libnfc_vendor_extn.so  0c8edc6b9c793860649cc0fdce1bc57bf470d947880
 # containing <PowerSaveBrightnessReduce> nit/battery dimming curves parsed by
 # BrightnessLowPowerModeModifier (OplusLowPowerBrightnessConfig).
 system_ext:/etc/display_brightness_config_common.xml  1b2f26cd6907592ed6d234bd41947e31931a5ad47dec737e60bd137a25375ed9  etc
+
+# --- Stock screen-off alarm alignment allowlist (perf-battery/README, W-05) ---
+# Byte-identical stock /my_stock/oplus/sys_alarm_filterpackages_list.xml
+# containing <AlignInterval>, <UidWhiteArray>, <KeyArray>, <PkgWhiteArray>,
+# <PkgPlusWhiteArray>, <AlignWhiteArray>, and <AlignEnforcedWhiteArray> parsed
+# at startup by AlarmManagerService (OplusAlarmAlignmentPolicy). Installed to
+# /system_ext/etc/oplus/sys_alarm_filterpackages_list.xml because VibeOS does
+# not mount stock /my_stock.
+my_stock:/oplus/sys_alarm_filterpackages_list.xml  e5a4dfa9f2cd21d78e958ccd8d3455b34c934ec7922d2b4f1396a56fd2c77fa6  etc  to=system_ext  sub_dir=oplus

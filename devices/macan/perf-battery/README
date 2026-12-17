@@ -101,12 +101,27 @@ RE specifications:
        to **15-minute (`900,000 ms`) ACME alignment** (matching stock
        `OplusAcmeAlarmPolicy`), also aligning non-system exact/whitelisted alarms
        while sparing system apps and enforced exemptions.
-     - Exemptions: `alarmClock != null`, `FLAG_IDLE_UNTIL`, core UIDs (`< 10000`),
-       packages containing `clock`/`alarm`/`calendar`, enforced exemptions
-       (`com.android.bluetooth`, `com.android.bluetooth.services`,
-       `org.thoughtcrime.securesms`), alarms scheduled `> 24 h` out, plus
-       `FLAG_STANDALONE`, Doze-allowlisted apps, and common messaging packages in
-       normal 5-min mode.
+     - Exemptions are parsed dynamically at startup from the byte-identical
+       stock `/my_stock/oplus/sys_alarm_filterpackages_list.xml` (ported via
+       `devices/macan/ports.txt` to
+       `/system_ext/etc/oplus/sys_alarm_filterpackages_list.xml` because VibeOS
+       does not mount stock `/my_stock`): `<AlignInterval>` (`5` min),
+       `<UidWhiteArray>` (`1000`, `1001`), `<KeyArray>` (`clock`, `alarm`,
+       `calendar`), `<PkgWhiteArray>` (64 packages including CTS
+       `com.android.cts.app`/`com.android.cts.stub`, `com.android.mms`,
+       `com.android.systemui`, `com.android.providers.calendar`,
+       `com.google.android.networkstack`), `<PkgPlusWhiteArray>` (package+tag
+       rules), `<AlignWhiteArray>` (114 unique packages including Telegram,
+       Spotify, Snapchat, X, Uber, Gmail, Truecaller, GMS/GSF), and
+       `<AlignEnforcedWhiteArray>` (`com.android.bluetooth`,
+       `com.android.bluetooth.services`, `org.thoughtcrime.securesms`). If the
+       XML is missing or fails to parse, `AlarmManagerService` logs `Slog.e`
+       and disables alarm alignment rather than substituting a hardcoded list.
+     - Always-exempt triggers: `alarmClock != null`, `FLAG_IDLE_UNTIL`, core
+       UIDs (`< 10000`) / `<UidWhiteArray>`, `<KeyArray>`,
+       `<AlignEnforcedWhiteArray>`, alarms scheduled `> 24 h` out, plus
+       `FLAG_STANDALONE`, Doze-allowlisted apps, and `<PkgWhiteArray>` /
+       `<PkgPlusWhiteArray>` / `<AlignWhiteArray>` in normal 5-min mode.
      - Downgrades `FLAG_WAKE_FROM_IDLE` to `FLAG_ALLOW_WHILE_IDLE_UNRESTRICTED`
        for non-core, non-system apps (`OplusAlarmManagerServiceHelper`).
 
@@ -330,9 +345,10 @@ RE specifications:
 4. **Screen-off alarm alignment active (W7.12):**
    ```sh
    adb shell getprop ro.vibeos.perf.alarm_align
+   adb shell ls -l /system_ext/etc/oplus/sys_alarm_filterpackages_list.xml
    adb shell dumpsys alarm | grep -A 2 "OplusAlarmAlignment"
    ```
-   Expected: `ro.vibeos.perf.alarm_align` = `true`; `OplusAlarmAlignment: enabled=true active=... acme=... intervalMs=300000 ...`.
+   Expected: `ro.vibeos.perf.alarm_align` = `true`; `/system_ext/etc/oplus/sys_alarm_filterpackages_list.xml` present; `OplusAlarmAlignment: enabled=true version=20260114 active=... acme=... intervalMs=300000 pkgWhite=64 alignWhite=114 enforcedWhite=3 keys=3 ...`.
    Turn screen off while unplugged (or via `dumpsys battery unplug`), wait 5 s,
    re-run `dumpsys alarm | grep OplusAlarmAlignment` -> `active=true`. Restore
    with `adb shell dumpsys battery reset`.
