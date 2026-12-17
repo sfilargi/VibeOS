@@ -16,14 +16,14 @@ on property:ro.boot.vendor.qspa.modem=enabled
 on property:ro.boot.vendor.qspa.modem=disabled && property:persist.vendor.radio.virtualcomm=1
     setprop persist.oplus.qspa.modem enabled
 
-# USB composition. Stock is a user build; /vendor/bin/init.qcom.usb.sh gives any other
-# build type Qualcomm's debug composition (DIAG, serial, DPL, QDSS: not behind adb's key
-# check) when persist.vendor.usb.config is empty, and init.qcom.usb.rc copies it into
-# persist.sys.usb.config. device.mk sets the default to stock's "adb"; this trigger also
-# corrects phones that persisted the debug value (it fires when persistent properties
-# are loaded in post-fs-data, before the script runs in zygote-start and before
-# `on boot` copies the value into sys.usb.config). adb itself stays on, as before.
-on property:persist.vendor.usb.config=diag,serial_cdev,rmnet,dpl,qdss,adb
+# USB composition on userdebug. Immutable stock /vendor/bin/init.qcom.usb.sh:53-111
+# sets persist.vendor.usb.config=diag,serial_cdev,rmnet,dpl,qdss,adb (unauthenticated
+# DIAG/serial/DPL/QDSS) when ro.build.type != user and persist.vendor.usb.config is
+# empty, and init.qcom.usb.rc:205-206,222-223 copies it into sys.usb.config and
+# persist.sys.usb.config (vendor.usb.use_gadget_hal=0). device.mk pre-seeds "adb" on
+# non-user builds; this trigger also cleans up devices that persisted the debug value
+# before post-fs-data -> zygote-start -> boot apply it.
+on property:persist.vendor.usb.config=diag,serial_cdev,rmnet,dpl,qdss,adb && property:ro.build.type=userdebug
     setprop persist.vendor.usb.config adb
 
 # Charging (devices/macan/charging): the charger nodes stock's own system init.rc

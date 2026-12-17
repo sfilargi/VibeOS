@@ -84,9 +84,15 @@ PRODUCT_COPY_FILES += \
 PRODUCT_PACKAGES += VibeOSUpdater
 PRODUCT_PRODUCT_PROPERTIES += ro.vibeos.device=macan
 
-# Stock's USB composition (adb only) instead of Qualcomm's debug one, which the vendor
-# USB script picks on non-user builds; see init.vibeos.macan.rc.
+# On non-user builds, stock /vendor/bin/init.qcom.usb.sh (lines 53-111) sets
+# persist.vendor.usb.config=diag,serial_cdev,rmnet,dpl,qdss,adb whenever it is
+# empty, exposing unauthenticated Qualcomm DIAG/serial/DPL/QDSS endpoints; on
+# user builds it clears persist.vendor.usb.config to "" (line 128). Pre-seed
+# "adb" on non-user builds so init.qcom.usb.sh never selects the debug diag
+# composition; see also init.vibeos.macan.rc.
+ifneq ($(TARGET_BUILD_VARIANT),user)
 PRODUCT_PRODUCT_PROPERTIES += persist.vendor.usb.config=adb
+endif
 
 # Cellular SAR controller for the stock subsystem HALs (cellular-sar/README);
 # regulatory feature shipped in both user and userdebug builds.
