@@ -163,26 +163,36 @@ public class OplusScreenOffPowerPolicyTest {
         assertFalse(policy.noteScreenOffAppWakeLock(
                 1001001, "com.android.phone", "wl", 400_000L, 60_000L, false, false, 10));
 
-        // Brief 100 ms locks observed at 5 consecutive 60 s scans must NOT be over-charged to 300 s.
+        // Stock mIntervalCheck = 300 s (5 min).
+        assertEquals(300_000L, OplusScreenOffPowerPolicy.PARTIAL_WAKELOCK_CHECK_INTERVAL_MS);
+
+        // Brief 100 ms locks observed at 5 consecutive 300 s scans must NOT be over-charged to 300 s.
         for (int i = 1; i <= 5; i++) {
             assertFalse(policy.noteScreenOffAppWakeLock(
-                    10250, "com.example.brief", "brief_wl", 100L, 60_000L, false, false, 10));
+                    10250, "com.example.brief", "brief_wl", 100L, 300_000L, false, false, 10));
         }
         assertFalse(policy.isUidPoliced(10250));
 
-        // Cumulative 5 scans x 60s continuous hold = 300s triggers policing on 5th scan.
-        for (int i = 1; i <= 4; i++) {
-            final long delta = policy.advanceCheckInterval(1_000L + i * 60_000L);
-            assertEquals(60_000L, delta);
-            assertFalse(policy.noteScreenOffAppWakeLock(
-                    10300, "com.example.leaky", "leaky_wl", 60_000L, delta, false, false, 10));
-        }
-        final long fifthDelta = policy.advanceCheckInterval(1_000L + 5 * 60_000L);
+        // Continuous 300 s hold observed at stock 300 s scan interval triggers policing on first scan.
+        final long firstDelta = policy.advanceCheckInterval(1_000L + 300_000L);
+        assertEquals(300_000L, firstDelta);
         assertTrue(policy.noteScreenOffAppWakeLock(
-                10300, "com.example.leaky", "leaky_wl", 60_000L, fifthDelta, false, false, 10));
+                10300, "com.example.leaky", "leaky_wl", 300_000L, firstDelta, false, false, 10));
         assertTrue(policy.isUidPoliced(10300));
         assertTrue(policy.hasPolicedUids());
         assertEquals(1L, policy.getTotalUidsPoliced());
+
+        // Shorter repeated locks (e.g. 150 s per 300 s scan) accumulate across two scans to 300 s.
+        final long secondDelta = policy.advanceCheckInterval(1_000L + 600_000L);
+        assertEquals(300_000L, secondDelta);
+        assertFalse(policy.noteScreenOffAppWakeLock(
+                10301, "com.example.repeat", "rep_wl", 150_000L, secondDelta, false, false, 10));
+        final long thirdDelta = policy.advanceCheckInterval(1_000L + 900_000L);
+        assertEquals(300_000L, thirdDelta);
+        assertTrue(policy.noteScreenOffAppWakeLock(
+                10301, "com.example.repeat", "rep_wl", 150_000L, thirdDelta, false, false, 10));
+        assertTrue(policy.isUidPoliced(10301));
+        assertEquals(2L, policy.getTotalUidsPoliced());
 
         // Suppression active while screen off & unplugged, but immediately bypassed if FGS,
         // bound FGS, Doze-whitelisted, active audio/location, audio/AOD tag, or charging.

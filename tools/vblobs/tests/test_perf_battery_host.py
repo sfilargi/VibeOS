@@ -89,6 +89,9 @@ class PerfBatteryHostTests(unittest.TestCase):
         self.assertIn("mOplusScreenOffPolicy.isUidPoliced(uid)", pms)
         # B-33: ACTION_USER_PRESENT must observe UserHandle.ALL.
         self.assertIn("registerReceiverAsUser(", pms)
+        # W-18: no silent catch (RuntimeException ignored) on exemption queries; skip cycle on error.
+        self.assertNotIn("catch (RuntimeException ignored)", pms)
+        self.assertIn("exemptionCheckFailed", pms)
 
     def test_ramexpand_sepolicy_and_manifest_invariants(self):
         pc_path = os.path.join(

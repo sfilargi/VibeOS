@@ -142,15 +142,18 @@ RE specifications:
        sets `screen_off_timeout = 15000`, and restores it on Battery Saver exit
        only if the user did not manually change it while in Battery Saver.
      - **Screen-off partial wakelock policing (`OplusPartialWakeLockCheck`):**
-       scans every 60 s while screen off and unplugged with a **300 s (5 min)**
-       threshold. Releases stuck `uid 1000` `*alarm*` and `*sync*` locks (and
-       blocks re-acquisition of offending `*sync*` tags until screen-on). Suppresses
-       offending third-party (`uid >= 10000`) partial wakelocks via AOSP's
-       `WakeLock.mDisabled` while exempting charging, SystemUI AOD tags
-       (`AodService:wakeLock`, `AODDisplayUtil`), Doze-allowlisted apps,
-       foreground/FGS processes (`procState <= PROCESS_STATE_FOREGROUND_SERVICE`),
-       and active audio playback/recording UIDs; clears all suppression on
-       screen-on or plug-in.
+       scans every 300 s (matching stock `mIntervalCheck = 300000`) while screen
+       off and unplugged with a **300 s (5 min)** threshold. Releases stuck
+       `uid 1000` `*alarm*` and `*sync*` locks (and blocks re-acquisition of
+       offending `*sync*` tags until screen-on). Suppresses offending third-party
+       (`uid >= 10000`) partial wakelocks via AOSP's `WakeLock.mDisabled` while
+       exempting charging, SystemUI AOD tags (`AodService:wakeLock`,
+       `AODDisplayUtil`), Doze-allowlisted apps, foreground/FGS processes
+       (`procState <= PROCESS_STATE_BOUND_FOREGROUND_SERVICE`), active calls/VoIP,
+       active media sessions, default dialer/SMS/IME, and active audio/location
+       UIDs; if any exemption query throws, logs `Slog.w` and skips policing for
+       that cycle rather than policing with unknown exemption state; clears all
+       suppression on screen-on or plug-in.
    - `frameworks/base` patch `0030` (`ro.vibeos.perf.battery_saver_stock=true`,
      inert on all other devices) reproduces stock `BatterySaverPolicyExtImpl`,
      `BatterySaverControllerExtImpl`, and `OplusBatterySaveExtend` (`oplus-services.jar`):
