@@ -288,7 +288,7 @@ class LedgerRepository(
             }
         }
 
-        internal fun isContextUserUnlocked(context: Context): Boolean {
+        fun isContextUserUnlocked(context: Context): Boolean {
             val um = context.getSystemService(UserManager::class.java)
             if (um == null) {
                 Log.w(TAG, "UserManager unavailable; failing closed as locked")
