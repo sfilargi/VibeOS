@@ -658,4 +658,35 @@ class RamsSettingsRoboTest {
         shadowOf(km).setIsDeviceSecure(true)
         assertTrue(repo.isDeviceSecure())
     }
+
+    @Test
+    fun wifiConfigUsesSetSecurityParamsForSaeOwePskAndDelegatesEap() {
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val repo = SettingsRepository(ctx)
+
+        val saeCfg = repo.buildWifiConfiguration("Home6", "supersecret", WifiSecuritySupport.AuthKind.SAE)
+        assertNotNull(saeCfg)
+        assertTrue(saeCfg!!.allowedKeyManagement.get(android.net.wifi.WifiConfiguration.KeyMgmt.SAE))
+        assertFalse(saeCfg.allowedKeyManagement.get(android.net.wifi.WifiConfiguration.KeyMgmt.WPA_PSK))
+        assertEquals("\"supersecret\"", saeCfg.preSharedKey)
+
+        val oweCfg = repo.buildWifiConfiguration("Cafe", null, WifiSecuritySupport.AuthKind.OWE)
+        assertNotNull(oweCfg)
+        assertTrue(oweCfg!!.allowedKeyManagement.get(android.net.wifi.WifiConfiguration.KeyMgmt.OWE))
+
+        val pskCfg = repo.buildWifiConfiguration(
+            "Office",
+            "password123",
+            WifiSecuritySupport.AuthKind.PSK_SAE_TRANSITION,
+        )
+        assertNotNull(pskCfg)
+        assertTrue(pskCfg!!.allowedKeyManagement.get(android.net.wifi.WifiConfiguration.KeyMgmt.WPA_PSK))
+
+        val eapCfg = repo.buildWifiConfiguration("Corp", "password123", WifiSecuritySupport.AuthKind.ENTERPRISE)
+        assertEquals(null, eapCfg)
+
+        val wifiIntent = SettingsIntents.wifiSettingsIntent()
+        assertEquals(Settings.ACTION_WIFI_SETTINGS, wifiIntent.action)
+        assertEquals(AospSettingsTargets.PKG_AOSP_SETTINGS, wifiIntent.`package`)
+    }
 }

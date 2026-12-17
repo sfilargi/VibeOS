@@ -468,6 +468,9 @@ fun ColumnScope.SettingsInternetContent(
                     val status = when {
                         net.connected -> "Connected"
                         net.saved -> "Saved"
+                        WifiSecuritySupport.isEnterprise(net.authKind) -> "Enterprise · Opens Wi-Fi settings"
+                        net.authKind == WifiSecuritySupport.AuthKind.OWE ||
+                            net.authKind == WifiSecuritySupport.AuthKind.OWE_TRANSITION -> "Open (encrypted)"
                         net.secured -> "Password required"
                         else -> "Open"
                     }
@@ -514,10 +517,18 @@ fun ColumnScope.SettingsInternetContent(
 fun ColumnScope.SettingsWifiConnectContent(
     ssid: String,
     secured: Boolean,
+    securityTypes: List<Int> = emptyList(),
     onBack: () -> Unit = {},
     onConnect: (String) -> Unit = {},
 ) {
     var password by remember(ssid) { mutableStateOf("") }
+    val authKind = if (securityTypes.isNotEmpty()) {
+        WifiSecuritySupport.classify(securityTypes)
+    } else if (secured) {
+        WifiSecuritySupport.AuthKind.PSK
+    } else {
+        WifiSecuritySupport.AuthKind.OPEN
+    }
     Header(ssid, back = "Internet", onBack = onBack)
     Spacer(Modifier.height(16.dp))
     if (secured) {
@@ -525,7 +536,11 @@ fun ColumnScope.SettingsWifiConnectContent(
             label = "Password",
             text = password,
             onTextChange = { password = it },
-            example = "At least 8 characters",
+            example = if (authKind == WifiSecuritySupport.AuthKind.WEP) {
+                "5 or 13 characters, or hex key"
+            } else {
+                "At least 8 characters"
+            },
             singleLine = true,
             visualTransformation = PasswordVisualTransformation(),
         )
@@ -536,7 +551,7 @@ fun ColumnScope.SettingsWifiConnectContent(
         Label("What you send over an open network can be read nearby.", size = 14.sp, color = Rams.QuietInk)
     }
     Spacer(Modifier.weight(1f))
-    val ready = !secured || password.length >= 8
+    val ready = !secured || WifiSecuritySupport.isPasswordValid(authKind, password)
     Footer {
         Spacer(Modifier.weight(1f))
         ForwardButton(

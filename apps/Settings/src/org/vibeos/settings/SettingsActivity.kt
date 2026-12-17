@@ -241,15 +241,36 @@ class SettingsActivity : ComponentActivity() {
                         onSelectWifiNetwork = { net ->
                             wifiError = null
                             if (!net.connected) {
-                                if (!net.secured) {
-                                    repo.connectWifi(net.ssid, null, secured = false) { ok ->
-                                        mainHandler.post {
-                                            wifiError = if (ok) null else "Could not connect to ${net.ssid}."
+                                when {
+                                    net.savedNetworkId != null -> {
+                                        repo.connectSavedWifi(net.savedNetworkId) { ok ->
+                                            mainHandler.post {
+                                                wifiError = if (ok) null else "Could not connect to ${net.ssid}."
+                                                refreshState()
+                                            }
+                                        }
+                                    }
+                                    WifiSecuritySupport.isEnterprise(net.authKind) -> {
+                                        if (!repo.launchWifiSettings()) {
+                                            wifiError = "Could not open Wi-Fi settings for ${net.ssid}."
                                             refreshState()
                                         }
                                     }
-                                } else {
-                                    route = SettingsRoute.WifiConnect(net.ssid, secured = true)
+                                    !WifiSecuritySupport.requiresPassword(net.authKind) -> {
+                                        repo.connectWifi(net.ssid, null, net.securityTypes) { ok ->
+                                            mainHandler.post {
+                                                wifiError = if (ok) null else "Could not connect to ${net.ssid}."
+                                                refreshState()
+                                            }
+                                        }
+                                    }
+                                    else -> {
+                                        route = SettingsRoute.WifiConnect(
+                                            ssid = net.ssid,
+                                            secured = true,
+                                            securityTypes = net.securityTypes,
+                                        )
+                                    }
                                 }
                             }
                         },
@@ -273,9 +294,10 @@ class SettingsActivity : ComponentActivity() {
                     is SettingsRoute.WifiConnect -> SettingsWifiConnectContent(
                         ssid = current.ssid,
                         secured = current.secured,
+                        securityTypes = current.securityTypes,
                         onBack = { route = SettingsRoute.Internet },
                         onConnect = { password ->
-                            repo.connectWifi(current.ssid, password, current.secured) { ok ->
+                            repo.connectWifi(current.ssid, password, current.securityTypes) { ok ->
                                 mainHandler.post {
                                     wifiError = if (ok) null else "Could not connect to ${current.ssid}."
                                     route = SettingsRoute.Internet

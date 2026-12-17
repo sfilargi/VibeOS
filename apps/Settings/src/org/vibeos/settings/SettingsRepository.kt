@@ -104,6 +104,11 @@ object SettingsIntents {
         Intent(AospSettingsTargets.ACTION_SYNC_SETTINGS)
             .setPackage(AospSettingsTargets.PKG_AOSP_SETTINGS)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+    fun wifiSettingsIntent(): Intent =
+        Intent(Settings.ACTION_WIFI_SETTINGS)
+            .setPackage(AospSettingsTargets.PKG_AOSP_SETTINGS)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 }
 
 /**
@@ -691,33 +696,160 @@ class SettingsRepository(private val context: Context) {
     }
 
     @Suppress("DEPRECATION")
-    fun connectWifi(ssid: String, password: String?, secured: Boolean, onResult: (Boolean) -> Unit) {
+    fun connectSavedWifi(networkId: Int, onResult: (Boolean) -> Unit) {
         val wm = wifiManager
         if (wm == null) {
+            Log.e(TAG, "WifiManager unavailable; cannot connect saved networkId=$networkId")
             onResult(false)
             return
         }
         try {
-            val config = WifiConfiguration().apply {
-                SSID = "\"${ssid.replace("\"", "\\\"")}\""
-                if (secured && !password.isNullOrEmpty()) {
-                    preSharedKey = "\"${password.replace("\"", "\\\"")}\""
-                    allowedKeyManagement.set(WifiConfiguration.KeyMgmt.WPA_PSK)
-                } else {
-                    allowedKeyManagement.set(WifiConfiguration.KeyMgmt.NONE)
-                }
-            }
+            wm.connect(
+                networkId,
+                object : WifiManager.ActionListener {
+                    override fun onSuccess() = onResult(true)
+                    override fun onFailure(reason: Int) {
+                        Log.w(TAG, "WifiManager.connect(networkId=$networkId) failed: reason=$reason")
+                        onResult(false)
+                    }
+                },
+            )
+        } catch (e: Throwable) {
+            Log.e(TAG, "WifiManager.connect(networkId=$networkId) threw", e)
+            onResult(false)
+        }
+    }
+
+    fun launchWifiSettings(): Boolean = startActivitySafe(SettingsIntents.wifiSettingsIntent())
+
+    @Suppress("DEPRECATION")
+    fun connectWifi(
+        ssid: String,
+        password: String?,
+        securityTypes: List<Int>,
+        onResult: (Boolean) -> Unit,
+    ) {
+        val wm = wifiManager
+        if (wm == null) {
+            Log.e(TAG, "WifiManager unavailable; cannot connect to $ssid")
+            onResult(false)
+            return
+        }
+        val authKind = WifiSecuritySupport.classify(
+            securityTypes = securityTypes,
+            wpa3SaeSupported = runCatching { wm.isWpa3SaeSupported }.getOrDefault(true),
+            enhancedOpenSupported = runCatching { wm.isEnhancedOpenSupported }.getOrDefault(true),
+        )
+        if (WifiSecuritySupport.isEnterprise(authKind)) {
+            Log.w(TAG, "Enterprise (EAP) Wi-Fi network $ssid must be configured via AOSP Wi-Fi settings")
+            onResult(false)
+            return
+        }
+        val config = buildWifiConfiguration(ssid, password, authKind)
+        if (config == null) {
+            Log.w(TAG, "Invalid credentials for Wi-Fi network $ssid (authKind=$authKind)")
+            onResult(false)
+            return
+        }
+        try {
             wm.connect(
                 config,
                 object : WifiManager.ActionListener {
                     override fun onSuccess() = onResult(true)
-                    override fun onFailure(reason: Int) = onResult(false)
+                    override fun onFailure(reason: Int) {
+                        Log.w(TAG, "WifiManager.connect failed for $ssid (authKind=$authKind): reason=$reason")
+                        onResult(false)
+                    }
                 },
             )
+            // For OWE transition networks, also save an OPEN config matching StandardWifiEntry.
+            if (authKind == WifiSecuritySupport.AuthKind.OWE_TRANSITION) {
+                val openConfig = WifiConfiguration().apply {
+                    SSID = WifiSecuritySupport.quoteWifiString(ssid)
+                    setSecurityParams(WifiConfiguration.SECURITY_TYPE_OPEN)
+                }
+                wm.save(openConfig, null)
+            }
         } catch (e: Throwable) {
-            Log.w(TAG, "WifiManager.connect failed for $ssid", e)
+            Log.e(TAG, "WifiManager.connect threw for $ssid (authKind=$authKind)", e)
             onResult(false)
         }
+    }
+
+    @Suppress("DEPRECATION")
+    fun buildWifiConfiguration(
+        ssid: String,
+        password: String?,
+        authKind: WifiSecuritySupport.AuthKind,
+    ): WifiConfiguration? {
+        if (WifiSecuritySupport.isEnterprise(authKind)) return null
+        val pass = password.orEmpty()
+        if (WifiSecuritySupport.requiresPassword(authKind) &&
+            !WifiSecuritySupport.isPasswordValid(authKind, pass)
+        ) {
+            return null
+        }
+        val config = WifiConfiguration()
+        config.SSID = WifiSecuritySupport.quoteWifiString(ssid)
+        when (authKind) {
+            WifiSecuritySupport.AuthKind.OPEN -> {
+                config.setSecurityParams(WifiConfiguration.SECURITY_TYPE_OPEN)
+            }
+            WifiSecuritySupport.AuthKind.OWE,
+            WifiSecuritySupport.AuthKind.OWE_TRANSITION -> {
+                config.setSecurityParams(WifiConfiguration.SECURITY_TYPE_OWE)
+            }
+            WifiSecuritySupport.AuthKind.SAE -> {
+                config.setSecurityParams(WifiConfiguration.SECURITY_TYPE_SAE)
+                config.preSharedKey = WifiSecuritySupport.quoteWifiString(pass)
+            }
+            WifiSecuritySupport.AuthKind.PSK,
+            WifiSecuritySupport.AuthKind.PSK_SAE_TRANSITION -> {
+                config.setSecurityParams(WifiConfiguration.SECURITY_TYPE_PSK)
+                config.preSharedKey = if (WifiSecuritySupport.isPskHexKey(pass)) {
+                    pass
+                } else {
+                    WifiSecuritySupport.quoteWifiString(pass)
+                }
+            }
+            WifiSecuritySupport.AuthKind.WEP -> {
+                config.setSecurityParams(WifiConfiguration.SECURITY_TYPE_WEP)
+                config.wepKeys[0] = if (WifiSecuritySupport.isWepHexKey(pass)) {
+                    pass
+                } else {
+                    WifiSecuritySupport.quoteWifiString(pass)
+                }
+                config.wepTxKeyIndex = 0
+            }
+            WifiSecuritySupport.AuthKind.ENTERPRISE -> return null
+        }
+        return config
+    }
+
+    @Suppress("DEPRECATION")
+    private fun wifiConfigurationSecurityFamily(config: WifiConfiguration): String {
+        val km = config.allowedKeyManagement
+        if (km.get(WifiConfiguration.KeyMgmt.WPA_EAP) ||
+            km.get(WifiConfiguration.KeyMgmt.IEEE8021X) ||
+            km.get(WifiConfiguration.KeyMgmt.SUITE_B_192) ||
+            km.get(WifiConfiguration.KeyMgmt.WPA_EAP_SHA256) ||
+            km.get(WifiConfiguration.KeyMgmt.WAPI_CERT) ||
+            km.get(WifiConfiguration.KeyMgmt.OSEN)
+        ) {
+            return WifiSecuritySupport.FAMILY_EAP
+        }
+        if (km.get(WifiConfiguration.KeyMgmt.SAE) ||
+            km.get(WifiConfiguration.KeyMgmt.WPA_PSK) ||
+            km.get(WifiConfiguration.KeyMgmt.WPA2_PSK) ||
+            km.get(WifiConfiguration.KeyMgmt.WPA_PSK_SHA256) ||
+            km.get(WifiConfiguration.KeyMgmt.WAPI_PSK)
+        ) {
+            return WifiSecuritySupport.FAMILY_PSK_SAE
+        }
+        if (config.wepKeys?.any { !it.isNullOrEmpty() } == true) {
+            return WifiSecuritySupport.FAMILY_WEP
+        }
+        return WifiSecuritySupport.FAMILY_OPEN_OWE
     }
 
     @Suppress("DEPRECATION")
@@ -1071,46 +1203,71 @@ class SettingsRepository(private val context: Context) {
             null
         }
 
-        val savedSsids = if (wifiEnabled) {
+        val savedBySsidAndFamily = LinkedHashMap<Pair<String, String>, Int>()
+        val savedBySsid = LinkedHashMap<String, Int>()
+        if (wifiEnabled) {
             try {
-                wm?.configuredNetworks.orEmpty()
-                    .mapNotNull { it.SSID?.removeSurrounding("\"")?.takeIf { s -> s.isNotBlank() } }
-                    .toSet()
-            } catch (_: Throwable) {
-                emptySet()
+                for (cfg in wm?.configuredNetworks.orEmpty()) {
+                    val ssid = cfg.SSID?.removeSurrounding("\"")?.takeIf { it.isNotBlank() } ?: continue
+                    if (cfg.networkId < 0) continue
+                    val family = wifiConfigurationSecurityFamily(cfg)
+                    savedBySsidAndFamily.putIfAbsent(ssid to family, cfg.networkId)
+                    savedBySsid.putIfAbsent(ssid, cfg.networkId)
+                }
+            } catch (e: Throwable) {
+                Log.w(TAG, "Failed to read configured Wi-Fi networks", e)
             }
-        } else {
-            emptySet()
         }
 
         val networks = if (wifiEnabled) {
             try {
-                val bestBySsid = LinkedHashMap<String, WifiNetworkEntry>()
+                val typesBySsid = LinkedHashMap<String, LinkedHashSet<Int>>()
+                val bestLevelBySsid = LinkedHashMap<String, Int>()
                 for (sr in wm?.scanResults.orEmpty()) {
                     val ssid = sr.SSID?.takeIf { it.isNotBlank() } ?: continue
-                    val secured = sr.capabilities.contains("WEP") ||
-                        sr.capabilities.contains("PSK") ||
-                        sr.capabilities.contains("SAE") ||
-                        sr.capabilities.contains("EAP")
-                    val entry = WifiNetworkEntry(
+                    val types = typesBySsid.getOrPut(ssid) { LinkedHashSet() }
+                    for (t in sr.securityTypes) {
+                        types.add(t)
+                    }
+                    val prevLevel = bestLevelBySsid[ssid]
+                    if (prevLevel == null || sr.level > prevLevel) {
+                        bestLevelBySsid[ssid] = sr.level
+                    }
+                }
+                val wpa3SaeSupported = runCatching { wm?.isWpa3SaeSupported == true }.getOrDefault(true)
+                val enhancedOpenSupported =
+                    runCatching { wm?.isEnhancedOpenSupported == true }.getOrDefault(true)
+                val bestBySsid = LinkedHashMap<String, WifiNetworkEntry>()
+                for ((ssid, typesSet) in typesBySsid) {
+                    val typesList = typesSet.toList()
+                    val authKind = WifiSecuritySupport.classify(
+                        securityTypes = typesList,
+                        wpa3SaeSupported = wpa3SaeSupported,
+                        enhancedOpenSupported = enhancedOpenSupported,
+                    )
+                    val family = WifiSecuritySupport.securityFamily(authKind)
+                    val savedId = savedBySsidAndFamily[ssid to family]
+                    val secured = WifiSecuritySupport.requiresPassword(authKind) ||
+                        WifiSecuritySupport.isEnterprise(authKind)
+                    bestBySsid[ssid] = WifiNetworkEntry(
                         ssid = ssid,
                         secured = secured,
                         connected = ssid == connectedSsid,
-                        saved = ssid in savedSsids,
-                        levelDbm = sr.level,
+                        saved = savedId != null,
+                        levelDbm = bestLevelBySsid[ssid] ?: -100,
+                        securityTypes = typesList,
+                        savedNetworkId = savedId,
                     )
-                    val prev = bestBySsid[ssid]
-                    if (prev == null || entry.levelDbm > prev.levelDbm) {
-                        bestBySsid[ssid] = entry
-                    }
                 }
                 if (connectedSsid != null && connectedSsid !in bestBySsid) {
+                    val connectedSavedId = savedBySsid[connectedSsid]
                     bestBySsid[connectedSsid] = WifiNetworkEntry(
                         ssid = connectedSsid,
                         secured = true,
                         connected = true,
-                        saved = true,
+                        saved = connectedSavedId != null,
                         levelDbm = 0,
+                        savedNetworkId = connectedSavedId,
                     )
                 }
                 bestBySsid.values.sortedWith(
@@ -1119,7 +1276,8 @@ class SettingsRepository(private val context: Context) {
                         .thenByDescending { it.levelDbm }
                         .thenBy { it.ssid.lowercase() },
                 )
-            } catch (_: Throwable) {
+            } catch (e: Throwable) {
+                Log.w(TAG, "Failed to read Wi-Fi scan results", e)
                 emptyList()
             }
         } else {

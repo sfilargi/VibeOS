@@ -15,7 +15,11 @@ sealed interface SettingsRoute {
     data object Erase : SettingsRoute
     data object Licences : SettingsRoute
     data object Internet : SettingsRoute
-    data class WifiConnect(val ssid: String, val secured: Boolean) : SettingsRoute
+    data class WifiConnect(
+        val ssid: String,
+        val secured: Boolean,
+        val securityTypes: List<Int> = emptyList(),
+    ) : SettingsRoute
     data object Bluetooth : SettingsRoute
     data object Hardware : SettingsRoute
 }
@@ -26,7 +30,18 @@ data class WifiNetworkEntry(
     val connected: Boolean,
     val saved: Boolean,
     val levelDbm: Int,
-)
+    val securityTypes: List<Int> = emptyList(),
+    val savedNetworkId: Int? = null,
+) {
+    val authKind: WifiSecuritySupport.AuthKind
+        get() = if (securityTypes.isNotEmpty()) {
+            WifiSecuritySupport.classify(securityTypes)
+        } else if (secured) {
+            WifiSecuritySupport.AuthKind.PSK
+        } else {
+            WifiSecuritySupport.AuthKind.OPEN
+        }
+}
 
 data class BluetoothDeviceEntry(
     val address: String,

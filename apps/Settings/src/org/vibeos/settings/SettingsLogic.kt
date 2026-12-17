@@ -514,3 +514,131 @@ object SettingsLogic {
         return if (charging) "$percent%, charging" else "$percent%"
     }
 }
+
+/**
+ * Pure-JVM Wi-Fi security classification and credential validation matching AOSP
+ * `WifiConfiguration.SECURITY_TYPE_*` / `WifiInfo.SECURITY_TYPE_*` and `StandardWifiEntry`.
+ */
+object WifiSecuritySupport {
+    const val TYPE_OPEN = 0
+    const val TYPE_WEP = 1
+    const val TYPE_PSK = 2
+    const val TYPE_EAP = 3
+    const val TYPE_SAE = 4
+    const val TYPE_EAP_WPA3_ENTERPRISE_192_BIT = 5
+    const val TYPE_OWE = 6
+    const val TYPE_WAPI_PSK = 7
+    const val TYPE_WAPI_CERT = 8
+    const val TYPE_EAP_WPA3_ENTERPRISE = 9
+    const val TYPE_OSEN = 10
+    const val TYPE_PASSPOINT_R1_R2 = 11
+    const val TYPE_PASSPOINT_R3 = 12
+
+    enum class AuthKind {
+        OPEN,
+        OWE,
+        OWE_TRANSITION,
+        PSK,
+        SAE,
+        PSK_SAE_TRANSITION,
+        WEP,
+        ENTERPRISE,
+    }
+
+    const val FAMILY_OPEN_OWE = "OPEN_OWE"
+    const val FAMILY_PSK_SAE = "PSK_SAE"
+    const val FAMILY_WEP = "WEP"
+    const val FAMILY_EAP = "EAP"
+
+    private val ENTERPRISE_TYPES = setOf(
+        TYPE_EAP,
+        TYPE_EAP_WPA3_ENTERPRISE,
+        TYPE_EAP_WPA3_ENTERPRISE_192_BIT,
+        TYPE_WAPI_CERT,
+        TYPE_OSEN,
+        TYPE_PASSPOINT_R1_R2,
+        TYPE_PASSPOINT_R3,
+    )
+
+    fun classify(
+        securityTypes: Collection<Int>,
+        wpa3SaeSupported: Boolean = true,
+        enhancedOpenSupported: Boolean = true,
+    ): AuthKind {
+        if (securityTypes.any { it in ENTERPRISE_TYPES }) {
+            return AuthKind.ENTERPRISE
+        }
+        val hasSae = TYPE_SAE in securityTypes
+        val hasPsk = TYPE_PSK in securityTypes || TYPE_WAPI_PSK in securityTypes
+        if (hasPsk && hasSae) {
+            return if (wpa3SaeSupported) AuthKind.PSK_SAE_TRANSITION else AuthKind.PSK
+        }
+        if (hasSae) return AuthKind.SAE
+        if (hasPsk) return AuthKind.PSK
+        if (TYPE_WEP in securityTypes) return AuthKind.WEP
+        val hasOwe = TYPE_OWE in securityTypes
+        val hasOpen = TYPE_OPEN in securityTypes
+        if (hasOwe && hasOpen) {
+            return if (enhancedOpenSupported) AuthKind.OWE_TRANSITION else AuthKind.OPEN
+        }
+        if (hasOwe) return AuthKind.OWE
+        return AuthKind.OPEN
+    }
+
+    /**
+     * Maps [AuthKind] to the primary `WifiConfiguration.SECURITY_TYPE_*` passed to
+     * `WifiConfiguration.setSecurityParams(int)`.
+     *
+     * Note:
+     * - For [AuthKind.PSK_SAE_TRANSITION], returns [TYPE_PSK]: AOSP `WifiConfigManager`
+     *   auto-adds `SECURITY_TYPE_SAE` via `addUpgradableSecurityTypeIfNecessary`, enabling
+     *   WPA3-SAE on SAE BSSIDs while preserving WPA2-PSK roaming on transition ESSIDs.
+     * - For [AuthKind.OWE_TRANSITION], returns [TYPE_OWE] (callers also save an OPEN config
+     *   matching `StandardWifiEntry.connect`).
+     */
+    fun primarySecurityType(authKind: AuthKind): Int = when (authKind) {
+        AuthKind.OPEN -> TYPE_OPEN
+        AuthKind.OWE, AuthKind.OWE_TRANSITION -> TYPE_OWE
+        AuthKind.PSK, AuthKind.PSK_SAE_TRANSITION -> TYPE_PSK
+        AuthKind.SAE -> TYPE_SAE
+        AuthKind.WEP -> TYPE_WEP
+        AuthKind.ENTERPRISE -> TYPE_EAP
+    }
+
+    fun requiresPassword(authKind: AuthKind): Boolean = when (authKind) {
+        AuthKind.PSK, AuthKind.SAE, AuthKind.PSK_SAE_TRANSITION, AuthKind.WEP -> true
+        AuthKind.OPEN, AuthKind.OWE, AuthKind.OWE_TRANSITION, AuthKind.ENTERPRISE -> false
+    }
+
+    fun isEnterprise(authKind: AuthKind): Boolean = authKind == AuthKind.ENTERPRISE
+
+    fun securityFamily(authKind: AuthKind): String = when (authKind) {
+        AuthKind.OPEN, AuthKind.OWE, AuthKind.OWE_TRANSITION -> FAMILY_OPEN_OWE
+        AuthKind.PSK, AuthKind.SAE, AuthKind.PSK_SAE_TRANSITION -> FAMILY_PSK_SAE
+        AuthKind.WEP -> FAMILY_WEP
+        AuthKind.ENTERPRISE -> FAMILY_EAP
+    }
+
+    fun securityFamily(securityTypes: Collection<Int>): String =
+        securityFamily(classify(securityTypes))
+
+    fun isHex(value: String): Boolean =
+        value.isNotEmpty() && value.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }
+
+    fun isWepHexKey(password: String): Boolean =
+        (password.length == 10 || password.length == 26 || password.length == 58) && isHex(password)
+
+    fun isPskHexKey(password: String): Boolean = password.length == 64 && isHex(password)
+
+    fun isPasswordValid(authKind: AuthKind, password: String): Boolean = when (authKind) {
+        AuthKind.OPEN, AuthKind.OWE, AuthKind.OWE_TRANSITION -> true
+        AuthKind.ENTERPRISE -> false
+        AuthKind.WEP ->
+            password.length == 5 || password.length == 13 || isWepHexKey(password)
+        AuthKind.SAE -> password.length in 1..63
+        AuthKind.PSK, AuthKind.PSK_SAE_TRANSITION ->
+            password.length in 8..63 || isPskHexKey(password)
+    }
+
+    fun quoteWifiString(raw: String): String = "\"${raw.replace("\\", "\\\\").replace("\"", "\\\"")}\""
+}

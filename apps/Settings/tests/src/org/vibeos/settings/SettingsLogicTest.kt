@@ -255,4 +255,74 @@ class SettingsLogicTest {
             SettingsLauncherMigrationPolicy.AOSP_SETTINGS_LAUNCHER_ALIAS != AospSettingsTargets.ACT_FALLBACK_HOME,
         )
     }
+
+    @Test
+    fun wifiSecurityClassificationHandlesWpa3OweTransitionsAndEnterprise() {
+        assertEquals(
+            WifiSecuritySupport.AuthKind.OPEN,
+            WifiSecuritySupport.classify(listOf(WifiSecuritySupport.TYPE_OPEN)),
+        )
+        assertEquals(
+            WifiSecuritySupport.AuthKind.OWE,
+            WifiSecuritySupport.classify(listOf(WifiSecuritySupport.TYPE_OWE)),
+        )
+        assertEquals(
+            WifiSecuritySupport.AuthKind.OWE_TRANSITION,
+            WifiSecuritySupport.classify(
+                listOf(WifiSecuritySupport.TYPE_OPEN, WifiSecuritySupport.TYPE_OWE),
+                enhancedOpenSupported = true,
+            ),
+        )
+        assertEquals(
+            WifiSecuritySupport.AuthKind.OPEN,
+            WifiSecuritySupport.classify(
+                listOf(WifiSecuritySupport.TYPE_OPEN, WifiSecuritySupport.TYPE_OWE),
+                enhancedOpenSupported = false,
+            ),
+        )
+        assertEquals(
+            WifiSecuritySupport.AuthKind.SAE,
+            WifiSecuritySupport.classify(listOf(WifiSecuritySupport.TYPE_SAE)),
+        )
+        assertEquals(
+            WifiSecuritySupport.AuthKind.PSK_SAE_TRANSITION,
+            WifiSecuritySupport.classify(
+                listOf(WifiSecuritySupport.TYPE_PSK, WifiSecuritySupport.TYPE_SAE),
+                wpa3SaeSupported = true,
+            ),
+        )
+        assertEquals(
+            WifiSecuritySupport.AuthKind.ENTERPRISE,
+            WifiSecuritySupport.classify(listOf(WifiSecuritySupport.TYPE_EAP)),
+        )
+        assertEquals(
+            WifiSecuritySupport.AuthKind.ENTERPRISE,
+            WifiSecuritySupport.classify(listOf(WifiSecuritySupport.TYPE_EAP_WPA3_ENTERPRISE)),
+        )
+
+        assertEquals(
+            WifiSecuritySupport.TYPE_SAE,
+            WifiSecuritySupport.primarySecurityType(WifiSecuritySupport.AuthKind.SAE),
+        )
+        assertEquals(
+            WifiSecuritySupport.TYPE_OWE,
+            WifiSecuritySupport.primarySecurityType(WifiSecuritySupport.AuthKind.OWE),
+        )
+        assertEquals(
+            WifiSecuritySupport.TYPE_OWE,
+            WifiSecuritySupport.primarySecurityType(WifiSecuritySupport.AuthKind.OWE_TRANSITION),
+        )
+        assertEquals(
+            WifiSecuritySupport.TYPE_PSK,
+            WifiSecuritySupport.primarySecurityType(WifiSecuritySupport.AuthKind.PSK_SAE_TRANSITION),
+        )
+        assertTrue(WifiSecuritySupport.isEnterprise(WifiSecuritySupport.AuthKind.ENTERPRISE))
+        assertTrue(!WifiSecuritySupport.requiresPassword(WifiSecuritySupport.AuthKind.OWE))
+        assertTrue(!WifiSecuritySupport.requiresPassword(WifiSecuritySupport.AuthKind.ENTERPRISE))
+        assertTrue(WifiSecuritySupport.requiresPassword(WifiSecuritySupport.AuthKind.SAE))
+        assertTrue(WifiSecuritySupport.isPasswordValid(WifiSecuritySupport.AuthKind.PSK, "12345678"))
+        assertTrue(!WifiSecuritySupport.isPasswordValid(WifiSecuritySupport.AuthKind.PSK, "short"))
+        assertTrue(WifiSecuritySupport.isPasswordValid(WifiSecuritySupport.AuthKind.WEP, "12345"))
+        assertTrue(WifiSecuritySupport.isPasswordValid(WifiSecuritySupport.AuthKind.WEP, "0123456789"))
+    }
 }
