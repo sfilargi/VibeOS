@@ -20,6 +20,7 @@ import android.provider.Telephony
 import android.telephony.SmsManager
 import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
+import android.util.Log
 import org.vibeos.messages.receiver.SmsStatusReceiver
 import org.vibeos.messages.service.PendingQueueJobService
 import java.io.File
@@ -162,17 +163,30 @@ class MessagesRepository(
             ?: deleted.firstOrNull { it.threadId == threadId }
     }
 
-    fun findOrPrepareThreadForAddress(address: String): MessageThread {
+    private data class PersistedMms(
+        val mmsId: Long,
+        val threadId: Long,
+    )
+
+    private fun resolveThreadIdOrNull(address: String): Long? = try {
+        Telephony.Threads.getOrCreateThreadId(context, address).takeIf { it > 0L }
+            ?: run {
+                Log.e(TAG, "Telephony.Threads.getOrCreateThreadId returned invalid id for $address")
+                null
+            }
+    } catch (e: Throwable) {
+        Log.e(TAG, "Telephony.Threads.getOrCreateThreadId failed for $address", e)
+        null
+    }
+
+    fun findOrPrepareThreadForAddress(address: String): MessageThread? {
         val clean = address.trim()
+        if (clean.isEmpty()) return null
         val normalized = MessagesFormatting.normalizeAddress(clean)
         val (active, _) = loadAllThreads()
         active.firstOrNull { MessagesFormatting.normalizeAddress(it.address) == normalized }?.let { return it }
 
-        val threadId = runCatching {
-            Telephony.Threads.getOrCreateThreadId(context, clean)
-        }.getOrElse {
-            (normalized.hashCode().toLong() and 0x7FFFFFFFL).coerceAtLeast(1L)
-        }
+        val threadId = resolveThreadIdOrNull(clean) ?: return null
         val senderKind = MessagesFormatting.classifySender(clean)
         val resolved = if (senderKind == SenderKind.Person) resolveContact(clean, HashMap()) else null
         return MessageThread(
@@ -301,11 +315,37 @@ class MessagesRepository(
                 put(Telephony.Sms.SUBSCRIPTION_ID, subscriptionId)
             }
         }
-        val insertedUri = runCatching { context.contentResolver.insert(boxUri, values) }.getOrNull()
-        val smsId = insertedUri?.let { runCatching { ContentUris.parseId(it) }.getOrNull() } ?: now
-        val threadId = lookupThreadIdForSms(smsId) ?: runCatching {
-            Telephony.Threads.getOrCreateThreadId(context, cleanAddress)
-        }.getOrElse { (MessagesFormatting.normalizeAddress(cleanAddress).hashCode().toLong() and 0x7FFFFFFFL).coerceAtLeast(1L) }
+        val insertedUri = try {
+            context.contentResolver.insert(boxUri, values)
+        } catch (e: Throwable) {
+            Log.e(TAG, "Failed to persist outgoing SMS into $boxUri for $cleanAddress", e)
+            return null
+        }
+        if (insertedUri == null) {
+            Log.e(TAG, "TelephonyProvider returned null URI persisting outgoing SMS into $boxUri for $cleanAddress")
+            return null
+        }
+        val smsId = try {
+            ContentUris.parseId(insertedUri).takeIf { it > 0L }
+        } catch (e: Throwable) {
+            Log.e(TAG, "Failed to parse SMS ID from inserted URI $insertedUri", e)
+            null
+        } ?: run {
+            Log.e(TAG, "TelephonyProvider returned invalid SMS ID for URI $insertedUri")
+            return null
+        }
+        val threadId = lookupThreadIdForSms(smsId) ?: resolveThreadIdOrNull(cleanAddress)
+        if (threadId == null) {
+            Log.e(TAG, "Failed to resolve threadId for persisted SMS id=$smsId; aborting send")
+            runCatching {
+                context.contentResolver.delete(
+                    ContentUris.withAppendedId(Telephony.Sms.CONTENT_URI, smsId),
+                    null,
+                    null,
+                )
+            }
+            return null
+        }
 
         deletedStore.putDeliveryStatus(MessagesDeletedStore.smsKey(smsId), initialState, now)
 
@@ -374,7 +414,7 @@ class MessagesRepository(
         val pduUri = if (canSend) MmsFileProvider.pduUri(pduName) else MmsFileProvider.outboxUri(pduName)
 
         val messageBox = if (canSend) Telephony.Mms.MESSAGE_BOX_SENT else Telephony.Mms.MESSAGE_BOX_OUTBOX
-        val mmsId = insertLocalMms(
+        val persisted = insertLocalMms(
             address = cleanAddress,
             text = cleanText,
             attachments = outgoingParts,
@@ -383,9 +423,13 @@ class MessagesRepository(
             timestampMillis = now,
             subscriptionId = subscriptionId,
         )
-        val threadId = runCatching {
-            Telephony.Threads.getOrCreateThreadId(context, cleanAddress)
-        }.getOrElse { (MessagesFormatting.normalizeAddress(cleanAddress).hashCode().toLong() and 0x7FFFFFFFL).coerceAtLeast(1L) }
+        if (persisted == null) {
+            Log.e(TAG, "Failed to persist outgoing MMS for $cleanAddress; aborting send")
+            pduFile.delete()
+            return null
+        }
+        val mmsId = persisted.mmsId
+        val threadId = persisted.threadId
 
         val state = if (canSend) DeliveryState.Sending else DeliveryState.WaitingForConnection
         deletedStore.putDeliveryStatus(MessagesDeletedStore.mmsKey(mmsId), state, now)
@@ -536,7 +580,7 @@ class MessagesRepository(
         timestampMillis: Long,
         receivedAtMillis: Long = clock(),
         subscriptionId: Int = SubscriptionManager.INVALID_SUBSCRIPTION_ID,
-    ): Long {
+    ): Long? {
         val cleanAddress = address.trim()
         val values = ContentValues().apply {
             put(Telephony.Sms.ADDRESS, cleanAddress)
@@ -550,12 +594,30 @@ class MessagesRepository(
                 put(Telephony.Sms.SUBSCRIPTION_ID, subscriptionId)
             }
         }
-        val insertedUri = runCatching {
+        val insertedUri = try {
             context.contentResolver.insert(Telephony.Sms.Inbox.CONTENT_URI, values)
-        }.getOrNull()
-        val smsId = insertedUri?.let { runCatching { ContentUris.parseId(it) }.getOrNull() }
-        val threadId = smsId?.let(::lookupThreadIdForSms)
-            ?: runCatching { Telephony.Threads.getOrCreateThreadId(context, cleanAddress) }.getOrElse { 1L }
+        } catch (e: Throwable) {
+            Log.e(TAG, "Failed to persist incoming SMS from $cleanAddress into TelephonyProvider", e)
+            return null
+        }
+        if (insertedUri == null) {
+            Log.e(TAG, "TelephonyProvider returned null URI for incoming SMS from $cleanAddress")
+            return null
+        }
+        val smsId = try {
+            ContentUris.parseId(insertedUri).takeIf { it > 0L }
+        } catch (e: Throwable) {
+            Log.e(TAG, "Failed to parse SMS ID from incoming URI $insertedUri", e)
+            null
+        } ?: run {
+            Log.e(TAG, "TelephonyProvider returned invalid SMS ID for incoming URI $insertedUri")
+            return null
+        }
+        val threadId = lookupThreadIdForSms(smsId) ?: resolveThreadIdOrNull(cleanAddress)
+        if (threadId == null) {
+            Log.e(TAG, "Failed to resolve threadId for incoming SMS id=$smsId; skipping notification")
+            return null
+        }
 
         val senderKind = MessagesFormatting.classifySender(cleanAddress)
         val displayName = if (senderKind == SenderKind.Person) {
@@ -671,7 +733,7 @@ class MessagesRepository(
                 MmsPduCodec.OutgoingPart(part.contentType, safeName, part.data)
             }
 
-        insertLocalMms(
+        val persisted = insertLocalMms(
             address = sender,
             text = text,
             attachments = binaryParts,
@@ -680,7 +742,11 @@ class MessagesRepository(
             timestampMillis = retrieved.dateMillis,
             subscriptionId = subscriptionId,
         )
-        val threadId = runCatching { Telephony.Threads.getOrCreateThreadId(context, sender) }.getOrElse { 1L }
+        if (persisted == null) {
+            Log.e(TAG, "Failed to persist downloaded MMS from $sender; skipping notification")
+            return null
+        }
+        val threadId = persisted.threadId
 
         val senderKind = MessagesFormatting.classifySender(sender)
         val displayName = if (senderKind == SenderKind.Person) {
@@ -1180,13 +1246,16 @@ class MessagesRepository(
         deletedStore.updateArchivedThreadState(record.deletedId, MessagesDeletedStore.STATE_RESTORING)
 
         val recipients = collectRestoreRecipients(record)
-        val restoredThreadId = runCatching {
+        val restoredThreadId = try {
             if (recipients.isNotEmpty()) {
                 Telephony.Threads.getOrCreateThreadId(context, recipients)
             } else {
                 record.originalThreadId
             }
-        }.getOrElse { record.originalThreadId }
+        } catch (e: Throwable) {
+            Log.w(TAG, "getOrCreateThreadId failed during restore; using archived threadId=${record.originalThreadId}", e)
+            record.originalThreadId
+        }
 
         var restoredAnyOutboxSms = false
 
@@ -1938,8 +2007,8 @@ class MessagesRepository(
         messageBox: Int,
         timestampMillis: Long,
         subscriptionId: Int = SubscriptionManager.INVALID_SUBSCRIPTION_ID,
-    ): Long {
-        val threadId = runCatching { Telephony.Threads.getOrCreateThreadId(context, address) }.getOrElse { 1L }
+    ): PersistedMms? {
+        val threadId = resolveThreadIdOrNull(address) ?: return null
         val mmsUri = when (messageBox) {
             Telephony.Mms.MESSAGE_BOX_INBOX -> Telephony.Mms.Inbox.CONTENT_URI
             Telephony.Mms.MESSAGE_BOX_OUTBOX -> Telephony.Mms.Outbox.CONTENT_URI
@@ -1959,22 +2028,43 @@ class MessagesRepository(
                 put(Telephony.Mms.SUBSCRIPTION_ID, subscriptionId)
             }
         }
-        val inserted = runCatching { context.contentResolver.insert(mmsUri, values) }.getOrNull()
-        val mmsId = inserted?.let { runCatching { ContentUris.parseId(it) }.getOrNull() } ?: timestampMillis
+        val inserted = try {
+            context.contentResolver.insert(mmsUri, values)
+        } catch (e: Throwable) {
+            Log.e(TAG, "Failed to insert MMS into $mmsUri for $address", e)
+            return null
+        }
+        if (inserted == null) {
+            Log.e(TAG, "TelephonyProvider returned null URI inserting MMS into $mmsUri for $address")
+            return null
+        }
+        val mmsId = try {
+            ContentUris.parseId(inserted).takeIf { it > 0L }
+        } catch (e: Throwable) {
+            Log.e(TAG, "Failed to parse MMS ID from inserted URI $inserted", e)
+            null
+        } ?: run {
+            Log.e(TAG, "TelephonyProvider returned invalid MMS ID for URI $inserted")
+            return null
+        }
 
         // Insert Addr row
-        runCatching {
+        try {
             val addrValues = ContentValues().apply {
                 put(Telephony.Mms.Addr.ADDRESS, address)
                 put(Telephony.Mms.Addr.TYPE, if (isIncoming) 137 else 151)
                 put(Telephony.Mms.Addr.CHARSET, 106)
             }
-            context.contentResolver.insert(Uri.parse("content://mms/$mmsId/addr"), addrValues)
+            if (context.contentResolver.insert(Uri.parse("content://mms/$mmsId/addr"), addrValues) == null) {
+                Log.e(TAG, "Failed to insert MMS addr row for mmsId=$mmsId")
+            }
+        } catch (e: Throwable) {
+            Log.e(TAG, "Exception inserting MMS addr row for mmsId=$mmsId", e)
         }
 
         // Insert text part
         if (text.isNotBlank()) {
-            runCatching {
+            try {
                 val pv = ContentValues().apply {
                     put(Telephony.Mms.Part.MSG_ID, mmsId)
                     put(Telephony.Mms.Part.CONTENT_TYPE, "text/plain")
@@ -1982,13 +2072,17 @@ class MessagesRepository(
                     put(Telephony.Mms.Part.TEXT, text)
                     put(Telephony.Mms.Part.NAME, "message.txt")
                 }
-                context.contentResolver.insert(Uri.parse("content://mms/$mmsId/part"), pv)
+                if (context.contentResolver.insert(Uri.parse("content://mms/$mmsId/part"), pv) == null) {
+                    Log.e(TAG, "Failed to insert MMS text part for mmsId=$mmsId")
+                }
+            } catch (e: Throwable) {
+                Log.e(TAG, "Exception inserting MMS text part for mmsId=$mmsId", e)
             }
         }
 
         // Insert binary attachment parts
         for (att in attachments) {
-            runCatching {
+            try {
                 val pv = ContentValues().apply {
                     put(Telephony.Mms.Part.MSG_ID, mmsId)
                     put(Telephony.Mms.Part.CONTENT_TYPE, att.contentType)
@@ -2000,10 +2094,14 @@ class MessagesRepository(
                     context.contentResolver.openOutputStream(partUri)?.use { os ->
                         os.write(att.data)
                     }
+                } else {
+                    Log.e(TAG, "Failed to insert MMS binary part ${att.fileName} for mmsId=$mmsId")
                 }
+            } catch (e: Throwable) {
+                Log.e(TAG, "Exception writing MMS binary part ${att.fileName} for mmsId=$mmsId", e)
             }
         }
-        return mmsId
+        return PersistedMms(mmsId = mmsId, threadId = threadId)
     }
 
     private fun lookupThreadIdForSms(smsId: Long): Long? = runCatching {
@@ -2093,6 +2191,7 @@ class MessagesRepository(
     private fun Cursor.longOrDefault(colName: String, default: Long): Long = longOrNull(colName) ?: default
 
     companion object {
+        private const val TAG = "RamsMessagesRepo"
         const val MAX_MMS_DOWNLOAD_RETRIES = 3
         const val MMS_DOWNLOAD_FAILED_PLACEHOLDER = "Multimedia message could not be downloaded."
         private const val RETRY_BASE_DELAY_MILLIS = 30_000L

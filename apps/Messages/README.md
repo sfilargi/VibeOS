@@ -50,6 +50,7 @@ flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug \
 ## On-Device Verification
 
 - `adb shell cmd role get-role-holders android.app.role.SMS` → `org.vibeos.messages`
+- `adb logcat -d -s RamsMessagesRepo RamsMessages` while sending/receiving SMS and MMS: verify `TelephonyProvider` persistence succeeds cleanly, and if `ROLE_SMS` is revoked/write fails, sending aborts with an error banner (no fabricated IDs or `threadId=1` notifications).
 - `adb shell dumpsys jobscheduler | grep -A 5 org.vibeos.messages` while offline with queued SMS/MMS → shows persisted `PendingQueueJobService` job `4801` waiting on `NETWORK_TYPE_ANY`; toggling flight mode off flushes both SMS and MMS automatically without reopening Messages.
 - Soft-delete a thread with SMS + MMS photo, then run `adb shell content query --uri content://sms` and `adb shell content query --uri content://mms` → deleted messages are absent from `TelephonyProvider`; tap `Put back` → messages, photo bytes, and thread grouping return losslessly.
 - Send a long (>160 char) SMS and verify delivery status stays honest on partial failure; receive SMS on both SIM slots on DSDA `macan` and check `adb shell content query --uri content://sms/inbox --projection date:date_sent:sub_id` → `date` is local time, `date_sent` is SMSC time, and `sub_id` matches the receiving SIM.

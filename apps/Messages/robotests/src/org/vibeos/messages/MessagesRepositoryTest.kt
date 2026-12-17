@@ -64,6 +64,7 @@ class MessagesRepositoryTest {
     private lateinit var context: Context
     private lateinit var smsProvider: FakeSmsProvider
     private lateinit var mmsProvider: FakeMmsProvider
+    private lateinit var threadsProvider: FakeMmsSmsThreadsProvider
     private lateinit var store: MessagesDeletedStore
     private lateinit var repo: MessagesRepository
     private var nowMillis = 1_765_656_600_000L
@@ -78,7 +79,7 @@ class MessagesRepositoryTest {
         mmsProvider = FakeMmsProvider(File(appCtx.cacheDir, "fake_mms_parts_${System.nanoTime()}").apply { mkdirs() }).apply {
             attachInfo(appCtx, ProviderInfo().apply { authority = "mms" })
         }
-        val threadsProvider = FakeMmsSmsThreadsProvider().apply {
+        threadsProvider = FakeMmsSmsThreadsProvider().apply {
             attachInfo(appCtx, ProviderInfo().apply { authority = "mms-sms" })
         }
         ShadowContentResolver.registerProviderInternal("sms", smsProvider)
@@ -571,13 +572,47 @@ class MessagesRepositoryTest {
         assertEquals(3, dispatched.get())
     }
 
+    @Test
+    fun providerWriteFailureAbortsSendAndNeverFabricatesIdsOrThreadOne() {
+        // 1. Outgoing SMS insert failure: returns null, writes no delivery status, does not send.
+        smsProvider.failInserts = true
+        val failedSms = repo.sendTextMessage("+447700900142", "Must not send")
+        assertEquals(null, failedSms)
+        assertTrue(store.getAllDeliveryStatuses().isEmpty())
+        assertTrue(smsProvider.rows.isEmpty())
+
+        // 2. Incoming SMS insert failure: returns null and posts no notification for fake thread 1.
+        val nm = context.getSystemService(android.app.NotificationManager::class.java)!!
+        shadowOf(nm).cancelAll()
+        val incomingThread = repo.onIncomingSms("+447700900142", "Incoming fail", nowMillis)
+        assertEquals(null, incomingThread)
+        assertTrue(shadowOf(nm).allNotifications.isEmpty())
+
+        // 3. Outgoing MMS insert failure: returns null, cleans up temp PDU, writes no status or pending MMS.
+        smsProvider.failInserts = false
+        mmsProvider.failInserts = true
+        val failedMms = repo.sendMmsMessage("+447700900142", "MMS fail", emptyList())
+        assertEquals(null, failedMms)
+        assertTrue(store.getAllDeliveryStatuses().isEmpty())
+        assertTrue(store.getPendingMms().isEmpty())
+        assertEquals(0, MmsFileProvider.pduDir(context).listFiles()?.size ?: 0)
+        assertEquals(0, MmsFileProvider.outboxDir(context).listFiles()?.size ?: 0)
+
+        // 4. Thread resolution failure: findOrPrepareThreadForAddress returns null instead of fake hash/1L.
+        mmsProvider.failInserts = false
+        threadsProvider.failQueries = true
+        assertEquals(null, repo.findOrPrepareThreadForAddress("+447700900999"))
+    }
+
     // ---- Lightweight in-memory TelephonyProvider test doubles ----
 
     private class FakeMmsSmsThreadsProvider : ContentProvider() {
         private val threadIds = LinkedHashMap<String, Long>()
         private var nextId = 100L
+        var failQueries = false
         override fun onCreate(): Boolean = true
         override fun query(uri: Uri, projection: Array<out String>?, sel: String?, args: Array<out String>?, sort: String?): Cursor {
+            if (failQueries) throw SecurityException("Simulated mms-sms failure")
             val recipients = uri.getQueryParameters("recipient").sorted().joinToString(",")
             val id = threadIds.getOrPut(recipients) { nextId++ }
             val cursor = MatrixCursor(arrayOf("_id"))
@@ -593,10 +628,12 @@ class MessagesRepositoryTest {
     private class FakeSmsProvider : ContentProvider() {
         val rows = LinkedHashMap<Long, ContentValues>()
         private var nextId = 1L
+        var failInserts = false
 
         override fun onCreate(): Boolean = true
 
-        override fun insert(uri: Uri, values: ContentValues?): Uri {
+        override fun insert(uri: Uri, values: ContentValues?): Uri? {
+            if (failInserts) return null
             val id = nextId++
             val copy = ContentValues(values ?: ContentValues())
             copy.put(Telephony.Sms._ID, id)
@@ -672,10 +709,12 @@ class MessagesRepositoryTest {
         val partBytes = LinkedHashMap<Long, ByteArray>()
         private var nextMmsId = 1L
         private var nextPartId = 1L
+        var failInserts = false
 
         override fun onCreate(): Boolean = true
 
-        override fun insert(uri: Uri, values: ContentValues?): Uri {
+        override fun insert(uri: Uri, values: ContentValues?): Uri? {
+            if (failInserts) return null
             val copy = ContentValues(values ?: ContentValues())
             val segments = uri.pathSegments
             return when {

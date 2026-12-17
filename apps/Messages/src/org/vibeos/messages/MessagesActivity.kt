@@ -64,6 +64,7 @@ open class MessagesActivity : ComponentActivity() {
     private var draftText by mutableStateOf("")
     private var searchQuery by mutableStateOf("")
     private var pendingAttachments by mutableStateOf<List<MessageAttachment>>(emptyList())
+    private var sendError by mutableStateOf<String?>(null)
     private var nowMillis by mutableLongStateOf(System.currentTimeMillis())
     private var initialLoadDone by mutableStateOf(false)
 
@@ -268,12 +269,17 @@ open class MessagesActivity : ComponentActivity() {
 
     private suspend fun openThreadForAddressAsync(address: String) {
         val thread = withContext(Dispatchers.IO) {
-            val prepared = repository.findOrPrepareThreadForAddress(address)
+            val prepared = repository.findOrPrepareThreadForAddress(address) ?: return@withContext null
             if (prepared.unread) {
                 repository.markThreadRead(prepared.threadId)
             }
             prepared
         }
+        if (thread == null) {
+            android.util.Log.e("RamsMessages", "Could not open or create conversation for $address")
+            return
+        }
+        sendError = null
         ephemeralThread = if (thread.messages.isEmpty()) thread else null
         route = MessagesRoute.Conversation(thread.threadId)
         refreshDataNow()
@@ -294,19 +300,26 @@ open class MessagesActivity : ComponentActivity() {
         val attachments = pendingAttachments
         if (text.isEmpty() && attachments.isEmpty()) return
 
+        sendError = null
         draftText = ""
         pendingAttachments = emptyList()
-        ephemeralThread = null
 
         activityScope.launch {
-            withContext(Dispatchers.IO) {
+            val sent = withContext(Dispatchers.IO) {
                 if (attachments.isNotEmpty()) {
                     repository.sendMmsMessage(thread.address, text, attachments)
                 } else {
                     repository.sendTextMessage(thread.address, text)
                 }
             }
-            refreshDataNow()
+            if (sent == null) {
+                if (draftText.isEmpty()) draftText = text
+                if (pendingAttachments.isEmpty()) pendingAttachments = attachments
+                sendError = "Could not save message. Check that Messages is your default SMS app."
+            } else {
+                ephemeralThread = null
+                refreshDataNow()
+            }
         }
     }
 
@@ -379,6 +392,7 @@ open class MessagesActivity : ComponentActivity() {
                         nowMillis = nowMillis,
                         onOpenThread = { thread ->
                             draftText = ""
+                            sendError = null
                             ephemeralThread = null
                             route = MessagesRoute.Conversation(thread.threadId)
                             if (thread.unread) {
@@ -402,9 +416,13 @@ open class MessagesActivity : ComponentActivity() {
                         ConversationContent(
                             thread = thread,
                             draft = draftText,
-                            onDraftChange = { draftText = it },
+                            onDraftChange = {
+                                draftText = it
+                                sendError = null
+                            },
                             nowMillis = nowMillis,
                             pendingAttachments = pendingAttachments,
+                            errorMessage = sendError,
                             onRemoveAttachment = { att ->
                                 pendingAttachments = pendingAttachments.filterNot { it.id == att.id }
                             },
@@ -412,6 +430,7 @@ open class MessagesActivity : ComponentActivity() {
                             onOpenAttachment = ::openAttachment,
                             onOpenDetails = { route = MessagesRoute.Details(thread.threadId) },
                             onDeleteThread = {
+                                sendError = null
                                 ephemeralThread = null
                                 route = MessagesRoute.List
                                 activityScope.launch {
@@ -420,6 +439,7 @@ open class MessagesActivity : ComponentActivity() {
                                 }
                             },
                             onBack = {
+                                sendError = null
                                 ephemeralThread = null
                                 route = MessagesRoute.List
                             },

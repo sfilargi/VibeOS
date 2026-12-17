@@ -279,6 +279,7 @@ fun ColumnScope.ConversationContent(
     nowMillis: Long,
     zone: ZoneId = ZoneId.systemDefault(),
     pendingAttachments: List<MessageAttachment> = emptyList(),
+    errorMessage: String? = null,
     onRemoveAttachment: (MessageAttachment) -> Unit = {},
     onSend: () -> Unit = {},
     onOpenAttachment: (MessageAttachment) -> Unit = {},
@@ -360,6 +361,15 @@ fun ColumnScope.ConversationContent(
             PendingAttachmentsBar(
                 attachments = pendingAttachments,
                 onRemove = onRemoveAttachment,
+            )
+        }
+
+        if (!errorMessage.isNullOrBlank()) {
+            Label(
+                text = errorMessage,
+                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                size = 14.sp,
+                color = Rams.Red,
             )
         }
 
