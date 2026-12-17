@@ -1,0 +1,92 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 00:00:00 +0000
+Subject: [PATCH] Fingerprint: enforce ISessionCallback interface before
+ reading Oplus 1001/1002 parcels (W-46)
+
+Intercept Oplus callback transactions 1001 (onFingerprintCmd) and 1002
+(onEngineeringInfoUpdated) before super.onTransact() with an explicit
+data.enforceInterface(ISessionCallback.DESCRIPTOR) check, matching the
+Face AidlResponseHandler fix (patch 0034) instead of relying implicitly
+on generated stub code consuming the interface token.
+
+Change-Id: I38274a5ca3dc7a676fbe84ba099f847935a02c11
+---
+ .../fingerprint/aidl/AidlResponseHandler.java | 55 ++++++++-----------
+ 1 file changed, 24 insertions(+), 31 deletions(-)
+
+diff --git a/services/core/java/com/android/server/biometrics/sensors/fingerprint/aidl/AidlResponseHandler.java b/services/core/java/com/android/server/biometrics/sensors/fingerprint/aidl/AidlResponseHandler.java
+index 81e0495136f0..42b5349d554b 100644
+--- a/services/core/java/com/android/server/biometrics/sensors/fingerprint/aidl/AidlResponseHandler.java
++++ b/services/core/java/com/android/server/biometrics/sensors/fingerprint/aidl/AidlResponseHandler.java
+@@ -321,43 +321,36 @@ public class AidlResponseHandler extends ISessionCallback.Stub {
+     @Override
+     public boolean onTransact(int code, Parcel data, Parcel reply, int flags)
+             throws RemoteException {
+-        if (super.onTransact(code, data, reply, flags)) {
+-            return true;
+-        }
+-        if (!SystemProperties.getBoolean(PROP_OPLUS_UDFPS_PROPS, false)) {
+-            return false;
+-        }
+-        if (code == OPLUS_TX_ON_FINGERPRINT_CMD) {
+-            try {
+-                final int cmdId = data.readInt();
+-                final int resultLen = data.readInt();
+-                final byte[] result = data.createByteArray();
+-                Slog.d(TAG, "Oplus onFingerprintCmd callback handled: cmdId=" + cmdId
+-                        + " len=" + resultLen
+-                        + " actual=" + (result != null ? result.length : -1));
+-            } catch (RuntimeException e) {
+-                Slog.w(TAG, "Oplus onFingerprintCmd callback malformed parcel", e);
+-            }
+-            if (reply != null) {
+-                reply.writeNoException();
+-            }
+-            return true;
+-        }
+-        if (code == OPLUS_TX_ON_ENGINEERING_INFO) {
+-            try {
+-                final int length = data.readInt();
+-                data.createIntArray();
+-                data.createStringArray();
+-                Slog.d(TAG, "Oplus onEngineeringInfoUpdated callback handled: len=" + length);
+-            } catch (RuntimeException e) {
+-                Slog.w(TAG, "Oplus onEngineeringInfoUpdated callback malformed parcel", e);
++        if ((code == OPLUS_TX_ON_FINGERPRINT_CMD || code == OPLUS_TX_ON_ENGINEERING_INFO)
++                && SystemProperties.getBoolean(PROP_OPLUS_UDFPS_PROPS, false)) {
++            data.enforceInterface(ISessionCallback.DESCRIPTOR);
++            if (code == OPLUS_TX_ON_FINGERPRINT_CMD) {
++                try {
++                    final int cmdId = data.readInt();
++                    final int resultLen = data.readInt();
++                    final byte[] result = data.createByteArray();
++                    Slog.d(TAG, "Oplus onFingerprintCmd callback handled: cmdId=" + cmdId
++                            + " len=" + resultLen
++                            + " actual=" + (result != null ? result.length : -1));
++                } catch (RuntimeException e) {
++                    Slog.w(TAG, "Oplus onFingerprintCmd callback malformed parcel", e);
++                }
++            } else {
++                try {
++                    final int length = data.readInt();
++                    data.createIntArray();
++                    data.createStringArray();
++                    Slog.d(TAG, "Oplus onEngineeringInfoUpdated callback handled: len=" + length);
++                } catch (RuntimeException e) {
++                    Slog.w(TAG, "Oplus onEngineeringInfoUpdated callback malformed parcel", e);
++                }
+             }
+             if (reply != null) {
+                 reply.writeNoException();
+             }
+             return true;
+         }
+-        return false;
++        return super.onTransact(code, data, reply, flags);
+     }
+ 
+     @Override
+-- 
+2.47.3
+

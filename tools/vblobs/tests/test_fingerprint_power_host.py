@@ -17,3 +17,16 @@ class FingerprintPowerJavaTests(unittest.TestCase):
         r = subprocess.run(["bash", RUN], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("OK (", r.stdout)
+
+    def test_fingerprint_aidl_response_handler_enforces_interface_before_super(self):
+        handler_path = os.path.join(
+            TOP,
+            "frameworks/base/services/core/java/com/android/server/biometrics/sensors/"
+            "fingerprint/aidl/AidlResponseHandler.java",
+        )
+        with open(handler_path, "r", encoding="utf-8") as f:
+            src = f.read()
+        tx_block = src[src.index("public boolean onTransact("):]
+        enforce_idx = tx_block.index("data.enforceInterface(ISessionCallback.DESCRIPTOR);")
+        super_idx = tx_block.index("return super.onTransact(code, data, reply, flags);")
+        self.assertLess(enforce_idx, super_idx)
