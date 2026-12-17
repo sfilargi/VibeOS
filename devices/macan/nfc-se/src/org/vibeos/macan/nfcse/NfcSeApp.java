@@ -33,13 +33,14 @@ public final class NfcSeApp extends Application {
             return;
         }
 
-        // Probe IOplusNfc chip version in background so boot is never blocked.
+        // Wait for declared IOplusNfc/default HAL on a background thread so boot is never blocked.
         new Thread(() -> {
-            try {
-                String chip = mOplusNfcHal.getChipVersionName();
+            byte version = mOplusNfcHal.probeChipVersionBlocking();
+            String chip = org.vibeos.macan.nfcse.core.NfcChipTable.chipVersionByteToName(version);
+            if (version != -1) {
                 Log.i(HalBinder.TAG, "Detected NFC controller: " + chip);
-            } catch (Throwable t) {
-                Log.w(HalBinder.TAG, "NFC chip probe failed: " + t.getMessage());
+            } else {
+                Log.e(HalBinder.TAG, "NFC controller chip probe failed: " + chip);
             }
         }, "VibeOSNfcChipProbe").start();
 

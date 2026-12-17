@@ -35,23 +35,36 @@ final class HalBinder {
     /** Returns the verified HAL binder, or null if absent, mismatched, or unreachable. */
     synchronized IBinder get() {
         try {
-            return lookup();
+            return lookup(mWaitForDeclared);
         } catch (RuntimeException e) {
-            Log.w(TAG, mInstance + ": " + e);
+            Log.e(TAG, mInstance + ": lookup failed", e);
             return null;
         }
     }
 
-    private IBinder lookup() {
+    /**
+     * Blocks on {@link ServiceManager#waitForDeclaredService} until the declared HAL
+     * publishes, then verifies version and hash. Must only be called on a background thread.
+     */
+    synchronized IBinder waitForService() {
+        try {
+            return lookup(true);
+        } catch (RuntimeException e) {
+            Log.e(TAG, mInstance + ": waitForService failed", e);
+            return null;
+        }
+    }
+
+    private IBinder lookup(boolean waitForDeclared) {
         if (mBinder != null && mBinder.isBinderAlive()) {
             return mBinder;
         }
         mBinder = null;
         if (!ServiceManager.isDeclared(mInstance)) {
-            Log.w(TAG, mInstance + ": not declared");
+            Log.e(TAG, mInstance + ": not declared");
             return null;
         }
-        IBinder b = mWaitForDeclared
+        IBinder b = waitForDeclared
                 ? ServiceManager.waitForDeclaredService(mInstance)
                 : ServiceManager.checkService(mInstance);
         if (b == null) {

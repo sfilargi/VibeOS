@@ -86,3 +86,15 @@ class NfcSeHostTests(unittest.TestCase):
         self.assertNotIn("catch (Throwable", compat)
         for kept in ("com.android.nfc", "com.android.se", "android.omapi.cts", "org.vibeos.macan.nfcse"):
             self.assertIn(f'"{kept}"', compat)
+
+    def test_oplus_nfc_hal_no_hardcoded_sn220t_fallback(self):
+        with open(os.path.join(NFC_SE, "src/org/vibeos/macan/nfcse/OplusNfcHal.java")) as f:
+            hal = f.read()
+        self.assertNotIn("CHIP_SN220T", hal)
+        self.assertIn("probeChipVersionBlocking()", hal)
+        self.assertIn("mHal.waitForService()", hal)
+        self.assertIn("return -1;", hal)
+
+        with open(os.path.join(NFC_SE, "src/org/vibeos/macan/nfcse/NfcSeApp.java")) as f:
+            app = f.read()
+        self.assertIn("mOplusNfcHal.probeChipVersionBlocking()", app)
