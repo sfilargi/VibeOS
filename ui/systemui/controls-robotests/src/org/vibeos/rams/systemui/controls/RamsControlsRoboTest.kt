@@ -300,11 +300,13 @@ class RamsControlsRoboTest {
     fun controllerReadsAndMutatesHardwareSettingsAndHandlesThermalLockout() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         var bridgedFlightMode: Boolean? = null
+        var bridgedBrightness: Int? = null
         val controller = RamsControlsController(
             context = context,
             bridge = RamsControlsSystemBridge(
                 oplusFlashlightCompat = true,
                 linearBrightnessSlider = true,
+                onSetBrightnessPercent = { percent -> bridgedBrightness = percent },
                 onSetFlightMode = { enabled ->
                     bridgedFlightMode = enabled
                     Settings.Global.putInt(
@@ -339,9 +341,9 @@ class RamsControlsRoboTest {
             )
             assertTrue(controller.state.value.autoBrightness)
 
-            // Dragging Brightness slider does NOT forcibly turn off Auto-brightness.
+            // Dragging Brightness slider delegates to bridge and does NOT forcibly turn off Auto-brightness.
             controller.setBrightnessPercent(65)
-            assertEquals(65, controller.state.value.brightnessPercent)
+            assertEquals(65, bridgedBrightness)
             assertEquals(
                 Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC,
                 Settings.System.getInt(
@@ -374,14 +376,30 @@ class RamsControlsRoboTest {
                 controller.state.value.mediaPercent,
             )
 
-            // Flight mode updates real AIRPLANE_MODE_ON setting.
+            // Flight mode delegates to bridge without faking state before OS confirms.
             controller.setFlightMode(true)
             assertEquals(true, bridgedFlightMode)
+            assertFalse("Must not fake flightMode before OS/override confirms", controller.state.value.flightMode)
+            controller.refreshFlightMode()
             assertTrue(controller.state.value.flightMode)
             assertEquals(
                 1,
                 Settings.Global.getInt(context.contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0),
             )
+
+            // Bridge overrides apply authoritative SystemUI interactor state cleanly.
+            val merged = controller.mergeOverrides(
+                RamsControlsBridgeOverrides(
+                    brightnessPercent = 65,
+                    autoBrightness = true,
+                    mediaPercent = 80,
+                    flightMode = false,
+                ),
+            )
+            assertEquals(65, merged.brightnessPercent)
+            assertTrue(merged.autoBrightness)
+            assertEquals(80, merged.mediaPercent)
+            assertFalse(merged.flightMode)
 
             // Patch 0019 thermal lockout: flashlight_hide_icon = 1 marks torch HighTemperature.
             Settings.System.putInt(
@@ -416,17 +434,59 @@ class RamsControlsRoboTest {
             assertTrue((bluetooth.flags and Intent.FLAG_ACTIVITY_NEW_TASK) != 0)
         } finally {
             controller.stop()
+            Settings.Global.putInt(context.contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0)
         }
     }
 
     @Test
-    fun expandReceiverAndViewFactoryHandleHookAndBackKey() {
+    fun failedHardwareCallsNeverFakeStateOrWriteRawSettings() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        var expanded = 0
-        val receiver = RamsControlsExpandReceiver { expanded++ }
-        receiver.onReceive(context, Intent(RamsControlsIntents.ACTION_EXPAND_CONTROLS))
-        receiver.onReceive(context, Intent("org.vibeos.unrelated"))
-        assertEquals(1, expanded)
+        Settings.Global.putInt(context.contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0)
+        Settings.System.putInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 77)
+
+        val noConnOrDisplayContext = object : android.content.ContextWrapper(context) {
+            override fun getApplicationContext(): Context = this
+            override fun getSystemService(name: String): Any? = when (name) {
+                Context.CONNECTIVITY_SERVICE, Context.DISPLAY_SERVICE -> null
+                else -> super.getSystemService(name)
+            }
+        }
+        val controller = RamsControlsController(context = noConnOrDisplayContext)
+        controller.start()
+        try {
+            // Flight mode failure MUST NOT write raw AIRPLANE_MODE_ON or flip UI state.
+            controller.setFlightMode(true)
+            assertFalse(controller.state.value.flightMode)
+            assertEquals(
+                0,
+                Settings.Global.getInt(context.contentResolver, Settings.Global.AIRPLANE_MODE_ON, -1),
+            )
+
+            // Brightness failure (no DisplayManager/BrightnessInfo) MUST NOT write legacy 0..255 setting.
+            val beforePct = controller.state.value.brightnessPercent
+            controller.setBrightnessPercent(90)
+            assertEquals(beforePct, controller.state.value.brightnessPercent)
+            assertEquals(
+                77,
+                Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, -1),
+            )
+        } finally {
+            controller.stop()
+        }
+    }
+
+    @Test
+    fun viewFactoryHandlesBackKeyAndTriggerDoesNotSendBroadcastFallback() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val noSbmContext = object : android.content.ContextWrapper(context) {
+            override fun getSystemService(name: String): Any? =
+                if (name == Context.STATUS_BAR_SERVICE) null else super.getSystemService(name)
+        }
+        RamsControlsTrigger.expandControls(noSbmContext)
+        assertTrue(
+            "RamsControlsTrigger must not fall back to custom broadcasts when StatusBarManager is absent",
+            org.robolectric.Shadows.shadowOf(context as android.app.Application).broadcastIntents.isEmpty(),
+        )
 
         var closed = 0
         val (view, owner) = RamsControlsViewFactory.create(

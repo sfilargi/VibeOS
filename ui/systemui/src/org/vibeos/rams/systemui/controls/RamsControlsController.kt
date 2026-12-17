@@ -4,7 +4,6 @@
  */
 package org.vibeos.rams.systemui.controls
 
-import android.Manifest
 import android.app.ActivityManager
 import android.app.NotificationManager
 import android.app.StatusBarManager
@@ -28,6 +27,7 @@ import android.os.Looper
 import android.os.SystemProperties
 import android.os.UserHandle
 import android.provider.Settings
+import android.util.Log
 import android.view.Display
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -38,20 +38,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlin.math.roundToInt
 
 /**
- * Public intent and broadcast contract shared between SystemUI (`RamsControlsSheet`),
+ * Public intent contract shared between SystemUI (`RamsControlsSheet`),
  * `RamsLauncher`, and `RamsSettings` (P4.1).
  */
 object RamsControlsIntents {
-    /**
-     * Internal privileged broadcast action for opening the SystemUI Controls overlay when a
-     * caller cannot invoke `StatusBarManager.expandSettingsPanel()` directly.
-     * Protected by `android.permission.STATUS_BAR`.
-     */
-    const val ACTION_EXPAND_CONTROLS: String = "org.vibeos.rams.systemui.ACTION_EXPAND_CONTROLS"
-    const val PERMISSION_EXPAND_CONTROLS: String = Manifest.permission.STATUS_BAR
+    private const val TAG = "RamsControlsIntents"
 
     /** Package and direct sub-page actions handled by `RamsSettings` (P4.1). */
     const val SETTINGS_PACKAGE: String = "org.vibeos.settings"
@@ -92,83 +85,47 @@ object RamsControlsIntents {
 
     private fun canResolve(context: Context, intent: Intent): Boolean = runCatching {
         context.packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY) != null
+    }.onFailure { err ->
+        Log.w(TAG, "Failed to resolve settings activity for ${intent.action}", err)
     }.getOrDefault(false)
 }
 
 /**
- * Convenience trigger for `RamsLauncher` and other privileged VibeOS callers to open the single
- * SystemUI Controls overlay via `StatusBarManager.expandSettingsPanel()`, with a privileged
- * broadcast fallback (`ACTION_EXPAND_CONTROLS`) if `StatusBarManager` is unavailable.
+ * Trigger for `RamsLauncher` and other privileged VibeOS callers to open the single
+ * SystemUI Controls overlay via `StatusBarManager.expandSettingsPanel()`.
  */
 object RamsControlsTrigger {
+    private const val TAG = "RamsControlsTrigger"
+
     fun expandControls(context: Context) {
-        val expanded = runCatching {
-            val sbm = context.getSystemService(StatusBarManager::class.java)
-            if (sbm != null) {
-                sbm.expandSettingsPanel()
-                true
-            } else {
-                false
-            }
-        }.getOrDefault(false)
-
-        if (!expanded) {
-            runCatching {
-                context.sendBroadcast(
-                    Intent(RamsControlsIntents.ACTION_EXPAND_CONTROLS)
-                        .setPackage("com.android.systemui"),
-                    RamsControlsIntents.PERMISSION_EXPAND_CONTROLS,
-                )
-            }
+        val sbm = context.getSystemService(StatusBarManager::class.java)
+        if (sbm == null) {
+            Log.e(TAG, "StatusBarManager unavailable; cannot expand Controls")
+            return
+        }
+        runCatching {
+            sbm.expandSettingsPanel()
+        }.onFailure { err ->
+            Log.e(TAG, "StatusBarManager.expandSettingsPanel() failed", err)
         }
     }
 }
 
 /**
- * BroadcastReceiver hook registered by SystemUI (P3.7) to forward
- * [RamsControlsIntents.ACTION_EXPAND_CONTROLS] into the Controls sheet / QuickSettings scene.
- */
-class RamsControlsExpandReceiver(
-    private val onExpand: () -> Unit,
-) : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent?) {
-        if (intent?.action == RamsControlsIntents.ACTION_EXPAND_CONTROLS) {
-            onExpand()
-        }
-    }
-
-    companion object {
-        fun register(context: Context, onExpand: () -> Unit): RamsControlsExpandReceiver {
-            val receiver = RamsControlsExpandReceiver(onExpand)
-            val filter = IntentFilter(RamsControlsIntents.ACTION_EXPAND_CONTROLS)
-            context.registerReceiver(
-                receiver,
-                filter,
-                RamsControlsIntents.PERMISSION_EXPAND_CONTROLS,
-                Handler(Looper.getMainLooper()),
-                Context.RECEIVER_EXPORTED,
-            )
-            return receiver
-        }
-    }
-}
-
-/**
- * Optional SystemUI interactor bridge supplied by P3.7 (`SystemUI-core`).
+ * SystemUI interactor bridge supplied by `SystemUI-core` (`RamsControlsHost`).
  *
- * Allows `P3.7` to bind `RamsControlsSheet` directly to SystemUI's Dagger singletons
- * (`ScreenBrightnessInteractor`, `FlashlightInteractor` with Oplus patches 0009/0019,
- * `ZenModeController`, `ActivityStarter.postStartActivityDismissingKeyguard`) without introducing
- * a circular Soong dependency from `RamsSystemUILib` back onto `SystemUI-core`.
- *
- * Any null callback falls back seamlessly to [RamsControlsController]'s Direct-Boot-safe Android
- * platform implementation.
+ * Allows `RamsControlsHost` to bind `RamsControlsSheet` directly to SystemUI's Dagger singletons
+ * (`ScreenBrightnessInteractor`, `SystemSettings` + `UserTracker`, `VolumeDialogController`,
+ * `FlashlightInteractor` with Oplus patches 0009/0019, `ZenModeController`,
+ * `AirplaneModeInteractor`, `ActivityStarter.postStartActivityDismissingKeyguard`) without
+ * introducing a circular Soong dependency from `RamsSystemUILib` back onto `SystemUI-core`.
  */
 @Immutable
 data class RamsControlsSystemBridge(
     val onSetTemporaryBrightnessPercent: ((Int) -> Unit)? = null,
     val onSetBrightnessPercent: ((Int) -> Unit)? = null,
     val onSetAutoBrightness: ((Boolean) -> Unit)? = null,
+    val onSetMediaVolumePercent: ((Int) -> Unit)? = null,
     val onSetSilence: ((Boolean) -> Unit)? = null,
     val onSetTorch: ((Boolean) -> Unit)? = null,
     val onSetFlightMode: ((Boolean) -> Unit)? = null,
@@ -178,36 +135,38 @@ data class RamsControlsSystemBridge(
 )
 
 /**
- * Optional externally pushed hardware snapshot from SystemUI interactors (P3.7).
+ * Externally observed hardware snapshot from SystemUI interactors (`RamsControlsHost`).
  * Fields left null are supplied directly by [RamsControlsController].
  */
 @Immutable
 data class RamsControlsBridgeOverrides(
     val brightnessPercent: Int? = null,
     val brightnessEditable: Boolean? = null,
+    val autoBrightness: Boolean? = null,
+    val mediaPercent: Int? = null,
     val silenced: Boolean? = null,
     val hasTorch: Boolean? = null,
     val torchOn: Boolean? = null,
     val torchUnavailableReason: TorchUnavailableReason? = null,
+    val flightMode: Boolean? = null,
 )
 
 /**
  * Direct-Boot-safe Android platform controller for `RamsControlsSheet`.
  *
- * Reads and mutates real hardware state:
+ * Reads and mutates real hardware state (logging all platform errors and never faking state
+ * that the OS did not confirm):
  * - **Brightness (patch 0002):** `DisplayManager` `BrightnessInfo` + `setBrightness()` using
- *   `ro.vibeos.display.brightness_slider_linear` (with `Settings.System.SCREEN_BRIGHTNESS` fallback
- *   when `BrightnessInfo` is absent in host Robolectric environments).
+ *   `ro.vibeos.display.brightness_slider_linear`.
  * - **Auto-brightness (owner requirement):** `Settings.System.SCREEN_BRIGHTNESS_MODE`
  *   (`AUTOMATIC` / `MANUAL`), never forcibly cleared when nudging the brightness slider.
  * - **Media volume (patch 0007):** `AudioManager.STREAM_MUSIC` across native `[min, max]`
  *   (`0..160` stepless on `macan`, `0..15`/`0..25` on other devices).
- * - **Silence (Zen mode):** `NotificationManager` priority-only DND (`ZEN_MODE_IMPORTANT_INTERRUPTIONS`).
+ * - **Silence (Zen mode):** `NotificationManager.setZenMode` (`ZEN_MODE_IMPORTANT_INTERRUPTIONS`).
  * - **Torch (patches 0009 & 0019):** `CameraManager` back flash with persisted strength level
  *   (`Settings.Secure.flashlight_strength_level`) via `turnOnTorchWithStrengthLevel` and thermal
  *   lockout monitoring (`Settings.System.flashlight_hide_icon` on user 0).
- * - **Flight mode:** Privileged `ConnectivityManager.setAirplaneMode(enabled)` (with safe
- *   `Settings.Global.AIRPLANE_MODE_ON` fallback in unprivileged tests).
+ * - **Flight mode:** Privileged `ConnectivityManager.setAirplaneMode(enabled)`.
  * - **Internet & Bluetooth:** Launches `RamsSettings` sub-pages (or AOSP Settings fallback) and
  *   dismisses Controls.
  */
@@ -233,10 +192,11 @@ class RamsControlsController(
         bridge.linearBrightnessSlider
             ?: runCatching {
                 SystemProperties.getBoolean(RamsControlsLogic.PROP_LINEAR_BRIGHTNESS, false)
+            }.onFailure { err ->
+                Log.w(TAG, "Failed to read ${RamsControlsLogic.PROP_LINEAR_BRIGHTNESS}", err)
             }.getOrDefault(false)
 
-    private val oplusFlashlightCompat: Boolean =
-        bridge.oplusFlashlightCompat ?: readOplusFlashlightCompatFlag()
+    private val oplusFlashlightCompat: Boolean = bridge.oplusFlashlightCompat ?: false
 
     private val _state = MutableStateFlow(RamsControlsState())
     val state: StateFlow<RamsControlsState> = _state.asStateFlow()
@@ -336,6 +296,8 @@ class RamsControlsController(
             appContext.registerReceiver(broadcastReceiver, filter, null, mainHandler)
         }.onSuccess {
             receiverRegistered = true
+        }.onFailure { err ->
+            Log.e(TAG, "Failed to register controls broadcast receiver", err)
         }.getOrNull()
         applyBatteryIntent(stickyBattery)
 
@@ -349,6 +311,8 @@ class RamsControlsController(
                     DisplayManager.EVENT_TYPE_DISPLAY_BRIGHTNESS,
                 )
                 displayListenerRegistered = true
+            }.onFailure { err ->
+                Log.e(TAG, "Failed to register display brightness listener", err)
             }
         }
 
@@ -356,6 +320,8 @@ class RamsControlsController(
             runCatching {
                 cm.registerDefaultNetworkCallback(networkCallback, mainHandler)
                 networkCallbackRegistered = true
+            }.onFailure { err ->
+                Log.e(TAG, "Failed to register default network callback", err)
             }
         }
 
@@ -364,6 +330,8 @@ class RamsControlsController(
                 runCatching {
                     cm.registerTorchCallback(torchCallback, mainHandler)
                     torchCallbackRegistered = true
+                }.onFailure { err ->
+                    Log.e(TAG, "Failed to register torch callback", err)
                 }
             }
         }
@@ -376,30 +344,35 @@ class RamsControlsController(
 
         if (receiverRegistered) {
             runCatching { appContext.unregisterReceiver(broadcastReceiver) }
+                .onFailure { err -> Log.w(TAG, "Failed to unregister controls receiver", err) }
             receiverRegistered = false
         }
         if (settingsObserverRegistered) {
             runCatching { appContext.contentResolver.unregisterContentObserver(settingsObserver) }
+                .onFailure { err -> Log.w(TAG, "Failed to unregister controls settings observer", err) }
             settingsObserverRegistered = false
         }
         if (displayListenerRegistered) {
             runCatching { displayManager?.unregisterDisplayListener(displayListener) }
+                .onFailure { err -> Log.w(TAG, "Failed to unregister display listener", err) }
             displayListenerRegistered = false
         }
         if (networkCallbackRegistered) {
             runCatching { connectivityManager?.unregisterNetworkCallback(networkCallback) }
+                .onFailure { err -> Log.w(TAG, "Failed to unregister network callback", err) }
             networkCallbackRegistered = false
         }
         if (torchCallbackRegistered) {
             runCatching { cameraManager?.unregisterTorchCallback(torchCallback) }
+                .onFailure { err -> Log.w(TAG, "Failed to unregister torch callback", err) }
             torchCallbackRegistered = false
         }
     }
 
     /**
-     * Merges optional externally observed SystemUI interactor values onto the controller's live
-     * state so P3.7 can stream `ScreenBrightnessInteractor` / `FlashlightInteractor` /
-     * `ZenModeController` directly into `RamsControlsSheet`.
+     * Merges externally observed SystemUI interactor values onto the controller's live
+     * state so `RamsControlsHost` streams authoritative SystemUI state directly into
+     * `RamsControlsSheet`.
      */
     fun mergeOverrides(overrides: RamsControlsBridgeOverrides?): RamsControlsState {
         val base = _state.value
@@ -407,17 +380,19 @@ class RamsControlsController(
         return base.copy(
             brightnessPercent = overrides.brightnessPercent ?: base.brightnessPercent,
             brightnessEditable = overrides.brightnessEditable ?: base.brightnessEditable,
+            autoBrightness = overrides.autoBrightness ?: base.autoBrightness,
+            mediaPercent = overrides.mediaPercent ?: base.mediaPercent,
             silenced = overrides.silenced ?: base.silenced,
             hasTorch = overrides.hasTorch ?: base.hasTorch,
             torchOn = overrides.torchOn ?: base.torchOn,
             torchUnavailableReason = overrides.torchUnavailableReason ?: base.torchUnavailableReason,
+            flightMode = overrides.flightMode ?: base.flightMode,
         )
     }
 
     /** Sets screen brightness (`0..100`) without disabling Auto-brightness. */
     fun setBrightnessPercent(percent: Int, temporary: Boolean = false) {
         val clamped = percent.coerceIn(0, 100)
-        _state.update { it.copy(brightnessPercent = clamped) }
 
         val bridgeCallback = if (temporary) {
             bridge.onSetTemporaryBrightnessPercent ?: bridge.onSetBrightnessPercent
@@ -431,32 +406,32 @@ class RamsControlsController(
 
         val info = readBrightnessInfo()
         val dm = displayManager
-        if (info != null && dm != null) {
-            val linear = RamsControlsLogic.brightnessPercentToLinear(
-                percent = clamped,
-                minLinear = info.brightnessMinimum,
-                maxLinear = info.brightnessMaximum,
-                useLinearSlider = useLinearBrightness,
-            )
-            val applied = runCatching {
-                if (temporary) {
-                    dm.setTemporaryBrightness(Display.DEFAULT_DISPLAY, linear)
-                } else {
-                    dm.setBrightness(Display.DEFAULT_DISPLAY, linear)
-                }
-                true
-            }.getOrDefault(false)
-            if (applied) return
+        if (info == null || dm == null) {
+            Log.e(TAG, "Cannot set brightness=$clamped: DisplayManager or BrightnessInfo unavailable")
+            return
         }
-
-        // Fallback for environments where Display.brightnessInfo is unavailable (e.g. Robolectric).
-        val rawInt = ((clamped * 255f) / 100f).roundToInt().coerceIn(1, 255)
-        putSystemIntForCurrentUser(Settings.System.SCREEN_BRIGHTNESS, rawInt)
+        val linear = RamsControlsLogic.brightnessPercentToLinear(
+            percent = clamped,
+            minLinear = info.brightnessMinimum,
+            maxLinear = info.brightnessMaximum,
+            useLinearSlider = useLinearBrightness,
+        )
+        runCatching {
+            if (temporary) {
+                dm.setTemporaryBrightness(Display.DEFAULT_DISPLAY, linear)
+            } else {
+                dm.setBrightness(Display.DEFAULT_DISPLAY, linear)
+            }
+        }.onSuccess {
+            _state.update { it.copy(brightnessPercent = clamped) }
+        }.onFailure { err ->
+            Log.e(TAG, "DisplayManager brightness update ($clamped%, temp=$temporary) failed", err)
+            refreshBrightness()
+        }
     }
 
     /** Toggles Auto-brightness (`Settings.System.SCREEN_BRIGHTNESS_MODE`). */
     fun setAutoBrightness(enabled: Boolean) {
-        _state.update { it.copy(autoBrightness = enabled) }
         bridge.onSetAutoBrightness?.let { callback ->
             callback(enabled)
             return
@@ -466,49 +441,59 @@ class RamsControlsController(
         } else {
             Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
         }
-        putSystemIntForCurrentUser(Settings.System.SCREEN_BRIGHTNESS_MODE, mode)
+        if (putSystemIntForCurrentUser(Settings.System.SCREEN_BRIGHTNESS_MODE, mode)) {
+            refreshAutoBrightness()
+        }
     }
 
     /** Sets Media volume (`AudioManager.STREAM_MUSIC`) preserving stepless patch `0007`. */
     fun setMediaVolumePercent(percent: Int) {
         val clamped = percent.coerceIn(0, 100)
-        _state.update { it.copy(mediaPercent = clamped) }
-        val am = audioManager ?: return
+        bridge.onSetMediaVolumePercent?.let { callback ->
+            callback(clamped)
+            return
+        }
+        val am = audioManager
+        if (am == null) {
+            Log.e(TAG, "AudioManager unavailable; cannot set media volume=$clamped%")
+            return
+        }
         runCatching {
             val min = am.getStreamMinVolume(AudioManager.STREAM_MUSIC)
             val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(min + 1)
             val index = RamsControlsLogic.percentToVolumeIndex(clamped, min, max)
             am.setStreamVolume(AudioManager.STREAM_MUSIC, index, 0)
+        }.onSuccess {
+            refreshMediaVolume()
+        }.onFailure { err ->
+            Log.e(TAG, "AudioManager.setStreamVolume(STREAM_MUSIC, $clamped%) failed", err)
+            refreshMediaVolume()
         }
     }
 
     /** Toggles Silence (priority-only Do Not Disturb). */
     fun setSilence(enabled: Boolean) {
-        _state.update { it.copy(silenced = enabled) }
         bridge.onSetSilence?.let { callback ->
             callback(enabled)
             return
         }
-        val nm = notificationManager ?: return
+        val nm = notificationManager
+        if (nm == null) {
+            Log.e(TAG, "NotificationManager unavailable; cannot set silence=$enabled")
+            return
+        }
         val zenMode = if (enabled) {
             Settings.Global.ZEN_MODE_IMPORTANT_INTERRUPTIONS
         } else {
             Settings.Global.ZEN_MODE_OFF
         }
-        val applied = runCatching {
+        runCatching {
             nm.setZenMode(zenMode, null, TAG, /* fromUser = */ true)
-            true
-        }.getOrDefault(false)
-        if (!applied) {
-            runCatching {
-                nm.setInterruptionFilter(
-                    if (enabled) {
-                        NotificationManager.INTERRUPTION_FILTER_PRIORITY
-                    } else {
-                        NotificationManager.INTERRUPTION_FILTER_ALL
-                    },
-                )
-            }
+        }.onSuccess {
+            refreshSilence()
+        }.onFailure { err ->
+            Log.e(TAG, "NotificationManager.setZenMode($zenMode) failed", err)
+            refreshSilence()
         }
     }
 
@@ -522,13 +507,16 @@ class RamsControlsController(
             return
         }
         bridge.onSetTorch?.let { callback ->
-            _state.update { it.copy(torchOn = enabled) }
             callback(enabled)
             return
         }
-        val camId = torchCameraId ?: return
-        val cm = cameraManager ?: return
-        val applied = runCatching {
+        val camId = torchCameraId
+        val cm = cameraManager
+        if (camId == null || cm == null) {
+            Log.e(TAG, "Cannot set torch=$enabled: CameraManager or torch camera ID unavailable")
+            return
+        }
+        runCatching {
             if (enabled) {
                 val saved = getSecureIntForCurrentUser(
                     RamsControlsLogic.SETTING_FLASHLIGHT_STRENGTH_LEVEL,
@@ -548,32 +536,31 @@ class RamsControlsController(
             } else {
                 cm.setTorchMode(camId, false)
             }
-            true
-        }.getOrDefault(false)
-        if (applied) {
+        }.onSuccess {
             _state.update { it.copy(torchOn = enabled) }
+        }.onFailure { err ->
+            Log.e(TAG, "CameraManager torch update (enabled=$enabled, cam=$camId) failed", err)
         }
     }
 
     /** Toggles real Flight mode using SystemUI's privileged `ConnectivityManager.setAirplaneMode`. */
     fun setFlightMode(enabled: Boolean) {
-        _state.update { it.copy(flightMode = enabled) }
         bridge.onSetFlightMode?.let { callback ->
             callback(enabled)
             return
         }
-        val applied = runCatching {
-            connectivityManager?.setAirplaneMode(enabled)
-            connectivityManager != null
-        }.getOrDefault(false)
-        if (!applied) {
-            runCatching {
-                Settings.Global.putInt(
-                    appContext.contentResolver,
-                    Settings.Global.AIRPLANE_MODE_ON,
-                    if (enabled) 1 else 0,
-                )
-            }
+        val cm = connectivityManager
+        if (cm == null) {
+            Log.e(TAG, "ConnectivityManager unavailable; cannot set flight mode=$enabled")
+            return
+        }
+        runCatching {
+            cm.setAirplaneMode(enabled)
+        }.onSuccess {
+            refreshFlightMode()
+        }.onFailure { err ->
+            Log.e(TAG, "ConnectivityManager.setAirplaneMode($enabled) failed", err)
+            refreshFlightMode()
         }
     }
 
@@ -594,6 +581,7 @@ class RamsControlsController(
             return
         }
         runCatching { appContext.startActivity(intent) }
+            .onFailure { err -> Log.e(TAG, "Failed to start settings activity ${intent.action}", err) }
     }
 
     /** Applies a battery broadcast intent to [state]. */
@@ -609,27 +597,25 @@ class RamsControlsController(
         _state.update { it.copy(batteryPercent = percent, charging = charging) }
     }
 
-    /** Re-reads current screen brightness from `DisplayManager` (or `Settings.System` fallback). */
+    /** Re-reads current screen brightness from `DisplayManager` `BrightnessInfo`. */
     fun refreshBrightness() {
         val info = readBrightnessInfo()
-        if (info != null) {
-            val pct = RamsControlsLogic.brightnessLinearToPercent(
-                linearValue = info.brightness,
-                minLinear = info.brightnessMinimum,
-                maxLinear = info.brightnessMaximum,
-                useLinearSlider = useLinearBrightness,
-            )
-            _state.update {
-                it.copy(
-                    brightnessPercent = pct,
-                    brightnessEditable = !info.isBrightnessOverrideByWindow,
-                )
-            }
+        if (info == null) {
+            Log.w(TAG, "Display BrightnessInfo unavailable; leaving brightness state unchanged")
             return
         }
-        val raw = getSystemIntForCurrentUser(Settings.System.SCREEN_BRIGHTNESS, 128)
-        val pct = ((raw * 100f) / 255f).roundToInt().coerceIn(0, 100)
-        _state.update { it.copy(brightnessPercent = pct, brightnessEditable = true) }
+        val pct = RamsControlsLogic.brightnessLinearToPercent(
+            linearValue = info.brightness,
+            minLinear = info.brightnessMinimum,
+            maxLinear = info.brightnessMaximum,
+            useLinearSlider = useLinearBrightness,
+        )
+        _state.update {
+            it.copy(
+                brightnessPercent = pct,
+                brightnessEditable = !info.isBrightnessOverrideByWindow,
+            )
+        }
     }
 
     /** Re-reads Auto-brightness mode from `Settings.System.SCREEN_BRIGHTNESS_MODE`. */
@@ -650,6 +636,8 @@ class RamsControlsController(
             val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
             val current = am.getStreamVolume(AudioManager.STREAM_MUSIC)
             RamsControlsLogic.volumeIndexToPercent(current, min, max)
+        }.onFailure { err ->
+            Log.w(TAG, "Failed to read STREAM_MUSIC volume", err)
         }.getOrNull() ?: return
         _state.update { it.copy(mediaPercent = pct) }
     }
@@ -662,6 +650,8 @@ class RamsControlsController(
                 Settings.Global.ZEN_MODE,
                 Settings.Global.ZEN_MODE_OFF,
             )
+        }.onFailure { err ->
+            Log.w(TAG, "Failed to read Settings.Global.ZEN_MODE", err)
         }.getOrNull()
         val silenced = if (zenGlobal != null && zenGlobal != Settings.Global.ZEN_MODE_OFF) {
             true
@@ -671,6 +661,8 @@ class RamsControlsController(
                     ?: NotificationManager.INTERRUPTION_FILTER_ALL
                 filter != NotificationManager.INTERRUPTION_FILTER_ALL &&
                     filter != NotificationManager.INTERRUPTION_FILTER_UNKNOWN
+            }.onFailure { err ->
+                Log.w(TAG, "Failed to read NotificationManager.currentInterruptionFilter", err)
             }.getOrDefault(false)
         }
         _state.update { it.copy(silenced = silenced) }
@@ -684,6 +676,8 @@ class RamsControlsController(
                 Settings.Global.AIRPLANE_MODE_ON,
                 0,
             ) == 1
+        }.onFailure { err ->
+            Log.w(TAG, "Failed to read Settings.Global.AIRPLANE_MODE_ON", err)
         }.getOrDefault(false)
         _state.update { it.copy(flightMode = on) }
     }
@@ -692,6 +686,8 @@ class RamsControlsController(
     fun refreshConnectivity() {
         val caps = runCatching {
             connectivityManager?.let { cm -> cm.getNetworkCapabilities(cm.activeNetwork) }
+        }.onFailure { err ->
+            Log.w(TAG, "Failed to read active network capabilities", err)
         }.getOrNull()
         applyNetworkCapabilities(caps)
     }
@@ -710,15 +706,9 @@ class RamsControlsController(
                 0,
                 UserHandle.USER_SYSTEM,
             ) == 1
-        }.getOrElse {
-            runCatching {
-                Settings.System.getInt(
-                    appContext.contentResolver,
-                    RamsControlsLogic.SETTING_FLASHLIGHT_HIDE_ICON,
-                    0,
-                ) == 1
-            }.getOrDefault(false)
-        }
+        }.onFailure { err ->
+            Log.w(TAG, "Failed to read user-0 ${RamsControlsLogic.SETTING_FLASHLIGHT_HIDE_ICON}", err)
+        }.getOrDefault(false)
         torchThermalLocked = hidden
         updateTorchAvailability()
     }
@@ -757,6 +747,8 @@ class RamsControlsController(
                     break
                 }
             }
+        }.onFailure { err ->
+            Log.w(TAG, "Failed to enumerate camera flash characteristics", err)
         }
         torchCameraId = foundId
         torchDefaultLevel = foundDefault
@@ -792,6 +784,8 @@ class RamsControlsController(
             runCatching {
                 cr.registerContentObserver(uri, false, settingsObserver)
                 anyRegistered = true
+            }.onFailure { err ->
+                Log.w(TAG, "Failed to register settings observer for $uri", err)
             }
         }
         settingsObserverRegistered = anyRegistered
@@ -799,16 +793,14 @@ class RamsControlsController(
 
     private fun readBrightnessInfo(): BrightnessInfo? = runCatching {
         displayManager?.getDisplay(Display.DEFAULT_DISPLAY)?.brightnessInfo
+    }.onFailure { err ->
+        Log.w(TAG, "Failed to read Display.brightnessInfo", err)
     }.getOrNull()
-
-    private fun readOplusFlashlightCompatFlag(): Boolean = runCatching {
-        val res = appContext.resources
-        val id = res.getIdentifier("config_flashlightOplusCompat", "bool", appContext.packageName)
-        if (id != 0) res.getBoolean(id) else false
-    }.getOrDefault(false)
 
     private fun currentUserId(): Int = runCatching {
         ActivityManager.getCurrentUser()
+    }.onFailure { err ->
+        Log.w(TAG, "ActivityManager.getCurrentUser() failed; using process user", err)
     }.getOrElse {
         UserHandle.myUserId()
     }
@@ -822,28 +814,23 @@ class RamsControlsController(
                 defaultValue,
                 userId,
             )
-        }.getOrElse {
-            runCatching {
-                Settings.System.getInt(appContext.contentResolver, key, defaultValue)
-            }.getOrDefault(defaultValue)
-        }
+        }.onFailure { err ->
+            Log.w(TAG, "Settings.System.getIntForUser($key, user=$userId) failed", err)
+        }.getOrDefault(defaultValue)
     }
 
-    private fun putSystemIntForCurrentUser(key: String, value: Int) {
+    private fun putSystemIntForCurrentUser(key: String, value: Int): Boolean {
         val userId = currentUserId()
-        val applied = runCatching {
+        return runCatching {
             Settings.System.putIntForUser(
                 appContext.contentResolver,
                 key,
                 value,
                 userId,
             )
+        }.onFailure { err ->
+            Log.e(TAG, "Settings.System.putIntForUser($key=$value, user=$userId) failed", err)
         }.getOrDefault(false)
-        if (!applied) {
-            runCatching {
-                Settings.System.putInt(appContext.contentResolver, key, value)
-            }
-        }
     }
 
     private fun getSecureIntForCurrentUser(key: String, defaultValue: Int): Int {
@@ -855,11 +842,9 @@ class RamsControlsController(
                 defaultValue,
                 userId,
             )
-        }.getOrElse {
-            runCatching {
-                Settings.Secure.getInt(appContext.contentResolver, key, defaultValue)
-            }.getOrDefault(defaultValue)
-        }
+        }.onFailure { err ->
+            Log.w(TAG, "Settings.Secure.getIntForUser($key, user=$userId) failed", err)
+        }.getOrDefault(defaultValue)
     }
 
     companion object {

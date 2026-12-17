@@ -20,8 +20,8 @@ Replaces Android's Quick Settings shade and notification pull-down panel across 
   - `Internet` `PageRow`: launches `org.vibeos.settings.ACTION_INTERNET` (`RamsSettings`, P4.1) with fallback to `Settings.Panel.ACTION_INTERNET_CONNECTIVITY` / `Settings.ACTION_WIRELESS_SETTINGS`.
   - `Flight mode` `SwitchRow`: privileged `ConnectivityManager.setAirplaneMode(enabled)` (`"Calls and messages arrive"` / `"All radios off"`).
   - `Bluetooth` `PageRow`: launches `org.vibeos.settings.ACTION_BLUETOOTH` (`RamsSettings`, P4.1) with fallback to `Settings.ACTION_BLUETOOTH_SETTINGS`.
-- **Shared Expansion Hook (`RamsControlsTrigger`, `RamsControlsExpandReceiver`):**
-  - `RamsLauncher`'s Home `Controls` button and `RamsStatusLine` both call `StatusBarManager.expandSettingsPanel()` (reaching Flexiglass `Scenes.QuickSettings` via `CommandQueue.animateExpandSettingsPanel()`), with `ACTION_EXPAND_CONTROLS` (`STATUS_BAR`-protected) broadcast fallback for non-Flexiglass/overlay callers.
+- **Shared Expansion Hook (`RamsControlsTrigger`):**
+  - `RamsLauncher`'s Home `Controls` button and `RamsStatusLine` both call `StatusBarManager.expandSettingsPanel()` directly (reaching Flexiglass `Scenes.QuickSettings` via `CommandQueue.animateExpandSettingsPanel()`) and log any failure explicitly (W-37 removed the redundant `ACTION_EXPAND_CONTROLS` broadcast fallback).
 
 ## Building
 
