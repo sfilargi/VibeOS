@@ -168,6 +168,19 @@ class MacanCameraExtPort(unittest.TestCase):
             seapp,
         )
 
+    def test_oplus_build_properties_set_in_mk_not_hardcoded_in_java(self):
+        with open(os.path.join(CAMEXT, "camera-ext.mk")) as f:
+            mk = f.read()
+        self.assertIn("ro.build.version.oplus.api=40", mk)
+        self.assertIn("ro.build.version.oplus.sub_api=25", mk)
+        self.assertIn("ro.build.version.oplusrom=V17.0.0", mk)
+
+        with open(os.path.join(CAMEXT, "compat/src/com/oplus/os/OplusBuild.java")) as f:
+            java = f.read()
+        self.assertIn('SystemProperties.get("ro.build.version.oplusrom", UNKNOWN_RELEASE)', java)
+        self.assertIn('SystemProperties.getInt("ro.build.version.oplus.api", UNKNOWN)', java)
+        self.assertIn('SystemProperties.getInt("ro.build.version.oplus.sub_api", 1)', java)
+
     @unittest.skipUnless(
         os.path.exists(JAVAC) and os.path.exists(RUN_JAVA),
         "needs the source tree's JDK",

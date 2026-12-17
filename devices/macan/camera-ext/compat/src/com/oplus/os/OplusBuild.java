@@ -6,13 +6,14 @@ import android.os.SystemProperties;
 /**
  * Clean-room VibeOS shim for stock oplus-framework {@code OplusBuild}.
  *
- * <p>Defaults {@link VERSION#SDK_VERSION} to 40 ({@link OsdkVersionCodes#OS_17_0},
- * matching stock macan's {@code ro.build.version.oplus.api=40}) so
- * {@code ApsUtils.getMetadataPtrForJni} uses the direct wrapper path
- * ({@code SDK_VERSION >= 34}).
+ * <p>Reads {@code ro.build.version.oplusrom}, {@code ro.build.version.oplus.api}, and
+ * {@code ro.build.version.oplus.sub_api} set by {@code camera-ext.mk} to match stock
+ * CPH2771 ({@code V17.0.0} / {@code 40} / {@code 25}), falling back to stock's unknown
+ * defaults ({@code "unknown"} / {@link #UNKNOWN} / {@code 1}) when unset.
  */
 public class OplusBuild {
     public static final int UNKNOWN = 0;
+    private static final String UNKNOWN_RELEASE = "unknown";
 
     public static final class OsdkVersionCodes {
         public static final int OS_13_0 = 26;
@@ -33,11 +34,11 @@ public class OplusBuild {
 
     public static class VERSION {
         public static final String RELEASE =
-                SystemProperties.get("ro.build.version.oplusrom", "V17.0.0");
+                SystemProperties.get("ro.build.version.oplusrom", UNKNOWN_RELEASE);
         public static final int SDK_VERSION =
-                SystemProperties.getInt("ro.build.version.oplus.api", OsdkVersionCodes.OS_17_0);
+                SystemProperties.getInt("ro.build.version.oplus.api", UNKNOWN);
         public static final int SDK_SUB_VERSION =
-                SystemProperties.getInt("ro.build.version.oplus.sub_api", 25);
+                SystemProperties.getInt("ro.build.version.oplus.sub_api", 1);
     }
 
     public static int getOplusOSVERSION() {

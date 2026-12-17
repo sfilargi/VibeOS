@@ -106,9 +106,12 @@ Deviations from stock, with reason:
   would throw `IllegalArgumentException` without stock's `OplusPropertyList`).
 - `com.oplus.wrapper.os.SystemProperties` omits stock's `OplusFrameworkStatsLog` lab-mode
   telemetry upload (Owner Rule 3).
-- `OplusBuild.VERSION.SDK_VERSION` defaults to `40` (`OS_17_0`, stock macan's
-  `ro.build.version.oplus.api`) when the property is unset so `ApsUtils.getMetadataPtrForJni`
-  uses the direct wrapper path (`>= 34`).
+- `camera-ext.mk` sets stock CPH2771 `ro.build.version.oplus.api=40`,
+  `ro.build.version.oplus.sub_api=25`, and `ro.build.version.oplusrom=V17.0.0` via
+  `PRODUCT_SYSTEM_EXT_PROPERTIES` (matching stock `system_ext/etc/build.prop:184-185` and
+  `my_product/build.prop:95`) so both `OplusBuild.VERSION` and stock native camera/APS
+  libraries read the real stock values; `OplusBuild.VERSION` falls back to stock's unknown
+  defaults (`"unknown"`, `UNKNOWN`, `1`) when unset.
 
 Left out and why:
 - HEIF encoder helpers (`liboplusheifwriter.so`, `libHeifEncoderWrapper.so`,
@@ -147,9 +150,13 @@ On-phone checks (userdebug; no adb used during build):
      com.android.oemextensions: codePath=/system_ext/app/port_ExtensionsService, seInfo=platform:targetSdkVersion=37
      com.android.cameraextensions: seInfo=platform:targetSdkVersion=37
 
-3. Verify ro.camerax.extensions.enabled and public.libraries-oplus.txt:
+3. Verify ro.camerax.extensions.enabled, Oplus build properties, and public.libraries-oplus.txt:
    adb shell getprop ro.camerax.extensions.enabled
    Expected: true
+   adb shell getprop ro.build.version.oplus.api
+   adb shell getprop ro.build.version.oplus.sub_api
+   adb shell getprop ro.build.version.oplusrom
+   Expected: 40, 25, V17.0.0
    adb shell cat /system_ext/etc/public.libraries-oplus.txt
    Expected: libAPSClient-cmd-jni-extension.oplus.so, libOplusStringJNI-extension.oplus.so, libapssuspend-jni.oplus.so
 

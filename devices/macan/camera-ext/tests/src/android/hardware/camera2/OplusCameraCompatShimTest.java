@@ -268,10 +268,12 @@ public class OplusCameraCompatShimTest {
 
     @Test
     public void oplusBuildUsbAndOsenseShims() {
-        assertTrue("SDK_VERSION must be >= 34 for ApsUtils wrapper path",
-                OplusBuild.VERSION.SDK_VERSION >= 34);
-        assertEquals(40, OplusBuild.VERSION.SDK_VERSION);
-        assertEquals(40, OplusBuild.getOplusOSVERSION());
+        // With no ro.build.version.oplus.* props set in the host stub, OplusBuild.VERSION
+        // must return stock's unknown defaults (not hardcoded macan values).
+        assertEquals("unknown", OplusBuild.VERSION.RELEASE);
+        assertEquals(OplusBuild.UNKNOWN, OplusBuild.VERSION.SDK_VERSION);
+        assertEquals(1, OplusBuild.VERSION.SDK_SUB_VERSION);
+        assertEquals(OplusBuild.UNKNOWN, OplusBuild.getOplusOSVERSION());
 
         Context ctx = new Context("com.android.oemextensions");
         assertEquals("/storage/emulated/0",

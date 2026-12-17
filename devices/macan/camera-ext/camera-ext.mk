@@ -12,3 +12,10 @@ PRODUCT_PACKAGES += \
     com.oplus.camera.unit.sdk.xml \
     vibeos-camera-extensions.xml \
     vibeos-camera-ext-sysconfig.xml
+
+# Stock CPH2771 build properties read by com.oplus.os.OplusBuild and stock native
+# camera/APS libraries (system_ext/etc/build.prop:184-185, my_product/build.prop:95).
+PRODUCT_SYSTEM_EXT_PROPERTIES += \
+    ro.build.version.oplus.api=40 \
+    ro.build.version.oplus.sub_api=25 \
+    ro.build.version.oplusrom=V17.0.0
