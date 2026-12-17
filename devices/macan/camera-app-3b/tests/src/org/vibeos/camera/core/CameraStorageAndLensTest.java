@@ -131,16 +131,16 @@ public class CameraStorageAndLensTest {
     public void lensChangeReopensOnlyWhenCrossingFacingOrZoomRange() {
         // SAT logical camera covering 0.6x..10x switches Wide <-> Main via setZoom without reopen.
         assertFalse(CameraLens.shouldReopenOnLensChange(
-                CameraLens.MAIN, CameraLens.WIDE, 0.6f, 10.0f));
+                CameraLens.MAIN, CameraLens.WIDE, 0.6f, 0.6f, 10.0f));
         assertFalse(CameraLens.shouldReopenOnLensChange(
-                CameraLens.WIDE, CameraLens.MAIN, 0.6f, 10.0f));
+                CameraLens.WIDE, CameraLens.MAIN, 1.0f, 0.6f, 10.0f));
 
-        // Switching Main -> Wide reopens when minZoom is 1.0f (> 0.6f).
+        // Switching Main -> Wide (0.6x) reopens when minZoom is 1.0f (> 0.6f).
         assertTrue(CameraLens.shouldReopenOnLensChange(
-                CameraLens.MAIN, CameraLens.WIDE, 1.0f, 10.0f));
+                CameraLens.MAIN, CameraLens.WIDE, 0.6f, 1.0f, 10.0f));
         // Switching facing always reopens.
         assertTrue(CameraLens.shouldReopenOnLensChange(
-                CameraLens.MAIN, CameraLens.FRONT, 0.6f, 10.0f));
+                CameraLens.MAIN, CameraLens.FRONT, 1.0f, 0.6f, 10.0f));
     }
 
     @Test

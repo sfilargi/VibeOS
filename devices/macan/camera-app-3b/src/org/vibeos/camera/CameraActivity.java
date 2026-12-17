@@ -214,10 +214,14 @@ public class CameraActivity extends ComponentActivity
         updateScreenOffReceiver();
 
         mExtCamCmd = new ExtCamCmdDispatcher(this);
-        mExtCamCmd.sendPreOpen(
-                (mIsImageCaptureIntent || mIsVideoCaptureIntent)
-                        ? ExtCamCmdProtocol.PRE_OPEN_PASS_MODE
-                        : ExtCamCmdProtocol.PRE_OPEN_DEFAULT_MODE);
+        int cachedSupportMask = OplusCameraUnitEngine.getCachedExtCamCmdSupportMask();
+        if (cachedSupportMask >= 0) {
+            mExtCamCmd.setSupportMask(cachedSupportMask);
+            mExtCamCmd.sendPreOpen(
+                    (mIsImageCaptureIntent || mIsVideoCaptureIntent)
+                            ? ExtCamCmdProtocol.PRE_OPEN_PASS_MODE
+                            : ExtCamCmdProtocol.PRE_OPEN_DEFAULT_MODE);
+        }
         mExtCamCmd.sendIoPriority();
 
         mEngine = CameraEngineFactory.create(this, mExtCamCmd, this);

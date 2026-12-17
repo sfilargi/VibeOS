@@ -106,6 +106,11 @@ class MacanCameraApp3bTest(unittest.TestCase):
         self.assertIn("CaptureRequest.CONTROL_ENABLE_ZSL", eng)
         self.assertIn("buildTakePictureParameters", eng)
         self.assertIn("KEY_VIDEO_EIS_RECORD_STATE", eng)
+        self.assertIn("getSupportPreviewSize(SURFACE_TYPE_PREVIEW_IMAGE)", eng)
+        self.assertIn("getSupportVideoSize(features)", eng)
+        self.assertIn("CameraConfigHelper.getConfigValue", eng)
+        self.assertNotIn("MACAN_SUPPORT_MASK", disp)
+        self.assertNotIn("MACAN_SAT_MIN_ZOOM", eng)
 
         # C-11: HardwareBufferPresenter must not call awaitForever() on SF release callback thread.
         with open(os.path.join(CAM3B, "src/org/vibeos/camera/HardwareBufferPresenter.java")) as f:

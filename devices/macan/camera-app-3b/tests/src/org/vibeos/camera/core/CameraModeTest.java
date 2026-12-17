@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package org.vibeos.camera.core;
 
-import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
@@ -40,21 +39,6 @@ public class CameraModeTest {
         assertEquals("rear_wide", CameraMode.PRO.cameraTypeFor(false, true));
         assertEquals("rear_main", CameraMode.PRO.cameraTypeFor(true, false));
         assertFalse(CameraMode.PRO.supportsFrontCamera);
-    }
-
-    @Test
-    public void zoomPresetsAndRangesMatchMacan() {
-        assertArrayEquals(new float[] {0.6f, 1.0f, 2.0f, 5.0f}, CameraMode.PHOTO.zoomPresets(false), 0.001f);
-        assertArrayEquals(new float[] {1.0f}, CameraMode.PHOTO.zoomPresets(true), 0.001f);
-        assertArrayEquals(new float[] {1.0f, 2.0f}, CameraMode.PORTRAIT.zoomPresets(false), 0.001f);
-        assertArrayEquals(new float[] {0.6f, 1.0f}, CameraMode.PRO.zoomPresets(false), 0.001f);
-
-        assertEquals(0.6f, CameraMode.PHOTO.minZoom(false), 0.001f);
-        assertEquals(10.0f, CameraMode.PHOTO.maxZoom(false), 0.001f);
-        assertEquals(6.0f, CameraMode.VIDEO.maxZoom(false), 0.001f);
-        assertEquals(2.0f, CameraMode.PORTRAIT.maxZoom(false), 0.001f);
-        assertEquals(1.0f, CameraMode.PHOTO.minZoom(true), 0.001f);
-        assertEquals(1.0f, CameraMode.PHOTO.maxZoom(true), 0.001f);
     }
 
     @Test

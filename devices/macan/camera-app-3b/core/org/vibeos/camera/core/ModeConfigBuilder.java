@@ -246,9 +246,9 @@ public final class ModeConfigBuilder {
                     shouldEnableZsl(opts.mode) ? new byte[] {1} : new byte[] {0});
         }
 
-        float clampedZoom = clampZoom(opts.mode, opts.frontFacing, opts.zoomRatio);
+        float zoom = sanitizeZoom(opts.zoomRatio);
         if (!opts.frontFacing && opts.mode != CameraMode.PRO) {
-            params.put(KEY_CUSTOM_ZOOM_RATIO, clampedZoom);
+            params.put(KEY_CUSTOM_ZOOM_RATIO, zoom);
         }
 
         switch (opts.mode) {
@@ -260,7 +260,7 @@ public final class ModeConfigBuilder {
                     params.put(KEY_PORTRAIT_BOKEH_TYPE, PORTRAIT_BOKEH_SINGLE);
                 } else {
                     String bodyType =
-                            clampedZoom >= 1.5f ? PORTRAIT_BODY_HALF : PORTRAIT_BODY_FULL;
+                            zoom >= 1.5f ? PORTRAIT_BODY_HALF : PORTRAIT_BODY_FULL;
                     params.put(KEY_PORTRAIT_BODY_TYPE, bodyType);
                 }
                 break;
@@ -294,8 +294,7 @@ public final class ModeConfigBuilder {
         Map<String, Object> params = new LinkedHashMap<>();
         params.put(KEY_PREVIEW_IS_FROM_MAIN_MENU, Boolean.TRUE);
         params.put(KEY_PREVIEW_IS_FROM_SYSTEM_APP, Boolean.TRUE);
-        float clampedZoom = clampZoom(opts.mode, opts.frontFacing, opts.zoomRatio);
-        params.put(KEY_ZOOM_RATIO, clampedZoom);
+        params.put(KEY_ZOOM_RATIO, sanitizeZoom(opts.zoomRatio));
         params.put(KEY_FLASH_MODE, opts.flashMode);
         params.put(KEY_DEVICE_ORIENTATION, normalizeOrientation(deviceOrientationDegrees));
 
@@ -332,15 +331,21 @@ public final class ModeConfigBuilder {
         return params;
     }
 
-    /** Clamps zoom ratio to the valid range for the mode and facing. */
-    public static float clampZoom(CameraMode mode, boolean frontFacing, float zoom) {
-        float min = mode.minZoom(frontFacing);
-        float max = mode.maxZoom(frontFacing);
-        if (Float.isNaN(zoom) || zoom < min) {
-            return min;
+    /** Clamps zoom ratio to runtime hardware bounds reported by the SDK/characteristics. */
+    public static float clampZoom(float zoom, float minZoom, float maxZoom) {
+        if (Float.isNaN(zoom) || Float.isInfinite(zoom) || zoom < minZoom) {
+            return minZoom;
         }
-        if (zoom > max) {
-            return max;
+        if (zoom > maxZoom) {
+            return maxZoom;
+        }
+        return zoom;
+    }
+
+    /** Returns {@code zoom} if positive and finite, otherwise {@code 1.0f}. */
+    public static float sanitizeZoom(float zoom) {
+        if (Float.isNaN(zoom) || Float.isInfinite(zoom) || zoom <= 0.0f) {
+            return 1.0f;
         }
         return zoom;
     }

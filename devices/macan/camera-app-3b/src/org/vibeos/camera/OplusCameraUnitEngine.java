@@ -10,6 +10,7 @@ import android.hardware.HardwareBuffer;
 import android.hardware.camera2.CameraAccessException;
 import android.hardware.camera2.CameraCharacteristics;
 import android.hardware.camera2.CaptureRequest;
+import android.hardware.camera2.params.StreamConfigurationMap;
 import android.media.MediaCodec;
 import android.media.MediaRecorder;
 import android.net.Uri;
@@ -33,6 +34,7 @@ import com.oplus.ocs.camera.common.parameter.SdkCameraDeviceConfig;
 import com.oplus.ocs.camera.common.surface.SurfaceWrapper;
 import com.oplus.ocs.camera.common.util.CameraImage;
 import com.oplus.ocs.camera.common.util.ErrorResult;
+import com.oplus.ocs.camera.producer.info.CameraConfigHelper;
 
 import org.vibeos.camera.core.CameraLens;
 import org.vibeos.camera.core.CameraMode;
@@ -67,6 +69,14 @@ public final class OplusCameraUnitEngine implements CameraEngine {
     // camera sessions per Activity avoids that race and speeds up warm starts.
     private static final Object sSdkLock = new Object();
     private static CameraUnitInterface sSharedCameraUnit;
+    private static volatile int sCachedSupportMask = -1;
+
+    private static final CameraCharacteristics.Key<byte[]> KEY_CAM_CMD_SUPPORT_BYTES =
+            new CameraCharacteristics.Key<>(
+                    ExtCamCmdProtocol.KEY_CAM_CMD_SUPPORT_VALUE, byte[].class);
+    private static final CameraCharacteristics.Key<Integer> KEY_CAM_CMD_SUPPORT_INT =
+            new CameraCharacteristics.Key<>(
+                    ExtCamCmdProtocol.KEY_CAM_CMD_SUPPORT_VALUE, Integer.class);
 
     // Stock SurfaceType constants (CameraDeviceConfig.CameraSurfaceType).
     private static final int SURFACE_TYPE_IMAGE_READER = 3;
@@ -119,8 +129,8 @@ public final class OplusCameraUnitEngine implements CameraEngine {
     private float mMaxZoom = 1.0f;
     private float mCurrentZoom = 1.0f;
     private int mExpectedOpMode = 0x8001;
-    private Size mConfiguredPreviewSize = new Size(1440, 1080);
-    private Size mConfiguredVideoSize = new Size(1920, 1080);
+    private Size mConfiguredPreviewSize;
+    private Size mConfiguredVideoSize;
 
     private volatile long mLatestPreviewTimestampNs = 0L;
     private volatile ExtCamCmdProtocol.PreEvDecision mLatestDecision = null;
@@ -298,18 +308,24 @@ public final class OplusCameraUnitEngine implements CameraEngine {
         });
     }
 
+    /** Returns the cached runtime {@code com.oplus.cam.cmd.support.value} mask, or -1 if unread. */
+    public static int getCachedExtCamCmdSupportMask() {
+        return sCachedSupportMask;
+    }
+
     private boolean ensureSdkInitializedLocked() {
         if (mSdkInitialized && mCameraUnit != null) {
+            ensureExtCamCmdMaskLoadedLocked();
             return discoverLensesLocked();
         }
         synchronized (sSdkLock) {
             if (sSharedCameraUnit != null) {
                 mCameraUnit = sSharedCameraUnit;
                 mSdkInitialized = true;
+                ensureExtCamCmdMaskLoadedLocked();
                 return discoverLensesLocked();
             }
             try {
-                mExtCamCmd.sendPreOpen(ExtCamCmdProtocol.PRE_OPEN_DEFAULT_MODE);
                 mExtCamCmd.sendIoPriority();
 
                 CameraUnitInterface unit = new CameraUnitImpl();
@@ -345,7 +361,71 @@ public final class OplusCameraUnitEngine implements CameraEngine {
                 return false;
             }
         }
+        ensureExtCamCmdMaskLoadedLocked();
+        mExtCamCmd.sendPreOpen(ExtCamCmdProtocol.PRE_OPEN_DEFAULT_MODE);
         return discoverLensesLocked();
+    }
+
+    private void ensureExtCamCmdMaskLoadedLocked() {
+        if (mExtCamCmd.isSupportMaskLoaded()) {
+            return;
+        }
+        if (sCachedSupportMask >= 0) {
+            mExtCamCmd.setSupportMask(sCachedSupportMask);
+            return;
+        }
+        int mask = -1;
+        String source = null;
+        try {
+            String raw = CameraConfigHelper.getConfigValue(
+                    ExtCamCmdProtocol.KEY_CAM_CMD_SUPPORT_VALUE);
+            if (raw != null && !raw.trim().isEmpty()) {
+                mask = ExtCamCmdProtocol.parseSupportMask(raw);
+                source = "CameraConfigHelper(" + raw.trim() + ")";
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "Failed to query CameraConfigHelper for "
+                    + ExtCamCmdProtocol.KEY_CAM_CMD_SUPPORT_VALUE, t);
+        }
+        if (mask < 0 && mCameraUnit != null) {
+            for (String type : new String[] {
+                    CameraMode.CAMERA_TYPE_REAR_SAT, CameraMode.CAMERA_TYPE_REAR_MAIN}) {
+                try {
+                    CameraDeviceInfoInterface info =
+                            mCameraUnit.getCameraDeviceInfo(type, CameraMode.PHOTO.sdkModeName);
+                    CameraCharacteristics cc = info != null ? info.getCameraCharacteristics() : null;
+                    if (cc == null) {
+                        continue;
+                    }
+                    byte[] rawBytes = cc.get(KEY_CAM_CMD_SUPPORT_BYTES);
+                    if (rawBytes != null && rawBytes.length > 0) {
+                        mask = ExtCamCmdProtocol.parseSupportMask(rawBytes);
+                        source = "CameraCharacteristics[" + type + "](byte)";
+                        break;
+                    }
+                    Integer rawInt = cc.get(KEY_CAM_CMD_SUPPORT_INT);
+                    if (rawInt != null) {
+                        mask = Math.max(0, rawInt);
+                        source = "CameraCharacteristics[" + type + "](int)";
+                        break;
+                    }
+                } catch (IllegalArgumentException e) {
+                    // Vendor tag absent on this characteristics instance; try next.
+                } catch (RuntimeException e) {
+                    Log.w(TAG, "Failed to read " + ExtCamCmdProtocol.KEY_CAM_CMD_SUPPORT_VALUE
+                            + " from " + type + " characteristics", e);
+                }
+            }
+        }
+        if (mask >= 0) {
+            sCachedSupportMask = mask;
+            mExtCamCmd.setSupportMask(mask);
+            Log.i(TAG, "ExtCamCmd support mask=" + mask + " from " + source);
+        } else {
+            Log.w(TAG, ExtCamCmdProtocol.KEY_CAM_CMD_SUPPORT_VALUE
+                    + " unavailable from SDK config and characteristics; ExtCamCmd gated off");
+            mExtCamCmd.setSupportMask(0);
+        }
     }
 
     private boolean discoverLensesLocked() {
@@ -628,9 +708,13 @@ public final class OplusCameraUnitEngine implements CameraEngine {
             readCharacteristicsLocked(info, request);
 
             double targetAspect = request.mode.isVideo ? (16.0 / 9.0) : (4.0 / 3.0);
-            Size previewSize = choosePreviewSize(info, targetAspect);
-            Size pictureSize = choosePictureSize(info, 4.0 / 3.0);
-            Size videoSize = chooseVideoSize(info, request);
+            Size previewSize = choosePreviewSize(info, request.mode.sdkModeName, targetAspect);
+            Size pictureSize = request.mode.isVideo
+                    ? null
+                    : choosePictureSize(info, request.mode.sdkModeName, 4.0 / 3.0);
+            Size videoSize = request.mode.isVideo
+                    ? chooseVideoSize(info, request)
+                    : null;
             mConfiguredPreviewSize = previewSize;
             mConfiguredVideoSize = videoSize;
 
@@ -638,7 +722,7 @@ public final class OplusCameraUnitEngine implements CameraEngine {
                     new ModeConfigBuilder.SessionOptions(
                             request.mode,
                             request.frontFacing,
-                            request.zoomRatio,
+                            clampToDeviceRange(request.zoomRatio),
                             request.flashMode,
                             request.hdrMode,
                             request.ultraHdrEnabled,
@@ -695,12 +779,20 @@ public final class OplusCameraUnitEngine implements CameraEngine {
                     + " zsl=" + ModeConfigBuilder.shouldEnableZsl(request.mode));
             device.configure(cfg.build());
         } catch (Throwable t) {
-            Log.e(TAG, "configureSessionLocked failed", t);
+            boolean restart = isServiceRestartException(t);
+            Log.e(TAG, "configureSessionLocked failed (restart=" + restart + ")", t);
             if (gen == mSessionGeneration) {
+                if (restart) {
+                    mDetectedLenses = null;
+                }
                 mListener.onSessionError(
-                        CameraServiceLifecycle.ERROR_SDK_UNAVAILABLE,
-                        "Session configure failed",
-                        false);
+                        restart
+                                ? CameraServiceLifecycle.CAMERA_ERROR_SERVICE
+                                : CameraServiceLifecycle.ERROR_SDK_UNAVAILABLE,
+                        restart
+                                ? CameraServiceLifecycle.MSG_SERVICE_RESTARTED
+                                : "Session configure failed",
+                        restart);
             }
         }
     }
@@ -709,12 +801,23 @@ public final class OplusCameraUnitEngine implements CameraEngine {
         if (mDevice == null) {
             return;
         }
+        if (mConfiguredPreviewSize == null) {
+            Log.e(TAG, "startPreviewLocked called without configured preview size");
+            if (gen == mSessionGeneration) {
+                mListener.onSessionError(
+                        CameraServiceLifecycle.ERROR_SDK_UNAVAILABLE,
+                        "Preview size unavailable",
+                        false);
+            }
+            return;
+        }
         try {
+            mCurrentZoom = clampToDeviceRange(request.zoomRatio);
             ModeConfigBuilder.SessionOptions opts =
                     new ModeConfigBuilder.SessionOptions(
                             request.mode,
                             request.frontFacing,
-                            request.zoomRatio,
+                            mCurrentZoom,
                             request.flashMode,
                             request.hdrMode,
                             request.ultraHdrEnabled,
@@ -726,7 +829,6 @@ public final class OplusCameraUnitEngine implements CameraEngine {
                             mConfiguredPreviewSize.getWidth(),
                             mConfiguredPreviewSize.getHeight());
 
-            mCurrentZoom = clampToDeviceRange(request.zoomRatio);
             Map<String, Object> previewParams =
                     ModeConfigBuilder.buildPreviewParameters(
                             opts, request.deviceOrientationDegrees);
@@ -1046,7 +1148,8 @@ public final class OplusCameraUnitEngine implements CameraEngine {
         if (mReleased || mIsRecording) {
             return;
         }
-        if (mDevice == null || mActiveRequest == null || !mActiveRequest.mode.isVideo) {
+        if (mDevice == null || mActiveRequest == null
+                || !mActiveRequest.mode.isVideo || mConfiguredVideoSize == null) {
             Log.e(TAG, "startRecording requested while SDK video session not ready");
             mListener.onCaptureError(
                     CameraServiceLifecycle.ERROR_NOT_READY, "Video camera not ready");
@@ -1262,82 +1365,147 @@ public final class OplusCameraUnitEngine implements CameraEngine {
 
     private void readCharacteristicsLocked(
             CameraDeviceInfoInterface info, SessionRequest request) {
-        mSensorOrientation = request.frontFacing ? 270 : 90;
-        mMinZoom = request.mode.minZoom(request.frontFacing);
-        mMaxZoom = request.mode.maxZoom(request.frontFacing);
         mCharacteristics = null;
         if (info == null) {
-            return;
+            throw new IllegalStateException(
+                    "CameraDeviceInfoInterface is null for "
+                            + mActiveCameraType + "/" + request.mode.sdkModeName);
         }
-        try {
-            CameraCharacteristics cc = info.getCameraCharacteristics();
-            mCharacteristics = cc;
-            if (cc != null) {
-                Integer ori = cc.get(CameraCharacteristics.SENSOR_ORIENTATION);
-                if (ori != null) {
-                    mSensorOrientation = ori;
-                }
-                Range<Float> zRange = cc.get(CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE);
-                if (zRange != null) {
-                    mMinZoom = Math.max(mMinZoom, zRange.getLower());
-                    mMaxZoom = Math.min(mMaxZoom, zRange.getUpper());
-                    if (mMaxZoom < mMinZoom) {
-                        mMaxZoom = mMinZoom;
-                    }
-                }
-            }
-        } catch (Throwable t) {
-            Log.w(TAG, "readCharacteristicsLocked failed", t);
+        CameraCharacteristics cc = info.getCameraCharacteristics();
+        if (cc == null) {
+            throw new IllegalStateException(
+                    "CameraCharacteristics is null for "
+                            + mActiveCameraType + "/" + request.mode.sdkModeName);
+        }
+        mCharacteristics = cc;
+        Integer ori = cc.get(CameraCharacteristics.SENSOR_ORIENTATION);
+        if (ori == null) {
+            throw new IllegalStateException(
+                    "SENSOR_ORIENTATION missing for " + mActiveCameraType);
+        }
+        mSensorOrientation = ori;
+
+        float[] bounds = queryZoomBounds(info, mActiveCameraType);
+        if (bounds != null) {
+            mMinZoom = bounds[0];
+            mMaxZoom = bounds[1];
+        } else {
+            Log.w(TAG, "No zoom ratio range reported for "
+                    + mActiveCameraType + "/" + request.mode.sdkModeName + "; defaulting to 1.0x");
+            mMinZoom = 1.0f;
+            mMaxZoom = 1.0f;
         }
     }
 
-    private Size choosePreviewSize(CameraDeviceInfoInterface info, double targetAspect) {
-        List<Size> list = null;
-        if (info != null) {
-            try {
-                list = info.getSupportPreviewSize(ImageFormat.YUV_420_888);
-            } catch (Throwable ignored) {
-            }
+    private Size choosePreviewSize(
+            CameraDeviceInfoInterface info, String modeName, double targetAspect) {
+        List<Size> list;
+        try {
+            // CameraDeviceInfoImpl.getSupportPreviewSize(int) expects a CameraSurfaceType
+            // constant (SURFACE_TYPE_PREVIEW_IMAGE = 5 -> SurfaceHolder.class), NOT ImageFormat.
+            list = info.getSupportPreviewSize(SURFACE_TYPE_PREVIEW_IMAGE);
+        } catch (RuntimeException e) {
+            Log.e(TAG, "getSupportPreviewSize failed for " + mActiveCameraType + "/" + modeName, e);
+            throw new IllegalStateException("getSupportPreviewSize failed", e);
         }
         if (list == null || list.isEmpty()) {
-            return targetAspect > 1.5 ? new Size(1920, 1080) : new Size(1440, 1080);
+            Log.e(TAG, "getSupportPreviewSize returned empty list for "
+                    + mActiveCameraType + "/" + modeName);
+            throw new IllegalStateException("No supported preview sizes");
         }
-        PreviewTransformMath.Dim[] dims = new PreviewTransformMath.Dim[list.size()];
-        for (int i = 0; i < list.size(); i++) {
-            dims[i] = new PreviewTransformMath.Dim(list.get(i).getWidth(), list.get(i).getHeight());
-        }
+        PreviewTransformMath.Dim[] dims = toDims(list);
         PreviewTransformMath.Dim best =
                 PreviewTransformMath.chooseBestPreviewSize(dims, targetAspect, 1920, 1440);
+        if (best == null) {
+            Log.e(TAG, "No valid preview size in SDK list for "
+                    + mActiveCameraType + "/" + modeName + ": " + list);
+            throw new IllegalStateException("No valid preview size");
+        }
         return new Size(best.width, best.height);
     }
 
-    private Size choosePictureSize(CameraDeviceInfoInterface info, double targetAspect) {
-        List<Size> list = null;
-        if (info != null) {
-            try {
-                list = info.getSupportPictureSize();
-            } catch (Throwable ignored) {
-            }
+    private Size choosePictureSize(
+            CameraDeviceInfoInterface info, String modeName, double targetAspect) {
+        List<Size> list;
+        try {
+            list = info.getSupportPictureSize();
+        } catch (RuntimeException e) {
+            Log.e(TAG, "getSupportPictureSize failed for " + mActiveCameraType + "/" + modeName, e);
+            throw new IllegalStateException("getSupportPictureSize failed", e);
         }
         if (list == null || list.isEmpty()) {
-            return mActiveRequest != null && mActiveRequest.frontFacing
-                    ? new Size(3264, 2448)
-                    : new Size(4096, 3072);
+            Log.e(TAG, "getSupportPictureSize returned empty list for "
+                    + mActiveCameraType + "/" + modeName);
+            throw new IllegalStateException("No supported picture sizes");
         }
-        PreviewTransformMath.Dim[] dims = new PreviewTransformMath.Dim[list.size()];
-        for (int i = 0; i < list.size(); i++) {
-            dims[i] = new PreviewTransformMath.Dim(list.get(i).getWidth(), list.get(i).getHeight());
-        }
+        PreviewTransformMath.Dim[] dims = toDims(list);
         PreviewTransformMath.Dim best =
                 PreviewTransformMath.chooseBestPictureSize(dims, targetAspect);
+        if (best == null) {
+            Log.e(TAG, "No valid picture size in SDK list for "
+                    + mActiveCameraType + "/" + modeName + ": " + list);
+            throw new IllegalStateException("No valid picture size");
+        }
         return new Size(best.width, best.height);
     }
 
     private Size chooseVideoSize(CameraDeviceInfoInterface info, SessionRequest request) {
-        if (request.video4k && !request.frontFacing && !request.superEisEnabled) {
-            return new Size(3840, 2160);
+        String stabMode;
+        if (request.superEisEnabled) {
+            stabMode = request.frontFacing
+                    ? ModeConfigBuilder.VIDEO_STAB_SUPER_FRONT
+                    : ModeConfigBuilder.VIDEO_STAB_SUPER;
+        } else {
+            stabMode = ModeConfigBuilder.VIDEO_STAB_STANDARD;
         }
-        return new Size(1920, 1080);
+        Map<String, String> features = Collections.singletonMap(
+                ModeConfigBuilder.KEY_VIDEO_STABILIZATION, stabMode);
+        List<Size> list = null;
+        try {
+            // VideoMode populates mSupportVideoSizeList via getSupportVideoSize(configFeatures)
+            // from camera_unit_config's mode_type_feature_max_video_size.
+            list = info.getSupportVideoSize(features);
+        } catch (RuntimeException e) {
+            Log.e(TAG, "getSupportVideoSize(features) failed for " + mActiveCameraType, e);
+        }
+        if (list == null || list.isEmpty()) {
+            try {
+                list = info.getSupportVideoSize();
+            } catch (RuntimeException e) {
+                Log.e(TAG, "getSupportVideoSize() failed for " + mActiveCameraType, e);
+            }
+        }
+        if (list == null || list.isEmpty()) {
+            CameraCharacteristics cc = info.getCameraCharacteristics();
+            StreamConfigurationMap map = cc != null
+                    ? cc.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+                    : null;
+            Size[] recorderSizes = map != null ? map.getOutputSizes(MediaRecorder.class) : null;
+            if (recorderSizes != null && recorderSizes.length > 0) {
+                list = Arrays.asList(recorderSizes);
+            }
+        }
+        if (list == null || list.isEmpty()) {
+            Log.e(TAG, "No supported video sizes reported for " + mActiveCameraType);
+            throw new IllegalStateException("No supported video sizes");
+        }
+        boolean prefer4k = request.video4k && !request.frontFacing && !request.superEisEnabled;
+        PreviewTransformMath.Dim best =
+                PreviewTransformMath.chooseBestVideoSize(toDims(list), prefer4k);
+        if (best == null) {
+            Log.e(TAG, "No valid video size in SDK list for " + mActiveCameraType + ": " + list);
+            throw new IllegalStateException("No valid video size");
+        }
+        return new Size(best.width, best.height);
+    }
+
+    private static PreviewTransformMath.Dim[] toDims(List<Size> sizes) {
+        PreviewTransformMath.Dim[] dims = new PreviewTransformMath.Dim[sizes.size()];
+        for (int i = 0; i < sizes.size(); i++) {
+            Size s = sizes.get(i);
+            dims[i] = s != null ? new PreviewTransformMath.Dim(s.getWidth(), s.getHeight()) : null;
+        }
+        return dims;
     }
 
     private void ensurePersistentVideoSurfaceLocked() {

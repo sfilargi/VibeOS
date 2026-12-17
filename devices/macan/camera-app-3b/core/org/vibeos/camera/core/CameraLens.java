@@ -15,7 +15,7 @@ import java.util.Objects;
  */
 public enum CameraLens {
     MAIN("Main", false, 1.0f, true),
-    WIDE("Wide", false, CameraMode.MACAN_SAT_MIN_ZOOM, true),
+    WIDE("Wide", false, 1.0f, true),
     FRONT("Front", true, 1.0f, false);
 
     public static final String EXTRA_USE_FRONT_CAMERA = "android.intent.extra.USE_FRONT_CAMERA";

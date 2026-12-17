@@ -21,11 +21,23 @@ public class ExtCamCmdProtocolTest {
     }
 
     @Test
-    public void macanSupportBitmaskMatchesStockValue7() {
+    public void supportBitmaskParsingAndBitCheck() {
+        assertEquals("com.oplus.cam.cmd.support.value", ExtCamCmdProtocol.KEY_CAM_CMD_SUPPORT_VALUE);
+        assertEquals(7, ExtCamCmdProtocol.parseSupportMask("7"));
+        assertEquals(7, ExtCamCmdProtocol.parseSupportMask(" 7 "));
+        assertEquals(7, ExtCamCmdProtocol.parseSupportMask(new byte[] {7}));
+        assertEquals(0, ExtCamCmdProtocol.parseSupportMask((String) null));
+        assertEquals(0, ExtCamCmdProtocol.parseSupportMask(""));
+        assertEquals(0, ExtCamCmdProtocol.parseSupportMask("invalid"));
+        assertEquals(0, ExtCamCmdProtocol.parseSupportMask("-3"));
+        assertEquals(0, ExtCamCmdProtocol.parseSupportMask((byte[]) null));
+        assertEquals(0, ExtCamCmdProtocol.parseSupportMask(new byte[0]));
+
         assertTrue(ExtCamCmdProtocol.isCmdSupported(7, 1)); // PRE_CAPTURE
         assertTrue(ExtCamCmdProtocol.isCmdSupported(7, 2)); // PRE_OPEN
         assertTrue(ExtCamCmdProtocol.isCmdSupported(7, 3)); // PRE_EVLIST
         assertFalse(ExtCamCmdProtocol.isCmdSupported(7, 6)); // PRE_CLOSE disabled on macan
+        assertFalse(ExtCamCmdProtocol.isCmdSupported(0, 2));
         assertFalse(ExtCamCmdProtocol.isCmdSupported(7, 0));
     }
 

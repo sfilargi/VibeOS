@@ -25,6 +25,8 @@ public final class ExtCamCmdDispatcher {
     private final Handler mHandler;
     private volatile boolean mReleased = false;
     private volatile boolean mCompatAvailable = true;
+    private volatile int mSupportMask = 0;
+    private volatile boolean mSupportMaskLoaded = false;
 
     public ExtCamCmdDispatcher(Context context) {
         mAppContext = context.getApplicationContext();
@@ -33,9 +35,23 @@ public final class ExtCamCmdDispatcher {
         mHandler = new Handler(mThread.getLooper());
     }
 
+    /** Updates the runtime support bitmask read from {@code com.oplus.cam.cmd.support.value}. */
+    public void setSupportMask(int supportMask) {
+        mSupportMask = Math.max(0, supportMask);
+        mSupportMaskLoaded = true;
+    }
+
+    public boolean isSupportMaskLoaded() {
+        return mSupportMaskLoaded;
+    }
+
+    public int getSupportMask() {
+        return mSupportMask;
+    }
+
     /** Sends CMD_PRE_OPEN (ord 2) with stock launch mode (0 = DEFAULT_MODE). */
     public void sendPreOpen(int launchMode) {
-        if (!ExtCamCmdProtocol.isCmdSupported(ExtCamCmdProtocol.MACAN_SUPPORT_MASK, 2)) {
+        if (!ExtCamCmdProtocol.isCmdSupported(mSupportMask, 2)) {
             return;
         }
         enqueue(
@@ -74,7 +90,7 @@ public final class ExtCamCmdDispatcher {
      */
     public boolean sendPreEvListSync(
             ExtCamCmdProtocol.PreEvDecision decision, long previewTimestampNs) {
-        if (!ExtCamCmdProtocol.isCmdSupported(ExtCamCmdProtocol.MACAN_SUPPORT_MASK, 3)) {
+        if (!ExtCamCmdProtocol.isCmdSupported(mSupportMask, 3)) {
             return false;
         }
         int[] payload = ExtCamCmdProtocol.buildPreEvListPayload(decision, previewTimestampNs);

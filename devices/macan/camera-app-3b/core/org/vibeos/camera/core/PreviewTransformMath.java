@@ -176,16 +176,18 @@ public final class PreviewTransformMath {
 
     /**
      * Selects the best preview size matching the target aspect ratio (width/height, landscape)
-     * without exceeding {@code maxWidth x maxHeight}. Falls back to closest aspect ratio.
+     * without exceeding {@code maxWidth x maxHeight}. Returns {@code null} when no valid
+     * candidate is supplied by the camera device (never fabricates hardcoded dimensions).
      */
     public static Dim chooseBestPreviewSize(
             Dim[] candidates, double targetAspect, int maxWidth, int maxHeight) {
         if (candidates == null || candidates.length == 0) {
-            return new Dim(1440, 1080);
+            return null;
         }
         Dim bestMatch = null;
         for (Dim d : candidates) {
-            if (d.width <= 0 || d.height <= 0 || d.width > maxWidth || d.height > maxHeight) {
+            if (d == null || d.width <= 0 || d.height <= 0
+                    || d.width > maxWidth || d.height > maxHeight) {
                 continue;
             }
             double ratio = (double) d.width / (double) d.height;
@@ -198,32 +200,48 @@ public final class PreviewTransformMath {
         if (bestMatch != null) {
             return bestMatch;
         }
-        Dim closest = candidates[0];
+        Dim closest = null;
         double bestDiff = Double.MAX_VALUE;
         for (Dim d : candidates) {
-            if (d.width <= 0 || d.height <= 0 || d.width > maxWidth || d.height > maxHeight) {
+            if (d == null || d.width <= 0 || d.height <= 0
+                    || d.width > maxWidth || d.height > maxHeight) {
                 continue;
             }
             double diff = Math.abs(((double) d.width / (double) d.height) - targetAspect);
-            if (diff < bestDiff || (Math.abs(diff - bestDiff) < 0.001 && d.area() > closest.area())) {
+            if (closest == null
+                    || diff < bestDiff
+                    || (Math.abs(diff - bestDiff) < 0.001 && d.area() > closest.area())) {
                 bestDiff = diff;
                 closest = d;
             }
         }
-        return closest;
+        if (closest != null) {
+            return closest;
+        }
+        // All candidates exceeded maxWidth/maxHeight; pick the smallest valid reported candidate.
+        Dim smallest = null;
+        for (Dim d : candidates) {
+            if (d == null || d.width <= 0 || d.height <= 0) {
+                continue;
+            }
+            if (smallest == null || d.area() < smallest.area()) {
+                smallest = d;
+            }
+        }
+        return smallest;
     }
 
     /**
-     * Selects the largest still capture size matching the target aspect ratio (e.g. 4:3 ->
-     * 4096x3072 on macan rear_main, 3264x2448 on front_main).
+     * Selects the largest still capture size matching the target aspect ratio from hardware
+     * candidates. Returns {@code null} when no valid candidate is supplied.
      */
     public static Dim chooseBestPictureSize(Dim[] candidates, double targetAspect) {
         if (candidates == null || candidates.length == 0) {
-            return new Dim(4096, 3072);
+            return null;
         }
         Dim best = null;
         for (Dim d : candidates) {
-            if (d.width <= 0 || d.height <= 0) {
+            if (d == null || d.width <= 0 || d.height <= 0) {
                 continue;
             }
             double ratio = (double) d.width / (double) d.height;
@@ -236,12 +254,57 @@ public final class PreviewTransformMath {
         if (best != null) {
             return best;
         }
-        Dim largest = candidates[0];
+        Dim largest = null;
         for (Dim d : candidates) {
-            if (d.area() > largest.area()) {
+            if (d == null || d.width <= 0 || d.height <= 0) {
+                continue;
+            }
+            if (largest == null || d.area() > largest.area()) {
                 largest = d;
             }
         }
         return largest;
+    }
+
+    /**
+     * Selects the best video recording size from SDK/hardware candidates: largest 16:9 size
+     * within the requested resolution tier (4K up to 3840x2160, or FHD up to 1920x1080),
+     * falling back to the largest within-cap candidate or smallest reported candidate.
+     * Returns {@code null} when no valid candidate is supplied.
+     */
+    public static Dim chooseBestVideoSize(Dim[] candidates, boolean prefer4k) {
+        if (candidates == null || candidates.length == 0) {
+            return null;
+        }
+        int maxW = prefer4k ? 3840 : 1920;
+        int maxH = prefer4k ? 2160 : 1080;
+        double targetAspect = 16.0 / 9.0;
+
+        Dim best16x9 = null;
+        Dim bestWithinCap = null;
+        Dim smallest = null;
+        for (Dim d : candidates) {
+            if (d == null || d.width <= 0 || d.height <= 0) {
+                continue;
+            }
+            if (smallest == null || d.area() < smallest.area()) {
+                smallest = d;
+            }
+            if (d.width <= maxW && d.height <= maxH) {
+                if (bestWithinCap == null || d.area() > bestWithinCap.area()) {
+                    bestWithinCap = d;
+                }
+                double ratio = (double) d.width / (double) d.height;
+                if (Math.abs(ratio - targetAspect) <= 0.03) {
+                    if (best16x9 == null || d.area() > best16x9.area()) {
+                        best16x9 = d;
+                    }
+                }
+            }
+        }
+        if (best16x9 != null) {
+            return best16x9;
+        }
+        return bestWithinCap != null ? bestWithinCap : smallest;
     }
 }

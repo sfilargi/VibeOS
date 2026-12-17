@@ -11,8 +11,8 @@ package org.vibeos.camera.core;
  */
 public final class ExtCamCmdProtocol {
 
-    // ---- Stock macan com.oplus.cam.cmd.support.value = 7 (bits 0..2) ----
-    public static final int MACAN_SUPPORT_MASK = 7;
+    // ---- Stock config/vendor key for ExtCamCmd support bitmask (CamCmdUtil.c()) ----
+    public static final String KEY_CAM_CMD_SUPPORT_VALUE = "com.oplus.cam.cmd.support.value";
 
     // ---- IOplusCameraManager.Cmd ordinals (matching vendor/vibeos camera-ext compat shim) ----
     public static final int CMD_PRE_OPEN = 2;
@@ -141,6 +141,31 @@ public final class ExtCamCmdProtocol {
     }
 
     private ExtCamCmdProtocol() {}
+
+    /** Parses the stock string config value for {@link #KEY_CAM_CMD_SUPPORT_VALUE}. */
+    public static int parseSupportMask(String rawValue) {
+        if (rawValue == null) {
+            return 0;
+        }
+        String trimmed = rawValue.trim();
+        if (trimmed.isEmpty()) {
+            return 0;
+        }
+        try {
+            int parsed = Integer.parseInt(trimmed);
+            return Math.max(0, parsed);
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
+    /** Parses a raw byte[] vendor tag value for {@link #KEY_CAM_CMD_SUPPORT_VALUE}. */
+    public static int parseSupportMask(byte[] rawBytes) {
+        if (rawBytes == null || rawBytes.length == 0) {
+            return 0;
+        }
+        return rawBytes[0] & 0xFF;
+    }
 
     /** Tests stock bitmask gate CamCmdUtil.a(int n) for 1-based bit index n. */
     public static boolean isCmdSupported(int supportMask, int oneBasedBit) {

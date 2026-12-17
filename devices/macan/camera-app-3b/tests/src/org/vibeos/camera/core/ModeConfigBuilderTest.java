@@ -138,9 +138,16 @@ public class ModeConfigBuilderTest {
     }
 
     @Test
-    public void blurAndOrientationClamping() {
+    public void blurZoomAndOrientationClamping() {
         assertEquals(1, ModeConfigBuilder.clampBlurIndex(-10));
         assertEquals(100, ModeConfigBuilder.clampBlurIndex(200));
+        assertEquals(0.6f, ModeConfigBuilder.clampZoom(0.2f, 0.6f, 10.0f), 0.001f);
+        assertEquals(10.0f, ModeConfigBuilder.clampZoom(20.0f, 0.6f, 10.0f), 0.001f);
+        assertEquals(0.6f, ModeConfigBuilder.clampZoom(Float.NaN, 0.6f, 10.0f), 0.001f);
+        assertEquals(2.5f, ModeConfigBuilder.clampZoom(2.5f, 0.6f, 10.0f), 0.001f);
+        assertEquals(1.0f, ModeConfigBuilder.sanitizeZoom(0.0f), 0.001f);
+        assertEquals(1.0f, ModeConfigBuilder.sanitizeZoom(Float.NaN), 0.001f);
+        assertEquals(0.6f, ModeConfigBuilder.sanitizeZoom(0.6f), 0.001f);
         assertEquals(0, ModeConfigBuilder.normalizeOrientation(350));
         assertEquals(90, ModeConfigBuilder.normalizeOrientation(89));
         assertEquals(180, ModeConfigBuilder.normalizeOrientation(185));

@@ -3,6 +3,7 @@ package org.vibeos.camera.core;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
@@ -93,5 +94,38 @@ public class PreviewTransformMathTest {
         assertEquals(
                 new PreviewTransformMath.Dim(4096, 3072),
                 PreviewTransformMath.chooseBestPictureSize(picCandidates, 4.0 / 3.0));
+
+        // Video size selection from SDK candidates (4K vs 1080p, no hardcoded fallback).
+        PreviewTransformMath.Dim[] videoCandidates = {
+            new PreviewTransformMath.Dim(4000, 3000),
+            new PreviewTransformMath.Dim(3840, 2160),
+            new PreviewTransformMath.Dim(1920, 1080),
+            new PreviewTransformMath.Dim(1280, 720),
+        };
+        assertEquals(
+                new PreviewTransformMath.Dim(1920, 1080),
+                PreviewTransformMath.chooseBestVideoSize(videoCandidates, false));
+        assertEquals(
+                new PreviewTransformMath.Dim(3840, 2160),
+                PreviewTransformMath.chooseBestVideoSize(videoCandidates, true));
+        // If 4K is requested on front camera where SDK only lists 1080p/720p, selects 1080p.
+        PreviewTransformMath.Dim[] frontVideo = {
+            new PreviewTransformMath.Dim(1920, 1080),
+            new PreviewTransformMath.Dim(1280, 720),
+        };
+        assertEquals(
+                new PreviewTransformMath.Dim(1920, 1080),
+                PreviewTransformMath.chooseBestVideoSize(frontVideo, true));
+
+        // Empty/null candidate arrays return null instead of fabricating hardcoded sizes.
+        assertNull(PreviewTransformMath.chooseBestPreviewSize(null, 4.0 / 3.0, 1920, 1440));
+        assertNull(PreviewTransformMath.chooseBestPreviewSize(
+                new PreviewTransformMath.Dim[0], 4.0 / 3.0, 1920, 1440));
+        assertNull(PreviewTransformMath.chooseBestPictureSize(null, 4.0 / 3.0));
+        assertNull(PreviewTransformMath.chooseBestPictureSize(
+                new PreviewTransformMath.Dim[0], 4.0 / 3.0));
+        assertNull(PreviewTransformMath.chooseBestVideoSize(null, false));
+        assertNull(PreviewTransformMath.chooseBestVideoSize(
+                new PreviewTransformMath.Dim[0], false));
     }
 }
