@@ -82,6 +82,14 @@ class NrDualSimTests(unittest.TestCase):
         self.assertIn('PROP_OPLUS_NR_ICON = "ro.vibeos.telephony.oplus_nr_icon"', patch)
         self.assertIn("SystemProperties.getBoolean(PROP_OPLUS_NR_ICON, false)", patch)
         self.assertIn("VALID_DISPLAY_INFO_SET.contains", patch)
+        # W-23: transient MODIFY_PHONE_STATE-gated IPC with Binder death link; no Settings.Global tunnel.
+        diff_body = patch.split("\ndiff --git ", 1)[1]
+        self.assertNotIn("Settings.Global", diff_body)
+        self.assertNotIn("vibeos_nr_icon_override_slot", diff_body)
+        self.assertIn("Manifest.permission.MODIFY_PHONE_STATE", diff_body)
+        self.assertIn("linkToDeath", diff_body)
+        self.assertIn('"org.vibeos.telephony.action.NR_ICON_OVERRIDE"', diff_body)
+        self.assertIn('"org.vibeos.telephony.action.REQUEST_NR_ICON_OVERRIDE"', diff_body)
 
     def test_dsda_forwarding_ipc_contract_matches_rfexposure(self):
         root = ET.parse(os.path.join(NR_DUALSIM, "AndroidManifest.xml")).getroot()
@@ -132,21 +140,45 @@ class NrDualSimTests(unittest.TestCase):
             self.assertIn(token, nr_src)
 
     def test_release16_hardening_invariants(self):
-        # A-4: DisplayInfoController boot patch clears stale persisted override
+        # W-23: transient IPC drops the Settings.Global tunnel and makes reboot-cleanup patch 0002 unnecessary.
         patch2 = os.path.join(
             VIBEOS,
             "patches/frameworks/opt/telephony/"
             "0002-DisplayInfoController-do-not-load-stale-persisted-Op.patch",
         )
-        with open(patch2) as f:
-            p2 = f.read()
-        self.assertIn("mOplusNrIconOverride = OVERRIDE_PASS_THROUGH;", p2)
+        self.assertFalse(
+            os.path.exists(patch2),
+            "Patch 0002 should be removed once transient IPC replaces Settings.Global",
+        )
+
+        # Ensure IPC string constants stay in lockstep between DisplayInfoController and NrDualSimContract.
+        with open(PATCH) as f:
+            patch1 = f.read()
+        with open(os.path.join(
+            NR_DUALSIM,
+            "core/org/vibeos/macan/nrdualsim/NrDualSimContract.java",
+        )) as f:
+            nr_contract = f.read()
+        for token in (
+            '"org.vibeos.telephony.action.NR_ICON_OVERRIDE"',
+            '"org.vibeos.telephony.action.REQUEST_NR_ICON_OVERRIDE"',
+            '"slot"',
+            '"nr_icon_override"',
+            '"client_token"',
+        ):
+            self.assertIn(token, patch1)
+            self.assertIn(token, nr_contract)
+        self.assertNotIn("vibeos_nr_icon_override_slot", nr_contract)
 
         src_dir = os.path.join(NR_DUALSIM, "src/org/vibeos/macan/nrdualsim")
         with open(os.path.join(src_dir, "NrDualSimController.java")) as f:
             ctrl = f.read()
-        # A-4: sentinel init so boot reset always clears stale Settings.Global
+        # Sentinel init so startup always emits initial transient override state.
         self.assertIn("Integer.MIN_VALUE, Integer.MIN_VALUE", ctrl)
+        self.assertNotIn("vibeos_nr_icon_override_slot", ctrl)
+        self.assertIn("ACTION_NR_ICON_OVERRIDE", ctrl)
+        self.assertIn("ACTION_REQUEST_NR_ICON_OVERRIDE", ctrl)
+        self.assertIn("mNrIconClientToken", ctrl)
         # A-5: async worker snapshot/dump APIs
         self.assertIn("void requestSnapshot(", ctrl)
         self.assertIn("void requestDumpStatus(", ctrl)

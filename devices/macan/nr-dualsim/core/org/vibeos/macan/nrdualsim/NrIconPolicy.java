@@ -107,7 +107,7 @@ public final class NrIconPolicy {
     }
 
     public static final class EvalResult {
-        /** Value for {@code vibeos_nr_icon_override_slot<N>} (-1 = AOSP pass-through). */
+        /** Transient DisplayInfoController override (-1 = AOSP pass-through). */
         public final int displayOverride;
         /** Value for stock {@code Settings.Global nr_icon} (0, 2, 3, or 5). */
         public final int stockNrIconValue;

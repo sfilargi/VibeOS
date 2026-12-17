@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 package org.vibeos.macan.nrdualsim;
 
+import static org.vibeos.macan.nrdualsim.NrDualSimContract.ACTION_NR_ICON_OVERRIDE;
 import static org.vibeos.macan.nrdualsim.NrDualSimContract.ACTION_REQUEST_MSIM_SUB_MODE;
+import static org.vibeos.macan.nrdualsim.NrDualSimContract.ACTION_REQUEST_NR_ICON_OVERRIDE;
 import static org.vibeos.macan.nrdualsim.NrDualSimContract.CC_AUTO_NR_MODE;
 import static org.vibeos.macan.nrdualsim.NrDualSimContract.CC_AUTO_NR_MODE_SUB;
 import static org.vibeos.macan.nrdualsim.NrDualSimContract.CC_CELL_MEMORY_DISABLED;
@@ -17,7 +19,10 @@ import static org.vibeos.macan.nrdualsim.NrDualSimContract.CC_SMOOTH_DELAY_DISAB
 import static org.vibeos.macan.nrdualsim.NrDualSimContract.CC_VONR_ENABLED;
 import static org.vibeos.macan.nrdualsim.NrDualSimContract.CC_VONR_SETTING_VISIBILITY;
 import static org.vibeos.macan.nrdualsim.NrDualSimContract.CC_WFC_DISABLE_SA;
+import static org.vibeos.macan.nrdualsim.NrDualSimContract.EXTRA_CLIENT_TOKEN;
+import static org.vibeos.macan.nrdualsim.NrDualSimContract.EXTRA_NR_ICON_OVERRIDE;
 import static org.vibeos.macan.nrdualsim.NrDualSimContract.EXTRA_REFRESH;
+import static org.vibeos.macan.nrdualsim.NrDualSimContract.EXTRA_SLOT;
 import static org.vibeos.macan.nrdualsim.NrDualSimContract.GLOBAL_DUAL_DATA_PREFERENCE;
 import static org.vibeos.macan.nrdualsim.NrDualSimContract.GLOBAL_ENABLE_TEMP_DDS;
 import static org.vibeos.macan.nrdualsim.NrDualSimContract.GLOBAL_MSIM_SUB_DSDA_TX_MODE;
@@ -39,7 +44,9 @@ import static org.vibeos.macan.nrdualsim.NrDualSimContract.SYS_UI_DDS_SWITCH_FEA
 import static org.vibeos.macan.nrdualsim.NrDualSimContract.SYS_USER_AUTO_MODE;
 import static org.vibeos.macan.nrdualsim.NrDualSimContract.SYS_USER_NR_MODE;
 import static org.vibeos.macan.nrdualsim.NrDualSimContract.SYS_USER_NR_MODE_SUB;
+import static org.vibeos.macan.nrdualsim.NrDualSimContract.TELEPHONY_PHONE_PACKAGE;
 
+import android.Manifest;
 import android.content.BroadcastReceiver;
 import android.content.ContentResolver;
 import android.content.Context;
@@ -48,13 +55,17 @@ import android.content.IntentFilter;
 import android.database.ContentObserver;
 import android.net.TrafficStats;
 import android.net.Uri;
+import android.os.Binder;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.HandlerThread;
+import android.os.IBinder;
 import android.os.Looper;
 import android.os.PersistableBundle;
 import android.os.PowerManager;
 import android.os.SystemClock;
 import android.os.SystemProperties;
+import android.os.UserHandle;
 import android.provider.Settings;
 import android.telephony.AccessNetworkConstants;
 import android.telephony.CarrierConfigManager;
@@ -196,6 +207,7 @@ final class NrDualSimController {
     private final int[] mAppliedNrIconOverrideBySlot = new int[] {
             Integer.MIN_VALUE, Integer.MIN_VALUE
     };
+    private final IBinder mNrIconClientToken = new Binder();
     private final boolean[] mNrModeDeferredBySlot = new boolean[SLOT_COUNT];
 
     private final SlotTelephonyCallback[] mSlotCallbacks = new SlotTelephonyCallback[SLOT_COUNT];
@@ -388,7 +400,7 @@ final class NrDualSimController {
             }
             mStarted = true;
             Log.i(TAG, "Starting VibeOS macan 5G/NR + Dual-SIM controller");
-            // Clear any stale persisted NR icon overrides from a previous boot before
+            // Initialize transient NR icon overrides to pass-through before
             // subscriptions/ServiceState reconcile.
             for (int slot = 0; slot < SLOT_COUNT; slot++) {
                 writeNrIconOverride(slot, NrIconPolicy.OVERRIDE_PASS_THROUGH);
@@ -545,6 +557,41 @@ final class NrDualSimController {
                 });
             }
         }, powerFilter);
+
+        // Answer DisplayInfoController startup/restart sync requests over transient IPC.
+        mContext.registerReceiver(
+                new BroadcastReceiver() {
+                    @Override
+                    public void onReceive(Context context, Intent intent) {
+                        if (intent == null) {
+                            return;
+                        }
+                        int slot = intent.getIntExtra(EXTRA_SLOT, -1);
+                        mHandler.post(() -> {
+                            if (slot >= 0 && slot < SLOT_COUNT) {
+                                int current = mAppliedNrIconOverrideBySlot[slot];
+                                sendNrIconOverrideBroadcast(
+                                        slot,
+                                        current == Integer.MIN_VALUE
+                                                ? NrIconPolicy.OVERRIDE_PASS_THROUGH
+                                                : current);
+                            } else {
+                                for (int s = 0; s < SLOT_COUNT; s++) {
+                                    int current = mAppliedNrIconOverrideBySlot[s];
+                                    sendNrIconOverrideBroadcast(
+                                            s,
+                                            current == Integer.MIN_VALUE
+                                                    ? NrIconPolicy.OVERRIDE_PASS_THROUGH
+                                                    : current);
+                                }
+                            }
+                        });
+                    }
+                },
+                new IntentFilter(ACTION_REQUEST_NR_ICON_OVERRIDE),
+                Manifest.permission.MODIFY_PHONE_STATE,
+                mHandler,
+                Context.RECEIVER_EXPORTED);
 
         if (mPowerManager != null) {
             mThermalStatus = mPowerManager.getCurrentThermalStatus();
@@ -958,8 +1005,25 @@ final class NrDualSimController {
     private void writeNrIconOverride(int slot, int overrideValue) {
         if (mAppliedNrIconOverrideBySlot[slot] != overrideValue) {
             mAppliedNrIconOverrideBySlot[slot] = overrideValue;
-            Settings.Global.putInt(mResolver,
-                    NrDualSimContract.nrIconOverrideKeyForSlot(slot), overrideValue);
+            sendNrIconOverrideBroadcast(slot, overrideValue);
+        }
+    }
+
+    private void sendNrIconOverrideBroadcast(int slot, int overrideValue) {
+        Intent intent = new Intent(ACTION_NR_ICON_OVERRIDE);
+        intent.setPackage(TELEPHONY_PHONE_PACKAGE);
+        intent.addFlags(Intent.FLAG_RECEIVER_REGISTERED_ONLY | Intent.FLAG_RECEIVER_FOREGROUND);
+        intent.putExtra(EXTRA_SLOT, slot);
+        intent.putExtra(EXTRA_NR_ICON_OVERRIDE, overrideValue);
+        Bundle extras = new Bundle(1);
+        extras.putBinder(EXTRA_CLIENT_TOKEN, mNrIconClientToken);
+        intent.putExtras(extras);
+        try {
+            mContext.sendBroadcastAsUser(
+                    intent, UserHandle.SYSTEM, Manifest.permission.MODIFY_PHONE_STATE);
+        } catch (RuntimeException e) {
+            Log.e(TAG, "Failed to send transient NR icon override for slot=" + slot
+                    + " override=" + overrideValue, e);
         }
     }
 

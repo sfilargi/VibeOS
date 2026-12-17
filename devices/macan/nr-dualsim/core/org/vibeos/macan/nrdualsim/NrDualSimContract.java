@@ -137,9 +137,18 @@ public final class NrDualSimContract {
     public static final String GLOBAL_DUAL_DATA_PREFERENCE = "dual_data_preference";
     public static final String GLOBAL_MSIM_SUB_DSDA_TX_MODE =
             "oplus.radio.global_msim_sub_dsda_tx_mode";
-    /** Per-slot TelephonyDisplayInfo override read by gated DisplayInfoController patch. */
-    public static final String GLOBAL_VIBEOS_NR_ICON_OVERRIDE_PREFIX =
-            "vibeos_nr_icon_override_slot";
+
+    // -------------------------------------------------------------------------
+    // Transient MODIFY_PHONE_STATE-gated IPC with com.android.phone
+    // (DisplayInfoController) for per-slot 5G NR icon overrides (never persisted)
+    // -------------------------------------------------------------------------
+    public static final String TELEPHONY_PHONE_PACKAGE = "com.android.phone";
+    public static final String ACTION_NR_ICON_OVERRIDE =
+            "org.vibeos.telephony.action.NR_ICON_OVERRIDE";
+    public static final String ACTION_REQUEST_NR_ICON_OVERRIDE =
+            "org.vibeos.telephony.action.REQUEST_NR_ICON_OVERRIDE";
+    public static final String EXTRA_NR_ICON_OVERRIDE = "nr_icon_override";
+    public static final String EXTRA_CLIENT_TOKEN = "client_token";
 
     // -------------------------------------------------------------------------
     // Standard AOSP SubscriptionManager property
@@ -218,10 +227,6 @@ public final class NrDualSimContract {
 
     public static String vonrTimestampKeyForSub(int subId) {
         return SYS_VONR_TIMESTAMP_PREFIX + subId;
-    }
-
-    public static String nrIconOverrideKeyForSlot(int slotId) {
-        return GLOBAL_VIBEOS_NR_ICON_OVERRIDE_PREFIX + slotId;
     }
 
     /**

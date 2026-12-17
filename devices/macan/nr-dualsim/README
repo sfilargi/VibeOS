@@ -20,7 +20,7 @@ Reimplementation of stock OxygenOS (`CPH2771_17.0.1.200EX01`) 5G/NR and Dual-SIM
 - **NR icon rules (`NrIconPolicy` + `QtiRadioHal` + gated `DisplayInfoController` patch):**
   - Listens to modem `IQtiRadio` `onNrIconTypeChange` / `onNrIconChange` / `queryNrIconType` (`0=NONE`, `1=BASIC`, `2=UWB`).
   - Implements stock `carrier_customized_nricon_config`: `0` (ConfigDefault: 30 s smooth delay + 50-cell 72 h LTE anchor cache), `1` (ConfigA: connected-only 5G), `2`/`3` (AOSP pass-through), `5` (ConfigAD: modem `nrIconType`-driven), plus `icon_nrad_5guc` / `icon_nrad_5guw` / `icon_nrad_5gplus` and `icon_ltead_5ge` (`ro.oplus.radio.5ge_type=2`).
-  - Writes stock `Settings.Global` `nr_icon` and per-slot `vibeos_nr_icon_override_slot<N>`, consumed by a macan-gated (`ro.vibeos.telephony.oplus_nr_icon=true`, off on all other devices) patch in `frameworks/opt/telephony/.../DisplayInfoController.java`.
+  - Writes stock `Settings.Global` `nr_icon` and sends per-slot overrides over transient `MODIFY_PHONE_STATE`-gated IPC (`org.vibeos.telephony.action.NR_ICON_OVERRIDE` with a process-scoped `IBinder` death token, never written to `Settings.Global`), consumed by a macan-gated (`ro.vibeos.telephony.oplus_nr_icon=true`, off on all other devices) patch in `frameworks/opt/telephony/.../DisplayInfoController.java`. `DisplayInfoController` starts in pass-through mode on boot, requests a sync on startup/restart (`REQUEST_NR_ICON_OVERRIDE`), and reverts to pass-through immediately via `IBinder.linkToDeath` if `VibeOSMacanNrDualSim` dies.
 
 ### 2. Dual-SIM (W1.14)
 - **Smart DDS switch (`DualSimPolicy` + `QtiRadioConfigHal`):**
@@ -102,12 +102,14 @@ Reimplementation of stock OxygenOS (`CPH2771_17.0.1.200EX01`) 5G/NR and Dual-SIM
    # Disable Battery Saver (adb shell cmd power set-mode 0) or toggle Smart 5G OFF:
    # Expected: QtiRadio slot1 enableEndc(serial=..., enable=true) ... onEnableEndcResponse err=0
    ```
-6. **Verify NR icon rules & DisplayInfoController bridge (W1.13):**
+6. **Verify NR icon rules & DisplayInfoController transient IPC bridge (W1.13):**
    ```bash
    adb shell getprop ro.vibeos.telephony.oplus_nr_icon
    # Expected: true
    adb shell settings list global | grep -E '^(nr_icon|vibeos_nr_icon_override_slot)'
-   # Expected on 5G NSA/SA: nr_icon=3 (5G) or 5 (5G+/UC/UW) and matching vibeos_nr_icon_override_slot0
+   # Expected on 5G NSA/SA: nr_icon=3 (5G) or 5 (5G+/UC/UW), and NO vibeos_nr_icon_override_slot* keys persisted
+   adb shell dumpsys phone | grep -A 3 "DisplayInfoController:"
+   # Expected: mOplusNrIconOverride=<override> clientAlive=true
    adb shell dumpsys telephony.registry | grep -m2 mTelephonyDisplayInfo
    # Expected: overrideNetworkType matches NR_NSA / NR_ADVANCED when on 5G
    ```
