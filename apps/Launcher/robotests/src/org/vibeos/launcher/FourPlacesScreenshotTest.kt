@@ -7,20 +7,29 @@ package org.vibeos.launcher
 import android.content.ComponentName
 import android.os.Process
 import android.os.UserHandle
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -33,11 +42,14 @@ import org.vibeos.launcher.places.PlaceAppRowModel
 import org.vibeos.launcher.places.PlaceDetailContent
 import org.vibeos.launcher.places.PlacePageUiState
 import org.vibeos.launcher.places.PlacesAllAppsContent
+import org.vibeos.launcher.places.PlacesAllAppsDrawer
 import org.vibeos.launcher.places.ShelfModel
 import org.vibeos.launcher.places.ShelfTileModel
+import org.vibeos.rams.design.DrawerState
 import org.vibeos.rams.design.Glyph
 import org.vibeos.rams.design.MockScreen
 import org.vibeos.rams.design.Place
+import org.vibeos.rams.design.rememberDrawerState
 import org.vibeos.rams.screenshot.RamsScreenshotRule
 import org.vibeos.rams.storybook.STORYBOOK_DAY
 import org.vibeos.rams.storybook.StorybookScreens
@@ -352,6 +364,93 @@ class FourPlacesScreenshotTest {
         privateState.value = privateState.value.copy(hideWhenLocked = true)
         rule.waitForIdle()
         rule.onAllNodesWithText("Private").assertCountEquals(0)
+    }
+
+    @Test
+    fun slowSubSlopDragScrollsPlacesDrawerAndTapDoesNotReachHome() {
+        val user = Process.myUserHandle()
+        val extraApps = (1..40).map { i ->
+            val label = "Extra ${i.toString().padStart(2, '0')}"
+            InstalledApp(
+                componentName = ComponentName("com.example.extra$i", ".Main"),
+                userHandle = user,
+                userSerialNumber = 0L,
+                label = label,
+                tool = KnownTool.Monogram,
+                glyph = Glyph.Monogram,
+                monogram = 'E',
+                isWorkProfile = false,
+            )
+        }
+        val apps = fullInstalledApps() + extraApps
+        var homeClicks = 0
+        var homeLongClicks = 0
+        lateinit var drawer: DrawerState
+
+        val rule = screenshotRule.composeRule
+        rule.setContent {
+            drawer = rememberDrawerState()
+            androidx.compose.runtime.LaunchedEffect(drawer) {
+                drawer.travelPx = 2800f
+                drawer.jumpTo(1f)
+            }
+            Box(Modifier.fillMaxSize()) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .combinedClickable(
+                            onClick = { homeClicks++ },
+                            onLongClick = { homeLongClicks++ },
+                        ),
+                )
+                PlacesAllAppsDrawer(
+                    drawer = drawer,
+                    apps = apps,
+                    timeText = "20:06",
+                    dayOfMonth = STORYBOOK_DAY,
+                    onLaunchApp = { _, _ -> },
+                    onToggleTorch = {},
+                    onOpenControls = {},
+                    onClose = {},
+                )
+            }
+        }
+        rule.waitForIdle()
+
+        val initialY = rule.onNodeWithText("Communication").fetchSemanticsNode().positionInRoot.y
+
+        // Slow upward drag made of 2 px sub-slop steps over 300 px must scroll the shelf list.
+        rule.onRoot().performTouchInput {
+            val x = centerX
+            var y = 1800f
+            down(Offset(x, y))
+            repeat(150) {
+                y -= 2f
+                advanceEventTime(16L)
+                moveTo(Offset(x, y))
+            }
+            up()
+        }
+        rule.waitForIdle()
+
+        val afterScrollY = rule.onNodeWithText("Communication").fetchSemanticsNode().positionInRoot.y
+        assertTrue(
+            "Slow 2 px step drag must scroll PlacesAllAppsDrawer (initialY=$initialY, afterY=$afterScrollY)",
+            initialY - afterScrollY > 100f,
+        )
+        assertEquals(1f, drawer.progress, 0.001f)
+
+        // Tap and long-press on the drawer must never reach Home underneath.
+        rule.onRoot().performTouchInput {
+            click(Offset(40f, 2200f))
+        }
+        rule.waitForIdle()
+        rule.onRoot().performTouchInput {
+            longClick(Offset(40f, 2200f))
+        }
+        rule.waitForIdle()
+        assertEquals(0, homeClicks)
+        assertEquals(0, homeLongClicks)
     }
 
     private fun fullInstalledApps(): List<InstalledApp> {

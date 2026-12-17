@@ -160,18 +160,16 @@ fun PlacesAllAppsDrawer(
         modifier = modifier
             .fillMaxSize()
             .clipToBounds()
+            // Non-consuming pointer input node placed before graphicsLayer translation stops
+            // hit-testing from reaching Home underneath without cancelling child drag slop
+            // detection (NodeCoordinator.kt:1486-1500, :1690; Material3 Surface.kt:131;
+            // DragGestureDetector.kt:920-925), and keeps local coordinates untranslated so
+            // 1:1 sheet drags are never dropped by HitPathTracker.kt:621-644.
+            .pointerInput(Unit) {}
             .graphicsLayer {
                 translationY = (1f - drawer.progress) * drawer.travelPx
             }
-            .drawBehind { drawLine(Rams.Hairline, Offset.Zero, Offset(size.width, 0f), 1f) }
-            .pointerInput(Unit) {
-                awaitPointerEventScope {
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        event.changes.forEach { if (!it.isConsumed) it.consume() }
-                    }
-                }
-            },
+            .drawBehind { drawLine(Rams.Hairline, Offset.Zero, Offset(size.width, 0f), 1f) },
         status = statusState,
         onStatusClick = onOpenControls,
     ) {
