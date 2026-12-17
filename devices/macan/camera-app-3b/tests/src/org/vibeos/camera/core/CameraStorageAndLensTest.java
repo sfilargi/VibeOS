@@ -14,21 +14,34 @@ import java.util.List;
 public class CameraStorageAndLensTest {
 
     @Test
-    public void macanPhysicalLensesHaveNoSyntheticZoomPresets() {
-        List<CameraLens> lenses = CameraLens.macanLenses();
-        assertEquals(Arrays.asList(CameraLens.MAIN, CameraLens.WIDE, CameraLens.FRONT), lenses);
-        assertEquals("Main", CameraLens.MAIN.label);
-        assertEquals("Wide", CameraLens.WIDE.label);
-        assertEquals("Front", CameraLens.FRONT.label);
-        assertEquals(1.0f, CameraLens.MAIN.zoomRatio, 0.001f);
-        assertEquals(0.6f, CameraLens.WIDE.zoomRatio, 0.001f);
-        assertEquals(1.0f, CameraLens.FRONT.zoomRatio, 0.001f);
-        assertFalse(CameraLens.MAIN.frontFacing);
-        assertFalse(CameraLens.WIDE.frontFacing);
-        assertTrue(CameraLens.FRONT.frontFacing);
-        assertTrue(CameraLens.MAIN.defaultHasLight);
-        assertTrue(CameraLens.WIDE.defaultHasLight);
-        assertFalse(CameraLens.FRONT.defaultHasLight);
+    public void sdkLensDiscoveryUsesReportedTypesFlashAndWideZoom() {
+        List<CameraLens.DetectedLens> full = CameraLens.discoverFromSdk(
+                Arrays.asList("rear_sat", "rear_main", "rear_wide", "front_main"),
+                true,
+                false,
+                0.6f);
+        assertEquals(
+                Arrays.asList(
+                        new CameraLens.DetectedLens(CameraLens.MAIN, true, 1.0f),
+                        new CameraLens.DetectedLens(CameraLens.WIDE, true, 0.6f),
+                        new CameraLens.DetectedLens(CameraLens.FRONT, false, 1.0f)),
+                full);
+
+        // Missing wide sensor and front flash reported truthfully (never pre-seeded).
+        List<CameraLens.DetectedLens> noWide = CameraLens.discoverFromSdk(
+                Arrays.asList("rear_main", "front_main"),
+                true,
+                true,
+                1.0f);
+        assertEquals(
+                Arrays.asList(
+                        new CameraLens.DetectedLens(CameraLens.MAIN, true, 1.0f),
+                        new CameraLens.DetectedLens(CameraLens.FRONT, true, 1.0f)),
+                noWide);
+
+        // Empty or null SDK camera list returns empty (never fabricates macan defaults).
+        assertTrue(CameraLens.discoverFromSdk(Collections.emptyList(), true, false, 0.6f).isEmpty());
+        assertTrue(CameraLens.discoverFromSdk(null, true, false, 0.6f).isEmpty());
     }
 
     @Test
@@ -36,9 +49,7 @@ public class CameraStorageAndLensTest {
         assertEquals(
                 Arrays.asList(CameraLens.MAIN, CameraLens.FRONT),
                 CameraLens.availableLenses(true, false, true));
-        assertEquals(
-                Collections.singletonList(CameraLens.MAIN),
-                CameraLens.availableLenses(false, false, false));
+        assertTrue(CameraLens.availableLenses(false, false, false).isEmpty());
     }
 
     @Test

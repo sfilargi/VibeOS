@@ -19,9 +19,11 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.vibeos.camera.core.CameraLens
 import org.vibeos.camera.core.CameraStorageEstimator
 import org.vibeos.camera.ui.CameraCaptureMode
 import org.vibeos.camera.ui.CameraContent
+import org.vibeos.camera.ui.CameraLensOption
 import org.vibeos.camera.ui.CameraLightState
 import org.vibeos.camera.ui.CameraUiState
 import org.vibeos.rams.design.MockScreen
@@ -37,6 +39,12 @@ class CameraScreenshotTest {
     val screenshotRule = RamsScreenshotRule()
 
     private enum class TestScene { Room, Face }
+
+    private val testLenses = listOf(
+        CameraLensOption(CameraLens.MAIN),
+        CameraLensOption(CameraLens.WIDE),
+        CameraLensOption(CameraLens.FRONT),
+    )
 
     private fun photoBytesFor(count: Long): Long =
         CameraStorageEstimator.SAFETY_RESERVE_BYTES +
@@ -58,7 +66,7 @@ class CameraScreenshotTest {
             actualContent = {
                 MockScreen(status = statusTime) {
                     CameraContent(
-                        state = state,
+                        state = if (state.lenses.isEmpty()) state.copy(lenses = testLenses) else state,
                         viewfinderContent = { TestViewfinderScene(scene) },
                     )
                 }

@@ -23,10 +23,12 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.vibeos.camera.core.CameraLens
 import org.vibeos.camera.core.CameraServiceLifecycle
 import org.vibeos.camera.core.CameraStorageEstimator
 import org.vibeos.camera.ui.CameraCaptureMode
 import org.vibeos.camera.ui.CameraContent
+import org.vibeos.camera.ui.CameraLensOption
 import org.vibeos.camera.ui.CameraLightState
 import org.vibeos.camera.ui.CameraUiCallbacks
 import org.vibeos.camera.ui.CameraUiState
@@ -39,11 +41,18 @@ class CameraUiFlowTest {
     @get:Rule
     val composeRule = createComposeRule()
 
+    private val testLenses = listOf(
+        CameraLensOption(CameraLens.MAIN),
+        CameraLensOption(CameraLens.WIDE),
+        CameraLensOption(CameraLens.FRONT),
+    )
+
     @Test
     fun interactiveModeLensLightAndRecordingFlow() {
         var state by mutableStateOf(
             CameraUiState(
                 mode = CameraCaptureMode.Photo,
+                lenses = testLenses,
                 selectedLensIndex = 0,
                 light = CameraLightState.Off,
                 storageCounter = "4,200 photos left",
@@ -180,6 +189,7 @@ class CameraUiFlowTest {
         var state by mutableStateOf(
             CameraUiState(
                 mode = CameraCaptureMode.Photo,
+                lenses = testLenses,
                 isLocked = true,
                 storageCounter = "4,200 photos left",
             ),
@@ -210,6 +220,7 @@ class CameraUiFlowTest {
         // Full storage: red counter, quiet guidance, Take photo disabled.
         state = CameraUiState(
             mode = CameraCaptureMode.Photo,
+            lenses = testLenses,
             isLocked = false,
             isStorageFull = true,
             storageCounter = CameraStorageEstimator.NO_ROOM_LEFT,
@@ -230,6 +241,7 @@ class CameraUiFlowTest {
         var state by mutableStateOf(
             CameraUiState(
                 mode = CameraCaptureMode.Photo,
+                lenses = testLenses,
                 storageCounter = "4,200 photos left",
             ),
         )

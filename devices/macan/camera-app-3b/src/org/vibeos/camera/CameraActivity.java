@@ -14,7 +14,6 @@ import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
-import android.hardware.camera2.CameraCharacteristics;
 import android.hardware.camera2.CameraManager;
 import android.net.Uri;
 import android.os.Bundle;
@@ -25,7 +24,6 @@ import android.os.StatFs;
 import android.os.SystemClock;
 import android.provider.MediaStore;
 import android.util.Log;
-import android.util.Range;
 import android.view.KeyEvent;
 import android.view.OrientationEventListener;
 import android.view.SurfaceView;
@@ -87,12 +85,12 @@ public class CameraActivity extends ComponentActivity
     private boolean mIsResumed = false;
 
     private CameraMode mMode = CameraMode.PHOTO;
-    private List<CameraLensOption> mLenses = CameraUiState.defaultMacanLensOptions();
+    private List<CameraLensOption> mLenses = Collections.emptyList();
     private CameraLens mPreferredLens = CameraLens.MAIN;
     private int mSelectedLensIndex = 0;
     private float mZoomRatio = 1.0f;
-    private float mMinZoom = CameraMode.MACAN_SAT_MIN_ZOOM;
-    private float mMaxZoom = CameraMode.MACAN_SAT_MAX_PHOTO_ZOOM;
+    private float mMinZoom = 1.0f;
+    private float mMaxZoom = 1.0f;
     private String mFlashMode = ModeConfigBuilder.VALUE_OFF;
     private final String mHdrMode = ModeConfigBuilder.VALUE_AUTO;
 
@@ -187,11 +185,20 @@ public class CameraActivity extends ComponentActivity
 
     private CameraLensOption currentLens() {
         if (mLenses.isEmpty()) {
-            return new CameraLensOption(
-                    CameraLens.MAIN, CameraLens.MAIN.label, CameraLens.MAIN.defaultHasLight);
+            return null;
         }
         int idx = Math.max(0, Math.min(mSelectedLensIndex, mLenses.size() - 1));
         return mLenses.get(idx);
+    }
+
+    private boolean activeFrontFacing() {
+        CameraLensOption lens = currentLens();
+        return lens != null ? lens.getLens().frontFacing : (mPreferredLens == CameraLens.FRONT);
+    }
+
+    private float activeZoomRatio() {
+        CameraLensOption lens = currentLens();
+        return lens != null ? lens.getZoomRatio() : 1.0f;
     }
 
     @Override
@@ -214,10 +221,9 @@ public class CameraActivity extends ComponentActivity
         mExtCamCmd.sendIoPriority();
 
         mEngine = CameraEngineFactory.create(this, mExtCamCmd, this);
-        mLenses = detectPhysicalLenses();
         mSelectedLensIndex = resolvePreferredLensIndex();
-        mZoomRatio = currentLens().getLens().zoomRatio;
-        mServiceLifecycle.setActiveCameraFacing(currentLens().getLens().frontFacing);
+        mZoomRatio = activeZoomRatio();
+        mServiceLifecycle.setActiveCameraFacing(activeFrontFacing());
 
         setupSensors();
         refreshStorageEstimateAsync();
@@ -262,7 +268,7 @@ public class CameraActivity extends ComponentActivity
         mStatusError = mServiceLifecycle.getStatusError();
         mFinishAfterStopRecording = false;
         parseLaunchIntent(intent);
-        mServiceLifecycle.setActiveCameraFacing(currentLens().getLens().frontFacing);
+        mServiceLifecycle.setActiveCameraFacing(activeFrontFacing());
         setShowWhenLocked(mSecureSession.isSecureIntent());
         updateScreenOffReceiver();
         refreshStorageEstimateAsync();
@@ -286,7 +292,7 @@ public class CameraActivity extends ComponentActivity
         String action = intent != null ? intent.getAction() : null;
         mSecureSession.onLaunchIntent(action, isSecureCameraActivity(), isKeyguardLocked());
         if (intent == null) {
-            mZoomRatio = currentLens().getLens().zoomRatio;
+            mZoomRatio = activeZoomRatio();
             return;
         }
         if (MediaStore.ACTION_IMAGE_CAPTURE.equals(action)
@@ -310,7 +316,7 @@ public class CameraActivity extends ComponentActivity
             mPreferredLens = CameraLens.FRONT;
         }
         mSelectedLensIndex = resolvePreferredLensIndex();
-        mZoomRatio = currentLens().getLens().zoomRatio;
+        mZoomRatio = activeZoomRatio();
     }
 
     private int resolvePreferredLensIndex() {
@@ -319,67 +325,6 @@ public class CameraActivity extends ComponentActivity
             raw.add(opt.getLens());
         }
         return CameraLens.selectLensIndex(raw, mPreferredLens);
-    }
-
-    private List<CameraLensOption> detectPhysicalLenses() {
-        boolean hasRearMain = true;
-        boolean hasRearWide = true;
-        boolean hasFront = true;
-        boolean rearHasFlash = true;
-        boolean frontHasFlash = false;
-
-        if (mCameraManager != null) {
-            try {
-                boolean foundRear = false;
-                boolean foundRearFlash = false;
-                int rearCount = 0;
-                for (String id : mCameraManager.getCameraIdList()) {
-                    CameraCharacteristics cc;
-                    try {
-                        cc = mCameraManager.getCameraCharacteristics(id);
-                    } catch (Throwable perCam) {
-                        Log.w(TAG, "Skipping camera " + id + " during lens detection", perCam);
-                        continue;
-                    }
-                    Integer facing = cc.get(CameraCharacteristics.LENS_FACING);
-                    Boolean flashAvail = cc.get(CameraCharacteristics.FLASH_INFO_AVAILABLE);
-                    boolean hasFlash = Boolean.TRUE.equals(flashAvail);
-                    if (facing != null && facing == CameraCharacteristics.LENS_FACING_BACK) {
-                        foundRear = true;
-                        rearCount++;
-                        if (hasFlash) {
-                            foundRearFlash = true;
-                        }
-                        Range<Float> zRange = cc.get(CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE);
-                        if (zRange != null && zRange.getLower() < 0.9f) {
-                            hasRearWide = true;
-                        }
-                    } else if (facing != null && facing == CameraCharacteristics.LENS_FACING_FRONT) {
-                        hasFront = true;
-                        if (hasFlash) {
-                            frontHasFlash = true;
-                        }
-                    }
-                }
-                if (foundRear) {
-                    hasRearMain = true;
-                    rearHasFlash = foundRearFlash;
-                    if (rearCount > 1) {
-                        hasRearWide = true;
-                    }
-                }
-            } catch (Throwable t) {
-                Log.w(TAG, "Failed to query CameraManager lenses; using macan defaults", t);
-            }
-        }
-
-        List<CameraLens> detected = CameraLens.availableLenses(hasRearMain, hasRearWide, hasFront);
-        List<CameraLensOption> options = new ArrayList<>(detected.size());
-        for (CameraLens lens : detected) {
-            boolean hasLight = lens.frontFacing ? frontHasFlash : rearHasFlash;
-            options.add(new CameraLensOption(lens, lens.label, hasLight));
-        }
-        return Collections.unmodifiableList(options);
     }
 
     private void updateScreenOffReceiver() {
@@ -606,6 +551,10 @@ public class CameraActivity extends ComponentActivity
         CameraLensOption prev = currentLens();
         mSelectedLensIndex = index;
         CameraLensOption next = currentLens();
+        if (next == null) {
+            return;
+        }
+        mPreferredLens = next.getLens();
         mServiceLifecycle.setActiveCameraFacing(next.getLens().frontFacing);
         mServiceLifecycle.clearStatusError();
         mStatusError = mServiceLifecycle.getStatusError();
@@ -614,7 +563,7 @@ public class CameraActivity extends ComponentActivity
         if (!next.getHasLight()) {
             mFlashMode = ModeConfigBuilder.VALUE_OFF;
         }
-        mZoomRatio = next.getLens().zoomRatio;
+        mZoomRatio = next.getZoomRatio();
         publishUiState();
 
         if (mServiceLifecycle.isWaitingForService()) {
@@ -622,7 +571,11 @@ public class CameraActivity extends ComponentActivity
         }
 
         boolean mustReopen = CameraLens.shouldReopenOnLensChange(
-                prev.getLens(), next.getLens(), mMinZoom, mMaxZoom);
+                prev != null ? prev.getLens() : null,
+                next.getLens(),
+                next.getZoomRatio(),
+                mMinZoom,
+                mMaxZoom);
         if (!mustReopen
                 && mEngine != null
                 && mSurfaceReady
@@ -639,7 +592,7 @@ public class CameraActivity extends ComponentActivity
     @Override
     public void onToggleLight() {
         CameraLensOption lens = currentLens();
-        if (!lens.getHasLight()) {
+        if (lens == null || !lens.getHasLight()) {
             return;
         }
         // Strictly On or Off, never Auto: the person decides, not the camera.
@@ -813,14 +766,18 @@ public class CameraActivity extends ComponentActivity
         }
         resetCaptureState();
         CameraLensOption lens = currentLens();
-        mServiceLifecycle.setActiveCameraFacing(lens.getLens().frontFacing);
+        boolean frontFacing = activeFrontFacing();
+        boolean proUltraWide = lens != null && lens.getLens() == CameraLens.WIDE;
+        float zoomRatio = activeZoomRatio();
+        boolean hasLight = lens != null && lens.getHasLight();
+        mServiceLifecycle.setActiveCameraFacing(frontFacing);
         int displayRot = getDisplay() != null ? getDisplay().getRotation() * 90 : 0;
         CameraEngine.SessionRequest req = new CameraEngine.SessionRequest(
                 mMode,
-                lens.getLens().frontFacing,
-                lens.getLens() == CameraLens.WIDE,
-                lens.getLens().zoomRatio,
-                lens.getHasLight() ? mFlashMode : ModeConfigBuilder.VALUE_OFF,
+                frontFacing,
+                proUltraWide,
+                zoomRatio,
+                hasLight ? mFlashMode : ModeConfigBuilder.VALUE_OFF,
                 mHdrMode,
                 true /* ultraHdrEnabled */,
                 ModeConfigBuilder.DEFAULT_BLUR_INDEX,
@@ -877,7 +834,7 @@ public class CameraActivity extends ComponentActivity
 
     private CameraLightState currentLightState() {
         CameraLensOption lens = currentLens();
-        if (!lens.getHasLight()) {
+        if (lens == null || !lens.getHasLight()) {
             return CameraLightState.None;
         }
         boolean isOn = mMode.isVideo
@@ -993,6 +950,33 @@ public class CameraActivity extends ComponentActivity
     }
 
     // ---- CameraEngine.Listener callbacks ----
+
+    @Override
+    public void onLensesDetected(List<CameraLens.DetectedLens> detected) {
+        mUiHandler.post(() -> {
+            if (isFinishing() || isDestroyed()) {
+                return;
+            }
+            boolean prevFront = activeFrontFacing();
+            List<CameraLensOption> options = new ArrayList<>(detected.size());
+            for (CameraLens.DetectedLens d : detected) {
+                options.add(new CameraLensOption(d.lens, d.lens.label, d.hasLight, d.zoomRatio));
+            }
+            mLenses = Collections.unmodifiableList(options);
+            mSelectedLensIndex = resolvePreferredLensIndex();
+            CameraLensOption selected = currentLens();
+            if (selected != null && !selected.getHasLight()) {
+                mFlashMode = ModeConfigBuilder.VALUE_OFF;
+            }
+            mZoomRatio = activeZoomRatio();
+            boolean nowFront = activeFrontFacing();
+            mServiceLifecycle.setActiveCameraFacing(nowFront);
+            publishUiState();
+            if (prevFront != nowFront && !mServiceLifecycle.isWaitingForService()) {
+                openCameraIfReady();
+            }
+        });
+    }
 
     @Override
     public void onPreviewStarted(int expectedOpMode, float minZoom, float maxZoom) {

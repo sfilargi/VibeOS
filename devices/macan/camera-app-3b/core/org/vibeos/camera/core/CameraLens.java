@@ -4,13 +4,14 @@ package org.vibeos.camera.core;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * Real physical camera lenses exposed to the user.
  *
  * <p>Per RamsOS DESIGN-RULES.md and Camera.kt, lenses are named by the physical lenses the
- * device actually has (Main, Wide, Front on OnePlus 15R macan) — never synthetic digital
- * zoom presets.
+ * device actually reports through CameraUnit SDK — never synthetic digital zoom presets and
+ * never pre-seeded macan defaults.
  */
 public enum CameraLens {
     MAIN("Main", false, 1.0f, true),
@@ -23,6 +24,40 @@ public enum CameraLens {
     public static final String EXTRA_CAMERA_FACING = "android.intent.extras.CAMERA_FACING";
     public static final int CAMERA_FACING_BACK = 0;
     public static final int CAMERA_FACING_FRONT = 1;
+
+    /** Runtime-discovered lens descriptor returned by CameraUnit SDK capability probing. */
+    public static final class DetectedLens {
+        public final CameraLens lens;
+        public final boolean hasLight;
+        public final float zoomRatio;
+
+        public DetectedLens(CameraLens lens, boolean hasLight, float zoomRatio) {
+            this.lens = Objects.requireNonNull(lens, "lens");
+            this.hasLight = hasLight;
+            this.zoomRatio = zoomRatio;
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            if (!(o instanceof DetectedLens)) {
+                return false;
+            }
+            DetectedLens other = (DetectedLens) o;
+            return lens == other.lens
+                    && hasLight == other.hasLight
+                    && Float.compare(zoomRatio, other.zoomRatio) == 0;
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(lens, hasLight, zoomRatio);
+        }
+
+        @Override
+        public String toString() {
+            return lens.label + "(light=" + hasLight + ",zoom=" + zoomRatio + ")";
+        }
+    }
 
     public final String label;
     public final boolean frontFacing;
@@ -37,8 +72,8 @@ public enum CameraLens {
     }
 
     /**
-     * Returns the ordered list of available physical lenses on the current hardware.
-     * Guarantees at least one lens is returned if any camera is reported.
+     * Returns the ordered list of available physical lenses reported by the hardware.
+     * Returns an empty list if no cameras are reported (never fabricates a phantom lens).
      */
     public static List<CameraLens> availableLenses(
             boolean hasRearMain, boolean hasRearWide, boolean hasFront) {
@@ -52,15 +87,43 @@ public enum CameraLens {
         if (hasFront) {
             result.add(FRONT);
         }
-        if (result.isEmpty()) {
-            result.add(MAIN);
-        }
         return Collections.unmodifiableList(result);
     }
 
-    /** Returns the verified OnePlus 15R (macan) physical lens list: Main, Wide, Front. */
-    public static List<CameraLens> macanLenses() {
-        return availableLenses(true, true, true);
+    /**
+     * Derives the physical lens list, flash availability, and wide zoom ratio from CameraUnit
+     * SDK's {@code getAllSupportCameraType()} and {@code CameraDeviceInfoInterface} metadata.
+     */
+    public static List<DetectedLens> discoverFromSdk(
+            List<String> supportedCameraTypes,
+            boolean rearHasFlash,
+            boolean frontHasFlash,
+            float rearMinZoom) {
+        if (supportedCameraTypes == null || supportedCameraTypes.isEmpty()) {
+            return Collections.emptyList();
+        }
+        boolean hasRearMain = supportedCameraTypes.contains(CameraMode.CAMERA_TYPE_REAR_MAIN)
+                || supportedCameraTypes.contains(CameraMode.CAMERA_TYPE_REAR_SAT);
+        boolean validWideZoom = !Float.isNaN(rearMinZoom)
+                && !Float.isInfinite(rearMinZoom)
+                && rearMinZoom > 0.0f
+                && rearMinZoom < 0.9f;
+        boolean hasRearWide = supportedCameraTypes.contains(CameraMode.CAMERA_TYPE_REAR_WIDE)
+                || (hasRearMain && validWideZoom);
+        boolean hasFront = supportedCameraTypes.contains(CameraMode.CAMERA_TYPE_FRONT_MAIN);
+
+        List<DetectedLens> result = new ArrayList<>(3);
+        if (hasRearMain) {
+            result.add(new DetectedLens(MAIN, rearHasFlash, 1.0f));
+        }
+        if (hasRearWide) {
+            float wideZoom = validWideZoom ? rearMinZoom : WIDE.zoomRatio;
+            result.add(new DetectedLens(WIDE, rearHasFlash, wideZoom));
+        }
+        if (hasFront) {
+            result.add(new DetectedLens(FRONT, frontHasFlash, 1.0f));
+        }
+        return Collections.unmodifiableList(result);
     }
 
     /**
@@ -94,6 +157,7 @@ public enum CameraLens {
     public static boolean shouldReopenOnLensChange(
             CameraLens prev,
             CameraLens next,
+            float targetZoom,
             float minZoom,
             float maxZoom) {
         if (prev == null || next == null) {
@@ -102,7 +166,15 @@ public enum CameraLens {
         if (prev.frontFacing != next.frontFacing) {
             return true;
         }
-        float targetZoom = next.zoomRatio;
         return targetZoom < minZoom - 0.05f || targetZoom > maxZoom + 0.05f;
+    }
+
+    public static boolean shouldReopenOnLensChange(
+            CameraLens prev,
+            CameraLens next,
+            float minZoom,
+            float maxZoom) {
+        return shouldReopenOnLensChange(
+                prev, next, next != null ? next.zoomRatio : 1.0f, minZoom, maxZoom);
     }
 }

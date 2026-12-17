@@ -7,6 +7,7 @@ import android.content.pm.PackageManager;
 import android.graphics.ImageFormat;
 import android.graphics.RectF;
 import android.hardware.HardwareBuffer;
+import android.hardware.camera2.CameraAccessException;
 import android.hardware.camera2.CameraCharacteristics;
 import android.hardware.camera2.CaptureRequest;
 import android.media.MediaCodec;
@@ -33,6 +34,7 @@ import com.oplus.ocs.camera.common.surface.SurfaceWrapper;
 import com.oplus.ocs.camera.common.util.CameraImage;
 import com.oplus.ocs.camera.common.util.ErrorResult;
 
+import org.vibeos.camera.core.CameraLens;
 import org.vibeos.camera.core.CameraMode;
 import org.vibeos.camera.core.CameraServiceLifecycle;
 import org.vibeos.camera.core.ExtCamCmdProtocol;
@@ -106,6 +108,7 @@ public final class OplusCameraUnitEngine implements CameraEngine {
     private CameraUnitInterface mCameraUnit;
     private boolean mSdkInitialized = false;
     private boolean mReleased = false;
+    private List<CameraLens.DetectedLens> mDetectedLenses;
 
     private SessionRequest mActiveRequest;
     private String mActiveCameraType;
@@ -297,13 +300,13 @@ public final class OplusCameraUnitEngine implements CameraEngine {
 
     private boolean ensureSdkInitializedLocked() {
         if (mSdkInitialized && mCameraUnit != null) {
-            return true;
+            return discoverLensesLocked();
         }
         synchronized (sSdkLock) {
             if (sSharedCameraUnit != null) {
                 mCameraUnit = sSharedCameraUnit;
                 mSdkInitialized = true;
-                return true;
+                return discoverLensesLocked();
             }
             try {
                 mExtCamCmd.sendPreOpen(ExtCamCmdProtocol.PRE_OPEN_DEFAULT_MODE);
@@ -325,16 +328,169 @@ public final class OplusCameraUnitEngine implements CameraEngine {
                 sSharedCameraUnit = unit;
                 mCameraUnit = unit;
                 mSdkInitialized = true;
-                return true;
             } catch (Throwable t) {
-                Log.e(TAG, "CameraUnit SDK initialization failed", t);
-                mListener.onSessionError(
-                        CameraServiceLifecycle.ERROR_SDK_UNAVAILABLE,
-                        "Camera SDK init failed",
-                        false);
+                if (isServiceRestartException(t)) {
+                    Log.e(TAG, "CameraUnit SDK init failed while camera provider restarting", t);
+                    mListener.onSessionError(
+                            CameraServiceLifecycle.CAMERA_ERROR_SERVICE,
+                            CameraServiceLifecycle.MSG_SERVICE_RESTARTED,
+                            true);
+                } else {
+                    Log.e(TAG, "CameraUnit SDK initialization failed", t);
+                    mListener.onSessionError(
+                            CameraServiceLifecycle.ERROR_SDK_UNAVAILABLE,
+                            "Camera SDK init failed",
+                            false);
+                }
                 return false;
             }
         }
+        return discoverLensesLocked();
+    }
+
+    private boolean discoverLensesLocked() {
+        if (mDetectedLenses != null && !mDetectedLenses.isEmpty()) {
+            return true;
+        }
+        if (mCameraUnit == null) {
+            return false;
+        }
+        try {
+            List<String> types = mCameraUnit.getAllSupportCameraType();
+            boolean rearHasFlash = false;
+            boolean frontHasFlash = false;
+            float rearMinZoom = 1.0f;
+
+            String rearFlashType = null;
+            if (types != null) {
+                if (types.contains(CameraMode.CAMERA_TYPE_REAR_MAIN)) {
+                    rearFlashType = CameraMode.CAMERA_TYPE_REAR_MAIN;
+                } else if (types.contains(CameraMode.CAMERA_TYPE_REAR_SAT)) {
+                    rearFlashType = CameraMode.CAMERA_TYPE_REAR_SAT;
+                }
+            }
+            if (rearFlashType != null) {
+                CameraDeviceInfoInterface rearInfo = mCameraUnit.getCameraDeviceInfo(
+                        rearFlashType, CameraMode.PHOTO.sdkModeName);
+                rearHasFlash = queryFlashAvailable(rearInfo, rearFlashType);
+            }
+            if (types != null && types.contains(CameraMode.CAMERA_TYPE_REAR_SAT)) {
+                CameraDeviceInfoInterface satInfo = mCameraUnit.getCameraDeviceInfo(
+                        CameraMode.CAMERA_TYPE_REAR_SAT, CameraMode.PHOTO.sdkModeName);
+                float[] satZoom = queryZoomBounds(satInfo, CameraMode.CAMERA_TYPE_REAR_SAT);
+                if (satZoom != null) {
+                    rearMinZoom = satZoom[0];
+                }
+                if (!rearHasFlash) {
+                    rearHasFlash = queryFlashAvailable(satInfo, CameraMode.CAMERA_TYPE_REAR_SAT);
+                }
+            }
+            if (types != null && types.contains(CameraMode.CAMERA_TYPE_FRONT_MAIN)) {
+                CameraDeviceInfoInterface frontInfo = mCameraUnit.getCameraDeviceInfo(
+                        CameraMode.CAMERA_TYPE_FRONT_MAIN, CameraMode.PHOTO.sdkModeName);
+                frontHasFlash = queryFlashAvailable(frontInfo, CameraMode.CAMERA_TYPE_FRONT_MAIN);
+            }
+
+            List<CameraLens.DetectedLens> detected =
+                    CameraLens.discoverFromSdk(types, rearHasFlash, frontHasFlash, rearMinZoom);
+            if (detected.isEmpty()) {
+                Log.e(TAG, "CameraUnit SDK reported no supported cameras (types=" + types + ")");
+                mListener.onSessionError(
+                        CameraServiceLifecycle.CAMERA_ERROR_SERVICE,
+                        CameraServiceLifecycle.MSG_SERVICE_RESTARTED,
+                        true);
+                return false;
+            }
+            mDetectedLenses = detected;
+            Log.i(TAG, "CameraUnit SDK lenses=" + detected + " types=" + types);
+            mListener.onLensesDetected(detected);
+            return true;
+        } catch (Throwable t) {
+            boolean restart = isServiceRestartException(t);
+            Log.e(TAG, "Failed to query CameraUnit SDK lenses (restart=" + restart + ")", t);
+            mListener.onSessionError(
+                    restart
+                            ? CameraServiceLifecycle.CAMERA_ERROR_SERVICE
+                            : CameraServiceLifecycle.ERROR_SDK_UNAVAILABLE,
+                    restart
+                            ? CameraServiceLifecycle.MSG_SERVICE_RESTARTED
+                            : "Camera info query failed",
+                    restart);
+            return false;
+        }
+    }
+
+    private boolean queryFlashAvailable(CameraDeviceInfoInterface info, String cameraType) {
+        if (info == null) {
+            return false;
+        }
+        try {
+            CameraCharacteristics cc = info.getCameraCharacteristics();
+            if (cc == null) {
+                return false;
+            }
+            return Boolean.TRUE.equals(cc.get(CameraCharacteristics.FLASH_INFO_AVAILABLE));
+        } catch (RuntimeException e) {
+            Log.w(TAG, "Failed to read FLASH_INFO_AVAILABLE for " + cameraType, e);
+            return false;
+        }
+    }
+
+    private float[] queryZoomBounds(CameraDeviceInfoInterface info, String cameraType) {
+        if (info == null) {
+            return null;
+        }
+        try {
+            Object rawRange = info.getPreviewParameterRange(ModeConfigBuilder.KEY_ZOOM_RATIO);
+            if (rawRange instanceof List<?>) {
+                List<?> list = (List<?>) rawRange;
+                float min = Float.POSITIVE_INFINITY;
+                float max = Float.NEGATIVE_INFINITY;
+                for (Object item : list) {
+                    if (item instanceof Number) {
+                        float v = ((Number) item).floatValue();
+                        if (!Float.isNaN(v) && !Float.isInfinite(v) && v > 0f) {
+                            if (v < min) {
+                                min = v;
+                            }
+                            if (v > max) {
+                                max = v;
+                            }
+                        }
+                    }
+                }
+                if (min <= max && Float.isFinite(min) && Float.isFinite(max)) {
+                    return new float[] {min, max};
+                }
+            }
+        } catch (RuntimeException e) {
+            Log.w(TAG, "Failed to read SDK zoom range for " + cameraType, e);
+        }
+        try {
+            CameraCharacteristics cc = info.getCameraCharacteristics();
+            if (cc != null) {
+                Range<Float> zRange = cc.get(CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE);
+                if (zRange != null) {
+                    return new float[] {zRange.getLower(), zRange.getUpper()};
+                }
+                Float maxDigital = cc.get(CameraCharacteristics.SCALER_AVAILABLE_MAX_DIGITAL_ZOOM);
+                if (maxDigital != null && maxDigital >= 1.0f) {
+                    return new float[] {1.0f, maxDigital};
+                }
+            }
+        } catch (RuntimeException e) {
+            Log.w(TAG, "Failed to read characteristics zoom range for " + cameraType, e);
+        }
+        return null;
+    }
+
+    private static boolean isServiceRestartException(Throwable t) {
+        for (Throwable cur = t; cur != null; cur = cur.getCause()) {
+            if (cur instanceof CameraAccessException || cur instanceof IllegalArgumentException) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void openSessionLocked(SessionRequest request) {
@@ -405,6 +561,9 @@ public final class OplusCameraUnitEngine implements CameraEngine {
                                 mDevice = null;
                                 boolean restart =
                                         CameraServiceLifecycle.isServiceRestartErrorCode(code);
+                                if (restart) {
+                                    mDetectedLenses = null;
+                                }
                                 mListener.onSessionError(
                                         code, "Camera error", restart);
                             }
@@ -433,6 +592,7 @@ public final class OplusCameraUnitEngine implements CameraEngine {
                                 abortActiveRecordingOnDisconnectLocked();
                                 mPresenter.clearBuffer();
                                 mDevice = null;
+                                mDetectedLenses = null;
                                 mListener.onSessionError(
                                         CameraServiceLifecycle.CAMERA_ERROR_SERVICE,
                                         CameraServiceLifecycle.MSG_SERVICE_RESTARTED,

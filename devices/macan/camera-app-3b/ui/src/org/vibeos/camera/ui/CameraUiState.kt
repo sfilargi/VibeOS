@@ -32,13 +32,14 @@ data class CameraLensOption(
     val lens: CameraLens,
     val label: String = lens.label,
     val hasLight: Boolean = lens.defaultHasLight,
+    val zoomRatio: Float = lens.zoomRatio,
 )
 
 /** Complete immutable UI state rendered by [CameraContent]. */
 @Immutable
 data class CameraUiState(
     val mode: CameraCaptureMode = CameraCaptureMode.Photo,
-    val lenses: List<CameraLensOption> = defaultMacanLensOptions(),
+    val lenses: List<CameraLensOption> = emptyList(),
     val selectedLensIndex: Int = 0,
     val light: CameraLightState = CameraLightState.Off,
     val isRecording: Boolean = false,
@@ -51,13 +52,7 @@ data class CameraUiState(
     val canSwitchMode: Boolean = true,
     val permissionMissing: Boolean = false,
     val statusError: String? = null,
-) {
-    companion object {
-        @JvmStatic
-        fun defaultMacanLensOptions(): List<CameraLensOption> =
-            CameraLens.macanLenses().map { CameraLensOption(lens = it) }
-    }
-}
+)
 
 /** Java-friendly observable holder bridging [org.vibeos.camera.CameraActivity] and Compose. */
 class CameraUiStateHolder(initial: CameraUiState = CameraUiState()) {

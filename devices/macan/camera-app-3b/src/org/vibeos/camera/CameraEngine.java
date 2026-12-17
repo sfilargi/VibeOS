@@ -4,7 +4,10 @@ package org.vibeos.camera;
 import android.net.Uri;
 import android.view.SurfaceView;
 
+import org.vibeos.camera.core.CameraLens;
 import org.vibeos.camera.core.CameraMode;
+
+import java.util.List;
 
 /**
  * Abstraction separating VibeOS Camera's UI from the stock
@@ -98,6 +101,8 @@ public interface CameraEngine {
 
     /** Engine-to-UI lifecycle and capture callbacks (may be called from a background thread). */
     interface Listener {
+        void onLensesDetected(List<CameraLens.DetectedLens> lenses);
+
         void onPreviewStarted(int expectedOpMode, float minZoom, float maxZoom);
 
         void onHdrSceneDetected(boolean hdrActive);
