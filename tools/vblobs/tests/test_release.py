@@ -13,20 +13,38 @@ from vblobs import release
 from vblobs.config import Device
 
 
-def make_vbmeta(chains: list[tuple[str, int, bytes]]) -> bytes:
-    """A minimal unsigned vbmeta image with chain partition descriptors."""
+def make_vbmeta(chains: list[tuple[str, int, bytes]] = (),
+                hashtrees: list[tuple[str, bytes, bytes]] = ()) -> bytes:
+    """A minimal unsigned vbmeta image with chain and/or hashtree descriptors."""
     desc = b""
     for name, loc, key in chains:
         body = struct.pack(">IIII", loc, len(name), len(key), 0) + b"\0" * 60
         body += name.encode() + key
         body += b"\0" * (-len(body) % 8)
         desc += struct.pack(">QQ", release.TAG_CHAIN_PARTITION, len(body)) + body
+    for name, salt, digest in hashtrees:
+        body = struct.pack(">IQQQIIIQQ32sIIII60s",
+                           1, 4096, 4096, 4096, 4096, 4096, 0, 0, 0,
+                           b"sha256".ljust(32, b"\0"),
+                           len(name), len(salt), len(digest), 0, b"\0" * 60)
+        body += name.encode() + salt + digest
+        body += b"\0" * (-len(body) % 8)
+        desc += struct.pack(">QQ", release.TAG_HASHTREE, len(body)) + body
     aux = desc + b"\0" * (-len(desc) % 64)
     hdr = bytearray(256)
     hdr[0:4] = b"AVB0"
     struct.pack_into(">QQ", hdr, 12, 0, len(aux))      # auth, aux block sizes
     struct.pack_into(">QQ", hdr, 96, 0, len(desc))     # descriptors offset, size
     return bytes(hdr) + aux
+
+
+def make_footered_image(name: str, digest: bytes) -> bytes:
+    """Minimal footered image carrying an embedded vbmeta with a hashtree descriptor."""
+    payload = b"\0" * 4096
+    vb = make_vbmeta(hashtrees=[(name, b"\xaa" * 16, digest)])
+    footer = struct.pack(">4sIIQQQ28s", release.FOOTER_MAGIC, 1, 0,
+                         len(payload), len(payload), len(vb), b"\0" * 28)
+    return payload + vb + footer
 
 
 class ReleaseTest(unittest.TestCase):
@@ -88,6 +106,40 @@ class ReleaseTest(unittest.TestCase):
         self.assertEqual(release.chain_keys(vb), {"boot": (4, k1), "vbmeta_vendor": (5, k2)})
         with self.assertRaises(ValueError):
             release.chain_keys(b"nope" + vb[4:])
+
+    def test_hashtree_digests_and_avb_coverage(self):
+        digest = b"\xab" * 32
+        self.dev.raw["release"]["ours_dynamic"] = ["my_product"]
+        tf = os.path.join(self.tmp.name, "tf_avb")
+        os.makedirs(os.path.join(tf, "IMAGES"))
+        for n, d in self.images.items():
+            with open(os.path.join(tf, "IMAGES", f"{n}.img"), "wb") as f:
+                f.write(d)
+        with open(os.path.join(tf, "IMAGES", "my_product.img"), "wb") as f:
+            f.write(make_footered_image("my_product", digest))
+        with open(os.path.join(tf, "IMAGES", "vbmeta.img"), "wb") as f:
+            f.write(make_vbmeta())
+        # Covered in vbmeta_system -> passes.
+        with open(os.path.join(tf, "IMAGES", "vbmeta_system.img"), "wb") as f:
+            f.write(make_vbmeta(hashtrees=[("my_product", b"\xaa" * 16, digest)]))
+        self.assertTrue(release.check_release(self.dev, tf))
+        # Missing from vbmeta_system -> fails.
+        with open(os.path.join(tf, "IMAGES", "vbmeta_system.img"), "wb") as f:
+            f.write(make_vbmeta(hashtrees=[("system", b"\xaa" * 16, b"\x01" * 32)]))
+        self.assertFalse(release.check_release(self.dev, tf))
+        # Mismatched root digest -> fails.
+        with open(os.path.join(tf, "IMAGES", "vbmeta_system.img"), "wb") as f:
+            f.write(make_vbmeta(hashtrees=[("my_product", b"\xaa" * 16, b"\xcd" * 32)]))
+        self.assertFalse(release.check_release(self.dev, tf))
+
+    def test_macan_device_json_covers_my_product_in_vbmeta_chain(self):
+        here = os.path.dirname(os.path.abspath(__file__))
+        with open(os.path.join(here, "..", "..", "..", "devices", "macan", "device.json")) as f:
+            cfg = json.load(f)
+        r = cfg["release"]
+        included = set(r["vbmeta"]["include"]) | set(r["vbmeta_system"]["include"])
+        for p in r.get("ours_dynamic", []):
+            self.assertIn(p, included)
 
 
 if __name__ == "__main__":

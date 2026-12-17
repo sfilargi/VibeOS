@@ -12,10 +12,13 @@ falls back to non-stock behaviour.
 So a release ships a VibeOS-built my_product image holding exactly the files
 listed in devices/<dev>/my_product.txt, each byte-identical to the stock dump
 (sha256 checked), labelled as stock labels them (our file_contexts, the
-/my_product lines). The stock fstab mounts it (first_stage_mount, nofail);
-its avb_keys name OnePlus's key, which we cannot sign with, and fs_mgr
-accepts an unknown key only while the bootloader is unlocked (fs_avb.cpp,
-IsAvbPermissive). assemble adds an AVB hashtree footer signed with our key.
+/my_product lines). assemble adds an AVB hashtree footer signed with our key
+and includes my_product's hashtree descriptor in our vbmeta_system image
+(chained from vbmeta), so the full AVB chain cryptographically covers
+my_product.img. Note: stock vendor_boot's immutable first_stage_ramdisk/fstab.qcom
+mounts /my_product with nofail,avb_keys=/vendor/etc/oplus_avb.pubkey (no avb=
+flag), so on a relocked bootloader fs_mgr would still require OnePlus's OEM key
+unless /my_product is served without a separate logical partition.
 
   build_image(dev, dest)   stage: extract, check, build my_product.img (unsigned)
   sign_image(img, key)     assemble: add the AVB hashtree footer
@@ -129,11 +132,12 @@ def min_partition_size(image_size: int, max_image_size) -> int:
 
 
 def sign_image(img: str, avb_key: str, algorithm: str = "SHA256_RSA4096") -> None:
-    """Add an AVB hashtree footer (no vbmeta chains it: the bootloader cannot read
-    logical partitions; fs_mgr checks it at mount). Like stock's my_product: sha256
-    hashtree, no FEC. avbtool sizes hashtree footers only from --partition_size, so
-    the partition is the smallest that fits (as AOSP's verity_utils computes it).
-    The salt is derived from the image so the result is reproducible."""
+    """Add an AVB hashtree footer signed with our key; assemble also includes
+    this hashtree descriptor in vbmeta_system so our AVB chain covers
+    my_product. Like stock's my_product: sha256 hashtree, no FEC. avbtool sizes
+    hashtree footers only from --partition_size, so the partition is the
+    smallest that fits (as AOSP's verity_utils computes it). The salt is derived
+    from the image so the result is reproducible."""
     with open(img, "rb") as f:
         salt = hashlib.sha256(b"vibeos-my_product" + f.read()).hexdigest()
     common = ["--partition_name", NAME, "--hash_algorithm", "sha256", "--salt", salt,

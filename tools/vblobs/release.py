@@ -156,30 +156,60 @@ def stage(dev: Device) -> bool:
 # --- vbmeta parsing (stdlib, for the OEM chain keys) -------------------------
 
 VBMETA_MAGIC = b"AVB0"
+FOOTER_MAGIC = b"AVBf"
+TAG_HASHTREE = 1
 TAG_CHAIN_PARTITION = 4
 
 
-def chain_keys(vbmeta: bytes) -> dict[str, tuple[int, bytes]]:
-    """{partition: (rollback_index_location, public_key_blob)} for every chain
-    partition descriptor in a vbmeta image."""
+def _vbmeta_descriptors(vbmeta: bytes) -> list[tuple[int, bytes]]:
+    """Return [(tag, body), ...] for every descriptor in a vbmeta struct."""
     if vbmeta[:4] != VBMETA_MAGIC:
         raise ValueError("not a vbmeta image")
     auth_size, aux_size = struct.unpack(">QQ", vbmeta[12:28])
     desc_off, desc_size = struct.unpack(">QQ", vbmeta[96:112])
     aux = 256 + auth_size
     data = vbmeta[aux + desc_off: aux + desc_off + desc_size]
-    out = {}
+    out = []
     pos = 0
     while pos + 16 <= len(data):
         tag, n = struct.unpack(">QQ", data[pos:pos + 16])
         body = data[pos + 16: pos + 16 + n]
+        out.append((tag, body))
+        pos += 16 + n
+    return out
+
+
+def chain_keys(vbmeta: bytes) -> dict[str, tuple[int, bytes]]:
+    """{partition: (rollback_index_location, public_key_blob)} for every chain
+    partition descriptor in a vbmeta image."""
+    out = {}
+    for tag, body in _vbmeta_descriptors(vbmeta):
         if tag == TAG_CHAIN_PARTITION:
             loc, name_len, key_len = struct.unpack(">III", body[:12])
             name = body[76:76 + name_len].decode()
             key = body[76 + name_len: 76 + name_len + key_len]
             out[name] = (loc, key)
-        pos += 16 + n
     return out
+
+
+def hashtree_digests(vbmeta: bytes) -> dict[str, bytes]:
+    """{partition: root_digest} for every hashtree descriptor in a vbmeta struct."""
+    out = {}
+    for tag, body in _vbmeta_descriptors(vbmeta):
+        if tag == TAG_HASHTREE and len(body) >= 164:
+            name_len, salt_len, digest_len = struct.unpack(">III", body[88:100])
+            name = body[164:164 + name_len].decode()
+            digest_off = 164 + name_len + salt_len
+            out[name] = body[digest_off:digest_off + digest_len]
+    return out
+
+
+def footer_vbmeta(img_data: bytes) -> bytes:
+    """Extract the embedded vbmeta struct from a footered AVB image."""
+    if len(img_data) < 64 or img_data[-64:-60] != FOOTER_MAGIC:
+        raise ValueError("image has no AVB footer")
+    vb_off, vb_size = struct.unpack(">QQ", img_data[-44:-28])
+    return img_data[vb_off:vb_off + vb_size]
 
 
 # --- assemble ----------------------------------------------------------------
@@ -275,6 +305,14 @@ def assemble(dev: Device, tf: str, avb_key: str, algorithm: str = "SHA256_RSA409
         _avbtool("verify_image", "--image", out)
     add_partitions_to_meta(tf, ours_dynamic(dev), r["super_group"])
 
+    # Every VibeOS-built dynamic partition (e.g. my_product) must be included in
+    # our vbmeta or vbmeta_system descriptor set so our AVB chain verifies it.
+    included = set(r["vbmeta"]["include"]) | set(r["vbmeta_system"]["include"])
+    uncovered = [p for p in ours_dynamic(dev) if p not in included]
+    if uncovered:
+        print(f"vblobs: device.json does not cover {', '.join(uncovered)} in vbmeta or vbmeta_system")
+        return False
+
     ours = _pubkey_blob(avb_key)
     oem = chain_keys(open(os.path.join(staged, "vbmeta.img"), "rb").read())
     with tempfile.TemporaryDirectory(dir="/dev/shm") as keys:
@@ -353,9 +391,65 @@ def add_partitions_to_meta(tf: str, names: list[str], group: str) -> None:
 # --- check-release -----------------------------------------------------------
 
 
+def check_avb_coverage(dev: Device, target: str) -> bool:
+    """Verify every ours_dynamic partition (e.g. my_product) is covered by a
+    matching hashtree descriptor in our vbmeta / vbmeta_system chain."""
+    ours = ours_dynamic(dev)
+    if not ours:
+        return True
+    if os.path.isdir(target):
+        def read_img(name: str) -> bytes | None:
+            p = os.path.join(target, "IMAGES", f"{name}.img")
+            if not os.path.exists(p):
+                return None
+            with open(p, "rb") as f:
+                return f.read()
+    else:
+        z = zipfile.ZipFile(target)
+
+        def read_img(name: str) -> bytes | None:
+            try:
+                return z.read(f"IMAGES/{name}.img")
+            except KeyError:
+                return None
+
+    covered: dict[str, bytes] = {}
+    for vb_name in ("vbmeta", "vbmeta_system"):
+        raw = read_img(vb_name)
+        if raw is None:
+            print(f"  MISSING  {vb_name} (required to verify {', '.join(ours)})")
+            return False
+        covered.update(hashtree_digests(raw))
+
+    bad = 0
+    for name in ours:
+        img = read_img(name)
+        if img is None:
+            print(f"  MISSING  {name}")
+            bad += 1
+            continue
+        if name not in covered:
+            print(f"  UNCOVERED {name} (not in vbmeta/vbmeta_system hashtree descriptors)")
+            bad += 1
+            continue
+        try:
+            footer_digests = hashtree_digests(footer_vbmeta(img))
+        except ValueError as e:
+            print(f"  BAD_AVB  {name} ({e})")
+            bad += 1
+            continue
+        if footer_digests.get(name) != covered[name]:
+            print(f"  MISMATCH {name} (vbmeta root digest != {name}.img AVB footer)")
+            bad += 1
+            continue
+        print(f"  avb-ok   {name} (root {covered[name].hex()[:16]})")
+    return bad == 0
+
+
 def check_release(dev: Device, target: str) -> bool:
     """Every stock image in a target-files dir or zip (IMAGES/) must be
-    byte-identical to the verified dump."""
+    byte-identical to the verified dump, and every ours_dynamic partition
+    (my_product) must be covered by our vbmeta / vbmeta_system chain."""
     meta = dump_meta(dev)
     bad = 0
     if os.path.isdir(target):
@@ -383,7 +477,8 @@ def check_release(dev: Device, target: str) -> bool:
             bad += 1
         print(f"  {state:8} {name}")
     print(f"check-release: {len(stock_images(dev)) - bad}/{len(stock_images(dev))} stock images byte-identical")
-    return bad == 0
+    avb_ok = check_avb_coverage(dev, target)
+    return bad == 0 and avb_ok
 
 
 # --- partition lists for the flash scripts -----------------------------------
