@@ -368,6 +368,7 @@ class AndroidCallLogRepository(private val context: Context) : CallLogRepository
 
     companion object {
         private const val TAG = "RamsPhoneCallLog"
+        private const val ACTION_DIAL_EMERGENCY = "com.android.phone.EmergencyDialer.DIAL"
         internal const val SQLITE_IN_CHUNK_SIZE = 500
 
         /**
@@ -447,15 +448,10 @@ class AndroidCallLogRepository(private val context: Context) : CallLogRepository
                 false
             }
             if (isEmergency) {
-                // Emergency calls always route through the stock EmergencyDialer path.
-                val emergencyIntent = (
-                    try {
-                        telecom?.createLaunchEmergencyDialerIntent(dialable)
-                    } catch (e: Throwable) {
-                        Log.e(TAG, "TelecomManager.createLaunchEmergencyDialerIntent failed", e)
-                        null
-                    } ?: Intent(Intent.ACTION_DIAL_EMERGENCY, telUri)
-                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                // Emergency calls always route through the stock EmergencyDialer path
+                // (Intent.ACTION_DIAL_EMERGENCY = "com.android.phone.EmergencyDialer.DIAL").
+                val emergencyIntent = Intent(ACTION_DIAL_EMERGENCY, telUri)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 return try {
                     context.startActivity(emergencyIntent)
                     true
