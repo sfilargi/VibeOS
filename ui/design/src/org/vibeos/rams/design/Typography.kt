@@ -10,6 +10,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
@@ -65,6 +66,7 @@ fun Label(
     maxLines: Int = Int.MAX_VALUE,
     tabular: Boolean = false,
     ellipsis: Boolean = false,
+    shadow: Shadow? = null,
 ) {
     BasicText(
         text = text,
@@ -75,6 +77,7 @@ fun Label(
             fontWeight = weight,
             textAlign = align,
             fontFeatureSettings = if (tabular) "tnum" else null,
+            shadow = shadow,
         ),
         maxLines = maxLines,
         overflow = if (ellipsis) TextOverflow.Ellipsis else TextOverflow.Clip,

@@ -23,6 +23,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
@@ -236,6 +238,10 @@ fun AppRow(
     line: Boolean = true,
     day: Int? = null,
     onClick: (() -> Unit)? = null,
+    textColor: Color = Rams.Ink,
+    quietColor: Color = Rams.QuietInk,
+    hairlineColor: Color = Rams.Hairline,
+    textShadow: Shadow? = null,
 ) {
     val view = LocalView.current
     val interaction = remember { MutableInteractionSource() }
@@ -282,14 +288,14 @@ fun AppRow(
         Spacer(Modifier.width(Grid.Text - Grid.Tile))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Label(name, size = 18.sp)
+                Label(name, size = 18.sp, color = textColor, shadow = textShadow)
                 if (badgeText != null) {
                     Spacer(Modifier.width(8.dp))
-                    Label(badgeText, size = 13.sp, color = Rams.QuietInk)
+                    Label(badgeText, size = 13.sp, color = quietColor, shadow = textShadow)
                 }
             }
             if (subtitle != null) {
-                Label(subtitle, size = 14.sp, color = Rams.QuietInk)
+                Label(subtitle, size = 14.sp, color = quietColor, shadow = textShadow)
             }
         }
         if (new) {
@@ -297,7 +303,7 @@ fun AppRow(
             Light(on = true)
         }
     }
-    if (line) RowLine()
+    if (line) RowLine(color = hairlineColor)
 }
 
 /**
@@ -312,6 +318,10 @@ fun PlaceRow(
     showSignal: Boolean = (place == Place.Machine),
     line: Boolean = true,
     onClick: (() -> Unit)? = null,
+    textColor: Color = Rams.Ink,
+    quietColor: Color = Rams.QuietInk,
+    hairlineColor: Color = Rams.Hairline,
+    textShadow: Shadow? = null,
 ) {
     val view = LocalView.current
     val interaction = remember { MutableInteractionSource() }
@@ -345,11 +355,11 @@ fun PlaceRow(
         )
         Spacer(Modifier.width(Grid.Text - Grid.Tile))
         Column(Modifier.weight(1f)) {
-            Label(place.title, size = 18.sp)
-            Label(description, size = 14.sp, color = Rams.QuietInk)
+            Label(place.title, size = 18.sp, color = textColor, shadow = textShadow)
+            Label(description, size = 14.sp, color = quietColor, shadow = textShadow)
         }
     }
-    if (line) RowLine()
+    if (line) RowLine(color = hairlineColor)
 }
 
 /**

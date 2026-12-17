@@ -19,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -34,13 +35,19 @@ fun hairline(): Dp = (1f / LocalDensity.current.density).dp
 
 /** Separation through a crisp 1px line, never a shadow. */
 @Composable
-fun Hairline(modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxWidth().height(hairline()).background(Rams.Hairline))
+fun Hairline(
+    modifier: Modifier = Modifier,
+    color: Color = Rams.Hairline,
+) {
+    Box(modifier.fillMaxWidth().height(hairline()).background(color))
 }
 
 /** Line between rows of one list, starting on the text column (85 dp from screen edge). */
 @Composable
-fun RowLine(modifier: Modifier = Modifier) = Hairline(modifier.padding(start = Grid.Text))
+fun RowLine(
+    modifier: Modifier = Modifier,
+    color: Color = Rams.Hairline,
+) = Hairline(modifier.padding(start = Grid.Text), color = color)
 
 /** Section heading label: 13 sp Medium in [Rams.QuietInk], 28 dp above and 10 dp below. */
 @Composable
@@ -94,6 +101,8 @@ fun Header(
     onClose: () -> Unit = {},
     closeDescription: String = "Close",
     modifier: Modifier = Modifier,
+    titleColor: Color = Rams.Ink,
+    titleShadow: Shadow? = null,
 ) {
     Row(
         modifier.fillMaxWidth().height(Grid.Band),
@@ -108,9 +117,11 @@ fun Header(
                 text = title,
                 modifier = Modifier.weight(1f).semantics { heading() },
                 size = 28.sp,
+                color = titleColor,
                 weight = FontWeight.Medium,
                 maxLines = 1,
                 ellipsis = true,
+                shadow = titleShadow,
             )
         } else {
             Spacer(Modifier.weight(1f))

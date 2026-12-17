@@ -44,6 +44,7 @@ import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathOperation
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
@@ -90,6 +91,10 @@ fun RamsScreen(
     onStatusClick: (() -> Unit)? = null,
     onCallClick: (() -> Unit)? = null,
     includeBottomClearance: Boolean = true,
+    background: Color = Rams.Paper,
+    statusTextColor: Color = Rams.Ink,
+    statusQuietColor: Color = Rams.QuietInk,
+    statusTextShadow: Shadow? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val density = LocalDensity.current
@@ -108,7 +113,7 @@ fun RamsScreen(
     Column(
         modifier
             .fillMaxSize()
-            .background(Rams.Paper)
+            .then(if (background != Color.Transparent) Modifier.background(background) else Modifier)
             .padding(start = startPadding, end = endPadding),
     ) {
         Box(Modifier.fillMaxWidth().height(topBandHeight)) {
@@ -117,6 +122,9 @@ fun RamsScreen(
                     state = status,
                     onStatusClick = onStatusClick,
                     onCallClick = onCallClick,
+                    textColor = statusTextColor,
+                    quietColor = statusQuietColor,
+                    textShadow = statusTextShadow,
                 )
             }
         }
@@ -234,6 +242,9 @@ fun StatusLine(
     cutoutWidthDp: Dp? = null,
     onStatusClick: (() -> Unit)? = null,
     onCallClick: (() -> Unit)? = null,
+    textColor: Color = Rams.Ink,
+    quietColor: Color = Rams.QuietInk,
+    textShadow: Shadow? = null,
 ) {
     val density = LocalDensity.current
     val liveCutoutRect = if (cutoutWidthDp == null) rememberTopDisplayCutoutRect() else null
@@ -310,16 +321,25 @@ fun StatusLine(
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (showTime && timeFits) {
-                    Label(state.time!!, size = 14.sp, weight = FontWeight.Medium, tabular = true, maxLines = 1)
+                    Label(
+                        text = state.time!!,
+                        size = 14.sp,
+                        color = textColor,
+                        weight = FontWeight.Medium,
+                        tabular = true,
+                        maxLines = 1,
+                        shadow = textShadow,
+                    )
                     Spacer(Modifier.width(10.dp))
                 }
                 when {
                     connection != null -> Label(
                         text = connection.text,
                         size = 14.sp,
-                        color = Color(connection.colorArgb),
+                        color = if (connection.colorArgb == RamsSpec.QUIET_INK) quietColor else Color(connection.colorArgb),
                         maxLines = 1,
                         ellipsis = true,
+                        shadow = textShadow,
                     )
                     showTime -> {
                         val candidates = if (state.shortDateCandidates.isNotEmpty()) {
@@ -332,9 +352,10 @@ fun StatusLine(
                             Label(
                                 text = fittingDate,
                                 size = 14.sp,
-                                color = Rams.QuietInk,
+                                color = quietColor,
                                 tabular = true,
                                 maxLines = 1,
+                                shadow = textShadow,
                             )
                         }
                     }
@@ -434,26 +455,32 @@ fun Face(
     date: String = "Sunday 13 December",
     nextEvent: String? = "Mon 09:30  Design review",
     showHairline: Boolean = true,
+    textColor: Color = Rams.Ink,
+    quietColor: Color = Rams.QuietInk,
+    hairlineColor: Color = Rams.Hairline,
+    textShadow: Shadow? = null,
 ) {
     Column(modifier.fillMaxWidth()) {
-        Label(date, size = 15.sp, color = Rams.QuietInk)
+        Label(date, size = 15.sp, color = quietColor, shadow = textShadow)
         Label(
             text = time,
             modifier = Modifier
                 .offset(x = (-4).dp)
                 .semantics { contentDescription = "Time $time" },
             size = 88.sp,
+            color = textColor,
             weight = FontWeight.Light,
             tabular = true,
+            shadow = textShadow,
         )
         if (nextEvent != null) {
             Spacer(Modifier.height(8.dp))
             Row {
-                Label("Next", Modifier.width(Grid.Text), size = 15.sp, color = Rams.QuietInk)
-                Label(nextEvent, size = 15.sp, tabular = true)
+                Label("Next", Modifier.width(Grid.Text), size = 15.sp, color = quietColor, shadow = textShadow)
+                Label(nextEvent, size = 15.sp, color = textColor, tabular = true, shadow = textShadow)
             }
         }
         Spacer(Modifier.height(24.dp))
-        if (showHairline) Hairline()
+        if (showHairline) Hairline(color = hairlineColor)
     }
 }
