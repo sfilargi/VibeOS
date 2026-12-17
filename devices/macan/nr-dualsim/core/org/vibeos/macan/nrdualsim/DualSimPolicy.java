@@ -123,24 +123,6 @@ public final class DualSimPolicy {
     }
 
     /**
-     * Fallback estimator used only until the first exact modem DSDA/MSIM value arrives from
-     * {@code VibeOSRfExposure}.
-     */
-    public static int deriveMsimSubMode(int activeSubCount, boolean dualDataCapable,
-            boolean concurrentVoiceAndDataSupported, boolean dualDataActiveNow) {
-        if (activeSubCount < 2) {
-            return MSIM_SUB_MODE_INVALID_STOCK;
-        }
-        if (dualDataActiveNow) {
-            return MSIM_SUB_MODE_DSDA_ONGOING;
-        }
-        if (dualDataCapable || concurrentVoiceAndDataSupported) {
-            return MSIM_SUB_MODE_DSDA;
-        }
-        return MSIM_SUB_MODE_DSDS;
-    }
-
-    /**
      * Formats stock {@code MsimSubModeManager} status string written to
      * {@code oplus.radio.msim_sub_dsda_tx_mode} and {@code oplus.radio.global_msim_sub_dsda_tx_mode}
      * (exact match to {@code MsimSubModeManager.updateMismSubDsdaTxSetings}, lines 308-330).
@@ -277,11 +259,12 @@ public final class DualSimPolicy {
     /**
      * Stateful tracker for modem-forwarded DSDA/MSIM sub-mode in {@code VibeOSMacanNrDualSim}.
      *
-     * <p>Until the first forwarded value arrives from {@code VibeOSRfExposure}, {@link #resolve}
-     * falls back to {@code vendor.oplus.radio.msim_sub_dsda_tx_mode} or the capability-based
-     * estimate. Once any forwarded value has arrived, the tracker always uses the exact modem
-     * mode (with stock {@code MsimSubModeManager}'s invalidation on SIM removal / dual-SIM
-     * service loss and automatic refresh trigger when both SIMs return to data service).
+     * <p>Matches stock {@code MsimSubModeManager}: initializes to {@code INVALID} and reports
+     * real modem state only (from forwarded {@code ISubsysRadio} responses/indications via
+     * {@code VibeOSRfExposure}, or from vendor's {@code vendor.oplus.radio.msim_sub_dsda_tx_mode}
+     * property written by {@code libqti-radio-service.so} before the first forward arrives).
+     * Never fabricates a guessed DSDA mode. Invalidates on SIM removal / dual-SIM service loss
+     * and triggers a refresh request when both SIMs return to data service.
      */
     public static final class MsimSubModeTracker {
         private final int[] mSlotSubMode;
@@ -369,40 +352,35 @@ public final class DualSimPolicy {
         }
 
         /**
-         * Resolves the effective MSIM sub-mode and DSDA TX mode. Uses the forwarded modem state
-         * whenever available, falling back to the vendor property / capability estimate only until
-         * the first forwarded value arrives.
+         * Resolves the effective MSIM sub-mode and DSDA TX mode from real modem state:
+         * forwarded {@code ISubsysRadio} state whenever available, else vendor's
+         * {@code vendor.oplus.radio.msim_sub_dsda_tx_mode} property if populated, else
+         * {@code INVALID} (matching stock {@code MsimSubModeManager}).
          */
-        public MsimResolution resolve(int activeSubCount, boolean dualDataCapable,
-                boolean concurrentVoiceAndDataSupported, boolean dualDataActiveNow,
-                String vendorPropFallback) {
+        public MsimResolution resolve(String vendorProp) {
             if (mHasForwarded) {
                 String formatted = formatMsimSubMode(mCurrentSubMode, mCurrentTxMode);
                 return new MsimResolution(mCurrentSubMode, mCurrentTxMode, formatted,
                         true, mLastSlot, mLastSource);
             }
 
-            int[] parsedProp = parseVendorPropFallback(vendorPropFallback);
+            int[] parsedProp = parseVendorPropFallback(vendorProp);
             if (parsedProp != null) {
                 String formatted = formatMsimSubMode(parsedProp[0], parsedProp[1]);
                 return new MsimResolution(parsedProp[0], parsedProp[1], formatted,
-                        false, -1, "fallback_prop");
+                        false, -1, "vendor_prop");
             }
 
-            int subMode = deriveMsimSubMode(activeSubCount, dualDataCapable,
-                    concurrentVoiceAndDataSupported, dualDataActiveNow);
-            int txMode = (subMode == MSIM_SUB_MODE_DSDA || subMode == MSIM_SUB_MODE_DSDA_ONGOING)
-                    ? DSDA_TX_MODE_TX_SHARING
-                    : (subMode == MSIM_SUB_MODE_DSDS
-                            ? DSDA_TX_MODE_NONE : DSDA_TX_MODE_INVALID_STOCK);
-            String formatted = formatMsimSubMode(subMode, txMode);
-            return new MsimResolution(subMode, txMode, formatted,
-                    false, -1, "fallback_estimate");
+            return new MsimResolution(
+                    MSIM_SUB_MODE_INVALID_STOCK,
+                    DSDA_TX_MODE_INVALID_STOCK,
+                    formatMsimSubMode(MSIM_SUB_MODE_INVALID_STOCK, DSDA_TX_MODE_INVALID_STOCK),
+                    false, -1, "uninitialized");
         }
 
         public String describeState() {
             StringBuilder sb = new StringBuilder();
-            sb.append(mHasForwarded ? "forwarded" : "fallback")
+            sb.append(mHasForwarded ? "forwarded" : "pending")
                     .append("(slot=").append(mLastSlot)
                     .append(", src=").append(mLastSource)
                     .append(", indType=").append(mLastIndicationType)

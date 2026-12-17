@@ -973,13 +973,13 @@ final class NrDualSimController {
         boolean tempDds = Settings.Global.getInt(mResolver, GLOBAL_ENABLE_TEMP_DDS, 0) != 0;
         String dualPsCfg = Settings.System.getString(mResolver, SYS_DUAL_PS_CONFIG);
 
-        // Track dual-SIM service availability and resolve exact forwarded modem DSDA/MSIM mode
-        // (falling back to property/capability estimate only until first forwarded value arrives).
+        // Track dual-SIM service availability and resolve exact modem DSDA/MSIM mode
+        // (stays INVALID matching stock until real modem state arrives).
         boolean allDataInService = areAllActiveSlotsDataInService();
         if (mMsimTracker.onSimOrServiceAvailabilityChanged(activeSubs, allDataInService)) {
             requestMsimSubModeFromRfExposure(true, "all_in_service");
         }
-        DualSimPolicy.MsimResolution msim = resolveCurrentMsimSubMode(activeSubs);
+        DualSimPolicy.MsimResolution msim = resolveCurrentMsimSubMode();
         publishMsimSubModeStatus(msim);
 
         // 1. Smart DDS Switch -> AOSP MOBILE_DATA_POLICY_AUTO_DATA_SWITCH (3)
@@ -1067,18 +1067,15 @@ final class NrDualSimController {
         }
     }
 
-    private DualSimPolicy.MsimResolution resolveCurrentMsimSubMode(int activeSubs) {
+    private DualSimPolicy.MsimResolution resolveCurrentMsimSubMode() {
         String vendorProp = mMsimTracker.hasForwarded()
                 ? ""
                 : SystemProperties.get(PROP_VENDOR_MSIM_DSDA_TX_MODE, "");
-        boolean concurrent = (mTelephonyManager != null)
-                && mTelephonyManager.isConcurrentVoiceAndDataSupported();
-        return mMsimTracker.resolve(
-                activeSubs, mDualDataCapable, concurrent, mDualDataActiveNow, vendorProp);
+        return mMsimTracker.resolve(vendorProp);
     }
 
     private void updateMsimSubModeStatus() {
-        publishMsimSubModeStatus(resolveCurrentMsimSubMode(countActiveSubs()));
+        publishMsimSubModeStatus(resolveCurrentMsimSubMode());
     }
 
     private void publishMsimSubModeStatus(DualSimPolicy.MsimResolution msim) {
