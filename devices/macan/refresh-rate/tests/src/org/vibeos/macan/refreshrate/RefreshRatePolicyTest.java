@@ -9,6 +9,7 @@ import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 
 import com.android.server.display.mode.OplusRefreshRateConfig;
 
@@ -237,79 +238,39 @@ public final class RefreshRatePolicyTest {
     }
 
     @Test
-    public void testHoraeGearHysteresisExactTripAndRelease() {
-        OplusRefreshRateConfig.HoraeGearTracker tracker =
-                new OplusRefreshRateConfig.HoraeGearTracker();
-        OplusRefreshRateConfig.ThermalPolicy policy =
-                OplusRefreshRateConfig.ThermalPolicy.createDefault();
-
-        // Warm up to 42.9 C -> gear 8 -> uncapped.
-        assertEquals(4, tracker.updateTempC(35.0f));
-        assertEquals(0f, policy.resolveCapHz(tracker.getCurrentGear(), "com.unknown.app"), 0.01f);
-        assertEquals(8, tracker.updateTempC(42.9f));
-        assertEquals(0f, policy.resolveCapHz(tracker.getCurrentGear(), "com.unknown.app"), 0.01f);
-
-        // Trip gear 9 at 43.0 C -> 90 Hz cap.
-        assertEquals(9, tracker.updateTempC(43.0f));
-        assertEquals(90f, policy.resolveCapHz(tracker.getCurrentGear(), "com.unknown.app"), 0.01f);
-
-        // Hysteresis on fall: 42.0 C and 41.0 C remain at gear 9 (90 Hz); < 41.0 C releases to gear 8.
-        assertEquals(9, tracker.updateTempC(42.0f));
-        assertEquals(90f, policy.resolveCapHz(tracker.getCurrentGear(), "com.unknown.app"), 0.01f);
-        assertEquals(9, tracker.updateTempC(41.0f));
-        assertEquals(90f, policy.resolveCapHz(tracker.getCurrentGear(), "com.unknown.app"), 0.01f);
-        assertEquals(8, tracker.updateTempC(40.9f));
-        assertEquals(0f, policy.resolveCapHz(tracker.getCurrentGear(), "com.unknown.app"), 0.01f);
-
-        // Rise again into gear 9 (43 C), gear 10 (45 C), and gear 11 (47 C -> 60 Hz cap).
-        assertEquals(9, tracker.updateTempC(43.0f));
-        assertEquals(90f, policy.resolveCapHz(tracker.getCurrentGear(), "com.unknown.app"), 0.01f);
-        assertEquals(10, tracker.updateTempC(46.9f));
-        assertEquals(90f, policy.resolveCapHz(tracker.getCurrentGear(), "com.unknown.app"), 0.01f);
-        assertEquals(11, tracker.updateTempC(47.0f));
-        assertEquals(60f, policy.resolveCapHz(tracker.getCurrentGear(), "com.unknown.app"), 0.01f);
-
-        // Hysteresis on fall from gear 11: 46.0 C and 45.0 C remain at gear 11 (60 Hz);
-        // < 45.0 C drops to gear 10 (90 Hz), 43.0 C stays gear 10, < 43.0 C drops to gear 9 (90 Hz),
-        // and < 41.0 C releases to gear 8 (uncapped).
-        assertEquals(11, tracker.updateTempC(46.0f));
-        assertEquals(60f, policy.resolveCapHz(tracker.getCurrentGear(), "com.unknown.app"), 0.01f);
-        assertEquals(11, tracker.updateTempC(45.0f));
-        assertEquals(60f, policy.resolveCapHz(tracker.getCurrentGear(), "com.unknown.app"), 0.01f);
-        assertEquals(10, tracker.updateTempC(44.9f));
-        assertEquals(90f, policy.resolveCapHz(tracker.getCurrentGear(), "com.unknown.app"), 0.01f);
-        assertEquals(10, tracker.updateTempC(43.0f));
-        assertEquals(90f, policy.resolveCapHz(tracker.getCurrentGear(), "com.unknown.app"), 0.01f);
-        assertEquals(9, tracker.updateTempC(42.9f));
-        assertEquals(90f, policy.resolveCapHz(tracker.getCurrentGear(), "com.unknown.app"), 0.01f);
-        // Hysteresis reset on horae disconnect clears prior falling-edge state.
-        assertEquals(9, tracker.updateTempC(43.0f));
-        tracker.reset();
-        assertEquals(-1, tracker.getCurrentGear());
-        assertEquals(8, tracker.updateTempC(41.5f));
-    }
-
-    @Test
-    public void testNonShellThermalFallbackAggregatesWithoutOscillation() {
-        OplusRefreshRateConfig.NonShellThermalFallbackTracker fallback =
-                new OplusRefreshRateConfig.NonShellThermalFallbackTracker();
-        assertEquals(-1, fallback.getCurrentGear());
-
-        // Sensor A goes critical -> gear 11 (60 Hz).
-        assertEquals(11, fallback.updateSensor("sys-therm-0", true));
-        // Sensor B reports non-critical -> must stay at gear 11 (no oscillation).
-        assertEquals(11, fallback.updateSensor("sys-therm-1", false));
-        // Sensor B also goes critical -> still gear 11.
-        assertEquals(11, fallback.updateSensor("sys-therm-1", true));
-        // Sensor A cools down while sensor B is still critical -> stays gear 11.
-        assertEquals(11, fallback.updateSensor("sys-therm-0", false));
-        // Sensor B cools down -> all non-shell sensors non-critical -> releases to -1.
-        assertEquals(-1, fallback.updateSensor("sys-therm-1", false));
-
-        // Reset on horae connect/disconnect clears tracked sensors.
-        assertEquals(11, fallback.updateSensor("sys-therm-0", true));
-        fallback.reset();
-        assertEquals(-1, fallback.getCurrentGear());
+    public void testMissingOrEmptyConfigFilesThrowWithoutFallback() {
+        try {
+            OplusRefreshRateConfig.loadFromFiles("/nonexistent/refresh_rate_config.xml",
+                    "/nonexistent/oplus_vrr_config.json");
+            fail("Expected exception for missing refresh-rate config files");
+        } catch (Exception expected) {
+            // expected
+        }
+        try {
+            OplusRefreshRateConfig.parse(new StringReader("<filter-conf/>"), SAMPLE_VRR_JSON);
+            fail("Expected exception for XML missing <config>");
+        } catch (Exception expected) {
+            // expected
+        }
+        try {
+            OplusRefreshRateConfig.parse(new StringReader(SAMPLE_XML), "");
+            fail("Expected exception for empty VRR JSON");
+        } catch (Exception expected) {
+            // expected
+        }
+        try {
+            OplusRefreshRateConfig.ThermalPolicy.loadFromFile("/nonexistent/thermal.xml");
+            fail("Expected exception for missing thermal policy XML");
+        } catch (Exception expected) {
+            // expected
+        }
+        try {
+            OplusRefreshRateConfig.ThermalPolicy.parse(
+                    new StringReader("<sys_thermal_control_list/>"));
+            fail("Expected exception for thermal policy XML missing <globalPolicy>");
+        } catch (Exception expected) {
+            // expected
+        }
     }
 
     @Test

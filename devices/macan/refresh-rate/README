@@ -40,9 +40,12 @@ What was ported
              calendar: gear 9 uncapped, gear 10 -> 90 Hz, gear 11+ -> 60 Hz.
            org.zwanoo.android.speedtest[.china]: gears 3..9 -> 60 Hz,
              gear 10 -> 90 Hz, gear 11+ -> 60 Hz.
-   - If horae is temporarily unavailable, falls back to IThermalService
-     TYPE_SKIN ("shell_skin") fed through HoraeGearTracker (an exact copy of
-     horae.conf's temp_threshold / temp_threshold_down hysteresis state machine).
+   - Subscribes to stock /system_ext/bin/horae via
+     ServiceManager.registerForNotifications("horae", IServiceCallback) +
+     linkToDeath; if horae dies or is absent, logs Slog.e and clears the
+     thermal cap (gear -1, matching stock horae clients) until ServiceManager
+     notifies of horae re-registration. Missing/malformed XML or JSON configs
+     log Slog.e without substituting hardcoded defaults.
    - Thermal brightness throttling in display_port_147.xml
      (<brightnessThrottlingMap>) is completely unchanged; <refreshRateThrottlingMap>
      is omitted so AOSP SkinThermalStatusObserver is not used.
@@ -164,10 +167,10 @@ Host tests
 - ./vos test (runs vblobs.tests.test_displayconfig, test_myproduct, and
   test_refresh_rate_host -> devices/macan/refresh-rate/tests/run.sh).
 - Tests OplusRefreshRateConfig (actual framework class, including
-  HoraeGearTracker hysteresis, ThermalPolicy, and override normalization) and
-  RefreshRatePolicyHelper against both unit fixtures and stock's real
-  refresh_rate_config.xml, oplus_vrr_config.json, and
-  sys_thermal_control_config.xml.
+  ThermalPolicy, override normalization, and strict error reporting on
+  missing/malformed configs) and RefreshRatePolicyHelper against both unit
+  fixtures and stock's real refresh_rate_config.xml, oplus_vrr_config.json,
+  and sys_thermal_control_config.xml.
 
 On-phone verification (adb shell)
 ---------------------------------
