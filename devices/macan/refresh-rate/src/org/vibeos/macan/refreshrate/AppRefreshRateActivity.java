@@ -18,10 +18,12 @@ import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
 import android.text.TextUtils;
+import android.util.Log;
 import android.view.Menu;
 import android.view.MenuInflater;
 import android.view.MenuItem;
 
+import androidx.preference.Preference;
 import androidx.preference.PreferenceFragmentCompat;
 import androidx.preference.PreferenceScreen;
 import androidx.preference.SwitchPreferenceCompat;
@@ -64,12 +66,12 @@ public final class AppRefreshRateActivity extends CollapsingToolbarBaseActivity 
     }
 
     public static final class AppRefreshRateFragment extends PreferenceFragmentCompat {
+        private static final String TAG = "VibeOSRefreshRate";
         private static final int MENU_RESET_ID = 1;
         private static final ExecutorService IO = Executors.newSingleThreadExecutor();
         private final Handler mMain = new Handler(Looper.getMainLooper());
 
-        private RefreshRatePolicyHelper.AppConfigCatalog mCatalog =
-                RefreshRatePolicyHelper.AppConfigCatalog.empty();
+        private RefreshRatePolicyHelper.AppConfigCatalog mCatalog;
         private int mLoadGeneration;
         private AlertDialog mResetDialog;
 
@@ -168,9 +170,22 @@ public final class AppRefreshRateActivity extends CollapsingToolbarBaseActivity 
             final Context appCtx = ctx.getApplicationContext();
             final int gen = ++mLoadGeneration;
             IO.execute(() -> {
-                RefreshRatePolicyHelper.AppConfigCatalog catalog =
-                        RefreshRatePolicyHelper.loadCatalogFromFile(
-                                RefreshRatePolicyHelper.CONFIG_XML_PATH);
+                final RefreshRatePolicyHelper.AppConfigCatalog catalog;
+                try {
+                    catalog = RefreshRatePolicyHelper.loadCatalogFromFile(
+                            RefreshRatePolicyHelper.CONFIG_XML_PATH);
+                } catch (Exception e) {
+                    Log.e(TAG, "Failed to load refresh rate catalog from "
+                            + RefreshRatePolicyHelper.CONFIG_XML_PATH, e);
+                    mMain.post(() -> {
+                        if (!isAdded() || gen != mLoadGeneration) {
+                            return;
+                        }
+                        mCatalog = null;
+                        showCatalogError(e);
+                    });
+                    return;
+                }
 
                 PackageManager pm = appCtx.getPackageManager();
                 Intent mainIntent = new Intent(Intent.ACTION_MAIN);
@@ -259,6 +274,25 @@ public final class AppRefreshRateActivity extends CollapsingToolbarBaseActivity 
 
                 screen.addPreference(sw);
             }
+        }
+
+        private void showCatalogError(Exception error) {
+            Context c = getPreferenceManager().getContext();
+            PreferenceScreen screen = getPreferenceScreen();
+            screen.removeAll();
+            Preference err = new Preference(c);
+            err.setKey("catalog_error");
+            err.setSelectable(false);
+            err.setTitle(R.string.refresh_rate_catalog_error_title);
+            String detail = error.getMessage();
+            if (TextUtils.isEmpty(detail)) {
+                detail = error.getClass().getSimpleName();
+            }
+            err.setSummary(getString(
+                    R.string.refresh_rate_catalog_error_summary,
+                    RefreshRatePolicyHelper.CONFIG_XML_PATH,
+                    detail));
+            screen.addPreference(err);
         }
     }
 }

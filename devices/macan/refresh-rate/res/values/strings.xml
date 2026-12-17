@@ -19,4 +19,6 @@
     <string name="custom_app_refresh_rate_reset_dialog_title">Restore all apps\' refresh rates to their default settings.</string>
     <string name="confirm">Confirm</string>
     <string name="edit_list_cancel">Cancel</string>
+    <string name="refresh_rate_catalog_error_title">Unable to load refresh rate configuration</string>
+    <string name="refresh_rate_catalog_error_summary">Could not read %1$s (%2$s).</string>
 </resources>

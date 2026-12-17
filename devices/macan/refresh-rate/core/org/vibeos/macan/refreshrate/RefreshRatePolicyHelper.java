@@ -10,6 +10,7 @@ import org.xmlpull.v1.XmlPullParserFactory;
 
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.FileNotFoundException;
 import java.io.InputStreamReader;
 import java.io.Reader;
 import java.nio.charset.StandardCharsets;
@@ -61,14 +62,6 @@ public final class RefreshRatePolicyHelper {
             mHighRateIds = Collections.unmodifiableMap(highRateIds);
             mOriginalPolicyPackages = Collections.unmodifiableSet(originalPolicyPackages);
             mNotSupportOverridePackages = Collections.unmodifiableSet(notSupportOverridePackages);
-        }
-
-        public static AppConfigCatalog empty() {
-            return new AppConfigCatalog(
-                    RATE_ID_120,
-                    Collections.emptyMap(),
-                    Collections.emptySet(),
-                    Collections.emptySet());
         }
 
         public int getDefaultHighRateId(String pkg) {
@@ -320,21 +313,20 @@ public final class RefreshRatePolicyHelper {
         return serializeOverrideMap(map);
     }
 
-    public static AppConfigCatalog loadCatalogFromFile(String path) {
+    public static AppConfigCatalog loadCatalogFromFile(String path) throws Exception {
         File f = new File(path);
         if (!f.isFile()) {
-            return AppConfigCatalog.empty();
+            throw new FileNotFoundException("Refresh rate config not found: " + path);
         }
         try (InputStreamReader r = new InputStreamReader(
                 new FileInputStream(f), StandardCharsets.UTF_8)) {
             return parseCatalog(r);
-        } catch (Exception e) {
-            return AppConfigCatalog.empty();
         }
     }
 
     public static AppConfigCatalog parseCatalog(Reader reader) throws Exception {
         int defaultHigh = RATE_ID_120;
+        boolean sawConfig = false;
         Map<String, Integer> highRates = new HashMap<>();
         Set<String> orig = new HashSet<>();
         Set<String> notSupport = new HashSet<>();
@@ -348,6 +340,7 @@ public final class RefreshRatePolicyHelper {
             if (event == XmlPullParser.START_TAG) {
                 String tag = p.getName();
                 if ("config".equals(tag)) {
+                    sawConfig = true;
                     String def = p.getAttributeValue(null, "defaultRateId");
                     int id = parseHighSlot(def);
                     if (id != RATE_ID_UNSPECIFIED) {
@@ -397,6 +390,9 @@ public final class RefreshRatePolicyHelper {
                 }
             }
             event = p.next();
+        }
+        if (!sawConfig) {
+            throw new IllegalStateException("Missing <config> element in refresh rate catalog");
         }
         return new AppConfigCatalog(defaultHigh, highRates, orig, notSupport);
     }

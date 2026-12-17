@@ -124,6 +124,9 @@ What was ported
      * Automatically migrates any legacy 4-option values stored in
        Settings.Secure.oplus_refreshrate_app_override_map to stock's binary
        targets and drops unsupported packages.
+     * Propagates and logs read/parse errors for /my_product/etc/refresh_rate_config.xml
+       (Log.e) and displays an explicit configuration error instead of falling
+       back to an empty catalog.
 
 Deviations from stock (and reasons)
 -----------------------------------

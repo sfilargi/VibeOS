@@ -271,6 +271,24 @@ public final class RefreshRatePolicyTest {
         } catch (Exception expected) {
             // expected
         }
+        try {
+            RefreshRatePolicyHelper.loadCatalogFromFile("/nonexistent/refresh_rate_config.xml");
+            fail("Expected exception for missing UI refresh rate catalog file");
+        } catch (Exception expected) {
+            // expected
+        }
+        try {
+            RefreshRatePolicyHelper.parseCatalog(new StringReader("<filter-conf/>"));
+            fail("Expected exception for UI refresh rate catalog missing <config>");
+        } catch (Exception expected) {
+            // expected
+        }
+        try {
+            RefreshRatePolicyHelper.parseCatalog(new StringReader("<filter-conf><broken"));
+            fail("Expected exception for malformed UI refresh rate catalog XML");
+        } catch (Exception expected) {
+            // expected
+        }
     }
 
     @Test
