@@ -5,7 +5,7 @@
 #   - OplusAlarmAlignmentPolicy (W7.12)
 #   - OplusScreenOffPowerPolicy (W7.18)
 #   - OplusBatterySaverPolicy (W7.18 stock Battery Saver profile)
-#   - RamExpandCore (W7.9 RAM Expansion Settings logic)
+#   - vibeos_ramexpand_core (W7.9 RAM Expansion Settings logic, Rust)
 #   - zram_config.h (W7.9 per-SKU ZRAM & RAM Expansion -> mmd mapping)
 # Run in the build container:
 #   ./vos shell vendor/vibeos/devices/macan/perf-battery/tests/run.sh
@@ -23,17 +23,32 @@ alarm_policy="$top/frameworks/base/apex/jobscheduler/service/java/com/android/se
 power_policy="$top/frameworks/base/services/core/java/com/android/server/power/OplusScreenOffPowerPolicy.java"
 bs_policy="$top/frameworks/base/services/core/java/com/android/server/power/batterysaver/OplusBatterySaverPolicy.java"
 lpm_brightness="$top/frameworks/base/services/core/java/com/android/server/display/brightness/clamper/OplusLowPowerBrightnessConfig.java"
-ram_expand_core="$here/../app/core/org/vibeos/macan/ramexpand/RamExpandCore.java"
 
 "$jdk/javac" -Xlint:-options -d "$out/classes" -cp "$cp" \
     "$alarm_policy" \
     "$power_policy" \
     "$bs_policy" \
     "$lpm_brightness" \
-    "$ram_expand_core" \
     $(find "$here/src" -name '*.java' | sort)
 tests=$(cd "$here/src" && find . -name '*Test.java' | sed 's|^\./||; s|\.java$||; s|/|.|g' | sort)
 "$jdk/java" -Dvibeos.top="$top" -cp "$out/classes:$cp" org.junit.runner.JUnitCore $tests
+
+rustc=""
+for cand in "$top"/prebuilts/rust-toolchain/linux-x86/1.96.0/bin/rustc \
+            "$top"/prebuilts/rust-toolchain/linux-x86/*/bin/rustc; do
+    if [ -x "$cand" ]; then
+        rustc="$cand"
+        break
+    fi
+done
+if [ -z "$rustc" ]; then
+    echo "ERROR: no in-tree rustc found to run vibeos_ramexpand_core tests" >&2
+    exit 1
+fi
+"$rustc" --edition=2024 --test -D warnings -D missing-docs \
+    "$here/../app/rust/core/src/lib.rs" \
+    -o "$out/vibeos_ramexpand_core_test"
+"$out/vibeos_ramexpand_core_test" --color=never
 
 cxx=""
 for cand in clang++ g++ "$top"/prebuilts/clang/host/linux-x86/clang-*/bin/clang++; do

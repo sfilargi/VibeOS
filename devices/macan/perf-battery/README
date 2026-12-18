@@ -80,6 +80,14 @@ RE specifications:
        (`com.android.settings.category.ia.my_device_info`, order `35`, also handles
        stock `oplus.intent.action.settings.RAM_EXPANSION_SETTINGS`), matching stock
        **Settings > About device > RAM**.
+     - Pure property-parsing, storage-threshold, pending-change, RAM-tier, and
+       summary-formatting logic is implemented in Rust
+       (`libvibeos_ramexpand_core`, `#![forbid(unsafe_code)]`) and exposed via
+       a thin `rust_ffi_shared` JNI bridge (`libvibeos_ramexpand_jni`,
+       `prefer_rlib: true`, linked via `jni_libs` into
+       `/system_ext/lib64/libvibeos_ramexpand_jni.so` with symlink under
+       `/system_ext/app/VibeOSMacanRamExpand/lib/arm64/`), called from
+       `RamExpandNative`.
      - Dynamic summary provider (`RamExpandSummaryProvider`) displays
        `"12 GB + 12 GB"` / `"16 GB + 12 GB"` when active, or `"12 GB"` / `"16 GB"`
        when off.
@@ -279,6 +287,8 @@ RE specifications:
 ```sh
 ./vos shell vendor/vibeos/devices/macan/perf-battery/tests/run.sh
 ./vos test
+flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug ./vos build libvibeos_ramexpand_core_test
+./vos shell /src/out/host/linux-x86/nativetest64/libvibeos_ramexpand_core_test/libvibeos_ramexpand_core_test
 ```
 
 ## On-phone checks
@@ -308,8 +318,18 @@ RE specifications:
    - `disksize` = `12884901888` (12 GiB)
    - `backing_dev` = `/dev/block/loop*` (encrypted `/data/per_boot/zram`),
      `mmd.status.zram.writeback.device_size` = `6442450944` (6 GiB for 12 GB default)
-   - **Settings UI check:** open **Settings > About phone**, confirm **RAM**
-     shows `12 GB + 12 GB` (or `16 GB + 12 GB`). Tap **RAM**, change **Expand by**
+   - **Settings UI & Rust JNI check:** open **Settings > About phone**, confirm
+     **RAM** shows `12 GB + 12 GB` (or `16 GB + 12 GB`). Tap **RAM** (or launch
+     directly with
+     `adb shell am start -a oplus.intent.action.settings.RAM_EXPANSION_SETTINGS`),
+     confirm the same `4 GB` / `8 GB` / `12 GB` options and toggle state as
+     release 24, and check logcat for JNI load errors:
+     ```sh
+     adb shell ls -l /system_ext/app/VibeOSMacanRamExpand/lib/arm64/ /system_ext/lib64/libvibeos_ramexpand_jni.so
+     adb logcat -d | grep -iE "ramexpand|UnsatisfiedLink"
+     ```
+     Expected: symlink points to `/system_ext/lib64/libvibeos_ramexpand_jni.so`
+     and no `UnsatisfiedLinkError` or crash in logcat. Change **Expand by**
      to `8 GB`, press Back -> confirm 3-button dialog (`Restart now` / `Not now`
      / `Discard changes`). Tap `Restart now`; after reboot verify
      `persist.sys.oplus.nandswap.swapsize.curr=8` and

@@ -19,6 +19,8 @@ class PerfBatteryHostTests(unittest.TestCase):
         r = subprocess.run(["bash", RUN], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("OK (", r.stdout)
+        self.assertIn("test result: ok.", r.stdout)
+        self.assertIn("0 failed", r.stdout)
 
     def test_framework_overlay_enables_auto_power_modes(self):
         cfg = os.path.join(PERF_DIR, "framework-res/res/values/config.xml")
@@ -115,3 +117,12 @@ class PerfBatteryHostTests(unittest.TestCase):
             manifest = f.read()
         # B-35: primary_profile_only hides dead RAM tile on secondary users.
         self.assertIn("primary_profile_only", manifest)
+
+        # Rust rewrite invariants: RamExpandCore.java removed, JNI lib wired via jni_libs.
+        self.assertFalse(os.path.exists(
+            os.path.join(PERF_DIR, "app/core/org/vibeos/macan/ramexpand/RamExpandCore.java")))
+        with open(os.path.join(PERF_DIR, "app/Android.bp"), "r", encoding="utf-8") as f:
+            app_bp = f.read()
+        self.assertIn("libvibeos_ramexpand_jni", app_bp)
+        self.assertIn("libvibeos_ramexpand_core", app_bp)
+        self.assertIn("libvibeos_ramexpand_core_test", app_bp)

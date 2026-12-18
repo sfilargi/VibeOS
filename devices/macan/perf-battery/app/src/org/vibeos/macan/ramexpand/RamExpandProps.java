@@ -14,53 +14,53 @@ import android.os.SystemProperties;
 import java.util.List;
 
 /**
- * Android system-property and storage adapter for {@link RamExpandCore}.
+ * Android system-property and storage adapter for {@link RamExpandNative}.
  */
 final class RamExpandProps {
     private RamExpandProps() {}
 
     static List<Integer> getExpandOptions() {
-        return RamExpandCore.parseExpandOptions(
-                SystemProperties.get(RamExpandCore.PROP_NANDSWAP_CFG, ""));
+        return RamExpandNative.parseExpandOptions(
+                SystemProperties.get(RamExpandNative.PROP_NANDSWAP_CFG, ""));
     }
 
     static boolean isSupportRamExpand() {
-        return RamExpandCore.isSupportRamExpand(
-                SystemProperties.get(RamExpandCore.PROP_NANDSWAP_CFG, ""));
+        return RamExpandNative.isSupportRamExpand(
+                SystemProperties.get(RamExpandNative.PROP_NANDSWAP_CFG, ""));
     }
 
     static boolean isRamExpandChecked() {
-        return "true".equals(SystemProperties.get(RamExpandCore.PROP_NANDSWAP, "true"));
+        return "true".equals(SystemProperties.get(RamExpandNative.PROP_NANDSWAP, "true"));
     }
 
     static void setRamExpandChecked(boolean checked) {
-        SystemProperties.set(RamExpandCore.PROP_NANDSWAP, checked ? "true" : "false");
+        SystemProperties.set(RamExpandNative.PROP_NANDSWAP, checked ? "true" : "false");
     }
 
     static int getExpandLvl() {
-        return RamExpandCore.getExpandLvl(
-                SystemProperties.get(RamExpandCore.PROP_NANDSWAP_LVL, "0"),
+        return RamExpandNative.getExpandLvl(
+                SystemProperties.get(RamExpandNative.PROP_NANDSWAP_LVL, "0"),
                 getExpandOptions().size());
     }
 
     static void setExpandLvl(int lvl) {
-        SystemProperties.set(RamExpandCore.PROP_NANDSWAP_LVL, Integer.toString(lvl));
+        SystemProperties.set(RamExpandNative.PROP_NANDSWAP_LVL, Integer.toString(lvl));
     }
 
     static int getExpandCurr() {
-        return RamExpandCore.getExpandCurr(
-                SystemProperties.get(RamExpandCore.PROP_NANDSWAP_CONDITION, "false"),
-                SystemProperties.get(RamExpandCore.PROP_NANDSWAP_SWAPSIZE_CURR, "0"));
+        return RamExpandNative.getExpandCurr(
+                SystemProperties.get(RamExpandNative.PROP_NANDSWAP_CONDITION, "false"),
+                SystemProperties.get(RamExpandNative.PROP_NANDSWAP_SWAPSIZE_CURR, "0"));
     }
 
     static int getEffectiveExpandLvl() {
-        return RamExpandCore.getEffectiveExpandLvl(
-                SystemProperties.get(RamExpandCore.PROP_NANDSWAP_CFG, ""),
-                SystemProperties.get(RamExpandCore.PROP_NANDSWAP_SWAPSIZE, "0"));
+        return RamExpandNative.getEffectiveExpandLvl(
+                SystemProperties.get(RamExpandNative.PROP_NANDSWAP_CFG, ""),
+                SystemProperties.get(RamExpandNative.PROP_NANDSWAP_SWAPSIZE, "0"));
     }
 
     static boolean isDataDirectoryEnough() {
-        String storageMin = SystemProperties.get(RamExpandCore.PROP_NANDSWAP_STORAGE_MIN, "");
+        String storageMin = SystemProperties.get(RamExpandNative.PROP_NANDSWAP_STORAGE_MIN, "");
         long availableBytes;
         try {
             availableBytes = new StatFs(Environment.getDataDirectory().getPath())
@@ -68,16 +68,16 @@ final class RamExpandProps {
         } catch (IllegalArgumentException e) {
             return false;
         }
-        return RamExpandCore.isDataDirectoryEnough(storageMin, availableBytes);
+        return RamExpandNative.isDataDirectoryEnough(storageMin, availableBytes);
     }
 
     static boolean isUserSetIneffective() {
-        return RamExpandCore.isUserSetIneffective(
+        return RamExpandNative.isUserSetIneffective(
                 isRamExpandChecked(),
                 getExpandLvl(),
-                SystemProperties.get(RamExpandCore.PROP_NANDSWAP_CFG, ""),
-                SystemProperties.get(RamExpandCore.PROP_NANDSWAP_CONDITION, "false"),
-                SystemProperties.get(RamExpandCore.PROP_NANDSWAP_SWAPSIZE_CURR, "0"));
+                SystemProperties.get(RamExpandNative.PROP_NANDSWAP_CFG, ""),
+                SystemProperties.get(RamExpandNative.PROP_NANDSWAP_CONDITION, "false"),
+                SystemProperties.get(RamExpandNative.PROP_NANDSWAP_SWAPSIZE_CURR, "0"));
     }
 
     /** Matches stock {@code RamExpandUtils.cancelUserSet()}. */
@@ -94,7 +94,7 @@ final class RamExpandProps {
             am.getMemoryInfo(mi);
             totalMem = mi.totalMem;
         }
-        int physicalGb = RamExpandCore.classifyPhysicalRamGb(totalMem);
-        return RamExpandCore.formatAboutPhoneSummary(physicalGb, getExpandCurr());
+        int physicalGb = RamExpandNative.classifyPhysicalRamGb(totalMem);
+        return RamExpandNative.formatAboutPhoneSummary(physicalGb, getExpandCurr());
     }
 }
