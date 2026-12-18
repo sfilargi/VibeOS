@@ -53,16 +53,25 @@ RE specification: `~/.cache/vibeos/home/review/haptics-spec-2026-12-14.md`.
      `updateVibrationAmplitude`, `checkRichtapBlackList`) plus preview extensions (`100..102`)
      for `VibeOSMacanHaptics` and `dumpsys linearmotor`.
 
-4. **Settings UI (`VibeOSMacanHaptics`)**
+4. **Settings UI (`VibeOSMacanHaptics`) — VibeOS v5 Compose**
    - Injected into **Settings > Sound & vibration > Vibration intensity**
      (`com.android.settings.category.ia.sound`), using stock English strings, keys, ranges,
      defaults, and live preview behavior (touch effect `0`, notification effect `1`, ringtone
      pattern with live `setVibratorStrength` updates while vibrating).
+   - Built with Jetpack Compose foundation and `RamsDesignSystem` (`com.vibeos.ui.*`, zero
+     Material, zero `SettingsLib` / `androidx.preference`): `HapticsSettingsActivity.kt` hosts
+     `VibeTheme` + `HapticsSettingsScreen` (`HapticsV5Screens.kt`) using `ListScreen`,
+     `ScreenHeader`, `SectionLabel`, `SwitchRow`, `ScaleSlider` (100-unit stepless detents),
+     `ListRow` + `RowValue`, and a v5 outlined bottom modal `HapticsChoiceSheet` for **Vibration
+     pattern** and (when enabled) **How touches feel**. Window theme `Theme.VibeOSHaptics`
+     inherits `Theme.VibeOS`, and `ic_haptics.xml` uses `?android:attr/colorControlNormal` tint.
    - Matches stock's `HapticsStyleController` feature check: the **How touches feel**
      (Crisp/Gentle) selector is gated on `oplus.hardware.vibrator_style_switch`, which stock
      does not declare on macan, so the selector is hidden on macan while
      `OplusHapticsController` still applies `touch_style_vibration_intensity` (default `0` =
      Crisp) via `IOplusVibrator.setVibratorTouchStyle`.
+   - Host Robolectric Native Graphics UI & screenshot tests live under `robotests/`
+     (`VibeOSMacanHapticsRoboTests`, `./vos shell bash vendor/vibeos/devices/macan/haptics/robotests/run.sh`).
 
 ## Deviations from stock
 
@@ -159,16 +168,23 @@ Run these checks on a macan device booted with VibeOS:
    # Expected: 0 (crisp restored)
    ```
 
-5. **Verify ringtone pattern and strength settings UI**
+5. **Verify ringtone pattern and strength settings UI (VibeOS v5)**
    - Open **Settings > Sound & vibration > Vibration intensity**.
-   - Expected controls on macan: **System haptics** switch, **Haptic intensity** slider
-     (`1200..2400`), **Ringtone** slider (`700..2400`), **Vibration pattern** (`Sync with
-     ringtone`, `Waltz`, `Syncopation`, `Heartbeat`, `Long`, `Volley`, `No vibration`),
-     **Notification** slider (`700..2400`). **How touches feel** (Crisp/Gentle) must NOT be
-     shown on macan (matching stock, since `oplus.hardware.vibrator_style_switch` is not
-     declared).
-   - Dragging each slider previews the corresponding linear-motor waveform and persists the stock
-     setting key:
+   - Confirm the page renders in VibeOS v5 (pure `#000000` black background, `#F4ECDB` cream
+     text/ticks/outlines, `#F26B1F` orange switch dot and slider needles, Inter font, dark system
+     bars, no AOSP `Theme.SubSettingsBase` chrome).
+   - Expected controls on macan: **System haptics** switch, **Haptic intensity** ruler slider
+     (`1200..2400`), **Ringtone** ruler slider (`700..2400`), **Vibration pattern** row opening
+     the v5 modal choice sheet (`Sync with ringtone`, `Waltz`, `Syncopation`, `Heartbeat`, `Long`,
+     `Volley`, `No vibration`), **Notification** ruler slider (`700..2400`), and footer note.
+     **How touches feel** (Crisp/Gentle) must NOT be shown on macan (matching stock, since
+     `oplus.hardware.vibrator_style_switch` is not declared).
+   - Toggling **System haptics** off dims and disables **Haptic intensity**; toggling it back on
+     previews touch effect `0`.
+   - Pressing system Back while the **Vibration pattern** sheet is open dismisses the sheet
+     without leaving the activity; tapping the header Back button closes the activity.
+   - Dragging each slider previews the corresponding linear-motor waveform at each 100-unit step
+     and persists the stock setting key:
      ```
      adb shell settings get system touch_stepless_vibration_intensity
      adb shell settings get system ring_stepless_vibration_intensity

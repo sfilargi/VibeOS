@@ -2,25 +2,59 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Stock OxygenOS vibration intensity, ringtone pattern, and touch-style settings
-// for OnePlus 15R (macan). See README.
+// for OnePlus 15R (macan), rendered in the VibeOS v5 design system. See README.
 
-android_app {
-    name: "VibeOSMacanHaptics",
+// SDK-bounded VibeOS v5 Compose UI, pure-Java policy, and resources shared by
+// VibeOSMacanHaptics (platform_apis) and host Robolectric Native Graphics tests (SDK 36).
+android_library {
+    name: "VibeOSMacanHapticsUiLib",
+    defaults: ["RamsCompose-defaults"],
+    manifest: "lib-manifest.xml",
     srcs: [
-        "src/**/*.java",
+        "src/org/vibeos/macan/haptics/HapticsV5Screens.kt",
         ":VibeOSMacanHapticsCore",
     ],
     resource_dirs: ["res"],
+    static_libs: [
+        "RamsDesignSystem",
+    ],
+    sdk_version: "current",
+    min_sdk_version: "35",
+}
+
+// Platform-API activity, Settings keys, and linearmotor Binder client.
+android_library {
+    name: "VibeOSMacanHapticsLib",
+    defaults: ["RamsCompose-defaults"],
+    manifest: "platform-lib-manifest.xml",
+    srcs: [
+        "src/org/vibeos/macan/haptics/HapticsSettingsActivity.kt",
+        "src/org/vibeos/macan/haptics/Keys.java",
+        "src/org/vibeos/macan/haptics/LinearmotorClient.java",
+    ],
+    platform_apis: true,
+    static_libs: [
+        "RamsDesignSystem",
+        "VibeOSMacanHapticsUiLib",
+        "androidx.activity_activity",
+        "androidx.activity_activity-compose",
+        "androidx.core_core",
+        "androidx.core_core-ktx",
+    ],
+}
+
+android_app {
+    name: "VibeOSMacanHaptics",
+    defaults: ["RamsCompose-defaults"],
+    manifest: "AndroidManifest.xml",
+    srcs: [],
     platform_apis: true,
     certificate: "platform",
     system_ext_specific: true,
     static_libs: [
-        "androidx.preference_preference",
-        "SettingsLibCollapsingToolbarBaseActivity",
-        "SettingsLibSettingsTheme",
-        "SettingsLibFooterPreference",
-        "SettingsLibSliderPreference",
-        "SettingsLibTile",
+        "RamsDesignSystem",
+        "VibeOSMacanHapticsUiLib",
+        "VibeOSMacanHapticsLib",
     ],
     optimize: {
         enabled: false,
