@@ -4,7 +4,6 @@ package org.vibeos.camera;
 import android.Manifest;
 import android.content.Context;
 import android.content.pm.PackageManager;
-import android.graphics.ImageFormat;
 import android.graphics.RectF;
 import android.hardware.HardwareBuffer;
 import android.hardware.camera2.CameraAccessException;
@@ -30,6 +29,7 @@ import com.oplus.ocs.camera.appinterface.CameraPreviewCallbackAdapter;
 import com.oplus.ocs.camera.appinterface.CameraRecordingCallbackAdapter;
 import com.oplus.ocs.camera.appinterface.CameraStateCallbackAdapter;
 import com.oplus.ocs.camera.appinterface.CameraUnitInterface;
+import com.oplus.ocs.camera.appinterface.adapter.CameraAdapterUtils;
 import com.oplus.ocs.camera.common.parameter.SdkCameraDeviceConfig;
 import com.oplus.ocs.camera.common.surface.SurfaceWrapper;
 import com.oplus.ocs.camera.common.util.CameraImage;
@@ -42,6 +42,7 @@ import org.vibeos.camera.core.CameraServiceLifecycle;
 import org.vibeos.camera.core.ExtCamCmdProtocol;
 import org.vibeos.camera.core.ModeConfigBuilder;
 import org.vibeos.camera.core.PreviewTransformMath;
+import org.vibeos.camera.core.ShutterGatingController;
 
 import java.util.Arrays;
 import java.util.Collections;
@@ -69,6 +70,7 @@ public final class OplusCameraUnitEngine implements CameraEngine {
     // camera sessions per Activity avoids that race and speeds up warm starts.
     private static final Object sSdkLock = new Object();
     private static CameraUnitInterface sSharedCameraUnit;
+    private static volatile boolean sApsConnected = false;
     private static volatile int sCachedSupportMask = -1;
 
     private static final CameraCharacteristics.Key<byte[]> KEY_CAM_CMD_SUPPORT_BYTES =
@@ -79,9 +81,9 @@ public final class OplusCameraUnitEngine implements CameraEngine {
                     ExtCamCmdProtocol.KEY_CAM_CMD_SUPPORT_VALUE, Integer.class);
 
     // Stock SurfaceType constants (CameraDeviceConfig.CameraSurfaceType).
-    private static final int SURFACE_TYPE_IMAGE_READER = 3;
-    private static final int SURFACE_TYPE_RECORDING = 4;
-    private static final int SURFACE_TYPE_PREVIEW_IMAGE = 5;
+    private static final int SURFACE_TYPE_IMAGE_READER = ModeConfigBuilder.SURFACE_TYPE_IMAGE_READER;
+    private static final int SURFACE_TYPE_RECORDING = ModeConfigBuilder.SURFACE_TYPE_RECORDING;
+    private static final int SURFACE_TYPE_PREVIEW_IMAGE = ModeConfigBuilder.SURFACE_TYPE_PREVIEW_IMAGE;
 
     // Stock ApsResultParameter / ApsDecisionParameter key names.
     private static final String KEY_RESULT_HW_BUFFER = "com.oplus.result.image_buffer_hardware_buffer";
@@ -111,6 +113,7 @@ public final class OplusCameraUnitEngine implements CameraEngine {
     private final Listener mListener;
     private final ExtCamCmdDispatcher mExtCamCmd;
     private final HardwareBufferPresenter mPresenter = new HardwareBufferPresenter();
+    private final ShutterGatingController mShutterGate = new ShutterGatingController(sApsConnected);
     private final HandlerThread mThread;
     private final Handler mHandler;
     private final AtomicLong mCaptureRequestSequence = new AtomicLong(1L);
@@ -322,11 +325,22 @@ public final class OplusCameraUnitEngine implements CameraEngine {
             if (sSharedCameraUnit != null) {
                 mCameraUnit = sSharedCameraUnit;
                 mSdkInitialized = true;
+                if (sApsConnected) {
+                    mShutterGate.onApsConnected();
+                }
                 ensureExtCamCmdMaskLoadedLocked();
                 return discoverLensesLocked();
             }
             try {
                 mExtCamCmd.sendIoPriority();
+
+                // Stock OplusCamera.apk (MyApplication.java:598 -> CameraConfig.java:82 ->
+                // CameraUnitUtils.java:79) calls CameraAdapterUtils.initConfigData(context) BEFORE
+                // CameraUnit.initialize(). CameraConfigHelper.parseCameraUnitConfig() skips this
+                // for com.oplus.camera (CameraConfigHelper.java:267-269), leaving
+                // ApsUtils.sVendorTagConfigMap null and disabling capture.surface.decision.support
+                // and all 59 ODM vendor-tag configs if omitted.
+                CameraAdapterUtils.initConfigData(mAppContext);
 
                 CameraUnitInterface unit = new CameraUnitImpl();
                 boolean authed = unit.checkAuthenticationPermission(mAppContext, "1.0", 1);
@@ -340,10 +354,15 @@ public final class OplusCameraUnitEngine implements CameraEngine {
                             false);
                     return false;
                 }
-                unit.initialize(mAppContext, () -> Log.i(TAG, "APS connected"));
+                unit.initialize(mAppContext, () -> {
+                    sApsConnected = true;
+                    mShutterGate.onApsConnected();
+                    Log.i(TAG, "APS connected");
+                });
                 sSharedCameraUnit = unit;
                 mCameraUnit = unit;
                 mSdkInitialized = true;
+                logLoadedOdmConfigLocked();
             } catch (Throwable t) {
                 if (isServiceRestartException(t)) {
                     Log.e(TAG, "CameraUnit SDK init failed while camera provider restarting", t);
@@ -364,6 +383,28 @@ public final class OplusCameraUnitEngine implements CameraEngine {
         ensureExtCamCmdMaskLoadedLocked();
         mExtCamCmd.sendPreOpen(ExtCamCmdProtocol.PRE_OPEN_DEFAULT_MODE);
         return discoverLensesLocked();
+    }
+
+    private void logLoadedOdmConfigLocked() {
+        try {
+            String surfaceDecision = CameraConfigHelper.getConfigValue(
+                    ModeConfigBuilder.CONFIG_CAPTURE_SURFACE_DECISION_SUPPORT);
+            String camCmd = CameraConfigHelper.getConfigValue(
+                    ExtCamCmdProtocol.KEY_CAM_CMD_SUPPORT_VALUE);
+            String preCaptureHal = CameraConfigHelper.getConfigValue(
+                    ModeConfigBuilder.CONFIG_SUPPORT_PRE_CAPTURE_FRAMES_IN_HAL);
+            String captureMaxImages = CameraConfigHelper.getConfigValue(
+                    ModeConfigBuilder.CONFIG_CAPTURE_MAX_IMAGES);
+            String previewMaxImages = CameraConfigHelper.getConfigValue(
+                    ModeConfigBuilder.CONFIG_PREVIEW_MAX_IMAGES);
+            Log.i(TAG, "ODM config loaded: capture.surface.decision.support=" + surfaceDecision
+                    + " cam.cmd.support.value=" + camCmd
+                    + " pre.capture.frames.in.hal=" + preCaptureHal
+                    + " capture.max.images=" + captureMaxImages
+                    + " preview.max.images=" + previewMaxImages);
+        } catch (Throwable t) {
+            Log.w(TAG, "Failed to read loaded ODM config values", t);
+        }
     }
 
     private void ensureExtCamCmdMaskLoadedLocked() {
@@ -583,6 +624,7 @@ public final class OplusCameraUnitEngine implements CameraEngine {
 
         final int gen = ++mSessionGeneration;
         closeSessionLocked();
+        mShutterGate.onSessionOpening();
         mActiveRequest = request;
         mActiveCameraType = request.mode.cameraTypeFor(request.frontFacing, request.proUltraWide);
         mFirstPreviewNotified = false;
@@ -610,6 +652,7 @@ public final class OplusCameraUnitEngine implements CameraEngine {
                             if (gen != mSessionGeneration || mReleased || mDevice == null) {
                                 return;
                             }
+                            mShutterGate.onSessionConfigured();
                             startPreviewLocked(gen, request);
                         }
 
@@ -621,6 +664,7 @@ public final class OplusCameraUnitEngine implements CameraEngine {
                                     + " raw=" + errorResult);
                             if (gen == mSessionGeneration && !mReleased) {
                                 cancelCaptureTimeoutLocked();
+                                mShutterGate.onSessionClosed();
                                 boolean restart =
                                         CameraServiceLifecycle.isServiceRestartErrorCode(code);
                                 mListener.onSessionError(
@@ -636,6 +680,7 @@ public final class OplusCameraUnitEngine implements CameraEngine {
                                     + " raw=" + errorResult);
                             if (gen == mSessionGeneration && !mReleased) {
                                 cancelCaptureTimeoutLocked();
+                                mShutterGate.onSessionClosed();
                                 abortActiveRecordingOnDisconnectLocked();
                                 mPresenter.clearBuffer();
                                 mDevice = null;
@@ -654,6 +699,7 @@ public final class OplusCameraUnitEngine implements CameraEngine {
                             Log.e(TAG, "onApsFrameworkError err=" + err + " msg=" + msg);
                             if (gen == mSessionGeneration && !mReleased) {
                                 cancelCaptureTimeoutLocked();
+                                mShutterGate.onCaptureFailed();
                                 String shortMsg = (err != null && !err.isEmpty())
                                         ? "APS error: " + err
                                         : "APS framework error";
@@ -669,6 +715,7 @@ public final class OplusCameraUnitEngine implements CameraEngine {
                             Log.w(TAG, "onCameraDisconnected (camera provider/HAL disconnected)");
                             if (gen == mSessionGeneration && !mReleased) {
                                 cancelCaptureTimeoutLocked();
+                                mShutterGate.onSessionClosed();
                                 abortActiveRecordingOnDisconnectLocked();
                                 mPresenter.clearBuffer();
                                 mDevice = null;
@@ -738,30 +785,47 @@ public final class OplusCameraUnitEngine implements CameraEngine {
             SdkCameraDeviceConfig.Builder cfg = new SdkCameraDeviceConfig.Builder();
             cfg.setModeName(request.mode.sdkModeName);
 
+            ModeConfigBuilder.SessionSurfaceSpec surfaces =
+                    ModeConfigBuilder.buildSessionSurfaceSpec(
+                            request.mode,
+                            mActiveCameraType,
+                            previewSize.getWidth(),
+                            previewSize.getHeight(),
+                            pictureSize != null ? pictureSize.getWidth() : 0,
+                            pictureSize != null ? pictureSize.getHeight() : 0,
+                            videoSize != null ? videoSize.getWidth() : 0,
+                            videoSize != null ? videoSize.getHeight() : 0);
+
             // System-camera preview path: PREVIEW_IMAGE (5) so APS outputs HardwareBuffer
-            // frames to onPreviewReceived(PreviewResult), matching stock OplusCamera.
+            // frames to onPreviewReceived(PreviewResult), matching stock OplusCamera
+            // (fn/j.java:1794-1808, CameraDeviceConfigAdapter.java:31-50).
             SurfaceWrapper previewWrapper = new SurfaceWrapper(
-                    null, mActiveCameraType, previewSize, 0, SURFACE_TYPE_PREVIEW_IMAGE);
+                    null,
+                    surfaces.preview.cameraType,
+                    new Size(surfaces.preview.width, surfaces.preview.height),
+                    surfaces.preview.format,
+                    surfaces.preview.surfaceType);
             cfg.setPreviewSurfaces(Collections.singletonList(previewWrapper));
 
-            if (request.mode.isVideo) {
+            if (surfaces.video != null) {
                 ensurePersistentVideoSurfaceLocked();
+                Size configuredVideo = new Size(surfaces.video.width, surfaces.video.height);
                 SurfaceWrapper videoWrapper = new SurfaceWrapper(
                         mPersistentVideoSurface,
-                        mActiveCameraType,
-                        videoSize,
-                        0,
-                        SURFACE_TYPE_RECORDING);
+                        surfaces.video.cameraType,
+                        configuredVideo,
+                        surfaces.video.format,
+                        surfaces.video.surfaceType);
                 cfg.setVideoSurface(videoWrapper);
-                cfg.setVideoSize(videoSize);
-            } else {
+                cfg.setVideoSize(configuredVideo);
+            } else if (surfaces.picture != null) {
                 // Stock OplusCamera passes ImageFormat.YUV_420_888 (35) for APS still capture.
                 SurfaceWrapper pictureWrapper = new SurfaceWrapper(
                         null,
-                        mActiveCameraType,
-                        pictureSize,
-                        ImageFormat.YUV_420_888,
-                        SURFACE_TYPE_IMAGE_READER);
+                        surfaces.picture.cameraType,
+                        new Size(surfaces.picture.width, surfaces.picture.height),
+                        surfaces.picture.format,
+                        surfaces.picture.surfaceType);
                 cfg.setPictureSurfaces(Collections.singletonList(pictureWrapper));
             }
 
@@ -836,13 +900,17 @@ public final class OplusCameraUnitEngine implements CameraEngine {
                 mDevice.setParameter(entry.getKey(), entry.getValue());
             }
 
-            // Stock OplusCamera.apk BaseMode.java:2946, 2992 -> bo/o.java (QComPlatformDiff):
-            // QCom SDK does not auto-set CONTROL_ENABLE_ZSL; app must set it so Camera2Impl
-            // selects TEMPLATE_ZERO_SHUTTER_LAG (5) instead of TEMPLATE_STILL_CAPTURE (2).
+            // Stock OplusCamera.apk BaseMode.java:2946, 2952, 2992, 3318 -> bo/o.java
+            // (QComPlatformDiff): QCom SDK does not auto-set CONTROL_ENABLE_ZSL; app must set
+            // it (and JPEG_ORIENTATION) on preview so Camera2Impl selects
+            // TEMPLATE_ZERO_SHUTTER_LAG (5) instead of TEMPLATE_STILL_CAPTURE (2).
             if (request.mode.isVideo) {
                 Range<Integer> fpsRange = new Range<>(opts.videoFps, opts.videoFps);
                 mDevice.setParameter(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, fpsRange);
             } else {
+                int jpegOrientation = PreviewTransformMath.computeJpegOrientation(
+                        mSensorOrientation, request.deviceOrientationDegrees, request.frontFacing);
+                mDevice.setParameter(CaptureRequest.JPEG_ORIENTATION, jpegOrientation);
                 mDevice.setParameter(
                         CaptureRequest.CONTROL_ENABLE_ZSL,
                         ModeConfigBuilder.shouldEnableZsl(request.mode));
@@ -873,6 +941,9 @@ public final class OplusCameraUnitEngine implements CameraEngine {
                     if (ts != null && ts > 0L) {
                         mLatestPreviewTimestampNs = ts;
                     }
+                    String apsInitFinish = previewResult.get(
+                            ModeConfigBuilder.KEY_RESULT_APS_INIT_FINISH, String.class, null);
+                    mShutterGate.onPreviewApsInitState(apsInitFinish);
                     HardwareBuffer hb =
                             previewResult.get(KEY_RESULT_HW_BUFFER, HardwareBuffer.class, null);
                     if (hb != null) {
@@ -883,6 +954,9 @@ public final class OplusCameraUnitEngine implements CameraEngine {
                                 bufferTransform,
                                 () -> {
                                     if (closed.compareAndSet(false, true)) {
+                                        // Stock fn/g.java:149, 159: close HardwareBuffer wrapper
+                                        // before closing PreviewResult to avoid CloseGuard leaks.
+                                        safeCloseHardwareBuffer(hb);
                                         safeClosePreviewResult(previewResult);
                                     }
                                 });
@@ -891,6 +965,7 @@ public final class OplusCameraUnitEngine implements CameraEngine {
                     }
                     if (!mFirstPreviewNotified) {
                         mFirstPreviewNotified = true;
+                        mShutterGate.onFirstPreviewFrameDrawn();
                         try {
                             if (mDevice != null) {
                                 mDevice.onFirstPreviewFrameDrawn();
@@ -914,6 +989,7 @@ public final class OplusCameraUnitEngine implements CameraEngine {
             // For PREVIEW_IMAGE (5), preview frames arrive in onPreviewReceived; pass empty map.
             mActivePreviewCallback = previewCallback;
             mDevice.startPreview(Collections.emptyMap(), mActivePreviewCallback, mHandler);
+            mShutterGate.onPreviewStarted();
         } catch (Throwable t) {
             Log.e(TAG, "startPreviewLocked failed", t);
             if (gen == mSessionGeneration && !mFirstPreviewNotified) {
@@ -974,6 +1050,16 @@ public final class OplusCameraUnitEngine implements CameraEngine {
                     masterPipe,
                     identity);
 
+            boolean captureNotAllowed = Boolean.TRUE.equals(
+                    pr.get(ModeConfigBuilder.KEY_DECISION_CAPTURE_NOT_ALLOWED,
+                            Boolean.class, Boolean.FALSE));
+            int forbiddenReason = intOr(
+                    pr.get(ModeConfigBuilder.KEY_DECISION_CAPTURE_FORBIDDEN_REASON,
+                            Integer.class, 0),
+                    0);
+            mShutterGate.onApsPreviewDecision(
+                    mLatestDecision != null, captureNotAllowed, forbiddenReason);
+
             int showHdr = intOr(pr.get(KEY_DEC_SHOW_HDR, Integer.class, 0), 0);
             boolean hdrActive = showHdr > 0;
             if (hdrActive != mLastHdrActive) {
@@ -993,6 +1079,12 @@ public final class OplusCameraUnitEngine implements CameraEngine {
             Log.e(TAG, "takePicture requested while SDK device not ready");
             mListener.onCaptureError(
                     CameraServiceLifecycle.ERROR_NOT_READY, "Camera not ready");
+            return;
+        }
+        ShutterGatingController.GateResult gate = mShutterGate.checkReadyToCapture(true);
+        if (!gate.allowed) {
+            Log.i(TAG, "takePicture gated (" + gate.reason + "): " + gate.detail);
+            mListener.onCaptureRejectedNotReady();
             return;
         }
         cancelCaptureTimeoutLocked();
@@ -1053,7 +1145,14 @@ public final class OplusCameraUnitEngine implements CameraEngine {
                     return;
                 }
                 if (settled.compareAndSet(false, true)) {
-                    Log.e(TAG, "APS capture timed out after " + CAPTURE_TIMEOUT_MS + "ms");
+                    Log.e(TAG, "APS capture timed out after " + CAPTURE_TIMEOUT_MS
+                            + "ms; calling abortCaptures()");
+                    // Stock ProducerImpl.java:1030-1063 + CaptureProcessor.java:3552-3568:
+                    // abortCaptures() resets ProducerImpl.mbApsFinishAddFrame & mbTakingPicture
+                    // and notifies APS so the session is not left wedged after a lost/timed-out
+                    // capture.
+                    safeAbortCapturesLocked("capture timeout");
+                    mShutterGate.onCaptureAborted();
                     mListener.onCaptureError(
                             CameraServiceLifecycle.ERROR_CAPTURE_TIMEOUT,
                             "Capture timed out");
@@ -1061,15 +1160,26 @@ public final class OplusCameraUnitEngine implements CameraEngine {
             };
             mHandler.postDelayed(mCaptureTimeoutRunnable, CAPTURE_TIMEOUT_MS);
 
+            mShutterGate.onCaptureSubmitted();
             mListener.onCaptureStarted();
             mDevice.takePicture(
                     new CameraPictureCallbackAdapter() {
+                        @Override
+                        public void onFinishAddFrame(PictureResult pictureResult) {
+                            if (captureGen != mSessionGeneration || mReleased) {
+                                return;
+                            }
+                            Log.i(TAG, "APS onFinishAddFrame reqTag=" + requestTag);
+                            mShutterGate.onFinishAddFrame();
+                        }
+
                         @Override
                         public void onImageReceived(CameraImage cameraImage) {
                             cancelCaptureTimeoutLocked();
                             if (captureGen != mSessionGeneration || mReleased) {
                                 return;
                             }
+                            mShutterGate.onCaptureImageReceived();
                             if (!settled.compareAndSet(false, true)) {
                                 return;
                             }
@@ -1091,6 +1201,7 @@ public final class OplusCameraUnitEngine implements CameraEngine {
                             if (captureGen != mSessionGeneration || mReleased) {
                                 return;
                             }
+                            mShutterGate.onCaptureFailed();
                             if (!settled.compareAndSet(false, true)) {
                                 return;
                             }
@@ -1100,16 +1211,62 @@ public final class OplusCameraUnitEngine implements CameraEngine {
                                     CameraServiceLifecycle.ERROR_CAPTURE_FAILED,
                                     "Capture failed");
                         }
+
+                        @Override
+                        public void onCaptureFailed(
+                                CaptureRequest captureRequest,
+                                PictureResult pictureResult,
+                                int requestId) {
+                            Log.e(TAG, "APS onCaptureFailed requestId=" + requestId);
+                            onCaptureFailed(captureRequest, pictureResult);
+                        }
+
+                        @Override
+                        public void onPictureCaptureBufferLost(
+                                CaptureRequest captureRequest, Surface surface, long frameNumber) {
+                            // Matches stock ConsumerImpl.java:3238: log buffer loss; no retry or
+                            // fallback path.
+                            Log.w(TAG, "onPictureCaptureBufferLost frame=" + frameNumber
+                                    + " surface=" + surface);
+                        }
+
+                        @Override
+                        public void onPictureCaptureSequenceAborted(int sequenceId) {
+                            cancelCaptureTimeoutLocked();
+                            if (captureGen != mSessionGeneration || mReleased) {
+                                return;
+                            }
+                            mShutterGate.onCaptureFailed();
+                            Log.e(TAG, "onPictureCaptureSequenceAborted sequenceId=" + sequenceId);
+                            if (!settled.compareAndSet(false, true)) {
+                                return;
+                            }
+                            mListener.onCaptureError(
+                                    CameraServiceLifecycle.ERROR_CAPTURE_FAILED,
+                                    "Capture aborted");
+                        }
                     },
                     mHandler);
         } catch (Throwable t) {
             cancelCaptureTimeoutLocked();
+            mShutterGate.onCaptureFailed();
             if (settled.compareAndSet(false, true)) {
                 Log.e(TAG, "APS takePicture threw", t);
                 mListener.onCaptureError(
                         CameraServiceLifecycle.ERROR_CAPTURE_FAILED,
                         "Capture error: " + t.getClass().getSimpleName());
             }
+        }
+    }
+
+    private void safeAbortCapturesLocked(String reason) {
+        if (mDevice == null) {
+            return;
+        }
+        try {
+            mDevice.abortCaptures();
+        } catch (Throwable t) {
+            Log.w(TAG, "abortCaptures failed (" + reason + ")", t);
         }
     }
 
@@ -1333,6 +1490,7 @@ public final class OplusCameraUnitEngine implements CameraEngine {
 
     private void closeSessionLocked() {
         cancelCaptureTimeoutLocked();
+        mShutterGate.onSessionClosed();
         if (mIsRecording) {
             stopRecordingLocked();
         }
@@ -1533,6 +1691,18 @@ public final class OplusCameraUnitEngine implements CameraEngine {
             return mMaxZoom;
         }
         return zoom;
+    }
+
+    private static void safeCloseHardwareBuffer(HardwareBuffer hb) {
+        if (hb == null) {
+            return;
+        }
+        try {
+            if (!hb.isClosed()) {
+                hb.close();
+            }
+        } catch (Throwable ignored) {
+        }
     }
 
     private static void safeClosePreviewResult(

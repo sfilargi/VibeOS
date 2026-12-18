@@ -3,16 +3,30 @@
 package com.oplus.ocs.camera.appinterface;
 
 import android.hardware.camera2.CaptureRequest;
+import android.view.Surface;
 import com.oplus.ocs.camera.common.util.CameraImage;
 
 public abstract class CameraPictureCallbackAdapter {
     public void onCaptureFailed(CaptureRequest captureRequest, PictureResult pictureResult) {}
+
+    public void onCaptureFailed(
+            CaptureRequest captureRequest, PictureResult pictureResult, int requestId) {
+        onCaptureFailed(captureRequest, pictureResult);
+    }
+
+    public void onCaptureFirstFrameArrived(
+            CaptureRequest captureRequest, PictureResult pictureResult) {}
 
     public void onCaptureStarted(CaptureRequest captureRequest, long timestamp, int frameNum) {}
 
     public void onFinishAddFrame(PictureResult pictureResult) {}
 
     public void onImageReceived(CameraImage cameraImage) {}
+
+    public void onPictureCaptureBufferLost(
+            CaptureRequest captureRequest, Surface surface, long frameNumber) {}
+
+    public void onPictureCaptureSequenceAborted(int sequenceId) {}
 
     public static final class PictureResult {
         private PictureResult() {

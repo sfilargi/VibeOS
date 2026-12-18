@@ -26,6 +26,7 @@ import org.robolectric.annotation.Config
 import org.vibeos.camera.core.CameraLens
 import org.vibeos.camera.core.CameraServiceLifecycle
 import org.vibeos.camera.core.CameraStorageEstimator
+import org.vibeos.camera.core.ShutterGatingController
 import org.vibeos.camera.ui.CameraCaptureMode
 import org.vibeos.camera.ui.CameraContent
 import org.vibeos.camera.ui.CameraLensOption
@@ -293,5 +294,72 @@ class CameraUiFlowTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Camera service restarted").assertDoesNotExist()
         composeRule.onNodeWithText("Take photo").assertIsDisplayed()
+    }
+
+    @Test
+    fun shutterGatingIgnoresPrematureTapsWithoutErrorBannerAndRecoversAfterAbort() {
+        val gate = ShutterGatingController()
+        var submittedCaptures = 0
+        var state by mutableStateOf(
+            CameraUiState(
+                mode = CameraCaptureMode.Photo,
+                lenses = testLenses,
+                storageCounter = "4,200 photos left",
+            ),
+        )
+        val callbacks = object : CameraUiCallbacks {
+            override fun onSelectMode(video: Boolean) {}
+            override fun onSelectLens(index: Int) {}
+            override fun onToggleLight() {}
+            override fun onOpenPhotos() {}
+            override fun onPrimaryAction() {
+                val res = gate.checkReadyToCapture(true)
+                if (!res.allowed) {
+                    // Stock CaptureProcessor.O() rejects early taps silently with no error banner.
+                    state = state.copy(isCapturing = false)
+                    return
+                }
+                gate.onCaptureSubmitted()
+                submittedCaptures++
+                state = state.copy(isCapturing = true, statusError = null)
+            }
+            override fun onRequestPermission() {}
+            override fun onClose() {}
+            override fun onTapToFocus(normalizedX: Float, normalizedY: Float) {}
+        }
+
+        composeRule.setContent {
+            RamsScreen {
+                CameraContent(state = state, callbacks = callbacks)
+            }
+        }
+
+        // Before preview/APS ready: tap is ignored silently (no capture, no error banner).
+        gate.onSessionOpening()
+        gate.onSessionConfigured()
+        gate.onPreviewStarted()
+        composeRule.onNodeWithText("Take photo").performClick()
+        assertEquals(0, submittedCaptures)
+        assertFalse(state.isCapturing)
+        assertEquals(null, state.statusError)
+
+        // First preview frame + APS connected + APS decision received -> capture proceeds.
+        gate.onFirstPreviewFrameDrawn()
+        gate.onApsConnected()
+        gate.onApsPreviewDecision(true, false, 0)
+        composeRule.onNodeWithText("Take photo").performClick()
+        assertEquals(1, submittedCaptures)
+        assertTrue(state.isCapturing)
+
+        // While capture is in progress, additional taps are gated out.
+        composeRule.onNodeWithText("Take photo").performClick()
+        assertEquals(1, submittedCaptures)
+
+        // Timeout abort (abortCaptures) unblocks the session for the next capture.
+        gate.onCaptureAborted()
+        state = state.copy(isCapturing = false)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Take photo").performClick()
+        assertEquals(2, submittedCaptures)
     }
 }

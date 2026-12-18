@@ -4,11 +4,14 @@ package org.vibeos.camera.core;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
 
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Map;
 
 public class ModeConfigBuilderTest {
@@ -152,5 +155,99 @@ public class ModeConfigBuilderTest {
         assertEquals(90, ModeConfigBuilder.normalizeOrientation(89));
         assertEquals(180, ModeConfigBuilder.normalizeOrientation(185));
         assertEquals(270, ModeConfigBuilder.normalizeOrientation(-90));
+    }
+
+    @Test
+    public void sessionSurfaceSpecMatchesStockAppWrappersForPhotoAndVideo() {
+        ModeConfigBuilder.SessionSurfaceSpec photoSpec = ModeConfigBuilder.buildSessionSurfaceSpec(
+                CameraMode.PHOTO,
+                CameraMode.CAMERA_TYPE_REAR_SAT,
+                1920,
+                1440,
+                4096,
+                3072,
+                0,
+                0);
+        assertNotNull(photoSpec.preview);
+        assertNotNull(photoSpec.picture);
+        assertNull(photoSpec.video);
+        assertEquals(CameraMode.CAMERA_TYPE_REAR_SAT, photoSpec.preview.cameraType);
+        assertEquals(1920, photoSpec.preview.width);
+        assertEquals(1440, photoSpec.preview.height);
+        assertEquals(0, photoSpec.preview.format);
+        assertEquals(ModeConfigBuilder.SURFACE_TYPE_PREVIEW_IMAGE, photoSpec.preview.surfaceType);
+
+        assertEquals(CameraMode.CAMERA_TYPE_REAR_SAT, photoSpec.picture.cameraType);
+        assertEquals(4096, photoSpec.picture.width);
+        assertEquals(3072, photoSpec.picture.height);
+        assertEquals(ModeConfigBuilder.FORMAT_YUV_420_888, photoSpec.picture.format);
+        assertEquals(ModeConfigBuilder.SURFACE_TYPE_IMAGE_READER, photoSpec.picture.surfaceType);
+
+        ModeConfigBuilder.SessionSurfaceSpec videoSpec = ModeConfigBuilder.buildSessionSurfaceSpec(
+                CameraMode.VIDEO,
+                CameraMode.CAMERA_TYPE_REAR_SAT,
+                1920,
+                1080,
+                0,
+                0,
+                1920,
+                1080);
+        assertNotNull(videoSpec.preview);
+        assertNull(videoSpec.picture);
+        assertNotNull(videoSpec.video);
+        assertEquals(ModeConfigBuilder.SURFACE_TYPE_RECORDING, videoSpec.video.surfaceType);
+        assertEquals(0, videoSpec.video.format);
+    }
+
+    @Test
+    public void satPhotoCaptureTargetsFilterActiveSensorAndRaw10WhenOdmConfigInitialized() {
+        // Stock path (CameraAdapterUtils.initConfigData called -> capture.surface.decision.support=1):
+        // At 1x (sensorMask=[0, 1, 0]) with APS feat=50 (2DOL) and fmt=37 (RAW10):
+        // targets rear_main RAW10 + capture_raw10_dol + capture_meta + rear_sat preview;
+        // MUST NOT target unstreamed rear_wide.
+        List<ModeConfigBuilder.SatCaptureTarget> oneX =
+                ModeConfigBuilder.expectedSatPhotoCaptureTargets(
+                        true,
+                        ModeConfigBuilder.FEATURE_TYPE_2DOL_HDR,
+                        ModeConfigBuilder.FORMAT_RAW10,
+                        new int[] {0, 1, 0});
+        assertEquals(4, oneX.size());
+        assertEquals("surface_key_picture_raw", oneX.get(0).usage);
+        assertEquals(CameraMode.CAMERA_TYPE_REAR_MAIN, oneX.get(0).cameraType);
+        assertEquals(ModeConfigBuilder.FORMAT_RAW10, oneX.get(0).format);
+        assertEquals("surface_key_picture_dol", oneX.get(1).usage);
+        assertEquals(ModeConfigBuilder.FORMAT_RAW10, oneX.get(1).format);
+        assertEquals("surface_key_picture_metadata", oneX.get(2).usage);
+        assertEquals("surface_key_preview", oneX.get(3).usage);
+        assertEquals(CameraMode.CAMERA_TYPE_REAR_SAT, oneX.get(3).cameraType);
+        for (ModeConfigBuilder.SatCaptureTarget t : oneX) {
+            assertFalse(
+                    "1x SAT capture must not target unstreamed rear_wide",
+                    CameraMode.CAMERA_TYPE_REAR_WIDE.equals(t.cameraType));
+        }
+
+        // At 0.6x (sensorMask=[1, 0, 0]) without 2DOL: targets rear_wide RAW10, excludes rear_main.
+        List<ModeConfigBuilder.SatCaptureTarget> wide =
+                ModeConfigBuilder.expectedSatPhotoCaptureTargets(
+                        true, 1, ModeConfigBuilder.FORMAT_RAW10, new int[] {1, 0, 0});
+        assertEquals(3, wide.size());
+        assertEquals(CameraMode.CAMERA_TYPE_REAR_WIDE, wide.get(0).cameraType);
+        assertEquals(ModeConfigBuilder.FORMAT_RAW10, wide.get(0).format);
+        assertEquals("surface_key_picture_metadata", wide.get(1).usage);
+        assertEquals("surface_key_preview", wide.get(2).usage);
+
+        // Regression check documenting r24 bug when initConfigData() was omitted:
+        // captureSurfaceDecisionSupport=false falls back to RAW_SENSOR (32) on both wide+main.
+        List<ModeConfigBuilder.SatCaptureTarget> uninit =
+                ModeConfigBuilder.expectedSatPhotoCaptureTargets(
+                        false,
+                        ModeConfigBuilder.FEATURE_TYPE_2DOL_HDR,
+                        ModeConfigBuilder.FORMAT_RAW10,
+                        new int[] {0, 1, 0});
+        assertEquals(3, uninit.size());
+        assertEquals(CameraMode.CAMERA_TYPE_REAR_WIDE, uninit.get(0).cameraType);
+        assertEquals(ModeConfigBuilder.FORMAT_RAW_SENSOR, uninit.get(0).format);
+        assertEquals(CameraMode.CAMERA_TYPE_REAR_MAIN, uninit.get(1).cameraType);
+        assertEquals(ModeConfigBuilder.FORMAT_RAW_SENSOR, uninit.get(1).format);
     }
 }

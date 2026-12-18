@@ -82,6 +82,7 @@ public class CameraActivity extends ComponentActivity
 
     private SurfaceView mPreviewView;
     private boolean mSurfaceReady = false;
+    private boolean mPreviewReady = false;
     private boolean mIsResumed = false;
 
     private CameraMode mMode = CameraMode.PHOTO;
@@ -416,6 +417,7 @@ public class CameraActivity extends ComponentActivity
     protected void onPause() {
         super.onPause();
         mIsResumed = false;
+        mPreviewReady = false;
         mUiHandler.removeCallbacks(mTimerTicker);
         clearScreenOnTimeout();
         resetCaptureState();
@@ -504,6 +506,7 @@ public class CameraActivity extends ComponentActivity
     @Override
     public void onSurfaceDestroyed() {
         mSurfaceReady = false;
+        mPreviewReady = false;
         mPreviewView = null;
         resetCaptureState();
         if (mEngine != null) {
@@ -686,6 +689,12 @@ public class CameraActivity extends ComponentActivity
             if (mIsCapturing) {
                 return;
             }
+            if (!mPreviewReady) {
+                // Stock CaptureProcessor.O() (CaptureProcessor.java:2038, fn/j.java:994) ignores
+                // shutter taps before preview starts without showing an error banner.
+                Log.i(TAG, "Ignoring shutter tap before preview started");
+                return;
+            }
             refreshStorageEstimateAsync();
             if (mStorageEstimate.isFull) {
                 publishUiState();
@@ -768,6 +777,7 @@ public class CameraActivity extends ComponentActivity
         if (!mSurfaceReady || mPreviewView == null || !hasCameraPermission() || mEngine == null) {
             return;
         }
+        mPreviewReady = false;
         resetCaptureState();
         CameraLensOption lens = currentLens();
         boolean frontFacing = activeFrontFacing();
@@ -988,6 +998,7 @@ public class CameraActivity extends ComponentActivity
             if (isFinishing() || isDestroyed()) {
                 return;
             }
+            mPreviewReady = true;
             mMinZoom = minZoom;
             mMaxZoom = maxZoom;
             mServiceLifecycle.onPreviewStarted();
@@ -1004,6 +1015,16 @@ public class CameraActivity extends ComponentActivity
     @Override
     public void onCaptureStarted() {
         // Capture feedback is haptic; nothing flashes over the viewfinder.
+    }
+
+    @Override
+    public void onCaptureRejectedNotReady() {
+        mUiHandler.post(() -> {
+            if (isFinishing() || isDestroyed()) {
+                return;
+            }
+            resetCaptureState();
+        });
     }
 
     @Override
@@ -1112,6 +1133,7 @@ public class CameraActivity extends ComponentActivity
                 return;
             }
             mUiHandler.removeCallbacks(mTimerTicker);
+            mPreviewReady = false;
             mIsRecording = false;
             mRecordingElapsedSeconds = 0L;
             mStatusError = mServiceLifecycle.onSessionError(errorCode, message, serviceRestarted);

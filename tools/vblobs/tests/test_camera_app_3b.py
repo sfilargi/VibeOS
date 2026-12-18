@@ -109,6 +109,10 @@ class MacanCameraApp3bTest(unittest.TestCase):
         self.assertIn("getSupportPreviewSize(SURFACE_TYPE_PREVIEW_IMAGE)", eng)
         self.assertIn("getSupportVideoSize(features)", eng)
         self.assertIn("CameraConfigHelper.getConfigValue", eng)
+        self.assertIn("CameraAdapterUtils.initConfigData(mAppContext)", eng)
+        self.assertIn("ShutterGatingController", eng)
+        self.assertIn("mDevice.abortCaptures()", eng)
+        self.assertIn("safeCloseHardwareBuffer", eng)
         self.assertNotIn("MACAN_SUPPORT_MASK", disp)
         self.assertNotIn("MACAN_SAT_MIN_ZOOM", eng)
 
@@ -142,6 +146,7 @@ class MacanCameraApp3bTest(unittest.TestCase):
         self.assertIn("hasAudioPermission()", act)
         self.assertIn("EXTRA_USE_FRONT_CAMERA", act)
         self.assertIn("EXTRA_CAMERA_FACING", act)
+        self.assertIn("onCaptureRejectedNotReady", act)
 
     def test_android_bp_replaces_camera2_and_does_not_bundle_stubs(self):
         with open(os.path.join(CAM3B, "Android.bp")) as f:

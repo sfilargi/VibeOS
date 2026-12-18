@@ -109,6 +109,13 @@ public interface CameraEngine {
 
         void onCaptureStarted();
 
+        /**
+         * Called when a still shutter tap is gated out because the session/APS is not yet ready
+         * (matching stock {@code CaptureProcessor.O()} — silently clears capturing state without
+         * showing an error banner).
+         */
+        default void onCaptureRejectedNotReady() {}
+
         void onPhotoCaptured(byte[] jpegBytes, int orientationDegrees);
 
         void onCaptureError(int errorCode, String message);

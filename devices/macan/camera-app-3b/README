@@ -1,10 +1,11 @@
 VibeOS Camera App for OnePlus 15R (macan) — RamsOS Compose UI on CameraUnit SDK (Option 3b)
 
-Track: camera-app-3b (HAL/SDK bridge) + ui-p5-5 (RamsOS Compose UI reskin) + fix21-camera (APS JNI libs & isSystemCamera NPE fix) + fix22-camera (remove all Camera2 fallbacks, surface real SDK errors & provider-restart recovery, align ZSL/capture/video requests with stock OplusCamera) + wa-camera (W-03 SDK lens/flash discovery, W-27 runtime SDK sizes/zoom/ExtCamCmd support mask, W-29 Selfie launch extras, W-49 drop reflective ContextHolder pre-seeding & bogus StatFs fallback).
+Track: camera-app-3b (HAL/SDK bridge) + ui-p5-5 (RamsOS Compose UI reskin) + fix21-camera (APS JNI libs & isSystemCamera NPE fix) + fix22-camera (remove all Camera2 fallbacks, surface real SDK errors & provider-restart recovery, align ZSL/capture/video requests with stock OplusCamera) + wa-camera (W-03 SDK lens/flash discovery, W-27 runtime SDK sizes/zoom/ExtCamCmd support mask, W-29 Selfie launch extras, W-49 drop reflective ContextHolder pre-seeding & bogus StatFs fallback) + fix25-camera (call stock `CameraAdapterUtils.initConfigData(context)` before SDK init so ODM vendor-tag configs load, stock shutter gating state machine, `abortCaptures()` on capture timeout, preview `HardwareBuffer.close()`).
 RE specs:
 - ~/.cache/vibeos/home/review/camera-app-3b-spec-2026-12-14.md
 - ~/.cache/vibeos/home/review/fix21-camera-spec-2026-12-14.md
 - ~/.cache/vibeos/home/review/fix22-camera-spec-2026-12-14.md
+- ~/.cache/vibeos/home/review/fix25-camera-spec-2026-12-14.md
 Design spec:
 - ~/.cache/vibeos/home/ui-redesign/handover/RamsOS/DESIGN-RULES.md
 - ~/.cache/vibeos/home/ui-redesign/handover/RamsOS/app/src/main/java/com/example/ramsos/mockup/apps/Camera.kt
@@ -67,6 +68,28 @@ Engine & HAL pipeline (`core/` + `src/`):
 - `OplusCameraUnitEngine` (sole engine, zero fallback):
   - `photo_mode` (`0x8001`, `sat_photo_case` on `rear_sat`), `video_mode` (`0x800b`, plus retained
     core builders for `night_mode`/`portrait_mode`/`professional_mode`).
+  - Calls `CameraAdapterUtils.initConfigData(mAppContext)` BEFORE `CameraUnitImpl.initialize()`
+    (matching stock `OplusCamera.apk` `MyApplication.java:598` -> `CameraConfig.java:82` ->
+    `CameraUnitUtils.java:79`). Because `CameraConfigHelper.parseCameraUnitConfig()` skips
+    `initConfigData()` when `Util.isSystemCamera()` is true (`CameraConfigHelper.java:267-269`),
+    omitting this left `ApsUtils.sVendorTagConfigMap` null on `macan` (config parse version 1)
+    and disabled all 59 ODM vendor-tag configs including `com.oplus.capture.surface.decision.support=1`,
+    causing `rear_sat` captures to target RAW16 (`32`) on both `rear_wide` and `rear_main`
+    instead of RAW10 (`37`) on the active physical sensor + `capture_raw10_dol` + `capture_meta`.
+  - Stock shutter gating (`ShutterGatingController`, matching `CaptureProcessor.java:1971-2229,
+    3624-3675`, `fn/j.java:185, 197, 994, 1135`, `fn/g.java:92, 115-131`, `jb/e.java:364`):
+    requires preview started, first APS preview frame drawn (`onFirstPreviewFrameDrawn()`),
+    APS connected, no in-flight capture / `mbApsFinishAddFrame`, APS algo init not `"false"`
+    (`com.oplus.result.aps_init_finish`), APS preview decision received, and
+    `!com.oplus.aps.capture.not.allowed`. Premature taps are ignored silently (logged, no HAL
+    capture submitted, no error banner).
+  - Stock capture failure/timeout cleanup: overrides `onFinishAddFrame`, `onCaptureFailed`
+    (both overloads), `onPictureCaptureBufferLost` (logs only, matching `ConsumerImpl.java:3238`),
+    and `onPictureCaptureSequenceAborted`; calls `mDevice.abortCaptures()` on capture timeout
+    (matching `ProducerImpl.java:1030-1063`, `CaptureProcessor.java:3552-3568`) so
+    `ProducerImpl.mbApsFinishAddFrame` and `mbTakingPicture` reset cleanly.
+  - Preview frames close their `HardwareBuffer` wrapper before `PreviewResult.close()`
+    (matching `fn/g.java:149, 159`), eliminating `HardwareBuffer.close` CloseGuard warnings.
   - Sets stock Qualcomm ZSL & system-camera parameters verified from `OplusCamera.apk`:
     - Configure: `com.oplus.camera.is.turn.on=(byte)1`, `com.oplus.caller.package.name="com.oplus.camera"`,
       `com.oplus.control.capture.zsl.mode={1}` (Photo/Portrait) / `{0}` (Night/Pro),
@@ -75,7 +98,8 @@ Engine & HAL pipeline (`core/` + `src/`):
       `com.oplus.size.ratio.type`, `com.oplus.original.zoomRatio`, `com.oplus.light.sensor.lux`,
       and Video `com.oplus.configure.video.{fps,stabilization,encoder,bitrate}`.
     - Preview: `com.oplus.camera.preview.is.from.main.menu=true`,
-      `com.oplus.camera.preview.is.from.system.app=true`, `CaptureRequest.CONTROL_ENABLE_ZSL=true`
+      `com.oplus.camera.preview.is.from.system.app=true`, `CaptureRequest.JPEG_ORIENTATION`,
+      `CaptureRequest.CONTROL_ENABLE_ZSL=true`
       (ZSL still modes; required on QCom so `Camera2Impl` selects `TEMPLATE_ZERO_SHUTTER_LAG` (5)
       instead of `TEMPLATE_STILL_CAPTURE` (2)), `CONTROL_AE_EXPOSURE_COMPENSATION=0`, and Video
       `CONTROL_AE_TARGET_FPS_RANGE`.
@@ -135,7 +159,7 @@ How to build:
 How to test (host):
   # Pure-Java core JUnit suite (CameraMode, ModeConfigBuilder, ExtCamCmdProtocol,
   # PreviewTransformMath, SecureSessionPolicy, CameraLens, CameraStorageEstimator,
-  # CameraServiceLifecycle):
+  # CameraServiceLifecycle, ShutterGatingController):
   bash vendor/vibeos/devices/macan/camera-app-3b/tests/run.sh
 
   # Host Robolectric Native Graphics (SDK 36, 1272x2800) 7-screen golden diff + UI flow tests:
@@ -145,10 +169,12 @@ How to test (host):
   ./vos test
 
 What is not done yet / requires hardware verification:
-- On-device verification on OnePlus 15R (`macan`) confirming that the stock-aligned ZSL and
-  system-camera capture parameters eliminate the `RTNode::SetupRequestData` provider abort on
-  shutter press and complete T3 APS still capture and video recording across `Main`, `Wide`,
-  and `Front` lenses.
+- On-device verification on OnePlus 15R (`macan`) confirming that loading ODM vendor-tag configs
+  via `CameraAdapterUtils.initConfigData(mAppContext)` selects RAW10 (`37`) on the active physical
+  sensor only (no unstreamed `rear_wide` RAW16 capture at 1x, zero `onCaptureBufferLost`), completes
+  T3 APS still capture (`onFinishAddFrame` -> `onImageReceived` -> saved JPEG) across `Main`,
+  `Wide`, and `Front` lenses, and eliminates the rare `RTNode::SetupRequestData` provider aborts
+  seen in `camera-tombstone_0{1,2}-r2x-2026-12-17.txt`.
 - Secondary modes (`Night`, `Portrait`, `Pro`, slow-motion, RAW, etc.) remain supported in
   `core/`/`OplusCameraUnitEngine` but are intentionally not exposed in the RamsOS UI per
   `DESIGN-RULES.md` and `Camera.kt`.
@@ -177,12 +203,16 @@ On-phone checks (userdebug; no adb used during build):
    adb logcat -d -b main -b crash | grep -E "VibeOSCamera|VibeOSExtCamCmd|CameraUnit|ApsAdapter|AlgoSwitchConfig|OplusStringJNI|libAlgoProcess|ApsUtils|SIGABRT|FATAL"
    adb shell dumpsys media.camera | grep -E "Client|Operating mode|Stream"
    Expected:
+     - `VibeOSCamera: ODM config loaded: capture.surface.decision.support=1 cam.cmd.support.value=7 pre.capture.frames.in.hal=1 capture.max.images=32 preview.max.images=35`
      - `VibeOSCamera: configure mode=photo_mode cameraType=rear_sat opMode=0x8001 ... zsl=true`
-     - `VibeOSCamera: takePicture mode=photo_mode ... zsl=true`
+     - `CameraUnit, BaseMode: getCaptureSurface, add surface:` includes `rear_main` RAW10 (`37`), `surface_key_picture_dol` (when 2DOL `feat=50`), `surface_key_picture_metadata`, and `rear_sat` `surface_key_preview`, and does NOT add unstreamed `rear_wide` at 1x
+     - `VibeOSCamera: takePicture mode=photo_mode ... zsl=true` followed by `VibeOSCamera: APS onFinishAddFrame` and zero `ConsumerImpl: onCaptureBufferLost` / zero `APS capture timed out`
+     - Zero `A resource failed to call HardwareBuffer.close` warnings
      - Zero `SIGABRT` in `vendor.qti.camera.provider-service_64` and zero `FATAL EXCEPTION` in `com.oplus.camera`
      - Photo (`Main`, `Wide`, `Front`): Operating mode `0x8001`, upright JPEGs saved in `DCIM/Camera/IMG_*.jpg`
      - Video (`Main`, `Wide`, `Front`): Operating mode `0x800b`, playable MP4s saved in `DCIM/Camera/VID_*.mp4`
      - Zero NullPointerException in `ApsUtils.isSystemCamera` after closing/destroying Camera
+     - Note: `ApsCaptureDecision ... captureDecision() update pipeline error !` is a benign ODM diagnostic from `ApsCapDecisionRearNormal24855::updatePipelines` trying to remove disabled optional algos (`pf_v1=0`, `portraitrepair=0`, `cfr`); `captureDecision()` still returns a valid pipeline count.
 
 4. Verify provider-restart resilience (no app crash) and SDK runtime discovery:
    adb logcat -d -b main | grep -E "VibeOSCamera: (CameraUnit SDK lenses|ExtCamCmd support mask|configure mode=)"

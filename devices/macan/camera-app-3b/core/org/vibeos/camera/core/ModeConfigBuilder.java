@@ -2,7 +2,10 @@
 package org.vibeos.camera.core;
 
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -56,6 +59,30 @@ public final class ModeConfigBuilder {
             "com.oplus.take.picture.decision.timestamp";
     public static final String KEY_REQUEST_IS_TOUCH_DOWN_CAPTURE =
             "com.oplus.request.is.touch.down.capture";
+
+    // ---- Stock SDK APS preview/decision gating keys (fn/g.java:92, jb/e.java:364) ----
+    public static final String KEY_RESULT_APS_INIT_FINISH = "com.oplus.result.aps_init_finish";
+    public static final String KEY_DECISION_CAPTURE_NOT_ALLOWED =
+            "com.oplus.aps.capture.not.allowed";
+    public static final String KEY_DECISION_CAPTURE_FORBIDDEN_REASON =
+            "com.oplus.aps.capture.forbidden.reason";
+
+    // ---- Stock ODM vendor-tag config keys loaded by CameraAdapterUtils.initConfigData() ----
+    public static final String CONFIG_CAPTURE_SURFACE_DECISION_SUPPORT =
+            "com.oplus.capture.surface.decision.support";
+    public static final String CONFIG_SUPPORT_PRE_CAPTURE_FRAMES_IN_HAL =
+            "com.oplus.support.pre.capture.frames.in.hal";
+    public static final String CONFIG_CAPTURE_MAX_IMAGES = "com.oplus.capture.max.images";
+    public static final String CONFIG_PREVIEW_MAX_IMAGES = "com.oplus.preview.max.images";
+
+    // ---- Stock CameraDeviceConfig.CameraSurfaceType & ImageFormat constants ----
+    public static final int SURFACE_TYPE_IMAGE_READER = 3;
+    public static final int SURFACE_TYPE_RECORDING = 4;
+    public static final int SURFACE_TYPE_PREVIEW_IMAGE = 5;
+    public static final int FORMAT_RAW_SENSOR = 32;
+    public static final int FORMAT_YUV_420_888 = 35;
+    public static final int FORMAT_RAW10 = 37;
+    public static final int FEATURE_TYPE_2DOL_HDR = 50;
 
     // ---- Stock value strings ----
     public static final String VALUE_ON = "on";
@@ -329,6 +356,151 @@ public final class ModeConfigBuilder {
         }
         params.put(KEY_DEVICE_ORIENTATION, normalizeOrientation(deviceOrientationDegrees));
         return params;
+    }
+
+    /**
+     * Descriptor of a single app-side {@code SurfaceWrapper} passed to
+     * {@code SdkCameraDeviceConfig.Builder}, matching stock {@code OplusCamera.apk}
+     * ({@code fn/j.java:1794-1808}, {@code CameraDeviceConfigAdapter.java:31-50}).
+     */
+    public static final class SurfaceSpec {
+        public final String role;
+        public final String cameraType;
+        public final int width;
+        public final int height;
+        public final int format;
+        public final int surfaceType;
+
+        public SurfaceSpec(
+                String role,
+                String cameraType,
+                int width,
+                int height,
+                int format,
+                int surfaceType) {
+            this.role = role;
+            this.cameraType = cameraType;
+            this.width = width;
+            this.height = height;
+            this.format = format;
+            this.surfaceType = surfaceType;
+        }
+    }
+
+    /** Complete app-side surface set passed to {@code device.configure()}. */
+    public static final class SessionSurfaceSpec {
+        public final SurfaceSpec preview;
+        public final SurfaceSpec picture;
+        public final SurfaceSpec video;
+
+        public SessionSurfaceSpec(SurfaceSpec preview, SurfaceSpec picture, SurfaceSpec video) {
+            this.preview = preview;
+            this.picture = picture;
+            this.video = video;
+        }
+    }
+
+    /**
+     * Builds the stock app-side surface spec for {@code SdkCameraDeviceConfig.Builder}
+     * ({@code fn/j.java:1794-1808}, {@code CameraDeviceConfigAdapter.java:31-50}).
+     *
+     * <p>For still modes on {@code rear_sat}, the app passes exactly two logical wrappers:
+     * {@code PREVIEW_IMAGE (5)} with format {@code 0} and {@code IMAGE_READER (3)} with
+     * {@code YUV_420_888 (35)}. The SDK expands {@code sat_photo_case} ({@code camera_unit_config:125})
+     * into the 8 physical/logical HAL streams.
+     */
+    public static SessionSurfaceSpec buildSessionSurfaceSpec(
+            CameraMode mode,
+            String cameraType,
+            int previewWidth,
+            int previewHeight,
+            int pictureWidth,
+            int pictureHeight,
+            int videoWidth,
+            int videoHeight) {
+        SurfaceSpec preview = new SurfaceSpec(
+                "preview", cameraType, previewWidth, previewHeight, 0, SURFACE_TYPE_PREVIEW_IMAGE);
+        if (mode != null && mode.isVideo) {
+            SurfaceSpec video = new SurfaceSpec(
+                    "video", cameraType, videoWidth, videoHeight, 0, SURFACE_TYPE_RECORDING);
+            return new SessionSurfaceSpec(preview, null, video);
+        }
+        SurfaceSpec picture = new SurfaceSpec(
+                "picture",
+                cameraType,
+                pictureWidth,
+                pictureHeight,
+                FORMAT_YUV_420_888,
+                SURFACE_TYPE_IMAGE_READER);
+        return new SessionSurfaceSpec(preview, picture, null);
+    }
+
+    /**
+     * Expected HAL capture target surface selected by stock SDK {@code BaseMode.needAddToTarget()}
+     * ({@code BaseMode.java:3153-3170, 3253-3503}) / {@code PhotoMode.needAddToTarget()}
+     * ({@code PhotoMode.java:1193-1203}) for {@code rear_sat} {@code photo_mode}
+     * ({@code sat_photo_case}, {@code camera_unit_config:125}).
+     */
+    public static final class SatCaptureTarget {
+        public final String usage;
+        public final String cameraType;
+        public final int format;
+
+        public SatCaptureTarget(String usage, String cameraType, int format) {
+            this.usage = usage;
+            this.cameraType = cameraType;
+            this.format = format;
+        }
+    }
+
+    /**
+     * Computes the stock SDK's expected HAL capture target set for {@code rear_sat}
+     * {@code photo_mode} given ODM {@code com.oplus.capture.surface.decision.support},
+     * APS decision {@code featureType} and {@code decisionFormat}, and the HAL
+     * {@code KEY_PREVIEW_SENSOR_MASK} ({@code [wide, main, tele]}).
+     */
+    public static List<SatCaptureTarget> expectedSatPhotoCaptureTargets(
+            boolean captureSurfaceDecisionSupport,
+            int featureType,
+            int decisionFormat,
+            int[] previewSensorMask) {
+        List<SatCaptureTarget> targets = new ArrayList<>();
+        if (!captureSurfaceDecisionSupport) {
+            // Uninitialized ODM config path (r24 bug): raw_output falls back to RAW_SENSOR (32),
+            // PhotoMode.needAddToTarget adds both wide + main unconditionally, omitting DOL & meta.
+            targets.add(new SatCaptureTarget(
+                    "surface_key_picture_raw", CameraMode.CAMERA_TYPE_REAR_WIDE, FORMAT_RAW_SENSOR));
+            targets.add(new SatCaptureTarget(
+                    "surface_key_picture_raw", CameraMode.CAMERA_TYPE_REAR_MAIN, FORMAT_RAW_SENSOR));
+            targets.add(new SatCaptureTarget(
+                    "surface_key_preview", CameraMode.CAMERA_TYPE_REAR_SAT, FORMAT_YUV_420_888));
+            return Collections.unmodifiableList(targets);
+        }
+
+        boolean wideActive = previewSensorMask != null
+                && previewSensorMask.length > 0 && previewSensorMask[0] != 0;
+        boolean mainActive = previewSensorMask != null
+                && previewSensorMask.length > 1 && previewSensorMask[1] != 0;
+        int rawFormat = decisionFormat > 0 ? decisionFormat : FORMAT_RAW10;
+
+        if (wideActive) {
+            targets.add(new SatCaptureTarget(
+                    "surface_key_picture_raw", CameraMode.CAMERA_TYPE_REAR_WIDE, rawFormat));
+        }
+        if (mainActive) {
+            targets.add(new SatCaptureTarget(
+                    "surface_key_picture_raw", CameraMode.CAMERA_TYPE_REAR_MAIN, rawFormat));
+        }
+        if (featureType == FEATURE_TYPE_2DOL_HDR && rawFormat == FORMAT_RAW10) {
+            targets.add(new SatCaptureTarget(
+                    "surface_key_picture_dol", CameraMode.CAMERA_TYPE_REAR_MAIN, FORMAT_RAW10));
+        }
+        targets.add(new SatCaptureTarget(
+                "surface_key_picture_metadata", CameraMode.CAMERA_TYPE_REAR_SAT, FORMAT_YUV_420_888));
+        // Stock BaseMode.java:3495-3503 always retains rear_sat preview surface during capture.
+        targets.add(new SatCaptureTarget(
+                "surface_key_preview", CameraMode.CAMERA_TYPE_REAR_SAT, FORMAT_YUV_420_888));
+        return Collections.unmodifiableList(targets);
     }
 
     /** Clamps zoom ratio to runtime hardware bounds reported by the SDK/characteristics. */
