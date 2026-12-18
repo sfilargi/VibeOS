@@ -47,6 +47,16 @@ class MacanCameraExtPort(unittest.TestCase):
             self.assertEqual(e["kind"], "lib")
             self.assertEqual(len(e["sha256"]), 64)
 
+        # Dlopened by libAPSClient-jni.so for the APS hardware-buffer ops; stock system_ext.
+        nwbe = entries["/lib64/libNativeWinBuffExchange.so"]
+        self.assertEqual(nwbe["image"], "system_ext")
+        self.assertEqual(installed(nwbe), "system_ext")
+        self.assertEqual(nwbe["kind"], "lib")
+        self.assertEqual(
+            nwbe["sha256"],
+            "30ec27d53ec498ac2e738f1c02decfb065667b9253d276a3d4abaa048c23c478",
+        )
+
         meta_lib = entries["/app/OplusCamera/OplusCamera.apk"]
         self.assertEqual(meta_lib["image"], "my_product")
         self.assertEqual(installed(meta_lib), "system_ext")
