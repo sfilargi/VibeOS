@@ -1,0 +1,187 @@
+/*
+ * Copyright (C) 2026 The VibeOS Project
+ * SPDX-License-Identifier: Apache-2.0
+ */
+package com.vibeos.ui.components
+
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.SubcomposeLayout
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.vibeos.ui.theme.VibeTheme
+
+private enum class PinnedScaffoldSlot {
+    Content,
+    Backdrop,
+    Pinned,
+    Header,
+    Overlay,
+}
+
+/**
+ * Shared scaffold for screens with floating controls (search pill, filter chip row, or both)
+ * pinned directly beneath a fixed [header] while [content] scrolls full-bleed underneath them.
+ *
+ * Uses [SubcomposeLayout] to measure [pinned] in a single pass and derive:
+ * 1. `topPadding` passed to [content] (`pinnedTop + pinnedHeight + pinnedBottomGap`, or
+ *    [VibeDimens.listTop] when [pinned] is null or empty), so initial list layout sits cleanly
+ *    below the pinned controls.
+ * 2. A solid black [floatingSurface] backdrop from the top of the screen down to the vertical
+ *    midline of the bottom pinned row (at most 24 dp above its bottom edge), hiding scrolled rows
+ *    behind the header-to-control gap and rounded corners while feathering open horizontal space
+ *    beside short chip rows.
+ * 3. Drawing order (bottom to top): [content] → backdrop → [pinned] (with
+ *    [LocalFloatingOverlay] = `true` so chips, pills, and search bars paint opaque with a `20/14`
+ *    [blackHalo]) → [header] (invoked with `halo = false` when [pinned] is present so the pinned
+ *    controls' upward halo never darkens the header) → [overlay].
+ */
+@Composable
+fun PinnedHeaderScaffold(
+    header: @Composable (halo: Boolean) -> Unit,
+    pinned: (@Composable () -> Unit)?,
+    modifier: Modifier = Modifier,
+    pinnedTop: Dp = VibeTheme.dimens.listTop,
+    pinnedBottomGap: Dp = 12.dp,
+    pinnedHorizontalPadding: Dp = VibeTheme.dimens.pageMargin,
+    headerModifier: Modifier = Modifier,
+    pinnedModifier: Modifier = Modifier,
+    overlay: @Composable BoxScope.() -> Unit = {},
+    content: @Composable BoxScope.(topPadding: Dp) -> Unit,
+) {
+    val d = VibeTheme.dimens
+    SubcomposeLayout(modifier = modifier.fillMaxSize()) { constraints ->
+        val layoutWidth = constraints.maxWidth
+        val layoutHeight = constraints.maxHeight
+        val looseConstraints = constraints.copy(minWidth = 0, minHeight = 0)
+        val pinnedTopPx = pinnedTop.roundToPx()
+
+        val pinnedPlaceables = if (pinned != null) {
+            subcompose(PinnedScaffoldSlot.Pinned) {
+                CompositionLocalProvider(LocalFloatingOverlay provides true) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = pinnedHorizontalPadding)
+                            .then(pinnedModifier),
+                    ) {
+                        pinned()
+                    }
+                }
+            }.map { it.measure(looseConstraints) }
+        } else {
+            emptyList()
+        }
+
+        val pinnedHeightPx = pinnedPlaceables.maxOfOrNull { it.height } ?: 0
+        val hasPinned = pinned != null && pinnedHeightPx > 0
+        val pinnedHeightDp = pinnedHeightPx.toDp()
+        val contentTopPadding = if (hasPinned) {
+            pinnedTop + pinnedHeightDp + pinnedBottomGap
+        } else {
+            d.listTop
+        }
+
+        val backdropPlaceables = if (hasPinned) {
+            val tailInset = minOf(pinnedHeightDp / 2, 24.dp)
+            val backdropHeight = (pinnedTop + pinnedHeightDp - tailInset).coerceAtLeast(d.headerHeight)
+            subcompose(PinnedScaffoldSlot.Backdrop) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(backdropHeight)
+                        .floatingSurface()
+                        .then(headerModifier),
+                )
+            }.map { it.measure(looseConstraints) }
+        } else {
+            emptyList()
+        }
+
+        val headerPlaceables = subcompose(PinnedScaffoldSlot.Header) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(headerModifier),
+            ) {
+                header(!hasPinned)
+            }
+        }.map { it.measure(looseConstraints) }
+
+        val contentPlaceables = subcompose(PinnedScaffoldSlot.Content) {
+            Box(Modifier.fillMaxSize()) {
+                content(contentTopPadding)
+            }
+        }.map { it.measure(constraints) }
+
+        val overlayPlaceables = subcompose(PinnedScaffoldSlot.Overlay) {
+            Box(Modifier.fillMaxSize()) {
+                overlay()
+            }
+        }.map { it.measure(constraints) }
+
+        layout(layoutWidth, layoutHeight) {
+            contentPlaceables.forEach { it.placeRelative(0, 0) }
+            backdropPlaceables.forEach { it.placeRelative(0, 0) }
+            pinnedPlaceables.forEach { it.placeRelative(0, pinnedTopPx) }
+            headerPlaceables.forEach { it.placeRelative(0, 0) }
+            overlayPlaceables.forEach { it.placeRelative(0, 0) }
+        }
+    }
+}
+
+/**
+ * [ListScreen] counterpart with a [pinned] floating bar (search pill and/or filter chips) below
+ * [header]. The scrolling [Column] starts below the pinned controls and scrolls full-bleed
+ * beneath them.
+ */
+@Composable
+fun PinnedListScreen(
+    header: @Composable (halo: Boolean) -> Unit,
+    pinned: (@Composable () -> Unit)?,
+    modifier: Modifier = Modifier,
+    pinnedTop: Dp = VibeTheme.dimens.listTop,
+    pinnedBottomGap: Dp = 12.dp,
+    pinnedHorizontalPadding: Dp = VibeTheme.dimens.pageMargin,
+    bottomPadding: Dp = VibeTheme.dimens.listBottom,
+    scrollState: ScrollState = rememberScrollState(),
+    verticalArrangement: Arrangement.Vertical = Arrangement.Top,
+    overlay: @Composable BoxScope.() -> Unit = {},
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val d = VibeTheme.dimens
+    VibeScreen(modifier) {
+        PinnedHeaderScaffold(
+            header = header,
+            pinned = pinned,
+            pinnedTop = pinnedTop,
+            pinnedBottomGap = pinnedBottomGap,
+            pinnedHorizontalPadding = pinnedHorizontalPadding,
+            overlay = overlay,
+        ) { topPadding ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = d.pageMargin)
+                    .verticalScroll(scrollState)
+                    .padding(PaddingValues(top = topPadding, bottom = bottomPadding)),
+                verticalArrangement = verticalArrangement,
+                content = content,
+            )
+        }
+    }
+}

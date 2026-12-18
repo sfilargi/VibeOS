@@ -507,4 +507,105 @@ class VibeDesignComponentsTest {
         composeRule.waitForIdle()
         assertEquals("", searchState.text.toString())
     }
+
+    @Test
+    fun pinnedListScreenKeepsPinnedBarFixedOnScrollAndTogglesHeaderHalo() {
+        var headerHaloWithPinned: Boolean? = null
+        var headerHaloWithoutPinned: Boolean? = null
+        var pinnedFloating: Boolean? = null
+        var showPinned by mutableStateOf(true)
+        lateinit var scrollState: androidx.compose.foundation.ScrollState
+
+        composeRule.setContent {
+            VibeTheme {
+                scrollState = androidx.compose.foundation.rememberScrollState()
+                PinnedListScreen(
+                    header = { halo ->
+                        if (showPinned) {
+                            headerHaloWithPinned = halo
+                        } else {
+                            headerHaloWithoutPinned = halo
+                        }
+                        ScreenHeader(
+                            title = "Catalog",
+                            nav = HeaderNav.back(onClick = {}),
+                            halo = halo,
+                        )
+                    },
+                    pinned = if (showPinned) {
+                        {
+                            pinnedFloating = LocalFloatingOverlay.current
+                            FloatingSearchPill(height = 52.dp) {
+                                VibeTextLine("Search catalog", VibeTheme.type.label)
+                            }
+                        }
+                    } else {
+                        null
+                    },
+                    pinnedBottomGap = 12.dp,
+                    scrollState = scrollState,
+                ) {
+                    repeat(25) { idx ->
+                        ListRow(title = "Item $idx")
+                    }
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        assertEquals(false, headerHaloWithPinned)
+        assertEquals(true, pinnedFloating)
+        val pinnedTopBefore = composeRule.onNodeWithText("Search catalog").fetchSemanticsNode().boundsInRoot.top
+        val item0TopBefore = composeRule.onNodeWithText("Item 0").fetchSemanticsNode().boundsInRoot.top
+        assertTrue("Pinned bar must be placed below header", pinnedTopBefore > 0f)
+
+        composeRule.runOnUiThread {
+            scrollState.dispatchRawDelta(600f)
+        }
+        composeRule.waitForIdle()
+        assertTrue("List must scroll", scrollState.value > 0)
+        val pinnedTopAfter = composeRule.onNodeWithText("Search catalog").fetchSemanticsNode().boundsInRoot.top
+        val item0TopAfter = composeRule.onNodeWithText("Item 0").fetchSemanticsNode().boundsInRoot.top
+        assertEquals(pinnedTopBefore, pinnedTopAfter, 0.5f)
+        assertTrue("List item must scroll upward under pinned bar", item0TopAfter < item0TopBefore - 100f)
+
+        showPinned = false
+        composeRule.waitForIdle()
+        assertEquals(true, headerHaloWithoutPinned)
+    }
+
+    @Test
+    fun pinnedHeaderScaffoldMeasuresExactTopPaddingWithAndWithoutPinnedBar() {
+        var measuredTopWithPinned: androidx.compose.ui.unit.Dp? = null
+        var measuredTopWithoutPinned: androidx.compose.ui.unit.Dp? = null
+
+        composeRule.setContent {
+            VibeTheme {
+                Column(Modifier.fillMaxSize()) {
+                    Box(Modifier.weight(1f)) {
+                        PinnedHeaderScaffold(
+                            header = { halo -> ScreenHeader("A", null, halo = halo) },
+                            pinned = {
+                                Chip(text = "All", onClick = {})
+                            },
+                            pinnedBottomGap = 8.dp,
+                        ) { top ->
+                            measuredTopWithPinned = top
+                        }
+                    }
+                    Box(Modifier.weight(1f)) {
+                        PinnedHeaderScaffold(
+                            header = { halo -> ScreenHeader("B", null, halo = halo) },
+                            pinned = null,
+                        ) { top ->
+                            measuredTopWithoutPinned = top
+                        }
+                    }
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        assertEquals(120.dp + 36.dp + 8.dp, measuredTopWithPinned)
+        assertEquals(120.dp, measuredTopWithoutPinned)
+    }
 }
