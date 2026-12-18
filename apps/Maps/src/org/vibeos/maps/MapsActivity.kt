@@ -6,11 +6,15 @@ package org.vibeos.maps
 
 import android.Manifest
 import android.content.Intent
+import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -20,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import com.vibeos.ui.theme.VibeTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -27,7 +32,6 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.vibeos.rams.design.RamsScreen
 import java.io.File
 import java.util.Calendar
 
@@ -121,6 +125,13 @@ class MapsActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+        )
+        window.attributes.layoutInDisplayCutoutMode =
+            WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+
         packManager = MapPackManager(this)
         placesRepo = PlacesRepository(this)
         locationSource = AndroidLocationSource(this)
@@ -137,7 +148,9 @@ class MapsActivity : ComponentActivity() {
         }
 
         setContent {
-            RamsMapsApp()
+            VibeTheme {
+                RamsMapsApp()
+            }
         }
     }
 
@@ -386,9 +399,8 @@ class MapsActivity : ComponentActivity() {
             }
         }
 
-        RamsScreen {
-            when (val s = screen) {
-                MapsRoute.Map -> {
+        when (val s = screen) {
+            MapsRoute.Map -> {
                     val (minAcross, maxAcross) = GeoMath.packAcrossBounds(
                         viewport.center.lat,
                         packZoomRange?.first,
@@ -748,9 +760,8 @@ class MapsActivity : ComponentActivity() {
                         onImportFromFiles = {
                             openFileLauncher.launch(arrayOf("*/*"))
                         },
-                        onBack = { screen = if (s.backToSearch) MapsRoute.Search else MapsRoute.Map },
-                    )
-                }
+                    onBack = { screen = if (s.backToSearch) MapsRoute.Search else MapsRoute.Map },
+                )
             }
         }
     }

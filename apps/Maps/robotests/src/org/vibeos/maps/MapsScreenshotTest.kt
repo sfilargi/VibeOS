@@ -4,21 +4,29 @@
  */
 package org.vibeos.maps
 
+import android.graphics.Bitmap
+import android.graphics.Color
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.vibeos.rams.design.MockScreen
 import org.vibeos.rams.screenshot.RamsScreenshotRule
-import org.vibeos.rams.storybook.StorybookScreens
 
 /**
- * Robolectric Native Graphics (RNG) screenshot tests verifying all 10 `maps-*` storybook
- * screens against `RamsStorybookCatalog` (`StorybookScreens`) at OnePlus 15R (`macan`)
- * resolution (`424 x 933 dp`, `1272 x 2800 px @ 480 dpi`), plus live MVT vector Canvas
- * and OfflineMaps screen rendering.
+ * Robolectric Native Graphics (RNG) screenshot tests verifying all VibeOS v5 RamsMaps screens
+ * at OnePlus 15R (`macan`) resolution (`424 x 933 dp`, `1272 x 2800 px @ 480 dpi`):
+ *
+ *  - `MapsMap` / `MapsPosition` (`MapsMapContent`)
+ *  - `MapsSearch` / `MapsResults` / `MapsNoResults` (`MapsSearchContent`)
+ *  - `MapsPlace` (`MapsPlaceContent`)
+ *  - `MapsRouteNew` (`MapsRouteNewContent`)
+ *  - `MapsRoute` (`MapsRouteContent`)
+ *  - `MapsGoing` / `MapsOffRoute` (`MapsGoingContent`)
+ *  - `MapsVectorLive` (`VectorMapWindow` with MVT water/roads/labels/attribution)
+ *  - `MapsOfflinePacks` (`OfflineMapsContent` with installed & remote packs + ODbL notice)
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w424dp-h933dp-xxhdpi")
@@ -112,260 +120,221 @@ class MapsScreenshotTest {
         ),
     )
 
-    @Test
-    fun mapsMapMatchesStorybookGolden() {
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "maps-map",
-            expectedContent = StorybookScreens.getValue("maps-map"),
-            actualContent = {
-                MockScreen(status = "20:10") {
-                    MapsMapContent(
-                        positionOn = false,
-                        mapContent = { mod ->
-                            MetricPlanMapWindow(scene(500f, 690f, 1000f), mod, scale = true)
-                        },
-                    )
+    private fun assertValidV5Frame(name: String, bmp: Bitmap) {
+        assertEquals("$name width", RamsScreenshotRule.MACAN_WIDTH_PX, bmp.width)
+        assertEquals("$name height", RamsScreenshotRule.MACAN_HEIGHT_PX, bmp.height)
+        // Top-left page background must be pure v5 OLED black (#000000), never legacy RamsOS Paper.
+        assertEquals("$name top-left pixel must be pure black", Color.BLACK, bmp.getPixel(4, 4))
+        // Verify non-blank v5 cream foreground content was rendered.
+        var brightPixels = 0
+        for (y in 0 until bmp.height step 8) {
+            for (x in 0 until bmp.width step 8) {
+                val px = bmp.getPixel(x, y)
+                if (Color.red(px) > 120 && Color.green(px) > 110) {
+                    brightPixels++
                 }
-            },
-        )
+            }
+        }
+        assertTrue("$name rendered too few visible cream pixels ($brightPixels)", brightPixels > 100)
     }
 
     @Test
-    fun mapsPositionMatchesStorybookGolden() {
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "maps-position",
-            expectedContent = StorybookScreens.getValue("maps-position"),
-            actualContent = {
-                MockScreen(status = "20:10") {
-                    MapsMapContent(
-                        positionOn = true,
-                        mapContent = { mod ->
-                            MetricPlanMapWindow(scene(500f, 690f, 1000f, pos = homePt), mod, scale = true)
-                        },
-                    )
-                }
-            },
-        )
-    }
+    fun captureAllV5MapsScreensAtMacanResolution() {
+        val requested = RamsScreenshotRule.requestedV5Screens()
+        fun shouldCapture(name: String) = requested == null || name in requested
 
-    @Test
-    fun mapsSearchMatchesStorybookGolden() {
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "maps-search",
-            expectedContent = StorybookScreens.getValue("maps-search"),
-            actualContent = {
-                MockScreen(status = "20:11") {
-                    MapsSearchContent(
-                        query = "",
-                        savedPlaces = sampleSaved,
-                        results = emptyList(),
-                        scrollable = false,
-                    )
-                }
-            },
-        )
-    }
+        if (shouldCapture("MapsMap")) {
+            val bmp = screenshotRule.captureV5Screen("MapsMap") {
+                MapsMapContent(
+                    positionOn = false,
+                    mapContent = { mod ->
+                        MetricPlanMapWindow(scene(500f, 690f, 1000f), mod, scale = true)
+                    },
+                )
+            }
+            assertValidV5Frame("MapsMap", bmp)
+        }
 
-    @Test
-    fun mapsResultsMatchesStorybookGolden() {
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "maps-results",
-            expectedContent = StorybookScreens.getValue("maps-results"),
-            actualContent = {
-                MockScreen(status = "20:11") {
-                    MapsSearchContent(
-                        query = "brick",
-                        savedPlaces = sampleSaved,
-                        results = sampleResults,
-                        scrollable = false,
-                    )
-                }
-            },
-        )
-    }
+        if (shouldCapture("MapsPosition")) {
+            val bmp = screenshotRule.captureV5Screen("MapsPosition") {
+                MapsMapContent(
+                    positionOn = true,
+                    mapContent = { mod ->
+                        MetricPlanMapWindow(scene(500f, 690f, 1000f, pos = homePt), mod, scale = true)
+                    },
+                )
+            }
+            assertValidV5Frame("MapsPosition", bmp)
+        }
 
-    @Test
-    fun mapsNoResultsMatchesStorybookGolden() {
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "maps-no-results",
-            expectedContent = StorybookScreens.getValue("maps-no-results"),
-            actualContent = {
-                MockScreen(status = "20:11") {
-                    MapsSearchContent(
-                        query = "brik lane",
-                        savedPlaces = sampleSaved,
-                        results = emptyList(),
-                        scrollable = false,
-                    )
-                }
-            },
-        )
-    }
+        if (shouldCapture("MapsSearch")) {
+            val bmp = screenshotRule.captureV5Screen("MapsSearch") {
+                MapsSearchContent(
+                    query = "",
+                    savedPlaces = sampleSaved,
+                    results = emptyList(),
+                    offlineMapsSubtitle = "California  ·  © OpenStreetMap contributors (ODbL-1.0)",
+                    scrollable = false,
+                )
+            }
+            assertValidV5Frame("MapsSearch", bmp)
+        }
 
-    @Test
-    fun mapsPlaceMatchesStorybookGolden() {
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "maps-place",
-            expectedContent = StorybookScreens.getValue("maps-place"),
-            actualContent = {
-                MockScreen(status = "20:12") {
-                    MapsPlaceContent(
-                        place = sampleSaved.first(),
-                        straightLineDistance = "0.8 km",
-                        distanceKind = "From your position, in a straight line",
-                        mapContent = { mod ->
-                            MetricPlanMapWindow(scene(560f, 700f, 900f, pos = homePt, mark = placePt), mod)
-                        },
-                    )
-                }
-            },
-        )
-    }
+        if (shouldCapture("MapsResults")) {
+            val bmp = screenshotRule.captureV5Screen("MapsResults") {
+                MapsSearchContent(
+                    query = "brick",
+                    savedPlaces = sampleSaved,
+                    results = sampleResults,
+                    scrollable = false,
+                )
+            }
+            assertValidV5Frame("MapsResults", bmp)
+        }
 
-    @Test
-    fun mapsRouteNewMatchesStorybookGolden() {
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "maps-route-new",
-            expectedContent = StorybookScreens.getValue("maps-route-new"),
-            actualContent = {
-                MockScreen(status = "20:12") {
-                    MapsRouteNewContent(
-                        backLabel = "Brick Lane 91",
-                        fromText = "Your position",
-                        toText = "Brick Lane 91, London E1 6QL",
-                        mode = TravelMode.OnFoot,
-                    )
-                }
-            },
-        )
-    }
+        if (shouldCapture("MapsNoResults")) {
+            val bmp = screenshotRule.captureV5Screen("MapsNoResults") {
+                MapsSearchContent(
+                    query = "brik lane",
+                    savedPlaces = sampleSaved,
+                    results = emptyList(),
+                    scrollable = false,
+                )
+            }
+            assertValidV5Frame("MapsNoResults", bmp)
+        }
 
-    @Test
-    fun mapsRouteMatchesStorybookGolden() {
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "maps-route",
-            expectedContent = StorybookScreens.getValue("maps-route"),
-            actualContent = {
-                MockScreen(status = "20:13") {
-                    MapsRouteContent(
-                        destinationName = "Brick Lane 91",
-                        fromSummary = "your position",
-                        routes = sampleRoutes,
-                        chosenIndex = 0,
-                        mapContent = { mod ->
-                            MetricPlanMapWindow(
-                                scene(630f, 730f, 1500f, pos = homePt, route = routeA, other = routeB, mark = placePt),
-                                mod,
-                            )
-                        },
-                        scrollable = false,
-                    )
-                }
-            },
-        )
-    }
+        if (shouldCapture("MapsPlace")) {
+            val bmp = screenshotRule.captureV5Screen("MapsPlace") {
+                MapsPlaceContent(
+                    place = sampleSaved.first(),
+                    straightLineDistance = "0.8 km",
+                    distanceKind = "From your position, in a straight line",
+                    mapContent = { mod ->
+                        MetricPlanMapWindow(scene(560f, 700f, 900f, pos = homePt, mark = placePt), mod)
+                    },
+                )
+            }
+            assertValidV5Frame("MapsPlace", bmp)
+        }
 
-    @Test
-    fun mapsGoingMatchesStorybookGolden() {
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "maps-going",
-            expectedContent = StorybookScreens.getValue("maps-going"),
-            actualContent = {
-                MockScreen(status = "20:14") {
-                    MapsGoingContent(
-                        destinationName = "Brick Lane 91",
-                        mode = TravelMode.OnFoot,
-                        etaText = "20:24",
-                        progress = NavigationProgress(
-                            onRoute = true,
-                            offRouteMeters = 0.0,
-                            nextTurnMeters = 120.0,
-                            nextTurnInstruction = "Right onto Bethnal Green Road",
-                            remainingMeters = 770.0,
-                            remainingSeconds = 600,
-                            arrived = false,
+        if (shouldCapture("MapsRouteNew")) {
+            val bmp = screenshotRule.captureV5Screen("MapsRouteNew") {
+                MapsRouteNewContent(
+                    backLabel = "Brick Lane 91",
+                    fromText = "Your position",
+                    toText = "Brick Lane 91, London E1 6QL",
+                    mode = TravelMode.OnFoot,
+                )
+            }
+            assertValidV5Frame("MapsRouteNew", bmp)
+        }
+
+        if (shouldCapture("MapsRoute")) {
+            val bmp = screenshotRule.captureV5Screen("MapsRoute") {
+                MapsRouteContent(
+                    destinationName = "Brick Lane 91",
+                    fromSummary = "your position",
+                    routes = sampleRoutes,
+                    chosenIndex = 0,
+                    mapContent = { mod ->
+                        MetricPlanMapWindow(
+                            scene(630f, 730f, 1500f, pos = homePt, route = routeA, other = routeB, mark = placePt),
+                            mod,
+                        )
+                    },
+                    scrollable = false,
+                )
+            }
+            assertValidV5Frame("MapsRoute", bmp)
+        }
+
+        if (shouldCapture("MapsGoing")) {
+            val bmp = screenshotRule.captureV5Screen("MapsGoing") {
+                MapsGoingContent(
+                    destinationName = "Brick Lane 91",
+                    mode = TravelMode.OnFoot,
+                    etaText = "20:24",
+                    progress = NavigationProgress(
+                        onRoute = true,
+                        offRouteMeters = 0.0,
+                        nextTurnMeters = 120.0,
+                        nextTurnInstruction = "Right onto Bethnal Green Road",
+                        remainingMeters = 770.0,
+                        remainingSeconds = 600,
+                        arrived = false,
+                    ),
+                    mapContent = { mod ->
+                        MetricPlanMapWindow(
+                            scene(420f, 620f, 640f, pos = onRoutePt, route = routeA, mark = placePt),
+                            mod,
+                        )
+                    },
+                )
+            }
+            assertValidV5Frame("MapsGoing", bmp)
+        }
+
+        if (shouldCapture("MapsOffRoute")) {
+            val bmp = screenshotRule.captureV5Screen("MapsOffRoute") {
+                MapsGoingContent(
+                    destinationName = "Brick Lane 91",
+                    mode = TravelMode.OnFoot,
+                    etaText = "20:27",
+                    progress = NavigationProgress(
+                        onRoute = false,
+                        offRouteMeters = 120.0,
+                        nextTurnMeters = 120.0,
+                        nextTurnInstruction = "The route stays until you ask for a new one.",
+                        remainingMeters = 900.0,
+                        remainingSeconds = 660,
+                        arrived = false,
+                    ),
+                    mapContent = { mod ->
+                        MetricPlanMapWindow(
+                            scene(520f, 720f, 840f, pos = offRoutePt, route = routeA, mark = placePt),
+                            mod,
+                        )
+                    },
+                )
+            }
+            assertValidV5Frame("MapsOffRoute", bmp)
+        }
+
+        if (shouldCapture("MapsVectorLive")) {
+            val sampleMvt = MvtTile(
+                mapOf(
+                    "water" to MvtLayer(
+                        "water",
+                        4096,
+                        listOf(
+                            MvtFeature(
+                                1,
+                                MvtGeomType.Polygon,
+                                mapOf("kind" to "water"),
+                                listOf(listOf(MvtPoint(0, 0), MvtPoint(1000, 0), MvtPoint(1000, 800), MvtPoint(0, 800))),
+                            ),
                         ),
-                        mapContent = { mod ->
-                            MetricPlanMapWindow(
-                                scene(420f, 620f, 640f, pos = onRoutePt, route = routeA, mark = placePt),
-                                mod,
-                            )
-                        },
-                    )
-                }
-            },
-        )
-    }
-
-    @Test
-    fun mapsOffRouteMatchesStorybookGolden() {
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "maps-off-route",
-            expectedContent = StorybookScreens.getValue("maps-off-route"),
-            actualContent = {
-                MockScreen(status = "20:16") {
-                    MapsGoingContent(
-                        destinationName = "Brick Lane 91",
-                        mode = TravelMode.OnFoot,
-                        etaText = "20:27",
-                        progress = NavigationProgress(
-                            onRoute = false,
-                            offRouteMeters = 120.0,
-                            nextTurnMeters = 120.0,
-                            nextTurnInstruction = "The route stays until you ask for a new one.",
-                            remainingMeters = 900.0,
-                            remainingSeconds = 660,
-                            arrived = false,
-                        ),
-                        mapContent = { mod ->
-                            MetricPlanMapWindow(
-                                scene(520f, 720f, 840f, pos = offRoutePt, route = routeA, mark = placePt),
-                                mod,
-                            )
-                        },
-                    )
-                }
-            },
-        )
-    }
-
-    @Test
-    fun liveVectorMapAndOfflineMapsScreensRenderAtMacanResolution() {
-        val sampleMvt = MvtTile(
-            mapOf(
-                "water" to MvtLayer(
-                    "water",
-                    4096,
-                    listOf(
-                        MvtFeature(
-                            1,
-                            MvtGeomType.Polygon,
-                            mapOf("kind" to "water"),
-                            listOf(listOf(MvtPoint(0, 0), MvtPoint(1000, 0), MvtPoint(1000, 800), MvtPoint(0, 800))),
+                    ),
+                    "roads" to MvtLayer(
+                        "roads",
+                        4096,
+                        listOf(
+                            MvtFeature(
+                                2,
+                                MvtGeomType.LineString,
+                                mapOf("class" to "major", "name" to "Market Street"),
+                                listOf(listOf(MvtPoint(200, 2000), MvtPoint(3800, 2000))),
+                            ),
                         ),
                     ),
                 ),
-                "roads" to MvtLayer(
-                    "roads",
-                    4096,
-                    listOf(
-                        MvtFeature(
-                            2,
-                            MvtGeomType.LineString,
-                            mapOf("class" to "major", "name" to "Market Street"),
-                            listOf(listOf(MvtPoint(200, 2000), MvtPoint(3800, 2000))),
-                        ),
-                    ),
-                ),
-            ),
-        )
-        val sf = GeoPoint(37.7749, -122.4194)
-        val z = 14
-        val tx = GeoMath.lonToTileX(sf.lon, z).toInt()
-        val ty = GeoMath.latToTileY(sf.lat, z).toInt()
-
-        val bmp1 = screenshotRule.captureScreen("maps-vector-live") {
-            MockScreen(status = "20:10") {
+            )
+            val sf = GeoPoint(37.7749, -122.4194)
+            val z = 14
+            val tx = GeoMath.lonToTileX(sf.lon, z).toInt()
+            val ty = GeoMath.latToTileY(sf.lat, z).toInt()
+            val bmp = screenshotRule.captureV5Screen("MapsVectorLive") {
                 MapsMapContent(
                     positionOn = true,
                     mapContent = { mod ->
@@ -379,12 +348,12 @@ class MapsScreenshotTest {
                     },
                 )
             }
+            assertValidV5Frame("MapsVectorLive", bmp)
         }
-        assertEquals(1272, bmp1.width)
-        assertEquals(2800, bmp1.height)
 
-        val bmp2 = screenshotRule.captureScreen("maps-offline-packs") {
-            MockScreen(status = "20:10") {
+        if (shouldCapture("MapsOfflinePacks")) {
+            val sf = GeoPoint(37.7749, -122.4194)
+            val bmp = screenshotRule.captureV5Screen("MapsOfflinePacks") {
                 OfflineMapsContent(
                     installedPacks = listOf(
                         InstalledMapPack(
@@ -407,7 +376,22 @@ class MapsScreenshotTest {
                         ),
                     ),
                     activePackId = "california",
-                    remotePacks = emptyList(),
+                    remotePacks = listOf(
+                        RemoteMapPack(
+                            id = "oregon",
+                            name = "Oregon",
+                            country = "United States",
+                            version = "20261215",
+                            file = "oregon.vmap",
+                            url = "https://apk.stav.cc/vibeos/maps/oregon.vmap",
+                            sizeBytes = 145L * 1024 * 1024,
+                            unpackedSizeBytes = 210L * 1024 * 1024,
+                            sha256 = "a".repeat(64),
+                            attribution = "© OpenStreetMap contributors",
+                            license = "ODbL-1.0",
+                            sourceDate = "2026-12-15",
+                        ),
+                    ),
                     statusMessage = null,
                     errorMessage = null,
                     busy = false,
@@ -420,8 +404,7 @@ class MapsScreenshotTest {
                     onBack = {},
                 )
             }
+            assertValidV5Frame("MapsOfflinePacks", bmp)
         }
-        assertEquals(1272, bmp2.width)
-        assertEquals(2800, bmp2.height)
     }
 }

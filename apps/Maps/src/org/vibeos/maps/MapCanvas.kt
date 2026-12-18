@@ -4,8 +4,6 @@
  */
 package org.vibeos.maps
 
-import android.graphics.Paint
-import android.graphics.Typeface
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.VectorConverter
@@ -18,6 +16,7 @@ import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,31 +25,38 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.vibeos.ui.components.snapBorderWidth
+import com.vibeos.ui.theme.VibeAlpha
+import com.vibeos.ui.theme.VibeColors
+import com.vibeos.ui.theme.VibeTheme
+import com.vibeos.ui.theme.vibeTextStyle
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import org.vibeos.rams.design.Rams
-import org.vibeos.rams.design.drawCenteredText
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -58,22 +64,38 @@ import kotlin.math.hypot
 import kotlin.math.pow
 
 /**
- * Braun 3-tone street-plan palette from Maps.kt:
- *  - Blocks: 15% Ink over Paper (#DCDCD9)
- *  - Streets: Paper (#F2F2F0)
- *  - Water: quiet cool grey (#BFC6CA)
- *  - Active route: 4 dp Ink; Alternate route: 2 dp QuietInk
- *  - Place mark: 8 dp Paper + 6 dp Ink; Position: 6 dp Paper + 4 dp Orange
+ * VibeOS v5 dark street-plan palette derived strictly from [VibeColors] (Black / Cream / Orange):
+ *  - Water: pure black background
+ *  - Blocks: 14% cream over black ([VibeAlpha.Tint])
+ *  - Streets: 32% cream over black
+ *  - Street/place labels: soft cream (75%, [VibeAlpha.Soft])
+ *  - Active route: 4 dp full cream; Alternate route: 2 dp half cream (50%, [VibeAlpha.Placeholder])
+ *  - Place mark: 8 dp black halo + 6 dp cream; Position: 6 dp black halo + 4 dp orange accent
  */
 object MapPalette {
-    val Blocks: Color get() = lerp(Rams.Paper, Rams.Ink, 0.15f)
-    val Streets: Color get() = Rams.Paper
-    val Water: Color = Color(0xFFBFC6CA)
+    fun blocks(colors: VibeColors): Color = lerp(colors.background, colors.content, VibeAlpha.Tint)
+    fun streets(colors: VibeColors): Color = lerp(colors.background, colors.content, 0.32f)
+    fun water(colors: VibeColors): Color = colors.background
+    fun label(colors: VibeColors): Color = colors.content.copy(alpha = VibeAlpha.Soft)
+    fun activeRoute(colors: VibeColors): Color = colors.content
+    fun alternateRoute(colors: VibeColors): Color = colors.content.copy(alpha = VibeAlpha.Placeholder)
+    fun markOuter(colors: VibeColors): Color = colors.background
+    fun markInner(colors: VibeColors): Color = colors.content
+    fun positionOuter(colors: VibeColors): Color = colors.background
+    fun positionInner(colors: VibeColors): Color = colors.accent
+    fun scale(colors: VibeColors): Color = colors.content
+    fun attribution(colors: VibeColors): Color = colors.content.copy(alpha = VibeAlpha.Muted)
 }
+
+private val MapFrameRadius = 20.dp
+private val MapFrameShape = RoundedCornerShape(MapFrameRadius)
+private val MapLabelStyle = vibeTextStyle(12.sp, FontWeight.Light)
+private val MapScaleStyle = vibeTextStyle(12.sp, FontWeight.Light, tabularNumbers = true)
+private val MapAttributionStyle = vibeTextStyle(11.sp, FontWeight.Light)
 
 /**
  * Live Compose [Canvas] map window rendering offline PMTiles/MVT vector tiles in the
- * 3-tone Braun palette. Margin-to-margin, square corners, north always up (no bearing/rotation),
+ * VibeOS v5 dark palette. Rounded 20 dp outlined frame, north always up (no bearing/rotation),
  * supporting stock-like multi-touch gestures: pinch-zoom about focal point, single-finger pan +
  * inertial fling, double-tap zoom in at point, two-finger tap zoom out, one-finger
  * double-tap-and-drag quick scale, and bottom-right attribution tap.
@@ -94,6 +116,9 @@ fun VectorMapWindow(
     onViewportChange: ((MapViewport) -> Unit)? = null,
     onAttributionClick: (() -> Unit)? = null,
 ) {
+    val colors = VibeTheme.colors
+    val outlineWidth = VibeTheme.dimens.outline
+    val textMeasurer = rememberTextMeasurer(cacheSize = 64)
     val scope = rememberCoroutineScope()
     val viewportRef = remember { arrayOf(viewport) }
     viewportRef[0] = viewport
@@ -221,7 +246,6 @@ fun VectorMapWindow(
                     if (pressedCount >= 2) {
                         hadMultiTouch = true
                         isQuickScale = false
-                        // Compute average of starting positions for clean two-finger tap midpoint.
                         if (pressedChanges.size == 2) {
                             val a = pointerStarts[pressedChanges[0].id] ?: pressedChanges[0].position
                             val b = pointerStarts[pressedChanges[1].id] ?: pressedChanges[1].position
@@ -366,7 +390,20 @@ fun VectorMapWindow(
         Modifier
     }
 
-    Canvas(modifier.fillMaxWidth().clipToBounds().testTag("vector_map_window").then(gestureMod)) {
+    val blocksColor = MapPalette.blocks(colors)
+    val waterColor = MapPalette.water(colors)
+    val streetsColor = MapPalette.streets(colors)
+    val labelColor = MapPalette.label(colors)
+    val activeRouteColor = MapPalette.activeRoute(colors)
+    val alternateRouteColor = MapPalette.alternateRoute(colors)
+    val markOuterColor = MapPalette.markOuter(colors)
+    val markInnerColor = MapPalette.markInner(colors)
+    val positionOuterColor = MapPalette.positionOuter(colors)
+    val positionInnerColor = MapPalette.positionInner(colors)
+    val scaleColor = MapPalette.scale(colors)
+    val attributionColor = MapPalette.attribution(colors)
+
+    Canvas(modifier.fillMaxWidth().clip(MapFrameShape).testTag("vector_map_window").then(gestureMod)) {
         val worldMeters = GeoMath.mercatorSpanMetersAtLat(viewport.center.lat)
         val fracAcross = viewport.acrossMeters / worldMeters
         val pxPerWorld = size.width / fracAcross
@@ -397,8 +434,8 @@ fun VectorMapWindow(
         val metersPerPx = (viewport.acrossMeters / size.width.coerceAtLeast(1f)).toFloat()
         val k = 1f / metersPerPx.coerceAtLeast(0.05f)
 
-        // 1. Flat Braun blocks ground
-        drawRect(MapPalette.Blocks)
+        // 1. Dark v5 blocks ground
+        drawRect(blocksColor)
 
         // 2. Water polygons & rivers/canals
         for (rt in tiles) {
@@ -417,7 +454,7 @@ fun VectorMapWindow(
                                 path.lineTo(pi.x, pi.y)
                             }
                             path.close()
-                            drawPath(path, MapPalette.Water)
+                            drawPath(path, waterColor)
                         }
                     }
                     MvtGeomType.LineString -> {
@@ -438,7 +475,7 @@ fun VectorMapWindow(
                             }
                             drawPath(
                                 path,
-                                MapPalette.Water,
+                                waterColor,
                                 style = Stroke(strokePx, cap = StrokeCap.Round, join = StrokeJoin.Round),
                             )
                         }
@@ -448,7 +485,7 @@ fun VectorMapWindow(
             }
         }
 
-        // 3. Roads (minor -> named -> major) in Paper
+        // 3. Roads (minor -> named -> major)
         val roadLabels = ArrayList<LabelCandidate>()
         for (passClass in arrayOf("minor", "named", "major")) {
             val nominalMeters = when (passClass) {
@@ -487,7 +524,7 @@ fun VectorMapWindow(
                         }
                         drawPath(
                             path,
-                            MapPalette.Streets,
+                            streetsColor,
                             style = Stroke(strokePx, cap = StrokeCap.Round, join = StrokeJoin.Round),
                         )
                         if (!roadName.isNullOrEmpty() && viewport.acrossMeters <= 3500.0 && pts.size >= 2) {
@@ -510,13 +547,11 @@ fun VectorMapWindow(
             }
         }
 
-        // 4. Street & place labels (de-cluttered; omitted over active route)
-        val textPx = 12.sp.toPx()
+        // 4. Street & place labels (Inter Light, de-cluttered; omitted over active route)
         val placedCenters = ArrayList<Offset>()
         val minSpacingPx = 76.dp.toPx()
         val routePx = route?.map(::geoToPx)
 
-        // Place names (cities/towns/suburbs) at wider zooms
         if (viewport.acrossMeters > 2500.0) {
             for (rt in tiles) {
                 val layer = rt.tile.layers["places"] ?: continue
@@ -528,7 +563,7 @@ fun VectorMapWindow(
                     val c = tileToPx(rt, ext, pt.x, pt.y)
                     if (c.x !in 32f..(size.width - 32f) || c.y !in 24f..(size.height - 36f)) continue
                     if (placedCenters.none { hypot(it.x - c.x, it.y - c.y) < minSpacingPx }) {
-                        drawCenteredText(name, c.x, c.y + textPx * 0.35f, textPx, Rams.QuietInk)
+                        drawCenteredLabel(textMeasurer, name, c, MapLabelStyle, labelColor)
                         placedCenters.add(c)
                     }
                 }
@@ -540,13 +575,12 @@ fun VectorMapWindow(
                 if (!seenNames.add(cand.text)) continue
                 if (routePx != null && isNearPolyline(cand.center, routePx, 24.dp.toPx())) continue
                 if (placedCenters.any { hypot(it.x - cand.center.x, it.y - cand.center.y) < minSpacingPx }) continue
-                val base = cand.center.y + textPx * 0.35f
-                if (kotlin.math.abs(cand.angleDeg) > 4f) {
+                if (abs(cand.angleDeg) > 4f) {
                     rotate(cand.angleDeg, cand.center) {
-                        drawCenteredText(cand.text, cand.center.x, base, textPx, Rams.QuietInk)
+                        drawCenteredLabel(textMeasurer, cand.text, cand.center, MapLabelStyle, labelColor)
                     }
                 } else {
-                    drawCenteredText(cand.text, cand.center.x, base, textPx, Rams.QuietInk)
+                    drawCenteredLabel(textMeasurer, cand.text, cand.center, MapLabelStyle, labelColor)
                 }
                 placedCenters.add(cand.center)
             }
@@ -554,41 +588,44 @@ fun VectorMapWindow(
 
         // 5. Alternate & active routes
         if (otherRoute != null && otherRoute.size >= 2) {
-            drawGeoWay(otherRoute.map(::geoToPx), Rams.QuietInk, 2.dp)
+            drawGeoWay(otherRoute.map(::geoToPx), alternateRouteColor, 2.dp)
         }
         if (routePx != null && routePx.size >= 2) {
-            drawGeoWay(routePx, Rams.Ink, 4.dp)
+            drawGeoWay(routePx, activeRouteColor, 4.dp)
         }
 
         // 6. Marked place & orange position light
         if (mark != null) {
             val mp = geoToPx(mark)
-            drawCircle(Rams.Paper, 8.dp.toPx(), mp)
-            drawCircle(Rams.Ink, 6.dp.toPx(), mp)
+            drawCircle(markOuterColor, 8.dp.toPx(), mp)
+            drawCircle(markInnerColor, 6.dp.toPx(), mp)
         }
         if (position != null) {
             val pp = geoToPx(position)
-            drawCircle(Rams.Paper, 6.dp.toPx(), pp)
-            drawCircle(Rams.Orange, 4.dp.toPx(), pp)
+            drawCircle(positionOuterColor, 6.dp.toPx(), pp)
+            drawCircle(positionInnerColor, 4.dp.toPx(), pp)
         }
 
         // 7. Ruled scale bar
         if (scale) {
             val spec = GeoMath.chooseScaleBar(viewport.acrossMeters)
             val barLenPx = (spec.meters * k).toFloat().coerceIn(36.dp.toPx(), size.width * 0.42f)
-            drawScaleBar(barLenPx, spec.label)
+            drawScaleBar(textMeasurer, barLenPx, spec.label, scaleColor)
         }
 
         // 8. OpenStreetMap ODbL-1.0 attribution (bottom-right, opposite scale bar)
         if (tiles.isNotEmpty()) {
-            drawMapAttribution("© OpenStreetMap")
+            drawMapAttribution(textMeasurer, "© OpenStreetMap", attributionColor)
         }
+
+        // 9. Snapped 1.5 dp cream frame outline matching v5 cards
+        drawMapFrameOutline(colors.content, outlineWidth)
     }
 }
 
 /**
  * Direct metric-plan Canvas window (exact 1:1 renderer for local metric street plans
- * and storybook golden verification).
+ * and Robolectric screenshot verification in the VibeOS v5 dark palette).
  */
 @Composable
 fun MetricPlanMapWindow(
@@ -596,14 +633,29 @@ fun MetricPlanMapWindow(
     modifier: Modifier = Modifier,
     scale: Boolean = false,
 ) {
-    Canvas(modifier.fillMaxWidth().clipToBounds()) {
+    val colors = VibeTheme.colors
+    val outlineWidth = VibeTheme.dimens.outline
+    val textMeasurer = rememberTextMeasurer(cacheSize = 32)
+    val blocksColor = MapPalette.blocks(colors)
+    val waterColor = MapPalette.water(colors)
+    val streetsColor = MapPalette.streets(colors)
+    val labelColor = MapPalette.label(colors)
+    val activeRouteColor = MapPalette.activeRoute(colors)
+    val alternateRouteColor = MapPalette.alternateRoute(colors)
+    val markOuterColor = MapPalette.markOuter(colors)
+    val markInnerColor = MapPalette.markInner(colors)
+    val positionOuterColor = MapPalette.positionOuter(colors)
+    val positionInnerColor = MapPalette.positionInner(colors)
+    val scaleColor = MapPalette.scale(colors)
+
+    Canvas(modifier.fillMaxWidth().clip(MapFrameShape)) {
         val k = size.width / scene.across
         fun p(o: PlanPoint) = Offset(
             (o.x - scene.cx) * k + size.width / 2f,
             (o.y - scene.cy) * k + size.height / 2f,
         )
 
-        drawRect(MapPalette.Blocks)
+        drawRect(blocksColor)
         if (scene.canal.size >= 2) {
             val canalPath = Path().apply {
                 val pts = scene.canal.map(::p)
@@ -614,43 +666,51 @@ fun MetricPlanMapWindow(
                 }
                 lineTo(pts.last().x, pts.last().y)
             }
-            drawPath(canalPath, MapPalette.Water, style = Stroke(60f * k, join = StrokeJoin.Round))
+            drawPath(canalPath, waterColor, style = Stroke(60f * k, join = StrokeJoin.Round))
         }
         scene.streets.forEach { st ->
-            drawLine(MapPalette.Streets, p(st.a), p(st.b), st.widthMeters * k)
+            drawLine(streetsColor, p(st.a), p(st.b), st.widthMeters * k)
         }
+        val labelMarginX = 20.dp.toPx()
+        val labelMarginY = 18.dp.toPx()
         scene.streetNames
             .filter { scene.route == null || !it.underRoute }
             .forEach { n ->
                 val c = p(n.at)
-                val text = 12.sp.toPx()
-                val base = c.y + text * 0.35f
+                if (c.x !in labelMarginX..(size.width - labelMarginX) ||
+                    c.y !in labelMarginY..(size.height - labelMarginY)
+                ) {
+                    return@forEach
+                }
                 if (n.upright) {
-                    rotate(-90f, c) { drawCenteredText(n.text, c.x, base, text, Rams.QuietInk) }
+                    rotate(-90f, c) {
+                        drawCenteredLabel(textMeasurer, n.text, c, MapLabelStyle, labelColor)
+                    }
                 } else {
-                    drawCenteredText(n.text, c.x, base, text, Rams.QuietInk)
+                    drawCenteredLabel(textMeasurer, n.text, c, MapLabelStyle, labelColor)
                 }
             }
         if (scene.otherRoute != null && scene.otherRoute.size >= 2) {
-            drawGeoWay(scene.otherRoute.map(::p), Rams.QuietInk, 2.dp)
+            drawGeoWay(scene.otherRoute.map(::p), alternateRouteColor, 2.dp)
         }
         if (scene.route != null && scene.route.size >= 2) {
-            drawGeoWay(scene.route.map(::p), Rams.Ink, 4.dp)
+            drawGeoWay(scene.route.map(::p), activeRouteColor, 4.dp)
         }
         if (scene.mark != null) {
             val mp = p(scene.mark)
-            drawCircle(Rams.Paper, 8.dp.toPx(), mp)
-            drawCircle(Rams.Ink, 6.dp.toPx(), mp)
+            drawCircle(markOuterColor, 8.dp.toPx(), mp)
+            drawCircle(markInnerColor, 6.dp.toPx(), mp)
         }
         if (scene.position != null) {
             val pp = p(scene.position)
-            drawCircle(Rams.Paper, 6.dp.toPx(), pp)
-            drawCircle(Rams.Orange, 4.dp.toPx(), pp)
+            drawCircle(positionOuterColor, 6.dp.toPx(), pp)
+            drawCircle(positionInnerColor, 4.dp.toPx(), pp)
         }
         if (scale) {
             val spec = GeoMath.chooseScaleBar(scene.across.toDouble())
-            drawScaleBar(spec.meters.toFloat() * k, spec.label)
+            drawScaleBar(textMeasurer, spec.meters.toFloat() * k, spec.label, scaleColor)
         }
+        drawMapFrameOutline(colors.content, outlineWidth)
     }
 }
 
@@ -684,31 +744,62 @@ private fun DrawScope.drawGeoWay(points: List<Offset>, color: Color, width: Dp) 
     drawPath(path, color, style = Stroke(width.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
 }
 
-private fun DrawScope.drawScaleBar(lengthPx: Float, label: String) {
-    val x = 12.dp.toPx()
-    val y = size.height - 14.dp.toPx()
+private fun DrawScope.drawCenteredLabel(
+    textMeasurer: TextMeasurer,
+    text: String,
+    center: Offset,
+    style: TextStyle,
+    color: Color,
+) {
+    val layout = textMeasurer.measure(text = text, style = style)
+    drawText(
+        textLayoutResult = layout,
+        color = color,
+        topLeft = Offset(center.x - layout.size.width / 2f, center.y - layout.size.height / 2f),
+    )
+}
+
+private fun DrawScope.drawScaleBar(
+    textMeasurer: TextMeasurer,
+    lengthPx: Float,
+    label: String,
+    color: Color,
+) {
+    val x = 16.dp.toPx()
+    val y = size.height - 16.dp.toPx()
     val w = 1.5.dp.toPx()
     val tick = 5.dp.toPx()
-    drawLine(Rams.Ink, Offset(x, y), Offset(x + lengthPx, y), w)
-    drawLine(Rams.Ink, Offset(x, y - tick), Offset(x, y + w / 2f), w)
-    drawLine(Rams.Ink, Offset(x + lengthPx, y - tick), Offset(x + lengthPx, y + w / 2f), w)
-    drawCenteredText(label, x + lengthPx / 2f, y - 6.dp.toPx(), 12.sp.toPx(), Rams.Ink)
+    drawLine(color, Offset(x, y), Offset(x + lengthPx, y), w)
+    drawLine(color, Offset(x, y - tick), Offset(x, y + w / 2f), w)
+    drawLine(color, Offset(x + lengthPx, y - tick), Offset(x + lengthPx, y + w / 2f), w)
+    val layout = textMeasurer.measure(text = label, style = MapScaleStyle)
+    drawText(
+        textLayoutResult = layout,
+        color = color,
+        topLeft = Offset(x + (lengthPx - layout.size.width) / 2f, y - 4.dp.toPx() - layout.size.height),
+    )
 }
 
-private val attributionPaint = ThreadLocal.withInitial {
-    Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textAlign = Paint.Align.RIGHT
-        typeface = Typeface.create("sans-serif", Typeface.NORMAL)
-    }
+private fun DrawScope.drawMapAttribution(
+    textMeasurer: TextMeasurer,
+    text: String,
+    color: Color,
+) {
+    val layout = textMeasurer.measure(text = text, style = MapAttributionStyle)
+    val x = size.width - 16.dp.toPx() - layout.size.width
+    val y = size.height - 14.dp.toPx() - layout.size.height
+    drawText(textLayoutResult = layout, color = color, topLeft = Offset(x, y))
 }
 
-private fun DrawScope.drawMapAttribution(text: String) {
-    val paint = attributionPaint.get()!!
-    val x = size.width - 12.dp.toPx()
-    val baseline = size.height - 14.dp.toPx()
-    drawIntoCanvas { canvas ->
-        paint.textSize = 11.sp.toPx()
-        paint.color = Rams.QuietInk.toArgb()
-        canvas.nativeCanvas.drawText(text, x, baseline, paint)
-    }
+private fun DrawScope.drawMapFrameOutline(color: Color, width: Dp) {
+    val w = snapBorderWidth(width.toPx())
+    val half = w / 2f
+    val r = (MapFrameRadius.toPx() - half).coerceAtLeast(0f)
+    drawRoundRect(
+        color = color,
+        topLeft = Offset(half, half),
+        size = Size(size.width - w, size.height - w),
+        cornerRadius = CornerRadius(r, r),
+        style = Stroke(w),
+    )
 }
