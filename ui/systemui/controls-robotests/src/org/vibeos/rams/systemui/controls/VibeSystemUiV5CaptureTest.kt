@@ -4,11 +4,15 @@
  */
 package org.vibeos.rams.systemui.controls
 
+import android.graphics.Color
+import androidx.compose.foundation.ScrollState
+import androidx.compose.ui.test.onNodeWithText
 import com.vibeos.ui.icons.VibeIcons
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -277,5 +281,92 @@ class VibeSystemUiV5CaptureTest {
             captured++
         }
         assertEquals(selected.size, captured)
+    }
+
+    @Test
+    fun panelShadeScrollsFullBleedUnderTopQsAndOpaqueBottomPills() {
+        if (RamsScreenshotRule.requestedV5Screens() != null) return
+
+        val tiles = mockupTiles().take(6)
+        val manyNotices = listOf(
+            VibePanelNotice("1", VibeIcons.Message, "Messages · 9:02 AM", true, "Mom", "Bring the blue dish if you can"),
+            VibePanelNotice("2", VibeIcons.PhoneMissed, "Phone · 2:05 PM", true, "Missed call from Maya", "Today, 2:05 PM"),
+            VibePanelNotice("3", VibeIcons.Calendar, "Calendar · Soon", false, "Design review", "3:30 – 4:30 PM · Studio, 2nd floor"),
+            VibePanelNotice("4", VibeIcons.AlarmClock, "Clock · Tomorrow", false, "Alarm tomorrow", "Wake up · 6:30 AM"),
+            VibePanelNotice("5", VibeIcons.Mail, "Mail · 1:58 PM", true, "Priya", "Lunch photos from the café"),
+            VibePanelNotice("6", VibeIcons.Message, "Messages · 1:48 PM", false, "Jonas", "Sounds good, see you then"),
+            VibePanelNotice("7", VibeIcons.Calendar, "Calendar · 5:00 PM", false, "Dinner prep", "Pick up bread on the way home"),
+            VibePanelNotice("8", VibeIcons.Mail, "Mail · Yesterday", false, "Ben", "Files for Monday are in the shared folder"),
+            VibePanelNotice("9", VibeIcons.AlarmClock, "Clock · 6:45 AM", false, "Backup alarm", "Weekdays · 6:45 AM"),
+        )
+
+        screenshotRule.composeRule.mainClock.autoAdvance = false
+        val bmpTop = screenshotRule.captureScreen(name = null) {
+            VibePanelShadeScreen(
+                timeText = "9:41",
+                dateText = "Fri, Dec 18",
+                batteryPercent = 82,
+                wifiConnected = true,
+                tiles = tiles,
+                notices = manyNotices,
+                onToggleTile = {},
+                onExpand = {},
+                onClickNotice = {},
+                onManage = {},
+                onClearAll = {},
+                scrollState = ScrollState(initial = 0),
+            )
+        }
+        val manageBefore = screenshotRule.composeRule.onNodeWithText("Manage").fetchSemanticsNode().boundsInRoot
+        val clearBefore = screenshotRule.composeRule.onNodeWithText("Clear all").fetchSemanticsNode().boundsInRoot
+        val momBefore = screenshotRule.composeRule.onNodeWithText("Mom").fetchSemanticsNode().boundsInRoot
+        bmpTop.recycle()
+
+        // Scroll notifications so cards sit directly behind both the top QS area and the bottom pills.
+        val bmpScrolled = screenshotRule.captureScreen(name = "PanelShadeScrolled") {
+            VibePanelShadeScreen(
+                timeText = "9:41",
+                dateText = "Fri, Dec 18",
+                batteryPercent = 82,
+                wifiConnected = true,
+                tiles = tiles,
+                notices = manyNotices,
+                onToggleTile = {},
+                onExpand = {},
+                onClickNotice = {},
+                onManage = {},
+                onClearAll = {},
+                scrollState = ScrollState(initial = 480),
+            )
+        }
+        try {
+            val manageAfter = screenshotRule.composeRule.onNodeWithText("Manage").fetchSemanticsNode().boundsInRoot
+            val clearAfter = screenshotRule.composeRule.onNodeWithText("Clear all").fetchSemanticsNode().boundsInRoot
+            val momAfter = screenshotRule.composeRule.onNodeWithText("Mom").fetchSemanticsNode().boundsInRoot
+
+            assertEquals(manageBefore.top, manageAfter.top, 0.5f)
+            assertEquals(clearBefore.top, clearAfter.top, 0.5f)
+            assertTrue("Notifications must scroll upward behind top QS", momAfter.top < momBefore.top - 400f)
+
+            // Interior of outlined "Manage" pill must be opaque black (#000000).
+            val managePixel = bmpScrolled.getPixel(
+                ((manageAfter.left + manageAfter.right) / 2f).toInt(),
+                (manageAfter.top + 18f).toInt(),
+            )
+            assertEquals("Manage pill interior must be opaque black", Color.BLACK, managePixel)
+
+            // Interior of filled "Clear all" pill must be opaque cream (#F4ECDB).
+            val clearPixel = bmpScrolled.getPixel(
+                ((clearAfter.left + clearAfter.right) / 2f).toInt(),
+                (clearAfter.top + 18f).toInt(),
+            )
+            assertEquals("Clear all pill interior must be opaque cream", 0xFFF4ECDB.toInt(), clearPixel)
+
+            // Top QS opaque surface between clock and tiles (y = 120 dp = 360 px) must occlude scrolled cards.
+            val qsBackdropPixel = bmpScrolled.getPixel(bmpScrolled.width / 2, 360)
+            assertEquals("Top QS area must be opaque black over scrolled cards", Color.BLACK, qsBackdropPixel)
+        } finally {
+            bmpScrolled.recycle()
+        }
     }
 }
