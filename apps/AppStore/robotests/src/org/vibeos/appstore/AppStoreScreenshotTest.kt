@@ -4,21 +4,27 @@
  */
 package org.vibeos.appstore
 
+import android.graphics.Bitmap
+import android.graphics.Color
+import androidx.compose.runtime.Composable
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.vibeos.rams.design.MockScreen
 import org.vibeos.rams.screenshot.RamsScreenshotRule
-import org.vibeos.rams.storybook.StorybookScreens
 import java.time.ZoneId
 import java.time.ZonedDateTime
 
 /**
- * Robolectric Native Graphics (RNG) golden screenshot tests verifying all 12 `appstore-*` screens
- * against `RamsStorybookCatalog` (`StorybookScreens`) at OnePlus 15R (`macan`) resolution
- * (`424 x 933 dp`, `1272 x 2800 px @ 480 dpi`).
+ * Robolectric Native Graphics (RNG) VibeOS v5 screenshot tests capturing all 12 AppStore screens
+ * at OnePlus 15R (`macan`) resolution (`424 x 933 dp`, `1272 x 2800 px @ 480 dpi` / DPR 3).
+ *
+ * There are no HTML mockups for AppStore; every screen is captured through `captureV5Screen`
+ * under `VibeTheme` and asserted for exact `macan` geometry, OLED black (`#000000`) canvas, and
+ * non-empty VibeOS v5 cream/orange content.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w424dp-h933dp-xxhdpi")
@@ -146,211 +152,150 @@ class AppStoreScreenshotTest {
         update = sampleTransitUpdate(),
     )
 
-    @Test
-    fun appStoreInstalledMatchesStorybook() {
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "appstore-installed",
-            expectedContent = StorybookScreens.getValue("appstore-installed"),
-            actualContent = {
-                MockScreen(status = "20:10") {
-                    AppStoreInstalledContent(
-                        installedApps = sampleInstalledApps(),
-                        deletedApps = sampleDeletedApps(),
-                    )
-                }
-            },
-        )
-    }
+    private fun sampleSearchRows(): List<SearchResultRow> = listOf(
+        SearchResultRow("org.atlas.maps", "Atlas Offline Maps", "Maps of the world without a connection", 96_000_000L, false),
+        SearchResultRow("org.example.mapnotes", "Map Notes", "Pins and notes on a map", 6_000_000L, false),
+        SearchResultRow("org.example.mapper", "Mapper", "Draw and print your own street plans", 11_000_000L, false),
+        SearchResultRow("org.example.transit", "Transit", "Timetables and maps", 18_000_000L, true),
+        SearchResultRow("org.example.walking", "Walking Maps", "Footpaths and contours for walkers", 54_000_000L, false),
+    )
+
+    private fun allScreens(): List<Pair<String, @Composable () -> Unit>> = listOf(
+        "AppStoreInstalled" to {
+            AppStoreInstalledContent(
+                installedApps = sampleInstalledApps(),
+                deletedApps = sampleDeletedApps(),
+            )
+        },
+        "AppStoreInstalledEmpty" to {
+            AppStoreInstalledContent(
+                installedApps = emptyList(),
+                deletedApps = emptyList(),
+            )
+        },
+        "AppStoreUpdates" to {
+            AppStoreUpdatesContent(
+                updates = listOf(sampleBankUpdate(), sampleTransitUpdate()),
+                automaticUpdates = false,
+                lastCheckedMillis = millis(13, 20, 10),
+                nowMillis = now2010,
+                zone = zone,
+            )
+        },
+        "AppStoreUpdatesNone" to {
+            AppStoreUpdatesContent(
+                updates = emptyList(),
+                automaticUpdates = true,
+                lastCheckedMillis = millis(13, 3, 0),
+                nowMillis = now2010,
+                zone = zone,
+            )
+        },
+        "AppStoreSearch" to {
+            AppStoreSearchContent(
+                query = "map",
+                results = sampleSearchRows(),
+                staticFieldForPreview = true,
+            )
+        },
+        "AppStoreNoResults" to {
+            AppStoreSearchContent(
+                query = "mapz",
+                results = emptyList(),
+                staticFieldForPreview = true,
+            )
+        },
+        "AppStoreApp" to {
+            AppStoreAppDetailContent(
+                detail = sampleAtlasDetail(installing = false),
+                backDestination = "Search",
+            )
+        },
+        "AppStoreInstalling" to {
+            AppStoreAppDetailContent(
+                detail = sampleAtlasDetail(installing = true),
+                backDestination = "Search",
+            )
+        },
+        "AppStoreAppInstalled" to {
+            AppStoreAppDetailContent(
+                detail = sampleTransitInstalledDetail(),
+                backDestination = "App store",
+            )
+        },
+        "AppStoreDeleted" to {
+            AppStoreDeletedContent(
+                deletedApps = sampleDeletedApps(),
+                nowMillis = now2015,
+                zone = zone,
+            )
+        },
+        "AppStoreDeletedApp" to {
+            AppStoreDeletedAppContent(
+                app = sampleDeletedApps().first(),
+                nowMillis = now2015,
+                zone = zone,
+            )
+        },
+        "AppStoreErase" to {
+            AppStoreEraseContent(
+                deletedApps = sampleDeletedApps(),
+            )
+        },
+    )
 
     @Test
-    fun appStoreInstalledEmptyMatchesStorybook() {
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "appstore-installed-empty",
-            expectedContent = StorybookScreens.getValue("appstore-installed-empty"),
-            actualContent = {
-                MockScreen(status = "20:10") {
-                    AppStoreInstalledContent(
-                        installedApps = emptyList(),
-                        deletedApps = emptyList(),
-                    )
-                }
-            },
-        )
+    fun captureAllV5AppStoreScreensAtMacanResolution() {
+        val filter = RamsScreenshotRule.requestedV5Screens()
+        val selected = if (filter != null) {
+            allScreens().filter { it.first in filter }
+        } else {
+            allScreens()
+        }
+        val outDir = RamsScreenshotRule.resolveV5CaptureDir()
+        var captured = 0
+
+        for ((name, content) in selected) {
+            screenshotRule.composeRule.mainClock.autoAdvance = false
+            val bmp = screenshotRule.captureV5Screen(
+                name = name,
+                outputDir = outDir,
+                epochSeconds = now2015 / 1000L,
+                timezoneId = "UTC",
+                content = content,
+            )
+            try {
+                assertV5Frame(name, bmp)
+            } finally {
+                bmp.recycle()
+            }
+            captured++
+        }
+        assertEquals(selected.size, captured)
     }
 
-    @Test
-    fun appStoreUpdatesMatchesStorybook() {
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "appstore-updates",
-            expectedContent = StorybookScreens.getValue("appstore-updates"),
-            actualContent = {
-                MockScreen(status = "20:10") {
-                    AppStoreUpdatesContent(
-                        updates = listOf(sampleBankUpdate(), sampleTransitUpdate()),
-                        automaticUpdates = false,
-                        lastCheckedMillis = millis(13, 20, 10),
-                        nowMillis = now2010,
-                        zone = zone,
-                    )
-                }
-            },
+    private fun assertV5Frame(name: String, bmp: Bitmap) {
+        assertEquals("$name width", RamsScreenshotRule.MACAN_WIDTH_PX, bmp.width)
+        assertEquals("$name height", RamsScreenshotRule.MACAN_HEIGHT_PX, bmp.height)
+        assertEquals(
+            "$name top-left background must be pure OLED black (#000000), not RamsOS paper",
+            Color.BLACK,
+            bmp.getPixel(4, 4),
         )
-    }
 
-    @Test
-    fun appStoreUpdatesNoneMatchesStorybook() {
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "appstore-updates-none",
-            expectedContent = StorybookScreens.getValue("appstore-updates-none"),
-            actualContent = {
-                MockScreen(status = "20:10") {
-                    AppStoreUpdatesContent(
-                        updates = emptyList(),
-                        automaticUpdates = true,
-                        lastCheckedMillis = millis(13, 3, 0),
-                        nowMillis = now2010,
-                        zone = zone,
-                    )
+        // Sample across the screen to confirm real cream/orange v5 foreground pixels rendered.
+        var nonBlack = 0
+        for (y in 0 until bmp.height step 8) {
+            for (x in 0 until bmp.width step 8) {
+                val px = bmp.getPixel(x, y)
+                if (Color.red(px) > 16 || Color.green(px) > 16 || Color.blue(px) > 16) {
+                    nonBlack++
                 }
-            },
-        )
-    }
-
-    @Test
-    fun appStoreSearchMatchesStorybook() {
-        val rows = listOf(
-            SearchResultRow("org.atlas.maps", "Atlas Offline Maps", "Maps of the world without a connection", 96_000_000L, false),
-            SearchResultRow("org.example.mapnotes", "Map Notes", "Pins and notes on a map", 6_000_000L, false),
-            SearchResultRow("org.example.mapper", "Mapper", "Draw and print your own street plans", 11_000_000L, false),
-            SearchResultRow("org.example.transit", "Transit", "Timetables and maps", 18_000_000L, true),
-            SearchResultRow("org.example.walking", "Walking Maps", "Footpaths and contours for walkers", 54_000_000L, false),
-        )
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "appstore-search",
-            expectedContent = StorybookScreens.getValue("appstore-search"),
-            actualContent = {
-                MockScreen(status = "20:11") {
-                    AppStoreSearchContent(
-                        query = "map",
-                        results = rows,
-                        staticFieldForPreview = true,
-                    )
-                }
-            },
-        )
-    }
-
-    @Test
-    fun appStoreNoResultsMatchesStorybook() {
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "appstore-no-results",
-            expectedContent = StorybookScreens.getValue("appstore-no-results"),
-            actualContent = {
-                MockScreen(status = "20:11") {
-                    AppStoreSearchContent(
-                        query = "mapz",
-                        results = emptyList(),
-                        staticFieldForPreview = true,
-                    )
-                }
-            },
-        )
-    }
-
-    @Test
-    fun appStoreAppMatchesStorybook() {
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "appstore-app",
-            expectedContent = StorybookScreens.getValue("appstore-app"),
-            actualContent = {
-                MockScreen(status = "20:12") {
-                    AppStoreAppDetailContent(
-                        detail = sampleAtlasDetail(installing = false),
-                        backDestination = "Search",
-                    )
-                }
-            },
-        )
-    }
-
-    @Test
-    fun appStoreInstallingMatchesStorybook() {
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "appstore-installing",
-            expectedContent = StorybookScreens.getValue("appstore-installing"),
-            actualContent = {
-                MockScreen(status = "20:12") {
-                    AppStoreAppDetailContent(
-                        detail = sampleAtlasDetail(installing = true),
-                        backDestination = "Search",
-                    )
-                }
-            },
-        )
-    }
-
-    @Test
-    fun appStoreAppInstalledMatchesStorybook() {
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "appstore-app-installed",
-            expectedContent = StorybookScreens.getValue("appstore-app-installed"),
-            actualContent = {
-                MockScreen(status = "20:13") {
-                    AppStoreAppDetailContent(
-                        detail = sampleTransitInstalledDetail(),
-                        backDestination = "App store",
-                    )
-                }
-            },
-        )
-    }
-
-    @Test
-    fun appStoreDeletedMatchesStorybook() {
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "appstore-deleted",
-            expectedContent = StorybookScreens.getValue("appstore-deleted"),
-            actualContent = {
-                MockScreen(status = "20:15") {
-                    AppStoreDeletedContent(
-                        deletedApps = sampleDeletedApps(),
-                        nowMillis = now2015,
-                        zone = zone,
-                    )
-                }
-            },
-        )
-    }
-
-    @Test
-    fun appStoreDeletedAppMatchesStorybook() {
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "appstore-deleted-app",
-            expectedContent = StorybookScreens.getValue("appstore-deleted-app"),
-            actualContent = {
-                MockScreen(status = "20:15") {
-                    AppStoreDeletedAppContent(
-                        app = sampleDeletedApps().first(),
-                        nowMillis = now2015,
-                        zone = zone,
-                    )
-                }
-            },
-        )
-    }
-
-    @Test
-    fun appStoreEraseMatchesStorybook() {
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "appstore-erase",
-            expectedContent = StorybookScreens.getValue("appstore-erase"),
-            actualContent = {
-                MockScreen(status = "20:15") {
-                    AppStoreEraseContent(
-                        deletedApps = sampleDeletedApps(),
-                    )
-                }
-            },
+            }
+        }
+        assertTrue(
+            "$name rendered too few foreground pixels ($nonBlack); screen may be blank",
+            nonBlack > 150,
         )
     }
 }

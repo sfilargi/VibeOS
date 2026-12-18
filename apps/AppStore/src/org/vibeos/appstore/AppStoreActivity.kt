@@ -8,7 +8,6 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -18,10 +17,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.core.view.WindowCompat
+import com.vibeos.ui.theme.VibeTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.vibeos.rams.design.RamsScreen
 import java.time.ZoneId
 
 /** Navigation routes inside RamsAppStore. */
@@ -36,7 +36,7 @@ sealed interface AppStoreRoute {
 
 /**
  * Main entry point for RamsAppStore (`org.vibeos.appstore`).
- * Fetches the verified F-Droid Index v2 catalog on open, and drives all 12 RamsOS App store screens.
+ * Fetches the verified F-Droid Index v2 catalog on open, and drives all 12 VibeOS v5 App store screens.
  */
 class AppStoreActivity : ComponentActivity() {
 
@@ -44,7 +44,7 @@ class AppStoreActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        WindowCompat.setDecorFitsSystemWindows(window, false)
         repository = AppStoreRepository.createDefault(applicationContext)
 
         setContent {
@@ -102,7 +102,7 @@ fun AppStoreRoot(
         navigateBack()
     }
 
-    RamsScreen {
+    VibeTheme {
         when (val r = route) {
             AppStoreRoute.Main -> {
                 if (selectedTab == 0) {
@@ -173,7 +173,6 @@ fun AppStoreRoot(
                         )
                     },
                     onBack = navigateBack,
-                    onClose = onFinish,
                 )
             }
 
@@ -197,14 +196,16 @@ fun AppStoreRoot(
                         },
                         onStop = { repository.stopInstall(r.packageName) },
                         onDelete = {
-                            scope.launch(Dispatchers.IO) {
-                                if (repository.softDelete(r.packageName).isSuccess) {
+                            scope.launch {
+                                val deleted = withContext(Dispatchers.IO) {
+                                    repository.softDelete(r.packageName).isSuccess
+                                }
+                                if (deleted) {
                                     route = AppStoreRoute.Main
                                 }
                             }
                         },
                         onBack = navigateBack,
-                        onClose = onFinish,
                     )
                 }
             }
@@ -217,7 +218,6 @@ fun AppStoreRoot(
                     onOpenDeletedApp = { pkg -> route = AppStoreRoute.DeletedApp(pkg) },
                     onOpenErase = { route = AppStoreRoute.EraseConfirm },
                     onBack = navigateBack,
-                    onClose = onFinish,
                 )
             }
 
@@ -231,14 +231,16 @@ fun AppStoreRoot(
                         nowMillis = nowMillisProvider(),
                         zone = zone,
                         onPutBack = {
-                            scope.launch(Dispatchers.IO) {
-                                if (repository.putBack(r.packageName).isSuccess) {
+                            scope.launch {
+                                val restored = withContext(Dispatchers.IO) {
+                                    repository.putBack(r.packageName).isSuccess
+                                }
+                                if (restored) {
                                     route = AppStoreRoute.Main
                                 }
                             }
                         },
                         onBack = navigateBack,
-                        onClose = onFinish,
                     )
                 }
             }
@@ -247,13 +249,14 @@ fun AppStoreRoot(
                 AppStoreEraseContent(
                     deletedApps = uiState.deletedApps,
                     onConfirmErase = {
-                        scope.launch(Dispatchers.IO) {
-                            repository.eraseAllDeleted()
+                        scope.launch {
+                            withContext(Dispatchers.IO) {
+                                repository.eraseAllDeleted()
+                            }
                             route = AppStoreRoute.Main
                         }
                     },
                     onBack = navigateBack,
-                    onClose = onFinish,
                 )
             }
         }

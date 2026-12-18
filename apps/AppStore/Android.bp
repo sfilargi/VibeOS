@@ -1,7 +1,7 @@
 // Copyright (C) 2026 The VibeOS Project
 // SPDX-License-Identifier: Apache-2.0
 //
-// RamsAppStore: native privileged F-Droid Index v2 client for RamsOS (org.vibeos.appstore).
+// RamsAppStore: native privileged F-Droid Index v2 client for VibeOS (org.vibeos.appstore).
 // Installed in /system_ext/priv-app/RamsAppStore (DECISION-6 Option A).
 
 package {

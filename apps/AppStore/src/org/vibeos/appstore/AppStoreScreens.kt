@@ -5,55 +5,80 @@
 package org.vibeos.appstore
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.input.KeyboardActionHandler
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
-import org.vibeos.rams.design.AppTile
-import org.vibeos.rams.design.Choice
-import org.vibeos.rams.design.Field
-import org.vibeos.rams.design.Footer
-import org.vibeos.rams.design.ForwardButton
-import org.vibeos.rams.design.Glyph
-import org.vibeos.rams.design.Grid
-import org.vibeos.rams.design.Hairline
-import org.vibeos.rams.design.HairlineButton
-import org.vibeos.rams.design.Haptics
-import org.vibeos.rams.design.Header
-import org.vibeos.rams.design.Label
-import org.vibeos.rams.design.Name
-import org.vibeos.rams.design.PageRow
-import org.vibeos.rams.design.Rams
-import org.vibeos.rams.design.RowLine
-import org.vibeos.rams.design.Section
-import org.vibeos.rams.design.SwitchRow
+import com.vibeos.ui.components.AccentDot
+import com.vibeos.ui.components.BottomBar
+import com.vibeos.ui.components.BottomFloating
+import com.vibeos.ui.components.CircleIconButton
+import com.vibeos.ui.components.HeaderNav
+import com.vibeos.ui.components.IconBadge
+import com.vibeos.ui.components.InitialBadge
+import com.vibeos.ui.components.ListRow
+import com.vibeos.ui.components.ListScreen
+import com.vibeos.ui.components.PillButton
+import com.vibeos.ui.components.RowSubtitle
+import com.vibeos.ui.components.RowTitle
+import com.vibeos.ui.components.RowValue
+import com.vibeos.ui.components.ScreenHeader
+import com.vibeos.ui.components.SectionLabel
+import com.vibeos.ui.components.SegmentedTabs
+import com.vibeos.ui.components.VibeIcon
+import com.vibeos.ui.components.VibeScreen
+import com.vibeos.ui.components.VibeSwitch
+import com.vibeos.ui.components.VibeText
+import com.vibeos.ui.components.VibeTextField
+import com.vibeos.ui.components.VibeTextLine
+import com.vibeos.ui.components.blackHalo
+import com.vibeos.ui.components.bottomDivider
+import com.vibeos.ui.components.cssBorderInset
+import com.vibeos.ui.components.vibeClickable
+import com.vibeos.ui.components.vibeOutline
+import com.vibeos.ui.icons.VibeIcons
+import com.vibeos.ui.theme.VibeAlpha
+import com.vibeos.ui.theme.VibeTheme
+import com.vibeos.ui.theme.vibeTextStyle
 import java.time.ZoneId
 
 /**
@@ -68,12 +93,28 @@ data class SearchResultRow(
     val installed: Boolean,
 )
 
+private val AppStoreTabs = listOf("Installed", "Updates")
+
+private val HeroTitleStyle = vibeTextStyle(30.sp, FontWeight.ExtraLight, 36.sp, (-0.4).sp)
+private val HeroMetaStyle = vibeTextStyle(14.sp, FontWeight.Light, 20.sp, tabularNumbers = true)
+private val DescriptionStyle = vibeTextStyle(16.sp, FontWeight.Light, 1.45.em)
+private val StatementStyle = vibeTextStyle(18.sp, FontWeight.Light, 1.5.em)
+private val FootnoteStyle = vibeTextStyle(13.sp, FontWeight.Light, 1.45.em, tabularNumbers = true)
+private val EmptyMessageStyle = vibeTextStyle(16.sp, FontWeight.Light, 1.45.em)
+private val TabularBodyStyle = vibeTextStyle(19.sp, FontWeight.Light, 24.sp, tabularNumbers = true)
+private val TabularSupportingStyle = vibeTextStyle(14.sp, FontWeight.Light, 18.sp, tabularNumbers = true)
+private val SearchPillShape = RoundedCornerShape(26.dp)
+private val SearchFieldShape = RoundedCornerShape(24.dp)
+private val PillHaloShape = RoundedCornerShape(24.dp)
+private val ProgressBarShape = RoundedCornerShape(8.dp)
+
 /**
- * Installed tab (`appstore-installed` and `appstore-installed-empty`).
- * Search sits above the Installed/Updates choice because it searches the whole store.
+ * Installed tab (`AppStoreInstalled` and `AppStoreInstalledEmpty`).
+ * Follows `SetMain` (header + 52 dp outlined search pill), `PhoneFavorites`/`PhoneRecents`
+ * (bottom floating `SegmentedTabs` bar), and `SetApps`/`PhoneContacts` (`SectionLabel` + `ListRow`).
  */
 @Composable
-fun ColumnScope.AppStoreInstalledContent(
+fun AppStoreInstalledContent(
     installedApps: List<InstalledAppRecord>,
     deletedApps: List<DeletedAppRecord>,
     onSearchTap: () -> Unit = {},
@@ -82,72 +123,74 @@ fun ColumnScope.AppStoreInstalledContent(
     onOpenDeleted: () -> Unit = {},
     onClose: () -> Unit = {},
 ) {
-    Header("App store", onClose = onClose)
-    Spacer(Modifier.height(16.dp))
-    SearchEntryBox(placeholder = "Search the store", onClick = onSearchTap)
-    Spacer(Modifier.height(20.dp))
-    Choice(null, listOf("Installed", "Updates"), chosen = 0, onChoose = onSelectTab)
+    AppStoreLazyScreen(
+        header = {
+            ScreenHeader(
+                title = "App store",
+                nav = HeaderNav.home(onClose),
+            )
+        },
+        bottomPadding = 140.dp,
+        overlay = {
+            AppStoreBottomTabs(selectedIndex = 0, onSelectTab = onSelectTab)
+        },
+    ) {
+        item(key = "search-entry") {
+            SearchEntryPill(placeholder = "Search the store", onClick = onSearchTap)
+        }
 
-    if (installedApps.isEmpty() && deletedApps.isEmpty()) {
-        Spacer(Modifier.height(28.dp))
-        Label("No apps installed by you.", size = 17.sp, color = Rams.QuietInk)
-        Spacer(Modifier.weight(1f))
-        Footer {}
-        return
-    }
+        if (installedApps.isEmpty() && deletedApps.isEmpty()) {
+            item(key = "installed-completely-empty") {
+                EmptyStateNote("No apps installed by you.")
+            }
+            return@AppStoreLazyScreen
+        }
 
-    LazyColumn(Modifier.weight(1f).clipToBounds()) {
         if (installedApps.isNotEmpty()) {
             item(key = "installed-section") {
-                Section("Installed by you")
+                SectionLabel("Installed by you", top = 8.dp)
             }
-            itemsIndexed(installedApps, key = { _, app -> app.packageName }) { idx, app ->
-                StoreRow(
+            items(installedApps, key = { it.packageName }) { app ->
+                StoreAppRow(
                     name = app.name,
-                    about = AppStoreFormatting.formatInstalledRowSubtitle(app),
+                    subtitle = AppStoreFormatting.formatInstalledRowSubtitle(app),
                     size = AppStoreFormatting.formatSizeMb(app.totalSizeBytes),
-                    line = idx < installedApps.lastIndex,
+                    hasIndicator = app.update != null,
+                    indicatorLabel = "Update available",
                     onClick = { onOpenApp(app.packageName) },
                 )
             }
+            item(key = "installed-summary") {
+                val totalBytes = installedApps.sumOf { it.totalSizeBytes }
+                StoreFootnote(AppStoreFormatting.formatAppCountAndSize(installedApps.size, totalBytes))
+            }
         } else {
             item(key = "installed-empty") {
-                Spacer(Modifier.height(28.dp))
-                Label("No apps installed by you.", size = 17.sp, color = Rams.QuietInk)
+                EmptyStateNote("No apps installed by you.")
             }
         }
+
         if (deletedApps.isNotEmpty()) {
-            item(key = "deleted-entry") {
-                Spacer(Modifier.height(28.dp))
-                Hairline()
-                PageRow(
+            item(key = "deleted-section") {
+                SectionLabel("Deleted", top = 28.dp)
+                ListRow(
                     title = "Deleted",
-                    state = AppStoreFormatting.formatDeletedPageRowState(deletedApps),
+                    subtitle = AppStoreFormatting.formatDeletedPageRowState(deletedApps),
+                    leading = { IconBadge(VibeIcons.Trash) },
                     onClick = onOpenDeleted,
                 )
             }
         }
     }
-
-    Footer {
-        if (installedApps.isNotEmpty()) {
-            val totalBytes = installedApps.sumOf { it.totalSizeBytes }
-            Label(
-                text = AppStoreFormatting.formatAppCountAndSize(installedApps.size, totalBytes),
-                size = 15.sp,
-                color = Rams.QuietInk,
-                tabular = true,
-            )
-        }
-    }
 }
 
 /**
- * Updates tab (`appstore-updates` and `appstore-updates-none`).
- * Automatic updates switch comes first, followed by waiting updates or the honest last-checked sentence.
+ * Updates tab (`AppStoreUpdates` and `AppStoreUpdatesNone`).
+ * Follows `SetMain` (header + search pill), `SetNotifications` / `SettingsBParts` (wrapping switch row
+ * and footnote), `MailRead` (inline primary action pill), and `PhoneTabsParts` (bottom `SegmentedTabs`).
  */
 @Composable
-fun ColumnScope.AppStoreUpdatesContent(
+fun AppStoreUpdatesContent(
     updates: List<UpdateCandidate>,
     automaticUpdates: Boolean,
     lastCheckedMillis: Long?,
@@ -162,91 +205,104 @@ fun ColumnScope.AppStoreUpdatesContent(
     onUpdateAll: () -> Unit = {},
     onClose: () -> Unit = {},
 ) {
-    Header("App store", onClose = onClose)
-    Spacer(Modifier.height(16.dp))
-    SearchEntryBox(placeholder = "Search the store", onClick = onSearchTap)
-    Spacer(Modifier.height(20.dp))
-    Choice(null, listOf("Installed", "Updates"), chosen = 1, onChoose = onSelectTab)
-    Spacer(Modifier.height(16.dp))
-    Hairline()
-    SwitchRow(
-        title = "Automatic updates",
-        state = if (automaticUpdates) {
-            "Installed at night, on Wi-Fi. More reach waits."
-        } else {
-            "Updates wait here until you install them."
+    AppStoreLazyScreen(
+        header = {
+            ScreenHeader(
+                title = "App store",
+                nav = HeaderNav.home(onClose),
+            )
         },
-        on = automaticUpdates,
-        onToggle = onToggleAutomaticUpdates,
-    )
-    Hairline()
-
-    if (updates.isNotEmpty()) {
-        if (!indexError.isNullOrBlank()) {
-            Spacer(Modifier.height(12.dp))
-            Label(indexError, size = 15.sp, color = Rams.Red)
+        bottomPadding = 140.dp,
+        overlay = {
+            AppStoreBottomTabs(selectedIndex = 1, onSelectTab = onSelectTab)
+        },
+    ) {
+        item(key = "search-entry") {
+            SearchEntryPill(placeholder = "Search the store", onClick = onSearchTap)
         }
-        LazyColumn(Modifier.weight(1f).clipToBounds()) {
-            item(key = "updates-ready-section") {
-                Section("Ready")
+
+        item(key = "automatic-updates") {
+            WrappingSwitchRow(
+                title = "Automatic updates",
+                subtitle = if (automaticUpdates) {
+                    "Installed at night, on Wi-Fi. More reach waits."
+                } else {
+                    "Updates wait here until you install them."
+                },
+                checked = automaticUpdates,
+                onCheckedChange = onToggleAutomaticUpdates,
+                leading = { IconBadge(VibeIcons.Refresh) },
+            )
+        }
+
+        if (updates.isNotEmpty()) {
+            if (!indexError.isNullOrBlank()) {
+                item(key = "updates-error") {
+                    StoreErrorNotice(indexError)
+                }
             }
-            itemsIndexed(updates, key = { _, upd -> upd.packageName }) { idx, upd ->
-                StoreRow(
+            item(key = "updates-ready-section") {
+                SectionLabel("Ready", top = 24.dp)
+            }
+            items(updates, key = { it.packageName }) { upd ->
+                StoreAppRow(
                     name = upd.name,
-                    about = AppStoreFormatting.formatUpdateRowSubtitle(upd),
+                    subtitle = AppStoreFormatting.formatUpdateRowSubtitle(upd),
                     size = AppStoreFormatting.formatSizeMb(upd.downloadSizeBytes),
-                    line = idx < updates.lastIndex,
+                    hasIndicator = upd.newReach.isNotEmpty(),
+                    indicatorLabel = "Asks for new reach",
                     onClick = { onOpenApp(upd.packageName) },
                 )
             }
+            item(key = "updates-actions") {
+                val totalBytes = updates.sumOf { it.downloadSizeBytes }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 20.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    VibeText(
+                        text = AppStoreFormatting.formatUpdateCountAndSize(updates.size, totalBytes),
+                        style = TabularSupportingStyle,
+                        alpha = VibeAlpha.Muted,
+                    )
+                    PillButton(
+                        text = "Update all",
+                        onClick = onUpdateAll,
+                        filled = true,
+                        icon = VibeIcons.Download,
+                    )
+                }
+            }
             item(key = "updates-system-note") {
-                Spacer(Modifier.height(28.dp))
-                SystemNote()
+                SystemUpdatesFootnote()
+            }
+        } else {
+            item(key = "updates-empty") {
+                when {
+                    !indexError.isNullOrBlank() -> StoreErrorNotice(indexError)
+                    isRefreshing -> EmptyStateNote("Checking for updates\u2026")
+                    else -> EmptyStateNote(
+                        AppStoreFormatting.formatNoUpdatesLine(lastCheckedMillis, nowMillis, zone),
+                    )
+                }
+            }
+            item(key = "updates-system-note") {
+                SystemUpdatesFootnote()
             }
         }
-        Footer {
-            val totalBytes = updates.sumOf { it.downloadSizeBytes }
-            Label(
-                text = AppStoreFormatting.formatUpdateCountAndSize(updates.size, totalBytes),
-                size = 15.sp,
-                color = Rams.QuietInk,
-                tabular = true,
-            )
-            Spacer(Modifier.weight(1f))
-            ForwardButton("Update all", onClick = onUpdateAll)
-        }
-    } else {
-        Spacer(Modifier.height(28.dp))
-        when {
-            !indexError.isNullOrBlank() -> Label(
-                text = indexError,
-                size = 17.sp,
-                color = Rams.Red,
-            )
-            isRefreshing -> Label(
-                text = "Checking for updates\u2026",
-                size = 17.sp,
-                color = Rams.QuietInk,
-            )
-            else -> Label(
-                text = AppStoreFormatting.formatNoUpdatesLine(lastCheckedMillis, nowMillis, zone),
-                size = 17.sp,
-                color = Rams.QuietInk,
-            )
-        }
-        Spacer(Modifier.height(28.dp))
-        SystemNote()
-        Spacer(Modifier.weight(1f))
-        Footer {}
     }
 }
 
 /**
- * Store search screen (`appstore-search` and `appstore-no-results`).
- * Answers what was typed strictly A to Z by name; suggests nothing when empty or unmatched.
+ * Store search screen (`AppStoreSearch` and `AppStoreNoResults`).
+ * Follows `PhoneSearch` and `MsgSearch`: back button + 48 dp outlined search pill in the 104 dp
+ * header, A-to-Z F-Droid results below, and quiet empty/unmatched states.
  */
 @Composable
-fun ColumnScope.AppStoreSearchContent(
+fun AppStoreSearchContent(
     query: String,
     results: List<SearchResultRow>,
     indexLoaded: Boolean = true,
@@ -255,111 +311,109 @@ fun ColumnScope.AppStoreSearchContent(
     onQueryChange: (String) -> Unit = {},
     onOpenApp: (String) -> Unit = {},
     onBack: () -> Unit = {},
-    onClose: () -> Unit = {},
     staticFieldForPreview: Boolean = false,
 ) {
-    Header("Search", back = "App store", onBack = onBack, onClose = onClose)
-    Spacer(Modifier.height(16.dp))
-    if (staticFieldForPreview) {
-        Field(
-            value = query,
-            onValueChange = {},
-            placeholder = "Search the store",
-            modifier = Modifier.fillMaxWidth(),
-            search = true,
-            readOnly = true,
-        )
-    } else {
-        Field(
-            value = query,
-            onValueChange = onQueryChange,
-            placeholder = "Search the store",
-            modifier = Modifier.fillMaxWidth(),
-            search = true,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(
-                onSearch = {
-                    results.firstOrNull()?.let { onOpenApp(it.packageName) }
-                },
-            ),
-            contentDescription = "Search the store",
-        )
+    val fieldState = rememberTextFieldState(initialText = query)
+    if (!staticFieldForPreview) {
+        LaunchedEffect(fieldState.text) {
+            val current = fieldState.text.toString()
+            if (current != query) {
+                onQueryChange(current)
+            }
+        }
+        LaunchedEffect(query) {
+            if (fieldState.text.toString() != query) {
+                fieldState.setTextAndPlaceCursorAtEnd(query)
+            }
+        }
     }
 
     val trimmed = query.trim()
-    when {
-        trimmed.isEmpty() -> {
-            if (!indexLoaded && !indexError.isNullOrBlank()) {
-                Spacer(Modifier.height(28.dp))
-                Label(indexError, size = 17.sp, color = Rams.Red)
-            } else if (!indexLoaded && isRefreshing) {
-                Spacer(Modifier.height(28.dp))
-                Label("Loading the store\u2026", size = 17.sp, color = Rams.QuietInk)
+    val statusText = AppStoreFormatting.formatAppCount(results.size)
+
+    AppStoreLazyScreen(
+        modifier = Modifier.imePadding(),
+        header = {
+            StoreSearchHeader(
+                query = query,
+                fieldState = fieldState,
+                status = statusText,
+                staticFieldForPreview = staticFieldForPreview,
+                onClear = {
+                    fieldState.clearText()
+                    onQueryChange("")
+                },
+                onSearchSubmit = {
+                    results.firstOrNull()?.let { onOpenApp(it.packageName) }
+                },
+                onBack = onBack,
+            )
+        },
+        bottomPadding = VibeTheme.dimens.listBottom,
+    ) {
+        when {
+            trimmed.isEmpty() -> {
+                if (!indexLoaded && !indexError.isNullOrBlank()) {
+                    item(key = "search-load-error") {
+                        StoreErrorNotice(indexError)
+                    }
+                } else if (!indexLoaded && isRefreshing) {
+                    item(key = "search-loading") {
+                        EmptyStateNote("Loading the store\u2026")
+                    }
+                }
             }
-            Spacer(Modifier.weight(1f))
-            Footer {}
-        }
-        results.isEmpty() -> {
-            Spacer(Modifier.height(28.dp))
-            when {
-                !indexLoaded && !indexError.isNullOrBlank() -> Label(
-                    text = indexError,
-                    size = 17.sp,
-                    color = Rams.Red,
-                )
-                !indexLoaded && isRefreshing -> Label(
-                    text = "Loading the store\u2026",
-                    size = 17.sp,
-                    color = Rams.QuietInk,
-                )
-                else -> Label(
-                    text = "Nothing in the store matches \u201c$trimmed\u201d.",
-                    size = 17.sp,
-                    color = Rams.QuietInk,
-                )
+            results.isEmpty() -> {
+                item(key = "search-no-results") {
+                    when {
+                        !indexLoaded && !indexError.isNullOrBlank() -> StoreErrorNotice(indexError)
+                        !indexLoaded && isRefreshing -> EmptyStateNote("Loading the store\u2026")
+                        else -> EmptyStateNote("Nothing in the store matches \u201c$trimmed\u201d.")
+                    }
+                }
             }
-            Spacer(Modifier.weight(1f))
-            Footer {}
-        }
-        else -> {
-            Spacer(Modifier.height(16.dp))
-            Label("From F-Droid, by name, A to Z.", size = 15.sp, color = Rams.QuietInk)
-            Spacer(Modifier.height(12.dp))
-            Hairline()
-            LazyColumn(Modifier.weight(1f).clipToBounds()) {
-                itemsIndexed(results, key = { _, row -> row.packageName }) { idx, row ->
-                    val about = if (row.installed) {
-                        if (row.summary.isNotBlank()) "Installed  ·  ${row.summary}" else "Installed"
+            else -> {
+                item(key = "search-header-label") {
+                    SectionLabel(
+                        text = "From F-Droid, by name, A to Z.",
+                        top = 8.dp,
+                        modifier = Modifier.semantics {
+                            stateDescription = statusText
+                            liveRegion = LiveRegionMode.Polite
+                        },
+                    )
+                }
+                items(results, key = { it.packageName }) { row ->
+                    val subtitle = if (row.installed) {
+                        if (row.summary.isNotBlank()) "Installed \u00b7 ${row.summary}" else "Installed"
                     } else {
                         row.summary
                     }
-                    StoreRow(
+                    StoreAppRow(
                         name = row.name,
-                        about = about,
+                        subtitle = subtitle,
                         size = AppStoreFormatting.formatSizeMb(row.sizeBytes),
-                        line = idx < results.lastIndex,
+                        hasIndicator = row.installed,
+                        indicatorLabel = "Installed",
                         onClick = { onOpenApp(row.packageName) },
                     )
                 }
-            }
-            Footer {
-                Label(
-                    text = AppStoreFormatting.formatAppCount(results.size),
-                    size = 15.sp,
-                    color = Rams.QuietInk,
-                )
+                item(key = "search-count-footnote") {
+                    StoreFootnote(statusText)
+                }
             }
         }
     }
 }
 
 /**
- * App detail page (`appstore-app`, `appstore-installing`, `appstore-app-installed`).
- * Untitled header (an opened Thing), `Name` at margin, plain description, identical "It asks to reach"
- * toggles before/during/after installation, honest "About it" facts, and fixed-width run key at footer right.
+ * App detail page (`AppStoreApp`, `AppStoreInstalling`, `AppStoreAppInstalled`).
+ * Follows `CalEvent` / `PhoneContactDetails` / `MailRead` (untitled back header, hero identity block,
+ * `FilesHome`-style orange progress bar while installing, `IconBadge` reach toggles, `SetAbout`-style
+ * facts, and bottom floating action pills).
  */
 @Composable
-fun ColumnScope.AppStoreAppDetailContent(
+fun AppStoreAppDetailContent(
     detail: AppDetailState,
     backDestination: String,
     onToggleReach: (ReachKind, Boolean) -> Unit = { _, _ -> },
@@ -367,297 +421,653 @@ fun ColumnScope.AppStoreAppDetailContent(
     onStop: () -> Unit = {},
     onDelete: () -> Unit = {},
     onBack: () -> Unit = {},
-    onClose: () -> Unit = {},
 ) {
-    Header(null, back = backDestination, onBack = onBack, onClose = onClose)
-    Column(Modifier.weight(1f).clipToBounds().verticalScroll(rememberScrollState())) {
-        AppHead(detail.name, AppStoreFormatting.formatDetailHeadState(detail))
+    ListScreen(
+        header = {
+            ScreenHeader(
+                title = "",
+                nav = HeaderNav.back(onBack, "Back to $backDestination"),
+            )
+        },
+        bottomPadding = 128.dp,
+        overlay = {
+            BottomFloating {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = if (detail.installed) {
+                        Arrangement.SpaceBetween
+                    } else {
+                        Arrangement.End
+                    },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (detail.installed) {
+                        PillButton(
+                            text = "Delete",
+                            onClick = onDelete,
+                            icon = VibeIcons.Trash,
+                            modifier = Modifier.blackHalo(PillHaloShape, blur = 16.dp, spread = 10.dp),
+                        )
+                        when {
+                            detail.progress != null -> PillButton(
+                                text = "Stop",
+                                onClick = onStop,
+                                icon = VibeIcons.Close,
+                                modifier = Modifier.blackHalo(PillHaloShape, blur = 16.dp, spread = 10.dp),
+                            )
+                            detail.update != null -> PillButton(
+                                text = "Update",
+                                onClick = onInstallOrUpdate,
+                                filled = true,
+                                icon = VibeIcons.Download,
+                                modifier = Modifier.blackHalo(PillHaloShape, blur = 16.dp, spread = 10.dp),
+                            )
+                        }
+                    } else {
+                        if (detail.progress != null) {
+                            PillButton(
+                                text = "Stop",
+                                onClick = onStop,
+                                icon = VibeIcons.Close,
+                                modifier = Modifier.blackHalo(PillHaloShape, blur = 16.dp, spread = 10.dp),
+                            )
+                        } else {
+                            PillButton(
+                                text = "Install",
+                                onClick = onInstallOrUpdate,
+                                filled = true,
+                                icon = VibeIcons.Download,
+                                modifier = Modifier.blackHalo(PillHaloShape, blur = 16.dp, spread = 10.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        },
+    ) {
+        AppDetailHero(
+            name = detail.name,
+            stateLine = AppStoreFormatting.formatDetailHeadState(detail),
+            progress = detail.progress,
+        )
+
         if (detail.description.isNotBlank()) {
-            Label(detail.description, size = 17.sp)
+            VibeText(
+                text = detail.description,
+                style = DescriptionStyle,
+                alpha = VibeAlpha.Quiet,
+                modifier = Modifier.padding(top = 16.dp),
+            )
         }
+
         if (!detail.errorMessage.isNullOrBlank()) {
-            Spacer(Modifier.height(12.dp))
-            Label(detail.errorMessage, size = 15.sp, color = Rams.Red)
+            StoreErrorNotice(detail.errorMessage)
         }
-        Section("It asks to reach")
+
+        SectionLabel("It asks to reach", top = 24.dp)
         if (detail.reachRows.isNotEmpty()) {
             detail.reachRows.forEach { row ->
+                val icon = reachIcon(row.kind)
                 if (row.enabled == null) {
-                    Column(
-                        Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = Grid.Row)
-                            .padding(vertical = 10.dp),
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        Label(row.kind.title, size = 17.sp)
-                        Label(row.stateLine, size = 13.sp, color = Rams.QuietInk)
-                    }
-                } else {
-                    SwitchRow(
+                    WrappingInfoRow(
                         title = row.kind.title,
-                        state = row.stateLine,
-                        on = row.enabled,
-                        onToggle = { next -> onToggleReach(row.kind, next) },
+                        subtitle = row.stateLine,
+                        leading = { IconBadge(icon) },
+                    )
+                } else {
+                    WrappingSwitchRow(
+                        title = row.kind.title,
+                        subtitle = row.stateLine,
+                        checked = row.enabled,
+                        onCheckedChange = { next -> onToggleReach(row.kind, next) },
+                        leading = { IconBadge(icon) },
                     )
                 }
-                Hairline()
             }
-            Spacer(Modifier.height(12.dp))
-            Label(
-                text = if (detail.installed) {
+            StoreFootnote(
+                if (detail.installed) {
                     "Nothing else. Change these at any time."
                 } else {
                     "Nothing else. Install switches none of these on; change them at any time."
                 },
-                size = 15.sp,
-                color = Rams.QuietInk,
             )
         } else {
-            Spacer(Modifier.height(12.dp))
-            Label("Nothing.", size = 15.sp, color = Rams.QuietInk)
+            StoreFootnote("Nothing.")
         }
-        Section("About it")
-        Detail(detail.authorName.ifBlank { "Unknown" }, "Made by")
-        Hairline()
-        Detail(AppStoreFormatting.formatAntiFeatures(detail.antiFeatures), "Ads and trackers")
-        Hairline()
-    }
-    Footer {
-        if (detail.installed) {
-            HairlineButton("Delete", onClick = onDelete, color = Rams.Red)
-            Spacer(Modifier.weight(1f))
-            when {
-                detail.progress != null -> RunKey("Stop", onClick = onStop)
-                detail.update != null -> RunKey("Update", onClick = onInstallOrUpdate)
-            }
-        } else {
-            Spacer(Modifier.weight(1f))
-            if (detail.progress != null) {
-                RunKey("Stop", onClick = onStop)
-            } else {
-                RunKey("Install", onClick = onInstallOrUpdate)
-            }
-        }
+
+        SectionLabel("About it", top = 28.dp)
+        AppFactRow(
+            value = detail.authorName.ifBlank { "Unknown" },
+            kind = "Made by",
+        )
+        AppFactRow(
+            value = AppStoreFormatting.formatAntiFeatures(detail.antiFeatures),
+            kind = "Ads and trackers",
+        )
     }
 }
 
 /**
- * Soft-deleted apps list (`appstore-deleted`), newest first, ending with the step-1 `Erase` PageRow.
+ * Soft-deleted apps list (`AppStoreDeleted`), newest first, ending with the step-1 `Erase` row.
+ * Follows `SetApps` and `MsgDetails` (`titleMedium` sub-screen header, `ListRow`, `IconBadge(Trash)`).
  */
 @Composable
-fun ColumnScope.AppStoreDeletedContent(
+fun AppStoreDeletedContent(
     deletedApps: List<DeletedAppRecord>,
     nowMillis: Long,
     zone: ZoneId = ZoneId.systemDefault(),
     onOpenDeletedApp: (String) -> Unit = {},
     onOpenErase: () -> Unit = {},
     onBack: () -> Unit = {},
-    onClose: () -> Unit = {},
 ) {
-    Header("Deleted", back = "App store", onBack = onBack, onClose = onClose)
-    Spacer(Modifier.height(16.dp))
-    if (deletedApps.isEmpty()) {
-        Spacer(Modifier.height(12.dp))
-        Label("No deleted apps.", size = 17.sp, color = Rams.QuietInk)
-        Spacer(Modifier.weight(1f))
-        return
-    }
-    Column(Modifier.weight(1f).clipToBounds().verticalScroll(rememberScrollState())) {
-        deletedApps.forEachIndexed { idx, app ->
-            StoreRow(
+    ListScreen(
+        header = {
+            ScreenHeader(
+                title = "Deleted",
+                nav = HeaderNav.back(onBack, "Back to App store"),
+                titleStyle = VibeTheme.type.titleMedium,
+            )
+        },
+    ) {
+        if (deletedApps.isEmpty()) {
+            EmptyStateNote("No deleted apps.")
+            return@ListScreen
+        }
+
+        deletedApps.forEach { app ->
+            StoreAppRow(
                 name = app.name,
-                about = AppStoreFormatting.formatDeletedRowSubtitle(app.deletedAtMillis, nowMillis, zone),
+                subtitle = AppStoreFormatting.formatDeletedRowSubtitle(app.deletedAtMillis, nowMillis, zone),
                 size = AppStoreFormatting.formatSizeMb(app.totalSizeBytes),
-                line = idx < deletedApps.lastIndex,
                 onClick = { onOpenDeletedApp(app.packageName) },
             )
         }
-        Section("Erase")
-        PageRow(
+
+        SectionLabel("Erase", top = 28.dp)
+        ListRow(
             title = "Erase deleted apps",
-            state = AppStoreFormatting.formatEraseRowState(deletedApps),
+            subtitle = AppStoreFormatting.formatEraseRowState(deletedApps),
+            leading = { IconBadge(VibeIcons.Trash) },
             onClick = onOpenErase,
         )
     }
 }
 
 /**
- * Soft-deleted app inspection page (`appstore-deleted-app`) with read-only kept facts and `Put back`.
+ * Soft-deleted app inspection page (`AppStoreDeletedApp`) with read-only kept facts and `Put back`.
+ * Follows `PhoneContactDetails` / `SetAbout` (hero identity block + value/kind rows + floating pill).
  */
 @Composable
-fun ColumnScope.AppStoreDeletedAppContent(
+fun AppStoreDeletedAppContent(
     app: DeletedAppRecord,
     nowMillis: Long,
     zone: ZoneId = ZoneId.systemDefault(),
     onPutBack: () -> Unit = {},
     onBack: () -> Unit = {},
-    onClose: () -> Unit = {},
 ) {
-    Header(null, back = "Deleted", onBack = onBack, onClose = onClose)
-    AppHead(app.name, AppStoreFormatting.formatDeletedDetailState(app.deletedAtMillis, nowMillis, zone))
-    Hairline()
-    Detail("Version ${app.versionName}, ${AppStoreFormatting.formatSizeMb(app.apkSizeBytes)}", "The app")
-    Hairline()
-    Detail("${app.keptSummary}, ${AppStoreFormatting.formatSizeMb(app.dataSizeBytes)}", "What it kept")
-    Hairline()
-    Detail(AppStoreFormatting.formatReachSummary(app.reachStates), "What it could reach, and will again")
-    Hairline()
-    Spacer(Modifier.weight(1f))
-    Footer {
-        Spacer(Modifier.weight(1f))
-        ForwardButton("Put back", onClick = onPutBack)
+    ListScreen(
+        header = {
+            ScreenHeader(
+                title = "",
+                nav = HeaderNav.back(onBack, "Back to Deleted"),
+            )
+        },
+        bottomPadding = 128.dp,
+        overlay = {
+            BottomFloating(alignment = Alignment.BottomEnd) {
+                PillButton(
+                    text = "Put back",
+                    onClick = onPutBack,
+                    filled = true,
+                    icon = VibeIcons.RotateCcw,
+                    modifier = Modifier.blackHalo(PillHaloShape, blur = 16.dp, spread = 10.dp),
+                )
+            }
+        },
+    ) {
+        AppDetailHero(
+            name = app.name,
+            stateLine = AppStoreFormatting.formatDeletedDetailState(app.deletedAtMillis, nowMillis, zone),
+        )
+        AppFactRow(
+            value = "Version ${app.versionName}, ${AppStoreFormatting.formatSizeMb(app.apkSizeBytes)}",
+            kind = "The app",
+        )
+        AppFactRow(
+            value = "${app.keptSummary}, ${AppStoreFormatting.formatSizeMb(app.dataSizeBytes)}",
+            kind = "What it kept",
+        )
+        AppFactRow(
+            value = AppStoreFormatting.formatReachSummary(app.reachStates),
+            kind = "What it could reach, and will again",
+        )
     }
 }
 
 /**
- * Step-2 permanent erase confirmation (`appstore-erase`): exact loss in words and filled red act at footer left.
+ * Step-2 permanent erase confirmation (`AppStoreErase`): exact loss in words and primary erase pill.
+ * Follows `SetSafety` / `MailRead` (`titleMedium` sub-screen header, plain body copy, floating pill).
  */
 @Composable
-fun ColumnScope.AppStoreEraseContent(
+fun AppStoreEraseContent(
     deletedApps: List<DeletedAppRecord>,
     onConfirmErase: () -> Unit = {},
     onBack: () -> Unit = {},
-    onClose: () -> Unit = {},
 ) {
-    Header("Erase", back = "Deleted", onBack = onBack, onClose = onClose)
-    Spacer(Modifier.height(16.dp))
-    Label(AppStoreFormatting.formatEraseStatement(deletedApps), size = 17.sp)
-    Spacer(Modifier.height(12.dp))
-    Label(
-        text = if (deletedApps.size == 1) "Back keeps it in Deleted." else "Back keeps them in Deleted.",
-        size = 15.sp,
-        color = Rams.QuietInk,
-    )
-    Spacer(Modifier.weight(1f))
-    Footer {
-        HairlineButton(
-            text = AppStoreFormatting.formatEraseButtonLabel(deletedApps.size),
-            onClick = onConfirmErase,
-            color = Rams.Red,
-            main = true,
-            enabled = deletedApps.isNotEmpty(),
+    val canErase = deletedApps.isNotEmpty()
+    ListScreen(
+        header = {
+            ScreenHeader(
+                title = "Erase",
+                nav = HeaderNav.back(onBack, "Back to Deleted"),
+                titleStyle = VibeTheme.type.titleMedium,
+            )
+        },
+        bottomPadding = 128.dp,
+        overlay = {
+            BottomFloating(alignment = Alignment.BottomStart) {
+                PillButton(
+                    text = AppStoreFormatting.formatEraseButtonLabel(deletedApps.size),
+                    onClick = if (canErase) onConfirmErase else null,
+                    filled = canErase,
+                    icon = VibeIcons.Trash,
+                    modifier = Modifier.blackHalo(PillHaloShape, blur = 16.dp, spread = 10.dp),
+                )
+            }
+        },
+    ) {
+        VibeText(
+            text = AppStoreFormatting.formatEraseStatement(deletedApps),
+            style = StatementStyle,
+            modifier = Modifier.padding(top = 8.dp),
+        )
+        Spacer(Modifier.height(16.dp))
+        VibeText(
+            text = if (deletedApps.size == 1) "Back keeps it in Deleted." else "Back keeps them in Deleted.",
+            style = VibeTheme.type.supporting,
+            alpha = VibeAlpha.Muted,
         )
     }
 }
 
-/* Shared private building blocks matching `mockup/apps/AppStore.kt`. */
+/* Shared VibeOS v5 building blocks for AppStore. */
 
+/**
+ * Lazy-backed equivalent of [ListScreen] with identical header, margins, padding, and overlay geometry,
+ * used on screens that may list hundreds of installed or F-Droid catalog entries.
+ */
 @Composable
-private fun SearchEntryBox(placeholder: String, onClick: () -> Unit) {
-    val view = LocalView.current
-    val interaction = remember { MutableInteractionSource() }
-    Field(
-        placeholder = placeholder,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                role = Role.Button,
-                onClickLabel = placeholder,
-            ) {
-                view.performHapticFeedback(Haptics.click)
-                onClick()
-            },
-        search = true,
-    )
+private fun AppStoreLazyScreen(
+    header: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    bottomPadding: Dp = VibeTheme.dimens.listBottom,
+    topPadding: Dp = VibeTheme.dimens.listTop,
+    overlay: @Composable BoxScope.() -> Unit = {},
+    content: LazyListScope.() -> Unit,
+) {
+    val d = VibeTheme.dimens
+    VibeScreen(modifier) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = d.pageMargin),
+            contentPadding = PaddingValues(top = topPadding, bottom = bottomPadding),
+            content = content,
+        )
+        Box(Modifier.align(Alignment.TopStart)) { header() }
+        overlay()
+    }
+}
+
+/** Floating bottom tab bar (`Installed` / `Updates`) matching `PhoneTabsParts.kt:83-94`. */
+@Composable
+private fun BoxScope.AppStoreBottomTabs(
+    selectedIndex: Int,
+    onSelectTab: (Int) -> Unit,
+) {
+    BottomFloating {
+        BottomBar(Modifier.semantics { contentDescription = "App store sections" }) {
+            SegmentedTabs(
+                items = AppStoreTabs,
+                selectedIndex = selectedIndex,
+                onSelect = onSelectTab,
+            )
+        }
+    }
 }
 
 /**
- * 64 dp app list row: 44 dp monochrome monogram tile at margin, name on 85 dp text column,
- * quiet subtitle on left and tabular size at right margin.
+ * 52 dp tall outlined search entry pill matching `SetMainScreen.kt:83-101` (`SetMain.dc.html`).
  */
 @Composable
-internal fun StoreRow(
-    name: String,
-    about: String,
-    size: String,
-    line: Boolean = true,
-    onClick: (() -> Unit)? = null,
-) {
-    val view = LocalView.current
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val clickModifier = if (onClick != null) {
-        Modifier
-            .background(if (pressed) lerp(Rams.Paper, Rams.Ink, 0.06f) else Rams.Paper)
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                role = Role.Button,
-                onClickLabel = "Open $name",
-            ) {
-                view.performHapticFeedback(Haptics.click)
-                onClick()
-            }
-    } else {
-        Modifier
-    }
-
+private fun SearchEntryPill(placeholder: String, onClick: () -> Unit) {
     Row(
-        Modifier
+        modifier = Modifier
+            .padding(bottom = 12.dp)
             .fillMaxWidth()
-            .height(64.dp)
-            .then(clickModifier),
+            .height(52.dp)
+            .clip(SearchPillShape)
+            .vibeOutline(SearchPillShape)
+            .vibeClickable(onClick = onClick, role = Role.Button, label = placeholder)
+            .padding(horizontal = 20.dp + cssBorderInset()),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        AppTile(
-            glyph = Glyph.Monogram,
-            monogram = name.firstOrNull() ?: ' ',
-            size = Grid.Tile,
-            pressed = pressed,
-        )
-        Spacer(Modifier.width(Grid.Text - Grid.Tile))
-        Column(Modifier.weight(1f)) {
-            Label(name, size = 18.sp, maxLines = 1, ellipsis = true)
-            Row(Modifier.fillMaxWidth()) {
-                Label(
-                    text = about,
+        VibeIcon(VibeIcons.Search, 18.dp)
+        VibeTextLine(placeholder, VibeTheme.type.label, alpha = VibeAlpha.Muted)
+    }
+}
+
+/**
+ * 104 dp search header with back button and 48 dp outlined search pill matching
+ * `PhoneSearchScreen.kt:120-172` and `MsgSearchScreen.kt:153-192`.
+ */
+@Composable
+private fun StoreSearchHeader(
+    query: String,
+    fieldState: TextFieldState,
+    status: String,
+    staticFieldForPreview: Boolean,
+    onClear: () -> Unit,
+    onSearchSubmit: () -> Unit,
+    onBack: () -> Unit,
+) {
+    val d = VibeTheme.dimens
+    val inset = cssBorderInset()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .blackHalo()
+            .background(VibeTheme.colors.background)
+            .height(d.headerHeight)
+            .padding(start = d.pageMargin, end = d.pageMargin, top = d.headerTop, bottom = d.headerBottom),
+        horizontalArrangement = Arrangement.spacedBy(d.gap),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CircleIconButton(VibeIcons.ArrowLeft, "Back to App store", onBack)
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .height(48.dp)
+                .vibeOutline(SearchFieldShape)
+                .padding(start = 18.dp + inset, end = 4.dp + inset)
+                .semantics {
+                    liveRegion = LiveRegionMode.Polite
+                    stateDescription = status
+                },
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            VibeIcon(VibeIcons.Search, 18.dp)
+            if (staticFieldForPreview) {
+                VibeTextLine(
+                    text = query.ifEmpty { "Search the store" },
+                    style = VibeTheme.type.label,
+                    alpha = if (query.isEmpty()) VibeAlpha.Placeholder else 1f,
                     modifier = Modifier.weight(1f),
-                    size = 13.sp,
-                    color = Rams.QuietInk,
-                    maxLines = 1,
-                    ellipsis = true,
-                    tabular = true,
                 )
-                Spacer(Modifier.width(8.dp))
-                Label(size, size = 13.sp, color = Rams.QuietInk, tabular = true)
+            } else {
+                VibeTextField(
+                    state = fieldState,
+                    placeholder = "Search the store",
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(40.dp),
+                    style = VibeTheme.type.label,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    onKeyboardAction = KeyboardActionHandler { onSearchSubmit() },
+                    contentDescription = "Search the store",
+                )
+            }
+            if (query.isNotEmpty()) {
+                CircleIconButton(
+                    icon = VibeIcons.Close,
+                    contentDescription = "Clear search",
+                    onClick = onClear,
+                    size = 40.dp,
+                    iconSize = 18.dp,
+                    outlined = false,
+                )
             }
         }
     }
-    if (line) RowLine()
 }
 
+/**
+ * 76 dp v5 app list row following `MsgList`/`MsgSearch`: 44 dp [InitialBadge], title with
+ * optional orange [AccentDot] and right-aligned tabular [RowValue] size on line 1, and full-width
+ * muted subtitle on line 2 so descriptive copy does not clip against the size column.
+ */
 @Composable
-private fun SystemNote() = Label(
-    text = "Phone, Messages and the other tools of RamsOS update with the system, in Settings.",
-    size = 15.sp,
-    color = Rams.QuietInk,
-)
-
-@Composable
-private fun AppHead(name: String, state: String) {
-    Name(name)
-    Spacer(Modifier.height(8.dp))
-    Label(state, size = 14.sp, color = Rams.QuietInk, tabular = true)
-    Spacer(Modifier.height(16.dp))
-}
-
-@Composable
-private fun Detail(value: String, kind: String) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(min = 62.dp)
-            .padding(vertical = 10.dp),
-        verticalArrangement = Arrangement.Center,
+internal fun StoreAppRow(
+    name: String,
+    subtitle: String,
+    size: String,
+    hasIndicator: Boolean = false,
+    indicatorLabel: String? = null,
+    onClick: (() -> Unit)? = null,
+) {
+    val initial = name.firstOrNull()?.uppercaseChar()?.toString() ?: "?"
+    ListRow(
+        height = 76.dp,
+        onClick = onClick,
+        leading = { InitialBadge(initial) },
     ) {
-        Label(value, size = 17.sp, tabular = true)
-        Label(kind, size = 13.sp, color = Rams.QuietInk)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                modifier = Modifier.weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                VibeTextLine(name, VibeTheme.type.body, Modifier.weight(1f, fill = false))
+                if (hasIndicator) {
+                    AccentDot(
+                        if (indicatorLabel != null) {
+                            Modifier.semantics { contentDescription = indicatorLabel }
+                        } else {
+                            Modifier
+                        },
+                    )
+                }
+            }
+            RowValue(size)
+        }
+        RowSubtitle(subtitle, style = TabularSupportingStyle)
+    }
+}
+
+/**
+ * Detail screen identity block: 64 dp [InitialBadge], 30 sp ExtraLight app name, tabular status line,
+ * and optional `FilesHome`-style orange progress bar while downloading/installing.
+ */
+@Composable
+private fun AppDetailHero(
+    name: String,
+    stateLine: String,
+    progress: InstallProgress? = null,
+) {
+    val initial = name.firstOrNull()?.uppercaseChar()?.toString() ?: "?"
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .bottomDivider()
+            .padding(top = 4.dp, bottom = 20.dp + VibeTheme.dimens.divider),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            InitialBadge(initial, size = 64.dp)
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                VibeText(
+                    text = name,
+                    style = HeroTitleStyle,
+                    modifier = Modifier.semantics { heading() },
+                )
+                VibeText(
+                    text = stateLine,
+                    style = HeroMetaStyle,
+                    alpha = VibeAlpha.Muted,
+                )
+            }
+        }
+        if (progress != null) {
+            val fraction = when {
+                progress.stage != InstallProgress.Stage.Downloading -> 1f
+                progress.totalBytes > 0L ->
+                    (progress.downloadedBytes.toFloat() / progress.totalBytes.toFloat()).coerceIn(0.05f, 1f)
+                else -> 0.25f
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(16.dp)
+                    .vibeOutline(ProgressBarShape)
+                    .padding(2.dp + cssBorderInset()),
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxHeight()
+                        .fillMaxWidth(fraction)
+                        .background(VibeTheme.colors.accent, ProgressBarShape),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Multi-line-safe switch row matching `ListRow` + `VibeSwitch` geometry without truncating
+ * plain-English permission or update-policy sentences.
+ */
+@Composable
+private fun WrappingSwitchRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    leading: (@Composable () -> Unit)? = null,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 76.dp)
+            .bottomDivider()
+            .vibeClickable(onClick = { onCheckedChange(!checked) }, role = Role.Switch)
+            .padding(top = 12.dp, bottom = 12.dp + VibeTheme.dimens.divider),
+        horizontalArrangement = Arrangement.spacedBy(VibeTheme.dimens.gap),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        leading?.invoke()
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            RowTitle(title)
+            VibeText(subtitle, VibeTheme.type.supporting, alpha = VibeAlpha.Muted)
+        }
+        VibeSwitch(checked = checked, onCheckedChange = onCheckedChange, contentDescription = title)
+    }
+}
+
+/** Read-only reach row used when OS firewall state cannot be read (`"Unknown."`, U-14). */
+@Composable
+private fun WrappingInfoRow(
+    title: String,
+    subtitle: String,
+    leading: (@Composable () -> Unit)? = null,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 76.dp)
+            .bottomDivider()
+            .padding(top = 12.dp, bottom = 12.dp + VibeTheme.dimens.divider),
+        horizontalArrangement = Arrangement.spacedBy(VibeTheme.dimens.gap),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        leading?.invoke()
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            RowTitle(title)
+            VibeText(subtitle, VibeTheme.type.supporting, alpha = VibeAlpha.Muted)
+        }
+    }
+}
+
+/** Read-only value/label row matching `PhoneContactDetails` and `SetAbout` without truncation. */
+@Composable
+private fun AppFactRow(value: String, kind: String) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 72.dp)
+            .bottomDivider()
+            .padding(top = 12.dp, bottom = 12.dp + VibeTheme.dimens.divider),
+        verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+    ) {
+        VibeText(value, TabularBodyStyle)
+        VibeText(kind, VibeTheme.type.supporting, alpha = VibeAlpha.Muted)
     }
 }
 
 @Composable
-private fun RunKey(word: String, onClick: () -> Unit) =
-    HairlineButton(word, onClick = onClick, modifier = Modifier.width(Grid.Button))
+private fun StoreFootnote(text: String) {
+    VibeText(
+        text = text,
+        style = FootnoteStyle,
+        alpha = VibeAlpha.Muted,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 16.dp),
+    )
+}
+
+@Composable
+private fun SystemUpdatesFootnote() = StoreFootnote(
+    "Phone, Messages and the other tools of VibeOS update with the system, in Settings.",
+)
+
+@Composable
+private fun EmptyStateNote(text: String) {
+    VibeText(
+        text = text,
+        style = EmptyMessageStyle,
+        alpha = VibeAlpha.Muted,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 24.dp),
+    )
+}
+
+@Composable
+private fun StoreErrorNotice(message: String) {
+    VibeText(
+        text = message,
+        style = DescriptionStyle,
+        color = VibeTheme.colors.accent,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 16.dp),
+    )
+}
+
+private fun reachIcon(kind: ReachKind): ImageVector = when (kind) {
+    ReachKind.Internet -> VibeIcons.Globe
+    ReachKind.Ledger -> VibeIcons.Bell
+    ReachKind.Location -> VibeIcons.MapPin
+    ReachKind.Camera -> VibeIcons.Camera
+    ReachKind.Microphone -> VibeIcons.Mic
+    ReachKind.People -> VibeIcons.Users
+}

@@ -8,13 +8,13 @@
     <application
         android:allowBackup="false"
         android:forceDarkAllowed="false"
-        android:theme="@style/Theme.RamsOS">
+        android:theme="@style/Theme.VibeOS">
         <activity
             android:name="androidx.activity.ComponentActivity"
             android:exported="true" />
         <activity
             android:name="org.vibeos.appstore.AppStoreActivity"
             android:exported="true"
-            android:theme="@style/Theme.RamsOS" />
+            android:theme="@style/Theme.VibeOS" />
     </application>
 </manifest>
