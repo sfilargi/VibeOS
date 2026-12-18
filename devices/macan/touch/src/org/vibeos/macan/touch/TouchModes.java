@@ -33,12 +33,7 @@ import android.os.RemoteException;
 import android.os.UserHandle;
 import android.provider.Settings;
 import android.util.Log;
-import android.util.Xml;
 import android.view.Display;
-
-import org.xmlpull.v1.XmlPullParser;
-
-import java.io.StringReader;
 
 /**
  * Drives stock OnePlus touch modes and auxiliary touch HAL nodes on macan through
@@ -128,8 +123,8 @@ final class TouchModes {
     private Sensor mLaySensor;
     private boolean mLayRegistered;
 
-    private TouchParamConfig mEdgeConfig;
-    private TouchParamConfig mEffectConfig;
+    private TouchNative.TouchParamConfig mEdgeConfig;
+    private TouchNative.TouchParamConfig mEffectConfig;
     private volatile boolean mEdgeHasMultiGear;
     private String mLastTopPkg = "";
     private String mLastTopAct = "";
@@ -144,7 +139,7 @@ final class TouchModes {
             if (event.values == null || event.values.length == 0) {
                 return;
             }
-            String val = TouchNodeLogic.recliningNodeValue(event.values[0]);
+            String val = TouchNative.recliningNodeValue(event.values[0]);
             if (val.equals(mLastReclining)) {
                 return;
             }
@@ -425,19 +420,19 @@ final class TouchModes {
     String getSmartTouchBits() {
         String s = Settings.Global.getString(mContext.getContentResolver(),
                 TouchKeys.GLOBAL_SMART_TOUCH_VALUE);
-        return TouchNodeLogic.isValidSmartTouchBits(s) ? s : "00";
+        return TouchNative.isValidSmartTouchBits(s) ? s : "00";
     }
 
     void setSmartTouch(boolean bag, boolean membrane) {
-        String bits = TouchNodeLogic.smartTouchEncode(bag, membrane);
+        String bits = TouchNative.smartTouchEncode(bag, membrane);
         ContentResolver cr = mContext.getContentResolver();
         Settings.Global.putString(cr, TouchKeys.GLOBAL_SMART_TOUCH_VALUE, bits);
         if (bag) {
-            long deadline = System.currentTimeMillis() + TouchNodeLogic.AUTO_OFF_DURATION_MS;
+            long deadline = System.currentTimeMillis() + TouchNative.AUTO_OFF_DURATION_MS;
             Settings.Global.putLong(cr, TouchKeys.GLOBAL_SMART_TOUCH_BAG_ON_TIME, deadline);
         } else {
             Settings.Global.putLong(cr, TouchKeys.GLOBAL_SMART_TOUCH_BAG_ON_TIME,
-                    TouchNodeLogic.NO_DEADLINE);
+                    TouchNative.NO_DEADLINE);
         }
         mHandler.post(() -> syncSmartTouch("switch"));
     }
@@ -455,26 +450,26 @@ final class TouchModes {
         }
         ContentResolver cr = mContext.getContentResolver();
         String bits = getSmartTouchBits();
-        if (TouchNodeLogic.smartTouchBagEnabled(bits)) {
+        if (TouchNative.smartTouchBagEnabled(bits)) {
             long now = System.currentTimeMillis();
             long stored = Settings.Global.getLong(cr, TouchKeys.GLOBAL_SMART_TOUCH_BAG_ON_TIME,
-                    TouchNodeLogic.NO_DEADLINE);
-            if (TouchNodeLogic.isDeadlineExpired(now, stored)) {
+                    TouchNative.NO_DEADLINE);
+            if (TouchNative.isDeadlineExpired(now, stored)) {
                 closeSmartTouchBag();
                 return;
             }
-            long deadline = TouchNodeLogic.effectiveDeadline(now, stored);
-            if (stored == TouchNodeLogic.NO_DEADLINE) {
+            long deadline = TouchNative.effectiveDeadline(now, stored);
+            if (stored == TouchNative.NO_DEADLINE) {
                 Settings.Global.putLong(cr, TouchKeys.GLOBAL_SMART_TOUCH_BAG_ON_TIME, deadline);
             }
-            writeNode(TouchHal.NODE_DIAPHRAGM_TOUCH, TouchNodeLogic.smartTouchNodeValue(bits),
+            writeNode(TouchHal.NODE_DIAPHRAGM_TOUCH, TouchNative.smartTouchNodeValue(bits),
                     "smart_touch " + why);
             scheduleExactAlarm(TouchActionReceiver.ACTION_BAG_OFF, deadline);
             showOngoingNotification(CHANNEL_SMART_TOUCH, NOTIFY_ID_BAG,
                     R.string.oplus_smart_touch_bag, R.string.oplus_smart_touch_notification,
                     R.drawable.ic_touch_mode, TouchActionReceiver.ACTION_BAG_OFF);
         } else {
-            writeNode(TouchHal.NODE_DIAPHRAGM_TOUCH, TouchNodeLogic.smartTouchNodeValue(bits),
+            writeNode(TouchHal.NODE_DIAPHRAGM_TOUCH, TouchNative.smartTouchNodeValue(bits),
                     "smart_touch " + why);
             cancelExactAlarm(TouchActionReceiver.ACTION_BAG_OFF);
             cancelNotification(NOTIFY_ID_BAG);
@@ -483,14 +478,14 @@ final class TouchModes {
 
     void closeSmartTouchBag() {
         ContentResolver cr = mContext.getContentResolver();
-        String next = TouchNodeLogic.smartTouchClearBag(getSmartTouchBits());
+        String next = TouchNative.smartTouchClearBag(getSmartTouchBits());
         cancelExactAlarm(TouchActionReceiver.ACTION_BAG_OFF);
         cancelNotification(NOTIFY_ID_BAG);
         Settings.Global.putLong(cr, TouchKeys.GLOBAL_SMART_TOUCH_BAG_ON_TIME,
-                TouchNodeLogic.NO_DEADLINE);
+                TouchNative.NO_DEADLINE);
         Settings.Global.putString(cr, TouchKeys.GLOBAL_SMART_TOUCH_VALUE, next);
         if (mSupportSmartTouch) {
-            writeNode(TouchHal.NODE_DIAPHRAGM_TOUCH, TouchNodeLogic.smartTouchNodeValue(next),
+            writeNode(TouchHal.NODE_DIAPHRAGM_TOUCH, TouchNative.smartTouchNodeValue(next),
                     "smart_touch bag off");
         }
     }
@@ -505,12 +500,12 @@ final class TouchModes {
     void setRainstorm(boolean on) {
         ContentResolver cr = mContext.getContentResolver();
         if (on) {
-            long deadline = System.currentTimeMillis() + TouchNodeLogic.AUTO_OFF_DURATION_MS;
+            long deadline = System.currentTimeMillis() + TouchNative.AUTO_OFF_DURATION_MS;
             Settings.Global.putLong(cr, TouchKeys.GLOBAL_RAINSTORM_ON_TIME, deadline);
             Settings.Global.putInt(cr, TouchKeys.GLOBAL_RAINSTORM_SWITCH, 1);
         } else {
             Settings.Global.putLong(cr, TouchKeys.GLOBAL_RAINSTORM_ON_TIME,
-                    TouchNodeLogic.NO_DEADLINE);
+                    TouchNative.NO_DEADLINE);
             Settings.Global.putInt(cr, TouchKeys.GLOBAL_RAINSTORM_SWITCH, 0);
         }
         mHandler.post(() -> syncRainstorm("switch"));
@@ -531,13 +526,13 @@ final class TouchModes {
         if (isRainstormOn()) {
             long now = System.currentTimeMillis();
             long stored = Settings.Global.getLong(cr, TouchKeys.GLOBAL_RAINSTORM_ON_TIME,
-                    TouchNodeLogic.NO_DEADLINE);
-            if (TouchNodeLogic.isDeadlineExpired(now, stored)) {
+                    TouchNative.NO_DEADLINE);
+            if (TouchNative.isDeadlineExpired(now, stored)) {
                 closeRainstorm();
                 return;
             }
-            long deadline = TouchNodeLogic.effectiveDeadline(now, stored);
-            if (stored == TouchNodeLogic.NO_DEADLINE) {
+            long deadline = TouchNative.effectiveDeadline(now, stored);
+            if (stored == TouchNative.NO_DEADLINE) {
                 Settings.Global.putLong(cr, TouchKeys.GLOBAL_RAINSTORM_ON_TIME, deadline);
             }
             writeNode(TouchHal.NODE_RAINSTORM_MODE, "1", "rainstorm " + why);
@@ -558,7 +553,7 @@ final class TouchModes {
         cancelExactAlarm(TouchActionReceiver.ACTION_RAINSTORM_OFF);
         cancelNotification(NOTIFY_ID_RAINSTORM);
         Settings.Global.putLong(cr, TouchKeys.GLOBAL_RAINSTORM_ON_TIME,
-                TouchNodeLogic.NO_DEADLINE);
+                TouchNative.NO_DEADLINE);
         Settings.Global.putInt(cr, TouchKeys.GLOBAL_RAINSTORM_SWITCH, 0);
         if (mSupportRainstorm) {
             writeNode(TouchHal.NODE_RAINSTORM_MODE, "0", "rainstorm off");
@@ -577,13 +572,13 @@ final class TouchModes {
         ContentResolver cr = mContext.getContentResolver();
         int user = ActivityManager.getCurrentUser();
         if (on) {
-            long deadline = System.currentTimeMillis() + TouchNodeLogic.AUTO_OFF_DURATION_MS;
+            long deadline = System.currentTimeMillis() + TouchNative.AUTO_OFF_DURATION_MS;
             Settings.System.putLongForUser(cr, TouchKeys.SYSTEM_UNDERWATER_ALARM_TIME,
                     deadline, user);
             Settings.System.putStringForUser(cr, TouchKeys.SYSTEM_UNDERWATER_MASTER, "1", user);
         } else {
             Settings.System.putLongForUser(cr, TouchKeys.SYSTEM_UNDERWATER_ALARM_TIME,
-                    TouchNodeLogic.NO_DEADLINE, user);
+                    TouchNative.NO_DEADLINE, user);
             Settings.System.putStringForUser(cr, TouchKeys.SYSTEM_UNDERWATER_MASTER, "0", user);
         }
         mHandler.post(() -> syncUnderwaterMaster("switch"));
@@ -616,13 +611,13 @@ final class TouchModes {
         if (isUnderwaterMasterOn()) {
             long now = System.currentTimeMillis();
             long stored = Settings.System.getLongForUser(cr, TouchKeys.SYSTEM_UNDERWATER_ALARM_TIME,
-                    TouchNodeLogic.NO_DEADLINE, user);
-            if (TouchNodeLogic.isDeadlineExpired(now, stored)) {
+                    TouchNative.NO_DEADLINE, user);
+            if (TouchNative.isDeadlineExpired(now, stored)) {
                 closeUnderwaterMaster();
                 return;
             }
-            long deadline = TouchNodeLogic.effectiveDeadline(now, stored);
-            if (stored == TouchNodeLogic.NO_DEADLINE) {
+            long deadline = TouchNative.effectiveDeadline(now, stored);
+            if (stored == TouchNative.NO_DEADLINE) {
                 Settings.System.putLongForUser(cr, TouchKeys.SYSTEM_UNDERWATER_ALARM_TIME,
                         deadline, user);
             }
@@ -639,7 +634,7 @@ final class TouchModes {
         int user = ActivityManager.getCurrentUser();
         cancelExactAlarm(TouchActionReceiver.ACTION_UNDERWATER_MASTER_OFF);
         Settings.System.putLongForUser(cr, TouchKeys.SYSTEM_UNDERWATER_ALARM_TIME,
-                TouchNodeLogic.NO_DEADLINE, user);
+                TouchNative.NO_DEADLINE, user);
         Settings.System.putStringForUser(cr, TouchKeys.SYSTEM_UNDERWATER_MASTER, "0", user);
         if (mSupportUnderwaterMaster) {
             writeNode(TouchHal.NODE_UNDER_WATER, "0", "underwater master off");
@@ -660,7 +655,7 @@ final class TouchModes {
         }
         if (active) {
             scheduleExactAlarm(TouchActionReceiver.ACTION_UNDERWATER_STATUS_OFF,
-                    System.currentTimeMillis() + TouchNodeLogic.AUTO_OFF_DURATION_MS);
+                    System.currentTimeMillis() + TouchNative.AUTO_OFF_DURATION_MS);
         } else {
             cancelExactAlarm(TouchActionReceiver.ACTION_UNDERWATER_STATUS_OFF);
         }
@@ -698,7 +693,7 @@ final class TouchModes {
             return;
         }
         int rotation = display.getRotation();
-        String dir = TouchNodeLogic.panelDirectionForRotation(rotation);
+        String dir = TouchNative.panelDirectionForRotation(rotation);
         if (dir == null || dir.equals(mLastDirection)) {
             return;
         }
@@ -728,20 +723,22 @@ final class TouchModes {
         }
     }
 
-    private TouchParamConfig loadParamConfig(int defaultParaNode, String label) {
+    private TouchNative.TouchParamConfig loadParamConfig(int defaultParaNode, String label) {
         String xml = mHal.read(TouchHal.DEVICE_MAIN, defaultParaNode);
         if (xml == null || xml.trim().isEmpty() || "-1".equals(xml.trim())) {
             Log.w(TAG, label + ": node " + defaultParaNode + " returned no XML");
             return null;
         }
         try {
-            XmlPullParser parser = Xml.newPullParser();
-            parser.setInput(new StringReader(xml));
-            TouchParamConfig cfg = TouchParamConfig.parse(parser);
+            TouchNative.TouchParamConfig cfg = TouchNative.TouchParamConfig.parse(xml);
             Log.i(TAG, label + ": parsed node " + defaultParaNode + " version=" + cfg.version()
                     + " gears=[" + cfg.minGear() + ".." + cfg.maxGear() + "] defaults="
-                    + cfg.defaultCommands().size());
-            return cfg.hasConfig() ? cfg : null;
+                    + cfg.defaultCommandCount());
+            if (!cfg.hasConfig()) {
+                cfg.close();
+                return null;
+            }
+            return cfg;
         } catch (Exception e) {
             Log.w(TAG, label + ": failed to parse XML from node " + defaultParaNode + ": " + e);
             return null;
@@ -755,14 +752,14 @@ final class TouchModes {
             applyGearAndDefaults(mEdgeConfig, TouchHal.NODE_KERNEL_GRIP_HANDLE, "edge gear");
             if (mImeShowing) {
                 writeNode(TouchHal.NODE_KERNEL_GRIP_HANDLE,
-                        TouchNodeLogic.edgeImeShowingCommand(true),
+                        TouchNative.edgeImeShowingCommand(true),
                         "edge ime gear");
             }
         }
         if (mEffectConfig != null) {
             applyGearAndDefaults(mEffectConfig, TouchHal.NODE_TOUCH_SCENE_PARA, "effect gear");
             if (mImeShowing) {
-                String cmds = mEffectConfig.applyScene(TouchNodeLogic.IME_EFFECT_SCENE_PKG);
+                String cmds = mEffectConfig.applyScene(TouchNative.IME_EFFECT_SCENE_PKG);
                 if (cmds != null) {
                     writeNode(TouchHal.NODE_TOUCH_SCENE_PARA, cmds, "effect ime gear");
                 }
@@ -772,7 +769,8 @@ final class TouchModes {
         mHandler.postDelayed(mApplyForeground, FOREGROUND_DEBOUNCE_MS);
     }
 
-    private void applyGearAndDefaults(TouchParamConfig cfg, int targetNode, String why) {
+    private void applyGearAndDefaults(
+            TouchNative.TouchParamConfig cfg, int targetNode, String why) {
         int gear = Settings.System.getIntForUser(mContext.getContentResolver(),
                 TouchKeys.SYSTEM_EDGE_MISTOUCH, 0, UserHandle.USER_SYSTEM);
         cfg.selectGear(gear, TouchHal.DEVICE_MAIN);
@@ -870,12 +868,12 @@ final class TouchModes {
         mImeShowing = visible;
         if (mSupportEdgeTouch) {
             writeNode(TouchHal.NODE_KERNEL_GRIP_HANDLE,
-                    TouchNodeLogic.edgeImeShowingCommand(visible),
+                    TouchNative.edgeImeShowingCommand(visible),
                     "ime " + (visible ? "show" : "hide"));
         }
         if (mEffectConfig != null) {
             if (visible) {
-                String cmds = mEffectConfig.applyScene(TouchNodeLogic.IME_EFFECT_SCENE_PKG);
+                String cmds = mEffectConfig.applyScene(TouchNative.IME_EFFECT_SCENE_PKG);
                 if (cmds != null) {
                     writeNode(TouchHal.NODE_TOUCH_SCENE_PARA, cmds, "effect ime show");
                 }
@@ -909,7 +907,7 @@ final class TouchModes {
         if (!mSupportChargeDetect && !mSupportWirelessChargeDetect) {
             return;
         }
-        int[] states = TouchNodeLogic.chargerNodesForPlugged(plugged);
+        int[] states = TouchNative.chargerNodesForPlugged(plugged);
         int wired = states[0];
         int wireless = states[1];
         if (mSupportChargeDetect && wired != mLastWiredCharge) {

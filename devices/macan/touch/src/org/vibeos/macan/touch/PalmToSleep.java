@@ -77,7 +77,7 @@ final class PalmToSleep {
     private void sync(String why) {
         boolean locked = mKeyguard.isKeyguardLocked();
         boolean interactive = mPower.isInteractive();
-        String want = GestureLogic.palmToSleepNodeValue(locked, interactive);
+        String want = TouchNative.palmToSleepNodeValue(locked, interactive);
         String now = mHal.read(TouchHal.DEVICE_MAIN, TouchHal.NODE_PALM_TO_SLEEP);
         if (now != null && now.trim().equals(want)) {
             return;

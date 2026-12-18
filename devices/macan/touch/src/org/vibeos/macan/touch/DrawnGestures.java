@@ -77,7 +77,7 @@ final class DrawnGestures {
     private String mTorchCameraId;
     private int mTorchMaxLevel = 1;
     private int mTorchDefaultLevel = 1;
-    private DrawnGestureLogic.ActionSpec mPendingAction;
+    private TouchNative.ActionSpec mPendingAction;
 
     private final CameraManager.TorchCallback mTorchCallback = new CameraManager.TorchCallback() {
         @Override
@@ -98,7 +98,7 @@ final class DrawnGestures {
                 return;
             }
             // Stock ScreenOffGestureService$v: run deferred action 100 ms after USER_PRESENT.
-            mHandler.postDelayed(() -> runPendingAction(), DrawnGestureLogic.USER_PRESENT_DELAY_MS);
+            mHandler.postDelayed(() -> runPendingAction(), TouchNative.USER_PRESENT_DELAY_MS);
         }
     };
 
@@ -164,15 +164,15 @@ final class DrawnGestures {
         // Stock default for ^ (type 3) is Calculator if installed (switch stays off).
         if (Settings.Secure.getStringForUser(cr, TouchKeys.SECURE_UP_V_ACTION,
                 UserHandle.USER_CURRENT) == null) {
-            DrawnGestureLogic.ActionSpec calc = findAppByCategory(Intent.CATEGORY_APP_CALCULATOR);
+            TouchNative.ActionSpec calc = findAppByCategory(Intent.CATEGORY_APP_CALCULATOR);
             if (calc.isBound()) {
                 Settings.Secure.putStringForUser(cr, TouchKeys.SECURE_UP_V_ACTION,
-                        DrawnGestureLogic.encodeCustomAction(calc), UserHandle.USER_CURRENT);
+                        TouchNative.encodeCustomAction(calc), UserHandle.USER_CURRENT);
             }
         }
     }
 
-    private DrawnGestureLogic.ActionSpec findAppByCategory(String category) {
+    private TouchNative.ActionSpec findAppByCategory(String category) {
         PackageManager pm = mContext.getPackageManager();
         Intent query = new Intent(Intent.ACTION_MAIN).addCategory(category);
         int userId = ActivityManager.getCurrentUser();
@@ -180,21 +180,21 @@ final class DrawnGestures {
                 query, PackageManager.MATCH_DEFAULT_ONLY, userId);
         if (resolved != null && resolved.activityInfo != null
                 && !"android".equals(resolved.activityInfo.packageName)) {
-            return DrawnGestureLogic.ActionSpec.openApp(
+            return TouchNative.ActionSpec.openApp(
                     resolved.activityInfo.packageName, resolved.activityInfo.name);
         }
         List<ResolveInfo> matches = pm.queryIntentActivitiesAsUser(query, 0, userId);
         for (ResolveInfo ri : matches) {
             if (ri.activityInfo != null && !"android".equals(ri.activityInfo.packageName)) {
-                return DrawnGestureLogic.ActionSpec.openApp(
+                return TouchNative.ActionSpec.openApp(
                         ri.activityInfo.packageName, ri.activityInfo.name);
             }
         }
-        return DrawnGestureLogic.ActionSpec.NONE;
+        return TouchNative.ActionSpec.NONE;
     }
 
     /** Reads current user's drawn-gesture configuration snapshot. */
-    DrawnGestureLogic.GestureConfig readConfig() {
+    TouchNative.GestureConfig readConfig() {
         ContentResolver cr = mContext.getContentResolver();
         boolean openType = Settings.Secure.getIntForUser(cr,
                 TouchKeys.SECURE_GESTURE_OPEN_TYPE, 1, UserHandle.USER_CURRENT) != 0;
@@ -212,16 +212,16 @@ final class DrawnGestures {
                 TouchKeys.SECURE_M_GESTURE, 0, UserHandle.USER_CURRENT) != 0;
         boolean w = Settings.Secure.getIntForUser(cr,
                 TouchKeys.SECURE_W_GESTURE, 0, UserHandle.USER_CURRENT) != 0;
-        DrawnGestureLogic.ActionSpec upVAction = DrawnGestureLogic.decodeCustomAction(
+        TouchNative.ActionSpec upVAction = TouchNative.decodeCustomAction(
                 Settings.Secure.getStringForUser(cr, TouchKeys.SECURE_UP_V_ACTION,
                         UserHandle.USER_CURRENT));
-        DrawnGestureLogic.ActionSpec mAction = DrawnGestureLogic.decodeCustomAction(
+        TouchNative.ActionSpec mAction = TouchNative.decodeCustomAction(
                 Settings.Secure.getStringForUser(cr, TouchKeys.SECURE_M_ACTION,
                         UserHandle.USER_CURRENT));
-        DrawnGestureLogic.ActionSpec wAction = DrawnGestureLogic.decodeCustomAction(
+        TouchNative.ActionSpec wAction = TouchNative.decodeCustomAction(
                 Settings.Secure.getStringForUser(cr, TouchKeys.SECURE_W_ACTION,
                         UserHandle.USER_CURRENT));
-        return new DrawnGestureLogic.GestureConfig(
+        return new TouchNative.GestureConfig(
                 openType && openTypeUx,
                 o, v, music,
                 upV, upVAction,
@@ -238,7 +238,7 @@ final class DrawnGestures {
         if (mCamera == null) {
             return;
         }
-        DrawnGestureLogic.GestureConfig cfg = readConfig();
+        TouchNative.GestureConfig cfg = readConfig();
         boolean needTorch = cfg.masterEnabled && cfg.vEnabled;
         if (needTorch && !mTorchCallbackRegistered) {
             ensureTorchCamera();
@@ -260,9 +260,9 @@ final class DrawnGestures {
     }
 
     /** Handles a recognized drawn gesture (types 2, 3, 4, 5, 6, 7, 12, 13) on worker thread. */
-    void handleGesture(GestureLogic.GestureEvent ev) {
-        DrawnGestureLogic.GestureConfig cfg = readConfig();
-        DrawnGestureLogic.ActionSpec action = cfg.resolveAction(ev.type);
+    void handleGesture(TouchNative.GestureEvent ev) {
+        TouchNative.GestureConfig cfg = readConfig();
+        TouchNative.ActionSpec action = cfg.resolveAction(ev.type);
         if (!action.isBound()) {
             Log.d(TAG, "drawn gesture type " + ev.type + " ignored (disabled or unbound)");
             return;
@@ -293,7 +293,7 @@ final class DrawnGestures {
         // Thermal hard-tier guard before turning torch ON (shared with VibeOSMacanCharging
         // TorchHeat): wake the screen so the user sees TorchHeat's ongoing unavailable
         // notification without posting a duplicate notification from this package.
-        if (action.kind == DrawnGestureLogic.ActionKind.FLASHLIGHT
+        if (action.kind == TouchNative.ActionKind.FLASHLIGHT
                 && !mTorchOn && isHighTemperatureBlocked()) {
             Log.i(TAG, "drawn gesture flashlight blocked by high temperature protection");
             wakeForGesture();
@@ -318,7 +318,7 @@ final class DrawnGestures {
     }
 
     private void runPendingAction() {
-        DrawnGestureLogic.ActionSpec pending = mPendingAction;
+        TouchNative.ActionSpec pending = mPendingAction;
         if (pending == null) {
             return;
         }
@@ -332,7 +332,7 @@ final class DrawnGestures {
         executeAction(pending, false);
     }
 
-    private void executeAction(DrawnGestureLogic.ActionSpec action, boolean useSecureCamera) {
+    private void executeAction(TouchNative.ActionSpec action, boolean useSecureCamera) {
         switch (action.kind) {
             case CAMERA:
                 launchCamera(useSecureCamera);
@@ -401,7 +401,7 @@ final class DrawnGestures {
                 int saved = Settings.Secure.getIntForUser(mContext.getContentResolver(),
                         TouchKeys.SECURE_FLASHLIGHT_STRENGTH_LEVEL, mTorchDefaultLevel,
                         UserHandle.USER_CURRENT);
-                int level = DrawnGestureLogic.validateTorchStrengthLevel(
+                int level = TouchNative.validateTorchStrengthLevel(
                         saved, mTorchDefaultLevel, mTorchMaxLevel);
                 mCamera.turnOnTorchWithStrengthLevel(mTorchCameraId, level);
                 mTorchOn = true;
@@ -490,7 +490,7 @@ final class DrawnGestures {
 
     private void wakeForGesture() {
         mPower.wakeUp(SystemClock.uptimeMillis(), PowerManager.WAKE_REASON_GESTURE,
-                DrawnGestureLogic.WAKE_REASON_BLACK_GESTURE);
+                TouchNative.WAKE_REASON_BLACK_GESTURE);
     }
 
     private void dismissKeyguard() {
@@ -540,7 +540,7 @@ final class DrawnGestures {
                 TouchKeys.SYSTEM_HIGHTEMP_PROTECT, 0, UserHandle.USER_SYSTEM);
         int hideIcon = Settings.System.getIntForUser(cr,
                 TouchKeys.SYSTEM_FLASHLIGHT_HIDE_ICON, 0, UserHandle.USER_SYSTEM);
-        return DrawnGestureLogic.isTorchBlockedByHighTemp(highTemp, hideIcon);
+        return TouchNative.isTorchBlockedByHighTemp(highTemp, hideIcon);
     }
 
     private void showToast(int stringResId) {

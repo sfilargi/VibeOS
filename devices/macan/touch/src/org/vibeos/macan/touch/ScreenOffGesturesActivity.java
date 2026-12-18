@@ -141,15 +141,15 @@ public final class ScreenOffGesturesActivity extends CollapsingToolbarBaseActivi
             screen.addPreference(more);
 
             mGestureUpV = makeCustomPref(ctx, R.string.gesture_draw_up_v_title,
-                    DrawnGestureLogic.TYPE_UP_V);
+                    TouchNative.TYPE_UP_V);
             more.addPreference(mGestureUpV);
 
             mGestureM = makeCustomPref(ctx, R.string.gesture_draw_m_title,
-                    DrawnGestureLogic.TYPE_M);
+                    TouchNative.TYPE_M);
             more.addPreference(mGestureM);
 
             mGestureW = makeCustomPref(ctx, R.string.gesture_draw_w_title,
-                    DrawnGestureLogic.TYPE_W);
+                    TouchNative.TYPE_W);
             more.addPreference(mGestureW);
         }
 
@@ -208,27 +208,27 @@ public final class ScreenOffGesturesActivity extends CollapsingToolbarBaseActivi
             super.onPause();
         }
 
-        private DrawnGestureLogic.GestureConfig readConfig() {
+        private TouchNative.GestureConfig readConfig() {
             TapToWake ttw = TapToWake.get();
             if (ttw != null && ttw.getDrawnGestures() != null) {
                 return ttw.getDrawnGestures().readConfig();
             }
             ContentResolver cr = requireContext().getContentResolver();
-            return new DrawnGestureLogic.GestureConfig(
+            return new TouchNative.GestureConfig(
                     true,
                     getSecureBool(cr, TouchKeys.SECURE_GESTURE_O),
                     getSecureBool(cr, TouchKeys.SECURE_GESTURE_V),
                     getSecureBool(cr, TouchKeys.SECURE_GESTURE_MUSIC),
                     getSecureBool(cr, TouchKeys.SECURE_UP_V_GESTURE),
-                    DrawnGestureLogic.decodeCustomAction(
+                    TouchNative.decodeCustomAction(
                             Settings.Secure.getStringForUser(cr, TouchKeys.SECURE_UP_V_ACTION,
                                     UserHandle.USER_CURRENT)),
                     getSecureBool(cr, TouchKeys.SECURE_M_GESTURE),
-                    DrawnGestureLogic.decodeCustomAction(
+                    TouchNative.decodeCustomAction(
                             Settings.Secure.getStringForUser(cr, TouchKeys.SECURE_M_ACTION,
                                     UserHandle.USER_CURRENT)),
                     getSecureBool(cr, TouchKeys.SECURE_W_GESTURE),
-                    DrawnGestureLogic.decodeCustomAction(
+                    TouchNative.decodeCustomAction(
                             Settings.Secure.getStringForUser(cr, TouchKeys.SECURE_W_ACTION,
                                     UserHandle.USER_CURRENT)));
         }
@@ -238,7 +238,7 @@ public final class ScreenOffGesturesActivity extends CollapsingToolbarBaseActivi
         }
 
         private void refresh() {
-            DrawnGestureLogic.GestureConfig cfg = readConfig();
+            TouchNative.GestureConfig cfg = readConfig();
             mGestureO.setChecked(cfg.oEnabled);
             mGestureV.setChecked(cfg.vEnabled);
             mGestureMusic.setChecked(cfg.musicEnabled);
@@ -248,7 +248,7 @@ public final class ScreenOffGesturesActivity extends CollapsingToolbarBaseActivi
             mGestureW.setSummary(formatCustomSummary(cfg.wEnabled, cfg.wAction));
         }
 
-        private String formatCustomSummary(boolean enabled, DrawnGestureLogic.ActionSpec spec) {
+        private String formatCustomSummary(boolean enabled, TouchNative.ActionSpec spec) {
             Context ctx = requireContext();
             if (!spec.isBound()) {
                 return ctx.getString(R.string.gesture_unbound_notice);
@@ -260,7 +260,7 @@ public final class ScreenOffGesturesActivity extends CollapsingToolbarBaseActivi
             return desc;
         }
 
-        private String describeAction(Context ctx, DrawnGestureLogic.ActionSpec spec) {
+        private String describeAction(Context ctx, TouchNative.ActionSpec spec) {
             switch (spec.kind) {
                 case UNLOCK:
                     return ctx.getString(R.string.system_unlock_tag);
@@ -295,9 +295,9 @@ public final class ScreenOffGesturesActivity extends CollapsingToolbarBaseActivi
 
         private void showCustomActionDialog(int gestureType, String title) {
             Context ctx = requireContext();
-            DrawnGestureLogic.GestureConfig cfg = readConfig();
+            TouchNative.GestureConfig cfg = readConfig();
             boolean enabled = isCustomEnabled(cfg, gestureType);
-            DrawnGestureLogic.ActionSpec current = getCustomAction(cfg, gestureType);
+            TouchNative.ActionSpec current = getCustomAction(cfg, gestureType);
             boolean unlockUsedByOther = cfg.isUnlockUsedByOther(gestureType);
 
             List<String> labels = new ArrayList<>();
@@ -307,7 +307,7 @@ public final class ScreenOffGesturesActivity extends CollapsingToolbarBaseActivi
                 labels.add(ctx.getString(R.string.gesture_action_turn_off));
                 actions.add(() -> setCustomEnabled(gestureType, false));
             } else if (current.isBound()
-                    && !(current.kind == DrawnGestureLogic.ActionKind.UNLOCK
+                    && !(current.kind == TouchNative.ActionKind.UNLOCK
                             && unlockUsedByOther)) {
                 labels.add(ctx.getString(R.string.gesture_action_turn_on,
                         describeAction(ctx, current)));
@@ -320,7 +320,7 @@ public final class ScreenOffGesturesActivity extends CollapsingToolbarBaseActivi
                         Toast.LENGTH_SHORT).show());
             } else {
                 labels.add(ctx.getString(R.string.system_unlock_tag));
-                actions.add(() -> bindCustomAction(gestureType, DrawnGestureLogic.ActionSpec.UNLOCK));
+                actions.add(() -> bindCustomAction(gestureType, TouchNative.ActionSpec.UNLOCK));
             }
 
             labels.add(ctx.getString(R.string.communication_call_tag));
@@ -373,8 +373,8 @@ public final class ScreenOffGesturesActivity extends CollapsingToolbarBaseActivi
                 if (c != null && c.moveToFirst()) {
                     String name = c.getString(0);
                     String number = c.getString(1);
-                    DrawnGestureLogic.ActionSpec spec =
-                            DrawnGestureLogic.ActionSpec.call(name, number);
+                    TouchNative.ActionSpec spec =
+                            TouchNative.ActionSpec.call(name, number);
                     if (spec.isBound()) {
                         bindCustomAction(gestureType, spec);
                         return;
@@ -432,7 +432,7 @@ public final class ScreenOffGesturesActivity extends CollapsingToolbarBaseActivi
                             .setItems(names, (d, which) -> {
                                 AppEntry chosen = entries.get(which);
                                 bindCustomAction(gestureType,
-                                        DrawnGestureLogic.ActionSpec.openApp(
+                                        TouchNative.ActionSpec.openApp(
                                                 chosen.packageName, chosen.className));
                             })
                             .setNegativeButton(android.R.string.cancel, null)
@@ -441,10 +441,10 @@ public final class ScreenOffGesturesActivity extends CollapsingToolbarBaseActivi
             });
         }
 
-        private void bindCustomAction(int gestureType, DrawnGestureLogic.ActionSpec spec) {
+        private void bindCustomAction(int gestureType, TouchNative.ActionSpec spec) {
             ContentResolver cr = requireContext().getContentResolver();
             Settings.Secure.putStringForUser(cr, actionKeyFor(gestureType),
-                    DrawnGestureLogic.encodeCustomAction(spec), UserHandle.USER_CURRENT);
+                    TouchNative.encodeCustomAction(spec), UserHandle.USER_CURRENT);
             Settings.Secure.putIntForUser(cr, switchKeyFor(gestureType),
                     spec.isBound() ? 1 : 0, UserHandle.USER_CURRENT);
             refresh();
@@ -457,42 +457,42 @@ public final class ScreenOffGesturesActivity extends CollapsingToolbarBaseActivi
             refresh();
         }
 
-        private static boolean isCustomEnabled(DrawnGestureLogic.GestureConfig cfg, int type) {
-            if (type == DrawnGestureLogic.TYPE_UP_V) {
+        private static boolean isCustomEnabled(TouchNative.GestureConfig cfg, int type) {
+            if (type == TouchNative.TYPE_UP_V) {
                 return cfg.upVEnabled;
             }
-            if (type == DrawnGestureLogic.TYPE_M) {
+            if (type == TouchNative.TYPE_M) {
                 return cfg.mEnabled;
             }
             return cfg.wEnabled;
         }
 
-        private static DrawnGestureLogic.ActionSpec getCustomAction(
-                DrawnGestureLogic.GestureConfig cfg, int type) {
-            if (type == DrawnGestureLogic.TYPE_UP_V) {
+        private static TouchNative.ActionSpec getCustomAction(
+                TouchNative.GestureConfig cfg, int type) {
+            if (type == TouchNative.TYPE_UP_V) {
                 return cfg.upVAction;
             }
-            if (type == DrawnGestureLogic.TYPE_M) {
+            if (type == TouchNative.TYPE_M) {
                 return cfg.mAction;
             }
             return cfg.wAction;
         }
 
         private static String switchKeyFor(int type) {
-            if (type == DrawnGestureLogic.TYPE_UP_V) {
+            if (type == TouchNative.TYPE_UP_V) {
                 return TouchKeys.SECURE_UP_V_GESTURE;
             }
-            if (type == DrawnGestureLogic.TYPE_M) {
+            if (type == TouchNative.TYPE_M) {
                 return TouchKeys.SECURE_M_GESTURE;
             }
             return TouchKeys.SECURE_W_GESTURE;
         }
 
         private static String actionKeyFor(int type) {
-            if (type == DrawnGestureLogic.TYPE_UP_V) {
+            if (type == TouchNative.TYPE_UP_V) {
                 return TouchKeys.SECURE_UP_V_ACTION;
             }
-            if (type == DrawnGestureLogic.TYPE_M) {
+            if (type == TouchNative.TYPE_M) {
                 return TouchKeys.SECURE_M_ACTION;
             }
             return TouchKeys.SECURE_W_ACTION;

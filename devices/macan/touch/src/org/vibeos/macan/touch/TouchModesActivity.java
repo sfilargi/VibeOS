@@ -74,7 +74,7 @@ public final class TouchModesActivity extends CollapsingToolbarBaseActivity {
                 mMembrane.setSummary(R.string.oplus_smart_touch_membrane_summary);
                 mMembrane.setOnPreferenceChangeListener((p, v) -> {
                     boolean membrane = (Boolean) v;
-                    boolean bag = TouchNodeLogic.smartTouchBagEnabled(modes.getSmartTouchBits());
+                    boolean bag = TouchNative.smartTouchBagEnabled(modes.getSmartTouchBits());
                     modes.setSmartTouch(bag, membrane);
                     return true;
                 });
@@ -87,7 +87,7 @@ public final class TouchModesActivity extends CollapsingToolbarBaseActivity {
                 mBag.setOnPreferenceChangeListener((p, v) -> {
                     boolean bag = (Boolean) v;
                     boolean membrane =
-                            TouchNodeLogic.smartTouchMembraneEnabled(modes.getSmartTouchBits());
+                            TouchNative.smartTouchMembraneEnabled(modes.getSmartTouchBits());
                     modes.setSmartTouch(bag, membrane);
                     return true;
                 });
@@ -171,8 +171,8 @@ public final class TouchModesActivity extends CollapsingToolbarBaseActivity {
             }
             if (mMembrane != null || mBag != null) {
                 String bits = modes.getSmartTouchBits();
-                boolean bag = TouchNodeLogic.smartTouchBagEnabled(bits);
-                boolean membrane = TouchNodeLogic.smartTouchMembraneEnabled(bits);
+                boolean bag = TouchNative.smartTouchBagEnabled(bits);
+                boolean membrane = TouchNative.smartTouchMembraneEnabled(bits);
                 if (mMembrane != null) {
                     mMembrane.setChecked(membrane);
                 }

@@ -63,11 +63,11 @@ final class TouchKeys {
     /** Settings.Secure (per-user int 0/1, default 0): Draw W custom gesture (type 13, bit 0x2000). */
     static final String SECURE_W_GESTURE = "oplus_customize_w_black_gesture";
 
-    /** Settings.Secure (per-user String): bound action for Draw ^ (encoded DrawnGestureLogic.ActionSpec). */
+    /** Settings.Secure (per-user String): bound action for Draw ^ (encoded TouchNative.ActionSpec). */
     static final String SECURE_UP_V_ACTION = "oplus_customize_up_v_black_gesture_action";
-    /** Settings.Secure (per-user String): bound action for Draw M (encoded DrawnGestureLogic.ActionSpec). */
+    /** Settings.Secure (per-user String): bound action for Draw M (encoded TouchNative.ActionSpec). */
     static final String SECURE_M_ACTION = "oplus_customize_m_black_gesture_action";
-    /** Settings.Secure (per-user String): bound action for Draw W (encoded DrawnGestureLogic.ActionSpec). */
+    /** Settings.Secure (per-user String): bound action for Draw W (encoded TouchNative.ActionSpec). */
     static final String SECURE_W_ACTION = "oplus_customize_w_black_gesture_action";
 
     /** Settings.System (per-user int 0/1): mirrored state, 1 iff any screen-off gesture is enabled. */

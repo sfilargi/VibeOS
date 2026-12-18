@@ -21,7 +21,6 @@ import android.os.UserHandle;
 import android.provider.Settings;
 import android.util.Log;
 
-import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -59,7 +58,7 @@ final class LiftToWake {
     private final PowerManager mPower;
     private final SensorManager mSensors;
     private final KeyguardManager mKeyguard;
-    private final GestureLogic.LiftToWakeStateMachine mStateMachine;
+    private final TouchNative.LiftToWakeStateMachine mStateMachine;
 
     private Sensor mTiltSensor;
     private boolean mRegistered;
@@ -105,8 +104,8 @@ final class LiftToWake {
         mPower = context.getSystemService(PowerManager.class);
         mSensors = context.getSystemService(SensorManager.class);
         mKeyguard = context.getSystemService(KeyguardManager.class);
-        mStateMachine = new GestureLogic.LiftToWakeStateMachine(
-                new GestureLogic.LiftToWakeStateMachine.Sink() {
+        mStateMachine = new TouchNative.LiftToWakeStateMachine(
+                new TouchNative.LiftToWakeStateMachine.Sink() {
                     @Override
                     public void setTiltSensorRegistered(boolean registered) {
                         updateSensorRegistration(registered);
@@ -137,7 +136,7 @@ final class LiftToWake {
                         return isLockScreenInFront();
                     }
                 },
-                new GestureLogic.LiftToWakeStateMachine.Scheduler() {
+                new TouchNative.LiftToWakeStateMachine.Scheduler() {
                     @Override
                     public void schedule(Runnable action, long delayMs) {
                         mHandler.postDelayed(action, delayMs);
@@ -247,14 +246,13 @@ final class LiftToWake {
             return null;
         }
         List<Sensor> allSensors = mSensors.getSensorList(Sensor.TYPE_ALL);
-        List<GestureLogic.TiltSensorInfo> infos = toSensorInfos(allSensors);
-        int idx = GestureLogic.selectTiltSensor(infos);
+        int idx = TouchNative.selectTiltSensor(allSensors);
         Sensor chosen = (idx >= 0) ? allSensors.get(idx) : null;
 
         if (chosen == null) {
             List<Sensor> dynamicSensors = mSensors.getDynamicSensorList(Sensor.TYPE_ALL);
             if (dynamicSensors != null && !dynamicSensors.isEmpty()) {
-                int dynIdx = GestureLogic.selectTiltSensor(toSensorInfos(dynamicSensors));
+                int dynIdx = TouchNative.selectTiltSensor(dynamicSensors);
                 if (dynIdx >= 0) {
                     chosen = dynamicSensors.get(dynIdx);
                 }
@@ -269,42 +267,25 @@ final class LiftToWake {
             Log.i(TAG, "lift to wake: sensor choice (" + why + "): " + describeSensor(chosen));
         } else {
             Log.w(TAG, "lift to wake: no usable tilt sensor found (" + why + "); "
-                    + GestureLogic.formatSensorSummary(infos));
+                    + TouchNative.formatSensorSummary(allSensors));
         }
         return chosen;
     }
 
     private Sensor probeDefaultFallbacks() {
-        Sensor s = mSensors.getDefaultSensor(GestureLogic.SENSOR_TYPE_TILT_DETECTOR, true);
+        Sensor s = mSensors.getDefaultSensor(TouchNative.SENSOR_TYPE_TILT_DETECTOR, true);
         if (s != null) {
             return s;
         }
-        s = mSensors.getDefaultSensor(GestureLogic.SENSOR_TYPE_OPLUS_TILT_FALLBACK, true);
+        s = mSensors.getDefaultSensor(TouchNative.SENSOR_TYPE_OPLUS_TILT_FALLBACK, true);
         if (s != null) {
             return s;
         }
-        s = mSensors.getDefaultSensor(GestureLogic.SENSOR_TYPE_TILT_DETECTOR, false);
+        s = mSensors.getDefaultSensor(TouchNative.SENSOR_TYPE_TILT_DETECTOR, false);
         if (s != null) {
             return s;
         }
-        return mSensors.getDefaultSensor(GestureLogic.SENSOR_TYPE_OPLUS_TILT_FALLBACK, false);
-    }
-
-    private static List<GestureLogic.TiltSensorInfo> toSensorInfos(List<Sensor> sensors) {
-        if (sensors == null || sensors.isEmpty()) {
-            return List.of();
-        }
-        List<GestureLogic.TiltSensorInfo> out = new ArrayList<>(sensors.size());
-        for (Sensor s : sensors) {
-            if (s == null) {
-                out.add(null);
-            } else {
-                out.add(new GestureLogic.TiltSensorInfo(
-                        s.getType(), s.getStringType(), s.getName(),
-                        s.isWakeUpSensor(), s.getReportingMode()));
-            }
-        }
-        return out;
+        return mSensors.getDefaultSensor(TouchNative.SENSOR_TYPE_OPLUS_TILT_FALLBACK, false);
     }
 
     private static String describeSensor(Sensor s) {
@@ -324,7 +305,7 @@ final class LiftToWake {
                 return;
             }
             boolean usedCachedWakeup = false;
-            if (GestureLogic.shouldReprobeTiltSensor(
+            if (TouchNative.shouldReprobeTiltSensor(
                     mTiltSensor != null, mTiltSensor != null && mTiltSensor.isWakeUpSensor())) {
                 resolveTiltSensor(mTiltSensor == null ? "register" : "reprobe");
             } else {
