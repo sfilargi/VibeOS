@@ -180,6 +180,7 @@ data class LockState(
 data class AboutState(
     val deviceName: String = "VibeOS",
     val modelName: String = "VibeOS",
+    val osVersion: String = "",
     val phoneNumber: String = "No SIM",
     val androidVersion: String = "17",
     val securityPatch: String = "",

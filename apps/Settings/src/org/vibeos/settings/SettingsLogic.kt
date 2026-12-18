@@ -334,6 +334,7 @@ object SettingsLauncherMigrationPolicy {
 
 object SettingsLogic {
     const val PROP_BRIGHTNESS_LINEAR = "ro.vibeos.display.brightness_slider_linear"
+    const val PROP_VIBEOS_VERSION = "ro.vibeos.version"
 
     // Hybrid Log Gamma constants matching AOSP BrightnessUtils.java & P3.3 RamsControlsLogic.
     private const val HLG_R = 0.5f
@@ -566,6 +567,21 @@ object SettingsLogic {
         2 -> "Gestures"
         1 -> "2-button"
         else -> "3-button"
+    }
+
+    /**
+     * Formats the real VibeOS release and incremental build for Settings › About phone › OS version.
+     * Reads `ro.vibeos.version` and `ro.build.version.incremental` (never hard-coded mockup values).
+     */
+    fun formatOsVersion(vibeosVersion: String?, incremental: String?): String {
+        val v = vibeosVersion?.trim().orEmpty()
+        val inc = incremental?.trim().orEmpty()
+        return when {
+            v.isNotEmpty() && inc.isNotEmpty() && v != inc -> "$v · $inc"
+            v.isNotEmpty() -> v
+            inc.isNotEmpty() -> inc
+            else -> "Unknown"
+        }
     }
 }
 

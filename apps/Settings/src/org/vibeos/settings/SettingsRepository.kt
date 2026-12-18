@@ -1245,6 +1245,10 @@ class SettingsRepository(private val context: Context) {
         val deviceName = Settings.Global.getString(cr, Settings.Global.DEVICE_NAME)
             ?.takeIf { it.isNotBlank() } ?: Build.MODEL ?: "VibeOS"
         val modelName = Build.MODEL?.takeIf { it.isNotBlank() } ?: "VibeOS"
+        val osVersion = SettingsLogic.formatOsVersion(
+            vibeosVersion = SystemProperties.get(SettingsLogic.PROP_VIBEOS_VERSION, ""),
+            incremental = Build.VERSION.INCREMENTAL,
+        )
         val androidVersion = Build.VERSION.RELEASE?.takeIf { it.isNotBlank() } ?: "17"
         val phoneNumber = readOwnPhoneNumber()
         val patch = Build.VERSION.SECURITY_PATCH?.takeIf { it.isNotBlank() }.orEmpty()
@@ -1280,6 +1284,7 @@ class SettingsRepository(private val context: Context) {
         return AboutState(
             deviceName = deviceName,
             modelName = modelName,
+            osVersion = osVersion,
             phoneNumber = phoneNumber,
             androidVersion = androidVersion,
             securityPatch = patch,

@@ -94,10 +94,11 @@ class VibeSettingsV5ScreenshotTest {
         about = AboutState(
             deviceName = "My phone",
             modelName = "Prototype",
+            osVersion = "5.1",
             phoneNumber = "+1 555 0100",
             androidVersion = "17",
             securityPatch = "December 1, 2026",
-            buildNumber = "CREAM.261217",
+            buildNumber = "CREAM.5.1.261218",
             ipAddress = "192.168.1.24",
             wifiMacAddress = "Randomized",
             uptime = "42:18:07",

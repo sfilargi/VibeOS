@@ -325,4 +325,13 @@ class SettingsLogicTest {
         assertTrue(WifiSecuritySupport.isPasswordValid(WifiSecuritySupport.AuthKind.WEP, "12345"))
         assertTrue(WifiSecuritySupport.isPasswordValid(WifiSecuritySupport.AuthKind.WEP, "0123456789"))
     }
+
+    @Test
+    fun formatOsVersionCombinesRealReleaseAndBuildNeverMockupLiterals() {
+        assertEquals("0.1.0 · 2026121801", SettingsLogic.formatOsVersion("0.1.0", "2026121801"))
+        assertEquals("0.1.0", SettingsLogic.formatOsVersion("0.1.0", ""))
+        assertEquals("2026121801", SettingsLogic.formatOsVersion("", "2026121801"))
+        assertEquals("0.1.0", SettingsLogic.formatOsVersion("0.1.0", "0.1.0"))
+        assertEquals("Unknown", SettingsLogic.formatOsVersion(" ", null))
+    }
 }

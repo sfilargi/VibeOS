@@ -863,6 +863,7 @@ fun SetAboutScreen(
 
         SectionLabel("Device")
         SettingsValueRow("Model", state.modelName)
+        SettingsValueRow("OS version", state.osVersion.ifEmpty { "Unknown" })
         SettingsValueRow("Android version", state.androidVersion)
         SettingsValueRow("Security update", state.securityPatch.ifEmpty { "Unknown" })
         SettingsValueRow("Build number", state.buildNumber.ifEmpty { "Unknown" })

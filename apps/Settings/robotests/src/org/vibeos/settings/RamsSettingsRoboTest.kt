@@ -651,4 +651,14 @@ class RamsSettingsRoboTest {
             InputPolicy.allowsClipboard(editorInfo.inputType),
         )
     }
+
+    @Test
+    fun aboutReadsRealOsVersionAndBuildNotMockupSampleValues() {
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val repo = SettingsRepository(ctx)
+        val about = repo.readState().about
+        assertTrue("OS version must be populated", about.osVersion.isNotBlank())
+        assertTrue("OS version must not hard-code mockup sample 5.1", about.osVersion != "5.1")
+        assertTrue("Build number must not hard-code mockup sample", about.buildNumber != "CREAM.5.1.261218")
+    }
 }
