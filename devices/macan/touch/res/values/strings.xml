@@ -65,4 +65,5 @@
     <string name="action_number_not_found">Unknown number</string>
     <string name="action_contact_not_found">Unknown contact</string>
     <string name="select_uninstall">Unknown app</string>
+    <string name="touch_loading_apps">Loading apps\u2026</string>
 </resources>

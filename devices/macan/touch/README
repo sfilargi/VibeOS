@@ -255,3 +255,53 @@ On-phone checks (macan)
     Expected:
      - /system_ext/app/VibeOSMacanTouch/lib/arm64/libvibeos_touch_jni.so -> /system_ext/lib64/libvibeos_touch_jni.so
      - No UnsatisfiedLinkError, no crash, and no AVC denials for vibeos_touch_app.
+
+VibeOS v5 UI (ScreenOffGesturesActivity & TouchModesActivity)
+=============================================================
+
+All user-visible screens in VibeOSMacanTouch are built with Jetpack Compose on the
+shared VibeOS v5 design system (`RamsDesignSystem`, `com.vibeos.ui.*`, zero Material,
+zero `Theme.SubSettingsBase` / `CollapsingToolbarBaseActivity` / `androidx.preference`).
+`Theme.VibeOSTouch` inherits `Theme.VibeOS` (`#000000` black background, `#F4ECDB` cream
+content, `#F26B1F` orange live/active accent, Inter 4.1 ExtraLight/Light typography).
+
+- `TouchV5Screens.kt` (`VibeOSMacanTouchUiLib`, SDK-bounded for shared app + host
+  Robolectric rendering): pure Compose screens for `ScreenOffGesturesScreen`,
+  `CustomGestureActionSheet` (v5 modal sheet modeled after `PanelDialog`),
+  `TouchAppPickerScreen` (full-screen scrollable v5 app picker replacing AOSP
+  `AlertDialog`), and `TouchModesScreen` ("Touch assist").
+- `ScreenOffGesturesActivity.kt`: `ComponentActivity` preserving all stock settings keys
+  (`oplus_customize_gesture_open_type`, `oplus_customize_gesture_open_type_ux`,
+  `gesture_0`, `gesture_v`, `gesture_music`, `oplus_customize_{up_v,m,w}_black_gesture*`),
+  `IA_SETTINGS` injection metadata, `ContentObserver` sync, contact picker (`ACTION_PICK`),
+  and launcher app picker.
+- `TouchModesActivity.kt`: `ComponentActivity` preserving all capability checks, settings
+  keys, and `TouchModes` HAL calls; stays `android:enabled="false"` on macan matching stock.
+- `GloveSwitchProvider`, `LiftToWakeSwitchProvider`, and `AodTapSwitchProvider` remain
+  unchanged (`SettingsLibTile` `EntriesProvider` IPC; no activity UI of their own).
+- Deviations from v5 mockups: no dedicated HTML mockups exist for these device screens;
+  layout follows `SetGestures.dc.html`, `PanelBluetooth.dc.html` (`PanelParts.kt`), and
+  `apps/Settings` sub-screens (`SettingsScreens.kt`, `SettingsV5SystemScreens.kt`). Switch
+  rows use `heightIn(min = ...)` with multi-line `VibeText` subtitles so full gesture
+  explanations (e.g. Music control) never truncate.
+
+Host UI & screenshot tests
+--------------------------
+  flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug \
+    ./vos build VibeOSMacanTouch VibeOSMacanTouchRoboTests
+  ./vos shell bash vendor/vibeos/devices/macan/touch/robotests/run.sh
+
+On-phone UI checks (macan)
+--------------------------
+11. Open Settings > System > Gestures > Screen-off gestures (or launch
+    `org.vibeos.macan.touch/.ScreenOffGesturesActivity`):
+    - Pure `#000000` black edge-to-edge surface, Inter 4.1 cream header and rows, no
+      light/grey SettingsLib toolbar or AOSP `AlertDialog`.
+    - Toggling "Draw an O to open camera", "Draw a V to turn flashlight on or off", and
+      "Music control" updates the orange switch dots and persists across reopen.
+    - Tapping "Draw ∧", "Draw M", or "Draw W" opens the v5 rounded black/cream action
+      sheet; "Open an app" opens the full-screen v5 app picker; "Call" launches the
+      contact phone picker; "Unlock" marks "Unlock device (in use)" on the other two slots.
+    - Back button and system back gesture close the app picker -> action sheet -> activity.
+    - Confirm `TouchModesActivity` remains disabled on macan (`dumpsys package`).
+

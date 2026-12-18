@@ -10,12 +10,50 @@
 //   - packages/modules/Nfc/rust/jni/Android.bp (prefer_rlib: true)
 //   - packages/apps/OpenEUICC/Android.bp (system_ext platform android_app + jni_libs)
 
-android_app {
-    name: "VibeOSMacanTouch",
+// SDK-bounded VibeOS v5 Compose UI and resources shared by VibeOSMacanTouch (platform_apis)
+// and host Robolectric Native Graphics tests (SDK 36), following VibeOSCameraUiLib.
+android_library {
+    name: "VibeOSMacanTouchUiLib",
+    defaults: ["RamsCompose-defaults"],
+    manifest: "lib-manifest.xml",
     srcs: [
-        "src/**/*.java",
+        "src/org/vibeos/macan/touch/TouchV5Screens.kt",
     ],
     resource_dirs: ["res"],
+    static_libs: [
+        "RamsDesignSystem",
+    ],
+    sdk_version: "current",
+    min_sdk_version: "35",
+}
+
+// Platform-API controllers, providers, and activities linked by VibeOSMacanTouch and RoboTests.
+android_library {
+    name: "VibeOSMacanTouchLib",
+    defaults: ["RamsCompose-defaults"],
+    manifest: "platform-lib-manifest.xml",
+    srcs: [
+        "src/**/*.java",
+        "src/org/vibeos/macan/touch/ScreenOffGesturesActivity.kt",
+        "src/org/vibeos/macan/touch/TouchModesActivity.kt",
+    ],
+    platform_apis: true,
+    static_libs: [
+        "RamsDesignSystem",
+        "VibeOSMacanTouchUiLib",
+        "SettingsLibTile",
+        "androidx.activity_activity",
+        "androidx.activity_activity-compose",
+        "androidx.core_core",
+        "androidx.core_core-ktx",
+    ],
+}
+
+android_app {
+    name: "VibeOSMacanTouch",
+    defaults: ["RamsCompose-defaults"],
+    manifest: "AndroidManifest.xml",
+    srcs: [],
     platform_apis: true,
     certificate: "platform",
     system_ext_specific: true,
@@ -23,10 +61,9 @@ android_app {
         "libvibeos_touch_jni",
     ],
     static_libs: [
-        "androidx.preference_preference",
-        "SettingsLibCollapsingToolbarBaseActivity",
-        "SettingsLibSettingsTheme",
-        "SettingsLibTile",
+        "RamsDesignSystem",
+        "VibeOSMacanTouchUiLib",
+        "VibeOSMacanTouchLib",
     ],
     optimize: {
         enabled: false,
