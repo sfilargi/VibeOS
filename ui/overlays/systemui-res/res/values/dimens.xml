@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<resources>
+    <!-- Stock OnePlus SystemUI (ScrimState.java:170,180; ScrimController.java:132) uses 0.0
+         behind-scrim alpha on KEYGUARD so the lock screen shows the wallpaper undimmed
+         (exact #F2F2F0 paper white matching Home). LockscreenBehindScrimViewModel.kt:70-75
+         still composites aodDimInteractor.wallpaperDimAmount over this for AOD dimming. -->
+    <item name="lockscreen_behind_scrim_alpha" format="float" type="dimen">0.0</item>
+</resources>

@@ -4,8 +4,10 @@
 from __future__ import annotations
 
 import pathlib
+import struct
 import unittest
 import xml.etree.ElementTree as ET
+import zlib
 
 
 VIBEOS_ROOT = pathlib.Path(__file__).resolve().parents[3]
@@ -368,6 +370,72 @@ class RamsFrameworkOverlayTest(unittest.TestCase):
                 [],
                 f"VibeOSRamsFrameworkRes collides with {macan_res}: {overlap}",
             )
+
+
+    def test_default_wallpaper_overlay_is_paper_white_png(self) -> None:
+        """Every default_wallpaper.png in VibeOSRamsFrameworkRes decodes to pure Rams Paper #F2F2F0."""
+        expected_rgb = (0xF2, 0xF2, 0xF0)
+        for qualifier in ("drawable-nodpi", "drawable-sw600dp-nodpi", "drawable-sw720dp-nodpi"):
+            png_path = FRAMEWORK_RRO / "res" / qualifier / "default_wallpaper.png"
+            self.assertTrue(png_path.is_file(), f"Missing {png_path}")
+            data = png_path.read_bytes()
+            self.assertLessEqual(
+                len(data),
+                1024,
+                f"{png_path} should be a compact solid-color PNG, got {len(data)} bytes",
+            )
+            self.assertEqual(data[:8], b"\x89PNG\r\n\x1a\n", f"Invalid PNG header in {png_path}")
+
+            pos = 8
+            width = height = bit_depth = color_type = None
+            idat_chunks: list[bytes] = []
+            while pos < len(data):
+                length = struct.unpack(">I", data[pos : pos + 4])[0]
+                chunk_type = data[pos + 4 : pos + 8]
+                chunk_data = data[pos + 8 : pos + 8 + length]
+                chunk_crc = struct.unpack(">I", data[pos + 8 + length : pos + 12 + length])[0]
+                self.assertEqual(
+                    zlib.crc32(chunk_type + chunk_data) & 0xFFFFFFFF,
+                    chunk_crc,
+                    f"CRC mismatch in {png_path} chunk {chunk_type!r}",
+                )
+                pos += 12 + length
+                if chunk_type == b"IHDR":
+                    width, height, bit_depth, color_type, comp, filt, interlace = struct.unpack(
+                        ">IIBBBBB", chunk_data
+                    )
+                    self.assertEqual(comp, 0)
+                    self.assertEqual(filt, 0)
+                    self.assertEqual(interlace, 0)
+                elif chunk_type == b"IDAT":
+                    idat_chunks.append(chunk_data)
+                elif chunk_type == b"IEND":
+                    break
+
+            self.assertIsNotNone(width)
+            self.assertIsNotNone(height)
+            assert width is not None and height is not None
+            self.assertGreaterEqual(width, 1)
+            self.assertGreaterEqual(height, 1)
+            self.assertEqual(bit_depth, 8)
+            self.assertIn(color_type, (2, 6), f"Expected RGB/RGBA PNG in {png_path}, got type {color_type}")
+            channels = 3 if color_type == 2 else 4
+            raw = zlib.decompress(b"".join(idat_chunks))
+            stride = 1 + width * channels
+            self.assertEqual(len(raw), height * stride)
+            for y in range(height):
+                row_start = y * stride
+                self.assertEqual(raw[row_start], 0, f"Expected PNG filter 0 on row {y} in {png_path}")
+                for x in range(width):
+                    px = row_start + 1 + x * channels
+                    rgb = (raw[px], raw[px + 1], raw[px + 2])
+                    self.assertEqual(
+                        rgb,
+                        expected_rgb,
+                        f"Pixel ({x},{y}) in {png_path} is {rgb}, expected {expected_rgb} (#F2F2F0)",
+                    )
+                    if channels == 4:
+                        self.assertEqual(raw[px + 3], 0xFF)
 
 
 if __name__ == "__main__":

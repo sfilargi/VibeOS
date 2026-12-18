@@ -5,7 +5,7 @@
          RamsKeyboard surfaces "Copied" / Paste in its own strip instead. -->
     <bool name="config_showClipboardConfirmation">false</bool>
 
-    <!-- Disable wallpaper zoom animation behind bouncer/shade (RamsOS has no wallpaper). -->
+    <!-- Keep wallpaper zoom animation disabled behind bouncer/shade (Owner decision 2026-12-17). -->
     <bool name="config_wallpaperZoomEnabled">false</bool>
 
     <!-- Activate RamsOS SystemUI surfaces (StatusLine, Controls, Lockscreen, Bouncer,

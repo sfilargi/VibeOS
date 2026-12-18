@@ -9,6 +9,8 @@ here=$(cd "$(dirname "$0")" && pwd)
 top=$(cd "$here/../../../.." && pwd)
 ime_prod="$top/frameworks/base/packages/SettingsProvider/src/com/android/providers/settings/RamsImeDefaultUpgrade.java"
 ime_test="$here/RamsImeDefaultUpgradeTest.java"
+wp_prod="$top/frameworks/base/services/core/java/com/android/server/wallpaper/RamsDefaultWallpaperUpgrade.java"
+wp_test="$here/RamsDefaultWallpaperUpgradeTest.java"
 
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
@@ -24,9 +26,12 @@ cp="$junit:$hamcrest"
     -cp "$cp" \
     -d "$out" \
     "$ime_prod" \
-    "$ime_test"
+    "$ime_test" \
+    "$wp_prod" \
+    "$wp_test"
 
 "$jdk/bin/java" \
     -cp "$out:$cp" \
     org.junit.runner.JUnitCore \
-    com.android.providers.settings.RamsImeDefaultUpgradeTest
+    com.android.providers.settings.RamsImeDefaultUpgradeTest \
+    com.android.server.wallpaper.RamsDefaultWallpaperUpgradeTest
