@@ -181,7 +181,8 @@ class MacanCameraApp3bTest(unittest.TestCase):
 
         with open(os.path.join(CAM3B, "res/values/themes.xml")) as f:
             themes = f.read()
-        self.assertIn('parent="Theme.RamsOS"', themes)
+        self.assertIn('parent="Theme.VibeOS"', themes)
+        self.assertNotIn("Theme.RamsOS", themes)
         self.assertNotIn("Material", themes)
 
         with open(os.path.join(CAM3B, "camera-app-3b.mk")) as f:
@@ -199,6 +200,8 @@ class MacanCameraApp3bTest(unittest.TestCase):
                         self.assertNotIn("com.google.android.material", body, fn)
                         self.assertNotIn("androidx.compose.material", body, fn)
                         self.assertNotIn("androidx.appcompat", body, fn)
+                        if subdir == "ui":
+                            self.assertNotIn("org.vibeos.rams.design", body, fn)
 
         robo_run = os.path.join(CAM3B, "robotests/run.sh")
         self.assertTrue(os.path.isfile(robo_run))

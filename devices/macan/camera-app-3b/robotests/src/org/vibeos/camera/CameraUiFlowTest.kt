@@ -33,7 +33,7 @@ import org.vibeos.camera.ui.CameraLensOption
 import org.vibeos.camera.ui.CameraLightState
 import org.vibeos.camera.ui.CameraUiCallbacks
 import org.vibeos.camera.ui.CameraUiState
-import org.vibeos.rams.design.RamsScreen
+import com.vibeos.ui.theme.VibeTheme
 
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w424dp-h933dp-xxhdpi")
@@ -122,7 +122,7 @@ class CameraUiFlowTest {
         }
 
         composeRule.setContent {
-            RamsScreen {
+            VibeTheme {
                 CameraContent(state = state, callbacks = callbacks)
             }
         }
@@ -209,7 +209,7 @@ class CameraUiFlowTest {
         }
 
         composeRule.setContent {
-            RamsScreen {
+            VibeTheme {
                 CameraContent(state = state, callbacks = callbacks)
             }
         }
@@ -260,7 +260,7 @@ class CameraUiFlowTest {
         }
 
         composeRule.setContent {
-            RamsScreen {
+            VibeTheme {
                 CameraContent(state = state, callbacks = callbacks)
             }
         }
@@ -329,7 +329,7 @@ class CameraUiFlowTest {
         }
 
         composeRule.setContent {
-            RamsScreen {
+            VibeTheme {
                 CameraContent(state = state, callbacks = callbacks)
             }
         }
@@ -361,5 +361,48 @@ class CameraUiFlowTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Take photo").performClick()
         assertEquals(2, submittedCaptures)
+    }
+
+    @Test
+    fun permissionMissingAndLockedModeConstraints() {
+        var permissionRequests = 0
+        var modeSwitches = 0
+        var state by mutableStateOf(
+            CameraUiState(
+                mode = CameraCaptureMode.Photo,
+                lenses = testLenses,
+                permissionMissing = true,
+                canSwitchMode = false,
+            ),
+        )
+        val callbacks = object : CameraUiCallbacks {
+            override fun onSelectMode(video: Boolean) {
+                modeSwitches++
+            }
+            override fun onSelectLens(index: Int) {}
+            override fun onToggleLight() {}
+            override fun onOpenPhotos() {}
+            override fun onPrimaryAction() {}
+            override fun onRequestPermission() {
+                permissionRequests++
+            }
+            override fun onClose() {}
+            override fun onTapToFocus(normalizedX: Float, normalizedY: Float) {}
+        }
+
+        composeRule.setContent {
+            VibeTheme {
+                CameraContent(state = state, callbacks = callbacks)
+            }
+        }
+
+        composeRule.onNodeWithText("Allow Camera to take photos.").assertIsDisplayed()
+        composeRule.onNodeWithText("Allow").assertHeightIsAtLeast(48.dp)
+        composeRule.onNodeWithText("Allow").performClick()
+        assertEquals(1, permissionRequests)
+
+        composeRule.onNodeWithText("Video").assertIsNotEnabled()
+        composeRule.onNodeWithText("Video").performClick()
+        assertEquals(0, modeSwitches)
     }
 }

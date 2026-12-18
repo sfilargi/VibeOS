@@ -1,14 +1,15 @@
-VibeOS Camera App for OnePlus 15R (macan) — RamsOS Compose UI on CameraUnit SDK (Option 3b)
+VibeOS Camera App for OnePlus 15R (macan) — VibeOS v5 Compose UI on CameraUnit SDK (Option 3b)
 
-Track: camera-app-3b (HAL/SDK bridge) + ui-p5-5 (RamsOS Compose UI reskin) + fix21-camera (APS JNI libs & isSystemCamera NPE fix) + fix22-camera (remove all Camera2 fallbacks, surface real SDK errors & provider-restart recovery, align ZSL/capture/video requests with stock OplusCamera) + wa-camera (W-03 SDK lens/flash discovery, W-27 runtime SDK sizes/zoom/ExtCamCmd support mask, W-29 Selfie launch extras, W-49 drop reflective ContextHolder pre-seeding & bogus StatFs fallback) + fix25-camera (call stock `CameraAdapterUtils.initConfigData(context)` before SDK init so ODM vendor-tag configs load, stock shutter gating state machine, `abortCaptures()` on capture timeout, preview `HardwareBuffer.close()`).
+Track: camera-app-3b (HAL/SDK bridge) + ui-p5-5 (initial Compose UI) + fix21-camera (APS JNI libs & isSystemCamera NPE fix) + fix22-camera (remove all Camera2 fallbacks, surface real SDK errors & provider-restart recovery, align ZSL/capture/video requests with stock OplusCamera) + wa-camera (W-03 SDK lens/flash discovery, W-27 runtime SDK sizes/zoom/ExtCamCmd support mask, W-29 Selfie launch extras, W-49 drop reflective ContextHolder pre-seeding & bogus StatFs fallback) + fix25-camera (call stock `CameraAdapterUtils.initConfigData(context)` before SDK init so ODM vendor-tag configs load, stock shutter gating state machine, `abortCaptures()` on capture timeout, preview `HardwareBuffer.close()`) + rust-extcamcmd (Rust ExtCamCmd 10015 core & JNI) + v5-camera (VibeOS v5 dark Black/Cream/Orange Compose UI).
 RE specs:
 - ~/.cache/vibeos/home/review/camera-app-3b-spec-2026-12-14.md
 - ~/.cache/vibeos/home/review/fix21-camera-spec-2026-12-14.md
 - ~/.cache/vibeos/home/review/fix22-camera-spec-2026-12-14.md
 - ~/.cache/vibeos/home/review/fix25-camera-spec-2026-12-14.md
-Design spec:
-- ~/.cache/vibeos/home/ui-redesign/handover/RamsOS/DESIGN-RULES.md
-- ~/.cache/vibeos/home/ui-redesign/handover/RamsOS/app/src/main/java/com/example/ramsos/mockup/apps/Camera.kt
+Design spec (no dedicated Camera mockup in VibeOS-v5; follows closest v5 patterns):
+- ~/.cache/vibeos/home/ui-v5/VibeOS-v5/HANDOVER.md
+- ~/.cache/vibeos/home/ui-v5/VibeOS-v5/design/IMPLEMENTATION.md
+- vendor/vibeos/ui/design/README.md
 Companion specs:
 - ~/.cache/vibeos/home/review/camera-app-spec-2026-12-14.md (W3.30 ExtCamCmd 10015, per-mode HAL tags, W3.31)
 - ~/.cache/vibeos/home/review/camera-ext-spec-2026-12-14.md (W3.32-W3.35 CameraUnit SDK, APS libs, compat shim)
@@ -17,9 +18,10 @@ Companion specs:
 
 What it is:
 - `VibeOSCamera` (`/system_ext/app/VibeOSCamera/VibeOSCamera.apk`, `overrides: ["Camera2"]`) is the
-  default camera app on OnePlus 15R (`macan`), combining the RamsOS Compose UI (`RamsDesignSystem`,
-  zero Material or AppCompat dependencies) exclusively with the stock `com.oplus.camera.unit.sdk`
-  / APS pipeline. All plain Camera2 fallback paths have been removed per Owner Decision (2026-12-16).
+  default camera app on OnePlus 15R (`macan`), combining the VibeOS v5 Compose UI (`RamsDesignSystem`,
+  `com.vibeos.ui.*`, `Theme.VibeOS`, zero Material or AppCompat dependencies) exclusively with the stock
+  `com.oplus.camera.unit.sdk` / APS pipeline. All plain Camera2 fallback paths have been removed per
+  Owner Decision (2026-12-16).
 - Package identity & permissions (preserved unchanged for ODM HAL lock-in):
   - Package name `com.oplus.camera`, platform-signed (`certificate: "platform"`), requesting
     `com.oplus.permission.safe.CAMERA` (granted automatically via `VibeOSOplusCameraPermissions`).
@@ -35,34 +37,49 @@ What it is:
   - Compile-time linking uses non-installed `VibeOSCameraUnitSdkStubs` + `vibeos-oplus-camera-compat`
     (`libs:`, never bundled into the APK); runtime loads `/system_ext/framework/com.oplus.camera.unit.sdk.jar`.
 
-RamsOS Compose UI (`VibeOSCameraUiLib`, `ui/src/org/vibeos/camera/ui/`):
-- Built on `RamsDesignSystem` (`RamsScreen`, `Theme.RamsOS`, `#F2F2F0` Paper surface, `forceDarkAllowed=false`),
-  matching all 7 storybook screens (`camera-photo`, `camera-flash`, `camera-front`, `camera-video`,
-  `camera-recording`, `camera-locked`, `camera-full`):
-  - `Header("Camera")` with `CloseKey`, `16 dp` gap, margin-to-margin `3:4` square-corner
-    `SurfaceView` viewfinder (nothing drawn over the image; tap-to-focus runs silently without
-    overlay rings; in Video mode `0.78f` `Rams.Paper` side veils mark the `9:16` recording area
-    without moving the window).
-  - Unlabelled `Choice` row for `Photo` / `Video` and `Choice` row for real physical lenses
-    (`Main`, `Wide`, `Front` via `CameraLens` — no synthetic digital zoom presets).
+VibeOS v5 Compose UI (`VibeOSCameraUiLib`, `ui/src/org/vibeos/camera/ui/`):
+- Built on `RamsDesignSystem` (`VibeTheme`, `VibeScreen`, `Theme.VibeOS`, pure `#000000` OLED black
+  surface, `#F4ECDB` cream ink/outlines, `#F26B1F` orange accent, Inter 4.1 typography, dark edge-to-edge
+  system bars via `SystemBarStyle.dark`, zero legacy `org.vibeos.rams.design` UI imports).
+- Because VibeOS-v5 has no dedicated Camera HTML mockup, every screen state (`CameraPhoto`,
+  `CameraFlash`, `CameraFront`, `CameraVideo`, `CameraRecording`, `CameraLocked`, `CameraFull`,
+  `CameraPermission`, `CameraError`) follows the closest v5 mockup patterns:
+  - `ScreenHeader("Camera", HeaderNav.close(...))` (main app header pattern: `104 dp`, `48 dp`
+    outlined close circle + `30 sp` Inter ExtraLight title).
+  - Margin-to-margin `3:4` square-corner `SurfaceView` viewfinder framed by a CSS-snapped `1.5 dp`
+    `VibeTheme.colors.line` border (`PhotoView` framing pattern; zero controls drawn over the image;
+    tap-to-focus runs silently without overlay rings; in Video mode pure `#000000` side veils with
+    quiet `1 dp` vertical `colors.line` crop guides mark the centered `9:16` recording area without
+    moving the box).
+  - `60 dp` outlined `SegmentedTabs`-style mode capsule (`Controls.kt`) for `Photo` / `Video` with
+    `48 dp` equal-width inner pills (selected fills cream with black text; disables non-active mode
+    on `IMAGE_CAPTURE` / `VIDEO_CAPTURE` intents).
+  - `48 dp` `Chip`/`PillButton`-style row for real physical lenses (`Main`, `Wide`, `Front` via
+    `CameraLens` — no synthetic digital zoom presets; selected fills cream with black text).
     `Main` (1.0x) and `Wide` (0.6x) run on `rear_sat` (`0x8001` photo / `0x800b` video) with full
     T3 APS and seamless SAT switching; `Front` runs on `front_main`.
-  - Recording state replaces mode/lens rows with `Light(true)` + `"Recording  MM:SS"` and
-    `"Close stops the recording and keeps it."`. Pressing `Close` or Back while recording stops
-    and finalizes the MP4 file cleanly before closing.
-  - `PairRow`: `Flash` (Photo) or `Torch` (Video) `LightButton` strictly On or Off (never Auto);
-    empty `Grid.Button` spacer when the chosen lens has no flash (`Front`) so `Photos` never moves.
-    `Photos` button launches `org.vibeos.photos` (`com.android.camera.action.REVIEW` at newest
-    capture, falling back to `ACTION_VIEW` / gallery launch) and is hidden in locked
+  - Recording state replaces mode/lens rows with an orange `10 dp` `AccentDot` + `"Recording  MM:SS"`
+    (tabular Inter Light) and muted `"Close stops the recording and keeps it."`. Pressing `Close` or
+    Back while recording stops and finalizes the MP4 file cleanly before closing.
+  - Secondary action row (`48 dp` equal-width pills): `Flash` (Photo) or `Torch` (Video) outlined
+    toggle pill with `VibeIcons.Flashlight` and an orange `8 dp` `AccentDot` strictly when On (never
+    Auto, following `VibeSwitch`/`CallToggle` active-dot convention); empty `weight(1f)` spacer when
+    the chosen lens has no light (`Front`) so `Photos` never shifts horizontally. Outlined `Photos`
+    `PillButton` with `VibeIcons.Image` launches `org.vibeos.photos` (`com.android.camera.action.REVIEW`
+    at newest capture, falling back to `ACTION_VIEW` / gallery launch) and is hidden in locked
     (`SecureCameraActivity`) and recording states.
-  - `Footer`: live `StatFs` storage counter (`CameraStorageEstimator`: `"4,200 photos left"`,
-    `"1 h 50 min left"`, or red `"No room left"` with `"Make room in Photos or Files."` disabling
-    `Take photo` / `Record` in `Rams.QuietInk`; hides the counter on `StatFs` errors via `-1`
-    sentinel) at left; `Take photo` / `Record` / `Stop` at right.
+  - Footer row (`40 dp` bottom inset, clearing `macan`'s `24 dp` gesture bar): live `StatFs` tabular
+    storage counter (`CameraStorageEstimator`: `"4,200 photos left"`, `"1 h 50 min left"`, or orange
+    `"No room left"` with `"Make room in Photos or Files."` disabling `Take photo` / `Record`; hides
+    the counter on `StatFs` errors via `-1` sentinel) at left; primary `48 dp` pill at right (filled
+    cream `Take photo` / `Record` / `Allow`, solid orange `#F26B1F` `Stop` while recording matching
+    `PhoneVideoCall`'s orange end action, or muted `colors.line` outline when disabled).
   - Supports `MAIN`, `STILL_IMAGE_CAMERA`, `STILL_IMAGE_CAMERA_SECURE`, `VIDEO_CAMERA`,
     `IMAGE_CAPTURE`, `IMAGE_CAPTURE_SECURE`, and `VIDEO_CAPTURE`, plus front-camera launch
     extras (`android.intent.extra.USE_FRONT_CAMERA`, `com.google.assistant.extra.USE_FRONT_CAMERA`,
     `android.intent.extras.CAMERA_FACING=1`) for Plus Key "Camera -> Selfie".
+  - Launcher icon (`res/drawable/ic_launcher_camera.xml`) updated to VibeOS v5 pure black circle
+    with cream `1.5 dp` ring and `VibeIcons.Camera` stroke paths.
 
 Engine & HAL pipeline (`core/` + `src/`):
 - `OplusCameraUnitEngine` (sole engine, zero fallback):
@@ -141,10 +158,16 @@ Engine & HAL pipeline (`core/` + `src/`):
     `libAPSClient-alog-jni.so`, and `libJniMetaTransform.so`.
   - `Settings.System` key `under_water_camera_status` is never written.
 
-Deviations from stock (with reasons):
-- `VibeOSCamera` uses a clean-room RamsOS Compose UI instead of stock `OplusCamera.apk` while
+Deviations from stock & v5 mockups (with reasons):
+- `VibeOSCamera` uses a clean-room VibeOS v5 Compose UI instead of stock `OplusCamera.apk` while
   keeping package identity `com.oplus.camera` (required by `com.oplus.camera.unit.sdk.jar`,
   immutable ODM HAL, and cameraserver).
+- Because `VibeOS-v5/design/mockups/` has no Camera HTML mockup, all 9 camera states follow the
+  closest v5 mockup patterns (`ScreenHeader` + `PhotoView` `3:4` framed box + `SegmentedTabs` +
+  `Chip`/`PillButton` + `VibeSwitch`/`CallToggle` orange active dot + `PanelDialog` / `PhoneVideoCall`
+  bottom pills); no pixelmatch score applies.
+- `Storage full` warning uses VibeOS v5's sole accent colour (`VibeTheme.colors.accent` orange
+  `#F26B1F`) rather than a fourth red ink, adhering to the v5 3-ink palette (Black/Cream/Orange).
 - `OplusCameraUnitEngine` keeps `CameraUnitImpl` in a process-scoped singleton (matching stock
   `CameraUnitClient`) and never calls `CameraUnitImpl.release()` on `Activity.onDestroy()`,
   avoiding the stock SDK race where `CameraUnitImpl.release()` nulls `ApsContextHolder` before
@@ -168,7 +191,7 @@ How to test (host):
   # Soong-built Rust host test binary:
   ./vos shell /src/out/host/linux-x86/nativetest64/libvibeos_extcamcmd_core_test/libvibeos_extcamcmd_core_test
 
-  # Host Robolectric Native Graphics (SDK 36, 1272x2800) 7-screen golden diff + UI flow tests:
+  # Host Robolectric Native Graphics (SDK 36, 1272x2800) 9-screen v5 capture + UI flow tests:
   ./vos shell bash vendor/vibeos/devices/macan/camera-app-3b/robotests/run.sh
 
   # Full VibeOS host test suite (includes tools/vblobs/tests/test_camera_app_3b.py):
@@ -182,8 +205,7 @@ What is not done yet / requires hardware verification:
   `Wide`, and `Front` lenses, and eliminates the rare `RTNode::SetupRequestData` provider aborts
   seen in `camera-tombstone_0{1,2}-r2x-2026-12-17.txt`.
 - Secondary modes (`Night`, `Portrait`, `Pro`, slow-motion, RAW, etc.) remain supported in
-  `core/`/`OplusCameraUnitEngine` but are intentionally not exposed in the RamsOS UI per
-  `DESIGN-RULES.md` and `Camera.kt`.
+  `core/`/`OplusCameraUnitEngine` but are intentionally not exposed in the VibeOS v5 UI.
 
 On-phone checks (userdebug; no adb used during build):
 1. Verify package identity, platform cert, Oplus permission, and optional SDK library:
@@ -243,4 +265,14 @@ On-phone checks (userdebug; no adb used during build):
    adb shell am start -a android.media.action.STILL_IMAGE_CAMERA --ez android.intent.extra.USE_FRONT_CAMERA true --ei android.intent.extras.CAMERA_FACING 1
    Expected:
      - Camera opens directly on `Front` (`VibeOSCamera: openCamera type=front_main mode=photo_mode`),
-       `Front` lens pill selected, `Flash` button absent.
+       `Front` lens pill selected (filled cream), `Flash` button absent while `Photos` stays aligned.
+
+6. Verify VibeOS v5 visual appearance and dark-bar integration on `macan` (`424 x 933 dp`):
+   - Cold launch shows pure `#000000` OLED black immediately (`@style/Theme.VibeOS`, `SystemBarStyle.dark`)
+     with cream status/navigation icons and zero `#F2F2F0` RamsOS Paper flash.
+   - `3:4` `SurfaceView` viewfinder sits cleanly inside the `colors.line` frame with zero clipped corners
+     or overlaid controls; in Video mode the centered `9:16` `SurfaceView` aligns cleanly inside the
+     black side veils and vertical hairline crop guides.
+   - `Flash` / `Torch` toggle lights its orange `AccentDot` strictly when On; `Stop` fills solid orange
+     `#F26B1F` while recording; `No room left` highlights in orange and disables shutter/record.
+   - Recents / App Info displays the updated `#000000` + `#F4ECDB` monoline camera icon.

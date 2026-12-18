@@ -14,7 +14,7 @@ import androidx.activity.enableEdgeToEdge
 
 /**
  * Host entry point used by [org.vibeos.camera.CameraActivity] (Java) to mount the
- * RamsOS Compose UI with edge-to-edge light bars and macan display-cutout support.
+ * VibeOS v5 Compose UI with edge-to-edge dark bars and macan display-cutout support.
  */
 object CameraUiHost {
 
@@ -31,8 +31,8 @@ object CameraUiHost {
         surfaceListener: SurfaceListener,
     ) {
         activity.enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
+            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
         activity.window.attributes.layoutInDisplayCutoutMode =
             WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES

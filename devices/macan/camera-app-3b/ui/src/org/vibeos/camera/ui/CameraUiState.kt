@@ -26,7 +26,7 @@ enum class CameraLightState {
     None,
 }
 
-/** Immutable descriptor of a real physical lens option shown in the lens Choice row. */
+/** Immutable descriptor of a real physical lens option shown in the lens selector row. */
 @Immutable
 data class CameraLensOption(
     val lens: CameraLens,
