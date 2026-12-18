@@ -18,7 +18,7 @@
         android:name=".ScreenshotAlarmApp"
         android:label="@string/app_name"
         android:icon="@drawable/ic_screenshot_alarm"
-        android:theme="@style/Theme.VibeOSScreenshotAlarm"
+        android:theme="@style/Theme.VibeOS"
         android:persistent="true"
         android:directBootAware="true"
         android:allowBackup="false"

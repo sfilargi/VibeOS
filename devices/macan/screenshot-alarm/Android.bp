@@ -4,23 +4,56 @@
 // Stock OxygenOS screenshot/scroll-capture settings, screen recorder privacy
 // switch, and power-off alarm controller for OnePlus 15R (macan). See README.
 
-android_app {
-    name: "VibeOSMacanScreenshotAlarm",
+package {
+    default_applicable_licenses: ["Android-Apache-2.0"],
+}
+
+// SDK-clean resource library so both the platform_apis app library and the
+// sdk_version="current" Robolectric test app load the same strings and drawables.
+android_library {
+    name: "VibeOSMacanScreenshotAlarmRes",
+    manifest: "res-manifest.xml",
+    resource_dirs: ["res"],
+    static_libs: [
+        "RamsDesignSystem",
+    ],
+    use_resource_processor: true,
+    sdk_version: "current",
+    min_sdk_version: "35",
+}
+
+// Reusable library linked by both the shipped VibeOSMacanScreenshotAlarm APK and
+// host Robolectric tests (robotests/).
+android_library {
+    name: "VibeOSMacanScreenshotAlarmLib",
+    defaults: ["RamsCompose-defaults"],
+    manifest: "lib-manifest.xml",
     srcs: [
         "src/**/*.java",
+        "src/**/*.kt",
         ":VibeOSMacanScreenshotAlarmCore",
     ],
-    resource_dirs: ["res"],
+    static_libs: [
+        "RamsDesignSystem",
+        "VibeOSMacanScreenshotAlarmRes",
+        "androidx.activity_activity",
+        "androidx.activity_activity-compose",
+    ],
+    platform_apis: true,
+}
+
+android_app {
+    name: "VibeOSMacanScreenshotAlarm",
+    defaults: ["RamsCompose-defaults"],
+    manifest: "AndroidManifest.xml",
+    srcs: [],
+    static_libs: [
+        "RamsDesignSystem",
+        "VibeOSMacanScreenshotAlarmLib",
+    ],
     platform_apis: true,
     certificate: "platform",
     system_ext_specific: true,
-    static_libs: [
-        "androidx.preference_preference",
-        "SettingsLibCollapsingToolbarBaseActivity",
-        "SettingsLibSettingsTheme",
-        "SettingsLibFooterPreference",
-        "SettingsLibTile",
-    ],
     optimize: {
         enabled: false,
     },

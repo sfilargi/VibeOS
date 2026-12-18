@@ -327,3 +327,25 @@ On-phone verification checks
    # window, it aborts on page 1 with "Screenshots restricted for privacy and copyright" and
    # injects zero touch swipes.
    ```
+
+6. **VibeOS v5 UI (2026-12-18):**
+   - `ScreenshotSettingsActivity` and `PowerOffAlarmSettingsActivity` were rebuilt on the
+     VibeOS v5 Compose design system (`RamsDesignSystem`: `VibeTheme`, `ListScreen`,
+     `ScreenHeader`, `SectionLabel`, `VibeSwitch`, `VibeText`, `bottomDivider`), replacing
+     `CollapsingToolbarBaseActivity`, `PreferenceFragmentCompat`, `FooterPreference`, and
+     `Theme.SubSettingsBase`. Zero Material or SettingsLib dependencies remain.
+   - `AndroidManifest.xml` uses `@style/Theme.VibeOS`, `ic_screenshot_alarm.xml` uses
+     `@color/vibe_cream`, and all intents (`IA_SETTINGS`, `oplus.intent.action.SCREENSHOT_SETTINGS`),
+     injected-tile metadata, permissions, Settings keys/defaults, and HAL calls are unchanged.
+   - Multi-line switch and status rows use a local wrapping row layout (`WrappingSwitchRow` /
+     `WrappingInfoRow` in `ScreenshotAlarmScreens.kt`) preserving v5's 72/76 dp minimum row
+     rhythm and 1 dp hairlines without truncating long explanatory summaries.
+   - Robolectric Native Graphics behavior and screenshot tests live in `robotests/`
+     (`VibeOSMacanScreenshotAlarmRoboTests`, run via `robotests/run.sh`).
+   - On-phone UI checks:
+     - Open Settings -> System -> Gestures -> "Screenshot & screen recording" (and
+       `adb shell am start -a oplus.intent.action.SCREENSHOT_SETTINGS`): verify pure black
+       `#000000` background, cream `#F4ECDB` Inter 4.1 typography, orange `#F26B1F` active
+       switch dots, no truncation on multi-line descriptions, and Back button return.
+     - Open Settings -> System -> "Power-off alarm": verify v5 dark theme, live status
+       update when toggling or setting an alarm in Clock, and readable footnote.
