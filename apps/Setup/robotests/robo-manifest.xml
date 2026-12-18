@@ -8,7 +8,7 @@
     <application
         android:directBootAware="true"
         android:enableOnBackInvokedCallback="true"
-        android:theme="@style/Theme.RamsOS">
+        android:theme="@style/Theme.VibeOS">
         <activity
             android:name="androidx.activity.ComponentActivity"
             android:exported="true" />

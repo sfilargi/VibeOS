@@ -12,30 +12,40 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.TimeZone
 
-/** Ordered steps of the offline-friendly RamsOS first-boot wizard. */
-enum class SetupStep(val title: String, val backTitle: String?) {
-    LANGUAGE(title = "Language", backTitle = null),
-    NETWORK(title = "Network", backTitle = "Language"),
-    DATE_TIME(title = "Date and time", backTitle = "Network"),
-    TIME_ZONE_PICKER(title = "Time zone", backTitle = "Date and time"),
-    LOCK(title = "Lock", backTitle = "Date and time"),
+/** Ordered steps of the offline-friendly VibeOS v5 first-boot wizard. */
+enum class SetupStep(
+    val title: String,
+    val backTitle: String?,
+    val stepIndex: Int?,
+) {
+    LANGUAGE(title = "Language", backTitle = null, stepIndex = 1),
+    NETWORK(title = "Network", backTitle = "Language", stepIndex = 2),
+    DATE_TIME(title = "Date and time", backTitle = "Network", stepIndex = 3),
+    TIME_ZONE_PICKER(title = "Time zone", backTitle = "Date and time", stepIndex = null),
+    LOCK(title = "Lock", backTitle = "Date and time", stepIndex = 4);
+
+    val stepLabel: String?
+        get() = stepIndex?.let { "Step $it of 4" }
 }
 
 /** Languages offered on step 1, paired with RamsKeyboard's en_US / el_GR subtypes. */
 enum class SetupLanguage(
     val label: String,
+    val regionLabel: String,
     val locale: Locale,
     val imeSubtypeLocale: String,
     val keyboardSummary: String,
 ) {
     ENGLISH(
         label = "English",
+        regionLabel = "United Kingdom",
         locale = Locale("en", "GB"),
         imeSubtypeLocale = "en_US",
         keyboardSummary = "RamsKeyboard · English and Greek",
     ),
     GREEK(
         label = "Ελληνικά",
+        regionLabel = "Ελλάδα",
         locale = Locale("el", "GR"),
         imeSubtypeLocale = "el_GR",
         keyboardSummary = "RamsKeyboard · Greek and English",

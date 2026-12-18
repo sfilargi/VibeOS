@@ -9,10 +9,15 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.provider.Settings
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
-import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -27,7 +32,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.vibeos.rams.design.MockScreen
 import org.vibeos.rams.screenshot.RamsScreenshotRule
 import java.time.Instant
 import java.time.ZoneId
@@ -128,10 +132,19 @@ class SetupProvisioningTest {
     @Test
     fun timeZoneFormattingAndFilteringWorkOffline() {
         val sampleInstant = Instant.parse("2026-12-13T20:10:00Z")
-        assertEquals("Sun 13 Dec 2026 · 20:10", SetupTimeZones.formatDateTime(sampleInstant, ZoneId.of("UTC")))
+        assertEquals(
+            "Sun 13 Dec 2026 · 20:10",
+            SetupTimeZones.formatDateTime(sampleInstant, ZoneId.of("UTC")),
+        )
         assertEquals("UTC", SetupTimeZones.formatOffset(ZoneId.of("UTC"), sampleInstant))
-        assertEquals("UTC+02:00", SetupTimeZones.formatOffset(ZoneId.of("Europe/Athens"), sampleInstant))
-        assertEquals("Athens · UTC+02:00", SetupTimeZones.formatSummary("Europe/Athens", sampleInstant))
+        assertEquals(
+            "UTC+02:00",
+            SetupTimeZones.formatOffset(ZoneId.of("Europe/Athens"), sampleInstant),
+        )
+        assertEquals(
+            "Athens · UTC+02:00",
+            SetupTimeZones.formatSummary("Europe/Athens", sampleInstant),
+        )
 
         val options = listOf(
             TimeZoneOption("Europe/Athens", "Athens", "Europe · UTC+02:00"),
@@ -150,7 +163,12 @@ class SetupProvisioningTest {
         var backClicks = 0
         var doneClicks = 0
         var wifiToggled: Boolean? = null
+        var wifiSettingsOpened = 0
         var euiccOpened = 0
+        var autoTimeToggled: Boolean? = null
+        var autoTzToggled: Boolean? = null
+        var tzPickerOpened = 0
+        var chosenTz: TimeZoneOption? = null
         var pinOpened = 0
         var fpOpened = 0
 
@@ -162,111 +180,125 @@ class SetupProvisioningTest {
         )
 
         // Step 1: Language
-        val langBitmap = screenshotRule.captureScreen("setup-language") {
-            MockScreen(status = null) {
-                SetupScreenContent(
-                    state = SetupUiState(
-                        step = SetupStep.LANGUAGE,
-                        language = SetupLanguage.ENGLISH,
-                    ),
-                    onSelectLanguage = { selectedLanguage = it },
-                    onNext = { nextClicks++ },
-                )
-            }
+        val langBitmap = screenshotRule.captureV5Screen("SetupLanguage") {
+            SetupScreenContent(
+                state = SetupUiState(
+                    step = SetupStep.LANGUAGE,
+                    language = SetupLanguage.ENGLISH,
+                ),
+                onSelectLanguage = { selectedLanguage = it },
+                onNext = { nextClicks++ },
+            )
         }
-        assertDimensionsAndPaperSurface(langBitmap)
+        assertDimensionsAndV5DarkSurface(langBitmap)
         screenshotRule.composeRule.onNodeWithText("Language").assertIsDisplayed()
+        screenshotRule.composeRule.onNodeWithText("Step 1 of 4").assertIsDisplayed()
+        screenshotRule.composeRule.onNodeWithText("English").assertIsSelected()
         screenshotRule.composeRule.onNodeWithText("Ελληνικά").performClick()
         screenshotRule.composeRule.onNodeWithText("Next").performClick()
         assertEquals(SetupLanguage.GREEK, selectedLanguage)
         assertEquals(1, nextClicks)
 
         // Step 2: Network (SIM / eSIM / Wi-Fi)
-        val networkBitmap = screenshotRule.captureScreen("setup-network") {
-            MockScreen(status = null) {
-                SetupScreenContent(
-                    state = SetupUiState(
-                        step = SetupStep.NETWORK,
-                        simSummary = "No SIM inserted",
-                        esimSummary = "Add or manage an eSIM",
-                        esimAvailable = true,
-                        wifiEnabled = false,
-                        wifiSummary = "Off",
-                    ),
-                    onBack = { backClicks++ },
-                    onOpenEuicc = { euiccOpened++ },
-                    onToggleWifi = { wifiToggled = it },
-                    onSkip = { skipClicks++ },
-                    onNext = { nextClicks++ },
-                )
-            }
+        val networkBitmap = screenshotRule.captureV5Screen("SetupNetwork") {
+            SetupScreenContent(
+                state = SetupUiState(
+                    step = SetupStep.NETWORK,
+                    simSummary = "No SIM inserted",
+                    esimSummary = "Add or manage an eSIM",
+                    esimAvailable = true,
+                    wifiEnabled = false,
+                    wifiSummary = "Off",
+                ),
+                onBack = { backClicks++ },
+                onOpenEuicc = { euiccOpened++ },
+                onToggleWifi = { wifiToggled = it },
+                onOpenWifiSettings = { wifiSettingsOpened++ },
+                onSkip = { skipClicks++ },
+                onNext = { nextClicks++ },
+            )
         }
-        assertDimensionsAndPaperSurface(networkBitmap)
+        assertDimensionsAndV5DarkSurface(networkBitmap)
         screenshotRule.composeRule.onNodeWithText("Network").assertIsDisplayed()
+        screenshotRule.composeRule.onNodeWithText("Step 2 of 4").assertIsDisplayed()
         screenshotRule.composeRule.onNodeWithContentDescription("Back to Language").performClick()
         screenshotRule.composeRule.onNodeWithText("eSIM").performClick()
-        screenshotRule.composeRule.onNode(hasText("Wi-Fi") and isToggleable()).performClick()
+        val wifiSwitch = screenshotRule.composeRule.onNodeWithContentDescription("Wi-Fi")
+        wifiSwitch.assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch))
+        wifiSwitch.assertIsOff()
+        wifiSwitch.performClick()
+        screenshotRule.composeRule.onNodeWithText("Choose a network").performClick()
         screenshotRule.composeRule.onNodeWithText("Skip").performClick()
         assertEquals(1, backClicks)
         assertEquals(1, euiccOpened)
         assertEquals(true, wifiToggled)
+        assertEquals(1, wifiSettingsOpened)
         assertEquals(1, skipClicks)
 
         // Step 3: Date and time
-        val dateTimeBitmap = screenshotRule.captureScreen("setup-datetime") {
-            MockScreen(status = null) {
-                SetupScreenContent(
-                    state = SetupUiState(
-                        step = SetupStep.DATE_TIME,
-                        autoTime = true,
-                        autoTimeZone = true,
-                        formattedDateTime = "Sun 13 Dec 2026 · 20:10",
-                        timeZoneId = "Europe/London",
-                        timeZoneSummary = "London · UTC",
-                    ),
-                    onNext = { nextClicks++ },
-                )
-            }
+        val dateTimeBitmap = screenshotRule.captureV5Screen("SetupDateTime") {
+            SetupScreenContent(
+                state = SetupUiState(
+                    step = SetupStep.DATE_TIME,
+                    autoTime = true,
+                    autoTimeZone = true,
+                    formattedDateTime = "Sun 13 Dec 2026 · 20:10",
+                    timeZoneId = "Europe/London",
+                    timeZoneSummary = "London · UTC",
+                ),
+                onToggleAutoTime = { autoTimeToggled = it },
+                onToggleAutoTimeZone = { autoTzToggled = it },
+                onOpenTimeZonePicker = { tzPickerOpened++ },
+                onNext = { nextClicks++ },
+            )
         }
-        assertDimensionsAndPaperSurface(dateTimeBitmap)
+        assertDimensionsAndV5DarkSurface(dateTimeBitmap)
         screenshotRule.composeRule.onNode(hasText("Date and time") and isHeading()).assertIsDisplayed()
+        screenshotRule.composeRule.onNodeWithText("Step 3 of 4").assertIsDisplayed()
         screenshotRule.composeRule.onNodeWithText("Sun 13 Dec 2026 · 20:10").assertIsDisplayed()
         screenshotRule.composeRule.onNodeWithText("London · UTC").assertIsDisplayed()
+        screenshotRule.composeRule.onNodeWithContentDescription("Set time automatically").performClick()
+        screenshotRule.composeRule.onNodeWithContentDescription("Set time zone automatically").performClick()
+        screenshotRule.composeRule.onNodeWithText("Time zone").performClick()
+        assertEquals(false, autoTimeToggled)
+        assertEquals(false, autoTzToggled)
+        assertEquals(1, tzPickerOpened)
 
         // Sub-page: Time zone picker
-        val tzBitmap = screenshotRule.captureScreen("setup-timezone") {
-            MockScreen(status = null) {
-                SetupScreenContent(
-                    state = SetupUiState(
-                        step = SetupStep.TIME_ZONE_PICKER,
-                        timeZones = sampleTimeZones,
-                    ),
-                )
-            }
+        val tzBitmap = screenshotRule.captureV5Screen("SetupTimeZone") {
+            SetupScreenContent(
+                state = SetupUiState(
+                    step = SetupStep.TIME_ZONE_PICKER,
+                    timeZoneId = "Europe/London",
+                    timeZones = sampleTimeZones,
+                ),
+                onSelectTimeZone = { chosenTz = it },
+            )
         }
-        assertDimensionsAndPaperSurface(tzBitmap)
+        assertDimensionsAndV5DarkSurface(tzBitmap)
         screenshotRule.composeRule.onNodeWithText("Time zone").assertIsDisplayed()
         screenshotRule.composeRule.onNodeWithText("Athens").assertIsDisplayed()
         screenshotRule.composeRule.onNodeWithText("4 time zones").assertIsDisplayed()
+        screenshotRule.composeRule.onNodeWithText("Athens").performClick()
+        assertEquals(sampleTimeZones[0], chosenTz)
 
         // Step 4: Lock PIN & Fingerprint
-        val lockBitmap = screenshotRule.captureScreen("setup-lock") {
-            MockScreen(status = null) {
-                SetupScreenContent(
-                    state = SetupUiState(
-                        step = SetupStep.LOCK,
-                        hasScreenLock = false,
-                        hasFingerprint = false,
-                        canEnrollFingerprint = true,
-                    ),
-                    onOpenPinEnroll = { pinOpened++ },
-                    onOpenFingerprintEnroll = { fpOpened++ },
-                    onFinish = { doneClicks++ },
-                )
-            }
+        val lockBitmap = screenshotRule.captureV5Screen("SetupLock") {
+            SetupScreenContent(
+                state = SetupUiState(
+                    step = SetupStep.LOCK,
+                    hasScreenLock = false,
+                    hasFingerprint = false,
+                    canEnrollFingerprint = true,
+                ),
+                onOpenPinEnroll = { pinOpened++ },
+                onOpenFingerprintEnroll = { fpOpened++ },
+                onFinish = { doneClicks++ },
+            )
         }
-        assertDimensionsAndPaperSurface(lockBitmap)
+        assertDimensionsAndV5DarkSurface(lockBitmap)
         screenshotRule.composeRule.onNodeWithText("Lock").assertIsDisplayed()
+        screenshotRule.composeRule.onNodeWithText("Step 4 of 4").assertIsDisplayed()
         screenshotRule.composeRule.onNodeWithText("Lock PIN").performClick()
         screenshotRule.composeRule.onNodeWithText("Fingerprint").performClick()
         screenshotRule.composeRule.onNodeWithText("Done").performClick()
@@ -326,23 +358,22 @@ class SetupProvisioningTest {
         )
         assertTrue(result.isFailure)
 
-        screenshotRule.captureScreen("setup-error-banner") {
-            MockScreen(status = null) {
-                SetupScreenContent(
-                    state = SetupUiState(
-                        step = SetupStep.NETWORK,
-                        errorMessage = "Could not change Wi-Fi state.",
-                    ),
-                )
-            }
+        val errBitmap = screenshotRule.captureV5Screen("SetupErrorBanner") {
+            SetupScreenContent(
+                state = SetupUiState(
+                    step = SetupStep.NETWORK,
+                    errorMessage = "Could not change Wi-Fi state.",
+                ),
+            )
         }
+        assertDimensionsAndV5DarkSurface(errBitmap)
         screenshotRule.composeRule.onNodeWithText("Could not change Wi-Fi state.").assertIsDisplayed()
     }
 
-    private fun assertDimensionsAndPaperSurface(bitmap: Bitmap) {
+    private fun assertDimensionsAndV5DarkSurface(bitmap: Bitmap) {
         assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, bitmap.width)
         assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, bitmap.height)
         val sample = bitmap.getPixel(bitmap.width / 2, (bitmap.height * 0.72f).toInt())
-        assertEquals(0xFFF2F2F0.toInt(), sample)
+        assertEquals("Expected pure VibeOS v5 black background", 0xFF000000.toInt(), sample)
     }
 }

@@ -31,7 +31,7 @@ class RamsSetupTests(unittest.TestCase):
         app = root.find("application")
         self.assertIsNotNone(app)
         self.assertEqual(app.attrib.get(f"{ANDROID_NS}directBootAware"), "true")
-        self.assertEqual(app.attrib.get(f"{ANDROID_NS}theme"), "@style/Theme.RamsOS")
+        self.assertEqual(app.attrib.get(f"{ANDROID_NS}theme"), "@style/Theme.VibeOS")
 
         activities = app.findall("activity")
         self.assertEqual(len(activities), 1)
@@ -112,10 +112,12 @@ class RamsSetupTests(unittest.TestCase):
             text = kt.read_text(encoding="utf-8")
             combined += text + "\n"
             self.assertNotIn("material", text.lower(), f"Material reference in {kt.name}")
+            self.assertNotIn("org.vibeos.rams.design", text, f"Legacy RamsOS import in {kt.name}")
             self.assertNotIn("CircularProgressIndicator", text)
             self.assertNotIn("LinearProgressIndicator", text)
             self.assertNotIn("ProgressBar", text)
 
+        self.assertIn("com.vibeos.ui.", combined)
         self.assertIn("DEVICE_PROVISIONED", combined)
         self.assertIn("USER_SETUP_COMPLETE", combined)
         self.assertIn("COMPONENT_ENABLED_STATE_DISABLED", combined)

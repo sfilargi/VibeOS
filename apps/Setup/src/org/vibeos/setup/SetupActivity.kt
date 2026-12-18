@@ -7,20 +7,23 @@ package org.vibeos.setup
 import android.app.AlarmManager
 import android.app.KeyguardManager
 import android.content.Intent
+import android.graphics.Color
 import android.hardware.biometrics.BiometricManager
 import android.net.wifi.WifiManager
 import android.os.Bundle
 import android.provider.Settings
 import android.telephony.TelephonyManager
 import android.util.Log
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.core.view.WindowCompat
-import org.vibeos.rams.design.RamsScreen
+import com.vibeos.ui.theme.VibeTheme
 import java.time.Instant
 import java.time.ZoneId
 import java.util.Locale
@@ -49,11 +52,12 @@ class SetupActivity : ComponentActivity() {
             return
         }
 
-        WindowCompat.setDecorFitsSystemWindows(window, false)
-        WindowCompat.getInsetsController(window, window.decorView).apply {
-            isAppearanceLightStatusBars = true
-            isAppearanceLightNavigationBars = true
-        }
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+        )
+        window.attributes.layoutInDisplayCutoutMode =
+            WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
 
         onBackPressedDispatcher.addCallback(
             this,
@@ -67,7 +71,7 @@ class SetupActivity : ComponentActivity() {
         uiState = buildInitialState()
 
         setContent {
-            RamsScreen(status = null) {
+            VibeTheme {
                 SetupScreenContent(
                     state = uiState,
                     onBack = ::navigateBack,
