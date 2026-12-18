@@ -8,6 +8,11 @@ import android.app.Notification
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.content.pm.ProviderInfo
+import android.net.Uri
+import android.provider.MediaStore
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -25,6 +30,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.time.ZoneId
@@ -256,5 +262,47 @@ class MessagesBehaviorTest {
         } finally {
             store.close()
         }
+    }
+
+    @Test
+    fun attachCameraTileSelectsCameraAndPreparesImageCaptureIntentWithFileProviderUri() {
+        var selected: AttachOptionKind? = null
+        composeRule.setContent {
+            VibeTheme {
+                MsgAttachScreen(
+                    title = "Mom",
+                    items = emptyList(),
+                    onSelectOption = { selected = it },
+                )
+            }
+        }
+        composeRule.onNodeWithText("Camera").assertIsDisplayed().performClick()
+        assertEquals(AttachOptionKind.Camera, selected)
+
+        val provider = Robolectric.buildContentProvider(MmsFileProvider::class.java)
+            .create(ProviderInfo().apply { authority = MmsFileProvider.AUTHORITY })
+            .get()
+        val outputUri = MmsFileProvider.createCameraCaptureUri(context)
+        assertEquals("content", outputUri.scheme)
+        assertEquals(MmsFileProvider.AUTHORITY, outputUri.authority)
+        assertEquals("image/jpeg", provider.getType(outputUri))
+
+        // Verify ActivityResultContracts.TakePicture emits ACTION_IMAGE_CAPTURE + EXTRA_OUTPUT + grants.
+        val captureIntent = ActivityResultContracts.TakePicture().createIntent(context, outputUri)
+        assertEquals(MediaStore.ACTION_IMAGE_CAPTURE, captureIntent.action)
+        assertEquals(outputUri, captureIntent.getParcelableExtra(MediaStore.EXTRA_OUTPUT, Uri::class.java))
+        assertTrue((captureIntent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0)
+        assertTrue((captureIntent.flags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION) != 0)
+
+        // Write simulated JPEG payload through MmsFileProvider and verify deletion cleans up.
+        val payload = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xD9.toByte())
+        provider.openFile(outputUri, "w").use { pfd ->
+            java.io.FileOutputStream(pfd.fileDescriptor).use { it.write(payload) }
+        }
+        val repo = MessagesRepository(context)
+        val described = repo.describeAttachmentUri(outputUri, "image/jpeg")
+        assertEquals("image/jpeg", described.mimeType)
+        assertEquals(payload.size.toLong(), described.sizeBytes)
+        assertEquals(1, provider.delete(outputUri, null, null))
     }
 }

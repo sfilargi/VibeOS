@@ -88,6 +88,7 @@ open class MessagesActivity : ComponentActivity() {
     private var refreshJob: Job? = null
     private var airplaneReceiverRegistered = false
     private var pendingAttachReturnThreadId: Long? = null
+    private var pendingCameraCaptureUri: Uri? = null
 
     private val openDocumentsLauncher = registerForActivityResult(
         ActivityResultContracts.OpenMultipleDocuments(),
@@ -100,6 +101,45 @@ open class MessagesActivity : ComponentActivity() {
                     uris.map { uri -> repository.describeAttachmentUri(uri, null) }
                 }
                 pendingAttachments = pendingAttachments + described
+            }
+        }
+        if (returnThreadId != null) {
+            route = MessagesRoute.Conversation(returnThreadId)
+        }
+    }
+
+    // Launches MediaStore.ACTION_IMAGE_CAPTURE with MediaStore.EXTRA_OUTPUT and explicit read/write
+    // URI permission grants (ActivityResultContracts.TakePicture, ActivityResultContracts.kt:276-294).
+    private val takePictureLauncher = registerForActivityResult(
+        ActivityResultContracts.TakePicture(),
+    ) { captured: Boolean ->
+        val returnThreadId = pendingAttachReturnThreadId
+        val captureUri = pendingCameraCaptureUri
+        pendingAttachReturnThreadId = null
+        pendingCameraCaptureUri = null
+        if (captureUri != null) {
+            activityScope.launch {
+                if (captured) {
+                    val described = withContext(Dispatchers.IO) {
+                        val att = repository.describeAttachmentUri(captureUri, "image/jpeg")
+                        if (att.sizeBytes > 0L) {
+                            att
+                        } else {
+                            contentResolver.delete(captureUri, null, null)
+                            null
+                        }
+                    }
+                    if (described != null) {
+                        pendingAttachments = pendingAttachments + described
+                    } else {
+                        Log.w(TAG, "Camera capture completed with empty output for $captureUri")
+                        sendError = "Could not attach photo from camera."
+                    }
+                } else {
+                    withContext(Dispatchers.IO) {
+                        contentResolver.delete(captureUri, null, null)
+                    }
+                }
             }
         }
         if (returnThreadId != null) {
@@ -131,6 +171,12 @@ open class MessagesActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState != null) {
+            if (savedInstanceState.containsKey(STATE_PENDING_ATTACH_THREAD_ID)) {
+                pendingAttachReturnThreadId = savedInstanceState.getLong(STATE_PENDING_ATTACH_THREAD_ID)
+            }
+            pendingCameraCaptureUri = savedInstanceState.getString(STATE_PENDING_CAMERA_URI)?.let(Uri::parse)
+        }
         WindowCompat.setDecorFitsSystemWindows(window, false)
         repository = MessagesRepository(applicationContext)
         prefs = MessagesPrefs(applicationContext)
@@ -196,6 +242,12 @@ open class MessagesActivity : ComponentActivity() {
             refreshDataNow()
             handleIncomingIntentAsync(intent)
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        pendingAttachReturnThreadId?.let { outState.putLong(STATE_PENDING_ATTACH_THREAD_ID, it) }
+        pendingCameraCaptureUri?.let { outState.putString(STATE_PENDING_CAMERA_URI, it.toString()) }
     }
 
     override fun onDestroy() {
@@ -476,11 +528,41 @@ open class MessagesActivity : ComponentActivity() {
                 pendingAttachReturnThreadId = threadId
                 openDocumentsLauncher.launch(arrayOf("image/*", "video/*"))
             }
+            AttachOptionKind.Camera -> {
+                activityScope.launch {
+                    val captureUri = runCatching {
+                        withContext(Dispatchers.IO) {
+                            MmsFileProvider.createCameraCaptureUri(applicationContext)
+                        }
+                    }.onFailure { e ->
+                        Log.e(TAG, "Failed to prepare camera capture output file", e)
+                    }.getOrNull()
+                    if (captureUri == null) {
+                        sendError = "Could not open camera."
+                        route = MessagesRoute.Conversation(threadId)
+                        return@launch
+                    }
+                    pendingAttachReturnThreadId = threadId
+                    pendingCameraCaptureUri = captureUri
+                    runCatching {
+                        takePictureLauncher.launch(captureUri)
+                    }.onFailure { e ->
+                        Log.e(TAG, "No camera activity available for ACTION_IMAGE_CAPTURE", e)
+                        pendingAttachReturnThreadId = null
+                        pendingCameraCaptureUri = null
+                        withContext(Dispatchers.IO) {
+                            contentResolver.delete(captureUri, null, null)
+                        }
+                        sendError = "Could not open camera."
+                        route = MessagesRoute.Conversation(threadId)
+                    }
+                }
+            }
             AttachOptionKind.Files -> {
                 pendingAttachReturnThreadId = threadId
                 openDocumentsLauncher.launch(arrayOf("*/*"))
             }
-            // Camera, Location, Contact, ScheduleSend, Stickers, Voice: no backend yet (DECISION)
+            // Location, Contact, ScheduleSend, Stickers, Voice: no backend yet (DECISION)
             else -> {
                 route = MessagesRoute.Conversation(threadId)
             }
@@ -975,5 +1057,7 @@ open class MessagesActivity : ComponentActivity() {
     companion object {
         private const val TAG = "RamsMessages"
         private const val OBSERVER_DEBOUNCE_MILLIS = 100L
+        private const val STATE_PENDING_ATTACH_THREAD_ID = "pending_attach_thread_id"
+        private const val STATE_PENDING_CAMERA_URI = "pending_camera_uri"
     }
 }

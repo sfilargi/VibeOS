@@ -14,6 +14,7 @@ import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
 import java.io.File
 import java.io.FileNotFoundException
+import java.util.UUID
 
 /**
  * Internal ContentProvider serving:
@@ -121,5 +122,20 @@ class MmsFileProvider : ContentProvider() {
 
         fun attachmentUri(fileName: String): Uri =
             Uri.Builder().scheme("content").authority(AUTHORITY).appendPath(PATH_ATTACHMENT).appendPath(fileName).build()
+
+        /**
+         * Creates an empty JPEG scratch file in [attachmentDir] and returns its `content://` URI
+         * for `MediaStore.ACTION_IMAGE_CAPTURE` (`MediaStore.EXTRA_OUTPUT`), following AOSP
+         * Messaging's `MediaScratchFileProvider.buildMediaScratchSpaceUri`
+         * (`packages/apps/Messaging/src/com/android/messaging/datamodel/MediaScratchFileProvider.java:68-75`).
+         */
+        fun createCameraCaptureUri(context: Context): Uri {
+            val fileName = "camera_${System.currentTimeMillis()}_${UUID.randomUUID()}.jpg"
+            val file = File(attachmentDir(context), fileName)
+            if (!file.exists()) {
+                file.createNewFile()
+            }
+            return attachmentUri(fileName)
+        }
     }
 }
