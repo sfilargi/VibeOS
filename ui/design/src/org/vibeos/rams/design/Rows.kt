@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.sp
  *  2. Dual-action row (`onOpen != null`, e.g. Clock alarm rows): tapping the text zone opens
  *     the item's page while the right-edge [Toggle] switches [on] independently.
  */
+@Deprecated("Replaced by com.vibeos.ui.components.SwitchRow")
 @Composable
 fun SwitchRow(
     title: String,
@@ -131,6 +132,7 @@ fun SwitchRow(
  * A 62 dp row that opens another page: title, optional state line beneath in [Rams.QuietInk],
  * and a drawn right-pointing [Arrow] at the right edge.
  */
+@Deprecated("Replaced by com.vibeos.ui.components.ListRow")
 @Composable
 fun PageRow(
     title: String,
@@ -181,6 +183,7 @@ fun PageRow(
  * A 62 dp read-only fact or detail row: title and quiet value beneath, with neither toggle nor arrow.
  * Optional [onClick] supports opening deleted-item inspection pages.
  */
+@Deprecated("Replaced by com.vibeos.ui.components.ListRow")
 @Composable
 fun FactRow(
     title: String,
@@ -225,6 +228,7 @@ fun FactRow(
  * word suffix (e.g. "Work" for work-profile apps), optional state line (for Place pages),
  * and optional unread orange [Light] at the right edge.
  */
+@Deprecated("Replaced by com.vibeos.ui.components.ListRow with IconBadge")
 @Composable
 fun AppRow(
     name: String,
@@ -310,6 +314,7 @@ fun AppRow(
  * A 72 dp Place row for Four-Places Home and All apps: [PlaceTile] at the margin,
  * place title and description on the text column.
  */
+@Deprecated("Replaced by VibeOS v5 list rows; Four Places are retired")
 @Composable
 fun PlaceRow(
     place: Place,
@@ -366,6 +371,7 @@ fun PlaceRow(
  * The row of everything that arrives (Ledger, Notes, Messages, Mail, Calls, Podcasts):
  * tabular time or date in the 61 dp margin column, content starting on the 85 dp text column.
  */
+@Deprecated("Replaced by com.vibeos.ui.components.ListRow")
 @Composable
 fun TimeRow(
     time: String,

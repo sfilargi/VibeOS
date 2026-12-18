@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.Color
  * There is one palette, day and night. No tint: colour is kept for signals, so the
  * surface carries none.
  */
+@Deprecated("Replaced by com.vibeos.ui.theme.VibeColors")
 @Immutable
 data class Palette(
     val paper: Color,
@@ -25,6 +26,7 @@ data class Palette(
     val hairline: Color,
 )
 
+@Deprecated("Replaced by com.vibeos.ui.theme.VibeColors")
 val LightPalette = Palette(
     paper = Color(RamsSpec.PAPER),
     ink = Color(RamsSpec.INK),
@@ -42,6 +44,7 @@ val LightPalette = Palette(
  *  - [Red]:    ends, removes, or warns (End call, Decline, Delete, Erase, Reset, Clear,
  *              wrong PIN, "Not private", low battery <= 10%).
  */
+@Deprecated("Replaced by com.vibeos.ui.theme.VibeTheme / VibePalette / VibeAlpha")
 object Rams {
     val palette: Palette = LightPalette
 
@@ -96,6 +99,7 @@ object Rams {
  * The three human places and one machine for Home and All apps tiles.
  * Inside any app, the page stays [Rams.Paper].
  */
+@Deprecated("Replaced by VibeOS v5; Four Places tiles are retired")
 @Immutable
 enum class Place(
     val title: String,
@@ -105,7 +109,7 @@ enum class Place(
     Communication("Communication", Rams.PlaceCommunication, Rams.Ink),
     Entertainment("Entertainment", Rams.PlaceEntertainment, Rams.Ink),
     Tools("Tools", Rams.PlaceTools, Rams.Ink),
-    Machine("Machine", Rams.PlaceMachine, Rams.Paper),
+    Machine("Machine", Rams.PlaceMachine, Rams.Ink),
 }
 
 /**

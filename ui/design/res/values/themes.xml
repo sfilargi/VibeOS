@@ -2,16 +2,21 @@
 <!-- Copyright (C) 2026 The VibeOS Project
      SPDX-License-Identifier: Apache-2.0 -->
 <resources>
-    <!-- One paper surface, day and night; Android must never invert it. -->
-    <style name="Theme.RamsOS" parent="android:Theme.DeviceDefault.Light.NoActionBar">
-        <item name="android:windowBackground">@color/rams_paper</item>
-        <item name="android:colorBackground">@color/rams_paper</item>
+    <!-- VibeOS v5 window theme: black page, cream content, orange accent, dark system bars. -->
+    <style name="Theme.VibeOS" parent="android:Theme.DeviceDefault.NoActionBar">
+        <item name="android:windowBackground">@color/vibe_black</item>
+        <item name="android:colorBackground">@color/vibe_black</item>
+        <item name="android:textColorPrimary">@color/vibe_cream</item>
+        <item name="android:colorAccent">@color/vibe_orange</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
-        <item name="android:windowLightStatusBar">true</item>
-        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
         <item name="android:enforceStatusBarContrast">false</item>
         <item name="android:enforceNavigationBarContrast">false</item>
         <item name="android:forceDarkAllowed">false</item>
     </style>
+
+    <!-- Legacy name re-pointed to Theme.VibeOS so no app can render the RamsOS paper surface. -->
+    <style name="Theme.RamsOS" parent="Theme.VibeOS" />
 </resources>

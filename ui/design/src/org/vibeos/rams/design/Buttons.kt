@@ -46,20 +46,15 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
+import com.vibeos.ui.components.AccentDot
+import com.vibeos.ui.components.vibeOutline
+import com.vibeos.ui.theme.VibeTheme
 
 /**
- * A button that looks like a Braun key: a filled, round-ended body (183.5 x 48 dp), sized by what
- * it is rather than by its word, with an instant 0ms press inversion and 120ms ease-out release.
- *
- * Colour discipline (DESIGN-RULES.md + owner contrast decision):
- *  - Ordinary act: [Rams.LightTone] body with [Rams.Ink] word.
- *  - Destructive side act (`color = Rams.Red`, `main = false`): [Rams.LightTone] body with
- *    [Rams.RedWordOnTone] (#A33015, 5.06:1 contrast).
- *  - Main act (`main = true`, `color = Rams.Red` or [Rams.Green]): solid signal body with
- *    [Rams.Paper] word (at most one per screen).
- *  - Not ready (`color = Rams.QuietInk` or `enabled = false`): [Rams.Paper] body with 1px
- *    [Rams.QuietInk] outline and [Rams.QuietInk] word.
+ * Legacy button re-pointed to VibeOS v5 pill styling (black with 1.5 dp cream outline,
+ * or filled cream with black ink for main acts).
  */
+@Deprecated("Replaced by com.vibeos.ui.components.PillButton")
 @Composable
 fun HairlineButton(
     text: String,
@@ -83,20 +78,28 @@ fun HairlineButton(
     val p by animateFloatAsState(if (pressed && canPress) 1f else 0f, spec, label = "button")
 
     val shape = RoundedCornerShape(50)
-    val body = Color(resolved.bodyArgb)
+    val body = if (resolved.filled) Color(resolved.bodyArgb) else VibeTheme.colors.background
     val word = Color(resolved.wordArgb)
     val pressBg = if (resolved.filled) {
-        lerp(body, Rams.Ink, p * 0.35f)
+        lerp(body, VibeTheme.colors.content, p * 0.25f)
     } else {
         lerp(body, word, p)
     }
-    val ink = if (resolved.filled) word else lerp(word, Rams.Paper, p)
+    val ink = if (resolved.filled) word else lerp(word, VibeTheme.colors.background, p)
 
     Row(
         modifier
             .clip(shape)
             .background(pressBg)
-            .then(if (resolved.outlined) Modifier.border(hairline(), Rams.QuietInk, shape) else Modifier)
+            .then(
+                if (resolved.outlined) {
+                    Modifier.border(VibeTheme.dimens.outline, Rams.QuietInk, shape)
+                } else if (!resolved.filled) {
+                    Modifier.vibeOutline(shape)
+                } else {
+                    Modifier
+                },
+            )
             .clickable(
                 interactionSource = interaction,
                 indication = null,
@@ -135,6 +138,7 @@ fun HairlineButton(
 /**
  * The screen's one forward act, fixed at [Grid.Button] (183.5 dp) width, at the footer's right.
  */
+@Deprecated("Replaced by com.vibeos.ui.components.PillButton")
 @Composable
 fun ForwardButton(
     text: String,
@@ -161,6 +165,7 @@ fun ForwardButton(
  *  - Lit: a 5 dp [Rams.Orange] lamp inside an 8 dp [Rams.Ink] socket ([Lamp]).
  *  - Unlit: the same 8 dp socket empty, a 1.5 dp [ringColor] ring.
  */
+@Deprecated("Replaced by com.vibeos.ui.components.AccentDot")
 @Composable
 fun Light(
     on: Boolean,
@@ -174,15 +179,11 @@ fun Light(
     }
 }
 
-/** The lit indicator lamp: a 5 dp [Rams.Orange] dot inside an 8 dp [Rams.Ink] socket. */
+/** Legacy lit indicator lamp re-pointed to v5 [AccentDot]. */
+@Deprecated("Replaced by com.vibeos.ui.components.AccentDot")
 @Composable
 fun Lamp(modifier: Modifier = Modifier) {
-    Box(
-        modifier.size(Grid.Light).clip(CircleShape).background(Rams.Ink),
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(Modifier.size(Grid.Lamp).clip(CircleShape).background(Rams.Orange))
-    }
+    AccentDot(modifier = modifier, size = Grid.Light)
 }
 
 /**
@@ -190,6 +191,7 @@ fun Lamp(modifier: Modifier = Modifier) {
  * Only the lamp changes between off (empty ring) and on (orange lamp in ink socket).
  * Under the finger it inverts to [Rams.Ink] in 0ms and returns in 120ms ease-out.
  */
+@Deprecated("Replaced by com.vibeos.ui.components.Chip / PillButton")
 @Composable
 fun LightButton(
     text: String,
@@ -207,8 +209,8 @@ fun LightButton(
     val p by animateFloatAsState(if (pressed && interactive) 1f else 0f, spec, label = "lightButton")
 
     val shape = RoundedCornerShape(50)
-    val bg = lerp(Rams.LightTone, Rams.Ink, p)
-    val ink = lerp(Rams.Ink, Rams.Paper, p)
+    val bg = lerp(VibeTheme.colors.background, Rams.Ink, p)
+    val ink = lerp(Rams.Ink, VibeTheme.colors.background, p)
 
     val interactionModifier = when {
         onClick == null -> Modifier.semantics {
@@ -255,6 +257,7 @@ fun LightButton(
             .height(Grid.Band)
             .clip(shape)
             .background(bg)
+            .vibeOutline(shape)
             .then(interactionModifier),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
@@ -269,6 +272,7 @@ fun LightButton(
  * The back key at the header's left on every screen: a 48 dp round key with a drawn arrow,
  * twin of [CloseKey]. Spoken to screen readers as `"Back to $destination"`.
  */
+@Deprecated("Replaced by com.vibeos.ui.components.CircleIconButton / HeaderNav.back")
 @Composable
 fun BackKey(
     destination: String,
@@ -280,6 +284,7 @@ fun BackKey(
  * The close key at the header's right on every screen: a 48 dp round key with a drawn cross,
  * twin of [BackKey].
  */
+@Deprecated("Replaced by com.vibeos.ui.components.CircleIconButton / HeaderNav.close")
 @Composable
 fun CloseKey(
     onClick: () -> Unit = {},
@@ -305,7 +310,7 @@ private fun HeaderKey(
             .size(Grid.Band)
             .clip(shape)
             .background(lerp(Rams.Paper, Rams.Ink, p))
-            .border(hairline(), lerp(Rams.QuietInk, Rams.Ink, p), shape)
+            .vibeOutline(shape)
             .semantics { contentDescription = description }
             .clickable(interaction, indication = null, role = Role.Button) {
                 view.performHapticFeedback(Haptics.click)
@@ -318,6 +323,7 @@ private fun HeaderKey(
 }
 
 /** A cross of the arrow's stroke, 12 dp across: the close key's mark. */
+@Deprecated("Replaced by com.vibeos.ui.components.VibeIcon(VibeIcons.Close)")
 @Composable
 fun Cross(ink: Color, modifier: Modifier = Modifier) {
     Canvas(modifier.size(12.dp)) {
@@ -329,6 +335,7 @@ fun Cross(ink: Color, modifier: Modifier = Modifier) {
 }
 
 /** An arrow pointing left, rotated by [degrees] clockwise: 90 points up, 180 points right. */
+@Deprecated("Replaced by com.vibeos.ui.components.VibeIcon(VibeIcons.ArrowLeft)")
 @Composable
 fun Arrow(ink: Color, degrees: Float = 0f, modifier: Modifier = Modifier) {
     Canvas(modifier.size(width = 14.dp, height = 12.dp).graphicsLayer { rotationZ = degrees }) {

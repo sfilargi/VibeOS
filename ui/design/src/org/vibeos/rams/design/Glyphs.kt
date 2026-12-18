@@ -31,6 +31,7 @@ import java.time.LocalDate
  * All 20 monoline RamsOS system glyphs (plus [Machine] for the signal mark from CategoryStudy).
  * Drawn on a 64-unit grid with 2.5-unit strokes, round caps and joins.
  */
+@Deprecated("Replaced by com.vibeos.ui.icons.VibeIcons")
 enum class Glyph {
     Phone,
     Messages,
@@ -61,6 +62,7 @@ enum class Glyph {
  * No shadow. Under the finger it inverts at once (0ms) and returns in 120ms.
  * Every app, system or third-party, is drawn in the same monochrome.
  */
+@Deprecated("Replaced by com.vibeos.ui.components.IconBadge / VibeIcon")
 @Composable
 fun AppTile(
     glyph: Glyph,
@@ -81,6 +83,7 @@ fun AppTile(
 /**
  * Draws a monochrome app tile into the receiver [DrawScope] (64-unit coordinate grid).
  */
+@Deprecated("Replaced by com.vibeos.ui.components.IconBadge / VibeIcon")
 fun DrawScope.drawTile(
     glyph: Glyph,
     press: Float = 0f,
@@ -117,6 +120,7 @@ fun DrawScope.drawTile(
  * [showSignal] defaults to true and draws the Machine signal mark (dot + two upward arcs);
  * pass `showSignal = false` for the plain anthracite tile.
  */
+@Deprecated("Replaced by com.vibeos.ui.components.IconBadge / VibeIcon")
 @Composable
 fun PlaceTile(
     place: Place,
@@ -146,6 +150,7 @@ fun PlaceTile(
 /**
  * Draws a place-tinted tile into the receiver [DrawScope] (64-unit coordinate grid).
  */
+@Deprecated("Replaced by com.vibeos.ui.components.IconBadge / VibeIcon")
 fun DrawScope.drawPlaceTile(
     place: Place,
     glyph: Glyph? = null,
@@ -155,14 +160,22 @@ fun DrawScope.drawPlaceTile(
     day: Int = 13,
 ) {
     val s = size.width / GridSpec.TILE_GRID_UNITS
-    val bg = lerp(place.body, Rams.Ink, press * if (place == Place.Machine) 0.5f else 1f)
-    val fg = lerp(place.mark, Rams.Paper, press)
+    val bg = lerp(Rams.Paper, Rams.Ink, press)
+    val fg = lerp(Rams.Ink, Rams.Paper, press)
+    val hair = 1.5f / s
     withTransform({ scale(s, s, Offset.Zero) }) {
         drawRoundRect(
             color = bg,
             topLeft = Offset.Zero,
             size = Size(GridSpec.TILE_GRID_UNITS, GridSpec.TILE_GRID_UNITS),
             cornerRadius = CornerRadius(GridSpec.TILE_CORNER_UNITS),
+        )
+        drawRoundRect(
+            color = Rams.Ink,
+            topLeft = Offset(hair / 2f, hair / 2f),
+            size = Size(GridSpec.TILE_GRID_UNITS - hair, GridSpec.TILE_GRID_UNITS - hair),
+            cornerRadius = CornerRadius(GridSpec.TILE_CORNER_UNITS),
+            style = Stroke(hair),
         )
         if (glyph != null) {
             drawGlyph(glyph = glyph, fg = fg, bg = bg, monogram = monogram, day = day)

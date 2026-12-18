@@ -49,6 +49,7 @@ import kotlin.math.roundToInt
  * cell; a 24 dp [Rams.DarkTone] thumb covers it when off and slides right in 200 ms ease-out to
  * reveal it when on. Centered inside a 56 x 48 dp touch target so it meets the 48 dp minimum target.
  */
+@Deprecated("Replaced by com.vibeos.ui.components.VibeSwitch")
 @Composable
 fun Toggle(
     checked: Boolean,
@@ -118,32 +119,28 @@ internal fun ToggleVisual(
  * Draws the Braun toggle into the receiver [DrawScope] (expected size 56 x 32 dp):
  * [t] = 0f is off (thumb covering lamp), [t] = 1f is on (lamp uncovered in left cell).
  */
+@Deprecated("Replaced by com.vibeos.ui.components.VibeSwitch")
 fun DrawScope.drawToggle(t: Float) {
     val clamped = t.coerceIn(0f, 1f)
+    val strokeW = 1.5.dp.toPx()
     val inset = ToggleSpec.INSET_DP.dp.toPx()
     val thumb = size.height - 2f * inset
     val corner = CornerRadius(thumb / 2f)
     drawRoundRect(
-        color = Rams.QuietInk,
-        topLeft = Offset(0.5f, 0.5f),
-        size = Size(size.width - 1f, size.height - 1f),
+        color = Rams.Ink,
+        topLeft = Offset(strokeW / 2f, strokeW / 2f),
+        size = Size(size.width - strokeW, size.height - strokeW),
         cornerRadius = CornerRadius(size.height / 2f),
-        style = Stroke(1f),
+        style = Stroke(strokeW),
     )
-    // The lamp, as every lit light: orange in an ink socket. The thumb covers it when off.
-    val lamp = Offset(inset + thumb / 2f, size.height / 2f)
-    drawCircle(Rams.Ink, (Grid.Light / 2f).toPx(), lamp)
-    drawCircle(Rams.Orange, (Grid.Lamp / 2f).toPx(), lamp)
+    // VibeOS v5: orange accent dot centred in the free space when on; solid cream knob.
+    if (clamped > 0.05f) {
+        val lamp = Offset(inset + thumb / 2f, size.height / 2f)
+        drawCircle(Rams.Orange, (Grid.Light / 2f).toPx(), lamp)
+    }
 
     val x = inset + clamped * (size.width - 2f * inset - thumb)
-    drawRoundRect(Rams.DarkTone, Offset(x, inset), Size(thumb, thumb), corner)
-    drawRoundRect(
-        color = Rams.QuietInk,
-        topLeft = Offset(x + 0.5f, inset + 0.5f),
-        size = Size(thumb - 1f, thumb - 1f),
-        cornerRadius = corner,
-        style = Stroke(1f),
-    )
+    drawRoundRect(Rams.Ink, Offset(x, inset), Size(thumb, thumb), corner)
 }
 
 /**
@@ -151,6 +148,7 @@ fun DrawScope.drawToggle(t: Float) {
  * every 10, figures 0 / 50 / 100, a 2 dp [Rams.Ink] fill, an orange needle, and a haptic detent
  * every time the needle crosses a ten. No redundant percentage readout beside it.
  */
+@Deprecated("Replaced by com.vibeos.ui.components.LevelSlider / ScaleSlider")
 @Composable
 fun CalibratedSlider(
     label: String,
@@ -227,6 +225,7 @@ fun CalibratedSlider(
  * Arbitrary-range calibrated instrument scale (e.g. Listen's playback `Position` in seconds,
  * with minor ticks every [minorStep], long ticks and labels every [majorStep], and a long end tick).
  */
+@Deprecated("Replaced by com.vibeos.ui.components.ScaleSlider")
 @Composable
 fun CalibratedSlider(
     label: String,
@@ -313,6 +312,7 @@ fun CalibratedSlider(
  * Convenience alias matching `mockup/Parts.kt`'s `Scale(label, value)` for both static mockups
  * and interactive 0–100 controls when [onValue] is supplied.
  */
+@Deprecated("Replaced by com.vibeos.ui.components.LevelSlider / ScaleSlider")
 @Composable
 fun Scale(
     label: String,
@@ -349,6 +349,7 @@ fun Scale(
 /**
  * Arbitrary-range overload of [Scale] for Listen's minute-tick playback position.
  */
+@Deprecated("Replaced by com.vibeos.ui.components.ScaleSlider")
 @Composable
 fun Scale(
     label: String,
@@ -371,6 +372,7 @@ fun Scale(
 )
 
 /** Draws a 0–100 calibrated scale with ticks every 5, long ticks every 10, and labels 0, 50, 100. */
+@Deprecated("Replaced by com.vibeos.ui.components.LevelSlider / ScaleSlider")
 fun DrawScope.drawScale(value: Int) {
     val clamped = value.coerceIn(0, ScaleSpec.DEFAULT_MAX)
     val pad = ScaleSpec.END_PAD_DP.dp.toPx()
@@ -403,6 +405,7 @@ fun DrawScope.drawScale(value: Int) {
  * Draws an arbitrary-range calibrated scale (such as Listen's minute position scale):
  * minor ticks every [minorStep], long labelled ticks every [majorStep], and a closing long tick.
  */
+@Deprecated("Replaced by com.vibeos.ui.components.ScaleSlider")
 fun DrawScope.drawPositionScale(
     length: Int,
     at: Int,

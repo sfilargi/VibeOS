@@ -83,6 +83,7 @@ data class StatusLineState(
  * [WindowInsets.displayCutout] safety, 24 dp margins, optional [StatusLine] in the top 59 dp band,
  * content column, and bottom clearance (>= 34 dp / navigation inset).
  */
+@Deprecated("Replaced by com.vibeos.ui.components.VibeScreen / ListScreen")
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun RamsScreen(
@@ -139,6 +140,7 @@ fun RamsScreen(
  * Storybook & golden-test screen frame: exact 424 x 933 dp grid with optional [StatusLine]
  * and verified macan [Glass] occlusion overlay.
  */
+@Deprecated("Replaced by com.vibeos.ui.components.VibeScreen")
 @Composable
 fun MockScreen(
     status: String? = null,
@@ -235,6 +237,7 @@ fun rememberTopDisplayCutoutRect(): android.graphics.Rect? {
  *  - Right half: empty when normal; "On a call  MM:SS" in [Rams.Green] when a call continues,
  *    or "Battery N%" when <= 20% and not charging (in [Rams.Red] when <= 10%).
  */
+@Deprecated("Replaced by VibeOS v5 lock/panel headers")
 @Composable
 fun StatusLine(
     state: StatusLineState,
@@ -411,6 +414,7 @@ fun StatusLine(
 /**
  * Static preview overload of [StatusLine] matching `mockup/Parts.kt` (`StatusLine(time, call)`).
  */
+@Deprecated("Replaced by VibeOS v5 lock/panel headers")
 @Composable
 fun StatusLine(
     time: String,
@@ -448,6 +452,7 @@ fun StatusLine(
  * quiet date, Light 88 sp tabular clock shifted -4 dp left so its ink meets the margin,
  * optional "Next" calendar commitment (absent when null — nothing is invented), and hairline.
  */
+@Deprecated("Replaced by VibeOS v5 lock/home clock composables")
 @Composable
 fun Face(
     time: String,

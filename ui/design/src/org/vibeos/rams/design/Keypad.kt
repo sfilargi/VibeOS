@@ -41,16 +41,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.vibeos.ui.components.vibeOutline
+import com.vibeos.ui.theme.VibeAlpha
+import com.vibeos.ui.theme.VibeTheme
 
 /**
- * A single round-ended keypad key: [Rams.LightTone] for figures (32 sp Light), [Rams.DarkTone] for
- * command keys such as Erase (17 sp Medium). Inverts to [Rams.Ink] in 0 ms on press and returns
- * over 120 ms ease-out, with a clock-tick haptic pulse.
- *
- * Inside a [KeyHitArea] (such as [Keypad]), touches are routed by the enclosing nearest-key
- * handler while per-key accessibility semantics remain on each key. Outside a [KeyHitArea]
- * (standalone callers), the key handles its own clicks directly.
+ * Legacy keypad key re-pointed to VibeOS v5 dark keycaps (10% cream for digits,
+ * 1.5 dp cream outline for command keys).
  */
+@Deprecated("Replaced by com.vibeos.ui.components.VibeKeyboard / CircleButton")
 @Composable
 fun Key(
     text: String,
@@ -64,7 +63,8 @@ fun Key(
     val view = LocalView.current
     val interactive = onClick != null && enabled
     val shape = RoundedCornerShape(50)
-    val baseBg = if (command) Rams.DarkTone else Rams.LightTone
+    val baseBg = if (command) VibeTheme.colors.background else VibeTheme.colors.content.copy(alpha = VibeAlpha.KeyCap)
+    val outlineModifier = if (command) Modifier.vibeOutline(shape) else Modifier
 
     if (LocalKeyHitArea.current != null) {
         val press = remember { Animatable(0f) }
@@ -78,6 +78,7 @@ fun Key(
                 .height(height)
                 .clip(shape)
                 .background(bg)
+                .then(outlineModifier)
                 .semantics(mergeDescendants = true) {
                     if (contentDescription != null) {
                         this.contentDescription = contentDescription
@@ -142,6 +143,7 @@ fun Key(
             .height(height)
             .clip(shape)
             .background(bg)
+            .then(outlineModifier)
             .then(
                 if (contentDescription != null) {
                     Modifier.semantics { this.contentDescription = contentDescription }
@@ -168,6 +170,7 @@ fun Key(
  * spacers so no key ever shifts position between screens. Touch input is routed over the entire
  * keypad area via [KeyHitArea] so inter-key gaps and outer edges never drop taps.
  */
+@Deprecated("Replaced by VibeOS v5 dialpad / PIN keypads")
 @Composable
 fun Keypad(
     starHash: Boolean = false,
@@ -224,6 +227,7 @@ fun Keypad(
  * Groups before `groups.size - typed` have not yet been reached and stay in [Rams.QuietInk]
  * so the right-to-left entry rule is always visible.
  */
+@Deprecated("Replaced by com.vibeos.ui.components.VibeText(VibeTheme.type.displayLarge)")
 @Composable
 fun LargeFigure(
     groups: List<String>,

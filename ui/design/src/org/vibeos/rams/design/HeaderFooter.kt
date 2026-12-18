@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.sp
 fun hairline(): Dp = (1f / LocalDensity.current.density).dp
 
 /** Separation through a crisp 1px line, never a shadow. */
+@Deprecated("Replaced by com.vibeos.ui.components.Divider")
 @Composable
 fun Hairline(
     modifier: Modifier = Modifier,
@@ -43,6 +44,7 @@ fun Hairline(
 }
 
 /** Line between rows of one list, starting on the text column (85 dp from screen edge). */
+@Deprecated("Replaced by com.vibeos.ui.components.Divider / bottomDivider")
 @Composable
 fun RowLine(
     modifier: Modifier = Modifier,
@@ -50,6 +52,7 @@ fun RowLine(
 ) = Hairline(modifier.padding(start = Grid.Text), color = color)
 
 /** Section heading label: 13 sp Medium in [Rams.QuietInk], 28 dp above and 10 dp below. */
+@Deprecated("Replaced by com.vibeos.ui.components.SectionLabel")
 @Composable
 fun SectionTitle(text: String, modifier: Modifier = Modifier) {
     Label(
@@ -64,6 +67,7 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier) {
 }
 
 /** A section label followed by a full-width hairline (grouping by day or letter). */
+@Deprecated("Replaced by com.vibeos.ui.components.SectionLabel")
 @Composable
 fun Section(text: String, modifier: Modifier = Modifier) {
     SectionTitle(text, modifier)
@@ -71,6 +75,7 @@ fun Section(text: String, modifier: Modifier = Modifier) {
 }
 
 /** A day label in a conversation: flush left, 13 sp Medium in [Rams.QuietInk]. */
+@Deprecated("Replaced by com.vibeos.ui.components.SectionLabel")
 @Composable
 fun DayLabel(text: String, modifier: Modifier = Modifier) {
     Label(
@@ -92,6 +97,7 @@ fun DayLabel(text: String, modifier: Modifier = Modifier) {
  *  - Title (85 dp text column): Medium 28 sp name of a Place, or null when showing an opened Thing.
  *  - Right cell: [CloseKey] when [close] is true, empty otherwise.
  */
+@Deprecated("Replaced by com.vibeos.ui.components.ScreenHeader")
 @Composable
 fun Header(
     title: String?,
@@ -136,6 +142,7 @@ fun Header(
  * The name of an opened Thing (a person, mail, event, entry, call, photo, track, file, web host):
  * first line of the page at the margin, Light 34 sp, 8 dp beneath an untitled [Header].
  */
+@Deprecated("Replaced by com.vibeos.ui.components.VibeText(VibeTheme.type.titleLarge)")
 @Composable
 fun Name(
     text: String,
@@ -162,6 +169,7 @@ fun Name(
  * (`183.5 dp` each on macan's `424 dp` display, shrinking evenly without clipping under larger
  * display sizes), or a single secondary act at the left. Followed by 8 dp separation above [Footer].
  */
+@Deprecated("Replaced by com.vibeos.ui.components.ActionRow / BottomBar")
 @Composable
 fun PairRow(
     left: @Composable () -> Unit,
@@ -184,6 +192,7 @@ fun PairRow(
 }
 
 /** The fixed 48 dp footer band (851–899 dp on a 933 dp screen). */
+@Deprecated("Replaced by com.vibeos.ui.components.BottomFloating / BottomBar")
 @Composable
 fun Footer(
     modifier: Modifier = Modifier,

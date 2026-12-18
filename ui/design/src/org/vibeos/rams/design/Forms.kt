@@ -43,11 +43,15 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.vibeos.ui.components.vibeOutline
+import com.vibeos.ui.theme.VibePalette
+import com.vibeos.ui.theme.VibeTheme
 
-/** Neutral monochrome cursor & selection handles so no Material accent ever leaks into text fields. */
+/** Legacy selection colours re-pointed to VibeOS v5 orange accent. */
+@Deprecated("Replaced by com.vibeos.ui.theme.VibeTheme")
 val RamsTextSelectionColors = TextSelectionColors(
-    handleColor = Rams.Ink,
-    backgroundColor = Rams.Ink.copy(alpha = 0.16f),
+    handleColor = VibePalette.Orange,
+    backgroundColor = VibePalette.Orange.copy(alpha = 0.35f),
 )
 
 /**
@@ -55,6 +59,7 @@ val RamsTextSelectionColors = TextSelectionColors(
  * Empty example text uses [Rams.FieldExampleInk] (#5B5B5B, 4.90:1 contrast on [Rams.LightTone]).
  * When [search] is true, a leading magnifier sits in the margin column so text starts on the 85 dp text column.
  */
+@Deprecated("Replaced by com.vibeos.ui.components.VibeTextField / UnderlineTextField")
 @Composable
 fun Field(
     value: String,
@@ -71,11 +76,13 @@ fun Field(
     keyboardActions: KeyboardActions = KeyboardActions.Default,
     contentDescription: String? = null,
 ) {
+    val fieldShape = RoundedCornerShape(Grid.Corner)
     Row(
         modifier
             .height(Grid.Band)
-            .clip(RoundedCornerShape(Grid.Corner))
-            .background(Rams.LightTone),
+            .clip(fieldShape)
+            .background(VibeTheme.colors.background)
+            .vibeOutline(fieldShape),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (search) {
@@ -133,17 +140,20 @@ fun Field(
 /**
  * Static / non-editable overload of [Field] matching the storybook mockup signature.
  */
+@Deprecated("Replaced by com.vibeos.ui.components.VibeTextField / UnderlineTextField")
 @Composable
 fun Field(
     placeholder: String,
     modifier: Modifier = Modifier,
     search: Boolean = false,
 ) {
+    val fieldShape = RoundedCornerShape(Grid.Corner)
     Row(
         modifier
             .height(Grid.Band)
-            .clip(RoundedCornerShape(Grid.Corner))
-            .background(Rams.LightTone),
+            .clip(fieldShape)
+            .background(VibeTheme.colors.background)
+            .vibeOutline(fieldShape),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (search) {
@@ -158,6 +168,7 @@ fun Field(
 }
 
 /** A form field's label: 17 sp in [Rams.Ink], always visible 8 dp above its field. */
+@Deprecated("Replaced by com.vibeos.ui.components.VibeText / SectionLabel")
 @Composable
 fun FieldLabel(text: String, modifier: Modifier = Modifier) {
     Label(text, modifier, size = 17.sp)
@@ -168,6 +179,7 @@ fun FieldLabel(text: String, modifier: Modifier = Modifier) {
  * Interactive filled text box ([Rams.LightTone], 10 dp corners, growing from [minHeight]).
  * Backed by [BasicTextField] with [Rams.Ink] cursor & selection handles and [Rams.FieldExampleInk] example text.
  */
+@Deprecated("Replaced by com.vibeos.ui.components.VibeTextField / UnderlineTextField")
 @Composable
 fun Written(
     text: String,
@@ -184,11 +196,13 @@ fun Written(
     keyboardActions: KeyboardActions = KeyboardActions.Default,
     labelForAccessibility: String? = null,
 ) {
+    val boxShape = RoundedCornerShape(Grid.Corner)
     Box(
         modifier
             .heightIn(min = minHeight)
-            .clip(RoundedCornerShape(Grid.Corner))
-            .background(Rams.LightTone)
+            .clip(boxShape)
+            .background(VibeTheme.colors.background)
+            .vibeOutline(boxShape)
             .padding(horizontal = 16.dp, vertical = 12.5.dp),
     ) {
         CompositionLocalProvider(LocalTextSelectionColors provides RamsTextSelectionColors) {
@@ -232,6 +246,7 @@ fun Written(
 /**
  * Static / preview overload of [Written] matching the storybook mockup signature.
  */
+@Deprecated("Replaced by com.vibeos.ui.components.VibeTextField / UnderlineTextField")
 @Composable
 fun Written(
     text: String?,
@@ -240,11 +255,13 @@ fun Written(
     minHeight: Dp = Grid.Band,
     tabular: Boolean = false,
 ) {
+    val boxShape = RoundedCornerShape(Grid.Corner)
     Box(
         modifier
             .heightIn(min = minHeight)
-            .clip(RoundedCornerShape(Grid.Corner))
-            .background(Rams.LightTone)
+            .clip(boxShape)
+            .background(VibeTheme.colors.background)
+            .vibeOutline(boxShape)
             .padding(horizontal = 16.dp, vertical = 12.5.dp),
     ) {
         if (text != null) {
@@ -256,6 +273,7 @@ fun Written(
 }
 
 /** Interactive labelled form field: [FieldLabel], full-width [Written], and 20 dp rhythm gap below. */
+@Deprecated("Replaced by com.vibeos.ui.components.UnderlineTextField")
 @Composable
 fun FormField(
     label: String,
@@ -292,6 +310,7 @@ fun FormField(
 }
 
 /** Static / preview overload of [FormField] matching the storybook mockup signature. */
+@Deprecated("Replaced by com.vibeos.ui.components.UnderlineTextField")
 @Composable
 fun FormField(
     label: String,
@@ -306,6 +325,7 @@ fun FormField(
 }
 
 /** Interactive value + kind field pair (e.g. phone number and "Mobile", kind fixed at 112 dp). */
+@Deprecated("Replaced by com.vibeos.ui.components.UnderlineTextField")
 @Composable
 fun FieldPair(
     value: String,
@@ -342,6 +362,7 @@ fun FieldPair(
 }
 
 /** Static / preview overload of [FieldPair] matching the storybook mockup signature. */
+@Deprecated("Replaced by com.vibeos.ui.components.UnderlineTextField")
 @Composable
 fun FieldPair(
     value: String?,
@@ -362,6 +383,7 @@ fun FieldPair(
  * [LightButton]s spaced 8 dp apart, only the [chosen] one lit. Uses [selectableGroup] and
  * [Role.RadioButton] semantics.
  */
+@Deprecated("Replaced by com.vibeos.ui.components.Chip / SegmentedTabs")
 @Composable
 fun Choice(
     label: String?,
@@ -388,6 +410,7 @@ fun Choice(
 }
 
 /** The one quiet line under a form that states what Back keeps. */
+@Deprecated("Replaced by com.vibeos.ui.components.VibeText")
 @Composable
 fun BackNote(text: String, modifier: Modifier = Modifier) =
     Label(text, modifier, size = 15.sp, color = Rams.QuietInk)

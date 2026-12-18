@@ -21,11 +21,15 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
+import com.vibeos.ui.theme.Inter
+
+private fun mapToInterWeight(weight: FontWeight): FontWeight =
+    if (weight.weight <= 250) FontWeight.ExtraLight else FontWeight.Light
 
 /**
- * All 15 named typographic styles from guidelines/tokens.json.
- * One neutral grotesque typeface; hierarchy comes solely from size, weight, and alignment.
+ * Legacy typography table re-pointed to VibeOS v5 Inter and cream ink.
  */
+@Deprecated("Replaced by com.vibeos.ui.theme.VibeTheme.type and vibeTextStyle")
 object RamsType {
     val Clock: TextStyle = fromSpec(TypeStyleSpec.Clock)
     val ThingName: TextStyle = fromSpec(TypeStyleSpec.ThingName)
@@ -45,16 +49,17 @@ object RamsType {
 
     fun fromSpec(spec: TypeStyleSpec): TextStyle = TextStyle(
         color = if (spec.quietByDefault) Rams.QuietInk else Rams.Ink,
+        fontFamily = Inter,
         fontSize = spec.sizeSp.sp,
-        fontWeight = FontWeight(spec.weight),
+        fontWeight = mapToInterWeight(FontWeight(spec.weight)),
         fontFeatureSettings = if (spec.tabular) "tnum" else null,
     )
 }
 
 /**
- * One neutral grotesque. Hierarchy comes only from weight, size, and alignment.
- * Numerals are set tabular (`tnum`) wherever they tick or align.
+ * Legacy text composable re-pointed to Inter and VibeOS v5 cream ink.
  */
+@Deprecated("Replaced by com.vibeos.ui.components.VibeText / VibeTextLine")
 @Composable
 fun Label(
     text: String,
@@ -73,8 +78,9 @@ fun Label(
         modifier = modifier,
         style = TextStyle(
             color = color,
+            fontFamily = Inter,
             fontSize = size,
-            fontWeight = weight,
+            fontWeight = mapToInterWeight(weight),
             textAlign = align,
             fontFeatureSettings = if (tabular) "tnum" else null,
             shadow = shadow,
@@ -87,6 +93,7 @@ fun Label(
 /**
  * Named-style overload of [Label] for callers using [RamsType] tokens directly.
  */
+@Deprecated("Replaced by com.vibeos.ui.components.VibeText / VibeTextLine")
 @Composable
 fun Label(
     text: String,
@@ -99,6 +106,7 @@ fun Label(
     ellipsis: Boolean = false,
 ) {
     val resolved = style.copy(
+        fontFamily = Inter,
         color = if (color != Color.Unspecified) color else style.color,
         textAlign = if (align != TextAlign.Unspecified) align else style.textAlign,
         fontFeatureSettings = when (tabular) {

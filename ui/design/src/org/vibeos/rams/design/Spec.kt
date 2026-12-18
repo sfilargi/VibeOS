@@ -5,56 +5,56 @@
 package org.vibeos.rams.design
 
 /**
- * Pure-JVM numeric specification for RamsOS tokens, geometry, motion, and typography.
+ * Pure-JVM numeric specification for VibeOS v5 tokens and verified macan hardware geometry.
  *
- * Kept free of Android and Compose imports so host JVM unit tests verify the exact
- * constants consumed by [Rams], [Device], [Grid], [Motion], and [RamsType].
+ * Kept free of Android and Compose imports so host JVM unit tests verify exact constants.
  */
+object VibeSpec {
+    const val BLACK: Long = 0xFF000000L
+    const val CREAM: Long = 0xFFF4ECDBL
+    const val ORANGE: Long = 0xFFF26B1FL
+    const val CREAM_HIGHLIGHT: Long = 0xFFFBF6ECL
+    const val CREAM_SHADE: Long = 0xFFEEE4CFL
+
+    // Cream dimmed by v5 opacity roles (premultiplied-free ARGB).
+    const val CREAM_MUTED: Long = 0xB3F4ECDBL       // 0.70 VibeAlpha.Muted
+    const val CREAM_SOFT: Long = 0xBFF4ECDBL        // 0.75 VibeAlpha.Soft
+    const val CREAM_QUIET: Long = 0xCCF4ECDBL       // 0.80 VibeAlpha.Quiet
+    const val CREAM_FAINT: Long = 0x99F4ECDBL       // 0.60 VibeAlpha.Faint
+    const val CREAM_PLACEHOLDER: Long = 0x80F4ECDBL // 0.50 VibeAlpha.Placeholder
+    const val CREAM_LINE: Long = 0x59F4ECDBL        // 0.35 VibeAlpha.Line
+    const val CREAM_ARTWORK: Long = 0x33F4ECDBL     // 0.20 VibeAlpha.Artwork
+    const val CREAM_TINT: Long = 0x24F4ECDBL        // 0.14 VibeAlpha.Tint
+    const val CREAM_KEY_CAP: Long = 0x1AF4ECDBL     // 0.10 VibeAlpha.KeyCap
+}
+
+/**
+ * Legacy RamsOS numeric constants re-pointed to the VibeOS v5 palette so no caller can
+ * render the retired paper (#F2F2F0) or pastel look.
+ */
+@Deprecated("Replaced by VibeSpec and com.vibeos.ui.theme.VibePalette / VibeTheme")
 object RamsSpec {
-    // Neutrals: one calm matte paper surface day and night.
-    const val PAPER: Long = 0xFFF2F2F0L
-    const val INK: Long = 0xFF262626L
-    const val QUIET_INK: Long = 0xFF6B6B6BL
+    const val PAPER: Long = VibeSpec.BLACK
+    const val INK: Long = VibeSpec.CREAM
+    const val QUIET_INK: Long = VibeSpec.CREAM_MUTED
+    const val FIELD_EXAMPLE_INK: Long = VibeSpec.CREAM_PLACEHOLDER
+    const val HAIRLINE: Long = VibeSpec.CREAM_LINE
+    const val LIGHT_TONE: Long = VibeSpec.CREAM_TINT
+    const val DARK_TONE: Long = VibeSpec.CREAM_ARTWORK
+    const val KEYBOARD_TRAY: Long = VibeSpec.BLACK
 
-    /**
-     * Darker neutral ink used ONLY for example text inside LightTone input fields
-     * (4.90:1 on LightTone vs 3.84:1 for QUIET_INK; owner contrast decision).
-     * QUIET_INK stays #6B6B6B everywhere else.
-     */
-    const val FIELD_EXAMPLE_INK: Long = 0xFF5B5B5BL
+    const val ORANGE: Long = VibeSpec.ORANGE
+    const val ON_ORANGE: Long = VibeSpec.BLACK
+    const val GREEN: Long = VibeSpec.CREAM
+    const val RED: Long = VibeSpec.ORANGE
+    const val RED_WORD_ON_TONE: Long = VibeSpec.ORANGE
 
-    const val HAIRLINE: Long = 0xFFD2D2D0L
+    const val PLACE_COMMUNICATION: Long = VibeSpec.BLACK
+    const val PLACE_ENTERTAINMENT: Long = VibeSpec.BLACK
+    const val PLACE_TOOLS: Long = VibeSpec.BLACK
+    const val PLACE_MACHINE: Long = VibeSpec.BLACK
 
-    /** Paper lerped 10% toward Ink in Oklab (#DBDBD9). */
-    const val LIGHT_TONE: Long = 0xFFDBDBD9L
-
-    /** Paper lerped 20% toward Ink in Oklab (#C5C5C3). */
-    const val DARK_TONE: Long = 0xFFC5C5C3L
-
-    /** Warm grey plate reserved strictly for the keyboard tray. */
-    const val KEYBOARD_TRAY: Long = 0xFFE5E1D8L
-
-    // Three functional signals, one meaning each.
-    const val ORANGE: Long = 0xFFF08A1DL
-    const val ON_ORANGE: Long = 0xFF1E1E1EL
-    const val GREEN: Long = 0xFF3C7A22L
-    const val RED: Long = 0xFFB43619L
-
-    /**
-     * Darker signal red used ONLY for destructive words on LightTone button bodies
-     * (5.06:1 on LightTone vs 4.35:1 for RED; owner contrast decision).
-     * RED stays #B43619 everywhere else (text on Paper, and filled main bodies).
-     */
-    const val RED_WORD_ON_TONE: Long = 0xFFA33015L
-
-    // Four Places tints (Home and All apps tiles only).
-    const val PLACE_COMMUNICATION: Long = 0xFFA9BBA1L
-    const val PLACE_ENTERTAINMENT: Long = 0xFFCBAAB3L
-    const val PLACE_TOOLS: Long = 0xFFA9BACAL
-    const val PLACE_MACHINE: Long = 0xFF4A4946L
-
-    /** Mockup-only glass occlusion mask (corners and camera hole). */
-    const val GLASS: Long = 0xFF000000L
+    const val GLASS: Long = VibeSpec.BLACK
 }
 
 /**

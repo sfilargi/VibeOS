@@ -1,71 +1,95 @@
-# RamsDesignSystem (`vendor/vibeos/ui/design`)
+# RamsDesignSystem (`vendor/vibeos/ui/design`) — VibeOS v5 Design System
 
-Shared Jetpack Compose design system library (`org.vibeos.rams.design`) and Soong Compose build defaults (`RamsCompose-defaults`) for **RamsOS** on VibeOS (AOSP 17, targeting OnePlus 15R `macan`, `424 × 933 dp` / `1272 × 2800 px` at `480 dpi`).
+Shared Jetpack Compose design system library (`RamsDesignSystem`, module name retained for compatibility) and Soong Compose build defaults (`RamsCompose-defaults`) for **VibeOS v5** on AOSP 17 (OnePlus 15R `macan`, `424 × 933 dp` / `1272 × 2800 px` at `480 dpi` / DPR 3).
 
-## What it provides
+Following the 2026-12-17 owner decision, the **VibeOS v5** dark Black (`#000000`) / Cream (`#F4ECDB`) / Orange (`#F26B1F`) / Inter 4.1 design system replaces the former RamsOS Paper/Ink look everywhere.
 
-### Foundations (Phase 1.1)
-- **`RamsCompose-defaults` (`Android.bp`)**: `java_defaults` bundling `androidx.compose.runtime_runtime` (required directly in each module's `static_libs` so Soong attaches `kotlin-compose-compiler-plugin`), `runtime-saveable`, `ui*`, `foundation*`, `animation*`, `-Xjvm-default=all`, and `use_resource_processor: true`, with **zero** Material (`androidx.compose.material*` / `com.google.android.material*`) dependencies.
-- **`RamsDesignSystem` (`android_library`, `sdk_version: "current"`, `min_sdk_version: "35"`)**: linkable from both standard SDK apps (`RamsKeyboard`, `RamsCalculator`, `RamsNotes`) and `platform_apis: true` privileged modules (`SystemUI-core`, `RamsLauncher`, `RamsSettings`).
-- **Specification & Tokens (`Spec.kt`, `Tokens.kt`, `res/values/colors.xml`)**:
-  - One paper palette day and night (`Rams.Paper` `#F2F2F0`, `Rams.Ink` `#262626`, `Rams.QuietInk` `#6B6B6B`, `Rams.Hairline` `#D2D2D0`, `Rams.LightTone` `#DBDBD9`, `Rams.DarkTone` `#C5C5C3`, `Rams.KeyboardTray` `#E5E1D8`).
-  - Three functional signals (`Rams.Orange` `#F08A1D` / `Rams.OnOrange` `#1E1E1E`, `Rams.Green` `#3C7A22`, `Rams.Red` `#B43619`).
-  - Owner contrast sub-tokens strictly for the two flagged `LightTone` pairs: `Rams.FieldExampleInk` `#5B5B5B` (`4.90:1` on `LightTone`) and `Rams.RedWordOnTone` `#A33015` (`5.06:1` on `LightTone`); `QuietInk` and `Red` remain unchanged everywhere else.
-  - Four Places tints (`Place.Communication`, `Place.Entertainment`, `Place.Tools`, `Place.Machine`) for Home and All apps tiles only.
-  - `Motion` (`0ms` press snap, `120ms` release, `200ms` standard, `250ms` emphasized, `cubic-bezier(0.2, 0, 0, 1)`) and `Haptics`.
-- **Typography (`Typography.kt`)**: All 15 named `TextStyle`s from `tokens.json` in `RamsType`, `Label` composables (parameter and `TextStyle` overloads with `tnum` support), and `DrawScope.drawCenteredText(...)` for canvas text.
-- **Verified `macan` Geometry (`Geometry.kt`)**: `Device` (`424 × 933 dp`, verified `Corner = 45.dp` [`135 px`], `HoleWidth = 25.33.dp` [`76 px`], `HoleHeight = 47.dp` [`141 px`], `HoleCentre = 23.5.dp`, `HoleClearance = 8.dp`, and ultrasonic UDFPS coordinates `[212dp, 696.33dp, r=32.67dp]`), `ButtonWidth` (`183.5.dp`), and `Grid`.
-- **Glyphs & Tiles (`Glyphs.kt`)**: All 20 monoline 64-unit `Glyph` drawings (`2.5`-unit stroke, round caps/joins, dynamic `Calendar` day, `Monogram`) plus `Glyph.Machine` (`drawMachineSignal`), `AppTile`, `drawTile`, `PlaceTile`, and `drawPlaceTile`.
-- **Theme (`res/values/themes.xml`)**: `Theme.RamsOS` with `#F2F2F0` window background, light system bars, and `android:forceDarkAllowed="false"`.
+## What changed
 
-### Interactive Controls & Hosts (Phase 1.2)
-- **Buttons & Header Keys (`Buttons.kt`)**:
-  - `HairlineButton` (fixed `183.5 × 48 dp` round-ended body, `0ms` press invert / `120ms` release, ordinary / destructive red-word `RedWordOnTone` side act / filled `main = true` `Red` or `Green` / idle `QuietInk` outlined states via `ButtonSpec.resolve`).
-  - `ForwardButton`, `Light`, `Lamp` (`8dp` ink socket + `5dp` orange lamp / `1.5dp` unlit ink ring), `LightButton` (`0ms` press invert, haptics, `Role.Switch` / `Role.RadioButton`), `BackKey` (`"Back to $destination"`), `CloseKey`, `Arrow`, `Cross`.
-- **Screen Frame, Status Line & Face (`Screen.kt`)**:
-  - `RamsScreen` (live `WindowInsets` & `displayCutout` padding, `#F2F2F0` Paper surface, `Grid.Top` / `Grid.Bottom` minimums).
-  - `MockScreen` & `Glass` (verified `macan` `45dp` corner & `25.33dp` hole mask for golden storybook tests).
-  - `StatusLine` (live `StatusLineState` with large-font date shortening via `TextMeasurer`, flight/offline/low-battery/green `"On a call"` notices, plus static preview overload).
-  - `Face` (shared Home / Lock clock face with nullable `nextEvent`).
-- **Header, Footer & Dividers (`HeaderFooter.kt`)**:
-  - `hairline()`, `Hairline`, `RowLine`, `SectionTitle`, `Section`, `DayLabel`, `Header` (left `BackKey`, `28sp` Medium place title at `85dp`, right `CloseKey`), `Name` (`34sp` Light thing title at margin), `PairRow`, `Footer`.
-- **List Rows (`Rows.kt`)**:
-  - `SwitchRow` (`62dp`, supporting both single-target row toggle and dual-action `onOpen` text tap + independent right-edge `Toggle`), `PageRow` (`62dp`), `FactRow` (`62dp`), `AppRow` (`64dp`, optional `Place`, subtitle, `"Work"` badge text, unread lamp), `PlaceRow` (`72dp`), `TimeRow`.
-- **Forms & Choices (`Forms.kt`)**:
-  - `Field`, `FieldLabel`, `Written`, `FormField`, `FieldPair`, `Choice` (`selectableGroup` + `Role.RadioButton`), `BackNote`, and `RamsTextSelectionColors`. All interactive fields use `BasicTextField` with `Rams.Ink` cursor/selection handles, `48dp` `LightTone` `10dp`-corner fill, and `Rams.FieldExampleInk` (`#5B5B5B`) empty example text. Static preview overloads match `mockup/Parts.kt` signatures directly.
-- **Instruments (`Instruments.kt`)**:
-  - `Toggle` (`56 × 32 dp` Braun lamp-revealing switch centered inside a `56 × 48 dp` minimum touch target, `200ms` ease-out travel, `Haptics.tick`) & `drawToggle`.
-  - `CalibratedSlider` / `Scale` (0–100% scale with 5/10 ticks, haptic detents, `ProgressBarRangeInfo` & `setProgress`, plus arbitrary-range minute-tick overload & `drawPositionScale` for `Listen`).
-- **Keypad & Figures (`Keypad.kt`)**:
-  - `Key`, `Keypad` (`5 × 68 dp` round keys, `9dp` gap, `24dp` above footer, `*`/`#` toggle, `Erase` callback, empty spacers preserving key positions), and `LargeFigure` (`88sp` Light right-filling tabular groups with optional unit sub-labels).
-- **Sheet Physics & Non-Activity Compose Host (`DrawerState.kt`, `ComposeViewHost.kt`)**:
-  - `DrawerState` + `rememberDrawerState` (`1:1` drag, midpoint haptic tick, `200ms` ease-out settle, zero overshoot).
-  - `ComposeViewOwner` (`LifecycleOwner` + `ViewModelStoreOwner` + `SavedStateRegistryOwner` with `attachTo`/`detachFrom`/`createComposeView` for `InputMethodService` and SystemUI overlays).
+### 1. VibeOS v5 theme, components, icons, and Inter 4.1 (`com.vibeos.ui.*`)
+Ported directly from the v5 handover app (`ui-v5/VibeOS-v5/app/src/main/java/com/vibeos/`):
+- **Theme (`src/com/vibeos/ui/theme/`)**:
+  - `Color.kt`: `VibePalette` (`Bg` `#000000`, `Fg` `#F4ECDB`, `Accent` `#F26B1F`, `KnobHighlight` `#FBF6EC`, `KnobShade` `#EEE4CF`) and `VibeAlpha` (`0.70`, `0.55`, `0.50`, `0.35`, `0.25`, `0.20`, `0.14`, `0.12`, `0.08`, `0.06`).
+  - `Type.kt`: `VibeFontFamily` (Inter 4.1 ExtraLight 200 & Light 300), `VibeTypography` (`displayClock`, `screenTitle`, `rowTitle`, `rowSub`, `body`, `sectionLabel`, `caption`, etc.), and `vibeTextStyle(...)` reproducing CSS line boxes (`LineHeightStyle.Mode.Tight` + `Trim.Both` + `includeFontPadding = false`).
+  - `Dimens.kt`: `VibeDimens` (`screenPadding = 24.dp`, `headerHeight = 104.dp`, `outlineWidth = 1.5.dp`, `dividerWidth = 1.dp`, `circleButtonSize = 48.dp`, `pillRadius = 999.dp`, etc.).
+  - `Theme.kt` & `Indication.kt`: `VibeTheme`, `VibeTheme.colors / type / dimens / alpha`, `LocalVibeColors / Typography / Dimens`, and `VibeIndication` (zero Material ripple).
+- **Components (`src/com/vibeos/ui/components/`)**:
+  - `VibeText.kt`, `VibeIcon.kt`, `Buttons.kt` (`CircleIconButton`, `PillButton`, `Chip`, `Modifier.vibeOutline`), `Halo.kt`, `Screen.kt` (`VibeScreen`, `VibeListScreen`, `VibeScreenHeader`), `Rows.kt` (`VibeDivider`, `VibeSectionLabel`, `VibeRow`, `VibeToggleRow`, `VibeRadioRow`, `VibeCheckboxRow`, `VibeNavRow`), `Controls.kt` (`VibeToggle`, `VibeCheckbox`, `VibeRadio`, `VibeSegmentedTabs`), `ScaleSlider.kt` (`VibeScaleSlider`), `SwipeKnob.kt` (`SwipeTrack`, `SwipeKnob`, `SwipeDirection`), `Keyboard.kt` (`VibeKeyboard`), and `Fields.kt` (`VibeSearchBar`, `VibeTextField`, `UnderlineTextField`).
+- **Icons (`src/com/vibeos/ui/icons/VibeIcons.kt`)**: All 103 generated monoline `ImageVector`s plus `tools/genicons.py` (do not hand-edit `VibeIcons.kt`).
+- **Bundled Font & Licence**:
+  - `res/font/inter_extralight.ttf` (weight 200) and `res/font/inter_light.ttf` (weight 300), Inter 4.1 static TTFs.
+  - SIL Open Font License 1.1 shipped at `INTER-LICENSE.txt`, embedded as `res/raw/inter_license.txt`, and declared in `Android.bp` (`vibeos_design_inter_license` / `SPDX-license-identifier-OFL-1.1`).
 
-## How to build and test
+### 2. Legacy RamsOS APIs (`org.vibeos.rams.design`)
+- All legacy RamsOS look tokens and composables (`Rams`, `RamsScreen`, `Header`, `Footer`, `HairlineButton`, `ForwardButton`, `PageRow`, `SwitchRow`, `FactRow`, `Toggle`, `CalibratedSlider`, `Keypad`, `Glyph`, etc.) are `@Deprecated` and re-pointed to the VibeOS v5 Black/Cream/Orange palette and Inter 4.1 typography so no app can render the old RamsOS Paper/Ink look while app tracks migrate to `com.vibeos.ui.*`.
+- Non-look infrastructure remains active and undeprecated: `ComposeViewOwner` (`ComposeViewHost.kt`), `Device` / `DeviceSpec` (`Geometry.kt` / `Spec.kt`), `KeyHitArea` / `KeyHitSpec`, `DrawerState` / `DrawerSpec`, `Haptics`, and `VibeSpec`.
+- `res/values/colors.xml` contains only v5 colors (`vibe_*`); all `rams_*` XML colors were removed.
+- `res/values/themes.xml` defines `Theme.VibeOS` (inheriting `android:Theme.DeviceDefault.NoActionBar`, zero Material, dark black background, cream text, orange accent, dark system bars, `forceDarkAllowed=false`) and aliases `Theme.RamsOS` to `parent="Theme.VibeOS"`.
 
-Build the library and Robolectric control test suite for `macan`:
+### 3. System-wide overlays (`vendor/vibeos/ui/overlays/*`)
+All 7 RRO overlays (`framework-res` including pure `#000000` `default_wallpaper.png`, `systemui-res`, `settings-res`, `documentsui-res`, `intentresolver-res`, `permission-res`, `openeuicc-res`) now target the VibeOS v5 dark Black/Cream/Orange palette in both `values/` and `values-night/`.
+
+### 4. Containerized offline pixelmatch scorer (`vendor/vibeos/tools/pixelmatch/`)
+- Separate Docker image (`vendor/vibeos/tools/pixelmatch/Dockerfile`, outside `vendor/vibeos/docker/` so the AOSP build container hash is unaffected), pinned to `debian:bookworm`, running as non-root `uid:gid 1000:1000` with `--network=none`.
+- Bundles SRI-verified React 18.3.1, ReactDOM 18.3.1, and `@babel/standalone` 7.29.0 plus their MIT licences under `vendor/vibeos/tools/pixelmatch/vendor/`, served to headless Chromium via CDP `Fetch.fulfillRequest`.
+- Renders each HTML mockup at `1272 × 2800` (DPR 3) with the app's bundled Inter 4.1 TTFs and frozen `window.Date` / timezone matching each Robolectric capture's `<Name>.meta.json`, masks macan system bars (`status: 0,0,1272,141`, `navigation: 0,2728,1272,2800`), and scores `%` matching pixels (`<= 24` per-channel tolerance, `PASS >= 99.00%`).
+
+## Deviations from mockups and known deltas
+
+- **`Type.kt` resource import**: Changed `import com.vibeos.R` to `import org.vibeos.rams.design.R` because `RamsDesignSystem`'s manifest package is `org.vibeos.rams.design`.
+- **System-wide AOSP View font**: Inter 4.1 is bundled for all Compose screens via `VibeFontFamily`. System `/product/etc/fonts_customization.xml` was not overridden globally because the v5 handover bundles only weights 200 and 300 (not 400/500/700 expected by AOSP View dialogs); tracked as `DECISION` in the v5-design report.
+- **Measured 104-screen handover baseline deltas**: On `1272 × 2800` @ DPR 3, the unmodified handover screens score `15/104 PASS >= 99%` (`mean 98.07%`, `median 98.38%`, `range 94.33%..99.68%`, `0 ERROR`). Root causes documented for app tracks:
+  1. CSS `border: 1.5px; box-sizing: border-box` insets child padding by `1.5 dp` (`4 px`), whereas Compose `Modifier.vibeOutline(...).padding(...)` does not inset padding.
+  2. `Modifier.vibeOutline` rounds `1.5 dp` stroke via `ceil(4.5) = 5 px`, whereas Chromium Blink floors `1.5px` at DPR 3 to `4 px` (tracked as `DECISION`).
+  3. Several mockups hardcode `412 px` frame offsets/widths (`Main.dc.html` `left: 160px`, `Settings.dc.html` `364px` slider) that differ on `macan`'s `424 dp` width.
+  4. Cumulative 1–3 dp per-row/card height drift on long lists (`PhoneRecents`, `MailRead`, `PanelShade`), narrow-box wrapping (`CalWeek`), and ~1–3 px cross-engine Blink/FreeType vs Android Skia glyph advance differences on long strings.
+
+## How to build, test, and score
+
+Build the design system, screenshot harness, and overlays for `macan`:
 
 ```bash
 flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug \
-  ./vos build RamsDesignSystem RamsDesignControlsRoboTests
+  ./vos build RamsDesignSystem RamsDesignControlsRoboTests RamsScreenshotRuleLib \
+  VibeOSRamsFrameworkRes VibeOSRamsSystemUIRes VibeOSRamsSettingsRes \
+  VibeOSRamsDocumentsUIRes VibeOSRamsIntentResolverRes \
+  VibeOSRamsPermissionRes VibeOSRamsOpenEuiccRes
 ```
 
-Run the fast host test suite (pure-JVM spec/contrast/button/keypad/scale/status/drawer JUnit tests + Python structural/semantics/zero-Material checks):
+Run all host unit tests:
 
 ```bash
 ./vos test
 ```
 
-Run the live Robolectric Compose semantics & touch-target assertions (`>= 48dp` bounds, spoken `contentDescription`, interactive clicks/typing/`setProgress`, `ComposeViewOwner` lifecycle) on the host:
+Run the Robolectric Compose component & semantics tests:
 
 ```bash
 ./vos shell bash vendor/vibeos/ui/design/robotests/run.sh
 ```
 
-## How to use
+Score **one screen** of an app (captures via Robolectric RNG + scores offline in container):
 
-In any RamsOS `android_library`, `android_app`, or Compose test module's `Android.bp`:
+```bash
+vendor/vibeos/tools/pixelmatch/score.sh \
+  --robo vendor/vibeos/apps/<App>/robotests/run.sh \
+  --test <FullyQualifiedScreenshotTestClass> \
+  --out out/host/linux-x86/v5-scores/<App> \
+  <ScreenName>
+```
+
+Score **all screens** of an app:
+
+```bash
+vendor/vibeos/tools/pixelmatch/score.sh \
+  --robo vendor/vibeos/apps/<App>/robotests/run.sh \
+  --test <FullyQualifiedScreenshotTestClass> \
+  --out out/host/linux-x86/v5-scores/<App>
+```
+
+## How to use (for app tracks)
+
+In your app's `Android.bp`:
 
 ```bp
 android_app {
@@ -76,9 +100,13 @@ android_app {
 }
 ```
 
-Set `android:theme="@style/Theme.RamsOS"` in your manifest and import `org.vibeos.rams.design.*`.
+Set `android:theme="@style/Theme.VibeOS"` in your manifest, wrap your root composable in `VibeTheme { ... }`, and import from `com.vibeos.ui.theme.*`, `com.vibeos.ui.components.*`, and `com.vibeos.ui.icons.VibeIcons`.
 
-## What is not done yet
+## On-phone checks (untested on hardware)
 
-- **Robolectric Native Graphics golden storybook screenshot harness (Task P1.3):** Headless `424 × 933 dp` golden PNG comparison against `guidelines/assets/Screens/*.png` in `vendor/vibeos/ui/screenshot/`.
-- **Product inclusion (Task P1.6):** Not yet wired into `vendor/vibeos/ui/rams.mk` or `config/common.mk`.
+Agents do not have physical device (`adb`) access. After flashing a `macan` build containing these changes, verify on device:
+1. Boot splash / default wallpaper renders pure `#000000` OLED black with cream status bar icons (`windowLightStatusBar=false`, `windowLightNavigationBar=false`).
+2. System dialogs (Power menu, PermissionController, IntentResolver, DocumentsUI, OpenEUICC, Settings RRO surfaces) render dark `#000000` surfaces with `#F4ECDB` cream text and `#F26B1F` orange accents — no remaining light Paper (`#F2F2F0`) flashes on cold start or night-mode toggle.
+3. Inter 4.1 ExtraLight (200) and Light (300) glyphs render crisply at `480 dpi` (`424 × 933 dp`) with zero fallback to Roboto on Latin, tabular numerals (`tnum`), and Greek characters (`Ευχαριστώ μαμά!`).
+4. `VibeIndication` press states, `SwipeTrack` drag-and-snap physics, and `VibeScaleSlider` touch/haptic tracking feel smooth at 120 Hz on `macan`.
+5. SIL OFL 1.1 licence (`res/raw/inter_license.txt`) is visible in the OS legal/open-source notices where licences are surfaced.

@@ -1,0 +1,278 @@
+package com.vibeos.ui.components
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import com.vibeos.ui.theme.VibeTheme
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+import kotlin.math.sqrt
+
+/** Which way the knob travels to do its job. */
+enum class SwipeDirection { Up, Down, Left, Right }
+
+/** The release animation of every knob: 320 ms, cubic-bezier(0.2, 0.8, 0.2, 1). */
+private val KnobSpec = tween<Float>(durationMillis = 320, easing = CubicBezierEasing(0.2f, 0.8f, 0.2f, 1f))
+
+/** Share of the travel past which a release completes the swipe. */
+private const val CompleteAt = 0.85f
+
+/**
+ * Position of a [SwipeKnob], in dp along its forward direction (negative = backward).
+ * Hoist it to reset the knob (e.g. "Ring again").
+ */
+@Stable
+class SwipeKnobState {
+    internal val offset = Animatable(0f)
+
+    /** Current travel in dp: > 0 forward, < 0 backward. */
+    val travel: Float get() = offset.value
+
+    suspend fun reset() = offset.animateTo(0f, KnobSpec)
+}
+
+@Composable
+fun rememberSwipeKnobState(): SwipeKnobState = remember { SwipeKnobState() }
+
+/**
+ * The cream knob: a disc lit from the middle (radial gradient FBF6EC → F4ECDB at 62% →
+ * EEE4CF at the corner, like the CSS farthest-corner default).
+ */
+@Composable
+fun KnobDisc(size: Dp, modifier: Modifier = Modifier) {
+    val colors = VibeTheme.colors
+    // CSS farthest-corner: half the diagonal of the knob's box.
+    val radius = with(LocalDensity.current) { (size / 2).toPx() } * sqrt(2f)
+    Box(
+        modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(
+                Brush.radialGradient(
+                    0f to colors.knobHighlight,
+                    0.62f to colors.content,
+                    1f to colors.knobShade,
+                    radius = radius,
+                ),
+            ),
+    )
+}
+
+/**
+ * A draggable [KnobDisc]. It moves [forwardTravel] in [direction] (and [backwardTravel] the
+ * other way, for two-way controls). Released past 85% it stays at the end and calls
+ * [onForward] / [onBackward]; otherwise it eases back to the start.
+ */
+@Composable
+fun SwipeKnob(
+    state: SwipeKnobState,
+    direction: SwipeDirection,
+    forwardTravel: Dp,
+    contentDescription: String,
+    modifier: Modifier = Modifier,
+    backwardTravel: Dp = 0.dp,
+    size: Dp = 80.dp,
+    enabled: Boolean = true,
+    forwardActionLabel: String = contentDescription,
+    backwardActionLabel: String? = null,
+    onForward: () -> Unit = {},
+    onBackward: () -> Unit = {},
+) {
+    val scope = rememberCoroutineScope()
+    val forward by rememberUpdatedState(onForward)
+    val backward by rememberUpdatedState(onBackward)
+    val max = forwardTravel.value
+    val min = -backwardTravel.value
+    val vertical = direction == SwipeDirection.Up || direction == SwipeDirection.Down
+    // Screen-axis sign of "forward": up and left are negative on screen.
+    val sign = if (direction == SwipeDirection.Up || direction == SwipeDirection.Left) -1f else 1f
+
+    fun release() {
+        scope.launch {
+            val v = state.offset.value
+            when {
+                max > 0f && v >= max * CompleteAt -> { state.offset.animateTo(max, KnobSpec); forward() }
+                min < 0f && v <= min * CompleteAt -> { state.offset.animateTo(min, KnobSpec); backward() }
+                else -> state.offset.animateTo(0f, KnobSpec)
+            }
+        }
+    }
+
+    fun drag(deltaPx: Float, density: Float) {
+        scope.launch { state.offset.snapTo((state.offset.value + sign * deltaPx / density).coerceIn(min, max)) }
+    }
+
+    val actions = if (!enabled) emptyList() else buildList {
+        if (max > 0f) add(CustomAccessibilityAction(forwardActionLabel) {
+            scope.launch { state.offset.animateTo(max, KnobSpec); forward() }; true
+        })
+        if (min < 0f && backwardActionLabel != null) add(CustomAccessibilityAction(backwardActionLabel) {
+            scope.launch { state.offset.animateTo(min, KnobSpec); backward() }; true
+        })
+    }
+
+    KnobDisc(
+        size = size,
+        modifier = modifier
+            .offset {
+                val px = (sign * state.offset.value * density).roundToInt()
+                if (vertical) IntOffset(0, px) else IntOffset(px, 0)
+            }
+            .semantics {
+                this.contentDescription = contentDescription
+                customActions = actions
+            }
+            .then(
+                if (!enabled) Modifier
+                else if (vertical) Modifier.pointerInput(direction, max, min) {
+                    detectVerticalDragGestures(onDragEnd = { release() }, onDragCancel = { release() }) { change, dy ->
+                        change.consume(); drag(dy, density)
+                    }
+                } else Modifier.pointerInput(direction, max, min) {
+                    detectHorizontalDragGestures(onDragEnd = { release() }, onDragCancel = { release() }) { change, dx ->
+                        change.consume(); drag(dx, density)
+                    }
+                },
+            ),
+    )
+}
+
+/** Outline + inset shared by the grooves: 1.5 border, 4.5 padding → knob sits 6 in. */
+private val GrooveInset = 6.dp
+
+/**
+ * One-way groove: the knob starts at one end, the [goalIcon] waits at the other.
+ * [length] is the long side; the short side is knob + 12. Travel = length − 12 − knob.
+ */
+@Composable
+fun SwipeTrack(
+    direction: SwipeDirection,
+    length: Dp,
+    goalIcon: ImageVector,
+    contentDescription: String,
+    modifier: Modifier = Modifier,
+    knobSize: Dp = 80.dp,
+    goalIconSize: Dp = 28.dp,
+    state: SwipeKnobState = rememberSwipeKnobState(),
+    onComplete: () -> Unit = {},
+) {
+    val thickness = knobSize + GrooveInset * 2
+    val vertical = direction == SwipeDirection.Up || direction == SwipeDirection.Down
+    val shape = RoundedCornerShape(thickness / 2)
+    val (goalAlign, knobAlign) = when (direction) {
+        SwipeDirection.Up -> Alignment.TopCenter to Alignment.BottomCenter
+        SwipeDirection.Down -> Alignment.BottomCenter to Alignment.TopCenter
+        SwipeDirection.Left -> Alignment.CenterStart to Alignment.CenterEnd
+        SwipeDirection.Right -> Alignment.CenterEnd to Alignment.CenterStart
+    }
+    Box(
+        modifier
+            .size(if (vertical) thickness else length, if (vertical) length else thickness)
+            .vibeOutline(shape)
+            .padding(GrooveInset),
+    ) {
+        GrooveIcon(goalIcon, knobSize, goalIconSize, goalAlign)
+        SwipeKnob(
+            state = state,
+            direction = direction,
+            forwardTravel = length - GrooveInset * 2 - knobSize,
+            contentDescription = contentDescription,
+            size = knobSize,
+            onForward = onComplete,
+            modifier = Modifier.align(knobAlign),
+        )
+    }
+}
+
+/**
+ * Two-way groove: the knob rests in the middle; one swipe does [forwardIcon]'s job, the other
+ * [backwardIcon]'s (answer / decline, stop / snooze).
+ */
+@Composable
+fun TwoWaySwipeTrack(
+    direction: SwipeDirection,
+    length: Dp,
+    forwardIcon: ImageVector,
+    backwardIcon: ImageVector,
+    contentDescription: String,
+    modifier: Modifier = Modifier,
+    knobSize: Dp = 80.dp,
+    iconSize: Dp = 26.dp,
+    forwardActionLabel: String = contentDescription,
+    backwardActionLabel: String? = null,
+    enabled: Boolean = true,
+    state: SwipeKnobState = rememberSwipeKnobState(),
+    onForward: () -> Unit = {},
+    onBackward: () -> Unit = {},
+) {
+    val thickness = knobSize + GrooveInset * 2
+    val vertical = direction == SwipeDirection.Up || direction == SwipeDirection.Down
+    val shape = RoundedCornerShape(thickness / 2)
+    val (forwardAlign, backwardAlign) = when (direction) {
+        SwipeDirection.Up -> Alignment.TopCenter to Alignment.BottomCenter
+        SwipeDirection.Down -> Alignment.BottomCenter to Alignment.TopCenter
+        SwipeDirection.Left -> Alignment.CenterStart to Alignment.CenterEnd
+        SwipeDirection.Right -> Alignment.CenterEnd to Alignment.CenterStart
+    }
+    val travel = (length - GrooveInset * 2 - knobSize) / 2
+    Box(
+        modifier
+            .size(if (vertical) thickness else length, if (vertical) length else thickness)
+            .vibeOutline(shape)
+            .padding(GrooveInset),
+    ) {
+        GrooveIcon(forwardIcon, knobSize, iconSize, forwardAlign)
+        GrooveIcon(backwardIcon, knobSize, iconSize, backwardAlign)
+        SwipeKnob(
+            state = state,
+            direction = direction,
+            forwardTravel = travel,
+            backwardTravel = travel,
+            contentDescription = contentDescription,
+            size = knobSize,
+            enabled = enabled,
+            forwardActionLabel = forwardActionLabel,
+            backwardActionLabel = backwardActionLabel,
+            onForward = onForward,
+            onBackward = onBackward,
+            modifier = Modifier.align(Alignment.Center),
+        )
+    }
+}
+
+@Composable
+private fun BoxScope.GrooveIcon(icon: ImageVector, slot: Dp, iconSize: Dp, alignment: Alignment) {
+    Box(Modifier.align(alignment).size(slot), contentAlignment = Alignment.Center) {
+        VibeIcon(icon, iconSize)
+    }
+}

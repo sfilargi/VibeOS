@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Host tests for RamsDesignSystem (vendor/vibeos/ui/design)."""
+"""Host tests for RamsDesignSystem (vendor/vibeos/ui/design) on VibeOS v5."""
 import os
 import re
 import subprocess
@@ -15,8 +15,6 @@ KOTLINC_JAR = os.path.join(TOP, "external/kotlinc/lib/kotlin-compiler.jar")
 MACAN_CONFIG = os.path.join(
     TOP, "vendor/vibeos/devices/macan/overlay/VibeOSMacanFrameworkRes/res/values/config.xml"
 )
-
-ANDROID_NS = "{http://schemas.android.com/apk/res/android}"
 
 
 class RamsDesignHostTests(unittest.TestCase):
@@ -58,6 +56,8 @@ class RamsDesignHostTests(unittest.TestCase):
         self.assertIn('"androidx.compose.runtime_runtime"', bp)
         self.assertIn('"-Xjvm-default=all"', bp)
         self.assertIn("use_resource_processor: true", bp)
+        self.assertIn("SPDX-license-identifier-OFL-1.1", bp)
+        self.assertIn("INTER-LICENSE.txt", bp)
 
         self.assertIn('name: "RamsDesignSystem"', bp)
         self.assertIn('defaults: ["RamsCompose-defaults"]', bp)
@@ -65,46 +65,80 @@ class RamsDesignHostTests(unittest.TestCase):
         self.assertIn('min_sdk_version: "35"', bp)
         self.assertNotIn("platform_apis: true", bp)
 
-    def test_theme_and_colors_xml(self):
+    def test_v5_theme_colors_fonts_and_license(self):
         themes_path = os.path.join(DESIGN_DIR, "res/values/themes.xml")
         colors_path = os.path.join(DESIGN_DIR, "res/values/colors.xml")
 
         colors_tree = ET.parse(colors_path).getroot()
         colors = {el.attrib["name"]: el.text.strip().upper() for el in colors_tree.findall("color")}
-        self.assertEqual(colors["rams_paper"], "#F2F2F0")
-        self.assertEqual(colors["rams_ink"], "#262626")
-        self.assertEqual(colors["rams_quiet_ink"], "#6B6B6B")
-        self.assertEqual(colors["rams_field_example_ink"], "#5B5B5B")
-        self.assertEqual(colors["rams_red"], "#B43619")
-        self.assertEqual(colors["rams_red_word_on_tone"], "#A33015")
-        self.assertEqual(colors["rams_green"], "#3C7A22")
-        self.assertEqual(colors["rams_orange"], "#F08A1D")
-        self.assertEqual(colors["rams_keyboard_tray"], "#E5E1D8")
-        self.assertEqual(colors["rams_place_communication"], "#A9BBA1")
-        self.assertEqual(colors["rams_place_entertainment"], "#CBAAB3")
-        self.assertEqual(colors["rams_place_tools"], "#A9BACA")
-        self.assertEqual(colors["rams_place_machine"], "#4A4946")
+        self.assertEqual(colors["vibe_black"], "#FF000000")
+        self.assertEqual(colors["vibe_cream"], "#FFF4ECDB")
+        self.assertEqual(colors["vibe_orange"], "#FFF26B1F")
+        self.assertEqual(colors["vibe_cream_highlight"], "#FFFBF6EC")
+        self.assertEqual(colors["vibe_cream_shade"], "#FFEEE4CF")
+        self.assertNotIn("rams_paper", colors)
 
         themes_tree = ET.parse(themes_path).getroot()
-        style = themes_tree.find("./style[@name='Theme.RamsOS']")
-        self.assertIsNotNone(style, "Theme.RamsOS missing in themes.xml")
-        items = {el.attrib["name"]: (el.text or "").strip() for el in style.findall("item")}
-        self.assertEqual(items.get("android:windowBackground"), "@color/rams_paper")
+        vibe_style = themes_tree.find("./style[@name='Theme.VibeOS']")
+        self.assertIsNotNone(vibe_style, "Theme.VibeOS missing in themes.xml")
+        items = {el.attrib["name"]: (el.text or "").strip() for el in vibe_style.findall("item")}
+        self.assertEqual(items.get("android:windowBackground"), "@color/vibe_black")
+        self.assertEqual(items.get("android:colorBackground"), "@color/vibe_black")
+        self.assertEqual(items.get("android:textColorPrimary"), "@color/vibe_cream")
+        self.assertEqual(items.get("android:colorAccent"), "@color/vibe_orange")
+        self.assertEqual(items.get("android:windowLightStatusBar"), "false")
+        self.assertEqual(items.get("android:windowLightNavigationBar"), "false")
         self.assertEqual(items.get("android:forceDarkAllowed"), "false")
 
-    def test_glyph_inventory_complete(self):
-        glyphs_path = os.path.join(DESIGN_DIR, "src/org/vibeos/rams/design/Glyphs.kt")
-        with open(glyphs_path, encoding="utf-8") as f:
-            src = f.read()
+        rams_style = themes_tree.find("./style[@name='Theme.RamsOS']")
+        self.assertIsNotNone(rams_style, "Theme.RamsOS alias missing in themes.xml")
+        self.assertEqual(rams_style.attrib.get("parent"), "Theme.VibeOS")
+
+        # Bundled Inter 4.1 fonts and SIL OFL 1.1 licence.
+        self.assertTrue(os.path.isfile(os.path.join(DESIGN_DIR, "res/font/inter_extralight.ttf")))
+        self.assertTrue(os.path.isfile(os.path.join(DESIGN_DIR, "res/font/inter_light.ttf")))
+        self.assertTrue(os.path.isfile(os.path.join(DESIGN_DIR, "INTER-LICENSE.txt")))
+        self.assertTrue(os.path.isfile(os.path.join(DESIGN_DIR, "res/raw/inter_license.txt")))
+        self.assertTrue(os.path.isfile(os.path.join(DESIGN_DIR, "tools/genicons.py")))
+
+    def test_v5_theme_components_and_icons_ported(self):
+        v5_base = os.path.join(DESIGN_DIR, "src/com/vibeos/ui")
         expected = [
-            "Phone", "Messages", "People", "Mail", "Camera", "Photos", "Listen",
-            "Calendar", "Notes", "Clock", "Calculator", "Maps", "Browser", "Files",
-            "Settings", "AppStore", "Watch", "Read", "Torch", "Monogram", "Machine",
+            "theme/Color.kt",
+            "theme/Type.kt",
+            "theme/Dimens.kt",
+            "theme/Theme.kt",
+            "theme/Indication.kt",
+            "components/VibeText.kt",
+            "components/VibeIcon.kt",
+            "components/Buttons.kt",
+            "components/Halo.kt",
+            "components/Screen.kt",
+            "components/Rows.kt",
+            "components/Controls.kt",
+            "components/ScaleSlider.kt",
+            "components/SwipeKnob.kt",
+            "components/Keyboard.kt",
+            "components/Fields.kt",
+            "icons/VibeIcons.kt",
         ]
-        m = re.search(r"enum class Glyph\s*\{([^}]+)\}", src)
-        self.assertIsNotNone(m, "enum class Glyph not found")
-        entries = [e.strip().rstrip(",") for e in m.group(1).split(",") if e.strip()]
-        self.assertEqual(entries, expected)
+        for rel in expected:
+            self.assertTrue(os.path.isfile(os.path.join(v5_base, rel)), f"Missing v5 source: {rel}")
+
+        with open(os.path.join(v5_base, "theme/Type.kt"), encoding="utf-8") as f:
+            type_kt = f.read()
+        self.assertIn("fun vibeTextStyle(", type_kt)
+        self.assertIn("LineHeightStyle.Mode.Tight", type_kt)
+        self.assertIn("import org.vibeos.rams.design.R", type_kt)
+
+        with open(os.path.join(v5_base, "components/Buttons.kt"), encoding="utf-8") as f:
+            buttons_kt = f.read()
+        self.assertIn("fun Modifier.vibeOutline(", buttons_kt)
+
+        with open(os.path.join(v5_base, "icons/VibeIcons.kt"), encoding="utf-8") as f:
+            icons_kt = f.read()
+        icon_count = len(re.findall(r"^\s+val\s+\w+:\s+ImageVector\s+by\s+lazy", icons_kt, re.M))
+        self.assertEqual(icon_count, 103, f"Expected 103 generated VibeIcons, found {icon_count}")
 
     @unittest.skipUnless(os.path.exists(MACAN_CONFIG), "macan overlay config not present")
     def test_device_spec_matches_macan_overlay(self):
@@ -117,62 +151,54 @@ class RamsDesignHostTests(unittest.TestCase):
         self.assertIn("-38,0", cutout.text)
         self.assertIn("38,141", cutout.text)
 
-    def test_p1_2_control_files_and_accessibility_semantics(self):
-        src_dir = os.path.join(DESIGN_DIR, "src/org/vibeos/rams/design")
-        expected_files = [
-            "Buttons.kt",
-            "HeaderFooter.kt",
-            "Rows.kt",
-            "Forms.kt",
-            "Instruments.kt",
-            "Keypad.kt",
-            "Screen.kt",
-            "DrawerState.kt",
-            "ComposeViewHost.kt",
+    def test_infrastructure_hosts_preserved(self):
+        host_path = os.path.join(DESIGN_DIR, "src/org/vibeos/rams/design/ComposeViewHost.kt")
+        with open(host_path, encoding="utf-8") as f:
+            host = f.read()
+        for token in (
+            "LifecycleOwner",
+            "ViewModelStoreOwner",
+            "SavedStateRegistryOwner",
+            "setViewTreeLifecycleOwner",
+            "setViewTreeViewModelStoreOwner",
+            "setViewTreeSavedStateRegistryOwner",
+        ):
+            self.assertIn(token, host)
+
+    def test_pixelmatch_offline_container_assets(self):
+        pm_dir = os.path.join(TOP, "vendor/vibeos/tools/pixelmatch")
+        expected = [
+            "Dockerfile",
+            "pixelmatch.py",
+            "score.sh",
+            "vendor/react.production.min.js",
+            "vendor/react-dom.production.min.js",
+            "vendor/babel.min.js",
+            "vendor/REACT-LICENSE.txt",
+            "vendor/REACT-DOM-LICENSE.txt",
+            "vendor/BABEL-LICENSE.txt",
         ]
-        for filename in expected_files:
-            self.assertTrue(
-                os.path.isfile(os.path.join(src_dir, filename)),
-                f"Missing P1.2 control source file: {filename}",
-            )
+        for rel in expected:
+            path = os.path.join(pm_dir, rel)
+            self.assertTrue(os.path.isfile(path), f"Missing pixelmatch asset: {rel}")
 
-        def read_src(name: str) -> str:
-            with open(os.path.join(src_dir, name), encoding="utf-8") as f:
-                return f.read()
+        with open(os.path.join(pm_dir, "Dockerfile"), encoding="utf-8") as f:
+            dockerfile = f.read()
+        self.assertIn("chromium", dockerfile)
+        self.assertIn("1000", dockerfile)
 
-        # Contrast decision enforcement:
-        # Field / Written empty examples on LightTone use Rams.FieldExampleInk (#5B5B5B),
-        # and destructive words on LightTone buttons use ButtonSpec -> RED_WORD_ON_TONE (#A33015).
-        forms = read_src("Forms.kt")
-        self.assertIn("Rams.FieldExampleInk", forms)
-        self.assertIn("BasicTextField", forms)
-        self.assertIn("RamsTextSelectionColors", forms)
-        self.assertIn("selectableGroup()", forms)
+        with open(os.path.join(pm_dir, "score.sh"), encoding="utf-8") as f:
+            score_sh = f.read()
+        self.assertIn("--network=none", score_sh)
+        self.assertIn("1000:1000", score_sh)
 
-        buttons = read_src("Buttons.kt")
-        self.assertIn("ButtonSpec.resolve(", buttons)
-        self.assertIn('"Back to $destination"', buttons)
-        self.assertIn('description: String = "Close"', buttons)
-        self.assertIn("Role.Switch", buttons)
+        r = subprocess.run(
+            ["python3", "-m", "py_compile", os.path.join(pm_dir, "pixelmatch.py")],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(r.returncode, 0, r.stderr)
 
-        instruments = read_src("Instruments.kt")
-        self.assertIn("contentDescription = description", instruments)
-        self.assertIn("contentDescription = label", instruments)
-        self.assertIn("ProgressBarRangeInfo", instruments)
-        self.assertIn("setProgress", instruments)
-        self.assertIn("ToggleSpec.TOUCH_HEIGHT_DP", instruments)
-        self.assertIn("drawPositionScale", instruments)
 
-        screen = read_src("Screen.kt")
-        self.assertIn("WindowInsets.displayCutout", screen)
-        self.assertIn("LiveRegionMode.Polite", screen)
-        self.assertIn("fun RamsScreen(", screen)
-        self.assertIn("fun MockScreen(", screen)
-
-        host = read_src("ComposeViewHost.kt")
-        self.assertIn("LifecycleOwner", host)
-        self.assertIn("ViewModelStoreOwner", host)
-        self.assertIn("SavedStateRegistryOwner", host)
-        self.assertIn("setViewTreeLifecycleOwner", host)
-        self.assertIn("setViewTreeViewModelStoreOwner", host)
-        self.assertIn("setViewTreeSavedStateRegistryOwner", host)
+if __name__ == "__main__":
+    unittest.main()
