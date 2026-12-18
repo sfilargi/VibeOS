@@ -1,0 +1,7 @@
+# VibeOS release flag values, layered on AOSP's release configs as
+# build/release/native_omapi does. build/make/core/release_config.mk finds
+# vendor/*/release/release_config_map.textproto.
+default_containers: "product"
+default_containers: "system"
+default_containers: "system_ext"
+default_containers: "vendor"

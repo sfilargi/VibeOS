@@ -11,4 +11,9 @@
     <!-- Activate RamsOS SystemUI surfaces (StatusLine, Controls, Lockscreen, Bouncer,
          Volume sheet, Power menu) via gated SystemUI integration hooks (P3.7). -->
     <bool name="config_vibeosRamsUiEnabled">true</bool>
+
+    <!-- Home is simply there under the fading lock screen on unlock: no 200 dp slide-up of the
+         app behind (owner 2026-12-18, unlock in 150 ms). AOSP's switch, read only with the
+         keyguard_surface_behind_animation_enabled_config flag (vendor/vibeos/release). -->
+    <bool name="config_keyguardSurfaceBehindAnimationEnabled">false</bool>
 </resources>

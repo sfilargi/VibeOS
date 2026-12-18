@@ -1,0 +1,8 @@
+# Lets SystemUI read config_keyguardSurfaceBehindAnimationEnabled (our overlay sets it
+# false: no slide-up of home on unlock). Value as in AOSP trunk_staging.
+flag_value {
+  package: "com.android.systemui"
+  name: "keyguard_surface_behind_animation_enabled_config"
+  state: ENABLED
+  permission: READ_ONLY
+}
