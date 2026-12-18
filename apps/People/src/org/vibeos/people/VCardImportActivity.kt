@@ -19,9 +19,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.core.view.WindowCompat
+import com.vibeos.ui.theme.VibeTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.vibeos.rams.design.RamsScreen
 
 /**
  * Exported Open-with / Share target for `.vcf` contact files (`text/x-vcard`, `text/vcard`,
@@ -83,7 +83,7 @@ class VCardImportActivity : ComponentActivity() {
                 }
             }
 
-            RamsScreen {
+            VibeTheme {
                 val jobId = activeJobId
                 val jobRunning = (transferState as? VCardTransferState.Running)
                     ?.takeIf { jobId != null && it.jobId == jobId }
@@ -171,7 +171,6 @@ class VCardImportActivity : ComponentActivity() {
                         VCardImportConfirmContent(
                             displayName = ready.displayName,
                             entryCount = ready.entryCount,
-                            backTarget = "Close",
                             onCancel = { finish() },
                             onConfirm = {
                                 activeJobId = VCardTransferService.startImport(

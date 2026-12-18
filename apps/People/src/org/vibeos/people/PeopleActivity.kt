@@ -28,16 +28,19 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.core.content.FileProvider
 import androidx.core.view.WindowCompat
+import com.vibeos.ui.theme.VibeTheme
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.vibeos.rams.design.RamsScreen
+import java.time.ZoneId
 
 /** Navigation destinations inside RamsPeople. */
 sealed interface PeopleRoute {
     data object List : PeopleRoute
     data class PersonDetail(val personId: Long) : PeopleRoute
+    data class PersonTimeline(val personId: Long) : PeopleRoute
+    data class QuickDetails(val personId: Long) : PeopleRoute
     data class Edit(val draft: PersonDraft, val isEdit: Boolean) : PeopleRoute
     data object Deleted : PeopleRoute
     data class DeletedPerson(val deletedId: Long) : PeopleRoute
@@ -110,7 +113,9 @@ class PeopleActivity : ComponentActivity() {
                 onSharePerson = ::sharePersonAsVCard,
                 onCallNumber = ::placeCall,
                 onOpenPhone = ::openPhoneForPerson,
-                onOpenMessages = ::openMessagesForPerson,
+                onOpenMessages = ::openMessagesForNumber,
+                onOpenEmail = ::openEmailAddress,
+                onOpenDirections = ::openDirectionsForAddress,
                 onPickResult = ::finishWithPickedPerson,
                 onCloseApp = { finish() },
             )
@@ -167,6 +172,7 @@ class PeopleActivity : ComponentActivity() {
     }
 
     private fun placeCall(number: String) {
+        if (number.isBlank()) return
         val telUri = Uri.fromParts("tel", number, null)
         val hasCallPerm = checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED
         val action = if (hasCallPerm) Intent.ACTION_CALL else Intent.ACTION_DIAL
@@ -183,10 +189,25 @@ class PeopleActivity : ComponentActivity() {
         runCatching { startActivity(intent) }
     }
 
-    private fun openMessagesForPerson(person: Person) {
-        val number = person.preferredPhone?.value ?: return
+    private fun openMessagesForNumber(number: String, body: String?) {
+        if (number.isBlank()) return
         val smsUri = Uri.fromParts("smsto", number, null)
-        runCatching { startActivity(Intent(Intent.ACTION_SENDTO, smsUri)) }
+        val intent = Intent(Intent.ACTION_SENDTO, smsUri).apply {
+            if (!body.isNullOrBlank()) putExtra("sms_body", body)
+        }
+        runCatching { startActivity(intent) }
+    }
+
+    private fun openEmailAddress(address: String) {
+        if (address.isBlank()) return
+        val mailUri = Uri.fromParts("mailto", address, null)
+        runCatching { startActivity(Intent(Intent.ACTION_SENDTO, mailUri)) }
+    }
+
+    private fun openDirectionsForAddress(address: String) {
+        if (address.isBlank()) return
+        val geoUri = Uri.parse("geo:0,0?q=${Uri.encode(address)}")
+        runCatching { startActivity(Intent(Intent.ACTION_VIEW, geoUri)) }
     }
 
     private fun finishWithPickedPerson(person: Person, pickType: String?) {
@@ -234,7 +255,9 @@ fun PeopleApp(
     ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     onCallNumber: (String) -> Unit = {},
     onOpenPhone: (Person) -> Unit = {},
-    onOpenMessages: (Person) -> Unit = {},
+    onOpenMessages: (String, String?) -> Unit = { _, _ -> },
+    onOpenEmail: (String) -> Unit = {},
+    onOpenDirections: (String) -> Unit = {},
     onPickResult: (Person, String?) -> Unit = { _, _ -> },
     onCloseApp: () -> Unit = {},
 ) {
@@ -243,7 +266,8 @@ fun PeopleApp(
     var initialLoadDone by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var route by remember { mutableStateOf<PeopleRoute>(PeopleRoute.List) }
-    var activitySummary by remember { mutableStateOf(PersonActivitySummary()) }
+    var timelineEntries by remember { mutableStateOf<List<PersonTimelineEntry>>(emptyList()) }
+    var statusNotice by remember { mutableStateOf<String?>(null) }
     var lastHandledFinishedJobId by remember { mutableStateOf(-1) }
     val transferState by VCardTransferHub.state.collectAsState()
     val scope = rememberCoroutineScope()
@@ -261,6 +285,10 @@ fun PeopleApp(
 
     LaunchedEffect(Unit) {
         reloadNow()
+    }
+
+    LaunchedEffect(route) {
+        statusNotice = null
     }
 
     LaunchedEffect(transferState) {
@@ -308,6 +336,7 @@ fun PeopleApp(
                     prefillEmail = intent.getStringExtra(ContactsContract.Intents.Insert.EMAIL).orEmpty(),
                     prefillAddress = intent.getStringExtra(ContactsContract.Intents.Insert.POSTAL).orEmpty(),
                     prefillNote = intent.getStringExtra(ContactsContract.Intents.Insert.NOTES).orEmpty(),
+                    prefillCompany = intent.getStringExtra(ContactsContract.Intents.Insert.COMPANY).orEmpty(),
                 )
                 route = PeopleRoute.Edit(draft = draft, isEdit = false)
             }
@@ -346,6 +375,16 @@ fun PeopleApp(
                     route = PeopleRoute.List
                 }
             }
+            is PeopleRoute.PersonTimeline -> {
+                if (activePeople.none { it.id == r.personId }) {
+                    route = PeopleRoute.List
+                }
+            }
+            is PeopleRoute.QuickDetails -> {
+                if (activePeople.none { it.id == r.personId }) {
+                    route = PeopleRoute.List
+                }
+            }
             is PeopleRoute.DeletedPerson -> {
                 if (deletedPeople.none { it.id == r.deletedId }) {
                     route = PeopleRoute.Deleted
@@ -355,17 +394,19 @@ fun PeopleApp(
         }
     }
 
-    val currentPerson: Person? = when (val r = route) {
-        is PeopleRoute.PersonDetail -> activePeople.firstOrNull { it.id == r.personId }
+    val timelinePerson: Person? = when (val r = route) {
+        is PeopleRoute.PersonTimeline -> activePeople.firstOrNull { it.id == r.personId }
         else -> null
     }
 
-    LaunchedEffect(currentPerson?.id, currentPerson?.phones) {
-        val person = currentPerson
-        activitySummary = if (person != null) {
-            withContext(ioDispatcher) { repository.loadActivitySummary(person) }
+    LaunchedEffect(timelinePerson?.id, timelinePerson?.phones) {
+        val person = timelinePerson
+        timelineEntries = if (person != null) {
+            withContext(ioDispatcher) {
+                repository.loadTimeline(person, nowProvider(), ZoneId.systemDefault())
+            }
         } else {
-            PersonActivitySummary()
+            emptyList()
         }
     }
 
@@ -376,6 +417,8 @@ fun PeopleApp(
                 PeopleRoute.List
             }
             is PeopleRoute.PersonDetail -> PeopleRoute.List
+            is PeopleRoute.PersonTimeline -> PeopleRoute.PersonDetail(r.personId)
+            is PeopleRoute.QuickDetails -> PeopleRoute.PersonDetail(r.personId)
             is PeopleRoute.Edit -> {
                 if (r.isEdit && r.draft.personId != null) {
                     PeopleRoute.PersonDetail(r.draft.personId)
@@ -395,7 +438,7 @@ fun PeopleApp(
         navigateBack()
     }
 
-    RamsScreen {
+    VibeTheme {
         val nowMillis = nowProvider()
         when (val r = route) {
             is PeopleRoute.List -> {
@@ -421,7 +464,7 @@ fun PeopleApp(
                     }
                     VCardTransferState.Idle -> null to null
                 }
-                PeopleListContent(
+                PhoneContactsScreen(
                     groups = groups,
                     totalPeopleCount = activePeople.size,
                     deletedCount = deletedPeople.size,
@@ -440,6 +483,13 @@ fun PeopleApp(
                     onOpenDeleted = { route = PeopleRoute.Deleted },
                     onClose = onCloseApp,
                     pickMode = pickMode,
+                    onOpenMore = {
+                        if (deletedPeople.isNotEmpty()) {
+                            route = PeopleRoute.Deleted
+                        } else {
+                            onRequestImportFromFile?.invoke()
+                        }
+                    },
                     onImportFromFile = onRequestImportFromFile,
                     onExportToFile = onRequestExportToFile,
                     transferBanner = bannerText,
@@ -453,23 +503,182 @@ fun PeopleApp(
             is PeopleRoute.PersonDetail -> {
                 val person = activePeople.firstOrNull { it.id == r.personId }
                 if (person != null) {
-                    PersonDetailContent(
+                    PhoneContactDetailsScreen(
                         person = person,
-                        activitySummary = activitySummary,
-                        nowMillis = nowMillis,
                         onBack = { navigateBack() },
-                        onClose = onCloseApp,
+                        onToggleFavorite = { starred ->
+                            scope.launch {
+                                withContext(ioDispatcher) { repository.setStarred(person, starred) }
+                                reloadNow()
+                            }
+                        },
+                        onEdit = {
+                            route = PeopleRoute.Edit(draft = PersonDraft.fromPerson(person), isEdit = true)
+                        },
+                        onMoreOptions = {
+                            route = PeopleRoute.QuickDetails(person.id)
+                        },
+                        onCall = onCallNumber,
+                        onText = { number -> onOpenMessages(number, null) },
+                        onVideo = { statusNotice = "Video calling is not available on this device." },
+                        onEmail = { address ->
+                            if (address.isNotBlank()) onOpenEmail(address)
+                            else statusNotice = "No email address saved for ${person.name}."
+                        },
+                        onDirections = onOpenDirections,
                         onChoosePhone = { index ->
                             scope.launch {
                                 withContext(ioDispatcher) { repository.setPreferredPhone(person, index) }
                                 reloadNow()
                             }
                         },
-                        onOpenPhone = { onOpenPhone(person) },
-                        onOpenMessages = { onOpenMessages(person) },
-                        onEdit = {
-                            route = PeopleRoute.Edit(draft = PersonDraft.fromPerson(person), isEdit = true)
+                        onShareContact = {
+                            val share = onSharePerson
+                            if (share != null) {
+                                scope.launch { withContext(ioDispatcher) { share(person) } }
+                            } else {
+                                statusNotice = "Sharing is unavailable here."
+                            }
                         },
+                        onAddEmergencyContact = {
+                            statusNotice = "Emergency contacts are managed in Settings."
+                        },
+                        onCallHistory = {
+                            route = PeopleRoute.PersonTimeline(person.id)
+                        },
+                        onBlockNumbers = {
+                            statusNotice = "Blocked numbers are managed in Phone."
+                        },
+                        onDeleteContact = {
+                            scope.launch {
+                                val deletedId = withContext(ioDispatcher) {
+                                    repository.softDeletePerson(person, nowMillis)
+                                }
+                                reloadNow()
+                                if (deletedId > 0L) {
+                                    route = PeopleRoute.List
+                                }
+                            }
+                        },
+                        statusMessage = statusNotice,
+                    )
+                }
+            }
+
+            is PeopleRoute.PersonTimeline -> {
+                val person = activePeople.firstOrNull { it.id == r.personId }
+                if (person != null) {
+                    MomScreen(
+                        personName = person.name,
+                        entries = timelineEntries,
+                        onBack = { navigateBack() },
+                        onOpenDetails = { route = PeopleRoute.QuickDetails(person.id) },
+                        onSendMessage = { text ->
+                            val number = person.preferredPhone?.value
+                            if (!number.isNullOrBlank()) {
+                                onOpenMessages(number, text)
+                            }
+                        },
+                        onCall = {
+                            val number = person.preferredPhone?.value
+                            if (!number.isNullOrBlank()) {
+                                onCallNumber(number)
+                            } else {
+                                onOpenPhone(person)
+                            }
+                        },
+                    )
+                }
+            }
+
+            is PeopleRoute.QuickDetails -> {
+                val person = activePeople.firstOrNull { it.id == r.personId }
+                if (person != null) {
+                    MomDetailsScreen(
+                        person = person,
+                        onBack = { navigateBack() },
+                        onCommitChanges = { name, mobile, work, email, address, birthday ->
+                            val updatedPhones = buildList {
+                                val existingMobile = person.phones.firstOrNull {
+                                    it.kind.equals("Mobile", ignoreCase = true)
+                                } ?: person.phones.firstOrNull()
+                                val existingWork = person.phones.firstOrNull {
+                                    it.kind.equals("Work", ignoreCase = true)
+                                } ?: person.phones.getOrNull(1)
+                                if (mobile.isNotBlank()) {
+                                    add(
+                                        LabeledValue(
+                                            id = existingMobile?.id ?: 0L,
+                                            value = mobile.trim(),
+                                            kind = "Mobile",
+                                            isPrimary = existingMobile?.isPrimary ?: true,
+                                        ),
+                                    )
+                                }
+                                if (work.isNotBlank()) {
+                                    add(
+                                        LabeledValue(
+                                            id = existingWork?.id ?: 0L,
+                                            value = work.trim(),
+                                            kind = "Work",
+                                            isPrimary = existingWork?.isPrimary ?: false,
+                                        ),
+                                    )
+                                }
+                            }
+                            val updatedEmails = if (email.isNotBlank()) {
+                                listOf(
+                                    LabeledValue(
+                                        id = person.emails.firstOrNull()?.id ?: 0L,
+                                        value = email.trim(),
+                                        kind = person.emails.firstOrNull()?.kind ?: "Home",
+                                    ),
+                                )
+                            } else {
+                                emptyList()
+                            }
+                            val updatedAddresses = if (address.isNotBlank()) {
+                                listOf(
+                                    LabeledValue(
+                                        id = person.addresses.firstOrNull()?.id ?: 0L,
+                                        value = address.trim(),
+                                        kind = person.addresses.firstOrNull()?.kind ?: "Home",
+                                    ),
+                                )
+                            } else {
+                                emptyList()
+                            }
+                            val (first, last) = PersonDraft.splitDisplayName(name)
+                            val updatedDraft = PersonDraft(
+                                personId = person.id,
+                                rawContactId = person.rawContactId,
+                                originalName = person.name,
+                                name = name.trim(),
+                                firstName = first,
+                                lastName = last,
+                                company = person.company,
+                                birthday = birthday.trim(),
+                                phones = updatedPhones,
+                                emails = updatedEmails,
+                                addresses = updatedAddresses,
+                                note = person.note,
+                            )
+                            if (updatedDraft.canSave) {
+                                scope.launch {
+                                    withContext(ioDispatcher) { repository.savePerson(updatedDraft) }
+                                    reloadNow()
+                                }
+                            }
+                        },
+                        onToggleFavorite = { starred ->
+                            scope.launch {
+                                withContext(ioDispatcher) { repository.setStarred(person, starred) }
+                                reloadNow()
+                            }
+                        },
+                        onCall = onCallNumber,
+                        onEmail = onOpenEmail,
+                        onDirections = onOpenDirections,
                         onDelete = {
                             scope.launch {
                                 val deletedId = withContext(ioDispatcher) {
@@ -481,40 +690,48 @@ fun PeopleApp(
                                 }
                             }
                         },
-                        onCall = onCallNumber,
-                        onShare = onSharePerson?.let { share ->
-                            {
-                                scope.launch {
-                                    withContext(ioDispatcher) { share(person) }
-                                }
-                            }
-                        },
                     )
                 }
             }
 
             is PeopleRoute.Edit -> {
-                PersonFormContent(
-                    draft = r.draft,
-                    isEdit = r.isEdit,
-                    onDraftChange = { updated -> route = r.copy(draft = updated) },
-                    onBack = { navigateBack() },
-                    onSave = {
+                val saveAction: (PersonDraft) -> Unit = { updatedDraft ->
+                    if (!updatedDraft.canSave) {
+                        statusNotice = "Enter a name before saving."
+                    } else {
                         scope.launch {
-                            val savedId = withContext(ioDispatcher) { repository.savePerson(r.draft) }
+                            val savedId = withContext(ioDispatcher) { repository.savePerson(updatedDraft) }
                             reloadNow()
                             route = if (savedId > 0L) PeopleRoute.PersonDetail(savedId) else PeopleRoute.List
                         }
-                    },
-                )
+                    }
+                }
+                if (r.isEdit) {
+                    PhoneEditContactScreen(
+                        draft = r.draft,
+                        onCancel = { navigateBack() },
+                        onSave = saveAction,
+                        statusMessage = statusNotice,
+                        onPictureClick = { statusNotice = "Contact photos are not editable yet." },
+                        onMoreFieldsClick = { statusNotice = "Additional fields are not editable yet." },
+                    )
+                } else {
+                    PhoneNewContactScreen(
+                        draft = r.draft,
+                        onCancel = { navigateBack() },
+                        onSave = saveAction,
+                        statusMessage = statusNotice,
+                        onPictureClick = { statusNotice = "Contact photos are not editable yet." },
+                        onMoreFieldsClick = { statusNotice = "Additional fields are not editable yet." },
+                    )
+                }
             }
 
             is PeopleRoute.Deleted -> {
-                PeopleDeletedContent(
+                PeopleDeletedScreen(
                     deletedPeople = deletedPeople,
                     nowMillis = nowMillis,
                     onBack = { navigateBack() },
-                    onClose = onCloseApp,
                     onOpenDeletedPerson = { person -> route = PeopleRoute.DeletedPerson(person.id) },
                     onOpenErase = { route = PeopleRoute.Erase },
                 )
@@ -523,11 +740,10 @@ fun PeopleApp(
             is PeopleRoute.DeletedPerson -> {
                 val person = deletedPeople.firstOrNull { it.id == r.deletedId }
                 if (person != null) {
-                    PeopleDeletedPersonContent(
+                    PeopleDeletedPersonScreen(
                         person = person,
                         nowMillis = nowMillis,
                         onBack = { navigateBack() },
-                        onClose = onCloseApp,
                         onPutBack = {
                             scope.launch {
                                 val restoredId = withContext(ioDispatcher) { repository.putBackPerson(person) }
@@ -542,10 +758,9 @@ fun PeopleApp(
             }
 
             is PeopleRoute.Erase -> {
-                PeopleEraseContent(
+                PeopleEraseScreen(
                     deletedPeople = deletedPeople,
                     onBack = { navigateBack() },
-                    onClose = onCloseApp,
                     onConfirmErase = {
                         scope.launch {
                             withContext(ioDispatcher) { repository.eraseAllDeleted() }
@@ -560,7 +775,6 @@ fun PeopleApp(
                 VCardImportConfirmContent(
                     displayName = r.inspection.displayName,
                     entryCount = r.inspection.entryCount,
-                    backTarget = "People",
                     onCancel = { route = PeopleRoute.List },
                     onConfirm = {
                         onStartVCardImport(r.inspection)

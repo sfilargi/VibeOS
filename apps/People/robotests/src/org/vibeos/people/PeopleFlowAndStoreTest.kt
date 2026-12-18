@@ -28,9 +28,11 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import java.time.ZoneId
@@ -135,17 +137,28 @@ class PeopleFlowAndStoreTest {
                 )
             }
 
-            // Open Jonas Berg, switch chosen number from Mobile to Work, and tap Call.
+            // Open Jonas Berg, switch chosen number from Mobile to Work via the chip, and tap Call.
             composeRule.onNodeWithText("Jonas Berg").performClick()
             composeRule.onNodeWithText("Number to call and message").assertIsDisplayed()
-            composeRule.onNode(hasText("Work") and hasClickAction()).performClick()
+            composeRule.onAllNodes(hasText("Work") and hasClickAction())[0].performClick()
             composeRule.onNodeWithText("Call").performClick()
             assertEquals("+44 20 7946 0874", lastCalledNumber)
 
+            // Toggle Favorite star and verify repository updated.
+            composeRule.onNodeWithContentDescription("Favorite").performClick()
+            assertTrue(repo.loadActivePeople().single().starred)
+
+            // Open Call history (Mom timeline) and Quick details (MomDetails), then return.
+            composeRule.onNodeWithText("Call history").performScrollTo().performClick()
+            composeRule.onNodeWithText("No calls or messages yet.").assertIsDisplayed()
+            composeRule.onNodeWithContentDescription("Edit contact details").performClick()
+            composeRule.onNodeWithText("Shown in Favorites").assertIsDisplayed()
+            composeRule.onNodeWithContentDescription("Back").performClick()
+
             // 1-step Delete moves Jonas to Deleted and leaves active list empty.
-            composeRule.onNodeWithText("Delete").performClick()
+            composeRule.onNodeWithText("Delete contact").performScrollTo().performClick()
             composeRule.onNodeWithText("No people.").assertIsDisplayed()
-            composeRule.onNodeWithText("Deleted").performClick()
+            composeRule.onNode(hasText("Deleted") and hasClickAction()).performClick()
             composeRule.onNodeWithText("Jonas Berg").performClick()
 
             // Put back restores Jonas to active list.
@@ -155,12 +168,22 @@ class PeopleFlowAndStoreTest {
             assertTrue(repo.loadDeletedPeople().isEmpty())
 
             // Delete again, then complete 2-step Erase.
-            composeRule.onNodeWithText("Delete").performClick()
-            composeRule.onNodeWithText("Deleted").performClick()
-            composeRule.onNodeWithText("Erase deleted people").performClick()
+            composeRule.onNodeWithText("Delete contact").performScrollTo().performClick()
+            composeRule.onNode(hasText("Deleted") and hasClickAction()).performClick()
+            composeRule.onNodeWithText("Erase deleted people").performScrollTo().performClick()
             composeRule.onNodeWithText("Erase 1 person").performClick()
             composeRule.onNodeWithText("No people.").assertIsDisplayed()
             assertTrue(repo.loadDeletedPeople().isEmpty())
+
+            // Create a new contact via PhoneNewContactScreen and save.
+            composeRule.onNodeWithText("Create new contact").performClick()
+            composeRule.onNodeWithContentDescription("First name").performTextInput("Elena")
+            composeRule.onNodeWithContentDescription("Phone").performTextInput("+44 7700 900 123")
+            composeRule.onNodeWithText("Save").performClick()
+            composeRule.onNodeWithText("Elena").assertIsDisplayed()
+            assertEquals(1, repo.loadActivePeople().size)
+            assertEquals("Elena", repo.loadActivePeople().single().name)
+            assertEquals("+44 7700 900 123", repo.loadActivePeople().single().preferredPhone?.value)
         } finally {
             store.close()
         }
@@ -498,13 +521,18 @@ class PeopleFlowAndStoreTest {
         override fun loadActivitySummary(person: Person): PersonActivitySummary = PersonActivitySummary()
 
         override fun savePerson(draft: PersonDraft): Long {
+            val cleanName = draft.resolvedName
             val phones = PeopleFormatting.normalizeForSave(draft.phones, "Mobile")
-            val emails = PeopleFormatting.normalizeForSave(draft.emails, "Work")
+            val emails = PeopleFormatting.normalizeForSave(draft.emails, "Home")
             val addresses = PeopleFormatting.normalizeForSave(draft.addresses, "Home")
             val existingIdx = draft.personId?.let { id -> active.indexOfFirst { it.id == id } } ?: -1
             return if (existingIdx >= 0) {
                 val updated = active[existingIdx].copy(
-                    name = draft.name.trim(),
+                    name = cleanName,
+                    firstName = draft.firstName.trim(),
+                    lastName = draft.lastName.trim(),
+                    company = draft.company.trim(),
+                    birthday = draft.birthday.trim(),
                     phones = phones,
                     emails = emails,
                     addresses = addresses,
@@ -518,7 +546,11 @@ class PeopleFlowAndStoreTest {
                     Person(
                         id = id,
                         rawContactId = id,
-                        name = draft.name.trim(),
+                        name = cleanName,
+                        firstName = draft.firstName.trim(),
+                        lastName = draft.lastName.trim(),
+                        company = draft.company.trim(),
+                        birthday = draft.birthday.trim(),
                         phones = phones,
                         emails = emails,
                         addresses = addresses,
@@ -534,6 +566,12 @@ class PeopleFlowAndStoreTest {
             if (idx < 0) return
             val updatedPhones = active[idx].phones.mapIndexed { i, p -> p.copy(isPrimary = i == phoneIndex) }
             active[idx] = active[idx].copy(phones = updatedPhones)
+        }
+
+        override fun setStarred(person: Person, starred: Boolean) {
+            val idx = active.indexOfFirst { it.id == person.id }
+            if (idx < 0) return
+            active[idx] = active[idx].copy(starred = starred)
         }
 
         override fun softDeletePerson(person: Person, nowMillis: Long): Long {

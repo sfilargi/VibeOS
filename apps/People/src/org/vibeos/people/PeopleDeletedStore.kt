@@ -28,6 +28,9 @@ class PeopleDeletedStore(
                 original_contact_id INTEGER NOT NULL,
                 original_raw_contact_id INTEGER,
                 name TEXT NOT NULL,
+                company TEXT NOT NULL DEFAULT '',
+                birthday TEXT NOT NULL DEFAULT '',
+                starred INTEGER NOT NULL DEFAULT 0,
                 phones_json TEXT NOT NULL,
                 emails_json TEXT NOT NULL,
                 addresses_json TEXT NOT NULL,
@@ -39,7 +42,11 @@ class PeopleDeletedStore(
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        // Schema v1 only.
+        if (oldVersion < 2) {
+            db.execSQL("ALTER TABLE $TABLE_DELETED ADD COLUMN company TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE $TABLE_DELETED ADD COLUMN birthday TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE $TABLE_DELETED ADD COLUMN starred INTEGER NOT NULL DEFAULT 0")
+        }
     }
 
     /** Persist a soft-deleted [Person] snapshot and return the assigned row ID. */
@@ -52,6 +59,9 @@ class PeopleDeletedStore(
                 putNull("original_raw_contact_id")
             }
             put("name", person.name)
+            put("company", person.company)
+            put("birthday", person.birthday)
+            put("starred", if (person.starred) 1 else 0)
             put("phones_json", encodeLabeledList(person.phones))
             put("emails_json", encodeLabeledList(person.emails))
             put("addresses_json", encodeLabeledList(person.addresses))
@@ -76,6 +86,9 @@ class PeopleDeletedStore(
             val idCol = cursor.getColumnIndexOrThrow("id")
             val rawCol = cursor.getColumnIndexOrThrow("original_raw_contact_id")
             val nameCol = cursor.getColumnIndexOrThrow("name")
+            val companyCol = cursor.getColumnIndex("company")
+            val birthdayCol = cursor.getColumnIndex("birthday")
+            val starredCol = cursor.getColumnIndex("starred")
             val phonesCol = cursor.getColumnIndexOrThrow("phones_json")
             val emailsCol = cursor.getColumnIndexOrThrow("emails_json")
             val addrCol = cursor.getColumnIndexOrThrow("addresses_json")
@@ -87,6 +100,9 @@ class PeopleDeletedStore(
                         id = cursor.getLong(idCol),
                         rawContactId = if (cursor.isNull(rawCol)) null else cursor.getLong(rawCol),
                         name = cursor.getString(nameCol),
+                        company = if (companyCol >= 0) cursor.getString(companyCol).orEmpty() else "",
+                        birthday = if (birthdayCol >= 0) cursor.getString(birthdayCol).orEmpty() else "",
+                        starred = starredCol >= 0 && cursor.getInt(starredCol) != 0,
                         phones = decodeLabeledList(cursor.getString(phonesCol)),
                         emails = decodeLabeledList(cursor.getString(emailsCol)),
                         addresses = decodeLabeledList(cursor.getString(addrCol)),
@@ -108,7 +124,7 @@ class PeopleDeletedStore(
 
     companion object {
         private const val DB_NAME = "rams_people_deleted.db"
-        private const val DB_VERSION = 1
+        private const val DB_VERSION = 2
         private const val TABLE_DELETED = "deleted_people"
 
         internal fun encodeLabeledList(items: List<LabeledValue>): String {

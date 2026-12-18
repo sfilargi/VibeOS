@@ -24,6 +24,11 @@ data class Person(
     val lookupKey: String? = null,
     val rawContactId: Long? = null,
     val name: String,
+    val firstName: String = "",
+    val lastName: String = "",
+    val company: String = "",
+    val birthday: String = "",
+    val starred: Boolean = false,
     val phones: List<LabeledValue> = emptyList(),
     val emails: List<LabeledValue> = emptyList(),
     val addresses: List<LabeledValue> = emptyList(),
@@ -43,6 +48,17 @@ data class Person(
         get() = phones.getOrNull(chosenPhoneIndex)
 }
 
+/** Kind of entry in a person's combined messages-and-calls timeline (mockup Mom). */
+enum class TimelineEntryKind { Day, Call, IncomingMessage, OutgoingMessage }
+
+/** One entry rendered on the combined messages-and-calls timeline for a contact. */
+data class PersonTimelineEntry(
+    val kind: TimelineEntryKind,
+    val text: String,
+    val time: String = "",
+    val isNew: Boolean = false,
+)
+
 /** Alphabetical group of people under one leading letter section. */
 data class LetterGroup(
     val letter: String,
@@ -56,45 +72,76 @@ data class PersonActivitySummary(
     val lastMessageMillis: Long? = null,
 )
 
-/** Editable draft state for New person and Edit screens. */
+/** Editable draft state for New contact and Edit contact screens. */
 data class PersonDraft(
     val personId: Long? = null,
     val rawContactId: Long? = null,
     val originalName: String? = null,
     val name: String = "",
-    val phones: List<LabeledValue> = listOf(LabeledValue(value = "", kind = "")),
-    val emails: List<LabeledValue> = listOf(LabeledValue(value = "", kind = "")),
-    val addresses: List<LabeledValue> = listOf(LabeledValue(value = "", kind = "")),
+    val firstName: String = "",
+    val lastName: String = "",
+    val company: String = "",
+    val birthday: String = "",
+    val phones: List<LabeledValue> = listOf(LabeledValue(value = "", kind = "Mobile")),
+    val emails: List<LabeledValue> = listOf(LabeledValue(value = "", kind = "Home")),
+    val addresses: List<LabeledValue> = listOf(LabeledValue(value = "", kind = "Home")),
     val note: String = "",
 ) {
+    /** Effective display name computed from explicit [name] or [firstName] + [lastName]. */
+    val resolvedName: String
+        get() {
+            val combined = listOf(firstName.trim(), lastName.trim())
+                .filter { it.isNotEmpty() }
+                .joinToString(" ")
+            return combined.ifEmpty { name.trim() }
+        }
+
     val canSave: Boolean
-        get() = name.trim().isNotEmpty()
+        get() = resolvedName.isNotEmpty()
 
     companion object {
+        fun splitDisplayName(displayName: String): Pair<String, String> {
+            val trimmed = displayName.trim()
+            if (trimmed.isEmpty()) return "" to ""
+            val space = trimmed.indexOf(' ')
+            return if (space < 0) {
+                trimmed to ""
+            } else {
+                trimmed.substring(0, space).trim() to trimmed.substring(space + 1).trim()
+            }
+        }
+
         fun empty(
             prefillName: String = "",
             prefillPhone: String = "",
             prefillEmail: String = "",
             prefillAddress: String = "",
             prefillNote: String = "",
+            prefillCompany: String = "",
+            prefillBirthday: String = "",
         ): PersonDraft {
+            val (first, last) = splitDisplayName(prefillName)
             val phones = if (prefillPhone.isNotBlank()) {
-                listOf(LabeledValue(value = prefillPhone, kind = "Mobile", isPrimary = true), LabeledValue(value = "", kind = ""))
+                listOf(LabeledValue(value = prefillPhone, kind = "Mobile", isPrimary = true))
             } else {
-                listOf(LabeledValue(value = "", kind = ""))
+                listOf(LabeledValue(value = "", kind = "Mobile"))
             }
             val emails = if (prefillEmail.isNotBlank()) {
-                listOf(LabeledValue(value = prefillEmail, kind = "Work"), LabeledValue(value = "", kind = ""))
+                listOf(LabeledValue(value = prefillEmail, kind = "Home"))
             } else {
-                listOf(LabeledValue(value = "", kind = ""))
+                listOf(LabeledValue(value = "", kind = "Home"))
             }
             val addresses = if (prefillAddress.isNotBlank()) {
-                listOf(LabeledValue(value = prefillAddress, kind = "Home"), LabeledValue(value = "", kind = ""))
+                listOf(LabeledValue(value = prefillAddress, kind = "Home"))
             } else {
-                listOf(LabeledValue(value = "", kind = ""))
+                listOf(LabeledValue(value = "", kind = "Home"))
             }
             return PersonDraft(
                 name = prefillName,
+                firstName = first,
+                lastName = last,
+                company = prefillCompany,
+                birthday = prefillBirthday,
                 phones = phones,
                 emails = emails,
                 addresses = addresses,
@@ -102,15 +149,26 @@ data class PersonDraft(
             )
         }
 
-        fun fromPerson(person: Person): PersonDraft = PersonDraft(
-            personId = person.id,
-            rawContactId = person.rawContactId,
-            originalName = person.name,
-            name = person.name,
-            phones = person.phones + LabeledValue(value = "", kind = ""),
-            emails = person.emails + LabeledValue(value = "", kind = ""),
-            addresses = person.addresses + LabeledValue(value = "", kind = ""),
-            note = person.note,
-        )
+        fun fromPerson(person: Person): PersonDraft {
+            val (first, last) = if (person.firstName.isNotBlank() || person.lastName.isNotBlank()) {
+                person.firstName to person.lastName
+            } else {
+                splitDisplayName(person.name)
+            }
+            return PersonDraft(
+                personId = person.id,
+                rawContactId = person.rawContactId,
+                originalName = person.name,
+                name = person.name,
+                firstName = first,
+                lastName = last,
+                company = person.company,
+                birthday = person.birthday,
+                phones = person.phones.ifEmpty { listOf(LabeledValue(value = "", kind = "Mobile")) },
+                emails = person.emails.ifEmpty { listOf(LabeledValue(value = "", kind = "Home")) },
+                addresses = person.addresses.ifEmpty { listOf(LabeledValue(value = "", kind = "Home")) },
+                note = person.note,
+            )
+        }
     }
 }

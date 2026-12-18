@@ -1,7 +1,7 @@
 // Copyright (C) 2026 The VibeOS Project
 // SPDX-License-Identifier: Apache-2.0
 //
-// Host Robolectric UI flow, SQLite deleted store, and 10-screen Native Graphics (RNG)
+// Host Robolectric UI flow, SQLite deleted store, and VibeOS v5 Native Graphics (RNG)
 // screenshot tests for RamsPeople.
 
 package {
@@ -15,7 +15,6 @@ android_app {
     static_libs: [
         "RamsDesignSystem",
         "RamsPeopleLib",
-        "RamsStorybookCatalog",
         "androidx.activity_activity",
         "androidx.compose.ui_ui-test",
         "androidx.compose.ui_ui-test-junit4",
@@ -35,7 +34,6 @@ android_robolectric_test {
         "RamsDesignSystem",
         "RamsPeopleLib",
         "RamsScreenshotRuleLib",
-        "RamsStorybookCatalog",
         "platform-screenshot-diff-core",
         "androidx.compose.ui_ui-test",
         "androidx.compose.ui_ui-test-junit4",

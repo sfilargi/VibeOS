@@ -8,6 +8,7 @@ import android.Manifest
 import android.content.ContentProviderOperation
 import android.content.ContentResolver
 import android.content.ContentUris
+import android.content.ContentValues
 import android.content.Context
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -15,7 +16,9 @@ import android.provider.BaseColumns
 import android.provider.CallLog
 import android.provider.ContactsContract
 import android.provider.ContactsContract.CommonDataKinds.Email
+import android.provider.ContactsContract.CommonDataKinds.Event
 import android.provider.ContactsContract.CommonDataKinds.Note
+import android.provider.ContactsContract.CommonDataKinds.Organization
 import android.provider.ContactsContract.CommonDataKinds.Phone
 import android.provider.ContactsContract.CommonDataKinds.StructuredName
 import android.provider.ContactsContract.CommonDataKinds.StructuredPostal
@@ -23,6 +26,9 @@ import android.provider.ContactsContract.Data
 import android.provider.ContactsContract.RawContacts
 import android.provider.Telephony
 import android.telephony.PhoneNumberUtils
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /** Repository abstraction for People so UI flows and host tests run the same logic cleanly. */
@@ -33,6 +39,12 @@ interface PeopleRepository {
     fun loadActivitySummary(person: Person): PersonActivitySummary
     fun savePerson(draft: PersonDraft): Long
     fun setPreferredPhone(person: Person, phoneIndex: Int)
+    fun setStarred(person: Person, starred: Boolean) {}
+    fun loadTimeline(
+        person: Person,
+        nowMillis: Long = System.currentTimeMillis(),
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): List<PersonTimelineEntry> = emptyList()
     fun softDeletePerson(person: Person, nowMillis: Long = System.currentTimeMillis()): Long
     fun putBackPerson(deletedPerson: Person): Long
     fun eraseAllDeleted(): Int
@@ -56,6 +68,7 @@ class AndroidPeopleRepository(
             Data._ID,
             Data.CONTACT_ID,
             ContactsContract.Contacts.LOOKUP_KEY,
+            ContactsContract.Contacts.STARRED,
             Data.RAW_CONTACT_ID,
             ContactsContract.Contacts.DISPLAY_NAME_PRIMARY,
             Data.MIMETYPE,
@@ -64,12 +77,14 @@ class AndroidPeopleRepository(
             Data.DATA3,
             Data.IS_SUPER_PRIMARY,
         )
-        val selection = "${Data.MIMETYPE} IN (?, ?, ?, ?, ?)"
+        val selection = "${Data.MIMETYPE} IN (?, ?, ?, ?, ?, ?, ?)"
         val selectionArgs = arrayOf(
             StructuredName.CONTENT_ITEM_TYPE,
             Phone.CONTENT_ITEM_TYPE,
             Email.CONTENT_ITEM_TYPE,
             StructuredPostal.CONTENT_ITEM_TYPE,
+            Organization.CONTENT_ITEM_TYPE,
+            Event.CONTENT_ITEM_TYPE,
             Note.CONTENT_ITEM_TYPE,
         )
 
@@ -86,6 +101,7 @@ class AndroidPeopleRepository(
             val dataIdCol = cursor.getColumnIndexOrThrow(Data._ID)
             val contactIdCol = cursor.getColumnIndexOrThrow(Data.CONTACT_ID)
             val lookupCol = cursor.getColumnIndexOrThrow(ContactsContract.Contacts.LOOKUP_KEY)
+            val starredCol = cursor.getColumnIndex(ContactsContract.Contacts.STARRED)
             val rawIdCol = cursor.getColumnIndexOrThrow(Data.RAW_CONTACT_ID)
             val displayCol = cursor.getColumnIndexOrThrow(ContactsContract.Contacts.DISPLAY_NAME_PRIMARY)
             val mimeCol = cursor.getColumnIndexOrThrow(Data.MIMETYPE)
@@ -102,6 +118,7 @@ class AndroidPeopleRepository(
                         lookupKey = cursor.getString(lookupCol),
                         rawContactId = cursor.getLong(rawIdCol),
                         displayName = cursor.getString(displayCol).orEmpty(),
+                        starred = starredCol >= 0 && cursor.getInt(starredCol) != 0,
                     )
                 }
                 if (builder.rawContactId == null) {
@@ -110,13 +127,16 @@ class AndroidPeopleRepository(
                 val dataId = cursor.getLong(dataIdCol)
                 val mime = cursor.getString(mimeCol).orEmpty()
                 val value = cursor.getString(data1Col).orEmpty().trim()
-                val type = if (cursor.isNull(data2Col)) 0 else cursor.getInt(data2Col)
+                val data2Str = cursor.getString(data2Col).orEmpty().trim()
+                val type = data2Str.toIntOrNull() ?: 0
                 val label = cursor.getString(data3Col).orEmpty().trim()
                 val isPrimary = cursor.getInt(primaryCol) != 0
 
                 when (mime) {
                     StructuredName.CONTENT_ITEM_TYPE -> {
                         if (value.isNotEmpty()) builder.structuredName = value
+                        if (data2Str.isNotEmpty() && builder.firstName.isEmpty()) builder.firstName = data2Str
+                        if (label.isNotEmpty() && builder.lastName.isEmpty()) builder.lastName = label
                     }
                     Phone.CONTENT_ITEM_TYPE -> {
                         if (value.isNotEmpty()) {
@@ -150,6 +170,16 @@ class AndroidPeopleRepository(
                                     kind = resolveAddressKind(type, label),
                                 ),
                             )
+                        }
+                    }
+                    Organization.CONTENT_ITEM_TYPE -> {
+                        if (value.isNotEmpty() && builder.company.isEmpty()) {
+                            builder.company = value
+                        }
+                    }
+                    Event.CONTENT_ITEM_TYPE -> {
+                        if (value.isNotEmpty() && type == Event.TYPE_BIRTHDAY && builder.birthday.isEmpty()) {
+                            builder.birthday = value
                         }
                     }
                     Note.CONTENT_ITEM_TYPE -> {
@@ -325,12 +355,14 @@ class AndroidPeopleRepository(
 
     override fun savePerson(draft: PersonDraft): Long {
         if (!hasPermission(Manifest.permission.WRITE_CONTACTS)) return -1L
-        val cleanName = draft.name.trim()
+        val cleanName = draft.resolvedName
         if (cleanName.isEmpty()) return -1L
 
         val phones = PeopleFormatting.normalizeForSave(draft.phones, defaultKind = "Mobile")
-        val emails = PeopleFormatting.normalizeForSave(draft.emails, defaultKind = "Work")
+        val emails = PeopleFormatting.normalizeForSave(draft.emails, defaultKind = "Home")
         val addresses = PeopleFormatting.normalizeForSave(draft.addresses, defaultKind = "Home")
+        val cleanCompany = draft.company.trim()
+        val cleanBirthday = draft.birthday.trim()
         val cleanNote = draft.note.trim()
 
         val ops = ArrayList<ContentProviderOperation>()
@@ -344,7 +376,20 @@ class AndroidPeopleRepository(
                     .withValue(RawContacts.ACCOUNT_NAME, null)
                     .build(),
             )
-            addDataInsertOps(ops, rawContactBackRef = 0, rawContactId = null, cleanName, phones, emails, addresses, cleanNote)
+            addDataInsertOps(
+                ops = ops,
+                rawContactBackRef = 0,
+                rawContactId = null,
+                name = cleanName,
+                firstName = draft.firstName.trim(),
+                lastName = draft.lastName.trim(),
+                phones = phones,
+                emails = emails,
+                addresses = addresses,
+                company = cleanCompany,
+                birthday = cleanBirthday,
+                note = cleanNote,
+            )
             val results = runCatching {
                 resolver.applyBatch(ContactsContract.AUTHORITY, ops)
             }.getOrNull() ?: return -1L
@@ -368,6 +413,8 @@ class AndroidPeopleRepository(
                 phones = phones,
                 emails = emails,
                 addresses = addresses,
+                cleanCompany = cleanCompany,
+                cleanBirthday = cleanBirthday,
                 cleanNote = cleanNote,
             )
             if (ops.isNotEmpty()) {
@@ -379,6 +426,173 @@ class AndroidPeopleRepository(
             }
             return existingPersonId ?: findContactIdForRawContact(targetRawId) ?: targetRawId
         }
+    }
+
+    override fun setStarred(person: Person, starred: Boolean) {
+        if (!hasPermission(Manifest.permission.WRITE_CONTACTS) || person.id <= 0L) return
+        val values = ContentValues().apply {
+            put(ContactsContract.Contacts.STARRED, if (starred) 1 else 0)
+        }
+        runCatching {
+            resolver.update(
+                ContentUris.withAppendedId(ContactsContract.Contacts.CONTENT_URI, person.id),
+                values,
+                null,
+                null,
+            )
+        }
+    }
+
+    override fun loadTimeline(
+        person: Person,
+        nowMillis: Long,
+        zone: ZoneId,
+    ): List<PersonTimelineEntry> {
+        val numbers = person.phones.map { it.value.trim() }.filter { it.isNotEmpty() }.distinct()
+        if (numbers.isEmpty()) return emptyList()
+
+        data class RawEvent(val millis: Long, val kind: TimelineEntryKind, val text: String)
+        val raw = mutableListOf<RawEvent>()
+
+        if (hasPermission(Manifest.permission.READ_CALL_LOG)) {
+            for (number in numbers) {
+                val filterUri = Uri.withAppendedPath(CallLog.Calls.CONTENT_FILTER_URI, Uri.encode(number))
+                    .buildUpon()
+                    .appendQueryParameter(CallLog.Calls.LIMIT_PARAM_KEY, "20")
+                    .build()
+                runCatching {
+                    resolver.query(
+                        filterUri,
+                        arrayOf(CallLog.Calls.DATE, CallLog.Calls.TYPE, CallLog.Calls.DURATION),
+                        null,
+                        null,
+                        "${CallLog.Calls.DATE} DESC",
+                    )
+                }.getOrNull()?.use { cursor ->
+                    val dateCol = cursor.getColumnIndex(CallLog.Calls.DATE)
+                    val typeCol = cursor.getColumnIndex(CallLog.Calls.TYPE)
+                    val durCol = cursor.getColumnIndex(CallLog.Calls.DURATION)
+                    if (dateCol >= 0) {
+                        while (cursor.moveToNext()) {
+                            val date = cursor.getLong(dateCol)
+                            val type = if (typeCol >= 0) cursor.getInt(typeCol) else CallLog.Calls.INCOMING_TYPE
+                            val durSec = if (durCol >= 0) cursor.getLong(durCol) else 0L
+                            val label = when {
+                                type == CallLog.Calls.MISSED_TYPE -> "Missed call"
+                                durSec >= 60L -> "Call \u00B7 ${(durSec + 30L) / 60L} min"
+                                durSec > 0L -> "Call \u00B7 ${durSec} s"
+                                else -> "Call"
+                            }
+                            raw.add(RawEvent(date, TimelineEntryKind.Call, label))
+                        }
+                    }
+                }
+            }
+        }
+
+        if (hasPermission(Manifest.permission.READ_SMS)) {
+            val threadIds = queryThreadIdsForNumbers(numbers)
+            if (threadIds.isNotEmpty()) {
+                val placeholders = threadIds.joinToString(",") { "?" }
+                runCatching {
+                    resolver.query(
+                        Telephony.Sms.CONTENT_URI,
+                        arrayOf(Telephony.Sms.DATE, Telephony.Sms.TYPE, Telephony.Sms.BODY),
+                        "${Telephony.Sms.THREAD_ID} IN ($placeholders)",
+                        threadIds.toTypedArray(),
+                        "${Telephony.Sms.DATE} DESC",
+                    )
+                }.getOrNull()?.use { cursor ->
+                    val dateCol = cursor.getColumnIndex(Telephony.Sms.DATE)
+                    val typeCol = cursor.getColumnIndex(Telephony.Sms.TYPE)
+                    val bodyCol = cursor.getColumnIndex(Telephony.Sms.BODY)
+                    var count = 0
+                    if (dateCol >= 0 && bodyCol >= 0) {
+                        while (cursor.moveToNext() && count < 30) {
+                            val body = cursor.getString(bodyCol).orEmpty().trim()
+                            if (body.isEmpty()) continue
+                            val date = cursor.getLong(dateCol)
+                            val type = if (typeCol >= 0) cursor.getInt(typeCol) else Telephony.Sms.MESSAGE_TYPE_INBOX
+                            val kind = if (type == Telephony.Sms.MESSAGE_TYPE_INBOX) {
+                                TimelineEntryKind.IncomingMessage
+                            } else {
+                                TimelineEntryKind.OutgoingMessage
+                            }
+                            raw.add(RawEvent(date, kind, body))
+                            count++
+                        }
+                    }
+                }
+            }
+        }
+
+        if (raw.isEmpty()) return emptyList()
+        raw.sortBy { it.millis }
+        val today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
+        val timeFmt = DateTimeFormatter.ofPattern("h:mm a", Locale.US)
+        val weekdayFmt = DateTimeFormatter.ofPattern("EEEE", Locale.US)
+        val dateFmt = DateTimeFormatter.ofPattern("MMM d", Locale.US)
+        val out = mutableListOf<PersonTimelineEntry>()
+        var lastDay: String? = null
+        for (ev in raw) {
+            val dt = Instant.ofEpochMilli(ev.millis).atZone(zone)
+            val d = dt.toLocalDate()
+            val dayLabel = when {
+                d.isEqual(today) -> "Today"
+                d.isEqual(today.minusDays(1)) -> "Yesterday"
+                d.isAfter(today.minusDays(7)) -> weekdayFmt.format(dt)
+                else -> dateFmt.format(dt)
+            }
+            if (dayLabel != lastDay) {
+                out.add(PersonTimelineEntry(TimelineEntryKind.Day, dayLabel))
+                lastDay = dayLabel
+            }
+            out.add(PersonTimelineEntry(ev.kind, ev.text, timeFmt.format(dt)))
+        }
+        return out
+    }
+
+    private fun queryThreadIdsForNumbers(numbers: List<String>): List<String> {
+        val canonicalSelection = numbers.joinToString(" OR ") {
+            "address = ? OR PHONE_NUMBERS_EQUAL(address, ?)"
+        }
+        val canonicalArgs = numbers.flatMap { listOf(it, it) }.toTypedArray()
+        val canonicalIds = runCatching {
+            resolver.query(
+                CANONICAL_ADDRESSES_URI,
+                arrayOf(BaseColumns._ID),
+                canonicalSelection,
+                canonicalArgs,
+                null,
+            )?.use { cursor ->
+                val idCol = cursor.getColumnIndex(BaseColumns._ID).let { if (it >= 0) it else 0 }
+                val ids = LinkedHashSet<String>()
+                while (cursor.moveToNext()) {
+                    val id = cursor.getLong(idCol)
+                    if (id > 0L) ids.add(id.toString())
+                }
+                ids.toList()
+            }
+        }.getOrNull().orEmpty()
+        if (canonicalIds.isEmpty()) return emptyList()
+        val placeholders = canonicalIds.joinToString(",") { "?" }
+        return runCatching {
+            resolver.query(
+                SIMPLE_THREADS_URI,
+                arrayOf(BaseColumns._ID),
+                "${Telephony.Threads.RECIPIENT_IDS} IN ($placeholders)",
+                canonicalIds.toTypedArray(),
+                null,
+            )?.use { cursor ->
+                val idCol = cursor.getColumnIndex(BaseColumns._ID).let { if (it >= 0) it else 0 }
+                val ids = LinkedHashSet<String>()
+                while (cursor.moveToNext()) {
+                    val id = cursor.getLong(idCol)
+                    if (id > 0L) ids.add(id.toString())
+                }
+                ids.toList()
+            }
+        }.getOrNull().orEmpty()
     }
 
     override fun setPreferredPhone(person: Person, phoneIndex: Int) {
@@ -427,9 +641,14 @@ class AndroidPeopleRepository(
     }
 
     override fun putBackPerson(deletedPerson: Person): Long {
+        val (first, last) = PersonDraft.splitDisplayName(deletedPerson.name)
         val restoredId = savePerson(
             PersonDraft(
                 name = deletedPerson.name,
+                firstName = first,
+                lastName = last,
+                company = deletedPerson.company,
+                birthday = deletedPerson.birthday,
                 phones = deletedPerson.phones,
                 emails = deletedPerson.emails,
                 addresses = deletedPerson.addresses,
@@ -437,6 +656,9 @@ class AndroidPeopleRepository(
             ),
         )
         if (restoredId > 0L) {
+            if (deletedPerson.starred) {
+                setStarred(deletedPerson.copy(id = restoredId), true)
+            }
             deletedStore.remove(deletedPerson.id)
         }
         return restoredId
@@ -449,9 +671,13 @@ class AndroidPeopleRepository(
         rawContactBackRef: Int?,
         rawContactId: Long?,
         name: String,
+        firstName: String,
+        lastName: String,
         phones: List<LabeledValue>,
         emails: List<LabeledValue>,
         addresses: List<LabeledValue>,
+        company: String,
+        birthday: String,
         note: String,
     ) {
         fun builder(mimeType: String): ContentProviderOperation.Builder {
@@ -465,11 +691,11 @@ class AndroidPeopleRepository(
             return b
         }
 
-        ops.add(
-            builder(StructuredName.CONTENT_ITEM_TYPE)
-                .withValue(StructuredName.DISPLAY_NAME, name)
-                .build(),
-        )
+        val nameBuilder = builder(StructuredName.CONTENT_ITEM_TYPE)
+            .withValue(StructuredName.DISPLAY_NAME, name)
+        if (firstName.isNotEmpty()) nameBuilder.withValue(StructuredName.GIVEN_NAME, firstName)
+        if (lastName.isNotEmpty()) nameBuilder.withValue(StructuredName.FAMILY_NAME, lastName)
+        ops.add(nameBuilder.build())
 
         val primaryIdx = phones.indexOfFirst { it.isPrimary }.let { if (it >= 0) it else 0 }
         phones.forEachIndexed { idx, phone ->
@@ -499,6 +725,24 @@ class AndroidPeopleRepository(
                 .withValue(StructuredPostal.TYPE, type)
             if (label != null) b.withValue(StructuredPostal.LABEL, label)
             ops.add(b.build())
+        }
+
+        if (company.isNotEmpty()) {
+            ops.add(
+                builder(Organization.CONTENT_ITEM_TYPE)
+                    .withValue(Organization.COMPANY, company)
+                    .withValue(Organization.TYPE, Organization.TYPE_WORK)
+                    .build(),
+            )
+        }
+
+        if (birthday.isNotEmpty()) {
+            ops.add(
+                builder(Event.CONTENT_ITEM_TYPE)
+                    .withValue(Event.START_DATE, birthday)
+                    .withValue(Event.TYPE, Event.TYPE_BIRTHDAY)
+                    .build(),
+            )
         }
 
         if (note.isNotEmpty()) {
@@ -540,13 +784,15 @@ class AndroidPeopleRepository(
         } else {
             Data.RAW_CONTACT_ID to rawContactId.toString()
         }
-        val selection = "$ownerColumn = ? AND ${Data.MIMETYPE} IN (?, ?, ?, ?, ?)"
+        val selection = "$ownerColumn = ? AND ${Data.MIMETYPE} IN (?, ?, ?, ?, ?, ?, ?)"
         val selectionArgs = arrayOf(
             ownerArg,
             StructuredName.CONTENT_ITEM_TYPE,
             Phone.CONTENT_ITEM_TYPE,
             Email.CONTENT_ITEM_TYPE,
             StructuredPostal.CONTENT_ITEM_TYPE,
+            Organization.CONTENT_ITEM_TYPE,
+            Event.CONTENT_ITEM_TYPE,
             Note.CONTENT_ITEM_TYPE,
         )
         val rows = ArrayList<ExistingDataRow>()
@@ -594,6 +840,8 @@ class AndroidPeopleRepository(
         phones: List<LabeledValue>,
         emails: List<LabeledValue>,
         addresses: List<LabeledValue>,
+        cleanCompany: String,
+        cleanBirthday: String,
         cleanNote: String,
     ) {
         // 1. StructuredName: never wipe structured components when name is unchanged; update in place if edited.
@@ -754,7 +1002,71 @@ class AndroidPeopleRepository(
             }
         }
 
-        // 5. Note: update existing row in place, delete if cleared, or insert if newly added.
+        // 5. Company (Organization): update in place, delete if cleared, or insert if newly added.
+        val existingOrgs = existingRows.filter { it.mimeType == Organization.CONTENT_ITEM_TYPE }
+        if (cleanCompany.isEmpty()) {
+            for (existing in existingOrgs) {
+                ops.add(
+                    ContentProviderOperation.newDelete(Data.CONTENT_URI)
+                        .withSelection("${Data._ID} = ?", arrayOf(existing.id.toString()))
+                        .build(),
+                )
+            }
+        } else if (existingOrgs.isNotEmpty()) {
+            val primaryOrg = existingOrgs.first()
+            if (primaryOrg.data1.trim() != cleanCompany) {
+                ops.add(
+                    ContentProviderOperation.newUpdate(Data.CONTENT_URI)
+                        .withSelection("${Data._ID} = ?", arrayOf(primaryOrg.id.toString()))
+                        .withValue(Organization.COMPANY, cleanCompany)
+                        .build(),
+                )
+            }
+        } else {
+            ops.add(
+                ContentProviderOperation.newInsert(Data.CONTENT_URI)
+                    .withValue(Data.RAW_CONTACT_ID, targetRawId)
+                    .withValue(Data.MIMETYPE, Organization.CONTENT_ITEM_TYPE)
+                    .withValue(Organization.COMPANY, cleanCompany)
+                    .withValue(Organization.TYPE, Organization.TYPE_WORK)
+                    .build(),
+            )
+        }
+
+        // 6. Birthday (Event.TYPE_BIRTHDAY): update in place, delete if cleared, or insert if newly added.
+        val existingBirthdays = existingRows.filter {
+            it.mimeType == Event.CONTENT_ITEM_TYPE && it.data2 == Event.TYPE_BIRTHDAY
+        }
+        if (cleanBirthday.isEmpty()) {
+            for (existing in existingBirthdays) {
+                ops.add(
+                    ContentProviderOperation.newDelete(Data.CONTENT_URI)
+                        .withSelection("${Data._ID} = ?", arrayOf(existing.id.toString()))
+                        .build(),
+                )
+            }
+        } else if (existingBirthdays.isNotEmpty()) {
+            val primaryBirthday = existingBirthdays.first()
+            if (primaryBirthday.data1.trim() != cleanBirthday) {
+                ops.add(
+                    ContentProviderOperation.newUpdate(Data.CONTENT_URI)
+                        .withSelection("${Data._ID} = ?", arrayOf(primaryBirthday.id.toString()))
+                        .withValue(Event.START_DATE, cleanBirthday)
+                        .build(),
+                )
+            }
+        } else {
+            ops.add(
+                ContentProviderOperation.newInsert(Data.CONTENT_URI)
+                    .withValue(Data.RAW_CONTACT_ID, targetRawId)
+                    .withValue(Data.MIMETYPE, Event.CONTENT_ITEM_TYPE)
+                    .withValue(Event.START_DATE, cleanBirthday)
+                    .withValue(Event.TYPE, Event.TYPE_BIRTHDAY)
+                    .build(),
+            )
+        }
+
+        // 7. Note: update existing row in place, delete if cleared, or insert if newly added.
         val existingNotes = existingRows.filter { it.mimeType == Note.CONTENT_ITEM_TYPE }
         if (cleanNote.isEmpty()) {
             for (existing in existingNotes) {
@@ -828,8 +1140,13 @@ class AndroidPeopleRepository(
         val lookupKey: String?,
         var rawContactId: Long?,
         val displayName: String,
+        val starred: Boolean = false,
     ) {
         var structuredName: String = ""
+        var firstName: String = ""
+        var lastName: String = ""
+        var company: String = ""
+        var birthday: String = ""
         val phones = mutableListOf<LabeledValue>()
         val emails = mutableListOf<LabeledValue>()
         val addresses = mutableListOf<LabeledValue>()
@@ -840,6 +1157,11 @@ class AndroidPeopleRepository(
             lookupKey = lookupKey,
             rawContactId = rawContactId,
             name = displayName.ifBlank { structuredName },
+            firstName = firstName,
+            lastName = lastName,
+            company = company,
+            birthday = birthday,
+            starred = starred,
             phones = phones,
             emails = emails,
             addresses = addresses,

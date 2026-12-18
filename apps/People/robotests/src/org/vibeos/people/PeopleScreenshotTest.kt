@@ -4,20 +4,24 @@
  */
 package org.vibeos.people
 
+import androidx.compose.runtime.Composable
+import com.vibeos.ui.theme.VibeTheme
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.vibeos.rams.design.MockScreen
 import org.vibeos.rams.screenshot.RamsScreenshotRule
-import org.vibeos.rams.storybook.StorybookScreens
+import java.io.File
 import java.time.ZoneId
 import java.time.ZonedDateTime
 
 /**
- * Robolectric Native Graphics (1272 x 2800 px @ 480 dpi) golden screenshot tests verifying all
- * 10 production RamsPeople screens against the authoritative Kotlin storybook in RamsStorybookCatalog.
+ * Robolectric Native Graphics (1272 x 2800 px @ 480 dpi) VibeOS v5 screenshot tests capturing all
+ * 6 People mockups (`Mom`, `MomDetails`, `PhoneContacts`, `PhoneContactDetails`,
+ * `PhoneEditContact`, `PhoneNewContact`) through production `RamsPeopleLib` composables for
+ * offline pixelmatch scoring, plus render checks for all 8 native non-mockup v5 screens.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], qualifiers = "w424dp-h933dp-xxhdpi")
@@ -27,301 +31,249 @@ class PeopleScreenshotTest {
     val screenshotRule = RamsScreenshotRule()
 
     private val zone = ZoneId.of("Europe/London")
-    private val now2011 = ZonedDateTime.of(2026, 12, 13, 20, 11, 0, 0, zone).toInstant().toEpochMilli()
     private val now2015 = ZonedDateTime.of(2026, 12, 13, 20, 15, 0, 0, zone).toInstant().toEpochMilli()
 
-    private val anna = Person(
-        id = 1,
-        rawContactId = 101,
-        name = "Anna Weber",
-        phones = listOf(LabeledValue(id = 11, value = "+44 7700 900 412", kind = "Mobile", isPrimary = true)),
-        emails = listOf(LabeledValue(id = 12, value = "anna@weberstudio.co.uk", kind = "Work")),
-        addresses = listOf(LabeledValue(id = 13, value = "14 Fournier Street, E1 6QL", kind = "Home")),
-        note = "Prefers messages before 10:00.",
+    private val momPerson = Person(
+        id = 1L,
+        rawContactId = 101L,
+        name = "Mom",
+        firstName = "Mom",
+        birthday = "March 14",
+        starred = true,
+        phones = listOf(LabeledValue(id = 11L, value = "+1 555 0142", kind = "Mobile", isPrimary = true)),
+        emails = listOf(LabeledValue(id = 12L, value = "mom@example.com", kind = "Home")),
+        addresses = listOf(LabeledValue(id = 13L, value = "12 Elm Street", kind = "Home")),
     )
 
-    private val jonas = Person(
-        id = 2,
-        rawContactId = 102,
-        name = "Jonas Berg",
-        phones = listOf(
-            LabeledValue(id = 21, value = "+44 7700 900 518", kind = "Mobile", isPrimary = true),
-            LabeledValue(id = 22, value = "+44 20 7946 0874", kind = "Work", isPrimary = false),
-        ),
-        emails = listOf(LabeledValue(id = 23, value = "jonas.berg@mail.com", kind = "Home")),
+    private val momTimeline = listOf(
+        PersonTimelineEntry(TimelineEntryKind.Day, "Monday"),
+        PersonTimelineEntry(TimelineEntryKind.IncomingMessage, "Happy Monday! Call me when you have a minute.", "8:30 AM"),
+        PersonTimelineEntry(TimelineEntryKind.Call, "Call \u00B7 18 min", "12:10 PM"),
+        PersonTimelineEntry(TimelineEntryKind.OutgoingMessage, "Great talking. I\u2019ll check the train times for Sunday.", "12:31 PM"),
+        PersonTimelineEntry(TimelineEntryKind.Day, "Yesterday"),
+        PersonTimelineEntry(TimelineEntryKind.Call, "Missed call", "5:45 PM"),
+        PersonTimelineEntry(TimelineEntryKind.Call, "Call \u00B7 12 min", "6:40 PM"),
+        PersonTimelineEntry(TimelineEntryKind.IncomingMessage, "Did you get home okay?", "9:15 PM"),
+        PersonTimelineEntry(TimelineEntryKind.OutgoingMessage, "Yes, just walked in. Thanks for dinner!", "9:18 PM"),
+        PersonTimelineEntry(TimelineEntryKind.Day, "Today"),
+        PersonTimelineEntry(TimelineEntryKind.Call, "Call \u00B7 4 min", "8:10 AM"),
+        PersonTimelineEntry(TimelineEntryKind.IncomingMessage, "Are you still coming Sunday?", "8:55 AM"),
+        PersonTimelineEntry(TimelineEntryKind.IncomingMessage, "Bring the blue dish if you can", "9:02 AM", isNew = true),
     )
 
-    private val deletedSample = listOf(
-        anna.copy(
-            id = 1,
-            deletedAtMillis = ZonedDateTime.of(2026, 12, 13, 20, 14, 0, 0, zone).toInstant().toEpochMilli(),
-        ),
-        Person(
-            id = 2,
-            name = "Plumber",
-            deletedAtMillis = ZonedDateTime.of(2026, 12, 9, 10, 0, 0, 0, zone).toInstant().toEpochMilli(),
-        ),
-        Person(
-            id = 3,
-            name = "Hotel Adler",
-            deletedAtMillis = ZonedDateTime.of(2026, 12, 2, 10, 0, 0, 0, zone).toInstant().toEpochMilli(),
-        ),
+    private val mockupContacts: List<LetterGroup> = PeopleFormatting.groupAlphabetically(
+        listOf(
+            "Alex", "Ben", "Jonas", "Leo", "Maya", "Mom",
+            "Nina", "Omar", "Priya", "Rosa", "Sam", "Tom",
+        ).mapIndexed { idx, name ->
+            Person(
+                id = idx + 1L,
+                name = name,
+                phones = listOf(LabeledValue(value = "+1 555 01${10 + idx}", kind = "Mobile", isPrimary = true)),
+            )
+        },
+    )
+
+    private val v5Screens: List<Pair<String, @Composable () -> Unit>> = listOf(
+        "Mom" to {
+            VibeTheme {
+                MomScreen(
+                    personName = "Mom",
+                    entries = momTimeline,
+                    onBack = {},
+                    onOpenDetails = {},
+                    onSendMessage = {},
+                    onCall = {},
+                    appendLocalOnSend = true,
+                )
+            }
+        },
+        "MomDetails" to {
+            VibeTheme {
+                MomDetailsScreen(
+                    person = momPerson,
+                    onBack = {},
+                )
+            }
+        },
+        "PhoneContacts" to {
+            VibeTheme {
+                PhoneContactsScreen(
+                    groups = mockupContacts,
+                    totalPeopleCount = 12,
+                    deletedCount = 0,
+                    searchQuery = "",
+                    onSearchChange = {},
+                    onOpenPerson = {},
+                    onNewPerson = {},
+                    onOpenDeleted = {},
+                    onClose = {},
+                    showPhoneChrome = true,
+                )
+            }
+        },
+        "PhoneContactDetails" to {
+            VibeTheme {
+                PhoneContactDetailsScreen(
+                    person = momPerson,
+                    onBack = {},
+                    onToggleFavorite = {},
+                    onEdit = {},
+                    onMoreOptions = {},
+                    onCall = {},
+                    onText = {},
+                    onVideo = {},
+                    onEmail = {},
+                    onDirections = {},
+                )
+            }
+        },
+        "PhoneEditContact" to {
+            VibeTheme {
+                PhoneEditContactScreen(
+                    draft = PersonDraft.fromPerson(momPerson),
+                    onCancel = {},
+                    onSave = {},
+                )
+            }
+        },
+        "PhoneNewContact" to {
+            VibeTheme {
+                PhoneNewContactScreen(
+                    draft = PersonDraft.empty(),
+                    onCancel = {},
+                    onSave = {},
+                )
+            }
+        },
     )
 
     @Test
-    fun peopleListMatchesStorybook() {
-        val groups = listOf(
-            LetterGroup("A", listOf(Person(1, name = "Ahmed Khan"), Person(2, name = "Anna Weber"))),
-            LetterGroup("B", listOf(Person(3, name = "Ben Okafor"))),
-            LetterGroup("D", listOf(Person(4, name = "Dentist"))),
-            LetterGroup("J", listOf(Person(5, name = "Jonas Berg"), Person(6, name = "Julia Novak"))),
-            LetterGroup("M", listOf(Person(7, name = "Marta Ruiz"), Person(8, name = "Mum"))),
-        )
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "people-list",
-            expectedContent = StorybookScreens.getValue("people-list"),
-            actualContent = {
-                MockScreen(status = "20:10") {
-                    PeopleListContent(
-                        groups = groups,
-                        totalPeopleCount = 84,
-                        deletedCount = 0,
-                        searchQuery = "",
-                        onSearchChange = {},
-                        onOpenPerson = {},
-                        onNewPerson = {},
-                        onOpenDeleted = {},
-                        onClose = {},
-                        scrollable = false,
-                        onImportFromFile = {},
-                    )
-                }
-            },
-        )
+    fun captureV5MockupScreens() {
+        val filter = RamsScreenshotRule.requestedV5Screens()
+        val targets = if (filter != null) {
+            v5Screens.filter { it.first in filter }
+        } else {
+            v5Screens
+        }
+        val outDir = RamsScreenshotRule.resolveV5CaptureDir()
+        var captured = 0
+        for ((name, content) in targets) {
+            screenshotRule.composeRule.mainClock.autoAdvance = false
+            val bmp = screenshotRule.captureV5Screen(name = name, outputDir = outDir, content = content)
+            assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, bmp.width)
+            assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, bmp.height)
+            bmp.recycle()
+            captured++
+        }
+        assertEquals(targets.size, captured)
     }
 
     @Test
-    fun peopleListEndMatchesStorybook() {
-        val groups = listOf(
-            LetterGroup("S", listOf(Person(1, name = "Sofia Lind"), Person(2, name = "Studio"))),
-            LetterGroup("T", listOf(Person(3, name = "Tomás Ortega"))),
-            LetterGroup("W", listOf(Person(4, name = "Wei Chen"))),
-        )
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "people-list-end",
-            expectedContent = StorybookScreens.getValue("people-list-end"),
-            actualContent = {
-                MockScreen(status = "20:10") {
-                    PeopleListContent(
-                        groups = groups,
-                        totalPeopleCount = 84,
-                        deletedCount = 3,
-                        searchQuery = "",
-                        onSearchChange = {},
-                        onOpenPerson = {},
-                        onNewPerson = {},
-                        onOpenDeleted = {},
-                        onClose = {},
-                        showSearch = false,
-                        scrollable = false,
-                        onImportFromFile = {},
-                        onExportToFile = {},
-                    )
-                }
-            },
-        )
-    }
+    fun nativeNonMockupV5ScreensRenderCleanly() {
+        // Only run when not filtered to specific pixelmatch mockup names.
+        if (RamsScreenshotRule.requestedV5Screens() != null) return
 
-    @Test
-    fun peopleEmptyMatchesStorybook() {
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "people-empty",
-            expectedContent = StorybookScreens.getValue("people-empty"),
-            actualContent = {
-                MockScreen(status = "20:10") {
-                    PeopleListContent(
-                        groups = emptyList(),
-                        totalPeopleCount = 0,
-                        deletedCount = 0,
-                        searchQuery = "",
-                        onSearchChange = {},
-                        onOpenPerson = {},
-                        onNewPerson = {},
-                        onOpenDeleted = {},
-                        onClose = {},
-                        scrollable = false,
-                        onImportFromFile = {},
-                    )
-                }
-            },
+        val deletedSample = listOf(
+            momPerson.copy(
+                id = 1L,
+                name = "Anna Weber",
+                deletedAtMillis = ZonedDateTime.of(2026, 12, 13, 20, 14, 0, 0, zone).toInstant().toEpochMilli(),
+            ),
+            Person(
+                id = 2L,
+                name = "Plumber",
+                deletedAtMillis = ZonedDateTime.of(2026, 12, 9, 10, 0, 0, 0, zone).toInstant().toEpochMilli(),
+            ),
         )
-    }
 
-    @Test
-    fun peoplePersonMatchesStorybook() {
-        val summary = PersonActivitySummary(
-            lastCallMillis = ZonedDateTime.of(2026, 12, 13, 20, 2, 0, 0, zone).toInstant().toEpochMilli(),
-            lastCallMissed = true,
-            lastMessageMillis = ZonedDateTime.of(2026, 12, 13, 9, 12, 0, 0, zone).toInstant().toEpochMilli(),
-        )
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "people-person",
-            expectedContent = StorybookScreens.getValue("people-person"),
-            actualContent = {
-                MockScreen(status = "20:11") {
-                    PersonDetailContent(
-                        person = anna,
-                        activitySummary = summary,
-                        nowMillis = now2011,
-                        zone = zone,
-                        onBack = {},
-                        onClose = {},
-                        onChoosePhone = {},
-                        onOpenPhone = {},
-                        onOpenMessages = {},
-                        onEdit = {},
-                        onDelete = {},
-                        onCall = {},
-                        onShare = {},
-                        scrollable = false,
-                    )
-                }
-            },
-        )
-    }
-
-    @Test
-    fun peoplePersonNumbersMatchesStorybook() {
-        val summary = PersonActivitySummary(
-            lastCallMillis = ZonedDateTime.of(2026, 12, 13, 19, 40, 0, 0, zone).toInstant().toEpochMilli(),
-            lastCallMissed = false,
-            lastMessageMillis = ZonedDateTime.of(2026, 12, 12, 18, 40, 0, 0, zone).toInstant().toEpochMilli(),
-        )
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "people-person-numbers",
-            expectedContent = StorybookScreens.getValue("people-person-numbers"),
-            actualContent = {
-                MockScreen(status = "20:11") {
-                    PersonDetailContent(
-                        person = jonas,
-                        activitySummary = summary,
-                        nowMillis = now2011,
-                        zone = zone,
-                        onBack = {},
-                        onClose = {},
-                        onChoosePhone = {},
-                        onOpenPhone = {},
-                        onOpenMessages = {},
-                        onEdit = {},
-                        onDelete = {},
-                        onCall = {},
-                        onShare = {},
-                        scrollable = false,
-                    )
-                }
-            },
-        )
-    }
-
-    @Test
-    fun peopleEditMatchesStorybook() {
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "people-edit",
-            expectedContent = StorybookScreens.getValue("people-edit"),
-            actualContent = {
-                MockScreen(status = "20:12") {
-                    PersonFormContent(
-                        draft = PersonDraft.fromPerson(anna),
-                        isEdit = true,
-                        onDraftChange = {},
-                        onBack = {},
-                        onSave = {},
-                        backNoteOverride = "Back leaves Anna Weber as she was.",
-                        scrollable = false,
-                    )
-                }
-            },
-        )
-    }
-
-    @Test
-    fun peopleNewMatchesStorybook() {
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "people-new",
-            expectedContent = StorybookScreens.getValue("people-new"),
-            actualContent = {
-                MockScreen(status = "20:12") {
-                    PersonFormContent(
-                        draft = PersonDraft.empty(),
-                        isEdit = false,
-                        onDraftChange = {},
-                        onBack = {},
-                        onSave = {},
-                        scrollable = false,
-                    )
-                }
-            },
-        )
-    }
-
-    @Test
-    fun peopleDeletedMatchesStorybook() {
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "people-deleted",
-            expectedContent = StorybookScreens.getValue("people-deleted"),
-            actualContent = {
-                MockScreen(status = "20:15") {
-                    PeopleDeletedContent(
+        val nativeScreens: List<Pair<String, @Composable () -> Unit>> = listOf(
+            "PeopleDeleted" to {
+                VibeTheme {
+                    PeopleDeletedScreen(
                         deletedPeople = deletedSample,
                         nowMillis = now2015,
                         zone = zone,
                         onBack = {},
-                        onClose = {},
                         onOpenDeletedPerson = {},
                         onOpenErase = {},
-                        scrollable = false,
                     )
                 }
             },
-        )
-    }
-
-    @Test
-    fun peopleDeletedPersonMatchesStorybook() {
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "people-deleted-person",
-            expectedContent = StorybookScreens.getValue("people-deleted-person"),
-            actualContent = {
-                MockScreen(status = "20:15") {
-                    PeopleDeletedPersonContent(
+            "PeopleDeletedPerson" to {
+                VibeTheme {
+                    PeopleDeletedPersonScreen(
                         person = deletedSample.first(),
                         nowMillis = now2015,
                         zone = zone,
                         onBack = {},
-                        onClose = {},
                         onPutBack = {},
-                        scrollable = false,
                     )
                 }
             },
-        )
-    }
-
-    @Test
-    fun peopleEraseMatchesStorybook() {
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "people-erase",
-            expectedContent = StorybookScreens.getValue("people-erase"),
-            actualContent = {
-                MockScreen(status = "20:15") {
-                    PeopleEraseContent(
+            "PeopleErase" to {
+                VibeTheme {
+                    PeopleEraseScreen(
                         deletedPeople = deletedSample,
                         onBack = {},
-                        onClose = {},
                         onConfirmErase = {},
                     )
                 }
             },
+            "VCardImportConfirm" to {
+                VibeTheme {
+                    VCardImportConfirmContent(
+                        displayName = "contacts.vcf",
+                        entryCount = 12,
+                        onCancel = {},
+                        onConfirm = {},
+                    )
+                }
+            },
+            "VCardTransferProgress" to {
+                VibeTheme {
+                    VCardTransferProgressContent(
+                        title = "Importing",
+                        displayName = "contacts.vcf",
+                        detail = "Importing 4 of 12",
+                        onCancel = {},
+                        onContinueInBackground = {},
+                    )
+                }
+            },
+            "VCardImportResult" to {
+                VibeTheme {
+                    VCardImportResultContent(
+                        message = "Imported 12 contacts.",
+                        onClose = {},
+                        onOpenPeople = {},
+                    )
+                }
+            },
+            "VCardImportLoading" to {
+                VibeTheme {
+                    VCardImportLoadingContent(onClose = {})
+                }
+            },
+            "VCardImportError" to {
+                VibeTheme {
+                    VCardImportErrorContent(
+                        message = "Could not read this file.",
+                        primaryAction = "Allow",
+                        onPrimaryAction = {},
+                        onClose = {},
+                    )
+                }
+            },
         )
+
+        val nativeOutDir = File(RamsScreenshotRule.resolveV5CaptureDir(), "native")
+        for ((name, content) in nativeScreens) {
+            screenshotRule.composeRule.mainClock.autoAdvance = false
+            val bmp = screenshotRule.captureV5Screen(name = name, outputDir = nativeOutDir, content = content)
+            assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, bmp.width)
+            assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, bmp.height)
+            bmp.recycle()
+        }
     }
 }
