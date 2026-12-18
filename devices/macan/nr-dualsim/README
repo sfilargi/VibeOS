@@ -39,6 +39,9 @@ Reimplementation of stock OxygenOS (`CPH2771_17.0.1.200EX01`) 5G/NR and Dual-SIM
 
 ### 3. Settings UI & Isolation
 - `VibeOSMacanNrDualSim` injects **5G & dual-SIM** into **Settings > Network & internet** (`com.android.settings.category.ia.wireless`, order `-13`, directly below **SIM & eSIM settings**).
+- `NrDualSimSettingsActivity` is built in VibeOS v5 Compose (`RamsDesignSystem`, `Theme.VibeOS`, `ListScreen`, `ScreenHeader`, `SectionLabel`, `Chip`, `RowValue`, `VibeSwitch`, zero Material or AOSP SettingsLib dependencies) via `NrDualSimV5Screen.kt` and `NrDualSimActivityHost.kt`, preserving all stock keys, defaults, HAL wiring, `IA_SETTINGS` metadata, permissions, and the `UserManager.isSystemUser()` owner guard.
+- 5G network mode (`Auto`, `SA + NSA mode`, `NSA mode`, `SA mode`) uses inline v5 `Chip` pills with a trailing `RowValue` rather than a legacy Material `ListPreference` dialog; Dual-SIM toggles dim (`VibeAlpha.Line`) and disable semantics when fewer than two SIMs are active.
+- Host Robolectric Native Graphics tests (`robotests/run.sh`, `VibeOSMacanNrDualSimRoboTests`) verify behavior, `UiSnapshot -> NrDualSimUiState` mapping, and `1272 x 2800 px @ 480 dpi` (`macan`) screenshots (`NrDualSimDualActive`, `NrDualSimSingleSim`).
 - Runs in a dedicated SELinux domain `vibeos_nr_dualsim_app` (`hal_client_domain(vibeos_nr_dualsim_app, hal_telephony)`) so only this app — not all `system_app` processes — accesses the vendor radio HALs.
 
 ## Deviations from Stock (with Reasons)
@@ -140,3 +143,8 @@ Reimplementation of stock OxygenOS (`CPH2771_17.0.1.200EX01`) 5G/NR and Dual-SIM
    # Expected: RfExposure logs getMsimSubModeStateResponse / radioMsimSubModeInd + forwarded MsimSubMode;
    #           VibeOSNrDualSim logs Received forwarded MsimSubMode + Updated MSIM status=...
    ```
+8. **Verify VibeOS v5 UI presentation:**
+   - Open **Settings > Network & internet > 5G & dual-SIM** and verify pure `#000000` black background, `#F4ECDB` cream Inter typography/outlines, and `#F26B1F` orange active switch dots (no light/SettingsLib/Material surfaces).
+   - Tap each **5G network mode** chip (`Auto`, `SA + NSA mode`, `NSA mode`, `SA mode`) and verify immediate pill selection and trailing value update without an AOSP dialog.
+   - Verify **Auto switch data SIM** and **Use Internet during calls on secondary SIM** are dimmed and non-interactive with 0 or 1 active SIM, and enabled with 2 active SIMs.
+   - Verify the bottom status footer (`Dual-PS: ...` and `MsimSubMode:...;DsdaTxMode:...`) updates live as modem state changes, and that opening the screen from a secondary user shows the owner-only toast and exits.
