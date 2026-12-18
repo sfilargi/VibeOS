@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.update
 interface CallControlDelegate {
     fun answer()
     fun decline()
+    fun rejectWithMessage(message: String) = decline()
     fun answerWaitingCall() = answer()
     fun declineWaitingCall() = decline()
     fun swapCalls() = Unit
@@ -98,6 +99,10 @@ class CallStateRepository {
 
     fun decline() {
         delegate?.decline()
+    }
+
+    fun rejectWithMessage(message: String) {
+        delegate?.rejectWithMessage(message)
     }
 
     fun answerWaitingCall() {

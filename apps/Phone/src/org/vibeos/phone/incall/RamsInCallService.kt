@@ -208,6 +208,19 @@ class RamsInCallService : InCallService(), CallControlDelegate {
         }
     }
 
+    override fun rejectWithMessage(message: String) {
+        val primary = primaryTrackedCall()
+        val target = when {
+            primary != null && callPhase(primary) == ActiveCallPhase.INCOMING -> primary
+            else -> waitingTrackedCall(primary)
+        } ?: return
+        try {
+            target.call.reject(true, message)
+        } catch (e: Throwable) {
+            Log.e(TAG, "Failed to reject call ${target.id} with message", e)
+        }
+    }
+
     override fun answerWaitingCall() {
         val primary = primaryTrackedCall()
         val target = waitingTrackedCall(primary)

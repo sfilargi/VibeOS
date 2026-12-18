@@ -12,17 +12,20 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import org.vibeos.rams.design.RamsScreen
+import com.vibeos.ui.theme.VibeTheme
+import org.vibeos.phone.AndroidPhoneSettingsStore
+import org.vibeos.phone.PhoneActivity
 
 /**
  * Full-screen incoming and active call activity (`showWhenLocked`, `turnScreenOn`,
  * `directBootAware`).
  *
  * Observes [CallStateRepository.instance] and finishes automatically when no call remains, or
- * immediately when the user taps `CloseKey` on an active call (leaving the call running in the
- * background so `RamsStatusLine` displays green `"On a call  MM:SS"`).
+ * immediately when Back closes an active call screen (leaving the call running in the
+ * background via `RamsInCallService`'s ongoing `CallStyle` notification).
  */
 class InCallActivity : ComponentActivity() {
     private val repository: CallStateRepository = CallStateRepository.instance
@@ -38,6 +41,7 @@ class InCallActivity : ComponentActivity() {
         setContent {
             val call by repository.callState.collectAsStateWithLifecycle()
             val openKeypadRequests by repository.openKeypadRequests.collectAsStateWithLifecycle()
+            val quickResponses = remember { AndroidPhoneSettingsStore(this).loadQuickResponses() }
 
             LaunchedEffect(call?.phase, call?.waitingCall?.callId) {
                 val active = call
@@ -50,21 +54,30 @@ class InCallActivity : ComponentActivity() {
 
             val currentCall = call
             if (currentCall != null && currentCall.phase != ActiveCallPhase.DISCONNECTED) {
-                RamsScreen {
+                VibeTheme {
                     InCallScreenHost(
                         call = currentCall,
                         initialShowKeypad = initialOpenKeypad,
                         openKeypadRequests = openKeypadRequests,
                         onKeypadRequestConsumed = { repository.consumeOpenKeypadRequests() },
+                        quickResponses = quickResponses,
                         onSilence = { repository.silenceRinger() },
                         onDecline = { repository.decline() },
                         onAnswer = { repository.answer() },
+                        onRejectWithMessage = { msg -> repository.rejectWithMessage(msg) },
                         onAnswerWaiting = { repository.answerWaitingCall() },
                         onDeclineWaiting = { repository.declineWaitingCall() },
                         onSwapCalls = { repository.swapCalls() },
                         onEndHeldCall = { repository.endHeldCall() },
                         onToggleMute = { muted -> repository.setMuted(muted) },
                         onToggleSpeaker = { speaker -> repository.setSpeaker(speaker) },
+                        onAddCall = {
+                            val dialIntent = Intent(this, PhoneActivity::class.java).apply {
+                                action = Intent.ACTION_DIAL
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            runCatching { startActivity(dialIntent) }
+                        },
                         onDtmfDigit = { digit -> repository.sendDtmfTone(digit) },
                         onEndCall = { repository.endCall() },
                         onCloseScreen = { finish() },

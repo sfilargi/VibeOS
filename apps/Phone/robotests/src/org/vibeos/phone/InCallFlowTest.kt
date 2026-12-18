@@ -11,13 +11,15 @@ import android.os.ParcelUuid
 import android.telecom.CallEndpoint
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
+import com.vibeos.ui.theme.VibeTheme
 import java.util.UUID
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -31,11 +33,10 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.vibeos.rams.design.RamsScreen
 
 /**
- * End-to-end Robolectric tests for P4.7 InCallService, CallStateRepository, CallNotificationHelper,
- * CallActionReceiver, InCallActivity lifecycle, and interactive incoming/active/DTMF call UI.
+ * End-to-end Robolectric tests for InCallService, CallStateRepository, CallNotificationHelper,
+ * CallActionReceiver, InCallActivity lifecycle, and interactive VibeOS v5 incoming/active/DTMF UI.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], qualifiers = "w424dp-h933dp-xxhdpi")
@@ -50,7 +51,7 @@ class InCallFlowTest {
     }
 
     @Test
-    fun incomingCallSilenceDeclineAndAnswerFlows() {
+    fun incomingCallSilenceQuickReplyDeclineAndAnswerFlows() {
         val repo = CallStateRepository()
         val delegate = RecordingCallDelegate(repo)
         repo.attachDelegate(delegate)
@@ -69,7 +70,7 @@ class InCallFlowTest {
             val state by repo.callState.collectAsState()
             val call = state
             if (call != null) {
-                RamsScreen {
+                VibeTheme {
                     InCallScreenHost(
                         call = call,
                         enableLiveTicker = false,
@@ -77,6 +78,7 @@ class InCallFlowTest {
                         onSilence = { repo.silenceRinger() },
                         onDecline = { repo.decline() },
                         onAnswer = { repo.answer() },
+                        onRejectWithMessage = { repo.rejectWithMessage(it) },
                         onToggleMute = { repo.setMuted(it) },
                         onToggleSpeaker = { repo.setSpeaker(it) },
                         onDtmfDigit = { repo.sendDtmfTone(it) },
@@ -89,29 +91,40 @@ class InCallFlowTest {
 
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Anna Weber").assertIsDisplayed()
-        composeRule.onNodeWithText("Mobile  \u00B7  +44 7700 900 412").assertIsDisplayed()
+        composeRule.onNodeWithText("Mobile \u00B7 +44 7700 900 412").assertIsDisplayed()
         composeRule.onNodeWithText("Incoming call").assertIsDisplayed()
 
-        // Silence ringer -> updates button to disabled "Silenced".
-        composeRule.onNodeWithText("Silence").performClick()
+        // Remind me silences ringer -> label updates to "Silenced".
+        composeRule.onNodeWithText("Remind me").performClick()
         composeRule.waitForIdle()
         assertEquals(1, delegate.silenceCount)
         composeRule.onNodeWithText("Silenced").assertIsDisplayed()
-        composeRule.onNodeWithText("Silenced").assertIsNotEnabled()
 
-        // Decline invokes Call.reject path.
-        composeRule.onNodeWithText("Decline").performClick()
+        // Message opens quick-reply picker and declines with the selected message.
+        composeRule.onNodeWithText("Message").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("I\u2019ll call you right back.").performClick()
+        composeRule.waitForIdle()
+        assertEquals(listOf("I\u2019ll call you right back."), delegate.rejectedMessages)
+
+        // Two-way swipe track accessibility actions invoke Decline and Answer.
+        val knobNode = composeRule.onNodeWithContentDescription("Swipe up to answer, down to decline")
+        val actions = knobNode.fetchSemanticsNode().config[SemanticsActions.CustomActions]
+        val declineAction = actions.first { it.label == "Decline" }
+        val answerAction = actions.first { it.label == "Answer" }
+
+        composeRule.runOnIdle { declineAction.action() }
+        composeRule.waitForIdle()
         assertEquals(1, delegate.declineCount)
 
-        // Answer transitions cleanly to active call.
-        composeRule.onNodeWithText("Answer").performClick()
+        composeRule.runOnIdle { answerAction.action() }
         composeRule.waitForIdle()
         assertEquals(1, delegate.answerCount)
-        composeRule.onNodeWithText("On the call").assertIsDisplayed()
+        composeRule.onNodeWithText("Mobile \u00B7 00:00").assertIsDisplayed()
     }
 
     @Test
-    fun activeCallMuteSpeakerDtmfCloseElsewhereAndEndCallFlows() {
+    fun activeCallMuteSpeakerDtmfAndEndCallFlows() {
         val repo = CallStateRepository()
         val delegate = RecordingCallDelegate(repo)
         repo.attachDelegate(delegate)
@@ -128,13 +141,12 @@ class InCallFlowTest {
                 audioRoute = AudioOutputRoute.EARPIECE,
             ),
         )
-        var closeScreenCount = 0
 
         composeRule.setContent {
             val state by repo.callState.collectAsState()
             val call = state
             if (call != null) {
-                RamsScreen {
+                VibeTheme {
                     InCallScreenHost(
                         call = call,
                         enableLiveTicker = false,
@@ -146,51 +158,42 @@ class InCallFlowTest {
                         onToggleSpeaker = { repo.setSpeaker(it) },
                         onDtmfDigit = { repo.sendDtmfTone(it) },
                         onEndCall = { repo.endCall() },
-                        onCloseScreen = { closeScreenCount++ },
+                        onCloseScreen = {},
                     )
                 }
             }
         }
 
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("04:12").assertIsDisplayed()
-        composeRule.onNodeWithText("Microphone on").assertIsDisplayed()
-        composeRule.onNodeWithText("Sound from the earpiece").assertIsDisplayed()
+        composeRule.onNodeWithText("Mobile \u00B7 04:12").assertIsDisplayed()
 
         // Toggle Mute on.
         composeRule.onNodeWithText("Mute").performClick()
         composeRule.waitForIdle()
         assertEquals(listOf(true), delegate.mutedHistory)
-        composeRule.onNodeWithText("They cannot hear you").assertIsDisplayed()
 
         // Toggle Speaker on.
         composeRule.onNodeWithText("Speaker").performClick()
         composeRule.waitForIdle()
         assertEquals(listOf(true), delegate.speakerHistory)
-        composeRule.onNodeWithText("Sound from the speaker").assertIsDisplayed()
 
-        // Open DTMF keypad, send 1, 4, #, verify display and return.
+        // Open DTMF keypad, send 1, 4, #, verify tones, and hide keypad.
         composeRule.onNodeWithText("Keypad").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("Tones are sent as you press").assertIsDisplayed()
+        composeRule.onNodeWithText("Hide keypad").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("1").performClick()
         composeRule.onNodeWithContentDescription("4").performClick()
-        composeRule.onNodeWithContentDescription("Hash").performClick()
+        composeRule.onNodeWithContentDescription("#").performClick()
         composeRule.waitForIdle()
         assertEquals(listOf('1', '4', '#'), delegate.dtmfSent)
-        composeRule.onNodeWithText("1 4 #").assertIsDisplayed()
+        composeRule.onNodeWithText("14#").assertIsDisplayed()
 
-        composeRule.onNodeWithContentDescription("Back to Anna Weber").performClick()
+        composeRule.onNodeWithText("Hide keypad").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("On the call").assertIsDisplayed()
-
-        // Close finishes screen WITHOUT ending the call (call continues in StatusLine).
-        composeRule.onNodeWithContentDescription("Close").performClick()
-        assertEquals(1, closeScreenCount)
-        assertEquals(0, delegate.endCallCount)
+        composeRule.onNodeWithText("Mute").assertIsDisplayed()
 
         // End call disconnects.
-        composeRule.onNodeWithText("End call").performClick()
+        composeRule.onNodeWithContentDescription("End call").performClick()
         assertEquals(1, delegate.endCallCount)
     }
 
@@ -232,7 +235,6 @@ class InCallFlowTest {
             activeNotif.extras.getString(Notification.EXTRA_TEMPLATE),
         )
 
-        // Dialing call before connect keeps when == 0L (matching SystemUI OngoingCallModel.InCall).
         val dialingState = incomingState.copy(
             phase = ActiveCallPhase.DIALING,
             connectTimeMillis = 0L,
@@ -304,7 +306,7 @@ class InCallFlowTest {
             val state by repo.callState.collectAsState()
             val call = state
             if (call != null) {
-                RamsScreen {
+                VibeTheme {
                     InCallScreenHost(
                         call = call,
                         enableLiveTicker = false,
@@ -328,36 +330,33 @@ class InCallFlowTest {
 
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Anna Weber").assertIsDisplayed()
-        composeRule.onNodeWithText("Incoming call").assertIsDisplayed()
-        composeRule.onNodeWithText("Jonas Berg").assertIsDisplayed()
+        composeRule.onNodeWithText("Incoming call \u00B7 Jonas Berg").assertIsDisplayed()
 
-        // Declining waiting call invokes declineWaitingCall without touching active call.
         composeRule.onNodeWithText("Decline").performClick()
         assertEquals(1, delegate.declineWaitingCount)
         assertEquals(0, delegate.endCallCount)
 
-        // Answering waiting call puts Anna on hold and surfaces Swap / End held controls.
         composeRule.onNodeWithText("Answer").performClick()
         composeRule.waitForIdle()
         assertEquals(1, delegate.answerWaitingCount)
         composeRule.onNodeWithText("Jonas Berg").assertIsDisplayed()
-        composeRule.onNodeWithText("On hold  \u00B7  Anna Weber").assertIsDisplayed()
+        composeRule.onNodeWithText("On hold \u00B7 Anna Weber").assertIsDisplayed()
 
         composeRule.onNodeWithText("Swap").performClick()
         composeRule.waitForIdle()
         assertEquals(1, delegate.swapCount)
         composeRule.onNodeWithText("Anna Weber").assertIsDisplayed()
-        composeRule.onNodeWithText("On hold  \u00B7  Jonas Berg").assertIsDisplayed()
+        composeRule.onNodeWithText("On hold \u00B7 Jonas Berg").assertIsDisplayed()
 
         composeRule.onNodeWithText("End held").performClick()
         composeRule.waitForIdle()
         assertEquals(1, delegate.endHeldCount)
 
-        // Single call on hold exposes Resume control.
+        // Single call on hold exposes Hold toggle to resume.
         repo.transformCallState { it.copy(phase = ActiveCallPhase.HOLDING, heldCall = null, waitingCall = null) }
         composeRule.waitForIdle()
         composeRule.onNodeWithText("On hold").assertIsDisplayed()
-        composeRule.onNodeWithText("Resume").performClick()
+        composeRule.onNodeWithText("Hold").performClick()
         assertEquals(2, delegate.swapCount)
     }
 
@@ -398,8 +397,6 @@ class InCallFlowTest {
         assertTrue(visibilityEvents.last())
         assertFalse(controller.get().isFinishing)
 
-        // Stopping InCallActivity (e.g. CloseKey) clears visibility while proximity wake lock
-        // remains held on earpiece (matching AOSP Dialer).
         controller.pause().stop()
         assertFalse(repo.inCallActivityVisible.value)
         assertFalse(visibilityEvents.last())
@@ -411,7 +408,6 @@ class InCallFlowTest {
             ),
         )
 
-        // Restarting with no call finishes immediately.
         repo.updateCallState(null)
         controller.start()
         assertTrue(controller.get().isFinishing)
@@ -430,6 +426,7 @@ class InCallFlowTest {
                 rawNumber = "+44 7700 900 412",
                 formattedNumber = "+44 7700 900 412",
                 contactName = "Anna Weber",
+                contactLabel = "Mobile",
                 connectTimeMillis = 100_000L,
             ),
         )
@@ -439,7 +436,7 @@ class InCallFlowTest {
             val openKeypadRequests by repo.openKeypadRequests.collectAsState()
             val call = state
             if (call != null) {
-                RamsScreen {
+                VibeTheme {
                     InCallScreenHost(
                         call = call,
                         openKeypadRequests = openKeypadRequests,
@@ -460,21 +457,18 @@ class InCallFlowTest {
         }
 
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("On the call").assertIsDisplayed()
+        composeRule.onNodeWithText("Mobile \u00B7 00:10").assertIsDisplayed()
 
-        // onBringToForeground(showDialpad = true) opens keypad once and consumes the request.
         repo.requestOpenKeypad()
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("Tones are sent as you press").assertIsDisplayed()
+        composeRule.onNodeWithText("Hide keypad").assertIsDisplayed()
         assertEquals(0, repo.openKeypadRequests.value)
 
-        // End Call 1 with an unconsumed request queued; updateCallState(null) must reset it.
         repo.requestOpenKeypad()
         assertEquals(1, repo.openKeypadRequests.value)
         repo.updateCallState(null)
         assertEquals(0, repo.openKeypadRequests.value)
 
-        // Subsequent Call 2 must open to the normal call screen, never auto-opening the keypad.
         repo.updateCallState(
             ActiveCallUiState(
                 callId = "call-2",
@@ -482,12 +476,13 @@ class InCallFlowTest {
                 rawNumber = "+44 7700 900 518",
                 formattedNumber = "+44 7700 900 518",
                 contactName = "Jonas Berg",
+                contactLabel = "Mobile",
                 connectTimeMillis = 200_000L,
             ),
         )
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Jonas Berg").assertIsDisplayed()
-        composeRule.onNodeWithText("On the call").assertIsDisplayed()
+        composeRule.onNodeWithText("Mute").assertIsDisplayed()
     }
 
     @Test
@@ -508,7 +503,6 @@ class InCallFlowTest {
         assertEquals(listOf("play:1"), events)
         assertEquals(1, scheduled.size)
 
-        // Second digit pressed within 180 ms must stop tone 1 before playing tone 4.
         scheduler.play(
             playTone = { events.add("play:4") },
             stopTone = { events.add("stop:4") },
@@ -517,13 +511,11 @@ class InCallFlowTest {
         assertEquals(listOf(scheduled[0]), cancelled)
         assertEquals(2, scheduled.size)
 
-        // Stale first runnable does nothing even if fired; second runnable stops tone 4.
         scheduled[0].run()
         assertEquals(listOf("play:1", "stop:1", "play:4"), events)
         scheduled[1].run()
         assertEquals(listOf("play:1", "stop:1", "play:4", "stop:4"), events)
 
-        // Disconnecting mid-tone stops the active tone and cancels its pending runnable.
         scheduler.play(
             playTone = { events.add("play:#") },
             stopTone = { events.add("stop:#") },
@@ -541,12 +533,9 @@ class InCallFlowTest {
         }
         assertEquals(false, field.getBoolean(service))
 
-        // Calling setCallMuted when Telecom is unbound throws/fails inside InCallService.setMuted;
-        // isMuted MUST NOT optimistically flip to true.
         service.setCallMuted(true)
         assertEquals(false, field.getBoolean(service))
 
-        // Only Telecom's authoritative callback updates isMuted.
         service.onMuteStateChanged(true)
         assertEquals(true, field.getBoolean(service))
         service.onMuteStateChanged(false)
@@ -564,6 +553,7 @@ class InCallFlowTest {
         var endHeldCount = 0
         var endCallCount = 0
         var silenceCount = 0
+        val rejectedMessages = mutableListOf<String>()
         val mutedHistory = mutableListOf<Boolean>()
         val speakerHistory = mutableListOf<Boolean>()
         val dtmfSent = mutableListOf<Char>()
@@ -577,6 +567,10 @@ class InCallFlowTest {
 
         override fun decline() {
             declineCount++
+        }
+
+        override fun rejectWithMessage(message: String) {
+            rejectedMessages.add(message)
         }
 
         override fun answerWaitingCall() {

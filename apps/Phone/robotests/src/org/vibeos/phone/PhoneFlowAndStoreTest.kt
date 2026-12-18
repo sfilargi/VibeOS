@@ -14,13 +14,12 @@ import android.database.Cursor
 import android.net.Uri
 import android.provider.CallLog
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
+import com.vibeos.ui.theme.VibeTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -36,13 +35,12 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 
 /**
- * End-to-end Compose UI flow and SQLite persistence tests for RamsPhone:
- * 1. Single-tap on a call log row opens CallerScreen and NEVER places a call.
- * 2. Opening a caller's page marks unseen missed calls read (clearing "1 new").
- * 3. DialScreen live PhoneLookup displays "Not in People" when unmatched, contact name when matched,
- *    and enables Call only when digits are entered.
- * 4. ACTION_DIAL / ACTION_VIEW tel: prefill Dial without calling; explicit ACTION_CALL places call.
- * 5. 1-step Delete calls -> Deleted -> Put back and 2-step permanent Erase + SQLite store round-trip.
+ * End-to-end Compose UI flow and SQLite persistence tests for RamsPhone (VibeOS v5):
+ * 1. Single-tap on a call log row opens PhoneCallDetails and NEVER places a call.
+ * 2. Opening a caller's page marks unseen missed calls read.
+ * 3. Dialpad live PhoneLookup displays matched contact or "Create new contact" when unmatched.
+ * 4. ACTION_DIAL / ACTION_VIEW tel: prefill Dialpad without calling; explicit ACTION_CALL places call.
+ * 5. 1-step Delete call history -> Deleted -> Put back and 2-step permanent Erase + SQLite store round-trip.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], qualifiers = "w424dp-h933dp-xxhdpi")
@@ -58,7 +56,7 @@ class PhoneFlowAndStoreTest {
         ZonedDateTime.of(2026, 12, day, hour, min, 0, 0, zone).toInstant().toEpochMilli()
 
     @Test
-    fun singleTapRowOpensCallerScreenNeverDialsAndClearsUnseenMissed() {
+    fun singleTapRowOpensCallDetailsNeverDialsAndClearsUnseenMissed() {
         val repo = FakeCallLogRepository(
             initialCalls = listOf(
                 CallEntry(
@@ -87,46 +85,47 @@ class PhoneFlowAndStoreTest {
         val openedPeopleUris = mutableListOf<String?>()
 
         composeRule.setContent {
-            PhoneApp(
-                repository = repo,
-                nowProvider = { now },
-                zone = zone,
-                ioDispatcher = Dispatchers.Unconfined,
-                onOpenInPeople = { openedPeopleUris.add(it) },
-                onPlaceCall = {
-                    placedCalls.add(it)
-                    true
-                },
-            )
+            VibeTheme {
+                PhoneApp(
+                    repository = repo,
+                    nowProvider = { now },
+                    zone = zone,
+                    ioDispatcher = Dispatchers.Unconfined,
+                    onOpenInPeople = { openedPeopleUris.add(it) },
+                    onPlaceCall = {
+                        placedCalls.add(it)
+                        true
+                    },
+                )
+            }
         }
 
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("1 new").assertIsDisplayed()
         composeRule.onNodeWithText("Anna Weber").performClick()
         composeRule.waitForIdle()
 
-        // Single tap MUST open CallerScreen and NEVER place a call.
+        // Single tap MUST open Call details and NEVER place a call.
         assertTrue("Tapping a call row must never dial immediately", placedCalls.isEmpty())
-        composeRule.onNodeWithText("In People").assertIsDisplayed()
-        composeRule.onNodeWithText("Delete calls").assertIsDisplayed()
+        composeRule.onNodeWithText("Call details").assertIsDisplayed()
+        composeRule.onNodeWithText("Delete call history").assertIsDisplayed()
         assertEquals(listOf(1L), repo.markedReadIds)
 
-        // Tapping In People dispatches contact lookup URI to RamsPeople.
-        composeRule.onNodeWithText("In People").performClick()
+        // Tapping Contact dispatches lookup URI when auxRepository is absent.
+        composeRule.onNodeWithText("Contact").performClick()
         assertEquals(listOf("content://contacts/lookup/anna"), openedPeopleUris)
 
         // Explicitly pressing Call places the call.
         composeRule.onNodeWithText("Call").performClick()
         assertEquals(listOf("+44 7700 900 412"), placedCalls)
 
-        // Returning to Recent shows unseen missed call is now seen ("2 calls", no "1 new").
-        composeRule.onNodeWithContentDescription("Back to Phone").performClick()
+        // Returning to Recents succeeds cleanly.
+        composeRule.onNodeWithContentDescription("Back").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("2 calls").assertIsDisplayed()
+        composeRule.onNodeWithText("Phone").assertIsDisplayed()
     }
 
     @Test
-    fun dialPhoneLookupDisplaysNotInPeopleWhenUnmatchedAndContactWhenMatched() {
+    fun dialpadLiveLookupShowsCreateContactWhenUnmatchedAndContactWhenMatched() {
         val repo = FakeCallLogRepository(
             lookupTable = mapOf(
                 "07700900412" to PhoneLookupMatch("Anna Weber", "Mobile", "content://contacts/lookup/anna"),
@@ -135,50 +134,52 @@ class PhoneFlowAndStoreTest {
         val placedCalls = mutableListOf<String>()
 
         composeRule.setContent {
-            PhoneApp(
-                repository = repo,
-                nowProvider = { now },
-                zone = zone,
-                ioDispatcher = Dispatchers.Unconfined,
-                onPlaceCall = {
-                    placedCalls.add(it)
-                    true
-                },
-            )
+            VibeTheme {
+                PhoneApp(
+                    repository = repo,
+                    nowProvider = { now },
+                    zone = zone,
+                    ioDispatcher = Dispatchers.Unconfined,
+                    onPlaceCall = {
+                        placedCalls.add(it)
+                        true
+                    },
+                )
+            }
         }
 
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("No calls.").assertIsDisplayed()
-        composeRule.onNodeWithText("Dial").performClick()
+        composeRule.onNodeWithText("No calls").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Open dialpad").performClick()
         composeRule.waitForIdle()
 
-        // Empty dial pad keeps Call disabled.
-        composeRule.onNodeWithText("Call").assertIsNotEnabled()
-
-        // Typing an unmatched number shows "Not in People" and enables Call.
-        for (digit in listOf("9", "9", "9", "1")) {
-            composeRule.onNodeWithContentDescription(digit).performClick()
+        // Typing an unmatched 4-digit number displays "Create new contact".
+        for (desc in listOf("9 WXYZ", "9 WXYZ", "9 WXYZ", "1")) {
+            composeRule.onNodeWithContentDescription(desc).performClick()
         }
         composeRule.waitForIdle()
         composeRule.onNodeWithText("9991").assertIsDisplayed()
-        composeRule.onNodeWithText("Not in People").assertIsDisplayed()
-        composeRule.onNodeWithText("Call").assertIsEnabled()
+        composeRule.onNodeWithText("Create new contact").assertIsDisplayed()
 
-        // Erase back to empty disables Call again.
-        repeat(4) {
-            composeRule.onNodeWithContentDescription("Erase").performClick()
-        }
+        // Single tap deletes one digit; second rapid tap clears the full number.
+        composeRule.onNodeWithContentDescription("Delete digit").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("Call").assertIsNotEnabled()
+        composeRule.onNodeWithText("999").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Delete digit").performClick()
+        composeRule.waitForIdle()
 
-        // Typing a matched People number displays "Anna Weber  ·  Mobile".
+        // Typing a matched People number displays Anna Weber and places call on Call tap.
+        val keyDescs = mapOf(
+            '0' to "0 +", '1' to "1", '2' to "2 ABC", '3' to "3 DEF",
+            '4' to "4 GHI", '5' to "5 JKL", '6' to "6 MNO",
+            '7' to "7 PQRS", '8' to "8 TUV", '9' to "9 WXYZ",
+        )
         for (ch in "07700900412") {
-            composeRule.onNodeWithContentDescription(ch.toString()).performClick()
+            composeRule.onNodeWithContentDescription(keyDescs.getValue(ch)).performClick()
         }
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("Anna Weber  \u00B7  Mobile").assertIsDisplayed()
-        composeRule.onNodeWithText("Call").assertIsEnabled()
-        composeRule.onNodeWithText("Call").performClick()
+        composeRule.onNodeWithText("Anna Weber").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Call").performClick()
         assertEquals(listOf("07700900412"), placedCalls)
     }
 
@@ -192,23 +193,25 @@ class PhoneFlowAndStoreTest {
         val placedCalls = mutableListOf<String>()
 
         composeRule.setContent {
-            PhoneApp(
-                repository = repo,
-                incomingIntent = Intent(Intent.ACTION_VIEW, Uri.parse("tel:+44%2020%207946%200321")),
-                nowProvider = { now },
-                zone = zone,
-                ioDispatcher = Dispatchers.Unconfined,
-                onPlaceCall = {
-                    placedCalls.add(it)
-                    true
-                },
-            )
+            VibeTheme {
+                PhoneApp(
+                    repository = repo,
+                    incomingIntent = Intent(Intent.ACTION_VIEW, Uri.parse("tel:+44%2020%207946%200321")),
+                    nowProvider = { now },
+                    zone = zone,
+                    ioDispatcher = Dispatchers.Unconfined,
+                    onPlaceCall = {
+                        placedCalls.add(it)
+                        true
+                    },
+                )
+            }
         }
 
         composeRule.waitForIdle()
-        assertTrue("ACTION_VIEW tel: must prefill Dial without placing a call", placedCalls.isEmpty())
+        assertTrue("ACTION_VIEW tel: must prefill Dialpad without placing a call", placedCalls.isEmpty())
         composeRule.onNodeWithText("+442079460321").assertIsDisplayed()
-        composeRule.onNodeWithText("Studio  \u00B7  Work").assertIsDisplayed()
+        composeRule.onNodeWithText("Studio").assertIsDisplayed()
     }
 
     @Test
@@ -217,17 +220,19 @@ class PhoneFlowAndStoreTest {
         val placedCalls = mutableListOf<String>()
 
         composeRule.setContent {
-            PhoneApp(
-                repository = repo,
-                incomingIntent = Intent(Intent.ACTION_CALL, Uri.parse("tel:+447700900412")),
-                nowProvider = { now },
-                zone = zone,
-                ioDispatcher = Dispatchers.Unconfined,
-                onPlaceCall = {
-                    placedCalls.add(it)
-                    true
-                },
-            )
+            VibeTheme {
+                PhoneApp(
+                    repository = repo,
+                    incomingIntent = Intent(Intent.ACTION_CALL, Uri.parse("tel:+447700900412")),
+                    nowProvider = { now },
+                    zone = zone,
+                    ioDispatcher = Dispatchers.Unconfined,
+                    onPlaceCall = {
+                        placedCalls.add(it)
+                        true
+                    },
+                )
+            }
         }
 
         composeRule.waitForIdle()
@@ -235,29 +240,30 @@ class PhoneFlowAndStoreTest {
     }
 
     @Test
-    fun failedCallPlacementSurfacesErrorInDialScreenAndCountryIsoUsesTelephony() {
+    fun failedCallPlacementSurfacesErrorInDialpadAndCountryIsoUsesTelephony() {
         val repo = FakeCallLogRepository()
         composeRule.setContent {
-            PhoneApp(
-                repository = repo,
-                nowProvider = { now },
-                zone = zone,
-                ioDispatcher = Dispatchers.Unconfined,
-                onPlaceCall = { false },
-            )
+            VibeTheme {
+                PhoneApp(
+                    repository = repo,
+                    nowProvider = { now },
+                    zone = zone,
+                    ioDispatcher = Dispatchers.Unconfined,
+                    onPlaceCall = { false },
+                )
+            }
         }
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("Dial").performClick()
+        composeRule.onNodeWithContentDescription("Open dialpad").performClick()
         composeRule.waitForIdle()
-        for (digit in listOf("9", "1", "1")) {
-            composeRule.onNodeWithContentDescription(digit).performClick()
+        for (desc in listOf("9 WXYZ", "1", "1")) {
+            composeRule.onNodeWithContentDescription(desc).performClick()
         }
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("Call").performClick()
+        composeRule.onNodeWithContentDescription("Call").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Could not place call.").assertIsDisplayed()
 
-        // TelephonyManager country ISO takes priority over locale.
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         val tm = ctx.getSystemService(android.telephony.TelephonyManager::class.java)
         Shadows.shadowOf(tm).setNetworkCountryIso("us")
@@ -265,7 +271,7 @@ class PhoneFlowAndStoreTest {
     }
 
     @Test
-    fun deleteCallsPutBackAndTwoStepEraseWorkEndToEnd() {
+    fun deleteCallHistoryPutBackAndTwoStepEraseWorkEndToEnd() {
         val repo = FakeCallLogRepository(
             initialCalls = listOf(
                 CallEntry(
@@ -282,29 +288,31 @@ class PhoneFlowAndStoreTest {
         val addedNumbers = mutableListOf<String>()
 
         composeRule.setContent {
-            PhoneApp(
-                repository = repo,
-                nowProvider = { now },
-                zone = zone,
-                ioDispatcher = Dispatchers.Unconfined,
-                onAddToPeople = { addedNumbers.add(it) },
-            )
+            VibeTheme {
+                PhoneApp(
+                    repository = repo,
+                    nowProvider = { now },
+                    zone = zone,
+                    ioDispatcher = Dispatchers.Unconfined,
+                    onAddToPeople = { addedNumbers.add(it) },
+                )
+            }
         }
 
         composeRule.waitForIdle()
         composeRule.onNodeWithText("+44 20 7946 0321").performClick()
         composeRule.waitForIdle()
 
-        // Unknown caller page shows "Not in People" and "Add to People".
+        // Unknown caller page shows "Not in People" and Contact button adds to People.
         composeRule.onNodeWithText("Not in People").assertIsDisplayed()
-        composeRule.onNodeWithText("Add to People").performClick()
+        composeRule.onNodeWithText("Contact").performClick()
         assertEquals(listOf("+44 20 7946 0321"), addedNumbers)
 
-        // 1-step Delete calls moves call to Deleted and shows No calls. + Deleted row.
-        composeRule.onNodeWithText("Delete calls").performClick()
+        // 1-step Delete call history moves call to Deleted.
+        composeRule.onNodeWithText("Delete call history").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("No calls.").assertIsDisplayed()
-        composeRule.onNodeWithText("Deleted").performClick()
+        composeRule.onNodeWithText("No calls").assertIsDisplayed()
+        composeRule.onNodeWithText("Deleted calls").performClick()
         composeRule.waitForIdle()
 
         // Put back restores the call.
@@ -317,15 +325,15 @@ class PhoneFlowAndStoreTest {
         // Delete again and permanently Erase in 2 steps.
         composeRule.onNodeWithText("+44 20 7946 0321").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("Delete calls").performClick()
+        composeRule.onNodeWithText("Delete call history").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("Deleted").performClick()
+        composeRule.onNodeWithText("Deleted calls").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Erase deleted calls").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Erase 1 call").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("No calls.").assertIsDisplayed()
+        composeRule.onNodeWithText("No calls").assertIsDisplayed()
         assertTrue(repo.deletedBatches.isEmpty())
     }
 
@@ -416,32 +424,27 @@ class PhoneFlowAndStoreTest {
             ),
         )
 
-        // Without WRITE_CALL_LOG, softDeleteCallerCalls must not save a duplicate batch.
         shadowApp.denyPermissions(Manifest.permission.WRITE_CALL_LOG)
         assertEquals(-1L, repo.softDeleteCallerCalls(caller, now))
         assertTrue(repo.loadDeletedBatches().isEmpty())
         assertTrue(provider.deleteArgSizes.isEmpty())
 
-        // With WRITE_CALL_LOG, softDelete saves backup and deletes from CallLog.
         shadowApp.grantPermissions(Manifest.permission.WRITE_CALL_LOG)
         val batchId = repo.softDeleteCallerCalls(caller, now)
         assertTrue(batchId > 0L)
         assertEquals(listOf(1), provider.deleteArgSizes)
         assertEquals(1, repo.loadDeletedBatches().size)
 
-        // Revoking WRITE_CALL_LOG before restore must keep the backup intact.
         shadowApp.denyPermissions(Manifest.permission.WRITE_CALL_LOG)
         repo.restoreDeletedBatch(batchId)
         assertEquals(1, repo.loadDeletedBatches().size)
         assertTrue(provider.insertedValues.isEmpty())
 
-        // If CallLog insert fails (returns null), restore must keep the backup intact.
         shadowApp.grantPermissions(Manifest.permission.WRITE_CALL_LOG)
         provider.failInserts = true
         repo.restoreDeletedBatch(batchId)
         assertEquals(1, repo.loadDeletedBatches().size)
 
-        // Once CallLog insert succeeds, restore re-inserts and removes the backup.
         provider.failInserts = false
         repo.restoreDeletedBatch(batchId)
         assertEquals(1, provider.insertedValues.size)

@@ -4,453 +4,454 @@
  */
 package org.vibeos.phone
 
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.Composable
+import com.vibeos.ui.icons.VibeIcons
+import com.vibeos.ui.theme.VibeTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import org.vibeos.phone.incall.ActiveCallPhase
 import org.vibeos.phone.incall.ActiveCallUiState
-import org.vibeos.phone.incall.AudioOutputRoute
-import org.vibeos.phone.incall.InCallFormatting
-import org.vibeos.phone.incall.PhoneCallContent
-import org.vibeos.phone.incall.PhoneCallKeypadContent
-import org.vibeos.phone.incall.PhoneIncomingContent
-import org.vibeos.rams.design.Footer
-import org.vibeos.rams.design.ForwardButton
-import org.vibeos.rams.design.Header
-import org.vibeos.rams.design.Label
-import org.vibeos.rams.design.MockScreen
-import org.vibeos.rams.design.Rams
-import org.vibeos.rams.design.RowLine
-import org.vibeos.rams.design.Section
-import org.vibeos.rams.design.TimeRow
+import org.vibeos.phone.incall.PhoneInCallScreen
+import org.vibeos.phone.incall.PhoneIncomingScreen
+import org.vibeos.phone.incall.PhoneVideoCallScreen
 import org.vibeos.rams.screenshot.RamsScreenshotRule
-import org.vibeos.rams.storybook.StorybookScreens
-import java.time.ZoneId
-import java.time.ZonedDateTime
 
 /**
- * Robolectric Native Graphics (1272 x 2800 px @ 480 dpi) golden screenshot tests verifying all
- * 10 production RamsPhone screens (5 P4.6 + 5 P4.7) against the authoritative Kotlin storybook
- * in RamsStorybookCatalog:
- * - P4.6: `phone-recent`, `phone-empty`, `phone-caller`, `phone-dial-empty`, `phone-dial`
- * - P4.7: `phone-incoming`, `phone-incoming-unknown`, `phone-call`, `phone-call-keypad`,
- *   `phone-call-elsewhere`
+ * Captures all 17 VibeOS v5 Phone mockup screens through the production `RamsPhoneLib`
+ * composables at OnePlus 15R (`macan`) resolution (`1272 x 2800 px` @ `480 dpi` / DPR 3)
+ * for offline pixelmatch scoring against `design/mockups/<Name>.dc.html`.
  */
 @RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [36], qualifiers = "w424dp-h933dp-xxhdpi")
 class PhoneScreenshotTest {
 
     @get:Rule
     val screenshotRule = RamsScreenshotRule()
 
-    private val zone = ZoneId.of("Europe/London")
-    private val now2010 = ZonedDateTime.of(2026, 12, 13, 20, 10, 0, 0, zone).toInstant().toEpochMilli()
-    private val now2011 = ZonedDateTime.of(2026, 12, 13, 20, 11, 0, 0, zone).toInstant().toEpochMilli()
+    private val mockupPeople = listOf(
+        PhoneContactSummary(1, null, "Alex", "", "Alex", "+1 555 0117", "Mobile", false),
+        PhoneContactSummary(2, null, "Ben", "", "Ben", "+1 555 0123", "Mobile", false),
+        PhoneContactSummary(3, null, "Jonas", "", "Jonas", "+1 555 0131", "Mobile", false),
+        PhoneContactSummary(4, null, "Leo", "", "Leo", "+1 555 0148", "Mobile", true),
+        PhoneContactSummary(5, null, "Maya", "", "Maya", "+1 555 0156", "Mobile", true),
+        PhoneContactSummary(6, null, "Mom", "", "Mom", "+1 555 0142", "Mobile", true),
+        PhoneContactSummary(7, null, "Nina", "", "Nina", "+1 555 0163", "Mobile", false),
+        PhoneContactSummary(8, null, "Omar", "", "Omar", "+1 555 0170", "Mobile", false),
+        PhoneContactSummary(9, null, "Priya", "", "Priya", "+1 555 0175", "Mobile", true),
+        PhoneContactSummary(10, null, "Rosa", "", "Rosa", "+1 555 0182", "Mobile", false),
+        PhoneContactSummary(11, null, "Sam", "", "Sam", "+1 555 0189", "Mobile", false),
+        PhoneContactSummary(12, null, "Tom", "", "Tom", "+1 555 0194", "Mobile", false),
+    )
 
-    private fun ms(day: Int, hour: Int, min: Int): Long =
-        ZonedDateTime.of(2026, 12, day, hour, min, 0, 0, zone).toInstant().toEpochMilli()
+    private val mockupFavorites = listOf(
+        PhoneContactSummary(6, null, "Mom", "", "Mom", "+1 555 0142", "Mobile", true),
+        PhoneContactSummary(5, null, "Maya", "", "Maya", "+1 555 0156", "Mobile", true),
+        PhoneContactSummary(9, null, "Priya", "", "Priya", "+1 555 0175", "Mobile", true),
+        PhoneContactSummary(4, null, "Leo", "", "Leo", "+1 555 0148", "Mobile", true),
+    )
 
-    @Test
-    fun phoneRecentMatchesStorybook() {
-        val sampleCalls = listOf(
-            CallEntry(
-                id = 1,
-                number = "+44 7700 900 412",
-                formattedNumber = "+44 7700 900 412",
-                contactName = "Anna Weber",
-                contactLabel = "Mobile",
-                kind = CallKind.MISSED,
-                timestampMillis = ms(13, 20, 2),
-                isRead = false,
+    private val mockupFrequents = listOf(
+        PhoneContactSummary(3, null, "Jonas", "", "Jonas", "+1 555 0131", "Mobile", false),
+        PhoneContactSummary(11, null, "Sam", "", "Sam", "+1 555 0189", "Mobile", false),
+        PhoneContactSummary(2, null, "Ben", "", "Ben", "+1 555 0123", "Work", false),
+    )
+
+    private val mockupRecentGroups = listOf(
+        RecentDayGroup(
+            "Today",
+            listOf(
+                recentItem(1, "Maya", CallKind.MISSED, "Missed \u00B7 2:05 PM", isNew = true),
+                recentItem(2, "Priya", CallKind.OUTGOING, "Outgoing \u00B7 11:20 AM \u00B7 3 min"),
+                recentItem(3, "Mom", CallKind.INCOMING, "Incoming \u00B7 8:10 AM \u00B7 4 min"),
             ),
-            CallEntry(
-                id = 2,
-                number = "+44 7700 900 518",
-                formattedNumber = "+44 7700 900 518",
-                contactName = "Jonas Berg",
-                kind = CallKind.OUTGOING,
-                timestampMillis = ms(13, 19, 40),
-                durationSeconds = 12 * 60,
+        ),
+        RecentDayGroup(
+            "Yesterday",
+            listOf(
+                recentItem(4, "Mom (2)", CallKind.OUTGOING, "Outgoing \u00B7 6:40 PM \u00B7 12 min", target = "Mom"),
+                recentItem(5, "Leo", CallKind.MISSED, "Missed \u00B7 5:30 PM", isNew = true),
+                recentItem(6, "Sam", CallKind.INCOMING, "Incoming \u00B7 1:15 PM \u00B7 8 min"),
             ),
-            CallEntry(
-                id = 3,
-                number = "+44 20 7946 0321",
-                formattedNumber = "+44 20 7946 0321",
-                contactName = null,
-                kind = CallKind.INCOMING,
-                timestampMillis = ms(13, 17, 15),
-                durationSeconds = 60,
+        ),
+        RecentDayGroup(
+            "Monday",
+            listOf(
+                recentItem(7, "Alex", CallKind.OUTGOING, "Outgoing \u00B7 4:02 PM \u00B7 2 min"),
+                recentItem(8, "Mom", CallKind.OUTGOING, "Outgoing \u00B7 12:10 PM \u00B7 18 min"),
             ),
-            CallEntry(
-                id = 4,
-                number = "+44 20 7946 0100",
-                formattedNumber = "+44 20 7946 0100",
-                contactName = "Studio",
-                kind = CallKind.OUTGOING,
-                timestampMillis = ms(13, 9, 5),
-                durationSeconds = 0,
+        ),
+        RecentDayGroup(
+            "Sunday",
+            listOf(
+                recentItem(9, "Omar", CallKind.MISSED, "Missed \u00B7 7:20 PM"),
+                recentItem(10, "Jonas", CallKind.INCOMING, "Incoming \u00B7 10:45 AM \u00B7 21 min"),
             ),
-            CallEntry(
-                id = 5,
-                number = "+44 7700 900 200",
-                formattedNumber = "+44 7700 900 200",
-                contactName = "Mum",
-                kind = CallKind.INCOMING,
-                timestampMillis = ms(12, 18, 22),
-                durationSeconds = 26 * 60,
+        ),
+        RecentDayGroup(
+            "Earlier",
+            listOf(
+                recentItem(11, "Rosa", CallKind.OUTGOING, "Outgoing \u00B7 Dec 12 \u00B7 5 min"),
+                recentItem(12, "Ben", CallKind.INCOMING, "Incoming \u00B7 Dec 11 \u00B7 1 min"),
+                recentItem(13, "+1 555 0109", CallKind.MISSED, "Missed \u00B7 Dec 10"),
             ),
-            CallEntry(
-                id = 6,
-                number = "+44 7700 900 300",
-                formattedNumber = "+44 7700 900 300",
-                contactName = "Marta Ruiz",
-                kind = CallKind.MISSED,
-                timestampMillis = ms(10, 15, 0),
-                isRead = true,
-            ),
-            CallEntry(
-                id = 7,
-                number = "+44 20 7946 0400",
-                formattedNumber = "+44 20 7946 0400",
-                contactName = "Dentist",
-                kind = CallKind.OUTGOING,
-                timestampMillis = ms(9, 10, 30),
-                durationSeconds = 3 * 60,
-            ),
-        )
+        ),
+    )
 
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "phone-recent",
-            expectedContent = StorybookScreens.getValue("phone-recent"),
-            actualContent = {
-                MockScreen(status = "20:10") {
-                    PhoneRecentContent(
-                        calls = sampleCalls,
-                        deletedCallCount = 0,
-                        nowMillis = now2010,
-                        zone = zone,
-                        onOpenCaller = {},
-                        onOpenDial = {},
-                        onOpenDeleted = {},
-                        onClose = {},
-                        scrollable = false,
-                    )
-                }
-            },
-        )
-    }
+    private val mockupVoicemails = listOf(
+        VoicemailEntry(
+            id = 1,
+            number = "+1 555 0156",
+            displayName = "Maya",
+            detailLine = "Today \u00B7 2:06 PM \u00B7 0:32",
+            durationSeconds = 32,
+            transcription = "\u201CHi, it\u2019s Maya. Call me back when you can, it\u2019s about Saturday.\u201D",
+            isNew = true,
+        ),
+        VoicemailEntry(
+            id = 2,
+            number = "+1 555 0148",
+            displayName = "Leo",
+            detailLine = "Yesterday \u00B7 5:31 PM \u00B7 0:18",
+            durationSeconds = 18,
+            isNew = true,
+        ),
+        VoicemailEntry(
+            id = 3,
+            number = "+1 555 0142",
+            displayName = "Mom",
+            detailLine = "Monday \u00B7 9:40 AM \u00B7 0:45",
+            durationSeconds = 45,
+            isNew = false,
+        ),
+        VoicemailEntry(
+            id = 4,
+            number = "+1 555 0109",
+            displayName = "+1 555 0109",
+            detailLine = "Dec 10 \u00B7 0:12",
+            durationSeconds = 12,
+            isNew = false,
+        ),
+    )
 
-    @Test
-    fun phoneEmptyMatchesStorybook() {
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "phone-empty",
-            expectedContent = StorybookScreens.getValue("phone-empty"),
-            actualContent = {
-                MockScreen(status = "20:10") {
-                    PhoneRecentContent(
-                        calls = emptyList(),
-                        deletedCallCount = 0,
-                        nowMillis = now2010,
-                        zone = zone,
-                        onOpenCaller = {},
-                        onOpenDial = {},
-                        onOpenDeleted = {},
-                        onClose = {},
-                        scrollable = false,
-                    )
-                }
-            },
-        )
-    }
+    private val mockupMomDetail = PhoneContactDetail(
+        id = 6,
+        firstName = "Mom",
+        displayName = "Mom",
+        phones = listOf(ContactLabeledValue("+1 555 0142", "Mobile")),
+        emails = listOf(ContactLabeledValue("mom@example.com", "Home")),
+        addresses = listOf(ContactLabeledValue("12 Elm Street", "Home")),
+        birthday = "March 14",
+        starred = true,
+    )
 
-    @Test
-    fun phoneCallerMatchesStorybook() {
-        val annaCalls = listOf(
-            CallEntry(1, "+44 7700 900 412", "+44 7700 900 412", contactName = "Anna Weber", contactLabel = "Mobile", kind = CallKind.MISSED, timestampMillis = ms(13, 20, 2)),
-            CallEntry(2, "+44 7700 900 412", "+44 7700 900 412", contactName = "Anna Weber", contactLabel = "Mobile", kind = CallKind.INCOMING, timestampMillis = ms(13, 9, 10), durationSeconds = 2 * 60),
-            CallEntry(3, "+44 7700 900 412", "+44 7700 900 412", contactName = "Anna Weber", contactLabel = "Mobile", kind = CallKind.OUTGOING, timestampMillis = ms(8, 14, 0), durationSeconds = 14 * 60),
-            CallEntry(4, "+44 7700 900 412", "+44 7700 900 412", contactName = "Anna Weber", contactLabel = "Mobile", kind = CallKind.OUTGOING, timestampMillis = ms(7, 11, 0), durationSeconds = 0),
-        )
-        val caller = CallerProfile(
-            callerKey = "contact:anna",
-            number = "+44 7700 900 412",
-            formattedNumber = "+44 7700 900 412",
-            presentation = NumberPresentation.ALLOWED,
-            contactName = "Anna Weber",
-            contactLabel = "Mobile",
-            contactLookupUri = "content://contacts/lookup/anna",
-            inPeopleSubtitle = "Numbers, addresses and a note",
-            calls = annaCalls,
-        )
+    private val mockupCallDetailsHistory = listOf(
+        CallDetailsHistoryItem(VibeIcons.PhoneMissed, "Missed call", "Today \u00B7 2:05 PM", isNew = true),
+        CallDetailsHistoryItem(VibeIcons.PhoneOutgoing, "Outgoing", "Monday \u00B7 4:12 PM \u00B7 6 min"),
+        CallDetailsHistoryItem(VibeIcons.PhoneIncoming, "Incoming", "Dec 9 \u00B7 7:30 PM \u00B7 14 min"),
+        CallDetailsHistoryItem(VibeIcons.PhoneOutgoing, "Outgoing", "Dec 2 \u00B7 12:02 PM \u00B7 1 min"),
+    )
 
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "phone-caller",
-            expectedContent = StorybookScreens.getValue("phone-caller"),
-            actualContent = {
-                MockScreen(status = "20:11") {
-                    PhoneCallerContent(
-                        caller = caller,
-                        nowMillis = now2011,
-                        zone = zone,
-                        onBack = {},
-                        onClose = {},
-                        onOpenInPeople = {},
-                        onAddToPeople = {},
-                        onDeleteCalls = {},
-                        onCall = {},
-                        scrollable = false,
-                    )
-                }
-            },
-        )
-    }
+    private fun recentItem(
+        id: Long,
+        name: String,
+        kind: CallKind,
+        detail: String,
+        isNew: Boolean = false,
+        target: String = name,
+    ): RecentCallDisplayItem = RecentCallDisplayItem(
+        primaryEntry = CallEntry(
+            id = id,
+            number = "+1 555 0100",
+            formattedNumber = "+1 555 0100",
+            contactName = if (name.startsWith("+")) null else target,
+            kind = kind,
+            timestampMillis = 0L,
+            isRead = !isNew,
+        ),
+        nameWithCount = name,
+        detailLine = detail,
+        callTargetName = target,
+        isNew = isNew,
+    )
 
-    @Test
-    fun phoneDialEmptyMatchesStorybook() {
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "phone-dial-empty",
-            expectedContent = StorybookScreens.getValue("phone-dial-empty"),
-            actualContent = {
-                MockScreen(status = "20:12") {
-                    PhoneDialContent(
-                        displayNumber = "",
-                        lookupState = DialLookupState.Empty,
-                        onDigit = {},
-                        onErase = {},
-                        onCall = {},
-                        onBack = {},
-                        onClose = {},
-                    )
-                }
-            },
-        )
-    }
-
-    @Test
-    fun phoneDialMatchesStorybook() {
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "phone-dial",
-            expectedContent = StorybookScreens.getValue("phone-dial"),
-            actualContent = {
-                MockScreen(status = "20:12") {
-                    PhoneDialContent(
-                        displayNumber = "07700 900412",
-                        lookupState = DialLookupState.Matched(PhoneLookupMatch("Anna Weber", "Mobile")),
-                        onDigit = {},
-                        onErase = {},
-                        onCall = {},
-                        onBack = {},
-                        onClose = {},
-                    )
-                }
-            },
-        )
-    }
-
-    @Test
-    fun unknownCallerAndUnmatchedDialRenderAtMacanResolution() {
-        val unknownCaller = CallerProfile(
-            callerKey = "num:+442079460321",
-            number = "+44 20 7946 0321",
-            formattedNumber = "+44 20 7946 0321",
-            presentation = NumberPresentation.ALLOWED,
-            contactName = null,
-            contactLabel = null,
-            contactLookupUri = null,
-            inPeopleSubtitle = "",
-            calls = listOf(
-                CallEntry(
-                    id = 3,
-                    number = "+44 20 7946 0321",
-                    formattedNumber = "+44 20 7946 0321",
-                    kind = CallKind.INCOMING,
-                    timestampMillis = ms(13, 17, 15),
-                    durationSeconds = 60,
-                ),
-            ),
-        )
-        val unknownShot = screenshotRule.captureScreen("phone-caller-unknown") {
-            MockScreen(status = "20:11") {
-                PhoneCallerContent(
-                    caller = unknownCaller,
-                    nowMillis = now2011,
-                    zone = zone,
-                    onBack = {},
-                    onClose = {},
-                    onOpenInPeople = {},
-                    onAddToPeople = {},
-                    onDeleteCalls = {},
-                    onCall = {},
-                    scrollable = false,
+    private fun screens(): List<Pair<String, @Composable () -> Unit>> = listOf(
+        "PhoneFavorites" to {
+            VibeTheme {
+                PhoneFavoritesScreen(
+                    favorites = mockupFavorites,
+                    frequents = mockupFrequents,
+                    onHome = {},
+                    onOpenSearch = {},
+                    onOpenSettings = {},
+                    onSelectTab = {},
+                    onOpenDialpad = {},
+                    onOpenContact = {},
+                    onAddFavorite = {},
+                    onMessageContact = {},
+                    onCallContact = {},
                 )
             }
-        }
-        assertEquals(1272, unknownShot.width)
-        assertEquals(2800, unknownShot.height)
-
-        val dialUnknownShot = screenshotRule.captureScreen("phone-dial-unknown") {
-            MockScreen(status = "20:12") {
-                PhoneDialContent(
-                    displayNumber = "02079460321",
-                    lookupState = DialLookupState.NotInPeople,
-                    onDigit = {},
-                    onErase = {},
-                    onCall = {},
-                    onBack = {},
-                    onClose = {},
+        },
+        "PhoneRecents" to {
+            VibeTheme {
+                PhoneRecentsScreen(
+                    dayGroups = mockupRecentGroups,
+                    deletedCallCount = 0,
+                    onHome = {},
+                    onOpenSearch = {},
+                    onOpenSettings = {},
+                    onSelectTab = {},
+                    onOpenDialpad = {},
+                    onOpenCallDetails = {},
+                    onCallEntry = {},
                 )
             }
+        },
+        "PhoneContacts" to {
+            VibeTheme {
+                PhoneContactsScreen(
+                    contacts = mockupPeople,
+                    displayOptions = PhoneDisplayOptions(),
+                    onHome = {},
+                    onOpenSearch = {},
+                    onOpenSettings = {},
+                    onSelectTab = {},
+                    onOpenDialpad = {},
+                    onCreateContact = {},
+                    onOpenContact = {},
+                )
+            }
+        },
+        "PhoneVoicemail" to {
+            VibeTheme {
+                PhoneVoicemailScreen(
+                    voicemails = mockupVoicemails,
+                    onHome = {},
+                    onOpenSearch = {},
+                    onOpenSettings = {},
+                    onSelectTab = {},
+                    onOpenDialpad = {},
+                    onCallBack = {},
+                    onMessage = {},
+                    onDeleteVoicemail = {},
+                )
+            }
+        },
+        "PhoneSearch" to {
+            VibeTheme {
+                PhoneSearchScreen(
+                    contacts = mockupPeople,
+                    initialQuery = "m",
+                    onBack = {},
+                    onOpenContact = {},
+                    onCallNumber = {},
+                )
+            }
+        },
+        "PhoneDialpad" to {
+            VibeTheme {
+                PhoneDialpadScreen(
+                    digits = "",
+                    lookupState = DialLookupState.Empty,
+                    onDigitsChange = {},
+                    onCall = {},
+                    onOpenMatchedContact = {},
+                    onCreateContact = {},
+                    onBack = {},
+                    onMoreOptions = {},
+                )
+            }
+        },
+        "PhoneIncoming" to {
+            VibeTheme {
+                PhoneIncomingScreen(
+                    call = ActiveCallUiState(
+                        callId = "in-mom",
+                        phase = ActiveCallPhase.INCOMING,
+                        rawNumber = "+1 555 0142",
+                        formattedNumber = "+1 555 0142",
+                        contactName = "Mom",
+                        contactLabel = "Mobile",
+                    ),
+                    onSilence = {},
+                    onDecline = {},
+                    onAnswer = {},
+                )
+            }
+        },
+        "PhoneInCall" to {
+            VibeTheme {
+                PhoneInCallScreen(
+                    call = ActiveCallUiState(
+                        callId = "act-mom",
+                        phase = ActiveCallPhase.ACTIVE,
+                        rawNumber = "+1 555 0142",
+                        formattedNumber = "+1 555 0142",
+                        contactName = "Mom",
+                        contactLabel = "Mobile",
+                        connectTimeMillis = 1_000L,
+                    ),
+                    elapsedText = "00:42",
+                    showKeypad = false,
+                    onShowKeypadChange = {},
+                    onToggleMute = {},
+                    onToggleSpeaker = {},
+                    onAddCall = {},
+                    onToggleHold = {},
+                    onToggleVideo = {},
+                    onDtmfDigit = {},
+                    onEndCall = {},
+                )
+            }
+        },
+        "PhoneVideoCall" to {
+            VibeTheme {
+                PhoneVideoCallScreen(
+                    callerName = "Mom",
+                    elapsedText = "00:18",
+                    isMuted = false,
+                    isCameraOff = false,
+                    onToggleMute = {},
+                    onToggleCameraOff = {},
+                    onFlipCamera = {},
+                    onEndCall = {},
+                )
+            }
+        },
+        "PhoneCallDetails" to {
+            VibeTheme {
+                PhoneCallDetailsScreen(
+                    callerName = "Maya",
+                    callerSubtitle = "Mobile \u00B7 +1 555 0156",
+                    historyItems = mockupCallDetailsHistory,
+                    onBack = {},
+                    onMoreOptions = {},
+                    onCall = {},
+                    onMessage = {},
+                    onVideo = {},
+                    onOpenContact = {},
+                    onCopyNumber = {},
+                    onEditBeforeCall = {},
+                    onBlockNumber = {},
+                    onDeleteCallHistory = {},
+                )
+            }
+        },
+        "PhoneContactDetails" to {
+            VibeTheme {
+                PhoneContactDetailsScreen(
+                    contact = mockupMomDetail,
+                    onBack = {},
+                    onToggleFavorite = {},
+                    onEdit = {},
+                    onMoreOptions = {},
+                    onCall = {},
+                    onMessage = {},
+                    onVideo = {},
+                    onEmail = {},
+                    onDirections = {},
+                    onShareContact = {},
+                    onAddEmergencyContact = {},
+                    onCallHistory = {},
+                    onBlockNumbers = {},
+                    onDeleteContact = {},
+                )
+            }
+        },
+        "PhoneEditContact" to {
+            VibeTheme {
+                PhoneEditContactScreen(
+                    initial = ContactFormDraft(
+                        firstName = "Mom",
+                        phone = "+1 555 0142",
+                        email = "mom@example.com",
+                        address = "12 Elm Street",
+                        birthday = "March 14",
+                    ),
+                    onCancel = {},
+                    onSave = {},
+                )
+            }
+        },
+        "PhoneNewContact" to {
+            VibeTheme {
+                PhoneNewContactScreen(
+                    initialPhone = "",
+                    onCancel = {},
+                    onSave = {},
+                )
+            }
+        },
+        "PhoneSettings" to {
+            VibeTheme {
+                PhoneSettingsScreen(
+                    blockedSummary = "2 numbers \u00B7 unknown callers allowed",
+                    onBack = {},
+                    onOpenDisplayOptions = {},
+                    onOpenSoundsAndVibration = {},
+                    onOpenQuickResponses = {},
+                    onOpenCallingAccounts = {},
+                    onOpenBlockedNumbers = {},
+                    onOpenVoicemailSettings = {},
+                    onOpenAccessibility = {},
+                )
+            }
+        },
+        "PhoneDisplayOptions" to {
+            VibeTheme {
+                PhoneDisplayOptionsScreen(
+                    options = PhoneDisplayOptions(),
+                    onUpdateOptions = {},
+                    onBack = {},
+                )
+            }
+        },
+        "PhoneQuickResponses" to {
+            VibeTheme {
+                PhoneQuickResponsesScreen(
+                    responses = AndroidPhoneSettingsStore.DEFAULT_QUICK_RESPONSES,
+                    onSaveResponses = {},
+                    onBack = {},
+                )
+            }
+        },
+        "PhoneBlockedNumbers" to {
+            VibeTheme {
+                PhoneBlockedNumbersScreen(
+                    blockUnknown = false,
+                    blockedNumbers = listOf(
+                        BlockedNumberEntry(1L, "+1 555 0109"),
+                        BlockedNumberEntry(2L, "+1 555 0111"),
+                    ),
+                    onToggleBlockUnknown = {},
+                    onAddBlockedNumber = {},
+                    onUnblockNumber = {},
+                    onBack = {},
+                )
+            }
+        },
+    )
+
+    @Test
+    fun captureAllPhoneV5Screens() {
+        val filter = RamsScreenshotRule.requestedV5Screens()
+        val selected = screens().filter { (name, _) -> filter == null || name in filter }
+        val outDir = RamsScreenshotRule.resolveV5CaptureDir()
+        var captured = 0
+        for ((name, content) in selected) {
+            screenshotRule.composeRule.mainClock.autoAdvance = false
+            val bmp = screenshotRule.captureV5Screen(name = name, outputDir = outDir, content = content)
+            assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, bmp.width)
+            assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, bmp.height)
+            bmp.recycle()
+            captured++
         }
-        assertEquals(1272, dialUnknownShot.width)
-        assertEquals(2800, dialUnknownShot.height)
-    }
-
-    @Test
-    fun phoneIncomingMatchesStorybook() {
-        val incoming = ActiveCallUiState(
-            callId = "in-1",
-            phase = ActiveCallPhase.INCOMING,
-            rawNumber = "+44 7700 900 412",
-            formattedNumber = "+44 7700 900 412",
-            contactName = "Anna Weber",
-            contactLabel = "Mobile",
-        )
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "phone-incoming",
-            expectedContent = StorybookScreens.getValue("phone-incoming"),
-            actualContent = {
-                MockScreen(status = "20:12") {
-                    PhoneIncomingContent(
-                        call = incoming,
-                        onSilence = {},
-                        onDecline = {},
-                        onAnswer = {},
-                    )
-                }
-            },
-        )
-    }
-
-    @Test
-    fun phoneIncomingUnknownMatchesStorybook() {
-        val unknown = ActiveCallUiState(
-            callId = "in-2",
-            phase = ActiveCallPhase.INCOMING,
-            rawNumber = "+44 20 7946 0321",
-            formattedNumber = "+44 20 7946 0321",
-            contactName = null,
-            contactLabel = null,
-        )
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "phone-incoming-unknown",
-            expectedContent = StorybookScreens.getValue("phone-incoming-unknown"),
-            actualContent = {
-                MockScreen(status = "20:12") {
-                    PhoneIncomingContent(
-                        call = unknown,
-                        onSilence = {},
-                        onDecline = {},
-                        onAnswer = {},
-                    )
-                }
-            },
-        )
-    }
-
-    @Test
-    fun phoneCallMatchesStorybook() {
-        val active = ActiveCallUiState(
-            callId = "act-1",
-            phase = ActiveCallPhase.ACTIVE,
-            rawNumber = "+44 7700 900 412",
-            formattedNumber = "+44 7700 900 412",
-            contactName = "Anna Weber",
-            contactLabel = "Mobile",
-            connectTimeMillis = 1_000L,
-            isMuted = true,
-            audioRoute = AudioOutputRoute.EARPIECE,
-        )
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "phone-call",
-            expectedContent = StorybookScreens.getValue("phone-call"),
-            actualContent = {
-                MockScreen(status = "20:16") {
-                    PhoneCallContent(
-                        call = active,
-                        elapsedText = InCallFormatting.formatCallElapsed(4L * 60 + 12),
-                        onToggleMute = {},
-                        onToggleSpeaker = {},
-                        onOpenKeypad = {},
-                        onEndCall = {},
-                        onClose = {},
-                    )
-                }
-            },
-        )
-    }
-
-    @Test
-    fun phoneCallKeypadMatchesStorybook() {
-        val active = ActiveCallUiState(
-            callId = "act-1",
-            phase = ActiveCallPhase.ACTIVE,
-            rawNumber = "+44 7700 900 412",
-            formattedNumber = "+44 7700 900 412",
-            contactName = "Anna Weber",
-            contactLabel = "Mobile",
-            connectTimeMillis = 1_000L,
-            dtmfTones = "14#",
-        )
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "phone-call-keypad",
-            expectedContent = StorybookScreens.getValue("phone-call-keypad"),
-            actualContent = {
-                MockScreen(status = "20:17") {
-                    PhoneCallKeypadContent(
-                        call = active,
-                        onDtmfDigit = {},
-                        onBack = {},
-                        onEndCall = {},
-                    )
-                }
-            },
-        )
-    }
-
-    @Test
-    fun phoneCallElsewhereMatchesStorybook() {
-        val callDuration = InCallFormatting.formatCallElapsed(6L * 60 + 2)
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "phone-call-elsewhere",
-            expectedContent = StorybookScreens.getValue("phone-call-elsewhere"),
-            actualContent = {
-                MockScreen(status = "20:18", call = callDuration) {
-                    Header("Notes")
-                    Spacer(Modifier.height(20.dp))
-                    Section("Today")
-                    TimeRow("20:39") {
-                        Label("Design review  \u00B7  Bring the printed icon sheet.", size = 17.sp)
-                    }
-                    RowLine()
-                    TimeRow("15:04") {
-                        Label("Studio  \u00B7  Brick Lane 91, London E1 6QL", size = 17.sp)
-                    }
-                    Spacer(Modifier.weight(1f))
-                    Footer {
-                        Label("5 notes", size = 15.sp, color = Rams.QuietInk)
-                        Spacer(Modifier.weight(1f))
-                        ForwardButton("New note")
-                    }
-                }
-            },
-        )
+        assertEquals(selected.size, captured)
     }
 }
