@@ -8,12 +8,11 @@ import android.view.KeyEvent
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -26,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
@@ -33,23 +33,24 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.unit.dp
+import com.vibeos.ui.components.CircleIconButton
+import com.vibeos.ui.components.VibeText
+import com.vibeos.ui.icons.VibeIcons
+import com.vibeos.ui.theme.VibeAlpha
+import com.vibeos.ui.theme.VibeTheme
 import kotlinx.coroutines.launch
 import org.vibeos.rams.design.Haptics
-import org.vibeos.rams.design.Header
-import org.vibeos.rams.design.Rams
 import org.vibeos.rams.systemui.statusbar.RamsStatusLineInputs
 
 private val PATTERN_GRID_SIZE_DP = 280.dp
-private val PATTERN_DOT_RADIUS_DP = 4.dp
-private val PATTERN_SELECTED_DOT_RADIUS_DP = 8.dp
+private val PATTERN_DOT_RADIUS_DP = 5.dp
+private val PATTERN_SELECTED_RING_RADIUS_DP = 18.dp
 private val PATTERN_CONNECTOR_STROKE_DP = 2.dp
 
 /**
- * Production Pattern bouncer:
- *  - Identical `RamsStatusLine(showTime = true)`, `Header("Draw your pattern", back = "Lock")`,
- *    and `Footer` (green filled `Emergency call` / `Return to call` left).
- *  - Centred `3 × 3` monochrome `Rams.Ink` dot matrix with `2 dp` `Rams.Ink` connector lines
- *    and zero Material colours.
+ * Production VibeOS v5 Pattern bouncer:
+ *  - Pure `#000000` canvas, `#F4ECDB` cream `3 x 3` dot matrix and connectors, `#F26B1F`
+ *    active dots, and the v5 `"Swipe right to make an emergency call"` groove.
  *  - Strictly honours `isPatternVisible` (`LockPatternUtils.isVisiblePatternEnabled`).
  *  - Performs exact AOSP skipped-dot collinear interpolation, ignores drags during lockout,
  *    treats single-dot taps as false input (`bridge.onFalseInput()`), and enforces minimum
@@ -174,13 +175,7 @@ fun RamsPatternBouncer(
             isInputEnabled = isInputEnabled,
             canDismissToLock = state.canDismissToLock,
             actionButton = state.actionButton,
-            onBack = {
-                clearPattern()
-                feedback.clear()
-                if (state.canDismissToLock) {
-                    bridge.onDismissToLock()
-                }
-            },
+            onBack = { dismissBack() },
             onDragStart = { startOffset ->
                 idleTracker.recordInteraction()
                 bridge.onUserInteraction()
@@ -227,9 +222,9 @@ fun RamsPatternBouncer(
     }
 }
 
-/** Pure slot-map body of the Pattern bouncer for production and host RNG tests. */
+/** Pure VibeOS v5 body of the Pattern bouncer for production and host RNG tests. */
 @Composable
-fun ColumnScope.RamsPatternBouncerContent(
+fun BoxScope.RamsPatternBouncerContent(
     selectedCells: List<PatternCell>,
     dragPosition: Offset?,
     isPatternVisible: Boolean,
@@ -244,43 +239,61 @@ fun ColumnScope.RamsPatternBouncerContent(
     onEmergencyCall: () -> Unit,
     onReturnToCall: () -> Unit,
 ) {
-    Header(
-        title = RamsBouncerLogic.headerTitle(BouncerAuthMethod.Pattern),
-        back = if (canDismissToLock) "Lock" else null,
-        close = false,
-        onBack = onBack,
-    )
-    Spacer(Modifier.height(48.dp))
-    Box(Modifier.fillMaxWidth().heightIn(min = 24.dp), contentAlignment = Alignment.Center) {
-        RamsBouncerMessage(message = displayMessage)
-    }
-    Spacer(Modifier.weight(1f))
-    Box(
-        modifier = Modifier.fillMaxWidth(),
-        contentAlignment = Alignment.Center,
+    val d = VibeTheme.dimens
+
+    Row(
+        modifier = Modifier
+            .align(Alignment.TopStart)
+            .fillMaxWidth()
+            .padding(top = d.headerTop, start = d.pageMargin, end = d.pageMargin),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        RamsPatternMatrix(
-            selectedCells = selectedCells,
-            dragPosition = dragPosition,
-            isPatternVisible = isPatternVisible,
-            isInputEnabled = isInputEnabled,
-            onDragStart = onDragStart,
-            onDragMove = onDragMove,
-            onDragEnd = onDragEnd,
+        if (canDismissToLock) {
+            CircleIconButton(
+                icon = VibeIcons.ArrowLeft,
+                contentDescription = "Back",
+                onClick = onBack,
+                iconSize = 22.dp,
+            )
+        }
+        VibeText(
+            text = RamsBouncerLogic.headerTitle(BouncerAuthMethod.Pattern),
+            style = VibeTheme.type.titleMedium,
+            maxLines = 1,
         )
     }
-    Spacer(Modifier.weight(1f))
-    RamsBouncerFooter(
+
+    RamsBouncerMessage(
+        message = displayMessage,
+        modifier = Modifier
+            .align(Alignment.TopStart)
+            .padding(top = 240.dp),
+    )
+
+    RamsPatternMatrix(
+        selectedCells = selectedCells,
+        dragPosition = dragPosition,
+        isPatternVisible = isPatternVisible,
+        isInputEnabled = isInputEnabled,
+        onDragStart = onDragStart,
+        onDragMove = onDragMove,
+        onDragEnd = onDragEnd,
+        modifier = Modifier
+            .align(Alignment.TopCenter)
+            .padding(top = 340.dp),
+    )
+
+    VibeBouncerEmergencyTrack(
         actionButton = actionButton,
         onEmergencyCall = onEmergencyCall,
         onReturnToCall = onReturnToCall,
-        rightLabel = null,
     )
 }
 
 /**
- * Monochrome `3 × 3` `Rams.Ink` dot matrix with `2 dp` `Rams.Ink` connector lines.
- * Honours [isPatternVisible]: when `false`, selected highlights and connector lines are hidden.
+ * VibeOS v5 `3 x 3` cream dot matrix with `2 dp` cream connector lines and subtle cream rings
+ * around selected dots. Honours [isPatternVisible].
  */
 @Composable
 internal fun RamsPatternMatrix(
@@ -293,6 +306,7 @@ internal fun RamsPatternMatrix(
     onDragEnd: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val colors = VibeTheme.colors
     val spoken = if (selectedCells.isEmpty()) {
         "Pattern grid"
     } else {
@@ -336,14 +350,15 @@ internal fun RamsPatternMatrix(
         )
 
         val dotRadiusPx = PATTERN_DOT_RADIUS_DP.toPx()
-        val selectedRadiusPx = PATTERN_SELECTED_DOT_RADIUS_DP.toPx()
+        val ringRadiusPx = PATTERN_SELECTED_RING_RADIUS_DP.toPx()
         val connectorStrokePx = PATTERN_CONNECTOR_STROKE_DP.toPx()
-        val dotColor = if (isInputEnabled) Rams.Ink else Rams.QuietInk
+        val outlineStrokePx = 1.5.dp.toPx()
+        val dotColor = if (isInputEnabled) colors.content else colors.content.copy(alpha = VibeAlpha.Muted)
 
         if (isPatternVisible && selectedCells.isNotEmpty()) {
             for (i in 0 until selectedCells.lastIndex) {
                 drawLine(
-                    color = Rams.Ink,
+                    color = colors.content,
                     start = cellCenter(selectedCells[i]),
                     end = cellCenter(selectedCells[i + 1]),
                     strokeWidth = connectorStrokePx,
@@ -353,7 +368,7 @@ internal fun RamsPatternMatrix(
             val tail = dragPosition
             if (tail != null) {
                 drawLine(
-                    color = Rams.Ink,
+                    color = colors.content.copy(alpha = VibeAlpha.Soft),
                     start = cellCenter(selectedCells.last()),
                     end = tail,
                     strokeWidth = connectorStrokePx,
@@ -366,11 +381,20 @@ internal fun RamsPatternMatrix(
         for (row in 0 until RamsBouncerLogic.PATTERN_GRID_SIZE) {
             for (col in 0 until RamsBouncerLogic.PATTERN_GRID_SIZE) {
                 val cell = PatternCell(x = col, y = row)
+                val center = cellCenter(cell)
                 val isSelected = cell in selectedSet
+                if (isSelected) {
+                    drawCircle(
+                        color = colors.content,
+                        radius = ringRadiusPx,
+                        center = center,
+                        style = Stroke(width = outlineStrokePx),
+                    )
+                }
                 drawCircle(
-                    color = dotColor,
-                    radius = if (isSelected) selectedRadiusPx else dotRadiusPx,
-                    center = cellCenter(cell),
+                    color = if (isSelected) colors.accent else dotColor,
+                    radius = dotRadiusPx,
+                    center = center,
                 )
             }
         }

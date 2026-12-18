@@ -5,33 +5,52 @@
 package org.vibeos.rams.systemui.dialogs
 
 import android.content.Context
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.vibeos.ui.components.HeaderNav
+import com.vibeos.ui.components.IconBadge
+import com.vibeos.ui.components.ListRow
+import com.vibeos.ui.components.PillButton
+import com.vibeos.ui.components.ScreenHeader
+import com.vibeos.ui.components.SwipeDirection
+import com.vibeos.ui.components.SwipeKnob
+import com.vibeos.ui.components.SwipeKnobState
+import com.vibeos.ui.components.VibeIcon
+import com.vibeos.ui.components.VibeScreen
+import com.vibeos.ui.components.VibeText
+import com.vibeos.ui.components.rememberSwipeKnobState
+import com.vibeos.ui.components.vibeOutline
+import com.vibeos.ui.icons.VibeIcons
+import com.vibeos.ui.theme.VibeAlpha
+import com.vibeos.ui.theme.VibeTheme
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import org.vibeos.rams.design.ComposeViewOwner
-import org.vibeos.rams.design.Footer
-import org.vibeos.rams.design.Grid
-import org.vibeos.rams.design.HairlineButton
-import org.vibeos.rams.design.Header
-import org.vibeos.rams.design.Label
-import org.vibeos.rams.design.PairRow
-import org.vibeos.rams.design.Rams
-import org.vibeos.rams.design.RamsScreen
 import org.vibeos.rams.design.StatusLineState
 
 /** Semantics test tags for [RamsPowerMenu]. */
@@ -51,17 +70,29 @@ object RamsPowerMenuTags {
     }
 }
 
+private data class PowerGrooveSpec(
+    val action: PowerAction,
+    val label: String,
+    val icon: ImageVector,
+    val status: String,
+    val top: Dp,
+)
+
+private val PowerKnob = 80.dp
+private val PowerKnobInset = 4.5.dp
+
 /**
- * Full-screen RamsOS Power menu (`GlobalActions` replacement).
+ * Full-screen VibeOS v5 Power menu (`GlobalActions` replacement, mockup `PanelPower`).
  *
- * Uses the fixed RamsOS slot map on a full-bleed [Rams.Paper] surface:
- *  - [Header] `"Power"` at the 85 dp text column with [CloseKey] at right (hidden while
- *    shutting down / restarting).
- *  - [PairRow] above the footer holding equal 183.5 x 48 dp buttons (`Restart` at left;
- *    `Lock now` or `Emergency call` at right when applicable).
- *  - [Footer] holding the screen's single filled `main = true` button (`Power off`, filled
- *    [Rams.Red] with [Rams.Paper] text) at Footer left, and optional standard `Emergency call`
- *    (`LightTone` body, `Ink` text) at Footer right when `Lock now` occupies `PairRow` right.
+ * Ports `PanelPowerScreen.kt` (`PanelPower.dc.html`) directly onto real `GlobalActions` hooks:
+ *  - `ScreenHeader("Power", nav = HeaderNav.close(onClose))` (close hidden during system shutdown)
+ *  - Three `92 dp` swipe-right-to-confirm grooves (`Power off` at `150 dp`, `Restart` at `310 dp`,
+ *    and `Emergency` at `470 dp` when telephony/emergency affordance is available)
+ *  - `ListRow` for `Lockdown` (when `state.showLockNow` is true) and optional `Find My Device`
+ *    (only when `state.showFindMyDevice` is true; off by default in live builds — no Google services)
+ *  - Calm spinner-free status sentence (`Powering off…`, `Restarting…`, `Calling emergency services…`)
+ *    when confirmed or during `showShutdownUi`, plus `"Swipe a button all the way right to confirm"`
+ *    when idle.
  */
 @Composable
 fun RamsPowerMenu(
@@ -72,107 +103,210 @@ fun RamsPowerMenu(
     onEmergencyCall: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
-    status: StatusLineState? = null,
+    @Suppress("UNUSED_PARAMETER") status: StatusLineState? = null,
+    onFindMyDevice: (() -> Unit)? = null,
 ) {
-    val layout = RamsPowerMenuLogic.resolveLayout(state)
+    val scope = rememberCoroutineScope()
+    var localDone by remember { mutableStateOf<PowerAction?>(null) }
+    val activeAction = state.actionInProgress ?: localDone
+    val isSystemShutdown = state.actionInProgress != null
 
-    fun dispatch(action: PowerAction) {
-        when (action) {
-            PowerAction.POWER_OFF -> onPowerOff()
-            PowerAction.RESTART -> onRestart()
-            PowerAction.LOCK_NOW -> onLockNow()
-            PowerAction.EMERGENCY_CALL -> onEmergencyCall()
+    val grooves = buildList {
+        add(PowerGrooveSpec(PowerAction.POWER_OFF, "Power off", VibeIcons.Power, "Powering off…", 150.dp))
+        add(PowerGrooveSpec(PowerAction.RESTART, "Restart", VibeIcons.Refresh, "Restarting…", 310.dp))
+        if (state.showEmergencyCall) {
+            add(
+                PowerGrooveSpec(
+                    PowerAction.EMERGENCY_CALL,
+                    "Emergency",
+                    VibeIcons.Siren,
+                    "Calling emergency services…",
+                    470.dp,
+                ),
+            )
         }
     }
+    val powerOffKnob = rememberSwipeKnobState()
+    val restartKnob = rememberSwipeKnobState()
+    val emergencyKnob = rememberSwipeKnobState()
+    fun knobFor(action: PowerAction): SwipeKnobState = when (action) {
+        PowerAction.POWER_OFF -> powerOffKnob
+        PowerAction.RESTART -> restartKnob
+        PowerAction.EMERGENCY_CALL -> emergencyKnob
+        PowerAction.LOCK_NOW -> powerOffKnob
+    }
 
-    RamsScreen(
-        modifier = modifier.semantics { testTag = RamsPowerMenuTags.ROOT },
-        status = status,
-    ) {
-        Header(
-            title = layout.title,
-            back = null,
-            close = layout.showClose,
-            onClose = onClose,
-        )
+    VibeTheme {
+        val margin = VibeTheme.dimens.pageMargin
 
-        if (layout.statusMessage != null) {
-            Spacer(Modifier.height(24.dp))
-            Label(
-                text = layout.statusMessage,
-                size = 17.sp,
-                color = Rams.QuietInk,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .semantics {
-                        testTag = RamsPowerMenuTags.STATUS_MESSAGE
-                        liveRegion = LiveRegionMode.Polite
-                    },
-            )
-        }
-
-        Spacer(Modifier.weight(1f))
-
-        if (layout.pairLeft != null || layout.pairRight != null) {
-            PairRow(
-                left = {
-                    val slot = layout.pairLeft
-                    if (slot != null) {
-                        PowerMenuSlotButton(slot = slot, onClick = { dispatch(slot.action) })
-                    } else {
-                        Spacer(Modifier.width(Grid.Button))
-                    }
-                },
-                right = {
-                    val slot = layout.pairRight
-                    if (slot != null) {
-                        PowerMenuSlotButton(slot = slot, onClick = { dispatch(slot.action) })
-                    } else {
-                        Spacer(Modifier.width(Grid.Button))
-                    }
-                },
-            )
-        }
-
-        if (layout.footerLeft != null || layout.footerRight != null) {
-            Footer {
-                val left = layout.footerLeft
-                if (left != null) {
-                    PowerMenuSlotButton(slot = left, onClick = { dispatch(left.action) })
+        VibeScreen(
+            modifier = modifier.semantics { testTag = RamsPowerMenuTags.ROOT },
+        ) {
+            grooves.forEach { spec ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = spec.top, start = margin, end = margin),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    VibeText(spec.label, VibeTheme.type.label)
+                    PowerGroove(
+                        label = spec.label,
+                        icon = spec.icon,
+                        state = knobFor(spec.action),
+                        enabled = activeAction == null,
+                        tag = RamsPowerMenuTags.tagFor(spec.action),
+                        onComplete = {
+                            if (activeAction == null) {
+                                localDone = spec.action
+                                when (spec.action) {
+                                    PowerAction.POWER_OFF -> onPowerOff()
+                                    PowerAction.RESTART -> onRestart()
+                                    PowerAction.EMERGENCY_CALL -> {
+                                        onEmergencyCall()
+                                        localDone = null
+                                        scope.launch { emergencyKnob.reset() }
+                                    }
+                                    PowerAction.LOCK_NOW -> Unit
+                                }
+                            }
+                        },
+                    )
                 }
-                Spacer(Modifier.weight(1f))
-                val right = layout.footerRight
-                if (right != null) {
-                    PowerMenuSlotButton(slot = right, onClick = { dispatch(right.action) })
+            }
+
+            if (state.showLockNow || state.showFindMyDevice) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 640.dp, start = margin, end = margin),
+                ) {
+                    if (state.showLockNow) {
+                        ListRow(
+                            title = "Lockdown",
+                            subtitle = "Turn off fingerprint unlock and notifications on the lock screen",
+                            leading = { IconBadge(VibeIcons.Lock) },
+                            onClick = if (activeAction == null) onLockNow else null,
+                            modifier = Modifier.semantics { testTag = RamsPowerMenuTags.LOCK_NOW },
+                        )
+                    }
+                    if (state.showFindMyDevice) {
+                        ListRow(
+                            title = "Find My Device",
+                            subtitle = state.findMyDeviceStatus,
+                            leading = { IconBadge(VibeIcons.MapPin) },
+                            onClick = onFindMyDevice ?: {},
+                        )
+                    }
                 }
+            }
+
+            if (activeAction != null) {
+                val statusText = when (activeAction) {
+                    PowerAction.POWER_OFF -> "Powering off…"
+                    PowerAction.RESTART -> "Restarting…"
+                    PowerAction.EMERGENCY_CALL -> "Calling emergency services…"
+                    PowerAction.LOCK_NOW -> "Locking…"
+                }
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(bottom = 48.dp)
+                        .semantics {
+                            testTag = RamsPowerMenuTags.STATUS_MESSAGE
+                            liveRegion = LiveRegionMode.Polite
+                        },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    VibeText(statusText, VibeTheme.type.label)
+                    if (!isSystemShutdown) {
+                        PillButton(
+                            text = "Cancel",
+                            onClick = {
+                                localDone = null
+                                scope.launch {
+                                    powerOffKnob.reset()
+                                    restartKnob.reset()
+                                    emergencyKnob.reset()
+                                }
+                            },
+                        )
+                    }
+                }
+            } else {
+                VibeText(
+                    text = "Swipe a button all the way right to confirm",
+                    style = VibeTheme.type.meta,
+                    alpha = VibeAlpha.Muted,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(bottom = 60.dp),
+                )
+            }
+
+            Box(Modifier.align(Alignment.TopStart)) {
+                ScreenHeader(
+                    title = RamsPowerMenuLogic.TITLE,
+                    nav = if (!isSystemShutdown) HeaderNav.close(onClose) else null,
+                )
             }
         }
     }
 }
 
+/**
+ * Full-width `92 dp` swipe-right groove (`PanelPower.dc.html:27`): `80 dp` knob on left,
+ * `26 dp` goal icon on right.
+ */
 @Composable
-private fun PowerMenuSlotButton(
-    slot: PowerSlotSpec,
-    onClick: () -> Unit,
+private fun PowerGroove(
+    label: String,
+    icon: ImageVector,
+    state: SwipeKnobState,
+    enabled: Boolean,
+    tag: String,
+    onComplete: () -> Unit,
 ) {
-    HairlineButton(
-        text = slot.action.label,
-        onClick = onClick,
-        modifier = Modifier
-            .width(Grid.Button)
-            .semantics { testTag = RamsPowerMenuTags.tagFor(slot.action) },
-        color = Color(slot.colorArgb),
-        main = slot.isMain,
-    )
+    val inset = VibeTheme.dimens.outline + PowerKnobInset
+    val thickness = PowerKnob + inset * 2
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val length = maxWidth
+        Box(
+            modifier = Modifier
+                .size(width = length, height = thickness)
+                .vibeOutline(RoundedCornerShape(thickness / 2))
+                .padding(inset),
+        ) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .size(PowerKnob),
+                contentAlignment = Alignment.Center,
+            ) {
+                VibeIcon(icon, 26.dp)
+            }
+            SwipeKnob(
+                state = state,
+                direction = SwipeDirection.Right,
+                forwardTravel = length - inset * 2 - PowerKnob,
+                contentDescription = "Swipe right to $label",
+                size = PowerKnob,
+                enabled = enabled,
+                onForward = onComplete,
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .semantics { testTag = tag },
+            )
+        }
+    }
 }
 
 /**
- * View factory for P3.7 `SystemUI` `GlobalActions` integration.
- *
- * Mounts [RamsPowerMenu] inside a [ComposeView] backed by [ComposeViewOwner] when
- * `R.bool.config_vibeosRamsUiEnabled` is true, so `GlobalActionsComponent` /
- * `GlobalActionsDialogLite` can host the full-screen RamsOS Power menu and shutdown UI
- * without pulling `SystemUI-core` into `RamsSystemUILib`.
+ * View factory for `SystemUI` `GlobalActions` integration (`RamsGlobalActionsHost`).
  */
 object RamsPowerMenuViewFactory {
 

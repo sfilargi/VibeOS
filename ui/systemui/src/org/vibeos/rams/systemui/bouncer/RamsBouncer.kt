@@ -5,26 +5,22 @@
 package org.vibeos.rams.systemui.bouncer
 
 import android.content.Context
-import android.view.KeyEvent
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -34,33 +30,41 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.ComposeView
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.max
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.vibeos.ui.components.SwipeDirection
+import com.vibeos.ui.components.SwipeTrack
+import com.vibeos.ui.components.VibeScreen
+import com.vibeos.ui.components.VibeText
+import com.vibeos.ui.components.rememberSwipeKnobState
+import com.vibeos.ui.components.vibeOutline
+import com.vibeos.ui.icons.VibeIcons
+import com.vibeos.ui.theme.VibeAlpha
+import com.vibeos.ui.theme.VibeTheme
+import com.vibeos.ui.theme.vibeTextStyle
 import kotlinx.coroutines.delay
-import org.vibeos.rams.design.Footer
-import org.vibeos.rams.design.ForwardButton
-import org.vibeos.rams.design.Grid
-import org.vibeos.rams.design.HairlineButton
-import org.vibeos.rams.design.Label
-import org.vibeos.rams.design.Rams
+import kotlinx.coroutines.launch
 import org.vibeos.rams.systemui.statusbar.RamsStatusLine
 import org.vibeos.rams.systemui.statusbar.RamsStatusLineInputs
 
@@ -79,19 +83,21 @@ object RamsBouncerTags {
     const val SIM_CONTEXT_LABEL = "rams_bouncer_sim_context"
 }
 
+/** Digit on a v5 PIN / SIM key: 28 sp, Light (300), line-height 1 (`Pin.dc.html:33`). */
+internal val VibePinKeyDigitStyle = vibeTextStyle(28.sp, FontWeight.Light, 1.em)
+
 /**
- * Production RamsOS bouncer root (`Overlays.Bouncer` replacement in SystemUI Flexiglass).
+ * Production VibeOS v5 bouncer root (`Overlays.Bouncer` replacement in SystemUI Flexiglass).
  *
  * Routes strictly to the active authentication challenge from `AuthenticationInteractor` /
  * `SimBouncerInteractor`:
- *  - [BouncerAuthMethod.Pin] → [RamsPinBouncer]
- *  - [BouncerAuthMethod.Password] → [RamsPasswordBouncer]
- *  - [BouncerAuthMethod.Pattern] → [RamsPatternBouncer]
- *  - [BouncerAuthMethod.Sim] → [RamsSimBouncer]
+ *  - [BouncerAuthMethod.Pin] -> [RamsPinBouncer] (mockup `Pin`)
+ *  - [BouncerAuthMethod.Password] -> [RamsPasswordBouncer]
+ *  - [BouncerAuthMethod.Pattern] -> [RamsPatternBouncer]
+ *  - [BouncerAuthMethod.Sim] -> [RamsSimBouncer]
  *
  * Guarantees:
- *  - Full-bleed `Rams.Paper` (`#F2F2F0`) surface with zero dark mode, blur, or Material widgets.
- *  - `RamsStatusLine(showTime = true)` in the top band flanking the display cutout.
+ *  - Full-bleed `#000000` VibeOS v5 surface with `#F4ECDB` cream controls and `#F26B1F` accents.
  *  - Hardware/framework lockout deadline enforcement via monotonic `elapsedRealtimeMs()`.
  *  - 20-second touch-inactivity timeout clearing buffered credentials and returning to Lock.
  *  - Input buffer clearing and `bridge.onUiDestroyed()` cleanup on disposal.
@@ -153,19 +159,17 @@ fun RamsBouncer(
             LaunchedEffect(Unit) {
                 bridge.onDismissToLock()
             }
-            Box(
-                modifier
-                    .fillMaxSize()
-                    .background(Rams.Paper)
-                    .semantics { testTag = RamsBouncerTags.ROOT },
-            )
+            VibeTheme {
+                VibeScreen(
+                    modifier = modifier.semantics { testTag = RamsBouncerTags.ROOT },
+                ) {}
+            }
         }
     }
 }
 
 /**
- * Convenience factory for P3.7 `BouncerOverlay` when hosting [RamsBouncer] in a [ComposeView]
- * (Flexiglass Compose overlays can invoke [RamsBouncer] directly).
+ * Convenience factory for `BouncerOverlay` when hosting [RamsBouncer] in a [ComposeView].
  */
 object RamsBouncerViewFactory {
     fun create(
@@ -187,34 +191,21 @@ object RamsBouncerViewFactory {
 }
 
 /**
- * Shared edge-to-edge `Rams.Paper` bouncer frame with `RamsStatusLine(showTime = true)` in the
- * top band (`Grid.Top`), `24 dp` margins, bottom clearance (`Grid.Bottom`), optional IME inset
- * handling for [RamsPasswordBouncer], and hardware key interception.
+ * Shared edge-to-edge `#000000` v5 bouncer frame hosting [content] directly in a full-size
+ * [VibeScreen] so mockup coordinates (`top = 40.dp` back button, `top = 250.dp` PIN dots,
+ * `top = 328.dp` keypad, `bottom = 48.dp` emergency groove) match `Pin.dc.html` 1:1.
+ * When [showStatusLine] is true, overlays a transparent [RamsStatusLine] in the top cutout band.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun RamsBouncerFrame(
+fun RamsBouncerFrame(
     statusInputs: RamsStatusLineInputs,
     showStatusLine: Boolean,
     applyImePadding: Boolean = false,
     onReturnToCall: (() -> Unit)? = null,
     onHardwareKey: ((KeyEventType, Int) -> Boolean)? = null,
     modifier: Modifier = Modifier,
-    content: @Composable ColumnScope.() -> Unit,
+    content: @Composable BoxScope.() -> Unit,
 ) {
-    val density = LocalDensity.current
-    val layoutDirection = LocalLayoutDirection.current
-    val cutout = WindowInsets.displayCutout
-    val statusTopDp = with(density) { WindowInsets.statusBarsIgnoringVisibility.getTop(density).toDp() }
-    val navBottomDp = with(density) { WindowInsets.navigationBarsIgnoringVisibility.getBottom(density).toDp() }
-    val cutoutLeftDp = with(density) { cutout.getLeft(density, layoutDirection).toDp() }
-    val cutoutRightDp = with(density) { cutout.getRight(density, layoutDirection).toDp() }
-
-    val topBandHeight = max(Grid.Top, statusTopDp)
-    val startPadding = max(Grid.Margin, cutoutLeftDp)
-    val endPadding = max(Grid.Margin, cutoutRightDp)
-    val bottomClearance = max(Grid.Bottom, navBottomDp)
-
     val keyModifier = if (onHardwareKey != null) {
         Modifier.onPreviewKeyEvent { event ->
             onHardwareKey(event.type, event.nativeKeyEvent.keyCode)
@@ -223,40 +214,36 @@ internal fun RamsBouncerFrame(
         Modifier
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(Rams.Paper)
-            .then(if (applyImePadding) Modifier.imePadding() else Modifier)
-            .padding(start = startPadding, end = endPadding)
-            .then(keyModifier)
-            .semantics { testTag = RamsBouncerTags.ROOT },
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(topBandHeight)
-                .semantics { testTag = RamsBouncerTags.STATUS_LINE },
+    VibeTheme {
+        VibeScreen(
+            modifier = modifier
+                .then(if (applyImePadding) Modifier.imePadding() else Modifier)
+                .then(keyModifier)
+                .semantics { testTag = RamsBouncerTags.ROOT },
         ) {
+            content()
             if (showStatusLine) {
-                RamsStatusLine(
-                    inputs = statusInputs.copy(showTime = true),
-                    horizontalMargin = 0.dp,
-                    onOpenControls = null,
-                    onPullDownControls = null,
-                    onReturnToCall = onReturnToCall,
-                )
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .fillMaxWidth()
+                        .semantics { testTag = RamsBouncerTags.STATUS_LINE },
+                ) {
+                    RamsStatusLine(
+                        inputs = statusInputs.copy(showTime = true),
+                        backgroundColor = Color.Transparent,
+                        onOpenControls = null,
+                        onPullDownControls = null,
+                        onReturnToCall = onReturnToCall,
+                    )
+                }
             }
-        }
-        content()
-        if (bottomClearance > 0.dp) {
-            Spacer(Modifier.height(bottomClearance))
         }
     }
 }
 
 /**
- * Centred `16 dp` `Rams.Ink` PIN dot row (`8 dp` spacing), matching `PinMockup` (`Screens.kt:89`).
+ * Centred `14 dp` cream PIN dots (`20 dp` apart), matching `Pin.dc.html:25-29`.
  * Digits themselves are never rendered or exposed via accessibility text.
  */
 @Composable
@@ -268,28 +255,29 @@ internal fun RamsPinDots(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 16.dp)
+            .height(14.dp)
             .semantics {
                 testTag = RamsBouncerTags.PIN_DOTS
                 contentDescription = spoken
+                liveRegion = LiveRegionMode.Polite
             },
-        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+        horizontalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         repeat(count) {
             Box(
                 Modifier
-                    .size(16.dp)
-                    .clip(CircleShape)
-                    .background(Rams.Ink),
+                    .size(14.dp)
+                    .background(VibeTheme.colors.content, CircleShape),
             )
         }
     }
 }
 
 /**
- * Single centred `15 sp` status/error readout: `Rams.Red` for errors, lockout countdown, and
- * wipe warnings; `Rams.QuietInk` for StrongAuth boot/lockdown prompts.
+ * Single centred `15 sp` status/error readout: orange accent (`VibeTheme.colors.accent`) for
+ * errors, lockout countdown, and wipe warnings; muted cream (`VibeAlpha.Muted`) for StrongAuth
+ * boot/lockdown prompts.
  */
 @Composable
 internal fun RamsBouncerMessage(
@@ -297,87 +285,106 @@ internal fun RamsBouncerMessage(
     modifier: Modifier = Modifier,
 ) {
     val text = message?.text.orEmpty()
-    val color = when (message?.tone) {
-        BouncerMessageTone.Alert -> Rams.Red
-        BouncerMessageTone.Quiet, null -> Rams.QuietInk
-    }
-    Label(
+    if (text.isEmpty()) return
+    val isAlert = message?.tone == BouncerMessageTone.Alert
+    VibeText(
         text = text,
+        style = VibeTheme.type.bodySmall,
+        color = if (isAlert) VibeTheme.colors.accent else VibeTheme.colors.content,
+        alpha = if (isAlert) 1f else VibeAlpha.Muted,
+        textAlign = TextAlign.Center,
         modifier = modifier
             .fillMaxWidth()
+            .padding(horizontal = VibeTheme.dimens.pageMargin)
             .semantics {
                 testTag = RamsBouncerTags.MESSAGE
                 liveRegion = LiveRegionMode.Polite
             },
-        size = 15.sp,
-        color = color,
-        align = TextAlign.Center,
     )
 }
 
 /**
- * Standard RamsOS bouncer footer matching `PinMockup` (`colour-code.png`):
- *  - Left: filled Braun leaf-green `Emergency call` (or `Return to call`) bound to
- *    `BouncerActionButtonInteractor`, or omitted when [actionButton] is [BouncerActionButtonState.None].
- *  - Right: optional `183.5 dp` [ForwardButton] (idle outline until ready, active `LightTone`/`Ink`
- *    once ready).
+ * `72 dp` outlined round key matching `Pin.dc.html:33`. While pressed it takes the quiet
+ * cream tint (`VibeAlpha.Tint`). Disabled keys dim cleanly during hardware lockout.
  */
 @Composable
-internal fun RamsBouncerFooter(
+internal fun VibePinKeyButton(
+    label: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    Box(
+        modifier = Modifier
+            .size(72.dp)
+            .alpha(if (enabled) 1f else VibeAlpha.Muted)
+            .clip(CircleShape)
+            .then(
+                if (pressed && enabled) Modifier.background(VibeTheme.colors.content.copy(alpha = VibeAlpha.Tint))
+                else Modifier,
+            )
+            .vibeOutline(CircleShape)
+            .clickable(
+                interactionSource = interaction,
+                indication = LocalIndication.current,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+        content = content,
+    )
+}
+
+/**
+ * Full-width bottom emergency swipe groove (`left 24, right 24, bottom 48`, `92 dp` tall),
+ * matching `Pin.dc.html:40-45` ("Swipe right to make an emergency call"). Switches to
+ * "Swipe right to return to call" when a call is ongoing, or omits when [actionButton] is None.
+ */
+@Composable
+internal fun BoxScope.VibeBouncerEmergencyTrack(
     actionButton: BouncerActionButtonState,
     onEmergencyCall: () -> Unit,
     onReturnToCall: () -> Unit,
-    rightLabel: String? = null,
-    rightArrow: String? = null,
-    canSubmit: Boolean = false,
-    onSubmit: () -> Unit = {},
+    modifier: Modifier = Modifier,
 ) {
-    Footer {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(Grid.KeyGap),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                when (actionButton) {
-                    BouncerActionButtonState.EmergencyCall -> HairlineButton(
-                        text = "Emergency call",
-                        onClick = onEmergencyCall,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .semantics { testTag = RamsBouncerTags.EMERGENCY_BUTTON },
-                        color = Rams.Green,
-                        main = true,
-                    )
+    if (actionButton == BouncerActionButtonState.None) return
+    val d = VibeTheme.dimens
+    val scope = rememberCoroutineScope()
+    val knobState = rememberSwipeKnobState()
+    val isReturnToCall = actionButton == BouncerActionButtonState.ReturnToCall
 
-                    BouncerActionButtonState.ReturnToCall -> HairlineButton(
-                        text = "Return to call",
-                        onClick = onReturnToCall,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .semantics { testTag = RamsBouncerTags.RETURN_TO_CALL_BUTTON },
-                        color = Rams.Green,
-                        main = true,
-                    )
-
-                    BouncerActionButtonState.None -> Unit
+    BoxWithConstraints(
+        modifier
+            .align(Alignment.BottomCenter)
+            .fillMaxWidth()
+            .padding(start = d.pageMargin, end = d.pageMargin, bottom = d.floatingBottom),
+    ) {
+        SwipeTrack(
+            direction = SwipeDirection.Right,
+            length = maxWidth,
+            goalIcon = if (isReturnToCall) VibeIcons.Phone else VibeIcons.Siren,
+            contentDescription = if (isReturnToCall) {
+                "Swipe right to return to call"
+            } else {
+                "Swipe right to make an emergency call"
+            },
+            state = knobState,
+            modifier = Modifier.semantics {
+                testTag = if (isReturnToCall) {
+                    RamsBouncerTags.RETURN_TO_CALL_BUTTON
+                } else {
+                    RamsBouncerTags.EMERGENCY_BUTTON
                 }
-            }
-            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                if (rightLabel != null) {
-                    ForwardButton(
-                        text = rightLabel,
-                        arrow = rightArrow,
-                        onClick = onSubmit,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .semantics { testTag = RamsBouncerTags.SUBMIT_BUTTON },
-                        color = if (canSubmit) Rams.Ink else Rams.QuietInk,
-                        enabled = canSubmit,
-                    )
-                }
-            }
-        }
+            },
+            onComplete = {
+                if (isReturnToCall) onReturnToCall() else onEmergencyCall()
+                scope.launch { knobState.reset() }
+            },
+        )
     }
 }
 

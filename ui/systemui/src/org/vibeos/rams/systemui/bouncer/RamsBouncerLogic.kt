@@ -76,7 +76,7 @@ data class StrongAuthRequirement(
 enum class BouncerMessageTone {
     /** Quiet informational line (e.g. StrongAuth boot reason, multi-SIM label). */
     Quiet,
-    /** Error, lockout countdown, or wipe warning rendered in `Rams.Red`. */
+    /** Error, lockout countdown, or wipe warning rendered in VibeOS v5 orange accent. */
     Alert,
 }
 
@@ -443,11 +443,11 @@ object RamsBouncerLogic {
     /**
      * Resolves the single status/error line displayed on PIN, Password, or Pattern bouncer.
      * Priority order matches AOSP security severity:
-     * 1. Active hardware/framework lockout countdown (`Rams.Red`)
-     * 2. DevicePolicyManager imminent wipe warning (`Rams.Red`)
-     * 3. Explicit transient error (e.g. pattern too short, wrong credential) (`Rams.Red`)
-     * 4. Wrong-attempt feedback with remaining tries (`Rams.Red`)
-     * 5. StrongAuth reason prompt (`Rams.QuietInk`, e.g. after boot/lockdown)
+     * 1. Active hardware/framework lockout countdown (orange accent)
+     * 2. DevicePolicyManager imminent wipe warning (orange accent)
+     * 3. Explicit transient error (e.g. pattern too short, wrong credential) (orange accent)
+     * 4. Wrong-attempt feedback with remaining tries (orange accent)
+     * 5. StrongAuth reason prompt (muted cream, e.g. after boot/lockdown)
      */
     fun resolveDisplayMessage(
         method: BouncerAuthMethod,

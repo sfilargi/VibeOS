@@ -6,7 +6,7 @@ package org.vibeos.rams.systemui.dialogs
 
 import android.content.Context
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -29,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.ViewCompositionStrategy
@@ -38,19 +38,20 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.vibeos.ui.components.IconBadge
+import com.vibeos.ui.components.LevelSlider
+import com.vibeos.ui.components.PillButton
+import com.vibeos.ui.components.VibeText
+import com.vibeos.ui.components.vibeOutline
+import com.vibeos.ui.icons.VibeIcons
+import com.vibeos.ui.theme.VibeTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
-import org.vibeos.rams.design.CalibratedSlider
 import org.vibeos.rams.design.ComposeViewOwner
 import org.vibeos.rams.design.Grid
-import org.vibeos.rams.design.HairlineButton
-import org.vibeos.rams.design.Label
-import org.vibeos.rams.design.Rams
-import org.vibeos.rams.design.hairline
 
-/** Placement of the RamsOS Volume card within the display frame. */
+/** Placement of the VibeOS v5 Volume card within the display frame. */
 enum class VolumeSheetPosition {
     Top,
     Bottom,
@@ -66,13 +67,24 @@ object RamsVolumeTags {
     const val SAFETY_CONFIRM = "rams_volume_safety_confirm"
 }
 
+private fun streamIcon(stream: RamsVolumeStream): ImageVector = when (stream) {
+    RamsVolumeStream.CALL -> VibeIcons.Phone
+    RamsVolumeStream.RINGING -> VibeIcons.Bell
+    RamsVolumeStream.ALARMS -> VibeIcons.AlarmClock
+    RamsVolumeStream.MEDIA,
+    RamsVolumeStream.SYSTEM,
+    RamsVolumeStream.ACCESSIBILITY,
+    -> VibeIcons.Volume
+}
+
 /**
- * RamsOS hardware volume card: a flat [Rams.Paper] surface (`10 dp` corners, `1 px`
- * [Rams.QuietInk] border, zero shadow) holding either:
- *  - the active stream's [CalibratedSlider] (`"Media"`, `"Ringing"`, `"Call"`, or `"Alarms"`,
- *    mapping smoothly onto raw stream indices including `macan` stepless `0..160`), or
- *  - the hearing-safety confirmation in one plain sentence with two equal `183.5 x 48 dp`
- *    round-ended [Rams.LightTone] buttons (`Cancel` / `Raise`).
+ * VibeOS v5 hardware volume card: a `#000000` outlined card (`24 dp` corners, `1.5 dp` cream
+ * [vibeOutline], zero Material deps) holding either:
+ *  - the active stream's icon badge, label (`"Media"`, `"Ringing"`, `"Call"`, or `"Alarms"`),
+ *    and v5 [LevelSlider] (mapping smoothly onto raw stream indices including `macan` stepless
+ *    `0..160`), or
+ *  - the hearing-safety confirmation in one plain sentence with `Cancel` (outlined) and `Raise`
+ *    (filled cream) [PillButton]s.
  *
  * Auto-dismisses after [RamsVolumeLogic.DEFAULT_TIMEOUT_MS] (3 s) untouched; resets on any
  * slider drag or hardware volume key bump, and pauses while the safety warning is visible.
@@ -109,7 +121,6 @@ fun RamsVolumeSheet(
         }
     }
 
-    val shape = RoundedCornerShape(RamsVolumeLogic.CARD_CORNER_DP.dp)
     val scaleValue = RamsVolumeLogic.indexToScale(
         level = state.level,
         minLevel = state.minLevel,
@@ -117,73 +128,86 @@ fun RamsVolumeSheet(
         muted = state.muted,
     )
 
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = RamsVolumeLogic.CARD_OUTER_HORIZONTAL_DP.dp)
-            .semantics { testTag = RamsVolumeTags.CARD }
-            .clip(shape)
-            .background(Rams.Paper)
-            .border(hairline(), Rams.QuietInk, shape)
-            .padding(
-                horizontal = RamsVolumeLogic.CARD_INNER_HORIZONTAL_DP.dp,
-                vertical = RamsVolumeLogic.CARD_INNER_VERTICAL_DP.dp,
-            ),
-    ) {
-        if (state.safetyWarningVisible) {
-            Label(
-                text = RamsVolumeLogic.SAFETY_WARNING_MESSAGE,
-                size = 17.sp,
-                color = Rams.Ink,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .semantics {
-                        testTag = RamsVolumeTags.SAFETY_MESSAGE
-                        liveRegion = LiveRegionMode.Assertive
-                    },
-            )
-            Spacer(Modifier.height(16.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                HairlineButton(
-                    text = RamsVolumeLogic.SAFETY_CANCEL_LABEL,
-                    onClick = {
-                        localInteractionTick++
-                        onCancelSafetyWarning()
-                    },
+    VibeTheme {
+        val outline = VibeTheme.dimens.outline
+        val shape = RoundedCornerShape(24.dp)
+
+        Column(
+            modifier = modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .semantics { testTag = RamsVolumeTags.CARD }
+                .clip(shape)
+                .background(VibeTheme.colors.background, shape)
+                .vibeOutline(shape)
+                .padding(horizontal = 20.dp + outline, vertical = 16.dp + outline),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            if (state.safetyWarningVisible) {
+                VibeText(
+                    text = RamsVolumeLogic.SAFETY_WARNING_MESSAGE,
+                    style = VibeTheme.type.bodyMedium,
                     modifier = Modifier
-                        .weight(1f)
-                        .semantics { testTag = RamsVolumeTags.SAFETY_CANCEL },
+                        .fillMaxWidth()
+                        .semantics {
+                            testTag = RamsVolumeTags.SAFETY_MESSAGE
+                            liveRegion = LiveRegionMode.Assertive
+                        },
                 )
-                Spacer(Modifier.width(Grid.KeyGap))
-                HairlineButton(
-                    text = RamsVolumeLogic.SAFETY_CONFIRM_LABEL,
-                    onClick = {
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    PillButton(
+                        text = RamsVolumeLogic.SAFETY_CANCEL_LABEL,
+                        onClick = {
+                            localInteractionTick++
+                            onCancelSafetyWarning()
+                        },
+                        modifier = Modifier.semantics { testTag = RamsVolumeTags.SAFETY_CANCEL },
+                    )
+                    PillButton(
+                        text = RamsVolumeLogic.SAFETY_CONFIRM_LABEL,
+                        onClick = {
+                            localInteractionTick++
+                            onConfirmSafetyWarning()
+                        },
+                        filled = true,
+                        modifier = Modifier.semantics { testTag = RamsVolumeTags.SAFETY_CONFIRM },
+                    )
+                }
+            } else {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconBadge(
+                        icon = streamIcon(state.stream),
+                        size = 36.dp,
+                        iconSize = 18.dp,
+                    )
+                    VibeText(
+                        text = state.stream.label,
+                        style = VibeTheme.type.bodySmall,
+                    )
+                }
+                LevelSlider(
+                    value = scaleValue,
+                    onValueChange = { nextScale ->
                         localInteractionTick++
-                        onConfirmSafetyWarning()
+                        val rawIndex = RamsVolumeLogic.scaleToIndex(
+                            scaleValue = nextScale,
+                            minLevel = state.minLevel,
+                            maxLevel = state.maxLevel,
+                        )
+                        onSetStreamLevel(state.stream.streamType, rawIndex)
                     },
-                    modifier = Modifier
-                        .weight(1f)
-                        .semantics { testTag = RamsVolumeTags.SAFETY_CONFIRM },
+                    contentDescription = state.stream.label,
+                    modifier = Modifier.semantics { testTag = RamsVolumeTags.SLIDER },
                 )
             }
-        } else {
-            CalibratedSlider(
-                label = state.stream.label,
-                value = scaleValue,
-                onValue = { nextScale ->
-                    localInteractionTick++
-                    val rawIndex = RamsVolumeLogic.scaleToIndex(
-                        scaleValue = nextScale,
-                        minLevel = state.minLevel,
-                        maxLevel = state.maxLevel,
-                    )
-                    onSetStreamLevel(state.stream.streamType, rawIndex)
-                },
-                modifier = Modifier.semantics { testTag = RamsVolumeTags.SLIDER },
-            )
         }
     }
 }
@@ -239,12 +263,7 @@ fun RamsVolumeDialogOverlay(
 }
 
 /**
- * View factory for P3.7 `SystemUI` `VolumeDialog` integration.
- *
- * Mounts [RamsVolumeSheet] inside a [ComposeView] backed by [ComposeViewOwner] when
- * `R.bool.config_vibeosRamsUiEnabled` is true, so `VolumeDialog` (`TYPE_VOLUME_OVERLAY`)
- * can bind its `VolumeDialogSlidersInteractor` / `VolumeDialogSafetyWarningModel` state
- * directly without pulling `SystemUI-core` into `RamsSystemUILib`.
+ * View factory for `SystemUI` `VolumeDialog` integration (`RamsVolumeDialogHost`).
  */
 object RamsVolumeDialogViewFactory {
 

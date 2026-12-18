@@ -5,9 +5,14 @@
 package org.vibeos.rams.systemui.bouncer
 
 import android.view.KeyEvent
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -16,26 +21,46 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.unit.dp
+import com.vibeos.ui.components.CircleIconButton
+import com.vibeos.ui.components.PillButton
+import com.vibeos.ui.components.VibeIcon
+import com.vibeos.ui.components.VibeText
+import com.vibeos.ui.icons.VibeIcons
+import com.vibeos.ui.theme.VibeTheme
 import kotlinx.coroutines.launch
 import org.vibeos.rams.design.Haptics
-import org.vibeos.rams.design.Header
-import org.vibeos.rams.design.Keypad
 import org.vibeos.rams.systemui.statusbar.RamsStatusLineInputs
 
+/** One key of the v5 PIN pad (`Pin.dc.html:30-39`). */
+private sealed interface VibePinKey {
+    data class Digit(val digit: String) : VibePinKey
+    data object Reset : VibePinKey
+    data object Delete : VibePinKey
+}
+
+/** 1–9, then Reset, 0, Delete: four rows of three. */
+private val VibePinKeys: List<VibePinKey> =
+    (1..9).map { VibePinKey.Digit(it.toString()) } +
+        listOf(VibePinKey.Reset, VibePinKey.Digit("0"), VibePinKey.Delete)
+
 /**
- * Production PIN bouncer matching `PinMockup` (`Screens.kt:86-107`, `colour-code.png`):
- *  - `RamsStatusLine(showTime = true)` in the top band
- *  - `Header("Enter your PIN", back = "Lock")` (no CloseKey)
- *  - Centred `16 dp` `Rams.Ink` dots (`8 dp` spacing, digits never shown)
- *  - Centred `15 sp` red error/lockout/wipe sentence or quiet StrongAuth prompt
- *  - Unified 5-row round-ended `68 dp` `Keypad(starHash = false)` disabled during lockout
- *  - `Footer` with filled green `Emergency call` (or `Return to call`) left and `Unlock ↑` right
- *    (idle outline until `>= minPinLength` digits and not locked out, then active `LightTone`/`Ink`)
- *  - 20-second touch-inactivity timeout clearing the digit buffer and returning to Lock
+ * Production VibeOS v5 PIN bouncer matching mockup `Pin` (`Pin.dc.html`, `PinScreen.kt`):
+ *  - Top-left `48 dp` circular back button (`top = 40.dp, start = 24.dp`, `22 dp` ArrowLeft)
+ *  - Centred `14 dp` cream PIN dots (`20 dp` apart, `top = 250.dp`, digits never exposed)
+ *  - Error/lockout/wipe/StrongAuth readout above dots (`top = 196.dp`) and filled `Unlock`
+ *    confirmation pill (`top = 276.dp`, shown only once `>= minPinLength` digits entered)
+ *  - `280 dp` wide keypad centred at `top = 328.dp` (`72 dp` circular outlined keys, `32 dp`
+ *    column gap, `20 dp` row gap; `RotateCcw` reset, `0`, `Backspace` delete)
+ *  - Full-width `"Swipe right to make an emergency call"` `SwipeTrack` (`bottom = 48.dp`)
+ *    wired to `BouncerActionButtonInteractor` (real emergency dialer / return to call)
+ *  - Hardware keyboard input, lockout enforcement, and 20-second idle auto-clear
  */
 @Composable
 fun RamsPinBouncer(
@@ -209,13 +234,7 @@ fun RamsPinBouncer(
             canSubmit = canSubmit,
             canDismissToLock = state.canDismissToLock,
             actionButton = state.actionButton,
-            onBack = {
-                RamsBouncerLogic.zeroizeDigits(digits)
-                feedback.clear()
-                if (state.canDismissToLock) {
-                    bridge.onDismissToLock()
-                }
-            },
+            onBack = { dismissBack() },
             onDigit = { label ->
                 val digit = label.singleOrNull()?.digitToIntOrNull()
                 if (digit != null) {
@@ -227,14 +246,18 @@ fun RamsPinBouncer(
                         if (digits.size < maxLen) {
                             digits.add(digit)
                             feedback.transientError = null
-                            if (state.isAutoConfirmEnabled &&
-                                state.hintedPinLength != null &&
-                                digits.size == state.hintedPinLength
-                            ) {
+                            if (state.isAutoConfirmEnabled && state.hintedPinLength != null && digits.size == state.hintedPinLength) {
                                 submit(tryAutoConfirm = true)
                             }
                         }
                     }
+                }
+            },
+            onReset = {
+                idleTracker.recordInteraction()
+                bridge.onUserInteraction()
+                if (isInputEnabled && digits.isNotEmpty()) {
+                    clearBuffer()
                 }
             },
             onErase = {
@@ -263,11 +286,10 @@ fun RamsPinBouncer(
 }
 
 /**
- * Pure slot-map body of the PIN bouncer, composable inside either [RamsBouncerFrame] (production)
- * or `MockScreen` (host RNG golden screenshot diff against `StorybookScreens["pin"]`).
+ * Pure v5 body of the PIN bouncer (mockup `Pin.dc.html`), composable inside [RamsBouncerFrame].
  */
 @Composable
-fun ColumnScope.RamsPinBouncerContent(
+fun BoxScope.RamsPinBouncerContent(
     enteredDigitsCount: Int,
     displayMessage: BouncerDisplayMessage?,
     isInputEnabled: Boolean,
@@ -276,36 +298,103 @@ fun ColumnScope.RamsPinBouncerContent(
     actionButton: BouncerActionButtonState = BouncerActionButtonState.EmergencyCall,
     onBack: () -> Unit,
     onDigit: (String) -> Unit,
+    onReset: () -> Unit = {},
     onErase: () -> Unit,
     onEmergencyCall: () -> Unit,
     onReturnToCall: () -> Unit,
     onSubmit: () -> Unit,
 ) {
-    Header(
-        title = RamsBouncerLogic.headerTitle(BouncerAuthMethod.Pin),
-        back = if (canDismissToLock) "Lock" else null,
-        close = false,
-        onBack = onBack,
+    val d = VibeTheme.dimens
+
+    if (canDismissToLock) {
+        CircleIconButton(
+            icon = VibeIcons.ArrowLeft,
+            contentDescription = "Back",
+            onClick = onBack,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(top = d.headerTop, start = d.pageMargin),
+            iconSize = 22.dp,
+        )
+    }
+
+    if (displayMessage != null) {
+        RamsBouncerMessage(
+            message = displayMessage,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(top = 196.dp),
+        )
+    }
+
+    // Entered digits: 14 dp dots, 20 dp apart, centred at top 250 dp (`Pin.dc.html:25`).
+    RamsPinDots(
+        count = enteredDigitsCount,
+        modifier = Modifier
+            .align(Alignment.TopStart)
+            .padding(top = 250.dp),
     )
-    Spacer(Modifier.height(150.dp))
-    RamsPinDots(count = enteredDigitsCount)
-    Spacer(Modifier.height(20.dp))
-    RamsBouncerMessage(message = displayMessage)
-    Spacer(Modifier.weight(1f))
-    Keypad(
-        starHash = false,
-        erase = true,
-        eraseEnabled = isInputEnabled && enteredDigitsCount > 0,
-        onDigit = if (isInputEnabled) onDigit else null,
-        onErase = if (isInputEnabled && enteredDigitsCount > 0) onErase else null,
-    )
-    RamsBouncerFooter(
+
+    if (canSubmit) {
+        PillButton(
+            text = "Unlock",
+            onClick = onSubmit,
+            filled = true,
+            height = 40.dp,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 276.dp)
+                .semantics { testTag = RamsBouncerTags.SUBMIT_BUTTON },
+        )
+    }
+
+    // Keypad: 280 dp wide at top 328 dp, centred; 3 columns 32 dp apart, rows 20 dp apart.
+    Column(
+        modifier = Modifier
+            .align(Alignment.TopCenter)
+            .padding(top = 328.dp)
+            .width(280.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
+    ) {
+        VibePinKeys.chunked(3).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(32.dp)) {
+                row.forEach { key ->
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                        when (key) {
+                            is VibePinKey.Digit -> VibePinKeyButton(
+                                label = key.digit,
+                                enabled = isInputEnabled,
+                                onClick = { onDigit(key.digit) },
+                            ) {
+                                VibeText(key.digit, VibePinKeyDigitStyle)
+                            }
+
+                            VibePinKey.Reset -> VibePinKeyButton(
+                                label = "Reset",
+                                enabled = isInputEnabled,
+                                onClick = onReset,
+                            ) {
+                                VibeIcon(VibeIcons.RotateCcw, 24.dp)
+                            }
+
+                            VibePinKey.Delete -> VibePinKeyButton(
+                                label = "Delete",
+                                enabled = isInputEnabled,
+                                onClick = onErase,
+                            ) {
+                                VibeIcon(VibeIcons.Backspace, 24.dp)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Emergency call: full-width groove (left 24, right 24), 48 above the bottom (`Pin.dc.html:40`).
+    VibeBouncerEmergencyTrack(
         actionButton = actionButton,
         onEmergencyCall = onEmergencyCall,
         onReturnToCall = onReturnToCall,
-        rightLabel = "Unlock",
-        rightArrow = "↑",
-        canSubmit = canSubmit,
-        onSubmit = onSubmit,
     )
 }

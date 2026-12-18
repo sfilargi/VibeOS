@@ -7,6 +7,10 @@ package org.vibeos.rams.systemui.controls
 import android.app.ActivityManager
 import android.app.NotificationManager
 import android.app.StatusBarManager
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothClass
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -16,19 +20,26 @@ import android.database.ContentObserver
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.hardware.display.BrightnessInfo
+import android.hardware.display.ColorDisplayManager
 import android.hardware.display.DisplayManager
+import android.location.LocationManager
 import android.media.AudioManager
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.wifi.WifiManager
 import android.os.BatteryManager
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemProperties
 import android.os.UserHandle
 import android.provider.Settings
+import android.telephony.TelephonyManager
 import android.util.Log
 import android.view.Display
+import android.view.WindowManagerGlobal
+import com.vibeos.ui.icons.VibeIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
@@ -82,6 +93,19 @@ object RamsControlsIntents {
         return Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
+
+    /** Resolves main Settings intent (prefers `org.vibeos.settings`). */
+    fun settingsIntent(context: Context): Intent {
+        val ramsIntent = Intent(Settings.ACTION_SETTINGS)
+            .setPackage(SETTINGS_PACKAGE)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (canResolve(context, ramsIntent)) return ramsIntent
+        return Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+
+    /** Resolves Notification Settings intent (`Manage` button in Notification Shade). */
+    fun notificationsSettingsIntent(): Intent =
+        Intent(Settings.ACTION_NOTIFICATION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
     private fun canResolve(context: Context, intent: Intent): Boolean = runCatching {
         context.packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY) != null
@@ -187,6 +211,24 @@ class RamsControlsController(
         appContext.getSystemService(ConnectivityManager::class.java)
     private val cameraManager: CameraManager? =
         appContext.getSystemService(CameraManager::class.java)
+    private val powerManager: PowerManager? =
+        appContext.getSystemService(PowerManager::class.java)
+    private val locationManager: LocationManager? =
+        appContext.getSystemService(LocationManager::class.java)
+    private val colorDisplayManager: ColorDisplayManager? =
+        appContext.getSystemService(ColorDisplayManager::class.java)
+    private val wifiManager: WifiManager? =
+        appContext.getSystemService(WifiManager::class.java)
+    private val telephonyManager: TelephonyManager? =
+        appContext.getSystemService(TelephonyManager::class.java)
+    private val bluetoothManager: BluetoothManager? =
+        appContext.getSystemService(BluetoothManager::class.java)
+
+    private val _bluetoothDevices = MutableStateFlow<List<VibeBluetoothDevice>>(emptyList())
+    val bluetoothDevices: StateFlow<List<VibeBluetoothDevice>> = _bluetoothDevices.asStateFlow()
+
+    private val _wifiNetworks = MutableStateFlow<List<VibeInternetNetwork>>(emptyList())
+    val wifiNetworks: StateFlow<List<VibeInternetNetwork>> = _wifiNetworks.asStateFlow()
 
     private val useLinearBrightness: Boolean =
         bridge.linearBrightnessSlider
@@ -223,6 +265,15 @@ class RamsControlsController(
                 AudioManager.VOLUME_CHANGED_ACTION,
                 AudioManager.STREAM_MUTE_CHANGED_ACTION,
                 -> refreshMediaVolume()
+                PowerManager.ACTION_POWER_SAVE_MODE_CHANGED -> refreshBatterySaver()
+                LocationManager.MODE_CHANGED_ACTION -> refreshLocation()
+                WifiManager.WIFI_STATE_CHANGED_ACTION,
+                WifiManager.NETWORK_STATE_CHANGED_ACTION,
+                -> refreshWifi()
+                BluetoothAdapter.ACTION_STATE_CHANGED,
+                BluetoothAdapter.ACTION_CONNECTION_STATE_CHANGED,
+                BluetoothDevice.ACTION_BOND_STATE_CHANGED,
+                -> refreshBluetooth()
             }
         }
     }
@@ -234,6 +285,8 @@ class RamsControlsController(
             refreshFlightMode()
             refreshSilence()
             refreshTorchThermalLockout()
+            refreshAutoRotate()
+            refreshNightLight()
         }
     }
 
@@ -284,6 +337,14 @@ class RamsControlsController(
         refreshFlightMode()
         refreshConnectivity()
         refreshTorchThermalLockout()
+        refreshAutoRotate()
+        refreshBatterySaver()
+        refreshLocation()
+        refreshNightLight()
+        refreshWifi()
+        refreshMobileData()
+        refreshBluetooth()
+        loadTileOrder()
 
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_BATTERY_CHANGED)
@@ -291,6 +352,13 @@ class RamsControlsController(
             addAction(NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED)
             addAction(AudioManager.VOLUME_CHANGED_ACTION)
             addAction(AudioManager.STREAM_MUTE_CHANGED_ACTION)
+            addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
+            addAction(LocationManager.MODE_CHANGED_ACTION)
+            addAction(WifiManager.WIFI_STATE_CHANGED_ACTION)
+            addAction(WifiManager.NETWORK_STATE_CHANGED_ACTION)
+            addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
+            addAction(BluetoothAdapter.ACTION_CONNECTION_STATE_CHANGED)
+            addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
         }
         val stickyBattery = runCatching {
             appContext.registerReceiver(broadcastReceiver, filter, null, mainHandler)
@@ -574,6 +642,301 @@ class RamsControlsController(
         launchSettingsPage(RamsControlsIntents.bluetoothIntent(appContext), onDismiss)
     }
 
+    /** Launches `RamsSettings` main page (or system fallback). */
+    fun openSettings(onDismiss: () -> Unit = {}) {
+        launchSettingsPage(RamsControlsIntents.settingsIntent(appContext), onDismiss)
+    }
+
+    /** Launches Notification Settings (`Manage` pill in Notification Shade). */
+    fun openNotificationsSettings(onDismiss: () -> Unit = {}) {
+        launchSettingsPage(RamsControlsIntents.notificationsSettingsIntent(), onDismiss)
+    }
+
+    /** Opens the system Power menu (`GlobalActions`) via `IWindowManager.showGlobalActions()`. */
+    fun openPowerMenu(onDismiss: () -> Unit = {}) {
+        onDismiss()
+        runCatching {
+            val wm = WindowManagerGlobal.getWindowManagerService()
+            if (wm == null) {
+                Log.e(TAG, "WindowManagerService unavailable; cannot open Power menu")
+            } else {
+                wm.showGlobalActions()
+            }
+        }.onFailure { err ->
+            Log.e(TAG, "WindowManagerService.showGlobalActions() failed", err)
+        }
+    }
+
+    /** Toggles Auto-rotate (`Settings.System.ACCELEROMETER_ROTATION`). */
+    fun setAutoRotate(enabled: Boolean) {
+        if (putSystemIntForCurrentUser(Settings.System.ACCELEROMETER_ROTATION, if (enabled) 1 else 0)) {
+            refreshAutoRotate()
+        }
+    }
+
+    /** Toggles Battery Saver (`PowerManager.setPowerSaveModeEnabled`). */
+    fun setBatterySaver(enabled: Boolean) {
+        val pm = powerManager
+        if (pm == null) {
+            Log.e(TAG, "PowerManager unavailable; cannot set battery saver=$enabled")
+            return
+        }
+        runCatching {
+            pm.setPowerSaveModeEnabled(enabled)
+        }.onSuccess {
+            refreshBatterySaver()
+        }.onFailure { err ->
+            Log.e(TAG, "PowerManager.setPowerSaveModeEnabled($enabled) failed", err)
+            refreshBatterySaver()
+        }
+    }
+
+    /** Toggles Location (`LocationManager.setLocationEnabledForUser`). */
+    fun setLocationEnabled(enabled: Boolean) {
+        val lm = locationManager
+        if (lm == null) {
+            Log.e(TAG, "LocationManager unavailable; cannot set location=$enabled")
+            return
+        }
+        runCatching {
+            lm.setLocationEnabledForUser(enabled, UserHandle.of(currentUserId()))
+        }.onSuccess {
+            refreshLocation()
+        }.onFailure { err ->
+            Log.e(TAG, "LocationManager.setLocationEnabledForUser($enabled) failed", err)
+            refreshLocation()
+        }
+    }
+
+    /** Toggles Night Light (`ColorDisplayManager.setNightDisplayActivated`). */
+    fun setNightLight(enabled: Boolean) {
+        val cdm = colorDisplayManager
+        if (cdm == null) {
+            Log.e(TAG, "ColorDisplayManager unavailable; cannot set night light=$enabled")
+            return
+        }
+        runCatching {
+            cdm.setNightDisplayActivated(enabled)
+        }.onSuccess {
+            refreshNightLight()
+        }.onFailure { err ->
+            Log.e(TAG, "ColorDisplayManager.setNightDisplayActivated($enabled) failed", err)
+            refreshNightLight()
+        }
+    }
+
+    /** Toggles Wi-Fi (`WifiManager.setWifiEnabled`). */
+    @Suppress("DEPRECATION")
+    fun setWifiEnabled(enabled: Boolean) {
+        val wm = wifiManager
+        if (wm == null) {
+            Log.e(TAG, "WifiManager unavailable; cannot set wifi=$enabled")
+            return
+        }
+        runCatching {
+            wm.setWifiEnabled(enabled)
+        }.onSuccess {
+            refreshWifi()
+        }.onFailure { err ->
+            Log.e(TAG, "WifiManager.setWifiEnabled($enabled) failed", err)
+            refreshWifi()
+        }
+    }
+
+    /** Toggles Mobile data (`TelephonyManager.setDataEnabledForReason`). */
+    fun setMobileDataEnabled(enabled: Boolean) {
+        val tm = telephonyManager
+        if (tm == null) {
+            Log.e(TAG, "TelephonyManager unavailable; cannot set mobile data=$enabled")
+            return
+        }
+        runCatching {
+            tm.setDataEnabledForReason(TelephonyManager.DATA_ENABLED_REASON_USER, enabled)
+        }.onSuccess {
+            refreshMobileData()
+        }.onFailure { err ->
+            Log.e(TAG, "TelephonyManager.setDataEnabledForReason($enabled) failed", err)
+            refreshMobileData()
+        }
+    }
+
+    /** Toggles Bluetooth (`BluetoothAdapter.enable()` / `disable()`). */
+    @Suppress("DEPRECATION")
+    fun setBluetoothEnabled(enabled: Boolean) {
+        val adapter = bluetoothManager?.adapter
+        if (adapter == null) {
+            Log.e(TAG, "BluetoothAdapter unavailable; cannot set bluetooth=$enabled")
+            return
+        }
+        runCatching {
+            if (enabled) adapter.enable() else adapter.disable()
+        }.onSuccess {
+            refreshBluetooth()
+        }.onFailure { err ->
+            Log.e(TAG, "BluetoothAdapter enable/disable($enabled) failed", err)
+            refreshBluetooth()
+        }
+    }
+
+    /** Persists custom Quick Settings tile ordering in Direct-Boot-safe device-protected storage. */
+    fun setUsedTileIds(ids: List<String>) {
+        val valid = ids.filter { it in VibePanelCatalog.TILE_BY_ID }.distinct()
+        _state.update { it.copy(usedTileIds = valid) }
+        runCatching {
+            val prefs = appContext.createDeviceProtectedStorageContext()
+                .getSharedPreferences(PREFS_PANEL, Context.MODE_PRIVATE)
+            prefs.edit().putString(KEY_USED_TILES, valid.joinToString(",")).apply()
+        }.onFailure { err ->
+            Log.w(TAG, "Failed to persist Quick Settings tile order", err)
+        }
+    }
+
+    fun refreshAutoRotate() {
+        val on = getSystemIntForCurrentUser(Settings.System.ACCELEROMETER_ROTATION, 0) == 1
+        _state.update { it.copy(autoRotate = on) }
+    }
+
+    fun refreshBatterySaver() {
+        val on = runCatching { powerManager?.isPowerSaveMode == true }
+            .onFailure { err -> Log.w(TAG, "Failed to read PowerManager.isPowerSaveMode", err) }
+            .getOrDefault(false)
+        _state.update { it.copy(batterySaver = on) }
+    }
+
+    fun refreshLocation() {
+        val on = runCatching {
+            locationManager?.isLocationEnabledForUser(UserHandle.of(currentUserId())) == true
+        }.onFailure { err -> Log.w(TAG, "Failed to read LocationManager.isLocationEnabledForUser", err) }
+            .getOrDefault(false)
+        _state.update { it.copy(locationEnabled = on) }
+    }
+
+    fun refreshNightLight() {
+        val on = runCatching { colorDisplayManager?.isNightDisplayActivated == true }
+            .onFailure { err -> Log.w(TAG, "Failed to read ColorDisplayManager.isNightDisplayActivated", err) }
+            .getOrDefault(false)
+        _state.update { it.copy(nightLight = on) }
+    }
+
+    @Suppress("DEPRECATION")
+    fun refreshWifi() {
+        val wm = wifiManager ?: return
+        val enabled = runCatching { wm.isWifiEnabled }
+            .onFailure { err -> Log.w(TAG, "Failed to read WifiManager.isWifiEnabled", err) }
+            .getOrDefault(false)
+        val connectedSsid = if (enabled) {
+            runCatching {
+                val raw = wm.connectionInfo?.ssid?.trim('"')
+                raw?.takeIf { it.isNotBlank() && it != "<unknown ssid>" }
+            }.onFailure { err -> Log.w(TAG, "Failed to read WifiManager.connectionInfo", err) }
+                .getOrNull()
+        } else {
+            null
+        }
+        val nets = if (enabled) {
+            runCatching {
+                val byName = linkedMapOf<String, VibeInternetNetwork>()
+                if (connectedSsid != null) {
+                    byName[connectedSsid] = VibeInternetNetwork(
+                        id = connectedSsid,
+                        name = connectedSsid,
+                        detail = "Connected",
+                        connected = true,
+                    )
+                }
+                for (scan in wm.scanResults.orEmpty()) {
+                    val ssid = scan.SSID?.takeIf { it.isNotBlank() } ?: continue
+                    if (ssid in byName) continue
+                    val strength = when {
+                        scan.level >= -55 -> "Excellent"
+                        scan.level >= -67 -> "Good"
+                        scan.level >= -78 -> "Fair"
+                        else -> "Weak"
+                    }
+                    byName[ssid] = VibeInternetNetwork(
+                        id = ssid,
+                        name = ssid,
+                        detail = strength,
+                        connected = false,
+                    )
+                    if (byName.size >= 4) break
+                }
+                byName.values.toList()
+            }.onFailure { err -> Log.w(TAG, "Failed to read Wi-Fi scan results", err) }
+                .getOrDefault(emptyList())
+        } else {
+            emptyList()
+        }
+        _wifiNetworks.value = nets
+        _state.update { it.copy(wifiEnabled = enabled, wifiSsid = connectedSsid) }
+    }
+
+    fun refreshMobileData() {
+        val tm = telephonyManager ?: return
+        val enabled = runCatching {
+            tm.isDataEnabledForReason(TelephonyManager.DATA_ENABLED_REASON_USER)
+        }.onFailure { err -> Log.w(TAG, "Failed to read mobile data state", err) }
+            .getOrDefault(false)
+        val carrier = runCatching {
+            tm.networkOperatorName?.takeIf { it.isNotBlank() } ?: "Mobile data"
+        }.onFailure { err -> Log.w(TAG, "Failed to read carrier name", err) }
+            .getOrDefault("Mobile data")
+        _state.update { it.copy(mobileDataEnabled = enabled, carrierLabel = carrier) }
+    }
+
+    fun refreshBluetooth() {
+        val adapter = bluetoothManager?.adapter ?: return
+        val enabled = runCatching { adapter.isEnabled }
+            .onFailure { err -> Log.w(TAG, "Failed to read BluetoothAdapter.isEnabled", err) }
+            .getOrDefault(false)
+        var connectedName: String? = null
+        val devices = if (enabled) {
+            runCatching {
+                adapter.bondedDevices.orEmpty().take(5).map { dev ->
+                    val name = dev.name?.takeIf { it.isNotBlank() } ?: dev.address
+                    val connected = runCatching { dev.isConnected }.getOrDefault(false)
+                    if (connected && connectedName == null) connectedName = name
+                    val majorClass = dev.bluetoothClass?.majorDeviceClass
+                    val icon = when (majorClass) {
+                        BluetoothClass.Device.Major.WEARABLE -> VibeIcons.Watch
+                        BluetoothClass.Device.Major.AUDIO_VIDEO -> VibeIcons.Headphones
+                        else -> VibeIcons.Bluetooth
+                    }
+                    VibeBluetoothDevice(
+                        address = dev.address,
+                        name = name,
+                        detail = if (connected) "Connected" else "Saved",
+                        icon = icon,
+                        connected = connected,
+                    )
+                }
+            }.onFailure { err -> Log.w(TAG, "Failed to read bonded Bluetooth devices", err) }
+                .getOrDefault(emptyList())
+        } else {
+            emptyList()
+        }
+        _bluetoothDevices.value = devices
+        _state.update {
+            it.copy(
+                bluetoothEnabled = enabled,
+                bluetoothConnectedName = connectedName,
+                bluetoothSubtitle = connectedName ?: if (enabled) "On" else "Off",
+            )
+        }
+    }
+
+    private fun loadTileOrder() {
+        val saved = runCatching {
+            val prefs = appContext.createDeviceProtectedStorageContext()
+                .getSharedPreferences(PREFS_PANEL, Context.MODE_PRIVATE)
+            prefs.getString(KEY_USED_TILES, null)
+        }.onFailure { err -> Log.w(TAG, "Failed to read saved tile order", err) }
+            .getOrNull()
+        val parsed = saved?.split(',')?.filter { it in VibePanelCatalog.TILE_BY_ID }?.distinct()
+        val effective = if (parsed.isNullOrEmpty()) VibePanelCatalog.ALL_TILES.map { it.id } else parsed
+        _state.update { it.copy(usedTileIds = effective) }
+    }
+
     private fun launchSettingsPage(intent: Intent, onDismiss: () -> Unit) {
         onDismiss()
         bridge.onStartActivity?.let { starter ->
@@ -776,9 +1139,11 @@ class RamsControlsController(
         val uris = listOf(
             Settings.System.getUriFor(Settings.System.SCREEN_BRIGHTNESS),
             Settings.System.getUriFor(Settings.System.SCREEN_BRIGHTNESS_MODE),
+            Settings.System.getUriFor(Settings.System.ACCELEROMETER_ROTATION),
             Settings.Global.getUriFor(Settings.Global.AIRPLANE_MODE_ON),
             Settings.Global.getUriFor(Settings.Global.ZEN_MODE),
             Settings.System.getUriFor(RamsControlsLogic.SETTING_FLASHLIGHT_HIDE_ICON),
+            Settings.Secure.getUriFor("night_display_activated"),
         )
         for (uri in uris) {
             runCatching {
@@ -849,6 +1214,8 @@ class RamsControlsController(
 
     companion object {
         private const val TAG = "RamsControlsController"
+        private const val PREFS_PANEL = "vibe_panel_prefs"
+        private const val KEY_USED_TILES = "used_tile_ids"
     }
 }
 

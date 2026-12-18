@@ -1,56 +1,30 @@
-# RamsControls (`org.vibeos.rams.systemui.controls`, Task P3.3)
+# RamsControls (`org.vibeos.rams.systemui.controls`)
 
-System-wide RamsOS pull-down **Controls** surface inside `RamsSystemUILib` (`vendor/vibeos/ui/systemui/`), built strictly on `RamsDesignSystem` with zero Material dependencies.
+VibeOS v5 pull-down Quick Settings & Notification Shade surface inside `RamsSystemUILib` (`vendor/vibeos/ui/systemui/`), implementing mockups **`PanelShade`**, **`PanelExpanded`**, **`PanelEdit`**, **`PanelInternet`**, and **`PanelBluetooth`** strictly on `RamsDesignSystem` (`com.vibeos.ui.*`) with zero Material dependencies.
 
-## What It Is
+## What Changed (v5 Migration)
 
-Replaces Android's Quick Settings shade and notification pull-down panel across the OS with the settled RamsOS Controls sheet (`ControlsMockup`, `Screens.kt:231-252`, plus the owner's Auto-brightness switch):
+- **Five v5 Panel Surfaces (`VibePanelScreens.kt`, `VibePanelModels.kt`):**
+  - `PanelShade`: `52 sp` clock, date, Wi-Fi/battery status, 6 round `56 dp` tiles with `6 dp` orange active `AccentDot`, centred grabber bar to expand, scrolling `24 dp` outlined notification cards with CSS border-box snapped padding (`snappedOutlineInset()`), and bottom `Manage` / `Clear all` pills.
+  - `PanelExpanded`: `34 sp` clock + date + status, responsive `Brightness` `LevelSlider` (preserving `macan` linear slider curve patch `0002`), 2-column grid of `64 dp` pill tiles, optional `Now playing` media card (only when real media is present), and bottom `Edit` / page dots / `Settings` / `Power` circular buttons.
+  - `PanelEdit`: `ScreenHeader("Edit tiles")` with `Done` pill, 4-column `Active` and `Available` `60 dp` tile grids with `22 dp` cream remove/add badges, persisted to Direct-Boot-safe Device Encrypted storage (`createDeviceProtectedStorageContext()`).
+  - `PanelInternet` & `PanelBluetooth`: bottom-aligned `32 dp` rounded outlined sheets with `Mobile data` / `Wi-Fi` / `Bluetooth` `SwitchRow`s, live network/device rows with orange connected dot, `See all networks` / `Pair new device`, `Settings`, and `Done`.
+- **Owner-Required Page 2 (`RamsControlsSheet.kt`):** Tapping the page dots switches to Page 2 showing `Auto-brightness` (`SwitchRow`, full row clickable) and stepless `Media` volume (`LevelSlider`, `0..160` patch `0007`).
+- **Real Hardware Wiring (`RamsControlsController.kt`):** Wired `Brightness`, `Auto-brightness`, `Media`, `Torch` (Oplus multi-level strength & thermal lockout), `Do Not Disturb`, `Auto-rotate`, `Battery Saver`, `Airplane mode`, `Location`, `Night Light`, `Wi-Fi`, `Mobile data`, `Bluetooth`, `Settings`, `Notifications settings`, and `Power menu` (`WindowManagerGlobal.getWindowManagerService().showGlobalActions()`).
 
-- **1:1 pull-down sheet & scrim (`RamsControlsSheet.kt`):**
-  - Slides down 1:1 from the top over a `0.22f` `Rams.Ink` dimmed scrim (`RAMS_CONTROLS_SCRIM_ALPHA`), keeping the underlying screen in view.
-  - Dismisses in `200 ms` (`Motion.standard()`) on scrim tap, `CloseKey`, system `Back` (`onPreviewKeyEvent` / `dispatchKeyEvent`), or upward drag/fling.
-  - Exposes `RamsControlsContent` (stateless panel body), `RamsControlsSheet` (`DrawerState`-driven overlay), `RamsControlsSheetFrame` (progress-driven Flexiglass scene host for `Scenes.QuickSettings` / `Scenes.Shade`), `LiveRamsControlsSheet`, and `RamsControlsViewFactory`.
-- **Controls & Hardware Integration (`RamsControlsController.kt`, `RamsControlsLogic.kt`):**
-  - `DeviceFacts` (`"Battery 100%, charging  ·  Wi-Fi"`): live sticky battery broadcast + active default network transport (`Wi-Fi`, `Mobile data`, `Cable`, `Flight mode`, `No connection`).
-  - `Brightness` `CalibratedSlider`: binds to `DisplayManager` `BrightnessInfo` / `setBrightness()` (or P3.7 `ScreenBrightnessInteractor` via `RamsControlsSystemBridge`), matching linear slider patch `0002` when `ro.vibeos.display.brightness_slider_linear=true` (`macan`) and AOSP's HLG curve otherwise; dragging never forcibly disables Auto-brightness.
-  - `Auto-brightness` `SwitchRow` (owner requirement): toggles `Settings.System.SCREEN_BRIGHTNESS_MODE` (`"Adjusts to the light around you"` / `"Set by hand"`).
-  - `Media` `CalibratedSlider`: binds to `AudioManager.STREAM_MUSIC` across native `[min, max]` (`0..160` stepless range from patch `0007` on `macan`).
-  - `Silence` `SwitchRow`: priority-only Do Not Disturb via `NotificationManager.setZenMode(ZEN_MODE_IMPORTANT_INTERRUPTIONS)` (`"Only people and alarms may interrupt"` / `"Everything may interrupt"`).
-  - `Torch` `SwitchRow`: binds to `CameraManager` (or P3.7 `FlashlightInteractor`), preserving `macan` Oplus persisted multi-level strength (`Settings.Secure.flashlight_strength_level` via `turnOnTorchWithStrengthLevel`, patch `0009`) and thermal lockout (`Settings.System.flashlight_hide_icon` on user 0 -> `"Unavailable, phone is too warm"`, patch `0019`).
-  - `Internet` `PageRow`: launches `org.vibeos.settings.ACTION_INTERNET` (`RamsSettings`, P4.1) with fallback to `Settings.Panel.ACTION_INTERNET_CONNECTIVITY` / `Settings.ACTION_WIRELESS_SETTINGS`.
-  - `Flight mode` `SwitchRow`: privileged `ConnectivityManager.setAirplaneMode(enabled)` (`"Calls and messages arrive"` / `"All radios off"`).
-  - `Bluetooth` `PageRow`: launches `org.vibeos.settings.ACTION_BLUETOOTH` (`RamsSettings`, P4.1) with fallback to `Settings.ACTION_BLUETOOTH_SETTINGS`.
-- **Shared Expansion Hook (`RamsControlsTrigger`):**
-  - `RamsLauncher`'s Home `Controls` button and `RamsStatusLine` both call `StatusBarManager.expandSettingsPanel()` directly (reaching Flexiglass `Scenes.QuickSettings` via `CommandQueue.animateExpandSettingsPanel()`) and log any failure explicitly (W-37 removed the redundant `ACTION_EXPAND_CONTROLS` broadcast fallback).
+## Deviations from Mockups
 
-## Building
+- `PanelShade.dc.html` hardcodes `left: 182px` on its grabber and `PanelExpanded.dc.html` hardcodes `W = 340px` on its brightness slider for a `412 px` frame; shipped screens stay responsive to `424 dp` (`macan`).
+- `Hotspot`, `Screen record`, and `Cast` tiles open Internet/Settings until SystemUI exposes their controllers through `RamsControlsSystemBridge`; `Now playing` and `PanelShade` notification lists are empty unless real data is supplied (no fake items).
+
+## Build & Test
 
 ```bash
 flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug \
   ./vos build RamsSystemUILib RamsControlsRoboTests
+vendor/vibeos/ui/systemui/controls-robotests/run.sh
 ```
 
-## Testing
+## On-Phone Checks
 
-- Pure-JVM host unit tests (also executed automatically by `./vos test` via `tools/vblobs/tests/test_rams_controls_host.py`):
-  ```bash
-  ./vos shell bash vendor/vibeos/ui/systemui/controls-tests/run.sh
-  ```
-- Host Robolectric Native Graphics (RNG) Compose, interaction, controller, and `1272 x 2800` golden screenshot tests:
-  ```bash
-  ./vos shell bash vendor/vibeos/ui/systemui/controls-robotests/run.sh
-  ```
-
-## Usage (P3.7 `SystemUI` Hook)
-
-Inside `QuickSettingsScene` / `ShadeScene` when `R.bool.config_vibeosRamsUiEnabled` is `true`:
-
-1. Construct a `RamsControlsSystemBridge` forwarding `onSetTemporaryBrightnessPercent` / `onSetBrightnessPercent` to `ScreenBrightnessInteractor`, `onSetTorch` to `FlashlightInteractor.setEnabled`, `onSetSilence` to `ZenModeController.setZen`, and `onStartActivity` to `ActivityStarter.postStartActivityDismissingKeyguard`.
-2. Stream `RamsControlsBridgeOverrides` from `ScreenBrightnessInteractor.gammaBrightness`, `FlashlightInteractor.state` (mapping `FlashlightModel.Unavailable.Temporarily.HighTemperature` -> `TorchUnavailableReason.HighTemperature`), and `ZenModeController`.
-3. Render `LiveRamsControlsSheet(onClose = { shadeInteractor.collapseQuickSettingsShade(...) }, bridge = ..., overridesFlow = ...)`.
-
-## What Is Not Done Yet
-
-- Wiring `LiveRamsControlsSheet` into `SystemUI-core`'s `QuickSettingsScene` / `ShadeScene` behind `R.bool.config_vibeosRamsUiEnabled` happens in Phase 3 gate task `P3.7`.
-- `RamsSettings`'s dedicated `ACTION_INTERNET` and `ACTION_BLUETOOTH` pages land in `P4.1` (until then, Controls falls back cleanly to system connectivity/Bluetooth settings).
-- Live on-device verification on OnePlus 15R (`macan`) runs once `P3.7` wires `RamsSystemUILib` into `SystemUI`.
+- Pull down from status bar and verify `Brightness` slider linearity, tile toggles (`Torch` thermal lockout, `DND`, `Auto-rotate`, `Battery Saver`, `Airplane mode`, `Location`, `Night Light`), `Internet` and `Bluetooth` sheets, `Edit tiles` persistence across reboot, Page 2 `Auto-brightness` + stepless `Media` slider, and `Power` / `Settings` buttons.

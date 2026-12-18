@@ -1,50 +1,33 @@
-# RamsOS SystemUI Hardware-Button Dialogs (`dialogs/`)
+# VibeOS v5 SystemUI Hardware-Button Dialogs (`dialogs/`)
 
-Implements the RamsOS **Volume sheet** (`RamsVolumeDialog.kt`, `RamsVolumeLogic.kt`) and **Power menu** (`RamsPowerMenu.kt`, `RamsPowerMenuLogic.kt`) inside `RamsSystemUILib` (`vendor/vibeos/ui/systemui/`, package `org.vibeos.rams.systemui.dialogs`), built strictly on `RamsDesignSystem` with zero Material dependencies.
+Implements the VibeOS v5 **Power menu** (`RamsPowerMenu.kt`, mockup **`PanelPower`**) and **Volume sheet** (`RamsVolumeDialog.kt`, non-mockup v5 surface) inside `RamsSystemUILib` (`vendor/vibeos/ui/systemui/`), built strictly on `RamsDesignSystem` (`com.vibeos.ui.*`) with zero Material dependencies.
 
-## What It Is
+## What Changed (v5 Migration)
 
-### Volume Sheet (`RamsVolumeSheet`, `RamsVolumeDialogOverlay`, `RamsVolumeDialogViewFactory`)
-- Flat `Rams.Paper` (`#F2F2F0`) card with `10 dp` corners, `1 px` `Rams.QuietInk` border, and zero shadow.
-- Outer + inner horizontal insets (`12 dp + 12 dp = 24 dp`) align the `CalibratedSlider` and hearing-safety buttons pixel-for-pixel with `Grid.Margin`.
-- Displays the active audio stream using RamsOS vocabulary (`"Media"`, `"Ringing"`, `"Call"`, `"Alarms"`, `"Accessibility"`, `"System"`) on a `0..100` `CalibratedSlider` with zero redundant percentage text.
-- Preserves OnePlus 15R (`macan`) stepless volume resolution (patch `0007`: `STREAM_MUSIC` `0..160`, `STREAM_VOICE_CALL` `1..7`, `STREAM_RING` `0..16`, `STREAM_ALARM` `1..16`) via pure-JVM `RamsVolumeLogic.indexToScale` / `scaleToIndex`.
-- Hearing-safety confirmation (`safetyWarningVisible = true`) replaces the slider inside the same card with one plain sentence and two equal `183.5 × 48 dp` round-ended `LightTone` buttons (`Cancel` / `Raise`), pausing auto-dismiss until the user responds.
-- Auto-dismisses after `3 000 ms` untouched (`10 000 ms` with accessibility active), resetting on every slider drag or hardware volume key bump (`interactionGeneration`).
+- **Power Menu (`RamsPowerMenu.kt`, mockup `PanelPower`):**
+  - Full-screen `#000000` `VibeScreen` with `ScreenHeader("Power", nav = HeaderNav.close(onClose))` (close button hidden during system shutdown).
+  - Three `92 dp` full-width swipe-right-to-confirm grooves (`80 dp` radial cream `SwipeKnob` + `26 dp` goal icon) at `150 dp` (`Power off`), `310 dp` (`Restart`), and `470 dp` (`Emergency`, gated on `state.showEmergencyCall`).
+  - `Lockdown` `ListRow` at `640 dp` (gated on `state.showLockNow`), optional `Find My Device` row off by default (`showFindMyDevice = false` in live builds — no Google services).
+  - Idle hint (`"Swipe a button all the way right to confirm"`) replaced on confirmation or `handleShowShutdownUi` by a spinner-free status sentence (`"Powering off…"`, `"Restarting…"`, `"Calling emergency services…"`) and `Cancel` pill when locally cancellable.
+- **Volume Sheet (`RamsVolumeDialog.kt`, non-mockup v5 surface):**
+  - Floating `#000000` `24 dp` rounded `vibeOutline` card (`12 dp` outer + `12 dp` inner horizontal padding aligning with the `24 dp` grid).
+  - Active stream `IconBadge` + label (`"Media"`, `"Ringing"`, `"Call"`, `"Alarms"`, `"Accessibility"`, `"System"`) over a `LevelSlider` preserving `macan` stepless volume resolution (`0..160`, patch `0007`).
+  - Inline hearing-safety confirmation replaces the slider with one plain sentence and `Cancel` (outlined) / `Raise` (filled cream) `PillButton`s, pausing auto-dismiss (`3 000 ms`, `10 000 ms` with accessibility).
 
-### Power Menu (`RamsPowerMenu`, `RamsPowerMenuViewFactory`, `RamsPowerMenuLogic`)
-- Full-screen `RamsScreen` (`Rams.Paper` background, optional `StatusLineState`, `Header("Power")` with `CloseKey` at right and no `BackKey`).
-- Strictly enforces the RamsOS slot map and single-filled-main-button rule:
-  - `Footer` left holds the screen's **only** filled `main = true` button: `Power off` (`Rams.Red` `#B43619` fill, `Rams.Paper` word).
-  - `PairRow` holds equal `183.5 × 48 dp` `LightTone` buttons: `Restart` at left, and `Lock now` (when unlocked, provisioned, and secured by PIN/password/pattern) or `Emergency call` at right.
-  - When both `Lock now` and `Emergency call` are shown, `Emergency call` sits at `Footer` right as a standard `LightTone` / `Ink` button (`main = false`) so `Power off` remains the sole filled `main = true` act.
-  - During `GlobalActionsComponent.handleShowShutdownUi(isReboot, reason)` (`actionInProgress = PowerAction.POWER_OFF` or `RESTART`), buttons and `CloseKey` hide and a single quiet sentence (`"Turning off…"` / `"Restarting…"`) is shown with zero spinner.
+## Deviations from Mockups
 
-## How It Is Built
+- `Find My Device` from `PanelPower.dc.html` is hidden by default (`showFindMyDevice = false`) in live builds because VibeOS ships no Google Find My Device service; enabled only in the offline mockup capture test.
+- Unowned `frameworks/base` follow-up: `RamsGlobalActionsHost.kt:266` still sets a legacy `#F2F2F0` dialog window background behind the Compose view; `VibeScreen` covers it with `#000000`, but updating that line to `#000000` will remove any pre-first-frame white flash.
+
+## Build & Test
 
 ```bash
 flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug \
   ./vos build RamsSystemUILib RamsDialogsRoboTests
+vendor/vibeos/ui/systemui/dialogs-robotests/run.sh
 ```
 
-## How To Test
+## On-Phone Checks
 
-- **Pure-JVM unit tests (run automatically by `./vos test` via `test_rams_dialogs_host.py`):**
-  ```bash
-  bash vendor/vibeos/ui/systemui/dialogs-tests/run.sh
-  ```
-- **Host Robolectric Native Graphics (RNG) Compose & screenshot tests (`1272 × 2800 px @ 480 dpi`):**
-  ```bash
-  ./vos shell bash vendor/vibeos/ui/systemui/dialogs-robotests/run.sh
-  ```
-
-## How To Use (P3.7 SystemUI Integration)
-
-When `R.bool.config_vibeosRamsUiEnabled` is true:
-- **Volume (`VolumeDialog` / `VolumeModule`):** Mount `RamsVolumeDialogViewFactory.create(...)` inside `VolumeDialog` (`TYPE_VOLUME_OVERLAY`), mapping `VolumeDialogSlidersInteractor` / `VolumeDialogSafetyWarningModel` into `StateFlow<RamsVolumeState>`.
-- **Power menu (`GlobalActionsComponent` / `GlobalActionsDialogLite`):** Mount `RamsPowerMenuViewFactory.create(...)` in the full-screen `GlobalActions` window, computing `showLockNow` / `showEmergencyCall` via `RamsPowerMenuLogic.shouldShowLockNow` / `shouldShowEmergencyCall` and forwarding `Power off`, `Restart`, `Lock now`, and `Emergency call` to `GlobalActionsManager`, `LockPatternUtils`, and `TelecomManager`.
-
-## What Is Not Done Yet
-
-- Wiring `RamsVolumeDialogViewFactory` and `RamsPowerMenuViewFactory` into `SystemUI-core` (`VolumeDialog` and `GlobalActionsComponent`) behind `R.bool.config_vibeosRamsUiEnabled` happens in Phase 3 gate task `P3.7`.
-- On-device verification on OnePlus 15R (`macan`) with hardware volume rockers, headphone safe-volume warning, and long-press Power button will run after `P3.7`.
+- Long-press hardware power button: verify `#000000` Power menu, swipe-right confirmation on `Power off` / `Restart` / `Emergency`, `Lockdown` action, and spinner-free shutdown sentence.
+- Press hardware volume rockers: verify `#000000` outlined volume card, smooth stepless `Media` adjustment, auto-dismiss timing, and hearing-safety `Cancel` / `Raise` confirmation with wired/Bluetooth headphones.

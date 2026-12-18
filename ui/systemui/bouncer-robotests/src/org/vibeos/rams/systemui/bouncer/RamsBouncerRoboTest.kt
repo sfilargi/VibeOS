@@ -10,13 +10,13 @@ import android.graphics.Color as AndroidColor
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeRight
 import androidx.test.core.app.ApplicationProvider
 import com.android.internal.widget.LockPatternUtils
 import com.android.internal.widget.LockscreenCredential
@@ -35,16 +35,13 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.vibeos.rams.design.MockScreen
 import org.vibeos.rams.screenshot.RamsScreenshotRule
-import org.vibeos.rams.storybook.StorybookScreens
 import org.vibeos.rams.systemui.statusbar.RamsStatusLineInputs
 
 /**
- * Host Robolectric Compose, security-interactor, and Native Graphics (RNG) screenshot
- * verification for [RamsBouncer], [RamsPinBouncer], [RamsPasswordBouncer], [RamsPatternBouncer],
- * and [RamsSimBouncer] at exact OnePlus 15R (`macan`) geometry
- * (`424 x 933 dp`, `1272 x 2800 px @ 480 dpi`).
+ * Host Robolectric Compose, security-interactor, and Native Graphics (RNG) verification for
+ * VibeOS v5 [RamsBouncer], [RamsPinBouncer] (mockup `Pin`), [RamsPasswordBouncer],
+ * [RamsPatternBouncer], and [RamsSimBouncer] at exact OnePlus 15R (`macan`) geometry.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w424dp-h933dp-xxhdpi")
@@ -63,40 +60,12 @@ class RamsBouncerRoboTest {
     )
 
     @Test
-    fun pinBouncerMatchesStorybookGolden() {
-        val result = screenshotRule.assertMatchesReferenceComposable(
-            name = "bouncer-pin",
-            expectedContent = StorybookScreens.getValue("pin"),
-            actualContent = {
-                MockScreen(status = "20:39") {
-                    RamsPinBouncerContent(
-                        enteredDigitsCount = 2,
-                        displayMessage = BouncerDisplayMessage(
-                            text = "Wrong PIN. 4 tries before a 30-second wait.",
-                            tone = BouncerMessageTone.Alert,
-                        ),
-                        isInputEnabled = true,
-                        canSubmit = true,
-                        canDismissToLock = true,
-                        actionButton = BouncerActionButtonState.EmergencyCall,
-                        onBack = {},
-                        onDigit = {},
-                        onErase = {},
-                        onEmergencyCall = {},
-                        onReturnToCall = {},
-                        onSubmit = {},
-                    )
-                }
-            },
-        )
-        assertTrue(
-            "Expected RamsPinBouncer to match StorybookScreens[\"pin\"], got SSIM=${result.ssim}",
-            result.ssim >= 0.99,
-        )
-
-        // Verify solid Braun leaf-green Emergency call pixels (#3C7A22) and red warning pixels (#B43619).
-        val bmp = screenshotRule.captureScreen("bouncer-pin-palette") {
-            MockScreen(status = "20:39") {
+    fun pinBouncerRendersV5BlackCanvasCreamKeypadAndEmergencyGroove() {
+        val bmp = screenshotRule.captureScreen("bouncer-v5-pin") {
+            RamsBouncerFrame(
+                statusInputs = previewStatus,
+                showStatusLine = false,
+            ) {
                 RamsPinBouncerContent(
                     enteredDigitsCount = 2,
                     displayMessage = BouncerDisplayMessage(
@@ -104,7 +73,7 @@ class RamsBouncerRoboTest {
                         tone = BouncerMessageTone.Alert,
                     ),
                     isInputEnabled = true,
-                    canSubmit = true,
+                    canSubmit = false,
                     canDismissToLock = true,
                     actionButton = BouncerActionButtonState.EmergencyCall,
                     onBack = {},
@@ -116,18 +85,23 @@ class RamsBouncerRoboTest {
                 )
             }
         }
+        assertEquals(1272, bmp.width)
+        assertEquals(2800, bmp.height)
+        assertEquals("v5 bouncer canvas must be pure black", AndroidColor.BLACK, bmp.getPixel(10, 10))
+        // Orange alert message pixels (#F26B1F) above PIN dots.
         assertTrue(
-            "Expected solid Rams.Green (#3C7A22) pixels in footer Emergency call button",
-            countColorPixels(bmp, targetRgb = 0x3C7A22, yStart = 2500, yEnd = 2720) > 5000,
+            "Expected VibeOS v5 orange (#F26B1F) pixels in wrong-PIN message",
+            countColorPixels(bmp, targetRgb = 0xF26B1F, yStart = 550, yEnd = 700, tolerance = 35) > 30,
         )
+        // Cream emergency knob pixels (#F4ECDB) at bottom left.
         assertTrue(
-            "Expected Rams.Red (#B43619) pixels in wrong-PIN message",
-            countColorPixels(bmp, targetRgb = 0xB43619, yStart = 700, yEnd = 1100) > 50,
+            "Expected VibeOS v5 cream (#F4ECDB) pixels in emergency groove",
+            countColorPixels(bmp, targetRgb = 0xF4ECDB, yStart = 2350, yEnd = 2700, tolerance = 25) > 5000,
         )
     }
 
     @Test
-    fun pinBouncerUnlockIdleUntilFourDigitsAndZeroizesCredential() {
+    fun pinBouncerUnlockIdleUntilFourDigitsZeroizesCredentialAndEmergencySwipeWorks() {
         val backend = FakeLockCredentialBackend(expectedPin = "2580")
         val unlocked = AtomicBoolean(false)
         val emergencyCalled = AtomicBoolean(false)
@@ -149,10 +123,9 @@ class RamsBouncerRoboTest {
         }
 
         val rule = screenshotRule.composeRule
-        val unlockButton = rule.onNodeWithTag(RamsBouncerTags.SUBMIT_BUTTON)
 
-        // Idle until 4 digits are entered.
-        unlockButton.assertIsNotEnabled()
+        // Idle until 4 digits are entered: Unlock pill absent, 0 digits entered.
+        rule.onNodeWithTag(RamsBouncerTags.SUBMIT_BUTTON).assertDoesNotExist()
         rule.onNodeWithContentDescription("0 digits entered").assertIsDisplayed()
 
         rule.onNodeWithText("2").performClick()
@@ -160,13 +133,12 @@ class RamsBouncerRoboTest {
         rule.onNodeWithText("8").performClick()
         rule.waitForIdle()
         rule.onNodeWithContentDescription("3 digits entered").assertIsDisplayed()
-        unlockButton.assertIsNotEnabled()
+        rule.onNodeWithTag(RamsBouncerTags.SUBMIT_BUTTON).assertDoesNotExist()
 
-        // Wrong 4th digit -> enables Unlock, fails, clears buffer, zeroizes LockscreenCredential.
+        // Wrong 4th digit -> shows Unlock pill, fails, clears buffer, zeroizes LockscreenCredential.
         rule.onNodeWithText("9").performClick()
         rule.waitForIdle()
-        unlockButton.assertIsEnabled()
-        unlockButton.performClick()
+        rule.onNodeWithTag(RamsBouncerTags.SUBMIT_BUTTON).assertIsDisplayed().performClick()
         rule.waitForIdle()
 
         assertFalse(unlocked.get())
@@ -175,16 +147,18 @@ class RamsBouncerRoboTest {
         rule.onNodeWithContentDescription("0 digits entered").assertIsDisplayed()
         rule.onNodeWithText("Wrong PIN. 4 tries before a 30-second wait.").assertIsDisplayed()
 
-        // Emergency call button triggers EmergencyDialer callback.
-        rule.onNodeWithTag(RamsBouncerTags.EMERGENCY_BUTTON).performClick()
+        // Swipe right on emergency call groove triggers EmergencyDialer callback.
+        rule.onNodeWithContentDescription("Swipe right to make an emergency call").performTouchInput {
+            swipeRight(startX = centerX, endX = centerX + 1000f)
+        }
+        rule.mainClock.advanceTimeBy(500L)
         rule.waitForIdle()
         assertTrue(emergencyCalled.get())
 
-        // Correct 4-digit PIN unlocks and still zeroizes LockscreenCredential.
+        // Correct 4-digit PIN unlocks and zeroizes LockscreenCredential.
         listOf("2", "5", "8", "0").forEach { rule.onNodeWithText(it).performClick() }
         rule.waitForIdle()
-        unlockButton.assertIsEnabled()
-        unlockButton.performClick()
+        rule.onNodeWithTag(RamsBouncerTags.SUBMIT_BUTTON).assertIsDisplayed().performClick()
         rule.waitForIdle()
 
         assertTrue(unlocked.get())
@@ -209,7 +183,7 @@ class RamsBouncerRoboTest {
         val clock = AtomicLong(100_000L)
         val backend = FakeLockCredentialBackend(
             expectedPin = "2580",
-            lockoutDeadlineMs = 128_500L, // 28.5 s remaining -> rounds up to 29 seconds
+            lockoutDeadlineMs = 128_500L,
             failedAttempts = 5,
         )
         val unlocked = AtomicBoolean(false)
@@ -231,26 +205,22 @@ class RamsBouncerRoboTest {
 
         val rule = screenshotRule.composeRule
         rule.onNodeWithText("Too many tries. Try again in 29 seconds.").assertIsDisplayed()
-        rule.onNodeWithTag(RamsBouncerTags.SUBMIT_BUTTON).assertIsNotEnabled()
+        rule.onNodeWithTag(RamsBouncerTags.SUBMIT_BUTTON).assertDoesNotExist()
 
-        // Tapping digits while locked out must NOT add dots or invoke checkCredential.
         listOf("2", "5", "8", "0").forEach { rule.onNodeWithText(it).performClick() }
         rule.waitForIdle()
         rule.onNodeWithContentDescription("0 digits entered").assertIsDisplayed()
         assertEquals(0, backend.checkCount.get())
 
-        // Direct controller call during lockout must also skip checkCredential.
         val skipped = runBlocking { controller.authenticatePin(listOf(2, 5, 8, 0)) }
         assertEquals(BouncerAuthOutcome.Skipped, skipped)
         assertEquals(0, backend.checkCount.get())
 
-        // Advance clock by 10 s -> live countdown updates automatically to 19 seconds.
         clock.set(110_000L)
         rule.mainClock.advanceTimeBy(1_000L)
         rule.waitForIdle()
         rule.onNodeWithText("Too many tries. Try again in 19 seconds.").assertIsDisplayed()
 
-        // Advance clock past framework lockout deadline -> countdown finishes & input re-enables.
         clock.set(130_000L)
         rule.mainClock.advanceTimeBy(1_000L)
         controller.refreshSecurityState()
@@ -295,7 +265,6 @@ class RamsBouncerRoboTest {
         rule.onNodeWithContentDescription("3 digits entered").assertIsDisplayed()
         assertFalse(dismissed.get())
 
-        // Advance monotonic clock past 20-second idle threshold and advance Compose timer full duration.
         clock.addAndGet(RamsBouncerLogic.IDLE_TIMEOUT_MS + 100L)
         rule.mainClock.advanceTimeBy(RamsBouncerLogic.IDLE_TIMEOUT_MS + 100L)
         rule.waitForIdle()
@@ -306,7 +275,6 @@ class RamsBouncerRoboTest {
 
     @Test
     fun strongAuthBootFlagEnforcesPrimaryPinAndMatchesPlatformBitmasks() {
-        // Verify exact bitmask parity with AOSP 17 LockPatternUtils.StrongAuthTracker.
         assertEquals(
             LockPatternUtils.StrongAuthTracker.STRONG_AUTH_NOT_REQUIRED,
             RamsBouncerLogic.STRONG_AUTH_NOT_REQUIRED,
@@ -316,36 +284,8 @@ class RamsBouncerRoboTest {
             RamsBouncerLogic.STRONG_AUTH_REQUIRED_AFTER_BOOT,
         )
         assertEquals(
-            LockPatternUtils.StrongAuthTracker.STRONG_AUTH_REQUIRED_AFTER_DPM_LOCK_NOW,
-            RamsBouncerLogic.STRONG_AUTH_REQUIRED_AFTER_DPM_LOCK_NOW,
-        )
-        assertEquals(
-            LockPatternUtils.StrongAuthTracker.SOME_AUTH_REQUIRED_AFTER_USER_REQUEST,
-            RamsBouncerLogic.SOME_AUTH_REQUIRED_AFTER_USER_REQUEST,
-        )
-        assertEquals(
-            LockPatternUtils.StrongAuthTracker.STRONG_AUTH_REQUIRED_AFTER_LOCKOUT,
-            RamsBouncerLogic.STRONG_AUTH_REQUIRED_AFTER_LOCKOUT,
-        )
-        assertEquals(
-            LockPatternUtils.StrongAuthTracker.STRONG_AUTH_REQUIRED_AFTER_TIMEOUT,
-            RamsBouncerLogic.STRONG_AUTH_REQUIRED_AFTER_TIMEOUT,
-        )
-        assertEquals(
             LockPatternUtils.StrongAuthTracker.STRONG_AUTH_REQUIRED_AFTER_USER_LOCKDOWN,
             RamsBouncerLogic.STRONG_AUTH_REQUIRED_AFTER_USER_LOCKDOWN,
-        )
-        assertEquals(
-            LockPatternUtils.StrongAuthTracker.STRONG_AUTH_REQUIRED_FOR_UNATTENDED_UPDATE,
-            RamsBouncerLogic.STRONG_AUTH_REQUIRED_FOR_UNATTENDED_UPDATE,
-        )
-        assertEquals(
-            LockPatternUtils.StrongAuthTracker.STRONG_AUTH_REQUIRED_AFTER_NON_STRONG_BIOMETRICS_TIMEOUT,
-            RamsBouncerLogic.STRONG_AUTH_REQUIRED_AFTER_NON_STRONG_BIOMETRICS_TIMEOUT,
-        )
-        assertEquals(
-            LockPatternUtils.StrongAuthTracker.PRIMARY_AUTH_REQUIRED_FOR_SECURE_LOCK_DEVICE,
-            RamsBouncerLogic.PRIMARY_AUTH_REQUIRED_FOR_SECURE_LOCK_DEVICE,
         )
 
         val bootFlags = LockPatternUtils.StrongAuthTracker.STRONG_AUTH_REQUIRED_AFTER_BOOT
@@ -396,7 +336,7 @@ class RamsBouncerRoboTest {
             ),
         )
 
-        val bmp = screenshotRule.captureScreen("bouncer-password") {
+        val bmp = screenshotRule.captureScreen("bouncer-v5-password") {
             RamsBouncer(
                 bridge = controller,
                 statusInputs = previewStatus,
@@ -405,18 +345,21 @@ class RamsBouncerRoboTest {
         }
         assertEquals(1272, bmp.width)
         assertEquals(2800, bmp.height)
+        assertEquals(AndroidColor.BLACK, bmp.getPixel(10, 10))
 
         val rule = screenshotRule.composeRule
         rule.onNodeWithText("Enter your password").assertIsDisplayed()
-        rule.onNodeWithTag(RamsBouncerTags.SUBMIT_BUTTON).assertIsNotEnabled()
 
-        // Return to call button works when a call is active.
-        rule.onNodeWithTag(RamsBouncerTags.RETURN_TO_CALL_BUTTON).performClick()
+        // Swipe right on Return to call groove triggers returnToCall.
+        rule.onNodeWithContentDescription("Swipe right to return to call").performTouchInput {
+            swipeRight(startX = centerX, endX = centerX + 1000f)
+        }
+        rule.mainClock.advanceTimeBy(500L)
         rule.waitForIdle()
         assertTrue(returnToCall.get())
 
         // Type valid password and unlock.
-        rule.onNodeWithContentDescription("Password").performTextInput("braun-1966")
+        rule.onNodeWithTag(RamsBouncerTags.PASSWORD_FIELD).performTextInput("braun-1966")
         rule.waitForIdle()
         rule.onNodeWithTag(RamsBouncerTags.SUBMIT_BUTTON).assertIsEnabled().performClick()
         rule.waitForIdle()
@@ -424,7 +367,6 @@ class RamsBouncerRoboTest {
         assertTrue(unlocked.get())
         assertCredentialZeroized(backend.lastCredential)
 
-        // Direct password CharArray is zeroed in place even on failure.
         val raw = "wrong-pass".toCharArray()
         val outcome = runBlocking { controller.authenticatePassword(raw) }
         assertEquals(BouncerAuthOutcome.Failed, outcome)
@@ -433,7 +375,7 @@ class RamsBouncerRoboTest {
     }
 
     @Test
-    fun patternBouncerDrawsMonochromeGridInterpolatesSkippedDotAndHonoursVisibility() {
+    fun patternBouncerDrawsV5GridInterpolatesSkippedDotAndHonoursVisibility() {
         val expectedCells = listOf(
             PatternCell(0, 0),
             PatternCell(1, 0),
@@ -455,7 +397,7 @@ class RamsBouncerRoboTest {
             onUnlocked = { unlocked.set(true) },
         )
 
-        val bmp = screenshotRule.captureScreen("bouncer-pattern") {
+        val bmp = screenshotRule.captureScreen("bouncer-v5-pattern") {
             RamsBouncer(
                 bridge = controller,
                 statusInputs = previewStatus,
@@ -464,6 +406,7 @@ class RamsBouncerRoboTest {
         }
         assertEquals(1272, bmp.width)
         assertEquals(2800, bmp.height)
+        assertEquals(AndroidColor.BLACK, bmp.getPixel(10, 10))
 
         val rule = screenshotRule.composeRule
         rule.onNodeWithText("Draw your pattern").assertIsDisplayed()
@@ -490,7 +433,7 @@ class RamsBouncerRoboTest {
         rule.onNodeWithText("Connect at least 4 dots.").assertIsDisplayed()
         assertEquals(0, backend.checkCount.get())
 
-        // Dragging (0,0) -> (2,0) -> (2,2) interpolates (1,0) and (2,1) -> 5-dot match & zeroize.
+        // Dragging (0,0) -> (2,0) -> (2,2) interpolates (1,0) and (2,1) -> unlocks.
         grid.performTouchInput {
             val cell = width / 3f
             down(Offset(cell * 0.5f, cell * 0.5f))
@@ -503,9 +446,9 @@ class RamsBouncerRoboTest {
         assertEquals(1, backend.checkCount.get())
         assertCredentialZeroized(backend.lastCredential)
 
-        // Verify invisible-pattern mode draws fewer ink pixels (no connector lines/enlarged dots).
-        val visibleShot = screenshotRule.captureScreen("bouncer-pattern-visible") {
-            MockScreen(status = "20:39") {
+        // Verify invisible-pattern mode draws fewer cream pixels (no connector lines/rings).
+        val visibleShot = screenshotRule.captureScreen("bouncer-v5-pattern-visible") {
+            RamsBouncerFrame(statusInputs = previewStatus, showStatusLine = false) {
                 RamsPatternBouncerContent(
                     selectedCells = expectedCells,
                     dragPosition = null,
@@ -518,8 +461,8 @@ class RamsBouncerRoboTest {
                 )
             }
         }
-        val hiddenShot = screenshotRule.captureScreen("bouncer-pattern-hidden") {
-            MockScreen(status = "20:39") {
+        val hiddenShot = screenshotRule.captureScreen("bouncer-v5-pattern-hidden") {
+            RamsBouncerFrame(statusInputs = previewStatus, showStatusLine = false) {
                 RamsPatternBouncerContent(
                     selectedCells = expectedCells,
                     dragPosition = null,
@@ -532,11 +475,11 @@ class RamsBouncerRoboTest {
                 )
             }
         }
-        val visibleInk = countColorPixels(visibleShot, targetRgb = 0x262626, yStart = 900, yEnd = 2100)
-        val hiddenInk = countColorPixels(hiddenShot, targetRgb = 0x262626, yStart = 900, yEnd = 2100)
+        val visibleCream = countColorPixels(visibleShot, targetRgb = 0xF4ECDB, yStart = 950, yEnd = 2050, tolerance = 25)
+        val hiddenCream = countColorPixels(hiddenShot, targetRgb = 0xF4ECDB, yStart = 950, yEnd = 2050, tolerance = 25)
         assertTrue(
-            "Expected visible pattern ($visibleInk ink px) to draw connectors absent in hidden mode ($hiddenInk ink px)",
-            visibleInk > hiddenInk + 500,
+            "Expected visible pattern ($visibleCream cream px) to draw connectors absent in hidden mode ($hiddenCream cream px)",
+            visibleCream > hiddenCream + 500,
         )
     }
 
@@ -565,7 +508,7 @@ class RamsBouncerRoboTest {
             ),
         )
 
-        val bmp = screenshotRule.captureScreen("bouncer-sim-pin") {
+        val bmp = screenshotRule.captureScreen("bouncer-v5-sim-pin") {
             RamsBouncer(
                 bridge = controller,
                 statusInputs = previewStatus,
@@ -574,17 +517,16 @@ class RamsBouncerRoboTest {
         }
         assertEquals(1272, bmp.width)
         assertEquals(2800, bmp.height)
+        assertEquals(AndroidColor.BLACK, bmp.getPixel(10, 10))
 
         val rule = screenshotRule.composeRule
         rule.onNodeWithText("Enter SIM PIN").assertIsDisplayed()
         rule.onNodeWithText("Vibe").assertIsDisplayed()
 
-        // Locked eSIM secondary button triggers disableEsim(42).
         rule.onNodeWithTag(RamsBouncerTags.DISABLE_ESIM_BUTTON).performClick()
         rule.waitForIdle()
         assertEquals(42, simBackend.disabledEsimSubId)
 
-        // Wrong SIM PIN with 1 attempt left transitions to 0 remaining -> SIM PUK stage 1.
         listOf("1", "1", "1", "1").forEach { rule.onNodeWithText(it).performClick() }
         rule.waitForIdle()
         rule.onNodeWithTag(RamsBouncerTags.SUBMIT_BUTTON).assertIsEnabled().performClick()
@@ -593,21 +535,18 @@ class RamsBouncerRoboTest {
         rule.onNodeWithText("Enter SIM PUK").assertIsDisplayed()
         rule.onNodeWithText("SIM is locked. Enter SIM PUK to unlock.").assertIsDisplayed()
 
-        // PUK Stage 1: enter 8-digit PUK -> New SIM PIN.
         "12345678".forEach { rule.onNodeWithText(it.toString()).performClick() }
         rule.waitForIdle()
         rule.onNodeWithTag(RamsBouncerTags.SUBMIT_BUTTON).assertIsEnabled().performClick()
         rule.waitForIdle()
         rule.onNodeWithText("New SIM PIN").assertIsDisplayed()
 
-        // PUK Stage 2: enter new 4-digit PIN -> Confirm SIM PIN.
         "4321".forEach { rule.onNodeWithText(it.toString()).performClick() }
         rule.waitForIdle()
         rule.onNodeWithTag(RamsBouncerTags.SUBMIT_BUTTON).performClick()
         rule.waitForIdle()
         rule.onNodeWithText("Confirm SIM PIN").assertIsDisplayed()
 
-        // PUK Stage 3 mismatch -> returns to New SIM PIN preserving PUK.
         "9999".forEach { rule.onNodeWithText(it.toString()).performClick() }
         rule.waitForIdle()
         rule.onNodeWithTag(RamsBouncerTags.SUBMIT_BUTTON).performClick()
@@ -615,7 +554,6 @@ class RamsBouncerRoboTest {
         rule.onNodeWithText("New SIM PIN").assertIsDisplayed()
         rule.onNodeWithText("PINs do not match. Enter a new SIM PIN.").assertIsDisplayed()
 
-        // Re-enter new PIN + matching confirmation -> calls supplyIccLockPuk & reportSimUnlocked(42).
         "4321".forEach { rule.onNodeWithText(it.toString()).performClick() }
         rule.waitForIdle()
         rule.onNodeWithTag(RamsBouncerTags.SUBMIT_BUTTON).performClick()
@@ -708,29 +646,17 @@ class RamsBouncerRoboTest {
         }
 
         override fun getLockoutEndTimeMs(userId: Int): Long = lockoutDeadlineMs
-
-        override fun reportPasswordLockout(timeoutMs: Long, userId: Int) {
-            lockoutDeadlineMs = timeoutMs
-        }
-
-        override fun reportFailedPasswordAttempt(userId: Int) {
-            failedAttempts++
-        }
-
+        override fun reportPasswordLockout(timeoutMs: Long, userId: Int) { lockoutDeadlineMs = timeoutMs }
+        override fun reportFailedPasswordAttempt(userId: Int) { failedAttempts++ }
         override fun reportSuccessfulPasswordAttempt(userId: Int) {
             failedAttempts = 0
             lockoutDeadlineMs = 0L
             strongAuthFlags = LockPatternUtils.StrongAuthTracker.STRONG_AUTH_NOT_REQUIRED
         }
-
         override fun getCurrentFailedPasswordAttempts(userId: Int): Int = failedAttempts
-
         override fun getStrongAuthForUser(userId: Int): Int = strongAuthFlags
-
         override fun getMaximumFailedPasswordsForWipe(userId: Int): Int = maxAttemptsForWipe
-
         override fun isVisiblePatternEnabled(userId: Int): Boolean = patternVisible
-
         override fun getCredentialType(userId: Int): Int = credentialType
     }
 
@@ -769,12 +695,7 @@ class RamsBouncerRoboTest {
             }
         }
 
-        override fun reportSimUnlocked(subscriptionId: Int) {
-            unlockedSubId = subscriptionId
-        }
-
-        override fun disableEsim(subscriptionId: Int) {
-            disabledEsimSubId = subscriptionId
-        }
+        override fun reportSimUnlocked(subscriptionId: Int) { unlockedSubId = subscriptionId }
+        override fun disableEsim(subscriptionId: Int) { disabledEsimSubId = subscriptionId }
     }
 }

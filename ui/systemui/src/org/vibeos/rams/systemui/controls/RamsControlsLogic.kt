@@ -57,6 +57,18 @@ data class RamsControlsState(
     val torchOn: Boolean = false,
     val torchUnavailableReason: TorchUnavailableReason = TorchUnavailableReason.None,
     val bluetoothSubtitle: String = "Devices and pairing",
+    val wifiEnabled: Boolean = false,
+    val wifiSsid: String? = null,
+    val mobileDataEnabled: Boolean = false,
+    val carrierLabel: String = "",
+    val bluetoothEnabled: Boolean = false,
+    val bluetoothConnectedName: String? = null,
+    val autoRotate: Boolean = false,
+    val batterySaver: Boolean = false,
+    val locationEnabled: Boolean = false,
+    val nightLight: Boolean = false,
+    val hotspotEnabled: Boolean = false,
+    val usedTileIds: List<String> = emptyList(),
 )
 
 /**

@@ -11,6 +11,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -40,21 +41,25 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.vibeos.ui.components.AccentDot
+import com.vibeos.ui.components.VibeText
+import com.vibeos.ui.theme.VibeAlpha
+import com.vibeos.ui.theme.VibePalette
+import com.vibeos.ui.theme.VibeTheme
+import com.vibeos.ui.theme.vibeTextStyle
 import java.util.Locale
 import kotlin.math.abs
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import org.vibeos.rams.design.Device
 import org.vibeos.rams.design.Grid
-import org.vibeos.rams.design.Label
-import org.vibeos.rams.design.Rams
 import org.vibeos.rams.design.RamsSpec
 import org.vibeos.rams.design.rememberTopDisplayCutoutRect
 
@@ -65,24 +70,23 @@ object RamsStatusLineTags {
     const val CALL_TARGET = "rams_status_line_call"
 }
 
+private val StatusTextStyle = vibeTextStyle(14.sp, FontWeight.Light, tabularNumbers = true)
+
 /**
- * RamsOS SystemUI status line (`StatusBarRoot` replacement).
+ * VibeOS v5 SystemUI status line (`StatusBarRoot` replacement).
  *
- * Replaces stock Android status bar icons across the OS with two calm text halves
- * flanking the top camera punch-hole (`displayCutout.boundingRectTop` + 8 dp clearance
- * each side, 24 dp horizontal margins):
+ * Renders two clean Inter 4.1 cream text halves flanking `displayCutout.boundingRectTop`
+ * (`8 dp` clearance each side, `24 dp` horizontal margins, `47 dp` cutout band) on a pure
+ * `#000000` (or transparent over Lockscreen/Home) surface:
  *
- * - **Left half:** `14 sp` Medium tabular time (`20:10`) + `14 sp` Regular [Rams.QuietInk]
- *   date (`Sun 13 Dec`, auto-shortening to `13 Dec` -> `13` under `font_scale = 1.3`),
- *   replaced by [Rams.Ink] `"Flight mode"` or `"No connection"` when applicable (under
- *   large type, the notice keeps its full words and the time gives way). Time and date are
- *   omitted on Lockscreen and Home (`inputs.showTime == false`).
- * - **Right half:** empty when normal; `"Battery 18%"` in [Rams.QuietInk] when `<= 20%`
- *   and not charging, `"Battery 7%"` in [Rams.Red] when `<= 10%` and not charging; or
- *   `"On a call  06:02"` in [Rams.Green] (`14 sp` Medium tabular) when a call continues
- *   in the background (tapping invokes [onReturnToCall]).
- * - **Interaction:** tapping anywhere (except the green call notice) or pulling down
- *   anywhere on the line opens Controls (`Scenes.QuickSettings`).
+ * - **Left half:** `14 sp` Inter Light tabular time (`20:10`) + muted cream date (`Sun 13 Dec`,
+ *   auto-shortening to `13 Dec` -> `13` under `font_scale = 1.3`), replaced by `"Flight mode"`
+ *   or `"No connection"` when applicable. Omitted on Lockscreen and Home (`inputs.showTime == false`).
+ * - **Right half:** empty when normal; muted `"Battery 18%"` (`<= 20%` and not charging),
+ *   orange accent `"Battery 7%"` (`<= 10%` and not charging), or `"On a call  06:02"` with
+ *   an orange [AccentDot] when a call continues in the background (tapping invokes [onReturnToCall]).
+ * - **Interaction:** tapping anywhere (except the call notice) or pulling down opens the v5
+ *   Quick Settings / Notification Shade panel.
  */
 @Composable
 fun RamsStatusLine(
@@ -92,229 +96,241 @@ fun RamsStatusLine(
     bandHeight: Dp = Device.HoleCentre * 2,
     horizontalMargin: Dp = Grid.Margin,
     backgroundColor: Color = Color.Unspecified,
-    textColor: Color = Rams.Ink,
-    quietColor: Color = Rams.QuietInk,
+    textColor: Color = Color.Unspecified,
+    quietColor: Color = Color.Unspecified,
     textShadow: Shadow? = null,
     onOpenControls: (() -> Unit)? = null,
     onPullDownControls: (() -> Unit)? = onOpenControls,
     onReturnToCall: (() -> Unit)? = null,
 ) {
-    val density = LocalDensity.current
-    val touchSlop = LocalViewConfiguration.current.touchSlop
+    VibeTheme {
+        val colors = VibeTheme.colors
+        val resolvedTextColor = if (textColor == Color.Unspecified) colors.content else textColor
+        val resolvedQuietColor =
+            if (quietColor == Color.Unspecified) colors.content.copy(alpha = VibeAlpha.Muted) else quietColor
+        val resolvedBg = if (backgroundColor == Color.Unspecified) Color.Transparent else backgroundColor
+        val textStyle = if (textShadow != null) StatusTextStyle.copy(shadow = textShadow) else StatusTextStyle
 
-    val connection = RamsStatusLineLogic.connectionNotice(
-        flightMode = inputs.flightMode,
-        online = inputs.online,
-    )
-    val right = RamsStatusLineLogic.rightNotice(
-        batteryPercent = inputs.batteryPercent,
-        charging = inputs.charging,
-        ongoingCall = inputs.ongoingCall,
-    )
-    val hasCallTarget = right != null && right.isCall && onReturnToCall != null
+        val density = LocalDensity.current
+        val touchSlop = LocalViewConfiguration.current.touchSlop
 
-    val resolvedCutout = cutoutRectPx ?: rememberTopDisplayCutoutRect()
-
-    val pullDownModifier = if (onPullDownControls != null) {
-        Modifier.detectPullDownGesture(
-            touchSlop = touchSlop,
-            onPullDown = onPullDownControls,
+        val connection = RamsStatusLineLogic.connectionNotice(
+            flightMode = inputs.flightMode,
+            online = inputs.online,
         )
-    } else {
-        Modifier
-    }
-
-    val openControlsClickable = if (onOpenControls != null) {
-        Modifier.clickable(
-            interactionSource = remember { MutableInteractionSource() },
-            indication = null,
-            role = Role.Button,
-            onClickLabel = "Open Controls",
-        ) { onOpenControls() }
-    } else {
-        Modifier
-    }
-
-    val backgroundModifier = if (backgroundColor != Color.Unspecified && backgroundColor != Color.Transparent) {
-        Modifier.background(backgroundColor)
-    } else {
-        Modifier
-    }
-
-    val containerModifier = if (hasCallTarget) {
-        modifier
-            .fillMaxWidth()
-            .height(bandHeight)
-            .then(backgroundModifier)
-            .then(pullDownModifier)
-            .semantics { testTag = RamsStatusLineTags.ROOT }
-    } else {
-        modifier
-            .fillMaxWidth()
-            .height(bandHeight)
-            .then(backgroundModifier)
-            .then(pullDownModifier)
-            .then(openControlsClickable)
-            .semantics(mergeDescendants = true) {
-                testTag = RamsStatusLineTags.ROOT
-                liveRegion = LiveRegionMode.Polite
-            }
-    }
-
-    BoxWithConstraints(
-        modifier = containerModifier,
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        val marginPx = with(density) { horizontalMargin.roundToPx() }
-        val clearancePx = with(density) { Device.HoleClearance.roundToPx() }
-        val fallbackHolePx = with(density) { Device.Hole.roundToPx() }
-        val split = RamsStatusLineLogic.computeCutoutSplitPx(
-            totalWidthPx = constraints.maxWidth,
-            marginPx = marginPx,
-            clearancePx = clearancePx,
-            cutoutLeftPx = if (resolvedCutout != null && !resolvedCutout.isEmpty) resolvedCutout.left else 0,
-            cutoutRightPx = if (resolvedCutout != null && !resolvedCutout.isEmpty) resolvedCutout.right else 0,
-            fallbackCutoutWidthPx = fallbackHolePx,
+        val right = RamsStatusLineLogic.rightNotice(
+            batteryPercent = inputs.batteryPercent,
+            charging = inputs.charging,
+            ongoingCall = inputs.ongoingCall,
         )
+        val hasCallTarget = right != null && right.isCall && onReturnToCall != null
 
-        val leftWidthDp = with(density) { split.leftWidthPx.toDp() }
-        val gapWidthDp = with(density) { split.gapWidthPx.toDp() }
-        val rightWidthDp = with(density) { split.rightWidthPx.toDp() }
-        val spacingPx = with(density) { RamsStatusLineLogic.TIME_DATE_GAP_DP.dp.roundToPx() }
+        val resolvedCutout = cutoutRectPx ?: rememberTopDisplayCutoutRect()
 
-        val measurer = rememberTextMeasurer()
-        val leftSlot = RamsStatusLineLogic.resolveLeftSlot(
-            showTime = inputs.showTime,
-            timeText = inputs.timeText,
-            dateCandidates = inputs.dateCandidates,
-            connection = connection,
-            maxWidthPx = split.leftWidthPx,
-            spacingPx = spacingPx,
-            measureWidthPx = { text, mediumWeight ->
-                measurer.measure(
-                    text = text,
-                    style = TextStyle(
-                        fontSize = 14.sp,
-                        fontWeight = if (mediumWeight) FontWeight.Medium else FontWeight.Normal,
-                        fontFeatureSettings = "tnum",
-                    ),
-                    maxLines = 1,
-                    density = density,
-                ).size.width
-            },
-        )
+        val pullDownModifier = if (onPullDownControls != null) {
+            Modifier.detectPullDownGesture(
+                touchSlop = touchSlop,
+                onPullDown = onPullDownControls,
+            )
+        } else {
+            Modifier
+        }
 
-        Row(
-            modifier = Modifier
+        val openControlsClickable = if (onOpenControls != null) {
+            Modifier.clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                role = Role.Button,
+                onClickLabel = "Open Controls",
+            ) { onOpenControls() }
+        } else {
+            Modifier
+        }
+
+        val backgroundModifier = if (resolvedBg != Color.Transparent) {
+            Modifier.background(resolvedBg)
+        } else {
+            Modifier
+        }
+
+        val containerModifier = if (hasCallTarget) {
+            modifier
                 .fillMaxWidth()
-                .fillMaxHeight()
-                .padding(horizontal = horizontalMargin),
-            verticalAlignment = Alignment.CenterVertically,
+                .height(bandHeight)
+                .then(backgroundModifier)
+                .then(pullDownModifier)
+                .semantics { testTag = RamsStatusLineTags.ROOT }
+        } else {
+            modifier
+                .fillMaxWidth()
+                .height(bandHeight)
+                .then(backgroundModifier)
+                .then(pullDownModifier)
+                .then(openControlsClickable)
+                .semantics(mergeDescendants = true) {
+                    testTag = RamsStatusLineTags.ROOT
+                    liveRegion = LiveRegionMode.Polite
+                }
+        }
+
+        BoxWithConstraints(
+            modifier = containerModifier,
+            contentAlignment = Alignment.CenterStart,
         ) {
-            val leftAndGapModifier = if (hasCallTarget) {
-                Modifier
-                    .width(leftWidthDp + gapWidthDp)
-                    .fillMaxHeight()
-                    .then(openControlsClickable)
-                    .semantics(mergeDescendants = true) {
-                        testTag = RamsStatusLineTags.CONTROLS_TARGET
-                        liveRegion = LiveRegionMode.Polite
-                    }
-            } else {
-                Modifier
-                    .width(leftWidthDp + gapWidthDp)
-                    .fillMaxHeight()
-            }
+            val marginPx = with(density) { horizontalMargin.roundToPx() }
+            val clearancePx = with(density) { Device.HoleClearance.roundToPx() }
+            val fallbackHolePx = with(density) { Device.Hole.roundToPx() }
+            val split = RamsStatusLineLogic.computeCutoutSplitPx(
+                totalWidthPx = constraints.maxWidth,
+                marginPx = marginPx,
+                clearancePx = clearancePx,
+                cutoutLeftPx = if (resolvedCutout != null && !resolvedCutout.isEmpty) resolvedCutout.left else 0,
+                cutoutRightPx = if (resolvedCutout != null && !resolvedCutout.isEmpty) resolvedCutout.right else 0,
+                fallbackCutoutWidthPx = fallbackHolePx,
+            )
+
+            val leftWidthDp = with(density) { split.leftWidthPx.toDp() }
+            val gapWidthDp = with(density) { split.gapWidthPx.toDp() }
+            val rightWidthDp = with(density) { split.rightWidthPx.toDp() }
+            val spacingPx = with(density) { RamsStatusLineLogic.TIME_DATE_GAP_DP.dp.roundToPx() }
+
+            val measurer = rememberTextMeasurer()
+            val leftSlot = RamsStatusLineLogic.resolveLeftSlot(
+                showTime = inputs.showTime,
+                timeText = inputs.timeText,
+                dateCandidates = inputs.dateCandidates,
+                connection = connection,
+                maxWidthPx = split.leftWidthPx,
+                spacingPx = spacingPx,
+                measureWidthPx = { text, _ ->
+                    measurer.measure(
+                        text = text,
+                        style = StatusTextStyle,
+                        maxLines = 1,
+                        density = density,
+                    ).size.width
+                },
+            )
 
             Row(
-                modifier = leftAndGapModifier,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .fillMaxHeight()
+                    .padding(horizontal = horizontalMargin),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(
-                    modifier = Modifier
-                        .width(leftWidthDp)
-                        .fillMaxHeight(),
-                    contentAlignment = Alignment.CenterStart,
+                val leftAndGapModifier = if (hasCallTarget) {
+                    Modifier
+                        .width(leftWidthDp + gapWidthDp)
+                        .fillMaxHeight()
+                        .then(openControlsClickable)
+                        .semantics(mergeDescendants = true) {
+                            testTag = RamsStatusLineTags.CONTROLS_TARGET
+                            liveRegion = LiveRegionMode.Polite
+                        }
+                } else {
+                    Modifier
+                        .width(leftWidthDp + gapWidthDp)
+                        .fillMaxHeight()
+                }
+
+                Row(
+                    modifier = leftAndGapModifier,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (!leftSlot.isEmpty) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (!leftSlot.timeText.isNullOrEmpty()) {
-                                Label(
-                                    text = leftSlot.timeText,
-                                    size = 14.sp,
-                                    weight = FontWeight.Medium,
-                                    color = textColor,
-                                    tabular = true,
-                                    maxLines = 1,
-                                    shadow = textShadow,
-                                )
+                    Box(
+                        modifier = Modifier
+                            .width(leftWidthDp)
+                            .fillMaxHeight(),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        if (!leftSlot.isEmpty) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (!leftSlot.timeText.isNullOrEmpty()) {
+                                    VibeText(
+                                        text = leftSlot.timeText,
+                                        style = textStyle,
+                                        color = resolvedTextColor,
+                                        maxLines = 1,
+                                    )
+                                    if (!leftSlot.secondaryText.isNullOrEmpty()) {
+                                        Spacer(Modifier.width(RamsStatusLineLogic.TIME_DATE_GAP_DP.dp))
+                                    }
+                                }
                                 if (!leftSlot.secondaryText.isNullOrEmpty()) {
-                                    Spacer(Modifier.width(RamsStatusLineLogic.TIME_DATE_GAP_DP.dp))
+                                    val resolvedSecondaryColor = when (leftSlot.secondaryColorArgb) {
+                                        RamsSpec.INK -> resolvedTextColor
+                                        RamsSpec.QUIET_INK -> resolvedQuietColor
+                                        else -> resolvedTextColor
+                                    }
+                                    VibeText(
+                                        text = leftSlot.secondaryText,
+                                        style = textStyle,
+                                        color = resolvedSecondaryColor,
+                                        maxLines = 1,
+                                        overflow = if (leftSlot.secondaryIsNotice) TextOverflow.Ellipsis else TextOverflow.Clip,
+                                    )
                                 }
-                            }
-                            if (!leftSlot.secondaryText.isNullOrEmpty()) {
-                                val resolvedSecondaryColor = when (leftSlot.secondaryColorArgb) {
-                                    RamsSpec.INK -> textColor
-                                    RamsSpec.QUIET_INK -> quietColor
-                                    else -> Color(leftSlot.secondaryColorArgb)
-                                }
-                                Label(
-                                    text = leftSlot.secondaryText,
-                                    size = 14.sp,
-                                    weight = FontWeight.Normal,
-                                    color = resolvedSecondaryColor,
-                                    tabular = true,
-                                    maxLines = 1,
-                                    ellipsis = leftSlot.secondaryIsNotice,
-                                    shadow = textShadow,
-                                )
                             }
                         }
                     }
+                    Spacer(Modifier.width(gapWidthDp))
                 }
-                Spacer(Modifier.width(gapWidthDp))
-            }
 
-            val rightModifier = if (hasCallTarget) {
-                Modifier
-                    .width(rightWidthDp)
-                    .fillMaxHeight()
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        role = Role.Button,
-                        onClickLabel = "Return to call",
-                    ) { onReturnToCall!!() }
-                    .semantics(mergeDescendants = true) {
-                        testTag = RamsStatusLineTags.CALL_TARGET
-                        liveRegion = LiveRegionMode.Polite
-                    }
-            } else {
-                Modifier
-                    .width(rightWidthDp)
-                    .fillMaxHeight()
-            }
+                val rightModifier = if (hasCallTarget) {
+                    Modifier
+                        .width(rightWidthDp)
+                        .fillMaxHeight()
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            role = Role.Button,
+                            onClickLabel = "Return to call",
+                        ) { onReturnToCall!!() }
+                        .semantics(mergeDescendants = true) {
+                            testTag = RamsStatusLineTags.CALL_TARGET
+                            liveRegion = LiveRegionMode.Polite
+                        }
+                } else {
+                    Modifier
+                        .width(rightWidthDp)
+                        .fillMaxHeight()
+                }
 
-            Box(
-                modifier = rightModifier,
-                contentAlignment = Alignment.CenterEnd,
-            ) {
-                if (right != null) {
-                    val resolvedRightColor = when (right.colorArgb) {
-                        RamsSpec.INK -> textColor
-                        RamsSpec.QUIET_INK -> quietColor
-                        else -> Color(right.colorArgb)
+                Box(
+                    modifier = rightModifier,
+                    contentAlignment = Alignment.CenterEnd,
+                ) {
+                    if (right != null) {
+                        if (right.isCall) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                AccentDot(size = 6.dp)
+                                VibeText(
+                                    text = right.text,
+                                    style = textStyle,
+                                    color = resolvedTextColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        } else {
+                            val resolvedRightColor = when (right.colorArgb) {
+                                RamsSpec.RED -> colors.accent
+                                RamsSpec.QUIET_INK -> resolvedQuietColor
+                                else -> resolvedTextColor
+                            }
+                            VibeText(
+                                text = right.text,
+                                style = textStyle,
+                                color = resolvedRightColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
-                    Label(
-                        text = right.text,
-                        size = 14.sp,
-                        weight = if (right.mediumWeight) FontWeight.Medium else FontWeight.Normal,
-                        color = resolvedRightColor,
-                        tabular = true,
-                        maxLines = 1,
-                        ellipsis = true,
-                        shadow = textShadow,
-                    )
                 }
             }
         }
@@ -323,15 +339,6 @@ fun RamsStatusLine(
 
 /**
  * Stateful SystemUI-ready [RamsStatusLine] backed by [RamsStatusLineController].
- *
- * Designed for direct mounting inside `StatusBarRootFactory.create(...)` in P3.7:
- * - Suppresses clock/date on Lockscreen (`isLockscreenVisible`) and Home (`isHomeFaceVisible`).
- * - Ticks elapsed call seconds ONLY while an ongoing backgrounded call with a known start
- *   time is active (zero background timers when idle).
- * - Uses [ongoingCall] from SystemUI's `OngoingCallInteractor` when supplied, falling back
- *   to `TelecomManager.isInCall` otherwise.
- * - Defaults tap/pull-down to `StatusBarManager.expandSettingsPanel()` and call-tap to
- *   `TelecomManager.showInCallScreen(false)` when explicit Flexiglass callbacks are not given.
  */
 @Composable
 fun LiveRamsStatusLine(
@@ -341,9 +348,9 @@ fun LiveRamsStatusLine(
     ongoingCall: OngoingCallBridgeState? = null,
     cutoutRectPx: Rect? = null,
     bandHeight: Dp = Device.HoleCentre * 2,
-    backgroundColor: Color = Rams.Paper,
-    textColor: Color = Rams.Ink,
-    quietColor: Color = Rams.QuietInk,
+    backgroundColor: Color = VibePalette.Black,
+    textColor: Color = VibePalette.Cream,
+    quietColor: Color = VibePalette.Cream.copy(alpha = VibeAlpha.Muted),
     textShadow: Shadow? = null,
     locale: Locale = Locale.getDefault(),
     onOpenControls: (() -> Unit)? = null,
@@ -419,9 +426,7 @@ fun LiveRamsStatusLine(
 }
 
 /**
- * Convenience factory for P3.7 `StatusBarRootFactory` when `R.bool.config_vibeosRamsUiEnabled`
- * is true: creates a [ComposeView] hosting [LiveRamsStatusLine] wired to reactive SystemUI
- * flows without introducing any dependency from `RamsSystemUILib` back onto `SystemUI-core`.
+ * Convenience factory for `StatusBarRootFactory` when hosting [LiveRamsStatusLine] in a [ComposeView].
  */
 object RamsStatusLineViewFactory {
     fun create(
@@ -431,7 +436,7 @@ object RamsStatusLineViewFactory {
         ongoingCall: StateFlow<OngoingCallBridgeState?>,
         onOpenControls: () -> Unit,
         onPullDownControls: (() -> Unit)? = null,
-        backgroundColor: Color = Rams.Paper,
+        backgroundColor: Color = VibePalette.Black,
         rootModifier: Modifier = Modifier,
     ): ComposeView = ComposeView(context).apply {
         setContent {

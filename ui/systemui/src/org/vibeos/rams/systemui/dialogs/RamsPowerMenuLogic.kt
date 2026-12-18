@@ -36,6 +36,8 @@ data class RamsPowerMenuState(
     val showLockNow: Boolean = true,
     val showEmergencyCall: Boolean = true,
     val actionInProgress: PowerAction? = null,
+    val showFindMyDevice: Boolean = false,
+    val findMyDeviceStatus: String = "On",
 )
 
 /**

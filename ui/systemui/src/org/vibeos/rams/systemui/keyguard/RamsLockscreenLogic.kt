@@ -205,6 +205,22 @@ object RamsLockscreenLogic {
     /** Formats [now] for the 88 sp Lock clock face (`"HH:mm"`), matching `HomeScreen`. */
     fun formatLockTime(now: LocalDateTime): String = now.format(TIME_FORMATTER)
 
+    /** Formats [now] in VibeOS v5 12-hour format without AM/PM (`"9:41"`), matching mockups `Main` & `Fingerprint`. */
+    fun formatV5Clock(now: LocalDateTime): String {
+        val hour = now.hour % 12
+        return "${if (hour == 0) 12 else hour}:${now.minute.toString().padStart(2, '0')}"
+    }
+
+    /** Formats [now] in VibeOS v5 concise date format (`"Fri, Dec 18"`). */
+    fun formatV5Date(now: LocalDateTime, locale: Locale = Locale.getDefault()): String =
+        now.format(DateTimeFormatter.ofPattern("EEE, MMM d", locale))
+
+    /** Diameter in dp of the VibeOS v5 dashed fingerprint sensor ring (`Fingerprint.dc.html`). */
+    const val V5_FINGERPRINT_RING_DIAMETER_DP: Float = 96f
+
+    /** Top offset in dp of the dashed fingerprint ring in mockup `Fingerprint.dc.html`. */
+    const val V5_FINGERPRINT_MOCKUP_TOP_DP: Float = 494f
+
     /** Formats [now] for the quiet Lock date line (`"Sunday 13 December"`), matching `HomeScreen`. */
     fun formatLockDate(now: LocalDateTime, locale: Locale = Locale.getDefault()): String =
         now.format(DateTimeFormatter.ofPattern("EEEE d MMMM", locale))

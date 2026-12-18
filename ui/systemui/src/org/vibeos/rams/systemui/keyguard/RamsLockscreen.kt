@@ -6,53 +6,70 @@ package org.vibeos.rams.systemui.keyguard
 
 import android.content.Context
 import android.view.KeyEvent
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.vibeos.ui.components.AccentDot
+import com.vibeos.ui.components.BottomFloating
+import com.vibeos.ui.components.SwipeDirection
+import com.vibeos.ui.components.SwipeTrack
+import com.vibeos.ui.components.VibeIcon
+import com.vibeos.ui.components.VibeScreen
+import com.vibeos.ui.components.VibeText
+import com.vibeos.ui.components.rememberSwipeKnobState
+import com.vibeos.ui.icons.VibeIcons
+import com.vibeos.ui.theme.VibeAlpha
+import com.vibeos.ui.theme.VibeTheme
+import com.vibeos.ui.theme.vibeTextStyle
 import java.util.Locale
 import kotlin.math.abs
 import kotlinx.coroutines.flow.StateFlow
-import org.vibeos.rams.design.Face
-import org.vibeos.rams.design.Footer
-import org.vibeos.rams.design.ForwardButton
-import org.vibeos.rams.design.Grid
-import org.vibeos.rams.design.HairlineButton
-import org.vibeos.rams.design.Label
-import org.vibeos.rams.design.Light
-import org.vibeos.rams.design.LightButton
-import org.vibeos.rams.design.PairRow
-import org.vibeos.rams.design.Rams
-import org.vibeos.rams.design.RamsScreen
-import org.vibeos.rams.design.WallpaperSurfaceColors
+import kotlinx.coroutines.launch
 
 /** Semantics test tags for [RamsLockscreen] instrumentation and host Robolectric tests. */
 object RamsLockscreenTags {
@@ -67,17 +84,34 @@ object RamsLockscreenTags {
     const val UNLOCK_BUTTON = "rams_lockscreen_unlock"
 }
 
+/** Weather line shown beneath the v5 lock clock when a weather provider supplies data. */
+@Immutable
+data class VibeLockWeather(
+    val icon: ImageVector = VibeIcons.CloudSun,
+    val temperature: String,
+    val condition: String,
+)
+
+/** One lock-screen notification count badge (icon + tabular count + spoken description). */
+@Immutable
+data class VibeLockNotice(
+    val icon: ImageVector,
+    val count: String,
+    val what: String,
+)
+
 /**
- * Snapshot rendered by [RamsLockscreen] and [RamsLockscreenContent].
+ * Snapshot rendered by [RamsLockscreen] (VibeOS v5 mockups `Main` & `Fingerprint`).
  *
- * Matches `LockMockup` (`Screens.kt:70-82`) and Owner `DECISION-8 = B`:
- *  - Identical `Face` position to Home (`Grid.Band + 66.dp` below `Grid.Top`) so nothing
- *    moves when the phone unlocks.
- *  - [nextEvent] is populated ONLY when FBE is unlocked AND private lockscreen notifications
- *    are allowed; otherwise `null`.
- *  - [ledgerCounts] is rendered strictly as a count sentence in words (never names or text).
- *  - [udfpsState] draws ONLY a single 8 dp unlit ink ring (`Light(false)`) centred on the
- *    ultrasonic sensor when [UdfpsLockState.Armed] (no icon, no animation, no ripple).
+ *  - [time] renders at `96 sp` ExtraLight (`VibeTheme.type.clockHero`) at `top = 96.dp`.
+ *  - [weather] (when supplied) renders the v5 weather glance at `top = 212.dp`; otherwise [date]
+ *    and optional CE-gated [nextEvent] render cleanly without inventing fake weather data.
+ *  - [lockNotices] (when supplied) renders explicit icon + count pairs at `top = 252.dp`;
+ *    otherwise live aggregate [ledgerCounts] render as v5 icon + count badges (zero PII).
+ *  - [udfpsState] renders the v5 `96 dp` dashed ring centred on HAL-reported ultrasonic UDFPS
+ *    bounds when [UdfpsLockState.Armed] (or at mockup `top = 494.dp` when
+ *    [useMockupFingerprintPosition] is true), or the `300 dp` vertical `SwipeTrack` (`Main`)
+ *    when [UdfpsLockState.NotArmed].
  */
 @Immutable
 data class RamsLockscreenUiState(
@@ -90,16 +124,23 @@ data class RamsLockscreenUiState(
     val torchOn: Boolean = false,
     val cameraAvailable: Boolean = true,
     val udfpsState: UdfpsLockState = UdfpsLockState.NotArmed,
-    val supportsDarkText: Boolean = true,
+    val supportsDarkText: Boolean = false,
     val isDozing: Boolean = false,
+    val weather: VibeLockWeather? = null,
+    val lockNotices: List<VibeLockNotice>? = null,
+    val useMockupFingerprintPosition: Boolean = false,
 ) {
     val ledgerSentence: String get() = ledgerCounts.toLockSentence()
 }
 
 private const val MAX_CLOCK_FONT_SCALE = 1.3f
 
+/** Lock-screen glance text: 18 / 24, Light (300), tabular numbers (`Main.dc.html:22,27`). */
+private val LockLine: TextStyle =
+    vibeTextStyle(18.sp, FontWeight.Light, 24.sp, tabularNumbers = true)
+
 /**
- * Caps font scaling for display-scale numerals (the 88 sp lock clock) so 1.5x–2.0x
+ * Caps font scaling for display-scale numerals (the 96 sp lock clock) so 1.5x–2.0x
  * accessibility font scales stay legible without pushing controls off-screen or into
  * the ultrasonic UDFPS band. At 1.0x font scale this is a strict no-op.
  */
@@ -120,15 +161,20 @@ private fun WithCappedFontScale(
 }
 
 /**
- * Production RamsOS keyguard face (`Scenes.Lockscreen` replacement in SystemUI).
+ * Production VibeOS v5 keyguard face (`Scenes.Lockscreen` replacement in SystemUI).
  *
- * - Status line time/date is omitted (SystemUI's `RamsStatusLine(isLockscreenVisible = true)`
- *   shows only notices such as Flight mode, low battery, or an ongoing call in the 0..47 dp band).
- * - Vertical upward swipe anywhere exceeding 120 dp invokes [onUnlock] (unless disabled by
- *   [enableInternalSwipeUp] when Flexiglass handles the scene gesture directly).
+ * Ports `MainScreen.kt`, `FingerprintScreen.kt`, and `LockParts.kt` from the v5 handover onto
+ * real keyguard state:
+ * - Pure black `#000000` canvas, `#F4ECDB` cream typography and grooves, `#F26B1F` orange dots.
+ * - Top glance: 96 sp clock, weather/date/next-event line, and aggregate notification count row.
+ * - Centre: `96 dp` dashed `FingerprintRing` at real HAL ultrasonic sensor coordinates when
+ *   [RamsLockscreenUiState.udfpsState] is [UdfpsLockState.Armed] (kept visible on AOD/doze),
+ *   or vertical `92 x 300 dp` `SwipeTrack` (`SwipeDirection.Up`) wired to [onUnlock] when
+ *   not armed.
+ * - Bottom: two `174 x 60 dp` `SwipeTrack` grooves — left `SwipeDirection.Left` wired to real
+ *   torch ([onToggleTorch]) and right `SwipeDirection.Right` wired to real secure camera
+ *   ([onOpenCamera]). Hidden while dozing.
  * - `KEYCODE_BACK` is consumed as a no-op on the lock face.
- * - While [RamsLockscreenUiState.udfpsState] is [UdfpsLockState.Armed], draws a single 8 dp
- *   unlit ink ring (`Light(false)`) centred on the ultrasonic sensor (Owner DECISION-8 = B).
  */
 @Composable
 fun RamsLockscreen(
@@ -141,13 +187,10 @@ fun RamsLockscreen(
 ) {
     val density = LocalDensity.current.density
     val touchSlop = LocalViewConfiguration.current.touchSlop
-    val surfaceColors = remember(state.supportsDarkText, state.isDozing, density) {
-        WallpaperSurfaceColors.forLockscreen(
-            supportsDarkText = state.supportsDarkText,
-            isDozing = state.isDozing,
-            density = density,
-        )
-    }
+    val scope = rememberCoroutineScope()
+    val unlockKnob = rememberSwipeKnobState()
+    val torchKnob = rememberSwipeKnobState()
+    val cameraKnob = rememberSwipeKnobState()
 
     val gestureModifier = if (enableInternalSwipeUp) {
         Modifier.detectSwipeUpUnlock(
@@ -159,154 +202,328 @@ fun RamsLockscreen(
         Modifier
     }
 
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .onPreviewKeyEvent { event ->
-                event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BACK
-            }
-            .then(gestureModifier)
-            .semantics { testTag = RamsLockscreenTags.ROOT },
-    ) {
-        RamsScreen(
-            status = null,
-            background = Color.Transparent,
+    VibeTheme {
+        VibeScreen(
+            modifier = modifier
+                .onPreviewKeyEvent { event ->
+                    event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BACK
+                }
+                .then(gestureModifier)
+                .semantics { testTag = RamsLockscreenTags.ROOT },
         ) {
-            RamsLockscreenContent(
-                state = state,
-                onToggleTorch = onToggleTorch,
-                onOpenCamera = onOpenCamera,
-                onUnlock = onUnlock,
-                colors = surfaceColors,
-                showInteractiveControls = !state.isDozing,
-            )
+            LockGlanceContent(state = state)
+
+            when (val udfps = state.udfpsState) {
+                is UdfpsLockState.Armed -> {
+                    RamsLockscreenUdfpsOverlay(
+                        udfpsState = udfps,
+                        useMockupPosition = state.useMockupFingerprintPosition,
+                    )
+                }
+
+                UdfpsLockState.NotArmed -> {
+                    if (!state.isDozing) {
+                        // 92 x 300 groove, top 392, centred (`Main.dc.html:37`).
+                        SwipeTrack(
+                            direction = SwipeDirection.Up,
+                            length = 300.dp,
+                            goalIcon = VibeIcons.LockOpen,
+                            contentDescription = "Swipe up to unlock",
+                            state = unlockKnob,
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .padding(top = 392.dp)
+                                .semantics { testTag = RamsLockscreenTags.UNLOCK_BUTTON },
+                            onComplete = {
+                                onUnlock()
+                                scope.launch { unlockKnob.reset() }
+                            },
+                        )
+                    }
+                }
+            }
+
+            if (!state.isDozing) {
+                LockShortcutsRow(
+                    hasTorch = state.hasTorch,
+                    torchOn = state.torchOn,
+                    cameraAvailable = state.cameraAvailable,
+                    torchKnob = torchKnob,
+                    cameraKnob = cameraKnob,
+                    onToggleTorch = {
+                        onToggleTorch()
+                        scope.launch { torchKnob.reset() }
+                    },
+                    onOpenCamera = {
+                        onOpenCamera()
+                        scope.launch { cameraKnob.reset() }
+                    },
+                )
+            }
         }
-        RamsLockscreenUdfpsOverlay(
-            udfpsState = state.udfpsState,
-            ringColor = surfaceColors.primaryText,
-        )
     }
 }
 
-/**
- * Pure slot-map body of the lock face, composable inside either [RamsScreen] (production)
- * or `MockScreen` (host RNG golden screenshot tests against `StorybookScreens["lock"]`).
- */
+/** Clock (top 96), weather/date (top 212), and notification counts (top 252). */
 @Composable
-fun ColumnScope.RamsLockscreenContent(
-    state: RamsLockscreenUiState,
+private fun BoxScope.LockGlanceContent(state: RamsLockscreenUiState) {
+    WithCappedFontScale(maxScale = MAX_CLOCK_FONT_SCALE) {
+        VibeText(
+            text = state.time,
+            style = VibeTheme.type.clockHero,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(top = 96.dp)
+                .fillMaxWidth()
+                .semantics { testTag = RamsLockscreenTags.FACE_SECTION },
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+        )
+    }
+
+    val weather = state.weather
+    if (weather != null) {
+        GlanceLine(
+            icon = weather.icon,
+            iconSize = 22.dp,
+            gap = 10.dp,
+            style = LockLine,
+            text = weather.temperature,
+            detail = weather.condition,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(top = 212.dp),
+        )
+    } else {
+        Row(
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(top = 212.dp)
+                .fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            VibeText(state.date, LockLine, alpha = VibeAlpha.Soft, maxLines = 1)
+            val next = state.nextEvent
+            if (!next.isNullOrBlank()) {
+                VibeText("·", LockLine, alpha = VibeAlpha.Muted, maxLines = 1)
+                VibeText(next, LockLine, maxLines = 1)
+            }
+        }
+    }
+
+    if (state.showLedgerSentence) {
+        val notices = state.lockNotices ?: buildLiveLockNotices(state.ledgerCounts)
+        if (notices.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(top = 252.dp)
+                    .fillMaxWidth()
+                    .semantics {
+                        testTag = RamsLockscreenTags.LEDGER_SENTENCE
+                        if (state.lockNotices == null) {
+                            contentDescription = state.ledgerSentence
+                        }
+                    },
+                horizontalArrangement = Arrangement.spacedBy(28.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                notices.forEach { notice ->
+                    Row(
+                        modifier = Modifier.clearAndSetSemantics {
+                            contentDescription = "${notice.count} ${notice.what}"
+                        },
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        VibeIcon(notice.icon, 20.dp)
+                        VibeText(notice.count, LockLine)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun buildLiveLockNotices(counts: RamsLockscreenLedgerCounts): List<VibeLockNotice> = buildList {
+    val people = counts.safePeopleCount
+    val machines = counts.safeMachineCount
+    if (people > 0) {
+        add(VibeLockNotice(VibeIcons.Message, people.toString(), "from people in the Ledger"))
+    }
+    if (machines > 0) {
+        add(VibeLockNotice(VibeIcons.Bell, machines.toString(), "from machines in the Ledger"))
+    }
+}
+
+@Composable
+private fun GlanceLine(
+    icon: ImageVector,
+    iconSize: Dp,
+    gap: Dp,
+    style: TextStyle,
+    text: String,
+    detail: String,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(gap, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        VibeIcon(icon, iconSize)
+        VibeText(text, style)
+        VibeText(detail, style, alpha = VibeAlpha.Soft)
+    }
+}
+
+/** Torch (swipe left) and camera (swipe right): two 174 x 60 grooves, 48 above the bottom. */
+@Composable
+private fun BoxScope.LockShortcutsRow(
+    hasTorch: Boolean,
+    torchOn: Boolean,
+    cameraAvailable: Boolean,
+    torchKnob: com.vibeos.ui.components.SwipeKnobState,
+    cameraKnob: com.vibeos.ui.components.SwipeKnobState,
     onToggleTorch: () -> Unit,
     onOpenCamera: () -> Unit,
-    onUnlock: () -> Unit,
-    colors: WallpaperSurfaceColors = WallpaperSurfaceColors.Paper,
-    showInteractiveControls: Boolean = true,
 ) {
-    Spacer(Modifier.height(Grid.Band + 66.dp))
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .semantics { testTag = RamsLockscreenTags.FACE_SECTION },
-    ) {
-        WithCappedFontScale(maxScale = MAX_CLOCK_FONT_SCALE) {
-            Face(
-                time = state.time,
-                date = state.date,
-                nextEvent = state.nextEvent,
-                textColor = colors.primaryText,
-                quietColor = colors.secondaryText,
-                hairlineColor = colors.hairline,
-                textShadow = colors.textShadow,
-            )
-        }
-        if (state.showLedgerSentence) {
-            Spacer(Modifier.height(RamsLockscreenLogic.LEDGER_TOP_GAP_DP.dp))
-            Label(
-                text = state.ledgerSentence,
-                modifier = Modifier.semantics { testTag = RamsLockscreenTags.LEDGER_SENTENCE },
-                size = 15.sp,
-                color = colors.secondaryText,
-                shadow = colors.textShadow,
-            )
-        }
-    }
-    Spacer(Modifier.weight(1f))
-    if (showInteractiveControls) {
-        PairRow(
-            left = {
-                if (state.hasTorch) {
-                    LightButton(
-                        text = "Torch",
-                        on = state.torchOn,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .semantics { testTag = RamsLockscreenTags.TORCH_BUTTON },
-                        onClick = onToggleTorch,
-                    )
-                }
-            },
-            right = {
-                if (state.cameraAvailable) {
-                    HairlineButton(
-                        text = "Camera",
-                        onClick = onOpenCamera,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .semantics { testTag = RamsLockscreenTags.CAMERA_BUTTON },
-                    )
-                }
-            },
-            modifier = Modifier.semantics { testTag = RamsLockscreenTags.PAIR_ROW },
-        )
-        Footer(
-            modifier = Modifier.semantics { testTag = RamsLockscreenTags.FOOTER },
+    BottomFloating(Modifier.fillMaxWidth().semantics { testTag = RamsLockscreenTags.FOOTER }) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .semantics { testTag = RamsLockscreenTags.PAIR_ROW },
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Spacer(Modifier.weight(1f))
-            ForwardButton(
-                text = "Unlock",
-                arrow = "↑",
-                onClick = onUnlock,
-                modifier = Modifier.semantics { testTag = RamsLockscreenTags.UNLOCK_BUTTON },
-            )
+            if (hasTorch) {
+                Box {
+                    SwipeTrack(
+                        direction = SwipeDirection.Left,
+                        length = 174.dp,
+                        goalIcon = VibeIcons.Flashlight,
+                        contentDescription = if (torchOn) {
+                            "Swipe left to turn off the torch"
+                        } else {
+                            "Swipe left to turn on the torch"
+                        },
+                        knobSize = 48.dp,
+                        goalIconSize = 22.dp,
+                        state = torchKnob,
+                        modifier = Modifier.semantics { testTag = RamsLockscreenTags.TORCH_BUTTON },
+                        onComplete = onToggleTorch,
+                    )
+                    if (torchOn) {
+                        AccentDot(
+                            size = 6.dp,
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(start = 27.dp, top = 7.dp),
+                        )
+                    }
+                }
+            } else {
+                Spacer(Modifier.width(174.dp))
+            }
+            if (cameraAvailable) {
+                SwipeTrack(
+                    direction = SwipeDirection.Right,
+                    length = 174.dp,
+                    goalIcon = VibeIcons.Camera,
+                    contentDescription = "Swipe right to open the camera",
+                    knobSize = 48.dp,
+                    goalIconSize = 22.dp,
+                    state = cameraKnob,
+                    modifier = Modifier.semantics { testTag = RamsLockscreenTags.CAMERA_BUTTON },
+                    onComplete = onOpenCamera,
+                )
+            } else {
+                Spacer(Modifier.width(174.dp))
+            }
         }
     }
 }
 
 /**
- * Owner DECISION-8 Option B: while ultrasonic fingerprint listening is armed on the lock
- * face, draws ONLY a single 8 dp unlit ink ring (`Light(false)`) centred on the sensor
- * (`macan` `[636, 2089, 98]` px). No fingerprint icon, no animation, no ripple, and zero
- * touch interception (`UdfpsControllerOverlay` / ultrasonic HAL owns touch handling).
+ * VibeOS v5 dashed fingerprint ring (`96 dp`, `r = 47.25 dp`, `1.5 dp` stroke, round caps,
+ * dashes `4 / 6.238 dp`, from `Fingerprint.dc.html:37`).
+ *
+ * In live keyguard mode, centres the ring on HAL-reported ultrasonic UDFPS bounds
+ * (`macan` `[636, 2089, 98]` px) with zero touch interception (`UdfpsControllerOverlay` /
+ * ultrasonic HAL owns touch handling). When [useMockupPosition] is true, places the ring at
+ * `Alignment.TopCenter` + `top = 494.dp` matching `Fingerprint.dc.html`.
  */
 @Composable
 fun RamsLockscreenUdfpsOverlay(
     udfpsState: UdfpsLockState,
     modifier: Modifier = Modifier,
-    ringColor: Color = Rams.Ink,
+    ringColor: Color = Color.Unspecified,
+    useMockupPosition: Boolean = false,
 ) {
     val armed = udfpsState as? UdfpsLockState.Armed ?: return
+    val resolvedColor = if (ringColor == Color.Unspecified) VibeTheme.colors.content else ringColor
     val density = LocalDensity.current.density
-    val (xDp, yDp) = armed.sensor.ringTopLeftDp(density = density)
 
-    Box(
-        modifier = modifier.fillMaxSize(),
-        contentAlignment = Alignment.TopStart,
+    if (useMockupPosition) {
+        Box(
+            modifier = modifier.fillMaxSize(),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            VibeFingerprintRing(
+                color = resolvedColor,
+                modifier = Modifier
+                    .padding(top = RamsLockscreenLogic.V5_FINGERPRINT_MOCKUP_TOP_DP.dp)
+                    .semantics { testTag = RamsLockscreenTags.UDFPS_RING },
+            )
+        }
+    } else {
+        val (xDp, yDp) = armed.sensor.ringTopLeftDp(
+            density = density,
+            ringDiameterDp = RamsLockscreenLogic.V5_FINGERPRINT_RING_DIAMETER_DP,
+        )
+        Box(
+            modifier = modifier.fillMaxSize(),
+            contentAlignment = Alignment.TopStart,
+        ) {
+            VibeFingerprintRing(
+                color = resolvedColor,
+                modifier = Modifier
+                    .offset(x = xDp.dp, y = yDp.dp)
+                    .semantics { testTag = RamsLockscreenTags.UDFPS_RING },
+            )
+        }
+    }
+}
+
+/** The v5 sensor mark: circle r 47.25 in a 96 box, 1.5 stroke, round caps, dashes 4 / 6.238. */
+@Composable
+internal fun VibeFingerprintRing(
+    color: Color = VibeTheme.colors.content,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(
+        modifier
+            .size(RamsLockscreenLogic.V5_FINGERPRINT_RING_DIAMETER_DP.dp)
+            .semantics {
+                contentDescription = "Fingerprint sensor"
+                role = Role.Image
+            },
     ) {
-        Light(
-            on = false,
-            ringColor = ringColor,
-            modifier = Modifier
-                .offset(x = xDp.dp, y = yDp.dp)
-                .semantics {
-                    testTag = RamsLockscreenTags.UDFPS_RING
-                    contentDescription = "Fingerprint sensor"
-                },
+        drawCircle(
+            color = color,
+            radius = 47.25.dp.toPx(),
+            style = Stroke(
+                width = 1.5.dp.toPx(),
+                cap = StrokeCap.Round,
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 6.238.dp.toPx())),
+            ),
         )
     }
 }
 
 /**
  * Stateful SystemUI-ready [RamsLockscreen] backed by [RamsLockscreenController] and an
- * optional [RamsLockscreenBridgeState] injected by P3.7 `LockscreenScene` / `LockscreenContent`.
+ * optional [RamsLockscreenBridgeState] injected by `RamsLockscreenHost`.
  */
 @Composable
 fun LiveRamsLockscreen(
@@ -359,8 +576,8 @@ fun LiveRamsLockscreen(
     val effectiveCameraAvailable = bridge.cameraAvailable ?: systemState.cameraAvailable
 
     val uiState = RamsLockscreenUiState(
-        time = RamsLockscreenLogic.formatLockTime(systemState.now),
-        date = RamsLockscreenLogic.formatLockDate(systemState.now, locale),
+        time = RamsLockscreenLogic.formatV5Clock(systemState.now),
+        date = RamsLockscreenLogic.formatV5Date(systemState.now, locale),
         nextEvent = effectiveNextEvent,
         ledgerCounts = effectiveCounts,
         showLedgerSentence = showLedgerSentence,
@@ -368,7 +585,7 @@ fun LiveRamsLockscreen(
         torchOn = effectiveTorchOn,
         cameraAvailable = effectiveCameraAvailable,
         udfpsState = bridge.udfpsState,
-        supportsDarkText = bridge.supportsDarkText ?: true,
+        supportsDarkText = bridge.supportsDarkText ?: false,
         isDozing = bridge.isDozing,
     )
 
@@ -386,7 +603,7 @@ fun LiveRamsLockscreen(
 }
 
 /**
- * Convenience factory for P3.7 SystemUI integration when mounting [LiveRamsLockscreen] in a
+ * Convenience factory for SystemUI integration when mounting [LiveRamsLockscreen] in a
  * [ComposeView] host (Flexiglass Compose scenes can invoke [LiveRamsLockscreen] directly).
  */
 object RamsLockscreenViewFactory {
@@ -411,10 +628,8 @@ object RamsLockscreenViewFactory {
  * Detects a vertical upward swipe exceeding [RamsLockscreenLogic.SWIPE_UNLOCK_THRESHOLD_DP]
  * anywhere on the lock face and invokes [onUnlock].
  *
- * - Leaves taps on `Torch`, `Camera`, and `Unlock` completely untouched (`upwardDy <= touchSlop`).
+ * - Leaves taps and horizontal shortcut drags untouched.
  * - Leaves stationary touches over the ultrasonic UDFPS sensor completely untouched.
- * - Once upward vertical drag exceeds [touchSlop], consumes remaining drag events so a button
- *   underneath does not also fire a click on release.
  */
 private fun Modifier.detectSwipeUpUnlock(
     density: Float,

@@ -9,68 +9,55 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.ComposeView
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.max
-import androidx.compose.ui.unit.sp
+import com.vibeos.ui.components.IconBadge
+import com.vibeos.ui.components.LevelSlider
+import com.vibeos.ui.components.SectionLabel
+import com.vibeos.ui.components.SwitchRow
+import com.vibeos.ui.components.VibeText
+import com.vibeos.ui.components.vibeClickable
+import com.vibeos.ui.icons.VibeIcons
+import com.vibeos.ui.theme.VibeTheme
+import java.time.LocalDateTime
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import org.vibeos.rams.design.CalibratedSlider
 import org.vibeos.rams.design.ComposeViewOwner
 import org.vibeos.rams.design.DrawerState
-import org.vibeos.rams.design.Grid
-import org.vibeos.rams.design.Hairline
-import org.vibeos.rams.design.Header
-import org.vibeos.rams.design.Label
-import org.vibeos.rams.design.PageRow
-import org.vibeos.rams.design.Rams
-import org.vibeos.rams.design.StatusLine
 import org.vibeos.rams.design.StatusLineState
-import org.vibeos.rams.design.SwitchRow
 
-/** Dimmed scrim alpha behind the pull-down Controls sheet (`0.22f` `Rams.Ink`). */
+/** Dimmed scrim alpha behind the pull-down Controls sheet. */
 const val RAMS_CONTROLS_SCRIM_ALPHA: Float = 0.22f
 
-/** Action callbacks dispatched by [RamsControlsContent] and [RamsControlsSheet]. */
+/** Action callbacks dispatched by [RamsControlsSheet] and [RamsControlsSheetFrame]. */
 @Immutable
 data class RamsControlsActions(
     val onBrightnessChange: (Int) -> Unit = {},
@@ -81,120 +68,153 @@ data class RamsControlsActions(
     val onOpenInternet: () -> Unit = {},
     val onFlightModeToggle: (Boolean) -> Unit = {},
     val onOpenBluetooth: () -> Unit = {},
+    val onAutoRotateToggle: (Boolean) -> Unit = {},
+    val onBatterySaverToggle: (Boolean) -> Unit = {},
+    val onLocationToggle: (Boolean) -> Unit = {},
+    val onNightLightToggle: (Boolean) -> Unit = {},
+    val onWifiToggle: (Boolean) -> Unit = {},
+    val onMobileDataToggle: (Boolean) -> Unit = {},
+    val onBluetoothToggle: (Boolean) -> Unit = {},
+    val onUsedTilesChange: (List<String>) -> Unit = {},
+    val onOpenSettings: () -> Unit = {},
+    val onOpenNotificationsSettings: () -> Unit = {},
+    val onOpenPowerMenu: () -> Unit = {},
     val onClose: () -> Unit = {},
 )
 
-/**
- * Pure stateless body of the RamsOS Controls surface:
- * `Header("Controls")`, one quiet `DeviceFacts` line, `Brightness` and `Media` calibrated scales,
- * `Auto-brightness` switch (owner requirement), `Silence` switch, optional `Torch` switch,
- * `Internet` page row, privileged `Flight mode` switch, and `Bluetooth` page row.
- *
- * Matches `ControlsMockup` (`Screens.kt:231-252`) grid, typography, and spacing 1:1.
- */
-@Composable
-fun ColumnScope.RamsControlsContent(
+/** Maps real [RamsControlsState] into the VibeOS v5 tile states in user-configured order. */
+internal fun buildVibePanelTiles(state: RamsControlsState): List<VibePanelTileState> {
+    val orderedIds = state.usedTileIds
+        .filter { it in VibePanelCatalog.TILE_BY_ID }
+        .ifEmpty { VibePanelCatalog.ALL_TILES.map { it.id } }
+
+    return orderedIds.mapNotNull { id ->
+        val spec = VibePanelCatalog.TILE_BY_ID[id] ?: return@mapNotNull null
+        when (id) {
+            VibePanelCatalog.TILE_WIFI -> {
+                val active = state.wifiEnabled || state.connection != ControlsConnection.None
+                val detail = when {
+                    !state.wifiSsid.isNullOrBlank() -> state.wifiSsid
+                    state.connection != ControlsConnection.None -> state.connection.label() ?: "On"
+                    state.wifiEnabled -> "On"
+                    else -> "Off"
+                }
+                VibePanelTileState(spec = spec, active = active, detail = detail)
+            }
+
+            VibePanelCatalog.TILE_BT -> VibePanelTileState(
+                spec = spec,
+                active = state.bluetoothEnabled,
+                detail = if (state.bluetoothEnabled) {
+                    state.bluetoothConnectedName ?: "On"
+                } else {
+                    "Off"
+                },
+            )
+
+            VibePanelCatalog.TILE_TORCH -> {
+                val enabled = RamsControlsLogic.isTorchToggleEnabled(
+                    hasTorch = state.hasTorch,
+                    unavailableReason = state.torchUnavailableReason,
+                )
+                val detail = when (state.torchUnavailableReason) {
+                    TorchUnavailableReason.HighTemperature -> "Too warm"
+                    TorchUnavailableReason.CameraInUse -> "Camera in use"
+                    TorchUnavailableReason.None -> if (state.torchOn) "On" else "Off"
+                }
+                VibePanelTileState(
+                    spec = spec,
+                    active = state.torchOn && enabled,
+                    detail = detail,
+                    enabled = enabled,
+                )
+            }
+
+            VibePanelCatalog.TILE_DND -> VibePanelTileState(
+                spec = spec,
+                active = state.silenced,
+                detail = if (state.silenced) "On" else "Off",
+            )
+
+            VibePanelCatalog.TILE_ROTATE -> VibePanelTileState(
+                spec = spec,
+                active = state.autoRotate,
+                detail = if (state.autoRotate) "On" else "Off",
+            )
+
+            VibePanelCatalog.TILE_SAVER -> VibePanelTileState(
+                spec = spec,
+                active = state.batterySaver,
+                detail = if (state.batterySaver) "On" else "${state.batteryPercent.coerceIn(0, 100)}%",
+            )
+
+            VibePanelCatalog.TILE_PLANE -> VibePanelTileState(
+                spec = spec,
+                active = state.flightMode,
+                detail = if (state.flightMode) "On" else "Off",
+            )
+
+            VibePanelCatalog.TILE_HOTSPOT -> VibePanelTileState(
+                spec = spec,
+                active = state.hotspotEnabled,
+                detail = if (state.hotspotEnabled) "On" else "Off",
+            )
+
+            VibePanelCatalog.TILE_LOC -> VibePanelTileState(
+                spec = spec,
+                active = state.locationEnabled,
+                detail = if (state.locationEnabled) "On" else "Off",
+            )
+
+            VibePanelCatalog.TILE_NIGHT -> VibePanelTileState(
+                spec = spec,
+                active = state.nightLight,
+                detail = if (state.nightLight) "On" else "Off",
+            )
+
+            VibePanelCatalog.TILE_REC -> VibePanelTileState(
+                spec = spec,
+                active = false,
+                detail = "Start",
+            )
+
+            VibePanelCatalog.TILE_CAST -> VibePanelTileState(
+                spec = spec,
+                active = false,
+                detail = "Not connected",
+            )
+
+            else -> VibePanelTileState(spec = spec, active = false, detail = spec.defaultOffText)
+        }
+    }
+}
+
+private fun toggleTileById(
+    id: String,
     state: RamsControlsState,
     actions: RamsControlsActions,
+    onOpenDialog: (VibePanelPage) -> Unit,
 ) {
-    Header(
-        title = "Controls",
-        close = true,
-        onClose = actions.onClose,
-        closeDescription = "Close controls",
-    )
-    Spacer(Modifier.height(12.dp))
-    Label(
-        text = RamsControlsLogic.deviceFactsText(
-            batteryPercent = state.batteryPercent,
-            charging = state.charging,
-            flightMode = state.flightMode,
-            connection = state.connection,
-        ),
-        modifier = Modifier.testTag("rams_controls_facts"),
-        size = 14.sp,
-        color = Rams.QuietInk,
-        tabular = true,
-    )
-    Spacer(Modifier.height(20.dp))
-    CalibratedSlider(
-        label = "Brightness",
-        value = state.brightnessPercent,
-        onValue = actions.onBrightnessChange,
-        modifier = Modifier.testTag("rams_controls_brightness"),
-        enabled = state.brightnessEditable,
-    )
-    Spacer(Modifier.height(8.dp))
-    CalibratedSlider(
-        label = "Media",
-        value = state.mediaPercent,
-        onValue = actions.onMediaVolumeChange,
-        modifier = Modifier.testTag("rams_controls_media"),
-    )
-    Spacer(Modifier.height(8.dp))
-    Hairline()
-    if (state.showAutoBrightness) {
-        SwitchRow(
-            title = "Auto-brightness",
-            state = RamsControlsLogic.autoBrightnessStateText(state.autoBrightness),
-            on = state.autoBrightness,
-            onToggle = actions.onAutoBrightnessToggle,
-            modifier = Modifier.testTag("rams_controls_auto_brightness"),
-        )
-        Hairline()
+    when (id) {
+        VibePanelCatalog.TILE_WIFI -> onOpenDialog(VibePanelPage.Internet)
+        VibePanelCatalog.TILE_BT -> onOpenDialog(VibePanelPage.Bluetooth)
+        VibePanelCatalog.TILE_TORCH -> actions.onTorchToggle(!state.torchOn)
+        VibePanelCatalog.TILE_DND -> actions.onSilenceToggle(!state.silenced)
+        VibePanelCatalog.TILE_ROTATE -> actions.onAutoRotateToggle(!state.autoRotate)
+        VibePanelCatalog.TILE_SAVER -> actions.onBatterySaverToggle(!state.batterySaver)
+        VibePanelCatalog.TILE_PLANE -> actions.onFlightModeToggle(!state.flightMode)
+        VibePanelCatalog.TILE_LOC -> actions.onLocationToggle(!state.locationEnabled)
+        VibePanelCatalog.TILE_NIGHT -> actions.onNightLightToggle(!state.nightLight)
+        VibePanelCatalog.TILE_HOTSPOT -> actions.onOpenInternet()
+        VibePanelCatalog.TILE_REC,
+        VibePanelCatalog.TILE_CAST,
+        -> actions.onOpenSettings()
     }
-    SwitchRow(
-        title = "Silence",
-        state = RamsControlsLogic.silenceStateText(state.silenced),
-        on = state.silenced,
-        onToggle = actions.onSilenceToggle,
-        modifier = Modifier.testTag("rams_controls_silence"),
-    )
-    Hairline()
-    if (state.hasTorch) {
-        val torchEnabled = RamsControlsLogic.isTorchToggleEnabled(
-            hasTorch = state.hasTorch,
-            unavailableReason = state.torchUnavailableReason,
-        )
-        SwitchRow(
-            title = "Torch",
-            state = RamsControlsLogic.torchStateText(state.torchOn, state.torchUnavailableReason),
-            on = state.torchOn && torchEnabled,
-            onToggle = if (torchEnabled) actions.onTorchToggle else null,
-            modifier = Modifier.testTag("rams_controls_torch"),
-        )
-        Hairline()
-    }
-    PageRow(
-        title = "Internet",
-        state = RamsControlsLogic.internetStateText(state.connection),
-        onClick = actions.onOpenInternet,
-        modifier = Modifier.testTag("rams_controls_internet"),
-    )
-    Hairline()
-    SwitchRow(
-        title = "Flight mode",
-        state = RamsControlsLogic.flightModeStateText(state.flightMode),
-        on = state.flightMode,
-        onToggle = actions.onFlightModeToggle,
-        modifier = Modifier.testTag("rams_controls_flight_mode"),
-    )
-    Hairline()
-    PageRow(
-        title = "Bluetooth",
-        state = state.bluetoothSubtitle,
-        onClick = actions.onOpenBluetooth,
-        modifier = Modifier.testTag("rams_controls_bluetooth"),
-    )
-    Hairline()
 }
 
 /**
- * Interactive pull-down `RamsControlsSheet` driven by [DrawerState] (`0f` = closed, `1f` = open).
- *
- * Slides down 1:1 from the top over the active screen with a `0.22f` [Rams.Ink] dimmed scrim.
- * Tapping the scrim, pressing [Header]'s `CloseKey`, pressing system `Back`, or dragging/flinging
- * upward closes the sheet in `200 ms` (`Motion.standard()`).
+ * Interactive pull-down VibeOS v5 Quick Settings / Shade panel driven by [DrawerState]
+ * (`0f` = closed, `1f` = open).
  */
 @Composable
 fun RamsControlsSheet(
@@ -203,7 +223,8 @@ fun RamsControlsSheet(
     actions: RamsControlsActions,
     modifier: Modifier = Modifier,
     status: StatusLineState? = null,
-    fullScreen: Boolean = false,
+    fullScreen: Boolean = true,
+    initialPage: VibePanelPage = VibePanelPage.Expanded,
 ) {
     if (drawer.progress <= 0f) return
 
@@ -229,6 +250,7 @@ fun RamsControlsSheet(
         },
         status = status,
         fullScreen = fullScreen,
+        initialPage = initialPage,
         onDismissScrim = closeAction,
         onMeasuredHeightPx = { heightPx -> drawer.travelPx = heightPx.coerceAtLeast(1f) },
         sheetGestureModifier = Modifier.draggable(
@@ -240,18 +262,27 @@ fun RamsControlsSheet(
 }
 
 /**
- * Stateless progress-driven `RamsControlsSheet` for SystemUI's Flexiglass `Scenes.QuickSettings`
- * and `Scenes.Shade` (P3.7) where the scene container owns the drag physics.
+ * Stateless progress-driven VibeOS v5 Quick Settings panel for SystemUI's Flexiglass
+ * `Scenes.QuickSettings`, `Scenes.Shade`, `QuickSettingsShadeOverlay`, and
+ * `NotificationsShadeOverlay`.
+ *
+ * Hosts all 5 v5 panel surfaces (`PanelShade`, `PanelExpanded`, `PanelEdit`, `PanelInternet`,
+ * `PanelBluetooth`) plus Page 2 owner-requested `Auto-brightness` and `Media` controls.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun RamsControlsSheetFrame(
     progress: Float,
     state: RamsControlsState,
     actions: RamsControlsActions,
     modifier: Modifier = Modifier,
-    status: StatusLineState? = null,
-    fullScreen: Boolean = false,
+    @Suppress("UNUSED_PARAMETER") status: StatusLineState? = null,
+    fullScreen: Boolean = true,
+    initialPage: VibePanelPage = VibePanelPage.Expanded,
+    nowOverride: LocalDateTime? = null,
+    notices: List<VibePanelNotice> = emptyList(),
+    media: VibePanelMedia? = null,
+    wifiNetworks: List<VibeInternetNetwork> = emptyList(),
+    bluetoothDevices: List<VibeBluetoothDevice> = emptyList(),
     onDismissScrim: () -> Unit = actions.onClose,
     onMeasuredHeightPx: (Float) -> Unit = {},
     sheetGestureModifier: Modifier = Modifier,
@@ -259,97 +290,161 @@ fun RamsControlsSheetFrame(
     val clampedProgress = progress.coerceIn(0f, 1f)
     if (clampedProgress <= 0f) return
 
-    val density = LocalDensity.current
-    val layoutDirection = LocalLayoutDirection.current
-    val cutout = WindowInsets.displayCutout
-    val statusTopDp = with(density) { WindowInsets.statusBarsIgnoringVisibility.getTop(density).toDp() }
-    val cutoutLeftDp = with(density) { cutout.getLeft(density, layoutDirection).toDp() }
-    val cutoutRightDp = with(density) { cutout.getRight(density, layoutDirection).toDp() }
+    var page by remember(initialPage) { mutableStateOf(initialPage) }
+    var expandedPageIndex by remember { mutableIntStateOf(0) }
+    var localNow by remember { mutableStateOf(nowOverride ?: LocalDateTime.now()) }
 
-    val topBandHeight = max(Grid.Top, statusTopDp)
-    val startPadding = max(Grid.Margin, cutoutLeftDp)
-    val endPadding = max(Grid.Margin, cutoutRightDp)
-    val scrollState = rememberScrollState()
-
-    Box(modifier.fillMaxSize()) {
-        if (!fullScreen) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .testTag("rams_controls_scrim")
-                    .graphicsLayer { alpha = clampedProgress }
-                    .background(Rams.Ink.copy(alpha = RAMS_CONTROLS_SCRIM_ALPHA))
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClickLabel = "Close controls",
-                        onClick = onDismissScrim,
-                    ),
-            )
+    if (nowOverride == null) {
+        LaunchedEffect(Unit) {
+            while (true) {
+                localNow = LocalDateTime.now()
+                delay(15_000L)
+            }
         }
+    } else {
+        localNow = nowOverride
+    }
 
-        val containerModifier = if (fullScreen) {
-            Modifier.fillMaxSize()
-        } else {
-            Modifier.fillMaxWidth()
-        }
+    val timeText = localNow.formatPanelTime()
+    val dateText = localNow.formatPanelDate()
+    val tiles = remember(state) { buildVibePanelTiles(state) }
+    val wifiConnected = state.connection == ControlsConnection.Wifi || state.wifiEnabled
 
-        Column(
-            containerModifier
-                .testTag("rams_controls_sheet")
-                .onSizeChanged { onMeasuredHeightPx(it.height.toFloat()) }
-                .graphicsLayer {
-                    if (!fullScreen) {
-                        translationY = -(1f - clampedProgress) * size.height
-                    }
-                }
-                .background(Rams.Paper)
-                .then(
-                    if (!fullScreen) {
-                        Modifier.drawBehind {
-                            drawLine(
-                                color = Rams.Hairline,
-                                start = Offset(0f, size.height - 1f),
-                                end = Offset(size.width, size.height - 1f),
-                                strokeWidth = 1f,
-                            )
-                        }
-                    } else {
-                        Modifier
-                    },
-                )
-                // Consume background pointers so taps on Paper never pass through to the scrim.
-                .pointerInput(Unit) {
-                    awaitPointerEventScope {
-                        while (true) {
-                            awaitPointerEvent()
-                        }
-                    }
-                }
-                .then(sheetGestureModifier)
-                .padding(start = startPadding, end = endPadding)
-                .padding(bottom = if (fullScreen) Grid.Bottom else 24.dp),
-        ) {
-            Box(Modifier.fillMaxWidth().height(topBandHeight)) {
-                if (status != null) {
-                    StatusLine(state = status)
+    val allIds = remember { VibePanelCatalog.ALL_TILES.map { it.id } }
+    val usedIds = state.usedTileIds.filter { it in VibePanelCatalog.TILE_BY_ID }
+        .ifEmpty { VibePanelCatalog.DEFAULT_EDIT_USED_IDS }
+    val spareIds = allIds.filter { it !in usedIds }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .testTag("rams_controls_sheet")
+            .onSizeChanged { onMeasuredHeightPx(it.height.toFloat()) }
+            .graphicsLayer {
+                if (!fullScreen) {
+                    translationY = -(1f - clampedProgress) * size.height
                 }
             }
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .then(if (fullScreen) Modifier.weight(1f) else Modifier)
-                    .verticalScroll(scrollState, enabled = scrollState.maxValue > 0),
-            ) {
-                RamsControlsContent(state = state, actions = actions)
+            .then(sheetGestureModifier),
+    ) {
+        when (page) {
+            VibePanelPage.Shade -> {
+                VibePanelShadeScreen(
+                    timeText = timeText,
+                    dateText = dateText,
+                    batteryPercent = state.batteryPercent,
+                    wifiConnected = wifiConnected,
+                    tiles = tiles.take(6),
+                    notices = notices,
+                    onToggleTile = { id ->
+                        toggleTileById(id, state, actions) { dialog -> page = dialog }
+                    },
+                    onExpand = { page = VibePanelPage.Expanded },
+                    onClickNotice = { onDismissScrim() },
+                    onManage = actions.onOpenNotificationsSettings,
+                    onClearAll = {},
+                )
+            }
+
+            VibePanelPage.Expanded -> {
+                VibePanelExpandedScreen(
+                    timeText = timeText,
+                    dateText = dateText,
+                    batteryPercent = state.batteryPercent,
+                    wifiConnected = wifiConnected,
+                    brightnessPercent = state.brightnessPercent,
+                    brightnessEditable = state.brightnessEditable,
+                    onBrightnessChange = actions.onBrightnessChange,
+                    tiles = tiles,
+                    onTileClick = { tile ->
+                        toggleTileById(tile.spec.id, state, actions) { dialog -> page = dialog }
+                    },
+                    media = media,
+                    onEditTiles = { page = VibePanelPage.Edit },
+                    onOpenSettings = actions.onOpenSettings,
+                    onOpenPower = actions.onOpenPowerMenu,
+                    pageIndex = expandedPageIndex,
+                    onSelectPage = { expandedPageIndex = it },
+                    secondaryPageContent = {
+                        SectionLabel("Display & sound", top = 0.dp)
+                        if (state.showAutoBrightness) {
+                            SwitchRow(
+                                title = "Auto-brightness",
+                                subtitle = RamsControlsLogic.autoBrightnessStateText(state.autoBrightness),
+                                checked = state.autoBrightness,
+                                onCheckedChange = actions.onAutoBrightnessToggle,
+                                leading = { IconBadge(VibeIcons.Sun) },
+                                modifier = Modifier
+                                    .vibeClickable(
+                                        onClick = { actions.onAutoBrightnessToggle(!state.autoBrightness) },
+                                    )
+                                    .testTag("rams_controls_auto_brightness"),
+                            )
+                        }
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            VibeText("Media", VibeTheme.type.bodySmall)
+                            LevelSlider(
+                                value = state.mediaPercent,
+                                onValueChange = actions.onMediaVolumeChange,
+                                contentDescription = "Media",
+                                modifier = Modifier.testTag("rams_controls_media"),
+                            )
+                        }
+                    },
+                )
+            }
+
+            VibePanelPage.Edit -> {
+                VibePanelEditScreen(
+                    usedIds = usedIds,
+                    spareIds = spareIds,
+                    onRemoveTile = { id -> actions.onUsedTilesChange(usedIds - id) },
+                    onAddTile = { id -> actions.onUsedTilesChange(usedIds + id) },
+                    onBack = { page = VibePanelPage.Expanded },
+                    onDone = { page = VibePanelPage.Expanded },
+                )
+            }
+
+            VibePanelPage.Internet -> {
+                VibePanelInternetDialog(
+                    mobileDataEnabled = state.mobileDataEnabled,
+                    mobileDataSubtitle = state.carrierLabel.ifBlank {
+                        if (state.mobileDataEnabled) "On" else "Off"
+                    },
+                    onMobileDataChange = actions.onMobileDataToggle,
+                    wifiEnabled = state.wifiEnabled,
+                    onWifiChange = actions.onWifiToggle,
+                    networks = wifiNetworks,
+                    onSelectNetwork = { actions.onOpenInternet() },
+                    onSeeAllNetworks = actions.onOpenInternet,
+                    onSettings = actions.onOpenInternet,
+                    onDone = { page = VibePanelPage.Expanded },
+                )
+            }
+
+            VibePanelPage.Bluetooth -> {
+                VibePanelBluetoothDialog(
+                    bluetoothEnabled = state.bluetoothEnabled,
+                    onBluetoothChange = actions.onBluetoothToggle,
+                    devices = bluetoothDevices,
+                    onToggleDevice = { actions.onOpenBluetooth() },
+                    onPairNewDevice = actions.onOpenBluetooth,
+                    onSettings = actions.onOpenBluetooth,
+                    onDone = { page = VibePanelPage.Expanded },
+                )
             }
         }
     }
 }
 
 /**
- * Live `RamsControlsSheet` wired to [RamsControlsController] and optional P3.7 SystemUI
- * interactor bridge/overrides.
+ * Live VibeOS v5 Quick Settings panel wired to [RamsControlsController] and SystemUI
+ * interactor bridge/overrides (`RamsControlsHost`).
  */
 @Composable
 fun LiveRamsControlsSheet(
@@ -364,6 +459,8 @@ fun LiveRamsControlsSheet(
 ) {
     val controllerState by controller.state.collectAsState()
     val overrides by overridesFlow.collectAsState()
+    val wifiNetworks by controller.wifiNetworks.collectAsState()
+    val bluetoothDevices by controller.bluetoothDevices.collectAsState()
     val mergedState = remember(controllerState, overrides) {
         if (overrides == null) {
             controllerState
@@ -381,6 +478,17 @@ fun LiveRamsControlsSheet(
             onOpenInternet = { controller.openInternet(onDismiss = onClose) },
             onFlightModeToggle = { controller.setFlightMode(it) },
             onOpenBluetooth = { controller.openBluetooth(onDismiss = onClose) },
+            onAutoRotateToggle = { controller.setAutoRotate(it) },
+            onBatterySaverToggle = { controller.setBatterySaver(it) },
+            onLocationToggle = { controller.setLocationEnabled(it) },
+            onNightLightToggle = { controller.setNightLight(it) },
+            onWifiToggle = { controller.setWifiEnabled(it) },
+            onMobileDataToggle = { controller.setMobileDataEnabled(it) },
+            onBluetoothToggle = { controller.setBluetoothEnabled(it) },
+            onUsedTilesChange = { controller.setUsedTileIds(it) },
+            onOpenSettings = { controller.openSettings(onDismiss = onClose) },
+            onOpenNotificationsSettings = { controller.openNotificationsSettings(onDismiss = onClose) },
+            onOpenPowerMenu = { controller.openPowerMenu(onDismiss = onClose) },
             onClose = onClose,
         )
     }
@@ -391,14 +499,14 @@ fun LiveRamsControlsSheet(
         modifier = modifier,
         status = status,
         fullScreen = fullScreen,
+        wifiNetworks = wifiNetworks,
+        bluetoothDevices = bluetoothDevices,
         onDismissScrim = onClose,
     )
 }
 
 /**
- * Factory for mounting `RamsControlsSheet` inside non-Activity SystemUI overlay windows (P3.7),
- * attaching a [ComposeViewOwner] lifecycle host and forwarding hardware Back key presses to
- * [onClose].
+ * Factory for mounting the VibeOS v5 Quick Settings panel inside non-Activity SystemUI overlay windows.
  */
 object RamsControlsViewFactory {
     fun create(
