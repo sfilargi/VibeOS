@@ -1,15 +1,20 @@
-VibeOS Camera App for OnePlus 15R (macan) — VibeOS v5 Compose UI on CameraUnit SDK (Option 3b)
+VibeOS Camera App for OnePlus 15R (macan) — VibeOS v5.1 Compose UI on CameraUnit SDK (Option 3b)
 
-Track: camera-app-3b (HAL/SDK bridge) + ui-p5-5 (initial Compose UI) + fix21-camera (APS JNI libs & isSystemCamera NPE fix) + fix22-camera (remove all Camera2 fallbacks, surface real SDK errors & provider-restart recovery, align ZSL/capture/video requests with stock OplusCamera) + wa-camera (W-03 SDK lens/flash discovery, W-27 runtime SDK sizes/zoom/ExtCamCmd support mask, W-29 Selfie launch extras, W-49 drop reflective ContextHolder pre-seeding & bogus StatFs fallback) + fix25-camera (call stock `CameraAdapterUtils.initConfigData(context)` before SDK init so ODM vendor-tag configs load, stock shutter gating state machine, `abortCaptures()` on capture timeout, preview `HardwareBuffer.close()`) + rust-extcamcmd (Rust ExtCamCmd 10015 core & JNI) + v5-camera (VibeOS v5 dark Black/Cream/Orange Compose UI).
-RE specs:
+Track: camera-app-3b (HAL/SDK bridge) + ui-p5-5 (initial Compose UI) + fix21-camera (APS JNI libs & isSystemCamera NPE fix) + fix22-camera (remove all Camera2 fallbacks, surface real SDK errors & provider-restart recovery, align ZSL/capture/video requests with stock OplusCamera) + wa-camera (W-03 SDK lens/flash discovery, W-27 runtime SDK sizes/zoom/ExtCamCmd support mask, W-29 Selfie launch extras, W-49 drop reflective ContextHolder pre-seeding & bogus StatFs fallback) + fix25-camera (call stock `CameraAdapterUtils.initConfigData(context)` before SDK init so ODM vendor-tag configs load, stock shutter gating state machine, `abortCaptures()` on capture timeout, preview `HardwareBuffer.close()`) + rust-extcamcmd (Rust ExtCamCmd 10015 core & JNI) + v5-camera (initial v5 UI) + v51-camera (VibeOS v5.1 `CameraPhoto`, `CameraVideo`, `CameraSettings` screens with pixelmatch verification).
+
+RE specs & plans:
 - ~/.cache/vibeos/home/review/camera-app-3b-spec-2026-12-14.md
 - ~/.cache/vibeos/home/review/fix21-camera-spec-2026-12-14.md
 - ~/.cache/vibeos/home/review/fix22-camera-spec-2026-12-14.md
 - ~/.cache/vibeos/home/review/fix25-camera-spec-2026-12-14.md
-Design spec (no dedicated Camera mockup in VibeOS-v5; follows closest v5 patterns):
-- ~/.cache/vibeos/home/ui-v5/VibeOS-v5/HANDOVER.md
-- ~/.cache/vibeos/home/ui-v5/VibeOS-v5/design/IMPLEMENTATION.md
+- ~/.cache/vibeos/home/agents/v51-camera-modes-plan.md (port plan for Night, Portrait, Panorama + `pref_auto_night_scence_key`)
+
+Design spec (v5.1 mockups `CameraPhoto`, `CameraVideo`, `CameraSettings`):
+- ~/.cache/vibeos/home/ui-v5.1/VibeOS-v5/HANDOVER.md
+- ~/.cache/vibeos/home/ui-v5.1/VibeOS-v5/design/IMPLEMENTATION.md
+- ~/.cache/vibeos/home/ui-v5.1/VibeOS-v5/design/mockups/Camera{Photo,Video,Settings}.dc.html
 - vendor/vibeos/ui/design/README.md
+
 Companion specs:
 - ~/.cache/vibeos/home/review/camera-app-spec-2026-12-14.md (W3.30 ExtCamCmd 10015, per-mode HAL tags, W3.31)
 - ~/.cache/vibeos/home/review/camera-ext-spec-2026-12-14.md (W3.32-W3.35 CameraUnit SDK, APS libs, compat shim)
@@ -18,13 +23,15 @@ Companion specs:
 
 What it is:
 - `VibeOSCamera` (`/system_ext/app/VibeOSCamera/VibeOSCamera.apk`, `overrides: ["Camera2"]`) is the
-  default camera app on OnePlus 15R (`macan`), combining the VibeOS v5 Compose UI (`RamsDesignSystem`,
-  `com.vibeos.ui.*`, `Theme.VibeOS`, zero Material or AppCompat dependencies) exclusively with the stock
-  `com.oplus.camera.unit.sdk` / APS pipeline. All plain Camera2 fallback paths have been removed per
-  Owner Decision (2026-12-16).
+  default camera app on OnePlus 15R (`macan`), combining the VibeOS v5.1 Compose UI
+  (`RamsDesignSystem`, `com.vibeos.ui.*`, `Theme.VibeOS`, zero Material or AppCompat dependencies)
+  exclusively with the stock `com.oplus.camera.unit.sdk` / APS pipeline. All plain Camera2 fallback
+  paths remain removed.
 - Package identity & permissions (preserved unchanged for ODM HAL lock-in):
   - Package name `com.oplus.camera`, platform-signed (`certificate: "platform"`), requesting
-    `com.oplus.permission.safe.CAMERA` (granted automatically via `VibeOSOplusCameraPermissions`).
+    `com.oplus.permission.safe.CAMERA` (granted automatically via `VibeOSOplusCameraPermissions`)
+    and `android.permission.WRITE_SECURE_SETTINGS` (granted automatically via platform signature
+    so `Quickly open camera` reads/writes `Settings.Secure.CAMERA_DOUBLE_TAP_POWER_GESTURE_DISABLED`).
   - Why `com.oplus.camera` is required: byte-identical `com.oplus.camera.unit.sdk.jar`
     (`Util.isSystemCamera`, `JsonParser`, `ApsUtils`, `CameraUnitImpl`), immutable ODM HAL
     (`camera.oemlayer.uilayer.so` `InitPackageName`), and VibeOS cameraserver
@@ -37,161 +44,84 @@ What it is:
   - Compile-time linking uses non-installed `VibeOSCameraUnitSdkStubs` + `vibeos-oplus-camera-compat`
     (`libs:`, never bundled into the APK); runtime loads `/system_ext/framework/com.oplus.camera.unit.sdk.jar`.
 
-VibeOS v5 Compose UI (`VibeOSCameraUiLib`, `ui/src/org/vibeos/camera/ui/`):
-- Built on `RamsDesignSystem` (`VibeTheme`, `VibeScreen`, `Theme.VibeOS`, pure `#000000` OLED black
-  surface, `#F4ECDB` cream ink/outlines, `#F26B1F` orange accent, Inter 4.1 typography, dark edge-to-edge
-  system bars via `SystemBarStyle.dark`, zero legacy `org.vibeos.rams.design` UI imports).
-- Because VibeOS-v5 has no dedicated Camera HTML mockup, every screen state (`CameraPhoto`,
-  `CameraFlash`, `CameraFront`, `CameraVideo`, `CameraRecording`, `CameraLocked`, `CameraFull`,
-  `CameraPermission`, `CameraError`) follows the closest v5 mockup patterns:
-  - `ScreenHeader("Camera", HeaderNav.close(...))` (main app header pattern: `104 dp`, `48 dp`
-    outlined close circle + `30 sp` Inter ExtraLight title).
-  - Margin-to-margin `3:4` square-corner `SurfaceView` viewfinder framed by a CSS-snapped `1.5 dp`
-    `VibeTheme.colors.line` border (`PhotoView` framing pattern; zero controls drawn over the image;
-    tap-to-focus runs silently without overlay rings; in Video mode pure `#000000` side veils with
-    quiet `1 dp` vertical `colors.line` crop guides mark the centered `9:16` recording area without
-    moving the box).
-  - `60 dp` outlined `SegmentedTabs`-style mode capsule (`Controls.kt`) for `Photo` / `Video` with
-    `48 dp` equal-width inner pills (selected fills cream with black text; disables non-active mode
-    on `IMAGE_CAPTURE` / `VIDEO_CAPTURE` intents).
-  - `48 dp` `Chip`/`PillButton`-style row for real physical lenses (`Main`, `Wide`, `Front` via
-    `CameraLens` — no synthetic digital zoom presets; selected fills cream with black text).
-    `Main` (1.0x) and `Wide` (0.6x) run on `rear_sat` (`0x8001` photo / `0x800b` video) with full
-    T3 APS and seamless SAT switching; `Front` runs on `front_main`.
-  - Recording state replaces mode/lens rows with an orange `10 dp` `AccentDot` + `"Recording  MM:SS"`
-    (tabular Inter Light) and muted `"Close stops the recording and keeps it."`. Pressing `Close` or
-    Back while recording stops and finalizes the MP4 file cleanly before closing.
-  - Secondary action row (`48 dp` equal-width pills): `Flash` (Photo) or `Torch` (Video) outlined
-    toggle pill with `VibeIcons.Flashlight` and an orange `8 dp` `AccentDot` strictly when On (never
-    Auto, following `VibeSwitch`/`CallToggle` active-dot convention); empty `weight(1f)` spacer when
-    the chosen lens has no light (`Front`) so `Photos` never shifts horizontally. Outlined `Photos`
-    `PillButton` with `VibeIcons.Image` launches `org.vibeos.photos` (`com.android.camera.action.REVIEW`
-    at newest capture, falling back to `ACTION_VIEW` / gallery launch) and is hidden in locked
-    (`SecureCameraActivity`) and recording states.
-  - Footer row (`40 dp` bottom inset, clearing `macan`'s `24 dp` gesture bar): live `StatFs` tabular
-    storage counter (`CameraStorageEstimator`: `"4,200 photos left"`, `"1 h 50 min left"`, or orange
-    `"No room left"` with `"Make room in Photos or Files."` disabling `Take photo` / `Record`; hides
-    the counter on `StatFs` errors via `-1` sentinel) at left; primary `48 dp` pill at right (filled
-    cream `Take photo` / `Record` / `Allow`, solid orange `#F26B1F` `Stop` while recording matching
-    `PhoneVideoCall`'s orange end action, or muted `colors.line` outline when disabled).
-  - Supports `MAIN`, `STILL_IMAGE_CAMERA`, `STILL_IMAGE_CAMERA_SECURE`, `VIDEO_CAMERA`,
-    `IMAGE_CAPTURE`, `IMAGE_CAPTURE_SECURE`, and `VIDEO_CAPTURE`, plus front-camera launch
-    extras (`android.intent.extra.USE_FRONT_CAMERA`, `com.google.assistant.extra.USE_FRONT_CAMERA`,
-    `android.intent.extras.CAMERA_FACING=1`) for Plus Key "Camera -> Selfie".
-  - Launcher icon (`res/drawable/ic_launcher_camera.xml`) updated to VibeOS v5 pure black circle
-    with cream `1.5 dp` ring and `VibeIcons.Camera` stroke paths.
+VibeOS v5.1 Compose UI (`VibeOSCameraUiLib`, `ui/src/org/vibeos/camera/ui/`):
+- Built on `RamsDesignSystem` (`VibeTheme`, `VibeScreen`, `ListScreen`, `ScaleSlider`, `KnobDisc`,
+  `PillButton`, `CircleIconButton`, `SwitchRow`, `ListRow`, `VibeIcons`, `Theme.VibeOS`, pure
+  `#000000` OLED black surface, `#F4ECDB` cream ink/outlines, `#F26B1F` orange accent, Inter 4.1
+  typography, dark edge-to-edge system bars via `SystemBarStyle.dark`).
+- Implements all 3 v5.1 Camera mockups (`CameraPhoto`, `CameraVideo`, `CameraSettings`), each
+  scoring >= 99% via `vendor/vibeos/tools/pixelmatch/score.sh`:
+  - `CameraPhoto` (99.44% PASS): top bar (`Home` back circle, `Flash`/`Torch` pill with `VibeIcons.Zap`,
+    `Timer` pill `Off`/`3 s`/`10 s` with `VibeIcons.Clock`, `Camera settings` gear circle), centered
+    `388 x 517 dp` rounded (`28 dp`) viewfinder with rule-of-thirds grid, optional accelerometer tilt
+    level line, tap-to-focus dashed ring, shutter flash overlay, countdown overlay (`120 sp`), and
+    status pill; responsive 16-tick `ScaleSlider` zoom ruler (`0.6x` ultra-wide through `5x` on rear
+    SAT, hidden on fixed-zoom front camera); data-driven mode strip; bottom `CameraActions` row
+    (`56 dp` latest-media thumbnail with live `MediaStore`/captured preview and orange new-shot dot,
+    `84 dp` `KnobDisc` shutter / orange-dot record trigger, `56 dp` `RotateCw` flip camera button).
+  - `CameraVideo` (99.54% PASS): active recording screen sharing the single persistent `SurfaceView`
+    node with `CameraPhoto` (so starting/stopping recording never destroys the surface or tears down
+    the camera session); top status row with real active format (`1080p`/`4K · 30/60 fps`), outlined
+    timer pill with orange live dot + tabular `MM:SS`, live zoom slider, stabilization status line,
+    and `84 dp` `KnobDisc` stop button with black rounded-square glyph.
+  - `CameraSettings` (99.25% PASS): `ListScreen` with `ScreenHeader("Camera settings", HeaderNav.back)`
+    and persisted app settings (`SharedPreferences` `"vibeos_camera_prefs"`) plus system API wiring:
+    - Composition: `Grid lines` (rule-of-thirds overlay), `Framing hints` (`Sensor.TYPE_ACCELEROMETER`
+      horizon level line in viewfinder).
+    - Videos: `Resolution` (`1080p` / `4K` -> `SessionRequest.video4k`), `Frame rate` (`30 fps` /
+      `60 fps` -> `SessionRequest.videoFps`), `Stabilization` (standard EIS / Super EIS `0x8028` /
+      `0x802B` -> `SessionRequest.superEisEnabled`).
+    - More: `Camera sounds` (`android.media.MediaActionSound`), `Volume keys` (`Shutter` / `Zoom` /
+      `Volume`), `Quickly open camera` (`Settings.Secure.CAMERA_DOUBLE_TAP_POWER_GESTURE_DISABLED`,
+      matching AOSP `DoubleTapPowerToOpenCameraPreferenceController`), and `Photos and videos are
+      saved to Photos` (opens `org.vibeos.photos`).
+- Supports `MAIN`, `STILL_IMAGE_CAMERA`, `STILL_IMAGE_CAMERA_SECURE`, `VIDEO_CAMERA`,
+  `IMAGE_CAPTURE`, `IMAGE_CAPTURE_SECURE`, and `VIDEO_CAPTURE`, plus front-camera launch extras
+  (`android.intent.extra.USE_FRONT_CAMERA`, `com.google.assistant.extra.USE_FRONT_CAMERA`,
+  `android.intent.extras.CAMERA_FACING=1`) for Plus Key "Camera -> Selfie". On lockscreen
+  (`SecureCameraActivity`), the thumbnail and Settings button are hidden and no pre-existing gallery
+  media is queried.
+
+Deviations from the v5.1 mockups on device (no dead controls, owner decision 2026-12-18):
+- **Mode strip (`CameraPhoto`):** Mockup shows `Night`, `Portrait`, `Photo`, `Video`, `Pano`. On
+  device, `supportedModes` shows only `[Photo, Video]` (centered), omitting `Night`, `Portrait`, and
+  `Pano` until engine support lands (see `v51-camera-modes-plan.md`). Robolectric `CameraPhoto`
+  scoring uses a test-only full 5-mode state (`CameraUiMode.entries`).
+- **Aspect ratio (`CameraPhoto` top bar & `CameraSettings`):** Omitted on device because
+  `OplusCameraUnitEngine.java:775-779` hardcodes `4:3` preview/picture sizing (needs `1:1` size
+  selection + `com.oplus.size.ratio.type = 2`, stock `SizeUtil.java:75-76`).
+- **Video pause/resume & photo while recording (`CameraVideo`):** Omitted on device (empty `56 dp`
+  spacers keep the stop shutter centered) because `OplusCameraUnitEngine` does not expose
+  `pauseRecording()`/`resumeRecording()` (stock `in/v0.java:4418-4439`, `CameraDeviceInterface`) or
+  a simultaneous `SURFACE_TYPE_IMAGE_READER` stream during video (`OplusCameraUnitEngine.java:828-848`,
+  stock `video_recorder_snapshot_case` in `camera_unit_config:144`).
+- **Omitted `CameraSettings` rows (no dead controls):**
+  - `Mirror front camera`: needs `com.oplus.feature.mirror.enable` (`BaseMode.java:3412-3414`) in
+    engine configure params.
+  - `Photos` section (`Aspect ratio`, `Resolution` 50 MP, `Format` JPEG/HEIF, `Ultra HDR`): 50 MP
+    needs stock `high_pixel_mode` (`8192x6144`, `camera_unit_config:119,173`); HEIF depends on
+    omitted `liboplusheifwriter.so`; Ultra HDR gain-map toggle is not wired per
+    `OplusCameraUnitEngine.java:1829-1834`. The empty `Photos` section label is omitted on device.
+  - `Speech enhancement`: needs stock OZO audio / `AudioManager` `vendor_audiorecord_effect_type`
+    wiring (`hn/l0.java:616-635,890-926`).
+  - `Save location`: needs `ACCESS_FINE_LOCATION` permission and `CaptureRequest.JPEG_GPS_LOCATION` /
+    `MediaRecorder.setLocation` (`CaptureProcessor.java:3159`, `hn/l0.java:942-953`).
+- **Responsive `424 dp` zoom slider & macan `47 dp` status bar:**
+  - `ScaleSlider` uses responsive `maxWidth - 24.dp` (`352 dp` on `424 dp` macan) rather than the
+    mockup's hardcoded `412 px`-based `340 px` scale width, keeping symmetric `12 dp` margins.
+  - Vertical bands offset together from `VibeTheme.dimens.headerTop` (`+7 dp` on macan's `47 dp`
+    status bar via `belowStatusBar`, `0 dp` in Robolectric), keeping `24 dp` clearance above the
+    gesture bar (`801 + 84 = 885 dp < 909 dp`).
+- **Zoom ruler on rear SAT:** When hardware reports `minZoom < 0.95` (`0.6x` ultra-wide on macan),
+  the 5 ruler stops adapt to `[0.6×, 1×, 2×, 3×, 5×]` so the physical ultra-wide lens is directly
+  accessible via continuous SAT zoom; on fixed-zoom front cameras (`minZoom == maxZoom`), the ruler
+  is omitted.
 
 Engine & HAL pipeline (`core/` + `src/`):
-- `OplusCameraUnitEngine` (sole engine, zero fallback):
-  - `photo_mode` (`0x8001`, `sat_photo_case` on `rear_sat`), `video_mode` (`0x800b`, plus retained
-    core builders for `night_mode`/`portrait_mode`/`professional_mode`).
-  - Calls `CameraAdapterUtils.initConfigData(mAppContext)` BEFORE `CameraUnitImpl.initialize()`
-    (matching stock `OplusCamera.apk` `MyApplication.java:598` -> `CameraConfig.java:82` ->
-    `CameraUnitUtils.java:79`). Because `CameraConfigHelper.parseCameraUnitConfig()` skips
-    `initConfigData()` when `Util.isSystemCamera()` is true (`CameraConfigHelper.java:267-269`),
-    omitting this left `ApsUtils.sVendorTagConfigMap` null on `macan` (config parse version 1)
-    and disabled all 59 ODM vendor-tag configs including `com.oplus.capture.surface.decision.support=1`,
-    causing `rear_sat` captures to target RAW16 (`32`) on both `rear_wide` and `rear_main`
-    instead of RAW10 (`37`) on the active physical sensor + `capture_raw10_dol` + `capture_meta`.
-  - Stock shutter gating (`ShutterGatingController`, matching `CaptureProcessor.java:1971-2229,
-    3624-3675`, `fn/j.java:185, 197, 994, 1135`, `fn/g.java:92, 115-131`, `jb/e.java:364`):
-    requires preview started, first APS preview frame drawn (`onFirstPreviewFrameDrawn()`),
-    APS connected, no in-flight capture / `mbApsFinishAddFrame`, APS algo init not `"false"`
-    (`com.oplus.result.aps_init_finish`), APS preview decision received, and
-    `!com.oplus.aps.capture.not.allowed`. Premature taps are ignored silently (logged, no HAL
-    capture submitted, no error banner).
-  - Stock capture failure/timeout cleanup: overrides `onFinishAddFrame`, `onCaptureFailed`
-    (both overloads), `onPictureCaptureBufferLost` (logs only, matching `ConsumerImpl.java:3238`),
-    and `onPictureCaptureSequenceAborted`; calls `mDevice.abortCaptures()` on capture timeout
-    (matching `ProducerImpl.java:1030-1063`, `CaptureProcessor.java:3552-3568`) so
-    `ProducerImpl.mbApsFinishAddFrame` and `mbTakingPicture` reset cleanly.
-  - Preview frames close their `HardwareBuffer` wrapper before `PreviewResult.close()`
-    (matching `fn/g.java:149, 159`), eliminating `HardwareBuffer.close` CloseGuard warnings.
-  - Background processing like stock (2026-12-18): when APS reports all frames added
-    (`onFinishAddFrame`) and ExtCamCmd bit 3 is supported (`CamCmdUtil.a(3)`; macan
-    `com.oplus.cam.cmd.support.value` = 7), the capture moves to the background
-    (`CaptureProcessor.java:2986-2997`, `moveCaptureToBackground` `:2231-2241`) and the shutter
-    is free again while APS merges and encodes the JPEG. Measured on macan: shutter free
-    0.50-0.54 s after the press, three rapid shots all saved. `ACTION_IMAGE_CAPTURE` keeps its
-    shutter locked until its single photo is saved.
-  - One picture callback for every `takePicture` (`mPictureDispatcher`), as stock's dispatcher:
-    the SDK keeps a single `ConsumerImpl.mCameraPictureCallbackAdapter`, replaced per call.
-    Each capture records its frame timestamps from `onCaptureStarted(CaptureRequest, long, int,
-    int)` and an APS JPEG goes to the capture owning its timestamp (stock
-    `CaptureProcessor.k(Long)` `:550-562`, recorded in `onDeviceCaptureStarted` `:2342`); APS
-    may finish captures out of order. Per-capture 8 s timeouts.
-  - Sets stock Qualcomm ZSL & system-camera parameters verified from `OplusCamera.apk`:
-    - Configure: `com.oplus.camera.is.turn.on=(byte)1`, `com.oplus.caller.package.name="com.oplus.camera"`,
-      `com.oplus.control.capture.zsl.mode={1}` (Photo/Portrait) / `{0}` (Night/Pro),
-      `com.oplus.camera.is.from.main.menu=true`, `com.oplus.camera.configure.thermal.level=0`,
-      `com.oplus.camera.video.livephoto.open=false`, `com.oplus.burst.capture.support="off"`,
-      `com.oplus.size.ratio.type`, `com.oplus.original.zoomRatio`, `com.oplus.light.sensor.lux`,
-      and Video `com.oplus.configure.video.{fps,stabilization,encoder,bitrate}`.
-    - Preview: `com.oplus.camera.preview.is.from.main.menu=true`,
-      `com.oplus.camera.preview.is.from.system.app=true`, `CaptureRequest.JPEG_ORIENTATION`,
-      `CaptureRequest.CONTROL_ENABLE_ZSL=true`
-      (ZSL still modes; required on QCom so `Camera2Impl` selects `TEMPLATE_ZERO_SHUTTER_LAG` (5)
-      instead of `TEMPLATE_STILL_CAPTURE` (2)), `CONTROL_AE_EXPOSURE_COMPENSATION=0`, and Video
-      `CONTROL_AE_TARGET_FPS_RANGE`.
-    - Still capture: `CMD_PRE_EVLIST` + `setPreCaptureParams(Bundle)` gated on `identity == 0 && needFlash == 0`,
-      `CaptureRequest.CONTROL_ENABLE_ZSL`, `JPEG_ORIENTATION`, unique `com.oplus.request.tag`,
-      `com.oplus.request.is.touch.down.capture=false`, `com.oplus.take.picture.decision.timestamp` (when `identity > 0`),
-      and `com.oplus.device.orientation`.
-    - Video recording: prepares `MediaRecorder` on `mPersistentVideoSurface`, sets target FPS range
-      and direct-recorder flags (`com.oplus.camera.video.codec.use.preview=false`,
-      `com.oplus.preview.eis.record.state=null`), calls `device.startRecording()` then `recorder.start()`;
-      on stop sets `com.oplus.preview.eis.record.state=0`, calls `device.stopRecording()` (SDK sends
-      `KEY_END_OF_STREAM={1}`), then stops/releases `MediaRecorder` and finalizes `MediaStore`.
-  - Runtime hardware capability discovery (zero hardcoded macan defaults):
-    - Lenses, flash availability, and wide zoom ratio come from `CameraUnitInterface.getAllSupportCameraType()`
-      and `CameraDeviceInfoInterface` after SDK init (never pre-seeded or probed via UI-thread `CameraManager`).
-    - Preview sizes come from `CameraDeviceInfoInterface.getSupportPreviewSize(SURFACE_TYPE_PREVIEW_IMAGE)`
-      (`5` -> `SurfaceHolder.class`), picture sizes from `getSupportPictureSize()`, video sizes from
-      `getSupportVideoSize(configFeatures)` (with `getSupportVideoSize()` / `MediaRecorder` stream-map
-      fallback), and zoom limits from `getPreviewParameterRange("com.oplus.preview.zoom.ratio")` /
-      `CONTROL_ZOOM_RATIO_RANGE`, surfacing errors cleanly if unavailable.
-    - ExtCamCmd support bitmask is read at runtime from `com.oplus.cam.cmd.support.value` via
-      `CameraConfigHelper.getConfigValue()` (with `CameraCharacteristics` fallback). The ExtCamCmd
-      10015 wire-format encoder/parser lives in Rust (`libvibeos_extcamcmd_core`,
-      `#![forbid(unsafe_code)]`) and is exposed via a thin `rust_ffi_shared` JNI bridge
-      (`libvibeos_extcamcmd_jni`, `prefer_rlib: true`, linked via `jni_libs` into
-      `/system_ext/lib64/libvibeos_extcamcmd_jni.so` with symlink under
-      `/system_ext/app/VibeOSCamera/lib/arm64/`), called from `ExtCamCmdNative`.
-  - Process-scoped `CameraUnitImpl` reuse without calling `CameraUnitImpl.release()`
-    (prevents `ApsUtils.isSystemCamera(ApsUtils.java:914)` NPE during background SDK thread exit;
-    `CameraUnitImpl.initialize()` itself sets `ContextHolder` / `ApsContextHolder`).
-  - `CameraServiceLifecycle` + `CameraManager.AvailabilityCallback`: surfaces real SDK/capture/recording
-    errors (short message + error code) visibly and logs full details under tag `VibeOSCamera` with
-    zero silent retries and zero fallback paths. If the camera HAL provider restarts (including
-    `CameraAccessException` / `IllegalArgumentException` during SDK init), displays
-    `"Camera service restarted"` without crashing and reopens via the CameraUnit SDK once the active
-    camera becomes available again.
-  - System-camera APS JNI stack in `/system_ext/lib64/` (byte-identical via `devices/macan/ports.txt`):
-    `libOplusStringJNI.so`, `libAPSClient-cmd-jni.so`, `libAPSClient-jni.so`,
-    `libAPSClient-alog-jni.so`, and `libJniMetaTransform.so`.
-  - `Settings.System` key `under_water_camera_status` is never written.
-
-Deviations from stock & v5 mockups (with reasons):
-- `VibeOSCamera` uses a clean-room VibeOS v5 Compose UI instead of stock `OplusCamera.apk` while
-  keeping package identity `com.oplus.camera` (required by `com.oplus.camera.unit.sdk.jar`,
-  immutable ODM HAL, and cameraserver).
-- Because `VibeOS-v5/design/mockups/` has no Camera HTML mockup, all 9 camera states follow the
-  closest v5 mockup patterns (`ScreenHeader` + `PhotoView` `3:4` framed box + `SegmentedTabs` +
-  `Chip`/`PillButton` + `VibeSwitch`/`CallToggle` orange active dot + `PanelDialog` / `PhoneVideoCall`
-  bottom pills); no pixelmatch score applies.
-- `Storage full` warning uses VibeOS v5's sole accent colour (`VibeTheme.colors.accent` orange
-  `#F26B1F`) rather than a fourth red ink, adhering to the v5 3-ink palette (Black/Cream/Orange).
-- `OplusCameraUnitEngine` keeps `CameraUnitImpl` in a process-scoped singleton (matching stock
-  `CameraUnitClient`) and never calls `CameraUnitImpl.release()` on `Activity.onDestroy()`,
-  avoiding the stock SDK race where `CameraUnitImpl.release()` nulls `ApsContextHolder` before
-  `ConsumerImpl`'s `CameraHandlerThread`s exit and call `ApsUtils.isSystemCamera()`.
-- `vendor.qti.hardware.hexlp.IHexlpService/unsigned`: stock SELinux policy does NOT grant
-  `opluscamera_app` access to HexLP (`system_ext_sepolicy.cil:620`, `vendor_sepolicy.cil:1504`),
-  so no SELinux rule was added.
-- Telemetry (`com.oplus.statistics.provider`, `com.oplus.framework.network.drs.sdk.track`) and
-  RUS cloud updates (`com.oplus.romupdate`) remain omitted (Owner Rule 3); both fail soft.
-- HEIF encoder libraries (`liboplusheifwriter.so` chain) remain omitted (two pre-AOSP-17 C++
-  symbols; `loadAPSAdapterLib` treats them as optional and VibeOS Camera saves JPEG stills).
+- Unchanged in `v51-camera`: `OplusCameraUnitEngine`, `HardwareBufferPresenter`, `MediaStoreSaver`,
+  `ExtCamCmdDispatcher`, `ExtCamCmdNative`, Rust `libvibeos_extcamcmd_{core,jni}`, and `core/`
+  preserve the full stock CameraUnit SDK / T3 APS pipeline, background capture shutter freeing
+  (`3e66179`), `ShutterGatingController`, provider-restart recovery, and ODM vendor-tag config init.
 
 How to build:
   flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug \
@@ -201,91 +131,77 @@ How to test (host):
   # Pure-Java core JUnit suite + Rust ExtCamCmd 10015 protocol unit tests:
   ./vos shell vendor/vibeos/devices/macan/camera-app-3b/tests/run.sh
 
-  # Soong-built Rust host test binary:
-  ./vos shell /src/out/host/linux-x86/nativetest64/libvibeos_extcamcmd_core_test/libvibeos_extcamcmd_core_test
-
-  # Host Robolectric Native Graphics (SDK 36, 1272x2800) 9-screen v5 capture + UI flow tests:
+  # Host Robolectric Native Graphics (SDK 36, 1272x2800) v5.1 capture + UI flow tests:
   ./vos shell bash vendor/vibeos/devices/macan/camera-app-3b/robotests/run.sh
+
+  # Pixelmatch scoring against v5.1 CameraPhoto, CameraVideo, CameraSettings mockups:
+  vendor/vibeos/tools/pixelmatch/score.sh \
+    --robo vendor/vibeos/devices/macan/camera-app-3b/robotests/run.sh \
+    --test org.vibeos.camera.CameraScreenshotTest \
+    --out out/host/linux-x86/v51-scores/camera
 
   # Full VibeOS host test suite (includes tools/vblobs/tests/test_camera_app_3b.py):
   ./vos test
 
-What is not done yet / requires hardware verification:
-- On-device verification on OnePlus 15R (`macan`) confirming that loading ODM vendor-tag configs
-  via `CameraAdapterUtils.initConfigData(mAppContext)` selects RAW10 (`37`) on the active physical
-  sensor only (no unstreamed `rear_wide` RAW16 capture at 1x, zero `onCaptureBufferLost`), completes
-  T3 APS still capture (`onFinishAddFrame` -> `onImageReceived` -> saved JPEG) across `Main`,
-  `Wide`, and `Front` lenses, and eliminates the rare `RTNode::SetupRequestData` provider aborts
-  seen in `camera-tombstone_0{1,2}-r2x-2026-12-17.txt`.
-- Secondary modes (`Night`, `Portrait`, `Pro`, slow-motion, RAW, etc.) remain supported in
-  `core/`/`OplusCameraUnitEngine` but are intentionally not exposed in the VibeOS v5 UI.
-
 On-phone checks (userdebug; no adb used during build):
-1. Verify package identity, platform cert, Oplus permission, and optional SDK library:
+1. Verify package identity, platform cert, permissions (including WRITE_SECURE_SETTINGS), and SDK lib:
    adb shell pm list packages | grep -E "camera2|oplus\.camera"
-   adb shell dumpsys package com.oplus.camera | grep -E "codePath|seInfo|usesOptionalLibraries|safe\.CAMERA"
+   adb shell dumpsys package com.oplus.camera | grep -E "codePath|seInfo|usesOptionalLibraries|safe\.CAMERA|WRITE_SECURE_SETTINGS"
    Expected:
      codePath=/system_ext/app/VibeOSCamera
      seInfo=platform:targetSdkVersion=37
      usesOptionalLibraries: com.oplus.camera.unit.sdk
      com.oplus.permission.safe.CAMERA: granted=true
+     android.permission.WRITE_SECURE_SETTINGS: granted=true
 
-2. Verify APS and Rust ExtCamCmd JNI libraries and SELinux domain:
-   adb shell ls -l /system_ext/app/VibeOSCamera/lib/arm64/ /system_ext/lib64/libvibeos_extcamcmd_jni.so /system_ext/lib64/libOplusStringJNI.so /system_ext/lib64/libAPSClient-cmd-jni.so /system_ext/lib64/libAPSClient-jni.so /system_ext/lib64/libAPSClient-alog-jni.so /system_ext/lib64/libJniMetaTransform.so
-   adb shell am start -n com.oplus.camera/org.vibeos.camera.CameraActivity
-   adb shell ps -AZ | grep com.oplus.camera
-   adb shell getprop oplus.camera.packname
-   Expected: `/system_ext/app/VibeOSCamera/lib/arm64/libvibeos_extcamcmd_jni.so -> /system_ext/lib64/libvibeos_extcamcmd_jni.so` plus all 5 APS libs present; domain `u:r:opluscamera_app:s0`; `oplus.camera.packname=com.oplus.camera`.
+2. Verify v5.1 `CameraPhoto` layout, rounded live viewfinder, and controls on `macan` (`424 x 933 dp`):
+   - Cold launch shows pure `#000000` OLED black immediately, top controls clear the `47 dp` status
+     bar / camera cutout cleanly, and the `388 x 517 dp` rounded `SurfaceView` clips the live APS
+     preview smoothly to the `28 dp` rounded frame with zero sharp-corner bleed.
+   - Mode strip shows only centered `Photo` and `Video` pills (no dead Night/Portrait/Pano); top bar
+     has `Home`, `Flash` (`Off`/`Auto`/`On`), `Timer` (`Off`/`3 s`/`10 s`), and `Settings` (no dead
+     `4:3` pill).
+   - Dragging the zoom ruler smoothly sweeps from `0.6×` (ultra-wide SAT switch) through `1×` to `5×`.
+   - Tapping the viewfinder shows the `72 dp` dashed focus ring for 2 s and triggers AF/AE; tilting
+     the phone shows the subtle horizon level line turning orange when level (toggled by `Framing hints`).
+   - Taking a photo flashes the viewfinder for 120 ms, plays shutter sound (when `Camera sounds` is
+     on), updates the bottom-left `56 dp` rounded thumbnail with the real photo + orange new-shot dot,
+     and tapping the thumbnail opens `org.vibeos.photos` at that photo.
+   - Timer (`3 s` / `10 s`) counts down `120 sp` tabular digits centered in the viewfinder and fires
+     capture at 0; tapping shutter mid-countdown cancels it.
+   - Tapping Flip (`RotateCw`) switches cleanly to `front_main` (hiding Flash and the fixed-zoom ruler).
 
-   Quick shutter + Rust JNI smoke check:
+3. Verify v5.1 `CameraVideo` recording without preview teardown:
+   - Switch to `Video`, verify `Torch` (`Off`/`On`) in top bar and orange center dot on the `84 dp`
+     shutter disc.
+   - Tap record: live preview continues smoothly with zero black flash or session close; top bar
+     shows real format (`1080p · 30 fps` or `4K · 30/60 fps`), outlined timer pill with orange dot
+     and ticking `MM:SS`; bottom bar shows only the centered Stop button (no dead pause/snapshot).
+   - Drag zoom slider while recording and confirm smooth live zoom without stopping recording.
+   - Stop recording and confirm playable MP4 in `DCIM/Camera/VID_*.mp4` and updated thumbnail.
+
+4. Verify v5.1 `CameraSettings` persistence & system API:
+   - Open Settings (gear icon): confirm only wired rows appear (`Grid lines`, `Framing hints`,
+     Video `Resolution`/`Frame rate`/`Stabilization`, `Camera sounds`, `Volume keys`, `Quickly open
+     camera`, `Photos and videos are saved to Photos`; no empty `Photos` section or dead rows).
+   - Toggle `Grid lines` and `Framing hints`, return to viewfinder, confirm overlays toggle immediately
+     and persist across force-stop + relaunch.
+   - Toggle Video `Resolution` (`1080p` <-> `4K`), `Frame rate` (`30 fps` <-> `60 fps`), and
+     `Stabilization` (Super EIS `0x8028`), return to Video mode and verify `dumpsys media.camera`
+     reflects the configured opMode (`0x800b`, `0x8021`, `0x8028`) and MP4 metadata matches.
+   - Cycle `Volume keys` (`Shutter` -> `Zoom` -> `Volume`) and verify physical Volume Up/Down keys
+     trigger shutter, step zoom, or adjust system volume respectively.
+   - Toggle `Quickly open camera` and verify:
+     adb shell settings get secure camera_double_tap_power_gesture_disabled
+     Expected: `0` when ON, `1` when OFF, synced both ways with VibeOS Settings -> Gestures.
+
+5. Verify Secure Camera (`STILL_IMAGE_CAMERA_SECURE`) & Plus Key Selfie launch:
    adb shell am start -a android.media.action.STILL_IMAGE_CAMERA_SECURE
-   sleep 2
-   adb shell input keyevent KEYCODE_VOLUME_DOWN
-   sleep 2
-   adb shell 'f=$(ls -t /sdcard/DCIM/Camera/*.jpg | head -n1); echo "$f"; od -An -tx1 -N4 "$f"'
-   adb logcat -d | grep -iE "UnsatisfiedLink|ExtCamCmd"
-   Expected: newest photo starts with JPEG SOI+APP header `ff d8 ff ...`; zero `UnsatisfiedLinkError` and clean `ExtCamCmd` logs.
-
-3. Verify stock APS Photo (`0x8001`) and Video (`0x800b`) capture with zero provider aborts:
-   adb logcat -c
-   (Open Camera, wait 2s for preview, tap Take photo on Main, Wide, and Front;
-    switch to Video, record a 3s clip, stop; background and swipe away Camera.)
-   adb logcat -d -b main -b crash | grep -E "VibeOSCamera|VibeOSExtCamCmd|CameraUnit|ApsAdapter|AlgoSwitchConfig|OplusStringJNI|libAlgoProcess|ApsUtils|SIGABRT|FATAL"
-   adb shell dumpsys media.camera | grep -E "Client|Operating mode|Stream"
-   Expected:
-     - `VibeOSCamera: ODM config loaded: capture.surface.decision.support=1 cam.cmd.support.value=7 pre.capture.frames.in.hal=1 capture.max.images=32 preview.max.images=35`
-     - `VibeOSCamera: configure mode=photo_mode cameraType=rear_sat opMode=0x8001 ... zsl=true`
-     - `CameraUnit, BaseMode: getCaptureSurface, add surface:` includes `rear_main` RAW10 (`37`), `surface_key_picture_dol` (when 2DOL `feat=50`), `surface_key_picture_metadata`, and `rear_sat` `surface_key_preview`, and does NOT add unstreamed `rear_wide` at 1x
-     - `VibeOSCamera: takePicture mode=photo_mode ... zsl=true` followed by `VibeOSCamera: APS onFinishAddFrame` and zero `ConsumerImpl: onCaptureBufferLost` / zero `APS capture timed out`
-     - Zero `A resource failed to call HardwareBuffer.close` warnings
-     - Zero `SIGABRT` in `vendor.qti.camera.provider-service_64` and zero `FATAL EXCEPTION` in `com.oplus.camera`
-     - Photo (`Main`, `Wide`, `Front`): Operating mode `0x8001`, upright JPEGs saved in `DCIM/Camera/IMG_*.jpg`
-     - Video (`Main`, `Wide`, `Front`): Operating mode `0x800b`, playable MP4s saved in `DCIM/Camera/VID_*.mp4`
-     - Zero NullPointerException in `ApsUtils.isSystemCamera` after closing/destroying Camera
-     - Note: `ApsCaptureDecision ... captureDecision() update pipeline error !` is a benign ODM diagnostic from `ApsCapDecisionRearNormal24855::updatePipelines` trying to remove disabled optional algos (`pf_v1=0`, `portraitrepair=0`, `cfr`); `captureDecision()` still returns a valid pipeline count.
-
-4. Verify provider-restart resilience (no app crash) and SDK runtime discovery:
-   adb logcat -d -b main | grep -E "VibeOSCamera: (CameraUnit SDK lenses|ExtCamCmd support mask|configure mode=)"
-   Expected:
-     - `VibeOSCamera: ExtCamCmd support mask=7 from CameraConfigHelper(7)`
-     - `VibeOSCamera: CameraUnit SDK lenses=[Main(light=true,zoom=1.0), Wide(light=true,zoom=0.6), Front(light=false,zoom=1.0)]`
-     - Zero `"using macan defaults"` log lines
-   If the camera provider ever restarts while Camera is open, the UI shows `"Camera service restarted"`
-   without crashing and automatically reopens preview via `OplusCameraUnitEngine` when camera 0/1
-   returns (`VibeOSCamera: Camera 0 available again after service restart; reopening via SDK`).
-
-5. Verify Plus Key "Camera -> Selfie" front-camera launch extras:
+   Expected: bottom-left thumbnail and top-right Settings gear are hidden, status pill shows
+   `"Unlock to see the photos you take"`.
    adb shell am start -a android.media.action.STILL_IMAGE_CAMERA --ez android.intent.extra.USE_FRONT_CAMERA true --ei android.intent.extras.CAMERA_FACING 1
-   Expected:
-     - Camera opens directly on `Front` (`VibeOSCamera: openCamera type=front_main mode=photo_mode`),
-       `Front` lens pill selected (filled cream), `Flash` button absent while `Photos` stays aligned.
+   Expected: opens directly on front camera with Flash hidden.
 
-6. Verify VibeOS v5 visual appearance and dark-bar integration on `macan` (`424 x 933 dp`):
-   - Cold launch shows pure `#000000` OLED black immediately (`@style/Theme.VibeOS`, `SystemBarStyle.dark`)
-     with cream status/navigation icons and zero `#F2F2F0` RamsOS Paper flash.
-   - `3:4` `SurfaceView` viewfinder sits cleanly inside the `colors.line` frame with zero clipped corners
-     or overlaid controls; in Video mode the centered `9:16` `SurfaceView` aligns cleanly inside the
-     black side veils and vertical hairline crop guides.
-   - `Flash` / `Torch` toggle lights its orange `AccentDot` strictly when On; `Stop` fills solid orange
-     `#F26B1F` while recording; `No room left` highlights in orange and disables shutter/record.
-   - Recents / App Info displays the updated `#000000` + `#F4ECDB` monoline camera icon.
+6. Verify APS Photo (`0x8001`), background shutter freeing (`3e66179`), and Rust ExtCamCmd JNI:
+   adb logcat -d -b main -b crash | grep -E "VibeOSCamera|VibeOSExtCamCmd|CameraUnit|ApsAdapter|SIGABRT|FATAL"
+   Expected: zero `UnsatisfiedLinkError`, zero `SIGABRT`, zero `FATAL EXCEPTION`, rapid shots save cleanly.

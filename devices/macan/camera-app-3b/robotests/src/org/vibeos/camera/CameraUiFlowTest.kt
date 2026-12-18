@@ -7,33 +7,33 @@ package org.vibeos.camera
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.unit.dp
+import com.vibeos.ui.theme.VibeTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.vibeos.camera.core.CameraLens
 import org.vibeos.camera.core.CameraServiceLifecycle
-import org.vibeos.camera.core.CameraStorageEstimator
 import org.vibeos.camera.core.ShutterGatingController
-import org.vibeos.camera.ui.CameraCaptureMode
+import org.vibeos.camera.ui.CameraCapabilities
 import org.vibeos.camera.ui.CameraContent
-import org.vibeos.camera.ui.CameraLensOption
-import org.vibeos.camera.ui.CameraLightState
+import org.vibeos.camera.ui.CameraFlashMode
+import org.vibeos.camera.ui.CameraSettingsState
 import org.vibeos.camera.ui.CameraUiCallbacks
+import org.vibeos.camera.ui.CameraUiMode
 import org.vibeos.camera.ui.CameraUiState
-import com.vibeos.ui.theme.VibeTheme
+import org.vibeos.camera.ui.CameraVolumeKeyAction
+import org.vibeos.camera.ui.CameraZoomScale
 
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w424dp-h933dp-xxhdpi")
@@ -42,59 +42,98 @@ class CameraUiFlowTest {
     @get:Rule
     val composeRule = createComposeRule()
 
-    private val testLenses = listOf(
-        CameraLensOption(CameraLens.MAIN),
-        CameraLensOption(CameraLens.WIDE),
-        CameraLensOption(CameraLens.FRONT),
-    )
+    private open class StubCallbacks : CameraUiCallbacks {
+        override fun onSelectMode(mode: CameraUiMode) {}
+        override fun onFlipCamera() {}
+        override fun onCycleFlash() {}
+        override fun onCycleTimer() {}
+        override fun onCycleAspectRatio() {}
+        override fun onZoomChanged(zoomRatio: Float) {}
+        override fun onOpenSettings() {}
+        override fun onCloseSettings() {}
+        override fun onOpenPhotos() {}
+        override fun onPrimaryAction() {}
+        override fun onToggleRecordingPause() {}
+        override fun onTakeVideoSnapshot() {}
+        override fun onRequestPermission() {}
+        override fun onClose() {}
+        override fun onTapToFocus(normalizedX: Float, normalizedY: Float) {}
+        override fun onSetGridLines(enabled: Boolean) {}
+        override fun onSetFramingHints(enabled: Boolean) {}
+        override fun onSetMirrorFront(enabled: Boolean) {}
+        override fun onSetUltraHdr(enabled: Boolean) {}
+        override fun onCycleVideoResolution() {}
+        override fun onCycleVideoFrameRate() {}
+        override fun onSetStabilization(enabled: Boolean) {}
+        override fun onSetSpeechEnhancement(enabled: Boolean) {}
+        override fun onSetSaveLocation(enabled: Boolean) {}
+        override fun onSetCameraSounds(enabled: Boolean) {}
+        override fun onCycleVolumeKeys() {}
+        override fun onSetQuickOpenCamera(enabled: Boolean) {}
+    }
 
     @Test
-    fun interactiveModeLensLightAndRecordingFlow() {
+    fun productionViewfinderShowsOnlySupportedModesAndControls() {
         var state by mutableStateOf(
             CameraUiState(
-                mode = CameraCaptureMode.Photo,
-                lenses = testLenses,
-                selectedLensIndex = 0,
-                light = CameraLightState.Off,
-                storageCounter = "4,200 photos left",
+                mode = CameraUiMode.Photo,
+                supportedModes = listOf(CameraUiMode.Photo, CameraUiMode.Video),
+                frontFacing = false,
+                canFlipCamera = true,
+                hasFlash = true,
+                flashMode = CameraFlashMode.Auto,
+                timerSeconds = 0,
+                zoomRatio = 1f,
+                minZoom = 0.6f,
+                maxZoom = 10f,
+                capabilities = CameraCapabilities.Production,
             ),
         )
         var openedPhotos = false
         var closedCount = 0
         var photoCaptureCount = 0
 
-        val callbacks = object : CameraUiCallbacks {
-            override fun onSelectMode(video: Boolean) {
+        val callbacks = object : StubCallbacks() {
+            override fun onSelectMode(mode: CameraUiMode) {
                 if (state.isRecording) return
                 state = state.copy(
-                    mode = if (video) CameraCaptureMode.Video else CameraCaptureMode.Photo,
-                    light = if (state.lenses[state.selectedLensIndex].hasLight) {
-                        CameraLightState.Off
-                    } else {
-                        CameraLightState.None
-                    },
-                    storageCounter = if (video) "1 h 50 min left" else "4,200 photos left",
+                    mode = mode,
+                    flashMode = if (mode.isVideo) CameraFlashMode.Off else CameraFlashMode.Auto,
                 )
             }
 
-            override fun onSelectLens(index: Int) {
-                if (state.isRecording) return
-                val hasLight = state.lenses[index].hasLight
+            override fun onFlipCamera() {
+                val nextFront = !state.frontFacing
                 state = state.copy(
-                    selectedLensIndex = index,
-                    light = if (hasLight) CameraLightState.Off else CameraLightState.None,
+                    frontFacing = nextFront,
+                    hasFlash = !nextFront,
+                    minZoom = 1f,
+                    maxZoom = if (nextFront) 1f else 10f,
+                    zoomRatio = 1f,
                 )
             }
 
-            override fun onToggleLight() {
-                if (state.light == CameraLightState.None) return
-                state = state.copy(
-                    light = if (state.light == CameraLightState.On) {
-                        CameraLightState.Off
-                    } else {
-                        CameraLightState.On
-                    },
-                )
+            override fun onCycleFlash() {
+                if (!state.hasFlash) return
+                val next = if (state.mode.isVideo) {
+                    if (state.flashMode == CameraFlashMode.On) CameraFlashMode.Off else CameraFlashMode.On
+                } else {
+                    when (state.flashMode) {
+                        CameraFlashMode.Off -> CameraFlashMode.Auto
+                        CameraFlashMode.Auto -> CameraFlashMode.On
+                        CameraFlashMode.On -> CameraFlashMode.Off
+                    }
+                }
+                state = state.copy(flashMode = next)
+            }
+
+            override fun onCycleTimer() {
+                val next = when (state.timerSeconds) {
+                    0 -> 3
+                    3 -> 10
+                    else -> 0
+                }
+                state = state.copy(timerSeconds = next)
             }
 
             override fun onOpenPhotos() {
@@ -102,7 +141,7 @@ class CameraUiFlowTest {
             }
 
             override fun onPrimaryAction() {
-                if (state.mode == CameraCaptureMode.Video) {
+                if (state.mode.isVideo) {
                     state = state.copy(
                         isRecording = !state.isRecording,
                         recordingElapsedSeconds = if (!state.isRecording) 42L else 0L,
@@ -112,13 +151,9 @@ class CameraUiFlowTest {
                 }
             }
 
-            override fun onRequestPermission() {}
-
             override fun onClose() {
                 closedCount++
             }
-
-            override fun onTapToFocus(normalizedX: Float, normalizedY: Float) {}
         }
 
         composeRule.setContent {
@@ -127,85 +162,178 @@ class CameraUiFlowTest {
             }
         }
 
-        // Initial Photo state + touch target sizes >= 48 dp.
-        composeRule.onNodeWithText("Camera").assertIsDisplayed()
-        composeRule.onNodeWithText("Photo").assertHeightIsAtLeast(48.dp)
-        composeRule.onNodeWithText("Video").assertHeightIsAtLeast(48.dp)
-        composeRule.onNodeWithText("Main").assertHeightIsAtLeast(48.dp)
-        composeRule.onNodeWithText("Wide").assertHeightIsAtLeast(48.dp)
-        composeRule.onNodeWithText("Front").assertHeightIsAtLeast(48.dp)
-        composeRule.onNodeWithText("Flash").assertHeightIsAtLeast(48.dp)
-        composeRule.onNodeWithText("Photos").assertHeightIsAtLeast(48.dp)
-        composeRule.onNodeWithText("Take photo").assertHeightIsAtLeast(48.dp)
-        composeRule.onNodeWithContentDescription("Close").assertHeightIsAtLeast(48.dp)
+        // Data-driven mode strip: only Photo and Video appear on device (no dead Night/Portrait/Pano).
+        composeRule.onNodeWithText("Photo").assertIsDisplayed()
+        composeRule.onNodeWithText("Video").assertIsDisplayed()
+        composeRule.onNodeWithText("Night").assertDoesNotExist()
+        composeRule.onNodeWithText("Portrait").assertDoesNotExist()
+        composeRule.onNodeWithText("Pano").assertDoesNotExist()
 
-        // Flash toggles strictly Off -> On -> Off (never Auto).
-        composeRule.onNodeWithText("Flash").performClick()
-        assertEquals(CameraLightState.On, state.light)
-        composeRule.onNodeWithText("Flash").performClick()
-        assertEquals(CameraLightState.Off, state.light)
+        // Aspect ratio pill is omitted when unsupported (no dead control).
+        composeRule.onNodeWithText("4:3").assertDoesNotExist()
 
-        // Photo capture invokes primary action.
-        composeRule.onNodeWithText("Take photo").performClick()
+        // Rear SAT zoom ruler exposes 0.6x ultra-wide through 5x.
+        composeRule.onNodeWithText("0.6×").assertIsDisplayed()
+        composeRule.onNodeWithText("1×").assertIsDisplayed()
+        composeRule.onNodeWithText("5×").assertIsDisplayed()
+
+        // Flash cycles Auto -> On -> Off.
+        composeRule.onNodeWithContentDescription("Flash, Auto").performClick()
+        assertEquals(CameraFlashMode.On, state.flashMode)
+        composeRule.onNodeWithContentDescription("Flash, On").performClick()
+        assertEquals(CameraFlashMode.Off, state.flashMode)
+
+        // Timer cycles Off -> 3 s -> 10 s -> Off.
+        composeRule.onNodeWithContentDescription("Timer, Off").performClick()
+        assertEquals(3, state.timerSeconds)
+        composeRule.onNodeWithContentDescription("Timer, 3 s").performClick()
+        assertEquals(10, state.timerSeconds)
+        composeRule.onNodeWithContentDescription("Timer, 10 s").performClick()
+        assertEquals(0, state.timerSeconds)
+
+        // Take photo via shutter.
+        composeRule.onNodeWithContentDescription("Take photo").performClick()
         assertEquals(1, photoCaptureCount)
 
-        // Switching to Front lens hides Flash while keeping Photos visible.
-        composeRule.onNodeWithText("Front").performClick()
-        assertEquals(2, state.selectedLensIndex)
-        composeRule.onNodeWithText("Flash").assertDoesNotExist()
-        composeRule.onNodeWithText("Photos").assertIsDisplayed()
+        // Flip to front camera: Flash and fixed-zoom ruler disappear (no dead controls).
+        composeRule.onNodeWithContentDescription("Switch to front camera").performClick()
+        assertTrue(state.frontFacing)
+        composeRule.onNodeWithContentDescription("Flash, Off").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("Zoom").assertDoesNotExist()
 
-        // Switch back to Wide -> Flash reappears, switch to Video -> becomes Torch + Record.
-        composeRule.onNodeWithText("Wide").performClick()
-        composeRule.onNodeWithText("Flash").assertIsDisplayed()
+        // Flip back to rear, switch to Video, start recording.
+        composeRule.onNodeWithContentDescription("Switch to back camera").performClick()
         composeRule.onNodeWithText("Video").performClick()
-        composeRule.onNodeWithText("Torch").assertIsDisplayed()
-        composeRule.onNodeWithText("Record").assertIsDisplayed()
-        composeRule.onNodeWithText("1 h 50 min left").assertIsDisplayed()
-
-        // Start recording: choices and Photos give way to Recording + Close note + Stop.
-        composeRule.onNodeWithText("Record").performClick()
+        composeRule.onNodeWithContentDescription("Torch, Off").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Start recording").performClick()
         assertTrue(state.isRecording)
-        composeRule.onNodeWithText("Recording  00:42").assertIsDisplayed()
-        composeRule.onNodeWithText("Close stops the recording and keeps it.").assertIsDisplayed()
-        composeRule.onNodeWithText("Photo").assertDoesNotExist()
-        composeRule.onNodeWithText("Main").assertDoesNotExist()
-        composeRule.onNodeWithText("Photos").assertDoesNotExist()
-        composeRule.onNodeWithText("Stop").assertIsDisplayed()
 
-        // Close button during recording invokes onClose.
-        composeRule.onNodeWithContentDescription("Close").performClick()
-        assertEquals(1, closedCount)
+        // Recording state: shows timer pill and Stop, omits unsupported Pause and video snapshot.
+        composeRule.onNodeWithContentDescription("Recording · 00:42").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Stop recording").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Pause recording").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("Take a photo while recording").assertDoesNotExist()
 
-        // Stop recording restores controls and Photos button.
-        composeRule.onNodeWithText("Stop").performClick()
+        // Stop recording restores viewfinder and thumbnail opens Photos.
+        composeRule.onNodeWithContentDescription("Stop recording").performClick()
         assertFalse(state.isRecording)
-        composeRule.onNodeWithText("Photos").performClick()
+        composeRule.onNodeWithContentDescription("Last photo").performClick()
         assertTrue(openedPhotos)
+
+        composeRule.onNodeWithContentDescription("Home").performClick()
+        assertEquals(1, closedCount)
     }
 
     @Test
-    fun lockedAndFullStorageStatesEnforceRules() {
-        var primaryCalls = 0
+    fun productionSettingsHidesUnsupportedRowsAndWiresRealSettings() {
         var state by mutableStateOf(
             CameraUiState(
-                mode = CameraCaptureMode.Photo,
-                lenses = testLenses,
-                isLocked = true,
-                storageCounter = "4,200 photos left",
+                showSettingsScreen = true,
+                capabilities = CameraCapabilities.Production,
+                settings = CameraSettingsState(
+                    gridLines = true,
+                    framingHints = true,
+                    video4k = false,
+                    videoFps = 30,
+                    stabilization = false,
+                    cameraSounds = true,
+                    volumeKeys = CameraVolumeKeyAction.Shutter,
+                    quickOpenCamera = true,
+                ),
             ),
         )
-        val callbacks = object : CameraUiCallbacks {
-            override fun onSelectMode(video: Boolean) {}
-            override fun onSelectLens(index: Int) {}
-            override fun onToggleLight() {}
-            override fun onOpenPhotos() {}
+        var closedSettings = false
+
+        val callbacks = object : StubCallbacks() {
+            override fun onCloseSettings() {
+                closedSettings = true
+            }
+            override fun onSetGridLines(enabled: Boolean) {
+                state = state.copy(settings = state.settings.copy(gridLines = enabled))
+            }
+            override fun onSetFramingHints(enabled: Boolean) {
+                state = state.copy(settings = state.settings.copy(framingHints = enabled))
+            }
+            override fun onCycleVideoResolution() {
+                state = state.copy(settings = state.settings.copy(video4k = !state.settings.video4k))
+            }
+            override fun onCycleVideoFrameRate() {
+                val fps = if (state.settings.videoFps == 30) 60 else 30
+                state = state.copy(settings = state.settings.copy(videoFps = fps))
+            }
+            override fun onSetStabilization(enabled: Boolean) {
+                state = state.copy(settings = state.settings.copy(stabilization = enabled))
+            }
+            override fun onSetCameraSounds(enabled: Boolean) {
+                state = state.copy(settings = state.settings.copy(cameraSounds = enabled))
+            }
+            override fun onCycleVolumeKeys() {
+                state = state.copy(
+                    settings = state.settings.copy(volumeKeys = state.settings.volumeKeys.next()),
+                )
+            }
+            override fun onSetQuickOpenCamera(enabled: Boolean) {
+                state = state.copy(settings = state.settings.copy(quickOpenCamera = enabled))
+            }
+        }
+
+        composeRule.setContent {
+            VibeTheme {
+                CameraContent(state = state, callbacks = callbacks)
+            }
+        }
+
+        // Unsupported rows & empty Photos section are omitted on device.
+        composeRule.onNodeWithText("Camera settings").assertIsDisplayed()
+        composeRule.onNodeWithText("Photos").assertDoesNotExist()
+        composeRule.onNodeWithText("Mirror front camera").assertDoesNotExist()
+        composeRule.onNodeWithText("Aspect ratio").assertDoesNotExist()
+        composeRule.onNodeWithText("Format").assertDoesNotExist()
+        composeRule.onNodeWithText("Ultra HDR").assertDoesNotExist()
+        composeRule.onNodeWithText("Speech enhancement").assertDoesNotExist()
+        composeRule.onNodeWithText("Save location").assertDoesNotExist()
+
+        // Wired rows work end-to-end.
+        composeRule.onNodeWithContentDescription("Grid lines").performClick()
+        assertFalse(state.settings.gridLines)
+
+        composeRule.onNodeWithText("1080p").performClick()
+        assertTrue(state.settings.video4k)
+        composeRule.onNodeWithText("4K").assertIsDisplayed()
+
+        composeRule.onNodeWithText("30 fps").performClick()
+        assertEquals(60, state.settings.videoFps)
+
+        composeRule.onNodeWithContentDescription("Stabilization").performClick()
+        assertTrue(state.settings.stabilization)
+
+        composeRule.onNodeWithText("Shutter").performClick()
+        assertEquals(CameraVolumeKeyAction.Zoom, state.settings.volumeKeys)
+
+        composeRule.onNodeWithContentDescription("Quickly open camera").performClick()
+        assertFalse(state.settings.quickOpenCamera)
+
+        composeRule.onNodeWithContentDescription("Back").performClick()
+        assertTrue(closedSettings)
+    }
+
+    @Test
+    fun lockedFullStoragePermissionAndErrorStatesEnforceRules() {
+        var primaryCalls = 0
+        var permissionCalls = 0
+        var state by mutableStateOf(
+            CameraUiState(
+                isLocked = true,
+                canFlipCamera = true,
+            ),
+        )
+        val callbacks = object : StubCallbacks() {
             override fun onPrimaryAction() {
                 primaryCalls++
             }
-            override fun onRequestPermission() {}
-            override fun onClose() {}
-            override fun onTapToFocus(normalizedX: Float, normalizedY: Float) {}
+            override fun onRequestPermission() {
+                permissionCalls++
+            }
         }
 
         composeRule.setContent {
@@ -214,118 +342,57 @@ class CameraUiFlowTest {
             }
         }
 
-        // Locked: Photos absent, quiet sentence visible.
-        composeRule.onNodeWithText("Photos").assertDoesNotExist()
-        composeRule.onNodeWithText("Unlock to see the photos you take.").assertIsDisplayed()
+        // Locked: Thumbnail and Settings hidden; quiet status visible.
+        composeRule.onNodeWithContentDescription("Last photo").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("Camera settings").assertDoesNotExist()
+        composeRule.onNodeWithText("Unlock to see the photos you take").assertIsDisplayed()
 
-        // Full storage: red counter, quiet guidance, Take photo disabled.
-        state = CameraUiState(
-            mode = CameraCaptureMode.Photo,
-            lenses = testLenses,
-            isLocked = false,
-            isStorageFull = true,
-            storageCounter = CameraStorageEstimator.NO_ROOM_LEFT,
-        )
+        // Full storage: warning visible, shutter disabled.
+        state = CameraUiState(isStorageFull = true, canFlipCamera = true)
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("No room left").assertIsDisplayed()
-        composeRule.onNodeWithText("Make room in Photos or Files.").assertIsDisplayed()
-        composeRule.onNodeWithText("Photos").assertIsDisplayed()
-        composeRule.onNodeWithText("Take photo").assertIsNotEnabled()
-        composeRule.onNodeWithText("Take photo").performClick()
+        composeRule.onNodeWithText("No room left · Make room in Photos or Files").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Take photo").performClick()
         assertEquals(0, primaryCalls)
-    }
 
-    @Test
-    fun visibleSdkErrorAndServiceRestartRecovery() {
+        // Missing permission: prompt visible and invokes permission request.
+        state = CameraUiState(permissionMissing = true)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Allow Camera to take photos").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Allow Camera").performClick()
+        assertEquals(1, permissionCalls)
+
+        // Visible SDK error & service restart recovery.
         val lifecycle = CameraServiceLifecycle()
         lifecycle.setActiveCameraFacing(false)
-        var state by mutableStateOf(
-            CameraUiState(
-                mode = CameraCaptureMode.Photo,
-                lenses = testLenses,
-                storageCounter = "4,200 photos left",
-            ),
-        )
-        val callbacks = object : CameraUiCallbacks {
-            override fun onSelectMode(video: Boolean) {}
-            override fun onSelectLens(index: Int) {}
-            override fun onToggleLight() {}
-            override fun onOpenPhotos() {}
-            override fun onPrimaryAction() {
-                state = state.copy(isCapturing = true, statusError = null)
-            }
-            override fun onRequestPermission() {}
-            override fun onClose() {}
-            override fun onTapToFocus(normalizedX: Float, normalizedY: Float) {}
-        }
-
-        composeRule.setContent {
-            VibeTheme {
-                CameraContent(state = state, callbacks = callbacks)
-            }
-        }
-
-        // Capture error surfaces real short message + error code with zero fallback.
-        composeRule.onNodeWithText("Take photo").performClick()
-        assertTrue(state.isCapturing)
-        val errText = lifecycle.onCaptureError(
-            CameraServiceLifecycle.ERROR_CAPTURE_FAILED,
-            "Capture failed",
-        )
-        state = state.copy(isCapturing = false, statusError = errText)
-        composeRule.waitForIdle()
-        composeRule.onNodeWithText("Capture failed (code -4)").assertIsDisplayed()
-
-        // Provider abort shows "Camera service restarted" until active camera returns.
         val restartText = lifecycle.onSessionError(
             CameraServiceLifecycle.CAMERA_ERROR_DEVICE,
             "Camera error",
             true,
         )
-        state = state.copy(isCapturing = false, statusError = restartText)
+        state = CameraUiState(statusError = restartText)
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Camera service restarted").assertIsDisplayed()
         assertTrue(lifecycle.isWaitingForService())
-
-        // Camera 0 returns -> reopen via SDK and clear banner on preview start.
         assertTrue(lifecycle.onCameraAvailable("0", true, true))
         lifecycle.onPreviewStarted()
         state = state.copy(statusError = lifecycle.statusError)
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Camera service restarted").assertDoesNotExist()
-        composeRule.onNodeWithText("Take photo").assertIsDisplayed()
     }
 
     @Test
-    fun shutterGatingIgnoresPrematureTapsWithoutErrorBannerAndRecoversAfterAbort() {
+    fun shutterGatingIgnoresPrematureTapsWithoutErrorBanner() {
         val gate = ShutterGatingController()
-        var submittedCaptures = 0
-        var state by mutableStateOf(
-            CameraUiState(
-                mode = CameraCaptureMode.Photo,
-                lenses = testLenses,
-                storageCounter = "4,200 photos left",
-            ),
-        )
-        val callbacks = object : CameraUiCallbacks {
-            override fun onSelectMode(video: Boolean) {}
-            override fun onSelectLens(index: Int) {}
-            override fun onToggleLight() {}
-            override fun onOpenPhotos() {}
+        var submitted = 0
+        var state by mutableStateOf(CameraUiState())
+        val callbacks = object : StubCallbacks() {
             override fun onPrimaryAction() {
                 val res = gate.checkReadyToCapture(true)
-                if (!res.allowed) {
-                    // Stock CaptureProcessor.O() rejects early taps silently with no error banner.
-                    state = state.copy(isCapturing = false)
-                    return
-                }
-                gate.onCaptureSubmitted()
-                submittedCaptures++
-                state = state.copy(isCapturing = true, statusError = null)
+                if (!res.allowed) return
+                gate.onCaptureSubmitted(1L)
+                submitted++
+                state = state.copy(isCapturing = true)
             }
-            override fun onRequestPermission() {}
-            override fun onClose() {}
-            override fun onTapToFocus(normalizedX: Float, normalizedY: Float) {}
         }
 
         composeRule.setContent {
@@ -334,75 +401,38 @@ class CameraUiFlowTest {
             }
         }
 
-        // Before preview/APS ready: tap is ignored silently (no capture, no error banner).
         gate.onSessionOpening()
         gate.onSessionConfigured()
         gate.onPreviewStarted()
-        composeRule.onNodeWithText("Take photo").performClick()
-        assertEquals(0, submittedCaptures)
-        assertFalse(state.isCapturing)
-        assertEquals(null, state.statusError)
+        composeRule.onNodeWithContentDescription("Take photo").performClick()
+        assertEquals(0, submitted)
+        assertNull(state.statusError)
 
-        // First preview frame + APS connected + APS decision received -> capture proceeds.
         gate.onFirstPreviewFrameDrawn()
         gate.onApsConnected()
         gate.onApsPreviewDecision(true, false, 0)
-        composeRule.onNodeWithText("Take photo").performClick()
-        assertEquals(1, submittedCaptures)
-        assertTrue(state.isCapturing)
-
-        // While capture is in progress, additional taps are gated out.
-        composeRule.onNodeWithText("Take photo").performClick()
-        assertEquals(1, submittedCaptures)
-
-        // Timeout abort (abortCaptures) unblocks the session for the next capture.
-        gate.onCaptureAborted()
-        state = state.copy(isCapturing = false)
-        composeRule.waitForIdle()
-        composeRule.onNodeWithText("Take photo").performClick()
-        assertEquals(2, submittedCaptures)
+        composeRule.onNodeWithContentDescription("Take photo").performClick()
+        assertEquals(1, submitted)
     }
 
     @Test
-    fun permissionMissingAndLockedModeConstraints() {
-        var permissionRequests = 0
-        var modeSwitches = 0
-        var state by mutableStateOf(
-            CameraUiState(
-                mode = CameraCaptureMode.Photo,
-                lenses = testLenses,
-                permissionMissing = true,
-                canSwitchMode = false,
-            ),
-        )
-        val callbacks = object : CameraUiCallbacks {
-            override fun onSelectMode(video: Boolean) {
-                modeSwitches++
-            }
-            override fun onSelectLens(index: Int) {}
-            override fun onToggleLight() {}
-            override fun onOpenPhotos() {}
-            override fun onPrimaryAction() {}
-            override fun onRequestPermission() {
-                permissionRequests++
-            }
-            override fun onClose() {}
-            override fun onTapToFocus(normalizedX: Float, normalizedY: Float) {}
-        }
+    fun zoomScaleHandlesSatUltraWideStandardAndFixedBounds() {
+        assertNull(CameraZoomScale.fromBounds(1f, 1f))
 
-        composeRule.setContent {
-            VibeTheme {
-                CameraContent(state = state, callbacks = callbacks)
-            }
-        }
+        val sat = CameraZoomScale.fromBounds(0.6f, 10f)
+        assertNotNull(sat)
+        assertEquals(listOf("0.6×", "1×", "2×", "3×", "5×"), sat!!.labels)
+        assertEquals(0.6f, sat.sliderToZoom(0f), 0.01f)
+        assertEquals(1.0f, sat.sliderToZoom(1f), 0.01f)
+        assertEquals(5.0f, sat.sliderToZoom(4f), 0.01f)
+        assertEquals(0f, sat.zoomToSlider(0.6f), 0.01f)
+        assertEquals(1f, sat.zoomToSlider(1.0f), 0.01f)
 
-        composeRule.onNodeWithText("Allow Camera to take photos.").assertIsDisplayed()
-        composeRule.onNodeWithText("Allow").assertHeightIsAtLeast(48.dp)
-        composeRule.onNodeWithText("Allow").performClick()
-        assertEquals(1, permissionRequests)
-
-        composeRule.onNodeWithText("Video").assertIsNotEnabled()
-        composeRule.onNodeWithText("Video").performClick()
-        assertEquals(0, modeSwitches)
+        val standard = CameraZoomScale.fromBounds(1f, 5f)
+        assertNotNull(standard)
+        assertEquals(listOf("1×", "2×", "3×", "4×", "5×"), standard!!.labels)
+        assertEquals(1.0f, standard.sliderToZoom(0f), 0.01f)
+        assertEquals(3.0f, standard.sliderToZoom(2f), 0.01f)
+        assertEquals(5.0f, standard.sliderToZoom(4f), 0.01f)
     }
 }

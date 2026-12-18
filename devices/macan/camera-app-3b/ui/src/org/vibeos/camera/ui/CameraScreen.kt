@@ -4,93 +4,58 @@
  */
 package org.vibeos.camera.ui
 
-import android.annotation.SuppressLint
-import android.view.MotionEvent
-import android.view.SurfaceHolder
 import android.view.SurfaceView
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
 import com.vibeos.ui.components.AccentDot
-import com.vibeos.ui.components.HeaderNav
+import com.vibeos.ui.components.CircleIconButton
 import com.vibeos.ui.components.PillButton
-import com.vibeos.ui.components.ScreenHeader
 import com.vibeos.ui.components.VibeIcon
 import com.vibeos.ui.components.VibeScreen
 import com.vibeos.ui.components.VibeText
 import com.vibeos.ui.components.VibeTextLine
 import com.vibeos.ui.components.cssBorderInset
-import com.vibeos.ui.components.snapBorderWidth
+import com.vibeos.ui.components.vibeClickable
 import com.vibeos.ui.components.vibeOutline
 import com.vibeos.ui.icons.VibeIcons
 import com.vibeos.ui.theme.VibeAlpha
 import com.vibeos.ui.theme.VibeTheme
-import com.vibeos.ui.theme.vibeTextStyle
 import org.vibeos.camera.core.CameraStorageEstimator
 
-/** Bottom inset matching PanelDialog (clears macan's 24 dp gesture bar by 16 dp). */
-private val CameraBottomPadding = 40.dp
-
-private val RecordingTitleStyle = vibeTextStyle(
-    size = 19.sp,
-    weight = FontWeight.Light,
-    lineHeight = 24.sp,
-    tabularNumbers = true,
-)
-
-private val CounterTextStyle = vibeTextStyle(
-    size = 15.sp,
-    weight = FontWeight.Light,
-    lineHeight = 20.sp,
-    tabularNumbers = true,
-)
-
 /**
- * Production VibeOS v5 Camera screen inside [VibeTheme], hosting a live [SurfaceView]
- * viewfinder rendered by [org.vibeos.camera.HardwareBufferPresenter] on the stock
+ * Production VibeOS v5.1 Camera screen inside [VibeTheme], hosting a single persistent live
+ * [SurfaceView] viewfinder rendered by [org.vibeos.camera.HardwareBufferPresenter] on the stock
  * Oplus CameraUnit SDK / APS pipeline.
  */
 @Composable
@@ -100,567 +65,521 @@ fun CameraScreen(
     onSurfaceReady: (SurfaceView) -> Unit,
     onSurfaceDestroyed: () -> Unit,
 ) {
-    BackHandler(enabled = state.isRecording) {
-        callbacks.onClose()
+    BackHandler(enabled = state.showSettingsScreen || state.isRecording) {
+        if (state.showSettingsScreen) {
+            callbacks.onCloseSettings()
+        } else {
+            callbacks.onClose()
+        }
     }
 
-    val isVideo = state.mode == CameraCaptureMode.Video
-
     VibeTheme {
-        val bg = VibeTheme.colors.background
         CameraContent(
             state = state,
             callbacks = callbacks,
-            videoVeilAlpha = 1f,
             viewfinderContent = {
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .background(bg),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    LiveCameraSurface(
-                        modifier = if (isVideo) {
-                            Modifier.fillMaxHeight().aspectRatio(9f / 16f)
-                        } else {
-                            Modifier.fillMaxSize()
-                        },
-                        onSurfaceReady = onSurfaceReady,
-                        onSurfaceDestroyed = onSurfaceDestroyed,
-                        onTapToFocus = callbacks::onTapToFocus,
-                    )
-                }
+                LiveCameraSurface(
+                    onSurfaceReady = onSurfaceReady,
+                    onSurfaceDestroyed = onSurfaceDestroyed,
+                )
             },
         )
     }
 }
 
 /**
- * VibeOS v5 Camera screen content following the closest v5 mockup patterns:
- * - [ScreenHeader] with `HeaderNav.close` (main-screen header pattern)
- * - `3:4` framed rectangular viewfinder with `VibeTheme.colors.line` border (`PhotoView`)
- * - `60 dp` outlined `SegmentedTabs`-style mode selector (`Photo` / `Video`)
- * - `48 dp` `Chip`/`PillButton` physical lens selector (`Main` / `Wide` / `Front`)
- * - Outlined toggle pill with orange [AccentDot] (`Flash` / `Torch`, `VibeSwitch`/`CallToggle` pattern)
- * - Outlined `Photos` pill and filled cream / orange-stop primary `PillButton` (`PanelDialog`/`PhoneVideoCall`)
+ * Root v5.1 Camera UI routing between [CameraSettingsContent] and the shared viewfinder layout
+ * (`CameraPhoto` idle + `CameraVideo` active recording).
  *
- * Usable inside [CameraScreen] (production) or [VibeTheme] in Robolectric screenshot/flow tests.
+ * Keeping [CameraFinder] at a single composition slot across Photo/Video/Recording ensures the
+ * underlying [SurfaceView] is never destroyed when recording starts or stops.
  */
 @Composable
 fun CameraContent(
     state: CameraUiState,
     callbacks: CameraUiCallbacks = CameraUiCallbacks.NoOp,
-    videoVeilAlpha: Float = 0.78f,
     viewfinderContent: @Composable BoxScope.() -> Unit = {
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(VibeTheme.colors.content.copy(alpha = VibeAlpha.Tint)),
-        )
+        MockupFinderScene(front = state.frontFacing, zoom = state.zoomRatio)
     },
 ) {
-    val isVideo = state.mode == CameraCaptureMode.Video
-    val d = VibeTheme.dimens
+    if (state.showSettingsScreen) {
+        CameraSettingsContent(
+            settings = state.settings,
+            capabilities = state.capabilities,
+            showPhotosLink = state.showThumbnail && !state.isLocked,
+            callbacks = callbacks,
+        )
+        return
+    }
+
     val colors = VibeTheme.colors
+    val dimens = VibeTheme.dimens
+    val type = VibeTheme.type
+
+    // Offset all bands together below macan's 47 dp status bar (0 dp delta in Robolectric 40 dp).
+    val topBarY = dimens.headerTop
+    val finderY = topBarY + 60.dp
+    val zoomY = topBarY + 596.dp
+    val middleY = topBarY + 676.dp
+    val actionsY = topBarY + 754.dp
+
+    val zoomScale = remember(state.minZoom, state.maxZoom) {
+        CameraZoomScale.fromBounds(state.minZoom, state.maxZoom)
+    }
+
+    val squareMask = state.capabilities.aspectRatio &&
+        state.settings.aspectRatio == "1:1" &&
+        !state.mode.isVideo &&
+        !state.isRecording
 
     VibeScreen {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(bottom = CameraBottomPadding),
-        ) {
-            ScreenHeader(
-                title = "Camera",
-                nav = HeaderNav.close(onClick = { callbacks.onClose() }),
+        if (state.isRecording) {
+            RecordingTopBar(
+                top = topBarY,
+                formatLabel = state.recordingFormatLabel,
+                elapsedSeconds = state.recordingElapsedSeconds,
+                paused = state.isRecordingPaused,
+                stillsCount = state.recordingStillsCount,
             )
+        } else {
+            ViewfinderTopBar(
+                top = topBarY,
+                state = state,
+                callbacks = callbacks,
+            )
+        }
 
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .padding(horizontal = d.pageMargin),
-            ) {
-                // 3:4 viewfinder, margin to margin, square corners, zero controls over the image.
-                // In Video mode, black side veils + quiet hairline edges frame the centered 9:16
-                // recording window without moving the box.
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(3f / 4f)
-                        .clipToBounds()
-                        .semantics {
-                            contentDescription = if (isVideo) "Video viewfinder" else "Photo viewfinder"
-                        },
-                ) {
-                    viewfinderContent()
-                    Canvas(Modifier.fillMaxSize()) {
-                        if (isVideo) {
-                            val frame = size.height * 9f / 16f
-                            val side = (size.width - frame) / 2f
-                            val veil = colors.background.copy(alpha = videoVeilAlpha)
-                            drawRect(veil, Offset.Zero, Size(side, size.height))
-                            drawRect(veil, Offset(size.width - side, 0f), Size(side, size.height))
-                            val guideW = d.divider.toPx()
-                            drawLine(
-                                color = colors.line,
-                                start = Offset(side, 0f),
-                                end = Offset(side, size.height),
-                                strokeWidth = guideW,
-                            )
-                            drawLine(
-                                color = colors.line,
-                                start = Offset(size.width - side, 0f),
-                                end = Offset(size.width - side, size.height),
-                                strokeWidth = guideW,
-                            )
-                        }
-                        val strokeW = snapBorderWidth(d.outline.toPx())
-                        val half = strokeW / 2f
-                        drawRect(
-                            color = colors.line,
-                            topLeft = Offset(half, half),
-                            size = Size(size.width - strokeW, size.height - strokeW),
-                            style = Stroke(strokeW),
-                        )
-                    }
-                }
-
-                Spacer(Modifier.height(14.dp))
-
-                if (state.isRecording) {
-                    RecordingNotice(elapsedSeconds = state.recordingElapsedSeconds)
+        CameraFinder(
+            top = finderY,
+            showGrid = state.settings.gridLines,
+            squareMask = squareMask,
+            tiltDegrees = if (state.settings.framingHints) state.tiltDegrees else null,
+            flashOverlaySeq = state.flashOverlaySeq,
+            initialFocusXdp = state.initialFocusXdp,
+            initialFocusYdp = state.initialFocusYdp,
+            onTapToFocus = callbacks::onTapToFocus,
+            viewfinderContent = viewfinderContent,
+        ) {
+            val statusNotice = resolveStatusNotice(state)
+            if (statusNotice != null && !state.isRecording) {
+                val hintShape = RoundedCornerShape(18.dp)
+                val borderInset = cssBorderInset()
+                val clickableModifier = if (state.permissionMissing) {
+                    Modifier.vibeClickable(callbacks::onRequestPermission, label = statusNotice)
                 } else {
-                    ModeSegmentedRow(
-                        isVideo = isVideo,
-                        canSwitchMode = state.canSwitchMode,
-                        onSelectMode = callbacks::onSelectMode,
-                    )
-                    if (state.lenses.isNotEmpty()) {
-                        Spacer(Modifier.height(10.dp))
-                        LensChoiceRow(
-                            lenses = state.lenses,
-                            selectedIndex = state.selectedLensIndex,
-                            onSelectLens = callbacks::onSelectLens,
-                        )
-                    }
-                    val quietLine = resolveQuietLine(state)
-                    if (quietLine != null) {
-                        Spacer(Modifier.height(10.dp))
-                        VibeText(
-                            text = quietLine,
-                            style = VibeTheme.type.supporting,
-                            alpha = VibeAlpha.Muted,
-                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                        )
-                    }
+                    Modifier
                 }
-
-                Spacer(Modifier.weight(1f))
-
-                // Secondary action row: Flash / Torch toggle at left, Photos at right.
-                // Empty weight(1f) spacer preserves slot stability when the lens has no light.
-                val lightWord = if (isVideo) "Torch" else "Flash"
-                val showPhotos = state.showPhotosButton && !state.isRecording && !state.isLocked
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(d.gap),
-                    verticalAlignment = Alignment.CenterVertically,
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 20.dp)
+                        .height(36.dp)
+                        .clip(hintShape)
+                        .background(colors.background, hintShape)
+                        .vibeOutline(hintShape)
+                        .then(clickableModifier)
+                        .padding(horizontal = 16.dp + borderInset)
+                        .semantics { liveRegion = LiveRegionMode.Polite },
+                    contentAlignment = Alignment.Center,
                 ) {
-                    if (state.light == CameraLightState.None) {
-                        Spacer(Modifier.weight(1f))
-                    } else {
-                        LightTogglePill(
-                            text = lightWord,
-                            on = state.light == CameraLightState.On,
-                            onClick = { callbacks.onToggleLight() },
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                    if (showPhotos) {
-                        PillButton(
-                            text = "Photos",
-                            onClick = { callbacks.onOpenPhotos() },
-                            modifier = Modifier.weight(1f),
-                            filled = false,
-                            height = d.button,
-                            contentPadding = PaddingValues(horizontal = 16.dp),
-                            icon = VibeIcons.Image,
-                            iconSize = 18.dp,
-                        )
-                    } else {
-                        Spacer(Modifier.weight(1f))
-                    }
-                }
-
-                Spacer(Modifier.height(d.gap))
-
-                // Footer row: live storage counter at left, primary capture/stop action at right.
-                val primaryAct = when {
-                    state.permissionMissing -> "Allow"
-                    state.isRecording -> "Stop"
-                    isVideo -> "Record"
-                    else -> "Take photo"
-                }
-                val primaryDisabled = !state.permissionMissing &&
-                    !state.isRecording &&
-                    (state.isStorageFull || state.isCapturing)
-                val counterText = when {
-                    state.permissionMissing -> ""
-                    state.isStorageFull -> CameraStorageEstimator.NO_ROOM_LEFT
-                    else -> state.storageCounter
-                }
-                val primaryIcon: ImageVector? = when {
-                    state.permissionMissing || state.isRecording -> null
-                    isVideo -> VibeIcons.Video
-                    else -> VibeIcons.Camera
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(d.gap),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        modifier = Modifier.weight(1f),
-                        contentAlignment = Alignment.CenterStart,
-                    ) {
-                        if (counterText.isNotEmpty()) {
-                            VibeTextLine(
-                                text = counterText,
-                                style = CounterTextStyle,
-                                color = if (state.isStorageFull) colors.accent else colors.content,
-                                alpha = if (state.isStorageFull) 1f else VibeAlpha.Muted,
-                            )
-                        }
-                    }
-                    PrimaryActionPill(
-                        text = primaryAct,
-                        icon = primaryIcon,
-                        isStop = state.isRecording,
-                        disabled = primaryDisabled,
-                        onClick = {
-                            if (state.permissionMissing) {
-                                callbacks.onRequestPermission()
-                            } else {
-                                callbacks.onPrimaryAction()
-                            }
-                        },
-                        modifier = Modifier.weight(1f),
+                    VibeTextLine(
+                        text = statusNotice,
+                        style = type.cameraLabel,
+                        color = if (state.isStorageFull) colors.accent else colors.content,
                     )
                 }
             }
+            if (state.countdownRemaining > 0 && !state.isRecording) {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .semantics { liveRegion = LiveRegionMode.Assertive },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    VibeText(state.countdownRemaining.toString(), type.cameraCountdown)
+                }
+            }
         }
-    }
-}
 
-@Composable
-private fun RecordingNotice(elapsedSeconds: Long) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .semantics(mergeDescendants = true) {
-                    liveRegion = LiveRegionMode.Polite
-                },
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            AccentDot(size = 10.dp)
-            VibeText(
-                text = "Recording  ${CameraStorageEstimator.formatRecordingDuration(elapsedSeconds)}",
-                style = RecordingTitleStyle,
+        if (zoomScale != null) {
+            CameraZoom(
+                top = zoomY,
+                zoomRatio = state.zoomRatio,
+                scale = zoomScale,
+                scaleWidthDp = state.zoomScaleWidthDp,
+                onZoomChanged = callbacks::onZoomChanged,
             )
         }
-        VibeText(
-            text = "Close stops the recording and keeps it.",
-            style = VibeTheme.type.supporting,
-            alpha = VibeAlpha.Muted,
-            modifier = Modifier.padding(start = 20.dp),
-        )
-    }
-}
 
-/**
- * Mode selector following `SegmentedTabs` (`Controls.kt:91-125`): a `60 dp` outlined capsule
- * housing `48 dp` equal-width pills; the active mode fills cream with black ink.
- */
-@Composable
-private fun ModeSegmentedRow(
-    isVideo: Boolean,
-    canSwitchMode: Boolean,
-    onSelectMode: (Boolean) -> Unit,
-) {
-    val outerShape = RoundedCornerShape(30.dp)
-    val innerShape = RoundedCornerShape(24.dp)
-    val tabTextStyle = VibeTheme.type.bodySmall.copy(lineHeight = TextStyle.Default.lineHeight)
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(60.dp)
-            .vibeOutline(outerShape)
-            // CSS border-box: 1.5 border + 4.5 padding = 6 dp, leaving 48 dp inner touch targets.
-            .padding(6.dp)
-            .selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        ModeSegmentItem(
-            label = "Photo",
-            selected = !isVideo,
-            enabled = canSwitchMode || !isVideo,
-            shape = innerShape,
-            textStyle = tabTextStyle,
-            onClick = { onSelectMode(false) },
-            modifier = Modifier.weight(1f),
-        )
-        ModeSegmentItem(
-            label = "Video",
-            selected = isVideo,
-            enabled = canSwitchMode || isVideo,
-            shape = innerShape,
-            textStyle = tabTextStyle,
-            onClick = { onSelectMode(true) },
-            modifier = Modifier.weight(1f),
-        )
-    }
-}
-
-@Composable
-private fun ModeSegmentItem(
-    label: String,
-    selected: Boolean,
-    enabled: Boolean,
-    shape: RoundedCornerShape,
-    textStyle: TextStyle,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = VibeTheme.colors
-    Box(
-        modifier = modifier
-            .height(48.dp)
-            .clip(shape)
-            .then(if (selected) Modifier.background(colors.content) else Modifier)
-            .selectable(
-                selected = selected,
-                enabled = enabled,
-                role = Role.RadioButton,
-                onClick = onClick,
-            ),
-        contentAlignment = Alignment.Center,
-    ) {
-        VibeTextLine(
-            text = label,
-            style = textStyle,
-            color = if (selected) colors.onContent else colors.content,
-            alpha = if (enabled) 1f else VibeAlpha.Line,
-        )
-    }
-}
-
-/**
- * Physical lens selector (`Main` / `Wide` / `Front`) following `Chip` / `PillButton`
- * (`Buttons.kt:191-242`) at full `48 dp` touch height.
- */
-@Composable
-private fun LensChoiceRow(
-    lenses: List<CameraLensOption>,
-    selectedIndex: Int,
-    onSelectLens: (Int) -> Unit,
-) {
-    val colors = VibeTheme.colors
-    val shape = RoundedCornerShape(24.dp)
-    val labelStyle = VibeTheme.type.bodySmall.copy(lineHeight = TextStyle.Default.lineHeight)
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        lenses.forEachIndexed { index, lens ->
-            val selected = index == selectedIndex
+        if (state.isRecording) {
             Box(
                 modifier = Modifier
-                    .weight(1f)
-                    .height(VibeTheme.dimens.button)
-                    .clip(shape)
-                    .then(
-                        if (selected) {
-                            Modifier.background(colors.content)
-                        } else {
-                            Modifier.vibeOutline(shape)
-                        },
-                    )
-                    .selectable(
-                        selected = selected,
-                        role = Role.RadioButton,
-                        onClick = { onSelectLens(index) },
-                    )
-                    .padding(cssBorderInset()),
+                    .offset(y = middleY)
+                    .padding(horizontal = dimens.pageMargin)
+                    .fillMaxWidth()
+                    .height(40.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                VibeTextLine(
-                    text = lens.label,
-                    style = labelStyle,
-                    color = if (selected) colors.onContent else colors.content,
+                if (state.recordingStatusLabel.isNotEmpty()) {
+                    VibeText(
+                        text = state.recordingStatusLabel,
+                        style = type.cameraLabel,
+                        alpha = VibeAlpha.Quiet,
+                    )
+                }
+            }
+        } else {
+            ModeStrip(
+                top = middleY,
+                modes = state.supportedModes,
+                activeMode = state.mode,
+                onSelectMode = callbacks::onSelectMode,
+            )
+        }
+
+        if (state.isRecording) {
+            RecordingBottomActions(
+                top = actionsY,
+                paused = state.isRecordingPaused,
+                canPause = state.capabilities.recordingPause,
+                canSnapshot = state.capabilities.videoSnapshot,
+                callbacks = callbacks,
+            )
+        } else {
+            ViewfinderBottomActions(
+                top = actionsY,
+                state = state,
+                callbacks = callbacks,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ViewfinderTopBar(
+    top: Dp,
+    state: CameraUiState,
+    callbacks: CameraUiCallbacks,
+) {
+    val dimens = VibeTheme.dimens
+    val type = VibeTheme.type
+    val timerText = if (state.timerSeconds > 0) "${state.timerSeconds} s" else "Off"
+    val lightKind = if (state.mode.isVideo) "Torch" else "Flash"
+
+    Row(
+        modifier = Modifier
+            .offset(y = top)
+            .padding(horizontal = dimens.pageMargin)
+            .fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CircleIconButton(
+            icon = VibeIcons.ArrowLeft,
+            contentDescription = "Home",
+            onClick = callbacks::onClose,
+            size = 44.dp,
+            iconSize = 18.dp,
+        )
+        Spacer(Modifier.weight(1f))
+        if (state.hasFlash) {
+            PillButton(
+                text = state.flashMode.label,
+                onClick = callbacks::onCycleFlash,
+                height = 44.dp,
+                contentPadding = PaddingValues(start = 12.dp, end = 14.dp),
+                textStyle = type.cameraControl,
+                icon = VibeIcons.Zap,
+                iconSize = 18.dp,
+                contentDescription = "$lightKind, ${state.flashMode.label}",
+                iconGap = 6.dp,
+            )
+        }
+        if (!state.mode.isVideo) {
+            PillButton(
+                text = timerText,
+                onClick = callbacks::onCycleTimer,
+                height = 44.dp,
+                contentPadding = PaddingValues(start = 12.dp, end = 14.dp),
+                textStyle = type.cameraControl,
+                icon = VibeIcons.Clock,
+                iconSize = 18.dp,
+                contentDescription = "Timer, $timerText",
+                iconGap = 6.dp,
+            )
+            if (state.capabilities.aspectRatio) {
+                PillButton(
+                    text = state.settings.aspectRatio,
+                    onClick = callbacks::onCycleAspectRatio,
+                    height = 44.dp,
+                    contentPadding = PaddingValues(start = 12.dp, end = 14.dp),
+                    textStyle = type.cameraControl,
+                    contentDescription = "Aspect ratio, ${state.settings.aspectRatio}",
+                    iconGap = 6.dp,
+                )
+            }
+        }
+        if (state.showSettingsButton && !state.isLocked) {
+            CircleIconButton(
+                icon = VibeIcons.Gear,
+                contentDescription = "Camera settings",
+                onClick = callbacks::onOpenSettings,
+                size = 44.dp,
+                iconSize = 18.dp,
+            )
+        }
+    }
+}
+
+@Composable
+private fun RecordingTopBar(
+    top: Dp,
+    formatLabel: String,
+    elapsedSeconds: Long,
+    paused: Boolean,
+    stillsCount: Int,
+) {
+    val dimens = VibeTheme.dimens
+    val type = VibeTheme.type
+    val time = CameraStorageEstimator.formatRecordingDuration(elapsedSeconds)
+    val status = if (paused) "Paused · $time" else "Recording · $time"
+    val stillsText = if (stillsCount == 1) "1 photo" else "$stillsCount photos"
+
+    Row(
+        modifier = Modifier
+            .offset(y = top)
+            .padding(horizontal = dimens.pageMargin)
+            .fillMaxWidth()
+            .height(44.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        VibeText(
+            text = formatLabel,
+            style = type.cameraLabel,
+            alpha = VibeAlpha.Quiet,
+            modifier = Modifier.width(92.dp),
+        )
+
+        val pillShape = RoundedCornerShape(20.dp)
+        Row(
+            modifier = Modifier
+                .height(40.dp)
+                .vibeOutline(pillShape)
+                .padding(horizontal = 16.dp + cssBorderInset())
+                .clearAndSetSemantics { contentDescription = status },
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (paused) {
+                VibeIcon(VibeIcons.Pause, 14.dp)
+            } else {
+                AccentDot(size = 8.dp)
+            }
+            VibeText(time, type.cameraRecordingTime)
+        }
+
+        Box(Modifier.width(92.dp), contentAlignment = Alignment.CenterEnd) {
+            if (stillsCount > 0) {
+                VibeText(
+                    text = stillsText,
+                    style = type.cameraLabel,
+                    alpha = VibeAlpha.Quiet,
+                    textAlign = TextAlign.End,
                 )
             }
         }
     }
 }
 
-/**
- * Flash / Torch toggle pill following `VibeSwitch` (`Controls.kt:38-62`) and `CallToggle`
- * (`PhoneVideoCallScreen.kt:181-197`): outlined cream pill, with the orange [AccentDot]
- * when strictly On (never Auto).
- */
 @Composable
-private fun LightTogglePill(
-    text: String,
-    on: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
+private fun ModeStrip(
+    top: Dp,
+    modes: List<CameraUiMode>,
+    activeMode: CameraUiMode,
+    onSelectMode: (CameraUiMode) -> Unit,
 ) {
-    val shape = RoundedCornerShape(24.dp)
+    val arrangement = if (modes.size > 3) {
+        Arrangement.SpaceBetween
+    } else {
+        Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)
+    }
+
     Row(
-        modifier = modifier
-            .height(VibeTheme.dimens.button)
-            .clip(shape)
-            .vibeOutline(shape)
-            .toggleable(
-                value = on,
-                role = Role.Switch,
-                onValueChange = { onClick() },
-            )
-            .padding(cssBorderInset())
-            .padding(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+        modifier = Modifier
+            .offset(y = top)
+            .padding(horizontal = 16.dp)
+            .fillMaxWidth()
+            .semantics { contentDescription = "Camera mode" },
+        horizontalArrangement = arrangement,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        VibeIcon(VibeIcons.Flashlight, 18.dp)
-        VibeTextLine(text, VibeTheme.type.label)
-        if (on) {
-            AccentDot(size = 8.dp)
+        modes.forEach { mode ->
+            val active = mode == activeMode
+            PillButton(
+                text = mode.label,
+                onClick = { onSelectMode(mode) },
+                modifier = Modifier.semantics { selected = active },
+                filled = active,
+                bordered = false,
+                height = 40.dp,
+                contentPadding = PaddingValues(horizontal = 14.dp),
+                textStyle = VibeTheme.type.cameraMode,
+            )
         }
     }
 }
 
-/**
- * Primary shutter/record/stop/allow action pill:
- * - Enabled photo/video/allow: filled cream pill with black ink (`PanelDialog` "Done" pattern).
- * - Active recording "Stop": filled orange accent pill with black ink (`PhoneVideoCall` End pattern).
- * - Disabled (full storage or capturing): quiet `colors.line` outline at [VibeAlpha.Placeholder].
- */
 @Composable
-private fun PrimaryActionPill(
-    text: String,
-    icon: ImageVector?,
-    isStop: Boolean,
-    disabled: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
+private fun ViewfinderBottomActions(
+    top: Dp,
+    state: CameraUiState,
+    callbacks: CameraUiCallbacks,
 ) {
     val colors = VibeTheme.colors
-    val shape = RoundedCornerShape(24.dp)
-    val borderWidth = cssBorderInset()
-    val containerModifier = when {
-        disabled -> Modifier.border(borderWidth, colors.line, shape)
-        isStop -> Modifier.background(colors.accent, shape)
-        else -> Modifier.background(colors.content, shape)
+    val borderInset = cssBorderInset()
+    val thumbShape = RoundedCornerShape(16.dp)
+    val innerThumbShape = RoundedCornerShape(16.dp - borderInset)
+    // CSS top / right: -4px are measured from inside the snapped 1.5 dp border.
+    val dotShift = 4.dp - borderInset
+    val thumbLabel = if (state.sessionShotCount > 0) {
+        "Last photo, ${state.sessionShotCount} new"
+    } else {
+        "Last photo"
     }
-    val ink = if (disabled) colors.content else colors.onContent
+    val flipLabel = if (state.frontFacing) "Switch to back camera" else "Switch to front camera"
+    val shutterLabel = when {
+        state.permissionMissing -> "Allow Camera"
+        state.mode.isVideo -> "Start recording"
+        state.timerSeconds > 0 -> "${state.mode.shutterBaseLabel}, ${state.timerSeconds} second timer"
+        else -> state.mode.shutterBaseLabel
+    }
+    val shutterEnabled = state.permissionMissing || (!state.isStorageFull && !state.isCapturing)
 
-    Row(
-        modifier = modifier
-            .height(VibeTheme.dimens.button)
-            .clip(shape)
-            .then(containerModifier)
-            .clickable(
-                enabled = !disabled,
-                role = Role.Button,
-                onClick = onClick,
-            )
-            .then(if (disabled) Modifier.padding(borderWidth) else Modifier)
-            .padding(horizontal = 16.dp)
-            .alpha(if (disabled) VibeAlpha.Placeholder else 1f),
-        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (isStop) {
+    CameraActions(top = top) {
+        if (state.showThumbnail && !state.isLocked) {
             Box(
-                Modifier
-                    .size(10.dp)
-                    .background(ink, RoundedCornerShape(2.dp)),
-            )
-        } else if (icon != null) {
-            VibeIcon(icon, 18.dp, tint = ink)
-        }
-        VibeTextLine(text, VibeTheme.type.label, color = ink)
-    }
-}
-
-private fun resolveQuietLine(state: CameraUiState): String? = when {
-    state.permissionMissing -> "Allow Camera to take photos."
-    state.isStorageFull -> "Make room in Photos or Files."
-    state.isLocked -> "Unlock to see the photos you take."
-    !state.statusError.isNullOrEmpty() -> state.statusError
-    else -> null
-}
-
-@SuppressLint("ClickableViewAccessibility")
-@Composable
-private fun LiveCameraSurface(
-    modifier: Modifier = Modifier.fillMaxSize(),
-    onSurfaceReady: (SurfaceView) -> Unit,
-    onSurfaceDestroyed: () -> Unit,
-    onTapToFocus: (Float, Float) -> Unit,
-) {
-    val latestReady by rememberUpdatedState(onSurfaceReady)
-    val latestDestroyed by rememberUpdatedState(onSurfaceDestroyed)
-    val latestTap by rememberUpdatedState(onTapToFocus)
-
-    AndroidView(
-        modifier = modifier,
-        factory = { context ->
-            SurfaceView(context).apply {
-                holder.addCallback(object : SurfaceHolder.Callback {
-                    override fun surfaceCreated(holder: SurfaceHolder) {
-                        latestReady(this@apply)
-                    }
-
-                    override fun surfaceChanged(
-                        holder: SurfaceHolder,
-                        format: Int,
-                        width: Int,
-                        height: Int,
-                    ) {
-                    }
-
-                    override fun surfaceDestroyed(holder: SurfaceHolder) {
-                        latestDestroyed()
-                    }
-                })
-                setOnTouchListener { v, event ->
-                    if (event.actionMasked == MotionEvent.ACTION_UP && v.width > 0 && v.height > 0) {
-                        latestTap(event.x / v.width, event.y / v.height)
-                    }
-                    true
+                modifier = Modifier
+                    .size(56.dp)
+                    .background(colors.content.copy(alpha = VibeAlpha.Artwork), thumbShape)
+                    .vibeOutline(thumbShape)
+                    .vibeClickable(callbacks::onOpenPhotos, label = thumbLabel),
+                contentAlignment = Alignment.Center,
+            ) {
+                val bmp = state.latestThumbnail
+                if (bmp != null) {
+                    Image(
+                        bitmap = bmp.asImageBitmap(),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(borderInset)
+                            .clip(innerThumbShape),
+                    )
+                } else {
+                    VibeIcon(VibeIcons.Image, 20.dp)
+                }
+                if (state.sessionShotCount > 0) {
+                    AccentDot(
+                        size = 10.dp,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .offset(x = dotShift, y = -dotShift),
+                    )
                 }
             }
-        },
-    )
+        } else {
+            Spacer(Modifier.size(56.dp))
+        }
 
-    DisposableEffect(Unit) {
-        onDispose {
-            latestDestroyed()
+        if (state.mode.isVideo && !state.permissionMissing) {
+            CameraShutter(
+                label = shutterLabel,
+                onClick = callbacks::onPrimaryAction,
+                enabled = shutterEnabled,
+            ) {
+                AccentDot(size = 22.dp)
+            }
+        } else {
+            CameraShutter(
+                label = shutterLabel,
+                onClick = if (state.permissionMissing) {
+                    callbacks::onRequestPermission
+                } else {
+                    callbacks::onPrimaryAction
+                },
+                enabled = shutterEnabled,
+            )
+        }
+
+        if (state.canFlipCamera) {
+            CircleIconButton(
+                icon = VibeIcons.RotateCw,
+                contentDescription = flipLabel,
+                onClick = callbacks::onFlipCamera,
+                size = 56.dp,
+                iconSize = 22.dp,
+            )
+        } else {
+            Spacer(Modifier.size(56.dp))
         }
     }
+}
+
+@Composable
+private fun RecordingBottomActions(
+    top: Dp,
+    paused: Boolean,
+    canPause: Boolean,
+    canSnapshot: Boolean,
+    callbacks: CameraUiCallbacks,
+) {
+    val colors = VibeTheme.colors
+    val pauseLabel = if (paused) "Resume recording" else "Pause recording"
+
+    CameraActions(top = top) {
+        if (canPause) {
+            CircleIconButton(
+                icon = if (paused) VibeIcons.Play else VibeIcons.Pause,
+                contentDescription = pauseLabel,
+                onClick = callbacks::onToggleRecordingPause,
+                size = 56.dp,
+                iconSize = 22.dp,
+            )
+        } else {
+            Spacer(Modifier.size(56.dp))
+        }
+
+        CameraShutter(
+            label = "Stop recording",
+            onClick = callbacks::onPrimaryAction,
+        ) {
+            Box(
+                Modifier
+                    .size(26.dp)
+                    .background(colors.onContent, RoundedCornerShape(6.dp)),
+            )
+        }
+
+        if (canSnapshot) {
+            CircleIconButton(
+                icon = VibeIcons.Camera,
+                contentDescription = "Take a photo while recording",
+                onClick = callbacks::onTakeVideoSnapshot,
+                size = 56.dp,
+                iconSize = 22.dp,
+            )
+        } else {
+            Spacer(Modifier.size(56.dp))
+        }
+    }
+}
+
+private fun resolveStatusNotice(state: CameraUiState): String? = when {
+    state.permissionMissing -> "Allow Camera to take photos"
+    state.isStorageFull -> "${CameraStorageEstimator.NO_ROOM_LEFT} · Make room in Photos or Files"
+    !state.statusError.isNullOrEmpty() -> state.statusError
+    state.isLocked -> "Unlock to see the photos you take"
+    else -> state.mode.hint
 }

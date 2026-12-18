@@ -8,6 +8,7 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.hardware.Sensor;
@@ -15,6 +16,7 @@ import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
 import android.hardware.camera2.CameraManager;
+import android.media.MediaActionSound;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Environment;
@@ -23,7 +25,9 @@ import android.os.Looper;
 import android.os.StatFs;
 import android.os.SystemClock;
 import android.provider.MediaStore;
+import android.provider.Settings;
 import android.util.Log;
+import android.util.Size;
 import android.view.KeyEvent;
 import android.view.OrientationEventListener;
 import android.view.SurfaceView;
@@ -38,15 +42,18 @@ import org.vibeos.camera.core.CameraServiceLifecycle;
 import org.vibeos.camera.core.CameraStorageEstimator;
 import org.vibeos.camera.core.ModeConfigBuilder;
 import org.vibeos.camera.core.SecureSessionPolicy;
-import org.vibeos.camera.ui.CameraCaptureMode;
-import org.vibeos.camera.ui.CameraLensOption;
-import org.vibeos.camera.ui.CameraLightState;
+import org.vibeos.camera.ui.CameraCapabilities;
+import org.vibeos.camera.ui.CameraFlashMode;
+import org.vibeos.camera.ui.CameraSettingsState;
 import org.vibeos.camera.ui.CameraUiCallbacks;
 import org.vibeos.camera.ui.CameraUiHost;
+import org.vibeos.camera.ui.CameraUiMode;
 import org.vibeos.camera.ui.CameraUiState;
 import org.vibeos.camera.ui.CameraUiStateHolder;
+import org.vibeos.camera.ui.CameraVolumeKeyAction;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
@@ -54,11 +61,11 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 
 /**
- * RamsOS Compose Camera activity for OnePlus 15R (macan).
+ * VibeOS v5.1 Compose Camera activity for OnePlus 15R (macan).
  *
  * <p>Preserves package identity {@code com.oplus.camera} and runs exclusively on stock
  * {@code com.oplus.camera.unit.sdk.jar}, {@code camera.oemlayer.uilayer.so}, and VibeOS
- * cameraserver for full T3 APS processing across Main, Wide, and Front lenses.
+ * cameraserver for full T3 APS processing across rear SAT and front cameras.
  */
 public class CameraActivity extends ComponentActivity
         implements CameraEngine.Listener, CameraUiCallbacks, CameraUiHost.SurfaceListener {
@@ -69,15 +76,31 @@ public class CameraActivity extends ComponentActivity
     private static final String ACTION_REVIEW = "com.android.camera.action.REVIEW";
     private static final String RAMS_PHOTOS_PACKAGE = "org.vibeos.photos";
 
+    private static final String PREFS_NAME = "vibeos_camera_prefs";
+    private static final String PREF_GRID_LINES = "grid_lines";
+    private static final String PREF_FRAMING_HINTS = "framing_hints";
+    private static final String PREF_VIDEO_4K = "video_4k";
+    private static final String PREF_VIDEO_FPS = "video_fps";
+    private static final String PREF_VIDEO_STABILIZATION = "video_stabilization";
+    private static final String PREF_CAMERA_SOUNDS = "camera_sounds";
+    private static final String PREF_VOLUME_KEYS = "volume_keys";
+    private static final String PREF_FLASH_MODE = "flash_mode";
+    private static final String PREF_TIMER_SECONDS = "timer_seconds";
+
+    private static final int THUMBNAIL_SIZE_PX = 168;
+    private static final float VOLUME_ZOOM_STEP = 0.5f;
+
     private final Handler mUiHandler = new Handler(Looper.getMainLooper());
     private final ExecutorService mIoExecutor = Executors.newSingleThreadExecutor();
     private final CameraUiStateHolder mUiStateHolder = new CameraUiStateHolder();
     private final CameraServiceLifecycle mServiceLifecycle = new CameraServiceLifecycle();
 
+    private SharedPreferences mPrefs;
     private CameraManager mCameraManager;
     private boolean mAvailabilityRegistered = false;
     private ExtCamCmdDispatcher mExtCamCmd;
     private CameraEngine mEngine;
+    private MediaActionSound mActionSound;
 
     private SurfaceView mPreviewView;
     private boolean mSurfaceReady = false;
@@ -85,14 +108,28 @@ public class CameraActivity extends ComponentActivity
     private boolean mIsResumed = false;
 
     private CameraMode mMode = CameraMode.PHOTO;
-    private List<CameraLensOption> mLenses = Collections.emptyList();
-    private CameraLens mPreferredLens = CameraLens.MAIN;
-    private int mSelectedLensIndex = 0;
+    private List<CameraLens.DetectedLens> mDetectedLenses = Collections.emptyList();
+    private boolean mFrontFacing = false;
     private float mZoomRatio = 1.0f;
     private float mMinZoom = 1.0f;
     private float mMaxZoom = 1.0f;
-    private String mFlashMode = ModeConfigBuilder.VALUE_OFF;
+    private CameraFlashMode mPhotoFlashMode = CameraFlashMode.Auto;
+    private boolean mVideoTorchOn = false;
+    private int mTimerSeconds = 0;
+    private int mCountdownRemaining = 0;
     private final String mHdrMode = ModeConfigBuilder.VALUE_AUTO;
+
+    // Persisted app & system settings
+    private boolean mGridLines = true;
+    private boolean mFramingHints = true;
+    private boolean mVideo4k = false;
+    private int mVideoFps = 30;
+    private boolean mStabilization = false;
+    private boolean mCameraSounds = true;
+    private CameraVolumeKeyAction mVolumeKeyAction = CameraVolumeKeyAction.Shutter;
+    private boolean mQuickOpenCamera = true;
+    private boolean mQuickOpenCameraSupported = true;
+    private boolean mShowSettingsScreen = false;
 
     private boolean mIsCapturing = false;
     private boolean mIsRecording = false;
@@ -101,7 +138,15 @@ public class CameraActivity extends ComponentActivity
     private boolean mPromptedAudioPermission = false;
     private long mRecordingStartElapsedMs = 0L;
     private long mRecordingElapsedSeconds = 0L;
+    private int mSessionShotCount = 0;
+    private Bitmap mLatestThumbnail = null;
+    private int mFlashOverlaySeq = 0;
     private String mStatusError = null;
+    private Float mTiltDegrees = null;
+    private boolean mTiltFilterInit = false;
+    private float mFilteredAx = 0f;
+    private float mFilteredAy = 0f;
+    private float mFilteredAz = 0f;
 
     private CameraStorageEstimator.StorageEstimate mStorageEstimate =
             new CameraStorageEstimator.StorageEstimate(false, "", 1L);
@@ -119,6 +164,8 @@ public class CameraActivity extends ComponentActivity
     private OrientationEventListener mOrientationListener;
     private SensorManager mSensorManager;
     private Sensor mLightSensor;
+    private Sensor mAccelSensor;
+    private boolean mAccelRegistered = false;
 
     private final CameraManager.AvailabilityCallback mAvailabilityCallback =
             new CameraManager.AvailabilityCallback() {
@@ -152,6 +199,50 @@ public class CameraActivity extends ComponentActivity
         public void onAccuracyChanged(Sensor sensor, int accuracy) {}
     };
 
+    private final SensorEventListener mAccelListener = new SensorEventListener() {
+        @Override
+        public void onSensorChanged(SensorEvent event) {
+            if (event.values == null || event.values.length < 3 || !mFramingHints) {
+                return;
+            }
+            float ax = event.values[0];
+            float ay = event.values[1];
+            float az = event.values[2];
+            if (!mTiltFilterInit) {
+                mFilteredAx = ax;
+                mFilteredAy = ay;
+                mFilteredAz = az;
+                mTiltFilterInit = true;
+            } else {
+                final float alpha = 0.2f;
+                mFilteredAx += alpha * (ax - mFilteredAx);
+                mFilteredAy += alpha * (ay - mFilteredAy);
+                mFilteredAz += alpha * (az - mFilteredAz);
+            }
+            Float nextTilt = null;
+            if (Math.abs(mFilteredAz) < 8.5f) {
+                double angleDeg = Math.toDegrees(Math.atan2(mFilteredAx, mFilteredAy));
+                double nearestCardinal = Math.round(angleDeg / 90.0) * 90.0;
+                float delta = (float) (angleDeg - nearestCardinal);
+                if (delta > -45f && delta < 45f) {
+                    nextTilt = delta;
+                }
+            }
+            boolean changed = (nextTilt == null) != (mTiltDegrees == null)
+                    || (nextTilt != null && mTiltDegrees != null
+                    && Math.abs(nextTilt - mTiltDegrees) >= 0.5f);
+            if (changed) {
+                mTiltDegrees = nextTilt;
+                if (!mShowSettingsScreen) {
+                    publishUiState();
+                }
+            }
+        }
+
+        @Override
+        public void onAccuracyChanged(Sensor sensor, int accuracy) {}
+    };
+
     private final Runnable mScreenOnTimeout = () -> {
         if (!mIsRecording && !isFinishing() && !isDestroyed()) {
             getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -175,6 +266,24 @@ public class CameraActivity extends ComponentActivity
         }
     };
 
+    private final Runnable mCountdownTicker = new Runnable() {
+        @Override
+        public void run() {
+            if (mCountdownRemaining <= 0 || isFinishing() || isDestroyed()) {
+                return;
+            }
+            mCountdownRemaining -= 1;
+            if (mCountdownRemaining <= 0) {
+                mCountdownRemaining = 0;
+                publishUiState();
+                takePictureNow();
+            } else {
+                publishUiState();
+                mUiHandler.postDelayed(this, 1000L);
+            }
+        }
+    };
+
     protected boolean isSecureCameraActivity() {
         return false;
     }
@@ -183,27 +292,63 @@ public class CameraActivity extends ComponentActivity
         return mKeyguardManager != null && mKeyguardManager.isKeyguardLocked();
     }
 
-    private CameraLensOption currentLens() {
-        if (mLenses.isEmpty()) {
-            return null;
+    private boolean hasRearLens() {
+        for (CameraLens.DetectedLens d : mDetectedLenses) {
+            if (!d.lens.frontFacing) {
+                return true;
+            }
         }
-        int idx = Math.max(0, Math.min(mSelectedLensIndex, mLenses.size() - 1));
-        return mLenses.get(idx);
+        return false;
     }
 
-    private boolean activeFrontFacing() {
-        CameraLensOption lens = currentLens();
-        return lens != null ? lens.getLens().frontFacing : (mPreferredLens == CameraLens.FRONT);
+    private boolean hasFrontLens() {
+        for (CameraLens.DetectedLens d : mDetectedLenses) {
+            if (d.lens.frontFacing) {
+                return true;
+            }
+        }
+        return false;
     }
 
-    private float activeZoomRatio() {
-        CameraLensOption lens = currentLens();
-        return lens != null ? lens.getZoomRatio() : 1.0f;
+    private boolean activeHasFlash() {
+        for (CameraLens.DetectedLens d : mDetectedLenses) {
+            if (d.lens.frontFacing == mFrontFacing) {
+                return d.hasLight;
+            }
+        }
+        return false;
+    }
+
+    private String sdkFlashModeValue() {
+        if (!activeHasFlash()) {
+            return ModeConfigBuilder.VALUE_OFF;
+        }
+        if (mMode.isVideo) {
+            return mVideoTorchOn ? ModeConfigBuilder.VALUE_FLASH_TORCH : ModeConfigBuilder.VALUE_OFF;
+        }
+        switch (mPhotoFlashMode) {
+            case On:
+                return ModeConfigBuilder.VALUE_ON;
+            case Auto:
+                return ModeConfigBuilder.VALUE_AUTO;
+            case Off:
+            default:
+                return ModeConfigBuilder.VALUE_OFF;
+        }
+    }
+
+    private CameraFlashMode uiFlashMode() {
+        if (mMode.isVideo) {
+            return mVideoTorchOn ? CameraFlashMode.On : CameraFlashMode.Off;
+        }
+        return mPhotoFlashMode;
     }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        mPrefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        loadSettings();
         mKeyguardManager = getSystemService(KeyguardManager.class);
         mCameraManager = (CameraManager) getSystemService(Context.CAMERA_SERVICE);
         registerCameraAvailabilityCallback();
@@ -225,11 +370,10 @@ public class CameraActivity extends ComponentActivity
         mExtCamCmd.sendIoPriority();
 
         mEngine = CameraEngineFactory.create(this, mExtCamCmd, this);
-        mSelectedLensIndex = resolvePreferredLensIndex();
-        mZoomRatio = activeZoomRatio();
-        mServiceLifecycle.setActiveCameraFacing(activeFrontFacing());
+        mServiceLifecycle.setActiveCameraFacing(mFrontFacing);
 
         setupSensors();
+        initActionSoundAsync();
         refreshStorageEstimateAsync();
         publishUiState();
 
@@ -237,6 +381,111 @@ public class CameraActivity extends ComponentActivity
 
         if (!mSecureSession.shouldRestrictToSessionMedia(isKeyguardLocked())) {
             loadLatestMediaAsync();
+        }
+    }
+
+    private void loadSettings() {
+        mGridLines = mPrefs.getBoolean(PREF_GRID_LINES, true);
+        mFramingHints = mPrefs.getBoolean(PREF_FRAMING_HINTS, true);
+        mVideo4k = mPrefs.getBoolean(PREF_VIDEO_4K, false);
+        mVideoFps = mPrefs.getInt(PREF_VIDEO_FPS, 30) == 60 ? 60 : 30;
+        mStabilization = mPrefs.getBoolean(PREF_VIDEO_STABILIZATION, false);
+        mCameraSounds = mPrefs.getBoolean(PREF_CAMERA_SOUNDS, true);
+        mTimerSeconds = sanitizeTimerSeconds(mPrefs.getInt(PREF_TIMER_SECONDS, 0));
+        mPhotoFlashMode = parseFlashMode(mPrefs.getString(PREF_FLASH_MODE, "auto"));
+        mVolumeKeyAction = parseVolumeKeyAction(mPrefs.getString(PREF_VOLUME_KEYS, "Shutter"));
+        mQuickOpenCameraSupported = isDoubleTapPowerGestureSupported();
+        mQuickOpenCamera = readQuickOpenCameraSetting();
+    }
+
+    private boolean isDoubleTapPowerGestureSupported() {
+        try {
+            return getResources().getBoolean(
+                    com.android.internal.R.bool.config_cameraDoubleTapPowerGestureEnabled);
+        } catch (Throwable t) {
+            Log.w(TAG, "Unable to read config_cameraDoubleTapPowerGestureEnabled", t);
+            return false;
+        }
+    }
+
+    /**
+     * Reads {@link Settings.Secure#CAMERA_DOUBLE_TAP_POWER_GESTURE_DISABLED} matching AOSP
+     * {@code DoubleTapPowerToOpenCameraPreferenceController} (0 = enabled, 1 = disabled).
+     */
+    private boolean readQuickOpenCameraSetting() {
+        try {
+            return Settings.Secure.getInt(
+                    getContentResolver(),
+                    Settings.Secure.CAMERA_DOUBLE_TAP_POWER_GESTURE_DISABLED,
+                    0) == 0;
+        } catch (Throwable t) {
+            Log.w(TAG, "Failed to read CAMERA_DOUBLE_TAP_POWER_GESTURE_DISABLED", t);
+            return true;
+        }
+    }
+
+    private void writeQuickOpenCameraSetting(boolean enabled) {
+        try {
+            Settings.Secure.putInt(
+                    getContentResolver(),
+                    Settings.Secure.CAMERA_DOUBLE_TAP_POWER_GESTURE_DISABLED,
+                    enabled ? 0 : 1);
+            mQuickOpenCamera = readQuickOpenCameraSetting();
+        } catch (Throwable t) {
+            Log.e(TAG, "Failed to write CAMERA_DOUBLE_TAP_POWER_GESTURE_DISABLED", t);
+            mQuickOpenCamera = readQuickOpenCameraSetting();
+        }
+    }
+
+    private static int sanitizeTimerSeconds(int seconds) {
+        if (seconds == 3 || seconds == 10) {
+            return seconds;
+        }
+        return 0;
+    }
+
+    private static CameraFlashMode parseFlashMode(String raw) {
+        if ("on".equalsIgnoreCase(raw)) {
+            return CameraFlashMode.On;
+        }
+        if ("off".equalsIgnoreCase(raw)) {
+            return CameraFlashMode.Off;
+        }
+        return CameraFlashMode.Auto;
+    }
+
+    private static CameraVolumeKeyAction parseVolumeKeyAction(String raw) {
+        if (raw != null) {
+            for (CameraVolumeKeyAction action : CameraVolumeKeyAction.values()) {
+                if (action.getLabel().equalsIgnoreCase(raw)) {
+                    return action;
+                }
+            }
+        }
+        return CameraVolumeKeyAction.Shutter;
+    }
+
+    private void initActionSoundAsync() {
+        executeIo(() -> {
+            MediaActionSound sound = new MediaActionSound();
+            sound.load(MediaActionSound.SHUTTER_CLICK);
+            sound.load(MediaActionSound.START_VIDEO_RECORDING);
+            sound.load(MediaActionSound.STOP_VIDEO_RECORDING);
+            mActionSound = sound;
+        });
+    }
+
+    private void playActionSound(int soundName) {
+        if (!mCameraSounds) {
+            return;
+        }
+        MediaActionSound sound = mActionSound;
+        if (sound != null) {
+            try {
+                sound.play(soundName);
+            } catch (Throwable t) {
+                Log.w(TAG, "MediaActionSound.play failed", t);
+            }
         }
     }
 
@@ -267,12 +516,14 @@ public class CameraActivity extends ComponentActivity
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
+        cancelCountdown();
         resetCaptureState();
+        mShowSettingsScreen = false;
         mServiceLifecycle.clearStatusError();
         mStatusError = mServiceLifecycle.getStatusError();
         mFinishAfterStopRecording = false;
         parseLaunchIntent(intent);
-        mServiceLifecycle.setActiveCameraFacing(activeFrontFacing());
+        mServiceLifecycle.setActiveCameraFacing(mFrontFacing);
         setShowWhenLocked(mSecureSession.isSecureIntent());
         updateScreenOffReceiver();
         refreshStorageEstimateAsync();
@@ -289,14 +540,17 @@ public class CameraActivity extends ComponentActivity
         mIsVideoCaptureIntent = false;
         mExplicitOutputUri = null;
         mMode = CameraMode.PHOTO;
-        mPreferredLens = CameraLens.MAIN;
-        mSelectedLensIndex = 0;
-        mFlashMode = ModeConfigBuilder.VALUE_OFF;
+        mFrontFacing = false;
+        mZoomRatio = 1.0f;
+        mVideoTorchOn = false;
 
         String action = intent != null ? intent.getAction() : null;
         mSecureSession.onLaunchIntent(action, isSecureCameraActivity(), isKeyguardLocked());
+        if (mSecureSession.shouldRestrictToSessionMedia(isKeyguardLocked())) {
+            mLatestThumbnail = null;
+            mSessionShotCount = 0;
+        }
         if (intent == null) {
-            mZoomRatio = activeZoomRatio();
             return;
         }
         if (MediaStore.ACTION_IMAGE_CAPTURE.equals(action)
@@ -317,18 +571,8 @@ public class CameraActivity extends ComponentActivity
                 intent.getBooleanExtra(CameraLens.EXTRA_ASSISTANT_USE_FRONT_CAMERA, false);
         int facing = intent.getIntExtra(CameraLens.EXTRA_CAMERA_FACING, -1);
         if (CameraLens.isFrontCameraRequested(useFront, assistantFront, facing)) {
-            mPreferredLens = CameraLens.FRONT;
+            mFrontFacing = true;
         }
-        mSelectedLensIndex = resolvePreferredLensIndex();
-        mZoomRatio = activeZoomRatio();
-    }
-
-    private int resolvePreferredLensIndex() {
-        List<CameraLens> raw = new ArrayList<>(mLenses.size());
-        for (CameraLensOption opt : mLenses) {
-            raw.add(opt.getLens());
-        }
-        return CameraLens.selectLensIndex(raw, mPreferredLens);
     }
 
     private void updateScreenOffReceiver() {
@@ -339,6 +583,8 @@ public class CameraActivity extends ComponentActivity
                     public void onReceive(Context context, Intent intent) {
                         if (Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) {
                             mSecureSession.clearSessionMedia();
+                            mLatestThumbnail = null;
+                            mSessionShotCount = 0;
                             finish();
                         }
                     }
@@ -362,10 +608,19 @@ public class CameraActivity extends ComponentActivity
         publishUiState();
     }
 
+    private void cancelCountdown() {
+        mUiHandler.removeCallbacks(mCountdownTicker);
+        if (mCountdownRemaining > 0) {
+            mCountdownRemaining = 0;
+            publishUiState();
+        }
+    }
+
     private void setupSensors() {
         mSensorManager = (SensorManager) getSystemService(SENSOR_SERVICE);
         if (mSensorManager != null) {
             mLightSensor = mSensorManager.getDefaultSensor(Sensor.TYPE_LIGHT);
+            mAccelSensor = mSensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
         }
         mOrientationListener = new OrientationEventListener(this) {
             @Override
@@ -378,10 +633,28 @@ public class CameraActivity extends ComponentActivity
         };
     }
 
+    private void syncAccelerometerRegistration() {
+        if (mSensorManager == null || mAccelSensor == null) {
+            return;
+        }
+        boolean want = mIsResumed && mFramingHints && !mShowSettingsScreen;
+        if (want && !mAccelRegistered) {
+            mTiltFilterInit = false;
+            mSensorManager.registerListener(
+                    mAccelListener, mAccelSensor, SensorManager.SENSOR_DELAY_UI);
+            mAccelRegistered = true;
+        } else if (!want && mAccelRegistered) {
+            mSensorManager.unregisterListener(mAccelListener);
+            mAccelRegistered = false;
+            mTiltDegrees = null;
+        }
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
         mIsResumed = true;
+        mQuickOpenCamera = readQuickOpenCameraSetting();
         if (mOrientationListener != null && mOrientationListener.canDetectOrientation()) {
             mOrientationListener.enable();
         }
@@ -389,7 +662,11 @@ public class CameraActivity extends ComponentActivity
             mSensorManager.registerListener(
                     mLightListener, mLightSensor, SensorManager.SENSOR_DELAY_UI);
         }
-        mSecureSession.syncKeyguardState(isKeyguardLocked());
+        syncAccelerometerRegistration();
+        if (mSecureSession.syncKeyguardState(isKeyguardLocked())) {
+            mLatestThumbnail = null;
+            mSessionShotCount = 0;
+        }
         if (!mSecureSession.shouldRestrictToSessionMedia(isKeyguardLocked())
                 && mSecureSession.latestUri() == null) {
             loadLatestMediaAsync();
@@ -400,7 +677,7 @@ public class CameraActivity extends ComponentActivity
             mAutoRequestedPermissions = false;
             publishUiState();
             mServiceLifecycle.consumePendingReopenIfAvailable(mIsResumed, mSurfaceReady);
-            if (!mServiceLifecycle.isWaitingForService()) {
+            if (!mServiceLifecycle.isWaitingForService() && !mShowSettingsScreen) {
                 openCameraIfReady();
             }
         } else {
@@ -417,6 +694,7 @@ public class CameraActivity extends ComponentActivity
         super.onPause();
         mIsResumed = false;
         mPreviewReady = false;
+        cancelCountdown();
         mUiHandler.removeCallbacks(mTimerTicker);
         clearScreenOnTimeout();
         resetCaptureState();
@@ -426,6 +704,7 @@ public class CameraActivity extends ComponentActivity
         if (mSensorManager != null) {
             mSensorManager.unregisterListener(mLightListener);
         }
+        syncAccelerometerRegistration();
         if (mIsRecording && mEngine != null) {
             mEngine.stopRecording();
         }
@@ -438,6 +717,7 @@ public class CameraActivity extends ComponentActivity
     protected void onDestroy() {
         super.onDestroy();
         mIsResumed = false;
+        mUiHandler.removeCallbacks(mCountdownTicker);
         mUiHandler.removeCallbacks(mTimerTicker);
         mUiHandler.removeCallbacks(mScreenOnTimeout);
         unregisterCameraAvailabilityCallback();
@@ -456,6 +736,11 @@ public class CameraActivity extends ComponentActivity
         if (mExtCamCmd != null) {
             mExtCamCmd.release();
             mExtCamCmd = null;
+        }
+        MediaActionSound sound = mActionSound;
+        mActionSound = null;
+        if (sound != null) {
+            sound.release();
         }
         mIoExecutor.shutdown();
     }
@@ -481,7 +766,20 @@ public class CameraActivity extends ComponentActivity
 
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
-        if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
+        if (!mShowSettingsScreen
+                && (keyCode == KeyEvent.KEYCODE_VOLUME_UP
+                || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN)) {
+            if (mVolumeKeyAction == CameraVolumeKeyAction.Volume) {
+                return super.onKeyDown(keyCode, event);
+            }
+            if (mVolumeKeyAction == CameraVolumeKeyAction.Zoom) {
+                if (mMaxZoom > mMinZoom + 0.05f) {
+                    float delta = keyCode == KeyEvent.KEYCODE_VOLUME_UP
+                            ? VOLUME_ZOOM_STEP : -VOLUME_ZOOM_STEP;
+                    onZoomChanged(mZoomRatio + delta);
+                }
+                return true;
+            }
             if (event.getRepeatCount() == 0) {
                 onPrimaryAction();
             }
@@ -497,7 +795,7 @@ public class CameraActivity extends ComponentActivity
         mPreviewView = surfaceView;
         mSurfaceReady = true;
         mServiceLifecycle.consumePendingReopenIfAvailable(mIsResumed, mSurfaceReady);
-        if (!mServiceLifecycle.isWaitingForService()) {
+        if (!mServiceLifecycle.isWaitingForService() && !mShowSettingsScreen) {
             openCameraIfReady();
         }
     }
@@ -507,6 +805,7 @@ public class CameraActivity extends ComponentActivity
         mSurfaceReady = false;
         mPreviewReady = false;
         mPreviewView = null;
+        cancelCountdown();
         resetCaptureState();
         if (mEngine != null) {
             mEngine.closeSession();
@@ -516,22 +815,26 @@ public class CameraActivity extends ComponentActivity
     // ---- CameraUiCallbacks ----
 
     @Override
-    public void onSelectMode(boolean video) {
+    public void onSelectMode(@NonNull CameraUiMode mode) {
         if (mIsRecording || mIsCapturing) {
             return;
         }
-        if (mIsImageCaptureIntent && video) {
+        if (mode != CameraUiMode.Photo && mode != CameraUiMode.Video) {
             return;
         }
-        if (mIsVideoCaptureIntent && !video) {
+        if (mIsImageCaptureIntent && mode.isVideo()) {
             return;
         }
-        CameraMode next = video ? CameraMode.VIDEO : CameraMode.PHOTO;
+        if (mIsVideoCaptureIntent && !mode.isVideo()) {
+            return;
+        }
+        CameraMode next = mode.isVideo() ? CameraMode.VIDEO : CameraMode.PHOTO;
         if (next == mMode) {
             return;
         }
+        cancelCountdown();
         mMode = next;
-        mFlashMode = ModeConfigBuilder.VALUE_OFF;
+        mVideoTorchOn = false;
         mServiceLifecycle.clearStatusError();
         mStatusError = mServiceLifecycle.getStatusError();
         resetScreenOnTimeout();
@@ -547,74 +850,111 @@ public class CameraActivity extends ComponentActivity
     }
 
     @Override
-    public void onSelectLens(int index) {
-        if (mIsRecording || mIsCapturing || index < 0 || index >= mLenses.size()) {
+    public void onFlipCamera() {
+        if (mIsRecording || mIsCapturing || !hasRearLens() || !hasFrontLens()) {
             return;
         }
-        if (index == mSelectedLensIndex) {
-            return;
-        }
-        CameraLensOption prev = currentLens();
-        mSelectedLensIndex = index;
-        CameraLensOption next = currentLens();
-        if (next == null) {
-            return;
-        }
-        mPreferredLens = next.getLens();
-        mServiceLifecycle.setActiveCameraFacing(next.getLens().frontFacing);
+        cancelCountdown();
+        mFrontFacing = !mFrontFacing;
+        mZoomRatio = 1.0f;
+        mVideoTorchOn = false;
+        mServiceLifecycle.setActiveCameraFacing(mFrontFacing);
         mServiceLifecycle.clearStatusError();
         mStatusError = mServiceLifecycle.getStatusError();
         resetScreenOnTimeout();
-
-        if (!next.getHasLight()) {
-            mFlashMode = ModeConfigBuilder.VALUE_OFF;
-        }
-        mZoomRatio = next.getZoomRatio();
         publishUiState();
-
-        if (mServiceLifecycle.isWaitingForService()) {
-            return;
-        }
-
-        boolean mustReopen = CameraLens.shouldReopenOnLensChange(
-                prev != null ? prev.getLens() : null,
-                next.getLens(),
-                next.getZoomRatio(),
-                mMinZoom,
-                mMaxZoom);
-        if (!mustReopen
-                && mEngine != null
-                && mSurfaceReady
-                && hasCameraPermission()) {
-            float clamped = Math.max(mMinZoom, Math.min(mMaxZoom, mZoomRatio));
-            mEngine.notifyZoomGesture(ExtCamCmdNative.UI_EVENT_TAPZOOM_DOWN, clamped);
-            mEngine.setZoom(clamped, false);
-            mEngine.notifyZoomGesture(ExtCamCmdNative.UI_EVENT_TAPZOOM_UP, clamped);
-        } else {
+        if (!mServiceLifecycle.isWaitingForService()) {
             openCameraIfReady();
         }
     }
 
     @Override
-    public void onToggleLight() {
-        CameraLensOption lens = currentLens();
-        if (lens == null || !lens.getHasLight()) {
+    public void onCycleFlash() {
+        if (!activeHasFlash()) {
             return;
         }
-        // Strictly On or Off, never Auto: the person decides, not the camera.
         if (mMode.isVideo) {
-            mFlashMode = ModeConfigBuilder.VALUE_FLASH_TORCH.equals(mFlashMode)
-                    ? ModeConfigBuilder.VALUE_OFF
-                    : ModeConfigBuilder.VALUE_FLASH_TORCH;
+            mVideoTorchOn = !mVideoTorchOn;
         } else {
-            mFlashMode = ModeConfigBuilder.VALUE_ON.equals(mFlashMode)
-                    ? ModeConfigBuilder.VALUE_OFF
-                    : ModeConfigBuilder.VALUE_ON;
+            switch (mPhotoFlashMode) {
+                case Off:
+                    mPhotoFlashMode = CameraFlashMode.Auto;
+                    break;
+                case Auto:
+                    mPhotoFlashMode = CameraFlashMode.On;
+                    break;
+                case On:
+                default:
+                    mPhotoFlashMode = CameraFlashMode.Off;
+                    break;
+            }
+            mPrefs.edit().putString(PREF_FLASH_MODE, sdkFlashModeValue()).apply();
         }
         publishUiState();
         if (mEngine != null) {
-            mEngine.setFlashMode(mFlashMode);
+            mEngine.setFlashMode(sdkFlashModeValue());
         }
+    }
+
+    @Override
+    public void onCycleTimer() {
+        if (mIsRecording || mMode.isVideo) {
+            return;
+        }
+        cancelCountdown();
+        if (mTimerSeconds == 0) {
+            mTimerSeconds = 3;
+        } else if (mTimerSeconds == 3) {
+            mTimerSeconds = 10;
+        } else {
+            mTimerSeconds = 0;
+        }
+        mPrefs.edit().putInt(PREF_TIMER_SECONDS, mTimerSeconds).apply();
+        publishUiState();
+    }
+
+    @Override
+    public void onCycleAspectRatio() {
+        // Aspect ratio 1:1 is not supported by OplusCameraUnitEngine; control is hidden on device.
+    }
+
+    @Override
+    public void onZoomChanged(float zoomRatio) {
+        if (mMaxZoom <= mMinZoom + 0.05f) {
+            return;
+        }
+        float clamped = ModeConfigBuilder.clampZoom(zoomRatio, mMinZoom, mMaxZoom);
+        if (Math.abs(clamped - mZoomRatio) < 0.01f) {
+            return;
+        }
+        mZoomRatio = clamped;
+        publishUiState();
+        if (mEngine != null && mSurfaceReady && hasCameraPermission()
+                && !mServiceLifecycle.isWaitingForService()) {
+            mEngine.setZoom(clamped, true);
+        }
+    }
+
+    @Override
+    public void onOpenSettings() {
+        if (mIsRecording || mSecureSession.shouldRestrictToSessionMedia(isKeyguardLocked())) {
+            return;
+        }
+        cancelCountdown();
+        mQuickOpenCamera = readQuickOpenCameraSetting();
+        mShowSettingsScreen = true;
+        syncAccelerometerRegistration();
+        publishUiState();
+    }
+
+    @Override
+    public void onCloseSettings() {
+        if (!mShowSettingsScreen) {
+            return;
+        }
+        mShowSettingsScreen = false;
+        syncAccelerometerRegistration();
+        publishUiState();
     }
 
     @Override
@@ -685,6 +1025,10 @@ public class CameraActivity extends ComponentActivity
                 mEngine.startRecording(mDeviceOrientationDegrees, mExplicitOutputUri);
             }
         } else {
+            if (mCountdownRemaining > 0) {
+                cancelCountdown();
+                return;
+            }
             if (mIsCapturing) {
                 return;
             }
@@ -699,12 +1043,37 @@ public class CameraActivity extends ComponentActivity
                 publishUiState();
                 return;
             }
-            mServiceLifecycle.clearStatusError();
-            mStatusError = mServiceLifecycle.getStatusError();
-            mIsCapturing = true;
-            publishUiState();
-            mEngine.takePicture(mDeviceOrientationDegrees);
+            if (mTimerSeconds > 0) {
+                mCountdownRemaining = mTimerSeconds;
+                publishUiState();
+                mUiHandler.removeCallbacks(mCountdownTicker);
+                mUiHandler.postDelayed(mCountdownTicker, 1000L);
+                return;
+            }
+            takePictureNow();
         }
+    }
+
+    private void takePictureNow() {
+        if (mEngine == null || !hasCameraPermission() || mServiceLifecycle.isWaitingForService()
+                || mIsCapturing || !mPreviewReady) {
+            return;
+        }
+        mServiceLifecycle.clearStatusError();
+        mStatusError = mServiceLifecycle.getStatusError();
+        mIsCapturing = true;
+        publishUiState();
+        mEngine.takePicture(mDeviceOrientationDegrees);
+    }
+
+    @Override
+    public void onToggleRecordingPause() {
+        // Video pause/resume is not supported by OplusCameraUnitEngine; control is hidden on device.
+    }
+
+    @Override
+    public void onTakeVideoSnapshot() {
+        // Still capture during recording is not supported by OplusCameraUnitEngine; control is hidden on device.
     }
 
     @Override
@@ -714,8 +1083,11 @@ public class CameraActivity extends ComponentActivity
 
     @Override
     public void onClose() {
+        if (mShowSettingsScreen) {
+            onCloseSettings();
+            return;
+        }
         if (mIsRecording && mEngine != null) {
-            // "Close stops the recording and keeps it."
             mFinishAfterStopRecording = true;
             mEngine.stopRecording();
             return;
@@ -728,6 +1100,87 @@ public class CameraActivity extends ComponentActivity
         if (mEngine != null && hasCameraPermission() && !mServiceLifecycle.isWaitingForService()) {
             mEngine.triggerAutoFocus(normalizedX, normalizedY);
         }
+    }
+
+    // ---- CameraSettings callbacks ----
+
+    @Override
+    public void onSetGridLines(boolean enabled) {
+        mGridLines = enabled;
+        mPrefs.edit().putBoolean(PREF_GRID_LINES, enabled).apply();
+        publishUiState();
+    }
+
+    @Override
+    public void onSetFramingHints(boolean enabled) {
+        mFramingHints = enabled;
+        if (!enabled) {
+            mTiltDegrees = null;
+        }
+        mPrefs.edit().putBoolean(PREF_FRAMING_HINTS, enabled).apply();
+        syncAccelerometerRegistration();
+        publishUiState();
+    }
+
+    @Override
+    public void onSetMirrorFront(boolean enabled) {
+        // Not supported by OplusCameraUnitEngine; row is hidden on device.
+    }
+
+    @Override
+    public void onSetUltraHdr(boolean enabled) {
+        // Not toggleable in OplusCameraUnitEngine (OplusCameraUnitEngine.java:1829-1834); hidden on device.
+    }
+
+    @Override
+    public void onCycleVideoResolution() {
+        mVideo4k = !mVideo4k;
+        mPrefs.edit().putBoolean(PREF_VIDEO_4K, mVideo4k).apply();
+        publishUiState();
+    }
+
+    @Override
+    public void onCycleVideoFrameRate() {
+        mVideoFps = (mVideoFps == 30) ? 60 : 30;
+        mPrefs.edit().putInt(PREF_VIDEO_FPS, mVideoFps).apply();
+        publishUiState();
+    }
+
+    @Override
+    public void onSetStabilization(boolean enabled) {
+        mStabilization = enabled;
+        mPrefs.edit().putBoolean(PREF_VIDEO_STABILIZATION, enabled).apply();
+        publishUiState();
+    }
+
+    @Override
+    public void onSetSpeechEnhancement(boolean enabled) {
+        // Not supported by OplusCameraUnitEngine; row is hidden on device.
+    }
+
+    @Override
+    public void onSetSaveLocation(boolean enabled) {
+        // Not supported by OplusCameraUnitEngine; row is hidden on device.
+    }
+
+    @Override
+    public void onSetCameraSounds(boolean enabled) {
+        mCameraSounds = enabled;
+        mPrefs.edit().putBoolean(PREF_CAMERA_SOUNDS, enabled).apply();
+        publishUiState();
+    }
+
+    @Override
+    public void onCycleVolumeKeys() {
+        mVolumeKeyAction = mVolumeKeyAction.next();
+        mPrefs.edit().putString(PREF_VOLUME_KEYS, mVolumeKeyAction.getLabel()).apply();
+        publishUiState();
+    }
+
+    @Override
+    public void onSetQuickOpenCamera(boolean enabled) {
+        writeQuickOpenCameraSetting(enabled);
+        publishUiState();
     }
 
     // ---- Permissions & Session Management ----
@@ -766,7 +1219,8 @@ public class CameraActivity extends ComponentActivity
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         if (requestCode == REQ_PERMISSIONS) {
             publishUiState();
-            if (hasCameraPermission() && !mServiceLifecycle.isWaitingForService()) {
+            if (hasCameraPermission() && !mServiceLifecycle.isWaitingForService()
+                    && !mShowSettingsScreen) {
                 openCameraIfReady();
             }
         }
@@ -778,24 +1232,19 @@ public class CameraActivity extends ComponentActivity
         }
         mPreviewReady = false;
         resetCaptureState();
-        CameraLensOption lens = currentLens();
-        boolean frontFacing = activeFrontFacing();
-        boolean proUltraWide = lens != null && lens.getLens() == CameraLens.WIDE;
-        float zoomRatio = activeZoomRatio();
-        boolean hasLight = lens != null && lens.getHasLight();
-        mServiceLifecycle.setActiveCameraFacing(frontFacing);
+        mServiceLifecycle.setActiveCameraFacing(mFrontFacing);
         int displayRot = getDisplay() != null ? getDisplay().getRotation() * 90 : 0;
         CameraEngine.SessionRequest req = new CameraEngine.SessionRequest(
                 mMode,
-                frontFacing,
-                proUltraWide,
-                zoomRatio,
-                hasLight ? mFlashMode : ModeConfigBuilder.VALUE_OFF,
+                mFrontFacing,
+                false /* proUltraWide */,
+                mZoomRatio,
+                sdkFlashModeValue(),
                 mHdrMode,
                 ModeConfigBuilder.DEFAULT_BLUR_INDEX,
-                30 /* videoFps */,
-                false /* video4k */,
-                false /* superEisEnabled */,
+                mVideoFps,
+                mVideo4k,
+                mStabilization,
                 mAmbientLux,
                 displayRot,
                 mDeviceOrientationDegrees,
@@ -844,36 +1293,92 @@ public class CameraActivity extends ComponentActivity
         return CameraStorageEstimator.UNKNOWN_AVAILABLE_BYTES;
     }
 
-    private CameraLightState currentLightState() {
-        CameraLensOption lens = currentLens();
-        if (lens == null || !lens.getHasLight()) {
-            return CameraLightState.None;
+    private List<CameraUiMode> supportedModes() {
+        if (mIsImageCaptureIntent) {
+            return Collections.singletonList(CameraUiMode.Photo);
         }
-        boolean isOn = mMode.isVideo
-                ? ModeConfigBuilder.VALUE_FLASH_TORCH.equals(mFlashMode)
-                : ModeConfigBuilder.VALUE_ON.equals(mFlashMode);
-        return isOn ? CameraLightState.On : CameraLightState.Off;
+        if (mIsVideoCaptureIntent) {
+            return Collections.singletonList(CameraUiMode.Video);
+        }
+        return Arrays.asList(CameraUiMode.Photo, CameraUiMode.Video);
+    }
+
+    private String effectiveRecordingFormatLabel() {
+        boolean effective4k = mVideo4k && !mFrontFacing && !mStabilization;
+        return (effective4k ? "4K" : "1080p") + " · " + mVideoFps + " fps";
+    }
+
+    private String effectiveRecordingStatusLabel() {
+        return mStabilization ? "Super stabilization on" : "Stabilization on";
     }
 
     private void publishUiState() {
         boolean locked = mSecureSession.shouldRestrictToSessionMedia(isKeyguardLocked());
         boolean externalCapture = mIsImageCaptureIntent || mIsVideoCaptureIntent;
+        CameraSettingsState settings = new CameraSettingsState(
+                mGridLines,
+                mFramingHints,
+                false /* mirrorFront */,
+                "4:3" /* aspectRatio */,
+                "50 MP" /* photoResolution */,
+                "JPEG" /* photoFormat */,
+                false /* ultraHdr */,
+                mVideo4k,
+                mVideoFps,
+                mStabilization,
+                false /* speechEnhancement */,
+                false /* saveLocation */,
+                mCameraSounds,
+                mVolumeKeyAction,
+                mQuickOpenCamera);
+        CameraCapabilities capabilities = new CameraCapabilities(
+                false /* aspectRatio */,
+                false /* recordingPause */,
+                false /* videoSnapshot */,
+                false /* mirrorFront */,
+                false /* photoResolution */,
+                false /* photoFormat */,
+                false /* ultraHdr */,
+                false /* speechEnhancement */,
+                false /* saveLocation */,
+                mQuickOpenCameraSupported);
+
         mUiStateHolder.update(
                 new CameraUiState(
-                        mMode.isVideo ? CameraCaptureMode.Video : CameraCaptureMode.Photo,
-                        mLenses,
-                        mSelectedLensIndex,
-                        currentLightState(),
+                        mMode.isVideo ? CameraUiMode.Video : CameraUiMode.Photo,
+                        supportedModes(),
+                        mFrontFacing,
+                        hasRearLens() && hasFrontLens(),
+                        activeHasFlash(),
+                        uiFlashMode(),
+                        mTimerSeconds,
+                        mCountdownRemaining,
+                        mZoomRatio,
+                        mMinZoom,
+                        mMaxZoom,
                         mIsRecording,
+                        false /* isRecordingPaused */,
                         mRecordingElapsedSeconds,
+                        0 /* recordingStillsCount */,
+                        effectiveRecordingFormatLabel(),
+                        effectiveRecordingStatusLabel(),
+                        mSessionShotCount,
+                        locked ? null : mLatestThumbnail,
+                        !externalCapture,
+                        mShowSettingsScreen,
+                        !externalCapture,
+                        settings,
+                        capabilities,
                         locked,
-                        mStorageEstimate.counterText,
                         mStorageEstimate.isFull,
                         mIsCapturing,
-                        !externalCapture,
-                        !externalCapture,
                         !hasCameraPermission(),
-                        mStatusError));
+                        mStatusError,
+                        mTiltDegrees,
+                        mFlashOverlaySeq,
+                        null /* initialFocusXdp */,
+                        null /* initialFocusYdp */,
+                        null /* zoomScaleWidthDp */));
     }
 
     // ---- MediaStore & Photos handoff ----
@@ -898,17 +1403,29 @@ public class CameraActivity extends ComponentActivity
                 return;
             }
             String mime = null;
+            Bitmap thumb = null;
             try {
                 mime = getContentResolver().getType(uri);
             } catch (Throwable ignored) {
             }
+            try {
+                thumb = getContentResolver().loadThumbnail(
+                        uri, new Size(THUMBNAIL_SIZE_PX, THUMBNAIL_SIZE_PX), null);
+            } catch (Throwable ignored) {
+            }
             final String resolvedMime = mime;
+            final Bitmap resolvedThumb = thumb;
             mUiHandler.post(() -> {
                 if (isFinishing() || isDestroyed()) {
                     return;
                 }
-                mSecureSession.onExistingGalleryLoaded(
-                        uri.toString(), resolvedMime, isKeyguardLocked());
+                if (mSecureSession.onExistingGalleryLoaded(
+                        uri.toString(), resolvedMime, isKeyguardLocked())
+                        && resolvedThumb != null
+                        && mLatestThumbnail == null) {
+                    mLatestThumbnail = resolvedThumb;
+                    publishUiState();
+                }
             });
         });
     }
@@ -969,22 +1486,20 @@ public class CameraActivity extends ComponentActivity
             if (isFinishing() || isDestroyed()) {
                 return;
             }
-            boolean prevFront = activeFrontFacing();
-            List<CameraLensOption> options = new ArrayList<>(detected.size());
-            for (CameraLens.DetectedLens d : detected) {
-                options.add(new CameraLensOption(d.lens, d.lens.label, d.hasLight, d.zoomRatio));
+            boolean prevFront = mFrontFacing;
+            mDetectedLenses = Collections.unmodifiableList(new ArrayList<>(detected));
+            if (mFrontFacing && !hasFrontLens() && hasRearLens()) {
+                mFrontFacing = false;
+            } else if (!mFrontFacing && !hasRearLens() && hasFrontLens()) {
+                mFrontFacing = true;
             }
-            mLenses = Collections.unmodifiableList(options);
-            mSelectedLensIndex = resolvePreferredLensIndex();
-            CameraLensOption selected = currentLens();
-            if (selected != null && !selected.getHasLight()) {
-                mFlashMode = ModeConfigBuilder.VALUE_OFF;
+            if (!activeHasFlash()) {
+                mVideoTorchOn = false;
             }
-            mZoomRatio = activeZoomRatio();
-            boolean nowFront = activeFrontFacing();
-            mServiceLifecycle.setActiveCameraFacing(nowFront);
+            mServiceLifecycle.setActiveCameraFacing(mFrontFacing);
             publishUiState();
-            if (prevFront != nowFront && !mServiceLifecycle.isWaitingForService()) {
+            if (prevFront != mFrontFacing && !mServiceLifecycle.isWaitingForService()
+                    && !mShowSettingsScreen) {
                 openCameraIfReady();
             }
         });
@@ -999,6 +1514,7 @@ public class CameraActivity extends ComponentActivity
             mPreviewReady = true;
             mMinZoom = minZoom;
             mMaxZoom = maxZoom;
+            mZoomRatio = ModeConfigBuilder.clampZoom(mZoomRatio, minZoom, maxZoom);
             mServiceLifecycle.onPreviewStarted();
             mStatusError = mServiceLifecycle.getStatusError();
             publishUiState();
@@ -1007,12 +1523,19 @@ public class CameraActivity extends ComponentActivity
 
     @Override
     public void onHdrSceneDetected(boolean hdrActive) {
-        // Nothing is drawn over the viewfinder; APS HDR runs silently in Photo mode.
+        // APS HDR runs silently in Photo mode.
     }
 
     @Override
     public void onCaptureStarted() {
-        // Capture feedback is haptic; nothing flashes over the viewfinder.
+        mUiHandler.post(() -> {
+            if (isFinishing() || isDestroyed()) {
+                return;
+            }
+            playActionSound(MediaActionSound.SHUTTER_CLICK);
+            mFlashOverlaySeq++;
+            publishUiState();
+        });
     }
 
     @Override
@@ -1045,9 +1568,8 @@ public class CameraActivity extends ComponentActivity
         final boolean imageCaptureIntent = mIsImageCaptureIntent;
         executeIo(() -> {
             Uri saved = MediaStoreSaver.saveJpeg(this, jpegBytes, outputUri);
-            Bitmap thumb = imageCaptureIntent && outputUri == null
-                    ? MediaStoreSaver.decodeThumbnail(jpegBytes, orientationDegrees, 144)
-                    : null;
+            Bitmap thumb = MediaStoreSaver.decodeThumbnail(
+                    jpegBytes, orientationDegrees, THUMBNAIL_SIZE_PX);
             mUiHandler.post(() -> {
                 if (isFinishing() || isDestroyed()) {
                     return;
@@ -1060,6 +1582,10 @@ public class CameraActivity extends ComponentActivity
                 if (saved != null) {
                     mSecureSession.onMediaCaptured(
                             saved.toString(), "image/jpeg", isKeyguardLocked());
+                    mSessionShotCount++;
+                    if (thumb != null) {
+                        mLatestThumbnail = thumb;
+                    }
                     mServiceLifecycle.clearStatusError();
                     mStatusError = mServiceLifecycle.getStatusError();
                     publishUiState();
@@ -1096,6 +1622,7 @@ public class CameraActivity extends ComponentActivity
     @Override
     public void onRecordingStarted() {
         mUiHandler.post(() -> {
+            playActionSound(MediaActionSound.START_VIDEO_RECORDING);
             mIsRecording = true;
             mFinishAfterStopRecording = false;
             mRecordingStartElapsedMs = SystemClock.elapsedRealtime();
@@ -1116,6 +1643,7 @@ public class CameraActivity extends ComponentActivity
             if (isFinishing() || isDestroyed()) {
                 return;
             }
+            playActionSound(MediaActionSound.STOP_VIDEO_RECORDING);
             mIsRecording = false;
             mRecordingElapsedSeconds = 0L;
             resetScreenOnTimeout();
@@ -1123,6 +1651,8 @@ public class CameraActivity extends ComponentActivity
             if (savedVideoUri != null) {
                 mSecureSession.onMediaCaptured(
                         savedVideoUri.toString(), "video/mp4", isKeyguardLocked());
+                mSessionShotCount++;
+                loadVideoThumbnailAsync(savedVideoUri);
                 if (mIsVideoCaptureIntent) {
                     Intent res = new Intent();
                     res.setData(savedVideoUri);
@@ -1139,6 +1669,26 @@ public class CameraActivity extends ComponentActivity
         });
     }
 
+    private void loadVideoThumbnailAsync(Uri videoUri) {
+        executeIo(() -> {
+            Bitmap thumb = null;
+            try {
+                thumb = getContentResolver().loadThumbnail(
+                        videoUri, new Size(THUMBNAIL_SIZE_PX, THUMBNAIL_SIZE_PX), null);
+            } catch (Throwable ignored) {
+            }
+            if (thumb != null) {
+                final Bitmap resolved = thumb;
+                mUiHandler.post(() -> {
+                    if (!isFinishing() && !isDestroyed()) {
+                        mLatestThumbnail = resolved;
+                        publishUiState();
+                    }
+                });
+            }
+        });
+    }
+
     @Override
     public void onSessionError(int errorCode, String message, boolean serviceRestarted) {
         Log.e(TAG, "SDK session error (code=" + errorCode
@@ -1147,6 +1697,7 @@ public class CameraActivity extends ComponentActivity
             if (isFinishing() || isDestroyed()) {
                 return;
             }
+            cancelCountdown();
             mUiHandler.removeCallbacks(mTimerTicker);
             mPreviewReady = false;
             mIsRecording = false;
