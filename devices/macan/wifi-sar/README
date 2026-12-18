@@ -7,7 +7,13 @@ for VibeOS on macan, driving the immutable stock vendor/odm Wi-Fi SAR stack.
 
 - **App**: `VibeOSMacanWifiSar` (`org.vibeos.macan.wifisar`), a persistent,
   direct-boot-aware `system_ext` app running with `android.uid.system`
-  (`system_app`).
+  (`system_app`). Pure SAR v2 state machine, country/band tables, config parser,
+  and DC SAR hysteresis tracker live in Rust (`libvibeos_wifisar_core`,
+  `rust/core/src/`), exposed to Java (`WifiSarEngineNative`) through a thin
+  JNI shared library (`libvibeos_wifisar_jni`, installed to
+  `/system_ext/lib64/libvibeos_wifisar_jni.so` and linked into the app via
+  `jni_libs`). Android framework listeners and system property writes remain in
+  `WifiSarController.java`.
 - **Stock contract**: writes `sys.oplus.wlan.sar_idx` in the exact Qualcomm v2
   format `<13-bit-index>:<is2g>:<5g_band>[:<6g_band>]` (or `0:0:0` when Wi-Fi
   is inactive / SAR is disabled) with stock's 2000 ms debounce and single
@@ -97,9 +103,10 @@ for VibeOS on macan, driving the immutable stock vendor/odm Wi-Fi SAR stack.
    across all 160 EU/CE/IN states in `bdwlan.b0e.txt` and `bdwlan.b0i.txt`).
 6. **Compiled macan config**:
    Stock's `/my_product/etc/wifisarconfig.xml` (regions V2.18, DC thresholds
-   `20,40,60`, offset `10`) is compiled into `WifiSarConfig.macanDefault()` so
-   `/my_product` does not need an extra system-only XML staged. `WifiSarConfig.parseXml`
-   was cross-checked directly against the stock XML for exact equality.
+   `20,40,60`, offset `10`) is compiled into `WifiSarConfig::macan_default()` so
+   `/my_product` does not need an extra system-only XML staged.
+   `WifiSarConfig::parse_xml` (backed by in-tree `libxml_rust`) is verified in
+   host tests directly against the stock XML for exact equality.
 7. **Telephony listener API**:
    Uses non-deprecated `TelephonyCallback` (`CallStateListener`,
    `DataActivityListener`, `ServiceStateListener`) instead of deprecated
@@ -129,13 +136,17 @@ for VibeOS on macan, driving the immutable stock vendor/odm Wi-Fi SAR stack.
 Run these over `adb shell` on a macan device running VibeOS (wait > 2 seconds
 after any state change for the stock 2000 ms debounce):
 
-1. **Process running and initialized**:
+1. **Process running, JNI loaded cleanly, and initialized**:
    ```sh
+   adb shell ls -l /system_ext/app/VibeOSMacanWifiSar/lib/arm64/ /system_ext/lib64/libvibeos_wifisar_jni.so
    adb shell pidof org.vibeos.macan.wifisar
+   adb shell logcat -d | grep -iE "UnsatisfiedLink|wifisar"
    adb shell logcat -d -s VibeOSWifiSar | tail -n 20
    ```
-   Expected: non-empty PID; `initialized: prop=...` and `set sys.oplus.wlan.sar_idx=...`
-   with no SELinux or `SecurityException` errors.
+   Expected: `/system_ext/app/VibeOSMacanWifiSar/lib/arm64/libvibeos_wifisar_jni.so -> /system_ext/lib64/libvibeos_wifisar_jni.so`
+   exists; non-empty PID; no `UnsatisfiedLinkError`, no crash, and no SELinux or
+   `SecurityException` errors; `initialized: prop=...` and
+   `set sys.oplus.wlan.sar_idx=...` match release 27.
 
 2. **Dump live state and compare with property**:
    ```sh

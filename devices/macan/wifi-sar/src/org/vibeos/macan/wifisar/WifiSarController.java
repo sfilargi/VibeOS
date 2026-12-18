@@ -78,7 +78,7 @@ public final class WifiSarController {
     private static final int MSG_WRITE_SAR_PROP = 2;
 
     private final Context mContext;
-    private final WifiSarEngine mEngine;
+    private final WifiSarEngineNative mEngine;
     private final HandlerThread mThread;
     private final Handler mHandler;
     private final Executor mExecutor;
@@ -100,7 +100,7 @@ public final class WifiSarController {
 
     public WifiSarController(Context context) {
         mContext = context.getApplicationContext();
-        mEngine = new WifiSarEngine(WifiSarConfig.macanDefault());
+        mEngine = new WifiSarEngineNative();
         mThread = new HandlerThread("VibeOSWifiSar");
         mThread.start();
         mHandler = new Handler(mThread.getLooper()) {
@@ -393,7 +393,7 @@ public final class WifiSarController {
         } else if (ACTION_WIFI_SAR_TEST_CONFIG.equals(action)) {
             boolean enable = intent.getIntExtra(EXTRA_ENABLE_SAR_TEST, 0) != 0;
             int dcState = intent.getIntExtra(EXTRA_DC_SAR_STATE, 0);
-            mEngine.dcTracker().setTestConfig(enable, dcState);
+            mEngine.setDcTestConfig(enable, dcState);
             changed = true;
         }
 
@@ -475,39 +475,38 @@ public final class WifiSarController {
                         if (stats == null) {
                             return;
                         }
-                        DcSarTracker.RadioCounter[] counters = extractRadioCounters(stats);
-                        if (mEngine.dcTracker().onRadioStatsSample(counters)) {
+                        if (dispatchRadioStatsSample(stats)) {
                             onStateChanged("dc_sar_duty");
                         }
                     });
-            mEngine.dcTracker().setStatsAvailable(true);
+            mEngine.setDcStatsAvailable(true);
         } catch (SecurityException | IllegalArgumentException | IllegalStateException e) {
             // BDF monotonicity proof guarantees DC=00 is strictly <= all other DC states.
             Log.e(TAG, "failed to register OnWifiUsabilityStatsListener; DC SAR pinned to DC=00",
                     e);
-            mEngine.dcTracker().setStatsAvailable(false);
+            mEngine.setDcStatsAvailable(false);
         }
     }
 
-    private static DcSarTracker.RadioCounter[] extractRadioCounters(WifiUsabilityStatsEntry stats) {
+    private boolean dispatchRadioStatsSample(WifiUsabilityStatsEntry stats) {
         List<WifiUsabilityStatsEntry.RadioStats> radios = stats.getWifiLinkLayerRadioStats();
         if (radios != null && !radios.isEmpty()) {
-            DcSarTracker.RadioCounter[] out = new DcSarTracker.RadioCounter[radios.size()];
-            for (int i = 0; i < radios.size(); i++) {
+            int n = radios.size();
+            long[] radioIds = new long[n];
+            long[] onTimesMs = new long[n];
+            long[] txTimesMs = new long[n];
+            for (int i = 0; i < n; i++) {
                 WifiUsabilityStatsEntry.RadioStats r = radios.get(i);
-                out[i] = new DcSarTracker.RadioCounter(
-                        r.getRadioId(),
-                        r.getTotalRadioOnTimeMillis(),
-                        r.getTotalRadioTxTimeMillis());
+                radioIds[i] = r.getRadioId();
+                onTimesMs[i] = r.getTotalRadioOnTimeMillis();
+                txTimesMs[i] = r.getTotalRadioTxTimeMillis();
             }
-            return out;
+            return mEngine.onRadioStatsSample(radioIds, onTimesMs, txTimesMs);
         }
-        return new DcSarTracker.RadioCounter[] {
-            new DcSarTracker.RadioCounter(
-                    0L,
-                    stats.getTotalRadioOnTimeMillis(),
-                    stats.getTotalRadioTxTimeMillis())
-        };
+        return mEngine.onRadioStatsSample(
+                new long[] {0L},
+                new long[] {stats.getTotalRadioOnTimeMillis()},
+                new long[] {stats.getTotalRadioTxTimeMillis()});
     }
 
     private boolean refreshWifiStaAndCountry() {
@@ -576,9 +575,9 @@ public final class WifiSarController {
                 Log.w(TAG, "failed to unregister TelephonyCallback", e);
             }
             mTelephonyRegistered = false;
-            mEngine.setCallState(WifiSarEngine.CALL_STATE_IDLE);
-            mEngine.setDataActivity(WifiSarEngine.DATA_ACTIVITY_NONE);
-            mEngine.setNrState(WifiSarEngine.NR_STATE_NONE);
+            mEngine.setCallState(WifiSarEngineNative.CALL_STATE_IDLE);
+            mEngine.setDataActivity(WifiSarEngineNative.DATA_ACTIVITY_NONE);
+            mEngine.setNrState(WifiSarEngineNative.NR_STATE_NONE);
         }
     }
 
@@ -602,7 +601,7 @@ public final class WifiSarController {
         }
 
         boolean is2g = mEngine.isWifi2g();
-        int band5g = mEngine.getActive5gBand().code();
+        int band5g = mEngine.getActive5gBandCode();
         if (is2g != mLastBroadcast2g || band5g != mLastBroadcast5g) {
             mLastBroadcast2g = is2g;
             mLastBroadcast5g = band5g;
@@ -665,7 +664,7 @@ public final class WifiSarController {
         public void onServiceStateChanged(ServiceState serviceState) {
             int nrState = serviceState != null
                     ? serviceState.getNrState()
-                    : WifiSarEngine.NR_STATE_NONE;
+                    : WifiSarEngineNative.NR_STATE_NONE;
             if (mEngine.setNrState(nrState)) {
                 onStateChanged("nr_state");
             }

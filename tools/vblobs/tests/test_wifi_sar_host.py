@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Runs the Wi-Fi SAR v2 app's Java host tests (devices/macan/wifi-sar/tests)."""
+"""Runs the Wi-Fi SAR v2 app's Rust host tests (devices/macan/wifi-sar/tests)."""
+import glob
 import os
 import subprocess
 import unittest
@@ -9,17 +10,40 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 TOP = os.path.abspath(os.path.join(HERE, "../../../../.."))
 WIFI_SAR = os.path.join(TOP, "vendor/vibeos/devices/macan/wifi-sar")
 RUN = os.path.join(WIFI_SAR, "tests/run.sh")
-JAVAC = os.path.join(TOP, "prebuilts/jdk/jdk21/linux-x86/bin/javac")
+RUSTC_CANDIDATES = glob.glob(
+    os.path.join(TOP, "prebuilts/rust-toolchain/linux-x86/*/bin/rustc")
+)
 ANDROID_NS = "{http://schemas.android.com/apk/res/android}"
 
 
-class WifiSarJavaTests(unittest.TestCase):
-    @unittest.skipUnless(os.path.exists(JAVAC) and os.path.exists(RUN),
-                         "needs the source tree's JDK")
-    def test_junit(self):
+class WifiSarHostTests(unittest.TestCase):
+    @unittest.skipUnless(RUSTC_CANDIDATES and os.path.exists(RUN),
+                         "needs the source tree's rustc")
+    def test_rust_core(self):
         r = subprocess.run(["bash", RUN], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertIn("OK (", r.stdout)
+        self.assertIn("test result: ok.", r.stdout)
+        self.assertIn("0 failed", r.stdout)
+
+    def test_rust_rewrite_invariants(self):
+        for removed in (
+            "core/org/vibeos/macan/wifisar/WifiSarEngine.java",
+            "core/org/vibeos/macan/wifisar/WifiSarConfig.java",
+            "core/org/vibeos/macan/wifisar/DcSarTracker.java",
+            "core/org/vibeos/macan/wifisar/WifiBand.java",
+            "core/org/vibeos/macan/wifisar/CountryGroup.java",
+            "tests/src/org/vibeos/macan/wifisar/WifiSarEngineTest.java",
+        ):
+            self.assertFalse(
+                os.path.exists(os.path.join(WIFI_SAR, removed)),
+                f"deleted Java file still present: {removed}",
+            )
+        with open(os.path.join(WIFI_SAR, "Android.bp"), "r", encoding="utf-8") as f:
+            bp = f.read()
+        self.assertIn("libvibeos_wifisar_jni", bp)
+        self.assertIn("libvibeos_wifisar_core", bp)
+        self.assertIn("libvibeos_wifisar_core_test", bp)
+        self.assertNotIn("VibeOSMacanWifiSarCore", bp)
 
     def test_manifest_declares_protected_broadcast(self):
         root = ET.parse(os.path.join(WIFI_SAR, "AndroidManifest.xml")).getroot()
