@@ -21,8 +21,10 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -50,6 +52,7 @@ import org.vibeos.rams.design.LightButton
 import org.vibeos.rams.design.PairRow
 import org.vibeos.rams.design.Rams
 import org.vibeos.rams.design.RamsScreen
+import org.vibeos.rams.design.WallpaperSurfaceColors
 
 /** Semantics test tags for [RamsLockscreen] instrumentation and host Robolectric tests. */
 object RamsLockscreenTags {
@@ -87,6 +90,8 @@ data class RamsLockscreenUiState(
     val torchOn: Boolean = false,
     val cameraAvailable: Boolean = true,
     val udfpsState: UdfpsLockState = UdfpsLockState.NotArmed,
+    val supportsDarkText: Boolean = true,
+    val isDozing: Boolean = false,
 ) {
     val ledgerSentence: String get() = ledgerCounts.toLockSentence()
 }
@@ -136,6 +141,13 @@ fun RamsLockscreen(
 ) {
     val density = LocalDensity.current.density
     val touchSlop = LocalViewConfiguration.current.touchSlop
+    val surfaceColors = remember(state.supportsDarkText, state.isDozing, density) {
+        WallpaperSurfaceColors.forLockscreen(
+            supportsDarkText = state.supportsDarkText,
+            isDozing = state.isDozing,
+            density = density,
+        )
+    }
 
     val gestureModifier = if (enableInternalSwipeUp) {
         Modifier.detectSwipeUpUnlock(
@@ -158,15 +170,21 @@ fun RamsLockscreen(
     ) {
         RamsScreen(
             status = null,
+            background = Color.Transparent,
         ) {
             RamsLockscreenContent(
                 state = state,
                 onToggleTorch = onToggleTorch,
                 onOpenCamera = onOpenCamera,
                 onUnlock = onUnlock,
+                colors = surfaceColors,
+                showInteractiveControls = !state.isDozing,
             )
         }
-        RamsLockscreenUdfpsOverlay(udfpsState = state.udfpsState)
+        RamsLockscreenUdfpsOverlay(
+            udfpsState = state.udfpsState,
+            ringColor = surfaceColors.primaryText,
+        )
     }
 }
 
@@ -180,6 +198,8 @@ fun ColumnScope.RamsLockscreenContent(
     onToggleTorch: () -> Unit,
     onOpenCamera: () -> Unit,
     onUnlock: () -> Unit,
+    colors: WallpaperSurfaceColors = WallpaperSurfaceColors.Paper,
+    showInteractiveControls: Boolean = true,
 ) {
     Spacer(Modifier.height(Grid.Band + 66.dp))
     Column(
@@ -192,6 +212,10 @@ fun ColumnScope.RamsLockscreenContent(
                 time = state.time,
                 date = state.date,
                 nextEvent = state.nextEvent,
+                textColor = colors.primaryText,
+                quietColor = colors.secondaryText,
+                hairlineColor = colors.hairline,
+                textShadow = colors.textShadow,
             )
         }
         if (state.showLedgerSentence) {
@@ -200,47 +224,50 @@ fun ColumnScope.RamsLockscreenContent(
                 text = state.ledgerSentence,
                 modifier = Modifier.semantics { testTag = RamsLockscreenTags.LEDGER_SENTENCE },
                 size = 15.sp,
-                color = Rams.QuietInk,
+                color = colors.secondaryText,
+                shadow = colors.textShadow,
             )
         }
     }
     Spacer(Modifier.weight(1f))
-    PairRow(
-        left = {
-            if (state.hasTorch) {
-                LightButton(
-                    text = "Torch",
-                    on = state.torchOn,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .semantics { testTag = RamsLockscreenTags.TORCH_BUTTON },
-                    onClick = onToggleTorch,
-                )
-            }
-        },
-        right = {
-            if (state.cameraAvailable) {
-                HairlineButton(
-                    text = "Camera",
-                    onClick = onOpenCamera,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .semantics { testTag = RamsLockscreenTags.CAMERA_BUTTON },
-                )
-            }
-        },
-        modifier = Modifier.semantics { testTag = RamsLockscreenTags.PAIR_ROW },
-    )
-    Footer(
-        modifier = Modifier.semantics { testTag = RamsLockscreenTags.FOOTER },
-    ) {
-        Spacer(Modifier.weight(1f))
-        ForwardButton(
-            text = "Unlock",
-            arrow = "↑",
-            onClick = onUnlock,
-            modifier = Modifier.semantics { testTag = RamsLockscreenTags.UNLOCK_BUTTON },
+    if (showInteractiveControls) {
+        PairRow(
+            left = {
+                if (state.hasTorch) {
+                    LightButton(
+                        text = "Torch",
+                        on = state.torchOn,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .semantics { testTag = RamsLockscreenTags.TORCH_BUTTON },
+                        onClick = onToggleTorch,
+                    )
+                }
+            },
+            right = {
+                if (state.cameraAvailable) {
+                    HairlineButton(
+                        text = "Camera",
+                        onClick = onOpenCamera,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .semantics { testTag = RamsLockscreenTags.CAMERA_BUTTON },
+                    )
+                }
+            },
+            modifier = Modifier.semantics { testTag = RamsLockscreenTags.PAIR_ROW },
         )
+        Footer(
+            modifier = Modifier.semantics { testTag = RamsLockscreenTags.FOOTER },
+        ) {
+            Spacer(Modifier.weight(1f))
+            ForwardButton(
+                text = "Unlock",
+                arrow = "↑",
+                onClick = onUnlock,
+                modifier = Modifier.semantics { testTag = RamsLockscreenTags.UNLOCK_BUTTON },
+            )
+        }
     }
 }
 
@@ -254,6 +281,7 @@ fun ColumnScope.RamsLockscreenContent(
 fun RamsLockscreenUdfpsOverlay(
     udfpsState: UdfpsLockState,
     modifier: Modifier = Modifier,
+    ringColor: Color = Rams.Ink,
 ) {
     val armed = udfpsState as? UdfpsLockState.Armed ?: return
     val density = LocalDensity.current.density
@@ -265,6 +293,7 @@ fun RamsLockscreenUdfpsOverlay(
     ) {
         Light(
             on = false,
+            ringColor = ringColor,
             modifier = Modifier
                 .offset(x = xDp.dp, y = yDp.dp)
                 .semantics {
@@ -339,6 +368,8 @@ fun LiveRamsLockscreen(
         torchOn = effectiveTorchOn,
         cameraAvailable = effectiveCameraAvailable,
         udfpsState = bridge.udfpsState,
+        supportsDarkText = bridge.supportsDarkText ?: true,
+        isDozing = bridge.isDozing,
     )
 
     RamsLockscreen(

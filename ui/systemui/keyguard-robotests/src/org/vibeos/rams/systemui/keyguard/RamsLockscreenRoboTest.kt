@@ -18,10 +18,12 @@ import android.provider.CalendarContract
 import android.provider.MediaStore
 import android.provider.Settings
 import android.view.KeyEvent
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onAllNodesWithText
@@ -52,6 +54,7 @@ import org.robolectric.annotation.Config
 import org.vibeos.rams.design.DeviceSpec
 import org.vibeos.rams.design.GridSpec
 import org.vibeos.rams.design.MockScreen
+import org.vibeos.rams.design.Rams
 import org.vibeos.rams.ledger.LedgerClassifier
 import org.vibeos.rams.ledger.LedgerContract
 import org.vibeos.rams.ledger.LedgerCountProvider
@@ -128,12 +131,15 @@ class RamsLockscreenRoboTest {
         )
 
         val armedBitmap = screenshotRule.captureScreen("lockscreen-udfps-armed-decision8b") {
-            RamsLockscreen(
-                state = armedState,
-                onToggleTorch = {},
-                onOpenCamera = {},
-                onUnlock = {},
-            )
+            // Production lockscreen is transparent over the paper-white system wallpaper.
+            Box(Modifier.fillMaxSize().background(Rams.Paper)) {
+                RamsLockscreen(
+                    state = armedState,
+                    onToggleTorch = {},
+                    onOpenCamera = {},
+                    onUnlock = {},
+                )
+            }
         }
         assertEquals(DeviceSpec.WIDTH_PX, armedBitmap.width)
         assertEquals(DeviceSpec.HEIGHT_PX, armedBitmap.height)
@@ -194,12 +200,14 @@ class RamsLockscreenRoboTest {
 
         // When NotArmed (e.g. BFU / lockout / no enrolled fingerprint), zero ring is drawn.
         val unarmedBitmap = screenshotRule.captureScreen("lockscreen-udfps-not-armed") {
-            RamsLockscreen(
-                state = armedState.copy(udfpsState = UdfpsLockState.NotArmed),
-                onToggleTorch = {},
-                onOpenCamera = {},
-                onUnlock = {},
-            )
+            Box(Modifier.fillMaxSize().background(Rams.Paper)) {
+                RamsLockscreen(
+                    state = armedState.copy(udfpsState = UdfpsLockState.NotArmed),
+                    onToggleTorch = {},
+                    onOpenCamera = {},
+                    onUnlock = {},
+                )
+            }
         }
         screenshotRule.composeRule
             .onNodeWithTag(RamsLockscreenTags.UDFPS_RING)
@@ -209,6 +217,91 @@ class RamsLockscreenRoboTest {
             0,
             countNonPaperPixels(unarmedBitmap, left = 538, top = 1991, right = 734, bottom = 2187),
         )
+    }
+
+    @Test
+    fun lockscreenIsTransparentOverPaperWhiteAndAdaptsToDarkWallpaperAndAod() {
+        val baseState = RamsLockscreenUiState(
+            time = "20:39",
+            date = "Sunday 13 December",
+            nextEvent = "Mon 09:30  Design review",
+            ledgerCounts = RamsLockscreenLedgerCounts(peopleCount = 3, machineCount = 3),
+            hasTorch = true,
+            torchOn = false,
+            cameraAvailable = true,
+            udfpsState = UdfpsLockState.Armed(UdfpsSensorPixels.MACAN),
+        )
+
+        // 1. Paper-white wallpaper (#F2F2F0) with supportsDarkText = true:
+        //    transparent background shows #F2F2F0, clock and UDFPS ring draw in dark ink.
+        val paperBitmap = screenshotRule.captureScreen("lockscreen-wallpaper-paper") {
+            Box(Modifier.fillMaxSize().background(Rams.Paper)) {
+                RamsLockscreen(
+                    state = baseState.copy(supportsDarkText = true, isDozing = false),
+                    onToggleTorch = {},
+                    onOpenCamera = {},
+                    onUnlock = {},
+                )
+            }
+        }
+        assertEquals(PAPER_ARGB, paperBitmap.getPixel(100, 1400))
+        assertTrue(
+            "Expected dark clock pixels over paper-white wallpaper",
+            countDarkPixels(paperBitmap, left = 60, top = 550, right = 900, bottom = 950) > 2000,
+        )
+        assertTrue(
+            "Expected dark UDFPS ring pixels over paper-white wallpaper",
+            countDarkInkPixelsInAnnulus(paperBitmap, cx = 636, cy = 2089, minRadius = 7, maxRadius = 14) >= 80,
+        )
+
+        // 2. Dark wallpaper (#102040) with supportsDarkText = false:
+        //    proves RamsLockscreen is genuinely transparent (background stays #102040)
+        //    and flips clock + UDFPS ring to crisp white.
+        val darkWallpaperArgb = 0xFF102040.toInt()
+        val darkBitmap = screenshotRule.captureScreen("lockscreen-wallpaper-dark") {
+            Box(Modifier.fillMaxSize().background(Color(darkWallpaperArgb))) {
+                RamsLockscreen(
+                    state = baseState.copy(supportsDarkText = false, isDozing = false),
+                    onToggleTorch = {},
+                    onOpenCamera = {},
+                    onUnlock = {},
+                )
+            }
+        }
+        assertEquals(
+            "Transparent lockscreen must let dark wallpaper pixels show through unmodified",
+            darkWallpaperArgb,
+            darkBitmap.getPixel(100, 1400),
+        )
+        assertTrue(
+            "Expected white clock pixels over dark wallpaper",
+            countLightPixels(darkBitmap, left = 60, top = 550, right = 900, bottom = 950) > 2000,
+        )
+        assertTrue(
+            "Expected white UDFPS ring pixels over dark wallpaper",
+            countLightPixelsInAnnulus(darkBitmap, cx = 636, cy = 2089, minRadius = 7, maxRadius = 14) >= 80,
+        )
+
+        // 3. AOD (isDozing = true) over black LightRevealScrim (#000000):
+        //    even when the lock wallpaper is light (supportsDarkText = true), AOD stays black
+        //    with white clock text and hides interactive buttons.
+        val aodBitmap = screenshotRule.captureScreen("lockscreen-aod-black") {
+            Box(Modifier.fillMaxSize().background(Color.Black)) {
+                RamsLockscreen(
+                    state = baseState.copy(supportsDarkText = true, isDozing = true),
+                    onToggleTorch = {},
+                    onOpenCamera = {},
+                    onUnlock = {},
+                )
+            }
+        }
+        assertEquals(AndroidColor.BLACK, aodBitmap.getPixel(100, 1400))
+        assertTrue(
+            "Expected white clock pixels on black AOD",
+            countLightPixels(aodBitmap, left = 60, top = 550, right = 900, bottom = 950) > 2000,
+        )
+        screenshotRule.composeRule.onNodeWithTag(RamsLockscreenTags.PAIR_ROW).assertDoesNotExist()
+        screenshotRule.composeRule.onNodeWithTag(RamsLockscreenTags.FOOTER).assertDoesNotExist()
     }
 
     @Test
@@ -725,6 +818,70 @@ class RamsLockscreenRoboTest {
                 val dy = y - cy
                 if (dx * dx + dy * dy > exR2 && bitmap.getPixel(x, y) != PAPER_ARGB) {
                     count++
+                }
+            }
+        }
+        return count
+    }
+
+    private fun countDarkPixels(
+        bitmap: Bitmap,
+        left: Int,
+        top: Int,
+        right: Int,
+        bottom: Int,
+    ): Int {
+        var count = 0
+        for (y in top until bottom) {
+            for (x in left until right) {
+                val p = bitmap.getPixel(x, y)
+                if (AndroidColor.red(p) < 80 && AndroidColor.green(p) < 80 && AndroidColor.blue(p) < 80) {
+                    count++
+                }
+            }
+        }
+        return count
+    }
+
+    private fun countLightPixels(
+        bitmap: Bitmap,
+        left: Int,
+        top: Int,
+        right: Int,
+        bottom: Int,
+    ): Int {
+        var count = 0
+        for (y in top until bottom) {
+            for (x in left until right) {
+                val p = bitmap.getPixel(x, y)
+                if (AndroidColor.red(p) > 200 && AndroidColor.green(p) > 200 && AndroidColor.blue(p) > 200) {
+                    count++
+                }
+            }
+        }
+        return count
+    }
+
+    private fun countLightPixelsInAnnulus(
+        bitmap: Bitmap,
+        cx: Int,
+        cy: Int,
+        minRadius: Int,
+        maxRadius: Int,
+    ): Int {
+        val minR2 = minRadius * minRadius
+        val maxR2 = maxRadius * maxRadius
+        var count = 0
+        for (y in (cy - maxRadius)..(cy + maxRadius)) {
+            for (x in (cx - maxRadius)..(cx + maxRadius)) {
+                val dx = x - cx
+                val dy = y - cy
+                val d2 = dx * dx + dy * dy
+                if (d2 in minR2..maxR2) {
+                    val p = bitmap.getPixel(x, y)
+                    if (AndroidColor.red(p) > 200 && AndroidColor.green(p) > 200 && AndroidColor.blue(p) > 200) {
+                        count++
+                    }
                 }
             }
         }

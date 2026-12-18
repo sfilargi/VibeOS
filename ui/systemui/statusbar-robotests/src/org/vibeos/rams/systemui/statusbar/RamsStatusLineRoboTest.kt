@@ -20,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithTag
@@ -50,6 +51,7 @@ import org.vibeos.rams.design.Rams
 import org.vibeos.rams.design.RowLine
 import org.vibeos.rams.design.Section
 import org.vibeos.rams.design.TimeRow
+import org.vibeos.rams.design.WallpaperSurfaceColors
 import org.vibeos.rams.screenshot.RamsScreenshotRule
 import org.vibeos.rams.storybook.StorybookScreens
 
@@ -151,6 +153,77 @@ class RamsStatusLineRoboTest {
             "Normal battery > 20% must leave right half completely blank Paper (zero icons)",
             0,
             countNonPaperPixels(bitmapNormal, left = 700, top = 35, right = 1200, bottom = 110),
+        )
+    }
+
+    @Test
+    fun transparentStatusLineAdaptsNoticeContrastOverWallpaper() {
+        val noticeInputs = RamsStatusLineInputs(
+            showTime = false,
+            flightMode = true,
+            online = false,
+            batteryPercent = 18,
+            charging = false,
+            ongoingCall = OngoingCallState.None,
+        )
+
+        val darkBg = 0xFF102040.toInt()
+        val darkBitmap = screenshotRule.captureScreen("statusline-transparent-dark-wallpaper") {
+            val colors = WallpaperSurfaceColors.fromWallpaperHints(
+                supportsDarkText = false,
+                density = LocalDensity.current.density,
+            )
+            Box(Modifier.fillMaxSize().background(Color(darkBg))) {
+                RamsStatusLine(
+                    inputs = noticeInputs,
+                    cutoutRectPx = macanCutout,
+                    backgroundColor = Color.Transparent,
+                    textColor = colors.primaryText,
+                    quietColor = colors.secondaryText,
+                    textShadow = colors.textShadow,
+                )
+            }
+        }
+        assertEquals(
+            "Transparent status line must show dark wallpaper pixels",
+            darkBg,
+            darkBitmap.getPixel(585, 70),
+        )
+        var lightPixels = 0
+        for (y in 20 until 120) {
+            for (x in 70 until 540) {
+                val p = darkBitmap.getPixel(x, y)
+                if (AndroidColor.red(p) > 200 && AndroidColor.green(p) > 200 && AndroidColor.blue(p) > 200) {
+                    lightPixels++
+                }
+            }
+        }
+        assertTrue("Expected white Flight mode text on dark wallpaper, got $lightPixels", lightPixels > 40)
+
+        val paperBitmap = screenshotRule.captureScreen("statusline-transparent-paper-wallpaper") {
+            val colors = WallpaperSurfaceColors.fromWallpaperHints(
+                supportsDarkText = true,
+                density = LocalDensity.current.density,
+            )
+            Box(Modifier.fillMaxSize().background(Rams.Paper)) {
+                RamsStatusLine(
+                    inputs = noticeInputs,
+                    cutoutRectPx = macanCutout,
+                    backgroundColor = Color.Transparent,
+                    textColor = colors.primaryText,
+                    quietColor = colors.secondaryText,
+                    textShadow = colors.textShadow,
+                )
+            }
+        }
+        assertEquals(
+            "Transparent status line must show Paper wallpaper pixels",
+            PAPER_ARGB,
+            paperBitmap.getPixel(585, 70),
+        )
+        assertTrue(
+            "Expected dark Flight mode text on paper-white wallpaper",
+            countDarkNonRedPixels(paperBitmap, left = 70, top = 20, right = 540, bottom = 120) > 40,
         )
     }
 

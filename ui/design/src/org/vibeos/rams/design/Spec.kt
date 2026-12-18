@@ -483,3 +483,87 @@ object KeyHitSpec {
         return bestIndex
     }
 }
+
+/**
+ * Pure-JVM ARGB token set for wallpaper-backed RamsOS surfaces (Home, Recents, Lockscreen,
+ * and transparent StatusLine over wallpaper).
+ */
+data class WallpaperTextPaletteSpec(
+    val supportsDarkText: Boolean,
+    val primaryTextArgb: Long,
+    val secondaryTextArgb: Long,
+    val hairlineArgb: Long,
+    val shadowColorArgb: Long,
+    val hasTextShadow: Boolean,
+)
+
+/**
+ * Shared pure-JVM wallpaper contrast specification reused by `RamsLauncher` (Home / Recents)
+ * and `RamsSystemUILib` (Lockscreen / StatusLine).
+ *
+ * References:
+ *  - AOSP `WallpaperColors.java:77,593-595` (`HINT_SUPPORTS_DARK_TEXT = 1 << 0`)
+ *  - AOSP `SysuiColorExtractor.java:99,128-130`, `Tonal.java:249-273`
+ *  - AOSP `packages/apps/Launcher3/src/com/android/launcher3/util/Themes.java:45-60`,
+ *    `res/values/styles.xml:62-66,111-116,397-407`, `res/values/colors.xml:74`
+ *  - Stock `OplusLauncher` `Themes.java:14-31`, `oplauncher-res.txt:10942-10943,13205-13208,133645-133662`
+ *  - Stock `SystemUI` `OplusSysuiColorExtractorExImpl.java:38-50`
+ */
+object RamsWallpaperContrastSpec {
+    /** Mirrors `android.app.WallpaperColors.HINT_SUPPORTS_DARK_TEXT` (`1 << 0`). */
+    const val HINT_SUPPORTS_DARK_TEXT: Int = 1 shl 0
+
+    /** Mirrors `android.app.WallpaperColors.HINT_SUPPORTS_DARK_THEME` (`1 << 1`). */
+    const val HINT_SUPPORTS_DARK_THEME: Int = 1 shl 1
+
+    /** Shadow blur radius in dp for light text over dark wallpapers (`Launcher3 styles.xml:402`). */
+    const val TEXT_SHADOW_BLUR_DP: Float = 1.5f
+
+    /** Shadow vertical offset in dp for light text over dark wallpapers (`Launcher3 styles.xml:406`). */
+    const val TEXT_SHADOW_OFFSET_Y_DP: Float = 0.5f
+
+    /** Returns true when `WallpaperColors.getColorHints()` allows dark foreground text. */
+    fun supportsDarkText(colorHints: Int): Boolean =
+        (colorHints and HINT_SUPPORTS_DARK_TEXT) != 0
+
+    /** Light text over dark/normal wallpaper (`HINT_SUPPORTS_DARK_TEXT` off). */
+    val LIGHT_TEXT_PALETTE = WallpaperTextPaletteSpec(
+        supportsDarkText = false,
+        primaryTextArgb = 0xFFFFFFFFL,
+        secondaryTextArgb = 0xCCFFFFFFL,
+        hairlineArgb = 0x33FFFFFFL,
+        shadowColorArgb = 0xB0000000L,
+        hasTextShadow = true,
+    )
+
+    /** Dark text over light/bright wallpaper (`HINT_SUPPORTS_DARK_TEXT` on, including `#F2F2F0` Paper). */
+    val DARK_TEXT_PALETTE = WallpaperTextPaletteSpec(
+        supportsDarkText = true,
+        primaryTextArgb = 0xFF000000L,
+        secondaryTextArgb = 0x99000000L,
+        hairlineArgb = 0x1A000000L,
+        shadowColorArgb = 0x00000000L,
+        hasTextShadow = false,
+    )
+
+    /** Crisp white text with no drop shadow on solid black AOD (`LightRevealScrim` / `ScrimState.AOD`). */
+    val AOD_TEXT_PALETTE = WallpaperTextPaletteSpec(
+        supportsDarkText = false,
+        primaryTextArgb = 0xFFFFFFFFL,
+        secondaryTextArgb = 0xCCFFFFFFL,
+        hairlineArgb = 0x33FFFFFFL,
+        shadowColorArgb = 0x00000000L,
+        hasTextShadow = false,
+    )
+
+    /** Resolves ARGB tokens for an awake wallpaper-backed surface. */
+    fun paletteFor(supportsDarkText: Boolean): WallpaperTextPaletteSpec =
+        if (supportsDarkText) DARK_TEXT_PALETTE else LIGHT_TEXT_PALETTE
+
+    /**
+     * Resolves ARGB tokens for Lockscreen: while dozing on black AOD, forces white-on-black
+     * contrast with no shadow; while awake, follows the lock wallpaper's `HINT_SUPPORTS_DARK_TEXT`.
+     */
+    fun lockscreenPaletteFor(supportsDarkText: Boolean, isDozing: Boolean): WallpaperTextPaletteSpec =
+        if (isDozing) AOD_TEXT_PALETTE else paletteFor(supportsDarkText)
+}

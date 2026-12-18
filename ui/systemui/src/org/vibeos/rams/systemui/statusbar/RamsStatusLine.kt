@@ -29,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.ComposeView
@@ -54,6 +55,7 @@ import org.vibeos.rams.design.Device
 import org.vibeos.rams.design.Grid
 import org.vibeos.rams.design.Label
 import org.vibeos.rams.design.Rams
+import org.vibeos.rams.design.RamsSpec
 import org.vibeos.rams.design.rememberTopDisplayCutoutRect
 
 /** Semantics test tags for [RamsStatusLine] instrumentation and host Robolectric tests. */
@@ -90,6 +92,9 @@ fun RamsStatusLine(
     bandHeight: Dp = Device.HoleCentre * 2,
     horizontalMargin: Dp = Grid.Margin,
     backgroundColor: Color = Color.Unspecified,
+    textColor: Color = Rams.Ink,
+    quietColor: Color = Rams.QuietInk,
+    textShadow: Shadow? = null,
     onOpenControls: (() -> Unit)? = null,
     onPullDownControls: (() -> Unit)? = onOpenControls,
     onReturnToCall: (() -> Unit)? = null,
@@ -130,7 +135,7 @@ fun RamsStatusLine(
         Modifier
     }
 
-    val backgroundModifier = if (backgroundColor != Color.Unspecified) {
+    val backgroundModifier = if (backgroundColor != Color.Unspecified && backgroundColor != Color.Transparent) {
         Modifier.background(backgroundColor)
     } else {
         Modifier
@@ -238,23 +243,30 @@ fun RamsStatusLine(
                                     text = leftSlot.timeText,
                                     size = 14.sp,
                                     weight = FontWeight.Medium,
-                                    color = Rams.Ink,
+                                    color = textColor,
                                     tabular = true,
                                     maxLines = 1,
+                                    shadow = textShadow,
                                 )
                                 if (!leftSlot.secondaryText.isNullOrEmpty()) {
                                     Spacer(Modifier.width(RamsStatusLineLogic.TIME_DATE_GAP_DP.dp))
                                 }
                             }
                             if (!leftSlot.secondaryText.isNullOrEmpty()) {
+                                val resolvedSecondaryColor = when (leftSlot.secondaryColorArgb) {
+                                    RamsSpec.INK -> textColor
+                                    RamsSpec.QUIET_INK -> quietColor
+                                    else -> Color(leftSlot.secondaryColorArgb)
+                                }
                                 Label(
                                     text = leftSlot.secondaryText,
                                     size = 14.sp,
                                     weight = FontWeight.Normal,
-                                    color = Color(leftSlot.secondaryColorArgb),
+                                    color = resolvedSecondaryColor,
                                     tabular = true,
                                     maxLines = 1,
                                     ellipsis = leftSlot.secondaryIsNotice,
+                                    shadow = textShadow,
                                 )
                             }
                         }
@@ -288,14 +300,20 @@ fun RamsStatusLine(
                 contentAlignment = Alignment.CenterEnd,
             ) {
                 if (right != null) {
+                    val resolvedRightColor = when (right.colorArgb) {
+                        RamsSpec.INK -> textColor
+                        RamsSpec.QUIET_INK -> quietColor
+                        else -> Color(right.colorArgb)
+                    }
                     Label(
                         text = right.text,
                         size = 14.sp,
                         weight = if (right.mediumWeight) FontWeight.Medium else FontWeight.Normal,
-                        color = Color(right.colorArgb),
+                        color = resolvedRightColor,
                         tabular = true,
                         maxLines = 1,
                         ellipsis = true,
+                        shadow = textShadow,
                     )
                 }
             }
@@ -324,6 +342,9 @@ fun LiveRamsStatusLine(
     cutoutRectPx: Rect? = null,
     bandHeight: Dp = Device.HoleCentre * 2,
     backgroundColor: Color = Rams.Paper,
+    textColor: Color = Rams.Ink,
+    quietColor: Color = Rams.QuietInk,
+    textShadow: Shadow? = null,
     locale: Locale = Locale.getDefault(),
     onOpenControls: (() -> Unit)? = null,
     onPullDownControls: (() -> Unit)? = null,
@@ -388,6 +409,9 @@ fun LiveRamsStatusLine(
         cutoutRectPx = cutoutRectPx,
         bandHeight = bandHeight,
         backgroundColor = backgroundColor,
+        textColor = textColor,
+        quietColor = quietColor,
+        textShadow = textShadow,
         onOpenControls = effectiveOpenControls,
         onPullDownControls = effectivePullDown,
         onReturnToCall = effectiveReturnToCall,

@@ -83,6 +83,8 @@ data class RamsLockscreenBridgeState(
     val showLockscreenNotifications: Boolean? = null,
     val allowPrivateNotifications: Boolean? = null,
     val ledgerCounts: RamsLockscreenLedgerCounts? = null,
+    val supportsDarkText: Boolean? = null,
+    val isDozing: Boolean = false,
     val onToggleTorch: (() -> Unit)? = null,
     val onOpenCamera: (() -> Unit)? = null,
     val onUnlock: () -> Unit = {},

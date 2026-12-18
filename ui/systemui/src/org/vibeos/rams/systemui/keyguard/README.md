@@ -6,6 +6,11 @@ RamsOS keyguard lock face inside `RamsSystemUILib` (`vendor/vibeos/ui/systemui/`
 
 Replaces Android's lock screen chrome with the settled RamsOS lock face (`LockMockup`, `Screens.kt:70-82`, `HANDOFF.md:206-230`, and Owner `DECISION-8 = B`):
 
+- **Transparent Surface over Wallpaper & Live Contrast (`RamsLockscreen.kt`, `RamsLockscreenHost.kt`):**
+  - Renders with transparent `RamsScreen(background = Color.Transparent)` over the live lock wallpaper (`NotificationShadeWindowControllerImpl` keeps `FLAG_SHOW_WALLPAPER` while locked; `VibeOSRamsSystemUIRes` sets `lockscreen_behind_scrim_alpha = 0.0` matching stock OnePlus `ScrimState.KEYGUARD` so the paper-white `#F2F2F0` default wallpaper displays undimmed, matching Home).
+  - Observes `SysuiColorExtractor` (`HINT_SUPPORTS_DARK_TEXT`) via `RamsLockscreenHost` and reuses `RamsWallpaperContrastSpec` / `WallpaperSurfaceColors` from `RamsDesignSystem` (shared with `RamsLauncher`): dark text (`#FF000000`, no shadow) and dark UDFPS ring on the paper-white default wallpaper; white text (`#FFFFFFFF`, `#B0000000` drop shadow) and white UDFPS ring on dark wallpapers.
+  - During AOD (`KeyguardInteractor.isDozing == true`), `SceneRevealScrim` (`LightRevealScrim`) is solid black `#000000`, `RamsLockscreen` forces crisp white clock/date/UDFPS ring (no drop shadow), and hides interactive buttons (`PairRow` Torch/Camera and `Footer` Unlock) matching AOSP `LockscreenContent` `nonAuthUI`.
+  - Bouncer (`RamsBouncer`: PIN/Password/Pattern/SIM) keeps its full-bleed opaque `Rams.Paper` (`#F2F2F0`) surface, matching AOSP's no-blur `bouncer_fallback_bg` and stock OnePlus's no-blur `1.0f` scrim.
 - **Identical Face geometry to Home (`RamsLockscreen.kt`):**
   - `Face` sits at `Grid.Band + 66.dp` below `Grid.Top` (`173 dp` from top edge, matching `HomeMockup` / `RamsLauncher` so nothing moves when unlocking): `15 sp` `Rams.QuietInk` date, `88 sp` Light tabular clock shifted `-4 dp` (capped at `1.3x` accessibility font scale), optional `Next` calendar commitment, and `1 px` `Hairline()`.
   - `14 dp` below the hairline sits the count-only Ledger sentence (`"3 from people and 3 from machines in the Ledger."` or `"Nothing is waiting in the Ledger."`) — never sender names, app labels, or message previews.
@@ -51,8 +56,24 @@ Inside `LockscreenContent` / `LockscreenScene` when `R.bool.config_vibeosRamsUiE
 3. Mount `LiveRamsLockscreen(bridge = ..., enableInternalSwipeUp = ...)` (or `RamsLockscreenViewFactory.create(...)`).
 4. Suppress stock `DeviceEntryIcon` (fingerprint icon drawable) and `AuthRippleScrim` (dwell and unlock ripples), while keeping `UdfpsControllerOverlay`'s `REASON_AUTH_KEYGUARD` touch overlay active on `Scenes.Lockscreen` (and screen-off AOD/doze via patches `0012`/`0017`) and detached on `Overlays.Bouncer`.
 
+## On-Phone Verification Checks
+
+```bash
+# Confirm default ImageWallpaper and light color hints (HINT_SUPPORTS_DARK_TEXT)
+adb shell dumpsys wallpaper
+# Expected: ImageWallpaper active, primaryColors reports #fff2f2f0 with h: 1 (or 5, HINT_SUPPORTS_DARK_TEXT set).
+
+# Confirm NotificationShade window carries SHOW_WALLPAPER while locked
+adb shell dumpsys window windows | grep -A8 NotificationShade
+# Expected: SHOW_WALLPAPER present in NotificationShade flags while the lock screen is visible.
+
+# Visual checks:
+# - Lock screen and Home screenshots both show plain paper white (#F2F2F0) with crisp dark text
+#   and dark status-bar notices, with zero colour shift on unlock.
+# - Swiping up to Bouncer opens the flat Paper (#F2F2F0) PIN/Password/Pattern/SIM surface.
+# - Entering AOD displays black background (#000000) with crisp white clock and no Torch/Camera/Unlock buttons.
+```
+
 ## What Is Not Done Yet
 
-- `RamsBouncer` (PIN / Password / Pattern / SIM PIN/PUK wired to `AuthenticationInteractor`) lands in `P3.5`.
-- Gated `SystemUI-core` integration (`LockscreenScene` / `LockscreenContent` / `AuthRippleScrim` suppression behind `R.bool.config_vibeosRamsUiEnabled`) lands in Phase 3 gate task `P3.7`.
-- Live on-device verification on OnePlus 15R (`macan`) (Direct Boot BFU boot, silent ultrasonic UDFPS unlock, secure camera occlusion, and Ledger count updates) runs after `P3.7` wires `RamsSystemUILib` into `SystemUI`.
+- Live on-device verification on OnePlus 15R (`macan`) (Direct Boot BFU boot, transparent paper-white lock screen & Home parity, silent ultrasonic UDFPS unlock, secure camera occlusion, AOD black rendering, and Ledger count updates).

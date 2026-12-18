@@ -13,6 +13,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.vibeos.rams.design.DeviceSpec
 import org.vibeos.rams.design.GridSpec
+import org.vibeos.rams.design.RamsWallpaperContrastSpec
 
 class RamsLockscreenLogicTest {
 
@@ -208,5 +209,29 @@ class RamsLockscreenLogicTest {
         // Predominantly vertical upward swipe > 120 dp triggers unlock.
         assertTrue(RamsLockscreenLogic.shouldTriggerSwipeUpUnlock(40f, 365f, density))
         assertTrue(RamsLockscreenLogic.shouldTriggerSwipeUpUnlock(-60f, 500f, density))
+    }
+
+    @Test
+    fun lockscreenWallpaperContrastSelectsDarkOnPaperLightOnDarkAndWhiteOnAod() {
+        assertTrue(RamsWallpaperContrastSpec.supportsDarkText(RamsWallpaperContrastSpec.HINT_SUPPORTS_DARK_TEXT))
+        assertFalse(RamsWallpaperContrastSpec.supportsDarkText(0))
+
+        // Paper-white default wallpaper (#F2F2F0) -> HINT_SUPPORTS_DARK_TEXT -> dark text, no shadow.
+        val onPaper = RamsWallpaperContrastSpec.lockscreenPaletteFor(supportsDarkText = true, isDozing = false)
+        assertEquals(RamsWallpaperContrastSpec.DARK_TEXT_PALETTE, onPaper)
+        assertEquals(0xFF000000L, onPaper.primaryTextArgb)
+        assertFalse(onPaper.hasTextShadow)
+
+        // Dark wallpaper -> light text with drop shadow.
+        val onDark = RamsWallpaperContrastSpec.lockscreenPaletteFor(supportsDarkText = false, isDozing = false)
+        assertEquals(RamsWallpaperContrastSpec.LIGHT_TEXT_PALETTE, onDark)
+        assertEquals(0xFFFFFFFFL, onDark.primaryTextArgb)
+        assertTrue(onDark.hasTextShadow)
+
+        // Black AOD overrides light-wallpaper hints to white text with no shadow.
+        val onAod = RamsWallpaperContrastSpec.lockscreenPaletteFor(supportsDarkText = true, isDozing = true)
+        assertEquals(RamsWallpaperContrastSpec.AOD_TEXT_PALETTE, onAod)
+        assertEquals(0xFFFFFFFFL, onAod.primaryTextArgb)
+        assertFalse(onAod.hasTextShadow)
     }
 }

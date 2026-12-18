@@ -22,6 +22,7 @@ runtime_cp="$kotlinc_lib/kotlin-stdlib.jar:$junit_cp"
     -jvm-target 21 \
     -cp "$runtime_cp" \
     -d "$out/classes" \
+    "$top/vendor/vibeos/ui/design/src/org/vibeos/rams/design/Spec.kt" \
     "$here/../src/org/vibeos/launcher/LauncherCatalogSpec.kt" \
     "$here/../src/org/vibeos/launcher/WallpaperContrastSpec.kt" \
     "$here/../src/org/vibeos/launcher/places/PlacesSpec.kt" \

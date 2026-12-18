@@ -4,9 +4,13 @@
  */
 package org.vibeos.launcher
 
+import org.vibeos.rams.design.RamsWallpaperContrastSpec
+import org.vibeos.rams.design.WallpaperTextPaletteSpec
+
 /**
  * Pure-JVM specification for wallpaper-hint text contrast and priority-ordered system bar
- * appearance on Home and Recents.
+ * appearance on Home and Recents. Delegates shared palette tokens to [RamsWallpaperContrastSpec]
+ * in `RamsDesignSystem` so Home, Recents, Lockscreen, and StatusLine stay identical.
  *
  * References:
  *  - Stock OplusLauncher: `Themes.java:14-31, 53-69` (`HINT_SUPPORTS_DARK_TEXT`),
@@ -18,10 +22,10 @@ package org.vibeos.launcher
 object WallpaperContrastSpec {
 
     /** Mirrors `android.app.WallpaperColors.HINT_SUPPORTS_DARK_TEXT` (1 << 0). */
-    const val HINT_SUPPORTS_DARK_TEXT: Int = 1 shl 0
+    const val HINT_SUPPORTS_DARK_TEXT: Int = RamsWallpaperContrastSpec.HINT_SUPPORTS_DARK_TEXT
 
     /** Mirrors `android.app.WallpaperColors.HINT_SUPPORTS_DARK_THEME` (1 << 1). */
-    const val HINT_SUPPORTS_DARK_THEME: Int = 1 shl 1
+    const val HINT_SUPPORTS_DARK_THEME: Int = RamsWallpaperContrastSpec.HINT_SUPPORTS_DARK_THEME
 
     /**
      * Stock OplusLauncher `OverviewState.java:201` (0.25f alpha) over `Scrim.java:38`
@@ -30,61 +34,23 @@ object WallpaperContrastSpec {
     const val RECENTS_SCRIM_ARGB: Long = 0x401B1B1BL
 
     /** Shadow blur radius in dp for light text over dark wallpapers (`styles.xml:402`). */
-    const val TEXT_SHADOW_BLUR_DP: Float = 1.5f
+    const val TEXT_SHADOW_BLUR_DP: Float = RamsWallpaperContrastSpec.TEXT_SHADOW_BLUR_DP
 
     /** Shadow vertical offset in dp for light text over dark wallpapers (`styles.xml:406`). */
-    const val TEXT_SHADOW_OFFSET_Y_DP: Float = 0.5f
+    const val TEXT_SHADOW_OFFSET_Y_DP: Float = RamsWallpaperContrastSpec.TEXT_SHADOW_OFFSET_Y_DP
 
     /** Returns true when the wallpaper color hints allow dark text and dark system bar icons. */
     fun supportsDarkText(colorHints: Int): Boolean =
-        (colorHints and HINT_SUPPORTS_DARK_TEXT) != 0
+        RamsWallpaperContrastSpec.supportsDarkText(colorHints)
 
     /** Resolves exact ARGB foreground/divider/shadow tokens for Home and Recents over wallpaper. */
     fun paletteFor(supportsDarkText: Boolean): WallpaperTextPaletteSpec =
-        if (supportsDarkText) DARK_TEXT_PALETTE else LIGHT_TEXT_PALETTE
+        RamsWallpaperContrastSpec.paletteFor(supportsDarkText)
 
-    /**
-     * Light text over dark/normal wallpaper (`HINT_SUPPORTS_DARK_TEXT` off):
-     *  - primary `#FFFFFFFF` (`workspace_text_color_light`, `oplauncher-res.txt:13207-13208`)
-     *  - secondary `#CCFFFFFF` (`Launcher3 colors.xml:74` `text_color_tertiary_dark`)
-     *  - hairline `#33FFFFFF` (`launcher_all_apps_divider_color` night, `oplauncher-res.txt:10943`)
-     *  - shadow `#B0000000` (`workspaceShadowColor`, `styles.xml:64`, `oplauncher-res.txt:133647`)
-     */
-    val LIGHT_TEXT_PALETTE = WallpaperTextPaletteSpec(
-        supportsDarkText = false,
-        primaryTextArgb = 0xFFFFFFFFL,
-        secondaryTextArgb = 0xCCFFFFFFL,
-        hairlineArgb = 0x33FFFFFFL,
-        shadowColorArgb = 0xB0000000L,
-        hasTextShadow = true,
-    )
+    val LIGHT_TEXT_PALETTE: WallpaperTextPaletteSpec = RamsWallpaperContrastSpec.LIGHT_TEXT_PALETTE
 
-    /**
-     * Dark text over light/bright wallpaper (`HINT_SUPPORTS_DARK_TEXT` on):
-     *  - primary `#FF000000` (`workspace_text_color_dark`, `oplauncher-res.txt:13205-13206`)
-     *  - secondary `#99000000` (60% black; matches `navbar_icon_dark_color` & stock dark secondary)
-     *  - hairline `#1A000000` (`launcher_all_apps_divider_color` day, `oplauncher-res.txt:10942`)
-     *  - shadow `#00000000` (none; `styles.xml:113`, `oplauncher-res.txt:133660`)
-     */
-    val DARK_TEXT_PALETTE = WallpaperTextPaletteSpec(
-        supportsDarkText = true,
-        primaryTextArgb = 0xFF000000L,
-        secondaryTextArgb = 0x99000000L,
-        hairlineArgb = 0x1A000000L,
-        shadowColorArgb = 0x00000000L,
-        hasTextShadow = false,
-    )
+    val DARK_TEXT_PALETTE: WallpaperTextPaletteSpec = RamsWallpaperContrastSpec.DARK_TEXT_PALETTE
 }
-
-/** Pure-JVM ARGB token set for wallpaper-backed launcher surfaces. */
-data class WallpaperTextPaletteSpec(
-    val supportsDarkText: Boolean,
-    val primaryTextArgb: Long,
-    val secondaryTextArgb: Long,
-    val hairlineArgb: Long,
-    val shadowColorArgb: Long,
-    val hasTextShadow: Boolean,
-)
 
 /** Resolved effective system bar icon light/dark appearance. */
 data class SystemBarAppearance(
