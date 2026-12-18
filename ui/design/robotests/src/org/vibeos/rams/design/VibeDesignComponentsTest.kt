@@ -44,6 +44,15 @@ class VibeDesignComponentsTest {
     val composeRule = createComposeRule()
 
     @Test
+    fun outlineWidthSnapsLikeCssBorder() {
+        // CSS Values 4 "snap as a border width": whole device px kept, (0,1) -> 1, >1 floored.
+        org.junit.Assert.assertEquals(4f, snapBorderWidth(4.5f), 0f) // 1.5 dp at 3x
+        org.junit.Assert.assertEquals(3f, snapBorderWidth(3f), 0f)
+        org.junit.Assert.assertEquals(1f, snapBorderWidth(0.5f), 0f)
+        org.junit.Assert.assertEquals(0f, snapBorderWidth(0f), 0f)
+    }
+
+    @Test
     fun screenHeaderAndSwitchRowAndButtonsWorkInVibeTheme() {
         var backed = false
         var saved = false

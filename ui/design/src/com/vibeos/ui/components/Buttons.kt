@@ -38,20 +38,31 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.vibeos.ui.theme.VibeTheme
 import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.min
 
 /**
  * The 1.5 dp cream outline every control wears: the CSS `border`, drawn inside the bounds and
  * painted *behind* the content, as CSS paints a box's border beneath its children (a badge or
  * knob that overlaps the border covers it). `Modifier.border` paints it over the content
- * instead; apart from that order this draws the same ring: the width rounded up to whole
- * pixels, inner corner radii = the outer ones less the width (as in CSS).
+ * instead; apart from that order this draws the same ring, inner corner radii = the outer ones
+ * less the width (as in CSS). The width is snapped the way CSS snaps a border width (CSS Values
+ * and Units 4, "snap as a border width", https://drafts.csswg.org/css-values-4/#snap-a-length-as-a-border-width,
+ * as Chromium renders the mockups): a whole number of device pixels stays, less than one device
+ * pixel becomes one, more than one is rounded down. 1.5 dp at 3x is 4 px, not 5.
  */
+/** CSS Values 4 "snap as a border width", in device pixels. */
+fun snapBorderWidth(px: Float): Float = when {
+    px <= 0f -> 0f
+    px < 1f -> 1f
+    else -> floor(px)
+}
+
 @Composable
 fun Modifier.vibeOutline(shape: Shape, width: Dp = VibeTheme.dimens.outline): Modifier {
     val color = VibeTheme.colors.content
     return drawWithCache {
-        val w = min(ceil(width.toPx()), ceil(size.minDimension / 2))
+        val w = min(snapBorderWidth(width.toPx()), ceil(size.minDimension / 2))
         val half = w / 2
         val inset = Size(size.width - w, size.height - w)
         when (val outline = shape.createOutline(size, layoutDirection, this)) {
