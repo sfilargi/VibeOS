@@ -10,7 +10,7 @@ package {
 }
 
 // Stub APK pinned to sdk_version "current" / min_sdk_version "35" so Robolectric
-// SDK 36 (Baklava) loads Theme.RamsOS cleanly.
+// SDK 36 (Baklava) loads Theme.VibeOS cleanly.
 android_app {
     name: "RamsLockscreenRoboApp",
     defaults: ["RamsCompose-defaults"],

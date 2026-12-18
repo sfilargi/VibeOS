@@ -86,7 +86,7 @@ class RamsPeopleHostTests(unittest.TestCase):
 
         app = root.find("application")
         self.assertIsNotNone(app)
-        self.assertEqual(app.attrib.get(f"{ANDROID_NS}theme"), "@style/Theme.RamsOS")
+        self.assertEqual(app.attrib.get(f"{ANDROID_NS}theme"), "@style/Theme.VibeOS")
 
         acts = {a.attrib.get(f"{ANDROID_NS}name"): a for a in app.findall("activity")}
         self.assertEqual(set(acts.keys()), {".PeopleActivity", ".VCardImportActivity"})

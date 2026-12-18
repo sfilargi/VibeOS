@@ -40,7 +40,7 @@
         android:directBootAware="true"
         android:label="@string/app_name"
         android:supportsRtl="true"
-        android:theme="@style/Theme.RamsOS">
+        android:theme="@style/Theme.VibeOS">
 
         <!--
           Primary Settings launcher entry and direct sub-page actions from RamsControls
@@ -53,7 +53,7 @@
             android:exported="true"
             android:label="@string/app_name"
             android:launchMode="singleTop"
-            android:theme="@style/Theme.RamsOS"
+            android:theme="@style/Theme.VibeOS"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

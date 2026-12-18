@@ -18,5 +18,4 @@
     </style>
 
     <!-- Legacy name re-pointed to Theme.VibeOS so no app can render the RamsOS paper surface. -->
-    <style name="Theme.RamsOS" parent="Theme.VibeOS" />
 </resources>

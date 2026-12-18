@@ -3,17 +3,17 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="org.vibeos.phone.robotests">
 
-    <application android:theme="@style/Theme.RamsOS">
+    <application android:theme="@style/Theme.VibeOS">
         <activity
             android:name="androidx.activity.ComponentActivity"
             android:exported="true"
-            android:theme="@style/Theme.RamsOS" />
+            android:theme="@style/Theme.VibeOS" />
         <activity
             android:name="org.vibeos.phone.incall.InCallActivity"
             android:exported="false"
             android:showWhenLocked="true"
             android:turnScreenOn="true"
-            android:theme="@style/Theme.RamsOS" />
+            android:theme="@style/Theme.VibeOS" />
         <service
             android:name="org.vibeos.phone.incall.RamsInCallService"
             android:exported="true"

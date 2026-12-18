@@ -81,7 +81,7 @@ class RamsScreenshotHostTests(unittest.TestCase):
         android_ns = "{http://schemas.android.com/apk/res/android}"
         app = root.find("application")
         self.assertIsNotNone(app)
-        self.assertEqual(app.attrib.get(f"{android_ns}theme"), "@style/Theme.RamsOS")
+        self.assertEqual(app.attrib.get(f"{android_ns}theme"), "@style/Theme.VibeOS")
         activities = [el.attrib.get(f"{android_ns}name") for el in app.findall("activity")]
         self.assertIn("androidx.activity.ComponentActivity", activities)
 

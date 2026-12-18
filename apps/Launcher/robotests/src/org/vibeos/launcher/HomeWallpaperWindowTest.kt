@@ -83,8 +83,8 @@ class HomeWallpaperWindowTest {
             ta.recycle()
         }
 
-        // Theme.RamsOS aliases Theme.VibeOS: opaque black #000000 with windowShowWallpaper=false.
-        val otherAppContext = ContextThemeWrapper(activity, DesignR.style.Theme_RamsOS)
+        // Theme.VibeOS: opaque black #000000 with windowShowWallpaper=false.
+        val otherAppContext = ContextThemeWrapper(activity, DesignR.style.Theme_VibeOS)
         val vibeTa = otherAppContext.obtainStyledAttributes(
             intArrayOf(
                 android.R.attr.windowShowWallpaper,

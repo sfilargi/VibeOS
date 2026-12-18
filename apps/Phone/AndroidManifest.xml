@@ -32,7 +32,7 @@
         android:directBootAware="true"
         android:label="@string/app_name"
         android:supportsRtl="false"
-        android:theme="@style/Theme.RamsOS">
+        android:theme="@style/Theme.VibeOS">
 
         <!--
           Main Phone activity: recent calls, caller history, and dial pad.
@@ -104,7 +104,7 @@
             android:launchMode="singleInstance"
             android:showWhenLocked="true"
             android:taskAffinity="org.vibeos.phone.incall"
-            android:theme="@style/Theme.RamsOS"
+            android:theme="@style/Theme.VibeOS"
             android:turnScreenOn="true"
             android:windowSoftInputMode="stateAlwaysHidden|adjustNothing" />
 

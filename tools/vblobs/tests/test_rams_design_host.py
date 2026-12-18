@@ -90,9 +90,8 @@ class RamsDesignHostTests(unittest.TestCase):
         self.assertEqual(items.get("android:windowLightNavigationBar"), "false")
         self.assertEqual(items.get("android:forceDarkAllowed"), "false")
 
-        rams_style = themes_tree.find("./style[@name='Theme.RamsOS']")
-        self.assertIsNotNone(rams_style, "Theme.RamsOS alias missing in themes.xml")
-        self.assertEqual(rams_style.attrib.get("parent"), "Theme.VibeOS")
+        # The RamsOS theme name is retired: every app uses Theme.VibeOS directly.
+        self.assertIsNone(themes_tree.find("./style[@name='Theme.RamsOS']"))
 
         # Bundled Inter 4.1 fonts and SIL OFL 1.1 licence.
         self.assertTrue(os.path.isfile(os.path.join(DESIGN_DIR, "res/font/inter_extralight.ttf")))

@@ -123,7 +123,7 @@ class RamsClockHostTests(unittest.TestCase):
         app = root.find("application")
         self.assertIsNotNone(app)
         self.assertEqual(app.attrib.get(f"{ANDROID_NS}directBootAware"), "true")
-        self.assertEqual(app.attrib.get(f"{ANDROID_NS}theme"), "@style/Theme.RamsOS")
+        self.assertEqual(app.attrib.get(f"{ANDROID_NS}theme"), "@style/Theme.VibeOS")
 
         ringing = None
         for act in app.findall("activity"):

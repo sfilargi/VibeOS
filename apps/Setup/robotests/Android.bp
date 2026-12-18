@@ -9,7 +9,7 @@ package {
 }
 
 // Stub APK pinned to sdk_version "current" / min_sdk_version "35" so Robolectric
-// SDK 36 loads Theme.RamsOS and ComponentActivity cleanly.
+// SDK 36 loads Theme.VibeOS and ComponentActivity cleanly.
 android_app {
     name: "RamsSetupRoboApp",
     defaults: ["RamsCompose-defaults"],

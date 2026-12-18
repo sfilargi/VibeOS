@@ -74,7 +74,7 @@ class RamsListenHostTests(unittest.TestCase):
 
         app = root.find("application")
         self.assertIsNotNone(app)
-        self.assertEqual(app.attrib.get(f"{ANDROID_NS}theme"), "@style/Theme.RamsOS")
+        self.assertEqual(app.attrib.get(f"{ANDROID_NS}theme"), "@style/Theme.VibeOS")
         self.assertEqual(app.attrib.get(f"{ANDROID_NS}forceDarkAllowed"), "false")
 
         # Zero broadcast receivers (no BOOT_COMPLETED or periodic alarm polling).

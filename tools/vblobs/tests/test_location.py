@@ -217,7 +217,7 @@ class MacanLocationPort(unittest.TestCase):
         styles = ET.parse(os.path.join(app, "res/values/styles.xml")).getroot()
         theme = styles.find("style[@name='Theme.VibeOSNetworkLocation']")
         self.assertIsNotNone(theme)
-        self.assertEqual(theme.attrib["parent"], "@style/Theme.SubSettingsBase")
+        self.assertEqual(theme.attrib["parent"], "@style/Theme.VibeOS")
 
     def test_network_location_sysconfig_and_bp(self):
         app = os.path.abspath(os.path.join(MACAN, "../../apps/NetworkLocation"))
