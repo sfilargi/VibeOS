@@ -155,8 +155,10 @@ class RamsLauncherHostTests(unittest.TestCase):
         expected_priv = {
             "android.permission.ACCESS_HIDDEN_PROFILES_FULL",
             "android.permission.ALLOW_SLIPPERY_TOUCHES",
+            "android.permission.BIND_APPWIDGET",
             "android.permission.BROADCAST_CLOSE_SYSTEM_DIALOGS",
             "android.permission.CONTROL_REMOTE_APP_TRANSITION_ANIMATIONS",
+            "android.permission.READ_SEARCH_INDEXABLES",
             "android.permission.START_TASKS_FROM_RECENTS",
             "android.permission.STOP_APP_SWITCHES",
         }
