@@ -132,6 +132,7 @@ class HomeScreenScreenshotTest {
         assertEquals("org.vibeos.photos", HomeAppTarget.resolveInstalledApp(HomeAppTarget.Videos, allApps)?.packageName)
         assertEquals("org.vibeos.files", HomeAppTarget.resolveInstalledApp(HomeAppTarget.Files, allApps)?.packageName)
 
+        assertEquals(HomeAppTarget.ACTION_VIBEOS_SETTINGS_BATTERY, HomeAppTarget.Battery.fallbackIntents().first().action)
         assertTrue(HomeAppTarget.Battery.fallbackIntents().any { it.action == android.content.Intent.ACTION_POWER_USAGE_SUMMARY })
         assertTrue(HomeAppTarget.Network.fallbackIntents().any { it.action == HomeAppTarget.ACTION_VIBEOS_SETTINGS_INTERNET })
     }

@@ -19,6 +19,8 @@ object SettingsActions {
     const val ACTION_INTERNET = "org.vibeos.settings.ACTION_INTERNET"
     const val ACTION_BLUETOOTH = "org.vibeos.settings.ACTION_BLUETOOTH"
     const val ACTION_HARDWARE = "org.vibeos.settings.ACTION_HARDWARE"
+    /** The home screen's Battery shortcut. */
+    const val ACTION_BATTERY = "org.vibeos.settings.ACTION_BATTERY"
 }
 
 /**

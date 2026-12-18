@@ -31,7 +31,7 @@ import com.vibeos.ui.theme.VibeTheme
  * Primary Settings activity for VibeOS v5 (`org.vibeos.settings`).
  *
  * Handles launcher entry (`ACTION_MAIN`) plus direct sub-page jumps from Quick Settings /
- * controls (`org.vibeos.settings.ACTION_INTERNET`, `ACTION_BLUETOOTH`, `ACTION_HARDWARE`).
+ * controls (`org.vibeos.settings.ACTION_INTERNET`, `ACTION_BLUETOOTH`, `ACTION_HARDWARE`, `ACTION_BATTERY`).
  * External `android.settings.*` intents and `.FallbackHome` remain handled by AOSP
  * `com.android.settings` (styled in VibeOS v5 dark by `VibeOSRamsSettingsRes`).
  */
@@ -726,6 +726,10 @@ class SettingsActivity : ComponentActivity() {
             }
             SettingsActions.ACTION_BLUETOOTH -> {
                 backStack.add(SettingsRoute.Bluetooth)
+                launchedDirectly = true
+            }
+            SettingsActions.ACTION_BATTERY -> {
+                backStack.add(SettingsRoute.Battery)
                 launchedDirectly = true
             }
             SettingsActions.ACTION_HARDWARE -> {

@@ -73,6 +73,7 @@ enum class HomeAppTarget(
      */
     fun fallbackIntents(): List<Intent> = when (this) {
         Battery -> listOf(
+            Intent(ACTION_VIBEOS_SETTINGS_BATTERY),
             Intent(Intent.ACTION_POWER_USAGE_SUMMARY),
             Intent(AndroidSettings.ACTION_SETTINGS),
         )
@@ -92,6 +93,7 @@ enum class HomeAppTarget(
 
     companion object {
         const val ACTION_VIBEOS_SETTINGS_INTERNET = "org.vibeos.settings.ACTION_INTERNET"
+        const val ACTION_VIBEOS_SETTINGS_BATTERY = "org.vibeos.settings.ACTION_BATTERY"
 
         /**
          * Resolves the canonical personal-profile [InstalledApp] for [target], preferring

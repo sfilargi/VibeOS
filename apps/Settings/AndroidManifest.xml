@@ -44,7 +44,8 @@
 
         <!--
           Primary Settings launcher entry and direct sub-page actions from RamsControls
-          (org.vibeos.settings.ACTION_INTERNET / ACTION_BLUETOOTH). External android.settings.*
+          (org.vibeos.settings.ACTION_INTERNET / ACTION_BLUETOOTH) and the home screen's
+          Battery shortcut (ACTION_BATTERY). External android.settings.*
           deep links and FallbackHome intentionally remain served by com.android.settings.
         -->
         <activity
@@ -69,6 +70,10 @@
             </intent-filter>
             <intent-filter>
                 <action android:name="org.vibeos.settings.ACTION_HARDWARE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="org.vibeos.settings.ACTION_BATTERY" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
