@@ -1,0 +1,54 @@
+From be16f8ac36df6f0747786bc0e2eea1f8c6aa13a4 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 14:34:25 -0800
+Subject: [PATCH] SystemUI: the RamsOS lock screen fades out over a 150 ms
+ unlock
+
+The RamsOS lock screen replaced the stock lock screen elements without their
+element key, so the Lockscreen -> Gone scene transition faded nothing of it: it
+stayed opaque for the transition's 500 ms and then disappeared. It now carries
+LockscreenElementKeys.Root like the stock LockscreenElement(Root), and the
+transition fades Root (as aodToGoneTransition does) over 150 ms, the length the
+owner asked for. Measured on macan: lock screen gone 0.18-0.20 s after the
+finger lifts, was 0.57 s.
+
+Change-Id: I204f0774c53b818b48baf947d100fc6dd5ba90df
+---
+ .../systemui/keyguard/ui/composable/LockscreenContent.kt     | 4 ++++
+ .../composable/transitions/FromLockscreenToGoneTransition.kt | 5 +++++
+ 2 files changed, 9 insertions(+)
+
+diff --git a/packages/SystemUI/compose/features/src/com/android/systemui/keyguard/ui/composable/LockscreenContent.kt b/packages/SystemUI/compose/features/src/com/android/systemui/keyguard/ui/composable/LockscreenContent.kt
+index 96f77ab7f021..d6455866cd08 100644
+--- a/packages/SystemUI/compose/features/src/com/android/systemui/keyguard/ui/composable/LockscreenContent.kt
++++ b/packages/SystemUI/compose/features/src/com/android/systemui/keyguard/ui/composable/LockscreenContent.kt
+@@ -172,6 +172,10 @@ class LockscreenContent(
+                 .Content(
+                     modifier =
+                         modifier
++                            // The lock screen elements' key, so the scene transitions (fades
++                            // on unlock) apply to the RamsOS lock screen as they do to the
++                            // stock one's LockscreenElement(Root).
++                            .element(LockscreenElementKeys.Root)
+                             .sysuiResTag("keyguard_root_view")
+                             .graphicsLayer {
+                                 alpha = min(viewModel.alpha, contentAlphaAnimatable.value)
+diff --git a/packages/SystemUI/compose/features/src/com/android/systemui/scene/ui/composable/transitions/FromLockscreenToGoneTransition.kt b/packages/SystemUI/compose/features/src/com/android/systemui/scene/ui/composable/transitions/FromLockscreenToGoneTransition.kt
+index 1b10a3628aaf..fcac81d73500 100644
+--- a/packages/SystemUI/compose/features/src/com/android/systemui/scene/ui/composable/transitions/FromLockscreenToGoneTransition.kt
++++ b/packages/SystemUI/compose/features/src/com/android/systemui/scene/ui/composable/transitions/FromLockscreenToGoneTransition.kt
+@@ -39,6 +39,11 @@ fun TransitionBuilder.lockscreenToGoneWithAnimationOverLockscreenTransition() {
+ fun TransitionBuilder.lockscreenToGoneTransition() {
+     lockscreenToGoneWithAnimationOverLockscreenTransition()
+ 
++    // RamsOS (owner request): the swipe unlock takes 150 ms, and the whole lock screen
++    // fades over it, as aodToGoneTransition fades Root.
++    spec = tween(durationMillis = 150)
++    fade(LockscreenElementKeys.Root)
++
+     fractionRange(end = 0.3f, easing = Easings.PredictiveBack) {
+         translate(LockscreenElementKeys.Region.Upper, y = (-48).dp)
+         translate(LockscreenElementKeys.Notifications.Stack, y = (-72).dp)
+-- 
+2.47.3
+
