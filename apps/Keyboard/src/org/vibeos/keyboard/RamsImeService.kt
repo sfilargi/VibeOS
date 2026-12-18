@@ -28,6 +28,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.vibeos.ui.theme.VibeTheme
 import org.vibeos.rams.design.ComposeViewOwner
 
 /**
@@ -114,26 +115,28 @@ class RamsImeService : InputMethodService() {
     override fun onCreateInputView(): View {
         window?.window?.decorView?.let { decor -> viewOwner.attachTo(decor) }
         return viewOwner.createComposeView(this) {
-            RamsKeyboard(
-                onText = { commit(it) },
-                onDelete = { delete() },
-                onEnter = { enter() },
-                modifier = Modifier,
-                clipboard = if (clipboardAllowed) clipboard else null,
-                hasSelection = hasSelection,
-                hasText = hasText,
-                allowCopyCut = !isPasswordField,
-                onEdit = { edit(it) },
-                autoCaps = autoCaps,
-                enterIsAction = enterIsAction,
-                words = words,
-                onWord = { pick(it) },
-                inputMode = inputMode,
-                allowDecimal = allowDecimal,
-                allowSigned = allowSigned,
-                inputSessionId = inputSessionId,
-                onSwitchLanguage = { switchLanguage() },
-            )
+            VibeTheme {
+                RamsKeyboard(
+                    onText = { commit(it) },
+                    onDelete = { delete() },
+                    onEnter = { enter() },
+                    modifier = Modifier,
+                    clipboard = if (clipboardAllowed) clipboard else null,
+                    hasSelection = hasSelection,
+                    hasText = hasText,
+                    allowCopyCut = !isPasswordField,
+                    onEdit = { edit(it) },
+                    autoCaps = autoCaps,
+                    enterIsAction = enterIsAction,
+                    words = words,
+                    onWord = { pick(it) },
+                    inputMode = inputMode,
+                    allowDecimal = allowDecimal,
+                    allowSigned = allowSigned,
+                    inputSessionId = inputSessionId,
+                    onSwitchLanguage = { switchLanguage() },
+                )
+            }
         }.apply {
             // Consume applied window insets at the IME input view boundary (MockIme.java:1113-1119;
             // WindowInsets.android.kt:114-118, 703).

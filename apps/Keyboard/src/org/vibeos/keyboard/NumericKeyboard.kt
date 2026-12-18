@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -43,28 +42,36 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import org.vibeos.rams.design.Device
+import com.vibeos.ui.components.VibeIcon
+import com.vibeos.ui.components.VibeText
+import com.vibeos.ui.components.VibeTextLine
+import com.vibeos.ui.components.topDivider
+import com.vibeos.ui.components.vibeOutline
+import com.vibeos.ui.icons.VibeIcons
+import com.vibeos.ui.theme.VibeAlpha
+import com.vibeos.ui.theme.VibeTheme
+import com.vibeos.ui.theme.interNormalLineHeight
+import com.vibeos.ui.theme.vibeTextStyle
 import org.vibeos.rams.design.Grid
-import org.vibeos.rams.design.HairlineButton
 import org.vibeos.rams.design.KeyHitArea
-import org.vibeos.rams.design.Label
-import org.vibeos.rams.design.Rams
 import org.vibeos.rams.design.keyHitTarget
 
-private enum class NumericKeyTone { Digit, Command, Act }
+private enum class NumericKeyLook { Digit, Special, Enter }
 
 /**
- * Numeric and phone input surface for [RamsImeService] when `EditorInfo.inputType` is
+ * VibeOS v5 numeric and phone input surface for [RamsImeService] when `EditorInfo.inputType` is
  * `TYPE_CLASS_NUMBER` ([InputMode.Number]) or `TYPE_CLASS_PHONE` ([InputMode.Phone]).
  *
- * Follows the settled RamsOS keypad geometry on the warm-grey [Rams.KeyboardTray] plate:
+ * Built on the VibeOS v5 keyboard palette and key language (`#000000` surface with `topDivider`,
+ * `10%` cream tinted digit keys, outlined `Erase` key with `VibeIcons.Backspace`, filled cream
+ * `Enter` key with black `VibeIcons.Enter`):
  * - Row 4 uses its empty slots left and right of `0` only where the field allows them:
  *   `.` (decimal number) or `+` (phone) left of `0`, and `-` (signed number or phone) right of `0`.
- * - Row 5 holds `Enter` at the left (orange when [enterIsAction] is true, dark otherwise) and
- *   press-and-hold repeating `Erase` at the right.
+ * - Row 5 holds `Enter` at the left and press-and-hold repeating `Erase` at the right.
  * - Non-password fields ([clipboardEnabled] == true) carry the same top Paste / edit / Clipboard
  *   strip and inline clipboard panel as the letter keyboard.
  * - In landscape (`screenHeightDp < 500`), key height and padding scale down via
@@ -97,6 +104,7 @@ fun NumericKeyboard(
     bottomClearance: Dp? = null,
     formatClock: (Long) -> String = ::defaultClock,
 ) {
+    val colors = VibeTheme.colors
     val screenHeightDp = LocalConfiguration.current.screenHeightDp
     val showStrip = clipboardEnabled
     val metrics = InputPolicy.numericLayoutMetrics(screenHeightDp = screenHeightDp, showStrip = showStrip)
@@ -109,7 +117,6 @@ fun NumericKeyboard(
     val systemBottom = systemBottomInsets.asPaddingValues().calculateBottomPadding()
     val outerBottom = if (bottomClearance != null) 0.dp else systemBottom
     val keyAreaBottom = bottomClearance ?: (metrics.bottomMinDp.dp - systemBottom).coerceAtLeast(0.dp)
-    val trayShape = RoundedCornerShape(topStart = Device.Corner, topEnd = Device.Corner)
 
     val keyHeight = metrics.keyHeightDp.dp
     val rowGap = metrics.rowGapDp.dp
@@ -127,15 +134,16 @@ fun NumericKeyboard(
     val rowGapPx = with(density) { rowGap.roundToPx() }
     val topHalfRowGap = with(density) { (rowGapPx / 2).toDp() }
     val bottomHalfRowGap = with(density) { (rowGapPx - rowGapPx / 2).toDp() }
-    val stripGapPx = with(density) { Grid.KeyboardGap.roundToPx() }
+    val stripGapPx = with(density) { VibeKeyGap.roundToPx() }
     val stripHalfGapA = with(density) { (stripGapPx / 2).toDp() }
     val stripHalfGapB = with(density) { (stripGapPx - stripGapPx / 2).toDp() }
+    val horizontalMargin = VibeTheme.dimens.pageMargin
 
     Column(
         modifier
             .fillMaxWidth()
-            .clip(trayShape)
-            .background(Rams.KeyboardTray)
+            .background(colors.background)
+            .topDivider()
             .consumeWindowInsets(systemBottomInsets)
             .padding(bottom = outerBottom),
     ) {
@@ -144,27 +152,27 @@ fun NumericKeyboard(
                 Modifier
                     .fillMaxWidth()
                     .padding(
-                        start = Grid.Margin,
-                        end = Grid.Margin,
+                        start = horizontalMargin,
+                        end = horizontalMargin,
                         top = metrics.topPaddingDp.dp,
                     )
                     .height(stripHeight),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                val stripBtnHeight = (stripHeight - 4.dp).coerceAtLeast(32.dp)
                 if (clipboardOpen) {
                     if (canEraseRecent) {
-                        HairlineButton(
-                            text = "Erase recent",
-                            onClick = onEraseRecentClick,
-                            color = Rams.Red,
+                        EraseRecentButton(
+                            onTap = onEraseRecentClick,
+                            height = stripBtnHeight,
                         )
                     }
                     Spacer(Modifier.weight(1f))
                     ClipboardKey(
-                        width = 60.dp,
+                        width = 56.dp,
                         open = true,
                         onTap = onToggleClipboard,
-                        height = stripHeight,
+                        height = stripBtnHeight,
                     )
                 } else {
                     val hasPaste = freshClip != null
@@ -175,7 +183,7 @@ fun NumericKeyboard(
                             clip = freshClip!!,
                             onTap = { onPasteFresh(freshClip) },
                             modifier = Modifier.weight(1f),
-                            height = stripHeight,
+                            height = stripBtnHeight,
                             touchPaddingEnd = stripHalfGapA,
                         )
                     } else {
@@ -185,14 +193,14 @@ fun NumericKeyboard(
                         StripKey(
                             word = "Cut",
                             onTap = { onEdit!!(EditAction.Cut) },
-                            height = stripHeight,
+                            height = stripBtnHeight,
                             touchPaddingStart = if (hasPaste) stripHalfGapB else 0.dp,
                             touchPaddingEnd = stripHalfGapA,
                         )
                         StripKey(
                             word = "Copy",
                             onTap = { onEdit!!(EditAction.Copy) },
-                            height = stripHeight,
+                            height = stripBtnHeight,
                             touchPaddingStart = stripHalfGapB,
                             touchPaddingEnd = stripHalfGapA,
                         )
@@ -201,16 +209,16 @@ fun NumericKeyboard(
                         StripKey(
                             word = "Select all",
                             onTap = { onEdit!!(EditAction.SelectAll) },
-                            height = stripHeight,
+                            height = stripBtnHeight,
                             touchPaddingStart = if (hasPaste || hasCopyCut) stripHalfGapB else 0.dp,
                             touchPaddingEnd = stripHalfGapA,
                         )
                     }
                     ClipboardKey(
-                        width = 60.dp,
+                        width = 56.dp,
                         open = false,
                         onTap = onToggleClipboard,
-                        height = stripHeight,
+                        height = stripBtnHeight,
                         touchPaddingStart = if (hasPaste || hasCopyCut || hasSelectAll) stripHalfGapB else 0.dp,
                     )
                 }
@@ -226,7 +234,7 @@ fun NumericKeyboard(
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .padding(start = Grid.Margin, end = Grid.Margin, bottom = keyAreaBottom)
+                    .padding(start = horizontalMargin, end = horizontalMargin, bottom = keyAreaBottom)
                     .height(padAreaHeight)
                     .clipToBounds(),
             ) {
@@ -236,11 +244,11 @@ fun NumericKeyboard(
                             recentCount = recentCount,
                             pinnedCount = pinnedCount,
                         )
-                        clips.isEmpty() -> Label(
+                        clips.isEmpty() -> VibeText(
                             text = "Text you copy is kept here for one hour.",
+                            style = VibeTheme.type.bodyMedium,
+                            alpha = VibeAlpha.Muted,
                             modifier = Modifier.padding(top = 12.dp),
-                            size = 17.sp,
-                            color = Rams.QuietInk,
                         )
                         else -> ClipboardListPanel(
                             clips = clips,
@@ -265,8 +273,8 @@ fun NumericKeyboard(
                     Modifier
                         .fillMaxWidth()
                         .padding(
-                            start = Grid.Margin,
-                            end = Grid.Margin,
+                            start = horizontalMargin,
+                            end = horizontalMargin,
                             top = keyAreaTopPad,
                             bottom = keyAreaBottom,
                         )
@@ -295,17 +303,21 @@ fun NumericKeyboard(
                                         NumericKey(
                                             modifier = Modifier.weight(1f),
                                             height = keyHeight,
-                                            tone = NumericKeyTone.Digit,
+                                            look = NumericKeyLook.Digit,
                                             description = symbolDescription(symbol),
                                             onTap = { onDigit(symbol) },
                                         ) { ink ->
                                             WithKeyCapFontScale {
-                                                Label(
+                                                VibeTextLine(
                                                     text = symbol,
-                                                    size = metrics.digitSp.sp,
-                                                    weight = FontWeight.Light,
+                                                    style = vibeTextStyle(
+                                                        size = metrics.digitSp.sp,
+                                                        weight = FontWeight.ExtraLight,
+                                                        lineHeight = interNormalLineHeight(metrics.digitSp.sp),
+                                                        tabularNumbers = true,
+                                                    ),
                                                     color = ink,
-                                                    maxLines = 1,
+                                                    textAlign = TextAlign.Center,
                                                 )
                                             }
                                         }
@@ -314,7 +326,8 @@ fun NumericKeyboard(
                             }
                         }
 
-                        // Row 5: Enter (orange when acting) at left, spacer middle, repeating Erase at right.
+                        // Row 5: Enter (filled cream when acting, outlined otherwise) at left,
+                        // spacer middle, repeating Erase (outlined Backspace) at right.
                         Row(
                             Modifier.fillMaxWidth().height(keyHeight),
                             horizontalArrangement = Arrangement.spacedBy(Grid.KeyGap),
@@ -322,30 +335,22 @@ fun NumericKeyboard(
                             NumericKey(
                                 modifier = Modifier.weight(1f),
                                 height = keyHeight,
-                                tone = if (enterIsAction) NumericKeyTone.Act else NumericKeyTone.Command,
+                                look = if (enterIsAction) NumericKeyLook.Enter else NumericKeyLook.Special,
                                 description = if (enterIsAction) "Enter" else "New line",
                                 onTap = onEnter,
                             ) { ink ->
-                                Mark(EnterMark, ink)
+                                VibeIcon(VibeIcons.Enter, 20.dp, tint = ink)
                             }
                             Spacer(Modifier.weight(1f))
                             NumericKey(
                                 modifier = Modifier.weight(1f),
                                 height = keyHeight,
-                                tone = NumericKeyTone.Command,
+                                look = NumericKeyLook.Special,
                                 description = "Erase",
                                 repeat = true,
                                 onTap = onErase,
                             ) { ink ->
-                                WithKeyCapFontScale {
-                                    Label(
-                                        text = "Erase",
-                                        size = metrics.commandSp.sp,
-                                        weight = FontWeight.Medium,
-                                        color = ink,
-                                        maxLines = 1,
-                                    )
-                                }
+                                VibeIcon(VibeIcons.Backspace, 20.dp, tint = ink)
                             }
                         }
                     }
@@ -365,30 +370,40 @@ private fun symbolDescription(symbol: String): String = when (symbol) {
 @Composable
 private fun NumericKey(
     height: Dp,
-    tone: NumericKeyTone,
+    look: NumericKeyLook,
     description: String,
     modifier: Modifier = Modifier,
     repeat: Boolean = false,
     onTap: () -> Unit,
     content: @Composable (ink: Color) -> Unit,
 ) {
+    val colors = VibeTheme.colors
     val press = remember { Animatable(0f) }
     val tap by rememberUpdatedState(onTap)
-
-    val baseBg = when (tone) {
-        NumericKeyTone.Digit -> Rams.Paper
-        NumericKeyTone.Command -> Rams.DarkTone
-        NumericKeyTone.Act -> Rams.Orange
-    }
-    val baseInk = if (tone == NumericKeyTone.Act) Rams.OnOrange else Rams.Ink
     val p = press.value
-    val shape = RoundedCornerShape(50)
+
+    val bg = when (look) {
+        NumericKeyLook.Digit -> lerp(colors.content.copy(alpha = VibeAlpha.KeyCap), colors.content, p)
+        NumericKeyLook.Special -> colors.content.copy(alpha = p)
+        NumericKeyLook.Enter -> lerp(colors.content, colors.content.copy(alpha = VibeAlpha.Muted), p)
+    }
+    val ink = when (look) {
+        NumericKeyLook.Digit, NumericKeyLook.Special -> lerp(colors.content, colors.onContent, p)
+        NumericKeyLook.Enter -> colors.onContent
+    }
 
     Box(
         modifier
             .height(height)
-            .clip(shape)
-            .background(lerp(baseBg, Rams.Ink, p))
+            .clip(VibeKeyShape)
+            .then(
+                if (look == NumericKeyLook.Special) {
+                    Modifier.vibeOutline(VibeKeyShape)
+                } else {
+                    Modifier
+                },
+            )
+            .background(bg)
             .clearAndSetSemantics {
                 contentDescription = description
                 role = Role.Button
@@ -402,6 +417,6 @@ private fun NumericKey(
             ),
         contentAlignment = Alignment.Center,
     ) {
-        content(lerp(baseInk, Rams.Paper, p))
+        content(ink)
     }
 }

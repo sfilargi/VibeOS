@@ -231,18 +231,25 @@ enum class AccentState { Off, Tonos, Dialytika, DialytikaTonos }
  * tray grid in both English and Greek modes.
  */
 object KeyboardLayouts {
-    /** Page 1 (`123`): 10-column digits, 9-key common punctuation, 7-key punctuation (cols 2..8). */
+    /**
+     * Page 1 (`?123`): matches VibeOS v5 mockup `KeyboardSymbols.dc.html` (10 digits, 10 common
+     * symbols, 7 punctuation keys flanked by `=\<` and Backspace).
+     */
     val SYMBOLS_ROWS: List<String> = listOf(
         "1234567890",
-        "-/:;()&@\"",
-        ".,?!'%+",
+        "@#€_&-+()/",
+        "*\"':;!?",
     )
 
-    /** Page 2 (`#+=`): remaining printable ASCII symbols plus `€`, `£`, `¥`, `•` on the 10-column grid. */
+    /**
+     * Page 2 (`=\<`): matches VibeOS v5 `Keyboard.kt` `sym2` with `<` and `>` replacing `¶` and
+     * `∆` so every printable ASCII character (`0x20..0x7E`) plus `€` and `£` remains directly
+     * typeable on the Lockscreen Bouncer and in both English and Greek modes.
+     */
     val SYMBOLS_MORE_ROWS: List<String> = listOf(
-        "[]{}#%^*+=",
-        "_\\|~<>$€£¥",
-        ".,?!'`•",
+        "~`|•√π÷×<>",
+        "£¢\$¥^°={}\\",
+        "%©®™✓[]",
     )
 
     private val TONOS = mapOf(

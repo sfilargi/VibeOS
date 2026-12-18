@@ -4,23 +4,14 @@
  */
 package org.vibeos.keyboard
 
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.InlineTextContent
-import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -29,27 +20,30 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.text.Placeholder
-import androidx.compose.ui.text.PlaceholderVerticalAlign
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.vibeos.ui.components.HeaderNav
+import com.vibeos.ui.components.ScreenHeader
+import com.vibeos.ui.components.TextWithCaret
+import com.vibeos.ui.components.VibeScreen
+import com.vibeos.ui.components.VibeText
+import com.vibeos.ui.components.cssBorderInset
+import com.vibeos.ui.components.vibeOutline
+import com.vibeos.ui.theme.VibeAlpha
+import com.vibeos.ui.theme.VibeTheme
+import com.vibeos.ui.theme.interNormalLineHeight
+import com.vibeos.ui.theme.vibeTextStyle
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -57,31 +51,20 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.vibeos.rams.design.Footer
-import org.vibeos.rams.design.ForwardButton
 import org.vibeos.rams.design.Grid
-import org.vibeos.rams.design.HairlineButton
-import org.vibeos.rams.design.Header
-import org.vibeos.rams.design.Label
-import org.vibeos.rams.design.MockScreen
-import org.vibeos.rams.design.Name
-import org.vibeos.rams.design.Rams
-import org.vibeos.rams.design.Section
 import org.vibeos.rams.screenshot.RamsScreenshotRule
-import org.vibeos.rams.storybook.AppRow
-import org.vibeos.rams.storybook.Catalog
-import org.vibeos.rams.storybook.StorybookScreens
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
 /**
  * Host Robolectric Native Graphics (RNG) screenshot and interaction test suite for [RamsKeyboard]
- * and [NumericKeyboard] at exact OnePlus 15R (macan) geometry (424 x 933 dp, 1272 x 2800 px).
+ * and [NumericKeyboard] at exact OnePlus 15R (`macan`) geometry (`424 x 933 dp`, `1272 x 2800 px`).
  *
- * Verifies all 11 Dec 14 `keyboard-*` storybook states directly against `StorybookScreens` via
- * [RamsScreenshotRule.assertMatchesReferenceComposable] (unmasked MSSIM >= 0.99), plus
- * `InputMode.Number` / `InputMode.Phone` `NumericKeyboard` and interactive keyboard state flows.
+ * Captures the 3 VibeOS v5 keyboard mockup screens (`KeyboardEnglish`, `KeyboardGreek`,
+ * `KeyboardSymbols`) using the production [RamsKeyboardTray] composable for offline pixelmatch
+ * scoring, renders all non-mockup v5 IME surfaces (shift/caps, Greek accents, SymbolsMore,
+ * clipboard, numeric/phone keypad), and verifies end-to-end typing and security invariants.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w424dp-h933dp-xxhdpi")
@@ -109,111 +92,205 @@ class RamsKeyboardScreenshotTest {
         Clip(text = "Monday 09:30 at the studio", time = utcMillis(19, 58), sensitive = false, pinned = false),
     )
 
-    private fun assertMatchesKeyboardStorybook(
-        key: String,
-        threshold: Double = 0.99,
-        actual: @Composable () -> Unit,
-    ) {
-        screenshotRule.assertMatchesReferenceComposable(
-            name = key,
-            threshold = threshold,
-            expectedContent = StorybookScreens.getValue(key),
-            actualContent = actual,
+    @Test
+    fun captureV5KeyboardMockupScreens() {
+        val filter = RamsScreenshotRule.requestedV5Screens()
+        val outDir = RamsScreenshotRule.resolveV5CaptureDir()
+        val specs = listOf(
+            V5KeyboardSpec(
+                name = "KeyboardEnglish",
+                label = "English",
+                text = "See you Sunday! I",
+                language = KeyboardLanguage.English,
+                nextLanguage = KeyboardLanguage.Greek,
+                layer = KeyboardLayer.Letters,
+                words = WordStrip(typed = "I", known = true, suggestions = listOf("I")),
+            ),
+            V5KeyboardSpec(
+                name = "KeyboardGreek",
+                label = "Ελληνικά",
+                text = "Τα λέμε την Κυριακή",
+                language = KeyboardLanguage.Greek,
+                nextLanguage = KeyboardLanguage.English,
+                layer = KeyboardLayer.Letters,
+                words = WordStrip(typed = "Κυριακή", known = true, suggestions = listOf("Κυριακή")),
+            ),
+            V5KeyboardSpec(
+                name = "KeyboardSymbols",
+                label = "Numbers and symbols",
+                text = "Dinner at 6:30 @ Mom\u2019s",
+                language = KeyboardLanguage.English,
+                nextLanguage = KeyboardLanguage.Greek,
+                layer = KeyboardLayer.Symbols,
+                words = WordStrip(typed = "Mom\u2019s", known = false, suggestions = listOf("Mom\u2019s")),
+            ),
+        ).filter { filter == null || it.name in filter }
+
+        for (spec in specs) {
+            screenshotRule.composeRule.mainClock.autoAdvance = false
+            try {
+                val bmp = screenshotRule.captureV5Screen(name = spec.name, outputDir = outDir) {
+                    VibeTheme {
+                        KeyboardMockupDemoFrame(spec)
+                    }
+                }
+                assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, bmp.width)
+                assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, bmp.height)
+                bmp.recycle()
+            } finally {
+                screenshotRule.composeRule.mainClock.autoAdvance = true
+            }
+        }
+    }
+
+    @Test
+    fun v5NonMockupKeyboardStatesRenderAtMacanResolution() {
+        val states = listOf<Pair<String, @Composable () -> Unit>>(
+            "v5-keyboard-shift-once" to {
+                V5ImePreviewFrame("Shift on") {
+                    TestTray(shift = ShiftState.Once, freshClip = sampleFreshClip)
+                }
+            },
+            "v5-keyboard-shift-locked" to {
+                V5ImePreviewFrame("Caps lock") {
+                    TestTray(shift = ShiftState.Locked, freshClip = sampleFreshClip)
+                }
+            },
+            "v5-keyboard-greek-accent" to {
+                V5ImePreviewFrame("Ελληνικά (τόνος)") {
+                    TestTray(
+                        language = KeyboardLanguage.Greek,
+                        nextLanguage = KeyboardLanguage.English,
+                        accent = AccentState.Tonos,
+                        freshClip = sampleFreshClip,
+                    )
+                }
+            },
+            "v5-keyboard-symbols-more" to {
+                V5ImePreviewFrame("More symbols") {
+                    TestTray(layer = KeyboardLayer.SymbolsMore, freshClip = sampleFreshClip)
+                }
+            },
+            "v5-keyboard-words" to {
+                V5ImePreviewFrame("Suggestions") {
+                    TestTray(
+                        words = WordStrip(
+                            typed = "pape",
+                            known = false,
+                            suggestions = listOf("paper", "papers", "paperback"),
+                        ),
+                    )
+                }
+            },
+            "v5-keyboard-selection" to {
+                V5ImePreviewFrame("Selection") {
+                    TestTray(hasSelection = true, freshClip = sampleFreshClip)
+                }
+            },
+            "v5-keyboard-clipboard" to {
+                V5ImePreviewFrame("Clipboard") {
+                    TestTray(layer = KeyboardLayer.Clipboard, clips = sampleClips)
+                }
+            },
+            "v5-keyboard-clipboard-erase" to {
+                V5ImePreviewFrame("Erase recent") {
+                    TestTray(
+                        layer = KeyboardLayer.Clipboard,
+                        clips = sampleClips,
+                        confirmEraseRecent = true,
+                    )
+                }
+            },
+            "v5-keyboard-clipboard-empty" to {
+                V5ImePreviewFrame("Clipboard empty") {
+                    TestTray(layer = KeyboardLayer.Clipboard, clips = emptyList())
+                }
+            },
         )
-    }
-
-    @Test
-    fun keyboardLettersMatchesStorybook() {
-        assertMatchesKeyboardStorybook("keyboard-letters") {
-            WritingContext("20:41", BASE + "Print it in A3 on the heavy paper. ") {
-                TestTray(freshClip = sampleFreshClip)
-            }
+        for ((name, content) in states) {
+            val bmp = screenshotRule.captureScreen(name, content = content)
+            assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, bmp.width)
+            assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, bmp.height)
+            bmp.recycle()
         }
-    }
-
-    @Test
-    fun keyboardShiftMatchesStorybook() {
-        assertMatchesKeyboardStorybook("keyboard-shift") {
-            WritingContext("20:41", BASE + "Print it in A3 on the heavy paper.\n") {
-                TestTray(shift = ShiftState.Once, freshClip = sampleFreshClip)
-            }
-        }
-    }
-
-    @Test
-    fun keyboardShiftLockedMatchesStorybook() {
-        assertMatchesKeyboardStorybook("keyboard-shift-locked") {
-            WritingContext("20:42", BASE + "Print it in A3 on the heavy paper.\nMark the box FRAG") {
-                TestTray(shift = ShiftState.Locked, freshClip = sampleFreshClip)
-            }
-        }
-    }
-
-    @Test
-    fun keyboardNumbersMatchesStorybook() {
-        // Production Symbols layer places `#+=` in row 3 col 1 (owner B-1 decision) instead of the
-        // Dec 14 mockup's empty spacer; all other keys and tray geometry match pixel-for-pixel.
-        assertMatchesKeyboardStorybook("keyboard-numbers", threshold = 0.97) {
-            WritingContext("20:42", BASE + "Print it in A3 on the heavy paper.\nNext round: 14/1") {
-                TestTray(layer = KeyboardLayer.Symbols, freshClip = sampleFreshClip)
-            }
-        }
-        screenshotRule.composeRule.onNodeWithContentDescription("More symbols").assertIsDisplayed()
-    }
-
-    @Test
-    fun keyboardSymbolsMoreRendersScreenshot() {
-        val bitmap = screenshotRule.captureScreen("keyboard-symbols-more") {
-            WritingContext("20:42", BASE + "Print it in A3 on the heavy paper.\nCode: ") {
-                TestTray(layer = KeyboardLayer.SymbolsMore, freshClip = sampleFreshClip)
-            }
-        }
-        assertEquals(1272, bitmap.width)
-        assertEquals(2800, bitmap.height)
-        screenshotRule.composeRule.onNodeWithContentDescription("€").assertIsDisplayed()
-        screenshotRule.composeRule.onNodeWithContentDescription("£").assertIsDisplayed()
-        screenshotRule.composeRule.onNodeWithContentDescription("Numbers and symbols").assertIsDisplayed()
     }
 
     @Test
     fun interactiveComplexPasswordTypesEveryMissingAsciiAndCurrencySymbol() {
         val typed = mutableListOf<String>()
-        // End-to-end interactive password entry across Letters -> 123 -> #+= -> 123 -> ABC.
+        // End-to-end interactive password entry across Letters -> ?123 -> =\< -> ?123 -> ABC.
         screenshotRule.composeRule.setContent {
-            RamsKeyboard(
-                onText = { typed += it },
-                onDelete = {},
-                onEnter = {},
-                clipboard = null,
-                allowCopyCut = false,
-                hasText = false,
-                onEdit = {},
-            )
+            VibeTheme {
+                RamsKeyboard(
+                    onText = { typed += it },
+                    onDelete = {},
+                    onEnter = {},
+                    clipboard = null,
+                    allowCopyCut = false,
+                    hasText = false,
+                    onEdit = {},
+                )
+            }
         }
         val r = screenshotRule.composeRule
         r.onNodeWithContentDescription("p").performClick()
         r.onNodeWithContentDescription("Numbers and symbols").performClick()
-        r.onNodeWithContentDescription("@").performClick()
-        r.onNodeWithContentDescription("More symbols").performClick()
-        for (ch in listOf("_", "=", "*", "#", "$", "€", "£", "\\", "[", "]", "{", "}", "<", ">", "~", "^", "|", "`")) {
+        for (ch in listOf("@", "#", "€", "_", "&", "-", "+", "(", ")", "/", "*", "\"", "'", ":", ";", "!", "?")) {
             r.onNodeWithContentDescription(ch).performClick()
         }
-        // Return to 123 page via row 3 col 1, type a digit, then return to ABC letters.
+        r.onNodeWithContentDescription("More symbols").performClick()
+        for (ch in listOf("~", "`", "|", "<", ">", "£", "\$", "^", "=", "{", "}", "\\", "%", "[", "]")) {
+            r.onNodeWithContentDescription(ch).performClick()
+        }
+        // Return to ?123 page via row 3 col 1, type a digit, then return to ABC letters.
         r.onNodeWithContentDescription("Numbers and symbols").performClick()
         r.onNodeWithContentDescription("7").performClick()
         r.onNodeWithContentDescription("Letters").performClick()
         r.onNodeWithContentDescription("z").performClick()
 
         assertEquals(
-            "p@_=*#\$€£\\[]{}<>~^|`7z",
+            "p@#€_&-+()/*\"':;!?~`|<>£\$^={}\\%[]7z",
             typed.joinToString(""),
         )
     }
 
     @Test
+    fun shiftAndCapsLockDisplayUppercaseKeycapsAndTypeUppercase() {
+        val typed = mutableListOf<String>()
+        screenshotRule.composeRule.setContent {
+            VibeTheme {
+                RamsKeyboard(
+                    onText = { typed += it },
+                    onDelete = {},
+                    onEnter = {},
+                    clipboard = null,
+                    hasText = false,
+                    onEdit = {},
+                )
+            }
+        }
+        val r = screenshotRule.composeRule
+        // Initially lowercase.
+        r.onNodeWithContentDescription("a").assertIsDisplayed()
+        // Tap Shift once -> keycaps turn uppercase; typing releases back to lowercase.
+        r.onNodeWithContentDescription("Shift").performClick()
+        r.onNodeWithContentDescription("Shift on").assertIsDisplayed()
+        r.onNodeWithContentDescription("A").performClick()
+        r.onNodeWithContentDescription("b").performClick()
+        // Double-tap Shift -> Caps lock stays uppercase across letters.
+        r.onNodeWithContentDescription("Shift").performClick()
+        r.onNodeWithContentDescription("Shift on").performClick()
+        r.onNodeWithContentDescription("Shift locked").assertIsDisplayed()
+        r.onNodeWithContentDescription("C").performClick()
+        r.onNodeWithContentDescription("D").performClick()
+
+        assertEquals(listOf("A", "b", "C", "D"), typed)
+    }
+
+    @Test
     fun greekSymbolsShowsGreekLettersLabelAndMoreSymbols() {
-        val bitmap = screenshotRule.captureScreen("keyboard-greek-symbols") {
-            WritingContext("20:43", BASE + "Τιμή: 45€") {
+        val bitmap = screenshotRule.captureScreen("v5-keyboard-greek-symbols") {
+            V5ImePreviewFrame("Ελληνικά · Σύμβολα") {
                 TestTray(
                     language = KeyboardLanguage.Greek,
                     nextLanguage = KeyboardLanguage.English,
@@ -226,9 +303,10 @@ class RamsKeyboardScreenshotTest {
         assertEquals(2800, bitmap.height)
         screenshotRule.composeRule.onNodeWithContentDescription("Letters").assertIsDisplayed()
         screenshotRule.composeRule.onNodeWithContentDescription("More symbols").assertIsDisplayed()
+        screenshotRule.composeRule.onNodeWithContentDescription("€").assertIsDisplayed()
 
-        val bitmapMore = screenshotRule.captureScreen("keyboard-greek-symbols-more") {
-            WritingContext("20:43", BASE + "Τιμή: 45€") {
+        val bitmapMore = screenshotRule.captureScreen("v5-keyboard-greek-symbols-more") {
+            V5ImePreviewFrame("Ελληνικά · Περισσότερα") {
                 TestTray(
                     language = KeyboardLanguage.Greek,
                     nextLanguage = KeyboardLanguage.English,
@@ -239,110 +317,9 @@ class RamsKeyboardScreenshotTest {
         }
         assertEquals(1272, bitmapMore.width)
         assertEquals(2800, bitmapMore.height)
-        screenshotRule.composeRule.onNodeWithContentDescription("€").assertIsDisplayed()
         screenshotRule.composeRule.onNodeWithContentDescription("£").assertIsDisplayed()
-    }
-
-    @Test
-    fun keyboardGreekMatchesStorybook() {
-        assertMatchesKeyboardStorybook("keyboard-greek") {
-            WritingContext("20:43", BASE + "Print it in A3 on the heavy paper.\nΓια τη Μαρία: ευχαριστ") {
-                TestTray(
-                    language = KeyboardLanguage.Greek,
-                    nextLanguage = KeyboardLanguage.English,
-                    accent = AccentState.Tonos,
-                    freshClip = sampleFreshClip,
-                )
-            }
-        }
-    }
-
-    @Test
-    fun keyboardWordsMatchesStorybook() {
-        assertMatchesKeyboardStorybook("keyboard-words") {
-            WritingContext("20:41", BASE + "Print it in A3 on the heavy pape") {
-                TestTray(
-                    words = WordStrip(
-                        typed = "pape",
-                        known = false,
-                        suggestions = listOf("paper", "papers", "paperback"),
-                    ),
-                )
-            }
-        }
-    }
-
-    @Test
-    fun keyboardSelectionMatchesStorybook() {
-        assertMatchesKeyboardStorybook("keyboard-selection") {
-            WritingContext(
-                status = "20:44",
-                before = "Bring the ",
-                selected = "printed icon sheet",
-                after = ".\nAsk: does the Ledger need a second page?\nPrint it in A3 on the heavy paper.",
-            ) {
-                TestTray(hasSelection = true, freshClip = sampleFreshClip)
-            }
-        }
-    }
-
-    @Test
-    fun keyboardClipboardMatchesStorybook() {
-        // Production ClipboardListPanel uses a scrollable LazyColumn so every ClipRow keeps its
-        // true 62 dp height (DESIGN-RULES.md), whereas the static mockup's non-scrollable Column
-        // coerces the 3rd row to 32 dp inside the 156 dp box. Rows 1-2, strip, Erase recent,
-        // ClipboardKey, and tray match pixel-for-pixel (SSIM > 0.98).
-        assertMatchesKeyboardStorybook("keyboard-clipboard", threshold = 0.98) {
-            WritingContext("20:44", BASE + "Print it in A3 on the heavy paper.\nStudio: ") {
-                TestTray(
-                    layer = KeyboardLayer.Clipboard,
-                    clips = sampleClips,
-                )
-            }
-        }
-    }
-
-    @Test
-    fun keyboardClipboardEraseMatchesStorybook() {
-        assertMatchesKeyboardStorybook("keyboard-clipboard-erase") {
-            WritingContext("20:44", BASE + "Print it in A3 on the heavy paper.\nStudio: ") {
-                TestTray(
-                    layer = KeyboardLayer.Clipboard,
-                    clips = sampleClips,
-                    confirmEraseRecent = true,
-                )
-            }
-        }
-    }
-
-    @Test
-    fun keyboardClipboardEmptyMatchesStorybook() {
-        assertMatchesKeyboardStorybook("keyboard-clipboard-empty") {
-            WritingContext("20:44", BASE + "Print it in A3 on the heavy paper.\nStudio: ") {
-                TestTray(
-                    layer = KeyboardLayer.Clipboard,
-                    clips = emptyList(),
-                )
-            }
-        }
-    }
-
-    @Test
-    fun keyboardSearchMatchesStorybook() {
-        assertMatchesKeyboardStorybook("keyboard-search") {
-            MockScreen(status = "20:45") {
-                Header("All apps")
-                Spacer(Modifier.height(16.dp))
-                SearchField("ca")
-                Column(Modifier.weight(1f).clipToBounds()) {
-                    Section("C")
-                    AppRow(Catalog.calculator)
-                    AppRow(Catalog.calendar)
-                    AppRow(Catalog.camera, line = false)
-                }
-                TestTray(enterIsAction = true, freshClip = sampleFreshClip)
-            }
-        }
+        screenshotRule.composeRule.onNodeWithContentDescription("<").assertIsDisplayed()
+        screenshotRule.composeRule.onNodeWithContentDescription(">").assertIsDisplayed()
     }
 
     @Test
@@ -350,23 +327,19 @@ class RamsKeyboardScreenshotTest {
         val typed = mutableListOf<String>()
         var deletes = 0
         var enters = 0
-        val bitmap = screenshotRule.captureScreen("keyboard-numeric-number") {
-            MockScreen(status = "20:45") {
-                Header("Enter PIN")
-                Spacer(Modifier.weight(1f))
-                TrayBleed {
-                    RamsKeyboard(
-                        onText = { typed += it },
-                        onDelete = { deletes++ },
-                        onEnter = { enters++ },
-                        clipboard = null,
-                        allowCopyCut = false,
-                        inputMode = InputMode.Number,
-                        allowDecimal = false,
-                        allowSigned = false,
-                        enterIsAction = true,
-                    )
-                }
+        val bitmap = screenshotRule.captureScreen("v5-keyboard-numeric-number") {
+            V5ImePreviewFrame("Enter PIN") {
+                RamsKeyboard(
+                    onText = { typed += it },
+                    onDelete = { deletes++ },
+                    onEnter = { enters++ },
+                    clipboard = null,
+                    allowCopyCut = false,
+                    inputMode = InputMode.Number,
+                    allowDecimal = false,
+                    allowSigned = false,
+                    enterIsAction = true,
+                )
             }
         }
         assertEquals(1272, bitmap.width)
@@ -393,27 +366,23 @@ class RamsKeyboardScreenshotTest {
         val typed = mutableListOf<String>()
         var enters = 0
         val otpClip = Clip(text = "482910", time = utcMillis(20, 44), sensitive = false, pinned = false)
-        val bitmap = screenshotRule.captureScreen("keyboard-numeric-decimal-signed") {
-            MockScreen(status = "20:45") {
-                Header("Amount")
-                Spacer(Modifier.weight(1f))
-                TrayBleed {
-                    NumericKeyboard(
-                        inputMode = InputMode.Number,
-                        allowDecimal = true,
-                        allowSigned = true,
-                        enterIsAction = true,
-                        onDigit = { typed += it },
-                        onErase = {},
-                        onEnter = { enters++ },
-                        clipboardEnabled = true,
-                        freshClip = otpClip,
-                        clips = listOf(otpClip),
-                        onPasteFresh = { typed += it.text },
-                        bottomClearance = Grid.KeyboardLow,
-                        formatClock = ::utcClock,
-                    )
-                }
+        val bitmap = screenshotRule.captureScreen("v5-keyboard-numeric-decimal-signed") {
+            V5ImePreviewFrame("Amount") {
+                NumericKeyboard(
+                    inputMode = InputMode.Number,
+                    allowDecimal = true,
+                    allowSigned = true,
+                    enterIsAction = true,
+                    onDigit = { typed += it },
+                    onErase = {},
+                    onEnter = { enters++ },
+                    clipboardEnabled = true,
+                    freshClip = otpClip,
+                    clips = listOf(otpClip),
+                    onPasteFresh = { typed += it.text },
+                    bottomClearance = Grid.KeyboardLow,
+                    formatClock = ::utcClock,
+                )
             }
         }
         assertEquals(1272, bitmap.width)
@@ -436,25 +405,21 @@ class RamsKeyboardScreenshotTest {
         var deletes = 0
         var enters = 0
         val phoneClip = Clip(text = "+302101234567", time = utcMillis(20, 44), sensitive = false, pinned = false)
-        val bitmap = screenshotRule.captureScreen("keyboard-numeric-phone") {
-            MockScreen(status = "20:45") {
-                Header("Phone number")
-                Spacer(Modifier.weight(1f))
-                TrayBleed {
-                    NumericKeyboard(
-                        inputMode = InputMode.Phone,
-                        enterIsAction = true,
-                        onDigit = { typed += it },
-                        onErase = { deletes++ },
-                        onEnter = { enters++ },
-                        clipboardEnabled = true,
-                        freshClip = phoneClip,
-                        clips = listOf(phoneClip),
-                        onPasteFresh = { typed += it.text },
-                        bottomClearance = Grid.KeyboardLow,
-                        formatClock = ::utcClock,
-                    )
-                }
+        val bitmap = screenshotRule.captureScreen("v5-keyboard-numeric-phone") {
+            V5ImePreviewFrame("Phone number") {
+                NumericKeyboard(
+                    inputMode = InputMode.Phone,
+                    enterIsAction = true,
+                    onDigit = { typed += it },
+                    onErase = { deletes++ },
+                    onEnter = { enters++ },
+                    clipboardEnabled = true,
+                    freshClip = phoneClip,
+                    clips = listOf(phoneClip),
+                    onPasteFresh = { typed += it.text },
+                    bottomClearance = Grid.KeyboardLow,
+                    formatClock = ::utcClock,
+                )
             }
         }
         assertEquals(1272, bitmap.width)
@@ -478,24 +443,26 @@ class RamsKeyboardScreenshotTest {
         var measuredHeightDp = 0f
         val otpClip = Clip(text = "482910", time = utcMillis(20, 44), sensitive = false, pinned = false)
         screenshotRule.composeRule.setContent {
-            val density = LocalDensity.current
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-                NumericKeyboard(
-                    inputMode = InputMode.Number,
-                    allowDecimal = true,
-                    allowSigned = true,
-                    enterIsAction = true,
-                    onDigit = {},
-                    onErase = {},
-                    onEnter = {},
-                    clipboardEnabled = true,
-                    freshClip = otpClip,
-                    clips = listOf(otpClip),
-                    modifier = Modifier.onSizeChanged { size ->
-                        measuredHeightDp = with(density) { size.height.toDp().value }
-                    },
-                    formatClock = ::utcClock,
-                )
+            VibeTheme {
+                val density = LocalDensity.current
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+                    NumericKeyboard(
+                        inputMode = InputMode.Number,
+                        allowDecimal = true,
+                        allowSigned = true,
+                        enterIsAction = true,
+                        onDigit = {},
+                        onErase = {},
+                        onEnter = {},
+                        clipboardEnabled = true,
+                        freshClip = otpClip,
+                        clips = listOf(otpClip),
+                        modifier = Modifier.onSizeChanged { size ->
+                            measuredHeightDp = with(density) { size.height.toDp().value }
+                        },
+                        formatClock = ::utcClock,
+                    )
+                }
             }
         }
         screenshotRule.composeRule.waitForIdle()
@@ -509,59 +476,61 @@ class RamsKeyboardScreenshotTest {
     fun twoStepEraseRecentRequiresSecondTap() {
         var erasedCount = 0
         screenshotRule.composeRule.setContent {
-            var clips by remember { mutableStateOf(sampleClips) }
-            var confirm by remember { mutableStateOf(false) }
-            RamsKeyboardTray(
-                language = KeyboardLanguage.English,
-                multiLanguage = true,
-                nextLanguage = KeyboardLanguage.Greek,
-                layer = KeyboardLayer.Clipboard,
-                shift = ShiftState.Off,
-                accent = AccentState.Off,
-                enterIsAction = false,
-                hasSelection = false,
-                hasText = true,
-                words = null,
-                clipboardEnabled = true,
-                freshClip = null,
-                clips = clips,
-                confirmEraseRecent = confirm,
-                onType = {},
-                onSpace = {},
-                onDelete = {},
-                onEnter = {},
-                onToggleShift = {},
-                onToggleAccent = {},
-                onToggleSymbols = {},
-                onSwitchLanguage = {},
-                onWord = {},
-                onEdit = {},
-                onPasteFresh = {},
-                onToggleClipboard = {},
-                onPasteClip = {},
-                onTogglePin = {},
-                onEraseRecentClick = {
-                    if (!confirm) {
-                        confirm = true
-                    } else {
-                        erasedCount++
-                        clips = clips.filter { it.pinned }
-                        confirm = false
-                    }
-                },
-                formatClock = ::utcClock,
-            )
+            VibeTheme {
+                var clips by remember { mutableStateOf(sampleClips) }
+                var confirm by remember { mutableStateOf(false) }
+                RamsKeyboardTray(
+                    language = KeyboardLanguage.English,
+                    multiLanguage = true,
+                    nextLanguage = KeyboardLanguage.Greek,
+                    layer = KeyboardLayer.Clipboard,
+                    shift = ShiftState.Off,
+                    accent = AccentState.Off,
+                    enterIsAction = false,
+                    hasSelection = false,
+                    hasText = true,
+                    words = null,
+                    clipboardEnabled = true,
+                    freshClip = null,
+                    clips = clips,
+                    confirmEraseRecent = confirm,
+                    onType = {},
+                    onSpace = {},
+                    onDelete = {},
+                    onEnter = {},
+                    onToggleShift = {},
+                    onToggleAccent = {},
+                    onToggleSymbols = {},
+                    onSwitchLanguage = {},
+                    onWord = {},
+                    onEdit = {},
+                    onPasteFresh = {},
+                    onToggleClipboard = {},
+                    onPasteClip = {},
+                    onTogglePin = {},
+                    onEraseRecentClick = {
+                        if (!confirm) {
+                            confirm = true
+                        } else {
+                            erasedCount++
+                            clips = clips.filter { it.pinned }
+                            confirm = false
+                        }
+                    },
+                    formatClock = ::utcClock,
+                )
+            }
         }
 
         // First tap shows the confirmation sentence and does NOT erase yet.
-        screenshotRule.composeRule.onNodeWithText("Erase recent").performClick()
+        screenshotRule.composeRule.onNodeWithContentDescription("Erase recent").performClick()
         assertEquals(0, erasedCount)
         screenshotRule.composeRule
             .onNodeWithText("The 2 recent clips are erased now. The pinned clip stays. It cannot be undone.")
             .assertIsDisplayed()
 
         // Second tap performs the permanent erase, keeping the pinned clip.
-        screenshotRule.composeRule.onNodeWithText("Erase recent").performClick()
+        screenshotRule.composeRule.onNodeWithContentDescription("Erase recent").performClick()
         assertEquals(1, erasedCount)
         screenshotRule.composeRule.onNodeWithContentDescription("Paste office@studio.example").assertIsDisplayed()
     }
@@ -570,16 +539,18 @@ class RamsKeyboardScreenshotTest {
     fun passwordFieldHidesClipboardPasteCutAndCopyButKeepsSelectAll() {
         val edits = mutableListOf<EditAction>()
         screenshotRule.composeRule.setContent {
-            RamsKeyboard(
-                onText = {},
-                onDelete = {},
-                onEnter = {},
-                clipboard = null,
-                hasSelection = true,
-                hasText = true,
-                allowCopyCut = false,
-                onEdit = { edits += it },
-            )
+            VibeTheme {
+                RamsKeyboard(
+                    onText = {},
+                    onDelete = {},
+                    onEnter = {},
+                    clipboard = null,
+                    hasSelection = true,
+                    hasText = true,
+                    allowCopyCut = false,
+                    onEdit = { edits += it },
+                )
+            }
         }
         val r = screenshotRule.composeRule
         assertTrue(r.onAllNodes(hasContentDescription("Clipboard")).fetchSemanticsNodes().isEmpty())
@@ -594,14 +565,16 @@ class RamsKeyboardScreenshotTest {
     fun talkBackSingleFocusAndNoSensitiveDotsChildNode() {
         val sensitiveClip = Clip(text = "hunter2", time = utcMillis(20, 44), sensitive = true, pinned = false)
         screenshotRule.composeRule.setContent {
-            TestTray(
-                layer = KeyboardLayer.Letters,
-                freshClip = sensitiveClip,
-                clips = listOf(sensitiveClip),
-            )
+            VibeTheme {
+                TestTray(
+                    layer = KeyboardLayer.Letters,
+                    freshClip = sensitiveClip,
+                    clips = listOf(sensitiveClip),
+                )
+            }
         }
         val r = screenshotRule.composeRule
-        // Single semantic node for PasteKey; masked "••••••••" child Label must NOT be focusable separately.
+        // Single semantic node for PasteKey; masked "••••••••" child text must NOT be focusable separately.
         r.onNodeWithContentDescription("Paste hidden text").assertIsDisplayed()
         assertTrue(r.onAllNodes(hasText("••••••••")).fetchSemanticsNodes().isEmpty())
         // Single semantic node for typing keys: no separate child Text node "q".
@@ -613,12 +586,14 @@ class RamsKeyboardScreenshotTest {
     fun sessionChangeResetsTransientSymbolsLayerToLetters() {
         var session by mutableStateOf(1)
         screenshotRule.composeRule.setContent {
-            RamsKeyboard(
-                onText = {},
-                onDelete = {},
-                onEnter = {},
-                inputSessionId = session,
-            )
+            VibeTheme {
+                RamsKeyboard(
+                    onText = {},
+                    onDelete = {},
+                    onEnter = {},
+                    inputSessionId = session,
+                )
+            }
         }
         val r = screenshotRule.composeRule
         r.onNodeWithContentDescription("Numbers and symbols").performClick()
@@ -631,36 +606,70 @@ class RamsKeyboardScreenshotTest {
         assertTrue(r.onAllNodes(hasContentDescription("More symbols")).fetchSemanticsNodes().isEmpty())
     }
 
+    private data class V5KeyboardSpec(
+        val name: String,
+        val label: String,
+        val text: String,
+        val language: KeyboardLanguage,
+        val nextLanguage: KeyboardLanguage,
+        val layer: KeyboardLayer,
+        val words: WordStrip,
+    )
+
     @Composable
-    private fun TestTray(
-        language: KeyboardLanguage = KeyboardLanguage.English,
-        nextLanguage: KeyboardLanguage = KeyboardLanguage.Greek,
-        layer: KeyboardLayer = KeyboardLayer.Letters,
-        shift: ShiftState = ShiftState.Off,
-        accent: AccentState = AccentState.Off,
-        enterIsAction: Boolean = false,
-        hasSelection: Boolean = false,
-        words: WordStrip? = null,
-        freshClip: Clip? = null,
-        clips: List<Clip> = emptyList(),
-        confirmEraseRecent: Boolean = false,
-    ) {
-        TrayBleed {
+    private fun KeyboardMockupDemoFrame(spec: V5KeyboardSpec) {
+        val d = VibeTheme.dimens
+        val labelStyle = vibeTextStyle(
+            size = 13.sp,
+            weight = FontWeight.Light,
+            lineHeight = interNormalLineHeight(13.sp),
+            letterSpacing = 0.4.sp,
+        )
+        val typingStyle = vibeTextStyle(24.sp, FontWeight.Light, 34.sp)
+        val hintStyle = vibeTextStyle(13.sp, FontWeight.Light, 18.sp)
+        val typingAreaShape = RoundedCornerShape(24.dp)
+
+        VibeScreen {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(start = d.pageMargin, end = d.pageMargin, top = d.listTop, bottom = 340.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                VibeText(spec.label, labelStyle, alpha = VibeAlpha.Muted)
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .clip(typingAreaShape)
+                        .vibeOutline(typingAreaShape)
+                        .semantics { contentDescription = "Typing area" }
+                        .padding(20.dp + cssBorderInset()),
+                ) {
+                    TextWithCaret(spec.text, typingStyle, caretHeight = 28.dp, caretDrop = 5.dp)
+                }
+                VibeText(DEMO_HINT, hintStyle, alpha = VibeAlpha.Muted)
+            }
+            ScreenHeader(
+                title = "Keyboard",
+                nav = HeaderNav.back({}),
+                modifier = Modifier.align(Alignment.TopStart),
+            )
             RamsKeyboardTray(
-                language = language,
+                language = spec.language,
                 multiLanguage = true,
-                nextLanguage = nextLanguage,
-                layer = layer,
-                shift = shift,
-                accent = accent,
-                enterIsAction = enterIsAction,
-                hasSelection = hasSelection,
+                nextLanguage = spec.nextLanguage,
+                layer = spec.layer,
+                shift = ShiftState.Off,
+                accent = AccentState.Off,
+                enterIsAction = true,
+                hasSelection = false,
                 hasText = true,
-                words = words,
-                clipboardEnabled = true,
-                freshClip = freshClip,
-                clips = clips,
-                confirmEraseRecent = confirmEraseRecent,
+                words = spec.words,
+                clipboardEnabled = false,
+                freshClip = null,
+                clips = emptyList(),
+                confirmEraseRecent = false,
                 onType = {},
                 onSpace = {},
                 onDelete = {},
@@ -670,120 +679,91 @@ class RamsKeyboardScreenshotTest {
                 onToggleSymbols = {},
                 onSwitchLanguage = {},
                 onWord = {},
-                onEdit = {},
+                onEdit = null,
                 onPasteFresh = {},
                 onToggleClipboard = {},
                 onPasteClip = {},
                 onTogglePin = {},
                 onEraseRecentClick = {},
-                bottomClearance = Grid.KeyboardLow,
+                modifier = Modifier.align(Alignment.BottomCenter),
+                showHomeBar = true,
                 formatClock = ::utcClock,
             )
         }
     }
 
-    /**
-     * Bleeds the edge-to-edge keyboard tray out past [MockScreen]'s 24 dp horizontal margins and
-     * 34 dp footer clearance so the tray sits flush against the 424 x 933 dp glass.
-     */
     @Composable
-    private fun TrayBleed(content: @Composable () -> Unit) {
-        Spacer(Modifier.height(12.dp))
-        Box(
-            Modifier.layout { measurable, constraints ->
-                val out = Grid.Margin.roundToPx()
-                val w = constraints.maxWidth + 2 * out
-                val placeable = measurable.measure(constraints.copy(minWidth = w, maxWidth = w))
-                val down = Grid.Bottom.roundToPx()
-                layout(constraints.maxWidth, placeable.height - down) {
-                    placeable.place(-out, 0)
+    private fun V5ImePreviewFrame(
+        title: String,
+        keyboard: @Composable () -> Unit,
+    ) {
+        VibeTheme {
+            VibeScreen {
+                ScreenHeader(
+                    title = title,
+                    nav = HeaderNav.back({}),
+                    modifier = Modifier.align(Alignment.TopStart),
+                )
+                Column(Modifier.fillMaxSize()) {
+                    Spacer(Modifier.weight(1f))
+                    keyboard()
                 }
-            },
-        ) {
-            content()
-        }
-    }
-
-    @Composable
-    private fun WritingContext(
-        status: String,
-        before: String,
-        selected: String? = null,
-        after: String = "",
-        keyboard: @Composable ColumnScope.() -> Unit,
-    ) = MockScreen(status = status) {
-        Header(null, back = "Notes")
-        Name(NAME)
-        Spacer(Modifier.height(8.dp))
-        val words = (NAME + " " + before + (selected ?: "") + after)
-            .split(Regex("\\s+"))
-            .count { it.isNotEmpty() }
-        Label("Edited now  ·  $words words", size = 14.sp, color = Rams.QuietInk)
-        Spacer(Modifier.height(16.dp))
-        Column(Modifier.weight(1f).clipToBounds()) { Written(before, selected, after) }
-        Footer {
-            HairlineButton("Delete", onClick = {}, color = Rams.Red)
-            Spacer(Modifier.weight(1f))
-            ForwardButton("Done")
-        }
-        keyboard()
-    }
-
-    @Composable
-    private fun Written(before: String, selected: String?, after: String) {
-        val text = buildAnnotatedString {
-            append(before)
-            if (selected != null) {
-                withStyle(SpanStyle(background = Rams.DarkTone)) { append(selected) }
-            } else {
-                appendInlineContent("cursor", "|")
             }
-            append(after)
         }
-        BasicText(
-            text,
-            style = TextStyle(fontSize = 17.sp, color = Rams.Ink),
-            inlineContent = mapOf(
-                "cursor" to InlineTextContent(Placeholder(2.sp, 22.sp, PlaceholderVerticalAlign.TextCenter)) {
-                    Box(Modifier.fillMaxSize().background(Rams.Ink))
-                },
-            ),
+    }
+
+    @Composable
+    private fun TestTray(
+        language: KeyboardLanguage = KeyboardLanguage.English,
+        nextLanguage: KeyboardLanguage = KeyboardLanguage.Greek,
+        layer: KeyboardLayer = KeyboardLayer.Letters,
+        shift: ShiftState = ShiftState.Off,
+        accent: AccentState = AccentState.Off,
+        enterIsAction: Boolean = true,
+        hasSelection: Boolean = false,
+        words: WordStrip? = null,
+        freshClip: Clip? = null,
+        clips: List<Clip> = emptyList(),
+        confirmEraseRecent: Boolean = false,
+    ) {
+        RamsKeyboardTray(
+            language = language,
+            multiLanguage = true,
+            nextLanguage = nextLanguage,
+            layer = layer,
+            shift = shift,
+            accent = accent,
+            enterIsAction = enterIsAction,
+            hasSelection = hasSelection,
+            hasText = true,
+            words = words,
+            clipboardEnabled = true,
+            freshClip = freshClip,
+            clips = clips,
+            confirmEraseRecent = confirmEraseRecent,
+            onType = {},
+            onSpace = {},
+            onDelete = {},
+            onEnter = {},
+            onToggleShift = {},
+            onToggleAccent = {},
+            onToggleSymbols = {},
+            onSwitchLanguage = {},
+            onWord = {},
+            onEdit = {},
+            onPasteFresh = {},
+            onToggleClipboard = {},
+            onPasteClip = {},
+            onTogglePin = {},
+            onEraseRecentClick = {},
+            bottomClearance = Grid.KeyboardLow,
+            formatClock = ::utcClock,
         )
     }
 
-    @Composable
-    private fun SearchField(typed: String) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .height(Grid.Band)
-                .clip(RoundedCornerShape(Grid.Corner))
-                .background(Rams.LightTone),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(Modifier.width(Grid.Text), contentAlignment = Alignment.CenterStart) {
-                Canvas(Modifier.offset(x = 12.dp).size(20.dp)) {
-                    val w = 1.5.dp.toPx()
-                    val r = 6.5.dp.toPx()
-                    val c = Offset(8.5.dp.toPx(), 8.5.dp.toPx())
-                    drawCircle(Rams.QuietInk, r, c, style = Stroke(w))
-                    drawLine(
-                        Rams.QuietInk,
-                        Offset(c.x + r * 0.72f, c.y + r * 0.72f),
-                        Offset(18.dp.toPx(), 18.dp.toPx()),
-                        w,
-                        StrokeCap.Round,
-                    )
-                }
-            }
-            Label(typed, size = 17.sp)
-            Box(Modifier.width(2.dp).height(22.dp).background(Rams.Ink))
-        }
-    }
-
     companion object {
-        private const val NAME = "Design review"
-        private const val BASE = "Bring the printed icon sheet.\nAsk: does the Ledger need a second page?\n"
+        private const val DEMO_HINT =
+            "Tap the globe to switch between English and Greek. In Greek, tap ΄ then a vowel for an accent."
         private const val CLIP = "Brick Lane 91, London E1 6QL"
     }
 }

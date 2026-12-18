@@ -19,7 +19,7 @@
         android:directBootAware="true"
         android:label="@string/app_name"
         android:supportsRtl="true"
-        android:theme="@style/Theme.RamsOS">
+        android:theme="@style/Theme.VibeOS">
 
         <service
             android:name=".RamsImeService"

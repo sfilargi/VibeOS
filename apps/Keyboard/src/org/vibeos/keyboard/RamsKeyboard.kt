@@ -8,25 +8,23 @@ import android.os.SystemClock
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.consumeWindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -34,7 +32,6 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -56,15 +53,11 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Fill
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -76,40 +69,88 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.findViewTreeLifecycleOwner
+import com.vibeos.ui.components.AccentDot
+import com.vibeos.ui.components.Divider
+import com.vibeos.ui.components.HomeBar
+import com.vibeos.ui.components.VibeIcon
+import com.vibeos.ui.components.VibeSwitch
+import com.vibeos.ui.components.VibeText
+import com.vibeos.ui.components.VibeTextLine
+import com.vibeos.ui.components.snapBorderWidth
+import com.vibeos.ui.components.topDivider
+import com.vibeos.ui.components.vibeOutline
+import com.vibeos.ui.icons.VibeIcons
+import com.vibeos.ui.theme.VibeAlpha
+import com.vibeos.ui.theme.VibeTheme
+import com.vibeos.ui.theme.interNormalLineHeight
+import com.vibeos.ui.theme.vibeTextStyle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import org.vibeos.rams.design.Device
 import org.vibeos.rams.design.Grid
-import org.vibeos.rams.design.HairlineButton
 import org.vibeos.rams.design.KeyHitArea
-import org.vibeos.rams.design.Label
-import org.vibeos.rams.design.Lamp
 import org.vibeos.rams.design.Motion
-import org.vibeos.rams.design.Rams
-import org.vibeos.rams.design.RowLine
-import org.vibeos.rams.design.Toggle
 import org.vibeos.rams.design.keyHitTarget
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import kotlin.math.roundToInt
 
 enum class ShiftState { Off, Once, Locked }
 enum class KeyboardLayer { Letters, Symbols, SymbolsMore, Clipboard }
 
-private enum class KeyTone { Type, Command, Act }
+private enum class KeyLook { Plain, Special, Enter }
 
-private val KeyGap = Grid.KeyboardGap
-private val KeyHeight = Grid.Band
-private val Edge = Grid.KeyboardGap
-private val RowsHeight = KeyHeight * 3 + KeyGap * 2
-private val KeyShape = RoundedCornerShape(Grid.KeyCorner)
+private data class KeySpec(
+    val look: KeyLook,
+    val description: String,
+    val weight: Float,
+    val repeat: Boolean = false,
+    val dot: Boolean = false,
+    val previewLabel: String? = null,
+    val onTap: () -> Unit,
+    val content: @Composable (ink: Color) -> Unit,
+)
+
+private data class KeyPreview(
+    val label: String,
+    val centerXInTray: Float,
+    val topYInTray: Float,
+    val keyWidthPx: Float,
+)
+
+object RamsKeyboardMetrics {
+    val TopPad: Dp = 5.dp
+    val StripHeight: Dp = 44.dp
+    val StripButtonHeight: Dp = 40.dp
+    val KeyHeight: Dp = 48.dp
+    val KeyGap: Dp = 6.dp
+    val RowGap: Dp = 8.dp
+    val EdgePad: Dp = 6.dp
+    val Row2IndentPad: Dp = 26.dp
+}
+
+internal val VibeKeyboardTopPad = RamsKeyboardMetrics.TopPad
+internal val VibeStripHeight = RamsKeyboardMetrics.StripHeight
+internal val VibeStripButtonHeight = RamsKeyboardMetrics.StripButtonHeight
+internal val VibeKeyHeight = RamsKeyboardMetrics.KeyHeight
+internal val VibeKeyGap = RamsKeyboardMetrics.KeyGap
+internal val VibeRowGap = RamsKeyboardMetrics.RowGap
+internal val VibeEdgePad = RamsKeyboardMetrics.EdgePad
+internal val VibeRow2IndentPad = RamsKeyboardMetrics.Row2IndentPad
+internal val VibeRowsHeight = VibeKeyHeight * 3 + VibeRowGap * 2
+internal val VibeKeyShape = RoundedCornerShape(10.dp)
+private val VibeHomeBarBottomSpace = 27.dp
 private const val MAX_KEYCAP_FONT_SCALE = 1.25f
 
 object RamsKeyboardTags {
@@ -118,7 +159,7 @@ object RamsKeyboardTags {
 
 /**
  * Caps font scaling inside fixed-geometry keycaps so accessibility font sizes up to 2.0x stay
- * legible without wrapping or clipping out of 48 dp / 35.8 dp keys. At 1.0x this is a no-op.
+ * legible without wrapping or clipping out of 48 dp keys. At 1.0x this is a no-op.
  */
 @Composable
 internal fun WithKeyCapFontScale(
@@ -137,21 +178,19 @@ internal fun WithKeyCapFontScale(
 }
 
 /**
- * Interactive RamsOS keyboard composable hosted by [RamsImeService] (and embeddable in
- * `RamsLauncher`'s `All apps` drawer).
+ * Interactive VibeOS v5 system keyboard composable hosted by [RamsImeService].
  *
- * Follows the settled 14 December `Keyboard.kt` specification:
- * - Warm-grey [Rams.KeyboardTray] (`#E5E1D8`) edge-to-edge plate with [Device.Corner] top corners,
- *   no top hairline, and [Grid.KeyboardLow] (`22 dp`) bottom clearance.
- * - 10-column grid of `48 dp` round-ended keys (`6 dp` edge inset & gaps): [Rams.Paper] typing
- *   keys (`18 sp` Regular), [Rams.DarkTone] command keys (`15 sp` Medium words `"Erase"`, `"123"`,
- *   `"ABC"`, `"ΕΛ"`, `"EN"`, `"Cut"`, `"Copy"`, `"Select all"`), and [Rams.Orange] `Enter` only
- *   when [enterIsAction] is true.
- * - Held `Shift` and Greek `Accent` signal their state solely in their mark (keycaps stay
- *   lowercase per Rule 4: one signal per state).
- * - Clipboard panel with `62 dp` `ClipRow`s, [Toggle] pin, and 2-step `Erase recent`.
- * - For [InputMode.Number] and [InputMode.Phone], renders [NumericKeyboard] (`RamsDesignSystem`'s
- *   5-row round-ended `Keypad`) on the warm-grey tray.
+ * Matches the VibeOS v5 keyboard mockups (`KeyboardEnglish`, `KeyboardGreek`, `KeyboardSymbols`):
+ * - Pure black `#000000` plate with a 1 dp cream hairline along the top edge (`topDivider`).
+ * - 44 dp top strip showing 3-column dictionary suggestions (`WordsStrip`) while composing,
+ *   Paste / Cut / Copy / Select all / Clipboard controls when idle, or inline 1-hour / pinned
+ *   clipboard history with 2-step `Erase recent` confirmation.
+ * - Four rows of 48 dp rounded-10dp keys spaced 8 dp vertically and 6 dp horizontally, sized
+ *   using CSS Flexbox §9.2.3 border-box rules (`Plain` tinted `10%` cream caps, `Special`
+ *   outlined 1.5 dp cream caps, filled cream `Enter` cap with black icon) with gap-free
+ *   [KeyHitArea] nearest-key touch routing, multi-touch rollover, repeating `Erase`, and
+ *   key-press previews.
+ * - For [InputMode.Number] and [InputMode.Phone], renders [NumericKeyboard] in the v5 palette.
  */
 @Composable
 fun RamsKeyboard(
@@ -335,7 +374,7 @@ fun RamsKeyboard(
         val now = SystemClock.uptimeMillis()
         shift = when (shift) {
             ShiftState.Off -> ShiftState.Once
-            ShiftState.Once -> if (now - lastShiftTap < 350) ShiftState.Locked else ShiftState.Off
+            ShiftState.Once -> if (now - lastShiftTap < 400) ShiftState.Locked else ShiftState.Off
             ShiftState.Locked -> ShiftState.Off
         }
         lastShiftTap = now
@@ -412,8 +451,9 @@ fun RamsKeyboard(
 }
 
 /**
- * Stateless tray presentation of [RamsKeyboard], driven directly by [RamsKeyboard] in production
- * and exercised across all 11 storybook states in `RamsKeyboardScreenshotTest`.
+ * Stateless VibeOS v5 keyboard presentation driven directly by [RamsKeyboard] in production
+ * and scored against `KeyboardEnglish`, `KeyboardGreek`, and `KeyboardSymbols` in
+ * `RamsKeyboardScreenshotTest`.
  */
 @Composable
 fun RamsKeyboardTray(
@@ -450,65 +490,191 @@ fun RamsKeyboardTray(
     allowCopyCut: Boolean = true,
     onToggleSymbolsMore: () -> Unit = {},
     bottomClearance: Dp? = null,
+    showHomeBar: Boolean = false,
     formatClock: (Long) -> String = ::defaultClock,
 ) {
+    val colors = VibeTheme.colors
     // Pad by all bottom system bars (navigationBars + IME captionBar) matching CTS MockIme
     // (MockIme.java:1084-1120) and WindowInsets.Type.systemBars(), keeping Grid.KeyboardLow as
     // the lower bound. System-bar clearance sits outside KeyHitArea so taps on the IME nav bar
     // never route to keys.
     val systemBottomInsets = WindowInsets.systemBars.only(WindowInsetsSides.Bottom)
     val systemBottom = systemBottomInsets.asPaddingValues().calculateBottomPadding()
-    val outerBottom = if (bottomClearance != null) 0.dp else systemBottom
-    val keyAreaBottom = bottomClearance ?: (Grid.KeyboardLow - systemBottom).coerceAtLeast(0.dp)
-    val trayShape = RoundedCornerShape(topStart = Device.Corner, topEnd = Device.Corner)
+    val outerBottom = if (showHomeBar || bottomClearance != null) 0.dp else systemBottom
+    val keyAreaBottom = when {
+        showHomeBar -> 0.dp
+        bottomClearance != null -> bottomClearance
+        else -> (Grid.KeyboardLow - systemBottom).coerceAtLeast(0.dp)
+    }
 
     val recentCount = clips.count { !it.pinned }
     val pinnedCount = clips.count { it.pinned }
     val canEraseRecent = recentCount > 0
     val density = LocalDensity.current
-    val keyGapPx = with(density) { KeyGap.roundToPx() }
-    val topHalfGap = with(density) { (keyGapPx / 2).toDp() }
-    val bottomHalfGap = with(density) { (keyGapPx - keyGapPx / 2).toDp() }
+    val rowGapPx = with(density) { VibeRowGap.roundToPx() }
+    val topHalfRowGap = with(density) { (rowGapPx / 2).toDp() }
+    val bottomHalfRowGap = with(density) { (rowGapPx - rowGapPx / 2).toDp() }
+    val stripGapPx = with(density) { VibeKeyGap.roundToPx() }
+    val stripHalfA = with(density) { (stripGapPx / 2).toDp() }
+    val stripHalfB = with(density) { (stripGapPx - stripGapPx / 2).toDp() }
 
-    BoxWithConstraints(
-        modifier
+    val clipboardOpen = layer == KeyboardLayer.Clipboard && clipboardEnabled
+    val upper = shift != ShiftState.Off && layer == KeyboardLayer.Letters
+
+    var trayTopLeftInRoot by remember { mutableStateOf(Offset.Zero) }
+    var trayWidthPx by remember { mutableStateOf(0f) }
+    var activePreview by remember { mutableStateOf<KeyPreview?>(null) }
+    val handlePreviewChange: (KeyPreview?, String) -> Unit = { next, ownerLabel ->
+        if (next != null) {
+            activePreview = next
+        } else if (activePreview?.label == ownerLabel) {
+            activePreview = null
+        }
+    }
+
+    fun letterKeySpec(ch: Char): KeySpec {
+        val raw = ch.toString()
+        val display = if (upper) KeyboardLayouts.applyCase(raw, true) else raw
+        return KeySpec(
+            look = KeyLook.Plain,
+            description = display,
+            weight = 1f,
+            previewLabel = display,
+            onTap = { onType(raw) },
+            content = { ink -> KeyText(display, 21.sp, ink) },
+        )
+    }
+
+    fun accentKeySpec(): KeySpec {
+        val glyph = when (accent) {
+            AccentState.Off, AccentState.Tonos -> "΄"
+            AccentState.Dialytika -> "¨"
+            AccentState.DialytikaTonos -> "΅"
+        }
+        val desc = when (accent) {
+            AccentState.Off -> "Accent"
+            AccentState.Tonos -> "Accent: tonos on the next vowel"
+            AccentState.Dialytika -> "Accent: dialytika on the next vowel"
+            AccentState.DialytikaTonos -> "Accent: dialytika and tonos on the next vowel"
+        }
+        return KeySpec(
+            look = KeyLook.Plain,
+            description = desc,
+            weight = 1f,
+            dot = accent != AccentState.Off,
+            previewLabel = glyph,
+            onTap = onToggleAccent,
+            content = { ink -> KeyText(glyph, 21.sp, ink) },
+        )
+    }
+
+    fun bottomRowSpecs(): List<KeySpec> = buildList {
+        val isSymbols = layer == KeyboardLayer.Symbols || layer == KeyboardLayer.SymbolsMore
+        add(
+            KeySpec(
+                look = KeyLook.Special,
+                description = if (isSymbols) "Letters" else "Numbers and symbols",
+                weight = 1.5f,
+                onTap = onToggleSymbols,
+                content = { ink ->
+                    KeyText(if (isSymbols) language.lettersLabel else "?123", 15.sp, ink)
+                },
+            ),
+        )
+        add(
+            KeySpec(
+                look = KeyLook.Plain,
+                description = ",",
+                weight = 1f,
+                previewLabel = ",",
+                onTap = { onType(",") },
+                content = { ink -> KeyText(",", 21.sp, ink) },
+            ),
+        )
+        if (multiLanguage) {
+            add(
+                KeySpec(
+                    look = KeyLook.Special,
+                    description = "Switch to ${nextLanguage.nativeName}",
+                    weight = 1f,
+                    onTap = onSwitchLanguage,
+                    content = { ink -> VibeIcon(VibeIcons.Globe, 19.dp, tint = ink) },
+                ),
+            )
+        }
+        add(
+            KeySpec(
+                look = KeyLook.Plain,
+                description = if (multiLanguage) "Space, ${language.nativeName}" else "Space",
+                weight = if (multiLanguage) 4.5f else 5.5f,
+                onTap = onSpace,
+                content = { ink ->
+                    KeyText(language.nativeName, 14.sp, ink.copy(alpha = VibeAlpha.Muted))
+                },
+            ),
+        )
+        add(
+            KeySpec(
+                look = KeyLook.Plain,
+                description = ".",
+                weight = 1f,
+                previewLabel = ".",
+                onTap = { onType(".") },
+                content = { ink -> KeyText(".", 21.sp, ink) },
+            ),
+        )
+        add(
+            KeySpec(
+                look = KeyLook.Enter,
+                description = if (enterIsAction) "Enter" else "New line",
+                weight = 1.5f,
+                onTap = onEnter,
+                content = { ink -> VibeIcon(VibeIcons.Enter, 20.dp, tint = ink) },
+            ),
+        )
+    }
+
+    Box(
+        modifier = modifier
             .fillMaxWidth()
-            .clip(trayShape)
-            .background(Rams.KeyboardTray)
+            .then(if (showHomeBar) Modifier.height(316.dp) else Modifier)
+            .background(colors.background)
+            .topDivider()
             .consumeWindowInsets(systemBottomInsets)
-            .padding(top = 12.dp, bottom = outerBottom),
+            .onGloballyPositioned { coords ->
+                trayTopLeftInRoot = coords.positionInRoot()
+                trayWidthPx = coords.size.width.toFloat()
+            }
+            .semantics { contentDescription = "${language.name} keyboard" },
     ) {
-        val contentWidth = maxWidth - Edge * 2
-        val column1 = (contentWidth - KeyGap * 9) / 10f
-        fun span(units: Float): Dp = column1 * units + KeyGap * (units - 1f)
-
-        val clipboardOpen = layer == KeyboardLayer.Clipboard && clipboardEnabled
-
-        Column(Modifier.fillMaxWidth()) {
-            // Top strip (48 dp tall): suggestions while writing a word, clipboard controls when
-            // open, or Paste / Cut / Copy / Select all / Clipboard key when idle. Adjacent strip
-            // keys share the inter-key gap via touch padding so no dead zones sit between them.
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(top = VibeKeyboardTopPad, bottom = outerBottom),
+        ) {
+            // Top strip (44 dp tall): dictionary suggestions while writing a word, clipboard
+            // controls when open, or Paste / Cut / Copy / Select all / Clipboard key when idle.
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = Edge)
-                    .height(KeyHeight),
+                    .height(VibeStripHeight)
+                    .padding(horizontal = VibeEdgePad),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 when {
                     clipboardOpen -> {
                         if (canEraseRecent) {
-                            HairlineButton(
-                                text = "Erase recent",
-                                onClick = onEraseRecentClick,
-                                color = Rams.Red,
+                            EraseRecentButton(
+                                onTap = onEraseRecentClick,
+                                height = VibeStripButtonHeight,
                             )
                         }
                         Spacer(Modifier.weight(1f))
                         ClipboardKey(
-                            width = span(1.5f),
+                            width = 56.dp,
                             open = true,
                             onTap = onToggleClipboard,
+                            height = VibeStripButtonHeight,
                         )
                     }
                     words != null -> {
@@ -524,7 +690,8 @@ fun RamsKeyboardTray(
                                 clip = freshClip!!,
                                 onTap = { onPasteFresh(freshClip) },
                                 modifier = Modifier.weight(1f),
-                                touchPaddingEnd = if (hasCopyCut || hasSelectAll || hasClipboard) topHalfGap else 0.dp,
+                                height = VibeStripButtonHeight,
+                                touchPaddingEnd = if (hasCopyCut || hasSelectAll || hasClipboard) stripHalfA else 0.dp,
                             )
                         } else {
                             Spacer(Modifier.weight(1f))
@@ -533,30 +700,34 @@ fun RamsKeyboardTray(
                             StripKey(
                                 word = "Cut",
                                 onTap = { onEdit!!(EditAction.Cut) },
-                                touchPaddingStart = if (hasPaste) bottomHalfGap else 0.dp,
-                                touchPaddingEnd = topHalfGap,
+                                height = VibeStripButtonHeight,
+                                touchPaddingStart = if (hasPaste) stripHalfB else 0.dp,
+                                touchPaddingEnd = stripHalfA,
                             )
                             StripKey(
                                 word = "Copy",
                                 onTap = { onEdit!!(EditAction.Copy) },
-                                touchPaddingStart = bottomHalfGap,
-                                touchPaddingEnd = if (hasSelectAll || hasClipboard) topHalfGap else 0.dp,
+                                height = VibeStripButtonHeight,
+                                touchPaddingStart = stripHalfB,
+                                touchPaddingEnd = if (hasSelectAll || hasClipboard) stripHalfA else 0.dp,
                             )
                         }
                         if (hasSelectAll) {
                             StripKey(
                                 word = "Select all",
                                 onTap = { onEdit!!(EditAction.SelectAll) },
-                                touchPaddingStart = if (hasPaste || hasCopyCut) bottomHalfGap else 0.dp,
-                                touchPaddingEnd = if (hasClipboard) topHalfGap else 0.dp,
+                                height = VibeStripButtonHeight,
+                                touchPaddingStart = if (hasPaste || hasCopyCut) stripHalfB else 0.dp,
+                                touchPaddingEnd = if (hasClipboard) stripHalfA else 0.dp,
                             )
                         }
                         if (hasClipboard) {
                             ClipboardKey(
-                                width = span(1.5f),
+                                width = 56.dp,
                                 open = false,
                                 onTap = onToggleClipboard,
-                                touchPaddingStart = if (hasPaste || hasCopyCut || hasSelectAll) bottomHalfGap else 0.dp,
+                                height = VibeStripButtonHeight,
+                                touchPaddingStart = if (hasPaste || hasCopyCut || hasSelectAll) stripHalfB else 0.dp,
                             )
                         }
                     }
@@ -564,41 +735,39 @@ fun RamsKeyboardTray(
             }
 
             if (clipboardOpen) {
-                Spacer(Modifier.height(KeyGap))
+                Spacer(Modifier.height(VibeRowGap))
 
-                // Clipboard panel (fixed 156 dp height) keeps its own scrolling and touch handling.
+                // Clipboard panel (fixed 160 dp height = 3 key rows + 2 gaps) keeps its own scrolling.
                 Box(
                     Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = Edge)
-                        .height(RowsHeight)
+                        .padding(horizontal = VibeTheme.dimens.pageMargin)
+                        .height(VibeRowsHeight)
                         .clipToBounds(),
                 ) {
-                    Box(Modifier.fillMaxSize().padding(horizontal = Grid.Margin - Edge)) {
-                        when {
-                            confirmEraseRecent -> EraseClipsPanel(
-                                recentCount = recentCount,
-                                pinnedCount = pinnedCount,
-                            )
-                            clips.isEmpty() -> Label(
-                                text = "Text you copy is kept here for one hour.",
-                                modifier = Modifier.padding(top = 12.dp),
-                                size = 17.sp,
-                                color = Rams.QuietInk,
-                            )
-                            else -> ClipboardListPanel(
-                                clips = clips,
-                                formatClock = formatClock,
-                                onPaste = onPasteClip,
-                                onTogglePin = onTogglePin,
-                            )
-                        }
+                    when {
+                        confirmEraseRecent -> EraseClipsPanel(
+                            recentCount = recentCount,
+                            pinnedCount = pinnedCount,
+                        )
+                        clips.isEmpty() -> VibeText(
+                            text = "Text you copy is kept here for one hour.",
+                            style = VibeTheme.type.bodyMedium,
+                            alpha = VibeAlpha.Muted,
+                            modifier = Modifier.padding(top = 12.dp),
+                        )
+                        else -> ClipboardListPanel(
+                            clips = clips,
+                            formatClock = formatClock,
+                            onPaste = onPasteClip,
+                            onTogglePin = onTogglePin,
+                        )
                     }
                 }
 
-                Spacer(Modifier.height(topHalfGap))
+                Spacer(Modifier.height(topHalfRowGap))
 
-                // Bottom row keeps gap-free nearest-key routing to tray side and bottom edges.
+                // Bottom row keeps gap-free nearest-key routing to side and bottom edges.
                 KeyHitArea(
                     Modifier
                         .fillMaxWidth()
@@ -607,27 +776,19 @@ fun RamsKeyboardTray(
                     Box(
                         Modifier
                             .fillMaxWidth()
-                            .padding(start = Edge, end = Edge, top = bottomHalfGap, bottom = keyAreaBottom),
+                            .padding(top = bottomHalfRowGap, bottom = keyAreaBottom),
                     ) {
-                        BottomKeyRow(
-                            language = language,
-                            multiLanguage = multiLanguage,
-                            nextLanguage = nextLanguage,
-                            layer = layer,
-                            enterIsAction = enterIsAction,
-                            span = ::span,
-                            onType = onType,
-                            onSpace = onSpace,
-                            onEnter = onEnter,
-                            onToggleSymbols = onToggleSymbols,
-                            onSwitchLanguage = onSwitchLanguage,
+                        VibeKeyRow(
+                            specs = bottomRowSpecs(),
+                            trayTopLeftInRoot = trayTopLeftInRoot,
+                            onPreviewChanged = handlePreviewChange,
                         )
                     }
                 }
             } else {
-                Spacer(Modifier.height(topHalfGap))
+                Spacer(Modifier.height(topHalfRowGap))
 
-                // Whole key area: starts half the gap below the top strip and extends to the tray's
+                // Whole key area: starts half the gap below the top strip and extends flush to
                 // left, right, and bottom edges with a single nearest-key touch handler.
                 KeyHitArea(
                     Modifier
@@ -637,250 +798,404 @@ fun RamsKeyboardTray(
                     Column(
                         Modifier
                             .fillMaxWidth()
-                            .padding(start = Edge, end = Edge, top = bottomHalfGap, bottom = keyAreaBottom),
+                            .padding(top = bottomHalfRowGap, bottom = keyAreaBottom),
                     ) {
-                        // Middle 3-row area (fixed 156 dp height so nothing above shifts between states).
-                        Box(Modifier.fillMaxWidth().height(RowsHeight).clipToBounds()) {
-                            Column(verticalArrangement = Arrangement.spacedBy(KeyGap)) {
+                        Box(Modifier.fillMaxWidth().height(VibeRowsHeight).clipToBounds()) {
+                            Column(verticalArrangement = Arrangement.spacedBy(VibeRowGap)) {
                                 when {
                                     layer == KeyboardLayer.Symbols -> {
                                         val rows = KeyboardLayouts.SYMBOLS_ROWS
-                                        KeyRow { rows[0].forEach { LetterKey(it, span(1f), onType) } }
-                                        KeyRow { rows[1].forEach { LetterKey(it, span(1f), onType) } }
-                                        KeyRow {
-                                            CommandKey(
-                                                word = "#+=",
-                                                width = span(1f),
-                                                description = "More symbols",
-                                                onTap = onToggleSymbolsMore,
-                                            )
-                                            rows[2].forEach { LetterKey(it, span(1f), onType) }
-                                            CommandKey("Erase", span(2f), repeat = true, onTap = onDelete)
-                                        }
+                                        VibeKeyRow(
+                                            specs = rows[0].map(::letterKeySpec),
+                                            trayTopLeftInRoot = trayTopLeftInRoot,
+                                            onPreviewChanged = handlePreviewChange,
+                                        )
+                                        VibeKeyRow(
+                                            specs = rows[1].map(::letterKeySpec),
+                                            trayTopLeftInRoot = trayTopLeftInRoot,
+                                            onPreviewChanged = handlePreviewChange,
+                                        )
+                                        VibeKeyRow(
+                                            specs = buildList {
+                                                add(
+                                                    KeySpec(
+                                                        look = KeyLook.Special,
+                                                        description = "More symbols",
+                                                        weight = 1.5f,
+                                                        onTap = onToggleSymbolsMore,
+                                                        content = { ink -> KeyText("=\\<", 15.sp, ink) },
+                                                    ),
+                                                )
+                                                rows[2].forEach { add(letterKeySpec(it)) }
+                                                add(eraseKeySpec(onDelete))
+                                            },
+                                            trayTopLeftInRoot = trayTopLeftInRoot,
+                                            onPreviewChanged = handlePreviewChange,
+                                        )
                                     }
                                     layer == KeyboardLayer.SymbolsMore -> {
                                         val rows = KeyboardLayouts.SYMBOLS_MORE_ROWS
-                                        KeyRow { rows[0].forEach { LetterKey(it, span(1f), onType) } }
-                                        KeyRow { rows[1].forEach { LetterKey(it, span(1f), onType) } }
-                                        KeyRow {
-                                            CommandKey(
-                                                word = "123",
-                                                width = span(1f),
-                                                description = "Numbers and symbols",
-                                                onTap = onToggleSymbolsMore,
-                                            )
-                                            rows[2].forEach { LetterKey(it, span(1f), onType) }
-                                            CommandKey("Erase", span(2f), repeat = true, onTap = onDelete)
-                                        }
+                                        VibeKeyRow(
+                                            specs = rows[0].map(::letterKeySpec),
+                                            trayTopLeftInRoot = trayTopLeftInRoot,
+                                            onPreviewChanged = handlePreviewChange,
+                                        )
+                                        VibeKeyRow(
+                                            specs = rows[1].map(::letterKeySpec),
+                                            trayTopLeftInRoot = trayTopLeftInRoot,
+                                            onPreviewChanged = handlePreviewChange,
+                                        )
+                                        VibeKeyRow(
+                                            specs = buildList {
+                                                add(
+                                                    KeySpec(
+                                                        look = KeyLook.Special,
+                                                        description = "Numbers and symbols",
+                                                        weight = 1.5f,
+                                                        onTap = onToggleSymbolsMore,
+                                                        content = { ink -> KeyText("?123", 15.sp, ink) },
+                                                    ),
+                                                )
+                                                rows[2].forEach { add(letterKeySpec(it)) }
+                                                add(eraseKeySpec(onDelete))
+                                            },
+                                            trayTopLeftInRoot = trayTopLeftInRoot,
+                                            onPreviewChanged = handlePreviewChange,
+                                        )
                                     }
                                     language == KeyboardLanguage.Greek -> {
                                         val rows = language.rows
-                                        KeyRow { rows[0].forEach { LetterKey(it, span(1f), onType) } }
-                                        KeyRow {
-                                            rows[1].forEach { LetterKey(it, span(1f), onType) }
-                                            AccentKey(accent, span(1f), onToggleAccent)
-                                        }
-                                        KeyRow {
-                                            ShiftKey(shift, span(1f), onToggleShift)
-                                            rows[2].forEach { LetterKey(it, span(1f), onType) }
-                                            CommandKey("Erase", span(2f), repeat = true, onTap = onDelete)
-                                        }
+                                        VibeKeyRow(
+                                            specs = rows[0].map(::letterKeySpec),
+                                            trayTopLeftInRoot = trayTopLeftInRoot,
+                                            onPreviewChanged = handlePreviewChange,
+                                        )
+                                        VibeKeyRow(
+                                            specs = rows[1].map(::letterKeySpec) + accentKeySpec(),
+                                            trayTopLeftInRoot = trayTopLeftInRoot,
+                                            onPreviewChanged = handlePreviewChange,
+                                        )
+                                        VibeKeyRow(
+                                            specs = buildList {
+                                                add(shiftKeySpec(shift, onToggleShift))
+                                                rows[2].forEach { add(letterKeySpec(it)) }
+                                                add(eraseKeySpec(onDelete))
+                                            },
+                                            trayTopLeftInRoot = trayTopLeftInRoot,
+                                            onPreviewChanged = handlePreviewChange,
+                                        )
                                     }
                                     else -> {
                                         val rows = language.rows
-                                        KeyRow { rows[0].forEach { LetterKey(it, span(1f), onType) } }
-                                        KeyRow { rows[1].forEach { LetterKey(it, span(1f), onType) } }
-                                        KeyRow {
-                                            ShiftKey(shift, span(1f), onToggleShift)
-                                            rows[2].forEach { LetterKey(it, span(1f), onType) }
-                                            CommandKey("Erase", span(2f), repeat = true, onTap = onDelete)
-                                        }
+                                        VibeKeyRow(
+                                            specs = rows[0].map(::letterKeySpec),
+                                            trayTopLeftInRoot = trayTopLeftInRoot,
+                                            onPreviewChanged = handlePreviewChange,
+                                        )
+                                        VibeKeyRow(
+                                            specs = rows[1].map(::letterKeySpec),
+                                            horizontalPadding = VibeRow2IndentPad,
+                                            trayTopLeftInRoot = trayTopLeftInRoot,
+                                            onPreviewChanged = handlePreviewChange,
+                                        )
+                                        VibeKeyRow(
+                                            specs = buildList {
+                                                add(shiftKeySpec(shift, onToggleShift))
+                                                rows[2].forEach { add(letterKeySpec(it)) }
+                                                add(eraseKeySpec(onDelete))
+                                            },
+                                            trayTopLeftInRoot = trayTopLeftInRoot,
+                                            onPreviewChanged = handlePreviewChange,
+                                        )
                                     }
                                 }
                             }
                         }
 
-                        Spacer(Modifier.height(KeyGap))
+                        Spacer(Modifier.height(VibeRowGap))
 
-                        BottomKeyRow(
-                            language = language,
-                            multiLanguage = multiLanguage,
-                            nextLanguage = nextLanguage,
-                            layer = layer,
-                            enterIsAction = enterIsAction,
-                            span = ::span,
-                            onType = onType,
-                            onSpace = onSpace,
-                            onEnter = onEnter,
-                            onToggleSymbols = onToggleSymbols,
-                            onSwitchLanguage = onSwitchLanguage,
+                        VibeKeyRow(
+                            specs = bottomRowSpecs(),
+                            trayTopLeftInRoot = trayTopLeftInRoot,
+                            onPreviewChanged = handlePreviewChange,
                         )
                     }
                 }
             }
-        }
-    }
-}
 
-@Composable
-private fun BottomKeyRow(
-    language: KeyboardLanguage,
-    multiLanguage: Boolean,
-    nextLanguage: KeyboardLanguage,
-    layer: KeyboardLayer,
-    enterIsAction: Boolean,
-    span: (Float) -> Dp,
-    onType: (String) -> Unit,
-    onSpace: () -> Unit,
-    onEnter: () -> Unit,
-    onToggleSymbols: () -> Unit,
-    onSwitchLanguage: () -> Unit,
-) {
-    // Bottom row: 123/ABC (or ΑΒΓ in Greek), language switch, comma, space, period, Enter.
-    KeyRow {
-        val isSymbols = layer == KeyboardLayer.Symbols || layer == KeyboardLayer.SymbolsMore
-        CommandKey(
-            word = if (isSymbols) language.lettersLabel else "123",
-            width = span(1.5f),
-            description = if (isSymbols) "Letters" else "Numbers and symbols",
-            onTap = onToggleSymbols,
-        )
-        if (multiLanguage) {
-            CommandKey(
-                word = nextLanguage.shortName,
-                width = span(1f),
-                description = "Switch to ${nextLanguage.nativeName}",
-                onTap = onSwitchLanguage,
+            if (showHomeBar) {
+                Spacer(Modifier.height(VibeRowGap))
+                HomeBar(Modifier.align(Alignment.CenterHorizontally))
+                Spacer(Modifier.height(VibeHomeBarBottomSpace))
+            }
+        }
+
+        // Non-interactive key-press preview bubble rendered above the pressed typing key.
+        activePreview?.let { preview ->
+            KeyPreviewBubble(
+                preview = preview,
+                trayWidthPx = trayWidthPx,
             )
         }
-        LetterKey(',', span(1f), onType)
-        KeyCap(
-            width = span(if (multiLanguage) 4f else 5f),
-            tone = KeyTone.Type,
-            description = if (multiLanguage) "Space, ${language.nativeName}" else "Space",
-            onTap = onSpace,
-        )
-        LetterKey('.', span(1f), onType)
-        KeyCap(
-            width = span(1.5f),
-            tone = if (enterIsAction) KeyTone.Act else KeyTone.Command,
-            description = if (enterIsAction) "Enter" else "New line",
-            onTap = onEnter,
-        ) { ink ->
-            Mark(EnterMark, ink)
-        }
     }
 }
 
-@Composable
-private fun KeyRow(content: @Composable RowScope.() -> Unit) {
-    Row(
-        Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(KeyGap, Alignment.CenterHorizontally),
-        content = content,
-    )
-}
-
-@Composable
-private fun KeyCap(
-    width: Dp,
-    tone: KeyTone = KeyTone.Type,
-    description: String,
-    repeat: Boolean = false,
-    onTap: () -> Unit,
-    content: @Composable (ink: Color) -> Unit = {},
-) {
-    val press = remember { Animatable(0f) }
-    val tap by rememberUpdatedState(onTap)
-
-    val baseBg = when (tone) {
-        KeyTone.Type -> Rams.Paper
-        KeyTone.Command -> Rams.DarkTone
-        KeyTone.Act -> Rams.Orange
-    }
-    val baseInk = if (tone == KeyTone.Act) Rams.OnOrange else Rams.Ink
-    val p = press.value
-
-    Box(
-        Modifier
-            .width(width)
-            .height(KeyHeight)
-            .clip(KeyShape)
-            .background(lerp(baseBg, Rams.Ink, p))
-            .clearAndSetSemantics {
-                contentDescription = description
-                role = Role.Button
-                onClick { tap(); true }
-            }
-            .keyHitTarget(
-                press = press,
-                repeat = repeat,
-                haptic = HapticFeedbackConstants.KEYBOARD_TAP,
-                onTap = { tap() },
-            ),
-        contentAlignment = Alignment.Center,
-    ) {
-        content(lerp(baseInk, Rams.Paper, p))
-    }
-}
-
-/** A typing key: always shown lowercase (Rule 4: one signal per state). */
-@Composable
-private fun LetterKey(c: Char, width: Dp, onType: (String) -> Unit) {
-    val text = c.toString()
-    KeyCap(width = width, tone = KeyTone.Type, description = text, onTap = { onType(text) }) { ink ->
-        WithKeyCapFontScale {
-            Label(text, size = 18.sp, color = ink, maxLines = 1)
-        }
-    }
-}
-
-/** A command key with its word in 15 sp Medium, as on the keypad's Erase. */
-@Composable
-private fun CommandKey(
-    word: String,
-    width: Dp,
-    description: String = word,
-    repeat: Boolean = false,
-    onTap: () -> Unit,
-) {
-    KeyCap(width = width, tone = KeyTone.Command, description = description, repeat = repeat, onTap = onTap) { ink ->
-        WithKeyCapFontScale {
-            Label(word, size = 15.sp, weight = FontWeight.Medium, color = ink, maxLines = 1)
-        }
-    }
-}
-
-@Composable
-private fun ShiftKey(shift: ShiftState, width: Dp, onTap: () -> Unit) {
+private fun shiftKeySpec(shift: ShiftState, onTap: () -> Unit): KeySpec {
     val desc = when (shift) {
         ShiftState.Off -> "Shift"
         ShiftState.Once -> "Shift on"
         ShiftState.Locked -> "Shift locked"
     }
-    KeyCap(width = width, tone = KeyTone.Command, description = desc, onTap = onTap) { ink ->
-        when (shift) {
-            ShiftState.Off -> Mark(ShiftMark, ink, filled = false)
-            ShiftState.Once -> Mark(ShiftMark, ink, filled = true)
-            ShiftState.Locked -> Mark(LockMark, ink, filled = true)
+    return KeySpec(
+        look = KeyLook.Special,
+        description = desc,
+        weight = 1.5f,
+        dot = shift != ShiftState.Off,
+        onTap = onTap,
+        content = { ink ->
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                VibeIcon(VibeIcons.Shift, 20.dp, tint = ink)
+                if (shift == ShiftState.Locked) {
+                    Spacer(Modifier.height(2.dp))
+                    Box(Modifier.size(width = 12.dp, height = 1.5.dp).background(ink))
+                }
+            }
+        },
+    )
+}
+
+private fun eraseKeySpec(onDelete: () -> Unit): KeySpec = KeySpec(
+    look = KeyLook.Special,
+    description = "Erase",
+    weight = 1.5f,
+    repeat = true,
+    onTap = onDelete,
+    content = { ink -> VibeIcon(VibeIcons.Backspace, 20.dp, tint = ink) },
+)
+
+/**
+ * One horizontal row of VibeOS v5 keys laid out per CSS Flexbox §9.2.3 (`flex: w 1 0` with
+ * `box-sizing: border-box`): bordered (`Special`) keys receive `2 * snapBorderWidth(1.5.dp)` base
+ * width before distributing remaining free space proportionally to `weight`, matching Chromium's
+ * pixel coordinates while routing touches through [KeyHitArea].
+ */
+@Composable
+private fun VibeKeyRow(
+    specs: List<KeySpec>,
+    trayTopLeftInRoot: Offset,
+    onPreviewChanged: (KeyPreview?, String) -> Unit,
+    horizontalPadding: Dp = VibeEdgePad,
+) {
+    val outlineDp = VibeTheme.dimens.outline
+    Layout(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = horizontalPadding),
+        content = {
+            specs.forEach { spec ->
+                VibeKeyCap(
+                    spec = spec,
+                    trayTopLeftInRoot = trayTopLeftInRoot,
+                    onPreviewChanged = onPreviewChanged,
+                )
+            }
+        },
+    ) { measurables, constraints ->
+        val totalWidth = constraints.maxWidth
+        val keyHeight = VibeKeyHeight.roundToPx()
+        val gapPx = VibeKeyGap.roundToPx()
+        val borderPx = snapBorderWidth(outlineDp.toPx())
+        val baseWidths = FloatArray(specs.size) { i ->
+            if (specs[i].look == KeyLook.Special) 2f * borderPx else 0f
+        }
+        val totalGap = gapPx * (specs.size - 1).coerceAtLeast(0)
+        val totalBase = baseWidths.sum()
+        val totalWeight = specs.sumOf { it.weight.toDouble() }.toFloat().coerceAtLeast(1f)
+        val freeSpace = (totalWidth - totalGap - totalBase).coerceAtLeast(0f)
+
+        var cursorF = 0f
+        val xs = IntArray(specs.size)
+        val ws = IntArray(specs.size)
+        for (i in specs.indices) {
+            val wF = baseWidths[i] + freeSpace * (specs[i].weight / totalWeight)
+            val startPx = cursorF.roundToInt()
+            val endPx = (cursorF + wF).roundToInt()
+            xs[i] = startPx
+            ws[i] = (endPx - startPx).coerceAtLeast(0)
+            cursorF += wF + gapPx
+        }
+
+        val placeables = measurables.mapIndexed { i, m ->
+            m.measure(Constraints.fixed(ws[i], keyHeight))
+        }
+        layout(totalWidth, keyHeight) {
+            placeables.forEachIndexed { i, p ->
+                p.placeRelative(xs[i], 0)
+            }
         }
     }
 }
 
 @Composable
-private fun AccentKey(accent: AccentState, width: Dp, onTap: () -> Unit) {
-    val desc = when (accent) {
-        AccentState.Off -> "Accent"
-        AccentState.Tonos -> "Accent: tonos on the next vowel"
-        AccentState.Dialytika -> "Accent: dialytika on the next vowel"
-        AccentState.DialytikaTonos -> "Accent: dialytika and tonos on the next vowel"
+private fun VibeKeyCap(
+    spec: KeySpec,
+    trayTopLeftInRoot: Offset,
+    onPreviewChanged: (KeyPreview?, String) -> Unit,
+) {
+    val colors = VibeTheme.colors
+    val press = remember { Animatable(0f) }
+    val tap by rememberUpdatedState(spec.onTap)
+    val p = press.value
+    var boundsInTray by remember { mutableStateOf<Pair<Offset, Size>?>(null) }
+
+    val previewLabel = spec.previewLabel
+    if (previewLabel != null) {
+        val isPressed = p > 0.5f
+        val currentPreviewChanged by rememberUpdatedState(onPreviewChanged)
+        LaunchedEffect(isPressed, previewLabel) {
+            if (isPressed) {
+                boundsInTray?.let { (pos, size) ->
+                    currentPreviewChanged(
+                        KeyPreview(
+                            label = previewLabel,
+                            centerXInTray = pos.x + size.width * 0.5f,
+                            topYInTray = pos.y,
+                            keyWidthPx = size.width,
+                        ),
+                        previewLabel,
+                    )
+                }
+            } else {
+                currentPreviewChanged(null, previewLabel)
+            }
+        }
     }
-    KeyCap(width = width, tone = KeyTone.Command, description = desc, onTap = onTap) { ink ->
-        when (accent) {
-            AccentState.Off -> Mark(TonosMark, ink, filled = false)
-            AccentState.Tonos -> Mark(TonosMark, ink, filled = true)
-            AccentState.Dialytika -> DialytikaMark(ink)
-            AccentState.DialytikaTonos -> DialytikaTonosMark(ink)
+
+    val bg = when (spec.look) {
+        KeyLook.Plain -> lerp(colors.content.copy(alpha = VibeAlpha.KeyCap), colors.content, p)
+        KeyLook.Special -> colors.content.copy(alpha = p)
+        KeyLook.Enter -> lerp(colors.content, colors.content.copy(alpha = VibeAlpha.Muted), p)
+    }
+    val ink = when (spec.look) {
+        KeyLook.Plain, KeyLook.Special -> lerp(colors.content, colors.onContent, p)
+        KeyLook.Enter -> colors.onContent
+    }
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .onGloballyPositioned { coords ->
+                val rootPos = coords.positionInRoot()
+                boundsInTray = Pair(
+                    Offset(rootPos.x - trayTopLeftInRoot.x, rootPos.y - trayTopLeftInRoot.y),
+                    Size(coords.size.width.toFloat(), coords.size.height.toFloat()),
+                )
+            }
+            .clip(VibeKeyShape)
+            .then(
+                if (spec.look == KeyLook.Special) {
+                    Modifier.vibeOutline(VibeKeyShape)
+                } else {
+                    Modifier
+                },
+            )
+            .background(bg)
+            .clearAndSetSemantics {
+                contentDescription = spec.description
+                role = Role.Button
+                onClick { tap(); true }
+            }
+            .keyHitTarget(
+                press = press,
+                repeat = spec.repeat,
+                haptic = HapticFeedbackConstants.KEYBOARD_TAP,
+                onTap = { tap() },
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        spec.content(ink)
+        if (spec.dot) {
+            AccentDot(Modifier.align(Alignment.TopEnd).offset(x = (-6).dp, y = 6.dp), size = 6.dp)
+        }
+    }
+}
+
+@Composable
+private fun KeyPreviewBubble(
+    preview: KeyPreview,
+    trayWidthPx: Float,
+) {
+    val colors = VibeTheme.colors
+    val density = LocalDensity.current
+    val bubbleHeightPx = with(density) { 52.dp.roundToPx() }
+    val minBubbleWidthPx = with(density) { 46.dp.roundToPx() }
+    val bubbleWidthPx = maxOf(minBubbleWidthPx, (preview.keyWidthPx * 1.25f).roundToInt())
+    val gapAboveKeyPx = with(density) { 6.dp.roundToPx() }
+    val edgeMarginPx = with(density) { 6.dp.roundToPx() }
+    val maxLeft = (trayWidthPx - bubbleWidthPx - edgeMarginPx).roundToInt().coerceAtLeast(edgeMarginPx)
+    val leftPx = (preview.centerXInTray - bubbleWidthPx * 0.5f).roundToInt().coerceIn(edgeMarginPx, maxLeft)
+    val topPx = (preview.topYInTray - bubbleHeightPx - gapAboveKeyPx).roundToInt().coerceAtLeast(0)
+
+    Box(
+        Modifier
+            .offset { IntOffset(leftPx, topPx) }
+            .defaultMinSize(minWidth = with(density) { bubbleWidthPx.toDp() }, minHeight = 52.dp)
+            .height(52.dp)
+            .clip(VibeKeyShape)
+            .background(colors.background)
+            .vibeOutline(VibeKeyShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        WithKeyCapFontScale {
+            VibeTextLine(
+                text = preview.label,
+                style = vibeTextStyle(28.sp, FontWeight.Light, lineHeight = interNormalLineHeight(28.sp)),
+                color = colors.content,
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+}
+
+@Composable
+internal fun KeyText(text: String, size: TextUnit, color: Color) {
+    WithKeyCapFontScale {
+        VibeTextLine(
+            text = text,
+            style = vibeTextStyle(size, FontWeight.Light, lineHeight = interNormalLineHeight(size)),
+            color = color,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+@Composable
+internal fun EraseRecentButton(
+    onTap: () -> Unit,
+    height: Dp = VibeStripButtonHeight,
+) {
+    val colors = VibeTheme.colors
+    val press = remember { Animatable(0f) }
+    val p = press.value
+    Box(
+        Modifier
+            .height(height)
+            .pressable(press, "Erase recent", onTap = onTap)
+            .clip(VibeKeyShape)
+            .vibeOutline(VibeKeyShape)
+            .background(colors.content.copy(alpha = p))
+            .padding(horizontal = 14.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        WithKeyCapFontScale {
+            VibeTextLine(
+                text = "Erase recent",
+                style = vibeTextStyle(15.sp, FontWeight.Light, lineHeight = interNormalLineHeight(15.sp)),
+                color = lerp(colors.accent, colors.onContent, p),
+            )
         }
     }
 }
@@ -890,16 +1205,17 @@ internal fun ClipboardKey(
     width: Dp,
     open: Boolean,
     onTap: () -> Unit,
-    height: Dp = KeyHeight,
+    height: Dp = VibeStripButtonHeight,
     touchPaddingStart: Dp = 0.dp,
     touchPaddingEnd: Dp = 0.dp,
 ) {
+    val colors = VibeTheme.colors
     val view = LocalView.current
     val scope = rememberCoroutineScope()
     val press = remember { Animatable(0f) }
     val tap by rememberUpdatedState(onTap)
     val p = press.value
-    val ink = lerp(Rams.Ink, Rams.Paper, p)
+    val ink = lerp(colors.content, colors.onContent, p)
     Box(
         Modifier
             .width(width + touchPaddingStart + touchPaddingEnd)
@@ -918,32 +1234,27 @@ internal fun ClipboardKey(
                 })
             }
             .padding(start = touchPaddingStart, end = touchPaddingEnd)
-            .clip(KeyShape)
-            .background(lerp(Rams.DarkTone, Rams.Ink, p)),
+            .clip(VibeKeyShape)
+            .vibeOutline(VibeKeyShape)
+            .background(colors.content.copy(alpha = p)),
         contentAlignment = Alignment.Center,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            KeyLight(open)
-            Spacer(Modifier.width(8.dp))
-            Mark(ClipboardMark, ink)
+        VibeIcon(VibeIcons.Copy, 18.dp, tint = ink)
+        if (open) {
+            AccentDot(Modifier.align(Alignment.TopEnd).offset(x = (-6).dp, y = 6.dp), size = 6.dp)
         }
     }
-}
-
-/** 8 dp indicator on a dark command key: unlit is Paper so it reads on DarkTone; lit is Lamp(). */
-@Composable
-private fun KeyLight(on: Boolean) {
-    if (on) Lamp() else Box(Modifier.size(Grid.Light).clip(CircleShape).background(Rams.Paper))
 }
 
 @Composable
 internal fun StripKey(
     word: String,
     onTap: () -> Unit,
-    height: Dp = KeyHeight,
+    height: Dp = VibeStripButtonHeight,
     touchPaddingStart: Dp = 0.dp,
     touchPaddingEnd: Dp = 0.dp,
 ) {
+    val colors = VibeTheme.colors
     val press = remember { Animatable(0f) }
     val p = press.value
     Box(
@@ -951,13 +1262,18 @@ internal fun StripKey(
             .height(height)
             .pressable(press, word, onTap = onTap)
             .padding(start = touchPaddingStart, end = touchPaddingEnd)
-            .clip(KeyShape)
-            .background(lerp(Rams.DarkTone, Rams.Ink, p))
-            .padding(horizontal = 10.dp),
+            .clip(VibeKeyShape)
+            .vibeOutline(VibeKeyShape)
+            .background(colors.content.copy(alpha = p))
+            .padding(horizontal = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
         WithKeyCapFontScale {
-            Label(word, size = 15.sp, weight = FontWeight.Medium, color = lerp(Rams.Ink, Rams.Paper, p), maxLines = 1)
+            VibeTextLine(
+                text = word,
+                style = vibeTextStyle(15.sp, FontWeight.Light, lineHeight = interNormalLineHeight(15.sp)),
+                color = lerp(colors.content, colors.onContent, p),
+            )
         }
     }
 }
@@ -967,82 +1283,91 @@ internal fun PasteKey(
     clip: Clip,
     onTap: () -> Unit,
     modifier: Modifier,
-    height: Dp = KeyHeight,
+    height: Dp = VibeStripButtonHeight,
     touchPaddingStart: Dp = 0.dp,
     touchPaddingEnd: Dp = 0.dp,
 ) {
+    val colors = VibeTheme.colors
     val press = remember { Animatable(0f) }
     val p = press.value
-    val ink = lerp(Rams.Ink, Rams.Paper, p)
+    val ink = lerp(colors.content, colors.onContent, p)
     Row(
         modifier
             .height(height)
             .pressable(press, "Paste ${if (clip.sensitive) "hidden text" else clip.text}", onTap = onTap)
             .padding(start = touchPaddingStart, end = touchPaddingEnd)
-            .clip(KeyShape)
-            .background(lerp(Rams.DarkTone, Rams.Ink, p))
-            .padding(horizontal = 10.dp),
+            .clip(VibeKeyShape)
+            .vibeOutline(VibeKeyShape)
+            .background(colors.content.copy(alpha = p))
+            .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         WithKeyCapFontScale {
-            Label("Paste", size = 15.sp, weight = FontWeight.Medium, color = ink, maxLines = 1)
+            VibeTextLine(
+                text = "Paste",
+                style = vibeTextStyle(15.sp, FontWeight.Light, lineHeight = interNormalLineHeight(15.sp)),
+                color = ink,
+            )
             Spacer(Modifier.width(8.dp))
-            Label(preview(clip), size = 15.sp, color = ink, maxLines = 1, ellipsis = true)
+            VibeTextLine(
+                text = preview(clip),
+                style = vibeTextStyle(15.sp, FontWeight.Light, lineHeight = interNormalLineHeight(15.sp)),
+                color = ink.copy(alpha = if (p > 0.5f) 1f else VibeAlpha.Muted),
+            )
         }
     }
 }
 
+/**
+ * 3-column VibeOS v5 suggestion strip matching CSS `S103` (`border-left: 1px` on items 1 and 2,
+ * `flex: 1 1 0; box-sizing: border-box; height: 40px; padding: 0 6px`). Drawing each divider
+ * inside the start edge of slots 1 and 2 keeps touch targets completely gap-free while matching
+ * Chromium's exact pixel divider and text centering.
+ */
 @Composable
 private fun WordsStrip(words: WordStrip, onWord: (String) -> Unit) {
-    val density = LocalDensity.current
-    BoxWithConstraints(
-        Modifier
+    val slots = listOf(
+        words.suggestions.getOrNull(1),
+        words.suggestions.getOrNull(0),
+        words.suggestions.getOrNull(2),
+    )
+    val dividerDp = VibeTheme.dimens.divider
+    Layout(
+        modifier = Modifier
             .fillMaxWidth()
-            .fillMaxHeight()
-            .drawBehind {
-                val totalPx = size.width.toInt()
-                val gapPx = KeyGap.roundToPx()
-                val rulePx = 1.dp.roundToPx()
-                val slotPx = ((totalPx - gapPx * 4 - rulePx * 2) / 3).coerceAtLeast(0)
-                val ruleH = 20.dp.toPx()
-                val top = (size.height - ruleH) * 0.5f
-                val x1 = (slotPx + gapPx).toFloat()
-                val x2 = (totalPx - slotPx - gapPx - rulePx).toFloat()
-                drawRect(Rams.Hairline, topLeft = Offset(x1, top), size = Size(rulePx.toFloat(), ruleH))
-                drawRect(Rams.Hairline, topLeft = Offset(x2, top), size = Size(rulePx.toFloat(), ruleH))
-            },
-    ) {
-        val totalPx = constraints.maxWidth
-        val gapPx = with(density) { KeyGap.roundToPx() }
-        val rulePx = with(density) { 1.dp.roundToPx() }
-        val slotPx = ((totalPx - gapPx * 4 - rulePx * 2) / 3).coerceAtLeast(0)
-        val leftOuterPx = slotPx + gapPx + rulePx / 2
-        val rightOuterPx = slotPx + gapPx + (rulePx - rulePx / 2)
-        val midStartPadPx = (slotPx + gapPx * 2 + rulePx) - leftOuterPx
-        val midEndPadPx = (totalPx - rightOuterPx) - (totalPx - slotPx - gapPx * 2 - rulePx)
-
-        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-            WordPlace(
-                word = words.suggestions.getOrNull(1),
-                onWord = onWord,
-                modifier = Modifier.width(with(density) { leftOuterPx.toDp() }),
-                visualPaddingStart = 0.dp,
-                visualPaddingEnd = with(density) { (leftOuterPx - slotPx).toDp() },
-            )
-            WordPlace(
-                word = words.suggestions.getOrNull(0),
-                onWord = onWord,
-                modifier = Modifier.weight(1f),
-                visualPaddingStart = with(density) { midStartPadPx.toDp() },
-                visualPaddingEnd = with(density) { midEndPadPx.toDp() },
-            )
-            WordPlace(
-                word = words.suggestions.getOrNull(2),
-                onWord = onWord,
-                modifier = Modifier.width(with(density) { rightOuterPx.toDp() }),
-                visualPaddingStart = with(density) { (rightOuterPx - slotPx).toDp() },
-                visualPaddingEnd = 0.dp,
-            )
+            .height(VibeStripButtonHeight),
+        content = {
+            slots.forEachIndexed { index, word ->
+                WordPlace(
+                    word = word,
+                    drawStartDivider = index > 0,
+                    onWord = onWord,
+                )
+            }
+        },
+    ) { measurables, constraints ->
+        val totalWidth = constraints.maxWidth
+        val height = VibeStripButtonHeight.roundToPx()
+        val divPx = dividerDp.roundToPx()
+        // CSS flex: 1 1 0; box-sizing: border-box with border-left: 1px on slots 1 & 2.
+        val baseWidths = intArrayOf(0, divPx, divPx)
+        val freeSpace = (totalWidth - 2 * divPx).coerceAtLeast(0).toFloat()
+        var cursorF = 0f
+        val xs = IntArray(3)
+        val ws = IntArray(3)
+        for (i in 0 until 3) {
+            val wF = baseWidths[i] + freeSpace / 3f
+            val startPx = cursorF.roundToInt()
+            val endPx = (cursorF + wF).roundToInt()
+            xs[i] = startPx
+            ws[i] = (endPx - startPx).coerceAtLeast(0)
+            cursorF += wF
+        }
+        val placeables = measurables.mapIndexed { i, m ->
+            m.measure(Constraints.fixed(ws[i], height))
+        }
+        layout(totalWidth, height) {
+            placeables.forEachIndexed { i, p -> p.placeRelative(xs[i], 0) }
         }
     }
 }
@@ -1050,35 +1375,53 @@ private fun WordsStrip(words: WordStrip, onWord: (String) -> Unit) {
 @Composable
 private fun WordPlace(
     word: String?,
+    drawStartDivider: Boolean,
     onWord: (String) -> Unit,
-    modifier: Modifier,
-    visualPaddingStart: Dp,
-    visualPaddingEnd: Dp,
 ) {
+    val colors = VibeTheme.colors
+    val dividerDp = VibeTheme.dimens.divider
     val press = remember { Animatable(0f) }
     val p = press.value
     Box(
-        modifier
-            .fillMaxHeight()
+        Modifier
+            .fillMaxSize()
             .then(
-                if (word != null) {
+                if (!word.isNullOrEmpty()) {
                     Modifier.pressable(press, "Write $word", onTap = { onWord(word) })
                 } else {
                     Modifier
                 },
             )
-            .padding(start = visualPaddingStart, end = visualPaddingEnd)
             .drawBehind {
-                if (p > 0f) {
-                    val r = size.height / 2f
-                    drawRoundRect(Rams.Ink.copy(alpha = p), cornerRadius = CornerRadius(r, r))
+                if (drawStartDivider) {
+                    val w = dividerDp.toPx()
+                    drawRect(colors.line, topLeft = Offset.Zero, size = Size(w, size.height))
                 }
-            },
+                if (p > 0f) {
+                    val r = 10.dp.toPx()
+                    val x0 = if (drawStartDivider) dividerDp.toPx() else 0f
+                    drawRoundRect(
+                        color = colors.content.copy(alpha = p),
+                        topLeft = Offset(x0, 0f),
+                        size = Size((size.width - x0).coerceAtLeast(0f), size.height),
+                        cornerRadius = CornerRadius(r, r),
+                    )
+                }
+            }
+            .padding(
+                start = if (drawStartDivider) dividerDp + 6.dp else 6.dp,
+                end = 6.dp,
+            ),
         contentAlignment = Alignment.Center,
     ) {
-        if (word != null) {
+        if (!word.isNullOrEmpty()) {
             WithKeyCapFontScale {
-                Label(word, size = 17.sp, color = lerp(Rams.Ink, Rams.Paper, p), maxLines = 1, ellipsis = true)
+                VibeTextLine(
+                    text = word,
+                    style = VibeTheme.type.label,
+                    color = lerp(colors.content, colors.onContent, p),
+                    textAlign = TextAlign.Center,
+                )
             }
         }
     }
@@ -1103,7 +1446,7 @@ internal fun ClipboardListPanel(
                 onTogglePin = { onTogglePin(clip) },
             )
             if (index < clips.lastIndex) {
-                RowLine()
+                Divider()
             }
         }
     }
@@ -1119,6 +1462,7 @@ private fun ClipRow(
     onPaste: () -> Unit,
     onTogglePin: () -> Unit,
 ) {
+    val colors = VibeTheme.colors
     val press = remember { Animatable(0f) }
     Row(
         Modifier.fillMaxWidth().heightIn(min = Grid.Row),
@@ -1130,43 +1474,40 @@ private fun ClipRow(
                 .heightIn(min = Grid.Row)
                 .pressable(press, "Paste ${if (sensitive) "hidden text" else text}", onTap = onPaste)
                 .drawBehind {
-                    if (press.value > 0f) drawRect(Rams.Hairline.copy(alpha = press.value))
+                    if (press.value > 0f) {
+                        drawRect(colors.content.copy(alpha = VibeAlpha.Tint * press.value))
+                    }
                 }
                 .padding(vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(Modifier.fillMaxWidth()) {
-                Label(
+                VibeTextLine(
                     text = time,
+                    style = vibeTextStyle(15.sp, FontWeight.Light, 20.sp, tabularNumbers = true),
+                    alpha = VibeAlpha.Muted,
                     modifier = Modifier.width(Grid.Text).alignByBaseline(),
-                    size = 15.sp,
-                    color = Rams.QuietInk,
-                    tabular = true,
                 )
                 Column(Modifier.weight(1f).alignByBaseline()) {
-                    Label(
+                    VibeTextLine(
                         text = text,
-                        size = 17.sp,
-                        color = if (sensitive) Rams.QuietInk else Rams.Ink,
-                        maxLines = 1,
-                        ellipsis = true,
+                        style = VibeTheme.type.bodyMedium,
+                        alpha = if (sensitive) VibeAlpha.Muted else 1f,
                     )
-                    Label(
+                    VibeTextLine(
                         text = state,
-                        size = 13.sp,
-                        color = Rams.QuietInk,
-                        tabular = true,
-                        maxLines = 1,
+                        style = vibeTextStyle(13.sp, FontWeight.Light, 18.sp, tabularNumbers = true),
+                        alpha = VibeAlpha.Muted,
                     )
                 }
             }
         }
         if (!sensitive) {
             Spacer(Modifier.width(12.dp))
-            Toggle(
+            VibeSwitch(
                 checked = pinned,
-                onChange = { onTogglePin() },
-                description = if (pinned) "Unpin clip" else "Pin clip",
+                onCheckedChange = { onTogglePin() },
+                contentDescription = if (pinned) "Unpin clip" else "Pin clip",
             )
         }
     }
@@ -1185,9 +1526,16 @@ internal fun EraseClipsPanel(recentCount: Int, pinnedCount: Int) {
         else -> " The $pinnedCount pinned clips stay."
     }
     Column(Modifier.padding(top = 12.dp)) {
-        Label("$recentSentence$pinnedSentence It cannot be undone.", size = 17.sp)
+        VibeText(
+            text = "$recentSentence$pinnedSentence It cannot be undone.",
+            style = vibeTextStyle(17.sp, FontWeight.Light, 24.sp),
+        )
         Spacer(Modifier.height(8.dp))
-        Label("The clipboard key keeps them.", size = 15.sp, color = Rams.QuietInk)
+        VibeText(
+            text = "The clipboard key keeps them.",
+            style = VibeTheme.type.bodySmall,
+            alpha = VibeAlpha.Muted,
+        )
     }
 }
 
@@ -1229,55 +1577,4 @@ private fun Modifier.pressable(
                 scope.launch { press.animateTo(0f, Motion.release()) }
             })
         }
-}
-
-/* Marks, drawn on a 24-unit square with the arrow's 1.5 dp stroke. */
-
-private fun mark(d: String): Path = PathParser().parsePathString(d).toPath()
-
-private val ShiftMark = mark("M12 4 L4 12 H8.5 V20 H15.5 V12 H20 Z")
-private val LockMark = mark("M12 3 L4 11 H8.5 V17 H15.5 V11 H20 Z M8.5 19.5 H15.5 V21.5 H8.5 Z")
-private val TonosMark = mark("M12.5 6 H16 L11 14.5 H9 Z")
-private val DialytikaTonosWedge = mark("M12 4.5 H15.2 L11.2 11.5 H9.2 Z")
-internal val EnterMark = mark("M19 6 V12 A2 2 0 0 1 17 14 H6 M9 10 L5 14 L9 18")
-private val ClipboardMark = mark(
-    "M9 4.5 H7.5 A2 2 0 0 0 5.5 6.5 V19 A2 2 0 0 0 7.5 21 H16.5 A2 2 0 0 0 18.5 19 V6.5 A2 2 0 0 0 16.5 4.5 H15 " +
-        "M9 3 H15 V6 H9 Z M9 11 H15 M9 15 H13",
-)
-
-@Composable
-internal fun Mark(path: Path, ink: Color = Rams.Ink, filled: Boolean = false) {
-    Canvas(Modifier.size(20.dp)) {
-        val k = size.width / 24f
-        scale(k, Offset.Zero) {
-            drawPath(
-                path,
-                ink,
-                style = if (filled) Fill else Stroke(1.5.dp.toPx() / k, cap = StrokeCap.Round, join = StrokeJoin.Round),
-            )
-        }
-    }
-}
-
-@Composable
-private fun DialytikaMark(ink: Color) {
-    Canvas(Modifier.size(20.dp)) {
-        val k = size.width / 24f
-        scale(k, Offset.Zero) {
-            drawCircle(ink, radius = 2.1f, center = Offset(8.5f, 11f))
-            drawCircle(ink, radius = 2.1f, center = Offset(15.5f, 11f))
-        }
-    }
-}
-
-@Composable
-private fun DialytikaTonosMark(ink: Color) {
-    Canvas(Modifier.size(20.dp)) {
-        val k = size.width / 24f
-        scale(k, Offset.Zero) {
-            drawPath(DialytikaTonosWedge, ink, style = Fill)
-            drawCircle(ink, radius = 1.9f, center = Offset(7.5f, 15f))
-            drawCircle(ink, radius = 1.9f, center = Offset(16.5f, 15f))
-        }
-    }
 }

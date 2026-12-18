@@ -20,6 +20,7 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
+import com.vibeos.ui.theme.VibeTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -27,7 +28,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.vibeos.rams.design.Device
 import org.vibeos.rams.design.Grid
 import org.vibeos.rams.design.KeyBoundsRect
 import org.vibeos.rams.design.KeyHitSpec
@@ -432,17 +432,16 @@ class RamsKeyboardHitboxTest {
         assertEquals(copyBounds.right, selectAllBounds.left, 1f)
         assertEquals(selectAllBounds.right, clipBounds.left, 1f)
 
-        val expectedHeightPx = Grid.Band.value * densityPx
+        val expectedHeightPx = RamsKeyboardMetrics.StripButtonHeight.value * densityPx
         for (b in listOf(pasteBounds, cutBounds, copyBounds, selectAllBounds, clipBounds)) {
             assertEquals(expectedHeightPx, b.height, 1.5f)
         }
 
         // Sweep horizontally across the full visible strip (including every gap seam) at top,
-        // middle, and bottom, skipping only points outside the tray's 45 dp rounded top corners.
+        // middle, and bottom — the v5 keyboard has a flat top edge so every point is live.
         val leftX = pasteBounds.left - trayBounds.left + 1f
         val rightX = clipBounds.right - trayBounds.left - 1f
-        val cornerPx = Device.Corner.value * densityPx
-        val allXs = buildRangeCoords(leftX, rightX, 2f * densityPx)
+        val xs = buildRangeCoords(leftX, rightX, 2f * densityPx)
         val ys = listOf(
             pasteBounds.top - trayBounds.top + 1f,
             pasteBounds.center.y - trayBounds.top,
@@ -451,7 +450,6 @@ class RamsKeyboardHitboxTest {
         composeRule.mainClock.autoAdvance = false
         try {
             for (y in ys) {
-                val xs = allXs.filter { x -> isInsideTopRoundedTray(x, y, trayBounds.width, cornerPx) }
                 assertTrue("Expected test points on row y=$y", xs.size > 150)
                 events.clear()
                 trayNode.performTouchInput {
@@ -811,8 +809,8 @@ class RamsKeyboardHitboxTest {
         assertEquals("Key area left must reach tray left edge", trayBounds.left, areaBounds.left, 1f)
         assertEquals("Key area right must reach tray right edge", trayBounds.right, areaBounds.right, 1f)
         assertEquals("Key area bottom must reach tray bottom edge", trayBounds.bottom, areaBounds.bottom, 1f)
-        val stripBottom = trayBounds.top + (12f + Grid.Band.value) * densityPx
-        val expectedAreaTop = stripBottom + (Grid.KeyboardGap.value * 0.5f) * densityPx
+        val stripBottom = trayBounds.top + (RamsKeyboardMetrics.TopPad.value + RamsKeyboardMetrics.StripHeight.value) * densityPx
+        val expectedAreaTop = stripBottom + (RamsKeyboardMetrics.RowGap.value * 0.5f) * densityPx
         assertEquals("Key area top must sit half the gap below top strip", expectedAreaTop, areaBounds.top, 1.5f)
 
         val expectedKeys = expectedTrayKeys(language, multiLanguage, nextLanguage, layer)
@@ -930,20 +928,13 @@ class RamsKeyboardHitboxTest {
         }
 
         val stepPx = 2f * densityPx
-        val allXs = buildGridCoords(areaBounds.width, stepPx)
+        val xs = buildGridCoords(areaBounds.width, stepPx)
         val ys = buildGridCoords(areaBounds.height, stepPx)
-        val cornerPx = Device.Corner.value * densityPx
-        val areaOffsetX = areaBounds.left - trayBounds.left
-        val areaOffsetY = areaBounds.top - trayBounds.top
         val hitCounts = HashMap<String, Int>()
 
         composeRule.mainClock.autoAdvance = false
         try {
             for (y in ys) {
-                val trayY = areaOffsetY + y
-                val xs = allXs.filter { x ->
-                    isInsideTopRoundedTray(areaOffsetX + x, trayY, trayBounds.width, cornerPx)
-                }
                 if (xs.isEmpty()) continue
                 fired.clear()
                 areaNode.performTouchInput {
@@ -977,25 +968,6 @@ class RamsKeyboardHitboxTest {
         for ((_, eventId) in expectedKeys) {
             assertTrue("Key '$eventId' was never hit in dense grid sweep", (hitCounts[eventId] ?: 0) > 0)
         }
-    }
-
-    private fun isInsideTopRoundedTray(
-        trayX: Float,
-        trayY: Float,
-        trayWidth: Float,
-        cornerRadiusPx: Float,
-    ): Boolean {
-        if (trayY >= cornerRadiusPx) return true
-        val dy = cornerRadiusPx - trayY
-        if (trayX < cornerRadiusPx) {
-            val dx = cornerRadiusPx - trayX
-            return dx * dx + dy * dy <= cornerRadiusPx * cornerRadiusPx - 1f
-        }
-        if (trayX > trayWidth - cornerRadiusPx) {
-            val dx = trayX - (trayWidth - cornerRadiusPx)
-            return dx * dx + dy * dy <= cornerRadiusPx * cornerRadiusPx - 1f
-        }
-        return true
     }
 
     private fun expectedTrayKeys(
@@ -1053,41 +1025,43 @@ class RamsKeyboardHitboxTest {
         layer: KeyboardLayer,
         onEvent: (String) -> Unit,
     ) {
-        RamsKeyboardTray(
-            language = language,
-            multiLanguage = multiLanguage,
-            nextLanguage = nextLanguage,
-            layer = layer,
-            shift = ShiftState.Off,
-            accent = AccentState.Off,
-            enterIsAction = true,
-            hasSelection = false,
-            hasText = true,
-            words = null,
-            clipboardEnabled = true,
-            freshClip = sampleClip,
-            clips = listOf(sampleClip),
-            confirmEraseRecent = false,
-            onType = { onEvent(it) },
-            onSpace = { onEvent("Space") },
-            onDelete = { onEvent("Erase") },
-            onEnter = { onEvent("Enter") },
-            onToggleShift = { onEvent("Shift") },
-            onToggleAccent = { onEvent("Accent") },
-            onToggleSymbols = { onEvent("Symbols") },
-            onToggleSymbolsMore = { onEvent("SymbolsMore") },
-            onSwitchLanguage = { onEvent("Lang") },
-            onWord = {},
-            onEdit = {},
-            onPasteFresh = {},
-            onToggleClipboard = {},
-            onPasteClip = {},
-            onTogglePin = {},
-            onEraseRecentClick = {},
-            modifier = Modifier.testTag("tray"),
-            bottomClearance = Grid.KeyboardLow,
-            formatClock = ::utcClock,
-        )
+        VibeTheme {
+            RamsKeyboardTray(
+                language = language,
+                multiLanguage = multiLanguage,
+                nextLanguage = nextLanguage,
+                layer = layer,
+                shift = ShiftState.Off,
+                accent = AccentState.Off,
+                enterIsAction = true,
+                hasSelection = false,
+                hasText = true,
+                words = null,
+                clipboardEnabled = true,
+                freshClip = sampleClip,
+                clips = listOf(sampleClip),
+                confirmEraseRecent = false,
+                onType = { onEvent(it) },
+                onSpace = { onEvent("Space") },
+                onDelete = { onEvent("Erase") },
+                onEnter = { onEvent("Enter") },
+                onToggleShift = { onEvent("Shift") },
+                onToggleAccent = { onEvent("Accent") },
+                onToggleSymbols = { onEvent("Symbols") },
+                onToggleSymbolsMore = { onEvent("SymbolsMore") },
+                onSwitchLanguage = { onEvent("Lang") },
+                onWord = {},
+                onEdit = {},
+                onPasteFresh = {},
+                onToggleClipboard = {},
+                onPasteClip = {},
+                onTogglePin = {},
+                onEraseRecentClick = {},
+                modifier = Modifier.testTag("tray"),
+                bottomClearance = Grid.KeyboardLow,
+                formatClock = ::utcClock,
+            )
+        }
     }
 
     private fun buildGridCoords(extentPx: Float, stepPx: Float): List<Float> =

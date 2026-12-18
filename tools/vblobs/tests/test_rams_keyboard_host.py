@@ -37,7 +37,7 @@ class RamsKeyboardHostTests(unittest.TestCase):
             app.attrib.get(f"{ANDROID_NS}defaultToDeviceProtectedStorage"),
             "true",
         )
-        self.assertEqual(app.attrib.get(f"{ANDROID_NS}theme"), "@style/Theme.RamsOS")
+        self.assertEqual(app.attrib.get(f"{ANDROID_NS}theme"), "@style/Theme.VibeOS")
 
         service = app.find("service")
         self.assertIsNotNone(service)
@@ -122,25 +122,29 @@ class RamsKeyboardHostTests(unittest.TestCase):
 
         self.assertTrue(os.path.isfile(os.path.join(KB_DIR, "README.md")))
 
-    def test_p22_tray_numeric_and_robotests(self):
-        self.assertTrue(
-            os.path.isfile(os.path.join(KB_DIR, "src/org/vibeos/keyboard/NumericKeyboard.kt")),
-        )
+    def test_v5_tray_numeric_and_robotests(self):
+        numeric_path = os.path.join(KB_DIR, "src/org/vibeos/keyboard/NumericKeyboard.kt")
+        self.assertTrue(os.path.isfile(numeric_path))
         with open(os.path.join(KB_DIR, "src/org/vibeos/keyboard/RamsKeyboard.kt"), encoding="utf-8") as f:
             kb_src = f.read()
-        self.assertIn("Rams.KeyboardTray", kb_src)
+        with open(numeric_path, encoding="utf-8") as f:
+            num_src = f.read()
+        self.assertIn("VibeTheme", kb_src)
+        self.assertIn("VibeAlpha.KeyCap", kb_src)
         self.assertIn("NumericKeyboard(", kb_src)
         self.assertIn('"Erase recent"', kb_src)
         self.assertIn("SymbolsMore", kb_src)
-        self.assertIn('"#+="', kb_src)
+        self.assertIn('"=\\\\<"', kb_src)
         self.assertIn("clearAndSetSemantics", kb_src)
+        for legacy in ("Rams.KeyboardTray", "Rams.Paper", "Rams.DarkTone", "Rams.Orange"):
+            self.assertNotIn(legacy, kb_src, f"Legacy RamsOS token {legacy} must not remain in RamsKeyboard.kt")
+            self.assertNotIn(legacy, num_src, f"Legacy RamsOS token {legacy} must not remain in NumericKeyboard.kt")
 
         robo_bp = os.path.join(KB_DIR, "robotests/Android.bp")
         with open(robo_bp, encoding="utf-8") as f:
             bp = f.read()
         self.assertIn('name: "RamsKeyboardRoboTests"', bp)
         self.assertIn('"RamsScreenshotRuleLib"', bp)
-        self.assertIn('"RamsStorybookCatalog"', bp)
 
         props_path = os.path.join(KB_DIR, "robotests/config/robolectric.properties")
         with open(props_path, encoding="utf-8") as f:
