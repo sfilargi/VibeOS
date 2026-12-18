@@ -23,6 +23,7 @@ data class NoteSection(
 object NoteFormatting {
     private val clockFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.UK)
     private val shortDateFormatter = DateTimeFormatter.ofPattern("d MMM", Locale.UK)
+    private val cardDateFormatter = DateTimeFormatter.ofPattern("MMM d", Locale.US)
     private val longDateFormatter = DateTimeFormatter.ofPattern("d MMMM", Locale.UK)
 
     private val sectionOrder = listOf("Today", "Yesterday", "This week", "Earlier")
@@ -64,6 +65,31 @@ object NoteFormatting {
         } else {
             localDate(millis, zone).format(shortDateFormatter)
         }
+
+    /** v5 NotesList card date label: "Today", "Yesterday", or "Dec 12". */
+    fun cardDate(millis: Long, nowMillis: Long, zone: ZoneId = ZoneId.systemDefault()): String =
+        when (daysAgo(millis, nowMillis, zone)) {
+            in Long.MIN_VALUE..0L -> "Today"
+            1L -> "Yesterday"
+            else -> localDate(millis, zone).format(cardDateFormatter)
+        }
+
+    /** v5 NoteEdit meta timestamp: "New note", "Edited just now", "Edited today at HH:mm", etc. */
+    fun editorTimestamp(
+        editedAtMillis: Long,
+        nowMillis: Long,
+        zone: ZoneId = ZoneId.systemDefault(),
+        isNewBlank: Boolean = false,
+    ): String {
+        if (isNewBlank) return "New note"
+        val elapsedMs = nowMillis - editedAtMillis
+        if (elapsedMs in 0L until 60_000L) return "Edited just now"
+        return when (daysAgo(editedAtMillis, nowMillis, zone)) {
+            in Long.MIN_VALUE..0L -> "Edited today at ${clockTime(editedAtMillis, zone)}"
+            1L -> "Edited yesterday at ${clockTime(editedAtMillis, zone)}"
+            else -> "Edited ${localDate(editedAtMillis, zone).format(cardDateFormatter)} at ${clockTime(editedAtMillis, zone)}"
+        }
+    }
 
     fun wordCount(words: Int): String = if (words == 1) "1 word" else "$words words"
 

@@ -13,12 +13,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
+import com.vibeos.ui.theme.VibeTheme
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -61,28 +63,32 @@ class NotesUiFlowTest {
     }
 
     @Test
-    fun fullNoteCreateDiscardDeletePutBackAndTwoStepEraseFlow() {
+    fun fullNoteCreateSearchChecklistShareDeletePutBackAndTwoStepEraseFlow() {
         var route by mutableStateOf<NotesRoute>(NotesRoute.List)
+        val sharedPayloads = mutableListOf<String>()
         composeRule.setContent {
             val active by repo.activeNotes.collectAsState()
             val deleted by repo.deletedNotes.collectAsState()
-            NotesApp(
-                activeNotes = active,
-                deletedNotes = deleted,
-                route = route,
-                nowMillis = nowMillis,
-                zone = zone,
-                onRouteChange = { route = it },
-                onCreateNote = { text, onCreated ->
-                    val created = repo.createNote(text)
-                    onCreated(created.id)
-                },
-                onUpdateNote = { id, text -> repo.updateNote(id, text) },
-                onSoftDelete = { id -> repo.softDelete(id) },
-                onPutBack = { id -> repo.putBack(id) },
-                onEraseAllDeleted = { repo.eraseAllDeleted() },
-                onCloseApp = {},
-            )
+            VibeTheme {
+                NotesApp(
+                    activeNotes = active,
+                    deletedNotes = deleted,
+                    route = route,
+                    nowMillis = nowMillis,
+                    zone = zone,
+                    onRouteChange = { route = it },
+                    onCreateNote = { text, onCreated ->
+                        val created = repo.createNote(text)
+                        onCreated(created.id)
+                    },
+                    onUpdateNote = { id, text -> repo.updateNote(id, text) },
+                    onSoftDelete = { id -> repo.softDelete(id) },
+                    onPutBack = { id -> repo.putBack(id) },
+                    onEraseAllDeleted = { repo.eraseAllDeleted() },
+                    onShareNote = { sharedPayloads.add(it) },
+                    onCloseApp = {},
+                )
+            }
         }
 
         // Empty state shown initially.
@@ -91,39 +97,47 @@ class NotesUiFlowTest {
         // Open New note, immediately go Back -> blank note is discarded.
         composeRule.onNodeWithText("New note").performClick()
         composeRule.onNodeWithText("New note").assertIsDisplayed()
-        composeRule.onNodeWithContentDescription("Back to Notes").performClick()
+        composeRule.onNodeWithContentDescription("Back").performClick()
         composeRule.onNodeWithText("No notes.").assertIsDisplayed()
         assertTrue(repo.activeNotes.value.isEmpty())
         assertTrue(repo.deletedNotes.value.isEmpty())
 
-        // Create a real note, type text, go Back -> listed under Today with "1 note".
+        // Create a real note with title, checklist item, share, then go Back -> card shown in grid.
         composeRule.onNodeWithText("New note").performClick()
-        composeRule.onNodeWithContentDescription("Note text").performTextInput("Studio keys")
-        composeRule.onNodeWithText("Done").assertIsDisplayed()
-        composeRule.onNodeWithContentDescription("Back to Notes").performClick()
-        composeRule.onNodeWithText("Today").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Note title").performTextInput("Studio keys")
+        composeRule.onNodeWithContentDescription("Add checklist").performClick()
+        composeRule.onNodeWithContentDescription("Note text").performTextInput("Buzzer 4")
+        composeRule.onNodeWithContentDescription("Share").performClick()
+        assertEquals(listOf("Studio keys\n☐ Buzzer 4"), sharedPayloads)
+        composeRule.onNodeWithContentDescription("Back").performClick()
         composeRule.onNodeWithText("Studio keys").assertIsDisplayed()
-        composeRule.onNodeWithText("1 note").assertIsDisplayed()
+        composeRule.onNodeWithText("Today").assertIsDisplayed()
 
-        // Open note -> 1-step Delete -> moves to Deleted.
+        // Search filters notes live and opens matching note.
+        composeRule.onNodeWithContentDescription("Search notes").performClick()
+        composeRule.onNodeWithContentDescription("Search notes").performTextInput("Buzzer")
+        composeRule.onNodeWithText("1 result").assertIsDisplayed()
         composeRule.onNodeWithText("Studio keys").performClick()
+
+        // Open More options -> 1-step Delete -> moves to Deleted.
+        composeRule.onNodeWithContentDescription("More options").performClick()
         composeRule.onNodeWithText("Delete").performClick()
         composeRule.onNodeWithText("No notes.").assertIsDisplayed()
-        composeRule.onNodeWithText("Deleted").assertIsDisplayed()
+        composeRule.onAllNodesWithText("Deleted")[1].assertIsDisplayed()
         assertEquals(1, repo.deletedNotes.value.size)
 
         // Open Deleted -> open note -> Put back -> returns to active list.
-        composeRule.onNodeWithText("Deleted").performClick()
+        composeRule.onNodeWithText("1 note, kept until you erase it").performClick()
         composeRule.onNodeWithText("Studio keys").performClick()
         composeRule.onNodeWithText("Put back").performClick()
         composeRule.onNodeWithText("Studio keys").assertIsDisplayed()
-        composeRule.onNodeWithText("1 note").assertIsDisplayed()
         assertTrue(repo.deletedNotes.value.isEmpty())
 
         // Delete again -> 2-step Erase -> permanently removed.
         composeRule.onNodeWithText("Studio keys").performClick()
+        composeRule.onNodeWithContentDescription("More options").performClick()
         composeRule.onNodeWithText("Delete").performClick()
-        composeRule.onNodeWithText("Deleted").performClick()
+        composeRule.onNodeWithText("1 note, kept until you erase it").performClick()
         composeRule.onNodeWithText("Erase deleted notes").performClick()
         composeRule.onNodeWithText("Erase 1 note").performClick()
         composeRule.onNodeWithText("No notes.").assertIsDisplayed()
@@ -138,24 +152,26 @@ class NotesUiFlowTest {
         composeRule.setContent {
             val active by repo.activeNotes.collectAsState()
             val deleted by repo.deletedNotes.collectAsState()
-            NotesApp(
-                activeNotes = active,
-                deletedNotes = deleted,
-                route = route,
-                nowMillis = nowMillis,
-                zone = zone,
-                onRouteChange = { route = it },
-                onCreateNote = { text, onCreated -> onCreated(repo.createNote(text).id) },
-                onUpdateNote = { id, text -> repo.updateNote(id, text) },
-                onSoftDelete = { id -> repo.softDelete(id) },
-                onPutBack = { id -> repo.putBack(id) },
-                onEraseAllDeleted = { repo.eraseAllDeleted() },
-                onCloseApp = {},
-            )
+            VibeTheme {
+                NotesApp(
+                    activeNotes = active,
+                    deletedNotes = deleted,
+                    route = route,
+                    nowMillis = nowMillis,
+                    zone = zone,
+                    onRouteChange = { route = it },
+                    onCreateNote = { text, onCreated -> onCreated(repo.createNote(text).id) },
+                    onUpdateNote = { id, text -> repo.updateNote(id, text) },
+                    onSoftDelete = { id -> repo.softDelete(id) },
+                    onPutBack = { id -> repo.putBack(id) },
+                    onEraseAllDeleted = { repo.eraseAllDeleted() },
+                    onCloseApp = {},
+                )
+            }
         }
 
-        composeRule.onNodeWithContentDescription("Note text").performTextClearance()
-        composeRule.onNodeWithContentDescription("Back to Notes").performClick()
+        composeRule.onNodeWithContentDescription("Note title").performTextClearance()
+        composeRule.onNodeWithContentDescription("Back").performClick()
 
         assertTrue(repo.activeNotes.value.isEmpty())
         assertEquals(1, repo.deletedNotes.value.size)

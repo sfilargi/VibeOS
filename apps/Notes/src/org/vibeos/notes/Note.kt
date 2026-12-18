@@ -5,8 +5,8 @@
 package org.vibeos.notes
 
 /**
- * A note is plain text and nothing else: no title, no folders, no tags, no formatting bar.
- * Every line is set the same (17 sp).
+ * A note stored as local plain text in SQLite.
+ * The first line represents the note title and the remaining lines the note body.
  */
 data class Note(
     val id: Long,
@@ -18,7 +18,31 @@ data class Note(
 
     val isBlank: Boolean get() = text.isBlank()
 
-    /** The text collapsed to one line with line breaks shown as middle dots, as displayed in the list. */
+    /** First line of [text], used as the editable title in NoteEdit. */
+    val title: String
+        get() = splitTitleAndBody(text).first
+
+    /** Lines after the first newline in [text], used as the editable body in NoteEdit. */
+    val body: String
+        get() = splitTitleAndBody(text).second
+
+    /** Display title for grid cards and rows (falls back to first non-empty line when line 1 is blank). */
+    val cardTitle: String
+        get() {
+            val first = title.trim()
+            if (first.isNotEmpty()) return first
+            return body.lines().map { it.trim() }.firstOrNull { it.isNotEmpty() }.orEmpty()
+        }
+
+    /** Preview body lines joined with spaces for NotesList cards (omitting the line already shown as [cardTitle]). */
+    val cardSnippet: String
+        get() = if (title.trim().isNotEmpty()) {
+            body.lines().map { it.trim() }.filter { it.isNotEmpty() }.joinToString(" ")
+        } else {
+            body.lines().map { it.trim() }.filter { it.isNotEmpty() }.drop(1).joinToString(" ")
+        }
+
+    /** The text collapsed to one line with line breaks shown as middle dots. */
     val opening: String
         get() = text.lines()
             .map { it.trim() }
@@ -39,6 +63,31 @@ data class Note(
 
         fun clampText(text: String): String =
             if (text.length <= MAX_TEXT_CHARS) text else text.substring(0, MAX_TEXT_CHARS)
+
+        fun splitTitleAndBody(text: String): Pair<String, String> {
+            val idx = text.indexOf('\n')
+            return if (idx < 0) {
+                text to ""
+            } else {
+                text.substring(0, idx) to text.substring(idx + 1)
+            }
+        }
+
+        fun combineTitleAndBody(title: String, body: String): String {
+            val singleLineTitle = title.replace('\n', ' ')
+            val combined = if (body.isEmpty()) singleLineTitle else "$singleLineTitle\n$body"
+            return clampText(combined)
+        }
+
+        /** Inserts a plain-text checklist prefix (`☐ `) on a new line at the end of [body]. */
+        fun appendChecklistItem(body: String): String {
+            val updated = when {
+                body.isEmpty() -> "☐ "
+                body.endsWith('\n') -> "${body}☐ "
+                else -> "$body\n☐ "
+            }
+            return clampText(updated)
+        }
     }
 }
 

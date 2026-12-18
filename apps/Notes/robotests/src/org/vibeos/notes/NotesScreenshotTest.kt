@@ -4,15 +4,15 @@
  */
 package org.vibeos.notes
 
+import com.vibeos.ui.components.rememberKeyboardState
+import com.vibeos.ui.theme.VibeTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.vibeos.rams.design.MockScreen
 import org.vibeos.rams.screenshot.RamsScreenshotRule
-import org.vibeos.rams.storybook.StorybookScreens
 import java.time.ZoneId
 import java.time.ZonedDateTime
 
@@ -24,48 +24,49 @@ class NotesScreenshotTest {
     val screenshotRule = RamsScreenshotRule()
 
     private val zone = ZoneId.of("UTC")
-    // Sunday 13 December 2026, 21:04 UTC (matches NotesMockup & NoteMockup)
-    private val nowMillis = millis(2026, 12, 13, 21, 4)
+    // Dec 14, 2026 so Today / Yesterday / Dec 12 / Dec 10 match NotesList.dc.html.
+    private val nowMillis = millis(2026, 12, 14, 14, 10)
 
     private fun millis(year: Int, month: Int, day: Int, hour: Int, minute: Int): Long =
         ZonedDateTime.of(year, month, day, hour, minute, 0, 0, zone).toInstant().toEpochMilli()
 
-    private fun sampleNotes(): List<Note> = listOf(
+    private fun mockupNotes(): List<Note> = listOf(
         Note(
             id = 1L,
-            text = "Design review\nBring the printed icon sheet.\nAsk: does the Ledger need a second page?",
-            editedAtMillis = millis(2026, 12, 13, 20, 39),
+            text = "Sunday at Mom’s\nBring the blue dish. Train at 4:12, back by 9.",
+            editedAtMillis = millis(2026, 12, 14, 13, 30),
         ),
         Note(
             id = 2L,
-            text = "Studio\nBrick Lane 91, London E1 6QL\nOpens at 09:00. Buzzer 4, second floor",
-            editedAtMillis = millis(2026, 12, 13, 15, 4),
+            text = "Design review\nSliders: action vs value. Emergency slider size.",
+            editedAtMillis = millis(2026, 12, 14, 10, 0),
         ),
         Note(
             id = 3L,
-            text = "Shopping\nCoffee beans\nRye bread\nLight bulbs, E27, 2700 K\nAA batteries",
-            editedAtMillis = millis(2026, 12, 12, 18, 4),
+            text = "Groceries\nLemons, olive oil, feta, bread",
+            editedAtMillis = millis(2026, 12, 13, 18, 0),
         ),
         Note(
             id = 4L,
-            text = "Train\nKing's Cross 07:42 to Cambridge 08:31\nReturn 18:15, platform 9",
-            editedAtMillis = millis(2026, 12, 9, 10, 0),
+            text = "Gift ideas\nNina — book. Rosa — plant.",
+            editedAtMillis = millis(2026, 12, 12, 12, 0),
         ),
         Note(
             id = 5L,
-            text = "Reading\nLess but Better\nThe Shape of Design\nDesign as Art",
-            editedAtMillis = millis(2026, 12, 2, 12, 0),
+            text = "Ridge trail\n9 AM start, water, snacks",
+            editedAtMillis = millis(2026, 12, 10, 9, 0),
         ),
     )
 
     @Test
-    fun notesListMatchesStorybookGolden() {
-        val notes = sampleNotes()
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "notes-list",
-            expectedContent = StorybookScreens.getValue("notes"),
-            actualContent = {
-                MockScreen(status = "21:04") {
+    fun captureV5MockupScreens() {
+        val filter = RamsScreenshotRule.requestedV5Screens()
+        val outDir = RamsScreenshotRule.resolveV5CaptureDir()
+
+        if (filter == null || "NotesList" in filter) {
+            val notes = mockupNotes()
+            val bmp = screenshotRule.captureV5Screen(name = "NotesList", outputDir = outDir) {
+                VibeTheme {
                     NotesListContent(
                         activeNotes = notes,
                         deletedCount = 0,
@@ -73,94 +74,106 @@ class NotesScreenshotTest {
                         zone = zone,
                     )
                 }
-            },
-        )
-    }
+            }
+            assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, bmp.width)
+            assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, bmp.height)
+            bmp.recycle()
+        }
 
-    @Test
-    fun noteReadScreenMatchesStorybookGolden() {
-        val note = sampleNotes().first()
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "notes-note",
-            expectedContent = StorybookScreens.getValue("note"),
-            actualContent = {
-                MockScreen(status = "21:04") {
+        if (filter == null || "NoteEdit" in filter) {
+            val bodyText = "Bring the blue dish.\nTrain at 4:12, back by 9.\nΕυχαριστώ μαμά!"
+            val note = Note(
+                id = 1L,
+                text = "Sunday at Mom’s\n$bodyText",
+                editedAtMillis = nowMillis,
+            )
+            val bmp = screenshotRule.captureV5Screen(name = "NoteEdit", outputDir = outDir) {
+                VibeTheme {
+                    val kb = rememberKeyboardState(text = bodyText)
                     NoteEditorContent(
                         note = note,
                         nowMillis = nowMillis,
                         zone = zone,
-                        writingOverride = false,
+                        embeddedKeyboard = kb,
                     )
                 }
-            },
-        )
+            }
+            assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, bmp.width)
+            assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, bmp.height)
+            bmp.recycle()
+        }
     }
 
     @Test
-    fun writingEmptyDeletedAndEraseStatesRenderAtMacanResolution() {
-        val note = sampleNotes().first()
+    fun captureNativeV5ScreensAtMacanResolution() {
+        if (RamsScreenshotRule.requestedV5Screens() != null) return
+
+        val notes = mockupNotes()
         val deletedNotes = listOf(
-            note.copy(id = 10L, deletedAtMillis = millis(2026, 12, 13, 20, 14)),
-            sampleNotes()[1].copy(id = 11L, deletedAtMillis = millis(2026, 12, 9, 14, 0)),
-            sampleNotes()[2].copy(id = 12L, deletedAtMillis = millis(2026, 12, 2, 9, 30)),
+            notes[0].copy(id = 10L, deletedAtMillis = millis(2026, 12, 14, 13, 14)),
+            notes[1].copy(id = 11L, deletedAtMillis = millis(2026, 12, 13, 14, 0)),
+            notes[2].copy(id = 12L, deletedAtMillis = millis(2026, 12, 10, 9, 30)),
         )
 
-        val writingBmp = screenshotRule.captureScreen("notes-writing") {
-            MockScreen(status = "21:04") {
-                NoteEditorContent(
-                    note = note,
-                    nowMillis = nowMillis,
-                    zone = zone,
-                    writingOverride = true,
-                )
-            }
-        }
-        assertEquals(1272, writingBmp.width)
-        assertEquals(2800, writingBmp.height)
+        val captures = listOf<Pair<String, @androidx.compose.runtime.Composable () -> Unit>>(
+            "notes-empty" to {
+                VibeTheme {
+                    NotesListContent(
+                        activeNotes = emptyList(),
+                        deletedCount = 0,
+                        nowMillis = nowMillis,
+                        zone = zone,
+                    )
+                }
+            },
+            "notes-search" to {
+                VibeTheme {
+                    NotesSearchContent(
+                        activeNotes = notes,
+                        nowMillis = nowMillis,
+                        zone = zone,
+                    )
+                }
+            },
+            "notes-editor-live" to {
+                VibeTheme {
+                    NoteEditorContent(
+                        note = notes.first(),
+                        nowMillis = nowMillis,
+                        zone = zone,
+                    )
+                }
+            },
+            "notes-deleted" to {
+                VibeTheme {
+                    NotesDeletedContent(
+                        deletedNotes = deletedNotes,
+                        nowMillis = nowMillis,
+                        zone = zone,
+                    )
+                }
+            },
+            "notes-deleted-note" to {
+                VibeTheme {
+                    DeletedNoteDetailContent(
+                        note = deletedNotes.first(),
+                        nowMillis = nowMillis,
+                        zone = zone,
+                    )
+                }
+            },
+            "notes-erase" to {
+                VibeTheme {
+                    NotesEraseContent(deletedCount = deletedNotes.size)
+                }
+            },
+        )
 
-        val emptyBmp = screenshotRule.captureScreen("notes-empty") {
-            MockScreen(status = "21:04") {
-                NotesListContent(
-                    activeNotes = emptyList(),
-                    deletedCount = 0,
-                    nowMillis = nowMillis,
-                    zone = zone,
-                )
-            }
+        for ((name, content) in captures) {
+            val bmp = screenshotRule.captureScreen(name, content)
+            assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, bmp.width)
+            assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, bmp.height)
+            bmp.recycle()
         }
-        assertEquals(1272, emptyBmp.width)
-        assertEquals(2800, emptyBmp.height)
-
-        val deletedListBmp = screenshotRule.captureScreen("notes-deleted") {
-            MockScreen(status = "21:04") {
-                NotesDeletedContent(
-                    deletedNotes = deletedNotes,
-                    nowMillis = nowMillis,
-                    zone = zone,
-                )
-            }
-        }
-        assertEquals(1272, deletedListBmp.width)
-        assertEquals(2800, deletedListBmp.height)
-
-        val deletedDetailBmp = screenshotRule.captureScreen("notes-deleted-note") {
-            MockScreen(status = "21:04") {
-                DeletedNoteDetailContent(
-                    note = deletedNotes.first(),
-                    nowMillis = nowMillis,
-                    zone = zone,
-                )
-            }
-        }
-        assertEquals(1272, deletedDetailBmp.width)
-        assertEquals(2800, deletedDetailBmp.height)
-
-        val eraseBmp = screenshotRule.captureScreen("notes-erase") {
-            MockScreen(status = "21:04") {
-                NotesEraseContent(deletedCount = deletedNotes.size)
-            }
-        }
-        assertEquals(1272, eraseBmp.width)
-        assertEquals(2800, eraseBmp.height)
     }
 }

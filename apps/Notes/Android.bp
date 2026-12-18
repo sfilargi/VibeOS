@@ -1,9 +1,10 @@
 // Copyright (C) 2026 The VibeOS Project
 // SPDX-License-Identifier: Apache-2.0
 //
-// RamsNotes: standalone RamsOS notes app backed by local SQLite.
-// Implements NotesMockup, NoteMockup, writing state, unified 1-step soft Delete
-// (Put back) and 2-step permanent Erase, plus ACTION_SEND text/plain ingestion.
+// RamsNotes: standalone VibeOS v5 notes app backed by local SQLite.
+// Implements NotesList and NoteEdit mockups, live search, checklist insertion,
+// ACTION_SEND text/plain share & ingestion, 1-step soft Delete (Put back),
+// and 2-step permanent Erase.
 
 package {
     default_applicable_licenses: ["Android-Apache-2.0"],
