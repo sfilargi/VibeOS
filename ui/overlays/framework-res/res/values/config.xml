@@ -13,4 +13,16 @@
     <string name="config_defaultDialer" translatable="false">org.vibeos.phone</string>
     <!-- Assign QuickStep service and fallback Recents component to RamsLauncher (replaces Launcher3QuickStep). -->
     <string name="config_recentsComponentName" translatable="false">org.vibeos.launcher/org.vibeos.launcher.recents.RecentsActivity</string>
+
+    <!--
+        VibeOS v5 system font (Inter 4.1, defined in /product/etc/fonts_customization.xml):
+        bind DeviceDefault headline/body families and generic sans-serif default to Inter.
+    -->
+    <string name="config_headlineFontFamily" translatable="false">inter</string>
+    <string name="config_headlineFontFamilyMedium" translatable="false">inter-medium</string>
+    <string name="config_bodyFontFamily" translatable="false">inter</string>
+    <string name="config_bodyFontFamilyMedium" translatable="false">inter-medium</string>
+    <string-array name="config_defaultGenericFamilies" translatable="false">
+        <item>inter</item>
+    </string-array>
 </resources>

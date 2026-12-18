@@ -24,6 +24,10 @@ PRODUCT_PACKAGES += \
     RamsLauncher \
     sysconfig-vibeos-rams.xml
 
+# VibeOS v5 system font (Inter 4.1 static TTFs + /product/etc/fonts_customization.xml;
+# staged outside git by `vos fonts fetch` from prebuilts/fonts.txt).
+$(call inherit-product, vendor/vibeos/ui/fonts/fonts.mk)
+
 # Phase 5: Essential tools and local media (VibeOSCamera is wired via
 # devices/macan/camera-app-3b/camera-app-3b.mk; DocumentsUI stays installed
 # headless under VibeOSRamsDocumentsUIRes to preserve SAF pickers).

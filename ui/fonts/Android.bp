@@ -1,0 +1,37 @@
+// Copyright (C) 2026 The VibeOS Project
+// SPDX-License-Identifier: Apache-2.0
+//
+// Installs /product/etc/fonts_customization.xml (SystemFonts.OEM_XML) and
+// requires the 18 Inter 4.1 static TTFs staged in vendor/vibeos-fonts/ by
+// `vos fonts fetch` (installed to /product/fonts/, SystemFonts.OEM_FONT_DIR).
+
+package {
+    default_applicable_licenses: ["Android-Apache-2.0"],
+}
+
+prebuilt_etc {
+    name: "fonts_customization.xml",
+    src: "fonts_customization.xml",
+    filename: "fonts_customization.xml",
+    product_specific: true,
+    required: [
+        "Inter-Thin.ttf",
+        "Inter-ThinItalic.ttf",
+        "Inter-ExtraLight.ttf",
+        "Inter-ExtraLightItalic.ttf",
+        "Inter-Light.ttf",
+        "Inter-LightItalic.ttf",
+        "Inter-Regular.ttf",
+        "Inter-Italic.ttf",
+        "Inter-Medium.ttf",
+        "Inter-MediumItalic.ttf",
+        "Inter-SemiBold.ttf",
+        "Inter-SemiBoldItalic.ttf",
+        "Inter-Bold.ttf",
+        "Inter-BoldItalic.ttf",
+        "Inter-ExtraBold.ttf",
+        "Inter-ExtraBoldItalic.ttf",
+        "Inter-Black.ttf",
+        "Inter-BlackItalic.ttf",
+    ],
+}

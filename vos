@@ -16,6 +16,7 @@
 #   vos blobs <step>|all <dev>  vblobs: expand inventory propose generate verify; stage firmware
 #   vos test                   run the vblobs unit tests
 #   vos apks fetch|index       prebuilt apps (prebuilts/apks.txt): stage verified / check vs F-Droid's index
+#   vos fonts fetch|verify     system Inter 4.1 fonts (prebuilts/fonts.txt): fetch verified / verify staged
 #   vos maps list|fetch|build|verify|publish [region]   offline OpenStreetMap packs for RamsMaps (ODbL)
 #   vos git <args>             git in the VibeOS repo checkout (uses the container HOME's .gitconfig)
 #   vos push [git push args]   push vendor/vibeos to GitHub (deploy key from OpenBao)
@@ -269,6 +270,9 @@ cmd_release() {
       # Prebuilt apps (prebuilts/apks.txt), re-checked and staged before every release.
       run python3 -I -c 'import sys; sys.path.insert(0, "/src/vendor/vibeos/tools"); from apks.__main__ import main; sys.exit(main(sys.argv[1:]))' \
         fetch || die "apks fetch failed"
+      # System Inter 4.1 fonts (prebuilts/fonts.txt), re-checked and staged before every release.
+      run python3 -I -c 'import sys; sys.path.insert(0, "/src/vendor/vibeos/tools"); from fonts.__main__ import main; sys.exit(main(sys.argv[1:]))' \
+        fetch || die "fonts fetch failed"
       cmd_browser stage
       cmd_build dist droid otatools
       # The policy must compile with the stock vendor half the way init will.
@@ -400,6 +404,8 @@ case "$c" in
          run python3 -I -c 'import sys; sys.path.insert(0, "/src/vendor/vibeos/tools"); from vblobs.__main__ import main; sys.exit(main(sys.argv[1:]))' "$@" ;;
   apks) [ $# -eq 1 ] || die "usage: vos apks fetch|index"
         run python3 -I -c 'import sys; sys.path.insert(0, "/src/vendor/vibeos/tools"); from apks.__main__ import main; sys.exit(main(sys.argv[1:]))' "$@" ;;
+  fonts) [ $# -eq 1 ] || die "usage: vos fonts fetch|verify"
+         run python3 -I -c 'import sys; sys.path.insert(0, "/src/vendor/vibeos/tools"); from fonts.__main__ import main; sys.exit(main(sys.argv[1:]))' "$@" ;;
   maps) [ $# -ge 1 ] || die "usage: vos maps list|fetch|build|verify|publish [region]"
         if [ "$1" = publish ]; then
           bao secret/data/vibeos/apps1-upload-key | run bash "$RELEASE_TOOLS/publish-maps.sh"; exit

@@ -1,0 +1,160 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Copyright (C) 2026 The VibeOS Project
+  SPDX-License-Identifier: Apache-2.0
+
+  VibeOS v5 system font customization (/product/etc/fonts_customization.xml).
+  Replaces the platform sans-serif and sans-serif-condensed families (Roboto)
+  with Inter 4.1 static TrueType fonts installed in /product/fonts/, and adds
+  the named "inter" family plus AOSP 17 expressive variable-* aliases so every
+  View-based system and app surface renders Inter with exact static weights
+  (zero synthetic bolding or oblique slanting).
+
+  Parsed by:
+    - frameworks/base/graphics/java/android/graphics/fonts/SystemFonts.java:67,70
+    - frameworks/base/graphics/java/android/graphics/fonts/FontCustomizationParser.java:133,161
+    - frameworks/base/graphics/java/android/graphics/FontListParser.java:189-193,223
+    - frameworks/base/native/android/system_fonts.cpp:267,394
+    - external/skia/src/ports/SkFontMgr_android_parser.cpp:35,613-641,882-887
+-->
+<fonts-modification version="1">
+    <!--
+      Override system "sans-serif" (Typeface.DEFAULT_FAMILY, Typeface.java:351).
+      Covers Typeface.DEFAULT, Typeface.DEFAULT_BOLD, Typeface.SANS_SERIF,
+      Material font_family_*_material styles (donottranslate_material.xml:19-30),
+      and all /system/etc/font_fallback.xml aliases targeting to="sans-serif"
+      (arial, helvetica, tahoma, verdana, sans-serif-thin/light/medium/black).
+      preload="always" warms the Inter static files once in Zygote (Typeface.java:1841).
+    -->
+    <family customizationType="new-named-family" name="sans-serif" preload="always">
+        <font weight="100" style="normal">Inter-Thin.ttf</font>
+        <font weight="100" style="italic">Inter-ThinItalic.ttf</font>
+        <font weight="200" style="normal">Inter-ExtraLight.ttf</font>
+        <font weight="200" style="italic">Inter-ExtraLightItalic.ttf</font>
+        <font weight="300" style="normal">Inter-Light.ttf</font>
+        <font weight="300" style="italic">Inter-LightItalic.ttf</font>
+        <font weight="400" style="normal">Inter-Regular.ttf</font>
+        <font weight="400" style="italic">Inter-Italic.ttf</font>
+        <font weight="500" style="normal">Inter-Medium.ttf</font>
+        <font weight="500" style="italic">Inter-MediumItalic.ttf</font>
+        <font weight="600" style="normal">Inter-SemiBold.ttf</font>
+        <font weight="600" style="italic">Inter-SemiBoldItalic.ttf</font>
+        <font weight="700" style="normal">Inter-Bold.ttf</font>
+        <font weight="700" style="italic">Inter-BoldItalic.ttf</font>
+        <font weight="800" style="normal">Inter-ExtraBold.ttf</font>
+        <font weight="800" style="italic">Inter-ExtraBoldItalic.ttf</font>
+        <font weight="900" style="normal">Inter-Black.ttf</font>
+        <font weight="900" style="italic">Inter-BlackItalic.ttf</font>
+    </family>
+
+    <!--
+      Override system "sans-serif-condensed" (otherwise Roboto-Regular.ttf wdth=75)
+      so layouts requesting sans-serif-condensed / -light / -medium never show Roboto.
+      SystemFonts.createFontFamily (SystemFonts.java:270-280) shares mmap buffers by path.
+    -->
+    <family customizationType="new-named-family" name="sans-serif-condensed">
+        <font weight="100" style="normal">Inter-Thin.ttf</font>
+        <font weight="100" style="italic">Inter-ThinItalic.ttf</font>
+        <font weight="200" style="normal">Inter-ExtraLight.ttf</font>
+        <font weight="200" style="italic">Inter-ExtraLightItalic.ttf</font>
+        <font weight="300" style="normal">Inter-Light.ttf</font>
+        <font weight="300" style="italic">Inter-LightItalic.ttf</font>
+        <font weight="400" style="normal">Inter-Regular.ttf</font>
+        <font weight="400" style="italic">Inter-Italic.ttf</font>
+        <font weight="500" style="normal">Inter-Medium.ttf</font>
+        <font weight="500" style="italic">Inter-MediumItalic.ttf</font>
+        <font weight="600" style="normal">Inter-SemiBold.ttf</font>
+        <font weight="600" style="italic">Inter-SemiBoldItalic.ttf</font>
+        <font weight="700" style="normal">Inter-Bold.ttf</font>
+        <font weight="700" style="italic">Inter-BoldItalic.ttf</font>
+        <font weight="800" style="normal">Inter-ExtraBold.ttf</font>
+        <font weight="800" style="italic">Inter-ExtraBoldItalic.ttf</font>
+        <font weight="900" style="normal">Inter-Black.ttf</font>
+        <font weight="900" style="italic">Inter-BlackItalic.ttf</font>
+    </family>
+
+    <!--
+      Explicit "inter" named family referenced by VibeOSRamsFrameworkRes
+      config_*FontFamily* and config_defaultGenericFamilies (FontManagerService.java:286,
+      FontManagerShellCommand.java:699-708).
+    -->
+    <family customizationType="new-named-family" name="inter">
+        <font weight="100" style="normal">Inter-Thin.ttf</font>
+        <font weight="100" style="italic">Inter-ThinItalic.ttf</font>
+        <font weight="200" style="normal">Inter-ExtraLight.ttf</font>
+        <font weight="200" style="italic">Inter-ExtraLightItalic.ttf</font>
+        <font weight="300" style="normal">Inter-Light.ttf</font>
+        <font weight="300" style="italic">Inter-LightItalic.ttf</font>
+        <font weight="400" style="normal">Inter-Regular.ttf</font>
+        <font weight="400" style="italic">Inter-Italic.ttf</font>
+        <font weight="500" style="normal">Inter-Medium.ttf</font>
+        <font weight="500" style="italic">Inter-MediumItalic.ttf</font>
+        <font weight="600" style="normal">Inter-SemiBold.ttf</font>
+        <font weight="600" style="italic">Inter-SemiBoldItalic.ttf</font>
+        <font weight="700" style="normal">Inter-Bold.ttf</font>
+        <font weight="700" style="italic">Inter-BoldItalic.ttf</font>
+        <font weight="800" style="normal">Inter-ExtraBold.ttf</font>
+        <font weight="800" style="italic">Inter-ExtraBoldItalic.ttf</font>
+        <font weight="900" style="normal">Inter-Black.ttf</font>
+        <font weight="900" style="italic">Inter-BlackItalic.ttf</font>
+    </family>
+
+    <!-- Named Inter weight aliases (used by framework-res config_*FontFamilyMedium). -->
+    <alias name="inter-thin" to="inter" weight="100" />
+    <alias name="inter-extralight" to="inter" weight="200" />
+    <alias name="inter-light" to="inter" weight="300" />
+    <alias name="inter-medium" to="inter" weight="500" />
+    <alias name="inter-semibold" to="inter" weight="600" />
+    <alias name="inter-bold" to="inter" weight="700" />
+    <alias name="inter-extrabold" to="inter" weight="800" />
+    <alias name="inter-black" to="inter" weight="900" />
+
+    <!-- Additional sans-serif weight aliases and CSS system-ui generic family. -->
+    <alias name="sans-serif-extralight" to="sans-serif" weight="200" />
+    <alias name="sans-serif-semibold" to="sans-serif" weight="600" />
+    <alias name="sans-serif-bold" to="sans-serif" weight="700" />
+    <alias name="sans-serif-extrabold" to="sans-serif" weight="800" />
+    <alias name="system-ui" to="sans-serif" />
+
+    <!--
+      AOSP 17 expressive typography tokens used by framework notifications
+      (styles_device_defaults.xml:287-306,471-509), styles.xml:993,1611-1721,
+      PackageInstaller, SystemUI (FontStyles.kt:20-63), and SettingsLib Spa
+      (SettingsFontFamily.kt:61-75). Weights match SystemUI TypographyTokens.kt:149-268.
+    -->
+    <alias name="variable-display-large" to="inter" weight="400" />
+    <alias name="variable-display-medium" to="inter" weight="400" />
+    <alias name="variable-display-small" to="inter" weight="400" />
+    <alias name="variable-headline-large" to="inter" weight="400" />
+    <alias name="variable-headline-medium" to="inter" weight="400" />
+    <alias name="variable-headline-small" to="inter" weight="400" />
+    <alias name="variable-title-large" to="inter" weight="400" />
+    <alias name="variable-title-medium" to="inter" weight="500" />
+    <alias name="variable-title-small" to="inter" weight="500" />
+    <alias name="variable-label-large" to="inter" weight="500" />
+    <alias name="variable-label-medium" to="inter" weight="500" />
+    <alias name="variable-label-small" to="inter" weight="500" />
+    <alias name="variable-body-large" to="inter" weight="400" />
+    <alias name="variable-body-medium" to="inter" weight="400" />
+    <alias name="variable-body-small" to="inter" weight="400" />
+
+    <alias name="variable-display-large-emphasized" to="inter" weight="500" />
+    <alias name="variable-display-medium-emphasized" to="inter" weight="500" />
+    <alias name="variable-display-small-emphasized" to="inter" weight="500" />
+    <alias name="variable-display-small-emphasized-light" to="inter" weight="300" />
+    <alias name="variable-headline-large-emphasized" to="inter" weight="500" />
+    <alias name="variable-headline-medium-emphasized" to="inter" weight="500" />
+    <alias name="variable-headline-small-emphasized" to="inter" weight="500" />
+    <alias name="variable-title-large-emphasized" to="inter" weight="500" />
+    <alias name="variable-title-medium-emphasized" to="inter" weight="600" />
+    <alias name="variable-title-small-emphasized" to="inter" weight="600" />
+    <alias name="variable-body-large-emphasized" to="inter" weight="500" />
+    <alias name="variable-body-medium-emphasized" to="inter" weight="500" />
+    <alias name="variable-body-small-emphasized" to="inter" weight="500" />
+    <alias name="variable-label-large-emphasized" to="inter" weight="600" />
+    <alias name="variable-label-medium-emphasized" to="inter" weight="600" />
+    <alias name="variable-label-small-emphasized" to="inter" weight="600" />
+
+    <!-- Explicit alias for TextAppearance.DeviceDefault.AppLock.Subtitle (styles_device_defaults.xml:504). -->
+    <alias name="google-sans" to="inter" />
+</fonts-modification>
