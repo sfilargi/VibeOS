@@ -27,6 +27,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performKeyPress
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.swipeUp
@@ -382,13 +383,30 @@ class RamsLockscreenRoboTest {
         rule.waitForIdle()
         assertEquals(1, torchClicks)
 
-        // 3. Swipe right on camera knob triggers onOpenCamera.
-        rule.onNodeWithContentDescription("Swipe right to open the camera").performTouchInput {
-            swipeRight(startX = centerX, endX = centerX + 500f)
+        // 3. Swipe right on camera knob triggers onOpenCamera after the v5.1 260 ms delay.
+        rule.mainClock.autoAdvance = false
+        try {
+            rule.onNodeWithContentDescription("Swipe right to open the camera").performTouchInput {
+                swipeRight(startX = centerX, endX = centerX + 500f)
+            }
+            rule.mainClock.advanceTimeBy(100L)
+            assertEquals(0, cameraClicks)
+            rule.mainClock.advanceTimeBy(250L)
+            assertEquals(1, cameraClicks)
+        } finally {
+            rule.mainClock.autoAdvance = true
         }
-        rule.mainClock.advanceTimeBy(500L)
         rule.waitForIdle()
-        assertEquals(1, cameraClicks)
+
+        // 3b. Keyboard activation (DPAD_RIGHT) on the camera knob also triggers onOpenCamera.
+        val cameraKnobNode = rule.onNodeWithContentDescription("Swipe right to open the camera")
+        cameraKnobNode.requestFocus()
+        cameraKnobNode.performKeyPress(
+            androidx.compose.ui.input.key.KeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT)),
+        )
+        rule.mainClock.advanceTimeBy(350L)
+        rule.waitForIdle()
+        assertEquals(2, cameraClicks)
 
         // 4. Back key on lock screen is a no-op.
         rule.onNodeWithTag(RamsLockscreenTags.ROOT).performKeyPress(
@@ -396,7 +414,7 @@ class RamsLockscreenRoboTest {
         )
         assertEquals(1, unlockClicks)
         assertEquals(1, torchClicks)
-        assertEquals(1, cameraClicks)
+        assertEquals(2, cameraClicks)
 
         // 5. Verify secure camera intent contract.
         val camIntent = RamsLockscreenController.buildSecureCameraIntent()

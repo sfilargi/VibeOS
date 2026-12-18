@@ -436,6 +436,8 @@ private fun BoxScope.LockShortcutsRow(
                     state = cameraKnob,
                     modifier = Modifier.semantics { testTag = RamsLockscreenTags.CAMERA_BUTTON },
                     onComplete = onOpenCamera,
+                    completionDelayMillis = 260L,
+                    keyboardEnabled = true,
                 )
             } else {
                 Spacer(Modifier.width(174.dp))
