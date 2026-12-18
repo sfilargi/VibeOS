@@ -29,7 +29,7 @@
         android:directBootAware="true"
         android:allowBackup="false"
         android:supportsRtl="true"
-        android:theme="@android:style/Theme.DeviceDefault.Settings">
+        android:theme="@style/Theme.VibeOS">
 
         <!-- Settings > Connected devices > Connection preferences > "Secure element & card routing" -->
         <activity

@@ -69,21 +69,43 @@ engineering specification and verified evidence.
     and handles stock's SIM1 removal fallback / restore behavior.
   - Settings page injected at **Settings -> Connected devices -> Connection
     preferences -> Secure element & card routing** (`IA_SETTINGS`
-    `com.android.settings.category.ia.device`) lets users pick HCE / Embedded SE /
-    SIM1 / SIM2 directly.
+    `com.android.settings.category.ia.device`) and also opened from `RamsSettings`
+    -> **Hardware -> Secure element and NFC**. Built on Jetpack Compose and
+    `RamsDesignSystem` (`VibeOSMacanNfcSeUiLib`, `Theme.VibeOS`: black `#000000`,
+    cream `#F4ECDB`, orange `#F26B1F`, Inter 4.1) following `SetConnected`,
+    `SetAbout`, and `SettingsHardware` in `vendor/vibeos/apps/Settings`.
 - **HCE access-card region control**:
   - Declares `/system_ext/etc/permissions/com.oplus.nfc.hce_accesscard_region.xml`
     (`com.oplus.nfc.HceAccesscardRegionControl`) and sets `ro.oplus.nfc.hce_accesscard=true`
     (stock EX01 default).
-  - Settings toggle & reset button in `NfcSeSettingsActivity` allow enabling,
-    disabling, or resetting custom Type-A ATQA/SAK/UID NCI parameters.
+  - Settings toggle (`VibeSwitch`) & reset pill button (`PillButton`) in
+    `NfcSeSettingsActivity` allow enabling, disabling, or resetting custom
+    Type-A ATQA/SAK/UID NCI parameters.
 - **NFC antenna area hint in Settings**:
   - `VibeOSMacanNfcSettingsRes` RRO enables AOSP Settings' native
-    `config_nfc_detection_point=true` and overlays `nfc_detection_point.png` with
-    a macan-proportioned (`68x146mm`, tap center `x=34mm, y=48mm`) rear NFC
-    antenna graphic on **Settings -> Connected devices -> Connection preferences -> NFC**.
-  - Sets `persist.sys.oplus.nfc.antenna_area=top` and shows antenna guidance in
+    `config_nfc_detection_point=true` and overlays `nfc_detection_point.png`
+    (`720 x 540` RGBA) with a VibeOS v5 monoline rear NFC antenna graphic
+    (`68x146mm`, tap center `x=34mm, y=48mm`, black/cream/orange palette) on
+    **Settings -> Connected devices -> Connection preferences -> NFC**.
+  - Sets `persist.sys.oplus.nfc.antenna_area=top` and renders an outlined v5
+    antenna hint card with matching proportional vector diagram in
     `NfcSeSettingsActivity`.
+  - `res/drawable/ic_nfc_se.xml` uses the v5 `VibeIcons.Nfc` monoline glyph.
+
+## Host tests
+
+- Plain-Java core tests: `./vos shell vendor/vibeos/devices/macan/nfc-se/tests/run.sh`
+  (also invoked by `./vos test` via `vblobs.tests.test_nfc_se_host`).
+- Robolectric Native Graphics (SDK 36) screenshot and UI behavior tests:
+  ```sh
+  flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug \
+    ./vos build VibeOSMacanNfcSe VibeOSMacanNfcSettingsRes VibeOSMacanNfcSeRoboTests
+  ./vos shell bash vendor/vibeos/devices/macan/nfc-se/robotests/run.sh
+  ```
+  Captures `1272 x 2800 px` @ `480 dpi` (`424 x 933 dp`) screenshots under
+  `out/host/linux-x86/rams-screenshots/nfc-se/v5-captures/`. No HTML mockup
+  exists for `NfcSeSettingsActivity`; the screen follows `SetConnected` /
+  `SetAbout` / `SettingsHardware` patterns from `vendor/vibeos/apps/Settings`.
 
 ## Deviations from stock
 
@@ -191,10 +213,23 @@ engineering specification and verified evidence.
    Install or run an OMAPI payment/transit app (or CTS `android.omapi.cts`) and confirm
    SIM/eSE reader discovery and channel open/APDU transceive succeed.
 
-5. **Verify NFC antenna area illustration in Settings**:
+5. **Verify VibeOS v5 UI and NFC antenna area illustration**:
    ```sh
    adb shell cmd overlay list com.android.settings | grep nfcsettingsres
    # [x] org.vibeos.overlay.macan.nfcsettingsres
    ```
-   Open **Settings -> Connected devices -> Connection preferences -> NFC** and confirm
-   the macan rear NFC antenna detection-point illustration is displayed below the NFC toggle.
+   - Open `RamsSettings` -> **Hardware -> Secure element and NFC** (and
+     AOSP **Settings -> Connected devices -> Connection preferences -> Secure
+     element & card routing**) and confirm the page renders in VibeOS v5
+     (pure black `#000000` background, `#F4ECDB` cream text/outlines,
+     `#F26B1F` orange active dots/accent, Inter 4.1 typography, no DeviceDefault
+     or RamsOS paper flash).
+   - Toggle NFC off and verify the orange-dot notice card appears and SE radio
+     rows dim and ignore taps; toggle NFC on and switch between HCE, Embedded SE,
+     and SIM 1.
+   - Toggle **Allow HCE access-card Type-A configuration** off/on and tap
+     **Reset HCE Type-A configuration**; verify live diagnostics update.
+   - Open **Settings -> Connected devices -> Connection preferences -> NFC**
+     and confirm the VibeOS v5 monoline rear NFC antenna detection-point
+     illustration (`nfc_detection_point.png`) is displayed cleanly on the black
+     background below the NFC toggle.

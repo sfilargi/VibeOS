@@ -2,19 +2,48 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // NFC vendor extensions (W6.14), Secure Element OMAPI access policy (W6.15),
-// and Multi-SE / HCE region / NFC antenna hint features (W6.16) on OnePlus 15R (macan).
-// See README.
+// and Multi-SE / HCE region / NFC antenna hint features (W6.16) on OnePlus 15R (macan),
+// with VibeOS v5 Compose UI. See README.
+
+package {
+    default_applicable_licenses: ["Android-Apache-2.0"],
+}
+
+// Pure Compose v5 UI library shared by VibeOSMacanNfcSe and host Robolectric tests.
+android_library {
+    name: "VibeOSMacanNfcSeUiLib",
+    defaults: ["RamsCompose-defaults"],
+    manifest: "ui-lib-manifest.xml",
+    srcs: [
+        "ui/**/*.kt",
+    ],
+    static_libs: [
+        "RamsDesignSystem",
+    ],
+    sdk_version: "current",
+    min_sdk_version: "35",
+}
 
 android_app {
     name: "VibeOSMacanNfcSe",
+    defaults: ["RamsCompose-defaults"],
     srcs: [
         "src/**/*.java",
+        "src/**/*.kt",
         ":VibeOSMacanNfcSeCore",
     ],
     resource_dirs: ["res"],
     platform_apis: true,
     certificate: "platform",
     system_ext_specific: true,
+    static_libs: [
+        "RamsDesignSystem",
+        "VibeOSMacanNfcSeUiLib",
+        "androidx.activity_activity",
+        "androidx.activity_activity-compose",
+        "androidx.core_core",
+        "androidx.core_core-ktx",
+    ],
     optimize: {
         enabled: false,
     },
@@ -32,7 +61,7 @@ filegroup {
 }
 
 // Enables Settings' native NFC antenna detection-point illustration and provides
-// a macan-proportioned rear tap-area graphic (x=34mm, y=48mm on 68x146mm).
+// a macan-proportioned rear tap-area graphic (x=34mm, y=48mm on 68x146mm) in the v5 palette.
 runtime_resource_overlay {
     name: "VibeOSMacanNfcSettingsRes",
     manifest: "overlay/settings-res/AndroidManifest.xml",
