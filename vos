@@ -74,6 +74,10 @@ run() {
     -w /src "${DOCKER_EXTRA[@]}" "$BUILD_IMG" "$@"
 }
 DOCKER_EXTRA=()
+# Extra docker run arguments for the build container, e.g. to build a release from
+# an older copy of one directory while work goes on in the tree:
+#   VIBEOS_DOCKER_ARGS="-v /path/Launcher:/src/vendor/vibeos/apps/Launcher:ro"
+[ -z "${VIBEOS_DOCKER_ARGS:-}" ] || read -ra DOCKER_EXTRA <<<"$VIBEOS_DOCKER_ARGS"
 
 cmd_bootstrap() {
   local dir="${1:?usage: vos bootstrap <dir>}"
