@@ -40,8 +40,22 @@ What is implemented
   - `BeaconDbFix.java`, `CellObservation.java`, `WifiObservation.java`: plain value types.
   - `NetworkLocationNative.java`: `System.loadLibrary("vibeos_netloc_jni")` and JNI wrappers.
   - `BeaconDbLocationProvider.java`, `NetworkLocationService.java`, `RadioCollector.java`,
-    `BeaconDbSettingInjectorService.java`, `NetworkLocationSettingsActivity.java`,
-    `SettingsKeys.java`: Android platform integration and Settings injection.
+    `BeaconDbSettingInjectorService.java`, `SettingsKeys.java`: Android platform integration
+    and Settings injection.
+- VibeOS v5 Compose Settings UI (`VibeOSNetworkLocationUiLib` + `NetworkLocationSettingsActivity.kt`):
+  - Rebuilt `NetworkLocationSettingsActivity` as a `ComponentActivity` hosting
+    `NetworkLocationScreen` (`NetworkLocationV5Screen.kt`) on `RamsDesignSystem`
+    (`VibeTheme`, `ListScreen`, `ScreenHeader`, `IconBadge(VibeIcons.MapPin)`, `VibeSwitch`,
+    `VibeText`, `bottomDivider`, `vibeClickable`; zero Material or AOSP SettingsLib
+    dependencies).
+  - `Theme.VibeOSNetworkLocation` inherits `@style/Theme.VibeOS` (`#000000` black window,
+    `#F4ECDB` cream ink, `#F26B1F` orange accent, dark system bars).
+  - `res/drawable/ic_network_location.xml` uses the v5 `VibeIcons.MapPin` monoline stroke
+    glyph (`@color/vibe_cream`, tinted via `?android:attr/colorControlNormal`).
+  - Preserves `Settings.Secure.vibeos_network_location_enabled` (default `0`), live
+    `ContentObserver` updates, `SettingInjectorService.refreshSettings()`, and all
+    manifest / injected-tile metadata (`BeaconDbSettingInjectorService`,
+    `injected_location_setting.xml`).
 
 Host tests
 ----------
@@ -50,6 +64,11 @@ Host tests
   `./vos shell vendor/vibeos/apps/NetworkLocation/tests/run.sh` (builds and runs all
   `vibeos_netloc_core` unit tests offline using in-tree `cargo`/`rustc` and
   `external/rust/android-crates-io/crates/`).
+- Host Robolectric Native Graphics UI & screenshot tests (`VibeOSNetworkLocationRoboTests`,
+  `1272 x 2800 px` @ `480 dpi`):
+  `./vos shell bash vendor/vibeos/apps/NetworkLocation/robotests/run.sh`
+  (captures `NetworkLocationOff.png` and `NetworkLocationOn.png`, checks v5 palette and
+  toggle/back interactions, and verifies `SettingsKeys` default-OFF and persistence).
 
 Deviations from stock
 ---------------------
@@ -97,3 +116,13 @@ On-phone verification checks
     adb shell dumpsys location | grep -A5 network
     adb shell dumpsys activity service org.vibeos.location.network/.NetworkLocationService
     # Expect: enabled=false, allowed: false, cache entries: 0
+
+4. Verify VibeOS v5 Settings UI and injected tile on hardware:
+   - Open Settings > Location > Location services and confirm the injected
+     "Wi-Fi & mobile network location" row shows the monoline pin icon and
+     "Off · Uses BeaconDB ..." summary.
+   - Tap it to open `NetworkLocationSettingsActivity`: confirm pure `#000000`
+     black background, `#F4ECDB` cream Inter text and outlines, no light flash,
+     header "Network location" with working Back button, toggle switch flipping
+     `vibeos_network_location_enabled` with `#F26B1F` orange dot when ON, and
+     the injected tile summary updating to "On · Uses BeaconDB ..." upon return.

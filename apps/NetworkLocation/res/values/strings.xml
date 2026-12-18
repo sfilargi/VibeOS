@@ -2,6 +2,7 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <resources>
     <string name="app_name">Network Location</string>
+    <string name="network_location_header_title">Network location</string>
     <string name="network_location_title">Wi-Fi &amp; mobile network location</string>
     <string name="network_location_summary_off">Off · Uses BeaconDB (sends nearby Wi-Fi BSSIDs and cell IDs when on)</string>
     <string name="network_location_summary_on">On · Uses BeaconDB (sends nearby Wi-Fi BSSIDs and cell IDs)</string>
