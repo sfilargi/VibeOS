@@ -21,9 +21,7 @@ import android.util.Log;
 
 import org.vibeos.location.network.core.BeaconDbClient;
 import org.vibeos.location.network.core.BeaconDbFix;
-import org.vibeos.location.network.core.BeaconDbRequestBuilder;
-import org.vibeos.location.network.core.LocationCache;
-import org.vibeos.location.network.core.RateLimiter;
+import org.vibeos.location.network.core.NetworkLocationNative;
 
 import java.io.IOException;
 import java.io.PrintWriter;
@@ -60,8 +58,8 @@ final class BeaconDbLocationProvider extends LocationProviderBase {
 
     private final Object mLock = new Object();
     private final Context mContext;
-    private final LocationCache mCache;
-    private final RateLimiter mRateLimiter;
+    private final NetworkLocationNative.NativeLocationCache mCache;
+    private final NetworkLocationNative.NativeRateLimiter mRateLimiter;
     private final BeaconDbClient mClient;
     private final ScheduledExecutorService mExecutor;
     private final ContentObserver mSettingObserver;
@@ -75,8 +73,8 @@ final class BeaconDbLocationProvider extends LocationProviderBase {
     BeaconDbLocationProvider(Context context) {
         super(context, TAG, PROPERTIES);
         mContext = context;
-        mCache = new LocationCache(SystemClock::elapsedRealtime);
-        mRateLimiter = new RateLimiter(SystemClock::elapsedRealtime);
+        mCache = new NetworkLocationNative.NativeLocationCache(SystemClock::elapsedRealtime);
+        mRateLimiter = new NetworkLocationNative.NativeRateLimiter(SystemClock::elapsedRealtime);
         mClient = new BeaconDbClient();
         mExecutor = Executors.newSingleThreadScheduledExecutor(r -> {
             Thread t = new Thread(r, "BeaconDbLookup");
@@ -106,17 +104,20 @@ final class BeaconDbLocationProvider extends LocationProviderBase {
     }
 
     void stop() {
+        boolean wasStarted;
         synchronized (mLock) {
-            if (!mStarted) {
-                return;
-            }
+            wasStarted = mStarted;
             mStarted = false;
             mRequest = ProviderRequest.EMPTY_REQUEST;
             cancelScheduledLocked();
             mCache.clear();
         }
-        mContext.getContentResolver().unregisterContentObserver(mSettingObserver);
+        if (wasStarted) {
+            mContext.getContentResolver().unregisterContentObserver(mSettingObserver);
+        }
         mExecutor.shutdownNow();
+        mCache.close();
+        mRateLimiter.close();
     }
 
     private void syncEnabledState() {
@@ -180,70 +181,72 @@ final class BeaconDbLocationProvider extends LocationProviderBase {
             requestedIntervalMs = mRequest.getIntervalMillis();
         }
 
-        long nextDelayMs = Math.max(requestedIntervalMs, RateLimiter.DEFAULT_MIN_INTERVAL_MS);
+        long nextDelayMs =
+                Math.max(requestedIntervalMs, NetworkLocationNative.DEFAULT_MIN_INTERVAL_MS);
         try {
             if (!hasInternetConnectivity()) {
                 return;
             }
 
             RadioCollector.Snapshot snap = RadioCollector.collect(mContext);
-            BeaconDbRequestBuilder.FilteredQuery query =
-                    BeaconDbRequestBuilder.filter(snap.wifi, snap.cells);
-            if (!query.isQueryable()) {
-                return;
-            }
-
-            LocationCache.LookupResult cached;
-            synchronized (mLock) {
-                if (!mStarted || !isAllowed()) {
+            try (NetworkLocationNative.FilteredQuery query =
+                    NetworkLocationNative.filter(snap.wifi, snap.cells)) {
+                if (!query.isQueryable()) {
                     return;
                 }
-                cached = mCache.lookup(query);
-            }
-            if (cached.hit) {
-                if (cached.fix != null && isAllowed()) {
-                    reportLocation(buildLocation(cached.fix));
+
+                NetworkLocationNative.LookupResult cached;
+                synchronized (mLock) {
+                    if (!mStarted || !isAllowed()) {
+                        return;
+                    }
+                    cached = mCache.lookup(query);
                 }
-                return;
-            }
-
-            if (!mRateLimiter.tryAcquire()) {
-                long waitMs = mRateLimiter.remainingDelayMs();
-                nextDelayMs = Math.max(nextDelayMs, waitMs);
-                return;
-            }
-
-            String json = BeaconDbRequestBuilder.buildJson(query);
-            if (json == null) {
-                return;
-            }
-
-            BeaconDbClient.Response resp = mClient.geolocate(json);
-            BeaconDbFix fixToReport = null;
-            synchronized (mLock) {
-                if (!mStarted || !isAllowed()) {
+                if (cached.hit) {
+                    if (cached.fix != null && isAllowed()) {
+                        reportLocation(buildLocation(cached.fix));
+                    }
                     return;
                 }
-                mLastHttpStatus = resp.httpStatus;
-                mLastLookupElapsedMs = SystemClock.elapsedRealtime();
 
-                if (resp.httpStatus == 200 && resp.fix != null) {
-                    mRateLimiter.recordNormalResponse();
-                    mCache.putPositive(query, resp.fix);
-                    fixToReport = resp.fix;
-                } else if (resp.isNotFound()) {
-                    mRateLimiter.recordNormalResponse();
-                    mCache.putNegative(query);
-                } else if (resp.isBackoffRequired()) {
-                    mRateLimiter.recordServerBackoff(resp.retryAfter);
-                    nextDelayMs = Math.max(nextDelayMs, mRateLimiter.remainingDelayMs());
-                    Log.w(TAG, "geolocate backoff: http " + resp.httpStatus);
-                } else {
-                    Log.w(TAG, "geolocate failed: http " + resp.httpStatus);
+                if (!mRateLimiter.tryAcquire()) {
+                    long waitMs = mRateLimiter.remainingDelayMs();
+                    nextDelayMs = Math.max(nextDelayMs, waitMs);
+                    return;
                 }
-            }
-            if (fixToReport != null && isAllowed()) {
-                reportLocation(buildLocation(fixToReport));
+
+                String json = NetworkLocationNative.buildJson(query);
+                if (json == null) {
+                    return;
+                }
+
+                BeaconDbClient.Response resp = mClient.geolocate(json);
+                BeaconDbFix fixToReport = null;
+                synchronized (mLock) {
+                    if (!mStarted || !isAllowed()) {
+                        return;
+                    }
+                    mLastHttpStatus = resp.httpStatus;
+                    mLastLookupElapsedMs = SystemClock.elapsedRealtime();
+
+                    if (resp.httpStatus == 200 && resp.fix != null) {
+                        mRateLimiter.recordNormalResponse();
+                        mCache.putPositive(query, resp.fix);
+                        fixToReport = resp.fix;
+                    } else if (resp.isNotFound()) {
+                        mRateLimiter.recordNormalResponse();
+                        mCache.putNegative(query);
+                    } else if (resp.isBackoffRequired()) {
+                        mRateLimiter.recordServerBackoff(resp.retryAfter);
+                        nextDelayMs = Math.max(nextDelayMs, mRateLimiter.remainingDelayMs());
+                        Log.w(TAG, "geolocate backoff: http " + resp.httpStatus);
+                    } else {
+                        Log.w(TAG, "geolocate failed: http " + resp.httpStatus);
+                    }
+                }
+                if (fixToReport != null && isAllowed()) {
+                    reportLocation(buildLocation(fixToReport));
+                }
             }
         } catch (IOException e) {
             Log.w(TAG, "geolocate I/O error: " + e.getClass().getSimpleName());

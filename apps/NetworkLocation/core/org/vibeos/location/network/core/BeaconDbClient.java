@@ -81,7 +81,7 @@ public final class BeaconDbClient {
             String retryAfter = conn.getHeaderField("Retry-After");
             if (status == HttpURLConnection.HTTP_OK) {
                 String body = readBounded(conn.getInputStream());
-                BeaconDbFix fix = BeaconDbResponseParser.parse(body);
+                BeaconDbFix fix = NetworkLocationNative.parseResponse(body);
                 return new Response(status, fix, retryAfter);
             }
             // Drain error stream quietly to allow connection reuse without logging body.

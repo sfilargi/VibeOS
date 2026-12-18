@@ -22,8 +22,8 @@ import android.telephony.CellInfoWcdma;
 import android.telephony.CellSignalStrength;
 import android.telephony.TelephonyManager;
 
-import org.vibeos.location.network.core.BeaconDbRequestBuilder;
 import org.vibeos.location.network.core.CellObservation;
+import org.vibeos.location.network.core.NetworkLocationNative;
 import org.vibeos.location.network.core.WifiObservation;
 
 import java.nio.charset.StandardCharsets;
@@ -78,7 +78,7 @@ final class RadioCollector {
         long nowElapsedMs = SystemClock.elapsedRealtime();
         long lastAttemptMs = sLastScanAttemptElapsedMs.get();
         if (Looper.myLooper() != Looper.getMainLooper()
-                && BeaconDbRequestBuilder.shouldTriggerBlockingWifiScan(
+                && NetworkLocationNative.shouldTriggerBlockingWifiScan(
                         out, nowElapsedMs, lastAttemptMs, FRESH_SCAN_AGE_MS)) {
             sLastScanAttemptElapsedMs.set(nowElapsedMs);
             List<WifiObservation> refreshed = triggerAndAwaitScan(context, wm);
@@ -89,8 +89,8 @@ final class RadioCollector {
             return out;
         }
 
-        if (!BeaconDbRequestBuilder.hasFreshWifiScan(out, FRESH_SCAN_AGE_MS)
-                && BeaconDbRequestBuilder.isScanCooldownElapsed(
+        if (!NetworkLocationNative.hasFreshWifiScan(out, FRESH_SCAN_AGE_MS)
+                && NetworkLocationNative.isScanCooldownElapsed(
                         nowElapsedMs, lastAttemptMs, FRESH_SCAN_AGE_MS)) {
             sLastScanAttemptElapsedMs.set(nowElapsedMs);
             try {

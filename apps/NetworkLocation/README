@@ -1,0 +1,99 @@
+VibeOSNetworkLocation (BeaconDB lookup-only network location provider)
+======================================================================
+
+What is implemented
+-------------------
+- Privileged, platform-signed `/system_ext` app (`org.vibeos.location.network`)
+  implementing AOSP 17 `android.location.provider.LocationProviderBase` for
+  `LocationManager.NETWORK_PROVIDER`, off by default (`Settings.Secure`
+  `vibeos_network_location_enabled`, default `0`).
+- Pure-logic core rewritten in Rust (`rust/core`, Soong `rust_library`
+  `libvibeos_netloc_core`, edition 2024, `#![forbid(unsafe_code)]`,
+  `lints: "android"`, `clippy_lints: "android"`, `host_supported: true`):
+  - `request.rs`: Wi-Fi SSID/BSSID filtering (hidden, `_nomap`, zero/broadcast/multicast,
+    2-minute staleness, deduplication, capping at 20 APs), cell validation/dedup/capping
+    at 10 towers, blocking Wi-Fi scan freshness/cooldown logic, and compact BeaconDB
+    `/v1/geolocate` JSON serialization via `serde`/`serde_json` (`"considerIp":false`).
+  - `response.rs`: strict BeaconDB `/v1/geolocate` JSON response parser via
+    `serde`/`serde_json` with coordinate range checks (`[-90, 90]`, `[-180, 180]`),
+    finite positive accuracy clamping (`[10.0, 1_000_000.0]` m), Java last-wins
+    duplicate-key semantics, and depth-16 limit on skipped extra fields.
+  - `cache.rs`: bounded 32-entry in-memory LRU cache (5-minute positive TTL,
+    60-second negative 404 TTL, Jaccard >= 0.5 Wi-Fi BSSID overlap matching,
+    cell-only matching, injectable clock).
+  - `rate_limiter.rs`: 15-second minimum request spacing, 20-requests / 10-minute
+    sliding window, HTTP 429 / 5xx `Retry-After` parsing and exponential backoff
+    (60 s..15 min), injectable clock.
+- Thin JNI bridge (`rust/jni`, Soong `rust_ffi_shared` `libvibeos_netloc_jni`,
+  `libjni` 0.22, `prefer_rlib: true`, `system_ext_specific: true`) packaged via
+  `jni_libs` on `VibeOSNetworkLocation`:
+  - Installed at `/system_ext/lib64/libvibeos_netloc_jni.so` with symlink at
+    `/system_ext/priv-app/VibeOSNetworkLocation/lib/arm64/libvibeos_netloc_jni.so`.
+  - Stateful `FilteredQuery`, `LocationCache`, and `RateLimiter` instances live in
+    Rust behind `Arc`-backed `jlong` native handles owned by `AutoCloseable` Java
+    wrappers in `NetworkLocationNative.java` (`BeaconDbLocationProvider.stop()` and
+    `try-with-resources` release all native handles explicitly).
+- Thin Java shell kept in `src/` and `core/`:
+  - `BeaconDbClient.java`: lookup-only HTTPS `POST https://api.beacondb.net/v1/geolocate`
+    (`HttpURLConnection`, redirects disabled, 5 s timeouts, 64 KiB cap, generic
+    `User-Agent: VibeOS-NetworkLocation/1.0`); calls `NetworkLocationNative.parseResponse`.
+  - `BeaconDbFix.java`, `CellObservation.java`, `WifiObservation.java`: plain value types.
+  - `NetworkLocationNative.java`: `System.loadLibrary("vibeos_netloc_jni")` and JNI wrappers.
+  - `BeaconDbLocationProvider.java`, `NetworkLocationService.java`, `RadioCollector.java`,
+    `BeaconDbSettingInjectorService.java`, `NetworkLocationSettingsActivity.java`,
+    `SettingsKeys.java`: Android platform integration and Settings injection.
+
+Host tests
+----------
+- Soong `rust_test_host`: `libvibeos_netloc_core_test` (`test_suites: ["general-tests"]`).
+- Standalone runner invoked by `./vos test` (`tools/vblobs/tests/test_network_location_host.py`):
+  `./vos shell vendor/vibeos/apps/NetworkLocation/tests/run.sh` (builds and runs all
+  `vibeos_netloc_core` unit tests offline using in-tree `cargo`/`rustc` and
+  `external/rust/android-crates-io/crates/`).
+
+Deviations from stock
+---------------------
+1. Replaces Google GMS / Qualcomm dead GTP network positioning with an optional,
+   off-by-default, lookup-only BeaconDB provider (no IP fallback, no SSID upload,
+   no telemetry). See `devices/macan/location-fix/README`.
+2. Pure-logic core implemented in Rust with `serde`/`serde_json` instead of hand-written
+   Java JSON parsing/serialization.
+
+Left out
+--------
+- BeaconDB measurement contribution (`/v2/geosubmit`): explicitly excluded (lookup-only).
+- Reverse geocoding (`ProxyGeocodeProvider`): separate scope.
+
+On-phone verification checks
+----------------------------
+1. Verify installed JNI library and symlink on `/system_ext`:
+
+    adb shell ls -l /system_ext/priv-app/VibeOSNetworkLocation/lib/arm64/ /system_ext/lib64/libvibeos_netloc_jni.so
+    # Expect: /system_ext/priv-app/VibeOSNetworkLocation/lib/arm64/libvibeos_netloc_jni.so -> /system_ext/lib64/libvibeos_netloc_jni.so
+    #         and /system_ext/lib64/libvibeos_netloc_jni.so present.
+
+2. Verify clean JNI load with zero `UnsatisfiedLinkError` or SELinux denials:
+
+    adb logcat -d | grep -iE "UnsatisfiedLink|networklocation"
+    adb logcat -d -b all | grep avc | grep -iE "network_location|vibeos_netloc"
+    # Expect: no UnsatisfiedLinkError, no crash, no AVC denials.
+
+3. Verify default OFF state and live BeaconDB network location fix when enabled:
+
+    adb shell settings get secure vibeos_network_location_enabled
+    # Expect: null or 0 (off by default)
+
+    adb shell settings put secure vibeos_network_location_enabled 1
+    adb shell dumpsys location | grep -A5 network
+    # Trigger a network/coarse location request indoors (with Wi-Fi + internet on), then re-check:
+    adb shell dumpsys location | grep -A5 network
+    adb shell dumpsys activity service org.vibeos.location.network/.NetworkLocationService
+    # Expect:
+    #   network provider enabled=true, last location=Location[network ...]
+    #   allowed: true, last http status: 200, cache entries >= 1
+
+    # Toggle back OFF and verify cache wipe and disable:
+    adb shell settings put secure vibeos_network_location_enabled 0
+    adb shell dumpsys location | grep -A5 network
+    adb shell dumpsys activity service org.vibeos.location.network/.NetworkLocationService
+    # Expect: enabled=false, allowed: false, cache entries: 0

@@ -2,18 +2,28 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // VibeOS network location provider backed by BeaconDB (lookup-only, off by default).
+// Pure request-building, response-parsing, LRU caching, and rate-limiting logic is
+// implemented in Rust (libvibeos_netloc_core) using serde/serde_json and exposed via
+// JNI (libvibeos_netloc_jni), following:
+//   - system/memory/mmd/Android.bp (rust_library + rust_test_host)
+//   - packages/modules/NpuManager/service/jni/Android.bp (rust_ffi_shared + libjni)
+//   - packages/modules/Nfc/rust/jni/Android.bp (prefer_rlib: true)
+//   - packages/apps/OpenEUICC/Android.bp (privileged system_ext android_app + jni_libs)
 
 android_app {
     name: "VibeOSNetworkLocation",
     srcs: [
         "src/**/*.java",
-        ":VibeOSNetworkLocationCore",
+        "core/**/*.java",
     ],
     resource_dirs: ["res"],
     platform_apis: true,
     certificate: "platform",
     privileged: true,
     system_ext_specific: true,
+    jni_libs: [
+        "libvibeos_netloc_jni",
+    ],
     static_libs: [
         "androidx.preference_preference",
         "SettingsLibCollapsingToolbarBaseActivity",
@@ -30,11 +40,45 @@ android_app {
     ],
 }
 
-// Plain-Java BeaconDB request/response, filtering, cache, and rate-limit logic
-// shared with the host tests (tests/run.sh).
-filegroup {
-    name: "VibeOSNetworkLocationCore",
-    srcs: ["core/**/*.java"],
+rust_defaults {
+    name: "libvibeos_netloc_core_defaults",
+    crate_name: "vibeos_netloc_core",
+    srcs: ["rust/core/src/lib.rs"],
+    edition: "2024",
+    lints: "android",
+    clippy_lints: "android",
+    rustlibs: [
+        "libserde",
+        "libserde_json",
+    ],
+}
+
+rust_library {
+    name: "libvibeos_netloc_core",
+    defaults: ["libvibeos_netloc_core_defaults"],
+    host_supported: true,
+    system_ext_specific: true,
+}
+
+rust_test_host {
+    name: "libvibeos_netloc_core_test",
+    defaults: ["libvibeos_netloc_core_defaults"],
+    test_suites: ["general-tests"],
+}
+
+rust_ffi_shared {
+    name: "libvibeos_netloc_jni",
+    crate_name: "vibeos_netloc_jni",
+    srcs: ["rust/jni/src/lib.rs"],
+    edition: "2024",
+    lints: "android",
+    clippy_lints: "android",
+    rustlibs: [
+        "libjni",
+        "libvibeos_netloc_core",
+    ],
+    prefer_rlib: true,
+    system_ext_specific: true,
 }
 
 prebuilt_etc {
