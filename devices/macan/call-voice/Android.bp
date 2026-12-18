@@ -4,22 +4,57 @@
 // Stock OxygenOS Clear Voice / Voice Isolation v2 (W1.5) controller, Settings UI,
 // and Quick Settings tile for OnePlus 15R (macan). See README.
 
-android_app {
-    name: "VibeOSMacanCallVoice",
+// SDK-bounded VibeOS v5 Compose UI and resources shared by VibeOSMacanCallVoice
+// (platform_apis) and host Robolectric Native Graphics tests (SDK 36).
+android_library {
+    name: "VibeOSMacanCallVoiceUiLib",
+    defaults: ["RamsCompose-defaults"],
+    manifest: "lib-manifest.xml",
     srcs: [
-        "src/**/*.java",
-        ":VibeOSMacanCallVoiceCore",
+        "src/org/vibeos/macan/callvoice/ClearVoiceV5Screen.kt",
     ],
     resource_dirs: ["res"],
+    static_libs: [
+        "RamsDesignSystem",
+    ],
+    sdk_version: "current",
+    min_sdk_version: "35",
+}
+
+// Platform-API runtime controller, QS tile, and activity linked by VibeOSMacanCallVoice
+// and RoboTests.
+android_library {
+    name: "VibeOSMacanCallVoiceLib",
+    defaults: ["RamsCompose-defaults"],
+    manifest: "platform-lib-manifest.xml",
+    srcs: [
+        "src/**/*.java",
+        "src/org/vibeos/macan/callvoice/ClearVoiceSettingsActivity.kt",
+        ":VibeOSMacanCallVoiceCore",
+    ],
+    platform_apis: true,
+    static_libs: [
+        "RamsDesignSystem",
+        "VibeOSMacanCallVoiceUiLib",
+        "androidx.activity_activity",
+        "androidx.activity_activity-compose",
+        "androidx.core_core",
+        "androidx.core_core-ktx",
+    ],
+}
+
+android_app {
+    name: "VibeOSMacanCallVoice",
+    defaults: ["RamsCompose-defaults"],
+    manifest: "AndroidManifest.xml",
+    srcs: [],
     platform_apis: true,
     certificate: "platform",
     system_ext_specific: true,
     static_libs: [
-        "androidx.preference_preference",
-        "SettingsLibCollapsingToolbarBaseActivity",
-        "SettingsLibSettingsTheme",
-        "SettingsLibFooterPreference",
-        "SettingsLibTile",
+        "RamsDesignSystem",
+        "VibeOSMacanCallVoiceUiLib",
+        "VibeOSMacanCallVoiceLib",
     ],
     optimize: {
         enabled: false,

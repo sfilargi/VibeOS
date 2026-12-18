@@ -62,15 +62,20 @@ What was ported
      duplicate toggle inside *Audio features* so only `VibeOSMacanCallVoice`
      owns W1.5.
 
-2. **Stock Settings UI & Quick Settings Tile**
+2. **VibeOS v5 Settings UI & Quick Settings Tile**
    - **Settings → Sound & vibration → Clear Voice**
      (`ClearVoiceSettingsActivity`, also handling stock action
      `oplus.intent.action.voice_nc_page_detail` and Quick Settings long-press
-     `android.service.quicksettings.action.QS_TILE_PREFERENCES`), using exact
+     `android.service.quicksettings.action.QS_TILE_PREFERENCES`), built on the
+     VibeOS v5 Compose design system (`RamsDesignSystem`, `VibeTheme`,
+     `Theme.VibeOS`, `ListScreen`, `ScreenHeader`, `IconBadge(VibeIcons.Mic)`,
+     `VibeSwitch`, `ListRow`, `RowValue`, `AccentDot`, zero Material and zero
+     SettingsLib) following `SetLocation` / `SetSound` conventions, using exact
      stock strings:
      - Title: `"Clear Voice"`
      - Summary: `"Filter out background noise while you're on a call."`
-     - Footer: stock `vocal_prominence_describe_v5` copy.
+     - Live `Status` row (`"Off"` / `"On"` / orange `AccentDot` + `"Clear Voice working"`).
+     - Footer: stock `vocal_prominence_describe_v5` copy (`13 sp` / `1.45 em` muted).
    - **Settings → Privacy → Clear Voice**
      (`ClearVoicePrivacyActivity` alias, matching stock `VoiceCallNCDetailPrivacyActivity`):
      - Summary: `"Filter out background noise to protect your privacy."`
@@ -86,6 +91,13 @@ What was ported
      - One-time notice `"\"Clear Voice\" does not support calls using headphones."`
        (persisted in `voice_call_nc_preferences` / `first_headset_show`) on the
        first unlocked active call over a headset while Clear Voice is enabled.
+   - **Host UI & screenshot tests (`robotests/`)**:
+     - `VibeOSMacanCallVoiceRoboTests` (`ClearVoiceV5RoboTest`) renders
+       `ClearVoiceOff`, `ClearVoiceOn`, and `ClearVoiceWorking` at macan
+       `1272 x 2800 px @ 480 dpi` (`424 x 933 dp`) via Robolectric Native
+       Graphics and asserts pure `#000000` surface, `#F4ECDB` cream ink,
+       `#F26B1F` orange accent, zero RamsOS `#F2F2F0` paper, exact stock copy,
+       and switch/back callbacks.
 
 3. **W1.4 In-Call Audio Steering Context (Verified Complete on Macan)**
    - `vsid`, `call_state`, `call_type`, `crs_call`: driven by ported stock
@@ -192,7 +204,11 @@ Run each check via `adb shell` after flashing a macan build:
 
    # Launch directly via stock action:
    am start -a oplus.intent.action.voice_nc_page_detail
-   # Expected: Clear Voice detail page opens with switch, live Status, and stock footer copy.
+   # Expected: Clear Voice detail page opens in VibeOS v5 dark style (#000000
+   # background, #F4ECDB Inter 4.1 typography, circular Back button, Mic icon
+   # badge, v5 switch with #F26B1F orange dot when On, live Status row with
+   # orange dot when "Clear Voice working", and muted stock footer copy; no
+   # SettingsLib collapsing toolbar or light flash).
 
    settings get system has_show_voice_call_nc_detail
    # Expected: 1
