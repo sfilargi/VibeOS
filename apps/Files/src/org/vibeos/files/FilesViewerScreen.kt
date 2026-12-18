@@ -13,15 +13,17 @@ import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -40,17 +42,17 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.vibeos.ui.components.HeaderNav
+import com.vibeos.ui.components.PillButton
+import com.vibeos.ui.components.ScreenHeader
+import com.vibeos.ui.components.VibeScreen
+import com.vibeos.ui.components.VibeText
+import com.vibeos.ui.components.blackHalo
+import com.vibeos.ui.theme.VibeAlpha
+import com.vibeos.ui.theme.VibeTheme
+import com.vibeos.ui.theme.vibeTextStyle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.vibeos.rams.design.Footer
-import org.vibeos.rams.design.Grid
-import org.vibeos.rams.design.Hairline
-import org.vibeos.rams.design.HairlineButton
-import org.vibeos.rams.design.Header
-import org.vibeos.rams.design.Label
-import org.vibeos.rams.design.Name
-import org.vibeos.rams.design.PairRow
-import org.vibeos.rams.design.Rams
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
@@ -62,48 +64,62 @@ sealed class ViewerSource {
 }
 
 /**
- * Built-in RamsFiles viewer for files that report `"Opens in Files"` (PDF via [PdfRenderer],
+ * Built-in v5 RamsFiles viewer for files that report `"Opens in Files"` (PDF via [PdfRenderer],
  * raster images via [ImageDecoder] with automatic EXIF orientation, and UTF-8 plain text).
- * Square corners on all shown media, explicit Previous/Next page buttons (no hidden swipe
- * gestures), and Paper surface throughout.
  */
 @Composable
-fun ColumnScope.FilesViewerContent(
+fun FilesViewerScreen(
     file: File,
     displayName: String,
     viewerKind: InternalViewerKind,
     onBack: () -> Unit,
-    onClose: () -> Unit,
 ) {
-    FilesViewerContent(
+    FilesViewerScreen(
         source = ViewerSource.LocalFile(file),
         displayName = displayName,
         viewerKind = viewerKind,
         backLabel = displayName,
         onBack = onBack,
-        onClose = onClose,
     )
 }
 
 @Composable
-fun ColumnScope.FilesViewerContent(
+fun FilesViewerScreen(
     source: ViewerSource,
     displayName: String,
     viewerKind: InternalViewerKind,
     backLabel: String = displayName,
     onBack: () -> Unit,
-    onClose: () -> Unit,
 ) {
-    Header(null, back = backLabel, onBack = onBack, onClose = onClose)
-    Name(displayName)
-    Spacer(Modifier.height(12.dp))
-    Hairline()
-    Spacer(Modifier.height(16.dp))
-
-    when (viewerKind) {
-        InternalViewerKind.Pdf -> PdfViewerBody(source = source)
-        InternalViewerKind.Image -> ImageViewerBody(source = source, displayName = displayName)
-        InternalViewerKind.Text -> TextViewerBody(source = source)
+    val d = VibeTheme.dimens
+    VibeScreen {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(
+                    top = d.listTop,
+                    start = d.pageMargin,
+                    end = d.pageMargin,
+                    bottom = d.listBottom,
+                ),
+        ) {
+            when (viewerKind) {
+                InternalViewerKind.Pdf -> PdfViewerBody(source = source, modifier = Modifier.weight(1f))
+                InternalViewerKind.Image -> ImageViewerBody(
+                    source = source,
+                    displayName = displayName,
+                    modifier = Modifier.weight(1f),
+                )
+                InternalViewerKind.Text -> TextViewerBody(source = source, modifier = Modifier.weight(1f))
+            }
+        }
+        Box(Modifier.align(Alignment.TopStart)) {
+            ScreenHeader(
+                title = displayName,
+                nav = HeaderNav.back(onBack, "Back to $backLabel"),
+                titleStyle = VibeTheme.type.titleMedium,
+            )
+        }
     }
 }
 
@@ -158,7 +174,10 @@ private class PdfDocumentSession(
 }
 
 @Composable
-private fun ColumnScope.PdfViewerBody(source: ViewerSource) {
+private fun PdfViewerBody(
+    source: ViewerSource,
+    modifier: Modifier = Modifier,
+) {
     val context = LocalContext.current
     var pageIndex by remember(source) { mutableIntStateOf(0) }
     var pageCount by remember(source) { mutableIntStateOf(0) }
@@ -201,65 +220,66 @@ private fun ColumnScope.PdfViewerBody(source: ViewerSource) {
         errorMessage = result.error
     }
 
-    Box(
-        Modifier
-            .weight(1f)
-            .fillMaxWidth()
-            .clipToBounds(),
-        contentAlignment = Alignment.Center,
-    ) {
-        val bmp = pageBitmap
-        when {
-            errorMessage != null -> Label(errorMessage!!, size = 17.sp, color = Rams.QuietInk)
-            bmp != null -> Image(
-                bitmap = bmp,
-                contentDescription = "Page ${pageIndex + 1} of $pageCount",
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Fit,
-            )
-            else -> Label("Opening document…", size = 15.sp, color = Rams.QuietInk)
+    Column(modifier = modifier.fillMaxWidth()) {
+        Box(
+            Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .clipToBounds(),
+            contentAlignment = Alignment.Center,
+        ) {
+            val bmp = pageBitmap
+            when {
+                errorMessage != null -> VibeText(errorMessage!!, VibeTheme.type.bodyMedium, alpha = VibeAlpha.Muted)
+                bmp != null -> Image(
+                    bitmap = bmp,
+                    contentDescription = "Page ${pageIndex + 1} of $pageCount",
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Fit,
+                )
+                else -> VibeText("Opening document\u2026", VibeTheme.type.bodySmall, alpha = VibeAlpha.Muted)
+            }
         }
-    }
 
-    Spacer(Modifier.height(12.dp))
-    if (pageCount > 1) {
-        val hasPrev = pageIndex > 0
-        val hasNext = pageIndex < pageCount - 1
-        PairRow(
-            {
-                HairlineButton(
-                    "Previous",
-                    onClick = { if (hasPrev) pageIndex -= 1 },
-                    modifier = Modifier.width(Grid.Button),
-                    color = if (hasPrev) Rams.Ink else Rams.QuietInk,
-                )
-            },
-            {
-                HairlineButton(
-                    "Next",
-                    onClick = { if (hasNext) pageIndex += 1 },
-                    modifier = Modifier.width(Grid.Button),
-                    color = if (hasNext) Rams.Ink else Rams.QuietInk,
-                )
-            },
-        )
-    }
-    Footer {
         if (pageCount > 0) {
-            Label(
-                "Page ${pageIndex + 1} of $pageCount",
-                size = 15.sp,
-                color = Rams.QuietInk,
-                tabular = true,
-            )
+            Spacer(Modifier.height(16.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .blackHalo(RoundedCornerShape(24.dp), blur = 12.dp, spread = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (pageCount > 1) {
+                    val hasPrev = pageIndex > 0
+                    PillButton(
+                        text = "Previous",
+                        onClick = if (hasPrev) ({ pageIndex -= 1 }) else null,
+                    )
+                }
+                VibeText(
+                    text = "Page ${pageIndex + 1} of $pageCount",
+                    style = vibeTextStyle(14.sp, tabularNumbers = true),
+                    alpha = VibeAlpha.Muted,
+                )
+                if (pageCount > 1) {
+                    val hasNext = pageIndex < pageCount - 1
+                    PillButton(
+                        text = "Next",
+                        onClick = if (hasNext) ({ pageIndex += 1 }) else null,
+                        filled = hasNext,
+                    )
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun ColumnScope.ImageViewerBody(
+private fun ImageViewerBody(
     source: ViewerSource,
     displayName: String,
+    modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     var bitmap by remember(source) { mutableStateOf<ImageBitmap?>(null) }
@@ -277,29 +297,30 @@ private fun ColumnScope.ImageViewerBody(
     }
 
     Box(
-        Modifier
-            .weight(1f)
+        modifier = modifier
             .fillMaxWidth()
             .clipToBounds(),
         contentAlignment = Alignment.Center,
     ) {
         val bmp = bitmap
         when {
-            errorMessage != null -> Label(errorMessage!!, size = 17.sp, color = Rams.QuietInk)
+            errorMessage != null -> VibeText(errorMessage!!, VibeTheme.type.bodyMedium, alpha = VibeAlpha.Muted)
             bmp != null -> Image(
                 bitmap = bmp,
                 contentDescription = displayName,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Fit,
             )
-            else -> Label("Opening image…", size = 15.sp, color = Rams.QuietInk)
+            else -> VibeText("Opening image\u2026", VibeTheme.type.bodySmall, alpha = VibeAlpha.Muted)
         }
     }
-    Footer {}
 }
 
 @Composable
-private fun ColumnScope.TextViewerBody(source: ViewerSource) {
+private fun TextViewerBody(
+    source: ViewerSource,
+    modifier: Modifier = Modifier,
+) {
     val context = LocalContext.current
     var text by remember(source) { mutableStateOf<String?>(null) }
     var truncated by remember(source) { mutableStateOf(false) }
@@ -318,29 +339,27 @@ private fun ColumnScope.TextViewerBody(source: ViewerSource) {
     }
 
     Column(
-        Modifier
-            .weight(1f)
+        modifier = modifier
             .fillMaxWidth()
             .clipToBounds()
             .verticalScroll(rememberScrollState()),
     ) {
         when {
-            errorMessage != null -> Label(errorMessage!!, size = 17.sp, color = Rams.QuietInk)
+            errorMessage != null -> VibeText(errorMessage!!, VibeTheme.type.bodyMedium, alpha = VibeAlpha.Muted)
             text != null -> {
                 if (text!!.isEmpty()) {
-                    Label("Empty file.", size = 17.sp, color = Rams.QuietInk)
+                    VibeText("Empty file.", VibeTheme.type.bodyMedium, alpha = VibeAlpha.Muted)
                 } else {
-                    Label(text!!, size = 15.sp, color = Rams.Ink)
+                    VibeText(text!!, VibeTheme.type.bodySmall)
                 }
                 if (truncated) {
                     Spacer(Modifier.height(16.dp))
-                    Label("Showing the first 256 KB.", size = 13.sp, color = Rams.QuietInk)
+                    VibeText("Showing the first 256 KB.", VibeTheme.type.meta, alpha = VibeAlpha.Muted)
                 }
             }
-            else -> Label("Opening file…", size = 15.sp, color = Rams.QuietInk)
+            else -> VibeText("Opening file\u2026", VibeTheme.type.bodySmall, alpha = VibeAlpha.Muted)
         }
     }
-    Footer {}
 }
 
 private data class PdfRenderResult(

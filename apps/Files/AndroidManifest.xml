@@ -14,7 +14,7 @@
         android:forceDarkAllowed="false"
         android:label="@string/app_name"
         android:supportsRtl="false"
-        android:theme="@style/Theme.RamsOS">
+        android:theme="@style/Theme.VibeOS">
 
         <activity
             android:name=".FilesActivity"

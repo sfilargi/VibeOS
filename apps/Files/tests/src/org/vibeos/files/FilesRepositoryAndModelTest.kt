@@ -372,4 +372,48 @@ class FilesRepositoryAndModelTest {
         assertEquals(1128, a4w)
         assertEquals(1596, a4h)
     }
+
+    @Test
+    fun v5HomeOverviewCategoriesShortDatesAndBrowseSortingWork() {
+        val now = millis(2026, 12, 17, 9, 41)
+        assertEquals("64 GB used of 128 GB", FilesFormatting.formatStorageUsed(StorageSummary(64_000_000_000L, 128_000_000_000L)))
+        assertEquals(0.5f, FilesFormatting.storageUsedFraction(StorageSummary(64_000_000_000L, 128_000_000_000L)), 0.0001f)
+        assertEquals("1.4 GB", FilesFormatting.formatCategorySize(1_400_000_000L))
+        assertEquals("9 GB", FilesFormatting.formatCategorySize(9_000_000_000L))
+        assertEquals("14 GB", FilesFormatting.formatCategorySize(14_000_000_000L))
+        assertEquals("12 items · 1.4 GB", FilesFormatting.formatBrowseSummary(12, 1_400_000_000L))
+        assertEquals("Today", FilesFormatting.formatShortDate(millis(2026, 12, 17, 8, 0), now, zone))
+        assertEquals("Mon", FilesFormatting.formatShortDate(millis(2026, 12, 14, 10, 0), now, zone))
+        assertEquals("Dec 10", FilesFormatting.formatShortDate(millis(2026, 12, 10, 10, 0), now, zone))
+
+        repo.createFolder("", "Downloads")
+        repo.createFolder("", "Images")
+        val dlPdf = File(tempRoot, "Downloads/review-notes.pdf").apply {
+            writeBytes(ByteArray(2_000))
+            setLastModified(millis(2026, 12, 17, 9, 10))
+        }
+        val imgJpg = File(tempRoot, "Images/cafe-0412.jpg").apply {
+            writeBytes(ByteArray(5_000))
+            setLastModified(millis(2026, 12, 14, 12, 0))
+        }
+        assertTrue(dlPdf.exists() && imgJpg.exists())
+
+        val overview = repo.scanHomeOverview(recentLimit = 5)
+        val byCat = overview.categories.associateBy { it.category }
+        assertEquals(2_000L, byCat.getValue(FileCategory.Downloads).sizeBytes)
+        assertEquals(2_000L, byCat.getValue(FileCategory.Documents).sizeBytes)
+        assertEquals(5_000L, byCat.getValue(FileCategory.Images).sizeBytes)
+        assertEquals(listOf("review-notes.pdf", "cafe-0412.jpg"), overview.recentFiles.map { it.name })
+
+        val images = repo.listCategoryFiles(FileCategory.Images)
+        assertEquals(listOf("cafe-0412.jpg"), images.map { it.name })
+
+        val bySize = FilesFormatting.sortBrowseEntries(overview.recentFiles, FilesSortOrder.Size)
+        assertEquals(listOf("cafe-0412.jpg", "review-notes.pdf"), bySize.map { it.name })
+        val byName = FilesFormatting.sortBrowseEntries(overview.recentFiles, FilesSortOrder.Name)
+        assertEquals(listOf("cafe-0412.jpg", "review-notes.pdf"), byName.map { it.name })
+        assertEquals(FilesSortOrder.Name, FilesSortOrder.Date.next())
+        assertEquals(FilesSortOrder.Size, FilesSortOrder.Name.next())
+        assertEquals(FilesSortOrder.Date, FilesSortOrder.Size.next())
+    }
 }

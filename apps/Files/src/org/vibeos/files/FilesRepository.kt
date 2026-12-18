@@ -474,6 +474,135 @@ class FilesRepository(
         return String(bytes, Charsets.UTF_8) to truncated
     }
 
+    /** Resolves the Downloads folder relative path (`"Downloads"` or AOSP `"Download"`). */
+    fun resolveDownloadsFolder(): String = when {
+        resolveSafe("Downloads").isDirectory -> "Downloads"
+        resolveSafe("Download").isDirectory -> "Download"
+        else -> "Downloads"
+    }
+
+    /**
+     * Scans visible files under [rootDir] in a single cycle-safe pass to compute real category
+     * byte totals (Downloads, Images, Videos, Audio, Documents, Apps) and the [recentLimit]
+     * most recently modified files for FilesHome.
+     */
+    fun scanHomeOverview(recentLimit: Int = 5): HomeOverview {
+        val origins = loadOrigins()
+        val sizes = LongArray(FileCategory.entries.size)
+        val counts = IntArray(FileCategory.entries.size)
+        val allFiles = mutableListOf<FileEntry>()
+        val visited = HashSet<File>()
+        val downloadsDirName = resolveDownloadsFolder()
+
+        fun walk(dir: File, relPrefix: String, insideDownloads: Boolean) {
+            val canonical = try {
+                dir.canonicalFile
+            } catch (_: IOException) {
+                return
+            }
+            if (!visited.add(canonical)) return
+            val children = dir.listFiles()?.filterNot { isHiddenOrSymlink(it) }.orEmpty()
+            for (child in children) {
+                val childRel = if (relPrefix.isEmpty()) child.name else "$relPrefix/${child.name}"
+                if (child.isDirectory) {
+                    val inDl = insideDownloads || (relPrefix.isEmpty() && child.name == downloadsDirName)
+                    walk(child, childRel, inDl)
+                } else {
+                    val len = child.length()
+                    if (insideDownloads) {
+                        val dlIdx = FileCategory.Downloads.ordinal
+                        sizes[dlIdx] += len
+                        counts[dlIdx] += 1
+                    }
+                    val cat = FilesFormatting.classifyFileCategory(child.name)
+                    if (cat != null) {
+                        val cIdx = cat.ordinal
+                        sizes[cIdx] += len
+                        counts[cIdx] += 1
+                    }
+                    allFiles.add(
+                        FileEntry(
+                            relativePath = childRel,
+                            name = child.name,
+                            isDirectory = false,
+                            sizeBytes = len,
+                            lastModifiedMs = child.lastModified(),
+                            parentRelativePath = relPrefix,
+                            originInfo = origins[childRel],
+                        ),
+                    )
+                }
+            }
+        }
+
+        if (rootDir.exists() && rootDir.isDirectory) {
+            walk(rootDir, "", insideDownloads = false)
+        }
+
+        val summaries = FileCategory.entries.map { cat ->
+            CategorySummary(
+                category = cat,
+                sizeBytes = sizes[cat.ordinal],
+                itemCount = counts[cat.ordinal],
+            )
+        }
+        val recent = allFiles
+            .sortedWith(
+                compareByDescending<FileEntry> { it.lastModifiedMs }
+                    .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name },
+            )
+            .take(recentLimit)
+        return HomeOverview(categories = summaries, recentFiles = recent)
+    }
+
+    /** Lists all visible files belonging to [category] under [rootDir]. */
+    fun listCategoryFiles(category: FileCategory): List<FileEntry> {
+        if (category == FileCategory.Downloads) {
+            val dlPath = resolveDownloadsFolder()
+            return if (resolveSafe(dlPath).isDirectory) {
+                listDirectory(dlPath, includeFolderSizes = false)
+            } else {
+                emptyList()
+            }
+        }
+        val origins = loadOrigins()
+        val matched = mutableListOf<FileEntry>()
+        val visited = HashSet<File>()
+
+        fun walk(dir: File, relPrefix: String) {
+            val canonical = try {
+                dir.canonicalFile
+            } catch (_: IOException) {
+                return
+            }
+            if (!visited.add(canonical)) return
+            val children = dir.listFiles()?.filterNot { isHiddenOrSymlink(it) }.orEmpty()
+            for (child in children) {
+                val childRel = if (relPrefix.isEmpty()) child.name else "$relPrefix/${child.name}"
+                if (child.isDirectory) {
+                    walk(child, childRel)
+                } else if (FilesFormatting.classifyFileCategory(child.name) == category) {
+                    matched.add(
+                        FileEntry(
+                            relativePath = childRel,
+                            name = child.name,
+                            isDirectory = false,
+                            sizeBytes = child.length(),
+                            lastModifiedMs = child.lastModified(),
+                            parentRelativePath = relPrefix,
+                            originInfo = origins[childRel],
+                        ),
+                    )
+                }
+            }
+        }
+
+        if (rootDir.exists() && rootDir.isDirectory) {
+            walk(rootDir, "")
+        }
+        return matched
+    }
+
     /** Reads free and total bytes on [rootDir]. */
     fun storageSummary(): StorageSummary {
         val target = if (rootDir.exists()) rootDir else rootDir.parentFile ?: File("/")

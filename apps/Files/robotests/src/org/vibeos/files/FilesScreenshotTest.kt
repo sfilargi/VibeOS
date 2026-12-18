@@ -4,20 +4,26 @@
  */
 package org.vibeos.files
 
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.runtime.Composable
+import com.vibeos.ui.theme.VibeTheme
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.vibeos.rams.design.MockScreen
 import org.vibeos.rams.screenshot.RamsScreenshotRule
-import org.vibeos.rams.storybook.StorybookScreens
+import java.io.File
+import java.nio.file.Files
 import java.time.ZoneId
 import java.time.ZonedDateTime
 
 /**
- * Verifies all 14 RamsFiles storybook screens (`files-main` through `files-erase`) against
- * `StorybookScreens` at OnePlus 15R (`macan`) 1272 x 2800 px @ 480 dpi resolution.
+ * Robolectric Native Graphics (`1272 x 2800 px` @ `480 dpi` / DPR 3) VibeOS v5 screenshot tests
+ * capturing both Files mockups (`FilesHome`, `FilesBrowse`) through production `RamsFilesLib`
+ * composables for offline pixelmatch scoring, plus render verification for all native non-mockup
+ * v5 screens.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w424dp-h933dp-xxhdpi")
@@ -27,205 +33,173 @@ class FilesScreenshotTest {
     val screenshotRule = RamsScreenshotRule()
 
     private val zone = ZoneId.of("UTC")
-    // Sunday 13 December 2026, 20:16 UTC (matches mockup/apps/Files.kt)
-    private val nowMs = millis(2026, 12, 13, 20, 16)
+    // Thursday 17 December 2026, 09:41 UTC -> Dec 17 = "Today", Dec 14 = "Mon", Dec 10 = "Dec 10".
+    private val nowMs = millis(2026, 12, 17, 9, 41)
 
     private fun millis(y: Int, m: Int, d: Int, h: Int, min: Int): Long =
         ZonedDateTime.of(y, m, d, h, min, 0, 0, zone).toInstant().toEpochMilli()
 
-    private val topFolders = listOf(
-        FileEntry("Documents", "Documents", true, 24_000_000, nowMs, "", folderCount = 2, fileCount = 5),
-        FileEntry("Downloads", "Downloads", true, 212_000_000, nowMs, "", fileCount = 14, appNote = "Browser saves here"),
-        FileEntry("Mail", "Mail", true, 96_000_000, nowMs, "", fileCount = 38, appNote = "Mail keeps attachments here"),
-        FileEntry("Music", "Music", true, 3_800_000_000, nowMs, "", fileCount = 412, appNote = "Listen plays these"),
-        FileEntry("Photos", "Photos", true, 11_400_000_000, nowMs, "", folderCount = 0, fileCount = 1206, appNote = "Photos shows these"),
-        FileEntry("Podcasts", "Podcasts", true, 540_000_000, nowMs, "", fileCount = 9, appNote = "Listen plays these"),
+    // Matches FilesHome.dc.html categories, storage, and recent files exactly.
+    private val mockupCategories = listOf(
+        CategorySummary(FileCategory.Downloads, 1_400_000_000L, 12),
+        CategorySummary(FileCategory.Images, 14_000_000_000L, 420),
+        CategorySummary(FileCategory.Videos, 9_000_000_000L, 18),
+        CategorySummary(FileCategory.Audio, 3_000_000_000L, 140),
+        CategorySummary(FileCategory.Documents, 2_000_000_000L, 84),
+        CategorySummary(FileCategory.Apps, 28_000_000_000L, 16),
     )
 
-    private val documentsFolders = listOf(
-        FileEntry("Documents/Receipts", "Receipts", true, 0, nowMs, "Documents", folderCount = 0, fileCount = 0),
-        FileEntry("Documents/Studio", "Studio", true, 18_000_000, nowMs, "Documents", folderCount = 0, fileCount = 6),
+    private val mockupStorage = StorageSummary(
+        freeBytes = 64_000_000_000L,
+        totalBytes = 128_000_000_000L,
     )
 
-    private val documentsFiles = listOf(
-        FileEntry(
-            "Documents/Icon sheet v4.pdf", "Icon sheet v4.pdf", false, 2_400_000,
-            millis(2026, 12, 13, 19, 52), "Documents",
-            originInfo = "A mail from Anna Weber, today at 19:48",
-        ),
-        FileEntry("Documents/Lease 2026.pdf", "Lease 2026.pdf", false, 1_100_000, millis(2026, 11, 3, 12, 0), "Documents"),
-        FileEntry("Documents/Notes on the T3.txt", "Notes on the T3.txt", false, 4_000, millis(2026, 12, 11, 14, 0), "Documents"),
-        FileEntry("Documents/Passport.jpg", "Passport.jpg", false, 2_600_000, millis(2026, 9, 2, 10, 0), "Documents"),
-        FileEntry(
-            "Documents/Studio budget.ods", "Studio budget.ods", false, 38_000,
-            millis(2026, 12, 12, 18, 20), "Documents",
-            originInfo = "A mail from Jonas Berg, yesterday at 18:02",
-        ),
+    private val mockupRecentFiles = listOf(
+        FileEntry("Downloads/review-notes.pdf", "review-notes.pdf", false, 240_000L, millis(2026, 12, 17, 9, 10), "Downloads"),
+        FileEntry("Images/cafe-0412.jpg", "cafe-0412.jpg", false, 3_100_000L, millis(2026, 12, 17, 8, 30), "Images"),
+        FileEntry("Downloads/train-times.pdf", "train-times.pdf", false, 88_000L, millis(2026, 12, 14, 15, 0), "Downloads"),
     )
 
-    private val deletedEntries = listOf(
-        DeletedEntry(
-            id = "d1", name = "Boarding pass.pdf", isDirectory = false,
-            originalRelativePath = "Downloads/Boarding pass.pdf", originalParentPath = "Downloads",
-            sizeBytes = 180_000, deletedAtMs = millis(2026, 12, 13, 20, 14),
-            trashFileName = "Boarding pass.pdf",
-            originInfo = "Browser, from rail.example, 11 Dec at 08:02",
-        ),
-        DeletedEntry(
-            id = "d2", name = "Draft budget.ods", isDirectory = false,
-            originalRelativePath = "Documents/Draft budget.ods", originalParentPath = "Documents",
-            sizeBytes = 31_000, deletedAtMs = millis(2026, 12, 12, 15, 0),
-            trashFileName = "Draft budget.ods",
-        ),
-        DeletedEntry(
-            id = "d3", name = "Invoice 0412.pdf", isDirectory = false,
-            originalRelativePath = "Mail/Invoice 0412.pdf", originalParentPath = "Mail",
-            sizeBytes = 220_000, deletedAtMs = millis(2026, 12, 9, 11, 0),
-            trashFileName = "Invoice 0412.pdf",
-        ),
-        DeletedEntry(
-            id = "d4", name = "Old icon sheet.pdf", isDirectory = false,
-            originalRelativePath = "Documents/Old icon sheet.pdf", originalParentPath = "Documents",
-            sizeBytes = 2_200_000, deletedAtMs = millis(2026, 12, 2, 16, 0),
-            trashFileName = "Old icon sheet.pdf",
-        ),
+    // Matches FilesBrowse.dc.html Downloads entries exactly.
+    private val mockupBrowseDownloads = listOf(
+        FileEntry("Downloads/review-notes.pdf", "review-notes.pdf", false, 240_000L, millis(2026, 12, 17, 9, 10), "Downloads"),
+        FileEntry("Downloads/cafe-0412.jpg", "cafe-0412.jpg", false, 3_100_000L, millis(2026, 12, 17, 8, 30), "Downloads"),
+        FileEntry("Downloads/train-times.pdf", "train-times.pdf", false, 88_000L, millis(2026, 12, 14, 15, 0), "Downloads"),
+        FileEntry("Downloads/exports.zip", "exports.zip", false, 420_000_000L, millis(2026, 12, 14, 11, 20), "Downloads"),
+        FileEntry("Downloads/walkthrough.mp4", "walkthrough.mp4", false, 880_000_000L, millis(2026, 12, 10, 18, 0), "Downloads"),
+        FileEntry("Downloads/voice-memo-03.m4a", "voice-memo-03.m4a", false, 2_200_000L, millis(2026, 12, 9, 14, 0), "Downloads"),
+        FileEntry("Downloads/recipe.txt", "recipe.txt", false, 4_000L, millis(2026, 12, 9, 11, 0), "Downloads"),
+        FileEntry("Downloads/screenshot-1209.png", "screenshot-1209.png", false, 1_100_000L, millis(2026, 12, 9, 9, 0), "Downloads"),
+    )
+
+    private val mockupScreens: List<Pair<String, @Composable () -> Unit>> = listOf(
+        "FilesHome" to {
+            VibeTheme {
+                FilesHomeScreen(
+                    categories = mockupCategories,
+                    storageSummary = mockupStorage,
+                    recentFiles = mockupRecentFiles,
+                    nowMs = nowMs,
+                    zoneId = zone,
+                    showBrowseSection = false,
+                    onSearch = {},
+                    onOpenCategory = {},
+                    onOpenRecentFile = {},
+                    onOpenInternalStorage = {},
+                    onOpenDeleted = {},
+                    onClose = {},
+                )
+            }
+        },
+        "FilesBrowse" to {
+            VibeTheme {
+                FilesBrowseScreen(
+                    title = "Downloads",
+                    entries = mockupBrowseDownloads,
+                    sortOrder = FilesSortOrder.Date,
+                    isGridView = false,
+                    nowMs = nowMs,
+                    zoneId = zone,
+                    itemCount = 12,
+                    totalBytes = 1_400_000_000L,
+                    onBack = {},
+                    onToggleGridView = {},
+                    onCycleSort = {},
+                    onOpenEntry = {},
+                    onMoreEntry = {},
+                )
+            }
+        },
     )
 
     @Test
-    fun filesMainMatchesGolden() {
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "files-main",
-            expectedContent = StorybookScreens.getValue("files-main"),
-            actualContent = {
-                MockScreen(status = "20:10") {
-                    FilesMainContent(
-                        folders = topFolders,
-                        files = emptyList(),
-                        searchQuery = "",
-                        searchResults = emptyList(),
-                        deletedCount = 4,
-                        deletedTotalBytes = 2_600_000,
-                        storageSummary = StorageSummary(87_000_000_000, 128_000_000_000),
-                        nowMs = nowMs,
-                        zoneId = zone,
-                        onSearchChange = {},
-                        onOpenFolder = {},
-                        onOpenFile = {},
-                        onOpenDeleted = {},
-                        onNewFolder = {},
-                        onSelect = {},
-                        onClose = {},
-                    )
-                }
-            },
-        )
+    fun captureV5MockupScreens() {
+        val filter = RamsScreenshotRule.requestedV5Screens()
+        val selected = if (filter != null) {
+            mockupScreens.filter { it.first in filter }
+        } else {
+            mockupScreens
+        }
+        val outDir = RamsScreenshotRule.resolveV5CaptureDir()
+        var captured = 0
+        for ((name, content) in selected) {
+            screenshotRule.composeRule.mainClock.autoAdvance = false
+            val bmp = screenshotRule.captureV5Screen(name = name, outputDir = outDir, content = content)
+            assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, bmp.width)
+            assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, bmp.height)
+            bmp.recycle()
+            captured++
+        }
+        assertEquals(selected.size, captured)
     }
 
     @Test
-    fun filesFolderMatchesGolden() {
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "files-folder",
-            expectedContent = StorybookScreens.getValue("files-folder"),
-            actualContent = {
-                MockScreen(status = "20:11") {
-                    FilesFolderContent(
-                        folderName = "Documents",
-                        parentName = "Files",
-                        folders = documentsFolders,
-                        files = documentsFiles,
-                        nowMs = nowMs,
-                        zoneId = zone,
-                        onBack = {},
-                        onClose = {},
-                        onOpenFolder = {},
-                        onOpenFile = {},
-                        onRenameFolder = {},
-                        onNewFolder = {},
-                        onSelect = {},
-                    )
-                }
-            },
-        )
-    }
+    fun nativeNonMockupScreensRenderAtMacanResolution() {
+        if (RamsScreenshotRule.requestedV5Screens() != null) return
 
-    @Test
-    fun filesEmptyMatchesGolden() {
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "files-empty",
-            expectedContent = StorybookScreens.getValue("files-empty"),
-            actualContent = {
-                MockScreen(status = "20:11") {
-                    FilesFolderContent(
-                        folderName = "Receipts",
-                        parentName = "Documents",
-                        folders = emptyList(),
-                        files = emptyList(),
-                        nowMs = nowMs,
-                        zoneId = zone,
-                        onBack = {},
-                        onClose = {},
-                        onOpenFolder = {},
-                        onOpenFile = {},
-                        onRenameFolder = {},
-                        onNewFolder = {},
-                        onSelect = {},
-                    )
-                }
-            },
-        )
-    }
-
-    @Test
-    fun filesFileMatchesGolden() {
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "files-file",
-            expectedContent = StorybookScreens.getValue("files-file"),
-            actualContent = {
-                MockScreen(status = "20:12") {
-                    FilesFileContent(
-                        entry = documentsFiles[0],
-                        backLabel = "Documents",
-                        openCapability = OpenCapability.Internal(InternalViewerKind.Pdf),
-                        nowMs = nowMs,
-                        zoneId = zone,
-                        onBack = {},
-                        onClose = {},
-                        onRename = {},
-                        onShare = {},
-                        onMove = {},
-                        onCopy = {},
-                        onDelete = {},
-                        onOpen = {},
-                    )
-                }
-            },
-        )
-    }
-
-    @Test
-    fun filesAttachmentMatchesGolden() {
-        val ticket = FileEntry(
-            relativePath = "Mail/Ticket.pdf",
-            name = "Ticket.pdf",
+        val tempDir = Files.createTempDirectory("v5-files-viewer-").toFile()
+        val sampleTextFile = File(tempDir, "recipe.txt").apply { writeText("Sourdough starter notes") }
+        val sampleFolder = FileEntry("Documents", "Documents", true, 24_000_000L, nowMs, "", folderCount = 2, fileCount = 5)
+        val sampleFile = mockupBrowseDownloads.first().copy(originInfo = "A mail from Anna Weber, today at 09:00")
+        val sampleDeleted = DeletedEntry(
+            id = "d1",
+            name = "Boarding pass.pdf",
             isDirectory = false,
-            sizeBytes = 86_000,
-            lastModifiedMs = millis(2026, 12, 13, 17, 20),
-            parentRelativePath = "Mail",
-            originInfo = "A mail from Rail tickets, today at 17:20",
+            originalRelativePath = "Downloads/Boarding pass.pdf",
+            originalParentPath = "Downloads",
+            sizeBytes = 180_000L,
+            deletedAtMs = nowMs,
+            trashFileName = "Boarding pass.pdf",
+            originInfo = "Browser, from rail.example",
         )
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "files-attachment",
-            expectedContent = StorybookScreens.getValue("files-attachment"),
-            actualContent = {
-                MockScreen(status = "20:11") {
-                    FilesFileContent(
-                        entry = ticket,
-                        backLabel = "Mail",
+        val destinations = FilesFormatting.buildFlatFolderDestinations(
+            allFolderPaths = listOf("Documents", "Downloads", "Mail"),
+            currentParentPath = "Downloads",
+            movingFolderPaths = emptySet(),
+            pluralItems = false,
+        )
+
+        val nativeScreens: List<Pair<String, @Composable () -> Unit>> = listOf(
+            "FilesBrowseGrid" to {
+                VibeTheme {
+                    FilesBrowseScreen(
+                        title = "Downloads",
+                        entries = mockupBrowseDownloads,
+                        sortOrder = FilesSortOrder.Name,
+                        isGridView = true,
+                        nowMs = nowMs,
+                        zoneId = zone,
+                        onBack = {},
+                        onToggleGridView = {},
+                        onCycleSort = {},
+                        onOpenEntry = {},
+                        onMoreEntry = {},
+                        onNewFolder = {},
+                        onSelect = {},
+                    )
+                }
+            },
+            "FilesSearch" to {
+                VibeTheme {
+                    FilesSearchScreen(
+                        queryState = rememberTextFieldState("pdf"),
+                        results = listOf(mockupBrowseDownloads[0], mockupBrowseDownloads[2]),
+                        nowMs = nowMs,
+                        zoneId = zone,
+                        onBack = {},
+                        onOpenEntry = {},
+                    )
+                }
+            },
+            "FilesFileDetail" to {
+                VibeTheme {
+                    FilesFileDetailScreen(
+                        entry = sampleFile,
+                        backLabel = "Downloads",
                         openCapability = OpenCapability.Internal(InternalViewerKind.Pdf),
                         nowMs = nowMs,
                         zoneId = zone,
                         onBack = {},
-                        onClose = {},
                         onRename = {},
                         onShare = {},
                         onMove = {},
@@ -235,93 +209,48 @@ class FilesScreenshotTest {
                     )
                 }
             },
-        )
-    }
-
-    @Test
-    fun filesFileNoAppMatchesGolden() {
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "files-file-no-app",
-            expectedContent = StorybookScreens.getValue("files-file-no-app"),
-            actualContent = {
-                MockScreen(status = "20:12") {
-                    FilesFileContent(
-                        entry = documentsFiles[4],
-                        backLabel = "Documents",
-                        openCapability = OpenCapability.None,
-                        nowMs = nowMs,
-                        zoneId = zone,
+            "FilesFolderActions" to {
+                VibeTheme {
+                    FilesFolderActionsScreen(
+                        entry = sampleFolder,
+                        backLabel = "Internal storage",
                         onBack = {},
-                        onClose = {},
+                        onOpenFolder = {},
                         onRename = {},
-                        onShare = {},
                         onMove = {},
                         onCopy = {},
                         onDelete = {},
-                        onOpen = {},
                     )
                 }
             },
-        )
-    }
-
-    @Test
-    fun filesRenameMatchesGolden() {
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "files-rename",
-            expectedContent = StorybookScreens.getValue("files-rename"),
-            actualContent = {
-                MockScreen(status = "20:13") {
-                    FilesRenameContent(
-                        originalName = "Icon sheet v4.pdf",
-                        draftName = "Icon sheet v4.pdf",
+            "FilesRename" to {
+                VibeTheme {
+                    FilesRenameScreen(
+                        originalName = sampleFile.name,
+                        draftState = rememberTextFieldState(sampleFile.name),
                         validation = NameValidation.Valid,
-                        onDraftChange = {},
                         onBack = {},
                         onSave = {},
                     )
                 }
             },
-        )
-    }
-
-    @Test
-    fun filesNewFolderMatchesGolden() {
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "files-new-folder",
-            expectedContent = StorybookScreens.getValue("files-new-folder"),
-            actualContent = {
-                MockScreen(status = "20:13") {
-                    FilesNewFolderContent(
+            "FilesNewFolder" to {
+                VibeTheme {
+                    FilesNewFolderScreen(
                         parentName = "Documents",
-                        draftName = "",
+                        draftState = rememberTextFieldState(),
                         validation = NameValidation.Empty,
-                        onDraftChange = {},
                         onBack = {},
                         onSave = {},
                     )
                 }
             },
-        )
-    }
-
-    @Test
-    fun filesSelectMatchesGolden() {
-        val chosen = setOf(
-            "Documents/Icon sheet v4.pdf",
-            "Documents/Lease 2026.pdf",
-            "Documents/Passport.jpg",
-        )
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "files-select",
-            expectedContent = StorybookScreens.getValue("files-select"),
-            actualContent = {
-                MockScreen(status = "20:14") {
-                    FilesSelectContent(
-                        backLabel = "Documents",
-                        folders = documentsFolders,
-                        files = documentsFiles,
-                        selectedPaths = chosen,
+            "FilesSelect" to {
+                VibeTheme {
+                    FilesSelectScreen(
+                        backLabel = "Downloads",
+                        entries = mockupBrowseDownloads,
+                        selectedPaths = setOf(mockupBrowseDownloads[0].relativePath),
                         nowMs = nowMs,
                         zoneId = zone,
                         onToggleSelect = {},
@@ -330,125 +259,99 @@ class FilesScreenshotTest {
                         onDeleteSelected = {},
                         onShareSelected = {},
                         onBack = {},
-                        onClose = {},
                     )
                 }
             },
-        )
-    }
-
-    @Test
-    fun filesMoveMatchesGolden() {
-        val destinations = FilesFormatting.buildFlatFolderDestinations(
-            allFolderPaths = listOf(
-                "Documents", "Documents/Receipts", "Documents/Studio",
-                "Downloads", "Mail", "Music", "Photos", "Podcasts",
-            ),
-            currentParentPath = "Documents",
-            movingFolderPaths = emptySet(),
-            pluralItems = true,
-            includeRoot = false,
-        )
-        val moving = listOf(documentsFiles[0], documentsFiles[1], documentsFiles[3])
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "files-move",
-            expectedContent = StorybookScreens.getValue("files-move"),
-            actualContent = {
-                MockScreen(status = "20:14") {
-                    FilesMoveCopyContent(
+            "FilesMoveCopy" to {
+                VibeTheme {
+                    FilesMoveCopyScreen(
                         isCopy = false,
-                        backLabel = "Select",
-                        summaryText = FilesFormatting.formatMoveCopySummary(moving, "Documents"),
+                        backLabel = "Downloads",
+                        summaryText = FilesFormatting.formatMoveCopySummary(listOf(sampleFile), "Downloads"),
                         destinations = destinations,
-                        chosenPath = "Documents/Studio",
+                        chosenPath = "Documents",
                         onChooseDestination = {},
                         onNewFolder = {},
                         onConfirm = {},
                         onBack = {},
-                        onClose = {},
                     )
                 }
             },
-        )
-    }
-
-    @Test
-    fun filesShareMatchesGolden() {
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "files-share",
-            expectedContent = StorybookScreens.getValue("files-share"),
-            actualContent = {
-                MockScreen(status = "20:15") {
-                    FilesShareContent(
-                        backLabel = "Icon sheet v4.pdf",
-                        summaryText = FilesFormatting.formatShareSummary(listOf(documentsFiles[0])),
+            "FilesShare" to {
+                VibeTheme {
+                    FilesShareScreen(
+                        backLabel = sampleFile.name,
+                        summaryText = FilesFormatting.formatShareSummary(listOf(sampleFile)),
                         onShareMessages = {},
                         onShareMail = {},
                         onBack = {},
-                        onClose = {},
                     )
                 }
             },
-        )
-    }
-
-    @Test
-    fun filesDeletedMatchesGolden() {
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "files-deleted",
-            expectedContent = StorybookScreens.getValue("files-deleted"),
-            actualContent = {
-                MockScreen(status = "20:16") {
-                    FilesDeletedContent(
-                        entries = deletedEntries,
+            "FilesDeleted" to {
+                VibeTheme {
+                    FilesDeletedScreen(
+                        entries = listOf(sampleDeleted),
                         nowMs = nowMs,
                         zoneId = zone,
                         onOpenDeletedEntry = {},
                         onOpenErase = {},
                         onBack = {},
-                        onClose = {},
                     )
                 }
             },
-        )
-    }
-
-    @Test
-    fun filesDeletedFileMatchesGolden() {
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "files-deleted-file",
-            expectedContent = StorybookScreens.getValue("files-deleted-file"),
-            actualContent = {
-                MockScreen(status = "20:16") {
-                    FilesDeletedFileContent(
-                        entry = deletedEntries[0],
+            "FilesDeletedDetail" to {
+                VibeTheme {
+                    FilesDeletedDetailScreen(
+                        entry = sampleDeleted,
                         nowMs = nowMs,
                         zoneId = zone,
                         onPutBack = {},
                         onBack = {},
-                        onClose = {},
                     )
                 }
             },
-        )
-    }
-
-    @Test
-    fun filesEraseMatchesGolden() {
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "files-erase",
-            expectedContent = StorybookScreens.getValue("files-erase"),
-            actualContent = {
-                MockScreen(status = "20:16") {
-                    FilesEraseContent(
-                        count = 4,
-                        totalBytes = 2_600_000,
+            "FilesErase" to {
+                VibeTheme {
+                    FilesEraseScreen(
+                        count = 1,
+                        totalBytes = sampleDeleted.sizeBytes,
                         onEraseForGood = {},
                         onBack = {},
+                    )
+                }
+            },
+            "FilesPermissionNeeded" to {
+                VibeTheme {
+                    FilesPermissionNeededScreen(
+                        onOpenPermissionSettings = {},
                         onClose = {},
                     )
                 }
             },
+            "FilesViewerText" to {
+                VibeTheme {
+                    FilesViewerScreen(
+                        file = sampleTextFile,
+                        displayName = sampleTextFile.name,
+                        viewerKind = InternalViewerKind.Text,
+                        onBack = {},
+                    )
+                }
+            },
         )
+
+        try {
+            val outDir = RamsScreenshotRule.resolveV5CaptureDir()
+            for ((name, content) in nativeScreens) {
+                screenshotRule.composeRule.mainClock.autoAdvance = false
+                val bmp = screenshotRule.captureV5Screen(name = name, outputDir = outDir, content = content)
+                assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, bmp.width)
+                assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, bmp.height)
+                bmp.recycle()
+            }
+        } finally {
+            tempDir.deleteRecursively()
+        }
     }
 }

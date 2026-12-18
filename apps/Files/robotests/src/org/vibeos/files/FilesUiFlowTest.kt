@@ -8,6 +8,8 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -34,8 +36,8 @@ import java.nio.file.Files
 
 /**
  * End-to-end interactive UI tests driving [RamsFilesApp] against a real temporary [FilesRepository]
- * covering folder navigation, New folder, Rename, built-in Text viewer, Move/Copy, Share, 1-step
- * Delete -> Put back, and 2-step permanent Erase.
+ * covering v5 FilesHome categories, Search, Sort/Grid toggles, folder navigation, New folder,
+ * Rename, built-in Text viewer, Move/Copy, Share, 1-step Delete -> Put back, and 2-step Erase.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w424dp-h933dp-xxhdpi")
@@ -55,6 +57,7 @@ class FilesUiFlowTest {
         repo.createFolder("", "Downloads")
         File(tempRoot, "Documents/Notes.txt").writeText("Braun T3 radio notes")
         File(tempRoot, "Documents/Budget.ods").writeText("spreadsheet")
+        File(tempRoot, "Downloads/guide.pdf").writeText("%PDF-1.4")
     }
 
     @After
@@ -77,32 +80,47 @@ class FilesUiFlowTest {
             )
         }
 
-        // Top Files screen lists Documents and Downloads.
+        // FilesHome shows categories, Storage, Recent, and Internal storage.
         composeRule.waitUntil(5_000L) {
-            composeRule.onAllNodes(androidx.compose.ui.test.hasText("Documents")).fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodes(hasText("Internal storage")).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("Internal storage").assertIsDisplayed().performClick()
+
+        // Internal storage lists Documents and Downloads.
+        composeRule.waitUntil(5_000L) {
+            composeRule.onAllNodes(hasText("Documents")).fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithText("Documents").assertIsDisplayed().performClick()
 
-        // Inside Documents: create a new folder "Invoices".
+        // Inside Documents: verify Sort cycles Date -> Name and Grid toggle works.
+        composeRule.waitUntil(5_000L) {
+            composeRule.onAllNodes(hasText("Sort: Date")).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("Sort: Date").performClick()
+        composeRule.onNodeWithText("Sort: Name").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Grid view").performClick()
+        composeRule.onNodeWithContentDescription("List view").performClick()
+
+        // Create a new folder "Invoices".
         composeRule.onNodeWithText("New folder").performClick()
         composeRule.onNodeWithContentDescription("Name").performTextInput("Invoices")
         composeRule.onNodeWithText("Save").performClick()
         composeRule.waitUntil(5_000L) { File(tempRoot, "Documents/Invoices").isDirectory }
         composeRule.waitUntil(5_000L) {
-            composeRule.onAllNodes(androidx.compose.ui.test.hasText("Invoices")).fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodes(hasText("Invoices")).fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithText("Invoices").assertIsDisplayed()
 
         // Open Notes.txt -> verify "Opens in Files" -> open built-in Text viewer -> go back.
         composeRule.onNodeWithText("Notes.txt").performClick()
         composeRule.waitUntil(5_000L) {
-            composeRule.onAllNodes(androidx.compose.ui.test.hasText("Opens in Files", substring = true))
+            composeRule.onAllNodes(hasText("Opens in Files", substring = true))
                 .fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithText("Opens in Files", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("Open").performClick()
         composeRule.waitUntil(5_000L) {
-            composeRule.onAllNodes(androidx.compose.ui.test.hasText("Braun T3 radio notes"))
+            composeRule.onAllNodes(hasText("Braun T3 radio notes"))
                 .fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithText("Braun T3 radio notes").assertIsDisplayed()
@@ -110,7 +128,7 @@ class FilesUiFlowTest {
 
         // Rename Notes.txt -> T3.txt.
         composeRule.waitUntil(5_000L) {
-            composeRule.onAllNodes(androidx.compose.ui.test.hasText("Rename")).fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodes(hasText("Rename")).fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithText("Rename").performClick()
         composeRule.onNodeWithContentDescription("Name").performTextClearance()
@@ -118,14 +136,14 @@ class FilesUiFlowTest {
         composeRule.onNodeWithText("Save").performClick()
         composeRule.waitUntil(5_000L) { File(tempRoot, "Documents/T3.txt").exists() }
         composeRule.waitUntil(5_000L) {
-            composeRule.onAllNodes(androidx.compose.ui.test.hasText("T3.txt")).fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodes(hasText("T3.txt")).fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithText("T3.txt").assertIsDisplayed()
 
         // Share -> In Mail triggers share callback with T3.txt.
         composeRule.onNodeWithText("Share").performClick()
         composeRule.waitUntil(5_000L) {
-            composeRule.onAllNodes(androidx.compose.ui.test.hasText("T3.txt", substring = true))
+            composeRule.onAllNodes(hasText("T3.txt", substring = true))
                 .fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithText("In Mail").performClick()
@@ -135,7 +153,7 @@ class FilesUiFlowTest {
 
         // 1-step Delete moves T3.txt into .RamsDeleted and returns to Documents.
         composeRule.waitUntil(5_000L) {
-            composeRule.onAllNodes(androidx.compose.ui.test.hasText("Delete")).fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodes(hasText("Delete")).fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithText("Delete").performClick()
         composeRule.waitUntil(5_000L) { !File(tempRoot, "Documents/T3.txt").exists() }
@@ -143,29 +161,33 @@ class FilesUiFlowTest {
 
         // Check unsupported file ("Budget.ods") hides Open button.
         composeRule.waitUntil(5_000L) {
-            composeRule.onAllNodes(androidx.compose.ui.test.hasText("Budget.ods")).fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodes(hasText("Budget.ods")).fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithText("Budget.ods").performClick()
         composeRule.waitUntil(5_000L) {
-            composeRule.onAllNodes(androidx.compose.ui.test.hasText("No app on this phone opens it", substring = true))
+            composeRule.onAllNodes(hasText("No app on this phone opens it", substring = true))
                 .fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithText("No app on this phone opens it", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("Open").assertDoesNotExist()
         composeRule.onNodeWithContentDescription("Back to Documents").performClick()
 
-        // Return to Files root -> open Deleted -> Put back -> verify restored.
+        // Return to FilesHome -> open Deleted -> Put back -> verify restored.
         composeRule.onNodeWithContentDescription("Back to Files").performClick()
         composeRule.waitUntil(5_000L) {
-            composeRule.onAllNodes(androidx.compose.ui.test.hasText("Deleted")).fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodes(hasText("Internal storage")).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithContentDescription("Back to Files").performClick()
+        composeRule.waitUntil(5_000L) {
+            composeRule.onAllNodes(hasText("Deleted")).fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithText("Deleted").performClick()
         composeRule.waitUntil(5_000L) {
-            composeRule.onAllNodes(androidx.compose.ui.test.hasText("T3.txt")).fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodes(hasText("T3.txt")).fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithText("T3.txt").performClick()
         composeRule.waitUntil(5_000L) {
-            composeRule.onAllNodes(androidx.compose.ui.test.hasText("Put back")).fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodes(hasText("Put back")).fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithText("Put back").performClick()
         composeRule.waitUntil(5_000L) { File(tempRoot, "Documents/T3.txt").exists() && repo.listDeleted().isEmpty() }
@@ -173,15 +195,19 @@ class FilesUiFlowTest {
         // Delete again via Select -> then 2-step Erase removes for good.
         composeRule.onNodeWithContentDescription("Back to Files").performClick()
         composeRule.waitUntil(5_000L) {
-            composeRule.onAllNodes(androidx.compose.ui.test.hasText("Documents")).fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodes(hasText("Internal storage")).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("Internal storage").performClick()
+        composeRule.waitUntil(5_000L) {
+            composeRule.onAllNodes(hasText("Documents")).fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithText("Documents").performClick()
         composeRule.waitUntil(5_000L) {
-            composeRule.onAllNodes(androidx.compose.ui.test.hasText("Select")).fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodes(hasText("Select")).fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithText("Select").performClick()
         composeRule.waitUntil(5_000L) {
-            composeRule.onAllNodes(androidx.compose.ui.test.hasText("T3.txt")).fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodes(hasText("T3.txt")).fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithText("T3.txt").performClick()
         composeRule.onNodeWithText("Delete 1").performClick()
@@ -189,21 +215,53 @@ class FilesUiFlowTest {
 
         composeRule.onNodeWithContentDescription("Back to Files").performClick()
         composeRule.waitUntil(5_000L) {
-            composeRule.onAllNodes(androidx.compose.ui.test.hasText("Deleted")).fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodes(hasText("Internal storage")).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithContentDescription("Back to Files").performClick()
+        composeRule.waitUntil(5_000L) {
+            composeRule.onAllNodes(hasText("Deleted")).fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithText("Deleted").performClick()
         composeRule.waitUntil(5_000L) {
-            composeRule.onAllNodes(androidx.compose.ui.test.hasText("Erase deleted files"))
+            composeRule.onAllNodes(hasText("Erase deleted files"))
                 .fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithText("Erase deleted files").performClick()
         composeRule.waitUntil(5_000L) {
-            composeRule.onAllNodes(androidx.compose.ui.test.hasText("Erase 1 file"))
+            composeRule.onAllNodes(hasText("Erase 1 file"))
                 .fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithText("Erase 1 file").performClick()
         composeRule.waitUntil(5_000L) { repo.listDeleted().isEmpty() }
         assertFalse(File(tempRoot, "Documents/T3.txt").exists())
+    }
+
+    @Test
+    fun homeDownloadsTileAndSearchFlowWorkAgainstRealRepository() {
+        composeRule.setContent {
+            RamsFilesApp(repository = repo)
+        }
+
+        composeRule.waitUntil(5_000L) {
+            composeRule.onAllNodes(hasText("Downloads")).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("Downloads").performClick()
+        composeRule.waitUntil(5_000L) {
+            composeRule.onAllNodes(hasText("guide.pdf")).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("guide.pdf").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Back to Files").performClick()
+
+        // Search from FilesHome finds Notes.txt recursively.
+        composeRule.waitUntil(5_000L) {
+            composeRule.onAllNodes(hasText("Files")).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithContentDescription("Search files").performClick()
+        composeRule.onNodeWithContentDescription("Search files").performTextInput("Notes")
+        composeRule.waitUntil(5_000L) {
+            composeRule.onAllNodes(hasText("Notes.txt")).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("Notes.txt").assertIsDisplayed()
     }
 
     @Test
@@ -283,12 +341,10 @@ class FilesUiFlowTest {
 
         // Choose Documents and tap Copy -> saves copies into Documents and navigates there.
         composeRule.waitUntil(timeoutMillis = 5_000L) {
-            composeRule.onAllNodes(androidx.compose.ui.test.hasText("Documents")).fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodes(hasText("Documents")).fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithText("Documents").performClick()
-        composeRule.onNode(
-            androidx.compose.ui.test.hasText("Copy") and androidx.compose.ui.test.hasClickAction(),
-        ).performClick()
+        composeRule.onNode(hasText("Copy") and hasClickAction()).performClick()
         composeRule.waitUntil(timeoutMillis = 5_000L) {
             File(tempRoot, "Documents/101.jpg").isFile && File(tempRoot, "Documents/102.jpg").isFile
         }

@@ -4,8 +4,10 @@
  */
 package org.vibeos.files
 
+import java.time.DayOfWeek
 import java.time.Instant
 import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.roundToLong
@@ -96,6 +98,54 @@ sealed class NameValidation {
     data class Invalid(val message: String) : NameValidation()
 }
 
+/** Top-level categories shown on the v5 FilesHome screen. */
+enum class FileCategory(val title: String) {
+    Downloads("Downloads"),
+    Images("Images"),
+    Videos("Videos"),
+    Audio("Audio"),
+    Documents("Documents"),
+    Apps("Apps"),
+}
+
+/** Sort order cycled by the FilesBrowse `Sort: <Order>` pill button. */
+enum class FilesSortOrder(val label: String) {
+    Date("Date"),
+    Name("Name"),
+    Size("Size"),
+    ;
+
+    fun next(): FilesSortOrder = when (this) {
+        Date -> Name
+        Name -> Size
+        Size -> Date
+    }
+}
+
+/** Visual glyph kind for a file or folder row, mapped to `VibeIcons` in the UI layer. */
+enum class FileIconKind {
+    Folder,
+    Image,
+    Video,
+    Audio,
+    Archive,
+    Document,
+    App,
+}
+
+/** Aggregate byte size and file count for one [FileCategory] tile on FilesHome. */
+data class CategorySummary(
+    val category: FileCategory,
+    val sizeBytes: Long,
+    val itemCount: Int,
+)
+
+/** Real filesystem overview rendered on FilesHome: 6 categories plus recent files. */
+data class HomeOverview(
+    val categories: List<CategorySummary>,
+    val recentFiles: List<FileEntry>,
+)
+
 object FilesFormatting {
     const val ROOT_TITLE = "Files"
     const val TRASH_DIR_NAME = ".RamsDeleted"
@@ -112,8 +162,26 @@ object FilesFormatting {
     )
 
     private val IMAGE_EXTENSIONS = setOf(
-        "jpg", "jpeg", "png", "webp", "gif", "bmp",
+        "jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "heif", "dng", "avif",
     )
+
+    private val VIDEO_EXTENSIONS = setOf(
+        "mp4", "m4v", "webm", "mkv", "mov", "avi", "3gp", "ts",
+    )
+
+    private val AUDIO_EXTENSIONS = setOf(
+        "mp3", "ogg", "opus", "flac", "wav", "m4a", "aac", "wma", "amr",
+    )
+
+    private val ARCHIVE_EXTENSIONS = setOf(
+        "zip", "tar", "gz", "tgz", "bz2", "xz", "7z", "rar",
+    )
+
+    private val DOCUMENT_EXTENSIONS = TEXT_EXTENSIONS + setOf(
+        "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "odp", "rtf", "epub",
+    )
+
+    private val APP_EXTENSIONS = setOf("apk", "apkm", "apks", "xapk")
 
     /** Normalizes a relative path (no leading/trailing slashes; empty string means root). */
     fun normalizeRelativePath(path: String): String =
@@ -183,6 +251,146 @@ object FilesFormatting {
         val freeText = formatWholeStorageSize(summary.freeBytes)
         val totalText = formatWholeStorageSize(summary.totalBytes)
         return "$freeText free of $totalText"
+    }
+
+    /** v5 FilesHome storage usage line (e.g. `"64 GB used of 128 GB"`). */
+    fun formatStorageUsed(summary: StorageSummary): String {
+        val usedBytes = (summary.totalBytes - summary.freeBytes).coerceAtLeast(0L)
+        return "${formatWholeStorageSize(usedBytes)} used of ${formatWholeStorageSize(summary.totalBytes)}"
+    }
+
+    /** Used fraction in `0f..1f` for the FilesHome storage bar. */
+    fun storageUsedFraction(summary: StorageSummary): Float {
+        if (summary.totalBytes <= 0L) return 0f
+        val usedBytes = (summary.totalBytes - summary.freeBytes).coerceAtLeast(0L)
+        return (usedBytes.toFloat() / summary.totalBytes.toFloat()).coerceIn(0f, 1f)
+    }
+
+    /** Category tile size label (`"1.4 GB"`, `"14 GB"`, `"9 GB"`, `"3 GB"`, `"0 B"`). */
+    fun formatCategorySize(bytes: Long): String {
+        val safe = max(0L, bytes)
+        if (safe >= 1_000_000_000L) {
+            val gb = safe / 1_000_000_000.0
+            val roundedTenth = (gb * 10.0).roundToLong()
+            if (roundedTenth % 10L == 0L) {
+                return "${roundedTenth / 10L} GB"
+            }
+            if (gb < 20.0) {
+                return String.format(Locale.US, "%.1f GB", roundedTenth / 10.0)
+            }
+            return "${gb.roundToLong()} GB"
+        }
+        return formatSize(safe)
+    }
+
+    /** FilesBrowse top summary line (e.g. `"12 items · 1.4 GB"`). */
+    fun formatBrowseSummary(itemCount: Int, totalBytes: Long): String =
+        "${formatCount(itemCount, "item", "items")} · ${formatSize(totalBytes)}"
+
+    /** Short v5 row date (`"Today"`, `"Mon"`..`"Sun"` within 6 days, or `"Dec 10"`). */
+    fun formatShortDate(
+        epochMs: Long,
+        nowMs: Long,
+        zoneId: ZoneId = ZoneId.systemDefault(),
+    ): String {
+        val dt = Instant.ofEpochMilli(epochMs).atZone(zoneId)
+        val now = Instant.ofEpochMilli(nowMs).atZone(zoneId)
+        val date = dt.toLocalDate()
+        val today = now.toLocalDate()
+        val daysAgo = ChronoUnit.DAYS.between(date, today)
+        return when {
+            daysAgo == 0L -> "Today"
+            daysAgo in 1L..6L -> when (date.dayOfWeek) {
+                DayOfWeek.MONDAY -> "Mon"
+                DayOfWeek.TUESDAY -> "Tue"
+                DayOfWeek.WEDNESDAY -> "Wed"
+                DayOfWeek.THURSDAY -> "Thu"
+                DayOfWeek.FRIDAY -> "Fri"
+                DayOfWeek.SATURDAY -> "Sat"
+                DayOfWeek.SUNDAY -> "Sun"
+            }
+            else -> "${MONTHS[dt.monthValue - 1]} ${dt.dayOfMonth}"
+        }
+    }
+
+    /** FilesHome recent-file subtitle (`"Downloads · 240 KB · Today"`). */
+    fun formatRecentSubtitle(
+        entry: FileEntry,
+        nowMs: Long,
+        zoneId: ZoneId = ZoneId.systemDefault(),
+    ): String {
+        val folder = if (entry.parentRelativePath.isEmpty()) ROOT_TITLE else entry.parentDisplayName
+        return "$folder · ${formatSize(entry.sizeBytes)} · ${formatShortDate(entry.lastModifiedMs, nowMs, zoneId)}"
+    }
+
+    /** FilesBrowse row subtitle (`"240 KB · Today"` for files; counts/size for folders). */
+    fun formatBrowseSubtitle(
+        entry: FileEntry,
+        nowMs: Long,
+        zoneId: ZoneId = ZoneId.systemDefault(),
+    ): String {
+        if (entry.isDirectory) {
+            val counts = formatFolderCounts(entry.folderCount, entry.fileCount)
+            return when {
+                entry.sizeBytes > 0L -> "$counts · ${formatSize(entry.sizeBytes)}"
+                !entry.appNote.isNullOrBlank() -> "$counts · ${entry.appNote}"
+                else -> counts
+            }
+        }
+        return "${formatSize(entry.sizeBytes)} · ${formatShortDate(entry.lastModifiedMs, nowMs, zoneId)}"
+    }
+
+    /** Classifies a file into its primary non-Downloads category, or null if uncategorised. */
+    fun classifyFileCategory(fileName: String): FileCategory? = when (extensionOf(fileName)) {
+        in IMAGE_EXTENSIONS -> FileCategory.Images
+        in VIDEO_EXTENSIONS -> FileCategory.Videos
+        in AUDIO_EXTENSIONS -> FileCategory.Audio
+        in APP_EXTENSIONS -> FileCategory.Apps
+        in DOCUMENT_EXTENSIONS -> FileCategory.Documents
+        else -> null
+    }
+
+    /** Maps a [FileEntry] to its visual [FileIconKind]. */
+    fun iconKindFor(entry: FileEntry): FileIconKind {
+        if (entry.isDirectory) return FileIconKind.Folder
+        return iconKindForName(entry.name)
+    }
+
+    /** Maps a filename to its visual [FileIconKind]. */
+    fun iconKindForName(fileName: String): FileIconKind = when (extensionOf(fileName)) {
+        in IMAGE_EXTENSIONS -> FileIconKind.Image
+        in VIDEO_EXTENSIONS -> FileIconKind.Video
+        in AUDIO_EXTENSIONS -> FileIconKind.Audio
+        in ARCHIVE_EXTENSIONS -> FileIconKind.Archive
+        in APP_EXTENSIONS -> FileIconKind.App
+        else -> FileIconKind.Document
+    }
+
+    /** Sorts browse entries with directories first, then ordered by [sortOrder]. */
+    fun sortBrowseEntries(entries: List<FileEntry>, sortOrder: FilesSortOrder): List<FileEntry> {
+        val nameOrder = Comparator<FileEntry> { a, b ->
+            val ci = a.name.compareTo(b.name, ignoreCase = true)
+            if (ci != 0) ci else a.name.compareTo(b.name)
+        }
+        val comparator = when (sortOrder) {
+            FilesSortOrder.Date -> Comparator<FileEntry> { a, b ->
+                val dirCmp = b.isDirectory.compareTo(a.isDirectory)
+                if (dirCmp != 0) return@Comparator dirCmp
+                val timeCmp = b.lastModifiedMs.compareTo(a.lastModifiedMs)
+                if (timeCmp != 0) timeCmp else nameOrder.compare(a, b)
+            }
+            FilesSortOrder.Name -> Comparator<FileEntry> { a, b ->
+                val dirCmp = b.isDirectory.compareTo(a.isDirectory)
+                if (dirCmp != 0) dirCmp else nameOrder.compare(a, b)
+            }
+            FilesSortOrder.Size -> Comparator<FileEntry> { a, b ->
+                val dirCmp = b.isDirectory.compareTo(a.isDirectory)
+                if (dirCmp != 0) return@Comparator dirCmp
+                val sizeCmp = b.sizeBytes.compareTo(a.sizeBytes)
+                if (sizeCmp != 0) sizeCmp else nameOrder.compare(a, b)
+            }
+        }
+        return entries.sortedWith(comparator)
     }
 
     private fun formatWholeStorageSize(bytes: Long): String {

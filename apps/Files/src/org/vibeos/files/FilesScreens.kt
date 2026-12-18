@@ -5,308 +5,397 @@
 package org.vibeos.files
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.input.KeyboardActionHandler
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import org.vibeos.rams.design.BackNote
-import org.vibeos.rams.design.Field
-import org.vibeos.rams.design.Footer
-import org.vibeos.rams.design.FormField
-import org.vibeos.rams.design.ForwardButton
-import org.vibeos.rams.design.Grid
-import org.vibeos.rams.design.Hairline
-import org.vibeos.rams.design.HairlineButton
-import org.vibeos.rams.design.Haptics
-import org.vibeos.rams.design.Header
-import org.vibeos.rams.design.Label
-import org.vibeos.rams.design.Light
-import org.vibeos.rams.design.Name
-import org.vibeos.rams.design.PageRow
-import org.vibeos.rams.design.PairRow
-import org.vibeos.rams.design.Rams
-import org.vibeos.rams.design.Section
+import com.vibeos.ui.components.ActionRow
+import com.vibeos.ui.components.BottomFloating
+import com.vibeos.ui.components.Chip
+import com.vibeos.ui.components.CircleIconButton
+import com.vibeos.ui.components.HeaderNav
+import com.vibeos.ui.components.IconBadge
+import com.vibeos.ui.components.ListRow
+import com.vibeos.ui.components.ListScreen
+import com.vibeos.ui.components.PillButton
+import com.vibeos.ui.components.ScreenHeader
+import com.vibeos.ui.components.SectionLabel
+import com.vibeos.ui.components.UnderlineTextField
+import com.vibeos.ui.components.VibeIcon
+import com.vibeos.ui.components.VibeText
+import com.vibeos.ui.components.VibeTextField
+import com.vibeos.ui.components.blackHalo
+import com.vibeos.ui.components.cssBorderInset
+import com.vibeos.ui.components.vibeClickable
+import com.vibeos.ui.components.vibeOutline
+import com.vibeos.ui.icons.VibeIcons
+import com.vibeos.ui.theme.VibeAlpha
+import com.vibeos.ui.theme.VibeTheme
+import com.vibeos.ui.theme.interNormalLineHeight
+import com.vibeos.ui.theme.vibeTextStyle
 import java.time.ZoneId
 
 /**
- * All 14 RamsFiles screens matching `mockup/apps/Files.kt` and `DESIGN-RULES.md`.
- * Every screen is written as a `ColumnScope` composable so both production [FilesActivity]
- * (inside `RamsScreen`) and Robolectric RNG golden tests (inside `MockScreen`) execute the exact
- * same UI code.
+ * VibeOS v5 screens for RamsFiles:
+ * - Mockup-backed screens: [FilesHomeScreen] (`FilesHome.dc.html`), [FilesBrowseScreen] (`FilesBrowse.dc.html`).
+ * - Native non-mockup screens built on the same `VibeTheme` and `com.vibeos.ui.*` components:
+ *   [FilesSearchScreen], [FilesFileDetailScreen], [FilesFolderActionsScreen], [FilesRenameScreen],
+ *   [FilesNewFolderScreen], [FilesSelectScreen], [FilesMoveCopyScreen], [FilesShareScreen],
+ *   [FilesDeletedScreen], [FilesDeletedDetailScreen], [FilesEraseScreen],
+ *   [FilesPermissionNeededScreen], and [FilesViewerScreen].
  */
 
-/** Screen 1 (`files-main`): Top of Files — search, folders/files A–Z, Deleted row, free space, Select. */
+/** Files › categories, storage bar, recent files (mockup `FilesHome`). */
 @Composable
-fun ColumnScope.FilesMainContent(
-    folders: List<FileEntry>,
-    files: List<FileEntry>,
-    searchQuery: String,
-    searchResults: List<FileEntry>,
-    deletedCount: Int,
-    deletedTotalBytes: Long,
+fun FilesHomeScreen(
+    categories: List<CategorySummary>,
     storageSummary: StorageSummary,
+    recentFiles: List<FileEntry>,
     nowMs: Long,
     zoneId: ZoneId = ZoneId.systemDefault(),
+    showBrowseSection: Boolean = false,
+    browseFolderCount: Int = 0,
+    browseFileCount: Int = 0,
+    deletedCount: Int = 0,
+    deletedTotalBytes: Long = 0L,
     errorMessage: String? = null,
-    onSearchChange: (String) -> Unit,
-    onOpenFolder: (FileEntry) -> Unit,
-    onOpenFile: (FileEntry) -> Unit,
+    onSearch: () -> Unit,
+    onOpenCategory: (FileCategory) -> Unit,
+    onOpenRecentFile: (FileEntry) -> Unit,
+    onOpenInternalStorage: () -> Unit,
     onOpenDeleted: () -> Unit,
-    onNewFolder: () -> Unit,
-    onSelect: () -> Unit,
     onClose: () -> Unit,
 ) {
-    Header(FilesFormatting.ROOT_TITLE, onClose = onClose)
-    Spacer(Modifier.height(16.dp))
-    Field(
-        value = searchQuery,
-        onValueChange = onSearchChange,
-        placeholder = "Search files",
-        modifier = Modifier.fillMaxWidth(),
-        search = true,
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        contentDescription = "Search files",
-    )
-
-    val isSearching = searchQuery.trim().isNotEmpty()
-    val (displayFolders, displayFiles) = if (isSearching) {
-        FilesFormatting.sortEntries(searchResults)
-    } else {
-        folders to files
-    }
-
-    LazyColumn(
-        Modifier
-            .weight(1f)
-            .clipToBounds(),
+    val barInset = cssBorderInset()
+    ListScreen(
+        header = {
+            ScreenHeader(title = FilesFormatting.ROOT_TITLE, nav = HeaderNav.home(onClose)) {
+                CircleIconButton(VibeIcons.Search, "Search files", onClick = onSearch)
+            }
+        },
     ) {
-        if (isSearching && displayFolders.isEmpty() && displayFiles.isEmpty()) {
-            item(key = "empty_search") {
-                Column {
-                    Spacer(Modifier.height(28.dp))
-                    Label(
-                        "No files called “${searchQuery.trim()}”.",
-                        size = 17.sp,
-                        color = Rams.QuietInk,
+        FilesGrid(
+            items = categories,
+            columns = 3,
+            spacing = 12.dp,
+            modifier = Modifier.padding(bottom = 8.dp),
+        ) { summary ->
+            FilesTileCard(
+                icon = categoryIcon(summary.category),
+                title = summary.category.title,
+                subtitle = FilesFormatting.formatCategorySize(summary.sizeBytes),
+                onClick = { onOpenCategory(summary.category) },
+            )
+        }
+
+        SectionLabel("Storage", top = 20.dp)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .vibeClickable(onOpenInternalStorage)
+                .padding(bottom = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            VibeText(FilesFormatting.formatStorageUsed(storageSummary), VibeTheme.type.label)
+            val barShape = RoundedCornerShape(8.dp)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(16.dp)
+                    .vibeOutline(barShape)
+                    .padding(2.dp + barInset),
+            ) {
+                val fraction = FilesFormatting.storageUsedFraction(storageSummary)
+                if (fraction > 0f) {
+                    Box(
+                        Modifier
+                            .fillMaxHeight()
+                            .fillMaxWidth(fraction)
+                            .background(VibeTheme.colors.accent, barShape),
                     )
                 }
             }
-        } else if (!isSearching && displayFolders.isEmpty() && displayFiles.isEmpty()) {
-            item(key = "empty_root") {
-                Column {
-                    Spacer(Modifier.height(28.dp))
-                    Label("No files.", size = 17.sp, color = Rams.QuietInk)
-                    if (deletedCount > 0) {
-                        Spacer(Modifier.height(28.dp))
-                        Hairline()
-                        PageRow(
-                            title = "Deleted",
-                            state = FilesFormatting.formatDeletedPageRowSubtitle(deletedCount, deletedTotalBytes),
-                            onClick = onOpenDeleted,
-                            tabularState = true,
-                        )
-                    }
-                }
-            }
+        }
+
+        SectionLabel("Recent", top = 20.dp)
+        if (recentFiles.isEmpty()) {
+            VibeText(
+                text = "No recent files.",
+                style = VibeTheme.type.supporting,
+                alpha = VibeAlpha.Muted,
+                modifier = Modifier.padding(vertical = 12.dp),
+            )
         } else {
-            if (displayFolders.isNotEmpty()) {
-                item(key = "hdr:folders") { Section("Folders") }
-                itemsIndexed(
-                    items = displayFolders,
-                    key = { _, folder -> "dir:${folder.relativePath}" },
-                ) { idx, folder ->
-                    Column {
-                        if (idx > 0) Hairline()
-                        val about = if (isSearching && folder.parentRelativePath.isNotEmpty()) {
-                            "In ${folder.parentDisplayName}  ·  ${
-                                FilesFormatting.formatFolderCounts(folder.folderCount, folder.fileCount)
-                            }"
-                        } else {
-                            FilesFormatting.formatFolderSubtitle(
-                                folder.folderCount,
-                                folder.fileCount,
-                                folder.appNote,
-                            )
-                        }
-                        val sizeText = if (folder.sizeBytes <= 0L) {
-                            ""
-                        } else {
-                            FilesFormatting.formatSize(folder.sizeBytes)
-                        }
-                        FileItemRow(
-                            name = folder.name,
-                            about = about,
-                            size = sizeText,
-                            onClick = { onOpenFolder(folder) },
-                        )
-                    }
-                }
-            }
-            if (displayFiles.isNotEmpty()) {
-                item(key = "hdr:files") { Section("Files") }
-                itemsIndexed(
-                    items = displayFiles,
-                    key = { _, file -> "file:${file.relativePath}" },
-                ) { idx, file ->
-                    Column {
-                        if (idx > 0) Hairline()
-                        val timeText = FilesFormatting.formatTimestamp(file.lastModifiedMs, nowMs, zoneId)
-                        val about = if (isSearching) {
-                            "In ${file.parentDisplayName}  ·  $timeText"
-                        } else {
-                            timeText
-                        }
-                        FileItemRow(
-                            name = file.name,
-                            about = about,
-                            size = FilesFormatting.formatSize(file.sizeBytes),
-                            onClick = { onOpenFile(file) },
-                        )
-                    }
-                }
-            }
-            if (!isSearching && deletedCount > 0) {
-                item(key = "deleted_row") {
-                    Column {
-                        Spacer(Modifier.height(28.dp))
-                        Hairline()
-                        PageRow(
-                            title = "Deleted",
-                            state = FilesFormatting.formatDeletedPageRowSubtitle(deletedCount, deletedTotalBytes),
-                            onClick = onOpenDeleted,
-                            tabularState = true,
-                        )
-                    }
-                }
-            }
-        }
-    }
-
-    InlineErrorLine(errorMessage)
-    NewFolderPairRow(onNewFolder = onNewFolder)
-    Footer {
-        Label(
-            FilesFormatting.formatStorageFree(storageSummary),
-            size = 15.sp,
-            color = Rams.QuietInk,
-            tabular = true,
-        )
-        Spacer(Modifier.weight(1f))
-        if (!isSearching && (folders.isNotEmpty() || files.isNotEmpty())) {
-            ForwardButton("Select", onClick = onSelect)
-        }
-    }
-}
-
-/** Screens 2 & 3 (`files-folder`, `files-empty`): An opened folder (non-empty or empty). */
-@Composable
-fun ColumnScope.FilesFolderContent(
-    folderName: String,
-    parentName: String,
-    folders: List<FileEntry>,
-    files: List<FileEntry>,
-    nowMs: Long,
-    zoneId: ZoneId = ZoneId.systemDefault(),
-    errorMessage: String? = null,
-    onBack: () -> Unit,
-    onClose: () -> Unit,
-    onOpenFolder: (FileEntry) -> Unit,
-    onOpenFile: (FileEntry) -> Unit,
-    onRenameFolder: () -> Unit,
-    onNewFolder: () -> Unit,
-    onSelect: () -> Unit,
-) {
-    Header(folderName, back = parentName, onBack = onBack, onClose = onClose)
-
-    val isEmpty = folders.isEmpty() && files.isEmpty()
-    if (isEmpty) {
-        Spacer(Modifier.height(28.dp))
-        Label("No files.", size = 17.sp, color = Rams.QuietInk)
-        Spacer(Modifier.height(28.dp))
-        Hairline()
-        PageRow(
-            title = "Rename this folder",
-            state = FilesFormatting.formatRenameFolderSubtitle(folderName, parentName),
-            onClick = onRenameFolder,
-        )
-        Spacer(Modifier.weight(1f))
-        InlineErrorLine(errorMessage)
-        NewFolderPairRow(onNewFolder = onNewFolder)
-        Footer {}
-        return
-    }
-
-    LazyColumn(
-        Modifier
-            .weight(1f)
-            .clipToBounds(),
-    ) {
-        folderEntriesItems(
-            folders = folders,
-            files = files,
-            selectedPaths = null,
-            nowMs = nowMs,
-            zoneId = zoneId,
-            onEntryClick = { entry ->
-                if (entry.isDirectory) onOpenFolder(entry) else onOpenFile(entry)
-            },
-        )
-        item(key = "rename_folder") {
-            Column {
-                Spacer(Modifier.height(28.dp))
-                Hairline()
-                PageRow(
-                    title = "Rename this folder",
-                    state = FilesFormatting.formatRenameFolderSubtitle(folderName, parentName),
-                    onClick = onRenameFolder,
+            recentFiles.forEach { file ->
+                FilesEntryRow(
+                    name = file.name,
+                    detail = FilesFormatting.formatRecentSubtitle(file, nowMs, zoneId),
+                    icon = entryIcon(file),
+                    onClick = { onOpenRecentFile(file) },
                 )
             }
         }
-    }
-    InlineErrorLine(errorMessage)
-    NewFolderPairRow(onNewFolder = onNewFolder)
-    Footer {
-        Label(
-            FilesFormatting.formatFolderCounts(folders.size, files.size),
-            size = 15.sp,
-            color = Rams.QuietInk,
-        )
-        Spacer(Modifier.weight(1f))
-        ForwardButton("Select", onClick = onSelect)
+
+        if (showBrowseSection || deletedCount > 0) {
+            SectionLabel("Browse", top = 20.dp)
+            if (showBrowseSection) {
+                FilesEntryRow(
+                    name = "Internal storage",
+                    detail = FilesFormatting.formatFolderCounts(browseFolderCount, browseFileCount),
+                    icon = VibeIcons.HardDrive,
+                    onClick = onOpenInternalStorage,
+                )
+            }
+            if (deletedCount > 0) {
+                FilesEntryRow(
+                    name = "Deleted",
+                    detail = FilesFormatting.formatDeletedPageRowSubtitle(deletedCount, deletedTotalBytes),
+                    icon = VibeIcons.Trash,
+                    onClick = onOpenDeleted,
+                )
+            }
+        }
+
+        FilesErrorNotice(errorMessage)
     }
 }
 
-/** Screens 4, 5, 6 (`files-file`, `files-attachment`, `files-file-no-app`): A file's detail page. */
+/** Files › folder or category browse list / grid (mockup `FilesBrowse`). */
 @Composable
-fun ColumnScope.FilesFileContent(
+fun FilesBrowseScreen(
+    title: String,
+    entries: List<FileEntry>,
+    sortOrder: FilesSortOrder,
+    isGridView: Boolean,
+    nowMs: Long,
+    zoneId: ZoneId = ZoneId.systemDefault(),
+    itemCount: Int = entries.size,
+    totalBytes: Long = entries.sumOf { it.sizeBytes },
+    backContentDescription: String = "Back",
+    errorMessage: String? = null,
+    onBack: () -> Unit,
+    onToggleGridView: () -> Unit,
+    onCycleSort: () -> Unit,
+    onOpenEntry: (FileEntry) -> Unit,
+    onMoreEntry: (FileEntry) -> Unit,
+    onNewFolder: (() -> Unit)? = null,
+    onSelect: (() -> Unit)? = null,
+    onRenameFolder: (() -> Unit)? = null,
+    renameFolderSubtitle: String? = null,
+) {
+    val summaryStyle = vibeTextStyle(
+        size = 14.sp,
+        lineHeight = interNormalLineHeight(14.sp),
+    ).copy(lineHeightStyle = FilesCssNormalLineHeight)
+
+    ListScreen(
+        header = {
+            ScreenHeader(
+                title = title,
+                nav = HeaderNav.back(onBack, backContentDescription),
+            ) {
+                CircleIconButton(
+                    icon = VibeIcons.Grid,
+                    contentDescription = if (isGridView) "List view" else "Grid view",
+                    onClick = onToggleGridView,
+                    filled = isGridView,
+                )
+            }
+        },
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            VibeText(
+                text = FilesFormatting.formatBrowseSummary(itemCount, totalBytes),
+                style = summaryStyle,
+                alpha = VibeAlpha.Muted,
+            )
+            PillButton("Sort: ${sortOrder.label}", onClick = onCycleSort)
+        }
+
+        if (entries.isEmpty()) {
+            VibeText(
+                text = "No files.",
+                style = VibeTheme.type.bodyMedium,
+                alpha = VibeAlpha.Muted,
+                modifier = Modifier.padding(top = 20.dp, bottom = 12.dp),
+            )
+        } else if (isGridView) {
+            FilesGrid(
+                items = entries,
+                columns = 2,
+                spacing = 12.dp,
+                modifier = Modifier.padding(top = 8.dp),
+            ) { entry ->
+                FilesTileCard(
+                    icon = entryIcon(entry),
+                    title = entry.name,
+                    subtitle = FilesFormatting.formatBrowseSubtitle(entry, nowMs, zoneId),
+                    onClick = { onOpenEntry(entry) },
+                )
+            }
+        } else {
+            entries.forEach { entry ->
+                FilesEntryRow(
+                    name = entry.name,
+                    detail = FilesFormatting.formatBrowseSubtitle(entry, nowMs, zoneId),
+                    icon = entryIcon(entry),
+                    onClick = { onOpenEntry(entry) },
+                ) {
+                    CircleIconButton(
+                        icon = VibeIcons.MoreVertical,
+                        contentDescription = "More options for ${entry.name}",
+                        onClick = { onMoreEntry(entry) },
+                        size = 40.dp,
+                        iconSize = 16.dp,
+                    )
+                }
+            }
+        }
+
+        if (onRenameFolder != null) {
+            Spacer(Modifier.height(16.dp))
+            FilesEntryRow(
+                name = "Rename this folder",
+                detail = renameFolderSubtitle.orEmpty(),
+                icon = VibeIcons.Pen,
+                onClick = onRenameFolder,
+            )
+        }
+
+        FilesErrorNotice(errorMessage)
+
+        if (onNewFolder != null || (onSelect != null && entries.isNotEmpty())) {
+            ActionRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 20.dp),
+            ) {
+                if (onNewFolder != null) {
+                    PillButton("New folder", onClick = onNewFolder)
+                }
+                if (onSelect != null && entries.isNotEmpty()) {
+                    PillButton("Select", onClick = onSelect)
+                }
+            }
+        }
+    }
+}
+
+/** Native v5 screen: recursive global search across external storage. */
+@Composable
+fun FilesSearchScreen(
+    queryState: TextFieldState,
+    results: List<FileEntry>,
+    nowMs: Long,
+    zoneId: ZoneId = ZoneId.systemDefault(),
+    onBack: () -> Unit,
+    onOpenEntry: (FileEntry) -> Unit,
+) {
+    val query = queryState.text.toString().trim()
+    val pillShape = RoundedCornerShape(24.dp)
+    ListScreen(
+        header = {
+            ScreenHeader(
+                title = "Search",
+                nav = HeaderNav.back(onBack, "Back to Files"),
+                titleStyle = VibeTheme.type.titleMedium,
+            )
+        },
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .clip(pillShape)
+                .vibeOutline(pillShape)
+                .padding(horizontal = 16.dp + cssBorderInset()),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            VibeIcon(VibeIcons.Search, 18.dp, tint = VibeTheme.colors.content.copy(alpha = VibeAlpha.Muted))
+            VibeTextField(
+                state = queryState,
+                placeholder = "Search files",
+                modifier = Modifier.weight(1f),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                contentDescription = "Search files",
+            )
+            if (query.isNotEmpty()) {
+                CircleIconButton(
+                    icon = VibeIcons.Close,
+                    contentDescription = "Clear search",
+                    onClick = { queryState.clearText() },
+                    size = 32.dp,
+                    iconSize = 14.dp,
+                    outlined = false,
+                )
+            }
+        }
+
+        Spacer(Modifier.height(16.dp))
+
+        when {
+            query.isEmpty() -> {
+                VibeText(
+                    text = "Type a file or folder name to search storage.",
+                    style = VibeTheme.type.supporting,
+                    alpha = VibeAlpha.Muted,
+                )
+            }
+            results.isEmpty() -> {
+                VibeText(
+                    text = "No files called \u201C$query\u201D.",
+                    style = VibeTheme.type.bodyMedium,
+                    alpha = VibeAlpha.Muted,
+                )
+            }
+            else -> {
+                results.forEach { entry ->
+                    val detail = if (entry.isDirectory) {
+                        val loc = if (entry.parentRelativePath.isEmpty()) FilesFormatting.ROOT_TITLE else entry.parentDisplayName
+                        "In $loc · ${FilesFormatting.formatFolderCounts(entry.folderCount, entry.fileCount)}"
+                    } else {
+                        FilesFormatting.formatRecentSubtitle(entry, nowMs, zoneId)
+                    }
+                    FilesEntryRow(
+                        name = entry.name,
+                        detail = detail,
+                        icon = entryIcon(entry),
+                        onClick = { onOpenEntry(entry) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Native v5 screen: file detail, metadata, and file operations (Rename, Share, Move, Copy, Delete, Open). */
+@Composable
+fun FilesFileDetailScreen(
     entry: FileEntry,
     backLabel: String,
     openCapability: OpenCapability,
@@ -314,7 +403,6 @@ fun ColumnScope.FilesFileContent(
     zoneId: ZoneId = ZoneId.systemDefault(),
     errorMessage: String? = null,
     onBack: () -> Unit,
-    onClose: () -> Unit,
     onRename: () -> Unit,
     onShare: () -> Unit,
     onMove: () -> Unit,
@@ -322,138 +410,286 @@ fun ColumnScope.FilesFileContent(
     onDelete: () -> Unit,
     onOpen: () -> Unit,
 ) {
-    Header(null, back = backLabel, onBack = onBack, onClose = onClose)
-    FileHead(
-        name = entry.name,
-        state = FilesFormatting.formatFileHeadState(entry.sizeBytes, openCapability),
-    )
-    Column(
-        Modifier
-            .weight(1f)
-            .clipToBounds()
-            .verticalScroll(rememberScrollState()),
+    ListScreen(
+        header = {
+            ScreenHeader(
+                title = entry.name,
+                nav = HeaderNav.back(onBack, "Back to $backLabel"),
+                titleStyle = VibeTheme.type.titleMedium,
+            )
+        },
+        bottomPadding = 128.dp,
+        overlay = {
+            BottomFloating {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .blackHalo(RoundedCornerShape(24.dp), blur = 16.dp, spread = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    PillButton("Delete", onClick = onDelete)
+                    if (openCapability.canOpen) {
+                        PillButton("Open", onClick = onOpen, filled = true)
+                    }
+                }
+            }
+        },
     ) {
-        FileDetailRow(
-            value = entry.parentDisplayName,
-            kind = FilesFormatting.folderFactKind(entry.parentRelativePath),
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconBadge(entryIcon(entry), size = 56.dp, iconSize = 24.dp)
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                VibeText(
+                    text = FilesFormatting.formatFileHeadState(entry.sizeBytes, openCapability),
+                    style = VibeTheme.type.supporting,
+                    alpha = VibeAlpha.Muted,
+                )
+            }
+        }
+
+        SectionLabel("Details", top = 20.dp)
+        ListRow(
+            title = entry.parentDisplayName,
+            subtitle = FilesFormatting.folderFactKind(entry.parentRelativePath),
+            height = 72.dp,
         )
-        Hairline()
-        FileDetailRow(
-            value = FilesFormatting.formatTimestamp(entry.lastModifiedMs, nowMs, zoneId),
-            kind = "Changed",
+        ListRow(
+            title = FilesFormatting.formatTimestamp(entry.lastModifiedMs, nowMs, zoneId),
+            subtitle = "Changed",
+            height = 72.dp,
         )
         if (!entry.originInfo.isNullOrBlank()) {
-            Hairline()
-            FileDetailRow(value = entry.originInfo, kind = "Came from")
+            ListRow(
+                title = entry.originInfo,
+                subtitle = "Came from",
+                height = 72.dp,
+            )
         }
-        Hairline()
-        PageRow("Rename", "Its name, and nothing in it", onClick = onRename)
-        Hairline()
-        PageRow("Share", "A copy in Messages or Mail", onClick = onShare)
-        Hairline()
-    }
-    InlineErrorLine(errorMessage)
-    MoveCopyPairRow(enabled = true, onMove = onMove, onCopy = onCopy)
-    Footer {
-        HairlineButton("Delete", onClick = onDelete, color = Rams.Red)
-        if (openCapability.canOpen) {
-            Spacer(Modifier.weight(1f))
-            ForwardButton("Open", onClick = onOpen)
-        }
+
+        SectionLabel("Actions", top = 24.dp)
+        FilesEntryRow(
+            name = "Rename",
+            detail = "Its name, and nothing in it",
+            icon = VibeIcons.Pen,
+            onClick = onRename,
+        )
+        FilesEntryRow(
+            name = "Share",
+            detail = "A copy in Messages or Mail",
+            icon = VibeIcons.Share,
+            onClick = onShare,
+        )
+        FilesEntryRow(
+            name = "Move",
+            detail = "Move to another folder",
+            icon = VibeIcons.Folder,
+            onClick = onMove,
+        )
+        FilesEntryRow(
+            name = "Copy",
+            detail = "Keep a copy in another folder",
+            icon = VibeIcons.Copy,
+            onClick = onCopy,
+        )
+
+        FilesErrorNotice(errorMessage)
     }
 }
 
-/** Screen 7 (`files-rename`): Rename a file or folder. */
+/** Native v5 screen: overflow actions for a folder row tapped via More options. */
 @Composable
-fun ColumnScope.FilesRenameContent(
+fun FilesFolderActionsScreen(
+    entry: FileEntry,
+    backLabel: String,
+    errorMessage: String? = null,
+    onBack: () -> Unit,
+    onOpenFolder: () -> Unit,
+    onRename: () -> Unit,
+    onMove: () -> Unit,
+    onCopy: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    ListScreen(
+        header = {
+            ScreenHeader(
+                title = entry.name,
+                nav = HeaderNav.back(onBack, "Back to $backLabel"),
+                titleStyle = VibeTheme.type.titleMedium,
+            )
+        },
+        bottomPadding = 128.dp,
+        overlay = {
+            BottomFloating {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .blackHalo(RoundedCornerShape(24.dp), blur = 16.dp, spread = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    PillButton("Delete", onClick = onDelete)
+                    PillButton("Open", onClick = onOpenFolder, filled = true)
+                }
+            }
+        },
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconBadge(VibeIcons.Folder, size = 56.dp, iconSize = 24.dp)
+            VibeText(
+                text = FilesFormatting.formatFolderSubtitle(entry.folderCount, entry.fileCount, entry.appNote),
+                style = VibeTheme.type.supporting,
+                alpha = VibeAlpha.Muted,
+            )
+        }
+
+        SectionLabel("Actions", top = 20.dp)
+        FilesEntryRow(
+            name = "Rename",
+            detail = "Change this folder\u2019s name",
+            icon = VibeIcons.Pen,
+            onClick = onRename,
+        )
+        FilesEntryRow(
+            name = "Move",
+            detail = "Move folder and contents",
+            icon = VibeIcons.Folder,
+            onClick = onMove,
+        )
+        FilesEntryRow(
+            name = "Copy",
+            detail = "Copy folder and contents",
+            icon = VibeIcons.Copy,
+            onClick = onCopy,
+        )
+
+        FilesErrorNotice(errorMessage)
+    }
+}
+
+/** Native v5 screen: rename a file or folder. */
+@Composable
+fun FilesRenameScreen(
     originalName: String,
-    draftName: String,
+    draftState: TextFieldState,
     validation: NameValidation,
     errorMessage: String? = null,
-    onDraftChange: (String) -> Unit,
     onBack: () -> Unit,
     onSave: () -> Unit,
 ) {
-    val canSave = validation is NameValidation.Valid && draftName.trim().isNotEmpty()
-    Header("Rename", back = originalName, close = false, onBack = onBack)
-    Spacer(Modifier.height(16.dp))
-    FormField(
-        label = "Name",
-        text = draftName,
-        onTextChange = onDraftChange,
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-        keyboardActions = KeyboardActions(onDone = { if (canSave) onSave() }),
-    )
-    if (validation is NameValidation.Invalid) {
-        Label(validation.message, size = 14.sp, color = Rams.Red)
-        Spacer(Modifier.height(8.dp))
-    } else if (!errorMessage.isNullOrBlank()) {
-        Label(errorMessage, size = 14.sp, color = Rams.Red)
-        Spacer(Modifier.height(8.dp))
-    }
-    BackNote("Back keeps the name as it was.")
-    Spacer(Modifier.weight(1f))
-    Footer {
-        Spacer(Modifier.weight(1f))
-        if (canSave) {
-            ForwardButton("Save", onClick = onSave)
-        } else {
-            HairlineButton("Save", onClick = {}, color = Rams.QuietInk)
-        }
+    val canSave = validation is NameValidation.Valid && draftState.text.toString().trim().isNotEmpty()
+    ListScreen(
+        header = {
+            ScreenHeader(
+                title = "Rename",
+                nav = HeaderNav.back(onBack, "Back to $originalName"),
+                titleStyle = VibeTheme.type.titleMedium,
+            )
+        },
+        bottomPadding = 128.dp,
+        overlay = {
+            BottomFloating(alignment = Alignment.BottomEnd) {
+                PillButton(
+                    text = "Save",
+                    onClick = if (canSave) onSave else null,
+                    filled = canSave,
+                    modifier = Modifier.blackHalo(RoundedCornerShape(24.dp), blur = 16.dp, spread = 10.dp),
+                )
+            }
+        },
+    ) {
+        SectionLabel("Name", top = 8.dp)
+        UnderlineTextField(
+            state = draftState,
+            placeholder = originalName,
+            height = 44.dp,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            onKeyboardAction = KeyboardActionHandler { if (canSave) onSave() },
+            contentDescription = "Name",
+        )
+        val validationError = (validation as? NameValidation.Invalid)?.message ?: errorMessage
+        FilesErrorNotice(validationError)
+        Spacer(Modifier.height(16.dp))
+        VibeText(
+            text = "Back keeps the name as it was.",
+            style = VibeTheme.type.supporting,
+            alpha = VibeAlpha.Muted,
+        )
     }
 }
 
-/** Screen 8 (`files-new-folder`): Create a new folder inside [parentName]. */
+/** Native v5 screen: create a new folder inside [parentName]. */
 @Composable
-fun ColumnScope.FilesNewFolderContent(
+fun FilesNewFolderScreen(
     parentName: String,
-    draftName: String,
+    draftState: TextFieldState,
     validation: NameValidation,
     errorMessage: String? = null,
-    onDraftChange: (String) -> Unit,
     onBack: () -> Unit,
     onSave: () -> Unit,
 ) {
     val canSave = validation is NameValidation.Valid
-    Header("New folder", back = parentName, close = false, onBack = onBack)
-    Spacer(Modifier.height(16.dp))
-    Label("In $parentName", size = 14.sp, color = Rams.QuietInk)
-    Spacer(Modifier.height(16.dp))
-    FormField(
-        label = "Name",
-        text = draftName,
-        onTextChange = onDraftChange,
-        example = "Invoices",
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-        keyboardActions = KeyboardActions(onDone = { if (canSave) onSave() }),
-    )
-    if (validation is NameValidation.Invalid) {
-        Label(validation.message, size = 14.sp, color = Rams.Red)
-        Spacer(Modifier.height(8.dp))
-    } else if (!errorMessage.isNullOrBlank()) {
-        Label(errorMessage, size = 14.sp, color = Rams.Red)
-        Spacer(Modifier.height(8.dp))
-    }
-    BackNote("Back makes no folder.")
-    Spacer(Modifier.weight(1f))
-    Footer {
-        Spacer(Modifier.weight(1f))
-        if (canSave) {
-            ForwardButton("Save", onClick = onSave)
-        } else {
-            HairlineButton("Save", onClick = {}, color = Rams.QuietInk)
-        }
+    ListScreen(
+        header = {
+            ScreenHeader(
+                title = "New folder",
+                nav = HeaderNav.back(onBack, "Back to $parentName"),
+                titleStyle = VibeTheme.type.titleMedium,
+            )
+        },
+        bottomPadding = 128.dp,
+        overlay = {
+            BottomFloating(alignment = Alignment.BottomEnd) {
+                PillButton(
+                    text = "Save",
+                    onClick = if (canSave) onSave else null,
+                    filled = canSave,
+                    modifier = Modifier.blackHalo(RoundedCornerShape(24.dp), blur = 16.dp, spread = 10.dp),
+                )
+            }
+        },
+    ) {
+        VibeText(
+            text = "In $parentName",
+            style = VibeTheme.type.supporting,
+            alpha = VibeAlpha.Muted,
+        )
+        SectionLabel("Name", top = 20.dp)
+        UnderlineTextField(
+            state = draftState,
+            placeholder = "Invoices",
+            height = 44.dp,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            onKeyboardAction = KeyboardActionHandler { if (canSave) onSave() },
+            contentDescription = "Name",
+        )
+        val validationError = (validation as? NameValidation.Invalid)?.message ?: errorMessage
+        FilesErrorNotice(validationError)
+        Spacer(Modifier.height(16.dp))
+        VibeText(
+            text = "Back makes no folder.",
+            style = VibeTheme.type.supporting,
+            alpha = VibeAlpha.Muted,
+        )
     }
 }
 
-/** Screen 9 (`files-select`): Multi-select rows with indicator lights, Move/Copy, Delete N, Share. */
+/** Native v5 screen: multi-select rows with Move, Copy, Share, and Delete N actions. */
 @Composable
-fun ColumnScope.FilesSelectContent(
+fun FilesSelectScreen(
     backLabel: String,
-    folders: List<FileEntry>,
-    files: List<FileEntry>,
+    entries: List<FileEntry>,
     selectedPaths: Set<String>,
     nowMs: Long,
     zoneId: ZoneId = ZoneId.systemDefault(),
@@ -464,52 +700,72 @@ fun ColumnScope.FilesSelectContent(
     onDeleteSelected: () -> Unit,
     onShareSelected: () -> Unit,
     onBack: () -> Unit,
-    onClose: () -> Unit,
 ) {
     val selectedCount = selectedPaths.size
     val hasSelection = selectedCount > 0
-    val selectedFilesOnly = files.any { it.relativePath in selectedPaths } &&
-        folders.none { it.relativePath in selectedPaths }
+    val selectedFilesOnly = entries.any { !it.isDirectory && it.relativePath in selectedPaths } &&
+        entries.none { it.isDirectory && it.relativePath in selectedPaths }
 
-    Header("Select", back = backLabel, onBack = onBack, onClose = onClose)
-    LazyColumn(
-        Modifier
-            .weight(1f)
-            .clipToBounds(),
+    ListScreen(
+        header = {
+            ScreenHeader(
+                title = "Select",
+                nav = HeaderNav.back(onBack, "Back to $backLabel"),
+                titleStyle = VibeTheme.type.titleMedium,
+            )
+        },
+        bottomPadding = 176.dp,
+        overlay = {
+            BottomFloating {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .blackHalo(RoundedCornerShape(24.dp), blur = 16.dp, spread = 12.dp)
+                        .background(VibeTheme.colors.background),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    ActionRow(modifier = Modifier.fillMaxWidth()) {
+                        Chip("Move", onClick = if (hasSelection) onMove else null)
+                        Chip("Copy", onClick = if (hasSelection) onCopy else null)
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        PillButton(
+                            text = if (hasSelection) "Delete $selectedCount" else "Delete",
+                            onClick = if (hasSelection) onDeleteSelected else null,
+                        )
+                        PillButton(
+                            text = "Share",
+                            onClick = if (selectedFilesOnly) onShareSelected else null,
+                            filled = selectedFilesOnly,
+                        )
+                    }
+                }
+            }
+        },
     ) {
-        folderEntriesItems(
-            folders = folders,
-            files = files,
-            selectedPaths = selectedPaths,
-            nowMs = nowMs,
-            zoneId = zoneId,
-            onEntryClick = onToggleSelect,
-        )
-    }
-    InlineErrorLine(errorMessage)
-    MoveCopyPairRow(
-        enabled = hasSelection,
-        onMove = onMove,
-        onCopy = onCopy,
-    )
-    Footer {
-        if (hasSelection) {
-            HairlineButton("Delete $selectedCount", onClick = onDeleteSelected, color = Rams.Red)
-        } else {
-            HairlineButton("Delete", onClick = {}, color = Rams.QuietInk)
+        entries.forEach { entry ->
+            val isSelected = entry.relativePath in selectedPaths
+            FilesEntryRow(
+                name = entry.name,
+                detail = FilesFormatting.formatBrowseSubtitle(entry, nowMs, zoneId),
+                icon = entryIcon(entry),
+                onClick = { onToggleSelect(entry) },
+                role = Role.Checkbox,
+            ) {
+                FilesSelectionIndicator(selected = isSelected)
+            }
         }
-        Spacer(Modifier.weight(1f))
-        if (selectedFilesOnly) {
-            ForwardButton("Share", onClick = onShareSelected)
-        } else {
-            HairlineButton("Share", onClick = {}, color = Rams.QuietInk)
-        }
+        FilesErrorNotice(errorMessage)
     }
 }
 
-/** Screen 10 (`files-move` / Copy): Flat list of every folder on the phone; one chosen by its light. */
+/** Native v5 screen: flat destination folder picker for Move, Copy, and SaveShared. */
 @Composable
-fun ColumnScope.FilesMoveCopyContent(
+fun FilesMoveCopyScreen(
     isCopy: Boolean,
     backLabel: String,
     summaryText: String,
@@ -521,390 +777,288 @@ fun ColumnScope.FilesMoveCopyContent(
     onNewFolder: () -> Unit,
     onConfirm: () -> Unit,
     onBack: () -> Unit,
-    onClose: () -> Unit,
 ) {
     val actionWord = if (isCopy) "Copy" else "Move"
     val canAct = !busy && chosenPath != null && destinations.any {
         it.relativePath == chosenPath && !it.isCurrentLocation
     }
 
-    Header(actionWord, back = backLabel, onBack = onBack, onClose = onClose)
-    Spacer(Modifier.height(16.dp))
-    Label(summaryText, size = 15.sp, color = Rams.QuietInk)
-    LazyColumn(
-        Modifier
-            .weight(1f)
-            .clipToBounds(),
+    ListScreen(
+        header = {
+            ScreenHeader(
+                title = actionWord,
+                nav = HeaderNav.back(onBack, "Back to $backLabel"),
+                titleStyle = VibeTheme.type.titleMedium,
+            )
+        },
+        bottomPadding = 128.dp,
+        overlay = {
+            BottomFloating {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .blackHalo(RoundedCornerShape(24.dp), blur = 16.dp, spread = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    PillButton("New folder", onClick = onNewFolder)
+                    PillButton(
+                        text = actionWord,
+                        onClick = if (canAct) onConfirm else null,
+                        filled = canAct,
+                    )
+                }
+            }
+        },
     ) {
-        item(key = "hdr:to_folder") { Section("To the folder") }
-        itemsIndexed(
-            items = destinations,
-            key = { _, dest -> "dest:${dest.relativePath}" },
-        ) { idx, dest ->
-            Column {
-                if (idx > 0) Hairline()
-                FileItemRow(
-                    name = dest.name,
-                    about = dest.locationLabel,
-                    size = "",
-                    chosen = if (dest.isCurrentLocation) null else (dest.relativePath == chosenPath),
-                    onClick = if (dest.isCurrentLocation) {
-                        null
-                    } else {
-                        { onChooseDestination(dest.relativePath) }
-                    },
-                )
+        VibeText(
+            text = summaryText,
+            style = VibeTheme.type.supporting,
+            alpha = VibeAlpha.Muted,
+        )
+        SectionLabel("To the folder", top = 20.dp)
+        destinations.forEach { dest ->
+            val isChosen = !dest.isCurrentLocation && dest.relativePath == chosenPath
+            FilesEntryRow(
+                name = dest.name,
+                detail = dest.locationLabel,
+                icon = VibeIcons.Folder,
+                onClick = if (dest.isCurrentLocation) null else ({ onChooseDestination(dest.relativePath) }),
+                role = Role.RadioButton,
+            ) {
+                if (!dest.isCurrentLocation) {
+                    FilesSelectionIndicator(selected = isChosen)
+                }
             }
         }
-    }
-    InlineErrorLine(errorMessage)
-    NewFolderPairRow(onNewFolder = onNewFolder)
-    Footer {
-        Spacer(Modifier.weight(1f))
-        if (canAct) {
-            ForwardButton(actionWord, onClick = onConfirm)
-        } else {
-            HairlineButton(actionWord, onClick = {}, color = Rams.QuietInk)
-        }
+        FilesErrorNotice(errorMessage)
     }
 }
 
-/** Screen 11 (`files-share`): Fixed share destinations (Messages, Mail); the original stays here. */
+/** Native v5 screen: deterministic share targets (Messages, Mail); originals remain untouched. */
 @Composable
-fun ColumnScope.FilesShareContent(
+fun FilesShareScreen(
     backLabel: String,
     summaryText: String,
     onShareMessages: () -> Unit,
     onShareMail: () -> Unit,
     onBack: () -> Unit,
-    onClose: () -> Unit,
 ) {
-    Header("Share", back = backLabel, onBack = onBack, onClose = onClose)
-    Spacer(Modifier.height(16.dp))
-    Label(summaryText, size = 15.sp, color = Rams.QuietInk)
-    Spacer(Modifier.height(16.dp))
-    Hairline()
-    PageRow("In Messages", "To a person, in a new message", onClick = onShareMessages)
-    Hairline()
-    PageRow("In Mail", "As an attachment to a new mail", onClick = onShareMail)
-    Hairline()
-    Spacer(Modifier.weight(1f))
+    ListScreen(
+        header = {
+            ScreenHeader(
+                title = "Share",
+                nav = HeaderNav.back(onBack, "Back to $backLabel"),
+                titleStyle = VibeTheme.type.titleMedium,
+            )
+        },
+    ) {
+        VibeText(
+            text = summaryText,
+            style = VibeTheme.type.supporting,
+            alpha = VibeAlpha.Muted,
+            modifier = Modifier.padding(bottom = 16.dp),
+        )
+        FilesEntryRow(
+            name = "In Messages",
+            detail = "To a person, in a new message",
+            icon = VibeIcons.Message,
+            onClick = onShareMessages,
+        )
+        FilesEntryRow(
+            name = "In Mail",
+            detail = "As an attachment to a new mail",
+            icon = VibeIcons.Mail,
+            onClick = onShareMail,
+        )
+    }
 }
 
-/** Screen 12 (`files-deleted`): Deleted items newest-first + step-1 Erase page row at the end. */
+/** Native v5 screen: Deleted items newest-first + step-1 Erase deleted files row. */
 @Composable
-fun ColumnScope.FilesDeletedContent(
+fun FilesDeletedScreen(
     entries: List<DeletedEntry>,
     nowMs: Long,
     zoneId: ZoneId = ZoneId.systemDefault(),
     onOpenDeletedEntry: (DeletedEntry) -> Unit,
     onOpenErase: () -> Unit,
     onBack: () -> Unit,
-    onClose: () -> Unit,
 ) {
-    Header("Deleted", back = FilesFormatting.ROOT_TITLE, onBack = onBack, onClose = onClose)
-    Spacer(Modifier.height(16.dp))
-    if (entries.isEmpty()) {
-        Label("No deleted files.", size = 17.sp, color = Rams.QuietInk)
-        Spacer(Modifier.weight(1f))
-        return
-    }
-
-    val totalBytes = entries.sumOf { it.sizeBytes }
-    LazyColumn(
-        Modifier
-            .weight(1f)
-            .clipToBounds(),
+    ListScreen(
+        header = {
+            ScreenHeader(
+                title = "Deleted",
+                nav = HeaderNav.back(onBack, "Back to ${FilesFormatting.ROOT_TITLE}"),
+                titleStyle = VibeTheme.type.titleMedium,
+            )
+        },
     ) {
-        itemsIndexed(
-            items = entries,
-            key = { _, entry -> "del:${entry.id}" },
-        ) { idx, entry ->
-            Column {
-                if (idx > 0) Hairline()
-                FileItemRow(
-                    name = entry.name,
-                    about = FilesFormatting.formatDeletedRowSubtitle(entry, nowMs, zoneId),
-                    size = FilesFormatting.formatSize(entry.sizeBytes),
-                    onClick = { onOpenDeletedEntry(entry) },
-                )
-            }
+        if (entries.isEmpty()) {
+            VibeText(
+                text = "No deleted files.",
+                style = VibeTheme.type.bodyMedium,
+                alpha = VibeAlpha.Muted,
+                modifier = Modifier.padding(top = 12.dp),
+            )
+            return@ListScreen
         }
-        item(key = "erase_section") {
-            Column {
-                Section("Erase")
-                PageRow(
-                    title = "Erase deleted files",
-                    state = FilesFormatting.formatErasePageRowSubtitle(entries.size, totalBytes),
-                    onClick = onOpenErase,
-                    tabularState = true,
-                )
+
+        val totalBytes = entries.sumOf { it.sizeBytes }
+        entries.forEach { entry ->
+            val icon = if (entry.isDirectory) {
+                VibeIcons.Folder
+            } else {
+                fileIcon(FilesFormatting.iconKindForName(entry.name))
             }
+            FilesEntryRow(
+                name = entry.name,
+                detail = "${FilesFormatting.formatSize(entry.sizeBytes)} · ${
+                    FilesFormatting.formatDeletedRowSubtitle(entry, nowMs, zoneId)
+                }",
+                icon = icon,
+                onClick = { onOpenDeletedEntry(entry) },
+            )
         }
+
+        SectionLabel("Erase", top = 28.dp)
+        FilesEntryRow(
+            name = "Erase deleted files",
+            detail = FilesFormatting.formatErasePageRowSubtitle(entries.size, totalBytes),
+            icon = VibeIcons.Trash,
+            onClick = onOpenErase,
+        )
     }
 }
 
-/** Screen 13 (`files-deleted-file`): Read-only deleted item page with single forward act Put back. */
+/** Native v5 screen: read-only deleted item details with Put back restoration action. */
 @Composable
-fun ColumnScope.FilesDeletedFileContent(
+fun FilesDeletedDetailScreen(
     entry: DeletedEntry,
     nowMs: Long,
     zoneId: ZoneId = ZoneId.systemDefault(),
     errorMessage: String? = null,
     onPutBack: () -> Unit,
     onBack: () -> Unit,
-    onClose: () -> Unit,
 ) {
-    Header(null, back = "Deleted", onBack = onBack, onClose = onClose)
-    FileHead(
-        name = entry.name,
-        state = FilesFormatting.formatDeletedHeadLine(entry.deletedAtMs, nowMs, zoneId),
-    )
-    Column(
-        Modifier
-            .weight(1f)
-            .clipToBounds()
-            .verticalScroll(rememberScrollState()),
+    ListScreen(
+        header = {
+            ScreenHeader(
+                title = entry.name,
+                nav = HeaderNav.back(onBack, "Back to Deleted"),
+                titleStyle = VibeTheme.type.titleMedium,
+            )
+        },
+        bottomPadding = 128.dp,
+        overlay = {
+            BottomFloating(alignment = Alignment.BottomEnd) {
+                PillButton(
+                    text = "Put back",
+                    onClick = onPutBack,
+                    filled = true,
+                    modifier = Modifier.blackHalo(RoundedCornerShape(24.dp), blur = 16.dp, spread = 10.dp),
+                )
+            }
+        },
     ) {
-        FileDetailRow(
-            value = entry.originalParentDisplayName,
-            kind = "Where it was, and where Put back returns it",
+        VibeText(
+            text = FilesFormatting.formatDeletedHeadLine(entry.deletedAtMs, nowMs, zoneId),
+            style = VibeTheme.type.supporting,
+            alpha = VibeAlpha.Muted,
+            modifier = Modifier.padding(bottom = 12.dp),
         )
-        Hairline()
-        FileDetailRow(
-            value = FilesFormatting.formatSize(entry.sizeBytes),
-            kind = "Size",
+        ListRow(
+            title = entry.originalParentDisplayName,
+            subtitle = "Where it was, and where Put back returns it",
+            height = 72.dp,
+        )
+        ListRow(
+            title = FilesFormatting.formatSize(entry.sizeBytes),
+            subtitle = "Size",
+            height = 72.dp,
         )
         if (!entry.originInfo.isNullOrBlank()) {
-            Hairline()
-            FileDetailRow(value = entry.originInfo, kind = "Came from")
+            ListRow(
+                title = entry.originInfo,
+                subtitle = "Came from",
+                height = 72.dp,
+            )
         }
-        Hairline()
-    }
-    InlineErrorLine(errorMessage)
-    Footer {
-        Spacer(Modifier.weight(1f))
-        ForwardButton("Put back", onClick = onPutBack)
+        FilesErrorNotice(errorMessage)
     }
 }
 
-/** Screen 14 (`files-erase`): Step-2 permanent erase confirmation with filled red main act. */
+/** Native v5 screen: step-2 permanent Erase confirmation. */
 @Composable
-fun ColumnScope.FilesEraseContent(
+fun FilesEraseScreen(
     count: Int,
     totalBytes: Long,
     errorMessage: String? = null,
     onEraseForGood: () -> Unit,
     onBack: () -> Unit,
-    onClose: () -> Unit,
 ) {
-    Header("Erase", back = "Deleted", onBack = onBack, onClose = onClose)
-    Spacer(Modifier.height(16.dp))
-    Label(
-        FilesFormatting.formatEraseBody(count, totalBytes),
-        size = 17.sp,
-    )
-    Spacer(Modifier.height(12.dp))
-    Label("Back keeps them in Deleted.", size = 15.sp, color = Rams.QuietInk)
-    Spacer(Modifier.weight(1f))
-    InlineErrorLine(errorMessage)
     val canErase = count > 0
-    Footer {
-        HairlineButton(
-            text = FilesFormatting.formatEraseButtonLabel(count),
-            onClick = onEraseForGood,
-            color = if (canErase) Rams.Red else Rams.QuietInk,
-            main = canErase,
-            enabled = canErase,
+    ListScreen(
+        header = {
+            ScreenHeader(
+                title = "Erase",
+                nav = HeaderNav.back(onBack, "Back to Deleted"),
+                titleStyle = VibeTheme.type.titleMedium,
+            )
+        },
+        bottomPadding = 128.dp,
+        overlay = {
+            BottomFloating(alignment = Alignment.BottomStart) {
+                PillButton(
+                    text = FilesFormatting.formatEraseButtonLabel(count),
+                    onClick = if (canErase) onEraseForGood else null,
+                    filled = canErase,
+                    modifier = Modifier.blackHalo(RoundedCornerShape(24.dp), blur = 16.dp, spread = 10.dp),
+                )
+            }
+        },
+    ) {
+        VibeText(
+            text = FilesFormatting.formatEraseBody(count, totalBytes),
+            style = VibeTheme.type.bodyLarge,
         )
+        Spacer(Modifier.height(12.dp))
+        VibeText(
+            text = "Back keeps them in Deleted.",
+            style = VibeTheme.type.supporting,
+            alpha = VibeAlpha.Muted,
+        )
+        FilesErrorNotice(errorMessage)
     }
 }
 
-/** Permission fallback shown only if the user manually revoked All Files access in Settings. */
+/** Native v5 screen: fallback shown only if All Files access was manually revoked in Settings. */
 @Composable
-fun ColumnScope.FilesPermissionNeededContent(
+fun FilesPermissionNeededScreen(
     onOpenPermissionSettings: () -> Unit,
     onClose: () -> Unit,
 ) {
-    Header(FilesFormatting.ROOT_TITLE, onClose = onClose)
-    Spacer(Modifier.height(28.dp))
-    Label(
-        "Files needs permission to read and organise the folders on this phone.",
-        size = 17.sp,
-    )
-    Spacer(Modifier.weight(1f))
-    Footer {
-        Spacer(Modifier.weight(1f))
-        ForwardButton("Allow access", onClick = onOpenPermissionSettings)
-    }
-}
-
-/* Shared private parts matching mockup/apps/Files.kt geometry verbatim. */
-
-@Composable
-private fun InlineErrorLine(errorMessage: String?) {
-    if (!errorMessage.isNullOrBlank()) {
-        Spacer(Modifier.height(8.dp))
-        Label(errorMessage, size = 14.sp, color = Rams.Red)
-    }
-}
-
-private fun LazyListScope.folderEntriesItems(
-    folders: List<FileEntry>,
-    files: List<FileEntry>,
-    selectedPaths: Set<String>?,
-    nowMs: Long,
-    zoneId: ZoneId,
-    onEntryClick: (FileEntry) -> Unit,
-) {
-    if (folders.isNotEmpty()) {
-        item(key = "hdr:folders") { Section("Folders") }
-        itemsIndexed(
-            items = folders,
-            key = { _, folder -> "dir:${folder.relativePath}" },
-        ) { idx, folder ->
-            Column {
-                if (idx > 0) Hairline()
-                FileItemRow(
-                    name = folder.name,
-                    about = FilesFormatting.formatFolderCounts(folder.folderCount, folder.fileCount),
-                    size = if (folder.sizeBytes <= 0L) "" else FilesFormatting.formatSize(folder.sizeBytes),
-                    chosen = selectedPaths?.let { folder.relativePath in it },
-                    onClick = { onEntryClick(folder) },
-                )
-            }
-        }
-    }
-    if (files.isNotEmpty()) {
-        item(key = "hdr:files") { Section("Files") }
-        itemsIndexed(
-            items = files,
-            key = { _, file -> "file:${file.relativePath}" },
-        ) { idx, file ->
-            Column {
-                if (idx > 0) Hairline()
-                FileItemRow(
-                    name = file.name,
-                    about = FilesFormatting.formatTimestamp(file.lastModifiedMs, nowMs, zoneId),
-                    size = FilesFormatting.formatSize(file.sizeBytes),
-                    chosen = selectedPaths?.let { file.relativePath in it },
-                    onClick = { onEntryClick(file) },
-                )
-            }
-        }
-    }
-}
-
-@Composable
-internal fun FileItemRow(
-    name: String,
-    about: String,
-    size: String,
-    chosen: Boolean? = null,
-    onClick: (() -> Unit)? = null,
-) {
-    val view = LocalView.current
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val clickModifier = if (onClick != null) {
-        Modifier
-            .background(if (pressed) lerp(Rams.Paper, Rams.Ink, 0.06f) else Rams.Paper)
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                role = if (chosen != null) Role.Checkbox else Role.Button,
-            ) {
-                view.performHapticFeedback(if (chosen != null) Haptics.tick else Haptics.click)
-                onClick()
-            }
-    } else {
-        Modifier
-    }
-
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .height(62.dp)
-            .then(clickModifier),
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Label(name, Modifier.weight(1f), size = 17.sp, maxLines = 1, ellipsis = true)
-            if (chosen != null) {
-                Spacer(Modifier.width(16.dp))
-                Light(on = chosen)
-            }
-        }
-        Row(Modifier.fillMaxWidth()) {
-            Label(
-                about,
-                Modifier.weight(1f),
-                size = 13.sp,
-                color = Rams.QuietInk,
-                maxLines = 1,
-                ellipsis = true,
-                tabular = true,
-            )
-            if (size.isNotEmpty()) {
-                Spacer(Modifier.width(8.dp))
-                Label(size, size = 13.sp, color = Rams.QuietInk, tabular = true)
-            }
-        }
-    }
-}
-
-@Composable
-private fun FileHead(name: String, state: String) {
-    Name(name)
-    Spacer(Modifier.height(8.dp))
-    Label(state, size = 14.sp, color = Rams.QuietInk, tabular = true)
-    Spacer(Modifier.height(16.dp))
-    Hairline()
-}
-
-@Composable
-private fun FileDetailRow(value: String, kind: String) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(min = 62.dp)
-            .padding(vertical = 10.dp),
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Label(value, size = 17.sp, tabular = true)
-        Label(kind, size = 13.sp, color = Rams.QuietInk)
-    }
-}
-
-@Composable
-private fun MoveCopyPairRow(
-    enabled: Boolean,
-    onMove: () -> Unit,
-    onCopy: () -> Unit,
-) {
-    val color = if (enabled) Rams.Ink else Rams.QuietInk
-    PairRow(
-        {
-            HairlineButton(
-                "Move",
-                onClick = if (enabled) onMove else ({}),
-                modifier = Modifier.width(Grid.Button),
-                color = color,
+    ListScreen(
+        header = {
+            ScreenHeader(
+                title = FilesFormatting.ROOT_TITLE,
+                nav = HeaderNav.home(onClose),
             )
         },
-        {
-            HairlineButton(
-                "Copy",
-                onClick = if (enabled) onCopy else ({}),
-                modifier = Modifier.width(Grid.Button),
-                color = color,
-            )
+        bottomPadding = 128.dp,
+        overlay = {
+            BottomFloating(alignment = Alignment.BottomEnd) {
+                PillButton(
+                    text = "Allow access",
+                    onClick = onOpenPermissionSettings,
+                    filled = true,
+                    modifier = Modifier.blackHalo(RoundedCornerShape(24.dp), blur = 16.dp, spread = 10.dp),
+                )
+            }
         },
-    )
+    ) {
+        VibeText(
+            text = "Files needs permission to read and organise the folders on this phone.",
+            style = VibeTheme.type.bodyLarge,
+        )
+    }
 }
-
-@Composable
-private fun NewFolderPairRow(onNewFolder: () -> Unit) = PairRow(
-    { HairlineButton("New folder", onClick = onNewFolder, modifier = Modifier.width(Grid.Button)) },
-    {},
-)

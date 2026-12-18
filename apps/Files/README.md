@@ -1,34 +1,54 @@
 # RamsFiles (`org.vibeos.files`)
 
-Privileged RamsOS file manager for VibeOS implementing all 14 screens of `mockup/apps/Files.kt`,
-paired with the static product overlay `VibeOSRamsDocumentsUIRes` (`vendor/vibeos/ui/overlays/documentsui-res/`)
-so AOSP `DocumentsUI` (`com.android.documentsui`) remains installed headless to preserve Android
-Storage Access Framework (`ACTION_OPEN_DOCUMENT`, `CREATE_DOCUMENT`, `OPEN_DOCUMENT_TREE`,
-`GET_CONTENT`) contracts.
+Privileged VibeOS v5 file manager (`RamsFiles`, module name retained) built on `RamsDesignSystem`
+(`com.vibeos.ui.*`, `Theme.VibeOS`, OLED `#000000` / Cream `#F4ECDB` / Orange `#F26B1F`, Inter 4.1,
+zero Material dependencies), paired with the static product overlay `VibeOSRamsDocumentsUIRes`
+(`vendor/vibeos/ui/overlays/documentsui-res/`) so AOSP `DocumentsUI` (`com.android.documentsui`)
+remains installed headless to preserve Android Storage Access Framework (`ACTION_OPEN_DOCUMENT`,
+`CREATE_DOCUMENT`, `OPEN_DOCUMENT_TREE`, `GET_CONTENT`) contracts.
 
-## What It Does
+## What Changed (VibeOS v5 Migration)
 
-- Displays `/storage/emulated/0` folders and files strictly as written: `Section("Folders")` A–Z,
-  then `Section("Files")` A–Z, in tile-free `62 dp` rows with tabular byte sizes and app usage notes
-  (`"Browser saves here"`, `"Mail keeps attachments here"`, `"Listen plays these"`,
-  `"Photos shows these"`).
-- Provides recursive prefix-first search, `New folder`, `Rename`, multi-`Select` with indicator
-  lights, flat destination `Move` and `Copy`, and fixed `Share` (`In Messages`, `In Mail`) via
-  `FileProvider` (`org.vibeos.files.provider`).
-- Implements the unified RamsOS Delete/Erase model backed by `/storage/emulated/0/.RamsDeleted/`
-  (with `.nomedia`) and app-private metadata (`filesDir/rams_files_meta/{index,origins}.json`):
-  1-step reversible `Delete` records JSON origin metadata so `Put back` restores to
-  the exact original folder (preserving descendant origins on folders); 2-step permanent `Erase`
-  removes items for good only after the explicit confirmation page.
-- Includes a built-in viewer for PDF (`PdfRenderer` with retained session and uniform aspect scaling),
-  raster images (`ImageDecoder` with EXIF orientation), and UTF-8 text files (`"Opens in Files"`),
-  supporting both local files and `content://` URIs, resolves installed external viewers via
-  `PackageManager`, and reports `"No app on this phone opens it"` with an empty right footer slot
-  when none is installed.
-- Handles `MAIN`/`LAUNCHER`/`APP_FILES`, `ACTION_VIEW_DOWNLOADS`, `ACTION_VIEW` (`file://` /
-  `content://` PDF and plain text, with `EXTRA_BACK_LABEL` and `EXTRA_ORIGIN_INFO` restricted to
-  platform-signed callers / Mail provider), and `ACTION_SEND` / `ACTION_SEND_MULTIPLE` ("Share ->
-  In Files" folder copy flow).
+- **Mockup-backed screens (`>= 99%` pixelmatch on `macan` `1272 x 2800 px` @ `480 dpi` / DPR 3)**:
+  - **`FilesHomeScreen` (`FilesHome.dc.html`, `99.52%` PASS)**: 3×2 category tile grid
+    (`Downloads`, `Images`, `Videos`, `Audio`, `Documents`, `Apps`) with `cssBorderInset()` +
+    `interNormalLineHeight(...)`, live Storage usage bar (`<used> used of <total>`), Recent files
+    list from `FilesRepository.scanHomeOverview()`, Search header button, and live Browse rows
+    (`Internal storage`, plus `Deleted` when non-empty).
+  - **`FilesBrowseScreen` (`FilesBrowse.dc.html`, `99.33%` PASS)**: Folder and category browser
+    with live item count and byte total summary, `Sort: Date / Name / Size` pill cycling, List and
+    2-column Grid view toggle, per-row `More options` circle button, and folder actions
+    (`New folder`, `Select`, `Rename this folder`).
+- **Native non-mockup screens rebuilt in VibeOS v5**:
+  - `FilesSearchScreen` (global recursive search with pill `VibeTextField`)
+  - `FilesFileDetailScreen` (metadata, `"Came from"` origin, Rename / Share / Move / Copy / Delete / Open)
+  - `FilesFolderActionsScreen` (folder overflow actions: Open / Rename / Move / Copy / Delete)
+  - `FilesRenameScreen` & `FilesNewFolderScreen` (`UnderlineTextField` with live validation)
+  - `FilesSelectScreen` (multi-select with orange check badges, Move / Copy / Delete N / Share)
+  - `FilesMoveCopyScreen` (flat destination picker for Move, Copy, and `ACTION_SEND` `SaveShared`)
+  - `FilesShareScreen` (`In Messages`, `In Mail` via `FileProvider` `org.vibeos.files.provider`)
+  - `FilesDeletedScreen`, `FilesDeletedDetailScreen`, and `FilesEraseScreen` (1-step reversible
+    `.RamsDeleted/` trash with JSON origin preservation, `Put back`, and 2-step permanent `Erase`)
+  - `FilesViewerScreen` (built-in PDF via `PdfRenderer`, EXIF-oriented Image via `ImageDecoder`,
+    and UTF-8 text preview for local files and `content://` URIs)
+  - `FilesPermissionNeededScreen` (fallback when `MANAGE_EXTERNAL_STORAGE` is manually revoked)
+- **Manifest & legacy cleanup**:
+  - Migrated `AndroidManifest.xml` and `robotests/robo-manifest.xml` from `@style/Theme.RamsOS`
+    to `@style/Theme.VibeOS`.
+  - Removed all legacy `org.vibeos.rams.design` UI imports and `RamsStorybookCatalog` test deps.
+
+## Deviations from Mockups
+
+- **Live browse rows below Recent on `FilesHome`**: On device, `FilesHomeScreen` renders a
+  `Browse` section below `Recent` (`Internal storage` and, when non-empty, `Deleted`) so users can
+  navigate the full `/storage/emulated/0` folder tree, create folders, and restore/erase deleted
+  files. Tapping the `Storage` bar also opens `Internal storage`.
+- **Live folder actions on `FilesBrowse`**: Real folder routes expose `New folder`, `Select`, and
+  (for subfolders) `Rename this folder` below the list; virtual categories and the `FilesBrowse`
+  mockup capture render strictly the mockup elements.
+- **`Apps` category tile**: Displays real `.apk` / `.apkm` / `.apks` / `.xapk` files scanned from
+  `/storage/emulated/0` (never fake installed-app totals, since `RamsFiles` does not hold
+  `PACKAGE_USAGE_STATS` / `StorageStatsManager`). Tracked as `DECISION` in the v5-files report.
 
 ## Build
 
@@ -37,9 +57,9 @@ flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug \
   ./vos build RamsFiles RamsFilesRoboTests VibeOSRamsDocumentsUIRes
 ```
 
-## Tests
+## Tests & Scoring
 
-- Pure-JVM filesystem, `.RamsDeleted` trash, and formatting tests:
+- Pure-JVM filesystem, category/overview, sorting, `.RamsDeleted` trash, and formatting tests:
   ```bash
   bash vendor/vibeos/apps/Files/tests/run.sh
   ```
@@ -47,12 +67,22 @@ flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug \
   ```bash
   ./vos test
   ```
-- Host Robolectric Native Graphics (RNG) 14-screen golden screenshot diffs and interactive UI flow:
+- Host Robolectric Native Graphics (RNG) v5 screenshot & interactive UI flow tests:
   ```bash
   ./vos shell bash vendor/vibeos/apps/Files/robotests/run.sh
   ```
+- Offline containerized pixelmatch scoring against the v5 HTML mockups (`FilesHome`, `FilesBrowse`):
+  ```bash
+  vendor/vibeos/tools/pixelmatch/score.sh \
+    --robo vendor/vibeos/apps/Files/robotests/run.sh \
+    --test org.vibeos.files.FilesScreenshotTest \
+    --out out/host/linux-x86/v5-scores/Files
+  ```
 
-## On-Device Verification
+## On-Phone Checks (Untested on Hardware)
+
+No physical device (`adb`) access exists in the agent environment. After flashing a `macan` build,
+verify on device:
 
 ```bash
 adb shell pm query-activities -a android.intent.action.MAIN -c android.intent.category.LAUNCHER | grep -i -E "files|documentsui"
@@ -60,8 +90,15 @@ adb shell appops get org.vibeos.files MANAGE_EXTERNAL_STORAGE
 adb shell am start -a android.intent.action.OPEN_DOCUMENT -t "*/*"
 ```
 
-## Not Done Yet
-
-- On-device verification on OnePlus 15R (`macan`) covering live FUSE `/storage/emulated/0` access,
-  Release 18 -> 19 OTA `DocumentsUI` `PreBootReceiver` launcher hiding, and third-party SAF
-  `ACTION_OPEN_DOCUMENT` persistable URI grants.
+1. Cold-start `#000000` OLED window (`Theme.VibeOS`), Inter 4.1 rendering, cream outlines, and orange
+   accents across `FilesHome`, `FilesBrowse` (list and grid views), `Search`, `FileDetail`,
+   `Select`, `Move`/`Copy`, `Share`, `Deleted`, `Erase`, and built-in PDF/Image/Text viewer.
+2. Live `/storage/emulated/0` FUSE scanning for category sizes, Storage usage bar (`StatFs` /
+   `File.usableSpace`/`totalSpace`), Recent files, and `ACTION_VIEW_DOWNLOADS` intent routing.
+3. Built-in `PdfRenderer` multi-page PDF viewing (`Previous`/`Next`), EXIF-oriented `ImageDecoder`
+   viewing, external app resolution (`QUERY_ALL_PACKAGES`), `FileProvider` `Share` to Messages/Mail,
+   and incoming `ACTION_SEND` / `ACTION_SEND_MULTIPLE` ("Share -> In Files") copy flow.
+4. Reversible `.RamsDeleted/` Delete -> `Put back` (preserving `"Came from"` origin metadata) and
+   2-step permanent `Erase`.
+5. Third-party SAF `ACTION_OPEN_DOCUMENT` / `OPEN_DOCUMENT_TREE` picker still opens headless
+   `DocumentsUI` styled with dark `VibeOSRamsDocumentsUIRes`.

@@ -1,7 +1,7 @@
 // Copyright (C) 2026 The VibeOS Project
 // SPDX-License-Identifier: Apache-2.0
 //
-// Host Robolectric Native Graphics (RNG) 14-screen golden screenshot tests and interactive
+// Host Robolectric Native Graphics (RNG) VibeOS v5 screenshot tests and interactive
 // Compose UI flow tests for RamsFiles.
 
 package {
@@ -15,7 +15,6 @@ android_app {
     static_libs: [
         "RamsDesignSystem",
         "RamsFilesLib",
-        "RamsStorybookCatalog",
         "androidx.activity_activity",
         "androidx.compose.ui_ui-test",
         "androidx.compose.ui_ui-test-junit4",
@@ -35,7 +34,6 @@ android_robolectric_test {
         "RamsDesignSystem",
         "RamsFilesLib",
         "RamsScreenshotRuleLib",
-        "RamsStorybookCatalog",
         "platform-screenshot-diff-core",
         "androidx.compose.ui_ui-test",
         "androidx.compose.ui_ui-test-junit4",

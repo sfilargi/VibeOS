@@ -11,7 +11,7 @@
 
     <application
         android:enableOnBackInvokedCallback="true"
-        android:theme="@style/Theme.RamsOS">
+        android:theme="@style/Theme.VibeOS">
         <activity
             android:name="androidx.activity.ComponentActivity"
             android:exported="true" />
@@ -19,6 +19,6 @@
             android:name="org.vibeos.files.FilesActivity"
             android:exported="true"
             android:launchMode="singleTop"
-            android:theme="@style/Theme.RamsOS" />
+            android:theme="@style/Theme.VibeOS" />
     </application>
 </manifest>
