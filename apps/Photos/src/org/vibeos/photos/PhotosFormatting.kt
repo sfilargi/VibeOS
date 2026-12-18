@@ -4,24 +4,31 @@
  */
 package org.vibeos.photos
 
+import java.text.NumberFormat
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.min
 import kotlin.math.roundToLong
 
 /**
- * Pure-JVM British-English formatting, day grouping, and EXIF lens mapping for RamsPhotos.
- * Matches `mockup/apps/Photos.kt` and `DESIGN-RULES.md` word-for-word.
+ * Pure-JVM formatting, day grouping, album derivation, video metadata formatting, and EXIF lens
+ * mapping for RamsPhotos.
  */
 object PhotosFormatting {
 
     private val UK = Locale.UK
+    private val US = Locale.US
     private val TIME_FMT = DateTimeFormatter.ofPattern("HH:mm", UK)
+    private val TIME_12H_FMT = DateTimeFormatter.ofPattern("h:mm a", US)
     private val DELETED_GRID_DATE_FMT = DateTimeFormatter.ofPattern("d MMM", UK)
     private val DAY_THIS_YEAR_FMT = DateTimeFormatter.ofPattern("EEEE d MMMM", UK)
     private val DAY_OTHER_YEAR_FMT = DateTimeFormatter.ofPattern("EEEE d MMMM yyyy", UK)
+    private val V5_DAY_THIS_YEAR_FMT = DateTimeFormatter.ofPattern("EEEE, MMMM d", US)
+    private val V5_DAY_OTHER_YEAR_FMT = DateTimeFormatter.ofPattern("EEEE, MMMM d, yyyy", US)
+    private val V5_SHORT_DATE_FMT = DateTimeFormatter.ofPattern("MMM d", US)
 
     /** Day section heading in the main grid ("Today", "Yesterday", "Friday 11 December"). */
     fun formatDayHeading(
@@ -31,12 +38,30 @@ object PhotosFormatting {
     ): String {
         val date = Instant.ofEpochMilli(takenAtMillis).atZone(zone).toLocalDate()
         return when {
-            date == today -> "Today"
-            date == today.minusDays(1) -> "Yesterday"
+            date.isEqual(today) -> "Today"
+            date.isEqual(today.minusDays(1)) -> "Yesterday"
             else -> if (date.year == today.year) {
                 date.format(DAY_THIS_YEAR_FMT)
             } else {
                 date.format(DAY_OTHER_YEAR_FMT)
+            }
+        }
+    }
+
+    /** VibeOS v5 day section heading ("Today", "Yesterday", "Monday, December 14"). */
+    fun formatV5DayHeading(
+        takenAtMillis: Long,
+        today: LocalDate,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): String {
+        val date = Instant.ofEpochMilli(takenAtMillis).atZone(zone).toLocalDate()
+        return when {
+            date.isEqual(today) -> "Today"
+            date.isEqual(today.minusDays(1)) -> "Yesterday"
+            else -> if (date.year == today.year) {
+                date.format(V5_DAY_THIS_YEAR_FMT)
+            } else {
+                date.format(V5_DAY_OTHER_YEAR_FMT)
             }
         }
     }
@@ -49,8 +74,8 @@ object PhotosFormatting {
     ): String {
         val date = Instant.ofEpochMilli(deletedAtMillis).atZone(zone).toLocalDate()
         return when {
-            date == today -> "Deleted today"
-            date == today.minusDays(1) -> "Deleted yesterday"
+            date.isEqual(today) -> "Deleted today"
+            date.isEqual(today.minusDays(1)) -> "Deleted yesterday"
             else -> if (date.year == today.year) {
                 "Deleted ${date.format(DAY_THIS_YEAR_FMT)}"
             } else {
@@ -80,6 +105,32 @@ object PhotosFormatting {
         val day = formatDayHeading(takenAtMillis, today, zone)
         val time = formatGridTime(takenAtMillis, zone)
         return "$day at $time"
+    }
+
+    /**
+     * Single-line v5 caption beneath the photo on `PhotoView`
+     * (e.g. "Thursday, December 17 · 1:02 PM · Main lens" or "Today · 20:09 · 3.1 MB").
+     */
+    fun formatPhotoViewCaption(
+        item: MediaItem,
+        today: LocalDate,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): String {
+        val zdt = Instant.ofEpochMilli(item.takenAtMillis).atZone(zone)
+        val datePart = if (zdt.toLocalDate().year == today.year) {
+            zdt.toLocalDate().format(V5_DAY_THIS_YEAR_FMT)
+        } else {
+            zdt.toLocalDate().format(V5_DAY_OTHER_YEAR_FMT)
+        }
+        val timePart = zdt.format(TIME_12H_FMT)
+        val detail = item.lensLabel?.takeIf { it.isNotBlank() }
+            ?: item.bucketName.takeIf { it.isNotBlank() }
+            ?: formatSize(item.sizeBytes).takeIf { it.isNotEmpty() }
+        return if (detail != null) {
+            "$datePart · $timePart · $detail"
+        } else {
+            "$datePart · $timePart"
+        }
     }
 
     /** State line under Name on a photo or video page. */
@@ -117,12 +168,26 @@ object PhotosFormatting {
         return parts.joinToString(", ")
     }
 
+    /** Album item count ("1 item", "48 items", "1,204 items"). */
+    fun formatAlbumCount(count: Int): String {
+        val formatted = NumberFormat.getIntegerInstance(US).format(count.coerceAtLeast(0))
+        return if (count == 1) "$formatted item" else "$formatted items"
+    }
+
     /** Subtitle of the Deleted PageRow at the end of the grid. */
     fun formatDeletedRowSubtitle(deletedItems: List<MediaItem>): String {
         val count = deletedItems.size
         val noun = itemsNoun(deletedItems)
         return "$count $noun, kept for 30 days"
     }
+
+    /** Subtitle for the Trash utility row on `PhotosAlbums`. */
+    fun formatTrashUtilitySubtitle(deletedItems: List<MediaItem>): String =
+        if (deletedItems.isEmpty()) {
+            "Items are deleted after 30 days"
+        } else {
+            "${formatAlbumCount(deletedItems.size)} · Deleted after 30 days"
+        }
 
     /** Summary line on the Share screen ("A copy of 1 photo, 3.1 MB. The photo stays here."). */
     fun formatShareSummary(items: List<MediaItem>): String {
@@ -152,11 +217,50 @@ object PhotosFormatting {
             "Copies you shared stay where you sent them."
     }
 
-    /** Filled red button label on the step-2 Erase screen ("Erase 7 photos"). */
+    /** Filled button label on the step-2 Erase screen ("Erase 7 photos"). */
     fun formatEraseButtonLabel(deletedItems: List<MediaItem>): String {
         val count = deletedItems.size
         val noun = itemsNoun(deletedItems)
         return "Erase $count $noun"
+    }
+
+    /** Clean title for a video in `VideoLibrary` (strips file extension). */
+    fun formatVideoTitle(item: MediaItem): String {
+        val raw = item.displayName.trim()
+        if (raw.isEmpty()) return "Video"
+        val dot = raw.lastIndexOf('.')
+        val stripped = if (dot > 0) raw.substring(0, dot) else raw
+        return stripped.ifBlank { "Video" }
+    }
+
+    /** VideoLibrary clip info line ("Today · 2:14", "Dec 13 · 0:48"). */
+    fun formatVideoLibraryInfo(
+        item: MediaItem,
+        today: LocalDate,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): String {
+        val date = Instant.ofEpochMilli(item.takenAtMillis).atZone(zone).toLocalDate()
+        val dateLabel = if (date.isEqual(today)) {
+            "Today"
+        } else {
+            date.format(V5_SHORT_DATE_FMT)
+        }
+        val dur = formatDuration(item.durationMillis)
+        return "$dateLabel · $dur"
+    }
+
+    /** Video resolution label for `VideoPlayer` Quality row ("4K", "1080p", "720p", "Original"). */
+    fun formatVideoQuality(width: Int, height: Int): String {
+        if (width <= 0 || height <= 0) return "Original"
+        val shortEdge = min(width, height)
+        return when {
+            shortEdge >= 2160 -> "4K"
+            shortEdge >= 1440 -> "1440p"
+            shortEdge >= 1080 -> "1080p"
+            shortEdge >= 720 -> "720p"
+            shortEdge >= 480 -> "480p"
+            else -> "${shortEdge}p"
+        }
     }
 
     /** Format file size cleanly ("3.1 MB", "48 MB", "420 KB"). */
@@ -187,8 +291,16 @@ object PhotosFormatting {
         }
     }
 
+    /** Format whole seconds as `m:ss` (matching `VideoPlayer.dc.html`). */
+    fun formatMediaTime(seconds: Int): String {
+        val safe = seconds.coerceAtLeast(0)
+        val m = safe / 60
+        val s = safe % 60
+        return "$m:" + s.toString().padStart(2, '0')
+    }
+
     /**
-     * Maps EXIF lens/focal-length metadata to a plain-English RamsOS lens name
+     * Maps EXIF lens/focal-length metadata to a plain-English lens name
      * ("Main lens", "Wide lens", "Front lens"), or null when unknown.
      */
     fun inferLensLabel(
@@ -222,11 +334,25 @@ object PhotosFormatting {
         return null
     }
 
-    /** Groups active items newest-first by local calendar day. */
+    /** Groups active items newest-first by local calendar day (legacy UK day label). */
     fun groupByDay(
         items: List<MediaItem>,
         today: LocalDate,
         zone: ZoneId = ZoneId.systemDefault(),
+    ): List<DayGroup> = groupByDayWithFormatter(items, today, zone, ::formatDayHeading)
+
+    /** Groups active items newest-first by local calendar day with VibeOS v5 headings. */
+    fun groupByDayV5(
+        items: List<MediaItem>,
+        today: LocalDate,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): List<DayGroup> = groupByDayWithFormatter(items, today, zone, ::formatV5DayHeading)
+
+    private fun groupByDayWithFormatter(
+        items: List<MediaItem>,
+        today: LocalDate,
+        zone: ZoneId,
+        formatter: (Long, LocalDate, ZoneId) -> String,
     ): List<DayGroup> {
         val sorted = items.sortedWith(
             compareByDescending<MediaItem> { it.takenAtMillis }
@@ -239,7 +365,7 @@ object PhotosFormatting {
         }
         return grouped.entries.map { (_, dayItems) ->
             DayGroup(
-                label = formatDayHeading(dayItems.first().takenAtMillis, today, zone),
+                label = formatter(dayItems.first().takenAtMillis, today, zone),
                 items = dayItems,
             )
         }
@@ -268,6 +394,102 @@ object PhotosFormatting {
                 items = dayItems,
             )
         }
+    }
+
+    /**
+     * Derives real albums from MediaStore items:
+     * Favorites (when any exist), MediaStore folder buckets (Camera and Screenshots first),
+     * and Videos (when any exist). Zero fabricated albums.
+     */
+    fun buildAlbums(items: List<MediaItem>): List<AlbumSummary> {
+        if (items.isEmpty()) return emptyList()
+        val sorted = items.sortedWith(
+            compareByDescending<MediaItem> { it.takenAtMillis }
+                .thenByDescending { it.id },
+        )
+        val albums = mutableListOf<AlbumSummary>()
+
+        val favorites = sorted.filter { it.isFavorite }
+        if (favorites.isNotEmpty()) {
+            albums += AlbumSummary(
+                id = ALBUM_ID_FAVORITES,
+                name = "Favorites",
+                itemCount = favorites.size,
+                coverItem = favorites.first(),
+                kind = AlbumKind.Favorites,
+            )
+        }
+
+        val bucketGroups = LinkedHashMap<String, MutableList<MediaItem>>()
+        for (item in sorted) {
+            val key = item.bucketId.ifBlank { item.bucketName.ifBlank { "camera" } }
+            bucketGroups.getOrPut(key) { mutableListOf() }.add(item)
+        }
+        val bucketAlbums = bucketGroups.entries.map { (key, group) ->
+            val name = group.first().bucketName.ifBlank { "Camera" }
+            AlbumSummary(
+                id = key,
+                name = name,
+                itemCount = group.size,
+                coverItem = group.first(),
+                kind = AlbumKind.Bucket,
+            )
+        }.sortedWith(
+            compareBy<AlbumSummary>(
+                { bucketPriority(it.name) },
+                { -it.itemCount },
+                { it.name.lowercase(US) },
+            ),
+        )
+        albums += bucketAlbums
+
+        val videos = sorted.filter { it.isVideo }
+        if (videos.isNotEmpty()) {
+            albums += AlbumSummary(
+                id = ALBUM_ID_VIDEOS,
+                name = "Videos",
+                itemCount = videos.size,
+                coverItem = videos.first(),
+                kind = AlbumKind.Videos,
+            )
+        }
+        return albums
+    }
+
+    /** Filters items belonging to a given album. */
+    fun itemsForAlbum(items: List<MediaItem>, albumId: String, kind: AlbumKind): List<MediaItem> =
+        when (kind) {
+            AlbumKind.Favorites -> items.filter { it.isFavorite }
+            AlbumKind.Videos -> items.filter { it.isVideo }
+            AlbumKind.Bucket -> items.filter {
+                val key = it.bucketId.ifBlank { it.bucketName.ifBlank { "camera" } }
+                key == albumId
+            }
+        }
+
+    /** Filters active items by free-text search over filename, album, date, lens, or media kind. */
+    fun filterItems(
+        items: List<MediaItem>,
+        query: String,
+        today: LocalDate,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): List<MediaItem> {
+        val q = query.trim().lowercase(US)
+        if (q.isEmpty()) return items
+        return items.filter { item ->
+            item.displayName.lowercase(US).contains(q) ||
+                item.bucketName.lowercase(US).contains(q) ||
+                (item.lensLabel?.lowercase(US)?.contains(q) == true) ||
+                formatV5DayHeading(item.takenAtMillis, today, zone).lowercase(US).contains(q) ||
+                (item.isVideo && "video".contains(q)) ||
+                (!item.isVideo && "photo".contains(q))
+        }
+    }
+
+    private fun bucketPriority(name: String): Int = when (name.lowercase(US)) {
+        "camera" -> 0
+        "screenshots" -> 1
+        else -> 2
     }
 
     /**
@@ -307,4 +529,7 @@ object PhotosFormatting {
 
     private fun plural(count: Int, singular: String, plural: String): String =
         if (count == 1) "1 $singular" else "$count $plural"
+
+    const val ALBUM_ID_FAVORITES = "__favorites__"
+    const val ALBUM_ID_VIDEOS = "__videos__"
 }

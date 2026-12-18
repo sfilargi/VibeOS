@@ -23,6 +23,9 @@ data class MediaItem(
     val lensLabel: String? = null,
     val isTrashed: Boolean = false,
     val deletedAtMillis: Long? = null,
+    val bucketId: String = "",
+    val bucketName: String = "",
+    val isFavorite: Boolean = false,
 ) {
     /** Display aspect ratio (width / height), falling back to 4:3 when dimensions are absent. */
     val aspectRatio: Float
@@ -38,6 +41,36 @@ data class DayGroup(
     val label: String,
     val items: List<MediaItem>,
 )
+
+/** Kind of album displayed on the Albums screen. */
+enum class AlbumKind {
+    Favorites,
+    Bucket,
+    Videos,
+}
+
+/** A real album derived from MediaStore buckets, favorites, or videos. */
+data class AlbumSummary(
+    val id: String,
+    val name: String,
+    val itemCount: Int,
+    val coverItem: MediaItem?,
+    val kind: AlbumKind,
+)
+
+/** Saved local playback position for the Continue watching card in VideoLibrary. */
+data class VideoResumeState(
+    val itemId: Long,
+    val positionSeconds: Int,
+    val durationSeconds: Int,
+) {
+    val progress: Float
+        get() = if (durationSeconds > 0) {
+            (positionSeconds.toFloat() / durationSeconds.toFloat()).coerceIn(0f, 1f)
+        } else {
+            0f
+        }
+}
 
 /** Fixed share destinations (no ranked targets, no suggested people). */
 enum class ShareTarget(
@@ -65,17 +98,38 @@ enum class ShareTarget(
 /** Navigation screens inside RamsPhotos. */
 sealed interface PhotosRoute {
     data object Grid : PhotosRoute
-    data object Select : PhotosRoute
+    data object Albums : PhotosRoute
+    data object Search : PhotosRoute
+    data class AlbumDetail(
+        val albumId: String,
+        val albumName: String,
+        val kind: AlbumKind,
+    ) : PhotosRoute
+    data object VideoLibrary : PhotosRoute
+    data class VideoPlayer(
+        val itemId: Long,
+        val fromCamera: Boolean = false,
+        val externalItem: MediaItem? = null,
+        val returnToVideoLibrary: Boolean = false,
+        val returnAlbum: AlbumDetail? = null,
+    ) : PhotosRoute
+    data class Select(
+        val returnAlbum: AlbumDetail? = null,
+    ) : PhotosRoute
     data class Detail(
         val itemId: Long,
         val fromCamera: Boolean = false,
         val externalItem: MediaItem? = null,
+        val returnAlbum: AlbumDetail? = null,
     ) : PhotosRoute
     data class Share(
         val itemIds: List<Long>,
         val returnToDetailId: Long? = null,
+        val returnToVideoPlayer: Boolean = false,
+        val returnToVideoLibrary: Boolean = false,
         val returnFromCamera: Boolean = false,
         val externalItem: MediaItem? = null,
+        val returnAlbum: AlbumDetail? = null,
     ) : PhotosRoute
     data object Deleted : PhotosRoute
     data class DeletedDetail(val itemId: Long) : PhotosRoute

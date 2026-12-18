@@ -38,7 +38,8 @@ import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import org.vibeos.rams.design.Rams
+import com.vibeos.ui.theme.VibeAlpha
+import com.vibeos.ui.theme.VibeTheme
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.min
@@ -297,7 +298,7 @@ object PhotosMediaLoader {
 
 /**
  * Default production renderer for a photo or paused video first-frame.
- * Renders a flat [Rams.LightTone] plate while decoding (zero spinners per DESIGN-RULES.md).
+ * Renders a flat dark-tint placeholder plate while decoding.
  * When zoomed in on a photo, overlays a high-resolution region decode aligned to the visible
  * viewport crop so fine details remain razor sharp.
  */
@@ -411,6 +412,6 @@ fun MediaStoreImage(
             }
         }
     } else {
-        Box(modifier.background(Rams.LightTone))
+        Box(modifier.background(VibeTheme.colors.content.copy(alpha = VibeAlpha.Tint)))
     }
 }

@@ -74,7 +74,7 @@ class RamsPhotosHostTests(unittest.TestCase):
 
         app = root.find("application")
         self.assertIsNotNone(app)
-        self.assertEqual(app.attrib.get(f"{ANDROID_NS}theme"), "@style/Theme.RamsOS")
+        self.assertEqual(app.attrib.get(f"{ANDROID_NS}theme"), "@style/Theme.VibeOS")
 
         acts = app.findall("activity")
         self.assertEqual(len(acts), 1)

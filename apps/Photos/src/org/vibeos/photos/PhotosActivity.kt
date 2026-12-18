@@ -23,10 +23,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import com.vibeos.ui.theme.VibeTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.vibeos.rams.design.RamsScreen
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -34,9 +34,10 @@ import java.time.ZoneId
  * Main activity for RamsPhotos (`org.vibeos.photos`, `ROLE_SYSTEM_GALLERY`).
  *
  * Handles:
- *  - `ACTION_MAIN` / `CATEGORY_LAUNCHER` / `CATEGORY_APP_GALLERY` -> Grid
- *  - `com.android.camera.action.REVIEW` -> Detail with `back = "Camera"` (finishes on Back)
- *  - `ACTION_VIEW` (image and video MIME types) -> Detail with `back = "Photos"`
+ *  - `ACTION_MAIN` / `CATEGORY_LAUNCHER` / `CATEGORY_APP_GALLERY` -> `PhotosGrid`
+ *  - `org.vibeos.photos.ACTION_VIDEOS` -> `VideoLibrary`
+ *  - `com.android.camera.action.REVIEW` -> `PhotoView` / `VideoPlayer` with Back to Camera
+ *  - `ACTION_VIEW` (image and video MIME types) -> `PhotoView` / `VideoPlayer`
  *
  * Leaves `MediaStore.ACTION_PICK_IMAGES` / `ACTION_GET_CONTENT` unhandled so third-party
  * apps continue using the system `Photopicker` / `DocumentsUI`.
@@ -146,7 +147,7 @@ class PhotosActivity : ComponentActivity() {
         }
         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
 
-        // Target the chosen RamsOS app directly when installed; fall back to standard send.
+        // Target the chosen VibeOS app directly when installed; fall back to standard send.
         val targeted = Intent(intent).setPackage(target.targetPackage)
         if (targeted.resolveActivity(packageManager) != null) {
             startActivity(targeted)
@@ -160,6 +161,7 @@ class PhotosActivity : ComponentActivity() {
 
     companion object {
         const val ACTION_REVIEW = "com.android.camera.action.REVIEW"
+        const val ACTION_VIDEOS = "org.vibeos.photos.ACTION_VIDEOS"
         private const val OBSERVER_DEBOUNCE_MS = 300L
     }
 }
@@ -175,6 +177,7 @@ fun PhotosApp(
     reloadTrigger: Int = 0,
     today: LocalDate = LocalDate.now(),
     zone: ZoneId = ZoneId.systemDefault(),
+    useRealVideoView: Boolean = true,
     onIntentConsumed: () -> Unit = {},
     onShareIntent: (ShareTarget, List<MediaItem>) -> Unit = { _, _ -> },
     onFinish: () -> Unit = {},
@@ -183,17 +186,26 @@ fun PhotosApp(
     val scope = rememberCoroutineScope()
     var activeItems by remember { mutableStateOf<List<MediaItem>>(emptyList()) }
     var deletedItems by remember { mutableStateOf<List<MediaItem>>(emptyList()) }
+    var videoResume by remember { mutableStateOf<VideoResumeState?>(null) }
     var route by remember { mutableStateOf<PhotosRoute>(PhotosRoute.Grid) }
     var selectedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
-    var isPlayingVideo by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
     var lensCache by remember { mutableStateOf<Map<Long, String?>>(emptyMap()) }
+    var gridNotice by remember { mutableStateOf<String?>(null) }
+    var albumsNotice by remember { mutableStateOf<String?>(null) }
+    var photoViewNotice by remember { mutableStateOf<String?>(null) }
 
     suspend fun reload() {
         val (active, trashed) = withContext(Dispatchers.IO) {
             repository.loadActiveMedia() to repository.loadTrashedMedia()
         }
+        val videoIds = active.asSequence().filter { it.isVideo }.map { it.id }.toSet()
+        val resume = withContext(Dispatchers.IO) {
+            repository.loadLatestVideoResume(videoIds)
+        }
         activeItems = active
         deletedItems = trashed
+        videoResume = resume
     }
 
     LaunchedEffect(reloadTrigger) {
@@ -204,7 +216,10 @@ fun PhotosApp(
         val intent = incomingIntent ?: return@LaunchedEffect
         val action = intent.action
         val uri = intent.data
-        if ((action == PhotosActivity.ACTION_REVIEW || action == Intent.ACTION_VIEW) && uri != null) {
+        if (action == PhotosActivity.ACTION_VIDEOS) {
+            reload()
+            route = PhotosRoute.VideoLibrary
+        } else if ((action == PhotosActivity.ACTION_REVIEW || action == Intent.ACTION_VIEW) && uri != null) {
             val (active, trashed, single) = withContext(Dispatchers.IO) {
                 Triple(
                     repository.loadActiveMedia(),
@@ -212,6 +227,8 @@ fun PhotosApp(
                     repository.loadSingleUri(uri),
                 )
             }
+            val videoIds = active.asSequence().filter { it.isVideo }.map { it.id }.toSet()
+            videoResume = withContext(Dispatchers.IO) { repository.loadLatestVideoResume(videoIds) }
             activeItems = active
             deletedItems = trashed
             val isMediaStoreUri = uri.scheme == ContentResolver.SCHEME_CONTENT &&
@@ -221,63 +238,114 @@ fun PhotosApp(
                     (isMediaStoreUri && single != null && single.id > 0L && it.id == single.id)
             }
             val fromCamera = action == PhotosActivity.ACTION_REVIEW
-            if (matched != null) {
-                isPlayingVideo = false
-                route = PhotosRoute.Detail(itemId = matched.id, fromCamera = fromCamera)
-            } else if (single != null) {
-                isPlayingVideo = false
-                route = PhotosRoute.Detail(
-                    itemId = single.id,
+            val targetItem = matched ?: single
+            route = when {
+                targetItem == null -> PhotosRoute.Grid
+                targetItem.isVideo -> PhotosRoute.VideoPlayer(
+                    itemId = targetItem.id,
                     fromCamera = fromCamera,
-                    externalItem = single,
+                    externalItem = if (matched == null) targetItem else null,
+                    returnToVideoLibrary = false,
                 )
-            } else {
-                route = PhotosRoute.Grid
+                else -> PhotosRoute.Detail(
+                    itemId = targetItem.id,
+                    fromCamera = fromCamera,
+                    externalItem = if (matched == null) targetItem else null,
+                )
             }
         }
         onIntentConsumed()
     }
 
     val activeGroups = remember(activeItems, today, zone) {
-        PhotosFormatting.groupByDay(activeItems, today, zone)
+        PhotosFormatting.groupByDayV5(activeItems, today, zone)
     }
     val orderedActive = remember(activeGroups) {
         activeGroups.flatMap { it.items }
     }
-    val photoCount = remember(activeItems) { activeItems.count { !it.isVideo } }
-    val videoCount = remember(activeItems) { activeItems.count { it.isVideo } }
+    val albums = remember(activeItems) {
+        PhotosFormatting.buildAlbums(activeItems)
+    }
+    val videoItems = remember(orderedActive) {
+        orderedActive.filter { it.isVideo }
+    }
     val deletedGroups = remember(deletedItems, today, zone) {
         PhotosFormatting.groupDeletedByDay(deletedItems, today, zone)
     }
 
+    fun switchTab(tab: PhotosSectionTab) {
+        gridNotice = null
+        albumsNotice = null
+        route = when (tab) {
+            PhotosSectionTab.Photos -> PhotosRoute.Grid
+            PhotosSectionTab.Albums -> PhotosRoute.Albums
+            PhotosSectionTab.Search -> PhotosRoute.Search
+        }
+    }
+
+    fun openMedia(item: MediaItem, returnAlbum: PhotosRoute.AlbumDetail? = null, fromVideoLibrary: Boolean = false) {
+        photoViewNotice = null
+        route = if (item.isVideo) {
+            PhotosRoute.VideoPlayer(
+                itemId = item.id,
+                returnToVideoLibrary = fromVideoLibrary,
+                returnAlbum = returnAlbum,
+            )
+        } else {
+            PhotosRoute.Detail(
+                itemId = item.id,
+                returnAlbum = returnAlbum,
+            )
+        }
+    }
+
     fun navigateBack() {
-        isPlayingVideo = false
+        photoViewNotice = null
         when (val current = route) {
             PhotosRoute.Grid -> onFinish()
-            PhotosRoute.Select -> {
+            PhotosRoute.Albums, PhotosRoute.Search -> onFinish()
+            is PhotosRoute.AlbumDetail -> route = PhotosRoute.Albums
+            PhotosRoute.VideoLibrary -> route = PhotosRoute.Albums
+            is PhotosRoute.Select -> {
                 selectedIds = emptySet()
-                route = PhotosRoute.Grid
+                route = current.returnAlbum ?: PhotosRoute.Grid
             }
             is PhotosRoute.Detail -> {
                 if (current.fromCamera || current.externalItem != null) {
                     onFinish()
                 } else {
-                    route = PhotosRoute.Grid
+                    route = current.returnAlbum ?: PhotosRoute.Grid
+                }
+            }
+            is PhotosRoute.VideoPlayer -> {
+                if (current.fromCamera || current.externalItem != null) {
+                    onFinish()
+                } else if (current.returnToVideoLibrary) {
+                    route = PhotosRoute.VideoLibrary
+                } else {
+                    route = current.returnAlbum ?: PhotosRoute.Grid
                 }
             }
             is PhotosRoute.Share -> {
                 val returnId = current.returnToDetailId
-                route = if (returnId != null) {
-                    PhotosRoute.Detail(
+                route = when {
+                    returnId != null && current.returnToVideoPlayer -> PhotosRoute.VideoPlayer(
                         itemId = returnId,
                         fromCamera = current.returnFromCamera,
                         externalItem = current.externalItem,
+                        returnToVideoLibrary = current.returnToVideoLibrary,
+                        returnAlbum = current.returnAlbum,
                     )
-                } else {
-                    PhotosRoute.Select
+                    returnId != null -> PhotosRoute.Detail(
+                        itemId = returnId,
+                        fromCamera = current.returnFromCamera,
+                        externalItem = current.externalItem,
+                        returnAlbum = current.returnAlbum,
+                    )
+                    else -> PhotosRoute.Select(returnAlbum = current.returnAlbum)
                 }
             }
-            PhotosRoute.Deleted -> route = PhotosRoute.Grid
+            PhotosRoute.Deleted -> route = PhotosRoute.Albums
             is PhotosRoute.DeletedDetail -> route = PhotosRoute.Deleted
             PhotosRoute.Erase -> route = PhotosRoute.Deleted
         }
@@ -287,32 +355,197 @@ fun PhotosApp(
         navigateBack()
     }
 
-    RamsScreen {
+    VibeTheme {
         when (val current = route) {
             PhotosRoute.Grid -> {
-                PhotosGridContent(
+                PhotosGridScreen(
                     dayGroups = activeGroups,
-                    photoCount = photoCount,
-                    videoCount = videoCount,
-                    deletedItems = deletedItems,
-                    zone = zone,
-                    onOpenItem = { item ->
-                        isPlayingVideo = false
-                        route = PhotosRoute.Detail(itemId = item.id, fromCamera = false)
+                    onOpenItem = { item -> openMedia(item) },
+                    onLongPressItem = { item ->
+                        selectedIds = setOf(item.id)
+                        route = PhotosRoute.Select()
                     },
-                    onEnterSelect = {
-                        selectedIds = emptySet()
-                        route = PhotosRoute.Select
+                    onSelectTab = ::switchTab,
+                    onAccount = {
+                        gridNotice = "Local gallery only — no account configured."
                     },
-                    onOpenDeleted = { route = PhotosRoute.Deleted },
+                    onClose = onFinish,
+                    statusNotice = gridNotice,
+                    mediaSlot = mediaSlot,
+                )
+            }
+
+            PhotosRoute.Albums -> {
+                PhotosAlbumsScreen(
+                    albums = albums,
+                    trashSubtitle = PhotosFormatting.formatTrashUtilitySubtitle(deletedItems),
+                    onOpenAlbum = { album ->
+                        albumsNotice = null
+                        if (album.kind == AlbumKind.Videos) {
+                            route = PhotosRoute.VideoLibrary
+                        } else {
+                            route = PhotosRoute.AlbumDetail(
+                                albumId = album.id,
+                                albumName = album.name,
+                                kind = album.kind,
+                            )
+                        }
+                    },
+                    onNewAlbum = {
+                        albumsNotice = "Creating custom albums is not yet available."
+                    },
+                    onOpenArchive = {
+                        albumsNotice = "Archive is not yet available."
+                    },
+                    onOpenTrash = {
+                        albumsNotice = null
+                        route = PhotosRoute.Deleted
+                    },
+                    onOpenLockedFolder = {
+                        albumsNotice = "Locked folder is not yet available."
+                    },
+                    onSelectTab = ::switchTab,
+                    onClose = onFinish,
+                    statusNotice = albumsNotice,
+                    mediaSlot = mediaSlot,
+                )
+            }
+
+            PhotosRoute.Search -> {
+                val filtered = remember(orderedActive, searchQuery, today, zone) {
+                    PhotosFormatting.filterItems(orderedActive, searchQuery, today, zone)
+                }
+                PhotosSearchScreen(
+                    query = searchQuery,
+                    onQueryChange = { searchQuery = it },
+                    results = filtered,
+                    onOpenItem = { item -> openMedia(item) },
+                    onSelectTab = ::switchTab,
                     onClose = onFinish,
                     mediaSlot = mediaSlot,
                 )
             }
 
-            PhotosRoute.Select -> {
-                PhotosSelectContent(
-                    dayGroups = activeGroups,
+            is PhotosRoute.AlbumDetail -> {
+                val albumItems = remember(orderedActive, current.albumId, current.kind) {
+                    PhotosFormatting.itemsForAlbum(orderedActive, current.albumId, current.kind)
+                }
+                val albumGroups = remember(albumItems, today, zone) {
+                    PhotosFormatting.groupByDayV5(albumItems, today, zone)
+                }
+                PhotosAlbumDetailScreen(
+                    albumName = current.albumName,
+                    dayGroups = albumGroups,
+                    onOpenItem = { item -> openMedia(item, returnAlbum = current) },
+                    onEnterSelect = {
+                        selectedIds = emptySet()
+                        route = PhotosRoute.Select(returnAlbum = current)
+                    },
+                    onLongPressItem = { item ->
+                        selectedIds = setOf(item.id)
+                        route = PhotosRoute.Select(returnAlbum = current)
+                    },
+                    onBack = ::navigateBack,
+                    mediaSlot = mediaSlot,
+                )
+            }
+
+            PhotosRoute.VideoLibrary -> {
+                val clips = remember(videoItems, today, zone) {
+                    videoItems.map { media ->
+                        VideoLibraryItem(
+                            media = media,
+                            title = PhotosFormatting.formatVideoTitle(media),
+                            info = PhotosFormatting.formatVideoLibraryInfo(media, today, zone),
+                        )
+                    }
+                }
+                val continueEntry = remember(videoItems, videoResume) {
+                    val resume = videoResume ?: return@remember null
+                    val match = videoItems.firstOrNull { it.id == resume.itemId } ?: return@remember null
+                    ContinueWatchingEntry(
+                        media = match,
+                        title = PhotosFormatting.formatVideoTitle(match),
+                        progress = resume.progress,
+                    )
+                }
+                VideoLibraryScreen(
+                    videos = clips,
+                    continueWatching = continueEntry,
+                    onOpenVideo = { media -> openMedia(media, fromVideoLibrary = true) },
+                    onBack = ::navigateBack,
+                    mediaSlot = mediaSlot,
+                )
+            }
+
+            is PhotosRoute.VideoPlayer -> {
+                val isExternal = current.externalItem != null
+                val item = if (isExternal) {
+                    current.externalItem
+                } else {
+                    orderedActive.firstOrNull { it.id == current.itemId }
+                }
+                if (item == null) {
+                    LaunchedEffect(current.itemId) {
+                        route = if (current.returnToVideoLibrary) PhotosRoute.VideoLibrary else PhotosRoute.Grid
+                    }
+                } else {
+                    val resumePos = if (!isExternal && videoResume?.itemId == item.id) {
+                        videoResume?.positionSeconds ?: 0
+                    } else {
+                        0
+                    }
+                    val backLabel = when {
+                        current.fromCamera -> "Back to Camera"
+                        current.returnToVideoLibrary -> "Back to Videos"
+                        else -> "Back"
+                    }
+                    VideoPlayerScreen(
+                        item = item,
+                        initialPositionSeconds = resumePos,
+                        backContentDescription = backLabel,
+                        useRealVideoView = useRealVideoView,
+                        onSaveProgress = { pos, dur ->
+                            if (!isExternal) {
+                                scope.launch(Dispatchers.IO) {
+                                    repository.saveVideoResume(item.id, pos, dur)
+                                    val videoIds = activeItems.asSequence().filter { it.isVideo }.map { it.id }.toSet()
+                                    val updated = repository.loadLatestVideoResume(videoIds)
+                                    withContext(Dispatchers.Main) { videoResume = updated }
+                                }
+                            }
+                        },
+                        onShare = {
+                            route = PhotosRoute.Share(
+                                itemIds = listOf(item.id),
+                                returnToDetailId = item.id,
+                                returnToVideoPlayer = true,
+                                returnToVideoLibrary = current.returnToVideoLibrary,
+                                returnFromCamera = current.fromCamera,
+                                externalItem = current.externalItem,
+                                returnAlbum = current.returnAlbum,
+                            )
+                        },
+                        onBack = ::navigateBack,
+                        mediaSlot = mediaSlot,
+                    )
+                }
+            }
+
+            is PhotosRoute.Select -> {
+                val scopeItems = remember(orderedActive, current.returnAlbum) {
+                    val alb = current.returnAlbum
+                    if (alb != null) {
+                        PhotosFormatting.itemsForAlbum(orderedActive, alb.albumId, alb.kind)
+                    } else {
+                        orderedActive
+                    }
+                }
+                val scopeGroups = remember(scopeItems, today, zone) {
+                    PhotosFormatting.groupByDayV5(scopeItems, today, zone)
+                }
+                PhotosSelectScreen(
+                    dayGroups = scopeGroups,
                     selectedIds = selectedIds,
                     zone = zone,
                     onToggleSelect = { item ->
@@ -323,20 +556,23 @@ fun PhotosApp(
                         }
                     },
                     onDeleteSelected = {
-                        val toDelete = orderedActive.filter { it.id in selectedIds }
+                        val toDelete = scopeItems.filter { it.id in selectedIds }
                         if (toDelete.isNotEmpty()) {
                             scope.launch {
                                 withContext(Dispatchers.IO) { repository.trashItems(toDelete) }
                                 reload()
                                 selectedIds = emptySet()
-                                route = PhotosRoute.Grid
+                                route = current.returnAlbum ?: PhotosRoute.Grid
                             }
                         }
                     },
                     onShareSelected = {
-                        val ids = orderedActive.filter { it.id in selectedIds }.map { it.id }
+                        val ids = scopeItems.filter { it.id in selectedIds }.map { it.id }
                         if (ids.isNotEmpty()) {
-                            route = PhotosRoute.Share(itemIds = ids)
+                            route = PhotosRoute.Share(
+                                itemIds = ids,
+                                returnAlbum = current.returnAlbum,
+                            )
                         }
                     },
                     onBack = ::navigateBack,
@@ -346,14 +582,24 @@ fun PhotosApp(
 
             is PhotosRoute.Detail -> {
                 val isExternal = current.externalItem != null
-                val index = if (isExternal) -1 else orderedActive.indexOfFirst { it.id == current.itemId }
+                val collection = remember(orderedActive, current.returnAlbum) {
+                    val alb = current.returnAlbum
+                    if (alb != null) {
+                        PhotosFormatting.itemsForAlbum(orderedActive, alb.albumId, alb.kind)
+                    } else {
+                        orderedActive
+                    }
+                }
+                val index = if (isExternal) -1 else collection.indexOfFirst { it.id == current.itemId }
                 val baseItem = when {
                     isExternal -> current.externalItem
-                    index >= 0 -> orderedActive[index]
+                    index >= 0 -> collection[index]
                     else -> null
                 }
                 if (baseItem == null) {
-                    LaunchedEffect(current.itemId) { route = PhotosRoute.Grid }
+                    LaunchedEffect(current.itemId) {
+                        route = current.returnAlbum ?: PhotosRoute.Grid
+                    }
                 } else {
                     LaunchedEffect(baseItem.id, baseItem.contentUri) {
                         if (!baseItem.isVideo && baseItem.lensLabel == null && baseItem.id !in lensCache) {
@@ -366,61 +612,90 @@ fun PhotosApp(
                     } else {
                         baseItem
                     }
-                    // Ordered newest-first: index + 1 is Earlier (older), index - 1 is Later (newer).
-                    val hasEarlier = !isExternal && index >= 0 && index < orderedActive.lastIndex
+                    val hasEarlier = !isExternal && index >= 0 && index < collection.lastIndex
                     val hasLater = !isExternal && index > 0
-                    PhotosDetailContent(
+                    val backLabel = if (current.fromCamera) "Back to Camera" else "Back to Photos"
+                    PhotoViewScreen(
                         item = displayItem,
-                        today = today,
-                        backLabel = if (current.fromCamera) "Camera" else "Photos",
+                        caption = PhotosFormatting.formatPhotoViewCaption(displayItem, today, zone),
+                        backContentDescription = backLabel,
                         hasEarlier = hasEarlier,
                         hasLater = hasLater,
                         canDelete = !isExternal,
-                        isPlayingVideo = isPlayingVideo,
-                        zone = zone,
+                        canFavorite = !isExternal,
                         onBack = ::navigateBack,
                         onEarlier = {
                             if (hasEarlier) {
-                                isPlayingVideo = false
-                                route = current.copy(
-                                    itemId = orderedActive[index + 1].id,
-                                    externalItem = null,
-                                )
+                                val next = collection[index + 1]
+                                photoViewNotice = null
+                                route = if (next.isVideo) {
+                                    PhotosRoute.VideoPlayer(
+                                        itemId = next.id,
+                                        fromCamera = current.fromCamera,
+                                        returnAlbum = current.returnAlbum,
+                                    )
+                                } else {
+                                    current.copy(itemId = next.id, externalItem = null)
+                                }
                             }
                         },
                         onLater = {
                             if (hasLater) {
-                                isPlayingVideo = false
-                                route = current.copy(
-                                    itemId = orderedActive[index - 1].id,
-                                    externalItem = null,
-                                )
-                            }
-                        },
-                        onTogglePlay = { isPlayingVideo = !isPlayingVideo },
-                        onVideoFinished = { isPlayingVideo = false },
-                        onDelete = {
-                            isPlayingVideo = false
-                            scope.launch {
-                                withContext(Dispatchers.IO) { repository.trashItems(listOf(displayItem)) }
-                                reload()
-                                route = if (current.fromCamera) {
-                                    onFinish()
-                                    PhotosRoute.Grid
+                                val prev = collection[index - 1]
+                                photoViewNotice = null
+                                route = if (prev.isVideo) {
+                                    PhotosRoute.VideoPlayer(
+                                        itemId = prev.id,
+                                        fromCamera = current.fromCamera,
+                                        returnAlbum = current.returnAlbum,
+                                    )
                                 } else {
-                                    PhotosRoute.Grid
+                                    current.copy(itemId = prev.id, externalItem = null)
                                 }
                             }
                         },
                         onShare = {
-                            isPlayingVideo = false
+                            photoViewNotice = null
                             route = PhotosRoute.Share(
                                 itemIds = listOf(displayItem.id),
                                 returnToDetailId = displayItem.id,
                                 returnFromCamera = current.fromCamera,
                                 externalItem = current.externalItem,
+                                returnAlbum = current.returnAlbum,
                             )
                         },
+                        onEdit = {
+                            photoViewNotice = "Photo editing is not yet available."
+                        },
+                        onToggleFavorite = {
+                            if (!isExternal) {
+                                scope.launch {
+                                    val targetFav = !displayItem.isFavorite
+                                    val ok = withContext(Dispatchers.IO) {
+                                        repository.setFavorite(displayItem, targetFav)
+                                    }
+                                    if (ok) {
+                                        reload()
+                                    }
+                                }
+                            }
+                        },
+                        onDelete = {
+                            scope.launch {
+                                withContext(Dispatchers.IO) { repository.trashItems(listOf(displayItem)) }
+                                reload()
+                                if (current.fromCamera) {
+                                    onFinish()
+                                    route = PhotosRoute.Grid
+                                } else {
+                                    route = current.returnAlbum ?: PhotosRoute.Grid
+                                }
+                            }
+                        },
+                        onCast = {
+                            photoViewNotice = "Casting is not available on this device."
+                        },
+                        statusNotice = photoViewNotice,
                         mediaSlot = mediaSlot,
                     )
                 }
@@ -436,9 +711,10 @@ fun PhotosApp(
                 val shareBackLabel = when {
                     current.returnToDetailId == null -> "Select"
                     current.returnFromCamera -> "Camera"
+                    current.returnToVideoPlayer -> "Video"
                     else -> "Photos"
                 }
-                PhotosShareContent(
+                PhotosShareScreen(
                     items = itemsToShare,
                     backLabel = shareBackLabel,
                     onShareTo = { target -> onShareIntent(target, itemsToShare) },
@@ -447,7 +723,7 @@ fun PhotosApp(
             }
 
             PhotosRoute.Deleted -> {
-                PhotosDeletedContent(
+                PhotosDeletedScreen(
                     deletedGroups = deletedGroups,
                     totalDeletedCount = deletedItems.size,
                     zone = zone,
@@ -463,7 +739,7 @@ fun PhotosApp(
                 if (item == null) {
                     LaunchedEffect(current.itemId) { route = PhotosRoute.Deleted }
                 } else {
-                    PhotosDeletedDetailContent(
+                    PhotosDeletedDetailScreen(
                         item = item,
                         today = today,
                         zone = zone,
@@ -471,7 +747,7 @@ fun PhotosApp(
                             scope.launch {
                                 withContext(Dispatchers.IO) { repository.restoreItem(item) }
                                 reload()
-                                route = if (deletedItems.isEmpty()) PhotosRoute.Grid else PhotosRoute.Deleted
+                                route = if (deletedItems.isEmpty()) PhotosRoute.Albums else PhotosRoute.Deleted
                             }
                         },
                         onBack = ::navigateBack,
@@ -484,15 +760,15 @@ fun PhotosApp(
                 if (deletedItems.isEmpty()) {
                     LaunchedEffect(Unit) { route = PhotosRoute.Deleted }
                 } else {
-                    PhotosEraseContent(
+                    PhotosEraseScreen(
                         deletedItems = deletedItems,
                         onConfirmErase = {
                             val snapshot = deletedItems
-                            if (snapshot.isEmpty()) return@PhotosEraseContent
+                            if (snapshot.isEmpty()) return@PhotosEraseScreen
                             scope.launch {
                                 withContext(Dispatchers.IO) { repository.eraseItems(snapshot) }
                                 reload()
-                                route = PhotosRoute.Grid
+                                route = PhotosRoute.Albums
                             }
                         },
                         onBack = ::navigateBack,

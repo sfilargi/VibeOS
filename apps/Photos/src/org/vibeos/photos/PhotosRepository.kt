@@ -28,9 +28,12 @@ interface PhotosDataSource {
     fun loadTrashedMedia(): List<MediaItem>
     fun loadSingleUri(uri: Uri): MediaItem?
     fun readLensLabel(item: MediaItem): String?
+    fun setFavorite(item: MediaItem, favorite: Boolean): Boolean = false
     fun trashItems(items: List<MediaItem>, nowMillis: Long = System.currentTimeMillis()): Boolean
     fun restoreItem(item: MediaItem): Boolean
     fun eraseItems(items: List<MediaItem>): Boolean
+    fun loadLatestVideoResume(validIds: Set<Long>): VideoResumeState? = null
+    fun saveVideoResume(itemId: Long, positionSeconds: Int, durationSeconds: Int) {}
     fun close() {}
 }
 
@@ -49,6 +52,7 @@ class MediaStorePhotosRepository(
     private val appContext = context.applicationContext
     private val resolver = appContext.contentResolver
     private val deletedMeta = PhotosDeletedMetaStore(appContext)
+    private val playbackPrefs = appContext.getSharedPreferences(PREFS_VIDEO_RESUME, Context.MODE_PRIVATE)
 
     override fun loadActiveMedia(): List<MediaItem> {
         val args = Bundle().apply {
@@ -136,6 +140,9 @@ class MediaStorePhotosRepository(
                             orientation,
                         )
                         val trashed = cursor.getIntOrZero(MediaStore.MediaColumns.IS_TRASHED) == 1
+                        val bucketId = cursor.getStringOrEmpty(MediaStore.MediaColumns.BUCKET_ID)
+                        val bucketName = cursor.getStringOrEmpty(MediaStore.MediaColumns.BUCKET_DISPLAY_NAME)
+                        val isFavorite = cursor.getIntOrZero(MediaStore.MediaColumns.IS_FAVORITE) == 1
                         val item = MediaItem(
                             id = id,
                             contentUri = uri.toString(),
@@ -148,6 +155,9 @@ class MediaStorePhotosRepository(
                             width = width,
                             height = height,
                             isTrashed = trashed,
+                            bucketId = bucketId,
+                            bucketName = bucketName,
+                            isFavorite = isFavorite,
                         )
                         return item.copy(lensLabel = if (!isVideo) readLensLabel(item) else null)
                     }
@@ -253,6 +263,42 @@ class MediaStorePhotosRepository(
         } catch (_: Throwable) {
             null
         }
+    }
+
+    override fun setFavorite(item: MediaItem, favorite: Boolean): Boolean {
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.IS_FAVORITE, if (favorite) 1 else 0)
+        }
+        return try {
+            resolver.update(Uri.parse(item.contentUri), values, null) > 0
+        } catch (t: Throwable) {
+            Log.w(TAG, "Failed to update favorite for ${item.contentUri}", t)
+            false
+        }
+    }
+
+    override fun loadLatestVideoResume(validIds: Set<Long>): VideoResumeState? {
+        val id = playbackPrefs.getLong(KEY_RESUME_ID, -1L)
+        if (id < 0L || id !in validIds) return null
+        val pos = playbackPrefs.getInt(KEY_RESUME_POS, 0)
+        val dur = playbackPrefs.getInt(KEY_RESUME_DUR, 0)
+        if (dur <= 0 || pos <= 0 || pos >= dur) return null
+        return VideoResumeState(itemId = id, positionSeconds = pos, durationSeconds = dur)
+    }
+
+    override fun saveVideoResume(itemId: Long, positionSeconds: Int, durationSeconds: Int) {
+        if (itemId < 0L || durationSeconds <= 0) return
+        if (positionSeconds <= 0 || positionSeconds >= durationSeconds - 2) {
+            if (playbackPrefs.getLong(KEY_RESUME_ID, -1L) == itemId) {
+                playbackPrefs.edit().clear().apply()
+            }
+            return
+        }
+        playbackPrefs.edit()
+            .putLong(KEY_RESUME_ID, itemId)
+            .putInt(KEY_RESUME_POS, positionSeconds)
+            .putInt(KEY_RESUME_DUR, durationSeconds)
+            .apply()
     }
 
     override fun trashItems(items: List<MediaItem>, nowMillis: Long): Boolean {
@@ -388,6 +434,9 @@ class MediaStorePhotosRepository(
                 val heightCol = cursor.getColumnIndex(MediaStore.MediaColumns.HEIGHT)
                 val orientationCol = cursor.getColumnIndex(MediaStore.MediaColumns.ORIENTATION)
                 val dateModifiedCol = cursor.getColumnIndex(MediaStore.MediaColumns.DATE_MODIFIED)
+                val bucketIdCol = cursor.getColumnIndex(MediaStore.MediaColumns.BUCKET_ID)
+                val bucketNameCol = cursor.getColumnIndex(MediaStore.MediaColumns.BUCKET_DISPLAY_NAME)
+                val favoriteCol = cursor.getColumnIndex(MediaStore.MediaColumns.IS_FAVORITE)
 
                 while (cursor.moveToNext()) {
                     val id = cursor.getLong(idCol)
@@ -435,6 +484,9 @@ class MediaStorePhotosRepository(
                         height = height,
                         isTrashed = isTrashed,
                         deletedAtMillis = deletedAt,
+                        bucketId = if (bucketIdCol >= 0) cursor.getString(bucketIdCol).orEmpty() else "",
+                        bucketName = if (bucketNameCol >= 0) cursor.getString(bucketNameCol).orEmpty() else "",
+                        isFavorite = favoriteCol >= 0 && !cursor.isNull(favoriteCol) && cursor.getInt(favoriteCol) == 1,
                     )
                 }
             }
@@ -484,6 +536,10 @@ class MediaStorePhotosRepository(
 
     companion object {
         private const val TAG = "RamsPhotosRepo"
+        private const val PREFS_VIDEO_RESUME = "rams_photos_video_resume"
+        private const val KEY_RESUME_ID = "item_id"
+        private const val KEY_RESUME_POS = "position_sec"
+        private const val KEY_RESUME_DUR = "duration_sec"
 
         private val LIST_PROJECTION = arrayOf(
             MediaStore.MediaColumns._ID,
@@ -498,6 +554,9 @@ class MediaStorePhotosRepository(
             MediaStore.MediaColumns.WIDTH,
             MediaStore.MediaColumns.HEIGHT,
             MediaStore.MediaColumns.ORIENTATION,
+            MediaStore.MediaColumns.BUCKET_ID,
+            MediaStore.MediaColumns.BUCKET_DISPLAY_NAME,
+            MediaStore.MediaColumns.IS_FAVORITE,
         )
 
         private val SINGLE_PROJECTION = arrayOf(
@@ -513,6 +572,9 @@ class MediaStorePhotosRepository(
             MediaStore.MediaColumns.HEIGHT,
             MediaStore.MediaColumns.ORIENTATION,
             MediaStore.MediaColumns.IS_TRASHED,
+            MediaStore.MediaColumns.BUCKET_ID,
+            MediaStore.MediaColumns.BUCKET_DISPLAY_NAME,
+            MediaStore.MediaColumns.IS_FAVORITE,
         )
     }
 }

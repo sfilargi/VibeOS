@@ -130,4 +130,48 @@ class PhotosFormattingTest {
         assertEquals(1, PhotosFormatting.bitmapCacheSizeKiB(0, 0))
         assertEquals(4, PhotosFormatting.bitmapCacheSizeKiB(32, 32))
     }
+
+    @Test
+    fun v5AlbumVideoAndSearchHelpersFormatCorrectly() {
+        assertEquals("Monday, December 14", PhotosFormatting.formatV5DayHeading(millis(2026, 12, 14, 10, 0), LocalDate.of(2026, 12, 17), zone))
+        assertEquals("1 item", PhotosFormatting.formatAlbumCount(1))
+        assertEquals("1,204 items", PhotosFormatting.formatAlbumCount(1204))
+        assertEquals("1080p", PhotosFormatting.formatVideoQuality(1920, 1080))
+        assertEquals("4K", PhotosFormatting.formatVideoQuality(3840, 2160))
+        assertEquals("Original", PhotosFormatting.formatVideoQuality(0, 0))
+        assertEquals("2:25", PhotosFormatting.formatMediaTime(145))
+
+        val favPhoto = MediaItem(
+            id = 1L,
+            contentUri = "c://1",
+            displayName = "IMG_0001.jpg",
+            takenAtMillis = millis(2026, 12, 13, 20, 9),
+            bucketId = "b_cam",
+            bucketName = "Camera",
+            isFavorite = true,
+        )
+        val screenshot = MediaItem(
+            id = 2L,
+            contentUri = "c://2",
+            displayName = "Screenshot_1.png",
+            takenAtMillis = millis(2026, 12, 13, 18, 0),
+            bucketId = "b_ss",
+            bucketName = "Screenshots",
+        )
+        val video = MediaItem(
+            id = 3L,
+            contentUri = "c://3",
+            displayName = "Studio walkthrough.mp4",
+            isVideo = true,
+            takenAtMillis = millis(2026, 12, 10, 12, 0),
+            durationMillis = 362_000L,
+            bucketId = "b_cam",
+            bucketName = "Camera",
+        )
+        val albums = PhotosFormatting.buildAlbums(listOf(favPhoto, screenshot, video))
+        assertEquals(listOf("Favorites", "Camera", "Screenshots", "Videos"), albums.map { it.name })
+        assertEquals("Studio walkthrough", PhotosFormatting.formatVideoTitle(video))
+        assertEquals("Dec 10 · 6:02", PhotosFormatting.formatVideoLibraryInfo(video, today, zone))
+        assertEquals(listOf(3L), PhotosFormatting.filterItems(listOf(favPhoto, screenshot, video), "walkthrough", today, zone).map { it.id })
+    }
 }
