@@ -513,6 +513,58 @@ object SettingsLogic {
         if (percent == null || percent !in 0..100) return "Unknown"
         return if (charging) "$percent%, charging" else "$percent%"
     }
+
+    fun wifiSignalStrengthLabel(levelDbm: Int): String = when {
+        levelDbm >= -55 -> "Excellent"
+        levelDbm >= -67 -> "Good"
+        levelDbm >= -78 -> "Fair"
+        else -> "Weak"
+    }
+
+    fun screenTimeoutShortLabel(choiceIndex: Int): String = when (choiceIndex) {
+        0 -> "30 seconds"
+        1 -> "1 minute"
+        2 -> "5 minutes"
+        3 -> "Never"
+        else -> "1 minute"
+    }
+
+    fun fontScaleToPercent(scale: Float): Int {
+        val clamped = scale.coerceIn(0.85f, 1.30f)
+        return (((clamped - 0.85f) / (1.30f - 0.85f)) * 100f).roundToInt().coerceIn(0, 100)
+    }
+
+    fun percentToFontScale(percent: Int): Float {
+        val p = percent.coerceIn(0, 100)
+        val raw = 0.85f + (p / 100f) * (1.30f - 0.85f)
+        return ((raw * 20f).roundToInt() / 20f).coerceIn(0.85f, 1.30f)
+    }
+
+    fun formatUptime(elapsedMs: Long): String {
+        val totalSec = (elapsedMs / 1_000L).coerceAtLeast(0L)
+        val hours = totalSec / 3600L
+        val mins = (totalSec % 3600L) / 60L
+        val secs = totalSec % 60L
+        return "%02d:%02d:%02d".format(hours, mins, secs)
+    }
+
+    fun storageUsedPercent(freeBytes: Long, totalBytes: Long): Int {
+        if (totalBytes <= 0L) return 0
+        val used = (totalBytes - freeBytes.coerceAtLeast(0L)).coerceAtLeast(0L)
+        return ((used.toDouble() / totalBytes.toDouble()) * 100.0).roundToInt().coerceIn(0, 100)
+    }
+
+    fun privateDnsLabel(mode: String?, specifier: String?): String = when (mode?.lowercase()) {
+        "off" -> "Off"
+        "hostname" -> specifier?.takeIf { it.isNotBlank() } ?: "Private DNS"
+        else -> "Automatic"
+    }
+
+    fun navigationModeLabel(mode: Int): String = when (mode) {
+        2 -> "Gestures"
+        1 -> "2-button"
+        else -> "3-button"
+    }
 }
 
 /**

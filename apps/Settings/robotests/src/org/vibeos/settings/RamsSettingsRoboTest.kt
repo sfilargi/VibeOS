@@ -26,6 +26,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
+import com.vibeos.ui.theme.VibeTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -38,9 +39,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.vibeos.keyboard.InputPolicy
-import org.vibeos.rams.design.MockScreen
 import org.vibeos.rams.screenshot.RamsScreenshotRule
-import org.vibeos.rams.storybook.StorybookScreens
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -51,128 +50,11 @@ class RamsSettingsRoboTest {
     val screenshotRule = RamsScreenshotRule()
 
     @Test
-    fun allSevenStorybookScreensMatchGoldens() {
-        val mainGoldenState = SettingsUiState(
-            silenceOn = true,
-            flightModeOn = false,
-            display = DisplayState(
-                brightnessPercent = 65,
-                autoBrightness = false,
-                screenOffChoice = 1,
-                textSizeChoice = 0,
-                showAutoBrightness = false,
-                showOplusColorControls = false,
-            ),
-            sound = SoundState(
-                ringingPercent = 50,
-                mediaPercent = 33,
-                alarmsPercent = 70,
-                vibrateOn = true,
-                keySoundsOn = false,
-            ),
-            keyboard = KeyboardUiState(
-                englishOn = true,
-                greekOn = true,
-                wordSuggestionsOn = true,
-                clipboardHistoryOn = false,
-            ),
-            lock = LockState(
-                lockAfterChoice = 0,
-                pinSummary = "4 digits",
-                hasFingerprintHardware = false,
-                fingerprintEnrolledCount = 0,
-                showFingerprintRow = false,
-                showPasswordsAndPasskeysRow = false,
-            ),
-            about = AboutState(
-                deviceName = "Studio phone",
-                phoneNumber = "+44 7700 900123",
-                softwareVersion = "RamsOS 1.0, 1 December 2026",
-                aboutRowSummary = "RamsOS 1.0",
-                storageSummary = "87 GB free of 128 GB",
-                batterySummary = "100%, charging",
-                showProductionRows = false,
-            ),
-            internet = InternetState(
-                wifiEnabled = true,
-                connectedSsid = null,
-            ),
-            bluetooth = BluetoothState(enabled = true),
-            showHardwareRow = false,
-            showMoreSettingsRow = false,
-        )
-
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "settings-main",
-            expectedContent = StorybookScreens.getValue("settings-main"),
-            actualContent = {
-                MockScreen(status = "20:10") {
-                    SettingsMainContent(state = mainGoldenState, scrollable = false)
-                }
-            },
-        )
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "settings-display",
-            expectedContent = StorybookScreens.getValue("settings-display"),
-            actualContent = {
-                MockScreen(status = "20:10") {
-                    SettingsDisplayContent(state = mainGoldenState.display, scrollable = false)
-                }
-            },
-        )
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "settings-sound",
-            expectedContent = StorybookScreens.getValue("settings-sound"),
-            actualContent = {
-                MockScreen(status = "20:10") {
-                    SettingsSoundContent(state = mainGoldenState.sound)
-                }
-            },
-        )
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "settings-keyboard",
-            expectedContent = StorybookScreens.getValue("settings-keyboard"),
-            actualContent = {
-                MockScreen(status = "20:10") {
-                    SettingsKeyboardContent(state = mainGoldenState.keyboard)
-                }
-            },
-        )
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "settings-lock",
-            expectedContent = StorybookScreens.getValue("settings-lock"),
-            actualContent = {
-                MockScreen(status = "20:10") {
-                    SettingsLockContent(state = mainGoldenState.lock)
-                }
-            },
-        )
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "settings-about",
-            expectedContent = StorybookScreens.getValue("settings-about"),
-            actualContent = {
-                MockScreen(status = "20:10") {
-                    SettingsAboutContent(state = mainGoldenState.about, scrollable = false)
-                }
-            },
-        )
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "settings-erase",
-            expectedContent = StorybookScreens.getValue("settings-erase"),
-            actualContent = {
-                MockScreen(status = "20:10") {
-                    SettingsEraseContent()
-                }
-            },
-        )
-    }
-
-    @Test
-    fun productionAndNativeSubpagesRenderPaperAndHandleInteractions() {
+    fun v5ProductionAndNativeSubpagesRenderDarkAndHandleInteractions() {
         var moreSettingsOpened = false
-        val mainProdBmp = screenshotRule.captureScreen("settings-main-production") {
-            MockScreen(status = "20:10") {
-                SettingsMainContent(
+        val mainProdBmp = screenshotRule.captureScreen("settings-main-production-v5") {
+            VibeTheme {
+                SetMainScreen(
                     state = SettingsUiState(
                         silenceOn = false,
                         flightModeOn = false,
@@ -187,6 +69,8 @@ class RamsSettingsRoboTest {
         }
         assertEquals(1272, mainProdBmp.width)
         assertEquals(2800, mainProdBmp.height)
+        // VibeOS v5 background is pure black (#FF000000), never legacy RamsOS Paper (#FFF2F2F0).
+        assertEquals(0xFF000000.toInt(), mainProdBmp.getPixel(12, 1400))
         screenshotRule.composeRule.onNodeWithText("More settings")
             .performScrollTo()
             .assertIsDisplayed()
@@ -196,9 +80,9 @@ class RamsSettingsRoboTest {
         var autoBrightnessToggled: Boolean? = null
         var adaptiveToneToggled: Boolean? = null
         var colorTempOpened = false
-        val displayBmp = screenshotRule.captureScreen("settings-display-production") {
-            MockScreen(status = "20:10") {
-                SettingsDisplayContent(
+        val displayBmp = screenshotRule.captureScreen("settings-display-production-v5") {
+            VibeTheme {
+                SetDisplayScreen(
                     state = DisplayState(
                         brightnessPercent = 65,
                         autoBrightness = true,
@@ -217,19 +101,21 @@ class RamsSettingsRoboTest {
         }
         assertEquals(1272, displayBmp.width)
         assertEquals(2800, displayBmp.height)
-        // Center background pixel stays RamsOS Paper (#F2F2F0)
-        assertEquals(0xFFF2F2F0.toInt(), displayBmp.getPixel(636, 2650))
-        screenshotRule.composeRule.onNodeWithText("Auto-brightness").assertIsDisplayed().performClick()
+        assertEquals(0xFF000000.toInt(), displayBmp.getPixel(12, 1400))
+        screenshotRule.composeRule.onNodeWithContentDescription("Adaptive brightness").performClick()
         assertEquals(false, autoBrightnessToggled)
-        screenshotRule.composeRule.onNodeWithText("Adaptive tone").assertIsDisplayed().performClick()
+        screenshotRule.composeRule.onNodeWithContentDescription("Adaptive tone").performClick()
         assertEquals(false, adaptiveToneToggled)
-        screenshotRule.composeRule.onNodeWithText("Screen color temperature").assertIsDisplayed().performClick()
+        screenshotRule.composeRule.onNodeWithText("Screen color temperature")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performClick()
         assertTrue(colorTempOpened)
 
         var passwordsOpened = false
-        val lockBmp = screenshotRule.captureScreen("settings-lock-production") {
-            MockScreen(status = "20:10") {
-                SettingsLockContent(
+        val lockBmp = screenshotRule.captureScreen("settings-lock-production-v5") {
+            VibeTheme {
+                SettingsLockScreen(
                     state = LockState(
                         lockAfterChoice = 0,
                         pinSummary = "PIN or lock set",
@@ -243,13 +129,13 @@ class RamsSettingsRoboTest {
                 )
             }
         }
-        assertEquals(0xFFF2F2F0.toInt(), lockBmp.getPixel(636, 2500))
+        assertEquals(0xFF000000.toInt(), lockBmp.getPixel(636, 2500))
         screenshotRule.composeRule.onNodeWithText("Passwords and passkeys").assertIsDisplayed().performClick()
         assertTrue(passwordsOpened)
 
-        val internetBmp = screenshotRule.captureScreen("settings-internet") {
-            MockScreen(status = "20:10") {
-                SettingsInternetContent(
+        val internetBmp = screenshotRule.captureScreen("settings-internet-v5") {
+            VibeTheme {
+                SetWifiScreen(
                     state = InternetState(
                         wifiEnabled = true,
                         connectedSsid = "Studio",
@@ -265,16 +151,16 @@ class RamsSettingsRoboTest {
                 )
             }
         }
-        assertEquals(0xFFF2F2F0.toInt(), internetBmp.getPixel(636, 2600))
-        screenshotRule.composeRule.onNodeWithText("eSIM profiles").assertIsDisplayed()
+        assertEquals(0xFF000000.toInt(), internetBmp.getPixel(12, 1400))
+        screenshotRule.composeRule.onNodeWithText("eSIM profiles").performScrollTo().assertIsDisplayed()
 
-        val bluetoothBmp = screenshotRule.captureScreen("settings-bluetooth") {
-            MockScreen(status = "20:10") {
-                SettingsBluetoothContent(
+        val bluetoothBmp = screenshotRule.captureScreen("settings-bluetooth-v5") {
+            VibeTheme {
+                SetConnectedScreen(
                     state = BluetoothState(
                         enabled = true,
                         pairedDevices = listOf(
-                            BluetoothDeviceEntry("AA:BB:CC:DD:EE:01", "Braun LE01", paired = true, connected = true),
+                            BluetoothDeviceEntry("AA:BB:CC:DD:EE:01", "Studio Buds", paired = true, connected = true),
                         ),
                         availableDevices = listOf(
                             BluetoothDeviceEntry("AA:BB:CC:DD:EE:02", "Headphones", paired = false, connected = false),
@@ -283,14 +169,14 @@ class RamsSettingsRoboTest {
                 )
             }
         }
-        assertEquals(0xFFF2F2F0.toInt(), bluetoothBmp.getPixel(636, 2500))
-        screenshotRule.composeRule.onNodeWithText("Braun LE01").assertIsDisplayed()
+        assertEquals(0xFF000000.toInt(), bluetoothBmp.getPixel(12, 1400))
+        screenshotRule.composeRule.onNodeWithText("Studio Buds").assertIsDisplayed()
 
         var chargeLimitToggled: Boolean? = null
         var plusKeyOpened = false
-        val hwBmp = screenshotRule.captureScreen("settings-hardware-macan") {
-            MockScreen(status = "20:10") {
-                SettingsHardwareContent(
+        val hwBmp = screenshotRule.captureScreen("settings-hardware-macan-v5") {
+            VibeTheme {
+                SettingsHardwareScreen(
                     state = MacanHardwareState(
                         available = true,
                         hasCharging = true,
@@ -312,8 +198,8 @@ class RamsSettingsRoboTest {
                 )
             }
         }
-        assertEquals(0xFFF2F2F0.toInt(), hwBmp.getPixel(636, 2600))
-        screenshotRule.composeRule.onNodeWithText("Charge limit (80%)").assertIsDisplayed().performClick()
+        assertEquals(0xFF000000.toInt(), hwBmp.getPixel(12, 1400))
+        screenshotRule.composeRule.onNodeWithContentDescription("Charge limit (80%)").performClick()
         assertEquals(false, chargeLimitToggled)
         screenshotRule.composeRule.onNodeWithText("Plus key")
             .performScrollTo()
@@ -321,13 +207,13 @@ class RamsSettingsRoboTest {
             .performClick()
         assertTrue(plusKeyOpened)
 
-        val licencesBmp = screenshotRule.captureScreen("settings-licences") {
-            MockScreen(status = "20:10") {
-                SettingsLicencesContent()
+        val licencesBmp = screenshotRule.captureScreen("settings-licences-v5") {
+            VibeTheme {
+                SettingsLicencesScreen()
             }
         }
-        assertEquals(0xFFF2F2F0.toInt(), licencesBmp.getPixel(636, 2500))
-        screenshotRule.composeRule.onNodeWithText("Keyboard dictionaries").assertIsDisplayed()
+        assertEquals(0xFF000000.toInt(), licencesBmp.getPixel(12, 1400))
+        screenshotRule.composeRule.onNodeWithText("Keyboard dictionaries").performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -425,12 +311,10 @@ class RamsSettingsRoboTest {
         val comp: ComponentName = SettingsLauncherMigration.AOSP_LAUNCHER_COMPONENT
         assertEquals(PackageManager.COMPONENT_ENABLED_STATE_DEFAULT, pm.getComponentEnabledSetting(comp))
 
-        // Gate off -> skips and leaves component untouched
         val offAction = SettingsLauncherMigration.runIfNeeded(ctx, ramsUiEnabled = false)
         assertEquals(SettingsLauncherMigrationPolicy.Action.SKIP, offAction)
         assertEquals(PackageManager.COMPONENT_ENABLED_STATE_DEFAULT, pm.getComponentEnabledSetting(comp))
 
-        // First boot / OTA with gate on -> disables AOSP launcher alias and writes marker
         val firstAction = SettingsLauncherMigration.runIfNeeded(ctx, ramsUiEnabled = true)
         assertEquals(SettingsLauncherMigrationPolicy.Action.DISABLE_AND_MARK, firstAction)
         assertEquals(PackageManager.COMPONENT_ENABLED_STATE_DISABLED, pm.getComponentEnabledSetting(comp))
@@ -439,7 +323,6 @@ class RamsSettingsRoboTest {
             Settings.Secure.getInt(ctx.contentResolver, SettingsLauncherMigrationPolicy.SECURE_MARKER_KEY, 0),
         )
 
-        // User manually re-enables AOSP Settings later -> subsequent boot must NOT disable it again
         pm.setComponentEnabledSetting(
             comp,
             PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
@@ -479,7 +362,6 @@ class RamsSettingsRoboTest {
             }
         }
 
-        // Install AOSP Settings components and PlusKey companion activity
         shadowPm.installPackage(PackageInfo().apply {
             packageName = AospSettingsTargets.PKG_AOSP_SETTINGS
         })
@@ -533,7 +415,6 @@ class RamsSettingsRoboTest {
             listOf(MacanHardwareKeys.ACTION_PLUS_KEY_SETTINGS),
         )
 
-        // Run launcher migration: disables ONLY com.android.settings/.Settings
         val action = SettingsLauncherMigration.runIfNeeded(ctx, ramsUiEnabled = true)
         assertEquals(SettingsLauncherMigrationPolicy.Action.DISABLE_AND_MARK, action)
         assertEquals(
@@ -557,7 +438,6 @@ class RamsSettingsRoboTest {
             pm.getComponentEnabledSetting(fallbackHomeComp),
         )
 
-        // 1. "More settings" opens AOSP SettingsHomepageActivity explicitly and never loops to RamsSettings
         val moreIntent = SettingsIntents.moreSettingsIntent()
         assertEquals(homepageComp, moreIntent.component)
         val moreResolved: ResolveInfo? = pm.resolveActivity(moreIntent, PackageManager.MATCH_DEFAULT_ONLY)
@@ -571,7 +451,6 @@ class RamsSettingsRoboTest {
         assertNotNull(moreFallbackResolved)
         assertEquals(AospSettingsTargets.ACT_HOMEPAGE, moreFallbackResolved!!.activityInfo.name)
 
-        // 2. "Screen color temperature" opens AOSP Settings sub-screen (patch 0004/0005)
         val cctIntent = SettingsIntents.screenColorTemperatureIntent()
         val cctResolved = pm.resolveActivity(cctIntent, PackageManager.MATCH_DEFAULT_ONLY)
         assertNotNull(cctResolved)
@@ -588,21 +467,18 @@ class RamsSettingsRoboTest {
         )
         assertNotNull(pm.resolveActivity(cctFallback, PackageManager.MATCH_DEFAULT_ONLY))
 
-        // 3. "Plus key" opens PlusKeySettingsActivity from r19-pluskey
         val plusKeyIntent = SettingsIntents.plusKeyIntent()
         val plusKeyResolved = pm.resolveActivity(plusKeyIntent, PackageManager.MATCH_DEFAULT_ONLY)
         assertNotNull(plusKeyResolved)
         assertEquals(MacanHardwareKeys.PKG_PLUS_KEY, plusKeyResolved!!.activityInfo.packageName)
         assertEquals(MacanHardwareKeys.ACT_PLUS_KEY_SETTINGS, plusKeyResolved.activityInfo.name)
 
-        // 4. "Passwords and passkeys" opens AOSP credential-provider settings
         val credIntent = SettingsIntents.credentialProviderSettingsIntent()
         val credResolved = pm.resolveActivity(credIntent, PackageManager.MATCH_DEFAULT_ONLY)
         assertNotNull(credResolved)
         assertEquals(AospSettingsTargets.PKG_AOSP_SETTINGS, credResolved!!.activityInfo.packageName)
         assertEquals(AospSettingsTargets.ACT_ACCOUNT_DASHBOARD, credResolved.activityInfo.name)
 
-        // 5. External android.settings.* intents from other apps still land in com.android.settings
         val externalIntents = listOf(
             Intent(Settings.ACTION_SETTINGS),
             Intent(Settings.ACTION_DISPLAY_SETTINGS),
@@ -625,13 +501,10 @@ class RamsSettingsRoboTest {
         val cr = ctx.contentResolver
         val repo = SettingsRepository(ctx)
 
-        // Register a macan companion package so Hardware would be visible for admin users.
         shadowOf(ctx.packageManager).installPackage(
             PackageInfo().apply { packageName = MacanHardwareKeys.PKG_CHARGING },
         )
 
-        // 1. Non-admin secondary user cannot erase phone, sees no Hardware section, and cannot
-        //    write device-global hardware settings.
         shadowOf(um).setIsAdminUser(false)
         assertFalse(repo.canErasePhone())
         assertFalse(repo.erasePhone())
@@ -644,7 +517,6 @@ class RamsSettingsRoboTest {
         assertEquals(-1, Settings.Global.getInt(cr, MacanHardwareKeys.GLOBAL_OTG, -1))
         assertEquals(null, Settings.Global.getString(cr, MacanHardwareKeys.GLOBAL_NFC_MULTISE_ACTIVE))
 
-        // 2. Admin user with DISALLOW_FACTORY_RESET cannot erase phone.
         shadowOf(um).setIsAdminUser(true)
         shadowOf(um).setUserRestriction(UserHandle.of(UserHandle.myUserId()), UserManager.DISALLOW_FACTORY_RESET, true)
         assertFalse(repo.canErasePhone())
@@ -652,7 +524,6 @@ class RamsSettingsRoboTest {
         assertFalse(repo.readState().about.canErasePhone)
         assertTrue(repo.readState().hardware.available)
 
-        // 3. Admin user without DISALLOW_FACTORY_RESET can erase and gets credential intent when secure.
         shadowOf(um).setUserRestriction(UserHandle.of(UserHandle.myUserId()), UserManager.DISALLOW_FACTORY_RESET, false)
         assertTrue(repo.canErasePhone())
         assertTrue(repo.readState().about.canErasePhone)
@@ -700,11 +571,9 @@ class RamsSettingsRoboTest {
     fun brightnessAndFlightModeNeverWriteLegacyFallbacks() {
         val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
         val cr = ctx.contentResolver
-        // Pre-seed legacy 0..255 brightness and AIRPLANE_MODE_ON=0.
         Settings.System.putInt(cr, Settings.System.SCREEN_BRIGHTNESS, 200)
         Settings.Global.putInt(cr, Settings.Global.AIRPLANE_MODE_ON, 0)
 
-        // Wrap context with null DisplayManager / ConnectivityManager to simulate service failure.
         val noServiceCtx = object : android.content.ContextWrapper(ctx) {
             override fun getSystemService(name: String): Any? = when (name) {
                 android.content.Context.DISPLAY_SERVICE,
@@ -715,16 +584,13 @@ class RamsSettingsRoboTest {
         }
         val repo = SettingsRepository(noServiceCtx)
 
-        // Flight mode must NOT write raw AIRPLANE_MODE_ON when ConnectivityManager is unavailable.
         assertFalse(repo.setFlightModeOn(true))
         assertEquals(0, Settings.Global.getInt(cr, Settings.Global.AIRPLANE_MODE_ON, -1))
 
-        // Brightness must NOT fall back to 0..255 Settings.System on read or write.
         assertFalse(repo.setBrightnessPercent(50))
         assertEquals(200, Settings.System.getInt(cr, Settings.System.SCREEN_BRIGHTNESS, -1))
         assertEquals(0, repo.readState().display.brightnessPercent)
 
-        // Silence must return false when NotificationManager is unavailable.
         assertFalse(repo.setSilenceOn(true))
     }
 
@@ -732,12 +598,10 @@ class RamsSettingsRoboTest {
     fun telephonyErrorReturnsUnknownAndAbsentSimReturnsNoSim() {
         val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
 
-        // No active SIMs without errors -> "No SIM".
         val normalRepo = SettingsRepository(ctx)
         assertEquals("No SIM", normalRepo.readState().about.phoneNumber)
         assertEquals("No SIM", normalRepo.readState().internet.simSummary)
 
-        // Unavailable Telephony / Subscription services -> "Unknown", never "No SIM".
         val noTelephonyCtx = object : android.content.ContextWrapper(ctx) {
             override fun getSystemService(name: String): Any? = when (name) {
                 android.content.Context.TELEPHONY_SUBSCRIPTION_SERVICE,
@@ -755,8 +619,8 @@ class RamsSettingsRoboTest {
         var hostView: View? = null
         screenshotRule.composeRule.setContent {
             hostView = LocalView.current
-            MockScreen(status = "20:10") {
-                SettingsWifiConnectContent(
+            VibeTheme {
+                SettingsWifiConnectScreen(
                     ssid = "Studio",
                     secured = true,
                 )

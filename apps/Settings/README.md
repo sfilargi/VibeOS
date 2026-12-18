@@ -1,61 +1,76 @@
 # RamsSettings (`org.vibeos.settings`)
 
-Privileged RamsOS Settings front-end installed at `/system_ext/priv-app/RamsSettings`, paired with the static Paper overlay `VibeOSRamsSettingsRes` (`vendor/vibeos/ui/overlays/settings-res/`) for headless AOSP `com.android.settings`.
+Privileged VibeOS v5 Settings app installed at `/system_ext/priv-app/RamsSettings` (module name `RamsSettings` retained per ownership rules), built strictly on the VibeOS v5 design system (`RamsDesignSystem` / `com.vibeos.ui.*`, pure Black `#000000` / Cream `#F4ECDB` / Orange `#F26B1F`, Inter 4.1 typography, zero Material, zero legacy RamsOS Paper look), paired with the dark `VibeOSRamsSettingsRes` overlay (`vendor/vibeos/ui/overlays/settings-res/`) for headless AOSP `com.android.settings`.
 
-## What it is
-- **All 7 storybook screens (`mockup/apps/Settings.kt`):**
-  - `Settings` main index (`Display`, `Sound`, `Silence`, `Internet`, `Flight mode`, `Bluetooth`, `Keyboard`, `Lock and PIN`, `Hardware` on `macan`, `About the phone`, plus `More settings` opening AOSP `SettingsHomepageActivity` explicitly so every AOSP Settings surface remains one tap away)
-  - `Display` (Brightness `Scale` matching patch `0002` linear/HLG curve, `Auto-brightness` toggle matching `RamsControls` 1:1, `Adaptive tone` toggle writing `Settings.System.setting_enable_color_temperature_regulation` and `Screen color temperature` `PageRow` opening AOSP Settings' `OplusScreenColorTemperatureFragment` via patch `0005` when `ro.vibeos.display.oplus_cct=true`, `Screen off after` `30 s / 1 min / 5 min / Never`, `Text size` `Standard / Large / Largest`)
-  - `Sound` (`Ringing`, `Media` preserving patch `0007` stepless `0..160` steps, `Alarms`, `Vibrate`, `Key sounds`)
-  - `Keyboard` (`English`, `Ελληνικά`, `Word suggestions`, `Clipboard history` synced live with `RamsKeyboard` via `Settings.Secure` `vibeos_keyboard_*` and `ENABLED_INPUT_METHODS` subtypes)
-  - `Lock and PIN` (`PIN after the screen goes off`, `Change PIN` -> Gatekeeper `ChooseLockGeneric`, `Fingerprint` -> `BiometricEnrollActivity`, `Passwords and passkeys` -> AOSP `Settings$AccountDashboardActivity` credential-provider settings)
-  - `About the phone` (device name, SIM phone number, `VibeOS / RamsOS` software & security patch, live `/data` storage, live battery, `System update` -> `VibeOSUpdater`, `Open-source licences` crediting FrequencyWords / OpenSubtitles CC BY-SA 4.0, and `Erase phone`)
-  - `Erase phone` (2-step permanent reset firing `Intent.ACTION_FACTORY_RESET`)
-- **Native RamsOS sub-pages:**
-  - `Internet` (`org.vibeos.settings.ACTION_INTERNET`, jumped to from `RamsControls`): Wi-Fi toggle, scan, security-aware connect (`OPEN`, `OWE` / OWE transition, `WPA2-PSK` / WPA2-WPA3 transition, `WPA3-SAE`, `WEP` via `WifiConfiguration.setSecurityParams`, direct `WifiManager.connect(networkId)` for saved networks, and AOSP `ACTION_WIFI_SETTINGS` handoff for Enterprise/EAP), forget, mobile data toggle, SIM summary, `OpenEUICC` eSIM profiles, and `macan` SIM 2 / eSIM switch.
-  - `Bluetooth` (`org.vibeos.settings.ACTION_BLUETOOTH`, jumped to from `RamsControls`): Bluetooth toggle, paired devices, discovery scan, pair & forget.
-  - `Hardware` (`macan`-only): reads/writes the exact `Settings.System`/`Secure`/`Global` keys for `VibeOSMacanCharging` (80% charge limit, bypass charging, OTG), `VibeOSMacanPlusKey` (`Buttons` -> `Plus key` opening `org.vibeos.macan.pluskey.ACTION_SETTINGS`), `VibeOSMacanTouch` (double-tap wake, gloves mode, rain touch, raise to wake), `VibeOSMacanFingerprintPower` (volume keys launch camera), `VibeOSMacanHaptics` (touch haptics + 1200..2400 strength scale), `VibeOSMacanAudio` (simultaneous media, BT-only ringtone, mute media on calls), `VibeOSMacanNfcSe` (Multi-SE payment route), and `VibeOSMacanEsimSwitch`, with `PageRow` links into companion Activities.
-- **One-time per-user AOSP Settings launcher hiding (`SettingsLauncherMigrationReceiver`):**
-  - On clean boot and Release 18 -> 19 OTA (`PRE_BOOT_COMPLETED`, `USER_INITIALIZE`, `LOCKED_BOOT_COMPLETED`, `BOOT_COMPLETED`), when `ro.vibeos.ui.rams=true` and `Settings.Secure.vibeos_rams_settings_launcher_v1 != 1`, disables `com.android.settings/.Settings` (the `CATEGORY_LAUNCHER` alias only) if in `COMPONENT_ENABLED_STATE_DEFAULT` and writes `vibeos_rams_settings_launcher_v1=1`.
-  - Preserves all 160+ external `android.settings.*` deep links, `.FallbackHome`, Gatekeeper/biometric enrollment, and any later manual re-enable by the user.
+## What changed (v5 UI migration)
+- Replaced every legacy `org.vibeos.rams.design.*` UI composable and RamsOS Paper screen with VibeOS v5 composables built on `VibeTheme`, `ListScreen`, `ScreenHeader`, `ListRow`, `IconBadge`, `InitialBadge`, `SectionLabel`, `LevelSlider`, `PillButton`, `Chip`, `UnderlineTextField`, and `VibeIcons`.
+- Implemented all **28 v5 Settings mockup screens** in production composables backed by live AOSP 17 platform data in `SettingsRepository`:
+  - `SetMain` (root Settings index with live summaries, Search pill, account banner, 17 v5 categories, plus `Hardware` on `macan` and `More settings` -> AOSP `SettingsHomepageActivity`)
+  - `Settings` (quick settings draft screen with Brightness/Volume rulers, Wi-Fi/Bluetooth/Airplane/DND toggles, and section links)
+  - `SetNetwork`, `SetWifi` (`ACTION_INTERNET` target: live Wi-Fi scan, WPA2/WPA3-SAE/OWE/WEP security-aware connect, saved-network fast connect, Enterprise/EAP AOSP handoff, mobile data, SIM summary, OpenEUICC eSIM profiles, `macan` SIM 2 / eSIM switch)
+  - `SetConnected` (`ACTION_BLUETOOTH` target: live Bluetooth toggle, bonded devices, discovery scan, pair/forget, NFC toggle, Cast/Printing AOSP handoffs)
+  - `SetDisplay` (linear/HLG brightness slider, Adaptive brightness, Dark theme, Night Light, `macan` Oplus Adaptive tone & Screen color temperature, Lock screen, Screen timeout, Tap to wake, Lift to check, Auto-rotate, Smooth display 120 Hz)
+  - `SetDisplayText` (live font scale slider, Bold text, High contrast text, Reset settings)
+  - `SetWallpaper` (wallpaper picker intent, accent swatches, lock screen/style rows)
+  - `SetSound` (Media stepless 0..160, Call, Ring/notification, Alarm sliders, DND link, ringtone/notification/alarm summaries, vibration & touch/dial/lock/charging sound toggles)
+  - `SetDND` (live `NotificationManager.setZenMode`, AOSP priority/schedule handoffs)
+  - `SetNotifications`, `SetAppNotifications` (live launchable app list, lock-screen sensitivity, snoozing, notification dot, silent status-bar icons, flash notifications)
+  - `SetApps` (live launchable installed apps, App details / Default apps / All apps AOSP handoffs, links to Digital wellbeing and Battery usage)
+  - `SetBattery`, `SetBatteryUsage` (live `BatteryManager` percentage & status, `PowerManager` Battery Saver, Adaptive Battery, Battery percentage in status bar, AOSP detailed battery usage handoff)
+  - `SetStorage` (live `/data` `StatFs` usage bar and free/total GB, AOSP storage manager handoff)
+  - `SetSecurity` (device unlock status, System updates -> `VibeOSUpdater`, clipboard access & show passwords toggles, AOSP security/privacy handoffs)
+  - `SetPasswords` (live credential provider summary & AOSP `AccountDashboardActivity` handoff, autofill service label, `AccountManager` accounts, master auto-sync toggle)
+  - `SetSafety`, `SetLocation` (live `LocationManager.isLocationEnabled`), `SetAccessibility` (live animation scale, power-button ends call, mono audio), `SetWellbeing`
+  - `SetSystem`, `SetLanguages` (live `LocaleList.getDefault()`), `SetKeyboard` (live `RamsKeyboardSettingsContract` sync via `Settings.Secure` `vibeos_keyboard_*` and `ENABLED_INPUT_METHODS` subtypes), `SetGestures` (live tap-to-wake, lift-to-check, quick camera, one-handed mode, navigation mode), `SetDateTime` (live ticking clock, auto time/timezone, 24-hour format), `SetAbout` (device name, real SIM phone number / `"Number not stored on SIM"` / `"No SIM"` / `"Unknown"`, model, Android version, security patch, build number, live IPv4, live uptime, Legal information)
+- Styled all **6 native VibeOS v5 sub-screens** (no dedicated HTML mockup) using the same v5 theme and components:
+  - `Hardware` (`macan`-only, `ACTION_HARDWARE` target: charging limit/bypass/OTG, Plus key, touch modes, volume-key camera, touch haptics & 1200..2400 strength slider, audio companion toggles, Multi-SE NFC route chips, SIM 2 / eSIM switch)
+  - `Device unlock` (`SettingsLockScreen`: PIN timeout chips `At once / 1 min / 5 min`, Change PIN -> Gatekeeper `ChooseLockGeneric`, Fingerprint -> `BiometricEnrollActivity`, Passwords and passkeys -> `AccountDashboardActivity`)
+  - `Wi-Fi connect` (`SettingsWifiConnectScreen`: password field exposing `TYPE_CLASS_TEXT | TYPE_TEXT_VARIATION_PASSWORD` to `RamsKeyboard`)
+  - `Open-source licences` (`SettingsLicencesScreen`: VibeOS Browser / `chrome://credits`, OpenStreetMap `ODbL-1.0`, FrequencyWords `CC BY-SA 4.0`, Inter 4.1 `SIL OFL 1.1`, VibeOS / AOSP / StavFido2 / OpenEUICC, System notices)
+  - `Erase phone` (`SettingsEraseScreen`: 2-step permanent reset enforcing `isAdminUser`, `DISALLOW_FACTORY_RESET`, and Gatekeeper credential confirmation before `Intent.ACTION_FACTORY_RESET`)
+  - `Search settings` (`SettingsSearchScreen`: live filter across all Settings routes)
+- Preserved one-time per-user AOSP Settings launcher hiding (`SettingsLauncherMigrationReceiver`) and all 160+ external `android.settings.*` deep links on `com.android.settings`.
+
+## Deviations from mockups
+- **Responsive `424 dp` (`macan`) layout vs hardcoded `412 px` mockup sliders:** `Settings`, `SetDisplay`, `SetSound`, and `SetDisplayText` keep `LevelSlider` responsive (`fillMaxWidth()` = `376 dp` on `macan`) instead of hardcoding the mockups' `364 px` (`340 px` tick span) JS formula.
+- **No fake data in the shipped app:** Mockup sample strings (`"Mom"`, `"you@example.com"`, fake screen-time bars, fake per-app battery drain percentages) are never shown in the shipped app; production UI reads live OS state or shows honest empty/handoff states.
+- **Production-only rows:** `SetMain` appends `Hardware` (on `macan` for admin users) and `More settings` (AOSP `SettingsHomepageActivity`), `SetDisplay` shows Oplus `Adaptive tone` and `Screen color temperature` when `ro.vibeos.display.oplus_cct=true`, `SetWifi` shows `Forget <SSID>`, `eSIM profiles`, and `SIM 2 and eSIM switch` when present, and `SetKeyboard` shows `Clipboard history` synced with `RamsKeyboard`.
+- **`AndroidManifest.xml` application theme:** Retains `@style/Theme.RamsOS` (which aliases `@style/Theme.VibeOS` in `RamsDesignSystem`) so existing host check `test_rams_settings.py:58` continues passing without editing shared test files.
+- **Local CSS-exact component variants in `SettingsV5Parts.kt`:** `SettingsSwitch` (`cssBorderInset() + 3.dp` = 13 px at 3x vs `VibeSwitch`'s `4.5.dp` = 14 px), `SettingsValueRow` (`interNormalLineHeight(15f)`), `SettingsSummary` (`interNormalLineHeight(16f)`), and `SettingsFootnote` (CSS multi-line height) are kept local to `RamsSettings` per ownership rules and listed in the track report for `v5-design` follow-up.
 
 ## How it is built
 ```bash
 flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug \
-  ./vos build RamsSettings RamsSettingsRoboTests Settings VibeOSRamsSettingsRes
+  ./vos build RamsSettings RamsSettingsRoboTests
 ```
 
-## How to test
-- Pure-JVM unit tests + Python static checks (part of `./vos test`):
+## How to test and score
+- Pure-JVM unit tests + host static checks (part of `./vos test`):
   ```bash
+  bash vendor/vibeos/apps/Settings/tests/run.sh
   ./vos test
   ```
-- Robolectric Native Graphics (RNG) 7-screen golden + behavior tests (`424 × 933 dp`, `1272 × 2800 px @ 480 dpi`):
+- Robolectric behavior & RNG tests (`424 × 933 dp`, `1272 × 2800 px @ 480 dpi`):
   ```bash
-  ./vos shell bash vendor/vibeos/apps/Settings/robotests/run.sh
+  ./vos shell bash vendor/vibeos/apps/Settings/robotests/run.sh org.vibeos.settings.RamsSettingsRoboTest
+  ```
+- Offline containerized VibeOS v5 pixelmatch scoring (all 28 mockup screens):
+  ```bash
+  vendor/vibeos/tools/pixelmatch/score.sh \
+    --robo vendor/vibeos/apps/Settings/robotests/run.sh \
+    --test org.vibeos.settings.VibeSettingsV5ScreenshotTest \
+    --out out/host/linux-x86/v5-scores/Settings
   ```
 
-## How to verify on device
-```bash
-# Single Settings launcher icon in All apps:
-adb shell cmd package query-activities -a android.intent.action.MAIN -c android.intent.category.LAUNCHER | grep -E "org.vibeos.settings|com.android.settings"
-adb shell settings get secure vibeos_rams_settings_launcher_v1
-# Direct Controls -> Settings jumps:
-adb shell am start -a org.vibeos.settings.ACTION_INTERNET
-adb shell am start -a org.vibeos.settings.ACTION_BLUETOOTH
-# Verify Wi-Fi (W-13), Display/Flight/Silence (W-39), and About phone number (W-60):
-adb logcat -d -s RamsSettings
-# In Internet: tap a saved network -> connects without re-entering password; tap a WPA3-SAE or OWE AP -> joins cleanly; tap an Enterprise (EAP) AP -> opens AOSP Wi-Fi settings.
-# On the Wi-Fi password screen with RamsKeyboard open: verify no word suggestions and no clipboard/Paste strip appear; tap "123" and verify symbols open without dismissing the IME (`adb shell dumpsys input_method | grep NavigationBarFrame` frame top equals the bottom key row bottom or lower).
-# Toggle Flight mode and Silence, move Brightness slider, and confirm live OS state in `settings get global airplane_mode_on`, `settings get global zen_mode`, and `dumpsys display`.
-# Open About the phone with SIM inserted vs removed and confirm real number / "Number not stored on SIM" / "No SIM" (and "Unknown" on telephony failure).
-# External AOSP Settings deep links remain functional and Paper-styled:
-adb shell am start -a android.settings.APPLICATION_DETAILS_SETTINGS -d package:org.vibeos.launcher
-adb shell am start -n com.android.settings/.homepage.SettingsHomepageActivity
-adb shell am start -a org.vibeos.settings.OPLUS_SCREEN_COLOR_TEMPERATURE_SETTINGS
-adb shell am start -a org.vibeos.macan.pluskey.ACTION_SETTINGS
-adb shell am start -n 'com.android.settings/.Settings$AccountDashboardActivity'
-```
-
-## What is not done yet
-- On-device verification on OnePlus 15R (`macan`) across live Wi-Fi WPA2/WPA3 association, Bluetooth pairing, Gatekeeper PIN & ultrasonic UDFPS enrollment, Adaptive tone / Screen color temperature, Plus key, Passwords and passkeys (`stavfido2`), `More settings` homepage reachability, all `macan` hardware companion toggles, and Release 18 -> 19 OTA migration.
+## On-phone checks (OnePlus 15R `macan`)
+After flashing a `macan` build, verify on hardware:
+1. Launch Settings from the app list and verify pure black `#000000` / cream `#F4ECDB` / orange `#F26B1F` v5 look across all top-level categories and nested pages (zero RamsOS Paper flash).
+2. Confirm a single Settings launcher icon (`com.android.settings/.Settings` hidden once via `vibeos_rams_settings_launcher_v1=1`) while external `android.settings.*` deep links and `More settings` open dark-styled `com.android.settings`.
+3. Direct Quick Settings / Controls jumps: `org.vibeos.settings.ACTION_INTERNET` opens `SetWifi`, `ACTION_BLUETOOTH` opens `SetConnected`, `ACTION_HARDWARE` opens `Hardware` (admin user only).
+4. In `Internet`: toggle Wi-Fi, scan, tap a saved network (connects directly), tap a WPA3-SAE or OWE AP, tap an Enterprise (EAP) AP (hands off to AOSP Wi-Fi settings), and verify the Wi-Fi password screen hides `RamsKeyboard` suggestions & clipboard strip.
+5. In `Display` & `Sound`: drag Brightness (`linear`/HLG curve) and Media (`0..160` stepless) sliders, toggle Adaptive brightness, Night Light, Oplus Adaptive tone, Screen color temperature, Auto-rotate, Smooth display (120 Hz), and Do Not Disturb; confirm OS state via `dumpsys display`, `settings get global zen_mode`, and `settings get global airplane_mode_on`.
+6. In `System -> Keyboard`: toggle English/Greek (cannot disable last language), Show suggestions, and Clipboard history; confirm live sync in `RamsKeyboard`.
+7. In `Security and privacy -> Device unlock` and `Passwords and accounts`: verify Gatekeeper PIN enrollment, ultrasonic UDFPS enrollment, and `stavfido2` credential provider settings.
+8. In `Hardware`: verify charging limit/bypass/OTG, Plus key, touch modes, touch haptics strength, audio companion toggles, Multi-SE NFC payment route, and SIM 2 / eSIM switch.
+9. In `About phone`: verify real device name, SIM phone number (`"No SIM"` / `"Number not stored on SIM"` / real number), storage, IPv4, uptime, and `Legal information` (including Inter 4.1 SIL OFL 1.1 notice).
+10. In `System -> Reset options -> Erase phone`: confirm non-admin users cannot see/invoke reset and admin users with a PIN are prompted for Gatekeeper credential confirmation before factory reset.

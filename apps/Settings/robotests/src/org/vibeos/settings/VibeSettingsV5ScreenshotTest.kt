@@ -1,0 +1,444 @@
+/*
+ * Copyright (C) 2026 The VibeOS Project
+ * SPDX-License-Identifier: Apache-2.0
+ */
+package org.vibeos.settings
+
+import androidx.compose.runtime.Composable
+import com.vibeos.ui.theme.VibeTheme
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.vibeos.rams.screenshot.RamsScreenshotRule
+
+/**
+ * Captures all 28 VibeOS v5 Settings mockup screens through the production `RamsSettingsLib`
+ * composables at OnePlus 15R (`macan`) resolution (`1272 x 2800 px` @ `480 dpi` / DPR 3)
+ * for offline pixelmatch scoring against `design/mockups/<Name>.dc.html`.
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [36], qualifiers = "w424dp-h933dp-xxhdpi")
+class VibeSettingsV5ScreenshotTest {
+
+    @get:Rule
+    val screenshotRule = RamsScreenshotRule()
+
+    private fun mockupFixtureState(): SettingsUiState = SettingsUiState(
+        silenceOn = false,
+        flightModeOn = false,
+        account = AccountBannerState(
+            initial = "Y",
+            title = "Your account",
+            subtitle = "you@example.com · backup on",
+        ),
+        display = DisplayState(
+            brightnessPercent = 70,
+            autoBrightness = true,
+            screenOffChoice = 1,
+            fontSizePercent = 40,
+            displaySizePercent = 50,
+            darkThemeOn = true,
+            nightLightOn = false,
+            lockScreenSummary = "Show all content",
+            tapToWakeOn = true,
+            liftToCheckOn = true,
+            autoRotateOn = false,
+            smoothDisplayOn = true,
+            boldTextOn = false,
+            highContrastTextOn = false,
+            outlineButtonsOn = true,
+            showAutoBrightness = true,
+            showOplusColorControls = false,
+        ),
+        sound = SoundState(
+            mediaPercent = 60,
+            callPercent = 70,
+            ringingPercent = 80,
+            alarmsPercent = 75,
+            vibrateOn = true,
+            touchFeedbackOn = true,
+            dialPadTonesOn = true,
+            screenLockSoundOn = false,
+            chargingSoundsOn = true,
+            keySoundsOn = false,
+            phoneRingtoneName = "Chime",
+            notificationSoundName = "Note",
+            alarmSoundName = "Morning",
+        ),
+        keyboard = KeyboardUiState(
+            englishOn = true,
+            greekOn = true,
+            wordSuggestionsOn = true,
+            clipboardHistoryOn = false,
+            numberRowOn = false,
+            emojiInSymbolsOn = true,
+            keyPopupOn = true,
+            soundOnKeypressOn = false,
+            hapticOnKeypressOn = true,
+            keyboardHeightLabel = "Normal",
+            autoCorrectionOn = true,
+            autoCapitalizationOn = true,
+            doubleSpacePeriodOn = true,
+            greekAccentKeyOn = true,
+            glideTypingOn = true,
+            showClipboardHistoryRow = false,
+        ),
+        lock = LockState(
+            pinSummary = "PIN",
+        ),
+        about = AboutState(
+            deviceName = "My phone",
+            modelName = "Prototype",
+            phoneNumber = "+1 555 0100",
+            androidVersion = "17",
+            securityPatch = "December 1, 2026",
+            buildNumber = "CREAM.261217",
+            ipAddress = "192.168.1.24",
+            wifiMacAddress = "Randomized",
+            uptime = "42:18:07",
+            totalStorageGb = 128,
+            emergencySummary = "Mom · medical info",
+            showProductionRows = false,
+            canErasePhone = true,
+        ),
+        internet = InternetState(
+            wifiEnabled = true,
+            connectedSsid = "Home",
+            wifiNetworks = listOf(
+                WifiNetworkEntry("Home", secured = true, connected = true, saved = true, levelDbm = -45, strengthOverride = "Excellent"),
+                WifiNetworkEntry("Studio", secured = true, connected = false, saved = false, levelDbm = -60, strengthOverride = "Good"),
+                WifiNetworkEntry("Café Guest", secured = false, connected = false, saved = false, levelDbm = -72, strengthOverride = "Fair"),
+                WifiNetworkEntry("Neighbor 5G", secured = true, connected = false, saved = false, levelDbm = -84, strengthOverride = "Weak"),
+                WifiNetworkEntry("Library", secured = false, connected = false, saved = false, levelDbm = -86, strengthOverride = "Weak"),
+            ),
+            savedNetworkCount = 6,
+            mobileDataEnabled = true,
+            simSummary = "Carrier · 5G",
+            carrierDetail = "Connected · 5G",
+            hotspotSummary = "Off",
+            dataSaverSummary = "Off",
+            vpnSummary = "None",
+            privateDnsSummary = "Automatic",
+            showProductionMobileRows = false,
+        ),
+        bluetooth = BluetoothState(
+            enabled = true,
+            nfcEnabled = true,
+            pairedDevices = listOf(
+                BluetoothDeviceEntry(
+                    "00:01",
+                    "Studio Buds",
+                    paired = true,
+                    connected = true,
+                    subtitleOverride = "Connected · 72% battery",
+                    kind = BluetoothDeviceEntry.DeviceKind.HEADPHONES,
+                ),
+                BluetoothDeviceEntry(
+                    "00:02",
+                    "Watch",
+                    paired = true,
+                    connected = false,
+                    subtitleOverride = "Not connected",
+                    kind = BluetoothDeviceEntry.DeviceKind.WATCH,
+                ),
+                BluetoothDeviceEntry(
+                    "00:03",
+                    "Car audio",
+                    paired = true,
+                    connected = false,
+                    subtitleOverride = "Not connected",
+                    kind = BluetoothDeviceEntry.DeviceKind.CAR,
+                ),
+            ),
+            castSummary = "Not connected",
+            printingSummary = "1 print service on",
+            quickShareSummary = "Contacts only",
+        ),
+        apps = AppsState(
+            recentApps = listOf(
+                AppEntry("org.vibeos.messages", "Messages", "2 minutes ago"),
+                AppEntry("org.vibeos.phone", "Phone", "5 minutes ago"),
+                AppEntry("org.vibeos.calendar", "Calendar", "1 hour ago"),
+                AppEntry("org.vibeos.clock", "Clock", "Today"),
+            ),
+            totalInstalledCount = 42,
+            defaultAppsSummary = "Phone, messages, browser",
+            screenTimeSummary = "2 h 14 min today",
+            unusedAppsSummary = "3 unused apps",
+            specialAccessSummary = "4 apps can use unrestricted data",
+        ),
+        notifications = NotificationsState(
+            appNotificationCountSummary = "On for 38 apps",
+            conversationsSummary = "Mom is a priority conversation",
+            bubblesSummary = "On",
+            lockScreenSummary = "Show all",
+            sensitiveOnLockScreen = false,
+            allowSnoozing = true,
+            notificationDot = true,
+            hideSilentInStatusBar = false,
+            flashNotifications = false,
+            dndPeopleSummary = "Starred contacts and repeat callers can call",
+            dndAppsSummary = "Clock and Calendar can interrupt",
+            dndAlarmsSummary = "Alarms, media",
+            dndSchedulesSummary = "Sleeping · 10:30 PM – 6:30 AM",
+            dndDurationSummary = "Until you turn off",
+            dndDisplayOptionsSummary = "No sound from notifications",
+            appList = listOf(
+                AppEntry("a0", "Messages", "Mom, Jonas, Maya", notificationsEnabled = true),
+                AppEntry("a1", "Phone", "Calls and voicemail", notificationsEnabled = true),
+                AppEntry("a2", "Mail", "Inbox", notificationsEnabled = true),
+                AppEntry("a3", "Calendar", "Event reminders", notificationsEnabled = true),
+                AppEntry("a4", "Clock", "Alarms and timers", notificationsEnabled = true),
+                AppEntry("a5", "Music", "Now playing", notificationsEnabled = false),
+                AppEntry("a6", "Photos", "Memories", notificationsEnabled = false),
+                AppEntry("a7", "Podcasts", "New episodes", notificationsEnabled = true),
+                AppEntry("a8", "Files", "Downloads", notificationsEnabled = false),
+                AppEntry("a9", "Notes", "Reminders", notificationsEnabled = false),
+            ),
+        ),
+        battery = BatteryState(
+            percent = 82,
+            charging = false,
+            caption = "About 1 day left · until about 7 PM tomorrow",
+            usageSummary = "Since last full charge: Messages 18%, Phone 11%",
+            usageCaption = "Since last full charge at 7:40 AM · 9 hours ago",
+            batterySaverOn = false,
+            adaptiveBatteryOn = true,
+            showPercentageInStatusBar = true,
+            adaptiveChargingOn = true,
+            usageEntries = listOf(
+                BatteryUsageEntry("Messages", 18),
+                BatteryUsageEntry("Phone", 11),
+                BatteryUsageEntry("Display", 9),
+                BatteryUsageEntry("Music", 7),
+                BatteryUsageEntry("Calendar", 5),
+                BatteryUsageEntry("Mail", 4),
+                BatteryUsageEntry("Clock", 2),
+                BatteryUsageEntry("System", 6),
+            ),
+        ),
+        storage = StorageState(
+            usedGb = 64,
+            totalGb = 128,
+            freeGb = 64,
+            usedPercent = 50,
+            categories = listOf(
+                StorageCategoryEntry("Apps", 28, 1.00f),
+                StorageCategoryEntry("Images", 14, 0.86f),
+                StorageCategoryEntry("Videos", 9, 0.72f),
+                StorageCategoryEntry("Audio", 3, 0.58f),
+                StorageCategoryEntry("Documents and other", 6, 0.44f),
+                StorageCategoryEntry("System", 4, 0.30f),
+            ),
+            trashSummary = "1.2 GB · deleted after 30 days",
+            freeUpSpaceSummary = "Remove downloads, duplicates and unused apps",
+            storageManagerOn = false,
+        ),
+        security = SecurityState(
+            summaryTitle = "All clear",
+            summaryCaption = "Last checked today at 2:40 PM",
+            deviceUnlockSummary = "PIN and fingerprint",
+            findMyDeviceSummary = "On",
+            appSecuritySummary = "Apps scanned today",
+            systemUpdatesSummary = "December 1, 2026",
+            cameraAccessOn = true,
+            micAccessOn = true,
+            showClipboardAccessOn = true,
+            showPasswordsOn = false,
+        ),
+        location = LocationState(
+            enabled = true,
+            recentSummary = "On · 6 apps have access",
+            recentApps = listOf(
+                "Maps" to "5 minutes ago",
+                "Weather" to "1 hour ago",
+                "Camera" to "Yesterday",
+            ),
+            permissionsSummary = "6 of 30 apps have access",
+            servicesSummary = "Wi-Fi and Bluetooth scanning",
+        ),
+        safety = SafetyState(
+            emergencySosSummary = "Press the power button 5 times",
+            medicalInfoSummary = "Allergies, medications, blood type",
+            emergencyContactsSummary = "Mom",
+            emergencyLocationOn = true,
+            crisisAlertsOn = true,
+            wirelessAlertsSummary = "Extreme threats, AMBER alerts",
+            crashDetectionOn = false,
+            safetyCheckSummary = "Check in with contacts while out",
+        ),
+        passwords = PasswordsState(
+            passwordManagerSummary = "42 saved passwords and passkeys",
+            autofillServiceName = "Password manager",
+            accounts = listOf(
+                "Personal" to "you@example.com",
+                "Work" to "you@work.example.com",
+            ),
+            autoSyncOn = true,
+        ),
+        wellbeing = WellbeingState(
+            screenTimeValue = "2 h 14 min",
+            screenTimeCaption = "Screen time today · 46 unlocks",
+            week = listOf(
+                WellbeingDayEntry("S", 62),
+                WellbeingDayEntry("M", 76),
+                WellbeingDayEntry("T", 53),
+                WellbeingDayEntry("W", 88),
+                WellbeingDayEntry("T", 65, today = true),
+                WellbeingDayEntry("F", null),
+                WellbeingDayEntry("S", null),
+            ),
+            bedtimeSummary = "On · 10:30 PM – 6:30 AM",
+            showIconInAppList = false,
+        ),
+        accessibility = AccessibilityState(
+            talkBackSummary = "Off",
+            selectToSpeakSummary = "Off",
+            switchAccessSummary = "Off",
+            removeAnimationsOn = false,
+            powerEndsCallOn = false,
+            liveCaptionOn = false,
+            hearingAidsSummary = "None paired",
+            audioAdjustmentSummary = "Mono off",
+        ),
+        wallpaper = WallpaperState(
+            wallpaperSummary = "Solid black",
+            selectedSwatchIndex = 0,
+            themedIconsOn = true,
+            appGridSummary = "4 × 4",
+            lockClockSummary = "Large, thin",
+            lockShortcutsSummary = "Torch and camera",
+            swipeUnlockOn = true,
+        ),
+        gestures = GesturesState(
+            flipToSilenceOn = true,
+            liftToCheckOn = true,
+            doubleTapToCheckOn = true,
+            quickCameraOn = true,
+            oneHandedModeOn = false,
+            quickTapOn = false,
+            navigationModeLabel = "Gestures",
+            powerButtonHoldLabel = "Power menu",
+        ),
+        languages = LanguagesState(
+            systemLanguages = listOf(
+                LanguageEntry("English", "United States"),
+                LanguageEntry("Ελληνικά", "Ελλάδα"),
+            ),
+            voiceInputSummary = "English (US)",
+            ttsSummary = "Rate 1.0",
+            temperatureUnit = "Fahrenheit",
+            firstDayOfWeek = "Sunday",
+            numbersFormat = "1,234.56",
+        ),
+        dateTime = DateTimeState(
+            autoTimeOn = true,
+            autoTimeZoneOn = true,
+            timeZoneSubtitle = "GMT−08:00 Pacific Standard Time",
+            timeZoneCity = "Los Angeles",
+            localeDefaultOn = true,
+            use24HourOn = false,
+        ),
+        system = SystemState(
+            backupSummary = "On",
+            multipleUsersSummary = "Signed in as you",
+            systemUpdateSummary = "Up to date",
+        ),
+        showHardwareRow = false,
+        showMoreSettingsRow = false,
+        mainSubtitlesOverride = mapOf(
+            "network" to "Wi-Fi, mobile, data saver, hotspot",
+            "connected" to "Bluetooth, pairing",
+            "apps" to "Recent apps, default apps",
+            "notifications" to "Notification history, conversations",
+            "battery" to "82% · about 1 day left",
+            "storage" to "50% used · 64 GB free",
+            "sound" to "Volume, haptics, Do Not Disturb",
+            "display" to "Brightness, dark theme, font size",
+            "wallpaper" to "Colors, themed icons, app grid",
+            "accessibility" to "Display, interaction, audio",
+            "security" to "Device unlock, app security, permissions",
+            "location" to "On · 6 apps have access",
+            "safety" to "Emergency SOS, medical info, alerts",
+            "passwords" to "Saved passwords, autofill, accounts",
+            "wellbeing" to "Screen time, app timers, bedtime",
+            "system" to "Languages, keyboard, gestures, time, backup",
+            "about" to "Prototype",
+        ),
+    )
+
+    @Test
+    fun captureAllTwentyEightV5SettingsScreens() {
+        val f = mockupFixtureState()
+        val quickState = f.copy(
+            sound = f.sound.copy(mediaPercent = 45),
+            bluetooth = f.bluetooth.copy(pairedDevices = emptyList()),
+        )
+
+        val screens: List<Pair<String, @Composable () -> Unit>> = listOf(
+            "Settings" to { SettingsQuickScreen(state = quickState) },
+            "SetMain" to { SetMainScreen(state = f) },
+            "SetNetwork" to { SetNetworkScreen(state = f.internet, flightModeOn = f.flightModeOn) },
+            "SetWifi" to { SetWifiScreen(state = f.internet) },
+            "SetConnected" to { SetConnectedScreen(state = f.bluetooth) },
+            "SetDisplay" to { SetDisplayScreen(state = f.display) },
+            "SetDisplayText" to { SetDisplayTextScreen(state = f.display) },
+            "SetWallpaper" to { SetWallpaperScreen(state = f.wallpaper) },
+            "SetSound" to { SetSoundScreen(state = f.sound, dndOn = f.silenceOn) },
+            "SetDND" to { SetDNDScreen(dndOn = f.silenceOn, state = f.notifications) },
+            "SetNotifications" to { SetNotificationsScreen(state = f.notifications, dndOn = f.silenceOn) },
+            "SetAppNotifications" to { SetAppNotificationsScreen(state = f.notifications) },
+            "SetApps" to { SetAppsScreen(state = f.apps) },
+            "SetBattery" to { SetBatteryScreen(state = f.battery) },
+            "SetBatteryUsage" to { SetBatteryUsageScreen(state = f.battery) },
+            "SetStorage" to { SetStorageScreen(state = f.storage) },
+            "SetSecurity" to { SetSecurityScreen(state = f.security) },
+            "SetPasswords" to { SetPasswordsScreen(state = f.passwords) },
+            "SetSafety" to { SetSafetyScreen(state = f.safety) },
+            "SetLocation" to { SetLocationScreen(state = f.location) },
+            "SetAccessibility" to { SetAccessibilityScreen(state = f.accessibility) },
+            "SetWellbeing" to { SetWellbeingScreen(state = f.wellbeing, dndOn = f.silenceOn) },
+            "SetGestures" to { SetGesturesScreen(state = f.gestures) },
+            "SetLanguages" to { SetLanguagesScreen(state = f.languages) },
+            "SetKeyboard" to { SetKeyboardScreen(state = f.keyboard) },
+            "SetDateTime" to { SetDateTimeScreen(state = f.dateTime) },
+            "SetSystem" to {
+                SetSystemScreen(
+                    languagesSubtitle = "English, Ελληνικά",
+                    keyboardSubtitle = "English, Greek",
+                    dateTimeSubtitle = f.dateTime.timeZoneSubtitle,
+                    system = f.system,
+                    canErasePhone = true,
+                )
+            },
+            "SetAbout" to { SetAboutScreen(state = f.about) },
+        )
+
+        val filter = RamsScreenshotRule.requestedV5Screens()
+        val selected = if (filter != null) {
+            screens.filter { (name, _) -> name in filter }
+        } else {
+            screens
+        }
+        val outDir = RamsScreenshotRule.resolveV5CaptureDir()
+        var captured = 0
+        for ((name, content) in selected) {
+            screenshotRule.composeRule.mainClock.autoAdvance = false
+            val bmp = screenshotRule.captureV5Screen(name = name, outputDir = outDir) {
+                VibeTheme {
+                    content()
+                }
+            }
+            assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, bmp.width)
+            assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, bmp.height)
+            bmp.recycle()
+            captured++
+        }
+        assertEquals(selected.size, captured)
+    }
+}

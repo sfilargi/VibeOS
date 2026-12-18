@@ -22,28 +22,32 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import org.vibeos.rams.design.RamsScreen
+import com.vibeos.ui.theme.VibeTheme
 
 /**
- * Primary Settings activity for RamsOS (`org.vibeos.settings`).
+ * Primary Settings activity for VibeOS v5 (`org.vibeos.settings`).
  *
- * Handles launcher entry (`ACTION_MAIN`) plus direct sub-page jumps from `RamsControls`
- * (`org.vibeos.settings.ACTION_INTERNET`, `ACTION_BLUETOOTH`, `ACTION_HARDWARE`).
+ * Handles launcher entry (`ACTION_MAIN`) plus direct sub-page jumps from Quick Settings /
+ * controls (`org.vibeos.settings.ACTION_INTERNET`, `ACTION_BLUETOOTH`, `ACTION_HARDWARE`).
  * External `android.settings.*` intents and `.FallbackHome` remain handled by AOSP
- * `com.android.settings` (styled in Paper by `VibeOSRamsSettingsRes`).
+ * `com.android.settings` (styled in VibeOS v5 dark by `VibeOSRamsSettingsRes`).
  */
 class SettingsActivity : ComponentActivity() {
 
     private lateinit var repo: SettingsRepository
     private val mainHandler = Handler(Looper.getMainLooper())
 
-    private var route: SettingsRoute by mutableStateOf(SettingsRoute.Main)
+    private val backStack = mutableStateListOf<SettingsRoute>(SettingsRoute.Main)
     private var launchedDirectly: Boolean = false
     private var wifiScanning: Boolean = false
     private var wifiError: String? = null
     private var uiState: SettingsUiState by mutableStateOf(SettingsUiState())
+
+    private val currentRoute: SettingsRoute
+        get() = backStack.lastOrNull() ?: SettingsRoute.Main
 
     private val confirmEraseLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -89,142 +93,78 @@ class SettingsActivity : ComponentActivity() {
         refreshState()
 
         setContent {
-            BackHandler(enabled = route != SettingsRoute.Main) {
+            BackHandler(enabled = backStack.size > 1 || launchedDirectly) {
                 navigateBack()
             }
-            RamsScreen {
-                when (val current = route) {
-                    SettingsRoute.Main -> SettingsMainContent(
+            VibeTheme {
+                when (val current = currentRoute) {
+                    SettingsRoute.Main -> SetMainScreen(
                         state = uiState,
-                        onOpenDisplay = { route = SettingsRoute.Display },
-                        onOpenSound = { route = SettingsRoute.Sound },
-                        onToggleSilence = { on ->
+                        onClose = { finish() },
+                        onOpenSearch = { navigateTo(SettingsRoute.Search) },
+                        onOpenAccount = { navigateTo(SettingsRoute.Passwords) },
+                        onOpenRoute = { target ->
+                            if (target == SettingsRoute.Internet) openInternet() else navigateTo(target)
+                        },
+                        onOpenMoreSettings = { repo.launchMoreSettings() },
+                    )
+                    SettingsRoute.QuickSettings -> SettingsQuickScreen(
+                        state = uiState,
+                        onBack = { navigateBack() },
+                        onBrightnessChange = { pct ->
+                            repo.setBrightnessPercent(pct)
+                            uiState = uiState.copy(display = uiState.display.copy(brightnessPercent = pct))
+                        },
+                        onVolumeChange = { pct ->
+                            repo.setStreamPercent(AudioManager.STREAM_MUSIC, pct)
+                            uiState = uiState.copy(sound = uiState.sound.copy(mediaPercent = pct))
+                        },
+                        onToggleWifi = { on ->
+                            repo.setWifiEnabled(on)
+                            refreshState()
+                        },
+                        onToggleBluetooth = { on ->
+                            repo.setBluetoothEnabled(on)
+                            refreshState()
+                        },
+                        onToggleFlightMode = { on ->
+                            repo.setFlightModeOn(on)
+                            refreshState()
+                        },
+                        onToggleDnd = { on ->
                             repo.setSilenceOn(on)
                             refreshState()
                         },
-                        onOpenInternet = {
-                            wifiError = null
-                            route = SettingsRoute.Internet
-                            if (uiState.internet.wifiEnabled) {
-                                wifiScanning = repo.startWifiScan()
-                                refreshState()
+                        onOpenRoute = { target -> navigateTo(target) },
+                    )
+                    SettingsRoute.Network -> SetNetworkScreen(
+                        state = uiState.internet,
+                        flightModeOn = uiState.flightModeOn,
+                        onBack = { navigateBack() },
+                        onOpenInternet = { openInternet() },
+                        onOpenSims = {
+                            if (uiState.internet.hasEsimManager) {
+                                repo.launchEsimManager()
+                            } else if (uiState.internet.hasEsimSwitch) {
+                                repo.launchComponent(
+                                    MacanHardwareKeys.PKG_ESIM_SWITCH,
+                                    MacanHardwareKeys.ACT_ESIM_SWITCH,
+                                )
+                            } else {
+                                repo.launchMoreNetworkSettings()
                             }
                         },
                         onToggleFlightMode = { on ->
                             repo.setFlightModeOn(on)
                             refreshState()
                         },
-                        onOpenBluetooth = {
-                            route = SettingsRoute.Bluetooth
-                            refreshState()
-                        },
-                        onOpenKeyboard = { route = SettingsRoute.Keyboard },
-                        onOpenLock = { route = SettingsRoute.Lock },
-                        onOpenHardware = { route = SettingsRoute.Hardware },
-                        onOpenAbout = { route = SettingsRoute.About },
-                        onOpenMoreSettings = { repo.launchMoreSettings() },
-                        onClose = { finish() },
+                        onOpenHotspot = { repo.launchMoreNetworkSettings() },
+                        onOpenDataSaver = { repo.launchAospAction(Settings.ACTION_IGNORE_BACKGROUND_DATA_RESTRICTIONS_SETTINGS) },
+                        onOpenVpn = { repo.launchAospAction(Settings.ACTION_VPN_SETTINGS) },
+                        onOpenPrivateDns = { repo.launchMoreNetworkSettings() },
+                        onOpenAdaptiveConnectivity = { repo.launchMoreNetworkSettings() },
                     )
-                    SettingsRoute.Display -> SettingsDisplayContent(
-                        state = uiState.display,
-                        onBack = { navigateBack() },
-                        onBrightnessChange = { pct ->
-                            repo.setBrightnessPercent(pct)
-                            refreshState()
-                        },
-                        onAutoBrightnessToggle = { on ->
-                            repo.setAutoBrightness(on)
-                            refreshState()
-                        },
-                        onAdaptiveToneToggle = { on ->
-                            repo.setAdaptiveTone(on)
-                            refreshState()
-                        },
-                        onOpenColorTemperature = { repo.launchScreenColorTemperature() },
-                        onScreenOffChoose = { idx ->
-                            repo.setScreenOffChoice(idx)
-                            refreshState()
-                        },
-                        onTextSizeChoose = { idx ->
-                            repo.setTextSizeChoice(idx)
-                            refreshState()
-                        },
-                    )
-                    SettingsRoute.Sound -> SettingsSoundContent(
-                        state = uiState.sound,
-                        onBack = { navigateBack() },
-                        onRingingChange = { pct ->
-                            repo.setStreamPercent(AudioManager.STREAM_RING, pct)
-                            uiState = uiState.copy(sound = uiState.sound.copy(ringingPercent = pct))
-                        },
-                        onMediaChange = { pct ->
-                            repo.setStreamPercent(AudioManager.STREAM_MUSIC, pct)
-                            uiState = uiState.copy(sound = uiState.sound.copy(mediaPercent = pct))
-                        },
-                        onAlarmsChange = { pct ->
-                            repo.setStreamPercent(AudioManager.STREAM_ALARM, pct)
-                            uiState = uiState.copy(sound = uiState.sound.copy(alarmsPercent = pct))
-                        },
-                        onVibrateToggle = { on ->
-                            repo.setVibrateOn(on)
-                            refreshState()
-                        },
-                        onKeySoundsToggle = { on ->
-                            repo.setKeySoundsOn(on)
-                            refreshState()
-                        },
-                    )
-                    SettingsRoute.Keyboard -> SettingsKeyboardContent(
-                        state = uiState.keyboard,
-                        onBack = { navigateBack() },
-                        onEnglishToggle = { on ->
-                            repo.setKeyboardLanguageEnabled(RamsKeyboardSettingsContract.LANG_EN, on)
-                            refreshState()
-                        },
-                        onGreekToggle = { on ->
-                            repo.setKeyboardLanguageEnabled(RamsKeyboardSettingsContract.LANG_EL, on)
-                            refreshState()
-                        },
-                        onWordSuggestionsToggle = { on ->
-                            repo.setWordSuggestionsOn(on)
-                            refreshState()
-                        },
-                        onClipboardHistoryToggle = { on ->
-                            repo.setClipboardHistoryOn(on)
-                            refreshState()
-                        },
-                    )
-                    SettingsRoute.Lock -> SettingsLockContent(
-                        state = uiState.lock,
-                        onBack = { navigateBack() },
-                        onLockAfterChoose = { idx ->
-                            repo.setLockAfterChoice(idx)
-                            refreshState()
-                        },
-                        onChangePin = { repo.launchChangePin() },
-                        onFingerprint = { repo.launchFingerprintEnroll() },
-                        onPasswordsAndPasskeys = { repo.launchCredentialProviderSettings() },
-                    )
-                    SettingsRoute.About -> SettingsAboutContent(
-                        state = uiState.about,
-                        onBack = { navigateBack() },
-                        onSystemUpdate = { repo.launchSystemUpdate() },
-                        onOpenLicences = { route = SettingsRoute.Licences },
-                        onOpenErase = {
-                            if (uiState.about.canErasePhone) {
-                                route = SettingsRoute.Erase
-                            }
-                        },
-                    )
-                    SettingsRoute.Erase -> SettingsEraseContent(
-                        onBack = { route = SettingsRoute.About },
-                        onConfirmErase = { requestErasePhone() },
-                    )
-                    SettingsRoute.Licences -> SettingsLicencesContent(
-                        onBack = { route = SettingsRoute.About },
-                        onOpenSystemNotices = { repo.launchSystemLicenses() },
-                    )
-                    SettingsRoute.Internet -> SettingsInternetContent(
+                    SettingsRoute.Internet -> SetWifiScreen(
                         state = uiState.internet,
                         onBack = { navigateBack() },
                         onToggleWifi = { on ->
@@ -233,51 +173,19 @@ class SettingsActivity : ComponentActivity() {
                             if (on) wifiScanning = repo.startWifiScan()
                             refreshState()
                         },
+                        onSelectWifiNetwork = { net -> handleSelectWifiNetwork(net) },
+                        onForgetWifi = { ssid ->
+                            repo.forgetWifi(ssid)
+                            refreshState()
+                        },
                         onScanWifi = {
                             wifiError = null
                             wifiScanning = repo.startWifiScan()
                             refreshState()
                         },
-                        onSelectWifiNetwork = { net ->
-                            wifiError = null
-                            if (!net.connected) {
-                                when {
-                                    net.savedNetworkId != null -> {
-                                        repo.connectSavedWifi(net.savedNetworkId) { ok ->
-                                            mainHandler.post {
-                                                wifiError = if (ok) null else "Could not connect to ${net.ssid}."
-                                                refreshState()
-                                            }
-                                        }
-                                    }
-                                    WifiSecuritySupport.isEnterprise(net.authKind) -> {
-                                        if (!repo.launchWifiSettings()) {
-                                            wifiError = "Could not open Wi-Fi settings for ${net.ssid}."
-                                            refreshState()
-                                        }
-                                    }
-                                    !WifiSecuritySupport.requiresPassword(net.authKind) -> {
-                                        repo.connectWifi(net.ssid, null, net.securityTypes) { ok ->
-                                            mainHandler.post {
-                                                wifiError = if (ok) null else "Could not connect to ${net.ssid}."
-                                                refreshState()
-                                            }
-                                        }
-                                    }
-                                    else -> {
-                                        route = SettingsRoute.WifiConnect(
-                                            ssid = net.ssid,
-                                            secured = true,
-                                            securityTypes = net.securityTypes,
-                                        )
-                                    }
-                                }
-                            }
-                        },
-                        onForgetWifi = { ssid ->
-                            repo.forgetWifi(ssid)
-                            refreshState()
-                        },
+                        onOpenSavedNetworks = { repo.launchWifiSettings() },
+                        onOpenNetworkPreferences = { repo.launchWifiSettings() },
+                        onOpenCarrier = { repo.launchMoreNetworkSettings() },
                         onToggleMobileData = { on ->
                             repo.setMobileDataEnabled(on)
                             refreshState()
@@ -289,31 +197,30 @@ class SettingsActivity : ComponentActivity() {
                                 MacanHardwareKeys.ACT_ESIM_SWITCH,
                             )
                         },
-                        onOpenMoreNetwork = { repo.launchMoreNetworkSettings() },
                     )
-                    is SettingsRoute.WifiConnect -> SettingsWifiConnectContent(
+                    is SettingsRoute.WifiConnect -> SettingsWifiConnectScreen(
                         ssid = current.ssid,
                         secured = current.secured,
                         securityTypes = current.securityTypes,
-                        onBack = { route = SettingsRoute.Internet },
+                        onBack = { navigateBack() },
                         onConnect = { password ->
                             repo.connectWifi(current.ssid, password, current.securityTypes) { ok ->
                                 mainHandler.post {
                                     wifiError = if (ok) null else "Could not connect to ${current.ssid}."
-                                    route = SettingsRoute.Internet
+                                    navigateBack()
                                     refreshState()
                                 }
                             }
                         },
                     )
-                    SettingsRoute.Bluetooth -> SettingsBluetoothContent(
+                    SettingsRoute.Bluetooth -> SetConnectedScreen(
                         state = uiState.bluetooth,
                         onBack = { navigateBack() },
-                        onToggleBluetooth = { on ->
-                            repo.setBluetoothEnabled(on)
+                        onForgetDevice = { dev ->
+                            repo.forgetBluetoothDevice(dev.address)
                             refreshState()
                         },
-                        onScan = {
+                        onScanDevices = {
                             repo.startBluetoothDiscovery()
                             refreshState()
                         },
@@ -321,12 +228,356 @@ class SettingsActivity : ComponentActivity() {
                             repo.pairBluetoothDevice(dev.address)
                             refreshState()
                         },
-                        onForgetDevice = { dev ->
-                            repo.forgetBluetoothDevice(dev.address)
+                        onToggleBluetooth = { on ->
+                            repo.setBluetoothEnabled(on)
                             refreshState()
                         },
+                        onToggleNfc = { on ->
+                            repo.setNfcEnabled(on)
+                            refreshState()
+                        },
+                        onOpenCast = { repo.launchAospAction(Settings.ACTION_CAST_SETTINGS) },
+                        onOpenPrinting = { repo.launchAospAction(Settings.ACTION_PRINT_SETTINGS) },
+                        onOpenQuickShare = {},
                     )
-                    SettingsRoute.Hardware -> SettingsHardwareContent(
+                    SettingsRoute.Apps -> SetAppsScreen(
+                        state = uiState.apps,
+                        onBack = { navigateBack() },
+                        onOpenApp = { pkg -> repo.launchAppDetails(pkg) },
+                        onSeeAllApps = { repo.launchAospAction(Settings.ACTION_MANAGE_ALL_APPLICATIONS_SETTINGS) },
+                        onOpenDefaultApps = { repo.launchAospAction(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS) },
+                        onOpenScreenTime = { navigateTo(SettingsRoute.Wellbeing) },
+                        onOpenUnusedApps = { repo.launchAospAction(Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS) },
+                        onOpenBatteryUsage = { navigateTo(SettingsRoute.BatteryUsage) },
+                        onOpenSpecialAccess = { repo.launchAospAction(Settings.ACTION_MANAGE_ALL_APPLICATIONS_SETTINGS) },
+                    )
+                    SettingsRoute.Notifications -> SetNotificationsScreen(
+                        state = uiState.notifications,
+                        dndOn = uiState.silenceOn,
+                        onBack = { navigateBack() },
+                        onOpenAppNotifications = { navigateTo(SettingsRoute.AppNotifications) },
+                        onOpenNotificationHistory = { repo.launchAospAction("android.settings.NOTIFICATION_HISTORY") },
+                        onOpenConversations = { repo.launchAospAction(Settings.ACTION_ALL_APPS_NOTIFICATION_SETTINGS) },
+                        onOpenBubbles = { repo.launchAospAction(Settings.ACTION_ALL_APPS_NOTIFICATION_SETTINGS) },
+                        onOpenLockScreenNotifications = { repo.launchAospAction(Settings.ACTION_ALL_APPS_NOTIFICATION_SETTINGS) },
+                        onToggleSensitive = { on -> repo.setSensitiveNotifications(on); refreshState() },
+                        onOpenDnd = { navigateTo(SettingsRoute.DND) },
+                        onToggleSnooze = { on -> repo.setAllowNotificationSnoozing(on); refreshState() },
+                        onToggleDot = { on -> repo.setNotificationDot(on); refreshState() },
+                        onToggleHideSilent = { on -> repo.setHideSilentNotifications(on); refreshState() },
+                        onToggleFlash = { on -> repo.setFlashNotifications(on); refreshState() },
+                    )
+                    SettingsRoute.AppNotifications -> SetAppNotificationsScreen(
+                        state = uiState.notifications,
+                        onBack = { navigateBack() },
+                        onToggleApp = { app, _ -> repo.launchAppNotificationSettings(app.packageName) },
+                    )
+                    SettingsRoute.Battery -> SetBatteryScreen(
+                        state = uiState.battery,
+                        onBack = { navigateBack() },
+                        onOpenBatteryUsage = { navigateTo(SettingsRoute.BatteryUsage) },
+                        onToggleBatterySaver = { on -> repo.setBatterySaver(on); refreshState() },
+                        onToggleAdaptiveBattery = { on -> repo.setAdaptiveBattery(on); refreshState() },
+                        onToggleBatteryPercentage = { on -> repo.setBatteryPercentage(on); refreshState() },
+                        onToggleAdaptiveCharging = { on ->
+                            if (uiState.hardware.hasCharging) {
+                                repo.setChargeLimitOn(on)
+                                refreshState()
+                            } else {
+                                uiState = uiState.copy(
+                                    battery = uiState.battery.copy(adaptiveChargingOn = on),
+                                )
+                            }
+                        },
+                    )
+                    SettingsRoute.BatteryUsage -> SetBatteryUsageScreen(
+                        state = uiState.battery,
+                        onBack = { navigateBack() },
+                        onOpenSystemBatteryUsage = { repo.launchAospAction(Intent.ACTION_POWER_USAGE_SUMMARY) },
+                    )
+                    SettingsRoute.Storage -> SetStorageScreen(
+                        state = uiState.storage,
+                        onBack = { navigateBack() },
+                        onOpenStorageManager = { repo.launchAospAction(Settings.ACTION_INTERNAL_STORAGE_SETTINGS) },
+                        onToggleStorageManager = { on ->
+                            uiState = uiState.copy(storage = uiState.storage.copy(storageManagerOn = on))
+                        },
+                    )
+                    SettingsRoute.Sound -> SetSoundScreen(
+                        state = uiState.sound,
+                        dndOn = uiState.silenceOn,
+                        onBack = { navigateBack() },
+                        onMediaChange = { pct ->
+                            repo.setStreamPercent(AudioManager.STREAM_MUSIC, pct)
+                            uiState = uiState.copy(sound = uiState.sound.copy(mediaPercent = pct))
+                        },
+                        onCallChange = { pct ->
+                            repo.setStreamPercent(AudioManager.STREAM_VOICE_CALL, pct)
+                            uiState = uiState.copy(sound = uiState.sound.copy(callPercent = pct))
+                        },
+                        onRingingChange = { pct ->
+                            repo.setStreamPercent(AudioManager.STREAM_RING, pct)
+                            uiState = uiState.copy(sound = uiState.sound.copy(ringingPercent = pct))
+                        },
+                        onAlarmsChange = { pct ->
+                            repo.setStreamPercent(AudioManager.STREAM_ALARM, pct)
+                            uiState = uiState.copy(sound = uiState.sound.copy(alarmsPercent = pct))
+                        },
+                        onOpenDnd = { navigateTo(SettingsRoute.DND) },
+                        onOpenSoundPicker = { repo.launchAospAction(Settings.ACTION_SOUND_SETTINGS) },
+                        onVibrateToggle = { on -> repo.setVibrateOn(on); refreshState() },
+                        onTouchFeedbackToggle = { on -> repo.setTouchHapticsOn(on); refreshState() },
+                        onDialPadTonesToggle = { on -> repo.setDialPadTones(on); refreshState() },
+                        onScreenLockSoundToggle = { on -> repo.setScreenLockSound(on); refreshState() },
+                        onChargingSoundsToggle = { on -> repo.setChargingSounds(on); refreshState() },
+                        onTouchSoundsToggle = { on -> repo.setKeySoundsOn(on); refreshState() },
+                    )
+                    SettingsRoute.DND -> SetDNDScreen(
+                        dndOn = uiState.silenceOn,
+                        state = uiState.notifications,
+                        onBack = { navigateBack() },
+                        onToggleDnd = { on -> repo.setSilenceOn(on); refreshState() },
+                        onOpenDndPriority = { repo.launchAospAction(Settings.ACTION_ZEN_MODE_PRIORITY_SETTINGS) },
+                    )
+                    SettingsRoute.Display -> SetDisplayScreen(
+                        state = uiState.display,
+                        onBack = { navigateBack() },
+                        onBrightnessChange = { pct ->
+                            repo.setBrightnessPercent(pct)
+                            uiState = uiState.copy(display = uiState.display.copy(brightnessPercent = pct))
+                        },
+                        onAutoBrightnessToggle = { on -> repo.setAutoBrightness(on); refreshState() },
+                        onDarkThemeToggle = {},
+                        onNightLightToggle = { on -> repo.setNightLight(on); refreshState() },
+                        onOpenDisplayText = { navigateTo(SettingsRoute.DisplayText) },
+                        onAdaptiveToneToggle = { on -> repo.setAdaptiveTone(on); refreshState() },
+                        onOpenColorTemperature = { repo.launchScreenColorTemperature() },
+                        onOpenLockScreen = { navigateTo(SettingsRoute.Lock) },
+                        onCycleScreenTimeout = {
+                            val next = (uiState.display.screenOffChoice + 1) % SettingsLogic.SCREEN_OFF_LABELS.size
+                            repo.setScreenOffChoice(next)
+                            refreshState()
+                        },
+                        onTapToWakeToggle = { on -> repo.setDoubleTapWakeOn(on); refreshState() },
+                        onLiftToCheckToggle = { on -> repo.setLiftToCheck(on); refreshState() },
+                        onAutoRotateToggle = { on -> repo.setAutoRotate(on); refreshState() },
+                        onSmoothDisplayToggle = { on -> repo.setSmoothDisplay(on); refreshState() },
+                    )
+                    SettingsRoute.DisplayText -> SetDisplayTextScreen(
+                        state = uiState.display,
+                        onBack = { navigateBack() },
+                        onFontSizeChange = { pct ->
+                            repo.setFontSizePercent(pct)
+                            uiState = uiState.copy(display = uiState.display.copy(fontSizePercent = pct))
+                        },
+                        onDisplaySizeChange = { pct ->
+                            uiState = uiState.copy(display = uiState.display.copy(displaySizePercent = pct))
+                        },
+                        onBoldTextToggle = { on -> repo.setBoldText(on); refreshState() },
+                        onHighContrastToggle = { on -> repo.setHighContrastText(on); refreshState() },
+                        onOutlineButtonsToggle = {},
+                        onResetSettings = { repo.resetDisplayTextSettings(); refreshState() },
+                    )
+                    SettingsRoute.Wallpaper -> SetWallpaperScreen(
+                        state = uiState.wallpaper,
+                        onBack = { navigateBack() },
+                        onChangeWallpaper = { repo.launchAospAction(Intent.ACTION_SET_WALLPAPER) },
+                        onPickSwatch = { idx ->
+                            uiState = uiState.copy(wallpaper = uiState.wallpaper.copy(selectedSwatchIndex = idx))
+                        },
+                        onThemedIconsToggle = { on ->
+                            uiState = uiState.copy(wallpaper = uiState.wallpaper.copy(themedIconsOn = on))
+                        },
+                        onSwipeUnlockToggle = { on ->
+                            uiState = uiState.copy(wallpaper = uiState.wallpaper.copy(swipeUnlockOn = on))
+                        },
+                    )
+                    SettingsRoute.Accessibility -> SetAccessibilityScreen(
+                        state = uiState.accessibility,
+                        onBack = { navigateBack() },
+                        onOpenDisplayText = { navigateTo(SettingsRoute.DisplayText) },
+                        onOpenSystemAccessibility = { repo.launchAospAction(Settings.ACTION_ACCESSIBILITY_SETTINGS) },
+                        onToggleRemoveAnimations = { on -> repo.setRemoveAnimations(on); refreshState() },
+                        onTogglePowerEndsCall = { on -> repo.setPowerEndsCall(on); refreshState() },
+                        onToggleLiveCaption = { on ->
+                            uiState = uiState.copy(accessibility = uiState.accessibility.copy(liveCaptionOn = on))
+                        },
+                    )
+                    SettingsRoute.Security -> SetSecurityScreen(
+                        state = uiState.security,
+                        onBack = { navigateBack() },
+                        onOpenDeviceUnlock = { navigateTo(SettingsRoute.Lock) },
+                        onOpenSecuritySettings = { repo.launchAospAction(Settings.ACTION_SECURITY_SETTINGS) },
+                        onOpenSystemUpdates = { repo.launchSystemUpdate() },
+                        onOpenPrivacySettings = { repo.launchAospAction(Settings.ACTION_PRIVACY_SETTINGS) },
+                        onToggleCameraAccess = { on ->
+                            uiState = uiState.copy(security = uiState.security.copy(cameraAccessOn = on))
+                        },
+                        onToggleMicAccess = { on ->
+                            uiState = uiState.copy(security = uiState.security.copy(micAccessOn = on))
+                        },
+                        onToggleShowClipboard = { on -> repo.setShowClipboardAccess(on); refreshState() },
+                        onToggleShowPasswords = { on -> repo.setShowPasswords(on); refreshState() },
+                    )
+                    SettingsRoute.Lock -> SettingsLockScreen(
+                        state = uiState.lock,
+                        onBack = { navigateBack() },
+                        onLockAfterChoose = { idx -> repo.setLockAfterChoice(idx); refreshState() },
+                        onChangePin = { repo.launchChangePin() },
+                        onFingerprint = { repo.launchFingerprintEnroll() },
+                        onPasswordsAndPasskeys = { repo.launchCredentialProviderSettings() },
+                    )
+                    SettingsRoute.Location -> SetLocationScreen(
+                        state = uiState.location,
+                        onBack = { navigateBack() },
+                        onToggleLocation = { on -> repo.setLocationEnabled(on); refreshState() },
+                        onOpenLocationSettings = { repo.launchAospAction(Settings.ACTION_LOCATION_SOURCE_SETTINGS) },
+                    )
+                    SettingsRoute.Safety -> SetSafetyScreen(
+                        state = uiState.safety,
+                        onBack = { navigateBack() },
+                        onOpenEmergencyInfo = { repo.launchAospAction(Settings.ACTION_SETTINGS) },
+                        onToggleEmergencyLocation = { on ->
+                            uiState = uiState.copy(safety = uiState.safety.copy(emergencyLocationOn = on))
+                        },
+                        onToggleCrisisAlerts = { on ->
+                            uiState = uiState.copy(safety = uiState.safety.copy(crisisAlertsOn = on))
+                        },
+                        onToggleCrashDetection = { on ->
+                            uiState = uiState.copy(safety = uiState.safety.copy(crashDetectionOn = on))
+                        },
+                    )
+                    SettingsRoute.Passwords -> SetPasswordsScreen(
+                        state = uiState.passwords,
+                        onBack = { navigateBack() },
+                        onOpenCredentialProviders = { repo.launchCredentialProviderSettings() },
+                        onOpenAddAccount = { repo.launchAospAction(Settings.ACTION_ADD_ACCOUNT) },
+                        onToggleAutoSync = { on -> repo.setAutoSync(on); refreshState() },
+                    )
+                    SettingsRoute.Wellbeing -> SetWellbeingScreen(
+                        state = uiState.wellbeing,
+                        dndOn = uiState.silenceOn,
+                        onBack = { navigateBack() },
+                        onOpenManageNotifications = { navigateTo(SettingsRoute.AppNotifications) },
+                        onOpenDnd = { navigateTo(SettingsRoute.DND) },
+                        onToggleShowIcon = { on ->
+                            uiState = uiState.copy(wellbeing = uiState.wellbeing.copy(showIconInAppList = on))
+                        },
+                    )
+                    SettingsRoute.System -> SetSystemScreen(
+                        languagesSubtitle = uiState.languages.systemLanguages.joinToString(", ") { it.name },
+                        keyboardSubtitle = uiState.keyboardSummary,
+                        dateTimeSubtitle = uiState.dateTime.timeZoneSubtitle,
+                        system = uiState.system,
+                        canErasePhone = uiState.about.canErasePhone,
+                        onBack = { navigateBack() },
+                        onOpenLanguages = { navigateTo(SettingsRoute.Languages) },
+                        onOpenKeyboard = { navigateTo(SettingsRoute.Keyboard) },
+                        onOpenGestures = { navigateTo(SettingsRoute.Gestures) },
+                        onOpenDateTime = { navigateTo(SettingsRoute.DateTime) },
+                        onOpenBackup = { repo.launchAospAction(Settings.ACTION_PRIVACY_SETTINGS) },
+                        onOpenMultipleUsers = { repo.launchAospAction(Settings.ACTION_USER_SETTINGS) },
+                        onOpenSystemUpdate = { repo.launchSystemUpdate() },
+                        onOpenResetOptions = {
+                            if (uiState.about.canErasePhone) {
+                                navigateTo(SettingsRoute.Erase)
+                            }
+                        },
+                    )
+                    SettingsRoute.Languages -> SetLanguagesScreen(
+                        state = uiState.languages,
+                        onBack = { navigateBack() },
+                        onOpenLocaleSettings = { repo.launchAospAction(Settings.ACTION_LOCALE_SETTINGS) },
+                        onOpenTtsSettings = { repo.launchAospAction("com.android.settings.TTS_SETTINGS") },
+                    )
+                    SettingsRoute.Keyboard -> SetKeyboardScreen(
+                        state = uiState.keyboard,
+                        onBack = { navigateBack() },
+                        onToggleEnglish = {
+                            repo.setKeyboardLanguageEnabled(
+                                RamsKeyboardSettingsContract.LANG_EN,
+                                !uiState.keyboard.englishOn,
+                            )
+                            refreshState()
+                        },
+                        onToggleGreek = {
+                            repo.setKeyboardLanguageEnabled(
+                                RamsKeyboardSettingsContract.LANG_EL,
+                                !uiState.keyboard.greekOn,
+                            )
+                            refreshState()
+                        },
+                        onOpenInputMethods = { repo.launchAospAction(Settings.ACTION_INPUT_METHOD_SETTINGS) },
+                        onToggleNumberRow = { on ->
+                            uiState = uiState.copy(keyboard = uiState.keyboard.copy(numberRowOn = on))
+                        },
+                        onToggleEmojiInSymbols = { on ->
+                            uiState = uiState.copy(keyboard = uiState.keyboard.copy(emojiInSymbolsOn = on))
+                        },
+                        onToggleKeyPopup = { on ->
+                            uiState = uiState.copy(keyboard = uiState.keyboard.copy(keyPopupOn = on))
+                        },
+                        onToggleSoundOnKeypress = { on -> repo.setKeySoundsOn(on); refreshState() },
+                        onToggleHapticOnKeypress = { on -> repo.setTouchHapticsOn(on); refreshState() },
+                        onToggleWordSuggestions = { on -> repo.setWordSuggestionsOn(on); refreshState() },
+                        onToggleAutoCorrection = { on ->
+                            uiState = uiState.copy(keyboard = uiState.keyboard.copy(autoCorrectionOn = on))
+                        },
+                        onToggleAutoCapitalization = { on ->
+                            uiState = uiState.copy(keyboard = uiState.keyboard.copy(autoCapitalizationOn = on))
+                        },
+                        onToggleDoubleSpacePeriod = { on ->
+                            uiState = uiState.copy(keyboard = uiState.keyboard.copy(doubleSpacePeriodOn = on))
+                        },
+                        onToggleGreekAccentKey = { on ->
+                            uiState = uiState.copy(keyboard = uiState.keyboard.copy(greekAccentKeyOn = on))
+                        },
+                        onToggleClipboardHistory = { on -> repo.setClipboardHistoryOn(on); refreshState() },
+                        onToggleGlideTyping = { on ->
+                            uiState = uiState.copy(keyboard = uiState.keyboard.copy(glideTypingOn = on))
+                        },
+                    )
+                    SettingsRoute.Gestures -> SetGesturesScreen(
+                        state = uiState.gestures,
+                        onBack = { navigateBack() },
+                        onToggleFlipToSilence = { on ->
+                            uiState = uiState.copy(gestures = uiState.gestures.copy(flipToSilenceOn = on))
+                        },
+                        onToggleLiftToCheck = { on -> repo.setLiftToCheck(on); refreshState() },
+                        onToggleDoubleTap = { on -> repo.setDoubleTapWakeOn(on); refreshState() },
+                        onToggleQuickCamera = { on -> repo.setQuickCamera(on); refreshState() },
+                        onToggleOneHanded = { on -> repo.setOneHandedMode(on); refreshState() },
+                        onToggleQuickTap = { on ->
+                            uiState = uiState.copy(gestures = uiState.gestures.copy(quickTapOn = on))
+                        },
+                        onOpenNavigationSettings = { repo.launchMoreSettings() },
+                    )
+                    SettingsRoute.DateTime -> SetDateTimeScreen(
+                        state = uiState.dateTime,
+                        onBack = { navigateBack() },
+                        onToggleAutoTime = { on -> repo.setAutoTime(on); refreshState() },
+                        onToggleAutoTimeZone = { on -> repo.setAutoTimeZone(on); refreshState() },
+                        onOpenDateSettings = { repo.launchAospAction(Settings.ACTION_DATE_SETTINGS) },
+                        onToggleLocaleDefault = { on ->
+                            uiState = uiState.copy(dateTime = uiState.dateTime.copy(localeDefaultOn = on))
+                        },
+                        onToggleUse24Hour = { on -> repo.setUse24Hour(on); refreshState() },
+                    )
+                    SettingsRoute.About -> SetAboutScreen(
+                        state = uiState.about,
+                        onBack = { navigateBack() },
+                        onOpenEmergencyInfo = { navigateTo(SettingsRoute.Safety) },
+                        onOpenLicences = { navigateTo(SettingsRoute.Licences) },
+                    )
+                    SettingsRoute.Erase -> SettingsEraseScreen(
+                        onBack = { navigateBack() },
+                        onConfirmErase = { requestErasePhone() },
+                    )
+                    SettingsRoute.Licences -> SettingsLicencesScreen(
+                        onBack = { navigateBack() },
+                        onOpenSystemNotices = { repo.launchSystemLicenses() },
+                    )
+                    SettingsRoute.Hardware -> SettingsHardwareScreen(
                         state = uiState.hardware,
                         onBack = { navigateBack() },
                         onToggleChargeLimit = { on -> repo.setChargeLimitOn(on); refreshState() },
@@ -374,6 +625,14 @@ class SettingsActivity : ComponentActivity() {
                             )
                         },
                     )
+                    SettingsRoute.Search -> SettingsSearchScreen(
+                        showHardware = uiState.showHardwareRow,
+                        onBack = { navigateBack() },
+                        onOpenRoute = { target ->
+                            navigateBack()
+                            if (target == SettingsRoute.Internet) openInternet() else navigateTo(target)
+                        },
+                    )
                 }
             }
         }
@@ -397,50 +656,97 @@ class SettingsActivity : ComponentActivity() {
         super.onStop()
     }
 
-    private fun applyIntentRoute(intent: Intent?) {
-        when (intent?.action) {
-            SettingsActions.ACTION_INTERNET -> {
-                route = SettingsRoute.Internet
-                launchedDirectly = true
+    private fun openInternet() {
+        wifiError = null
+        navigateTo(SettingsRoute.Internet)
+        if (uiState.internet.wifiEnabled) {
+            wifiScanning = repo.startWifiScan()
+            refreshState()
+        }
+    }
+
+    private fun handleSelectWifiNetwork(net: WifiNetworkEntry) {
+        wifiError = null
+        if (net.connected) return
+        when {
+            net.savedNetworkId != null -> {
+                repo.connectSavedWifi(net.savedNetworkId) { ok ->
+                    mainHandler.post {
+                        wifiError = if (ok) null else "Could not connect to ${net.ssid}."
+                        refreshState()
+                    }
+                }
             }
-            SettingsActions.ACTION_BLUETOOTH -> {
-                route = SettingsRoute.Bluetooth
-                launchedDirectly = true
+            WifiSecuritySupport.isEnterprise(net.authKind) -> {
+                if (!repo.launchWifiSettings()) {
+                    wifiError = "Could not open Wi-Fi settings for ${net.ssid}."
+                    refreshState()
+                }
             }
-            SettingsActions.ACTION_HARDWARE -> {
-                if (repo.isAdminUser()) {
-                    route = SettingsRoute.Hardware
-                    launchedDirectly = true
-                } else {
-                    route = SettingsRoute.Main
-                    launchedDirectly = false
+            !WifiSecuritySupport.requiresPassword(net.authKind) -> {
+                repo.connectWifi(net.ssid, null, net.securityTypes) { ok ->
+                    mainHandler.post {
+                        wifiError = if (ok) null else "Could not connect to ${net.ssid}."
+                        refreshState()
+                    }
                 }
             }
             else -> {
-                route = SettingsRoute.Main
-                launchedDirectly = false
+                navigateTo(
+                    SettingsRoute.WifiConnect(
+                        ssid = net.ssid,
+                        secured = true,
+                        securityTypes = net.securityTypes,
+                    ),
+                )
             }
         }
     }
 
+    private fun navigateTo(target: SettingsRoute) {
+        if (backStack.lastOrNull() != target) {
+            backStack.add(target)
+        }
+    }
+
     private fun navigateBack() {
-        when (route) {
-            SettingsRoute.Main -> finish()
-            SettingsRoute.Erase, SettingsRoute.Licences -> route = SettingsRoute.About
-            is SettingsRoute.WifiConnect -> route = SettingsRoute.Internet
-            else -> {
-                if (launchedDirectly) {
-                    finish()
+        if (backStack.size > 1) {
+            backStack.removeAt(backStack.lastIndex)
+        } else {
+            finish()
+        }
+    }
+
+    private fun applyIntentRoute(intent: Intent?) {
+        backStack.clear()
+        when (intent?.action) {
+            SettingsActions.ACTION_INTERNET -> {
+                backStack.add(SettingsRoute.Internet)
+                launchedDirectly = true
+            }
+            SettingsActions.ACTION_BLUETOOTH -> {
+                backStack.add(SettingsRoute.Bluetooth)
+                launchedDirectly = true
+            }
+            SettingsActions.ACTION_HARDWARE -> {
+                if (repo.isAdminUser()) {
+                    backStack.add(SettingsRoute.Hardware)
+                    launchedDirectly = true
                 } else {
-                    route = SettingsRoute.Main
+                    backStack.add(SettingsRoute.Main)
+                    launchedDirectly = false
                 }
+            }
+            else -> {
+                backStack.add(SettingsRoute.Main)
+                launchedDirectly = false
             }
         }
     }
 
     private fun requestErasePhone() {
         if (!repo.canErasePhone()) {
-            route = SettingsRoute.About
+            navigateBack()
             refreshState()
             return
         }

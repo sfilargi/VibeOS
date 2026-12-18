@@ -4,266 +4,556 @@
  */
 package org.vibeos.settings
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
-import org.vibeos.rams.design.BackNote
-import org.vibeos.rams.design.Choice
-import org.vibeos.rams.design.FactRow
-import org.vibeos.rams.design.Footer
-import org.vibeos.rams.design.FormField
-import org.vibeos.rams.design.ForwardButton
-import org.vibeos.rams.design.Hairline
-import org.vibeos.rams.design.HairlineButton
-import org.vibeos.rams.design.Header
-import org.vibeos.rams.design.Label
-import org.vibeos.rams.design.PageRow
-import org.vibeos.rams.design.Rams
-import org.vibeos.rams.design.Scale
-import org.vibeos.rams.design.Section
-import org.vibeos.rams.design.SwitchRow
+import com.vibeos.ui.components.AccentDot
+import com.vibeos.ui.components.BottomFloating
+import com.vibeos.ui.components.Chip
+import com.vibeos.ui.components.HeaderNav
+import com.vibeos.ui.components.IconBadge
+import com.vibeos.ui.components.InitialBadge
+import com.vibeos.ui.components.ListRow
+import com.vibeos.ui.components.ListScreen
+import com.vibeos.ui.components.PillButton
+import com.vibeos.ui.components.ScreenHeader
+import com.vibeos.ui.components.SectionLabel
+import com.vibeos.ui.components.UnderlineTextField
+import com.vibeos.ui.components.VibeIcon
+import com.vibeos.ui.components.VibeScreen
+import com.vibeos.ui.components.VibeText
+import com.vibeos.ui.components.VibeTextLine
+import com.vibeos.ui.components.bottomDivider
+import com.vibeos.ui.components.vibeClickable
+import com.vibeos.ui.components.vibeOutline
+import com.vibeos.ui.icons.VibeIcons
+import com.vibeos.ui.theme.VibeAlpha
+import com.vibeos.ui.theme.VibePalette
+import com.vibeos.ui.theme.VibeTheme
+import com.vibeos.ui.theme.vibeTextStyle
 
 /**
- * All RamsSettings screen bodies, built strictly on `RamsDesignSystem` (zero Material).
+ * Primary VibeOS v5 Settings screens and native macan / utility screens, built strictly
+ * on `RamsDesignSystem` (`com.vibeos.ui.*`, zero Material, zero legacy RamsOS look).
  *
- * Each of the 7 storybook screens matches `mockup/apps/Settings.kt` (`StorybookScreens["settings-*"]`)
- * verbatim in layout, typography, spacing, and slot map. Production-only rows (Auto-brightness
- * in Display, Fingerprint in Lock and PIN, System update & Open-source licences in About,
- * and Hardware on macan) are controlled via state flags so both exact golden parity and full
- * production screens are verified in host RNG screenshot tests.
+ * Ported from handover `SetMainScreen`, `SetDisplayScreen`, `SetDisplayTextScreen`,
+ * `SetWallpaperScreen`, plus native VibeOS v5 screens (`Hardware`, `Lock`, `Licences`,
+ * `Erase`, `WifiConnect`, `Search`).
  */
 
+/** Settings root list (mockup SetMain). */
 @Composable
-fun ColumnScope.SettingsMainContent(
+fun SetMainScreen(
     state: SettingsUiState,
-    onOpenDisplay: () -> Unit = {},
-    onOpenSound: () -> Unit = {},
-    onToggleSilence: (Boolean) -> Unit = {},
-    onOpenInternet: () -> Unit = {},
-    onToggleFlightMode: (Boolean) -> Unit = {},
-    onOpenBluetooth: () -> Unit = {},
-    onOpenKeyboard: () -> Unit = {},
-    onOpenLock: () -> Unit = {},
-    onOpenHardware: () -> Unit = {},
-    onOpenAbout: () -> Unit = {},
-    onOpenMoreSettings: () -> Unit = {},
     onClose: () -> Unit = {},
-    scrollable: Boolean = true,
+    onOpenSearch: () -> Unit = {},
+    onOpenAccount: () -> Unit = {},
+    onOpenRoute: (SettingsRoute) -> Unit = {},
+    onOpenMoreSettings: () -> Unit = {},
 ) {
-    Header("Settings", onClose = onClose)
-    val bodyModifier = if (scrollable) {
-        Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())
-    } else {
-        Modifier.fillMaxWidth()
-    }
-    Column(bodyModifier) {
-        Section("Screen and sound")
-        PageRow("Display", state.displaySummary, onClick = onOpenDisplay)
-        Hairline()
-        PageRow("Sound", state.soundSummary, onClick = onOpenSound)
-        Hairline()
-        SwitchRow(
-            title = "Silence",
-            state = SettingsLogic.silenceStateText(state.silenceOn),
-            on = state.silenceOn,
-            onToggle = onToggleSilence,
+    fun sub(key: String, live: String): String = state.mainSubtitlesOverride[key] ?: live
+
+    val sections = listOf(
+        SettingsEntry(
+            VibeIcons.Wifi,
+            "Network and internet",
+            sub("network", state.internetSummary),
+            onClick = { onOpenRoute(SettingsRoute.Network) },
+        ),
+        SettingsEntry(
+            VibeIcons.Bluetooth,
+            "Connected devices",
+            sub("connected", state.bluetoothSummary),
+            onClick = { onOpenRoute(SettingsRoute.Bluetooth) },
+        ),
+        SettingsEntry(
+            VibeIcons.Grid,
+            "Apps",
+            sub(
+                "apps",
+                if (state.apps.totalInstalledCount > 0) {
+                    "${state.apps.totalInstalledCount} installed apps"
+                } else {
+                    "Recent apps, default apps"
+                },
+            ),
+            onClick = { onOpenRoute(SettingsRoute.Apps) },
+        ),
+        SettingsEntry(
+            VibeIcons.Bell,
+            "Notifications",
+            sub("notifications", "Notification history, conversations"),
+            onClick = { onOpenRoute(SettingsRoute.Notifications) },
+        ),
+        SettingsEntry(
+            VibeIcons.BatteryHalf,
+            "Battery",
+            sub("battery", state.about.batterySummary),
+            onClick = { onOpenRoute(SettingsRoute.Battery) },
+        ),
+        SettingsEntry(
+            VibeIcons.HardDrive,
+            "Storage",
+            sub("storage", "${state.storage.usedPercent}% used · ${state.storage.freeGb} GB free"),
+            onClick = { onOpenRoute(SettingsRoute.Storage) },
+        ),
+        SettingsEntry(
+            VibeIcons.Volume,
+            "Sound and vibration",
+            sub("sound", state.soundSummary),
+            onClick = { onOpenRoute(SettingsRoute.Sound) },
+        ),
+        SettingsEntry(
+            VibeIcons.Sun,
+            "Display",
+            sub("display", state.displaySummary),
+            onClick = { onOpenRoute(SettingsRoute.Display) },
+        ),
+        SettingsEntry(
+            VibeIcons.Palette,
+            "Wallpaper and style",
+            sub("wallpaper", "Colors, themed icons, app grid"),
+            onClick = { onOpenRoute(SettingsRoute.Wallpaper) },
+        ),
+        SettingsEntry(
+            VibeIcons.Accessibility,
+            "Accessibility",
+            sub("accessibility", "Display, interaction, audio"),
+            onClick = { onOpenRoute(SettingsRoute.Accessibility) },
+        ),
+        SettingsEntry(
+            VibeIcons.Shield,
+            "Security and privacy",
+            sub("security", state.security.deviceUnlockSummary),
+            onClick = { onOpenRoute(SettingsRoute.Security) },
+        ),
+        SettingsEntry(
+            VibeIcons.MapPin,
+            "Location",
+            sub("location", state.location.recentSummary),
+            onClick = { onOpenRoute(SettingsRoute.Location) },
+        ),
+        SettingsEntry(
+            VibeIcons.Siren,
+            "Safety and emergency",
+            sub("safety", "Emergency SOS, medical info, alerts"),
+            onClick = { onOpenRoute(SettingsRoute.Safety) },
+        ),
+        SettingsEntry(
+            VibeIcons.Key,
+            "Passwords and accounts",
+            sub("passwords", state.passwords.passwordManagerSummary),
+            onClick = { onOpenRoute(SettingsRoute.Passwords) },
+        ),
+        SettingsEntry(
+            VibeIcons.Hourglass,
+            "Digital wellbeing",
+            sub("wellbeing", "Screen time, app timers, bedtime"),
+            onClick = { onOpenRoute(SettingsRoute.Wellbeing) },
+        ),
+        SettingsEntry(
+            VibeIcons.Gear,
+            "System",
+            sub("system", "Languages, keyboard, gestures, time, backup"),
+            onClick = { onOpenRoute(SettingsRoute.System) },
+        ),
+        SettingsEntry(
+            VibeIcons.Info,
+            "About phone",
+            sub("about", state.about.deviceName),
+            onClick = { onOpenRoute(SettingsRoute.About) },
+        ),
+    )
+
+    ListScreen(
+        header = {
+            ScreenHeader(title = "Settings", nav = HeaderNav.home(onClose))
+        },
+    ) {
+        SearchPillButton(onClick = onOpenSearch)
+        ListRow(
+            title = state.account.title,
+            subtitle = state.account.subtitle,
+            height = 80.dp,
+            onClick = onOpenAccount,
+            leading = {
+                InitialBadge(
+                    initial = state.account.initial,
+                    size = 52.dp,
+                    style = vibeTextStyle(22.sp, FontWeight.ExtraLight, 1.em),
+                )
+            },
         )
-        Section("Connections")
-        PageRow("Internet", state.internetSummary, onClick = onOpenInternet)
-        Hairline()
-        SwitchRow(
-            title = "Flight mode",
-            state = SettingsLogic.flightModeStateText(state.flightModeOn),
-            on = state.flightModeOn,
-            onToggle = onToggleFlightMode,
-        )
-        Hairline()
-        PageRow("Bluetooth", state.bluetoothSummary, onClick = onOpenBluetooth)
-        Section("This phone")
-        PageRow("Keyboard", state.keyboardSummary, onClick = onOpenKeyboard)
-        Hairline()
-        PageRow("Lock and PIN", state.lockSummary, onClick = onOpenLock)
-        Hairline()
+        sections.forEach { SettingsEntryRow(it) }
         if (state.showHardwareRow) {
-            PageRow("Hardware", "Charging, buttons, touch, haptics and SIM", onClick = onOpenHardware)
-            Hairline()
+            SettingsEntryRow(
+                SettingsEntry(
+                    VibeIcons.Sliders,
+                    "Hardware",
+                    "Charging, buttons, touch, haptics and SIM",
+                    onClick = { onOpenRoute(SettingsRoute.Hardware) },
+                ),
+            )
         }
-        PageRow("About the phone", state.about.aboutRowSummary, onClick = onOpenAbout)
         if (state.showMoreSettingsRow) {
-            Hairline()
-            PageRow(
-                title = "More settings",
-                state = "Apps, notifications, privacy and the rest",
-                onClick = onOpenMoreSettings,
+            SettingsEntryRow(
+                SettingsEntry(
+                    VibeIcons.Gear,
+                    "More settings",
+                    "All Android system settings",
+                    onClick = onOpenMoreSettings,
+                ),
             )
         }
     }
 }
 
+/** "Search settings": 52 dp tall outlined pill, CSS border-box 20 dp horizontal padding inside border. */
 @Composable
-fun ColumnScope.SettingsDisplayContent(
+private fun SearchPillButton(onClick: () -> Unit) {
+    val shape = RoundedCornerShape(26.dp)
+    val borderInset = cssBorderInset()
+    Row(
+        modifier = Modifier
+            .padding(bottom = 12.dp)
+            .fillMaxWidth()
+            .height(52.dp)
+            .clip(shape)
+            .vibeOutline(shape)
+            .vibeClickable(onClick = onClick)
+            .padding(horizontal = 20.dp + borderInset),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        VibeIcon(VibeIcons.Search, 18.dp)
+        VibeText(
+            "Search settings",
+            VibeTheme.type.label.copy(lineHeight = interNormalLineHeight(16f)),
+            alpha = VibeAlpha.Muted,
+        )
+    }
+}
+
+/** Settings › Display (mockup SetDisplay). */
+@Composable
+fun SetDisplayScreen(
     state: DisplayState,
     onBack: () -> Unit = {},
     onBrightnessChange: (Int) -> Unit = {},
     onAutoBrightnessToggle: (Boolean) -> Unit = {},
+    onDarkThemeToggle: (Boolean) -> Unit = {},
+    onNightLightToggle: (Boolean) -> Unit = {},
+    onOpenDisplayText: () -> Unit = {},
     onAdaptiveToneToggle: (Boolean) -> Unit = {},
     onOpenColorTemperature: () -> Unit = {},
-    onScreenOffChoose: (Int) -> Unit = {},
-    onTextSizeChoose: (Int) -> Unit = {},
-    scrollable: Boolean = true,
+    onOpenLockScreen: () -> Unit = {},
+    onCycleScreenTimeout: () -> Unit = {},
+    onTapToWakeToggle: (Boolean) -> Unit = {},
+    onLiftToCheckToggle: (Boolean) -> Unit = {},
+    onAutoRotateToggle: (Boolean) -> Unit = {},
+    onSmoothDisplayToggle: (Boolean) -> Unit = {},
 ) {
-    Header("Display", back = "Settings", onBack = onBack)
-    val bodyModifier = if (scrollable) {
-        Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())
-    } else {
-        Modifier.fillMaxWidth()
-    }
-    Column(bodyModifier) {
-        Spacer(Modifier.height(20.dp))
-        Scale(
-            label = "Brightness",
-            value = state.brightnessPercent,
-            onValue = onBrightnessChange,
+    ListScreen(
+        header = {
+            ScreenHeader(title = "Display", nav = HeaderNav.back(onBack))
+        },
+    ) {
+        SettingsLevel("Brightness", state.brightnessPercent, onBrightnessChange)
+        SettingsSwitchRow(
+            title = "Adaptive brightness",
+            subtitle = "Adjust to your surroundings",
+            checked = state.autoBrightness,
+            onCheckedChange = onAutoBrightnessToggle,
         )
-        Spacer(Modifier.height(8.dp))
-        Hairline()
-        if (state.showAutoBrightness) {
-            SwitchRow(
-                title = "Auto-brightness",
-                state = SettingsLogic.autoBrightnessStateText(state.autoBrightness),
-                on = state.autoBrightness,
-                onToggle = onAutoBrightnessToggle,
-            )
-            Hairline()
-        }
+
+        SectionLabel("Appearance", top = 20.dp)
+        SettingsSwitchRow(
+            title = "Dark theme",
+            subtitle = "Always on for this OS",
+            checked = state.darkThemeOn,
+            onCheckedChange = onDarkThemeToggle,
+            leading = { IconBadge(VibeIcons.Moon) },
+        )
+        SettingsSwitchRow(
+            title = "Night Light",
+            subtitle = "Tint the screen amber at night",
+            checked = state.nightLightOn,
+            onCheckedChange = onNightLightToggle,
+            leading = { IconBadge(VibeIcons.Sun) },
+        )
+        SettingsEntryRow(
+            SettingsEntry(
+                VibeIcons.Type,
+                "Display size and text",
+                "Font size, display size, bold text",
+                onClick = onOpenDisplayText,
+            ),
+        )
         if (state.showOplusColorControls) {
-            SwitchRow(
+            SettingsSwitchRow(
                 title = "Adaptive tone",
-                state = OplusDisplayCctContract.adaptiveToneStateText(state.adaptiveToneOn),
-                on = state.adaptiveToneOn,
-                onToggle = onAdaptiveToneToggle,
+                subtitle = OplusDisplayCctContract.adaptiveToneStateText(state.adaptiveToneOn),
+                checked = state.adaptiveToneOn,
+                onCheckedChange = onAdaptiveToneToggle,
+                leading = { IconBadge(VibeIcons.Sun) },
             )
-            Hairline()
-            PageRow(
+            ListRow(
                 title = "Screen color temperature",
-                state = state.colorTemperatureSummary,
+                subtitle = state.colorTemperatureSummary,
+                leading = { IconBadge(VibeIcons.Palette) },
                 onClick = onOpenColorTemperature,
             )
-            Hairline()
         }
-        Spacer(Modifier.height(20.dp))
-        Choice(
-            label = "Screen off after",
-            options = SettingsLogic.SCREEN_OFF_LABELS,
-            chosen = state.screenOffChoice,
-            onChoose = onScreenOffChoose,
+
+        SectionLabel("Lock display")
+        SettingsValueRow("Lock screen", state.lockScreenSummary, onClick = onOpenLockScreen)
+        SettingsValueRow(
+            "Screen timeout",
+            SettingsLogic.screenTimeoutShortLabel(state.screenOffChoice),
+            onClick = onCycleScreenTimeout,
         )
-        Spacer(Modifier.height(20.dp))
-        Hairline()
-        Spacer(Modifier.height(20.dp))
-        Choice(
-            label = "Text size",
-            options = SettingsLogic.TEXT_SIZE_LABELS,
-            chosen = state.textSizeChoice,
-            onChoose = onTextSizeChoose,
+        SettingsSwitchRow(
+            title = "Tap to wake",
+            checked = state.tapToWakeOn,
+            onCheckedChange = onTapToWakeToggle,
         )
-        Spacer(Modifier.height(20.dp))
-        Hairline()
+        SettingsSwitchRow(
+            title = "Lift to check phone",
+            checked = state.liftToCheckOn,
+            onCheckedChange = onLiftToCheckToggle,
+        )
+
+        SectionLabel("Other")
+        SettingsSwitchRow(
+            title = "Auto-rotate screen",
+            checked = state.autoRotateOn,
+            onCheckedChange = onAutoRotateToggle,
+            leading = { IconBadge(VibeIcons.RotateCw) },
+        )
+        SettingsSwitchRow(
+            title = "Smooth display",
+            subtitle = "Up to 120 Hz",
+            checked = state.smoothDisplayOn,
+            onCheckedChange = onSmoothDisplayToggle,
+        )
+    }
+}
+
+/** Settings › Display › Display size and text (mockup SetDisplayText). */
+@Composable
+fun SetDisplayTextScreen(
+    state: DisplayState,
+    onBack: () -> Unit = {},
+    onFontSizeChange: (Int) -> Unit = {},
+    onDisplaySizeChange: (Int) -> Unit = {},
+    onBoldTextToggle: (Boolean) -> Unit = {},
+    onHighContrastToggle: (Boolean) -> Unit = {},
+    onOutlineButtonsToggle: (Boolean) -> Unit = {},
+    onResetSettings: () -> Unit = {},
+) {
+    ListScreen(
+        header = {
+            ScreenHeader(
+                title = "Display size and text",
+                nav = HeaderNav.back(onBack),
+                titleStyle = VibeTheme.type.titleMedium,
+            )
+        },
+    ) {
+        DisplayTextPreviewCard()
+        SettingsLevel(label = "Font size", value = state.fontSizePercent, onValueChange = onFontSizeChange)
+        SettingsLevel(label = "Display size", value = state.displaySizePercent, onValueChange = onDisplaySizeChange)
+        SettingsSwitchRow(
+            title = "Bold text",
+            checked = state.boldTextOn,
+            onCheckedChange = onBoldTextToggle,
+        )
+        SettingsSwitchRow(
+            title = "High contrast text",
+            subtitle = "Outline text for more contrast",
+            checked = state.highContrastTextOn,
+            onCheckedChange = onHighContrastToggle,
+        )
+        SettingsSwitchRow(
+            title = "Outline buttons",
+            subtitle = "Buttons are already outlined in this OS",
+            checked = state.outlineButtonsOn,
+            onCheckedChange = onOutlineButtonsToggle,
+        )
+        ListRow(
+            title = "Reset settings",
+            leading = { IconBadge(VibeIcons.Refresh) },
+            onClick = onResetSettings,
+        )
+    }
+}
+
+/** Sample text in an outlined box with 20 dp padding inside the snapped CSS border and 8 dp below. */
+@Composable
+private fun DisplayTextPreviewCard() {
+    val shape = RoundedCornerShape(24.dp)
+    val borderInset = cssBorderInset()
+    Column(
+        Modifier
+            .padding(bottom = 8.dp)
+            .fillMaxWidth()
+            .vibeOutline(shape)
+            .padding(20.dp + borderInset),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        VibeText(
+            "Preview",
+            VibeTheme.type.metaInLabelLineBox,
+            alpha = VibeAlpha.Muted,
+        )
+        VibeText("Bring the blue dish if you can", vibeTextStyle(19.sp, lineHeight = 1.45.em))
+    }
+}
+
+/** Content swatches from SetWallpaper.dc.html (data choices on offer, not theme inks). */
+private data class WallpaperSwatch(val name: String, val color: Color)
+
+private val WallpaperSwatches = listOf(
+    WallpaperSwatch("Cream", VibePalette.Cream),
+    WallpaperSwatch("Sand", Color(0xFFE2CFAE)),
+    WallpaperSwatch("Clay", Color(0xFFC9A27E)),
+    WallpaperSwatch("Stone", Color(0xFFB8B4AA)),
+    WallpaperSwatch("Paper", Color(0xFFFFFFFF)),
+)
+
+/** Settings › Wallpaper and style (mockup SetWallpaper). */
+@Composable
+fun SetWallpaperScreen(
+    state: WallpaperState,
+    onBack: () -> Unit = {},
+    onChangeWallpaper: () -> Unit = {},
+    onPickSwatch: (Int) -> Unit = {},
+    onThemedIconsToggle: (Boolean) -> Unit = {},
+    onSwipeUnlockToggle: (Boolean) -> Unit = {},
+) {
+    ListScreen(
+        header = {
+            ScreenHeader(title = "Wallpaper and style", nav = HeaderNav.back(onBack))
+        },
+    ) {
+        SettingsEntryRow(
+            SettingsEntry(
+                VibeIcons.Image,
+                "Change wallpaper",
+                state.wallpaperSummary,
+                onClick = onChangeWallpaper,
+            ),
+        )
+
+        SectionLabel("Color", top = 24.dp)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 6.dp, bottom = 16.dp)
+                .semantics { contentDescription = "Accent colors" }
+                .selectableGroup(),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            WallpaperSwatches.forEachIndexed { i, swatch ->
+                SwatchButton(
+                    swatch = swatch,
+                    selected = i == state.selectedSwatchIndex,
+                    onPick = { onPickSwatch(i) },
+                )
+            }
+        }
+
+        SettingsSwitchRow(
+            title = "Themed icons",
+            subtitle = "Draw app icons as outlines",
+            checked = state.themedIconsOn,
+            onCheckedChange = onThemedIconsToggle,
+        )
+        SettingsValueRow("App grid", state.appGridSummary)
+        SettingsValueRow("Lock screen clock", state.lockClockSummary)
+        SettingsEntryRow(
+            SettingsEntry(VibeIcons.Flashlight, "Lock screen shortcuts", state.lockShortcutsSummary),
+        )
+        SettingsSwitchRow(
+            title = "Swipe to unlock",
+            subtitle = "Use the unlock slider when there’s no PIN",
+            checked = state.swipeUnlockOn,
+            onCheckedChange = onSwipeUnlockToggle,
+        )
     }
 }
 
 @Composable
-fun ColumnScope.SettingsSoundContent(
-    state: SoundState,
-    onBack: () -> Unit = {},
-    onRingingChange: (Int) -> Unit = {},
-    onMediaChange: (Int) -> Unit = {},
-    onAlarmsChange: (Int) -> Unit = {},
-    onVibrateToggle: (Boolean) -> Unit = {},
-    onKeySoundsToggle: (Boolean) -> Unit = {},
-) {
-    Header("Sound", back = "Settings", onBack = onBack)
-    Spacer(Modifier.height(20.dp))
-    Scale(label = "Ringing", value = state.ringingPercent, onValue = onRingingChange)
-    Spacer(Modifier.height(8.dp))
-    Scale(label = "Media", value = state.mediaPercent, onValue = onMediaChange)
-    Spacer(Modifier.height(8.dp))
-    Scale(label = "Alarms", value = state.alarmsPercent, onValue = onAlarmsChange)
-    Spacer(Modifier.height(8.dp))
-    Hairline()
-    SwitchRow(
-        title = "Vibrate",
-        state = SettingsLogic.vibrateStateText(state.vibrateOn),
-        on = state.vibrateOn,
-        onToggle = onVibrateToggle,
-    )
-    Hairline()
-    SwitchRow(
-        title = "Key sounds",
-        state = SettingsLogic.keySoundsStateText(state.keySoundsOn),
-        on = state.keySoundsOn,
-        onToggle = onKeySoundsToggle,
-    )
-    Hairline()
+private fun SwatchButton(swatch: WallpaperSwatch, selected: Boolean, onPick: () -> Unit) {
+    val borderInset = cssBorderInset()
+    Box(
+        modifier = Modifier
+            .size(56.dp)
+            .clip(CircleShape)
+            .vibeOutline(CircleShape)
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onPick)
+            .semantics { contentDescription = swatch.name }
+            .padding(borderInset + 4.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(swatch.color, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (selected) {
+                Box(
+                    modifier = Modifier
+                        .size(14.dp)
+                        .background(VibeTheme.colors.background, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    AccentDot(size = 10.dp)
+                }
+            }
+        }
+    }
 }
 
-@Composable
-fun ColumnScope.SettingsKeyboardContent(
-    state: KeyboardUiState,
-    onBack: () -> Unit = {},
-    onEnglishToggle: (Boolean) -> Unit = {},
-    onGreekToggle: (Boolean) -> Unit = {},
-    onWordSuggestionsToggle: (Boolean) -> Unit = {},
-    onClipboardHistoryToggle: (Boolean) -> Unit = {},
-) {
-    Header("Keyboard", back = "Settings", onBack = onBack)
-    Section("Languages")
-    SwitchRow(
-        title = "English",
-        state = if (state.englishOn) "On the language key" else "Off the language key",
-        on = state.englishOn,
-        onToggle = onEnglishToggle,
-    )
-    Hairline()
-    SwitchRow(
-        title = "Ελληνικά",
-        state = if (state.greekOn) "On the language key" else "Off the language key",
-        on = state.greekOn,
-        onToggle = onGreekToggle,
-    )
-    Section("Writing")
-    SwitchRow(
-        title = "Word suggestions",
-        state = SettingsLogic.wordSuggestionsStateText(state.wordSuggestionsOn),
-        on = state.wordSuggestionsOn,
-        onToggle = onWordSuggestionsToggle,
-    )
-    Hairline()
-    SwitchRow(
-        title = "Clipboard history",
-        state = SettingsLogic.clipboardHistoryStateText(state.clipboardHistoryOn),
-        on = state.clipboardHistoryOn,
-        onToggle = onClipboardHistoryToggle,
-    )
-}
+// --- Native VibeOS v5 sub-screens without dedicated mockups ---
 
+/** Settings › Security › Device unlock (native v5 sub-screen). */
 @Composable
-fun ColumnScope.SettingsLockContent(
+fun SettingsLockScreen(
     state: LockState,
     onBack: () -> Unit = {},
     onLockAfterChoose: (Int) -> Unit = {},
@@ -271,252 +561,167 @@ fun ColumnScope.SettingsLockContent(
     onFingerprint: () -> Unit = {},
     onPasswordsAndPasskeys: () -> Unit = {},
 ) {
-    Header("Lock and PIN", back = "Settings", onBack = onBack)
-    Spacer(Modifier.height(20.dp))
-    Choice(
-        label = "PIN after the screen goes off",
-        options = SettingsLogic.LOCK_AFTER_LABELS,
-        chosen = state.lockAfterChoice,
-        onChoose = onLockAfterChoose,
-    )
-    Spacer(Modifier.height(20.dp))
-    Hairline()
-    PageRow("Change PIN", state.pinSummary, onClick = onChangePin)
-    Hairline()
-    if (state.showFingerprintRow) {
-        PageRow(
-            title = "Fingerprint",
-            state = SettingsLogic.fingerprintSummary(
-                hasHardware = state.hasFingerprintHardware,
-                enrolledCount = state.fingerprintEnrolledCount,
-            ),
-            onClick = onFingerprint,
-        )
-        Hairline()
-    }
-    if (state.showPasswordsAndPasskeysRow) {
-        PageRow(
-            title = "Passwords and passkeys",
-            state = state.credentialProviderSummary,
-            onClick = onPasswordsAndPasskeys,
-        )
-        Hairline()
-    }
-}
-
-@Composable
-fun ColumnScope.SettingsAboutContent(
-    state: AboutState,
-    onBack: () -> Unit = {},
-    onSystemUpdate: () -> Unit = {},
-    onOpenLicences: () -> Unit = {},
-    onOpenErase: () -> Unit = {},
-    scrollable: Boolean = true,
-) {
-    Header("About the phone", back = "Settings", onBack = onBack)
-    val bodyModifier = if (scrollable) {
-        Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())
-    } else {
-        Modifier.fillMaxWidth()
-    }
-    Column(bodyModifier) {
-        Section("This phone")
-        FactRow("Name", state.deviceName)
-        Hairline()
-        FactRow("Number", state.phoneNumber)
-        Hairline()
-        FactRow("Software", state.softwareVersion)
-        Hairline()
-        FactRow("Storage", state.storageSummary)
-        Hairline()
-        FactRow("Battery", state.batterySummary)
-        if (state.showProductionRows) {
-            Hairline()
-            PageRow("System update", "Check for a VibeOS update", onClick = onSystemUpdate)
-            Hairline()
-            PageRow("Open-source licences", "VibeOS, AOSP, Browser, maps and dictionaries", onClick = onOpenLicences)
-        }
-        if (state.canErasePhone) {
-            Section("Start again")
-            PageRow("Erase phone", "Everything on it, for good", onClick = onOpenErase)
-        }
-    }
-}
-
-@Composable
-fun ColumnScope.SettingsEraseContent(
-    onBack: () -> Unit = {},
-    onConfirmErase: () -> Unit = {},
-) {
-    Header("Erase phone", back = "About the phone", onBack = onBack)
-    Spacer(Modifier.height(16.dp))
-    Label(
-        "Everything on this phone is erased: people, messages, mail, notes, photos and the apps you installed. " +
-            "It cannot be undone.",
-        size = 17.sp,
-    )
-    Spacer(Modifier.height(12.dp))
-    Label("Back keeps everything as it is.", size = 15.sp, color = Rams.QuietInk)
-    Spacer(Modifier.weight(1f))
-    Footer {
-        HairlineButton(
-            text = "Erase phone",
-            onClick = onConfirmErase,
-            color = Rams.Red,
-            main = true,
-        )
-    }
-}
-
-@Composable
-fun ColumnScope.SettingsLicencesContent(
-    onBack: () -> Unit = {},
-    onOpenSystemNotices: () -> Unit = {},
-) {
-    Header("Open-source licences", back = "About the phone", onBack = onBack)
-    Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())) {
-        Section("VibeOS Browser")
-        FactRow(
-            "VibeOS Browser",
-            "Chromium (BSD-3-Clause), FFmpeg (LGPL-2.1), Hunspell (MPL-1.1), Symphonia (MPL-2.0)",
-        )
-        Spacer(Modifier.height(6.dp))
-        Label(
-            "Full third-party browser credits are available in VibeOS Browser at chrome://credits " +
-                "(Settings → About → Legal information).",
-            size = 14.sp,
-            color = Rams.QuietInk,
-        )
-        Spacer(Modifier.height(14.dp))
-        Hairline()
-        Section("Offline maps")
-        FactRow("OpenStreetMap", "Map data © OpenStreetMap contributors (ODbL-1.0)")
-        Spacer(Modifier.height(6.dp))
-        Label(
-            "https://www.openstreetmap.org/copyright · https://opendatacommons.org/licenses/odbl/1-0/",
-            size = 14.sp,
-            color = Rams.QuietInk,
-        )
-        Spacer(Modifier.height(14.dp))
-        Hairline()
-        Section("Keyboard dictionaries")
-        Spacer(Modifier.height(14.dp))
-        Label(
-            "English and Greek word lists (en.txt, el.txt) are adapted from FrequencyWords " +
-                "(Hermit Dave and contributors), derived from the OpenSubtitles / OPUS corpus, " +
-                "and distributed under Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0).",
-            size = 15.sp,
-        )
-        Spacer(Modifier.height(14.dp))
-        Hairline()
-        Section("Operating system")
-        FactRow("VibeOS and RamsOS", "Apache License 2.0")
-        Hairline()
-        FactRow("Android Open Source Project", "Apache License 2.0 and component licences")
-        Hairline()
-        FactRow("StavFido2 and OpenEUICC", "GNU GPL-3.0 and LGPL-2.1 (see System notices)")
-        Hairline()
-        PageRow("System notices", "All third-party licences on this phone", onClick = onOpenSystemNotices)
-        Hairline()
-    }
-}
-
-@Composable
-fun ColumnScope.SettingsInternetContent(
-    state: InternetState,
-    onBack: () -> Unit = {},
-    onToggleWifi: (Boolean) -> Unit = {},
-    onScanWifi: () -> Unit = {},
-    onSelectWifiNetwork: (WifiNetworkEntry) -> Unit = {},
-    onForgetWifi: (String) -> Unit = {},
-    onToggleMobileData: (Boolean) -> Unit = {},
-    onOpenEsimManager: () -> Unit = {},
-    onOpenEsimSwitch: () -> Unit = {},
-    onOpenMoreNetwork: () -> Unit = {},
-) {
-    Header("Internet", back = "Settings", onBack = onBack)
-    Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())) {
-        Section("Wi-Fi")
-        SwitchRow(
-            title = "Wi-Fi",
-            state = when {
-                !state.wifiEnabled -> "Off"
-                !state.connectedSsid.isNullOrBlank() -> "Connected to ${state.connectedSsid}"
-                else -> "Not connected"
-            },
-            on = state.wifiEnabled,
-            onToggle = onToggleWifi,
-        )
-        if (!state.wifiError.isNullOrBlank()) {
-            Spacer(Modifier.height(6.dp))
-            Label(state.wifiError, size = 14.sp, color = Rams.Red)
-            Spacer(Modifier.height(6.dp))
-        }
-        if (state.wifiEnabled) {
-            Hairline()
-            PageRow(
-                title = "Scan for networks",
-                state = if (state.wifiScanning) "Looking for nearby networks" else "Look for nearby Wi-Fi",
-                onClick = onScanWifi,
-            )
-            if (state.wifiNetworks.isEmpty()) {
-                Hairline()
-                Spacer(Modifier.height(14.dp))
-                Label("No Wi-Fi networks found.", size = 15.sp, color = Rams.QuietInk)
-                Spacer(Modifier.height(14.dp))
-            } else {
-                for (net in state.wifiNetworks) {
-                    Hairline()
-                    val status = when {
-                        net.connected -> "Connected"
-                        net.saved -> "Saved"
-                        WifiSecuritySupport.isEnterprise(net.authKind) -> "Enterprise · Opens Wi-Fi settings"
-                        net.authKind == WifiSecuritySupport.AuthKind.OWE ||
-                            net.authKind == WifiSecuritySupport.AuthKind.OWE_TRANSITION -> "Open (encrypted)"
-                        net.secured -> "Password required"
-                        else -> "Open"
-                    }
-                    PageRow(
-                        title = net.ssid,
-                        state = status,
-                        onClick = { onSelectWifiNetwork(net) },
-                    )
-                }
-            }
-            if (!state.connectedSsid.isNullOrBlank()) {
-                Hairline()
-                PageRow(
-                    title = "Forget ${state.connectedSsid}",
-                    state = "Disconnect and remove saved password",
-                    onClick = { onForgetWifi(state.connectedSsid) },
+    ListScreen(
+        header = {
+            ScreenHeader(title = "Device unlock", nav = HeaderNav.back(onBack))
+        },
+    ) {
+        SectionLabel("PIN after the screen goes off", top = 8.dp)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 4.dp, bottom = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            SettingsLogic.LOCK_AFTER_LABELS.forEachIndexed { idx, label ->
+                Chip(
+                    text = label,
+                    selected = idx == state.lockAfterChoice,
+                    onClick = { onLockAfterChoose(idx) },
                 )
             }
         }
-        Section("Mobile network")
-        SwitchRow(
-            title = "Mobile data",
-            state = if (state.mobileDataEnabled) "Uses your mobile plan when Wi-Fi is off" else "Off",
-            on = state.mobileDataEnabled,
-            onToggle = onToggleMobileData,
+        ListRow(
+            title = "Change PIN",
+            subtitle = state.pinSummary,
+            leading = { IconBadge(VibeIcons.Lock) },
+            onClick = onChangePin,
         )
-        Hairline()
-        FactRow("SIM", state.simSummary)
-        if (state.hasEsimManager) {
-            Hairline()
-            PageRow("eSIM profiles", "Download and switch eSIMs", onClick = onOpenEsimManager)
+        if (state.showFingerprintRow) {
+            ListRow(
+                title = "Fingerprint",
+                subtitle = SettingsLogic.fingerprintSummary(
+                    hasHardware = state.hasFingerprintHardware,
+                    enrolledCount = state.fingerprintEnrolledCount,
+                ),
+                leading = { IconBadge(VibeIcons.Shield) },
+                onClick = onFingerprint,
+            )
         }
-        if (state.hasEsimSwitch) {
-            Hairline()
-            PageRow("SIM 2 and eSIM switch", state.esimSlotSummary, onClick = onOpenEsimSwitch)
+        if (state.showPasswordsAndPasskeysRow) {
+            ListRow(
+                title = "Passwords and passkeys",
+                subtitle = state.credentialProviderSummary,
+                leading = { IconBadge(VibeIcons.Key) },
+                onClick = onPasswordsAndPasskeys,
+            )
         }
-        Hairline()
-        PageRow("More network settings", "APN, roaming and VPN", onClick = onOpenMoreNetwork)
-        Hairline()
     }
 }
 
+/** Settings › System › Reset options › Erase phone (native v5 2-step reset screen). */
 @Composable
-fun ColumnScope.SettingsWifiConnectContent(
+fun SettingsEraseScreen(
+    onBack: () -> Unit = {},
+    onConfirmErase: () -> Unit = {},
+) {
+    VibeScreen {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = VibeTheme.dimens.pageMargin)
+                .padding(top = VibeTheme.dimens.listTop, bottom = 120.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            VibeText(
+                "Everything on this phone is erased: people, messages, mail, notes, photos and the apps you installed. " +
+                    "It cannot be undone.",
+                VibeTheme.type.bodyMedium,
+            )
+            VibeText(
+                "Back keeps everything as it is.",
+                VibeTheme.type.bodySmall,
+                alpha = VibeAlpha.Muted,
+            )
+        }
+        Box(Modifier.align(Alignment.TopStart)) {
+            ScreenHeader(title = "Erase phone", nav = HeaderNav.back(onBack))
+        }
+        BottomFloating {
+            PillButton(
+                text = "Erase phone",
+                onClick = onConfirmErase,
+                filled = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+/** Settings › About phone › Legal information / Open-source licences (native v5 screen). */
+@Composable
+fun SettingsLicencesScreen(
+    onBack: () -> Unit = {},
+    onOpenSystemNotices: () -> Unit = {},
+) {
+    ListScreen(
+        header = {
+            ScreenHeader(
+                title = "Open-source licences",
+                nav = HeaderNav.back(onBack),
+                titleStyle = VibeTheme.type.titleMedium,
+            )
+        },
+    ) {
+        SectionLabel("VibeOS Browser", top = 8.dp)
+        ListRow(
+            title = "VibeOS Browser",
+            subtitle = "Chromium (BSD-3-Clause), FFmpeg (LGPL-2.1), Hunspell (MPL-1.1), Symphonia (MPL-2.0)",
+            onClick = {},
+        )
+        SettingsFootnote(
+            "Full third-party browser credits are available in VibeOS Browser at chrome://credits " +
+                "(Settings → About → Legal information).",
+        )
+
+        SectionLabel("Offline maps")
+        ListRow(
+            title = "OpenStreetMap",
+            subtitle = "Map data © OpenStreetMap contributors (ODbL-1.0)",
+            onClick = {},
+        )
+        SettingsFootnote(
+            "https://www.openstreetmap.org/copyright · https://opendatacommons.org/licenses/odbl/1-0/",
+        )
+
+        SectionLabel("Keyboard dictionaries")
+        SettingsFootnote(
+            "English and Greek word lists (en.txt, el.txt) are adapted from FrequencyWords " +
+                "(Hermit Dave and contributors), derived from the OpenSubtitles / OPUS corpus, " +
+                "and distributed under Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0).",
+        )
+
+        SectionLabel("Typography")
+        ListRow(
+            title = "Inter 4.1",
+            subtitle = "SIL Open Font License 1.1 (OFL-1.1)",
+            onClick = {},
+        )
+
+        SectionLabel("Operating system")
+        ListRow(title = "VibeOS", subtitle = "Apache License 2.0", onClick = {})
+        ListRow(
+            title = "Android Open Source Project",
+            subtitle = "Apache License 2.0 and component licences",
+            onClick = {},
+        )
+        ListRow(
+            title = "StavFido2 and OpenEUICC",
+            subtitle = "GNU GPL-3.0 and LGPL-2.1 (see System notices)",
+            onClick = {},
+        )
+        ListRow(
+            title = "System notices",
+            subtitle = "All third-party licences on this phone",
+            leading = { IconBadge(VibeIcons.File) },
+            onClick = onOpenSystemNotices,
+        )
+    }
+}
+
+/** Settings › Internet › Connect to Wi-Fi network (native v5 screen preserving Password IME contract). */
+@Composable
+fun SettingsWifiConnectScreen(
     ssid: String,
     secured: Boolean,
     securityTypes: List<Int> = emptyList(),
@@ -531,100 +736,84 @@ fun ColumnScope.SettingsWifiConnectContent(
     } else {
         WifiSecuritySupport.AuthKind.OPEN
     }
-    Header(ssid, back = "Internet", onBack = onBack)
-    Spacer(Modifier.height(16.dp))
-    if (secured) {
-        FormField(
-            label = "Password",
-            text = password,
-            onTextChange = { password = it },
-            example = if (authKind == WifiSecuritySupport.AuthKind.WEP) {
-                "5 or 13 characters, or hex key"
-            } else {
-                "At least 8 characters"
-            },
-            singleLine = true,
-            visualTransformation = PasswordVisualTransformation(),
-            // Matches AOSP wifi_network_config.xml:350 (android:inputType="textPassword") and
-            // Compose KeyboardOptions.SecureTextField (KeyboardOptions.kt:90-91).
-            keyboardOptions = KeyboardOptions(
-                keyboardType = KeyboardType.Password,
-                autoCorrectEnabled = false,
-            ),
-        )
-        BackNote("Back leaves the network disconnected.")
-    } else {
-        Label("This network has no password.", size = 17.sp)
-        Spacer(Modifier.height(8.dp))
-        Label("What you send over an open network can be read nearby.", size = 14.sp, color = Rams.QuietInk)
-    }
-    Spacer(Modifier.weight(1f))
     val ready = !secured || WifiSecuritySupport.isPasswordValid(authKind, password)
-    Footer {
-        Spacer(Modifier.weight(1f))
-        ForwardButton(
-            text = "Connect",
-            onClick = { if (ready) onConnect(password) },
-            color = if (ready) Rams.Ink else Rams.QuietInk,
-        )
-    }
-}
 
-@Composable
-fun ColumnScope.SettingsBluetoothContent(
-    state: BluetoothState,
-    onBack: () -> Unit = {},
-    onToggleBluetooth: (Boolean) -> Unit = {},
-    onScan: () -> Unit = {},
-    onPairDevice: (BluetoothDeviceEntry) -> Unit = {},
-    onForgetDevice: (BluetoothDeviceEntry) -> Unit = {},
-) {
-    Header("Bluetooth", back = "Settings", onBack = onBack)
-    Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())) {
-        Section("Bluetooth")
-        SwitchRow(
-            title = "Bluetooth",
-            state = if (state.enabled) "Visible while this page is open" else "Off",
-            on = state.enabled,
-            onToggle = onToggleBluetooth,
-        )
-        if (state.enabled) {
-            Section("Paired devices")
-            if (state.pairedDevices.isEmpty()) {
-                Spacer(Modifier.height(14.dp))
-                Label("No paired devices.", size = 15.sp, color = Rams.QuietInk)
-                Spacer(Modifier.height(14.dp))
-            } else {
-                state.pairedDevices.forEachIndexed { idx, dev ->
-                    if (idx > 0) Hairline()
-                    PageRow(
-                        title = dev.name,
-                        state = if (dev.connected) "Connected · Tap to forget" else "Saved · Tap to forget",
-                        onClick = { onForgetDevice(dev) },
-                    )
+    VibeScreen {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = VibeTheme.dimens.pageMargin)
+                .padding(top = VibeTheme.dimens.listTop, bottom = 120.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (secured) {
+                SectionLabel("Password", top = 8.dp)
+                val placeholder = if (authKind == WifiSecuritySupport.AuthKind.WEP) {
+                    "5 or 13 characters, or hex key"
+                } else {
+                    "At least 8 characters"
                 }
-            }
-            Section("Available devices")
-            PageRow(
-                title = "Scan for devices",
-                state = if (state.discovering) "Looking for nearby devices" else "Find devices ready to pair",
-                onClick = onScan,
-            )
-            for (dev in state.availableDevices) {
-                Hairline()
-                PageRow(
-                    title = dev.name,
-                    state = "Tap to pair",
-                    onClick = { onPairDevice(dev) },
+                val outline = VibeTheme.dimens.outline
+                val colors = VibeTheme.colors
+                BasicTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    singleLine = true,
+                    textStyle = VibeTheme.type.body.merge(color = colors.content),
+                    cursorBrush = SolidColor(colors.content),
+                    visualTransformation = PasswordVisualTransformation(),
+                    // Matches AOSP wifi_network_config.xml:350 (android:inputType="textPassword") and
+                    // Compose KeyboardOptions.SecureTextField (KeyboardOptions.kt:90-91).
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Password,
+                        autoCorrectEnabled = false,
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp + outline)
+                        .bottomDivider(color = colors.content, width = outline)
+                        .padding(bottom = outline)
+                        .semantics { contentDescription = "Password" },
+                    decorationBox = { inner ->
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
+                            if (password.isEmpty()) {
+                                VibeTextLine(placeholder, VibeTheme.type.body, alpha = VibeAlpha.Placeholder)
+                            }
+                            inner()
+                        }
+                    },
+                )
+                SettingsFootnote("Back leaves the network disconnected.")
+            } else {
+                VibeText("This network has no password.", VibeTheme.type.bodyMedium)
+                VibeText(
+                    "What you send over an open network can be read nearby.",
+                    VibeTheme.type.supporting,
+                    alpha = VibeAlpha.Muted,
                 )
             }
-            Hairline()
+        }
+        Box(Modifier.align(Alignment.TopStart)) {
+            ScreenHeader(title = ssid, nav = HeaderNav.back(onBack), titleStyle = VibeTheme.type.titleMedium)
+        }
+        BottomFloating {
+            PillButton(
+                text = "Connect",
+                onClick = if (ready) {
+                    { onConnect(password) }
+                } else {
+                    null
+                },
+                filled = ready,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
     }
 }
 
+/** Settings › Hardware (OnePlus 15R macan-only native v5 screen). */
 @Composable
-fun ColumnScope.SettingsHardwareContent(
+fun SettingsHardwareScreen(
     state: MacanHardwareState,
     onBack: () -> Unit = {},
     onToggleChargeLimit: (Boolean) -> Unit = {},
@@ -647,159 +836,235 @@ fun ColumnScope.SettingsHardwareContent(
     onOpenNfcSeSettings: () -> Unit = {},
     onOpenEsimSwitch: () -> Unit = {},
 ) {
-    Header("Hardware", back = "Settings", onBack = onBack)
-    Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())) {
+    ListScreen(
+        header = {
+            ScreenHeader(title = "Hardware", nav = HeaderNav.back(onBack))
+        },
+    ) {
         if (state.hasCharging) {
-            Section("Charging and battery")
-            SwitchRow(
+            SectionLabel("Charging and battery", top = 8.dp)
+            SettingsSwitchRow(
                 title = "Charge limit (${state.chargeLimitLevel}%)",
-                state = if (state.chargeLimitOn) "Stops charging at ${state.chargeLimitLevel}%" else "Charges to 100%",
-                on = state.chargeLimitOn,
-                onToggle = onToggleChargeLimit,
+                subtitle = if (state.chargeLimitOn) "Stops charging at ${state.chargeLimitLevel}%" else "Charges to 100%",
+                checked = state.chargeLimitOn,
+                onCheckedChange = onToggleChargeLimit,
             )
-            Hairline()
-            SwitchRow(
+            SettingsSwitchRow(
                 title = "Bypass charging",
-                state = if (state.bypassChargingOn) "Power goes around the battery when plugged in" else "Off",
-                on = state.bypassChargingOn,
-                onToggle = onToggleBypassCharging,
+                subtitle = if (state.bypassChargingOn) "Power goes around the battery when plugged in" else "Off",
+                checked = state.bypassChargingOn,
+                onCheckedChange = onToggleBypassCharging,
             )
-            Hairline()
-            SwitchRow(
+            SettingsSwitchRow(
                 title = "OTG connection",
-                state = if (state.otgOn) "Powers USB devices plugged into the port" else "Off",
-                on = state.otgOn,
-                onToggle = onToggleOtg,
+                subtitle = if (state.otgOn) "Powers USB devices plugged into the port" else "Off",
+                checked = state.otgOn,
+                onCheckedChange = onToggleOtg,
             )
-            Hairline()
-            PageRow(
+            ListRow(
                 title = "More charging settings",
-                state = "Smart schedule and battery health",
+                subtitle = "Smart schedule and battery health",
+                leading = { IconBadge(VibeIcons.BatteryHalf) },
                 onClick = onOpenChargeSettings,
             )
         }
         if (state.hasPlusKey) {
-            Section("Buttons")
-            PageRow(
+            SectionLabel("Buttons")
+            ListRow(
                 title = "Plus key",
-                state = state.plusKeySummary,
+                subtitle = state.plusKeySummary,
+                leading = { IconBadge(VibeIcons.Sliders) },
                 onClick = onOpenPlusKey,
             )
         }
         if (state.hasTouch || state.hasFingerprintPower) {
-            Section("Touch and wake")
+            SectionLabel("Touch and wake")
             if (state.hasTouch) {
-                SwitchRow(
+                SettingsSwitchRow(
                     title = "Double-tap to wake",
-                    state = if (state.doubleTapWakeOn) "Wakes the screen when tapped twice" else "Off",
-                    on = state.doubleTapWakeOn,
-                    onToggle = onToggleDoubleTapWake,
+                    subtitle = if (state.doubleTapWakeOn) "Wakes the screen when tapped twice" else "Off",
+                    checked = state.doubleTapWakeOn,
+                    onCheckedChange = onToggleDoubleTapWake,
                 )
-                Hairline()
-                SwitchRow(
+                SettingsSwitchRow(
                     title = "Gloves mode",
-                    state = if (state.gloveModeOn) "Higher touch sensitivity for gloves" else "Off",
-                    on = state.gloveModeOn,
-                    onToggle = onToggleGloveMode,
+                    subtitle = if (state.gloveModeOn) "Higher touch sensitivity for gloves" else "Off",
+                    checked = state.gloveModeOn,
+                    onCheckedChange = onToggleGloveMode,
                 )
-                Hairline()
-                SwitchRow(
+                SettingsSwitchRow(
                     title = "Rain touch mode",
-                    state = if (state.rainTouchOn) "Keeps touch working with water on the glass" else "Off",
-                    on = state.rainTouchOn,
-                    onToggle = onToggleRainTouch,
+                    subtitle = if (state.rainTouchOn) "Keeps touch working with water on the glass" else "Off",
+                    checked = state.rainTouchOn,
+                    onCheckedChange = onToggleRainTouch,
                 )
-                Hairline()
-                SwitchRow(
+                SettingsSwitchRow(
                     title = "Raise to wake",
-                    state = if (state.raiseToWakeOn) "Wakes the screen when picked up" else "Off",
-                    on = state.raiseToWakeOn,
-                    onToggle = onToggleRaiseToWake,
+                    subtitle = if (state.raiseToWakeOn) "Wakes the screen when picked up" else "Off",
+                    checked = state.raiseToWakeOn,
+                    onCheckedChange = onToggleRaiseToWake,
                 )
             }
             if (state.hasFingerprintPower) {
-                if (state.hasTouch) Hairline()
-                SwitchRow(
+                SettingsSwitchRow(
                     title = "Volume keys launch camera",
-                    state = if (state.volumeKeyCameraOn) "Double-press volume down while screen is off" else "Off",
-                    on = state.volumeKeyCameraOn,
-                    onToggle = onToggleVolumeKeyCamera,
+                    subtitle = if (state.volumeKeyCameraOn) "Double-press volume down while screen is off" else "Off",
+                    checked = state.volumeKeyCameraOn,
+                    onCheckedChange = onToggleVolumeKeyCamera,
                 )
             }
         }
         if (state.hasHaptics) {
-            Section("Haptics")
-            SwitchRow(
+            SectionLabel("Haptics")
+            SettingsSwitchRow(
                 title = "Touch haptics",
-                state = if (state.touchHapticsOn) "On" else "Off",
-                on = state.touchHapticsOn,
-                onToggle = onToggleTouchHaptics,
+                subtitle = if (state.touchHapticsOn) "On" else "Off",
+                checked = state.touchHapticsOn,
+                onCheckedChange = onToggleTouchHaptics,
             )
-            Hairline()
-            Spacer(Modifier.height(16.dp))
-            Scale(
+            SettingsLevel(
                 label = "Touch strength",
                 value = state.touchStrengthPercent,
-                onValue = onTouchStrengthChange,
+                onValueChange = onTouchStrengthChange,
             )
-            Spacer(Modifier.height(8.dp))
         }
         if (state.hasAudio) {
-            Section("Audio")
-            SwitchRow(
+            SectionLabel("Audio")
+            SettingsSwitchRow(
                 title = "Simultaneous media",
-                state = if (state.multiSoundsOn) "Apps may play sound at the same time" else "One app plays at a time",
-                on = state.multiSoundsOn,
-                onToggle = onToggleMultiSounds,
+                subtitle = if (state.multiSoundsOn) "Apps may play sound at the same time" else "One app plays at a time",
+                checked = state.multiSoundsOn,
+                onCheckedChange = onToggleMultiSounds,
             )
-            Hairline()
-            SwitchRow(
+            SettingsSwitchRow(
                 title = "Ring on Bluetooth only",
-                state = if (state.ringBtOnlyOn) "Ringtone plays only on connected headset" else "Ringtone plays on speaker and headset",
-                on = state.ringBtOnlyOn,
-                onToggle = onToggleRingBtOnly,
+                subtitle = if (state.ringBtOnlyOn) "Ringtone plays only on connected headset" else "Ringtone plays on speaker and headset",
+                checked = state.ringBtOnlyOn,
+                onCheckedChange = onToggleRingBtOnly,
             )
-            Hairline()
-            SwitchRow(
+            SettingsSwitchRow(
                 title = "Mute media on calls",
-                state = if (state.muteOnCallOn) "Silences other audio during voice calls" else "Off",
-                on = state.muteOnCallOn,
-                onToggle = onToggleMuteOnCall,
+                subtitle = if (state.muteOnCallOn) "Silences other audio during voice calls" else "Off",
+                checked = state.muteOnCallOn,
+                onCheckedChange = onToggleMuteOnCall,
             )
-            Hairline()
-            PageRow("More audio features", "Default volume button and thermal safety", onClick = onOpenAudioSettings)
+            ListRow(
+                title = "More audio features",
+                subtitle = "Default volume button and thermal safety",
+                leading = { IconBadge(VibeIcons.Volume) },
+                onClick = onOpenAudioSettings,
+            )
         }
         if (state.hasNfcSe || state.hasEsimSwitch) {
-            Section("NFC and SIM")
+            SectionLabel("NFC and SIM")
             if (state.hasNfcSe) {
                 if (state.nfcSeOptions.size > 1) {
-                    Spacer(Modifier.height(16.dp))
-                    val chosenIdx = state.nfcSeOptions.indexOf(state.nfcActiveSe).coerceAtLeast(0)
-                    Choice(
-                        label = "NFC payment route",
-                        options = state.nfcSeOptions,
-                        chosen = chosenIdx,
-                        onChoose = { idx -> onChooseNfcSe(state.nfcSeOptions[idx]) },
-                    )
-                    Spacer(Modifier.height(16.dp))
-                    Hairline()
+                    SectionLabel("NFC payment route", top = 12.dp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        state.nfcSeOptions.forEach { se ->
+                            Chip(
+                                text = se,
+                                selected = se == state.nfcActiveSe,
+                                onClick = { onChooseNfcSe(se) },
+                            )
+                        }
+                    }
                 }
-                PageRow(
+                ListRow(
                     title = "Secure element and NFC",
-                    state = "Active route: ${state.nfcActiveSe}",
+                    subtitle = "Active route: ${state.nfcActiveSe}",
+                    leading = { IconBadge(VibeIcons.Nfc) },
                     onClick = onOpenNfcSeSettings,
                 )
             }
             if (state.hasEsimSwitch) {
-                if (state.hasNfcSe) Hairline()
-                PageRow(
+                ListRow(
                     title = "SIM 2 and eSIM switch",
-                    state = state.esimSlotSummary,
+                    subtitle = state.esimSlotSummary,
+                    leading = { IconBadge(VibeIcons.SimCard) },
                     onClick = onOpenEsimSwitch,
                 )
             }
-            Hairline()
         }
-        Spacer(Modifier.height(16.dp))
+    }
+}
+
+/** Settings › Search (native v5 search filter over all Settings routes). */
+@Composable
+fun SettingsSearchScreen(
+    showHardware: Boolean,
+    onBack: () -> Unit = {},
+    onOpenRoute: (SettingsRoute) -> Unit = {},
+) {
+    val queryState = rememberTextFieldState()
+    val allTargets = remember(showHardware) {
+        buildList {
+            add(Triple("Network and internet", "Wi-Fi, mobile, airplane mode, DNS", SettingsRoute.Network))
+            add(Triple("Internet", "Wi-Fi networks, mobile data", SettingsRoute.Internet))
+            add(Triple("Connected devices", "Bluetooth, NFC, pairing", SettingsRoute.Bluetooth))
+            add(Triple("Apps", "Installed apps, default apps", SettingsRoute.Apps))
+            add(Triple("Notifications", "App notifications, Do Not Disturb", SettingsRoute.Notifications))
+            add(Triple("App notifications", "Per-app notification switches", SettingsRoute.AppNotifications))
+            add(Triple("Battery", "Battery level, saver, usage", SettingsRoute.Battery))
+            add(Triple("Battery usage", "App battery consumption", SettingsRoute.BatteryUsage))
+            add(Triple("Storage", "Used and free space", SettingsRoute.Storage))
+            add(Triple("Sound and vibration", "Volume sliders, haptics, DND", SettingsRoute.Sound))
+            add(Triple("Do Not Disturb", "Silence calls and notifications", SettingsRoute.DND))
+            add(Triple("Display", "Brightness, night light, timeout", SettingsRoute.Display))
+            add(Triple("Display size and text", "Font size, bold text, contrast", SettingsRoute.DisplayText))
+            add(Triple("Wallpaper and style", "Wallpaper, accent color", SettingsRoute.Wallpaper))
+            add(Triple("Accessibility", "Animations, audio, interaction", SettingsRoute.Accessibility))
+            add(Triple("Security and privacy", "Device unlock, fingerprint, permissions", SettingsRoute.Security))
+            add(Triple("Device unlock", "PIN timeout, fingerprint, passkeys", SettingsRoute.Lock))
+            add(Triple("Location", "GPS, Wi-Fi and Bluetooth scanning", SettingsRoute.Location))
+            add(Triple("Safety and emergency", "Emergency SOS, alerts", SettingsRoute.Safety))
+            add(Triple("Passwords and accounts", "Credential providers, autofill, sync", SettingsRoute.Passwords))
+            add(Triple("Digital wellbeing", "Screen time, bedtime, notifications", SettingsRoute.Wellbeing))
+            add(Triple("System", "Languages, keyboard, gestures, date, reset", SettingsRoute.System))
+            add(Triple("Languages", "System languages, regional preferences", SettingsRoute.Languages))
+            add(Triple("Keyboard", "English, Greek, suggestions, clipboard", SettingsRoute.Keyboard))
+            add(Triple("Gestures", "Tap to wake, lift, navigation", SettingsRoute.Gestures))
+            add(Triple("Date and time", "Automatic time, time zone, 24-hour", SettingsRoute.DateTime))
+            add(Triple("About phone", "Device name, phone number, version, legal", SettingsRoute.About))
+            add(Triple("Open-source licences", "VibeOS, AOSP, Browser, maps, fonts", SettingsRoute.Licences))
+            if (showHardware) {
+                add(Triple("Hardware", "Charging limit, Plus key, touch, haptics", SettingsRoute.Hardware))
+            }
+        }
+    }
+    val q = queryState.text.toString().trim().lowercase()
+    val filtered = if (q.isEmpty()) {
+        allTargets
+    } else {
+        allTargets.filter { (t, s, _) -> t.lowercase().contains(q) || s.lowercase().contains(q) }
+    }
+
+    ListScreen(
+        header = {
+            ScreenHeader(title = "Search settings", nav = HeaderNav.back(onBack), titleStyle = VibeTheme.type.titleMedium)
+        },
+    ) {
+        UnderlineTextField(
+            state = queryState,
+            placeholder = "Search settings",
+            height = 48.dp,
+            modifier = Modifier.padding(bottom = 12.dp),
+        )
+        if (filtered.isEmpty()) {
+            SettingsFootnote("No matching settings.")
+        } else {
+            filtered.forEach { (title, subtitle, route) ->
+                ListRow(
+                    title = title,
+                    subtitle = subtitle,
+                    onClick = { onOpenRoute(route) },
+                )
+            }
+        }
     }
 }
