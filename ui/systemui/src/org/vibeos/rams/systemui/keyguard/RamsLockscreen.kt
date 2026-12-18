@@ -25,7 +25,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -126,6 +128,8 @@ data class RamsLockscreenUiState(
     val udfpsState: UdfpsLockState = UdfpsLockState.NotArmed,
     val supportsDarkText: Boolean = false,
     val isDozing: Boolean = false,
+    /** The bouncer overlay is open over the lock screen (Flexiglass `Overlays.Bouncer`). */
+    val isBouncerOpen: Boolean = false,
     val weather: VibeLockWeather? = null,
     val lockNotices: List<VibeLockNotice>? = null,
     val useMockupFingerprintPosition: Boolean = false,
@@ -191,6 +195,17 @@ fun RamsLockscreen(
     val unlockKnob = rememberSwipeKnobState()
     val torchKnob = rememberSwipeKnobState()
     val cameraKnob = rememberSwipeKnobState()
+    // The unlock knob stays locked at the end from the swipe until the lock screen goes away.
+    // On an unlock the lock-screen scene leaves composition; when it stays (the bouncer opened
+    // over it and was closed, or the screen dozed) the knob goes back, as AOSP keyguard resets
+    // its views when it is shown again.
+    var unlockRequested by remember { mutableStateOf(false) }
+    LaunchedEffect(state.isBouncerOpen, state.isDozing) {
+        if (unlockRequested && (!state.isBouncerOpen || state.isDozing)) {
+            unlockRequested = false
+            unlockKnob.reset()
+        }
+    }
 
     val gestureModifier = if (enableInternalSwipeUp) {
         Modifier.detectSwipeUpUnlock(
@@ -234,9 +249,11 @@ fun RamsLockscreen(
                                 .align(Alignment.TopCenter)
                                 .padding(top = 392.dp)
                                 .semantics { testTag = RamsLockscreenTags.UNLOCK_BUTTON },
+                            // Unlock as the knob locks, not after its 320 ms settle.
+                            completionDelayMillis = 0L,
                             onComplete = {
+                                unlockRequested = true
                                 onUnlock()
-                                scope.launch { unlockKnob.reset() }
                             },
                         )
                     }
@@ -589,6 +606,7 @@ fun LiveRamsLockscreen(
         udfpsState = bridge.udfpsState,
         supportsDarkText = bridge.supportsDarkText ?: false,
         isDozing = bridge.isDozing,
+        isBouncerOpen = bridge.isBouncerOpen,
     )
 
     RamsLockscreen(

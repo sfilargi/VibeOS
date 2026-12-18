@@ -37,12 +37,14 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.vibeos.ui.theme.VibeTheme
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
@@ -54,6 +56,18 @@ private val KnobSpec = tween<Float>(durationMillis = 320, easing = CubicBezierEa
 
 /** Share of the travel past which a release completes the swipe. */
 private const val CompleteAt = 0.85f
+
+/**
+ * Haptics as on stock OnePlus sliders (COUIVerticalSeekBar.java:430, 1629): a granular tick
+ * (Oplus constant 305, "stepable regulate") on every step of travel, and a distinct bump (306,
+ * "strength level bar edge") when the knob reaches the end. The macan haptics port maps both to
+ * the stock linear-motor waveforms (HapticsPolicy.mapHapticConstantToEffectId: 152 / 154).
+ */
+private const val HapticStep = 305
+private const val HapticEdge = 306
+
+/** Steps of travel that each give one [HapticStep] tick. */
+private const val HapticSteps = 20
 
 /**
  * Position of a [SwipeKnob], in dp along its forward direction (negative = backward).
@@ -127,8 +141,31 @@ fun SwipeKnob(
     // Screen-axis sign of "forward": up and left are negative on screen.
     val sign = if (direction == SwipeDirection.Up || direction == SwipeDirection.Left) -1f else 1f
     val pendingForward = remember { arrayOfNulls<Job>(1) }
+    val view = LocalView.current
+    // Haptic step the knob is in (negative = backward) and whether the end bump has played.
+    val hapticStep = remember { intArrayOf(0) }
+    val edgeFelt = remember { booleanArrayOf(false) }
+
+    fun stepOf(v: Float): Int = when {
+        v > 0f && max > 0f -> floor(v / max * HapticSteps).toInt()
+        v < 0f && min < 0f -> -floor(v / min * HapticSteps).toInt()
+        else -> 0
+    }
+
+    fun feelEdge() {
+        if (!edgeFelt[0]) {
+            edgeFelt[0] = true
+            view.performHapticFeedback(HapticEdge)
+        }
+    }
+
+    fun startDrag() {
+        hapticStep[0] = stepOf(state.offset.value)
+        edgeFelt[0] = state.offset.value == max || state.offset.value == min
+    }
 
     fun completeForward() {
+        feelEdge()
         pendingForward[0]?.cancel()
         pendingForward[0] = scope.launch {
             if (forwardActionDelayMillis == null) {
@@ -146,14 +183,25 @@ fun SwipeKnob(
             val v = state.offset.value
             when {
                 max > 0f && v >= max * CompleteAt -> completeForward()
-                min < 0f && v <= min * CompleteAt -> { state.offset.animateTo(min, KnobSpec); backward() }
+                min < 0f && v <= min * CompleteAt -> { feelEdge(); state.offset.animateTo(min, KnobSpec); backward() }
                 else -> state.offset.animateTo(0f, KnobSpec)
             }
         }
     }
 
     fun drag(deltaPx: Float, density: Float) {
-        scope.launch { state.offset.snapTo((state.offset.value + sign * deltaPx / density).coerceIn(min, max)) }
+        val target = (state.offset.value + sign * deltaPx / density).coerceIn(min, max)
+        val step = stepOf(target)
+        if (step != hapticStep[0]) {
+            hapticStep[0] = step
+            if ((target == max && max > 0f) || (target == min && min < 0f)) {
+                feelEdge()
+            } else {
+                edgeFelt[0] = false
+                view.performHapticFeedback(HapticStep)
+            }
+        }
+        scope.launch { state.offset.snapTo(target) }
     }
 
     val actions = if (!enabled) emptyList() else buildList {
@@ -162,6 +210,7 @@ fun SwipeKnob(
             true
         })
         if (min < 0f && backwardActionLabel != null) add(CustomAccessibilityAction(backwardActionLabel) {
+            feelEdge()
             scope.launch { state.offset.animateTo(min, KnobSpec); backward() }; true
         })
     }
@@ -203,11 +252,11 @@ fun SwipeKnob(
             .then(
                 if (!enabled) Modifier
                 else if (vertical) Modifier.pointerInput(direction, max, min) {
-                    detectVerticalDragGestures(onDragEnd = { release() }, onDragCancel = { release() }) { change, dy ->
+                    detectVerticalDragGestures(onDragStart = { startDrag() }, onDragEnd = { release() }, onDragCancel = { release() }) { change, dy ->
                         change.consume(); drag(dy, density)
                     }
                 } else Modifier.pointerInput(direction, max, min) {
-                    detectHorizontalDragGestures(onDragEnd = { release() }, onDragCancel = { release() }) { change, dx ->
+                    detectHorizontalDragGestures(onDragStart = { startDrag() }, onDragEnd = { release() }, onDragCancel = { release() }) { change, dx ->
                         change.consume(); drag(dx, density)
                     }
                 },
