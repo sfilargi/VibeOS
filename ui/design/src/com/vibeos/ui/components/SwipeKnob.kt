@@ -1,5 +1,6 @@
 package com.vibeos.ui.components
 
+import android.os.SystemClock
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
@@ -68,6 +69,14 @@ private const val HapticEdge = 306
 
 /** Steps of travel that each give one [HapticStep] tick. */
 private const val HapticSteps = 20
+
+/**
+ * Length of the stock step waveform (effect 152, `effect_waveform.xml`: 66 ms). A tick is not
+ * started while the previous one still plays, so each plays whole instead of being cut off by
+ * the next, as AOSP's SliderHapticFeedbackProvider waits for its drag texture to finish
+ * before the next one (SliderHapticFeedbackProvider.kt:67, 148).
+ */
+private const val HapticStepMillis = 66L
 
 /**
  * Position of a [SwipeKnob], in dp along its forward direction (negative = backward).
@@ -145,6 +154,7 @@ fun SwipeKnob(
     // Haptic step the knob is in (negative = backward) and whether the end bump has played.
     val hapticStep = remember { intArrayOf(0) }
     val edgeFelt = remember { booleanArrayOf(false) }
+    val lastTickAt = remember { longArrayOf(0L) }
 
     fun stepOf(v: Float): Int = when {
         v > 0f && max > 0f -> floor(v / max * HapticSteps).toInt()
@@ -198,7 +208,11 @@ fun SwipeKnob(
                 feelEdge()
             } else {
                 edgeFelt[0] = false
-                view.performHapticFeedback(HapticStep)
+                val now = SystemClock.uptimeMillis()
+                if (now - lastTickAt[0] >= HapticStepMillis) {
+                    lastTickAt[0] = now
+                    view.performHapticFeedback(HapticStep)
+                }
             }
         }
         scope.launch { state.offset.snapTo(target) }

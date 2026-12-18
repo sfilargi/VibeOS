@@ -25,6 +25,7 @@ if [ ${#tests[@]} -eq 0 ]; then
   tests=(
     org.vibeos.rams.design.RamsDesignControlsTest
     com.vibeos.ui.components.VibeDesignComponentsTest
+    com.vibeos.ui.components.SwipeKnobHapticsTest
   )
 fi
 

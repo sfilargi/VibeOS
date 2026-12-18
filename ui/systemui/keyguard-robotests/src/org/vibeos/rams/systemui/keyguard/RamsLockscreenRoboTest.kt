@@ -18,6 +18,9 @@ import android.provider.CalendarContract
 import android.provider.MediaStore
 import android.provider.Settings
 import android.view.KeyEvent
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -31,6 +34,7 @@ import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.vibeos.ui.icons.VibeIcons
 import java.time.LocalDateTime
@@ -338,6 +342,51 @@ class RamsLockscreenRoboTest {
         } finally {
             controller.stop()
         }
+    }
+
+    @Test
+    fun unlockKnobStaysLockedUntilTheBouncerClosesAgain() {
+        var unlockClicks = 0
+        var state by mutableStateOf(
+            RamsLockscreenUiState(
+                time = "9:41",
+                date = "Fri, Dec 18",
+                udfpsState = UdfpsLockState.NotArmed,
+            ),
+        )
+        screenshotRule.composeRule.setContent {
+            RamsLockscreen(
+                state = state,
+                onToggleTorch = {},
+                onOpenCamera = {},
+                onUnlock = { unlockClicks++ },
+                enableInternalSwipeUp = false,
+            )
+        }
+        val rule = screenshotRule.composeRule
+        rule.waitForIdle()
+        val knob = rule.onNodeWithContentDescription("Swipe up to unlock")
+        val restTop = knob.getUnclippedBoundsInRoot().top
+
+        knob.performTouchInput { swipeUp(startY = centerY, endY = centerY - 900f) }
+        rule.mainClock.advanceTimeBy(500L)
+        rule.waitForIdle()
+        assertEquals(1, unlockClicks)
+        // Locked at the top (300 groove - 80 knob - 2 x 6 inset = 208 dp of travel).
+        val lockedTop = knob.getUnclippedBoundsInRoot().top
+        assertTrue("knob stays up after unlock: $restTop -> $lockedTop", restTop - lockedTop > 200.dp)
+
+        // The bouncer opens over the lock screen: the knob stays up.
+        state = state.copy(isBouncerOpen = true)
+        rule.mainClock.advanceTimeBy(500L)
+        rule.waitForIdle()
+        assertEquals(lockedTop, knob.getUnclippedBoundsInRoot().top)
+
+        // The bouncer is dismissed and the lock screen shows again: the knob goes back.
+        state = state.copy(isBouncerOpen = false)
+        rule.mainClock.advanceTimeBy(500L)
+        rule.waitForIdle()
+        assertEquals(restTop, knob.getUnclippedBoundsInRoot().top)
     }
 
     @Test
