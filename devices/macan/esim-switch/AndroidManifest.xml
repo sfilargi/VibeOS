@@ -25,7 +25,7 @@
     <application
         android:label="@string/app_name"
         android:icon="@drawable/ic_esim_switch"
-        android:theme="@style/Theme.VibeOSEsimSwitch"
+        android:theme="@style/Theme.VibeOS"
         android:directBootAware="true"
         android:allowBackup="false"
         android:supportsRtl="true">

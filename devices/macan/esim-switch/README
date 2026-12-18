@@ -76,11 +76,22 @@ Full reverse-engineering evidence:
          dispatching `IRadioConfig` V4 `setSimType([1, 2])` (rolling back GPIO
          and modem status on failure).
       4. Closes `"eSE1"` and writes `Settings.System.esim_switch_status=1`.
-  - **Settings UI (`EsimSwitchActivity.java`)**:
+  - **Settings UI (`EsimSwitchActivity.java`, `EsimSwitchComposeBridge.kt`, `ui/org/vibeos/macan/esimswitch/`)**:
+    - Built with Jetpack Compose on `RamsDesignSystem` (`VibeTheme`, `ListScreen`, `ScreenHeader`,
+      `VibeSwitch`, `IconBadge`, `AccentDot`, `PillButton`, `vibeOutline`, `cssBorderInset`,
+      `blackHalo`; `@style/Theme.VibeOS`: black `#000000`, cream `#F4ECDB`, orange `#F26B1F`,
+      Inter 4.1) with zero Material or AOSP SettingsLib UI dependencies.
+    - Pure Compose UI is isolated in `VibeOSMacanEsimSwitchUiLib` (`EsimSwitchV5Screen.kt`,
+      `EsimSwitchV5Parts.kt`) and mounted from `ComponentActivity`-based `EsimSwitchActivity`
+      via `EsimSwitchComposeBridge.kt`.
+    - Replaces the legacy DeviceDefault `AlertDialog` with a v5 outlined confirmation dialog
+      overlay (`EsimConfirmDialogOverlay`, following `devices/macan/charging` `ChargingAlertCard`)
+      and replaces `res/drawable/ic_esim_switch.xml` with the v5 `VibeIcons.SimCard` monoline icon.
     - Injected into **Settings > Network & internet** (`com.android.settings.category.ia.wireless`,
-      order `-14`, immediately below **SIMs**) as **"SIM & eSIM settings"**.
-    - Exposes stock's **"eSIM"** toggle (`enable_esim_profile`), current slot 2
-      mode indicator, and a **"Manage eSIM profiles"** shortcut to OpenEUICC
+      order `-14`, immediately below **SIMs**) as **"SIM & eSIM settings"**, and launched directly
+      from `RamsSettings` (`Network & internet` and `Hardware`).
+    - Exposes stock's **"eSIM"** toggle, current **Slot 2 mode** indicator (with orange
+      `AccentDot` when eSIM is active), and a **"Manage eSIM profiles"** shortcut to OpenEUICC
       (`EuiccManager.ACTION_MANAGE_EMBEDDED_SUBSCRIPTIONS`) when eSIM is active.
     - Enforces stock's guards: system user only, 500 ms click debounce, blocked
       while in a call (toast `"Call in progress. Please try again later."`),
@@ -101,12 +112,17 @@ Full reverse-engineering evidence:
   - Isolates `VibeOSMacanEsimSwitch` into its own `vibeos_esim_switch_app`
     domain and grants `hal_esim_client` only to that domain (not to all
     `system_app` processes).
-- **Host tests (`tests/run.sh`, `tools/vblobs/tests/test_esim_switch_host.py`)**:
+- **Host & Robolectric tests (`tests/run.sh`, `robotests/run.sh`, `tools/vblobs/tests/test_esim_switch_host.py`)**:
   - JUnit 4 + Python regression tests covering slot mappings, support detection,
     pre-switch and pre-execute guards, confirmation dialog selection,
     disable/enable sequences, profile-disable failure abort, SN220U wake failure,
     HAL/slot-mapping rollback, boot reconciliation, manifest hardening, and
     SELinux scoping.
+  - Host Robolectric Native Graphics tests (`VibeOSMacanEsimSwitchRoboTests`)
+    verify Compose interactions and capture all 6 v5 visual states (`EsimSwitchEsimActive`,
+    `EsimSwitchPsim2Active`, `EsimSwitchAirplaneMode`, `EsimSwitchBusy`,
+    `EsimSwitchEnableDialog`, `EsimSwitchEnableMigrationDialog`) at `macan` resolution
+    (`1272 x 2800 px` @ `480 dpi`).
 
 ## Deviations from stock
 
@@ -171,11 +187,11 @@ Full reverse-engineering evidence:
    # Expected: 1 (after boot reconciliation)
    ```
 
-2. Verify Settings UI entry and HAL binding:
-   - Open **Settings > Network & internet**.
-   - Confirm **SIM & eSIM settings** appears directly below **SIMs**.
-   - Open **SIM & eSIM settings**: **eSIM** switch is **ON**, **Slot 2 mode**
-     shows **eSIM (built-in eUICC)**, and **Manage eSIM profiles** opens OpenEUICC.
+2. Verify Settings UI entry, VibeOS v5 styling, and HAL binding:
+   - Open **Settings > Network & internet** (or **Settings > Hardware**) and tap **SIM 2 and eSIM switch** (or **SIM & eSIM settings** in AOSP Settings).
+   - Confirm the screen renders in the VibeOS v5 dark palette (`#000000` background, `#F4ECDB` cream text/outlines, `#F26B1F` orange active indicator, Inter 4.1 font) with no light/DeviceDefault flash.
+   - Confirm **eSIM** switch is **ON**, **Slot 2 mode** shows **eSIM (built-in eUICC)** with the orange indicator dot, and **Manage eSIM profiles** opens OpenEUICC.
+   - Confirm the `"Enable eSIM?"` confirmation dialog renders as a centered v5 outlined card with **Cancel** (outlined) and **Enable** (filled cream) pill buttons and dismisses on Back.
    ```sh
    adb logcat -d -s VibeOSEsimSwitch:*
    # Expected: vendor.oplus.hardware.esim.IOplusEsim/default: version 1,

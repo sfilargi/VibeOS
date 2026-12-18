@@ -1,13 +1,34 @@
 // Copyright (C) 2026 The VibeOS Project
 // SPDX-License-Identifier: Apache-2.0
 //
-// Physical SIM 2 <-> built-in eUICC hardware mux switch on OnePlus 15R (macan).
-// See README.
+// Physical SIM 2 <-> built-in eUICC hardware mux switch on OnePlus 15R (macan),
+// with VibeOS v5 Compose UI. See README.
+
+package {
+    default_applicable_licenses: ["Android-Apache-2.0"],
+}
+
+// Pure Compose v5 UI library shared by VibeOSMacanEsimSwitch and host Robolectric tests.
+android_library {
+    name: "VibeOSMacanEsimSwitchUiLib",
+    defaults: ["RamsCompose-defaults"],
+    manifest: "ui-lib-manifest.xml",
+    srcs: [
+        "ui/**/*.kt",
+    ],
+    static_libs: [
+        "RamsDesignSystem",
+    ],
+    sdk_version: "current",
+    min_sdk_version: "35",
+}
 
 android_app {
     name: "VibeOSMacanEsimSwitch",
+    defaults: ["RamsCompose-defaults"],
     srcs: [
         "src/**/*.java",
+        "src/**/*.kt",
         ":VibeOSMacanEsimSwitchCore",
     ],
     resource_dirs: ["res"],
@@ -15,10 +36,12 @@ android_app {
     certificate: "platform",
     system_ext_specific: true,
     static_libs: [
-        "androidx.preference_preference",
-        "SettingsLibCollapsingToolbarBaseActivity",
-        "SettingsLibSettingsTheme",
-        "SettingsLibFooterPreference",
+        "RamsDesignSystem",
+        "VibeOSMacanEsimSwitchUiLib",
+        "androidx.activity_activity",
+        "androidx.activity_activity-compose",
+        "androidx.core_core",
+        "androidx.core_core-ktx",
     ],
     optimize: {
         enabled: false,
