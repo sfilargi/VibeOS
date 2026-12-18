@@ -12,6 +12,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.FirstBaseline
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFontFamilyResolver
@@ -34,10 +36,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextMotion
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.vibeos.ui.icons.VibeIcons
 import com.vibeos.ui.theme.VibeTheme
 import com.vibeos.ui.theme.interNormalLineHeightPx
+import com.vibeos.ui.theme.resolveBlinkLineHeight
 import com.vibeos.ui.theme.vibeTextStyle
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -134,6 +138,102 @@ class VibeDesignComponentsTest {
         // Under TextMotion.Static integer rounding these drift to 654.73 px (+3.44) and 881.21 px (-2.68).
         assertEquals(651.30f, lastRight14, 0.15f)
         assertEquals(883.89f, lastRight19, 0.15f)
+    }
+
+    @Test
+    fun resolveBlinkLineHeightMatchesBlinkBaselinesAt3x() {
+        data class Case(
+            val label: String,
+            val style: androidx.compose.ui.text.TextStyle,
+            val expectedBaseline: Float,
+            val expectedHeight: Float,
+        )
+
+        val observed = mutableMapOf<String, Pair<Float, Float>>()
+        var previewBaseline = -1
+        var previewHeight = -1
+        var normal16Baseline = -1
+        var normal16Height = -1
+        var metaInLabelBaseline = -1
+        var metaInLabelHeight = -1
+
+        composeRule.setContent {
+            VibeTheme {
+                val density = LocalDensity.current
+                val resolver = LocalFontFamilyResolver.current
+                val cases = listOf(
+                    // Fractional line-heights where Compose ceil(lh) previously shifted baseline +1 px down:
+                    Case("19/1.45em", vibeTextStyle(19.sp, lineHeight = 1.45.em), 61f, 83f),
+                    Case("14/1.45em", vibeTextStyle(14.sp, lineHeight = 1.45.em), 45f, 61f),
+                    Case("13/1.45em", vibeTextStyle(13.sp, lineHeight = 1.45.em), 42f, 57f),
+                    // Half-integer negative ascent (16 sp @ 3x = 48 px -> -46.5):
+                    Case("16/normal", vibeTextStyle(16.sp), 47f, 59f),
+                    Case("16/21", vibeTextStyle(16.sp, lineHeight = 21.sp), 49f, 63f),
+                    // Already-matching styles must remain unchanged:
+                    Case("19/24", VibeTheme.type.body, 56f, 72f),
+                    Case("14/18", VibeTheme.type.supporting, 42f, 54f),
+                    Case("15/20", VibeTheme.type.bodySmall, 46f, 60f),
+                    Case("25/48", VibeTheme.type.titleMedium, 99f, 144f),
+                    Case("30/48", VibeTheme.type.titleLarge, 104f, 144f),
+                    Case("96/1em", VibeTheme.type.clockHero, 249f, 288f),
+                    Case("label", VibeTheme.type.label, 47f, 59f),
+                    Case("metaInLabelLineBox", VibeTheme.type.metaInLabelLineBox, 47f, 59f),
+                )
+                for (c in cases) {
+                    val p = Paragraph(
+                        text = "Bring the blue dish",
+                        style = resolveBlinkLineHeight(c.style, density),
+                        constraints = Constraints(),
+                        density = density,
+                        fontFamilyResolver = resolver,
+                    )
+                    observed[c.label] = p.firstBaseline to p.height
+                    assertEquals("${c.label} baseline", c.expectedBaseline, p.firstBaseline, 0.01f)
+                    assertEquals("${c.label} height", c.expectedHeight, p.height, 0.01f)
+                }
+
+                Column {
+                    VibeText(
+                        text = "Bring the blue dish if you can",
+                        style = vibeTextStyle(19.sp, lineHeight = 1.45.em),
+                        modifier = Modifier.layout { measurable, constraints ->
+                            val placeable = measurable.measure(constraints)
+                            previewBaseline = placeable[FirstBaseline]
+                            previewHeight = placeable.height
+                            layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+                        },
+                    )
+                    VibeText(
+                        text = "Sample 16sp normal",
+                        style = vibeTextStyle(16.sp),
+                        modifier = Modifier.layout { measurable, constraints ->
+                            val placeable = measurable.measure(constraints)
+                            normal16Baseline = placeable[FirstBaseline]
+                            normal16Height = placeable.height
+                            layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+                        },
+                    )
+                    VibeText(
+                        text = "Preview",
+                        style = VibeTheme.type.metaInLabelLineBox,
+                        modifier = Modifier.layout { measurable, constraints ->
+                            val placeable = measurable.measure(constraints)
+                            metaInLabelBaseline = placeable[FirstBaseline]
+                            metaInLabelHeight = placeable.height
+                            layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+                        },
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        assertEquals(13, observed.size)
+        assertEquals(61, previewBaseline)
+        assertEquals(83, previewHeight)
+        assertEquals(47, normal16Baseline)
+        assertEquals(59, normal16Height)
+        assertEquals(47, metaInLabelBaseline)
+        assertEquals(59, metaInLabelHeight)
     }
 
     @Test

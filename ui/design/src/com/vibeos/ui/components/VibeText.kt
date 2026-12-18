@@ -4,11 +4,13 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import com.vibeos.ui.theme.VibeTheme
+import com.vibeos.ui.theme.resolveBlinkLineHeight
 
 /**
  * Text in the theme's ink. [alpha] dims the colour the way the mockups use CSS `opacity`
@@ -26,10 +28,11 @@ fun VibeText(
     overflow: TextOverflow = TextOverflow.Clip,
     softWrap: Boolean = true,
 ) {
+    val resolvedStyle = resolveBlinkLineHeight(style, LocalDensity.current)
     BasicText(
         text = text,
         modifier = modifier,
-        style = style.merge(
+        style = resolvedStyle.merge(
             color = color.copy(alpha = color.alpha * alpha),
             textAlign = textAlign ?: TextAlign.Unspecified,
         ),
@@ -72,10 +75,11 @@ fun VibeText(
     maxLines: Int = Int.MAX_VALUE,
     overflow: TextOverflow = TextOverflow.Clip,
 ) {
+    val resolvedStyle = resolveBlinkLineHeight(style, LocalDensity.current)
     BasicText(
         text = text,
         modifier = modifier,
-        style = style.merge(
+        style = resolvedStyle.merge(
             color = color.copy(alpha = color.alpha * alpha),
             textAlign = textAlign ?: TextAlign.Unspecified,
         ),

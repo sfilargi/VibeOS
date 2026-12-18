@@ -19,12 +19,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import com.vibeos.ui.theme.VibeAlpha
 import com.vibeos.ui.theme.VibeTheme
+import com.vibeos.ui.theme.resolveBlinkLineHeight
 
 /**
  * The mockups' bare `<input>` / `<textarea>`: cream text in [style], [placeholder] at half
@@ -50,10 +52,11 @@ fun VibeTextField(
     contentDescription: String = placeholder,
 ) {
     val colors = VibeTheme.colors
+    val resolvedStyle = resolveBlinkLineHeight(style, LocalDensity.current)
     BasicTextField(
         state = state,
         modifier = modifier.semantics { this.contentDescription = contentDescription },
-        textStyle = style.merge(color = colors.content),
+        textStyle = resolvedStyle.merge(color = colors.content),
         keyboardOptions = keyboardOptions,
         onKeyboardAction = onKeyboardAction,
         lineLimits = if (singleLine) TextFieldLineLimits.SingleLine else TextFieldLineLimits.MultiLine(),
