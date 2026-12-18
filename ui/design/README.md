@@ -10,11 +10,11 @@ Following the 2026-12-17 owner decision, the **VibeOS v5** dark Black (`#000000`
 Ported directly from the v5 handover app (`ui-v5/VibeOS-v5/app/src/main/java/com/vibeos/`):
 - **Theme (`src/com/vibeos/ui/theme/`)**:
   - `Color.kt`: `VibePalette` (`Bg` `#000000`, `Fg` `#F4ECDB`, `Accent` `#F26B1F`, `KnobHighlight` `#FBF6EC`, `KnobShade` `#EEE4CF`), `VibeAlpha` (`0.70`, `0.55`, `0.50`, `0.35`, `0.25`, `0.20`, `0.14`, `0.12`, `0.08`, `0.06`), and `VibeColors`.
-  - `Type.kt`: `Inter` (`FontFamily` with Inter 4.1 ExtraLight 200 & Light 300), `VibeTypography`, and `vibeTextStyle(...)` reproducing CSS line boxes (`LineHeightStyle.Mode.Tight` + `Trim.Both` + `includeFontPadding = false`).
+  - `Type.kt`: `Inter` (`FontFamily` with Inter 4.1 ExtraLight 200 & Light 300), `VibeTypography`, `interNormalLineHeightPx` / `interNormalLineHeight` (matching Blink's `SimpleFontData::PlatformInit` CSS `line-height: normal` for Inter 4.1, fixing Android's `-46.5 -> -46` half-integer ascent rounding at 16 sp / 3x), and `vibeTextStyle(...)` reproducing CSS line boxes (`LineHeightStyle.Mode.Tight` + `Trim.Both` + `includeFontPadding = false`) and HiDPI subpixel linear glyph positioning (`TextMotion.Animated` = `SUBPIXEL_TEXT_FLAG | LINEAR_TEXT_FLAG | HINTING_OFF`, matching Blink/HarfBuzz advances to `< 0.05 px` over 34-character lines).
   - `Dimens.kt`: `VibeDimens` (`screenPadding = 24.dp`, `headerHeight = 104.dp`, `outlineWidth = 1.5.dp`, `dividerWidth = 1.dp`, `circleButtonSize = 48.dp`, `pillRadius = 999.dp`, etc.).
   - `Theme.kt` & `Indication.kt`: `VibeTheme`, `VibeTheme.colors / typography / dimens`, `LocalVibeColors / LocalVibeTypography / LocalVibeDimens`, and `VibePressIndication` (zero Material ripple).
 - **Components (`src/com/vibeos/ui/components/`)**:
-  - `VibeText.kt` (`VibeText`, `VibeTextLine`), `VibeIcon.kt` (`VibeIcon`), `Buttons.kt` (`Modifier.vibeOutline`, `Modifier.vibeClickable`, `CircleButton`, `CircleIconButton`, `PillButton`, `Chip`, `FloatingCircleButton`, `FloatingPillButton`, `ActionRow`), `Halo.kt` (`Modifier.blackHalo`), `Screen.kt` (`VibeScreen`, `HeaderNav`, `ScreenHeader`, `ListScreen`), `Rows.kt` (`bottomDivider`, `topDivider`, `Divider`, `ListRow`, `RowTitle`, `RowSubtitle`, `SwitchRow`, `RowValue`, `IconBadge`, `InitialBadge`, `SectionLabel`, `AccentDot`), `Controls.kt` (`VibeSwitch`, `BottomBar`, `dashedCircleOutline`), `ScaleSlider.kt` (`ScaleSlider`, `LevelSlider`), `SwipeKnob.kt` (`SwipeDirection`, `SwipeKnobState`, `rememberSwipeKnobState`, `KnobDisc`, `SwipeKnob`, `SwipeTrack`, `TwoWaySwipeTrack`), `Keyboard.kt` (`KeyboardLanguage`, `KeyboardMode`, `KeyboardState`, `rememberKeyboardState`, `VibeKeyboard`, `HomeBar`, `TextWithCaret`), and `Fields.kt` (`VibeTextField`, `UnderlineTextField`).
+  - `VibeText.kt` (`VibeText`, `VibeTextLine`), `VibeIcon.kt` (`VibeIcon`), `Buttons.kt` (`snapBorderWidth`, `cssBorderInset`, `Modifier.vibeOutline`, `Modifier.vibeClickable`, `CircleButton`, `CircleIconButton`, `PillButton`, `Chip`, `FloatingCircleButton`, `FloatingPillButton`, `ActionRow`), `Halo.kt` (`Modifier.blackHalo`), `Screen.kt` (`VibeScreen`, `HeaderNav`, `ScreenHeader`, `ListScreen`), `Rows.kt` (`bottomDivider`, `topDivider`, `Divider`, `ListRow`, `RowTitle`, `RowSubtitle`, `SwitchRow`, `RowValue`, `IconBadge`, `InitialBadge`, `SectionLabel`, `AccentDot`), `Controls.kt` (`VibeSwitch`, `BottomBar`, `SegmentedTabs`, `dashedCircleOutline`), `ScaleSlider.kt` (`ScaleSlider`, `LevelSlider`), `SwipeKnob.kt` (`SwipeDirection`, `SwipeKnobState`, `rememberSwipeKnobState`, `KnobDisc`, `SwipeKnob`, `SwipeTrack`, `TwoWaySwipeTrack`), `Keyboard.kt` (`KeyboardLanguage`, `KeyboardMode`, `KeyboardState`, `rememberKeyboardState`, `VibeKeyboard`, `HomeBar`, `TextWithCaret`), and `Fields.kt` (`VibeTextField`, `UnderlineTextField`).
 - **Icons (`src/com/vibeos/ui/icons/VibeIcons.kt`)**: All 103 generated monoline `ImageVector`s plus `tools/genicons.py` (do not hand-edit `VibeIcons.kt`).
 - **Bundled Font & Licence**:
   - `res/font/inter_extralight.ttf` (weight 200) and `res/font/inter_light.ttf` (weight 300), Inter 4.1 static TTFs.
@@ -38,11 +38,10 @@ All 7 RRO overlays (`framework-res` including pure `#000000` `default_wallpaper.
 
 - **`Type.kt` resource import**: Changed `import com.vibeos.R` to `import org.vibeos.rams.design.R` because `RamsDesignSystem`'s manifest package is `org.vibeos.rams.design`.
 - **System-wide AOSP View font**: Inter 4.1 is bundled for all Compose screens via `Inter` (`Type.kt`). System `/product/etc/fonts_customization.xml` was not overridden globally because the v5 handover bundles only weights 200 and 300 (not 400/500/700 expected by AOSP View dialogs); tracked as `DECISION` in the v5-design report.
-- **Measured 104-screen handover baseline deltas**: On `1272 × 2800` @ DPR 3, the unmodified handover screens score `15/104 PASS >= 99%` (`mean 98.07%`, `median 98.38%`, `range 94.33%..99.68%`, `0 ERROR`). Root causes documented for app tracks:
-  1. CSS `border: 1.5px; box-sizing: border-box` insets child padding by `1.5 dp` (`4 px`), whereas Compose `Modifier.vibeOutline(...).padding(...)` does not inset padding.
-  2. `Modifier.vibeOutline` rounds `1.5 dp` stroke via `ceil(4.5) = 5 px`, whereas Chromium Blink floors `1.5px` at DPR 3 to `4 px` (tracked as `DECISION`).
-  3. Several mockups hardcode `412 px` frame offsets/widths (`Main.dc.html` `left: 160px`, `Settings.dc.html` `364px` slider) that differ on `macan`'s `424 dp` width.
-  4. Cumulative 1–3 dp per-row/card height drift on long lists (`PhoneRecents`, `MailRead`, `PanelShade`), narrow-box wrapping (`CalWeek`), and ~1–3 px cross-engine Blink/FreeType vs Android Skia glyph advance differences on long strings.
+- **Measured 104-screen handover baseline deltas**: On `1272 × 2800` @ DPR 3, the unmodified handover screens improved from `15/104 PASS` (initial port) → `27/104 PASS` (`vibeOutline` CSS border snapping `e10bba3`) → `31/104 PASS` (`cssBorderInset`, `VibeSwitch` padding, `interNormalLineHeight` / `RowValue` / `type.label` `952db49`) → **`65/104 PASS`** (`TextMotion.Animated` subpixel linear text positioning `d19f5d3`, `mean 98.70%`, `median 99.11%`, `range 94.86%..99.82%`, `0 ERROR`). Remaining failures on the unmodified handover baseline are per-screen layout deltas to fix in app tracks:
+  1. CSS `border: 1.5px; box-sizing: border-box` on screen-local bordered cards/inputs (use `cssBorderInset()` when adding border thickness to inner padding).
+  2. Several mockups hardcode `412 px` frame offsets/widths (`Main.dc.html` `left: 160px`, `Settings.dc.html` `364px` slider) that differ on `macan`'s `424 dp` width.
+  3. Per-screen cumulative row/card height drift (`PhoneRecents`, `MailRead`, `PanelShade`) and narrow-box wrapping (`CalWeek`).
 
 ## How to build, test, and score
 
@@ -110,3 +109,13 @@ Agents do not have physical device (`adb`) access. After flashing a `macan` buil
 3. Inter 4.1 ExtraLight (200) and Light (300) glyphs render crisply at `480 dpi` (`424 × 933 dp`) with zero fallback to Roboto on Latin, tabular numerals (`tnum`), and Greek characters (`Ευχαριστώ μαμά!`).
 4. `VibePressIndication` press states, `SwipeTrack` drag-and-snap physics, and `ScaleSlider` / `LevelSlider` touch/haptic tracking feel smooth at 120 Hz on `macan`.
 5. SIL OFL 1.1 licence (`res/raw/inter_license.txt`) is visible in the OS legal/open-source notices where licences are surfaced.
+6. **Robolectric RNG vs on-phone text parity check**: Robolectric runs host-compiled AOSP 16 `libandroid_runtime.so` (CPU Skia + Minikin + FreeType + HarfBuzz, loading the exact same bundled `res/font/inter_{light,extralight}.ttf`), whereas `macan` runs AOSP 17 HWUI on GPU Skia (Ganesh/Vulkan). Glyph positioning (`Minikin` + `HarfBuzz` + `FreeType linearHoriAdvance`) is identical, but GPU vs CPU mask gamma/blending can differ slightly. After flashing, capture one text-dense screen on device and compare it directly against its Robolectric capture:
+   ```bash
+   # On device (e.g. Settings -> SetMain):
+   adb shell am start -n org.vibeos.settings/.SettingsActivity
+   adb shell screencap -p /sdcard/SetMain_device.png
+   adb pull /sdcard/SetMain_device.png /tmp/device_captures/SetMain.png
+   # Compare against Robolectric capture (or score directly against mockup):
+   vendor/vibeos/tools/pixelmatch/score.sh --app-dir /tmp/device_captures --out /tmp/device_scores SetMain
+   ```
+   Verify `SetMain.png` from `screencap` matches both the Robolectric capture (`>= 99.5%` inside the unmasked viewport, zero horizontal glyph shift) and the HTML mockup (`>= 99.0%`).
