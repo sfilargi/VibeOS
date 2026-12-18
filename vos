@@ -39,7 +39,7 @@ MANIFEST_URL="${VIBEOS_MANIFEST_URL:-https://github.com/sfilargi/VibeOS}"
 MANIFEST_BRANCH="${VIBEOS_MANIFEST_BRANCH:-main}"
 LUNCH="${VIBEOS_LUNCH:-vibeos_cf_x86_64_phone-cp4a-userdebug}"
 PRODUCT_DEVICE="${VIBEOS_PRODUCT_DEVICE:-vsoc_x86_64_only}"
-JOBS="${VIBEOS_JOBS:-$(nproc)}"
+JOBS="${VIBEOS_JOBS:-$(nproc)}"  # repo sync and build parallelism
 BAO_ADDR="${BAO_ADDR:-https://bao.lan.stavros.fi:8200}"
 UIDGID="$(id -u):$(id -g)"
 
@@ -92,8 +92,10 @@ cmd_build() {
     mkdir -p "$VDIR/.local" && cp "$CACHE/home/.android/adbkey.pub" "$VDIR/.local/adbkey.pub"
     DOCKER_EXTRA+=(-e VIBEOS_ADB_KEYS=vendor/vibeos/.local/adbkey.pub)
   fi
+  # VIBEOS_JOBS caps ninja's parallelism (default nproc): the R8/D8 steps of
+  # many apps at once can exhaust memory.
   run bash -c 'source build/envsetup.sh >/dev/null && lunch "$1" && shift && m "$@"' \
-    _ "$LUNCH" "$@"
+    _ "$LUNCH" -j"$JOBS" "$@"
 }
 
 cmd_patch() {
