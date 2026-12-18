@@ -4,22 +4,21 @@
   SPDX-License-Identifier: Apache-2.0
 -->
 <resources>
-    <!-- RamsOS has no dark mode: -night mirrors the identical Paper palette. -->
-    <color name="chooser_grid_layout_background">#FFF2F2F0</color>
-    <color name="chooser_grid_preview_background">#FFF2F2F0</color>
-    <color name="chooser_content_preview_rounded_color">#FFDBDBD9</color>
-    <color name="chooser_action_button_bg_color">#FFDBDBD9</color>
-    <color name="chooser_action_button_text_color">#FF262626</color>
-    <color name="chooser_action_button_drawable_tint_color">#FF262626</color>
-    <color name="chooser_grid_item_text1_color">#FF262626</color>
-    <color name="chooser_grid_item_text2_color">#FF6B6B6B</color>
-    <color name="chooser_row_text_color">#FF6B6B6B</color>
-    <color name="content_preview_filename_text_color">#FF262626</color>
-    <color name="content_preview_more_files_text_color">#FF6B6B6B</color>
-    <color name="content_preview_text_color">#FF262626</color>
-    <color name="content_preview_copy_icon_tint">#FF262626</color>
-    <color name="icon_tint_color">#FF262626</color>
-    <color name="chooser_row_divider">#FFD2D2D0</color>
-    <color name="chooser_gradient_background">#FFF2F2F0</color>
+    <color name="chooser_grid_layout_background">#FF000000</color>
+    <color name="chooser_grid_preview_background">#FF000000</color>
+    <color name="chooser_content_preview_rounded_color">#FF22211F</color>
+    <color name="chooser_action_button_bg_color">#FF22211F</color>
+    <color name="chooser_action_button_text_color">#FFF4ECDB</color>
+    <color name="chooser_action_button_drawable_tint_color">#FFF4ECDB</color>
+    <color name="chooser_grid_item_text1_color">#FFF4ECDB</color>
+    <color name="chooser_grid_item_text2_color">#B3F4ECDB</color>
+    <color name="chooser_row_text_color">#B3F4ECDB</color>
+    <color name="content_preview_filename_text_color">#FFF4ECDB</color>
+    <color name="content_preview_more_files_text_color">#B3F4ECDB</color>
+    <color name="content_preview_text_color">#FFF4ECDB</color>
+    <color name="content_preview_copy_icon_tint">#FFF4ECDB</color>
+    <color name="icon_tint_color">#FFF4ECDB</color>
+    <color name="chooser_row_divider">#59F4ECDB</color>
+    <color name="chooser_gradient_background">#FF000000</color>
     <color name="resolver_common_window_background_color">@android:color/transparent</color>
 </resources>

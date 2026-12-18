@@ -3,10 +3,10 @@
   Copyright (C) 2026 The VibeOS Project
   SPDX-License-Identifier: Apache-2.0
 
-  Night-mode color parity: RamsOS stays on Paper (#F2F2F0) day and night.
+  Night-mode color parity for DocumentsUI under VibeOS v5.
 -->
 <resources>
-    <color name="primary">#FF262626</color>
-    <color name="color_surface_header">#FFF2F2F0</color>
-    <color name="list_item_selected_background_color">#FFDBDBD9</color>
+    <color name="primary">#FFF4ECDB</color>
+    <color name="color_surface_header">#FF000000</color>
+    <color name="list_item_selected_background_color">#FF22211F</color>
 </resources>

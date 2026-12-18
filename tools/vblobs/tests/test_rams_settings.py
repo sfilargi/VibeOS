@@ -161,9 +161,9 @@ class RamsSettingsHostTests(unittest.TestCase):
         }
         self.assertGreater(len(day_colors), 50)
         self.assertEqual(day_colors, night_colors, "Day and night colors must be identical")
-        self.assertEqual(day_colors["settingslib_materialColorBackground"], "#FFF2F2F0")
-        self.assertEqual(day_colors["settingslib_materialColorSurface"], "#FFF2F2F0")
-        self.assertEqual(day_colors["settingslib_materialColorOnSurface"], "#FF262626")
+        self.assertEqual(day_colors["settingslib_materialColorBackground"], "#FF000000")
+        self.assertEqual(day_colors["settingslib_materialColorSurface"], "#FF000000")
+        self.assertEqual(day_colors["settingslib_materialColorOnSurface"], "#FFF4ECDB")
 
         # Zero resource-name collision with macan's nfc-se settings-res overlay
         if NFC_SETTINGS_OVERLAY_DIR.is_dir():

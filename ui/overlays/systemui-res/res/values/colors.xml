@@ -1,58 +1,58 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: Apache-2.0 -->
-<!-- RamsOS neutral Paper palette for SystemUI surfaces and dialogs.
-     Paper #F2F2F0, Ink #262626, QuietInk #6B6B6B, Hairline #D2D2D0,
-     LightTone #DBDBD9, DarkTone #C5C5C3, Green #3C7A22, Red #B43619. -->
+<!-- VibeOS v5 dark palette for SystemUI surfaces and dialogs.
+     Black #000000, Cream #F4ECDB, Muted #B3F4ECDB, Line #59F4ECDB,
+     Tint #FF22211F, Artwork #FF312F2C, Orange #F26B1F. -->
 <resources>
     <!-- Shade & scrim surfaces (leave shade_scrim_background_dark black for AOD/OFF/PULSING/KEYGUARD) -->
-    <color name="shade_header_text_color">#FF262626</color>
-    <color name="shade_header_text_color_bg">#FFF2F2F0</color>
-    <color name="notification_scrim_base">#FFF2F2F0</color>
-    <color name="shade_panel_fallback">#FFF2F2F0</color>
-    <color name="notification_scrim_fallback">#FFF2F2F0</color>
+    <color name="shade_header_text_color">#FFF4ECDB</color>
+    <color name="shade_header_text_color_bg">#FF000000</color>
+    <color name="notification_scrim_base">#FF000000</color>
+    <color name="shade_panel_fallback">#FF000000</color>
+    <color name="notification_scrim_fallback">#FF000000</color>
 
     <!-- Global Actions / Power Menu surfaces -->
-    <color name="global_actions_separated_background">#FFF2F2F0</color>
-    <color name="global_actions_grid_background">#FFF2F2F0</color>
-    <color name="global_actions_lite_button_background_focused">#FFC5C5C3</color>
-    <color name="global_actions_lite_emergency_background">#FF3C7A22</color>
-    <color name="global_actions_lite_emergency_icon">#FFF2F2F0</color>
+    <color name="global_actions_separated_background">#FF000000</color>
+    <color name="global_actions_grid_background">#FF000000</color>
+    <color name="global_actions_lite_button_background_focused">#FF312F2C</color>
+    <color name="global_actions_lite_emergency_background">#FFF26B1F</color>
+    <color name="global_actions_lite_emergency_icon">#FF000000</color>
 
     <!-- Notification & guts surfaces -->
-    <color name="notification_divider_color">#FFD2D2D0</color>
-    <color name="notification_guts_link_icon_tint">#FF262626</color>
-    <color name="notification_guts_sub_text_color">#FF6B6B6B</color>
-    <color name="notification_guts_header_text_color">#FF262626</color>
-    <color name="notification_guts_priority_button_content_color">#FF6B6B6B</color>
-    <color name="notification_guts_priority_button_bg_fill_color_selected">#FFDBDBD9</color>
-    <color name="notification_guts_priority_button_bg_stroke_color">#FFD2D2D0</color>
-    <color name="notification_section_clear_all_btn_color">#FF262626</color>
-    <color name="notif_pill_text">#FF262626</color>
+    <color name="notification_divider_color">#59F4ECDB</color>
+    <color name="notification_guts_link_icon_tint">#FFF4ECDB</color>
+    <color name="notification_guts_sub_text_color">#B3F4ECDB</color>
+    <color name="notification_guts_header_text_color">#FFF4ECDB</color>
+    <color name="notification_guts_priority_button_content_color">#B3F4ECDB</color>
+    <color name="notification_guts_priority_button_bg_fill_color_selected">#FF22211F</color>
+    <color name="notification_guts_priority_button_bg_stroke_color">#59F4ECDB</color>
+    <color name="notification_section_clear_all_btn_color">#FFF4ECDB</color>
+    <color name="notif_pill_text">#FFF4ECDB</color>
 
     <!-- Bouncer & biometric dialog -->
-    <color name="bouncer_password_focus_color">#FF262626</color>
-    <color name="bouncer_fallback_bg">#FFF2F2F0</color>
-    <color name="biometric_dialog_gray">#FF6B6B6B</color>
-    <color name="biometric_dialog_accent">#FF262626</color>
-    <color name="biometric_dialog_error">#FFB43619</color>
-    <color name="biometric_dialog_face_checkmark">#FF3C7A22</color>
+    <color name="bouncer_password_focus_color">#FFF26B1F</color>
+    <color name="bouncer_fallback_bg">#FF000000</color>
+    <color name="biometric_dialog_gray">#B3F4ECDB</color>
+    <color name="biometric_dialog_accent">#FFF26B1F</color>
+    <color name="biometric_dialog_error">#FFF26B1F</color>
+    <color name="biometric_dialog_face_checkmark">#FFF4ECDB</color>
 
     <!-- Media output dialog -->
-    <color name="media_dialog_primary">#FF262626</color>
-    <color name="media_dialog_on_primary">#FFF2F2F0</color>
-    <color name="media_dialog_secondary">#FF6B6B6B</color>
-    <color name="media_dialog_secondary_container">#FFDBDBD9</color>
-    <color name="media_dialog_surface_container">#FFF2F2F0</color>
-    <color name="media_dialog_surface_container_high">#FFDBDBD9</color>
-    <color name="media_dialog_on_surface">#FF262626</color>
-    <color name="media_dialog_on_surface_variant">#FF6B6B6B</color>
-    <color name="media_dialog_outline">#FF6B6B6B</color>
-    <color name="media_dialog_outline_variant">#FFD2D2D0</color>
+    <color name="media_dialog_primary">#FFF4ECDB</color>
+    <color name="media_dialog_on_primary">#FF000000</color>
+    <color name="media_dialog_secondary">#B3F4ECDB</color>
+    <color name="media_dialog_secondary_container">#FF22211F</color>
+    <color name="media_dialog_surface_container">#FF000000</color>
+    <color name="media_dialog_surface_container_high">#FF22211F</color>
+    <color name="media_dialog_on_surface">#FFF4ECDB</color>
+    <color name="media_dialog_on_surface_variant">#B3F4ECDB</color>
+    <color name="media_dialog_outline">#B3F4ECDB</color>
+    <color name="media_dialog_outline_variant">#59F4ECDB</color>
 
     <!-- Accessibility floating menu -->
-    <color name="accessibility_floating_menu_background">#FFF2F2F0</color>
-    <color name="accessibility_floating_menu_message_background">#FFF2F2F0</color>
-    <color name="accessibility_floating_menu_message_text">#FF262626</color>
+    <color name="accessibility_floating_menu_background">#FF000000</color>
+    <color name="accessibility_floating_menu_message_background">#FF000000</color>
+    <color name="accessibility_floating_menu_message_text">#FFF4ECDB</color>
 
     <!-- Flatness: zero text/icon drop shadows -->
     <color name="keyguard_shadow_color">#00000000</color>

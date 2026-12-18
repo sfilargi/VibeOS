@@ -97,19 +97,19 @@ class RamsBaseOverlaysTest(unittest.TestCase):
         self.assertEqual(day[("bool", "config_wallpaperZoomEnabled")], "false")
         self.assertEqual(day[("bool", "config_vibeosRamsUiEnabled")], "true")
         self.assertEqual(day[("dimen", "lockscreen_behind_scrim_alpha")], "0.0")
-        self.assertEqual(night[("bool", "post_recording_light_toolbar")], "true")
+        self.assertEqual(night[("bool", "post_recording_light_toolbar")], "false")
 
         # AOD, OFF, PULSING, UNLOCKED, and KEYGUARD scrims use shade_scrim_background_dark
-        # and must stay AOSP black (#000000), never overlaid to Paper.
+        # and stay AOSP black (#000000).
         self.assertNotIn(("color", "shade_scrim_background_dark"), day)
         self.assertNotIn(("color", "shade_scrim_background_dark"), night)
 
-        # Key Paper surface colors and zero drop shadows.
-        self.assertEqual(day[("color", "notification_scrim_base")], "#FFF2F2F0")
-        self.assertEqual(day[("color", "shade_panel_fallback")], "#FFF2F2F0")
-        self.assertEqual(day[("color", "bouncer_fallback_bg")], "#FFF2F2F0")
-        self.assertEqual(day[("color", "global_actions_grid_background")], "#FFF2F2F0")
-        self.assertEqual(day[("color", "global_actions_lite_emergency_background")], "#FF3C7A22")
+        # Key VibeOS v5 surface colors and zero drop shadows.
+        self.assertEqual(day[("color", "notification_scrim_base")], "#FF000000")
+        self.assertEqual(day[("color", "shade_panel_fallback")], "#FF000000")
+        self.assertEqual(day[("color", "bouncer_fallback_bg")], "#FF000000")
+        self.assertEqual(day[("color", "global_actions_grid_background")], "#FF000000")
+        self.assertEqual(day[("color", "global_actions_lite_emergency_background")], "#FFF26B1F")
         self.assertEqual(day[("color", "keyguard_shadow_color")], "#00000000")
         self.assertEqual(day[("color", "nav_key_button_shadow_color")], "#00000000")
 

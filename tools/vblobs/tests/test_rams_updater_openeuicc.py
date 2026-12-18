@@ -10,15 +10,14 @@ UPDATER_DIR = REPO / "apps" / "Updater"
 OPENEUICC_RRO_DIR = REPO / "ui" / "overlays" / "openeuicc-res"
 ANDROID_NS = "{http://schemas.android.com/apk/res/android}"
 
-ALLOWED_RAMS_COLORS = {
-    "#FFF2F2F0",  # Paper
-    "#FF262626",  # Ink
-    "#FF6B6B6B",  # QuietInk
-    "#FFD2D2D0",  # Hairline
-    "#FFDBDBD9",  # LightTone
-    "#FFC5C5C3",  # DarkTone
-    "#FFB43619",  # Red
-    "#FFA33015",  # RedWordOnTone
+ALLOWED_V5_COLORS = {
+    "#FF000000",  # Black
+    "#FFF4ECDB",  # Cream
+    "#B3F4ECDB",  # Muted Cream (70%)
+    "#59F4ECDB",  # Line Cream (35%)
+    "#FF22211F",  # Tint (14% Cream on Black)
+    "#FF312F2C",  # Artwork (20% Cream on Black)
+    "#FFF26B1F",  # Orange accent
 }
 
 
@@ -136,7 +135,7 @@ class RamsOpenEuiccOverlayTests(unittest.TestCase):
         self.assertEqual(len(day_colors), 160)
 
         for name, value in day_colors.items():
-            self.assertIn(value, ALLOWED_RAMS_COLORS, f"Unexpected color {name}={value}")
+            self.assertIn(value, ALLOWED_V5_COLORS, f"Unexpected color {name}={value}")
 
         for prefix in (
             "m3_sys_color_light_",
@@ -144,23 +143,23 @@ class RamsOpenEuiccOverlayTests(unittest.TestCase):
             "m3_sys_color_dynamic_light_",
             "m3_sys_color_dynamic_dark_",
         ):
-            self.assertEqual(day_colors.get(f"{prefix}background"), "#FFF2F2F0")
-            self.assertEqual(day_colors.get(f"{prefix}surface"), "#FFF2F2F0")
-            self.assertEqual(day_colors.get(f"{prefix}on_surface"), "#FF262626")
-            self.assertEqual(day_colors.get(f"{prefix}primary"), "#FF262626")
-            self.assertEqual(day_colors.get(f"{prefix}error"), "#FFB43619")
-            self.assertEqual(day_colors.get(f"{prefix}on_error_container"), "#FFA33015")
+            self.assertEqual(day_colors.get(f"{prefix}background"), "#FF000000")
+            self.assertEqual(day_colors.get(f"{prefix}surface"), "#FF000000")
+            self.assertEqual(day_colors.get(f"{prefix}on_surface"), "#FFF4ECDB")
+            self.assertEqual(day_colors.get(f"{prefix}primary"), "#FFF4ECDB")
+            self.assertEqual(day_colors.get(f"{prefix}error"), "#FFF26B1F")
+            self.assertEqual(day_colors.get(f"{prefix}on_error_container"), "#FFF26B1F")
 
         for prefix in ("m3_sys_color_", "m3_sys_color_dynamic_"):
             for role in ("primary", "secondary", "tertiary"):
-                self.assertEqual(day_colors.get(f"{prefix}{role}_fixed"), "#FFDBDBD9")
-                self.assertEqual(day_colors.get(f"{prefix}{role}_fixed_dim"), "#FFC5C5C3")
-                self.assertEqual(day_colors.get(f"{prefix}on_{role}_fixed"), "#FF262626")
-                self.assertEqual(day_colors.get(f"{prefix}on_{role}_fixed_variant"), "#FF6B6B6B")
+                self.assertEqual(day_colors.get(f"{prefix}{role}_fixed"), "#FF22211F")
+                self.assertEqual(day_colors.get(f"{prefix}{role}_fixed_dim"), "#FF312F2C")
+                self.assertEqual(day_colors.get(f"{prefix}on_{role}_fixed"), "#FFF4ECDB")
+                self.assertEqual(day_colors.get(f"{prefix}on_{role}_fixed_variant"), "#B3F4ECDB")
 
         cfg = ET.parse(OPENEUICC_RRO_DIR / "res" / "values" / "config.xml").getroot()
         bools = {b.attrib["name"]: (b.text or "").strip() for b in cfg.findall("bool")}
-        self.assertEqual(bools.get("config_force_light_mode"), "true")
+        self.assertEqual(bools.get("config_force_light_mode"), "false")
 
         self.assertTrue((OPENEUICC_RRO_DIR / "README.md").is_file())
 

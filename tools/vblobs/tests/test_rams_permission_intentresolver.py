@@ -202,8 +202,8 @@ class RamsPermissionIntentResolverTest(unittest.TestCase):
         night_colors = {k: v for k, v in night_res.items() if k[0] == "color"}
         self.assertTrue(day_colors)
         self.assertEqual(day_colors, night_colors, "values-night must match RamsOS Paper palette identically")
-        self.assertEqual(day_colors.get(("color", "chooser_grid_layout_background")), "#FFF2F2F0")
-        self.assertEqual(day_colors.get(("color", "chooser_grid_item_text1_color")), "#FF262626")
+        self.assertEqual(day_colors.get(("color", "chooser_grid_layout_background")), "#FF000000")
+        self.assertEqual(day_colors.get(("color", "chooser_grid_item_text1_color")), "#FFF4ECDB")
 
         overlayable = _collect_overlayable_items(
             IR_DIR / "java" / "res" / "values" / "overlayable.xml", "IntentResolver"

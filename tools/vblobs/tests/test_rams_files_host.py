@@ -148,8 +148,8 @@ class RamsFilesHostTests(unittest.TestCase):
             for c in ET.parse(os.path.join(DOCS_RRO_DIR, "res/values-night/colors.xml")).getroot().findall("color")
         }
         self.assertEqual(day_colors, night_colors)
-        self.assertEqual(day_colors.get("color_surface_header"), "#FFF2F2F0")
-        self.assertEqual(day_colors.get("primary"), "#FF262626")
+        self.assertEqual(day_colors.get("color_surface_header"), "#FF000000")
+        self.assertEqual(day_colors.get("primary"), "#FFF4ECDB")
 
         # Verify every overlaid resource is declared in DocumentsUI's overlayable.xml.
         overlayable_path = os.path.join(DOCS_AOSP_RES, "values/overlayable.xml")
@@ -195,12 +195,12 @@ class RamsFilesHostTests(unittest.TestCase):
                 missing = expected_items - set(rro_items.keys())
                 self.assertEqual(missing, set(), f"Partial DocumentsTheme in {rel} missing items: {missing}")
                 self.assertEqual(rro_items.get("android:forceDarkAllowed"), "false")
-                self.assertEqual(rro_items.get("android:windowLightStatusBar"), "true")
-                self.assertEqual(rro_items.get("android:windowLightNavigationBar"), "true")
-                self.assertEqual(rro_items.get("android:colorBackground"), "#FFF2F2F0")
+                self.assertEqual(rro_items.get("android:windowLightStatusBar"), "false")
+                self.assertEqual(rro_items.get("android:windowLightNavigationBar"), "false")
+                self.assertEqual(rro_items.get("android:colorBackground"), "#FF000000")
                 if rel == "res/values-night/themes.xml":
-                    self.assertEqual(rro_items.get("android:textColorPrimary"), "#FF262626")
-                    self.assertEqual(rro_items.get("android:textColorSecondary"), "#FF6B6B6B")
+                    self.assertEqual(rro_items.get("android:textColorPrimary"), "#FFF4ECDB")
+                    self.assertEqual(rro_items.get("android:textColorSecondary"), "#B3F4ECDB")
 
     def test_robotests_configured_for_rng_sdk36_and_docs_present(self):
         props_path = os.path.join(FILES_DIR, "robotests/config/robolectric.properties")

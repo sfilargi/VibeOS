@@ -3,9 +3,8 @@
   Copyright (C) 2026 The VibeOS Project
   SPDX-License-Identifier: Apache-2.0
 
-  Pin OpenEUICC AppCompat night mode to MODE_NIGHT_NO so ?attr/isLightTheme stays
-  true and status/navigation bar icons stay dark on Paper even if night mode is toggled.
+  VibeOS v5 is always dark: do not force light mode in OpenEUICC.
 -->
 <resources>
-    <bool name="config_force_light_mode">true</bool>
+    <bool name="config_force_light_mode">false</bool>
 </resources>

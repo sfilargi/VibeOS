@@ -145,24 +145,25 @@ class RamsFrameworkOverlayTest(unittest.TestCase):
         assert app is not None
         self.assertEqual(app.attrib.get(ANDROID_NS + "hasCode"), "false")
 
-    def test_paper_palette_and_dimensions(self) -> None:
+    def test_v5_dark_palette_and_dimensions(self) -> None:
         day = _collect_resources(FRAMEWORK_RRO / "res", ("values",))
 
-        # Surface/background Paper (#F2F2F0), primary ink (#262626), quiet ink (#6B6B6B).
-        self.assertEqual(day[("color", "background_device_default_light")], "#FFF2F2F0")
-        self.assertEqual(day[("color", "background_device_default_dark")], "#FFF2F2F0")
-        self.assertEqual(day[("color", "background_floating_device_default_light")], "#FFF2F2F0")
-        self.assertEqual(day[("color", "background_floating_device_default_dark")], "#FFF2F2F0")
-        self.assertEqual(day[("color", "accent_device_default_light")], "#FF262626")
-        self.assertEqual(day[("color", "accent_device_default_dark")], "#FF262626")
-        self.assertEqual(day[("color", "accent_device_default")], "#FF262626")
-        self.assertEqual(day[("color", "foreground_device_default_light")], "#FF262626")
-        self.assertEqual(day[("color", "foreground_device_default_dark")], "#FF262626")
-        self.assertEqual(day[("color", "system_on_surface_light")], "#FF262626")
-        self.assertEqual(day[("color", "system_on_surface_variant_light")], "#FF6B6B6B")
-        self.assertEqual(day[("color", "error_color_device_default_light")], "#FFB43619")
-        self.assertEqual(day[("color", "system_on_error_container_light")], "#FFA33015")
-        self.assertEqual(day[("color", "list_divider_color_light")], "#FFD2D2D0")
+        # VibeOS v5: Black (#000000) surface, Cream (#F4ECDB) primary ink, Muted Cream (#B3F4ECDB),
+        # Orange (#F26B1F) single accent, Line (#59F4ECDB) dividers.
+        self.assertEqual(day[("color", "background_device_default_light")], "#FF000000")
+        self.assertEqual(day[("color", "background_device_default_dark")], "#FF000000")
+        self.assertEqual(day[("color", "background_floating_device_default_light")], "#FF000000")
+        self.assertEqual(day[("color", "background_floating_device_default_dark")], "#FF000000")
+        self.assertEqual(day[("color", "accent_device_default_light")], "#FFF26B1F")
+        self.assertEqual(day[("color", "accent_device_default_dark")], "#FFF26B1F")
+        self.assertEqual(day[("color", "accent_device_default")], "#FFF26B1F")
+        self.assertEqual(day[("color", "foreground_device_default_light")], "#FFF4ECDB")
+        self.assertEqual(day[("color", "foreground_device_default_dark")], "#FFF4ECDB")
+        self.assertEqual(day[("color", "system_on_surface_light")], "#FFF4ECDB")
+        self.assertEqual(day[("color", "system_on_surface_variant_light")], "#B3F4ECDB")
+        self.assertEqual(day[("color", "error_color_device_default_light")], "#FFF26B1F")
+        self.assertEqual(day[("color", "system_on_error_container_light")], "#FFF26B1F")
+        self.assertEqual(day[("color", "list_divider_color_light")], "#59F4ECDB")
 
         # Dialog & button corner radii and casing.
         self.assertEqual(day[("dimen", "config_dialogCornerRadius")], "10dp")
@@ -205,7 +206,7 @@ class RamsFrameworkOverlayTest(unittest.TestCase):
 
         self.assertEqual(
             day_styles["Theme.DeviceDefault"][0],
-            "@android:style/Theme.DeviceDefault.Light",
+            "@*android:style/Theme.DeviceDefaultBase",
         )
         self.assertEqual(
             day_styles["Theme.DeviceDefault"][1].get("android:forceDarkAllowed"),
@@ -213,11 +214,11 @@ class RamsFrameworkOverlayTest(unittest.TestCase):
         )
         self.assertEqual(
             day_styles["Theme.DeviceDefault"][1].get("android:windowLightStatusBar"),
-            "true",
+            "false",
         )
         self.assertEqual(
             day_styles["Theme.DeviceDefault"][1].get("android:windowLightNavigationBar"),
-            "true",
+            "false",
         )
 
         for theme_name in (
@@ -228,12 +229,12 @@ class RamsFrameworkOverlayTest(unittest.TestCase):
             _, items = day_styles[theme_name]
             self.assertEqual(items.get("android:forceDarkAllowed"), "false")
 
-        alert_light_items = day_styles["Theme.DeviceDefault.Light.Dialog.Alert"][1]
-        self.assertEqual(alert_light_items.get("android:windowElevation"), "0dp")
-        self.assertEqual(alert_light_items.get("android:backgroundDimAmount"), "0.22")
+        alert_dark_items = day_styles["Theme.DeviceDefault.Dialog.Alert"][1]
+        self.assertEqual(alert_dark_items.get("android:windowElevation"), "0dp")
+        self.assertEqual(alert_dark_items.get("android:backgroundDimAmount"), "0.22")
         self.assertEqual(
-            day_styles["Theme.DeviceDefault.Dialog.Alert"][0],
-            "@android:style/Theme.DeviceDefault.Light.Dialog.Alert",
+            day_styles["Theme.DeviceDefault.Light.Dialog.Alert"][0],
+            "@android:style/Theme.DeviceDefault.Dialog.Alert",
         )
 
         for theme_name in ("Theme.DeviceDefault.DayNight", "Theme.DeviceDefault.Dialog.Alert.DayNight"):
@@ -244,7 +245,7 @@ class RamsFrameworkOverlayTest(unittest.TestCase):
             self.assertEqual(
                 night_styles[theme_name][0],
                 day_styles[theme_name][0],
-                f"{theme_name} must keep the same Light parent in values-night/",
+                f"{theme_name} must keep the same dark parent in values-night/",
             )
 
         for night_theme in ("Theme.DeviceDefault.Settings", "Theme.DeviceDefault.SystemUI"):
@@ -292,14 +293,14 @@ class RamsFrameworkOverlayTest(unittest.TestCase):
                 f"Overlaid night style {style_name} lost AOSP attributes: {missing}",
             )
 
-        # Verify critical light-mode & Settings/SystemUI theme attributes resolve after overlay.
+        # Verify critical dark-mode & Settings/SystemUI theme attributes resolve after overlay.
         self.assertEqual(
             _resolve_style_attrs(merged_day, "Theme.DeviceDefault").get("isLightTheme"),
-            "true",
+            "false",
         )
         self.assertEqual(
             _resolve_style_attrs(merged_day, "Theme.DeviceDefault.Dialog.Alert").get("isLightTheme"),
-            "true",
+            "false",
         )
         for critical_theme in ("Theme.DeviceDefault.Settings", "Theme.DeviceDefault.SystemUI"):
             for config_name, style_map in (("day", merged_day), ("night", merged_night)):
@@ -372,9 +373,9 @@ class RamsFrameworkOverlayTest(unittest.TestCase):
             )
 
 
-    def test_default_wallpaper_overlay_is_paper_white_png(self) -> None:
-        """Every default_wallpaper.png in VibeOSRamsFrameworkRes decodes to pure Rams Paper #F2F2F0."""
-        expected_rgb = (0xF2, 0xF2, 0xF0)
+    def test_default_wallpaper_overlay_is_v5_black_png(self) -> None:
+        """Every default_wallpaper.png in VibeOSRamsFrameworkRes decodes to pure v5 Black #000000."""
+        expected_rgb = (0x00, 0x00, 0x00)
         for qualifier in ("drawable-nodpi", "drawable-sw600dp-nodpi", "drawable-sw720dp-nodpi"):
             png_path = FRAMEWORK_RRO / "res" / qualifier / "default_wallpaper.png"
             self.assertTrue(png_path.is_file(), f"Missing {png_path}")
@@ -432,7 +433,7 @@ class RamsFrameworkOverlayTest(unittest.TestCase):
                     self.assertEqual(
                         rgb,
                         expected_rgb,
-                        f"Pixel ({x},{y}) in {png_path} is {rgb}, expected {expected_rgb} (#F2F2F0)",
+                        f"Pixel ({x},{y}) in {png_path} is {rgb}, expected {expected_rgb} (#000000)",
                     )
                     if channels == 4:
                         self.assertEqual(raw[px + 3], 0xFF)

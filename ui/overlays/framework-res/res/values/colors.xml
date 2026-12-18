@@ -1,163 +1,164 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!--
-    RamsOS system-wide Paper palette for android (framework-res).
-    One neutral off-white surface (#F2F2F0) day and night; no Material/Monet
-    pastels, no dark mode inversion, and no elevation shadows.
+    VibeOS v5 system-wide dark palette for android (framework-res).
+    Single black surface (#000000), cream content (#F4ECDB), cream opacity steps
+    (#B3F4ECDB muted 70%, #59F4ECDB line 35%, #FF22211F tint 14%, #FF312F2C artwork 20%),
+    and one orange accent (#F26B1F), identical day and night.
 -->
 <resources>
     <!-- DeviceDefault theme colors (colors_device_defaults.xml) -->
-    <color name="primary_device_default_dark">#FFF2F2F0</color>
-    <color name="primary_device_default_light">#FFF2F2F0</color>
-    <color name="primary_device_default_settings">#FFF2F2F0</color>
-    <color name="primary_device_default_settings_light">#FFF2F2F0</color>
-    <color name="primary_dark_device_default_dark">#FFF2F2F0</color>
-    <color name="primary_dark_device_default_light">#FFF2F2F0</color>
-    <color name="primary_dark_device_default_settings">#FFF2F2F0</color>
-    <color name="primary_dark_device_default_settings_light">#FFF2F2F0</color>
-    <color name="secondary_device_default_settings">#FFDBDBD9</color>
-    <color name="secondary_device_default_settings_light">#FFDBDBD9</color>
-    <color name="tertiary_device_default_settings">#FFC5C5C3</color>
-    <color name="quaternary_device_default_settings">#FFC5C5C3</color>
-    <color name="navigation_bar_divider_device_default_settings">#FFD2D2D0</color>
+    <color name="primary_device_default_dark">#FF000000</color>
+    <color name="primary_device_default_light">#FF000000</color>
+    <color name="primary_device_default_settings">#FF000000</color>
+    <color name="primary_device_default_settings_light">#FF000000</color>
+    <color name="primary_dark_device_default_dark">#FF000000</color>
+    <color name="primary_dark_device_default_light">#FF000000</color>
+    <color name="primary_dark_device_default_settings">#FF000000</color>
+    <color name="primary_dark_device_default_settings_light">#FF000000</color>
+    <color name="secondary_device_default_settings">#FF22211F</color>
+    <color name="secondary_device_default_settings_light">#FF22211F</color>
+    <color name="tertiary_device_default_settings">#FF312F2C</color>
+    <color name="quaternary_device_default_settings">#FF312F2C</color>
+    <color name="navigation_bar_divider_device_default_settings">#59F4ECDB</color>
 
-    <!-- Accents: Rams.Ink (#262626) replaces Material/Monet pastel accents -->
-    <color name="accent_device_default_light">#FF262626</color>
-    <color name="accent_device_default_dark">#FF262626</color>
-    <color name="accent_device_default">#FF262626</color>
-    <color name="accent_primary_device_default">#FF262626</color>
-    <color name="accent_secondary_device_default">#FF262626</color>
-    <color name="accent_tertiary_device_default">#FF262626</color>
-    <color name="accent_primary_variant_light_device_default">#FF262626</color>
-    <color name="accent_secondary_variant_light_device_default">#FF6B6B6B</color>
-    <color name="accent_tertiary_variant_light_device_default">#FF6B6B6B</color>
-    <color name="accent_primary_variant_dark_device_default">#FF262626</color>
-    <color name="accent_secondary_variant_dark_device_default">#FF6B6B6B</color>
-    <color name="accent_tertiary_variant_dark_device_default">#FF6B6B6B</color>
+    <!-- Accents: VibePalette.Orange (#F26B1F) and Cream (#F4ECDB) -->
+    <color name="accent_device_default_light">#FFF26B1F</color>
+    <color name="accent_device_default_dark">#FFF26B1F</color>
+    <color name="accent_device_default">#FFF26B1F</color>
+    <color name="accent_primary_device_default">#FFF26B1F</color>
+    <color name="accent_secondary_device_default">#FFF4ECDB</color>
+    <color name="accent_tertiary_device_default">#FFF4ECDB</color>
+    <color name="accent_primary_variant_light_device_default">#FFF26B1F</color>
+    <color name="accent_secondary_variant_light_device_default">#B3F4ECDB</color>
+    <color name="accent_tertiary_variant_light_device_default">#B3F4ECDB</color>
+    <color name="accent_primary_variant_dark_device_default">#FFF26B1F</color>
+    <color name="accent_secondary_variant_dark_device_default">#B3F4ECDB</color>
+    <color name="accent_tertiary_variant_dark_device_default">#B3F4ECDB</color>
 
-    <!-- Backgrounds and surfaces: Rams.Paper (#F2F2F0) and Rams.LightTone (#DBDBD9) -->
-    <color name="background_device_default_dark">#FFF2F2F0</color>
-    <color name="background_device_default_light">#FFF2F2F0</color>
-    <color name="background_floating_device_default_dark">#FFF2F2F0</color>
-    <color name="background_floating_device_default_light">#FFF2F2F0</color>
-    <color name="surface_header_dark">#FFF2F2F0</color>
-    <color name="surface_header_light">#FFF2F2F0</color>
-    <color name="surface_variant_dark">#FFDBDBD9</color>
-    <color name="surface_variant_light">#FFDBDBD9</color>
-    <color name="surface_dark">#FFF2F2F0</color>
-    <color name="surface_highlight_light">#FFF2F2F0</color>
+    <!-- Backgrounds and surfaces: VibePalette.Black (#000000) and Tint (#22211F) -->
+    <color name="background_device_default_dark">#FF000000</color>
+    <color name="background_device_default_light">#FF000000</color>
+    <color name="background_floating_device_default_dark">#FF000000</color>
+    <color name="background_floating_device_default_light">#FF000000</color>
+    <color name="surface_header_dark">#FF000000</color>
+    <color name="surface_header_light">#FF000000</color>
+    <color name="surface_variant_dark">#FF22211F</color>
+    <color name="surface_variant_light">#FF22211F</color>
+    <color name="surface_dark">#FF000000</color>
+    <color name="surface_highlight_light">#FF000000</color>
 
     <!-- Foreground, error, dividers, loading placeholders, edge effect -->
-    <color name="foreground_device_default_light">#FF262626</color>
-    <color name="foreground_device_default_dark">#FF262626</color>
-    <color name="error_color_device_default_dark">#FFB43619</color>
-    <color name="error_color_device_default_light">#FFB43619</color>
-    <color name="list_divider_color_light">#FFD2D2D0</color>
-    <color name="list_divider_color_dark">#FFD2D2D0</color>
-    <color name="loading_gradient_background_color_dark">#FFF2F2F0</color>
-    <color name="loading_gradient_background_color_light">#FFF2F2F0</color>
-    <color name="loading_gradient_highlight_color_dark">#FFDBDBD9</color>
-    <color name="loading_gradient_highlight_color_light">#FFDBDBD9</color>
-    <color name="edge_effect_device_default_light">#FF262626</color>
-    <color name="edge_effect_device_default_dark">#FF262626</color>
+    <color name="foreground_device_default_light">#FFF4ECDB</color>
+    <color name="foreground_device_default_dark">#FFF4ECDB</color>
+    <color name="error_color_device_default_dark">#FFF26B1F</color>
+    <color name="error_color_device_default_light">#FFF26B1F</color>
+    <color name="list_divider_color_light">#59F4ECDB</color>
+    <color name="list_divider_color_dark">#59F4ECDB</color>
+    <color name="loading_gradient_background_color_dark">#FF000000</color>
+    <color name="loading_gradient_background_color_light">#FF000000</color>
+    <color name="loading_gradient_highlight_color_dark">#FF22211F</color>
+    <color name="loading_gradient_highlight_color_light">#FF22211F</color>
+    <color name="edge_effect_device_default_light">#FFF4ECDB</color>
+    <color name="edge_effect_device_default_dark">#FFF4ECDB</color>
 
-    <!-- AOSP 17 semantic system_* light tokens (colors.xml) -->
-    <color name="system_background_light">#FFF2F2F0</color>
-    <color name="system_on_background_light">#FF262626</color>
-    <color name="system_surface_light">#FFF2F2F0</color>
-    <color name="system_surface_bright_light">#FFF2F2F0</color>
-    <color name="system_surface_dim_light">#FFF2F2F0</color>
-    <color name="system_surface_container_light">#FFF2F2F0</color>
-    <color name="system_surface_container_low_light">#FFF2F2F0</color>
-    <color name="system_surface_container_lowest_light">#FFF2F2F0</color>
-    <color name="system_surface_container_high_light">#FFDBDBD9</color>
-    <color name="system_surface_container_highest_light">#FFDBDBD9</color>
-    <color name="system_surface_variant_light">#FFDBDBD9</color>
-    <color name="system_surface_tint_light">#FF262626</color>
-    <color name="system_on_surface_light">#FF262626</color>
-    <color name="system_on_surface_variant_light">#FF6B6B6B</color>
-    <color name="system_primary_light">#FF262626</color>
-    <color name="system_on_primary_light">#FFF2F2F0</color>
-    <color name="system_primary_container_light">#FFDBDBD9</color>
-    <color name="system_on_primary_container_light">#FF262626</color>
-    <color name="system_secondary_light">#FF262626</color>
-    <color name="system_on_secondary_light">#FFF2F2F0</color>
-    <color name="system_secondary_container_light">#FFDBDBD9</color>
-    <color name="system_on_secondary_container_light">#FF262626</color>
-    <color name="system_tertiary_light">#FF262626</color>
-    <color name="system_on_tertiary_light">#FFF2F2F0</color>
-    <color name="system_tertiary_container_light">#FFDBDBD9</color>
-    <color name="system_on_tertiary_container_light">#FF262626</color>
-    <color name="system_outline_light">#FF6B6B6B</color>
-    <color name="system_outline_variant_light">#FFD2D2D0</color>
-    <color name="system_control_activated_light">#FF262626</color>
-    <color name="system_control_highlight_light">#FF262626</color>
-    <color name="system_control_normal_light">#FF6B6B6B</color>
-    <color name="system_error_light">#FFB43619</color>
-    <color name="system_on_error_light">#FFF2F2F0</color>
-    <color name="system_error_container_light">#FFDBDBD9</color>
-    <color name="system_on_error_container_light">#FFA33015</color>
+    <!-- AOSP 17 semantic system_* light tokens (mapped to v5 dark palette) -->
+    <color name="system_background_light">#FF000000</color>
+    <color name="system_on_background_light">#FFF4ECDB</color>
+    <color name="system_surface_light">#FF000000</color>
+    <color name="system_surface_bright_light">#FF000000</color>
+    <color name="system_surface_dim_light">#FF000000</color>
+    <color name="system_surface_container_light">#FF000000</color>
+    <color name="system_surface_container_low_light">#FF000000</color>
+    <color name="system_surface_container_lowest_light">#FF000000</color>
+    <color name="system_surface_container_high_light">#FF22211F</color>
+    <color name="system_surface_container_highest_light">#FF22211F</color>
+    <color name="system_surface_variant_light">#FF22211F</color>
+    <color name="system_surface_tint_light">#FFF4ECDB</color>
+    <color name="system_on_surface_light">#FFF4ECDB</color>
+    <color name="system_on_surface_variant_light">#B3F4ECDB</color>
+    <color name="system_primary_light">#FFF4ECDB</color>
+    <color name="system_on_primary_light">#FF000000</color>
+    <color name="system_primary_container_light">#FF22211F</color>
+    <color name="system_on_primary_container_light">#FFF4ECDB</color>
+    <color name="system_secondary_light">#FFF4ECDB</color>
+    <color name="system_on_secondary_light">#FF000000</color>
+    <color name="system_secondary_container_light">#FF22211F</color>
+    <color name="system_on_secondary_container_light">#FFF4ECDB</color>
+    <color name="system_tertiary_light">#FFF26B1F</color>
+    <color name="system_on_tertiary_light">#FF000000</color>
+    <color name="system_tertiary_container_light">#FF22211F</color>
+    <color name="system_on_tertiary_container_light">#FFF4ECDB</color>
+    <color name="system_outline_light">#B3F4ECDB</color>
+    <color name="system_outline_variant_light">#59F4ECDB</color>
+    <color name="system_control_activated_light">#FFF26B1F</color>
+    <color name="system_control_highlight_light">#FFF4ECDB</color>
+    <color name="system_control_normal_light">#B3F4ECDB</color>
+    <color name="system_error_light">#FFF26B1F</color>
+    <color name="system_on_error_light">#FF000000</color>
+    <color name="system_error_container_light">#FF22211F</color>
+    <color name="system_on_error_container_light">#FFF26B1F</color>
     <color name="system_shadow_light">#00000000</color>
 
-    <!-- AOSP 17 semantic system_* dark tokens mapped identically to Paper -->
-    <color name="system_background_dark">#FFF2F2F0</color>
-    <color name="system_on_background_dark">#FF262626</color>
-    <color name="system_surface_dark">#FFF2F2F0</color>
-    <color name="system_surface_bright_dark">#FFF2F2F0</color>
-    <color name="system_surface_dim_dark">#FFF2F2F0</color>
-    <color name="system_surface_container_dark">#FFF2F2F0</color>
-    <color name="system_surface_container_low_dark">#FFF2F2F0</color>
-    <color name="system_surface_container_lowest_dark">#FFF2F2F0</color>
-    <color name="system_surface_container_high_dark">#FFDBDBD9</color>
-    <color name="system_surface_container_highest_dark">#FFDBDBD9</color>
-    <color name="system_surface_variant_dark">#FFDBDBD9</color>
-    <color name="system_surface_tint_dark">#FF262626</color>
-    <color name="system_on_surface_dark">#FF262626</color>
-    <color name="system_on_surface_variant_dark">#FF6B6B6B</color>
-    <color name="system_primary_dark">#FF262626</color>
-    <color name="system_on_primary_dark">#FFF2F2F0</color>
-    <color name="system_primary_container_dark">#FFDBDBD9</color>
-    <color name="system_on_primary_container_dark">#FF262626</color>
-    <color name="system_secondary_dark">#FF262626</color>
-    <color name="system_on_secondary_dark">#FFF2F2F0</color>
-    <color name="system_secondary_container_dark">#FFDBDBD9</color>
-    <color name="system_on_secondary_container_dark">#FF262626</color>
-    <color name="system_tertiary_dark">#FF262626</color>
-    <color name="system_on_tertiary_dark">#FFF2F2F0</color>
-    <color name="system_tertiary_container_dark">#FFDBDBD9</color>
-    <color name="system_on_tertiary_container_dark">#FF262626</color>
-    <color name="system_outline_dark">#FF6B6B6B</color>
-    <color name="system_outline_variant_dark">#FFD2D2D0</color>
-    <color name="system_control_activated_dark">#FF262626</color>
-    <color name="system_control_highlight_dark">#FF262626</color>
-    <color name="system_control_normal_dark">#FF6B6B6B</color>
-    <color name="system_error_dark">#FFB43619</color>
-    <color name="system_on_error_dark">#FFF2F2F0</color>
-    <color name="system_error_container_dark">#FFDBDBD9</color>
-    <color name="system_on_error_container_dark">#FFA33015</color>
+    <!-- AOSP 17 semantic system_* dark tokens (identical day/night parity) -->
+    <color name="system_background_dark">#FF000000</color>
+    <color name="system_on_background_dark">#FFF4ECDB</color>
+    <color name="system_surface_dark">#FF000000</color>
+    <color name="system_surface_bright_dark">#FF000000</color>
+    <color name="system_surface_dim_dark">#FF000000</color>
+    <color name="system_surface_container_dark">#FF000000</color>
+    <color name="system_surface_container_low_dark">#FF000000</color>
+    <color name="system_surface_container_lowest_dark">#FF000000</color>
+    <color name="system_surface_container_high_dark">#FF22211F</color>
+    <color name="system_surface_container_highest_dark">#FF22211F</color>
+    <color name="system_surface_variant_dark">#FF22211F</color>
+    <color name="system_surface_tint_dark">#FFF4ECDB</color>
+    <color name="system_on_surface_dark">#FFF4ECDB</color>
+    <color name="system_on_surface_variant_dark">#B3F4ECDB</color>
+    <color name="system_primary_dark">#FFF4ECDB</color>
+    <color name="system_on_primary_dark">#FF000000</color>
+    <color name="system_primary_container_dark">#FF22211F</color>
+    <color name="system_on_primary_container_dark">#FFF4ECDB</color>
+    <color name="system_secondary_dark">#FFF4ECDB</color>
+    <color name="system_on_secondary_dark">#FF000000</color>
+    <color name="system_secondary_container_dark">#FF22211F</color>
+    <color name="system_on_secondary_container_dark">#FFF4ECDB</color>
+    <color name="system_tertiary_dark">#FFF26B1F</color>
+    <color name="system_on_tertiary_dark">#FF000000</color>
+    <color name="system_tertiary_container_dark">#FF22211F</color>
+    <color name="system_on_tertiary_container_dark">#FFF4ECDB</color>
+    <color name="system_outline_dark">#B3F4ECDB</color>
+    <color name="system_outline_variant_dark">#59F4ECDB</color>
+    <color name="system_control_activated_dark">#FFF26B1F</color>
+    <color name="system_control_highlight_dark">#FFF4ECDB</color>
+    <color name="system_control_normal_dark">#B3F4ECDB</color>
+    <color name="system_error_dark">#FFF26B1F</color>
+    <color name="system_on_error_dark">#FF000000</color>
+    <color name="system_error_container_dark">#FF22211F</color>
+    <color name="system_on_error_container_dark">#FFF26B1F</color>
     <color name="system_shadow_dark">#00000000</color>
 
     <!-- Framework surfaces shared between values/ and values-night/ -->
-    <color name="notification_primary_text_color_current">#FF262626</color>
-    <color name="notification_secondary_text_color_current">#FF6B6B6B</color>
-    <color name="notification_default_color_current">#FF262626</color>
-    <color name="chooser_row_divider">#FFD2D2D0</color>
-    <color name="chooser_gradient_background">#FFF2F2F0</color>
-    <color name="chooser_gradient_highlight">#FFDBDBD9</color>
-    <color name="call_notification_decline_color">#FFB43619</color>
-    <color name="call_notification_answer_color">#FF3C7A22</color>
-    <color name="overview_background">#FFF2F2F0</color>
-    <color name="shade_panel_fallback">#FFF2F2F0</color>
-    <color name="language_picker_item_text_color">#FF262626</color>
-    <color name="language_picker_item_text_color_secondary">#FF6B6B6B</color>
-    <color name="language_picker_item_text_color_selected">#FF262626</color>
-    <color name="language_picker_item_text_color_secondary_selected">#FF6B6B6B</color>
-    <color name="language_picker_item_selected_indicator">#FF262626</color>
-    <color name="language_picker_item_selected_bg">#FFDBDBD9</color>
-    <color name="language_picker_item_selected_stroke">#FF262626</color>
-    <color name="side_fps_toast_background">#FFF2F2F0</color>
-    <color name="side_fps_text_color">#FF262626</color>
-    <color name="side_fps_button_color">#FF262626</color>
-    <color name="security_privacy_notification_tint_normal">#FF262626</color>
-    <color name="personal_apps_suspension_notification_color">#FF262626</color>
+    <color name="notification_primary_text_color_current">#FFF4ECDB</color>
+    <color name="notification_secondary_text_color_current">#B3F4ECDB</color>
+    <color name="notification_default_color_current">#FFF4ECDB</color>
+    <color name="chooser_row_divider">#59F4ECDB</color>
+    <color name="chooser_gradient_background">#FF000000</color>
+    <color name="chooser_gradient_highlight">#FF22211F</color>
+    <color name="call_notification_decline_color">#FFF26B1F</color>
+    <color name="call_notification_answer_color">#FFF4ECDB</color>
+    <color name="overview_background">#FF000000</color>
+    <color name="shade_panel_fallback">#FF000000</color>
+    <color name="language_picker_item_text_color">#FFF4ECDB</color>
+    <color name="language_picker_item_text_color_secondary">#B3F4ECDB</color>
+    <color name="language_picker_item_text_color_selected">#FFF4ECDB</color>
+    <color name="language_picker_item_text_color_secondary_selected">#B3F4ECDB</color>
+    <color name="language_picker_item_selected_indicator">#FFF26B1F</color>
+    <color name="language_picker_item_selected_bg">#FF22211F</color>
+    <color name="language_picker_item_selected_stroke">#FFF4ECDB</color>
+    <color name="side_fps_toast_background">#FF000000</color>
+    <color name="side_fps_text_color">#FFF4ECDB</color>
+    <color name="side_fps_button_color">#FFF4ECDB</color>
+    <color name="security_privacy_notification_tint_normal">#FFF4ECDB</color>
+    <color name="personal_apps_suspension_notification_color">#FFF4ECDB</color>
 </resources>

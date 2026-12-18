@@ -2,117 +2,88 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!--
     Night-mode theme parity for android (framework-res).
-    Prevents DayNight, Settings, and SystemUI DeviceDefault themes from
-    switching to dark surfaces when `cmd uimode night yes` is active.
+    Identical dark VibeOS v5 themes across day and night.
 -->
 <resources>
-    <style name="Theme.DeviceDefault.DayNight" parent="@android:style/Theme.DeviceDefault.Light">
-        <item name="android:windowLightStatusBar">true</item>
-        <item name="android:windowLightNavigationBar">true</item>
+    <style name="Theme.DeviceDefault.DayNight" parent="@android:style/Theme.DeviceDefault">
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
         <item name="android:forceDarkAllowed">false</item>
     </style>
 
-    <style name="Theme.DeviceDefault.Dialog.Alert.DayNight" parent="@android:style/Theme.DeviceDefault.Light.Dialog.Alert">
+    <style name="Theme.DeviceDefault.Dialog.Alert.DayNight" parent="@android:style/Theme.DeviceDefault.Dialog.Alert">
         <item name="android:forceDarkAllowed">false</item>
     </style>
 
-    <!--
-        Full day-mode AOSP Theme.DeviceDefault.Settings item bag
-        (frameworks/base/core/res/res/values/themes_device_defaults.xml)
-        so toggling night mode keeps every Settings attribute intact on Paper.
-    -->
-    <style name="Theme.DeviceDefault.Settings" parent="@android:style/Theme.DeviceDefault.Light">
-        <item name="android:windowLightStatusBar">true</item>
+    <style name="Theme.DeviceDefault.Settings" parent="@android:style/Theme.DeviceDefault">
+        <item name="android:windowLightStatusBar">false</item>
 
         <item name="android:homeAsUpIndicator">@*android:drawable/ic_ab_back_material_settings</item>
         <item name="android:presentationTheme">@*android:style/Theme.Material.Settings.Dialog.Presentation</item>
         <item name="*android:searchDialogTheme">@*android:style/Theme.Material.Settings.SearchBar</item>
         <item name="*android:panelMenuListTheme">@*android:style/Theme.Material.Settings.CompactMenu</item>
 
-        <!-- action bar -->
-        <item name="android:actionBarStyle">@android:style/Widget.DeviceDefault.Light.ActionBar.Solid</item>
+        <item name="android:actionBarStyle">@android:style/Widget.DeviceDefault.ActionBar.Solid</item>
         <item name="android:actionBarTheme">@*android:style/ThemeOverlay.DeviceDefault.ActionBar</item>
-        <item name="android:popupTheme">@*android:style/ThemeOverlay.DeviceDefault.Popup.Light</item>
+        <item name="android:popupTheme">@android:style/ThemeOverlay.Material.Dark</item>
 
-        <!-- Color palette -->
-        <item name="android:colorBackground">@android:color/system_surface_container_light</item>
-        <item name="android:colorPrimary">@*android:color/primary_device_default_settings_light</item>
-        <item name="android:colorPrimaryDark">@*android:color/primary_dark_device_default_settings_light</item>
-        <item name="android:colorSecondary">@*android:color/secondary_device_default_settings_light</item>
-        <item name="android:colorAccent">@*android:color/accent_device_default_light</item>
+        <item name="android:colorBackground">@android:color/system_surface_container_dark</item>
+        <item name="android:colorPrimary">@*android:color/primary_dark_device_default_settings</item>
+        <item name="android:colorPrimaryDark">@*android:color/primary_dark_device_default_settings</item>
+        <item name="android:colorSecondary">@*android:color/secondary_device_default_settings</item>
+        <item name="android:colorAccent">@*android:color/accent_device_default_dark</item>
         <item name="*android:colorAccentPrimary">@*android:color/accent_primary_device_default</item>
         <item name="*android:colorAccentSecondary">@android:color/system_secondary_dark</item>
         <item name="*android:colorAccentTertiary">@android:color/system_tertiary_dark</item>
-        <item name="*android:colorAccentPrimaryVariant">@android:color/system_primary_container_light</item>
-        <item name="*android:colorAccentSecondaryVariant">@android:color/system_secondary_container_light</item>
-        <item name="*android:colorAccentTertiaryVariant">@android:color/system_tertiary_container_light</item>
-        <item name="*android:colorSurface">@android:color/system_surface_container_light</item>
-        <item name="*android:colorSurfaceHighlight">@android:color/system_surface_bright_light</item>
-        <item name="*android:colorSurfaceVariant">@android:color/system_surface_container_high_light</item>
-        <item name="*android:colorSurfaceHeader">@android:color/system_surface_container_highest_light</item>
-        <item name="android:colorError">@*android:color/error_color_device_default_light</item>
-        <item name="android:colorEdgeEffect">@*android:color/edge_effect_device_default_light</item>
+        <item name="*android:colorAccentPrimaryVariant">@android:color/system_primary_container_dark</item>
+        <item name="*android:colorAccentSecondaryVariant">@android:color/system_secondary_container_dark</item>
+        <item name="*android:colorAccentTertiaryVariant">@android:color/system_tertiary_container_dark</item>
+        <item name="*android:colorSurface">@android:color/system_surface_container_dark</item>
+        <item name="*android:colorSurfaceHighlight">@android:color/system_surface_bright_dark</item>
+        <item name="*android:colorSurfaceVariant">@android:color/system_surface_container_high_dark</item>
+        <item name="*android:colorSurfaceHeader">@android:color/system_surface_container_highest_dark</item>
+        <item name="android:colorError">@*android:color/error_color_device_default_dark</item>
+        <item name="android:colorEdgeEffect">@*android:color/edge_effect_device_default_dark</item>
 
-        <!-- Paper nav bar with hairline divider -->
         <item name="android:navigationBarDividerColor">@*android:color/navigation_bar_divider_device_default_settings</item>
-        <item name="android:navigationBarColor">#FFF2F2F0</item>
-        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:navigationBarColor">#FF000000</item>
+        <item name="android:windowLightNavigationBar">false</item>
 
-        <!-- Dialog attributes -->
         <item name="android:dialogCornerRadius">@*android:dimen/config_dialogCornerRadius</item>
-
-        <!-- Button styles -->
         <item name="android:buttonCornerRadius">@*android:dimen/config_buttonCornerRadius</item>
         <item name="android:buttonBarButtonStyle">@*android:style/Widget.DeviceDefault.Button.ButtonBar.AlertDialog</item>
-
-        <!-- Progress bar attributes -->
         <item name="*android:progressBarCornerRadius">@*android:dimen/config_progressBarCornerRadius</item>
 
-        <item name="*android:colorListDivider">@*android:color/list_divider_color_light</item>
-        <item name="*android:opacityListDivider">@*android:color/list_divider_opacity_device_default_light</item>
+        <item name="*android:colorListDivider">@*android:color/list_divider_color_dark</item>
+        <item name="*android:opacityListDivider">@*android:color/list_divider_opacity_device_default_dark</item>
 
         <item name="android:forceDarkAllowed">false</item>
     </style>
 
-    <!--
-        Full day-mode AOSP Theme.DeviceDefault.SystemUI item bag
-        (frameworks/base/core/res/res/values/themes_device_defaults.xml)
-        with forceDarkAllowed=false so toggling night mode never strips SystemUI attrs.
-    -->
-    <style name="Theme.DeviceDefault.SystemUI" parent="@android:style/Theme.DeviceDefault.Light">
-        <!-- Color palette -->
-        <item name="android:colorPrimary">@*android:color/primary_device_default_settings_light</item>
-        <item name="android:colorPrimaryDark">@*android:color/primary_dark_device_default_settings_light</item>
-        <item name="android:colorSecondary">@*android:color/secondary_device_default_settings_light</item>
-        <item name="android:colorAccent">@*android:color/accent_device_default_light</item>
+    <style name="Theme.DeviceDefault.SystemUI" parent="@android:style/Theme.DeviceDefault">
+        <item name="android:colorPrimary">@*android:color/primary_dark_device_default_settings</item>
+        <item name="android:colorPrimaryDark">@*android:color/primary_dark_device_default_settings</item>
+        <item name="android:colorSecondary">@*android:color/secondary_device_default_settings</item>
+        <item name="android:colorAccent">@*android:color/accent_device_default_dark</item>
         <item name="*android:colorAccentPrimary">@*android:color/accent_primary_device_default</item>
         <item name="*android:colorAccentSecondary">@android:color/system_secondary_dark</item>
         <item name="*android:colorAccentTertiary">@android:color/system_tertiary_dark</item>
-        <item name="*android:colorAccentPrimaryVariant">@android:color/system_primary_container_light</item>
-        <item name="*android:colorAccentSecondaryVariant">@android:color/system_secondary_container_light</item>
-        <item name="*android:colorAccentTertiaryVariant">@android:color/system_tertiary_container_light</item>
-        <item name="*android:colorSurface">@android:color/system_surface_container_light</item>
-        <item name="*android:colorSurfaceHighlight">@android:color/system_surface_bright_light</item>
-        <item name="*android:colorSurfaceVariant">@android:color/system_surface_container_high_light</item>
-        <item name="*android:colorSurfaceHeader">@android:color/system_surface_container_highest_light</item>
-        <item name="android:colorError">@*android:color/error_color_device_default_light</item>
+        <item name="*android:colorAccentPrimaryVariant">@android:color/system_primary_container_dark</item>
+        <item name="*android:colorAccentSecondaryVariant">@android:color/system_secondary_container_dark</item>
+        <item name="*android:colorAccentTertiaryVariant">@android:color/system_tertiary_container_dark</item>
+        <item name="*android:colorSurface">@android:color/system_surface_container_dark</item>
+        <item name="*android:colorSurfaceHighlight">@android:color/system_surface_bright_dark</item>
+        <item name="*android:colorSurfaceVariant">@android:color/system_surface_container_high_dark</item>
+        <item name="*android:colorSurfaceHeader">@android:color/system_surface_container_highest_dark</item>
+        <item name="android:colorError">@*android:color/error_color_device_default_dark</item>
         <item name="android:colorControlNormal">?android:attr/textColorPrimary</item>
-        <item name="android:alertDialogTheme">@android:style/Theme.DeviceDefault.Light.Dialog.Alert</item>
-
-        <!-- Text styles -->
+        <item name="android:alertDialogTheme">@android:style/Theme.DeviceDefault.Dialog.Alert</item>
         <item name="android:textAppearanceButton">@android:style/TextAppearance.DeviceDefault.Widget.Button</item>
-
-        <!-- Button styles -->
         <item name="android:buttonCornerRadius">@*android:dimen/config_buttonCornerRadius</item>
         <item name="android:buttonBarButtonStyle">@*android:style/Widget.DeviceDefault.Button.ButtonBar.AlertDialog</item>
-
-        <!-- Progress bar attributes -->
         <item name="*android:colorProgressBackgroundNormal">@*android:color/materialColorOutline</item>
         <item name="*android:progressBarCornerRadius">@*android:dimen/config_progressBarCornerRadius</item>
-
-        <!-- Toolbar attributes -->
         <item name="android:toolbarStyle">@*android:style/Widget.DeviceDefault.Toolbar</item>
-
         <item name="android:forceDarkAllowed">false</item>
     </style>
 </resources>

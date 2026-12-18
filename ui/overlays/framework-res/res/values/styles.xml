@@ -1,13 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!--
-    RamsOS AlertDialog styles for android (framework-res).
-    Both AlertDialog.DeviceDefault and AlertDialog.DeviceDefault.Light resolve
-    to the light Material AlertDialog layout contract while inheriting Paper
-    colors, 10dp dialog corners, and 24dp round-ended button corners from
-    Theme.DeviceDefault.*.Dialog.Alert.
+    VibeOS v5 AlertDialog styles for android (framework-res).
+    Both AlertDialog.DeviceDefault and AlertDialog.DeviceDefault.Light resolve to the
+    dark AlertDialog layout contract inheriting v5 black/cream/orange tokens.
 -->
 <resources>
-    <style name="AlertDialog.DeviceDefault" parent="@*android:style/AlertDialog.Material.Light" />
-    <style name="AlertDialog.DeviceDefault.Light" parent="@*android:style/AlertDialog.Material.Light" />
+    <style name="AlertDialog.DeviceDefault" parent="@*android:style/AlertDialog.Material" />
+    <style name="AlertDialog.DeviceDefault.Light" parent="@*android:style/AlertDialog.Material" />
 </resources>
