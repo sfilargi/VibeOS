@@ -30,6 +30,8 @@ sealed class CompletionOutcome {
 object ListenFormatting {
     private val timeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.UK)
     private val dayMonthFormatter = DateTimeFormatter.ofPattern("d MMM", Locale.UK)
+    private val weekdayFormatter = DateTimeFormatter.ofPattern("EEE", Locale.ENGLISH)
+    private val monthDayFormatter = DateTimeFormatter.ofPattern("MMMM d", Locale.ENGLISH)
 
     /**
      * Groups albums alphabetically by their name as written (case-insensitive A-Z, `#` otherwise).
@@ -266,4 +268,58 @@ object ListenFormatting {
     /** Clamps a skip delta (e.g. -15 s or +15 s) within `[0, durationSeconds]`. */
     fun clampSkip(positionSeconds: Int, deltaSeconds: Int, durationSeconds: Int): Int =
         (positionSeconds + deltaSeconds).coerceIn(0, durationSeconds.coerceAtLeast(0))
+
+    /** Formats a total duration as `"1 h 32 min"` or `"42 min"` (v5 `MusicAlbum` / `PodHome`). */
+    fun formatDurationHoursMinutes(totalSeconds: Int): String {
+        val totalMinutes = ((totalSeconds.coerceAtLeast(0) + 30) / 60).coerceAtLeast(
+            if (totalSeconds > 0) 1 else 0,
+        )
+        val hours = totalMinutes / 60
+        val mins = totalMinutes % 60
+        return when {
+            hours > 0 && mins > 0 -> "$hours h $mins min"
+            hours > 0 -> "$hours h"
+            else -> "$totalMinutes min"
+        }
+    }
+
+    /** Formats an album subtitle for the v5 `MusicAlbum` hero (`"Artist · N songs · 42 min"`). */
+    fun formatAlbumMetaV5(album: Album): String {
+        val artist = album.artist.ifBlank { "Unknown artist" }
+        val count = album.tracks.size
+        val songWord = if (count == 1) "1 song" else "$count songs"
+        val dur = formatDurationHoursMinutes(album.totalDurationSeconds)
+        return "$artist · $songWord · $dur"
+    }
+
+    /** Formats a podcast episode subtitle for v5 `PodHome` (`"Show · Today · 42 min"`). */
+    fun formatEpisodeHomeMeta(
+        episode: Episode,
+        nowMillis: Long,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): String {
+        val zdt = Instant.ofEpochMilli(episode.publishedAtMillis).atZone(zone)
+        val today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
+        val date = zdt.toLocalDate()
+        val dayText = when {
+            date.isEqual(today) -> "Today"
+            date.isEqual(today.minusDays(1)) -> "Yesterday"
+            date.isAfter(today.minusDays(7)) -> zdt.format(weekdayFormatter)
+            else -> zdt.format(dayMonthFormatter)
+        }
+        val parts = mutableListOf(episode.podcastTitle, dayText)
+        if (episode.durationSeconds > 0) {
+            parts.add(formatDurationHoursMinutes(episode.durationSeconds))
+        }
+        return parts.joinToString(" · ")
+    }
+
+    /** Formats a podcast episode subtitle for v5 `PodEpisode` (`"Show · December 17"`). */
+    fun formatEpisodeDetailMeta(
+        episode: Episode,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): String {
+        val dateText = Instant.ofEpochMilli(episode.publishedAtMillis).atZone(zone).format(monthDayFormatter)
+        return "${episode.podcastTitle} · $dateText"
+    }
 }

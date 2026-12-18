@@ -4,319 +4,335 @@
  */
 package org.vibeos.listen
 
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.runtime.Composable
+import com.vibeos.ui.theme.VibeTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.vibeos.rams.design.MockScreen
 import org.vibeos.rams.screenshot.RamsScreenshotRule
-import org.vibeos.rams.storybook.StorybookScreens
 import java.time.ZoneId
 import java.time.ZonedDateTime
 
 /**
- * Robolectric Native Graphics (RNG) screenshot tests verifying all 9 `listen-*` storybook screens
- * against `RamsStorybookCatalog` (`StorybookScreens`) plus the 2-step `listen-erase` screen
- * at OnePlus 15R (`macan`) resolution (`424 x 933 dp`, `1272 x 2800 px @ 480 dpi`).
+ * Robolectric Native Graphics (1272 x 2800 px @ 480 dpi) VibeOS v5 screenshot tests capturing all
+ * 5 Listen mockups (`MusicLibrary`, `MusicAlbum`, `MusicNowPlaying`, `PodHome`, `PodEpisode`)
+ * through production `RamsListenLib` composables for offline pixelmatch scoring, plus render
+ * checks for all native non-mockup v5 screens.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(qualifiers = "w424dp-h933dp-xxhdpi")
+@Config(sdk = [36], qualifiers = "w424dp-h933dp-xxhdpi")
 class ListenScreenshotTest {
 
     @get:Rule
     val screenshotRule = RamsScreenshotRule()
 
-    private val zone = ZoneId.of("UTC")
+    private val zoneId = "UTC"
+    private val zone: ZoneId = ZoneId.of(zoneId)
+    private val captureZdt: ZonedDateTime = ZonedDateTime.of(2026, 12, 17, 9, 41, 0, 0, zone)
+    private val captureEpochSec: Long = captureZdt.toEpochSecond()
+    private val captureNowMillis: Long = captureZdt.toInstant().toEpochMilli()
 
     private fun millis(day: Int, hour: Int, minute: Int): Long =
         ZonedDateTime.of(2026, 12, day, hour, minute, 0, 0, zone).toInstant().toEpochMilli()
 
-    private val now2010 = millis(13, 20, 10)
-    private val now2014 = millis(13, 20, 14)
-    private val now2018 = millis(13, 20, 18)
+    private val mockupPlaylists = listOf(
+        MusicGridTile("p1", "Field Recordings", "Playlist · 24 songs", 0.22f),
+        MusicGridTile("p2", "Morning", "Playlist · 18 songs", 0.12f),
+        MusicGridTile("p3", "Sunday Dinner", "Playlist · 31 songs", 0.30f),
+        MusicGridTile("p4", "Liked songs", "212 songs", 0.08f),
+    )
 
-    private fun sampleFieldNotesAlbum(): Album = Album(
-        id = "field-notes",
-        title = "Field Notes",
-        artist = "Lena Hartmann Trio",
-        year = 2019,
+    private val mockupRecentTracks = listOf(
+        MusicRecentTrack("t1", "Morning Light", "Field Recordings · 3:42", "field-recordings", 0),
+        MusicRecentTrack("t2", "Low Tide", "Harbor Lights · 4:05", "field-recordings", 3),
+        MusicRecentTrack("t3", "Open Window", "Studio Session · 2:58", "field-recordings", 5),
+    )
+
+    private val mockupAlbum = Album(
+        id = "field-recordings",
+        title = "Field Recordings",
+        artist = "Field Recordings",
         coverPlate = CoverPlate.FieldNotes,
         playOn = true,
         tracks = listOf(
-            Track("t1", "field-notes", "Morning Light", 1, 252, "/m/1.flac"),
-            Track("t2", "field-notes", "Paper Boats", 2, 303, "/m/2.flac"),
-            Track("t3", "field-notes", "Northern Window", 3, 347, "/m/3.flac"),
-            Track("t4", "field-notes", "Slow Tide", 4, 380, "/m/4.flac"),
-            Track("t5", "field-notes", "Small Hours", 5, 238, "/m/5.flac"),
-            Track("t6", "field-notes", "Linen", 6, 281, "/m/6.flac"),
-            Track("t7", "field-notes", "Long Shadow", 7, 425, "/m/7.flac"),
-            Track("t8", "field-notes", "Home Again", 8, 270, "/m/8.flac"),
+            Track("t1", "field-recordings", "Morning Light", 1, 222, ""),
+            Track("t2", "field-recordings", "Rain on Leaves", 2, 310, ""),
+            Track("t3", "field-recordings", "Harbor at Six", 3, 261, ""),
+            Track("t4", "field-recordings", "Low Tide", 4, 245, ""),
+            Track("t5", "field-recordings", "Wind Study", 5, 167, ""),
+            Track("t6", "field-recordings", "Open Window", 6, 178, ""),
         ),
     )
 
-    private fun sampleAlbums(): List<Album> = listOf(
-        Album(id = "rain", title = "After the Rain", artist = "Mira Solberg", year = 2021, coverPlate = CoverPlate.Rain),
-        Album(id = "arbour", title = "Arbour", artist = "Field Hours", year = 2016, coverPlate = CoverPlate.Arbour),
-        Album(id = "blue-hour", title = "Blue Hour Studies", artist = "Tomas Ek", year = 2018, coverPlate = CoverPlate.BlueHour),
-        sampleFieldNotesAlbum(),
-        Album(id = "low-light", title = "Low Light", artist = "Ana Prado", year = 2020, coverPlate = CoverPlate.LowLight),
+    private val mockupAlbumTrackSubtitles = listOf(
+        "Field Recordings · 3:42",
+        "Field Recordings · 5:10",
+        "Field Recordings · 4:21",
+        "Harbor Lights · 4:05",
+        "Field Recordings · 2:47",
+        "Studio Session · 2:58",
     )
 
-    private fun sampleEpisodes(): List<Episode> = listOf(
-        Episode(
-            id = 1L,
-            guid = "e1",
-            podcastTitle = "Slow Radio Notes",
-            title = "The sound of snow",
-            audioUrl = "https://slowradio.example/snow.mp3",
-            publishedAtMillis = millis(13, 6, 0),
-            durationSeconds = 2400,
-            isNew = true,
-            coverPlate = CoverPlate.Snow,
-        ),
-        Episode(
-            id = 2L,
-            guid = "e2",
-            podcastTitle = "Workshop Hour",
-            title = "Joinery without screws",
-            audioUrl = "https://workshop.example/joinery.mp3",
-            publishedAtMillis = millis(13, 5, 30),
-            durationSeconds = 1800,
-            isNew = true,
-            coverPlate = CoverPlate.Arbour,
-        ),
-        Episode(
-            id = 3L,
-            guid = "e3",
-            podcastTitle = "City Archive",
-            title = "The buried river",
-            audioUrl = "https://cityarchive.example/river.mp3",
-            publishedAtMillis = millis(12, 18, 0),
-            durationSeconds = 3480,
-            positionSeconds = 1860,
-            isNew = false,
-            coverPlate = CoverPlate.River,
-        ),
-        Episode(
-            id = 4L,
-            guid = "e4",
-            podcastTitle = "Long Read Aloud",
-            title = "A house in winter, part 2",
-            audioUrl = "https://longread.example/winter2.mp3",
-            publishedAtMillis = millis(9, 10, 0),
-            durationSeconds = 3000,
-            isNew = false,
-            coverPlate = CoverPlate.LowLight,
-        ),
+    private val mockupSubscriptions = listOf(
+        PodcastShowTile(1L, "Slow Design", 0.24f),
+        PodcastShowTile(2L, "Field Notes", 0.12f),
+        PodcastShowTile(3L, "The Long Walk", 0.30f),
+        PodcastShowTile(4L, "Kitchen Table", 0.18f),
+        PodcastShowTile(5L, "Small Hours", 0.08f),
     )
 
-    private fun sampleDeletedItems(): List<DeletedItem> = listOf(
-        DeletedItem.DeletedEpisode(
-            Episode(
-                id = 10L,
-                guid = "d1",
-                podcastTitle = "Slow Radio Notes",
-                title = "Winter tides",
-                audioUrl = "https://slowradio.example/tides.mp3",
-                publishedAtMillis = millis(10, 12, 0),
-                durationSeconds = 1800,
-                coverPlate = CoverPlate.Snow,
-                deletedAtMillis = millis(13, 19, 40),
-            ),
-        ),
-        DeletedItem.DeletedAlbum(
-            Album(
-                id = "early-songs",
-                title = "Early Songs",
-                artist = "Tomas Ek",
-                coverPlate = CoverPlate.BlueHour,
-                deletedAtMillis = millis(10, 14, 0),
-            ),
-        ),
-        DeletedItem.DeletedEpisode(
-            Episode(
-                id = 11L,
-                guid = "d3",
-                podcastTitle = "Workshop Hour",
-                title = "Glue and clamps",
-                audioUrl = "https://workshop.example/glue.mp3",
-                publishedAtMillis = millis(1, 10, 0),
-                durationSeconds = 1500,
+    private val mockupPodHomeEpisodes = listOf(
+        PodcastEpisodeRowItem(
+            episode = Episode(
+                id = 1L,
+                feedId = 1L,
+                guid = "p-ep-1",
+                podcastTitle = "Slow Design",
+                title = "Making things slowly",
+                audioUrl = "https://slowdesign.example/1.mp3",
+                publishedAtMillis = millis(17, 6, 0),
+                durationSeconds = 2520,
+                positionSeconds = 612,
+                isNew = true,
                 coverPlate = CoverPlate.Arbour,
-                deletedAtMillis = millis(2, 16, 0),
             ),
+            meta = "Slow Design · Today · 42 min",
+        ),
+        PodcastEpisodeRowItem(
+            episode = Episode(
+                id = 2L,
+                feedId = 2L,
+                guid = "p-ep-2",
+                podcastTitle = "Field Notes",
+                title = "Sounds of the harbor",
+                audioUrl = "https://fieldnotes.example/2.mp3",
+                publishedAtMillis = millis(16, 12, 0),
+                durationSeconds = 1680,
+                isNew = true,
+                coverPlate = CoverPlate.Rain,
+            ),
+            meta = "Field Notes · Yesterday · 28 min",
+        ),
+        PodcastEpisodeRowItem(
+            episode = Episode(
+                id = 3L,
+                feedId = 3L,
+                guid = "p-ep-3",
+                podcastTitle = "The Long Walk",
+                title = "Ridge trail at dawn",
+                audioUrl = "https://longwalk.example/3.mp3",
+                publishedAtMillis = millis(14, 8, 0),
+                durationSeconds = 3300,
+                isNew = false,
+                coverPlate = CoverPlate.BlueHour,
+            ),
+            meta = "The Long Walk · Mon · 55 min",
+        ),
+        PodcastEpisodeRowItem(
+            episode = Episode(
+                id = 4L,
+                feedId = 4L,
+                guid = "p-ep-4",
+                podcastTitle = "Kitchen Table",
+                title = "Recipes we keep",
+                audioUrl = "https://kitchentable.example/4.mp3",
+                publishedAtMillis = millis(13, 10, 0),
+                durationSeconds = 2220,
+                isNew = false,
+                coverPlate = CoverPlate.River,
+            ),
+            meta = "Kitchen Table · Sun · 37 min",
         ),
     )
 
-    @Test
-    fun listenMusicMatchesStorybookGolden() {
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "listen-music",
-            expectedContent = StorybookScreens.getValue("listen-music"),
-            actualContent = {
-                MockScreen(status = "20:10") {
-                    ListenMusicContent(
-                        albums = sampleAlbums(),
-                        loadedAlbumId = "field-notes",
-                        hasLoadedMedia = true,
-                        deletedCount = 0,
-                        totalAlbumCountOverride = 38,
-                    )
-                }
-            },
-        )
-    }
-
-    @Test
-    fun listenPodcastsMatchesStorybookGolden() {
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "listen-podcasts",
-            expectedContent = StorybookScreens.getValue("listen-podcasts"),
-            actualContent = {
-                MockScreen(status = "20:10") {
-                    ListenPodcastsContent(
-                        episodes = sampleEpisodes(),
-                        nowMillis = now2010,
-                        zone = zone,
-                        loadedEpisodeId = 3L,
-                        hasLoadedMedia = true,
-                        deletedCount = 3,
-                    )
-                }
-            },
-        )
-    }
-
-    @Test
-    fun listenEmptyMatchesStorybookGolden() {
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "listen-empty",
-            expectedContent = StorybookScreens.getValue("listen-empty"),
-            actualContent = {
-                MockScreen(status = "20:10") {
-                    ListenMusicContent(
-                        albums = emptyList(),
-                        hasLoadedMedia = false,
-                        deletedCount = 0,
-                    )
-                }
-            },
-        )
-    }
-
-    @Test
-    fun listenAlbumMatchesStorybookGolden() {
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "listen-album",
-            expectedContent = StorybookScreens.getValue("listen-album"),
-            actualContent = {
-                MockScreen(status = "20:10") {
-                    ListenAlbumContent(
-                        album = sampleFieldNotesAlbum(),
-                        loadedTrackId = "t3",
-                    )
-                }
-            },
-        )
-    }
-
-    @Test
-    fun listenPlayingMatchesStorybookGolden() {
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "listen-playing",
-            expectedContent = StorybookScreens.getValue("listen-playing"),
-            actualContent = {
-                MockScreen(status = "20:12") {
-                    ListenTrackPlayerContent(
-                        album = sampleFieldNotesAlbum(),
-                        trackIndex = 2,
-                        positionSeconds = 151,
-                        isPlaying = true,
-                        mediaVolumePercent = 33,
-                    )
-                }
-            },
-        )
-    }
-
-    @Test
-    fun listenEpisodeMatchesStorybookGolden() {
-        val episode = sampleEpisodes().first { it.id == 3L }
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "listen-episode",
-            expectedContent = StorybookScreens.getValue("listen-episode"),
-            actualContent = {
-                MockScreen(status = "20:14") {
-                    ListenEpisodePlayerContent(
-                        episode = episode,
-                        nowMillis = now2014,
-                        zone = zone,
-                        positionSeconds = 1860,
-                        isPlaying = false,
-                        mediaVolumePercent = 33,
-                    )
-                }
-            },
-        )
-    }
-
-    @Test
-    fun listenNewPodcastMatchesStorybookGolden() {
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "listen-new-podcast",
-            expectedContent = StorybookScreens.getValue("listen-new-podcast"),
-            actualContent = {
-                MockScreen(status = "20:16") {
-                    ListenNewPodcastContent(address = "")
-                }
-            },
-        )
-    }
-
-    @Test
-    fun listenDeletedMatchesStorybookGolden() {
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "listen-deleted",
-            expectedContent = StorybookScreens.getValue("listen-deleted"),
-            actualContent = {
-                MockScreen(status = "20:18") {
-                    ListenDeletedContent(
-                        deletedItems = sampleDeletedItems(),
-                        nowMillis = now2018,
-                        zone = zone,
-                    )
-                }
-            },
-        )
-    }
-
-    @Test
-    fun listenDeletedEpisodeMatchesStorybookGolden() {
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "listen-deleted-episode",
-            expectedContent = StorybookScreens.getValue("listen-deleted-episode"),
-            actualContent = {
-                MockScreen(status = "20:18") {
-                    ListenDeletedDetailContent(
-                        item = sampleDeletedItems().first(),
-                        nowMillis = now2018,
-                        zone = zone,
-                    )
-                }
-            },
-        )
-    }
-
-    @Test
-    fun listenEraseConfirmRendersAtMacanResolution() {
-        val bmp = screenshotRule.captureScreen("listen-erase") {
-            MockScreen(status = "20:18") {
-                ListenEraseContent(deletedCount = 3)
+    private val v5Screens: List<Pair<String, @Composable () -> Unit>> = listOf(
+        "MusicLibrary" to {
+            VibeTheme {
+                MusicLibraryContent(
+                    selectedView = MusicLibraryView.Playlists,
+                    onSelectView = {},
+                    gridTiles = mockupPlaylists,
+                    recentTracks = mockupRecentTracks,
+                    miniPlayerTitle = "Morning Light · Field Recordings",
+                    miniPlayerPlaying = false,
+                )
             }
+        },
+        "MusicAlbum" to {
+            VibeTheme {
+                MusicAlbumContent(
+                    album = mockupAlbum,
+                    subtitleOverride = "Playlist · 24 songs · 1 h 32 min",
+                    trackSubtitlesOverride = mockupAlbumTrackSubtitles,
+                    coverTintOverride = 0.22f,
+                )
+            }
+        },
+        "MusicNowPlaying" to {
+            VibeTheme {
+                MusicNowPlayingContent(
+                    trackTitle = "Morning Light",
+                    subtitle = "Field Recordings",
+                    positionSeconds = 64,
+                    durationSeconds = 222,
+                    isPlaying = false,
+                    outputDeviceName = "Studio Buds",
+                    preferVinyl = true,
+                )
+            }
+        },
+        "PodHome" to {
+            VibeTheme {
+                PodHomeContent(
+                    subscriptions = mockupSubscriptions,
+                    episodes = mockupPodHomeEpisodes,
+                )
+            }
+        },
+        "PodEpisode" to {
+            VibeTheme {
+                PodEpisodeContent(
+                    episode = mockupPodHomeEpisodes.first().episode,
+                    subtitle = "Slow Design · December 17",
+                    positionSeconds = 612,
+                    isPlaying = false,
+                    notesText = "Why the best tools feel calm: on outlines, a single accent colour, and controls you slide instead of tap.",
+                    coverTintOverride = 0.24f,
+                )
+            }
+        },
+    )
+
+    @Test
+    fun captureV5ListenScreens() {
+        val filter = RamsScreenshotRule.requestedV5Screens()
+        val selected = if (filter != null) {
+            v5Screens.filter { it.first in filter }
+        } else {
+            v5Screens
         }
-        assertEquals(1272, bmp.width)
-        assertEquals(2800, bmp.height)
+        val outDir = RamsScreenshotRule.resolveV5CaptureDir()
+        var captured = 0
+        for ((name, content) in selected) {
+            screenshotRule.composeRule.mainClock.autoAdvance = false
+            val bmp = screenshotRule.captureV5Screen(
+                name = name,
+                outputDir = outDir,
+                epochSeconds = captureEpochSec,
+                timezoneId = zoneId,
+                content = content,
+            )
+            assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, bmp.width)
+            assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, bmp.height)
+            bmp.recycle()
+            captured++
+        }
+        assertEquals(selected.size, captured)
+    }
+
+    @Test
+    fun nativeNonMockupV5ScreensRenderAtMacanResolution() {
+        if (RamsScreenshotRule.requestedV5Screens() != null) return
+        val deletedItems: List<DeletedItem> = listOf(
+            DeletedItem.DeletedEpisode(
+                mockupPodHomeEpisodes.first().episode.copy(deletedAtMillis = captureNowMillis),
+            ),
+            DeletedItem.DeletedAlbum(
+                mockupAlbum.copy(deletedAtMillis = millis(16, 14, 0)),
+            ),
+        )
+        val screens: List<Pair<String, @Composable () -> Unit>> = listOf(
+            "listen-music-empty" to {
+                VibeTheme {
+                    MusicLibraryContent(
+                        selectedView = MusicLibraryView.Albums,
+                        onSelectView = {},
+                        gridTiles = emptyList(),
+                        recentTracks = emptyList(),
+                        emptyMessage = "No music in the Music folder of Files.",
+                        onOpenPodcasts = {},
+                    )
+                }
+            },
+            "listen-podcasts-empty" to {
+                VibeTheme {
+                    PodHomeContent(
+                        subscriptions = emptyList(),
+                        episodes = emptyList(),
+                        onNewPodcast = {},
+                        onOpenMusic = {},
+                    )
+                }
+            },
+            "listen-new-podcast" to {
+                VibeTheme {
+                    ListenNewPodcastContent(
+                        addressState = rememberTextFieldState(),
+                    )
+                }
+            },
+            "listen-deleted" to {
+                VibeTheme {
+                    ListenDeletedContent(
+                        deletedItems = deletedItems,
+                        nowMillis = captureNowMillis,
+                        zone = zone,
+                    )
+                }
+            },
+            "listen-deleted-detail" to {
+                VibeTheme {
+                    ListenDeletedDetailContent(
+                        item = deletedItems.first(),
+                        nowMillis = captureNowMillis,
+                        zone = zone,
+                    )
+                }
+            },
+            "listen-erase" to {
+                VibeTheme {
+                    ListenEraseContent(deletedCount = deletedItems.size)
+                }
+            },
+            "listen-options" to {
+                VibeTheme {
+                    ListenOptionsContent(
+                        title = "Options",
+                        mediaVolumePercent = 40,
+                        onMediaVolumeChange = {},
+                        playOn = true,
+                        onTogglePlayOn = {},
+                        deleteLabel = "Delete album",
+                        onDelete = {},
+                        deletedCount = deletedItems.size,
+                        onOpenDeleted = {},
+                    )
+                }
+            },
+            "listen-lyrics" to {
+                VibeTheme {
+                    ListenLyricsContent(
+                        trackTitle = "Morning Light",
+                        artist = "Field Recordings",
+                    )
+                }
+            },
+        )
+        for ((name, content) in screens) {
+            screenshotRule.composeRule.mainClock.autoAdvance = false
+            val bmp = screenshotRule.captureV5Screen(
+                name = name,
+                epochSeconds = captureEpochSec,
+                timezoneId = zoneId,
+                content = content,
+            )
+            assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, bmp.width)
+            assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, bmp.height)
+            bmp.recycle()
+        }
     }
 }

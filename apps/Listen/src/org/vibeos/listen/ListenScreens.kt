@@ -4,745 +4,1308 @@
  */
 package org.vibeos.listen
 
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import org.vibeos.rams.design.BackNote
-import org.vibeos.rams.design.Choice
-import org.vibeos.rams.design.Field
-import org.vibeos.rams.design.Footer
-import org.vibeos.rams.design.FormField
-import org.vibeos.rams.design.ForwardButton
-import org.vibeos.rams.design.Grid
-import org.vibeos.rams.design.Hairline
-import org.vibeos.rams.design.HairlineButton
-import org.vibeos.rams.design.Header
-import org.vibeos.rams.design.Label
-import org.vibeos.rams.design.Light
-import org.vibeos.rams.design.Name
-import org.vibeos.rams.design.PageRow
-import org.vibeos.rams.design.PairRow
-import org.vibeos.rams.design.Rams
-import org.vibeos.rams.design.RowLine
-import org.vibeos.rams.design.Scale
-import org.vibeos.rams.design.Section
-import org.vibeos.rams.design.SwitchRow
-import org.vibeos.rams.design.TimeRow
+import com.vibeos.ui.components.AccentDot
+import com.vibeos.ui.components.BottomBar
+import com.vibeos.ui.components.BottomFloating
+import com.vibeos.ui.components.Chip
+import com.vibeos.ui.components.CircleIconButton
+import com.vibeos.ui.components.HeaderNav
+import com.vibeos.ui.components.IconBadge
+import com.vibeos.ui.components.LevelSlider
+import com.vibeos.ui.components.ListRow
+import com.vibeos.ui.components.ListScreen
+import com.vibeos.ui.components.PillButton
+import com.vibeos.ui.components.RowSubtitle
+import com.vibeos.ui.components.RowTitle
+import com.vibeos.ui.components.ScreenHeader
+import com.vibeos.ui.components.SectionLabel
+import com.vibeos.ui.components.SwitchRow
+import com.vibeos.ui.components.UnderlineTextField
+import com.vibeos.ui.components.VibeIcon
+import com.vibeos.ui.components.VibeScreen
+import com.vibeos.ui.components.VibeText
+import com.vibeos.ui.components.VibeTextLine
+import com.vibeos.ui.components.vibeClickable
+import com.vibeos.ui.icons.VibeIcons
+import com.vibeos.ui.theme.VibeAlpha
+import com.vibeos.ui.theme.VibeTheme
 import java.time.ZoneId
 
-/**
- * Music tab (`listen-music` & `listen-empty`):
- * Alphabetical albums under letter sections, square-corner covers, Search music below the Choice,
- * optional Deleted page row at list end, optional Player shortcut above the footer.
- */
-@Composable
-fun ColumnScope.ListenMusicContent(
-    albums: List<Album>,
-    searchQuery: String = "",
-    onSearchQueryChange: (String) -> Unit = {},
-    loadedAlbumId: String? = null,
-    hasLoadedMedia: Boolean = loadedAlbumId != null,
-    deletedCount: Int = 0,
-    totalAlbumCountOverride: Int? = null,
-    onSelectTab: (Int) -> Unit = {},
-    onOpenAlbum: (Album) -> Unit = {},
-    onOpenPlayer: () -> Unit = {},
-    onOpenDeleted: () -> Unit = {},
-    onClose: () -> Unit = {},
-) {
-    Header("Listen", onClose = onClose)
-    Spacer(Modifier.height(16.dp))
-    Choice(null, listOf("Music", "Podcasts"), chosen = 0, onChoose = onSelectTab)
-
-    if (albums.isEmpty() && searchQuery.isEmpty()) {
-        Spacer(Modifier.height(28.dp))
-        Label("No music in the Music folder of Files.", size = 17.sp, color = Rams.QuietInk)
-        if (deletedCount > 0) {
-            Spacer(Modifier.height(28.dp))
-            Hairline()
-            PageRow("Deleted", deletedRowSub(deletedCount), onClick = onOpenDeleted)
-        }
-        Spacer(Modifier.weight(1f))
-        if (hasLoadedMedia) {
-            PlayerPair(onOpenPlayer)
-        }
-        Footer {}
-        return
-    }
-
-    Spacer(Modifier.height(8.dp))
-    Field(
-        value = searchQuery,
-        onValueChange = onSearchQueryChange,
-        placeholder = "Search music",
-        modifier = Modifier.fillMaxWidth(),
-        search = true,
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        contentDescription = "Search music",
-    )
-
-    val grouped = remember(albums, searchQuery) {
-        ListenFormatting.groupAlbumsAlphabetically(albums, searchQuery)
-    }
-
-    LazyColumn(
-        Modifier
-            .weight(1f)
-            .fillMaxWidth()
-            .clipToBounds(),
-    ) {
-        if (grouped.isEmpty()) {
-            item(key = "empty_search") {
-                Spacer(Modifier.height(28.dp))
-                Label("No matching music.", size = 17.sp, color = Rams.QuietInk)
-            }
-        } else {
-            for ((letter, letterAlbums) in grouped) {
-                item(key = "section_$letter") {
-                    Section(letter)
-                }
-                itemsIndexed(letterAlbums, key = { _, album -> album.id }) { idx, album ->
-                    AlbumRow(
-                        album = album,
-                        loaded = album.id == loadedAlbumId,
-                        line = idx < letterAlbums.lastIndex,
-                        onClick = { onOpenAlbum(album) },
-                    )
-                }
-            }
-        }
-        if (deletedCount > 0 && searchQuery.isBlank()) {
-            item(key = "deleted_row") {
-                Spacer(Modifier.height(28.dp))
-                Hairline()
-                PageRow("Deleted", deletedRowSub(deletedCount), onClick = onOpenDeleted)
-            }
-        }
-    }
-
-    if (hasLoadedMedia) {
-        PlayerPair(onOpenPlayer)
-    }
-    Footer {
-        val count = totalAlbumCountOverride ?: albums.size
-        Label(ListenFormatting.formatAlbumCount(count), size = 15.sp, color = Rams.QuietInk)
-    }
+/** Filter chip selection on `MusicLibrary`. */
+enum class MusicLibraryView(val label: String) {
+    Playlists("Playlists"),
+    Albums("Albums"),
+    Artists("Artists"),
+    Songs("Songs"),
 }
 
+/** One square tile in the 2-column `MusicLibrary` grid (album, artist, or playlist). */
+data class MusicGridTile(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val tint: Float,
+    val coverPath: String? = null,
+    val fallbackAudioPath: String? = null,
+)
+
+/** One track row in `MusicLibrary` ("Recently played" or "Songs" view). */
+data class MusicRecentTrack(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val albumId: String,
+    val trackIndex: Int,
+    val coverPath: String? = null,
+    val fallbackAudioPath: String? = null,
+)
+
+/** One subscribed show tile in `PodHome`. */
+data class PodcastShowTile(
+    val id: Long,
+    val name: String,
+    val tint: Float,
+    val coverPath: String? = null,
+)
+
+/** One episode row in `PodHome`. */
+data class PodcastEpisodeRowItem(
+    val episode: Episode,
+    val meta: String,
+)
+
+private const val EpisodeNotesAlpha = 0.85f
+
 /**
- * Podcasts tab (`listen-podcasts`):
- * Episodes grouped by day in `TimeRow`s, orange `Light(true)` for unseen, Deleted at list end,
- * `N new` at footer left and `New podcast` forward act at footer right.
+ * Music › Library (mockup `MusicLibrary.dc.html`, ported from `MusicLibraryScreen.kt`).
+ *
+ * Shows the 4 filter chips (`Playlists`, `Albums`, `Artists`, `Songs`), a 2-column square artwork
+ * grid (or flat track list in `Songs` view), a `Recently played` section, optional `More` rows
+ * for unified `RamsListen` navigation (`Podcasts`, `Deleted`), and the floating `MiniPlayer` pill
+ * when media is loaded.
  */
 @Composable
-fun ColumnScope.ListenPodcastsContent(
-    episodes: List<Episode>,
-    nowMillis: Long,
-    zone: ZoneId = ZoneId.systemDefault(),
-    loadedEpisodeId: Long? = null,
-    hasLoadedMedia: Boolean = loadedEpisodeId != null,
-    deletedCount: Int = 0,
-    isFetching: Boolean = false,
-    fetchError: String? = null,
-    onSelectTab: (Int) -> Unit = {},
-    onOpenEpisode: (Episode) -> Unit = {},
+fun MusicLibraryContent(
+    selectedView: MusicLibraryView,
+    onSelectView: (MusicLibraryView) -> Unit,
+    gridTiles: List<MusicGridTile>,
+    recentTracks: List<MusicRecentTrack>,
+    allSongs: List<MusicRecentTrack> = emptyList(),
+    emptyMessage: String? = null,
+    searchOpen: Boolean = false,
+    searchState: TextFieldState? = null,
+    onToggleSearch: () -> Unit = {},
+    onCloseSearch: () -> Unit = {},
+    onClickTile: (MusicGridTile) -> Unit = {},
+    onPlayTrack: (MusicRecentTrack) -> Unit = {},
+    miniPlayerTitle: String? = null,
+    miniPlayerPlaying: Boolean = false,
     onOpenPlayer: () -> Unit = {},
-    onOpenDeleted: () -> Unit = {},
-    onNewPodcast: () -> Unit = {},
+    onToggleMiniPlayer: (() -> Unit)? = null,
+    podcastsSubtitle: String? = null,
+    onOpenPodcasts: (() -> Unit)? = null,
+    deletedCount: Int = 0,
+    onOpenDeleted: (() -> Unit)? = null,
     onClose: () -> Unit = {},
 ) {
-    Header("Listen", onClose = onClose)
-    Spacer(Modifier.height(16.dp))
-    Choice(null, listOf("Music", "Podcasts"), chosen = 1, onChoose = onSelectTab)
+    val d = VibeTheme.dimens
+    val bottomPad = if (miniPlayerTitle != null) 140.dp else d.listBottom
 
-    val grouped = remember(episodes, nowMillis, zone) {
-        ListenFormatting.groupEpisodesByDay(episodes, nowMillis, zone)
-    }
-    val newCount = remember(episodes) { episodes.count { it.isNew } }
-
-    LazyColumn(
-        Modifier
-            .weight(1f)
-            .fillMaxWidth()
-            .clipToBounds(),
-    ) {
-        if (fetchError != null) {
-            item(key = "fetch_error") {
-                Spacer(Modifier.height(12.dp))
-                Label(fetchError, size = 14.sp, color = Rams.Red)
-            }
-        }
-        if (grouped.isEmpty()) {
-            item(key = "empty_podcasts") {
-                Spacer(Modifier.height(28.dp))
-                Label(
-                    if (isFetching) "Checking podcasts." else "No podcasts yet. Add a podcast by its address.",
-                    size = 17.sp,
-                    color = Rams.QuietInk,
-                )
-            }
-        } else {
-            for ((dayGroup, dayEpisodes) in grouped) {
-                item(key = "day_${dayGroup.label}") {
-                    Section(dayGroup.label)
-                }
-                itemsIndexed(dayEpisodes, key = { _, ep -> ep.id }) { idx, ep ->
-                    EpisodeRow(
-                        time = ListenFormatting.formatRowTime(ep.publishedAtMillis, nowMillis, zone),
-                        episode = ep,
-                        loaded = ep.id == loadedEpisodeId,
-                        onClick = { onOpenEpisode(ep) },
+    VibeScreen {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = d.pageMargin),
+            contentPadding = PaddingValues(top = d.listTop, bottom = bottomPad),
+        ) {
+            if (searchOpen && searchState != null) {
+                item(key = "music_search") {
+                    ListenSearchBar(
+                        state = searchState,
+                        placeholder = "Search music",
+                        onClearOrClose = onCloseSearch,
+                        modifier = Modifier.padding(bottom = 12.dp),
                     )
-                    if (idx < dayEpisodes.lastIndex) {
-                        RowLine()
+                }
+            }
+
+            item(key = "music_chips") {
+                Row(
+                    modifier = Modifier.padding(bottom = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    MusicLibraryView.entries.forEach { view ->
+                        Chip(
+                            text = view.label,
+                            onClick = { onSelectView(view) },
+                            selected = view == selectedView,
+                        )
+                    }
+                }
+            }
+
+            if (selectedView == MusicLibraryView.Songs) {
+                if (allSongs.isEmpty()) {
+                    item(key = "songs_empty") {
+                        VibeText(
+                            text = emptyMessage ?: "No music in the Music folder of Files.",
+                            style = VibeTheme.type.bodySmall,
+                            alpha = VibeAlpha.Muted,
+                            modifier = Modifier.padding(top = 12.dp),
+                        )
+                    }
+                } else {
+                    items(allSongs, key = { "song_${it.id}" }) { track ->
+                        MusicTrackRowItem(track = track, onPlay = { onPlayTrack(track) })
+                    }
+                }
+            } else {
+                if (gridTiles.isEmpty()) {
+                    if (emptyMessage != null) {
+                        item(key = "grid_empty") {
+                            VibeText(
+                                text = emptyMessage,
+                                style = VibeTheme.type.bodySmall,
+                                alpha = VibeAlpha.Muted,
+                                modifier = Modifier.padding(top = 12.dp, bottom = 8.dp),
+                            )
+                        }
+                    }
+                } else {
+                    val rows = gridTiles.chunked(2)
+                    itemsIndexed(rows, key = { idx, pair -> "pair_${idx}_${pair.first().id}" }) { rowIdx, pair ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = if (rowIdx == rows.lastIndex) 8.dp else 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        ) {
+                            pair.forEach { tile ->
+                                MusicLibraryGridCard(
+                                    tile = tile,
+                                    onClick = { onClickTile(tile) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            if (pair.size == 1) {
+                                Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+
+                if (recentTracks.isNotEmpty()) {
+                    item(key = "recent_header") {
+                        SectionLabel("Recently played", top = 20.dp)
+                    }
+                    items(recentTracks, key = { "recent_${it.id}" }) { track ->
+                        MusicTrackRowItem(track = track, onPlay = { onPlayTrack(track) })
+                    }
+                }
+            }
+
+            if (onOpenPodcasts != null || (deletedCount > 0 && onOpenDeleted != null)) {
+                item(key = "more_header") {
+                    SectionLabel("More", top = 28.dp)
+                }
+                if (onOpenPodcasts != null) {
+                    item(key = "open_podcasts") {
+                        ListRow(
+                            title = "Podcasts",
+                            subtitle = podcastsSubtitle ?: "Subscriptions and episodes",
+                            leading = { IconBadge(VibeIcons.Headphones) },
+                            onClick = onOpenPodcasts,
+                        )
+                    }
+                }
+                if (deletedCount > 0 && onOpenDeleted != null) {
+                    item(key = "open_deleted") {
+                        ListRow(
+                            title = "Deleted",
+                            subtitle = deletedRowSub(deletedCount),
+                            leading = { IconBadge(VibeIcons.Trash) },
+                            onClick = onOpenDeleted,
+                        )
                     }
                 }
             }
         }
-        if (deletedCount > 0) {
-            item(key = "deleted_row") {
-                Spacer(Modifier.height(28.dp))
-                Hairline()
-                PageRow("Deleted", deletedRowSub(deletedCount), onClick = onOpenDeleted)
+
+        Box(Modifier.align(Alignment.TopStart)) {
+            ScreenHeader(title = "Music", nav = HeaderNav.home(onClose)) {
+                CircleIconButton(VibeIcons.Search, "Search music", onClick = onToggleSearch)
+            }
+        }
+
+        if (miniPlayerTitle != null) {
+            BottomFloating {
+                BottomBar {
+                    ListenMiniPlayer(
+                        title = miniPlayerTitle,
+                        isPlaying = miniPlayerPlaying,
+                        onOpenPlayer = onOpenPlayer,
+                        onTogglePlayPause = onToggleMiniPlayer,
+                    )
+                }
             }
         }
     }
+}
 
-    if (hasLoadedMedia) {
-        PlayerPair(onOpenPlayer)
-    }
-    Footer {
-        if (newCount > 0) {
-            Label("$newCount new", size = 15.sp, color = Rams.QuietInk)
+@Composable
+private fun MusicLibraryGridCard(
+    tile: MusicGridTile,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier.vibeClickable(onClick),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        ListenArtwork(
+            tint = tile.tint,
+            cornerRadius = 16.dp,
+            coverPath = tile.coverPath,
+            fallbackAudioPath = tile.fallbackAudioPath,
+            contentDescription = "${tile.title} cover",
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f),
+        ) {
+            VibeIcon(VibeIcons.Music, 28.dp)
         }
-        Spacer(Modifier.weight(1f))
-        ForwardButton("New podcast", onClick = onNewPodcast)
+        VibeTextLine(tile.title, VibeTheme.type.label)
+        VibeTextLine(tile.subtitle, listenNormalTextStyle(13.sp), alpha = VibeAlpha.Muted)
     }
 }
 
+@Composable
+private fun MusicTrackRowItem(
+    track: MusicRecentTrack,
+    onPlay: () -> Unit,
+) {
+    ListRow(
+        title = track.title,
+        subtitle = track.subtitle,
+        height = 72.dp,
+        leading = {
+            ListenArtwork(
+                tint = VibeAlpha.Artwork,
+                cornerRadius = 10.dp,
+                coverPath = track.coverPath,
+                fallbackAudioPath = track.fallbackAudioPath,
+                decodeMaxPx = COVER_THUMB_MAX_PX,
+                contentDescription = track.title,
+                modifier = Modifier.size(48.dp),
+            )
+        },
+        trailing = {
+            CircleIconButton(
+                icon = VibeIcons.Play,
+                contentDescription = "Play ${track.title}",
+                onClick = onPlay,
+                size = 44.dp,
+                iconSize = 18.dp,
+            )
+        },
+    )
+}
+
 /**
- * Album page (`listen-album`):
- * Opened thing (`Header(null, back = "Listen")` + `Name`), `Play on` toggle, ordered track list,
- * `Delete` red side-act at footer left, and `Play` (from first track) at footer right.
+ * Music › Album / Playlist detail (mockup `MusicAlbum.dc.html`, ported from `MusicAlbumScreen.kt`).
+ *
+ * Centered 220 dp cover artwork, title, metadata line, Play/Shuffle pill actions, and numbered
+ * 72 dp track list. Header `More options` opens album options (`Play on` toggle, `Delete album`).
  */
 @Composable
-fun ColumnScope.ListenAlbumContent(
+fun MusicAlbumContent(
     album: Album,
+    subtitleOverride: String? = null,
+    trackSubtitlesOverride: List<String>? = null,
+    coverTintOverride: Float? = null,
     loadedTrackId: String? = null,
     onBack: () -> Unit = {},
-    onClose: () -> Unit = {},
-    onTogglePlayOn: (Boolean) -> Unit = {},
-    onOpenTrack: (Int) -> Unit = {},
-    onDeleteAlbum: () -> Unit = {},
+    onMoreOptions: () -> Unit = {},
     onPlayFromStart: () -> Unit = {},
+    onShufflePlay: () -> Unit = {},
+    onOpenTrack: (Int) -> Unit = {},
+    onTrackMoreOptions: (Int) -> Unit = {},
 ) {
-    Header(null, back = "Listen", onBack = onBack, onClose = onClose)
-    Name(album.title)
-    Spacer(Modifier.height(8.dp))
-    Label(
-        ListenFormatting.formatAlbumDetailState(album),
-        size = 14.sp,
-        color = Rams.QuietInk,
-        tabular = true,
-    )
-    Spacer(Modifier.height(16.dp))
-    Hairline()
-    SwitchRow(
-        title = "Play on",
-        state = if (album.playOn) "Plays to the last track, then stops" else "Stops after the track",
-        on = album.playOn,
-        onToggle = onTogglePlayOn,
-    )
-    Hairline()
-    Column(
-        Modifier
-            .weight(1f)
-            .verticalScroll(rememberScrollState())
-            .clipToBounds(),
-    ) {
-        album.tracks.forEachIndexed { idx, track ->
-            TrackRow(
-                title = track.title,
-                length = ListenFormatting.formatTrackLength(track.durationSeconds),
-                loaded = track.id == loadedTrackId,
-                onClick = { onOpenTrack(idx) },
-            )
-            if (idx < album.tracks.lastIndex) {
-                Hairline()
+    val d = VibeTheme.dimens
+    val heroSubtitle = subtitleOverride ?: ListenFormatting.formatAlbumMetaV5(album)
+    val coverTint = coverTintOverride ?: coverTintFor(album.coverPlate)
+
+    VibeScreen {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = d.pageMargin),
+            contentPadding = PaddingValues(top = d.listTop, bottom = d.listBottom),
+        ) {
+            item(key = "album_hero") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    ListenArtwork(
+                        tint = coverTint,
+                        cornerRadius = 24.dp,
+                        coverPath = album.coverPath,
+                        fallbackAudioPath = album.tracks.firstOrNull()?.filePath,
+                        decodeMaxPx = COVER_TILE_MAX_PX,
+                        contentDescription = "${album.title} cover",
+                        modifier = Modifier.size(220.dp),
+                    ) {
+                        VibeIcon(VibeIcons.Music, 48.dp)
+                    }
+                    VibeText(
+                        text = album.title,
+                        style = listenNormalTextStyle(30.sp, FontWeight.ExtraLight),
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .padding(top = 8.dp)
+                            .semantics { heading() },
+                    )
+                    VibeText(
+                        text = heroSubtitle,
+                        style = listenNormalTextStyle(15.sp),
+                        alpha = VibeAlpha.Muted,
+                        textAlign = TextAlign.Center,
+                    )
+                    Row(
+                        modifier = Modifier.padding(top = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        PillButton("Play", onClick = onPlayFromStart, filled = true)
+                        PillButton("Shuffle", onClick = onShufflePlay)
+                    }
+                }
+            }
+
+            itemsIndexed(album.tracks, key = { idx, track -> "${track.id}_$idx" }) { idx, track ->
+                val trackInfo = trackSubtitlesOverride?.getOrNull(idx)
+                    ?: "${album.artist.ifBlank { "Unknown artist" }} · ${ListenFormatting.formatTrackLength(track.durationSeconds)}"
+                ListRow(
+                    height = 72.dp,
+                    onClick = { onOpenTrack(idx) },
+                    leading = {
+                        VibeText(
+                            text = "${idx + 1}",
+                            style = listenNormalTextStyle(20.sp, FontWeight.ExtraLight, tabularNumbers = true),
+                            alpha = VibeAlpha.Muted,
+                            modifier = Modifier.width(28.dp),
+                        )
+                    },
+                    trailing = {
+                        CircleIconButton(
+                            icon = VibeIcons.MoreVertical,
+                            contentDescription = "More options for ${track.title}",
+                            onClick = { onTrackMoreOptions(idx) },
+                            size = 40.dp,
+                            iconSize = 16.dp,
+                        )
+                    },
+                ) {
+                    if (track.id == loadedTrackId) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RowTitle(track.title, Modifier.weight(1f, fill = false))
+                            AccentDot(Modifier.semantics { contentDescription = "in the player" })
+                        }
+                    } else {
+                        RowTitle(track.title)
+                    }
+                    RowSubtitle(trackInfo)
+                }
+            }
+        }
+
+        Box(Modifier.align(Alignment.TopStart)) {
+            ScreenHeader(title = "", nav = HeaderNav.back(onBack)) {
+                CircleIconButton(VibeIcons.MoreVertical, "More options", onClick = onMoreOptions)
             }
         }
     }
-    Footer {
-        HairlineButton("Delete", onClick = onDeleteAlbum, color = Rams.Red)
-        Spacer(Modifier.weight(1f))
-        HairlineButton("Play", onClick = onPlayFromStart, modifier = Modifier.width(Grid.Button))
-    }
 }
 
 /**
- * Track player (`listen-playing`):
- * Square cover, minute-tick `Position` scale (no redundant timestamp), live `Media` volume scale,
- * `Previous` / `Next` within the album, and `Play` / `Pause` at footer right.
+ * Music › Now playing (mockup `MusicNowPlaying.dc.html`, ported from `MusicNowPlayingScreen.kt`).
+ *
+ * Centered 280 dp vinyl record (or album cover), track title + album/artist + Like button,
+ * `ScaleSlider` position ruler, 5-button transport row, real audio output device indicator +
+ * `Lyrics` button, and header with `ChevronLeft` Back, `Share`, and `More options`.
  */
 @Composable
-fun ColumnScope.ListenTrackPlayerContent(
-    album: Album,
-    trackIndex: Int,
+fun MusicNowPlayingContent(
+    trackTitle: String,
+    subtitle: String,
     positionSeconds: Int,
+    durationSeconds: Int,
     isPlaying: Boolean,
-    mediaVolumePercent: Int,
+    outputDeviceName: String,
+    coverPath: String? = null,
+    fallbackAudioPath: String? = null,
+    preferVinyl: Boolean = false,
+    isLiked: Boolean = false,
+    shuffleEnabled: Boolean = false,
+    repeatEnabled: Boolean = false,
     errorMessage: String? = null,
     onBack: () -> Unit = {},
-    onClose: () -> Unit = {},
-    onSeek: ((Int) -> Unit)? = null,
-    onMediaVolumeChange: ((Int) -> Unit)? = null,
+    onShare: () -> Unit = {},
+    onMoreOptions: () -> Unit = {},
+    onToggleLike: () -> Unit = {},
+    onSeek: (Int) -> Unit = {},
+    onToggleShuffle: () -> Unit = {},
     onPrevious: () -> Unit = {},
-    onNext: () -> Unit = {},
     onTogglePlayPause: () -> Unit = {},
+    onNext: () -> Unit = {},
+    onToggleRepeat: () -> Unit = {},
+    onOpenLyrics: () -> Unit = {},
 ) {
-    val track = album.tracks[trackIndex]
-    val duration = track.durationSeconds.coerceAtLeast(1)
-    val (minor, major) = ListenFormatting.positionScaleSteps(duration)
-
-    Header(null, back = album.title, onBack = onBack, onClose = onClose)
-    Name(track.title)
-    Spacer(Modifier.height(8.dp))
-    Label(
-        ListenFormatting.formatTrackPlayerState(album, trackIndex),
-        size = 14.sp,
-        color = Rams.QuietInk,
-        tabular = true,
-    )
-    Spacer(Modifier.height(20.dp))
-    CoverImage(
-        coverPath = album.coverPath,
-        plate = album.coverPlate,
-        fallbackAudioPath = track.filePath,
-    )
-    Spacer(Modifier.height(20.dp))
-    Scale(
-        label = "Position",
-        value = positionSeconds,
-        length = duration,
-        minorStep = minor,
-        majorStep = major,
-        onValue = onSeek,
-    )
-    Spacer(Modifier.height(8.dp))
-    Scale(
-        label = "Media",
-        value = mediaVolumePercent,
-        onValue = onMediaVolumeChange,
-    )
-    if (errorMessage != null) {
-        Spacer(Modifier.height(8.dp))
-        Label(errorMessage, size = 14.sp, color = Rams.Red)
-    }
-    Spacer(Modifier.weight(1f))
-    PairRow(
-        left = { HairlineButton("Previous", onClick = onPrevious, modifier = Modifier.width(Grid.Button)) },
-        right = { HairlineButton("Next", onClick = onNext, modifier = Modifier.width(Grid.Button)) },
-    )
-    Footer {
-        Spacer(Modifier.weight(1f))
-        HairlineButton(
-            text = if (isPlaying) "Pause" else "Play",
-            onClick = onTogglePlayPause,
-            modifier = Modifier.width(Grid.Button),
+    VibeScreen {
+        VinylAlbumArt(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 112.dp)
+                .size(280.dp),
+            coverPath = coverPath,
+            fallbackAudioPath = fallbackAudioPath,
+            preferVinyl = preferVinyl,
         )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 420.dp, start = 24.dp, end = 24.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                VibeTextLine(
+                    text = trackTitle,
+                    style = listenNormalTextStyle(32.sp, FontWeight.ExtraLight),
+                    modifier = Modifier.semantics { heading() },
+                )
+                VibeTextLine(
+                    text = subtitle,
+                    style = listenNormalTextStyle(16.sp),
+                    alpha = VibeAlpha.Soft,
+                )
+            }
+            CircleIconButton(
+                icon = if (isLiked) VibeIcons.StarFilled else VibeIcons.Star,
+                contentDescription = "Like",
+                onClick = onToggleLike,
+            )
+        }
+        ListenPositionRuler(
+            positionSeconds = positionSeconds,
+            durationSeconds = durationSeconds,
+            onSeek = onSeek,
+            modifier = Modifier.padding(top = 512.dp, start = 24.dp, end = 24.dp),
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 610.dp, start = 24.dp, end = 24.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            CircleIconButton(
+                icon = VibeIcons.Refresh,
+                contentDescription = "Shuffle",
+                onClick = onToggleShuffle,
+                filled = shuffleEnabled,
+            )
+            CircleIconButton(
+                icon = VibeIcons.SkipBack,
+                contentDescription = "Previous",
+                onClick = onPrevious,
+                size = 56.dp,
+                iconSize = 22.dp,
+            )
+            ListenPlayButton(isPlaying = isPlaying, onToggle = onTogglePlayPause)
+            CircleIconButton(
+                icon = VibeIcons.SkipForward,
+                contentDescription = "Next",
+                onClick = onNext,
+                size = 56.dp,
+                iconSize = 22.dp,
+            )
+            CircleIconButton(
+                icon = VibeIcons.RotateCw,
+                contentDescription = "Repeat",
+                onClick = onToggleRepeat,
+                filled = repeatEnabled,
+            )
+        }
+        if (errorMessage != null) {
+            VibeText(
+                text = errorMessage,
+                style = VibeTheme.type.supporting,
+                color = VibeTheme.colors.accent,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(top = 716.dp, start = 24.dp, end = 24.dp),
+            )
+        }
+        Row(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(start = 24.dp, end = 24.dp, bottom = 48.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                VibeIcon(VibeIcons.Headphones, 18.dp)
+                VibeText(outputDeviceName, listenNormalTextStyle(14.sp))
+            }
+            PillButton("Lyrics", onClick = onOpenLyrics)
+        }
+        ScreenHeader(
+            title = "",
+            nav = HeaderNav(VibeIcons.ChevronLeft, "Back", onBack),
+        ) {
+            CircleIconButton(VibeIcons.Share, "Share", onClick = onShare)
+            CircleIconButton(VibeIcons.MoreVertical, "More options", onClick = onMoreOptions)
+        }
     }
 }
 
 /**
- * Episode player (`listen-episode`):
- * Silent when opened, resumes from saved position on `Play`, stops at its end,
- * `−15 s` / `+15 s` in `PairRow`, `Delete` at footer left, `Play` / `Pause` at footer right.
+ * Podcasts › Home (mockup `PodHome.dc.html`, ported from `PodHomeScreen.kt`).
+ *
+ * Horizontal scrollable `Subscriptions` row (96 dp initial tiles), `New episodes` 84 dp rows
+ * with orange `AccentDot` for unseen episodes, and optional `Manage` rows (`Add podcast`,
+ * `Music`, `Deleted`) when wired from unified `ListenActivity`.
  */
 @Composable
-fun ColumnScope.ListenEpisodePlayerContent(
+fun PodHomeContent(
+    subscriptions: List<PodcastShowTile>,
+    episodes: List<PodcastEpisodeRowItem>,
+    selectedFeedId: Long? = null,
+    isFetching: Boolean = false,
+    fetchError: String? = null,
+    searchOpen: Boolean = false,
+    searchState: TextFieldState? = null,
+    onToggleSearch: () -> Unit = {},
+    onCloseSearch: () -> Unit = {},
+    onSelectShow: (PodcastShowTile) -> Unit = {},
+    onPlayEpisode: (Episode) -> Unit = {},
+    onNewPodcast: (() -> Unit)? = null,
+    onOpenMusic: (() -> Unit)? = null,
+    deletedCount: Int = 0,
+    onOpenDeleted: (() -> Unit)? = null,
+    onClose: () -> Unit = {},
+) {
+    val d = VibeTheme.dimens
+
+    VibeScreen {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = d.pageMargin),
+            contentPadding = PaddingValues(top = d.listTop, bottom = d.listBottom),
+        ) {
+            if (searchOpen && searchState != null) {
+                item(key = "pod_search") {
+                    ListenSearchBar(
+                        state = searchState,
+                        placeholder = "Search podcasts",
+                        onClearOrClose = onCloseSearch,
+                        modifier = Modifier.padding(bottom = 12.dp),
+                    )
+                }
+            }
+
+            if (fetchError != null) {
+                item(key = "pod_error") {
+                    VibeText(
+                        text = fetchError,
+                        style = VibeTheme.type.supporting,
+                        color = VibeTheme.colors.accent,
+                        modifier = Modifier.padding(bottom = 8.dp),
+                    )
+                }
+            }
+
+            item(key = "subs_header") {
+                SectionLabel("Subscriptions", top = 8.dp)
+            }
+
+            item(key = "subs_row") {
+                if (subscriptions.isEmpty()) {
+                    VibeText(
+                        text = if (isFetching) "Checking podcasts…" else "No subscriptions yet.",
+                        style = VibeTheme.type.bodySmall,
+                        alpha = VibeAlpha.Muted,
+                        modifier = Modifier.padding(bottom = 8.dp),
+                    )
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .padding(bottom = 8.dp)
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        subscriptions.forEach { show ->
+                            PodShowTileCard(
+                                show = show,
+                                selected = selectedFeedId == show.id,
+                                onClick = { onSelectShow(show) },
+                            )
+                        }
+                    }
+                }
+            }
+
+            item(key = "episodes_header") {
+                SectionLabel("New episodes", top = 24.dp)
+            }
+
+            if (episodes.isEmpty()) {
+                item(key = "episodes_empty") {
+                    VibeText(
+                        text = if (isFetching) "Checking podcasts…" else "No podcasts yet. Add a podcast by its address.",
+                        style = VibeTheme.type.bodySmall,
+                        alpha = VibeAlpha.Muted,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+            } else {
+                items(episodes, key = { "ep_${it.episode.id}_${it.episode.guid}" }) { row ->
+                    PodEpisodeRowCard(
+                        item = row,
+                        onPlay = { onPlayEpisode(row.episode) },
+                    )
+                }
+            }
+
+            if (onNewPodcast != null || onOpenMusic != null || (deletedCount > 0 && onOpenDeleted != null)) {
+                item(key = "pod_manage_header") {
+                    SectionLabel("Manage", top = 28.dp)
+                }
+                if (onNewPodcast != null) {
+                    item(key = "pod_add") {
+                        ListRow(
+                            title = "Add podcast",
+                            subtitle = "Subscribe by RSS or Atom address",
+                            leading = { IconBadge(VibeIcons.Plus) },
+                            onClick = onNewPodcast,
+                        )
+                    }
+                }
+                if (onOpenMusic != null) {
+                    item(key = "pod_open_music") {
+                        ListRow(
+                            title = "Music",
+                            subtitle = "Switch to Music library",
+                            leading = { IconBadge(VibeIcons.Music) },
+                            onClick = onOpenMusic,
+                        )
+                    }
+                }
+                if (deletedCount > 0 && onOpenDeleted != null) {
+                    item(key = "pod_open_deleted") {
+                        ListRow(
+                            title = "Deleted",
+                            subtitle = deletedRowSub(deletedCount),
+                            leading = { IconBadge(VibeIcons.Trash) },
+                            onClick = onOpenDeleted,
+                        )
+                    }
+                }
+            }
+        }
+
+        Box(Modifier.align(Alignment.TopStart)) {
+            ScreenHeader(title = "Podcasts", nav = HeaderNav.home(onClose)) {
+                CircleIconButton(VibeIcons.Search, "Search podcasts", onClick = onToggleSearch)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PodShowTileCard(
+    show: PodcastShowTile,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .width(96.dp)
+            .vibeClickable(onClick = onClick, label = show.name),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        ListenArtwork(
+            tint = show.tint,
+            cornerRadius = 18.dp,
+            coverPath = show.coverPath,
+            decodeMaxPx = COVER_THUMB_MAX_PX,
+            contentDescription = "${show.name} artwork",
+            modifier = Modifier.size(96.dp),
+        ) {
+            VibeText(
+                text = show.name.trim().take(1).uppercase(),
+                style = listenNormalTextStyle(30.sp, FontWeight.ExtraLight),
+                color = if (selected) VibeTheme.colors.accent else VibeTheme.colors.content,
+            )
+        }
+        VibeTextLine(
+            text = show.name,
+            style = listenNormalTextStyle(13.sp),
+            color = if (selected) VibeTheme.colors.accent else VibeTheme.colors.content,
+        )
+    }
+}
+
+@Composable
+private fun PodEpisodeRowCard(
+    item: PodcastEpisodeRowItem,
+    onPlay: () -> Unit,
+) {
+    val ep = item.episode
+    ListRow(
+        height = 84.dp,
+        leading = {
+            ListenArtwork(
+                tint = VibeAlpha.Artwork,
+                cornerRadius = 12.dp,
+                coverPath = ep.coverPath,
+                decodeMaxPx = COVER_THUMB_MAX_PX,
+                contentDescription = ep.podcastTitle,
+                modifier = Modifier.size(56.dp),
+            )
+        },
+        trailing = {
+            CircleIconButton(
+                icon = VibeIcons.Play,
+                contentDescription = "Play ${ep.title}",
+                onClick = onPlay,
+                size = 44.dp,
+                iconSize = 18.dp,
+            )
+        },
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            RowTitle(ep.title, Modifier.weight(1f, fill = false))
+            if (ep.isNew) {
+                AccentDot(Modifier.semantics { contentDescription = "new" })
+            }
+        }
+        RowSubtitle(item.meta)
+    }
+}
+
+/**
+ * Podcasts › Episode player (mockup `PodEpisode.dc.html`, ported from `PodEpisodeScreen.kt`).
+ *
+ * Centered 240 dp show artwork, centered episode title and metadata, `ScaleSlider` position ruler,
+ * transport row (`1×` speed pill, Back 10s, 84 dp Play/Pause, Forward 30s, Sleep timer),
+ * `Episode notes` section, and header with `ChevronLeft` Back, `Download`, and `More options`.
+ */
+@Composable
+fun PodEpisodeContent(
     episode: Episode,
-    nowMillis: Long,
-    zone: ZoneId = ZoneId.systemDefault(),
+    subtitle: String,
     positionSeconds: Int,
     isPlaying: Boolean,
-    mediaVolumePercent: Int,
+    notesText: String,
+    coverTintOverride: Float? = null,
+    speedLabel: String = "1×",
+    isDownloaded: Boolean = false,
+    sleepTimerActive: Boolean = false,
     errorMessage: String? = null,
     onBack: () -> Unit = {},
-    onClose: () -> Unit = {},
-    onSeek: ((Int) -> Unit)? = null,
-    onMediaVolumeChange: ((Int) -> Unit)? = null,
+    onDownload: () -> Unit = {},
+    onMoreOptions: () -> Unit = {},
+    onSeek: (Int) -> Unit = {},
+    onCycleSpeed: () -> Unit = {},
     onSkipBack: () -> Unit = {},
-    onSkipForward: () -> Unit = {},
-    onDeleteEpisode: () -> Unit = {},
     onTogglePlayPause: () -> Unit = {},
+    onSkipForward: () -> Unit = {},
+    onSleepTimer: () -> Unit = {},
 ) {
-    val duration = episode.durationSeconds.coerceAtLeast(1)
-    val (minor, major) = ListenFormatting.positionScaleSteps(duration)
+    val showInitial = episode.podcastTitle.trim().take(1).uppercase().ifEmpty { "P" }
+    val coverTint = coverTintOverride ?: coverTintFor(episode.coverPlate)
 
-    Header(null, back = "Listen", onBack = onBack, onClose = onClose)
-    Name(episode.title)
-    Spacer(Modifier.height(8.dp))
-    Label(
-        ListenFormatting.formatEpisodePlayerState(episode, nowMillis, zone),
-        size = 14.sp,
-        color = Rams.QuietInk,
-        tabular = true,
-    )
-    Spacer(Modifier.height(20.dp))
-    CoverImage(episode.coverPath, episode.coverPlate)
-    Spacer(Modifier.height(20.dp))
-    Scale(
-        label = "Position",
-        value = positionSeconds,
-        length = duration,
-        minorStep = minor,
-        majorStep = major,
-        onValue = onSeek,
-    )
-    Spacer(Modifier.height(8.dp))
-    Scale(
-        label = "Media",
-        value = mediaVolumePercent,
-        onValue = onMediaVolumeChange,
-    )
-    if (errorMessage != null) {
-        Spacer(Modifier.height(8.dp))
-        Label(errorMessage, size = 14.sp, color = Rams.Red)
-    }
-    Spacer(Modifier.weight(1f))
-    PairRow(
-        left = { HairlineButton("\u221215 s", onClick = onSkipBack, modifier = Modifier.width(Grid.Button)) },
-        right = { HairlineButton("+15 s", onClick = onSkipForward, modifier = Modifier.width(Grid.Button)) },
-    )
-    Footer {
-        HairlineButton("Delete", onClick = onDeleteEpisode, color = Rams.Red)
-        Spacer(Modifier.weight(1f))
-        HairlineButton(
-            text = if (isPlaying) "Pause" else "Play",
-            onClick = onTogglePlayPause,
-            modifier = Modifier.width(Grid.Button),
+    VibeScreen {
+        ListenArtwork(
+            tint = coverTint,
+            cornerRadius = 32.dp,
+            coverPath = episode.coverPath,
+            decodeMaxPx = COVER_TILE_MAX_PX,
+            contentDescription = "${episode.podcastTitle} artwork",
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 112.dp)
+                .size(240.dp),
+        ) {
+            VibeText(showInitial, listenNormalTextStyle(80.sp, FontWeight.ExtraLight))
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 380.dp, start = 24.dp, end = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            VibeText(
+                text = episode.title,
+                style = listenNormalTextStyle(28.sp, FontWeight.ExtraLight),
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.semantics { heading() },
+            )
+            VibeText(
+                text = subtitle,
+                style = listenNormalTextStyle(15.sp),
+                alpha = VibeAlpha.Soft,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        ListenPositionRuler(
+            positionSeconds = positionSeconds,
+            durationSeconds = episode.durationSeconds.coerceAtLeast(1),
+            onSeek = onSeek,
+            modifier = Modifier.padding(top = 470.dp, start = 24.dp, end = 24.dp),
         )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 566.dp, start = 24.dp, end = 24.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            PillButton(speedLabel, onClick = onCycleSpeed)
+            CircleIconButton(
+                icon = VibeIcons.SkipBack,
+                contentDescription = "Back 10 seconds",
+                onClick = onSkipBack,
+                size = 56.dp,
+                iconSize = 22.dp,
+            )
+            ListenPlayButton(isPlaying = isPlaying, onToggle = onTogglePlayPause)
+            CircleIconButton(
+                icon = VibeIcons.SkipForward,
+                contentDescription = "Forward 30 seconds",
+                onClick = onSkipForward,
+                size = 56.dp,
+                iconSize = 22.dp,
+            )
+            CircleIconButton(
+                icon = VibeIcons.Moon,
+                contentDescription = "Sleep timer",
+                onClick = onSleepTimer,
+                filled = sleepTimerActive,
+            )
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 690.dp, start = 24.dp, end = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            SectionLabel("Episode notes", top = 0.dp)
+            VibeText(
+                text = notesText,
+                style = listenMultiplierTextStyle(15.sp, 1.45f),
+                alpha = EpisodeNotesAlpha,
+            )
+            if (errorMessage != null) {
+                VibeText(
+                    text = errorMessage,
+                    style = VibeTheme.type.supporting,
+                    color = VibeTheme.colors.accent,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+            }
+        }
+        ScreenHeader(
+            title = "",
+            nav = HeaderNav(VibeIcons.ChevronLeft, "Back", onBack),
+        ) {
+            CircleIconButton(
+                icon = VibeIcons.Download,
+                contentDescription = "Download",
+                onClick = onDownload,
+                filled = isDownloaded,
+            )
+            CircleIconButton(
+                icon = VibeIcons.MoreVertical,
+                contentDescription = "More options",
+                onClick = onMoreOptions,
+            )
+        }
     }
 }
 
-/**
- * New podcast subscription form (`listen-new-podcast`):
- * Manual RSS/Atom address only, explicit on-open fetch notice, `Save` idle in `QuietInk` until non-empty.
- */
+/* -------------------------------------------------------------------------- */
+/* Native non-mockup RamsListen screens built with VibeOS v5 components.      */
+/* -------------------------------------------------------------------------- */
+
+/** Native screen: subscribe to a podcast by RSS/Atom feed address (no mockup). */
 @Composable
-fun ColumnScope.ListenNewPodcastContent(
-    address: String = "",
-    onAddressChange: (String) -> Unit = {},
+fun ListenNewPodcastContent(
+    addressState: TextFieldState,
     isSaving: Boolean = false,
     errorMessage: String? = null,
     onBack: () -> Unit = {},
     onSave: () -> Unit = {},
 ) {
-    val canSave = address.isNotBlank() && !isSaving
-
-    Header("New podcast", back = "Listen", close = false, onBack = onBack)
-    Spacer(Modifier.height(16.dp))
-    FormField(
-        label = "Address",
-        text = address,
-        onTextChange = onAddressChange,
-        example = "cityarchive.example/feed",
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(
-            keyboardType = KeyboardType.Uri,
-            imeAction = ImeAction.Done,
-        ),
-        keyboardActions = KeyboardActions(onDone = { if (canSave) onSave() }),
-    )
-    Label(
-        "Listen asks this address for new episodes when you open Podcasts, and at no other time.",
-        size = 15.sp,
-        color = Rams.QuietInk,
-    )
-    Spacer(Modifier.height(12.dp))
-    BackNote("Back leaves Listen as it was.")
-    if (errorMessage != null) {
-        Spacer(Modifier.height(12.dp))
-        Label(errorMessage, size = 14.sp, color = Rams.Red)
-    }
-    Spacer(Modifier.weight(1f))
-    Footer {
-        Spacer(Modifier.weight(1f))
-        HairlineButton(
-            text = if (isSaving) "Saving" else "Save",
-            onClick = onSave,
-            color = if (canSave) Rams.Ink else Rams.QuietInk,
-            enabled = canSave,
+    val canSave = addressState.text.isNotBlank() && !isSaving
+    ListScreen(
+        header = {
+            ScreenHeader(
+                title = "New podcast",
+                nav = HeaderNav.back(onBack),
+                titleStyle = VibeTheme.type.titleMedium,
+            )
+        },
+        bottomPadding = 140.dp,
+        overlay = {
+            BottomFloating(alignment = Alignment.BottomEnd) {
+                PillButton(
+                    text = if (isSaving) "Saving" else "Save",
+                    onClick = if (canSave) onSave else null,
+                    filled = canSave,
+                )
+            }
+        },
+    ) {
+        SectionLabel("Address", top = 8.dp)
+        UnderlineTextField(
+            state = addressState,
+            placeholder = "cityarchive.example/feed",
+            height = 48.dp,
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Uri,
+                imeAction = ImeAction.Done,
+            ),
+            onKeyboardAction = { if (canSave) onSave() },
+            contentDescription = "Podcast feed address",
         )
+        Spacer(Modifier.height(20.dp))
+        VibeText(
+            text = "Listen asks this address for new episodes when you open Podcasts, and at no other time.",
+            style = VibeTheme.type.bodySmall,
+            alpha = VibeAlpha.Muted,
+        )
+        if (errorMessage != null) {
+            Spacer(Modifier.height(16.dp))
+            VibeText(
+                text = errorMessage,
+                style = VibeTheme.type.supporting,
+                color = VibeTheme.colors.accent,
+            )
+        }
     }
 }
 
-/**
- * Deleted list (`listen-deleted`):
- * Deleted albums and episodes newest-first, followed by `Section("Erase")` and `PageRow("Erase deleted", ...)`.
- */
+/** Native screen: unified Deleted albums and episodes list (no mockup). */
 @Composable
-fun ColumnScope.ListenDeletedContent(
+fun ListenDeletedContent(
     deletedItems: List<DeletedItem>,
     nowMillis: Long,
     zone: ZoneId = ZoneId.systemDefault(),
     onBack: () -> Unit = {},
-    onClose: () -> Unit = {},
     onOpenItem: (DeletedItem) -> Unit = {},
     onOpenErase: () -> Unit = {},
 ) {
-    Header("Deleted", back = "Listen", onBack = onBack, onClose = onClose)
-    Spacer(Modifier.height(16.dp))
-    if (deletedItems.isEmpty()) {
-        Label("No deleted items.", size = 17.sp, color = Rams.QuietInk)
-        Spacer(Modifier.weight(1f))
-        return
-    }
-    Column(
-        Modifier
-            .weight(1f)
-            .verticalScroll(rememberScrollState())
-            .clipToBounds(),
-    ) {
-        deletedItems.forEachIndexed { idx, item ->
-            DeletedDetailRow(
-                title = item.title,
-                sub = ListenFormatting.formatDeletedRowSub(item, nowMillis, zone),
-                onClick = { onOpenItem(item) },
+    ListScreen(
+        header = {
+            ScreenHeader(
+                title = "Deleted",
+                nav = HeaderNav.back(onBack),
+                titleStyle = VibeTheme.type.titleMedium,
             )
-            if (idx < deletedItems.lastIndex) {
-                Hairline()
-            }
-        }
-        Section("Erase")
-        val eraseSub = if (deletedItems.size == 1) {
-            "1 item, from this phone, for good"
+        },
+    ) {
+        if (deletedItems.isEmpty()) {
+            VibeText(
+                text = "No deleted items.",
+                style = VibeTheme.type.bodySmall,
+                alpha = VibeAlpha.Muted,
+                modifier = Modifier.padding(top = 12.dp),
+            )
         } else {
-            "All ${deletedItems.size}, from this phone, for good"
+            deletedItems.forEach { item ->
+                val icon = when (item) {
+                    is DeletedItem.DeletedAlbum -> VibeIcons.Music
+                    is DeletedItem.DeletedEpisode -> VibeIcons.Headphones
+                }
+                ListRow(
+                    title = item.title,
+                    subtitle = ListenFormatting.formatDeletedRowSub(item, nowMillis, zone),
+                    leading = { IconBadge(icon) },
+                    onClick = { onOpenItem(item) },
+                )
+            }
+            SectionLabel("Erase", top = 28.dp)
+            val eraseSub = if (deletedItems.size == 1) {
+                "1 item, from this phone, for good"
+            } else {
+                "All ${deletedItems.size}, from this phone, for good"
+            }
+            ListRow(
+                title = "Erase deleted",
+                subtitle = eraseSub,
+                leading = { IconBadge(VibeIcons.Trash) },
+                onClick = onOpenErase,
+            )
         }
-        PageRow("Erase deleted", eraseSub, onClick = onOpenErase)
     }
 }
 
-/**
- * Deleted item detail (`listen-deleted-episode` / deleted album):
- * Shows cover and deleted timestamp with no player, and `Put back` as the forward act.
- */
+/** Native screen: Deleted item detail with Put back action (no mockup). */
 @Composable
-fun ColumnScope.ListenDeletedDetailContent(
+fun ListenDeletedDetailContent(
     item: DeletedItem,
     nowMillis: Long,
     zone: ZoneId = ZoneId.systemDefault(),
     onBack: () -> Unit = {},
-    onClose: () -> Unit = {},
     onPutBack: () -> Unit = {},
 ) {
-    Header(null, back = "Deleted", onBack = onBack, onClose = onClose)
-    Name(item.title)
-    Spacer(Modifier.height(8.dp))
-    Label(
-        ListenFormatting.formatDeletedDetailState(item, nowMillis, zone),
-        size = 14.sp,
-        color = Rams.QuietInk,
-        tabular = true,
-    )
-    Spacer(Modifier.height(20.dp))
     val fallbackAudio = (item as? DeletedItem.DeletedAlbum)?.album?.tracks?.firstOrNull()?.filePath
-    CoverImage(
-        coverPath = item.coverPath,
-        plate = item.coverPlate,
-        fallbackAudioPath = fallbackAudio,
-    )
-    Spacer(Modifier.weight(1f))
-    Footer {
-        Spacer(Modifier.weight(1f))
-        ForwardButton("Put back", onClick = onPutBack)
+    val icon = when (item) {
+        is DeletedItem.DeletedAlbum -> VibeIcons.Music
+        is DeletedItem.DeletedEpisode -> VibeIcons.Headphones
+    }
+
+    ListScreen(
+        header = { ScreenHeader(title = "", nav = HeaderNav.back(onBack)) },
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            ListenArtwork(
+                tint = coverTintFor(item.coverPlate),
+                cornerRadius = 24.dp,
+                coverPath = item.coverPath,
+                fallbackAudioPath = fallbackAudio,
+                decodeMaxPx = COVER_TILE_MAX_PX,
+                contentDescription = "${item.title} cover",
+                modifier = Modifier.size(220.dp),
+            ) {
+                VibeIcon(icon, 48.dp)
+            }
+            VibeText(
+                text = item.title,
+                style = listenNormalTextStyle(30.sp, FontWeight.ExtraLight),
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .padding(top = 8.dp)
+                    .semantics { heading() },
+            )
+            VibeText(
+                text = ListenFormatting.formatDeletedDetailState(item, nowMillis, zone),
+                style = listenNormalTextStyle(15.sp),
+                alpha = VibeAlpha.Muted,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(12.dp))
+            PillButton("Put back", onClick = onPutBack, filled = true)
+        }
     }
 }
 
-/**
- * Step 2 of permanent Erase (`listen-erase`):
- * Plain-English statement of what is lost and filled red `Erase N` (`main = true`) at footer left.
- */
+/** Native screen: Step 2 permanent Erase confirmation (no mockup). */
 @Composable
-fun ColumnScope.ListenEraseContent(
+fun ListenEraseContent(
     deletedCount: Int,
     errorMessage: String? = null,
     onBack: () -> Unit = {},
     onConfirmErase: () -> Unit = {},
 ) {
-    Header("Erase deleted", back = "Deleted", close = false, onBack = onBack)
-    Spacer(Modifier.height(16.dp))
     val summary = if (deletedCount == 1) {
         "1 deleted item will be erased from this phone for good. It cannot be put back."
     } else {
         "$deletedCount deleted items will be erased from this phone for good. They cannot be put back."
     }
-    Label(summary, size = 17.sp, color = Rams.Ink)
-    if (errorMessage != null) {
+    ListScreen(
+        header = {
+            ScreenHeader(
+                title = "Erase deleted",
+                nav = HeaderNav.back(onBack),
+                titleStyle = VibeTheme.type.titleMedium,
+            )
+        },
+        bottomPadding = 140.dp,
+        overlay = {
+            BottomFloating {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    PillButton("Cancel", onClick = onBack)
+                    PillButton("Erase $deletedCount", onClick = onConfirmErase, filled = true)
+                }
+            }
+        },
+    ) {
         Spacer(Modifier.height(12.dp))
-        Label(errorMessage, size = 14.sp, color = Rams.Red)
-    }
-    Spacer(Modifier.weight(1f))
-    Footer {
-        HairlineButton(
-            text = "Erase $deletedCount",
-            onClick = onConfirmErase,
-            color = Rams.Red,
-            main = true,
+        VibeText(
+            text = summary,
+            style = VibeTheme.type.bodyMedium,
         )
+        if (errorMessage != null) {
+            Spacer(Modifier.height(16.dp))
+            VibeText(
+                text = errorMessage,
+                style = VibeTheme.type.supporting,
+                color = VibeTheme.colors.accent,
+            )
+        }
     }
 }
 
-/* Private parts matching mockup/apps/Listen.kt geometry. */
+/**
+ * Native screen: Album & Player options (`More options` on `MusicAlbum`, `MusicNowPlaying`, and
+ * `PodEpisode`), exposing live `Media` volume (`AudioManager.STREAM_MUSIC`), per-album `Play on`,
+ * and 1-step reversible `Delete` (no mockup).
+ */
+@Composable
+fun ListenOptionsContent(
+    title: String,
+    mediaVolumePercent: Int? = null,
+    onMediaVolumeChange: ((Int) -> Unit)? = null,
+    playOn: Boolean? = null,
+    onTogglePlayOn: ((Boolean) -> Unit)? = null,
+    deleteLabel: String? = null,
+    onDelete: (() -> Unit)? = null,
+    deletedCount: Int = 0,
+    onOpenDeleted: (() -> Unit)? = null,
+    onBack: () -> Unit = {},
+) {
+    ListScreen(
+        header = {
+            ScreenHeader(
+                title = title,
+                nav = HeaderNav.back(onBack),
+                titleStyle = VibeTheme.type.titleMedium,
+            )
+        },
+    ) {
+        if (mediaVolumePercent != null && onMediaVolumeChange != null) {
+            SectionLabel("Media volume", top = 8.dp)
+            LevelSlider(
+                value = mediaVolumePercent,
+                onValueChange = onMediaVolumeChange,
+                contentDescription = "Media volume",
+                modifier = Modifier.padding(bottom = 16.dp),
+            )
+        }
+        if (playOn != null && onTogglePlayOn != null) {
+            SectionLabel("Playback", top = if (mediaVolumePercent != null) 12.dp else 8.dp)
+            SwitchRow(
+                title = "Play on",
+                subtitle = if (playOn) "Plays to the last track, then stops" else "Stops after the track",
+                checked = playOn,
+                onCheckedChange = onTogglePlayOn,
+            )
+        }
+        if (deleteLabel != null && onDelete != null) {
+            SectionLabel("Library", top = 24.dp)
+            ListRow(
+                title = deleteLabel,
+                subtitle = "Moves to Deleted until you erase it",
+                leading = { IconBadge(VibeIcons.Trash) },
+                onClick = onDelete,
+            )
+        }
+        if (deletedCount > 0 && onOpenDeleted != null) {
+            ListRow(
+                title = "Deleted",
+                subtitle = deletedRowSub(deletedCount),
+                leading = { IconBadge(VibeIcons.Trash) },
+                onClick = onOpenDeleted,
+            )
+        }
+    }
+}
+
+/** Native screen: Lyrics notice when Lyrics is tapped on `MusicNowPlaying` (no mockup). */
+@Composable
+fun ListenLyricsContent(
+    trackTitle: String,
+    artist: String,
+    onBack: () -> Unit = {},
+) {
+    ListScreen(
+        header = {
+            ScreenHeader(
+                title = "Lyrics",
+                nav = HeaderNav.back(onBack),
+                titleStyle = VibeTheme.type.titleMedium,
+            )
+        },
+    ) {
+        SectionLabel(trackTitle, top = 8.dp)
+        VibeText(
+            text = artist,
+            style = VibeTheme.type.supporting,
+            alpha = VibeAlpha.Muted,
+        )
+        Spacer(Modifier.height(24.dp))
+        VibeText(
+            text = "No lyrics stored for this track.",
+            style = VibeTheme.type.bodySmall,
+            alpha = VibeAlpha.Muted,
+        )
+    }
+}
 
 private fun deletedRowSub(count: Int): String = "$count, kept until you erase them"
-
-@Composable
-private fun PlayerPair(onOpenPlayer: () -> Unit) =
-    PairRow({ HairlineButton("Player", onClick = onOpenPlayer, modifier = Modifier.width(Grid.Button)) }, {})
-
-@Composable
-private fun InThePlayer() {
-    Spacer(Modifier.width(8.dp))
-    Label("In the player", size = 13.sp, color = Rams.QuietInk)
-}
-
-@Composable
-private fun AlbumRow(
-    album: Album,
-    loaded: Boolean,
-    line: Boolean,
-    onClick: () -> Unit,
-) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .height(64.dp)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                role = Role.Button,
-                onClick = onClick,
-            ),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        CoverThumbnail(
-            coverPath = album.coverPath,
-            plate = album.coverPlate,
-            fallbackAudioPath = album.tracks.firstOrNull()?.filePath,
-        )
-        Spacer(Modifier.width(Grid.Text - Grid.Tile))
-        Column {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Label(album.title, size = 17.sp, maxLines = 1, ellipsis = true)
-                if (loaded) InThePlayer()
-            }
-            Label(
-                ListenFormatting.formatAlbumSub(album.artist, album.year),
-                size = 13.sp,
-                color = Rams.QuietInk,
-                tabular = true,
-                maxLines = 1,
-                ellipsis = true,
-            )
-        }
-    }
-    if (line) RowLine()
-}
-
-@Composable
-private fun EpisodeRow(
-    time: String,
-    episode: Episode,
-    loaded: Boolean,
-    onClick: () -> Unit,
-) {
-    TimeRow(time = time, onClick = onClick) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Label(episode.podcastTitle, size = 17.sp, weight = FontWeight.Medium, maxLines = 1, ellipsis = true)
-            if (loaded) InThePlayer()
-            Spacer(Modifier.weight(1f))
-            if (episode.isNew) Light(on = true)
-        }
-        Spacer(Modifier.height(2.dp))
-        Label(episode.title, size = 15.sp, maxLines = 2, ellipsis = true)
-    }
-}
-
-@Composable
-private fun TrackRow(
-    title: String,
-    length: String,
-    loaded: Boolean,
-    onClick: () -> Unit,
-) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .height(Grid.Row)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                role = Role.Button,
-                onClick = onClick,
-            ),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Label(title, size = 17.sp, maxLines = 1, ellipsis = true)
-            if (loaded) Label("In the player", size = 13.sp, color = Rams.QuietInk)
-        }
-        Label(length, size = 15.sp, color = Rams.QuietInk, tabular = true)
-    }
-}
-
-@Composable
-private fun DeletedDetailRow(
-    title: String,
-    sub: String,
-    onClick: () -> Unit,
-) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(min = Grid.Row)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                role = Role.Button,
-                onClick = onClick,
-            )
-            .padding(vertical = 10.dp),
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Label(title, size = 17.sp, maxLines = 1, ellipsis = true)
-        Label(sub, size = 13.sp, color = Rams.QuietInk, tabular = true, maxLines = 1, ellipsis = true)
-    }
-}

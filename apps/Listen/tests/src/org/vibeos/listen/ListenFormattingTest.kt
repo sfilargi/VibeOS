@@ -125,4 +125,34 @@ class ListenFormattingTest {
         assertEquals(1875, ListenFormatting.clampSkip(1860, 15, 3480))
         assertEquals(3480, ListenFormatting.clampSkip(3475, 15, 3480))
     }
+
+    @Test
+    fun formatsV5AlbumAndEpisodeMetadata() {
+        assertEquals("42 min", ListenFormatting.formatDurationHoursMinutes(2520))
+        assertEquals("1 h 32 min", ListenFormatting.formatDurationHoursMinutes(5520))
+        assertEquals("2 h", ListenFormatting.formatDurationHoursMinutes(7200))
+
+        val album = Album(
+            id = "a1",
+            title = "Field Notes",
+            artist = "Lena Hartmann Trio",
+            tracks = listOf(
+                Track("t1", "a1", "Morning Light", 1, 252, "/m/1.flac"),
+                Track("t2", "a1", "Paper Boats", 2, 303, "/m/2.flac"),
+            ),
+        )
+        assertEquals("Lena Hartmann Trio · 2 songs · 9 min", ListenFormatting.formatAlbumMetaV5(album))
+
+        val epToday = Episode(
+            id = 1L,
+            guid = "g1",
+            podcastTitle = "Slow Design",
+            title = "Making things slowly",
+            audioUrl = "https://slowdesign.example/1.mp3",
+            publishedAtMillis = at(13, 6, 0),
+            durationSeconds = 2520,
+        )
+        assertEquals("Slow Design · Today · 42 min", ListenFormatting.formatEpisodeHomeMeta(epToday, now, zone))
+        assertEquals("Slow Design · December 13", ListenFormatting.formatEpisodeDetailMeta(epToday, zone))
+    }
 }

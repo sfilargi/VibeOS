@@ -8,40 +8,21 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.util.LruCache
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.layout.ContentScale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.vibeos.rams.design.Grid
 import java.io.File
 
-private val G1 = Color(0xFFD9D9D7)
-private val G2 = Color(0xFFC2C2C0)
-private val G3 = Color(0xFFA3A3A1)
-private val G4 = Color(0xFF7E7E7C)
-private val G5 = Color(0xFF555554)
-
-private const val THUMB_MAX_PX = 160
-private const val FULL_MAX_PX = 960
+internal const val COVER_THUMB_MAX_PX = 160
+internal const val COVER_TILE_MAX_PX = 540
+internal const val COVER_FULL_MAX_PX = 960
 
 private object CoverBitmapCache {
     // 16 MiB bounded cover cache (keys include target size bucket).
@@ -49,7 +30,7 @@ private object CoverBitmapCache {
 
     private val cache = object : LruCache<String, Bitmap>(MAX_KB) {
         override fun sizeOf(key: String, value: Bitmap): Int =
-            ((value.byteCount) / 1024).coerceAtLeast(1)
+            (value.byteCount / 1024).coerceAtLeast(1)
     }
 
     fun get(key: String): Bitmap? = cache.get(key)
@@ -60,58 +41,21 @@ private object CoverBitmapCache {
 }
 
 /**
- * Square-corner album or episode cover thumbnail (44 x 44 dp) used in the Music list.
- * Never rounded: square corners distinguish pictures from rounded app tiles (DESIGN-RULES.md Rule 5).
+ * Maps a [CoverPlate] deterministically to one of the VibeOS v5 cream artwork tile tints
+ * used across `MusicLibrary`, `MusicAlbum`, `PodHome`, and `PodEpisode`.
  */
-@Composable
-fun CoverThumbnail(
-    coverPath: String?,
-    plate: CoverPlate,
-    modifier: Modifier = Modifier,
-    fallbackAudioPath: String? = null,
-) {
-    val bitmap = rememberCoverBitmap(coverPath, fallbackAudioPath, THUMB_MAX_PX)
-    if (bitmap != null) {
-        Image(
-            bitmap = bitmap,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = modifier.size(Grid.Tile).clipToBounds(),
-        )
-    } else {
-        Canvas(modifier.size(Grid.Tile).clipToBounds()) {
-            drawCoverPlate(plate)
-        }
-    }
-}
-
-/**
- * Square-corner full-width cover image used on the player and deleted-item screens.
- */
-@Composable
-fun CoverImage(
-    coverPath: String?,
-    plate: CoverPlate,
-    modifier: Modifier = Modifier,
-    fallbackAudioPath: String? = null,
-) {
-    val bitmap = rememberCoverBitmap(coverPath, fallbackAudioPath, FULL_MAX_PX)
-    if (bitmap != null) {
-        Image(
-            bitmap = bitmap,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = modifier.fillMaxWidth().aspectRatio(1f).clipToBounds(),
-        )
-    } else {
-        Canvas(modifier.fillMaxWidth().aspectRatio(1f).clipToBounds()) {
-            drawCoverPlate(plate)
-        }
-    }
+internal fun coverTintFor(plate: CoverPlate): Float = when (plate) {
+    CoverPlate.FieldNotes -> 0.22f
+    CoverPlate.Rain -> 0.12f
+    CoverPlate.BlueHour -> 0.30f
+    CoverPlate.LowLight -> 0.08f
+    CoverPlate.Arbour -> 0.24f
+    CoverPlate.River -> 0.18f
+    CoverPlate.Snow -> 0.20f
 }
 
 @Composable
-private fun rememberCoverBitmap(
+internal fun rememberCoverBitmap(
     coverPath: String?,
     fallbackAudioPath: String?,
     maxPx: Int,
@@ -194,77 +138,4 @@ private fun computeInSampleSize(width: Int, height: Int, maxPx: Int): Int {
         sample *= 2
     }
     return sample.coerceAtLeast(1)
-}
-
-/** Monochrome geometric fallback plates drawn on a unit square. */
-fun DrawScope.drawCoverPlate(plate: CoverPlate) {
-    val s = size.width
-    fun o(x: Float, y: Float) = Offset(x * s, y * s)
-    fun z(w: Float, h: Float) = Size(w * s, h * s)
-    when (plate) {
-        CoverPlate.Rain -> {
-            drawRect(G1)
-            for (i in 0 until 7) {
-                drawRect(G3, o(0.12f + i * 0.12f, 0.1f + (i % 3) * 0.08f), z(0.02f, 0.55f))
-            }
-            drawRect(G4, o(0f, 0.8f), z(1f, 0.2f))
-        }
-        CoverPlate.Arbour -> {
-            drawRect(G3)
-            drawCircle(G1, 0.3f * s, o(0.5f, 0.4f))
-            drawRect(G5, o(0.47f, 0.55f), z(0.06f, 0.45f))
-        }
-        CoverPlate.BlueHour -> {
-            drawRect(G5)
-            drawRect(G4, o(0f, 0.62f), z(1f, 0.38f))
-            drawCircle(G1, 0.08f * s, o(0.7f, 0.3f))
-        }
-        CoverPlate.FieldNotes -> {
-            drawRect(G2)
-            drawRect(G3, o(0f, 0.64f), z(1f, 0.36f))
-            drawRect(G1, o(0.18f, 0.16f), z(0.22f, 0.48f))
-            drawCircle(G5, 0.07f * s, o(0.72f, 0.3f))
-        }
-        CoverPlate.LowLight -> {
-            drawRect(G5)
-            drawPath(
-                Path().apply {
-                    moveTo(0.1f * s, 0.85f * s)
-                    lineTo(0.5f * s, 0.25f * s)
-                    lineTo(0.9f * s, 0.85f * s)
-                    close()
-                },
-                G3,
-            )
-        }
-        CoverPlate.River -> {
-            drawRect(G2)
-            drawPath(
-                Path().apply {
-                    moveTo(0f, 0.7f * s)
-                    lineTo(s, 0.45f * s)
-                    lineTo(s, 0.62f * s)
-                    lineTo(0f, 0.87f * s)
-                    close()
-                },
-                G4,
-            )
-            drawRect(G3, o(0.12f, 0.22f), z(0.16f, 0.32f))
-            drawRect(G3, o(0.34f, 0.14f), z(0.12f, 0.36f))
-            drawRect(G3, o(0.62f, 0.2f), z(0.2f, 0.2f))
-        }
-        CoverPlate.Snow -> {
-            drawRect(G1)
-            for (i in 0 until 5) {
-                for (j in 0 until 5) {
-                    drawCircle(
-                        G2,
-                        0.025f * s,
-                        o(0.14f + i * 0.18f + (j % 2) * 0.06f, 0.12f + j * 0.15f),
-                    )
-                }
-            }
-            drawRect(G3, o(0f, 0.84f), z(1f, 0.16f))
-        }
-    }
 }
