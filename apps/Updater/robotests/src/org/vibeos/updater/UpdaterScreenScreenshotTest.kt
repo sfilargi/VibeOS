@@ -20,7 +20,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.vibeos.rams.design.MockScreen
 import org.vibeos.rams.screenshot.RamsScreenshotRule
 
 @RunWith(RobolectricTestRunner::class)
@@ -57,6 +56,8 @@ class UpdaterScreenScreenshotTest {
         )
         assertEquals(UpdaterPhase.DOWNLOADING, downloadingKnown.phase)
         assertEquals("Downloading · 412 MB of 1.4 GB", downloadingKnown.statusText)
+        assertEquals("29%", downloadingKnown.heroHeadline)
+        assertTrue(downloadingKnown.showProgressMeter)
         assertEquals("Install", downloadingKnown.actionLabel)
         assertFalse(downloadingKnown.actionEnabled)
 
@@ -89,6 +90,8 @@ class UpdaterScreenScreenshotTest {
             percent = 1.0f,
         )
         assertEquals(UpdaterPhase.NEED_REBOOT, ready.phase)
+        assertEquals("Installed", ready.heroHeadline)
+        assertFalse(ready.showProgressMeter)
         assertEquals("The update is installed. Restart to finish.", ready.statusText)
         assertEquals("Restart", ready.actionLabel)
         assertTrue(ready.actionEnabled)
@@ -124,33 +127,40 @@ class UpdaterScreenScreenshotTest {
         var checkClicks = 0
         var backClicks = 0
 
-        val idleBitmap = screenshotRule.captureScreen("updater-idle") {
-            MockScreen(status = "20:10") {
-                UpdaterScreenContent(
-                    state = baseState,
-                    onBack = { backClicks++ },
-                    onAction = { checkClicks++ },
-                )
-            }
+        val idleBitmap = screenshotRule.captureV5Screen("UpdaterIdle") {
+            UpdaterScreenContent(
+                state = baseState,
+                onBack = { backClicks++ },
+                onAction = { checkClicks++ },
+            )
         }
-        assertDimensionsAndPaperSurface(idleBitmap)
+        assertDimensionsAndV5Surface(idleBitmap)
         screenshotRule.composeRule.onNodeWithText("System update").assertIsDisplayed()
-        screenshotRule.composeRule.onNodeWithContentDescription("Back to About the phone").performClick()
+        screenshotRule.composeRule.onNodeWithText("Ready").assertIsDisplayed()
+        screenshotRule.composeRule.onNodeWithContentDescription("Back").performClick()
         screenshotRule.composeRule.onNodeWithText("Check now").assertIsEnabled().performClick()
         assertEquals(1, backClicks)
         assertEquals(1, checkClicks)
+
+        val upToDateState = baseState.copy(phase = UpdaterPhase.UP_TO_DATE)
+        val upToDateBitmap = screenshotRule.captureV5Screen("UpdaterUpToDate") {
+            UpdaterScreenContent(state = upToDateState)
+        }
+        assertDimensionsAndV5Surface(upToDateBitmap)
+        screenshotRule.composeRule.onNodeWithText("Up to date").assertIsDisplayed()
+        screenshotRule.composeRule.onNodeWithText("Your system is up to date.").assertIsDisplayed()
+        screenshotRule.composeRule.onNodeWithText("Check now").assertIsEnabled()
 
         val availableState = baseState.copy(
             phase = UpdaterPhase.AVAILABLE,
             availableBuild = 2026121601L,
             availableIncremental = true,
         )
-        val availableBitmap = screenshotRule.captureScreen("updater-available") {
-            MockScreen(status = "20:10") {
-                UpdaterScreenContent(state = availableState)
-            }
+        val availableBitmap = screenshotRule.captureV5Screen("UpdaterAvailable") {
+            UpdaterScreenContent(state = availableState)
         }
-        assertDimensionsAndPaperSurface(availableBitmap)
+        assertDimensionsAndV5Surface(availableBitmap)
+        screenshotRule.composeRule.onNodeWithText("Available").assertIsDisplayed()
         screenshotRule.composeRule.onNodeWithText("Build 2026121601 is ready (incremental).").assertIsDisplayed()
         screenshotRule.composeRule.onNodeWithText("Install").assertIsEnabled()
 
@@ -160,40 +170,41 @@ class UpdaterScreenScreenshotTest {
             percent = 412f / 1400f,
             knownTotalBytes = 1_400_000_000L,
         )
-        val downloadingBitmap = screenshotRule.captureScreen("updater-downloading") {
-            MockScreen(status = "20:10") {
-                UpdaterScreenContent(state = downloadingState)
-            }
+        val downloadingBitmap = screenshotRule.captureV5Screen("UpdaterDownloading") {
+            UpdaterScreenContent(state = downloadingState)
         }
-        assertDimensionsAndPaperSurface(downloadingBitmap)
+        assertDimensionsAndV5Surface(downloadingBitmap)
+        screenshotRule.composeRule.onNodeWithText("29%").assertIsDisplayed()
         screenshotRule.composeRule.onNodeWithText("Downloading · 412 MB of 1.4 GB").assertIsDisplayed()
         screenshotRule.composeRule.onNodeWithText("Install").assertIsNotEnabled()
+        assertTrue(
+            "Downloading screen should contain VibeOS v5 orange (#F26B1F) progress meter fill",
+            containsColor(downloadingBitmap, 0xFFF26B1F.toInt(), tolerance = 12),
+        )
 
         val readyState = UpdaterReducer.onEngineStatus(
             state = downloadingState,
             status = UpdaterReducer.STATUS_UPDATED_NEED_REBOOT,
             percent = 1.0f,
         )
-        val readyBitmap = screenshotRule.captureScreen("updater-ready") {
-            MockScreen(status = "20:10") {
-                UpdaterScreenContent(state = readyState)
-            }
+        val readyBitmap = screenshotRule.captureV5Screen("UpdaterReady") {
+            UpdaterScreenContent(state = readyState)
         }
-        assertDimensionsAndPaperSurface(readyBitmap)
+        assertDimensionsAndV5Surface(readyBitmap)
+        screenshotRule.composeRule.onNodeWithText("Installed").assertIsDisplayed()
         screenshotRule.composeRule.onNodeWithText("The update is installed. Restart to finish.").assertIsDisplayed()
         screenshotRule.composeRule.onNodeWithText("Restart").assertIsEnabled()
 
         val errorState = UpdaterReducer.onEngineComplete(downloadingState, 20)
-        val errorBitmap = screenshotRule.captureScreen("updater-error") {
-            MockScreen(status = "20:10") {
-                UpdaterScreenContent(state = errorState)
-            }
+        val errorBitmap = screenshotRule.captureV5Screen("UpdaterError") {
+            UpdaterScreenContent(state = errorState)
         }
-        assertDimensionsAndPaperSurface(errorBitmap)
+        assertDimensionsAndV5Surface(errorBitmap)
+        screenshotRule.composeRule.onNodeWithText("Failed").assertIsDisplayed()
         screenshotRule.composeRule.onNodeWithText("The update failed (error 20).").assertIsDisplayed()
         assertTrue(
-            "Error screen should contain Rams.Red (#B43619) warning pixels",
-            containsColor(errorBitmap, 0xFFB43619.toInt(), tolerance = 12),
+            "Error screen should contain VibeOS v5 orange (#F26B1F) accent pixels",
+            containsColor(errorBitmap, 0xFFF26B1F.toInt(), tolerance = 12),
         )
     }
 
@@ -236,19 +247,19 @@ class UpdaterScreenScreenshotTest {
         assertEquals(false, cleanReschedule)
     }
 
-    private fun assertDimensionsAndPaperSurface(bitmap: Bitmap) {
+    private fun assertDimensionsAndV5Surface(bitmap: Bitmap) {
         assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, bitmap.width)
         assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, bitmap.height)
-        // Mid-page open Paper region must be exact #F2F2F0.
+        // Mid-page open VibeOS v5 background region must be exact #000000.
         val sample = bitmap.getPixel(bitmap.width / 2, (bitmap.height * 0.72f).toInt())
-        assertEquals(0xFFF2F2F0.toInt(), sample)
+        assertEquals(0xFF000000.toInt(), sample)
     }
 
     private fun containsColor(bitmap: Bitmap, argb: Int, tolerance: Int): Boolean {
         val tr = (argb shr 16) and 0xFF
         val tg = (argb shr 8) and 0xFF
         val tb = argb and 0xFF
-        for (y in 900 until 1500 step 2) {
+        for (y in 360 until 1200 step 2) {
             for (x in 60 until bitmap.width - 60 step 2) {
                 val px = bitmap.getPixel(x, y)
                 val r = (px shr 16) and 0xFF

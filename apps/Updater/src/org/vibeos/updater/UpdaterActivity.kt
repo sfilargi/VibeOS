@@ -10,33 +10,51 @@ import android.os.SystemProperties
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import org.vibeos.rams.design.FactRow
-import org.vibeos.rams.design.Footer
-import org.vibeos.rams.design.ForwardButton
-import org.vibeos.rams.design.Hairline
-import org.vibeos.rams.design.Header
-import org.vibeos.rams.design.Label
-import org.vibeos.rams.design.Rams
-import org.vibeos.rams.design.RamsScreen
-import org.vibeos.rams.design.Section
+import com.vibeos.ui.components.BottomFloating
+import com.vibeos.ui.components.HeaderNav
+import com.vibeos.ui.components.IconBadge
+import com.vibeos.ui.components.ListRow
+import com.vibeos.ui.components.ListScreen
+import com.vibeos.ui.components.PillButton
+import com.vibeos.ui.components.RowSubtitle
+import com.vibeos.ui.components.RowTitle
+import com.vibeos.ui.components.RowValue
+import com.vibeos.ui.components.ScreenHeader
+import com.vibeos.ui.components.SectionLabel
+import com.vibeos.ui.components.VibeText
+import com.vibeos.ui.components.blackHalo
+import com.vibeos.ui.components.bottomDivider
+import com.vibeos.ui.components.cssBorderInset
+import com.vibeos.ui.components.vibeOutline
+import com.vibeos.ui.icons.VibeIcons
+import com.vibeos.ui.theme.VibeAlpha
+import com.vibeos.ui.theme.VibeTheme
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
 /**
- * RamsOS Compose UI for System update.
+ * VibeOS v5 Compose UI for System update.
  * Preserves [CheckJobService], [Engine] update_engine Binder calls, and [Releases] protocol.
  */
 open class UpdaterActivity : ComponentActivity(), Engine.Listener {
@@ -102,7 +120,7 @@ open class UpdaterActivity : ComponentActivity(), Engine.Listener {
         CheckJobService.schedule(this)
 
         setContent {
-            RamsScreen {
+            VibeTheme {
                 UpdaterScreenContent(
                     state = uiState,
                     onBack = { finish() },
@@ -249,53 +267,112 @@ open class UpdaterActivity : ComponentActivity(), Engine.Listener {
 class MainActivity : UpdaterActivity()
 
 @Composable
-fun ColumnScope.UpdaterScreenContent(
+fun UpdaterScreenContent(
     state: UpdaterUiState,
     onBack: () -> Unit = {},
     onAction: () -> Unit = {},
 ) {
-    Header(
-        title = "System update",
-        back = "About the phone",
-        close = false,
-        onBack = onBack,
-    )
-    Section("This phone")
-    FactRow(title = "Current build", value = state.currentBuild)
-    Hairline()
-    FactRow(title = "Channel", value = state.channel, tabular = false)
-    Hairline()
-    Section("Update")
-    Spacer(Modifier.height(16.dp))
-    val statusColor = when {
-        state.isError -> Rams.Red
-        state.isQuietStatus -> Rams.QuietInk
-        else -> Rams.Ink
-    }
-    Label(
-        text = state.statusText,
-        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-        size = 17.sp,
-        color = statusColor,
-        tabular = true,
-    )
-    val note = state.secondaryNote
-    if (note != null) {
-        Spacer(Modifier.height(12.dp))
-        Label(
-            text = note,
-            size = 15.sp,
-            color = Rams.QuietInk,
+    val colors = VibeTheme.colors
+    val type = VibeTheme.type
+    ListScreen(
+        header = {
+            ScreenHeader(
+                title = "System update",
+                nav = HeaderNav.back(onBack, label = "Back"),
+                titleStyle = type.titleLarge,
+            )
+        },
+        bottomPadding = 120.dp,
+        overlay = {
+            BottomFloating(alignment = Alignment.BottomEnd) {
+                PillButton(
+                    text = state.actionLabel,
+                    onClick = if (state.actionEnabled) onAction else null,
+                    filled = state.actionEnabled,
+                    modifier = Modifier
+                        .blackHalo(RoundedCornerShape(24.dp), blur = 16.dp, spread = 10.dp)
+                        .graphicsLayer { alpha = if (state.actionEnabled) 1f else VibeAlpha.Placeholder }
+                        .semantics(mergeDescendants = true) { if (!state.actionEnabled) disabled() },
+                )
+            }
+        },
+    ) {
+        // Summary block (follows SetSecurity / SetAbout / SetBattery SettingsBSummary pattern).
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .bottomDivider()
+                .padding(top = 4.dp, bottom = 24.dp + VibeTheme.dimens.divider),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            VibeText(
+                text = state.heroHeadline,
+                style = type.displayLarge,
+                color = if (state.isError) colors.accent else colors.content,
+            )
+            VibeText(
+                text = state.statusText,
+                style = type.label.copy(fontFeatureSettings = "tnum"),
+                color = if (state.isError) colors.accent else colors.content,
+                alpha = when {
+                    state.isError -> 1f
+                    state.isQuietStatus -> VibeAlpha.Muted
+                    else -> VibeAlpha.Quiet
+                },
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            )
+            if (state.showProgressMeter) {
+                UpdateProgressMeter(fraction = state.progressFraction)
+            }
+            val note = state.secondaryNote
+            if (note != null) {
+                VibeText(
+                    text = note,
+                    style = type.supporting,
+                    alpha = VibeAlpha.Muted,
+                )
+            }
+        }
+
+        // Device details (follows SetAbout / SetSecurity section + list row pattern).
+        SectionLabel("This phone", top = 20.dp)
+        ListRow(
+            height = 76.dp,
+            leading = { IconBadge(VibeIcons.Info) },
+        ) {
+            RowTitle("Current build")
+            RowSubtitle(
+                text = state.currentBuild,
+                style = type.supporting.copy(fontFeatureSettings = "tnum"),
+            )
+        }
+        ListRow(
+            title = "Channel",
+            leading = { IconBadge(VibeIcons.Refresh) },
+            trailing = { RowValue(state.channel) },
         )
     }
-    Spacer(Modifier.weight(1f))
-    Footer {
-        Spacer(Modifier.weight(1f))
-        ForwardButton(
-            text = state.actionLabel,
-            onClick = onAction,
-            color = if (state.actionEnabled) Rams.Ink else Rams.QuietInk,
-            enabled = state.actionEnabled,
+}
+
+/**
+ * 16 dp outlined capsule with orange fill (follows FilesHome storage meter pattern).
+ * Only shown while UpdateEngine reports active download/verify/finalize progress.
+ */
+@Composable
+private fun UpdateProgressMeter(fraction: Float) {
+    val barShape = RoundedCornerShape(8.dp)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(16.dp)
+            .vibeOutline(barShape)
+            .padding(2.dp + cssBorderInset()),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxHeight()
+                .fillMaxWidth(fraction.coerceIn(0f, 1f))
+                .background(VibeTheme.colors.accent, barShape),
         )
     }
 }

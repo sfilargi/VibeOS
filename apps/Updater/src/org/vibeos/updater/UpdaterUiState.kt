@@ -102,6 +102,25 @@ data class UpdaterUiState(
 
     val isQuietStatus: Boolean
         get() = phase == UpdaterPhase.IDLE || phase == UpdaterPhase.UP_TO_DATE
+
+    val showProgressMeter: Boolean
+        get() = phase == UpdaterPhase.DOWNLOADING ||
+            phase == UpdaterPhase.VERIFYING ||
+            phase == UpdaterPhase.FINALIZING
+
+    val heroHeadline: String
+        get() = when (phase) {
+            UpdaterPhase.IDLE -> "Ready"
+            UpdaterPhase.CHECKING -> "Checking"
+            UpdaterPhase.UP_TO_DATE -> "Up to date"
+            UpdaterPhase.AVAILABLE -> "Available"
+            UpdaterPhase.PREPARING -> "Preparing"
+            UpdaterPhase.DOWNLOADING,
+            UpdaterPhase.VERIFYING,
+            UpdaterPhase.FINALIZING -> "$progressPercent%"
+            UpdaterPhase.NEED_REBOOT -> "Installed"
+            UpdaterPhase.ERROR -> "Failed"
+        }
 }
 
 object UpdaterFormat {

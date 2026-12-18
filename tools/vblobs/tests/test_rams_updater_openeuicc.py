@@ -41,12 +41,12 @@ class RamsUpdaterTests(unittest.TestCase):
         self.assertIn("system_ext_specific: true", bp)
         self.assertNotIn("material", bp.lower())
 
-    def test_updater_manifest_uses_rams_theme_and_keeps_system_update_intent(self):
+    def test_updater_manifest_uses_vibe_theme_and_keeps_system_update_intent(self):
         root = ET.parse(UPDATER_DIR / "AndroidManifest.xml").getroot()
         self.assertEqual(root.attrib.get("package"), "org.vibeos.updater")
         app = root.find("application")
         self.assertIsNotNone(app)
-        self.assertEqual(app.attrib.get(f"{ANDROID_NS}theme"), "@style/Theme.RamsOS")
+        self.assertEqual(app.attrib.get(f"{ANDROID_NS}theme"), "@style/Theme.VibeOS")
 
         acts = {a.attrib.get(f"{ANDROID_NS}name"): a for a in app.findall("activity")}
         self.assertIn(".MainActivity", acts)
@@ -65,7 +65,9 @@ class RamsUpdaterTests(unittest.TestCase):
         activity_kt = (UPDATER_DIR / "src" / "org" / "vibeos" / "updater" / "UpdaterActivity.kt").read_text(
             encoding="utf-8"
         )
-        self.assertIn('Header(\n        title = "System update",\n        back = "About the phone",', activity_kt)
+        self.assertIn('ScreenHeader(\n                title = "System update",', activity_kt)
+        self.assertIn("VibeTheme {", activity_kt)
+        self.assertNotIn("org.vibeos.rams.design", activity_kt)
         self.assertIn("class MainActivity : UpdaterActivity()", activity_kt)
         self.assertIn("enableEdgeToEdge()", activity_kt)
         self.assertNotIn("setDecorFitsSystemWindows", activity_kt)
