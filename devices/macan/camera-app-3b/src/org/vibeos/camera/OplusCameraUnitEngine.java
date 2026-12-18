@@ -39,7 +39,6 @@ import com.oplus.ocs.camera.producer.info.CameraConfigHelper;
 import org.vibeos.camera.core.CameraLens;
 import org.vibeos.camera.core.CameraMode;
 import org.vibeos.camera.core.CameraServiceLifecycle;
-import org.vibeos.camera.core.ExtCamCmdProtocol;
 import org.vibeos.camera.core.ModeConfigBuilder;
 import org.vibeos.camera.core.PreviewTransformMath;
 import org.vibeos.camera.core.ShutterGatingController;
@@ -75,10 +74,10 @@ public final class OplusCameraUnitEngine implements CameraEngine {
 
     private static final CameraCharacteristics.Key<byte[]> KEY_CAM_CMD_SUPPORT_BYTES =
             new CameraCharacteristics.Key<>(
-                    ExtCamCmdProtocol.KEY_CAM_CMD_SUPPORT_VALUE, byte[].class);
+                    ExtCamCmdNative.KEY_CAM_CMD_SUPPORT_VALUE, byte[].class);
     private static final CameraCharacteristics.Key<Integer> KEY_CAM_CMD_SUPPORT_INT =
             new CameraCharacteristics.Key<>(
-                    ExtCamCmdProtocol.KEY_CAM_CMD_SUPPORT_VALUE, Integer.class);
+                    ExtCamCmdNative.KEY_CAM_CMD_SUPPORT_VALUE, Integer.class);
 
     // Stock SurfaceType constants (CameraDeviceConfig.CameraSurfaceType).
     private static final int SURFACE_TYPE_IMAGE_READER = ModeConfigBuilder.SURFACE_TYPE_IMAGE_READER;
@@ -136,7 +135,7 @@ public final class OplusCameraUnitEngine implements CameraEngine {
     private Size mConfiguredVideoSize;
 
     private volatile long mLatestPreviewTimestampNs = 0L;
-    private volatile ExtCamCmdProtocol.PreEvDecision mLatestDecision = null;
+    private volatile ExtCamCmdNative.PreEvDecision mLatestDecision = null;
     private volatile boolean mFirstPreviewNotified = false;
     private volatile boolean mLastHdrActive = false;
 
@@ -171,7 +170,7 @@ public final class OplusCameraUnitEngine implements CameraEngine {
             }
             float clamped = clampToDeviceRange(zoomRatio);
             mCurrentZoom = clamped;
-            mExtCamCmd.sendUiEventZoom(ExtCamCmdProtocol.UI_EVENT_ZOOM_RATIO, clamped);
+            mExtCamCmd.sendUiEventZoom(ExtCamCmdNative.UI_EVENT_ZOOM_RATIO, clamped);
             try {
                 mDevice.setParameter(ModeConfigBuilder.KEY_ZOOM_RATIO, clamped);
                 reapplyPreviewRepeatingLocked();
@@ -381,7 +380,7 @@ public final class OplusCameraUnitEngine implements CameraEngine {
             }
         }
         ensureExtCamCmdMaskLoadedLocked();
-        mExtCamCmd.sendPreOpen(ExtCamCmdProtocol.PRE_OPEN_DEFAULT_MODE);
+        mExtCamCmd.sendPreOpen(ExtCamCmdNative.PRE_OPEN_DEFAULT_MODE);
         return discoverLensesLocked();
     }
 
@@ -390,7 +389,7 @@ public final class OplusCameraUnitEngine implements CameraEngine {
             String surfaceDecision = CameraConfigHelper.getConfigValue(
                     ModeConfigBuilder.CONFIG_CAPTURE_SURFACE_DECISION_SUPPORT);
             String camCmd = CameraConfigHelper.getConfigValue(
-                    ExtCamCmdProtocol.KEY_CAM_CMD_SUPPORT_VALUE);
+                    ExtCamCmdNative.KEY_CAM_CMD_SUPPORT_VALUE);
             String preCaptureHal = CameraConfigHelper.getConfigValue(
                     ModeConfigBuilder.CONFIG_SUPPORT_PRE_CAPTURE_FRAMES_IN_HAL);
             String captureMaxImages = CameraConfigHelper.getConfigValue(
@@ -419,14 +418,14 @@ public final class OplusCameraUnitEngine implements CameraEngine {
         String source = null;
         try {
             String raw = CameraConfigHelper.getConfigValue(
-                    ExtCamCmdProtocol.KEY_CAM_CMD_SUPPORT_VALUE);
+                    ExtCamCmdNative.KEY_CAM_CMD_SUPPORT_VALUE);
             if (raw != null && !raw.trim().isEmpty()) {
-                mask = ExtCamCmdProtocol.parseSupportMask(raw);
+                mask = ExtCamCmdNative.parseSupportMask(raw);
                 source = "CameraConfigHelper(" + raw.trim() + ")";
             }
         } catch (Throwable t) {
             Log.w(TAG, "Failed to query CameraConfigHelper for "
-                    + ExtCamCmdProtocol.KEY_CAM_CMD_SUPPORT_VALUE, t);
+                    + ExtCamCmdNative.KEY_CAM_CMD_SUPPORT_VALUE, t);
         }
         if (mask < 0 && mCameraUnit != null) {
             for (String type : new String[] {
@@ -440,7 +439,7 @@ public final class OplusCameraUnitEngine implements CameraEngine {
                     }
                     byte[] rawBytes = cc.get(KEY_CAM_CMD_SUPPORT_BYTES);
                     if (rawBytes != null && rawBytes.length > 0) {
-                        mask = ExtCamCmdProtocol.parseSupportMask(rawBytes);
+                        mask = ExtCamCmdNative.parseSupportMask(rawBytes);
                         source = "CameraCharacteristics[" + type + "](byte)";
                         break;
                     }
@@ -453,7 +452,7 @@ public final class OplusCameraUnitEngine implements CameraEngine {
                 } catch (IllegalArgumentException e) {
                     // Vendor tag absent on this characteristics instance; try next.
                 } catch (RuntimeException e) {
-                    Log.w(TAG, "Failed to read " + ExtCamCmdProtocol.KEY_CAM_CMD_SUPPORT_VALUE
+                    Log.w(TAG, "Failed to read " + ExtCamCmdNative.KEY_CAM_CMD_SUPPORT_VALUE
                             + " from " + type + " characteristics", e);
                 }
             }
@@ -463,7 +462,7 @@ public final class OplusCameraUnitEngine implements CameraEngine {
             mExtCamCmd.setSupportMask(mask);
             Log.i(TAG, "ExtCamCmd support mask=" + mask + " from " + source);
         } else {
-            Log.w(TAG, ExtCamCmdProtocol.KEY_CAM_CMD_SUPPORT_VALUE
+            Log.w(TAG, ExtCamCmdNative.KEY_CAM_CMD_SUPPORT_VALUE
                     + " unavailable from SDK config and characteristics; ExtCamCmd gated off");
             mExtCamCmd.setSupportMask(0);
         }
@@ -1034,7 +1033,7 @@ public final class OplusCameraUnitEngine implements CameraEngine {
             int masterPipe = intOr(pr.get(KEY_DEC_MASTER_PIPE, Integer.class, -1), -1);
             long identity = longOr(pr.get(KEY_DEC_IDENTITY, Long.class, 0L), 0L);
 
-            mLatestDecision = new ExtCamCmdProtocol.PreEvDecision(
+            mLatestDecision = new ExtCamCmdNative.PreEvDecision(
                     multiFrame,
                     preCollect,
                     evList,
@@ -1093,7 +1092,7 @@ public final class OplusCameraUnitEngine implements CameraEngine {
         try {
             // Send CMD_PRE_EVLIST + setPreCaptureParams(Bundle) before shutter when APS
             // preview decision requests ZSL pre-collection (stock BaseMode.java:10843-10886).
-            ExtCamCmdProtocol.PreEvDecision decision = mLatestDecision;
+            ExtCamCmdNative.PreEvDecision decision = mLatestDecision;
             long ts = mLatestPreviewTimestampNs;
             boolean preEvSent = false;
             if (mActiveRequest.mode.supportsPreEvList() && decision != null) {
@@ -1278,7 +1277,7 @@ public final class OplusCameraUnitEngine implements CameraEngine {
     }
 
     private static Bundle buildPreCaptureBundle(
-            ExtCamCmdProtocol.PreEvDecision d, long touchTimestampNs) {
+            ExtCamCmdNative.PreEvDecision d, long touchTimestampNs) {
         Bundle b = new Bundle();
         b.putInt("mMultiFrameCount", d.multiFrameCount);
         b.putInt("mRequestFormat", d.requestFormat);

@@ -1,7 +1,7 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
-# Host tests of devices/macan/camera-app-3b core logic (mode config, ExtCamCmd 10015
-# protocol, preview/JPEG geometry and size selection).
+# Host tests of devices/macan/camera-app-3b core logic (Java mode config and
+# preview/JPEG geometry/size selection, plus Rust ExtCamCmd 10015 protocol).
 # Run in the build container:
 #   ./vos shell vendor/vibeos/devices/macan/camera-app-3b/tests/run.sh
 # `./vos test` runs it too (tools/vblobs/tests/test_camera_app_3b.py).
@@ -19,3 +19,20 @@ cp=$cp:$top/prebuilts/metalava/org/hamcrest/hamcrest-core/1.3/hamcrest-core-1.3.
 tests=$(cd "$here/src" && find . -name '*Test.java' | sed 's|^\./||; s|\.java$||; s|/|.|g' | sort)
 "$jdk/java" -cp "$out/classes:$cp" \
     org.junit.runner.JUnitCore $tests
+
+rustc=""
+for cand in "$top"/prebuilts/rust-toolchain/linux-x86/1.96.0/bin/rustc \
+            "$top"/prebuilts/rust-toolchain/linux-x86/*/bin/rustc; do
+    if [ -x "$cand" ]; then
+        rustc="$cand"
+        break
+    fi
+done
+if [ -z "$rustc" ]; then
+    echo "ERROR: no in-tree rustc found to run vibeos_extcamcmd_core tests" >&2
+    exit 1
+fi
+"$rustc" --edition=2024 --test -D warnings -D missing-docs \
+    "$here/../rust/core/src/lib.rs" \
+    -o "$out/vibeos_extcamcmd_core_test"
+"$out/vibeos_extcamcmd_core_test" --color=never

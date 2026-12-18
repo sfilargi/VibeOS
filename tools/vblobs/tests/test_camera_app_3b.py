@@ -161,6 +161,15 @@ class MacanCameraApp3bTest(unittest.TestCase):
             self.assertNotIn("VibeOSCameraUnitSdkStubs", static_match.group(1))
             self.assertNotIn("vibeos-oplus-camera-compat", static_match.group(1))
 
+        # Rust ExtCamCmd rewrite invariants: Java ExtCamCmdProtocol removed, JNI lib wired via jni_libs.
+        self.assertFalse(os.path.exists(
+            os.path.join(CAM3B, "core/org/vibeos/camera/core/ExtCamCmdProtocol.java")))
+        self.assertFalse(os.path.exists(
+            os.path.join(CAM3B, "tests/src/org/vibeos/camera/core/ExtCamCmdProtocolTest.java")))
+        self.assertIn("libvibeos_extcamcmd_jni", bp)
+        self.assertIn("libvibeos_extcamcmd_core", bp)
+        self.assertIn("libvibeos_extcamcmd_core_test", bp)
+
     def test_rams_compose_reskin_has_zero_material_and_uses_design_system(self):
         with open(os.path.join(CAM3B, "Android.bp")) as f:
             bp = f.read()
@@ -241,3 +250,5 @@ class MacanCameraApp3bTest(unittest.TestCase):
         r = subprocess.run(["bash", RUN_JAVA], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("OK (", r.stdout)
+        self.assertIn("test result: ok.", r.stdout)
+        self.assertIn("0 failed", r.stdout)

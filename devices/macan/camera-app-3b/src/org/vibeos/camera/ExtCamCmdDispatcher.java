@@ -7,8 +7,6 @@ import android.os.HandlerThread;
 import android.os.Process;
 import android.util.Log;
 
-import org.vibeos.camera.core.ExtCamCmdProtocol;
-
 /**
  * Asynchronous dispatcher for stock {@code media.camera} transaction {@code 10015}
  * ({@code SEND_OPLUS_EXT_CAM_CMD}) on a dedicated {@link HandlerThread}, mirroring
@@ -51,35 +49,35 @@ public final class ExtCamCmdDispatcher {
 
     /** Sends CMD_PRE_OPEN (ord 2) with stock launch mode (0 = DEFAULT_MODE). */
     public void sendPreOpen(int launchMode) {
-        if (!ExtCamCmdProtocol.isCmdSupported(mSupportMask, 2)) {
+        if (!ExtCamCmdNative.isCmdSupported(mSupportMask, 2)) {
             return;
         }
         enqueue(
-                ExtCamCmdProtocol.CMD_PRE_OPEN,
-                ExtCamCmdProtocol.buildPreOpenPayload(launchMode));
+                ExtCamCmdNative.CMD_PRE_OPEN,
+                ExtCamCmdNative.buildPreOpenPayload(launchMode));
     }
 
     /** Sends CMD_OPLUS_IO_PRIORITY (ord 16) with our process PID for RT I/O priority. */
     public void sendIoPriority() {
-        int[] payload = ExtCamCmdProtocol.buildIoPriorityPayload(Process.myPid());
+        int[] payload = ExtCamCmdNative.buildIoPriorityPayload(Process.myPid());
         if (payload != null) {
-            enqueue(ExtCamCmdProtocol.CMD_OPLUS_IO_PRIORITY, payload);
+            enqueue(ExtCamCmdNative.CMD_OPLUS_IO_PRIORITY, payload);
         }
     }
 
     /** Sends 1-arg CMD_UI_EVENT (ord 6), e.g. DOUBLEFINGERZOOM_DOWN / UP. */
     public void sendUiEvent(int uiEventOrdinal) {
-        int[] payload = ExtCamCmdProtocol.buildUiEventPayload(uiEventOrdinal);
+        int[] payload = ExtCamCmdNative.buildUiEventPayload(uiEventOrdinal);
         if (payload != null) {
-            enqueue(ExtCamCmdProtocol.CMD_UI_EVENT, payload);
+            enqueue(ExtCamCmdNative.CMD_UI_EVENT, payload);
         }
     }
 
     /** Sends 2-arg zoom CMD_UI_EVENT (ord 6), e.g. ZOOM_RATIO / TAPZOOM_DOWN / TAPZOOM_UP. */
     public void sendUiEventZoom(int uiEventOrdinal, float zoomRatio) {
-        int[] payload = ExtCamCmdProtocol.buildUiEventZoomPayload(uiEventOrdinal, zoomRatio);
+        int[] payload = ExtCamCmdNative.buildUiEventZoomPayload(uiEventOrdinal, zoomRatio);
         if (payload != null) {
-            enqueue(ExtCamCmdProtocol.CMD_UI_EVENT, payload);
+            enqueue(ExtCamCmdNative.CMD_UI_EVENT, payload);
         }
     }
 
@@ -89,15 +87,15 @@ public final class ExtCamCmdDispatcher {
      * @return true if a valid PRE_EVLIST payload was dispatched to cameraserver
      */
     public boolean sendPreEvListSync(
-            ExtCamCmdProtocol.PreEvDecision decision, long previewTimestampNs) {
-        if (!ExtCamCmdProtocol.isCmdSupported(mSupportMask, 3)) {
+            ExtCamCmdNative.PreEvDecision decision, long previewTimestampNs) {
+        if (!ExtCamCmdNative.isCmdSupported(mSupportMask, 3)) {
             return false;
         }
-        int[] payload = ExtCamCmdProtocol.buildPreEvListPayload(decision, previewTimestampNs);
+        int[] payload = ExtCamCmdNative.buildPreEvListPayload(decision, previewTimestampNs);
         if (payload == null) {
             return false;
         }
-        dispatchNow(ExtCamCmdProtocol.CMD_PRE_EVLIST, payload);
+        dispatchNow(ExtCamCmdNative.CMD_PRE_EVLIST, payload);
         return true;
     }
 

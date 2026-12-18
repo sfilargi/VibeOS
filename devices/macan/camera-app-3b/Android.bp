@@ -5,8 +5,14 @@
 // by stock com.oplus.camera.unit.sdk + vibeos-oplus-camera-compat, replacing AOSP Camera2.
 // See README.
 
-// Pure-Java protocol, mode config, lens catalog, storage estimator, and geometry logic
+// Pure-Java mode config, lens catalog, storage estimator, and geometry logic
 // shared with host tests (tests/run.sh) and VibeOSCameraUiLib.
+// The ExtCamCmd 10015 wire protocol lives in Rust (libvibeos_extcamcmd_core) and
+// is exposed via JNI (libvibeos_extcamcmd_jni), following:
+//   - system/memory/mmd/Android.bp (rust_library + rust_test_host)
+//   - packages/modules/NpuManager/service/jni/Android.bp (rust_ffi_shared + libjni)
+//   - packages/modules/Nfc/rust/jni/Android.bp (prefer_rlib: true)
+//   - packages/apps/OpenEUICC/Android.bp (system_ext platform android_app + jni_libs)
 filegroup {
     name: "VibeOSCameraCore",
     srcs: ["core/**/*.java"],
@@ -55,6 +61,9 @@ android_app {
     certificate: "platform",
     system_ext_specific: true,
     overrides: ["Camera2"],
+    jni_libs: [
+        "libvibeos_extcamcmd_jni",
+    ],
     libs: [
         "VibeOSCameraUnitSdkStubs",
         "vibeos-oplus-camera-compat",
@@ -88,4 +97,41 @@ prebuilt_etc {
     system_ext_specific: true,
     sub_dir: "sysconfig",
     src: "vibeos-camera-app-sysconfig.xml",
+}
+
+rust_defaults {
+    name: "libvibeos_extcamcmd_core_defaults",
+    crate_name: "vibeos_extcamcmd_core",
+    srcs: ["rust/core/src/lib.rs"],
+    edition: "2024",
+    lints: "android",
+    clippy_lints: "android",
+}
+
+rust_library {
+    name: "libvibeos_extcamcmd_core",
+    defaults: ["libvibeos_extcamcmd_core_defaults"],
+    host_supported: true,
+    system_ext_specific: true,
+}
+
+rust_test_host {
+    name: "libvibeos_extcamcmd_core_test",
+    defaults: ["libvibeos_extcamcmd_core_defaults"],
+    test_suites: ["general-tests"],
+}
+
+rust_ffi_shared {
+    name: "libvibeos_extcamcmd_jni",
+    crate_name: "vibeos_extcamcmd_jni",
+    srcs: ["rust/jni/src/lib.rs"],
+    edition: "2024",
+    lints: "android",
+    clippy_lints: "android",
+    rustlibs: [
+        "libjni",
+        "libvibeos_extcamcmd_core",
+    ],
+    prefer_rlib: true,
+    system_ext_specific: true,
 }

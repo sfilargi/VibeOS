@@ -36,7 +36,6 @@ import org.vibeos.camera.core.CameraLens;
 import org.vibeos.camera.core.CameraMode;
 import org.vibeos.camera.core.CameraServiceLifecycle;
 import org.vibeos.camera.core.CameraStorageEstimator;
-import org.vibeos.camera.core.ExtCamCmdProtocol;
 import org.vibeos.camera.core.ModeConfigBuilder;
 import org.vibeos.camera.core.SecureSessionPolicy;
 import org.vibeos.camera.ui.CameraCaptureMode;
@@ -220,8 +219,8 @@ public class CameraActivity extends ComponentActivity
             mExtCamCmd.setSupportMask(cachedSupportMask);
             mExtCamCmd.sendPreOpen(
                     (mIsImageCaptureIntent || mIsVideoCaptureIntent)
-                            ? ExtCamCmdProtocol.PRE_OPEN_PASS_MODE
-                            : ExtCamCmdProtocol.PRE_OPEN_DEFAULT_MODE);
+                            ? ExtCamCmdNative.PRE_OPEN_PASS_MODE
+                            : ExtCamCmdNative.PRE_OPEN_DEFAULT_MODE);
         }
         mExtCamCmd.sendIoPriority();
 
@@ -588,9 +587,9 @@ public class CameraActivity extends ComponentActivity
                 && mSurfaceReady
                 && hasCameraPermission()) {
             float clamped = Math.max(mMinZoom, Math.min(mMaxZoom, mZoomRatio));
-            mEngine.notifyZoomGesture(ExtCamCmdProtocol.UI_EVENT_TAPZOOM_DOWN, clamped);
+            mEngine.notifyZoomGesture(ExtCamCmdNative.UI_EVENT_TAPZOOM_DOWN, clamped);
             mEngine.setZoom(clamped, false);
-            mEngine.notifyZoomGesture(ExtCamCmdProtocol.UI_EVENT_TAPZOOM_UP, clamped);
+            mEngine.notifyZoomGesture(ExtCamCmdNative.UI_EVENT_TAPZOOM_UP, clamped);
         } else {
             openCameraIfReady();
         }

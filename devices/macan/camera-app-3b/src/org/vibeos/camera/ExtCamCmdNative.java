@@ -1,15 +1,15 @@
+// Copyright (C) 2026 The VibeOS Project
 // SPDX-License-Identifier: Apache-2.0
-package org.vibeos.camera.core;
+package org.vibeos.camera;
 
 /**
- * Wire-format encoders for stock OnePlus {@code media.camera} transaction {@code 10015}
- * ({@code SEND_OPLUS_EXT_CAM_CMD}), verified against {@code OplusCamera.apk}
- * ({@code CamCmdUtil}, {@code BaseMode.java:10843-10886}, {@code yl/z.java:706-730}),
- * {@code vendor.oplus.hardware.sendextcamcmd-V1-service-impl.so}, and
- * {@code camera.oemlayer.v2.so} ({@code set_pre_capture_info} {@code 0x14d0a8},
- * {@code set_ui_event} {@code 0x14d768}).
+ * Thin JNI entry point for the Rust ExtCamCmd 10015 protocol core
+ * ({@code libvibeos_extcamcmd_jni}).
+ *
+ * <p>Follows the {@code System.loadLibrary} pattern in
+ * {@code packages/modules/NpuManager/service/java/com/android/server/npumanager/NpuAllocator.java}.
  */
-public final class ExtCamCmdProtocol {
+public final class ExtCamCmdNative {
 
     // ---- Stock config/vendor key for ExtCamCmd support bitmask (CamCmdUtil.c()) ----
     public static final String KEY_CAM_CMD_SUPPORT_VALUE = "com.oplus.cam.cmd.support.value";
@@ -51,6 +51,10 @@ public final class ExtCamCmdProtocol {
 
     /** Feature type 3 forces preCollectCount = multiFrameCount (BaseMode.java:10851). */
     public static final int FEATURE_TYPE_FORCE_FULL_ZSL = 3;
+
+    static {
+        System.loadLibrary("vibeos_extcamcmd_jni");
+    }
 
     /** Snapshot of APS preview decision fields for CMD_PRE_EVLIST + setPreCaptureParams. */
     public static final class PreEvDecision {
@@ -133,145 +137,62 @@ public final class ExtCamCmdProtocol {
 
         /** Effective pre-collect frame count after BaseMode.java:10851 rule. */
         public int effectivePreCollectCount() {
-            int raw = (featureType == FEATURE_TYPE_FORCE_FULL_ZSL)
-                    ? multiFrameCount
-                    : preCollectCount;
-            return Math.max(0, raw);
+            return ExtCamCmdNative.effectivePreCollectCount(
+                    multiFrameCount, preCollectCount, featureType);
         }
     }
 
-    private ExtCamCmdProtocol() {}
+    private ExtCamCmdNative() {}
 
-    /** Parses the stock string config value for {@link #KEY_CAM_CMD_SUPPORT_VALUE}. */
     public static int parseSupportMask(String rawValue) {
-        if (rawValue == null) {
-            return 0;
-        }
-        String trimmed = rawValue.trim();
-        if (trimmed.isEmpty()) {
-            return 0;
-        }
-        try {
-            int parsed = Integer.parseInt(trimmed);
-            return Math.max(0, parsed);
-        } catch (NumberFormatException e) {
-            return 0;
-        }
+        return nativeParseSupportMaskString(rawValue);
     }
 
-    /** Parses a raw byte[] vendor tag value for {@link #KEY_CAM_CMD_SUPPORT_VALUE}. */
     public static int parseSupportMask(byte[] rawBytes) {
-        if (rawBytes == null || rawBytes.length == 0) {
-            return 0;
-        }
-        return rawBytes[0] & 0xFF;
+        return nativeParseSupportMaskBytes(rawBytes);
     }
 
-    /** Tests stock bitmask gate CamCmdUtil.a(int n) for 1-based bit index n. */
-    public static boolean isCmdSupported(int supportMask, int oneBasedBit) {
-        if (oneBasedBit < 1 || oneBasedBit > 31) {
-            return false;
-        }
-        return ((supportMask >> (oneBasedBit - 1)) & 1) == 1;
-    }
+    private static native int nativeParseSupportMaskString(String rawValue);
 
-    /** Builds CMD_PRE_OPEN (ord 2) payload: {launchMode}. */
-    public static int[] buildPreOpenPayload(int launchMode) {
-        return new int[] {launchMode};
-    }
+    private static native int nativeParseSupportMaskBytes(byte[] rawBytes);
 
-    /** Builds CMD_OPLUS_IO_PRIORITY (ord 16) payload: {pid}; returns null if pid <= 0. */
-    public static int[] buildIoPriorityPayload(int pid) {
-        if (pid <= 0) {
-            return null;
-        }
-        return new int[] {pid};
-    }
+    public static native boolean isCmdSupported(int supportMask, int oneBasedBit);
 
-    /**
-     * Builds a 1-element CMD_UI_EVENT (ord 6) payload (e.g. DOUBLEFINGERZOOM_DOWN/UP).
-     * Returns null if ordinal is outside HAL ZoomController's accepted [0..13] range.
-     */
-    public static int[] buildUiEventPayload(int uiEventOrdinal) {
-        if (uiEventOrdinal < 0 || uiEventOrdinal > UI_EVENT_MAX_HAL_ACCEPTED) {
-            return null;
-        }
-        return new int[] {uiEventOrdinal};
-    }
+    public static native int effectivePreCollectCount(
+            int multiFrameCount, int preCollectCount, int featureType);
 
-    /**
-     * Builds a 2-element CMD_UI_EVENT (ord 6) payload with float zoom ratio scaled by 10000
-     * ({@code ZOOM_RATIO}, {@code TAPZOOM_DOWN/UP}, {@code EASE_START}).
-     * Returns null if ordinal is outside [0..13] or zoomRatio is invalid.
-     */
-    public static int[] buildUiEventZoomPayload(int uiEventOrdinal, float zoomRatio) {
-        if (uiEventOrdinal < 0
-                || uiEventOrdinal > UI_EVENT_MAX_HAL_ACCEPTED
-                || Float.isNaN(zoomRatio)
-                || Float.isInfinite(zoomRatio)
-                || zoomRatio <= 0.0f) {
-            return null;
-        }
-        int scaled = Math.round(zoomRatio * UI_EVENT_ZOOM_SCALE);
-        return new int[] {uiEventOrdinal, scaled};
-    }
+    public static native int[] buildPreOpenPayload(int launchMode);
 
-    /**
-     * Builds the exact {@code 8 + k} int array for {@code CMD_PRE_EVLIST} (ord 3), matching
-     * {@code BaseMode.java:10843-10871} and {@code camera.oemlayer.v2.so}
-     * {@code set_pre_capture_info} ({@code 0x14d0a8..0x14d544}):
-     *
-     * <pre>
-     * [0]         = 0 (header)
-     * [1]         = multiFrameCount (captureNum; must be 1..12 and <= n - 3)
-     * [2]         = effectivePreCollectCount (zslNum; forced to multiFrameCount when featureType == 3)
-     * [3..3+k-1]  = captureEVList[0..k-1]
-     * [n-5]       = livephotoEnable (default -1)
-     * [n-4]       = featureType
-     * [n-3]       = bracketMode
-     * [n-2]       = (int)(previewTimestampNs >>> 32)
-     * [n-1]       = (int)(previewTimestampNs)
-     * </pre>
-     *
-     * <p>Returns {@code null} when pre-collection should not be sent (flash needed, zero
-     * pre-collect count, empty EV list, or captureNum out of HAL bounds).
-     */
+    public static native int[] buildIoPriorityPayload(int pid);
+
+    public static native int[] buildUiEventPayload(int uiEventOrdinal);
+
+    public static native int[] buildUiEventZoomPayload(int uiEventOrdinal, float zoomRatio);
+
     public static int[] buildPreEvListPayload(PreEvDecision decision, long previewTimestampNs) {
-        // Stock BaseMode.java:10843 gates CMD_PRE_EVLIST on (0 == decision.identity && needFlash == 0).
-        if (decision == null || decision.needFlash != 0 || decision.identity != 0L) {
+        if (decision == null) {
             return null;
         }
-        int effectiveZsl = decision.effectivePreCollectCount();
-        if (effectiveZsl <= 0) {
-            return null;
-        }
-        int captureNum = decision.multiFrameCount;
-        int[] evList = decision.captureEvList;
-        if (evList == null || evList.length == 0) {
-            return null;
-        }
-        if (captureNum <= 0
-                || captureNum > MAX_PRE_EV_CAPTURE_NUM
-                || captureNum > evList.length) {
-            return null;
-        }
-
-        int k = evList.length;
-        int n = 8 + k;
-        if (captureNum > n - 3) {
-            return null;
-        }
-
-        int[] out = new int[n];
-        out[0] = 0;
-        out[1] = captureNum;
-        out[2] = effectiveZsl;
-        System.arraycopy(evList, 0, out, 3, k);
-        out[n - 5] = decision.livephotoEnable;
-        out[n - 4] = decision.featureType;
-        out[n - 3] = decision.bracketMode;
-        out[n - 2] = (int) (previewTimestampNs >>> 32);
-        out[n - 1] = (int) previewTimestampNs;
-        return out;
+        return nativeBuildPreEvListPayload(
+                decision.multiFrameCount,
+                decision.preCollectCount,
+                decision.captureEvList,
+                decision.livephotoEnable,
+                decision.featureType,
+                decision.bracketMode,
+                decision.needFlash,
+                decision.identity,
+                previewTimestampNs);
     }
+
+    private static native int[] nativeBuildPreEvListPayload(
+            int multiFrameCount,
+            int preCollectCount,
+            int[] captureEvList,
+            int livephotoEnable,
+            int featureType,
+            int bracketMode,
+            int needFlash,
+            long identity,
+            long previewTimestampNs);
 }
