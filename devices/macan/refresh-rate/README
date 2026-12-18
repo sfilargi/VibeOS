@@ -97,18 +97,25 @@ What was ported
      * Hardware switching across all 5 DTBO panel modes (60, 90, 120, 144,
        165 Hz) uses standard AOSP IComposerClient.setActiveConfigWithConstraints.
 
-4. Settings UI (VibeOSMacanRefreshRate, system_ext, android.uid.system):
+4. Settings UI (VibeOSMacanRefreshRate, system_ext, android.uid.system, VibeOS v5 Compose):
+   - Built on RamsDesignSystem (com.vibeos.ui.*: VibeTheme, ListScreen,
+     ScreenHeader, ListRow, VibeSwitch, IconBadge, InitialBadge,
+     CircleIconButton, PillButton, AccentDot, VibeIcons) with Theme.VibeOS and
+     zero Material / SettingsLib UI dependencies (SettingsLibTile is retained
+     only for RefreshRateSummaryProvider).
    - Injects "Screen refresh rate" into Settings > Display
-     (com.android.settings.category.ia.display) with live summary provider
+     (com.android.settings.category.ia.display) with v5 monoline tile icon
+     (ic_refresh_rate.xml matching VibeIcons.Refresh) and live summary provider
      ("Auto select" / "Standard" / "High"). AOSP's binary Smooth Display toggle
      remains hidden (config_show_smooth_display=false).
-   - Stock's exact 3-option picker (Auto select / Standard / High), exact stock
-     English strings, mode-specific footer text, and Battery Saver /
-     sys_force_60Hz lockout.
-   - "Supported apps" sub-page (shown when High mode is active), matching stock
-     ScreenRefreshHighAppNewFragment / ScreenRefreshAppPreference /
-     ScreenRefreshRateAppPreLoad / ScreenRefreshUtils:
-     * Binary switch per supported launchable app, toggling stock's
+   - RefreshRateSettingsActivity: stock's exact 3-option picker (Auto select /
+     Standard / High) as v5 variable-height radio rows with multi-line stock
+     English descriptions, mode-specific footer text, and Battery Saver /
+     sys_force_60Hz lockout (dimmed disabled rows + accent warning notice).
+   - AppRefreshRateActivity ("Supported apps" sub-page, shown when High mode is
+     active), matching stock ScreenRefreshHighAppNewFragment /
+     ScreenRefreshAppPreference / ScreenRefreshRateAppPreLoad / ScreenRefreshUtils:
+     * Binary v5 switch per supported launchable app, toggling stock's
        getAppSwitchTargets pair for macan (choiceModeRate=120,
        isLowRefreshRatePhone=false):
          - 60 Hz apps (2-2-2-2): [120 Hz, 60 Hz], default OFF
@@ -119,14 +126,15 @@ What was ported
        144/165 Hz whitelisted games), <notSupportOverride>, and
        <enableAwlaysOriginal> CTS packages; unsupported apps are hidden per
        stock ScreenRefreshUtils.SHOW_NOT_SUPPORTED_REFRESH_APPS = false.
-     * "Restore to defaults" menu item with stock confirmation dialog
+     * "Restore to defaults" header action button (VibeIcons.RotateCcw) with a
+       v5 confirmation dialog overlay
        ("Restore all apps' refresh rates to their default settings.").
      * Automatically migrates any legacy 4-option values stored in
        Settings.Secure.oplus_refreshrate_app_override_map to stock's binary
        targets and drops unsupported packages.
      * Propagates and logs read/parse errors for /my_product/etc/refresh_rate_config.xml
-       (Log.e) and displays an explicit configuration error instead of falling
-       back to an empty catalog.
+       (Log.e) and displays an explicit v5 configuration error card instead of
+       falling back to an empty catalog.
 
 Deviations from stock (and reasons)
 -----------------------------------
@@ -174,6 +182,13 @@ Host tests
   missing/malformed configs) and RefreshRatePolicyHelper against both unit
   fixtures and stock's real refresh_rate_config.xml, oplus_vrr_config.json,
   and sys_thermal_control_config.xml.
+- Host Robolectric Native Graphics (RNG) UI & screenshot tests
+  (VibeOSMacanRefreshRateRoboTests):
+    flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug \
+      ./vos build VibeOSMacanRefreshRateRoboTests
+    ./vos shell bash vendor/vibeos/devices/macan/refresh-rate/robotests/run.sh
+  Captures all 7 v5 states at macan resolution (1272 x 2800 px @ 480 dpi) to
+  out/host/linux-x86/rams-screenshots/refresh-rate/v5-captures/.
 
 On-phone verification (adb shell)
 ---------------------------------

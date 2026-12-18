@@ -2,12 +2,33 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Stock OxygenOS screen refresh rate and per-app refresh rate settings
-// for OnePlus 15R (macan). See README.
+// for OnePlus 15R (macan), with VibeOS v5 Compose UI. See README.
+
+package {
+    default_applicable_licenses: ["Android-Apache-2.0"],
+}
+
+// Pure Compose v5 UI library shared by VibeOSMacanRefreshRate and host Robolectric tests.
+android_library {
+    name: "VibeOSMacanRefreshRateUiLib",
+    defaults: ["RamsCompose-defaults"],
+    manifest: "ui-lib-manifest.xml",
+    srcs: [
+        "ui/**/*.kt",
+    ],
+    static_libs: [
+        "RamsDesignSystem",
+    ],
+    sdk_version: "current",
+    min_sdk_version: "35",
+}
 
 android_app {
     name: "VibeOSMacanRefreshRate",
+    defaults: ["RamsCompose-defaults"],
     srcs: [
         "src/**/*.java",
+        "src/**/*.kt",
         ":VibeOSMacanRefreshRateCore",
     ],
     resource_dirs: ["res"],
@@ -15,12 +36,13 @@ android_app {
     certificate: "platform",
     system_ext_specific: true,
     static_libs: [
-        "androidx.preference_preference",
-        "SettingsLibCollapsingToolbarBaseActivity",
-        "SettingsLibSettingsTheme",
-        "SettingsLibFooterPreference",
-        "SettingsLibSelectorWithWidgetPreference",
+        "RamsDesignSystem",
+        "VibeOSMacanRefreshRateUiLib",
         "SettingsLibTile",
+        "androidx.activity_activity",
+        "androidx.activity_activity-compose",
+        "androidx.core_core",
+        "androidx.core_core-ktx",
     ],
     optimize: {
         enabled: false,
