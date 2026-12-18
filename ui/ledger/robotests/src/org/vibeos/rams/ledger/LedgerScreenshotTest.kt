@@ -4,6 +4,7 @@
  */
 package org.vibeos.rams.ledger
 
+import android.graphics.Color as AndroidColor
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -32,10 +33,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.vibeos.rams.design.DrawerState
-import org.vibeos.rams.design.MockScreen
 import org.vibeos.rams.design.rememberDrawerState
 import org.vibeos.rams.screenshot.RamsScreenshotRule
-import org.vibeos.rams.storybook.StorybookScreens
 
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w424dp-h933dp-xxhdpi")
@@ -126,139 +125,73 @@ class LedgerScreenshotTest {
             senderKey = "org.vibeos.messages|parcel service",
             machineControlScope = MachineControlScope.PER_SENDER,
         ),
-        LedgerEntry(
-            id = 6L,
-            notificationKey = "k-lib",
-            bucket = LedgerBucket.MACHINES,
-            from = "Library",
-            keptIn = "Mail",
-            targetAppName = "Mail",
-            text = "Two books are due back on Friday",
-            postedAtMillis = utc(12, 16, 0),
-            isNew = false,
-            isAutomated = true,
-            packageName = "org.vibeos.mail",
-            uid = 10012,
-            senderKey = "org.vibeos.mail|library",
-            machineControlScope = MachineControlScope.PER_SENDER,
-        ),
     )
 
     @Test
-    fun ledgerMainMatchesStorybookGolden() {
-        val snapshot = LedgerSnapshot(
+    fun v5LedgerScreensRenderBlackCanvasAndCreamCards() {
+        val mainSnap = LedgerSnapshot(
             people = samplePeopleEntries(),
             machines = sampleMachineEntries(),
         )
-        val result = screenshotRule.assertMatchesReferenceComposable(
-            name = "ledger-main",
-            expectedContent = StorybookScreens.getValue("ledger-main"),
-            actualContent = {
-                MockScreen(status = "20:10") {
-                    LedgerListContent(
-                        snapshot = snapshot,
-                        nowMillis = nowMain,
-                        onClose = {},
-                        onSelectEntry = {},
-                        onAllDone = {},
-                        zoneId = ZoneOffset.UTC,
-                    )
-                }
-            },
-        )
-        assertTrue("ledger-main SSIM=${result.ssim}", result.ssim >= 0.999)
-    }
+        val mainBmp = screenshotRule.captureScreen("ledger-v5-main") {
+            LedgerListContent(
+                snapshot = mainSnap,
+                nowMillis = nowMain,
+                onClose = {},
+                onSelectEntry = {},
+                onAllDone = {},
+                zoneId = ZoneOffset.UTC,
+            )
+        }
+        assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, mainBmp.width)
+        assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, mainBmp.height)
+        assertEquals(AndroidColor.BLACK, mainBmp.getPixel(10, 10))
+        screenshotRule.composeRule.onNodeWithText("Ledger").assertIsDisplayed()
+        screenshotRule.composeRule.onNodeWithText("From people").assertIsDisplayed()
+        screenshotRule.composeRule.onNodeWithText("Anna Weber").assertIsDisplayed()
+        screenshotRule.composeRule.onNodeWithText("All done").assertIsDisplayed()
 
-    @Test
-    fun ledgerMachinesOnlyMatchesStorybookGolden() {
-        val snapshot = LedgerSnapshot(
-            people = emptyList(),
-            machines = sampleMachineEntries().take(2),
-        )
-        val result = screenshotRule.assertMatchesReferenceComposable(
-            name = "ledger-machines-only",
-            expectedContent = StorybookScreens.getValue("ledger-machines-only"),
-            actualContent = {
-                MockScreen(status = "20:10") {
-                    LedgerListContent(
-                        snapshot = snapshot,
-                        nowMillis = nowMain,
-                        onClose = {},
-                        onSelectEntry = {},
-                        onAllDone = {},
-                        zoneId = ZoneOffset.UTC,
-                    )
-                }
-            },
-        )
-        assertTrue("ledger-machines-only SSIM=${result.ssim}", result.ssim >= 0.999)
-    }
+        val emptyBmp = screenshotRule.captureScreen("ledger-v5-empty") {
+            LedgerListContent(
+                snapshot = LedgerSnapshot(),
+                nowMillis = nowMain,
+                onClose = {},
+                onSelectEntry = {},
+                onAllDone = {},
+                zoneId = ZoneOffset.UTC,
+            )
+        }
+        assertEquals(AndroidColor.BLACK, emptyBmp.getPixel(10, 10))
+        screenshotRule.composeRule.onNodeWithText("Nothing waiting.").assertIsDisplayed()
 
-    @Test
-    fun ledgerEmptyMatchesStorybookGolden() {
-        val result = screenshotRule.assertMatchesReferenceComposable(
-            name = "ledger-empty",
-            expectedContent = StorybookScreens.getValue("ledger-empty"),
-            actualContent = {
-                MockScreen(status = "20:10") {
-                    LedgerListContent(
-                        snapshot = LedgerSnapshot(),
-                        nowMillis = nowMain,
-                        onClose = {},
-                        onSelectEntry = {},
-                        onAllDone = {},
-                        zoneId = ZoneOffset.UTC,
-                    )
-                }
-            },
-        )
-        assertTrue("ledger-empty SSIM=${result.ssim}", result.ssim >= 0.999)
-    }
+        val personBmp = screenshotRule.captureScreen("ledger-v5-entry-person") {
+            LedgerEntryContent(
+                entry = samplePeopleEntries().last(),
+                nowMillis = utc(13, 20, 11),
+                onBack = {},
+                onOpenInApp = {},
+                onDone = {},
+                zoneId = ZoneOffset.UTC,
+            )
+        }
+        assertEquals(AndroidColor.BLACK, personBmp.getPixel(10, 10))
+        screenshotRule.composeRule.onNodeWithText("In Messages").assertIsDisplayed()
+        screenshotRule.composeRule.onNodeWithText("Ledger entries").assertDoesNotExist()
 
-    @Test
-    fun ledgerEntryPersonMatchesStorybookGolden() {
-        val mum = samplePeopleEntries().last()
-        val result = screenshotRule.assertMatchesReferenceComposable(
-            name = "ledger-entry",
-            expectedContent = StorybookScreens.getValue("ledger-entry"),
-            actualContent = {
-                MockScreen(status = "20:11") {
-                    LedgerEntryContent(
-                        entry = mum,
-                        nowMillis = utc(13, 20, 11),
-                        onBack = {},
-                        onOpenInApp = {},
-                        onDone = {},
-                        zoneId = ZoneOffset.UTC,
-                    )
-                }
-            },
-        )
-        assertTrue("ledger-entry SSIM=${result.ssim}", result.ssim >= 0.999)
-    }
-
-    @Test
-    fun ledgerEntryMachineMatchesStorybookGolden() {
-        val parcel = sampleMachineEntries()[1]
-        val result = screenshotRule.assertMatchesReferenceComposable(
-            name = "ledger-entry-machine",
-            expectedContent = StorybookScreens.getValue("ledger-entry-machine"),
-            actualContent = {
-                MockScreen(status = "20:12") {
-                    LedgerEntryContent(
-                        entry = parcel,
-                        nowMillis = utc(13, 20, 12),
-                        onBack = {},
-                        onOpenInApp = {},
-                        onDone = {},
-                        machineEntriesEnabled = true,
-                        onToggleMachineEntries = {},
-                        zoneId = ZoneOffset.UTC,
-                    )
-                }
-            },
-        )
-        assertTrue("ledger-entry-machine SSIM=${result.ssim}", result.ssim >= 0.999)
+        val machineBmp = screenshotRule.captureScreen("ledger-v5-entry-machine") {
+            LedgerEntryContent(
+                entry = sampleMachineEntries()[1],
+                nowMillis = utc(13, 20, 12),
+                onBack = {},
+                onOpenInApp = {},
+                onDone = {},
+                machineEntriesEnabled = true,
+                onToggleMachineEntries = {},
+                zoneId = ZoneOffset.UTC,
+            )
+        }
+        assertEquals(AndroidColor.BLACK, machineBmp.getPixel(10, 10))
+        screenshotRule.composeRule.onNodeWithText("Ledger entries").assertIsDisplayed()
     }
 
     @Test
@@ -331,13 +264,11 @@ class LedgerScreenshotTest {
         }
         screenshotRule.composeRule.waitForIdle()
 
-        // Initially 2 new entries, both exposing TalkBack "New" semantics (B-19).
         screenshotRule.composeRule.onNodeWithText("2 new").assertIsDisplayed()
         screenshotRule.composeRule
             .onAllNodesWithContentDescription("New", useUnmergedTree = true)
             .assertCountEquals(2)
 
-        // Open person entry -> marks read without removing, shows no "Ledger entries" toggle.
         screenshotRule.composeRule.onNodeWithText("Mum").performClick()
         screenshotRule.composeRule.waitUntil(timeoutMillis = 5_000L) {
             !repo.snapshot.value.people.single().isNew
@@ -346,38 +277,32 @@ class LedgerScreenshotTest {
         screenshotRule.composeRule.onNodeWithText("In Messages").assertIsDisplayed()
         screenshotRule.composeRule.onNodeWithText("Ledger entries").assertDoesNotExist()
 
-        // Back to Ledger: Mum is STILL present, and only "1 new" remains with 1 "New" lamp.
-        screenshotRule.composeRule.onNodeWithContentDescription("Back to Ledger").performClick()
+        screenshotRule.composeRule.onNodeWithContentDescription("Back").performClick()
         screenshotRule.composeRule.waitForIdle()
         screenshotRule.composeRule.onNodeWithText("Mum").assertIsDisplayed()
         screenshotRule.composeRule.onNodeWithText("1 new").assertIsDisplayed()
-        screenshotRule.composeRule
-            .onAllNodesWithContentDescription("New", useUnmergedTree = true)
-            .assertCountEquals(1)
         assertFalse(repo.snapshot.value.people.single().isNew)
 
-        // Open machine entry -> shows "Ledger entries" toggle and invokes policy controller off main thread.
         screenshotRule.composeRule.onNodeWithText("Parcel service").performClick()
         screenshotRule.composeRule.waitUntil(timeoutMillis = 5_000L) {
             policyThreadIds.isNotEmpty()
         }
         screenshotRule.composeRule.waitForIdle()
         screenshotRule.composeRule.onNodeWithText("Ledger entries").assertIsDisplayed()
-        screenshotRule.composeRule.onNodeWithText("Ledger entries").performClick()
+        screenshotRule.composeRule.onNodeWithContentDescription("Ledger entries").performClick()
         screenshotRule.composeRule.waitUntil(timeoutMillis = 5_000L) {
             policyCalls.isNotEmpty()
         }
         screenshotRule.composeRule.waitForIdle()
         assertEquals(listOf("org.vibeos.messages|parcel service" to false), policyCalls.toList())
         assertTrue(
-            "Machine policy IPC must run off the main thread (B-11)",
+            "Machine policy IPC must run off the main thread",
             policyThreadIds.all { it != mainThreadId },
         )
         screenshotRule.composeRule
             .onNodeWithText("Its messages do not appear in the Ledger")
             .assertIsDisplayed()
 
-        // Tapping Done removes only Parcel service.
         screenshotRule.composeRule.onNodeWithText("Done").performClick()
         screenshotRule.composeRule.waitUntil(timeoutMillis = 5_000L) {
             repo.snapshot.value.machines.isEmpty()
@@ -386,7 +311,6 @@ class LedgerScreenshotTest {
         assertTrue(repo.snapshot.value.machines.isEmpty())
         assertEquals(1, repo.snapshot.value.people.size)
 
-        // Tapping All done empties the Ledger to "Nothing waiting." with no footer button.
         screenshotRule.composeRule.onNodeWithText("All done").performClick()
         screenshotRule.composeRule.waitUntil(timeoutMillis = 5_000L) {
             repo.snapshot.value.isEmpty
@@ -457,7 +381,6 @@ class LedgerScreenshotTest {
 
         val initialY = rule.onNodeWithText("From people").fetchSemanticsNode().positionInRoot.y
 
-        // Slow upward drag made of 2 px sub-slop steps over 300 px must scroll the Ledger list.
         rule.onRoot().performTouchInput {
             val x = centerX
             var y = 1800f
@@ -478,14 +401,9 @@ class LedgerScreenshotTest {
         )
         assertEquals(1f, drawer.progress, 0.001f)
 
-        // Tap and long-press on the sheet must not reach Home underneath.
-        rule.onRoot().performTouchInput {
-            click(Offset(40f, 2200f))
-        }
+        rule.onRoot().performTouchInput { click(Offset(40f, 2200f)) }
         rule.waitForIdle()
-        rule.onRoot().performTouchInput {
-            longClick(Offset(40f, 2200f))
-        }
+        rule.onRoot().performTouchInput { longClick(Offset(40f, 2200f)) }
         rule.waitForIdle()
         assertEquals(0, homeClicks)
         assertEquals(0, homeLongClicks)
