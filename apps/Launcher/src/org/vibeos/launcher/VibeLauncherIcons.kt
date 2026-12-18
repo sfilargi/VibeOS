@@ -5,6 +5,7 @@
 package org.vibeos.launcher
 
 import android.content.Intent
+import android.provider.MediaStore
 import android.provider.Settings as AndroidSettings
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.vibeos.ui.icons.VibeIcons
@@ -34,7 +35,7 @@ fun KnownTool.toVibeIcon(): ImageVector? = when (this) {
 }
 
 /**
- * The 16 categorised Home targets from `Home.dc.html` (source of truth).
+ * The 17 categorised Home targets from `Home.dc.html` (v5.1, source of truth).
  * Each target resolves to a real installed app or system Settings sub-screen intent.
  */
 enum class HomeAppTarget(
@@ -49,9 +50,10 @@ enum class HomeAppTarget(
     Contacts("Contacts", VibeIcons.User, KnownTool.People),
 
     // Entertainment (top = 372 dp)
-    Music("Music", VibeIcons.Music, KnownTool.Listen),
-    Videos("Videos", VibeIcons.Tv, KnownTool.Photos),
+    Camera("Camera", VibeIcons.Camera, KnownTool.Camera),
     Photos("Photos", VibeIcons.Image, KnownTool.Photos),
+    Videos("Videos", VibeIcons.Tv, KnownTool.Photos),
+    Music("Music", VibeIcons.Music, KnownTool.Listen),
     Podcasts("Podcasts", VibeIcons.Headphones, KnownTool.Listen),
 
     // Tools (top = 500 dp)
@@ -72,6 +74,9 @@ enum class HomeAppTarget(
      * or fallback when the canonical app is absent from the [InstalledAppsRepository] catalog.
      */
     fun fallbackIntents(): List<Intent> = when (this) {
+        Camera -> listOf(
+            Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA),
+        )
         Battery -> listOf(
             Intent(ACTION_VIBEOS_SETTINGS_BATTERY),
             Intent(Intent.ACTION_POWER_USAGE_SUMMARY),

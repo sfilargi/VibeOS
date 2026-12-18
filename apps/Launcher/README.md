@@ -10,11 +10,11 @@ Replaced the entire RamsOS UI layer (Paper/Ink/Braun Four Places tiles, legacy F
 - **Home (`HomeScreen.kt`, mockup `Home.dc.html` — 99.58% pixel match):**
   - Top grabber (`"Open notifications and quick settings"`) invokes `StatusBarManager.expandNotificationsPanel()` (matching `PanelShade`).
   - Live 12-hour clock (`VibeTheme.type.displayClock`) at `top = 72 dp`, optional weather glance slot (`top = 132 dp`, omitted in production until a real weather provider exists), and real next calendar event glance (`top = 164 dp`, queried from `CalendarContract.Instances` via `READ_CALENDAR`).
-  - Four categorised groups (`Communication` at `244 dp`, `Entertainment` at `372 dp`, `Tools` at `500 dp`, `Machine` at `771 dp`), each with four `64 dp` outlined `CircleIconButton`s (`26 dp` icons) wired to real apps/intents:
+  - Four categorised groups (`Communication` at `244 dp`, `Entertainment` at `372 dp`, `Tools` at `500 dp`, `Machine` at `771 dp`) with `64 dp` outlined `CircleIconButton`s (`26 dp` icons) wired to real apps/intents (v5.1 adds `Camera` to `Entertainment`):
     - **Communication:** Phone (`org.vibeos.phone`), Messages (`org.vibeos.messages`), Mail (`org.vibeos.mail`), Contacts (`org.vibeos.people`). Tapping the `"Communication"` heading opens the v5 `Communication` category screen.
-    - **Entertainment:** Music (`org.vibeos.listen`), Videos (`org.vibeos.photos`), Photos (`org.vibeos.photos`), Podcasts (`org.vibeos.listen`).
+    - **Entertainment (v5.1):** Camera (`com.oplus.camera` / `VibeOSCamera`, fallback `MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA`), Photos (`org.vibeos.photos`), Videos (`org.vibeos.photos`), Music (`org.vibeos.listen`), Podcasts (`org.vibeos.listen`).
     - **Tools:** Calendar (`org.vibeos.calendar`), Calculator (`org.vibeos.calculator`), Notes (`org.vibeos.notes`), Clock (`org.vibeos.clock`).
-    - **Machine:** Settings (`org.vibeos.settings`), Files (`org.vibeos.files`), Battery (`ACTION_POWER_USAGE_SUMMARY` with Settings fallback), Network (`org.vibeos.settings.ACTION_INTERNET` with `ACTION_WIRELESS_SETTINGS` fallback).
+    - **Machine:** Settings (`org.vibeos.settings`), Files (`org.vibeos.files`), Battery (`org.vibeos.settings.ACTION_BATTERY` with `ACTION_POWER_USAGE_SUMMARY` / `ACTION_SETTINGS` fallback), Network (`org.vibeos.settings.ACTION_INTERNET` with `ACTION_WIRELESS_SETTINGS` fallback).
   - Renders transparently (`Theme.RamsLauncher.Home`, `windowShowWallpaper = true`, dark parent `android:Theme.DeviceDefault.NoActionBar`) over the pure `#000000` default system wallpaper.
 - **Communication (`CommunicationScreen.kt` + `CommunicationContactsProvider.kt`, mockup `Communication.dc.html` — 99.15% pixel match):**
   - Three floating pill tabs (`Recent`, `Favorites`, `Everyone`) using real `ContactsContract` data (`STARRED = 1` for `Favorites`, all contacts alphabetically for `Everyone`, and unread Phone/Messages `LedgerRepository` notices merged with `LAST_TIME_CONTACTED` for `Recent`).
@@ -46,7 +46,7 @@ Replaced the entire RamsOS UI layer (Paper/Ink/Braun Four Places tiles, legacy F
 | `Android.bp` | Builds `RamsLauncherLib` (`RamsDesignSystem`, `RamsLauncherRes`, `RamsLedgerLib`, `SystemUISharedLib`), `RamsLauncher` (`/system_ext/priv-app`, `overrides: ["Launcher3QuickStep", "Launcher3"]`), and `/system_ext/etc/{permissions,default-permissions}/*`. |
 | `AndroidManifest.xml` | Declares `.MainActivity` (`CATEGORY_HOME` `priority="10"`, `directBootAware="true"`, no `CATEGORY_LAUNCHER`), `.quickstep.RamsTouchInteractionService`, `.recents.RecentsActivity`, Ledger service/provider, and QuickStep/Recents permissions. |
 | `res/values/styles.xml`, `res/values/colors.xml` | Dark `Theme.RamsLauncher.Home` (transparent over `#000000` default wallpaper) and v5 cream navbar handle/icon colors (`#99F4ECDB` / `#FFF4ECDB`). |
-| `src/org/vibeos/launcher/VibeLauncherIcons.kt` | Maps `KnownTool` -> `VibeIcons.*` and resolves the 16 `HomeAppTarget`s to canonical apps or Settings intents. |
+| `src/org/vibeos/launcher/VibeLauncherIcons.kt` | Maps `KnownTool` -> `VibeIcons.*` and resolves the 17 `HomeAppTarget`s to canonical apps or Settings/Camera intents. |
 | `src/org/vibeos/launcher/HomeScreen.kt` | VibeOS v5 Home screen (`Home.dc.html`), live clock, and `CalendarContract.Instances` next-event query. |
 | `src/org/vibeos/launcher/CommunicationScreen.kt`, `CommunicationContactsProvider.kt` | VibeOS v5 Communication screen (`Communication.dc.html`) and real `ContactsContract` + `LedgerRepository` provider. |
 | `src/org/vibeos/launcher/AllAppsDrawer.kt` | VibeOS v5 searchable alphabetical All apps drawer with `IconBadge`/`InitialBadge`, Work/Private Space support, and embedded `VibeKeyboard`. |
@@ -93,7 +93,7 @@ adb shell dumpsys window windows | grep -E "Taskbar|org\.vibeos\.launcher"
 # - Home screen: pure #000000 backdrop with cream Inter clock, next real calendar event (when present),
 #   and the 4 categorised groups (Communication, Entertainment, Tools, Machine).
 # - Tap top grabber (or swipe down on Home): opens SystemUI notifications & quick settings panel.
-# - Tap each of the 16 Home buttons: launches the real target app or Battery/Network Settings screen.
+# - Tap each of the 17 Home buttons (including Entertainment -> Camera): launches the real target app or Battery/Network Settings screen.
 # - Tap "Communication" group heading: opens v5 Communication screen with real starred Favorites,
 #   Recent activity, and Everyone tabs; verify Call (ACTION_DIAL), Message (ACTION_SENDTO), and row open.
 # - Swipe up anywhere on Home: drags v5 All apps drawer open 1:1; verify every installed app

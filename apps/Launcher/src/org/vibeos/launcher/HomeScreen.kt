@@ -125,9 +125,10 @@ private val HomeGroups = listOf(
         title = "Entertainment",
         top = 372.dp,
         targets = listOf(
-            HomeAppTarget.Music,
-            HomeAppTarget.Videos,
+            HomeAppTarget.Camera,
             HomeAppTarget.Photos,
+            HomeAppTarget.Videos,
+            HomeAppTarget.Music,
             HomeAppTarget.Podcasts,
         ),
     ),

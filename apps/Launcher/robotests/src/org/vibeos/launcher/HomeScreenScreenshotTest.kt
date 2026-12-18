@@ -7,6 +7,7 @@ package org.vibeos.launcher
 import android.content.ComponentName
 import android.graphics.Rect
 import android.os.Process
+import android.provider.MediaStore
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
@@ -76,7 +77,7 @@ class HomeScreenScreenshotTest {
         rule.onNodeWithText("Communication").assertIsDisplayed().performClick()
         assertTrue(communicationOpened)
 
-        // Every one of the 16 Home targets meets 64 dp size and launches with valid tile bounds.
+        // Every one of the 17 Home targets meets 64 dp size and launches with valid tile bounds.
         for (target in HomeAppTarget.entries) {
             rule.onNodeWithContentDescription(target.label)
                 .assertWidthIsEqualTo(64.dp)
@@ -121,17 +122,20 @@ class HomeScreenScreenshotTest {
         val allApps = listOf(
             InstalledApp(ComponentName("com.android.dialer", ".Dialtacts"), user, 0L, "Phone", KnownTool.Phone, 'P', false),
             InstalledApp(ComponentName("org.vibeos.phone", ".PhoneActivity"), user, 0L, "Phone", KnownTool.Phone, 'P', false),
+            InstalledApp(ComponentName("com.oplus.camera", "org.vibeos.camera.CameraActivity"), user, 0L, "Camera", KnownTool.Camera, 'C', false),
             InstalledApp(ComponentName("org.vibeos.listen", ".ListenActivity"), user, 0L, "Listen", KnownTool.Listen, 'L', false),
             InstalledApp(ComponentName("org.vibeos.photos", ".PhotosActivity"), user, 0L, "Photos", KnownTool.Photos, 'P', false),
             InstalledApp(ComponentName("org.vibeos.files", ".FilesActivity"), user, 0L, "Files", KnownTool.Files, 'F', false),
         )
 
         assertEquals("org.vibeos.phone", HomeAppTarget.resolveInstalledApp(HomeAppTarget.Phone, allApps)?.packageName)
+        assertEquals("com.oplus.camera", HomeAppTarget.resolveInstalledApp(HomeAppTarget.Camera, allApps)?.packageName)
         assertEquals("org.vibeos.listen", HomeAppTarget.resolveInstalledApp(HomeAppTarget.Music, allApps)?.packageName)
         assertEquals("org.vibeos.listen", HomeAppTarget.resolveInstalledApp(HomeAppTarget.Podcasts, allApps)?.packageName)
         assertEquals("org.vibeos.photos", HomeAppTarget.resolveInstalledApp(HomeAppTarget.Videos, allApps)?.packageName)
         assertEquals("org.vibeos.files", HomeAppTarget.resolveInstalledApp(HomeAppTarget.Files, allApps)?.packageName)
 
+        assertEquals(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA, HomeAppTarget.Camera.fallbackIntents().first().action)
         assertEquals(HomeAppTarget.ACTION_VIBEOS_SETTINGS_BATTERY, HomeAppTarget.Battery.fallbackIntents().first().action)
         assertTrue(HomeAppTarget.Battery.fallbackIntents().any { it.action == android.content.Intent.ACTION_POWER_USAGE_SUMMARY })
         assertTrue(HomeAppTarget.Network.fallbackIntents().any { it.action == HomeAppTarget.ACTION_VIBEOS_SETTINGS_INTERNET })
