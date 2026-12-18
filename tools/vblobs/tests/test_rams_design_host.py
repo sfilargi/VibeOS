@@ -137,7 +137,8 @@ class RamsDesignHostTests(unittest.TestCase):
         with open(os.path.join(v5_base, "icons/VibeIcons.kt"), encoding="utf-8") as f:
             icons_kt = f.read()
         icon_count = len(re.findall(r"^\s+val\s+\w+:\s+ImageVector\s+by\s+lazy", icons_kt, re.M))
-        self.assertEqual(icon_count, 103, f"Expected 103 generated VibeIcons, found {icon_count}")
+        self.assertEqual(icon_count, 104, f"Expected 104 generated VibeIcons (v5.1), found {icon_count}")
+        self.assertIn("val Zap: ImageVector", icons_kt)
 
     @unittest.skipUnless(os.path.exists(MACAN_CONFIG), "macan overlay config not present")
     def test_device_spec_matches_macan_overlay(self):
