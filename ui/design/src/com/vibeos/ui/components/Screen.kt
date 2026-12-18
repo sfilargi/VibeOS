@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -70,34 +71,44 @@ fun ScreenHeader(
     modifier: Modifier = Modifier,
     titleStyle: TextStyle = VibeTheme.type.titleLarge,
     spacing: Dp = 16.dp,
+    halo: Boolean = true,
+    haloBlur: Dp = 20.dp,
+    haloSpread: Dp = 14.dp,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     val d = VibeTheme.dimens
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .blackHalo()
-            .background(VibeTheme.colors.background)
+            .then(
+                if (halo) {
+                    Modifier.floatingSurface(blur = haloBlur, spread = haloSpread)
+                } else {
+                    Modifier.background(VibeTheme.colors.background)
+                },
+            )
             .height(d.headerHeight)
             .padding(start = d.pageMargin, end = d.pageMargin, top = d.headerTop, bottom = d.headerBottom),
         horizontalArrangement = Arrangement.spacedBy(spacing),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (nav != null) {
-            CircleIconButton(nav.icon, nav.contentDescription, nav.onClick)
+        CompositionLocalProvider(LocalFloatingOverlay provides false) {
+            if (nav != null) {
+                CircleIconButton(nav.icon, nav.contentDescription, nav.onClick)
+            }
+            VibeTextLine(
+                text = title,
+                style = titleStyle,
+                modifier = Modifier
+                    .weight(1f)
+                    .semantics { heading() },
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(d.gap),
+                verticalAlignment = Alignment.CenterVertically,
+                content = actions,
+            )
         }
-        VibeTextLine(
-            text = title,
-            style = titleStyle,
-            modifier = Modifier
-                .weight(1f)
-                .semantics { heading() },
-        )
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(d.gap),
-            verticalAlignment = Alignment.CenterVertically,
-            content = actions,
-        )
     }
 }
 
@@ -134,18 +145,27 @@ fun ListScreen(
     }
 }
 
-/** Places [content] at the bottom of a screen, [VibeDimens.floatingBottom] up and inside the margins. */
+/**
+ * Places [content] at the bottom of a screen, [VibeDimens.floatingBottom] up and inside the
+ * margins. Provides [LocalFloatingOverlay] (`true` by default) so floating buttons, pills, and
+ * chips placed directly inside automatically inherit an opaque fill and the mockups' 20/14
+ * [blackHalo]; [BottomBar] resets it so its children do not double-halo.
+ */
 @Composable
 fun BoxScope.BottomFloating(
     modifier: Modifier = Modifier,
     bottom: Dp = VibeTheme.dimens.floatingBottom,
     alignment: Alignment = Alignment.BottomCenter,
+    floating: Boolean = true,
     content: @Composable BoxScope.() -> Unit,
 ) {
     Box(
         modifier = modifier
             .align(alignment)
             .padding(start = VibeTheme.dimens.pageMargin, end = VibeTheme.dimens.pageMargin, bottom = bottom),
-        content = content,
-    )
+    ) {
+        CompositionLocalProvider(LocalFloatingOverlay provides floating) {
+            content()
+        }
+    }
 }

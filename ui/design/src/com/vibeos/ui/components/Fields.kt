@@ -1,29 +1,41 @@
 package com.vibeos.ui.components
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.KeyboardActionHandler
 import androidx.compose.foundation.text.input.TextFieldDecorator
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.vibeos.ui.icons.VibeIcons
 import com.vibeos.ui.theme.VibeAlpha
 import com.vibeos.ui.theme.VibeTheme
 import com.vibeos.ui.theme.resolveBlinkLineHeight
@@ -115,4 +127,107 @@ fun UnderlineTextField(
         interactionSource = interaction,
         contentDescription = contentDescription,
     )
+}
+
+/**
+ * Outlined pill container for floating search inputs and search triggers: opaque
+ * [VibeTheme.colors.background] fill, 1.5 dp snapped cream outline, and by default the mockups'
+ * `20 dp / 14 dp` [blackHalo] so content scrolling behind it fades cleanly instead of showing
+ * through. Resets [LocalFloatingOverlay] to `false` for its children (e.g., an inline clear
+ * button) so they do not cast a second halo inside the pill.
+ */
+@Composable
+fun FloatingSearchPill(
+    modifier: Modifier = Modifier,
+    height: Dp = 48.dp,
+    floating: Boolean = true,
+    haloBlur: Dp = 20.dp,
+    haloSpread: Dp = 14.dp,
+    onClick: (() -> Unit)? = null,
+    role: Role = Role.Button,
+    contentDescription: String? = null,
+    horizontalPadding: Dp = 16.dp,
+    content: @Composable RowScope.() -> Unit,
+) {
+    val shape = RoundedCornerShape(height / 2)
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .then(
+                if (floating) {
+                    Modifier.blackHalo(shape, blur = haloBlur, spread = haloSpread)
+                } else {
+                    Modifier
+                },
+            )
+            .height(height)
+            .clip(shape)
+            .background(VibeTheme.colors.background)
+            .vibeOutline(shape)
+            .vibeClickable(onClick, role = role, label = contentDescription)
+            .padding(horizontal = horizontalPadding + cssBorderInset()),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CompositionLocalProvider(LocalFloatingOverlay provides false) {
+            content()
+        }
+    }
+}
+
+/**
+ * Outlined floating search field: [FloatingSearchPill] (opaque black fill + 20/14 [blackHalo]
+ * by default) with a leading search icon, [VibeTextField], and optional trailing clear button
+ * when non-empty.
+ */
+@Composable
+fun FloatingSearchField(
+    state: TextFieldState,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+    height: Dp = 48.dp,
+    floating: Boolean = true,
+    haloBlur: Dp = 20.dp,
+    haloSpread: Dp = 14.dp,
+    leadingIcon: ImageVector? = VibeIcons.Search,
+    onClear: (() -> Unit)? = { state.clearText() },
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    onKeyboardAction: KeyboardActionHandler? = null,
+    contentDescription: String = placeholder,
+) {
+    FloatingSearchPill(
+        modifier = modifier,
+        height = height,
+        floating = floating,
+        haloBlur = haloBlur,
+        haloSpread = haloSpread,
+    ) {
+        if (leadingIcon != null) {
+            VibeIcon(
+                icon = leadingIcon,
+                size = 18.dp,
+                tint = VibeTheme.colors.content.copy(alpha = VibeAlpha.Muted),
+            )
+        }
+        VibeTextField(
+            state = state,
+            placeholder = placeholder,
+            modifier = Modifier
+                .weight(1f)
+                .height(height - 8.dp),
+            keyboardOptions = keyboardOptions,
+            onKeyboardAction = onKeyboardAction,
+            contentDescription = contentDescription,
+        )
+        if (state.text.isNotEmpty() && onClear != null) {
+            CircleIconButton(
+                icon = VibeIcons.Close,
+                contentDescription = "Clear search",
+                onClick = onClear,
+                size = 32.dp,
+                iconSize = 16.dp,
+                outlined = false,
+            )
+        }
+    }
 }

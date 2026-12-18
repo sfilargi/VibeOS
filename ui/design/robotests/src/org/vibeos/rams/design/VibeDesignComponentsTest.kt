@@ -4,7 +4,9 @@
  */
 package com.vibeos.ui.components
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -447,5 +449,62 @@ class VibeDesignComponentsTest {
         composeRule.mainClock.advanceTimeBy(400L)
         composeRule.waitForIdle()
         assertTrue(swipeCompleted)
+    }
+
+    @Test
+    fun floatingOverlayContextPropagatesInBottomFloatingAndResetsInContainers() {
+        var rootFloating: Boolean? = null
+        var insideBottomFloating: Boolean? = null
+        var insideBottomBar: Boolean? = null
+        var insideHeader: Boolean? = null
+        var insideSearchPill: Boolean? = null
+        var pillClicks = 0
+        val searchState = androidx.compose.foundation.text.input.TextFieldState("cam")
+
+        composeRule.setContent {
+            VibeTheme {
+                rootFloating = LocalFloatingOverlay.current
+                Box(Modifier.fillMaxSize()) {
+                    ScreenHeader(
+                        title = "Demo",
+                        nav = HeaderNav.back(onClick = {}),
+                    ) {
+                        insideHeader = LocalFloatingOverlay.current
+                    }
+                    FloatingSearchField(
+                        state = searchState,
+                        placeholder = "Search items",
+                    )
+                    FloatingSearchPill {
+                        insideSearchPill = LocalFloatingOverlay.current
+                    }
+                    BottomFloating {
+                        insideBottomFloating = LocalFloatingOverlay.current
+                        PillButton(
+                            text = "Cancel",
+                            onClick = { pillClicks++ },
+                            contentAlpha = VibeAlpha.Placeholder,
+                        )
+                        BottomBar {
+                            insideBottomBar = LocalFloatingOverlay.current
+                        }
+                    }
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        assertEquals(false, rootFloating)
+        assertEquals(true, insideBottomFloating)
+        assertEquals(false, insideBottomBar)
+        assertEquals(false, insideHeader)
+        assertEquals(false, insideSearchPill)
+
+        composeRule.onNodeWithText("Cancel").performClick()
+        assertEquals(1, pillClicks)
+
+        composeRule.onNodeWithContentDescription("Clear search").performClick()
+        composeRule.waitForIdle()
+        assertEquals("", searchState.text.toString())
     }
 }

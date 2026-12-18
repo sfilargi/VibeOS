@@ -14,6 +14,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -68,6 +69,8 @@ fun VibeSwitch(
 @Composable
 fun BottomBar(
     modifier: Modifier = Modifier,
+    blur: Dp = 20.dp,
+    spread: Dp = 14.dp,
     content: @Composable RowScope.() -> Unit,
 ) {
     val shape = RoundedCornerShape(30.dp)
@@ -75,12 +78,14 @@ fun BottomBar(
         modifier = modifier
             .fillMaxWidth()
             .height(60.dp)
-            .blackHalo(shape)
-            .background(VibeTheme.colors.background, shape),
+            .floatingSurface(shape = shape, blur = blur, spread = spread),
         horizontalArrangement = Arrangement.spacedBy(VibeTheme.dimens.gap),
         verticalAlignment = Alignment.CenterVertically,
-        content = content,
-    )
+    ) {
+        CompositionLocalProvider(LocalFloatingOverlay provides false) {
+            content()
+        }
+    }
 }
 
 /**

@@ -23,6 +23,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.isSimple
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathOperation
@@ -71,8 +72,11 @@ fun cssBorderInset(width: Dp = VibeTheme.dimens.outline): Dp {
 }
 
 @Composable
-fun Modifier.vibeOutline(shape: Shape, width: Dp = VibeTheme.dimens.outline): Modifier {
-    val color = VibeTheme.colors.content
+fun Modifier.vibeOutline(
+    shape: Shape,
+    width: Dp = VibeTheme.dimens.outline,
+    color: Color = VibeTheme.colors.content,
+): Modifier {
     return drawWithCache {
         val w = min(snapBorderWidth(width.toPx()), ceil(size.minDimension / 2))
         val half = w / 2
@@ -138,8 +142,10 @@ fun Modifier.vibeClickable(
 }
 
 /**
- * Round button: outlined cream ring on black (default) or a filled cream disc ([filled]).
+ * Round button: outlined cream ring on opaque black (default) or a filled cream disc ([filled]).
  * Header buttons are 48; row actions 44 or 40; big actions 56 / 64 / 72.
+ * When [floating] is true (inherited from [LocalFloatingOverlay] inside [BottomFloating]), adds
+ * the mockups' black halo around the circle so scrolling content fades cleanly beneath it.
  */
 @Composable
 fun CircleButton(
@@ -149,14 +155,29 @@ fun CircleButton(
     size: Dp = VibeTheme.dimens.button,
     filled: Boolean = false,
     outlined: Boolean = !filled,
+    floating: Boolean = LocalFloatingOverlay.current,
+    haloBlur: Dp = 20.dp,
+    haloSpread: Dp = 14.dp,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val colors = VibeTheme.colors
+    val bgColor = when {
+        filled -> colors.content
+        outlined -> colors.background
+        else -> null
+    }
     Box(
         modifier = modifier
+            .then(
+                if (floating && bgColor != null) {
+                    Modifier.blackHalo(CircleShape, blur = haloBlur, spread = haloSpread)
+                } else {
+                    Modifier
+                },
+            )
             .size(size)
             .clip(CircleShape)
-            .then(if (filled) Modifier.background(colors.content) else Modifier)
+            .then(if (bgColor != null) Modifier.background(bgColor) else Modifier)
             .then(if (outlined) Modifier.vibeOutline(CircleShape) else Modifier)
             .vibeClickable(onClick, label = contentDescription),
         contentAlignment = Alignment.Center,
@@ -175,17 +196,34 @@ fun CircleIconButton(
     iconSize: Dp = 20.dp,
     filled: Boolean = false,
     outlined: Boolean = !filled,
+    floating: Boolean = LocalFloatingOverlay.current,
+    haloBlur: Dp = 20.dp,
+    haloSpread: Dp = 14.dp,
 ) {
-    CircleButton(onClick, contentDescription, modifier, size, filled, outlined) {
+    CircleButton(
+        onClick = onClick,
+        contentDescription = contentDescription,
+        modifier = modifier,
+        size = size,
+        filled = filled,
+        outlined = outlined,
+        floating = floating,
+        haloBlur = haloBlur,
+        haloSpread = haloSpread,
+    ) {
         VibeIcon(icon, iconSize, tint = if (filled) VibeTheme.colors.onContent else VibeTheme.colors.content)
     }
 }
 
 /**
- * Pill button, 48 tall, 22 side padding, 16 sp: outlined (default) or filled cream ([filled]).
- * [bordered] = the CSS box has a 1.5 border (CSS border-box: the padding starts inside it). An
- * outlined pill always has one; a filled pill has none (`border: none`) unless it is the
- * selected state of a toggle pill whose border stays on, cream on cream, in both states.
+ * Pill button, 48 tall, 22 side padding, 16 sp: outlined on opaque black (default) or filled
+ * cream ([filled]). [bordered] = the CSS box has a 1.5 border (CSS border-box: the padding
+ * starts inside it). An outlined pill always has one; a filled pill has none (`border: none`)
+ * unless it is the selected state of a toggle pill whose border stays on, cream on cream, in
+ * both states. When [floating] is true (inherited from [LocalFloatingOverlay] inside
+ * [BottomFloating]), adds the mockups' black halo around the pill while keeping the fill opaque;
+ * use [contentAlpha] to dim disabled foreground text/outline without making the fill or halo
+ * translucent.
  */
 @Composable
 fun PillButton(
@@ -201,14 +239,37 @@ fun PillButton(
     contentDescription: String? = null,
     bordered: Boolean = !filled,
     iconGap: Dp = 10.dp,
+    floating: Boolean = LocalFloatingOverlay.current,
+    haloBlur: Dp = 20.dp,
+    haloSpread: Dp = 14.dp,
+    contentAlpha: Float = 1f,
 ) {
     val colors = VibeTheme.colors
     val shape = RoundedCornerShape(height / 2)
+    val bgColor = when {
+        filled -> colors.content
+        bordered -> colors.background
+        else -> null
+    }
     Row(
         modifier = modifier
+            .then(
+                if (floating && bgColor != null) {
+                    Modifier.blackHalo(shape, blur = haloBlur, spread = haloSpread)
+                } else {
+                    Modifier
+                },
+            )
             .height(height)
             .clip(shape)
-            .then(if (filled) Modifier.background(colors.content) else if (bordered) Modifier.vibeOutline(shape) else Modifier)
+            .then(if (bgColor != null) Modifier.background(bgColor) else Modifier)
+            .then(
+                if (!filled && bordered) {
+                    Modifier.vibeOutline(shape, color = colors.content.copy(alpha = contentAlpha))
+                } else {
+                    Modifier
+                },
+            )
             .vibeClickable(onClick, label = contentDescription)
             // CSS border-box: the padding starts inside the snapped border, drawn or not.
             .then(if (bordered) Modifier.padding(cssBorderInset()) else Modifier)
@@ -216,19 +277,22 @@ fun PillButton(
         horizontalArrangement = Arrangement.spacedBy(iconGap, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val ink = if (filled) colors.onContent else colors.content
+        val ink = (if (filled) colors.onContent else colors.content).copy(alpha = contentAlpha)
         if (icon != null) VibeIcon(icon, iconSize, tint = ink)
         VibeTextLine(text, textStyle, color = ink)
     }
 }
 
-/** Chip: 36 tall outlined pill with 14 sp text; [selected] fills it cream. */
+/** Chip: 36 tall outlined pill on opaque black with 14 sp text; [selected] fills it cream. */
 @Composable
 fun Chip(
     text: String,
     onClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
     selected: Boolean = false,
+    floating: Boolean = LocalFloatingOverlay.current,
+    haloBlur: Dp = 20.dp,
+    haloSpread: Dp = 14.dp,
 ) {
     PillButton(
         text = text,
@@ -239,12 +303,16 @@ fun Chip(
         height = 36.dp,
         contentPadding = PaddingValues(horizontal = 16.dp),
         textStyle = VibeTheme.type.supporting.copy(lineHeight = TextStyle.Default.lineHeight),
+        floating = floating,
+        haloBlur = haloBlur,
+        haloSpread = haloSpread,
     )
 }
 
 /**
- * The round cream action button that floats bottom-right over a list (64, black icon),
- * with the black halo that lifts it off the content under it.
+ * The round action button that floats over a list (default 64, filled cream with black icon,
+ * or outlined on opaque black when `filled = false`), with the mockups' `16 dp / 10 dp` black
+ * halo that lifts it off the content under it.
  */
 @Composable
 fun FloatingCircleButton(
@@ -254,40 +322,55 @@ fun FloatingCircleButton(
     modifier: Modifier = Modifier,
     size: Dp = 64.dp,
     iconSize: Dp = 24.dp,
+    filled: Boolean = true,
+    blur: Dp = 16.dp,
+    spread: Dp = 10.dp,
 ) {
     CircleIconButton(
         icon = icon,
         contentDescription = contentDescription,
         onClick = onClick,
-        modifier = modifier.blackHalo(CircleShape, blur = 16.dp, spread = 10.dp),
+        modifier = modifier,
         size = size,
         iconSize = iconSize,
-        filled = true,
+        filled = filled,
+        floating = true,
+        haloBlur = blur,
+        haloSpread = spread,
     )
 }
 
-/** Extended floating button: icon + label on a 60-tall cream pill, with halo. */
+/**
+ * Extended floating button: icon + label on a 60-tall pill (filled cream by default, or
+ * outlined on opaque black when `filled = false`), with the mockups' `16 dp / 10 dp` halo.
+ */
 @Composable
 fun FloatingPillButton(
     icon: ImageVector,
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    filled: Boolean = true,
+    blur: Dp = 16.dp,
+    spread: Dp = 10.dp,
 ) {
+    val colors = VibeTheme.colors
     val shape = RoundedCornerShape(30.dp)
+    val ink = if (filled) colors.onContent else colors.content
     Row(
         modifier = modifier
-            .blackHalo(shape, blur = 16.dp, spread = 10.dp)
+            .blackHalo(shape, blur = blur, spread = spread)
             .height(60.dp)
             .clip(shape)
-            .background(VibeTheme.colors.content)
+            .background(if (filled) colors.content else colors.background)
+            .then(if (!filled) Modifier.vibeOutline(shape) else Modifier)
             .vibeClickable(onClick)
             .padding(start = 20.dp, end = 24.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        VibeIcon(icon, 22.dp, tint = VibeTheme.colors.onContent)
-        VibeTextLine(text, VibeTheme.type.bodyMedium, color = VibeTheme.colors.onContent)
+        VibeIcon(icon, 22.dp, tint = ink)
+        VibeTextLine(text, VibeTheme.type.bodyMedium, color = ink)
     }
 }
 
