@@ -106,12 +106,20 @@ interface LauncherAppsSource {
     fun loadInstalledApps(): List<InstalledApp>
     fun loadCatalog(): LauncherCatalogData = LauncherCatalogData(loadInstalledApps(), null)
     fun registerCallback(onChanged: () -> Unit): AutoCloseable
+    fun registerPackageRemovedCallback(onPackageRemoved: (String, Long) -> Unit): AutoCloseable =
+        AutoCloseable {}
     fun startMainActivity(
         componentName: ComponentName,
         userHandle: UserHandle,
         sourceBounds: Rect?,
         activityOptions: Bundle?,
     )
+    fun startAppDetailsActivity(
+        componentName: ComponentName,
+        userHandle: UserHandle,
+        sourceBounds: Rect?,
+        activityOptions: Bundle?,
+    ) {}
     fun requestPrivateSpaceLocked(userHandle: UserHandle, lock: Boolean): Boolean = false
 }
 
@@ -297,6 +305,34 @@ class SystemLauncherAppsSource(
         }
     }
 
+    override fun registerPackageRemovedCallback(
+        onPackageRemoved: (String, Long) -> Unit,
+    ): AutoCloseable {
+        val callback = object : LauncherApps.Callback() {
+            override fun onPackageRemoved(packageName: String, user: UserHandle) {
+                val serial = runCatching { userManager.getSerialNumberForUser(user) }
+                    .getOrDefault(user.identifier.toLong())
+                onPackageRemoved(packageName, serial)
+            }
+            override fun onPackageAdded(packageName: String, user: UserHandle) = Unit
+            override fun onPackageChanged(packageName: String, user: UserHandle) = Unit
+            override fun onPackagesAvailable(
+                packageNames: Array<out String>,
+                user: UserHandle,
+                replacing: Boolean,
+            ) = Unit
+            override fun onPackagesUnavailable(
+                packageNames: Array<out String>,
+                user: UserHandle,
+                replacing: Boolean,
+            ) = Unit
+        }
+        launcherApps.registerCallback(callback, callbackHandler)
+        return AutoCloseable {
+            runCatching { launcherApps.unregisterCallback(callback) }
+        }
+    }
+
     override fun startMainActivity(
         componentName: ComponentName,
         userHandle: UserHandle,
@@ -304,6 +340,15 @@ class SystemLauncherAppsSource(
         activityOptions: Bundle?,
     ) {
         launcherApps.startMainActivity(componentName, userHandle, sourceBounds, activityOptions)
+    }
+
+    override fun startAppDetailsActivity(
+        componentName: ComponentName,
+        userHandle: UserHandle,
+        sourceBounds: Rect?,
+        activityOptions: Bundle?,
+    ) {
+        launcherApps.startAppDetailsActivity(componentName, userHandle, sourceBounds, activityOptions)
     }
 
     override fun requestPrivateSpaceLocked(userHandle: UserHandle, lock: Boolean): Boolean =
@@ -412,6 +457,8 @@ class InstalledAppsRepository(
     val catalogLoaded: StateFlow<Boolean> = _catalogLoaded.asStateFlow()
 
     private var callbackHandle: AutoCloseable? = null
+    private var packageRemovedHandle: AutoCloseable? = null
+    private val packageRemovedListeners = mutableListOf<(String, Long) -> Unit>()
     private var scope: CoroutineScope? = null
     private val refreshInFlight = AtomicBoolean(false)
     private val refreshPending = AtomicBoolean(false)
@@ -419,11 +466,30 @@ class InstalledAppsRepository(
     private fun ensureScope(): CoroutineScope =
         scope ?: CoroutineScope(SupervisorJob() + mainDispatcher).also { scope = it }
 
+    fun addPackageRemovedListener(listener: (String, Long) -> Unit): AutoCloseable {
+        synchronized(packageRemovedListeners) {
+            packageRemovedListeners.add(listener)
+        }
+        return AutoCloseable {
+            synchronized(packageRemovedListeners) {
+                packageRemovedListeners.remove(listener)
+            }
+        }
+    }
+
     /** Starts listening to [LauncherApps.Callback] and profile broadcasts, and performs a load. */
     fun start() {
         ensureScope()
         if (callbackHandle == null) {
             callbackHandle = source.registerCallback { refresh() }
+        }
+        if (packageRemovedHandle == null) {
+            packageRemovedHandle = source.registerPackageRemovedCallback { pkg, serial ->
+                val listeners = synchronized(packageRemovedListeners) {
+                    packageRemovedListeners.toList()
+                }
+                listeners.forEach { it(pkg, serial) }
+            }
         }
         refresh()
     }
@@ -432,6 +498,8 @@ class InstalledAppsRepository(
     fun stop() {
         callbackHandle?.close()
         callbackHandle = null
+        packageRemovedHandle?.close()
+        packageRemovedHandle = null
         scope?.cancel()
         scope = null
         refreshInFlight.set(false)
@@ -536,6 +604,20 @@ class InstalledAppsRepository(
         store.writeLayoutMode(mode)
         _layoutMode.value = mode
     }
+
+    /** Opens system App info for [app] via [LauncherApps.startAppDetailsActivity] (`PackageManagerHelper.java:127`). */
+    fun openAppInfo(app: InstalledApp, sourceBounds: Rect? = null, activityOptions: Bundle? = null): Boolean =
+        try {
+            source.startAppDetailsActivity(app.componentName, app.userHandle, sourceBounds, activityOptions)
+            true
+        } catch (err: Exception) {
+            Log.w(
+                TAG,
+                "Failed to open App info for ${app.componentName.flattenToShortString()}",
+                err,
+            )
+            false
+        }
 
     /** Launches [app] via [LauncherApps.startMainActivity] using the tapped tile's bounds. */
     fun launch(app: InstalledApp, sourceBounds: Rect? = null, activityOptions: Bundle? = null): Boolean =

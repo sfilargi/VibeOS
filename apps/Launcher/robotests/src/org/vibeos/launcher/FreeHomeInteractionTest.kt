@@ -1,0 +1,402 @@
+/*
+ * Copyright (C) 2026 The VibeOS Project
+ * SPDX-License-Identifier: Apache-2.0
+ */
+package org.vibeos.launcher
+
+import android.content.ComponentName
+import android.os.Process
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.longClick
+import com.vibeos.ui.theme.VibeTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.vibeos.launcher.search.ContactSearchResult
+import org.vibeos.launcher.search.HomeSearchScreen
+import org.vibeos.launcher.search.HomeSearchSpec
+import org.vibeos.launcher.search.SettingsSearchResult
+import org.vibeos.launcher.widgets.WidgetPickerScreen
+import org.vibeos.launcher.widgets.WidgetProviderItem
+import org.vibeos.launcher.workspace.ActiveHomeDrag
+import org.vibeos.launcher.workspace.DragHoverTarget
+import org.vibeos.launcher.workspace.FolderOverlay
+import org.vibeos.launcher.workspace.HomeOptionsOverlay
+import org.vibeos.launcher.workspace.WorkspaceConstants
+import org.vibeos.launcher.workspace.WorkspaceGridEngine
+import org.vibeos.launcher.workspace.WorkspaceHomeScreen
+import org.vibeos.launcher.workspace.WorkspaceItem
+import org.vibeos.rams.screenshot.RamsScreenshotRule
+
+/**
+ * Robolectric UI tests and visual review captures for the VibeOS v5.1 free-placement home screen:
+ * icons + fixed bottom dock + floating search pill, drag-and-drop with Remove/App info drop
+ * targets, folder create/rename/dissolve, widget picker + placement + resize, home options,
+ * and universal on-device search (apps, contacts, settings).
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = "w424dp-h933dp-xxhdpi")
+class FreeHomeInteractionTest {
+
+    @get:Rule
+    val screenshotRule = RamsScreenshotRule()
+
+    private fun sampleInstalledApps(): List<InstalledApp> {
+        val user = Process.myUserHandle()
+        val entries = listOf(
+            Triple("org.vibeos.phone", ".PhoneActivity", "Phone"),
+            Triple("org.vibeos.messages", ".MessagesActivity", "Messages"),
+            Triple("org.vibeos.mail", ".MailActivity", "Mail"),
+            Triple("org.vibeos.people", ".PeopleActivity", "Contacts"),
+            Triple("com.oplus.camera", ".CameraActivity", "Camera"),
+            Triple("org.vibeos.photos", ".PhotosActivity", "Photos"),
+            Triple("org.vibeos.listen", ".ListenActivity", "Listen"),
+            Triple("org.vibeos.calendar", ".CalendarActivity", "Calendar"),
+            Triple("org.vibeos.calculator", ".CalculatorActivity", "Calculator"),
+            Triple("org.vibeos.notes", ".NotesActivity", "Notes"),
+            Triple("org.vibeos.clock", ".ClockActivity", "Clock"),
+            Triple("org.vibeos.files", ".FilesActivity", "Files"),
+            Triple("org.vibeos.settings", ".SettingsActivity", "Settings"),
+            Triple("org.mozilla.fennec_fdroid", ".App", "Fennec"),
+        )
+        return entries.map { (pkg, cls, label) ->
+            InstalledApp(
+                componentName = ComponentName(pkg, cls),
+                userHandle = user,
+                userSerialNumber = 0L,
+                label = label,
+                tool = LauncherCatalogSpec.resolveTool(pkg),
+                monogram = LauncherCatalogSpec.monogramChar(label),
+                isWorkProfile = false,
+            )
+        }
+    }
+
+    private fun seededWorkspace() = WorkspaceGridEngine.seedDefaultWorkspace(
+        installedApps = sampleInstalledApps().map { it.toSpec() },
+    )
+
+    @Test
+    fun homeShowsIconsDockAndSearchBarAndLongPressEmptyOpensOptions() {
+        val workspace = seededWorkspace()
+        var launchedApp: WorkspaceItem.App? = null
+        var searchOpened = false
+        var optionsOpened = false
+
+        val bmp = screenshotRule.captureV5Screen(name = "FreeHome_Default") {
+            WorkspaceHomeScreen(
+                workspace = workspace,
+                onLaunchApp = { app, _ -> launchedApp = app },
+                onOpenFolder = {},
+                onOpenAppInfo = {},
+                onMoveItem = { _, _, _, _, _, _ -> },
+                onRemoveItem = {},
+                onResizeWidget = { _, _, _, _, _ -> },
+                onOpenHomeOptions = { optionsOpened = true },
+                onOpenSearch = { searchOpened = true },
+                onExpandNotifications = {},
+            )
+        }
+        assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, bmp.width)
+        assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, bmp.height)
+
+        val rule = screenshotRule.composeRule
+        rule.onNodeWithText("Mail").assertIsDisplayed().performClick()
+        assertEquals("Mail", launchedApp?.title)
+
+        // Dock icon (no text label, accessible via contentDescription).
+        rule.onNodeWithContentDescription("Phone").assertIsDisplayed().performClick()
+        assertEquals("Phone", launchedApp?.title)
+
+        // Bottom floating search bar.
+        rule.onNodeWithContentDescription("Search apps, contacts, settings").assertIsDisplayed().performClick()
+        assertTrue(searchOpened)
+
+        // Long-press empty space on row 4 -> opens Home options.
+        rule.onNodeWithContentDescription("Home screen page 1").performTouchInput {
+            longClick(Offset(centerX, height * 0.88f))
+        }
+        rule.waitForIdle()
+        assertTrue("Long-press on empty workspace must open Home options", optionsOpened)
+    }
+
+    @Test
+    fun dragInProgressShowsDropTargetsAndCapturesScreenshot() {
+        val workspace = seededWorkspace()
+        val mail = workspace.desktopItems(0).filterIsInstance<WorkspaceItem.App>().first { it.title == "Mail" }
+        val activeDrag = ActiveHomeDrag(
+            item = mail,
+            pointerInRoot = Offset(620f, 840f),
+            hoverTarget = DragHoverTarget.DesktopCell(screen = 0, cellX = 2, cellY = 2, mergeFolder = false),
+        )
+
+        val bmp = screenshotRule.captureV5Screen(name = "FreeHome_DragDropTargets") {
+            WorkspaceHomeScreen(
+                workspace = workspace,
+                onLaunchApp = { _, _ -> },
+                onOpenFolder = {},
+                onOpenAppInfo = {},
+                onMoveItem = { _, _, _, _, _, _ -> },
+                onRemoveItem = {},
+                onResizeWidget = { _, _, _, _, _ -> },
+                onOpenHomeOptions = {},
+                onOpenSearch = {},
+                onExpandNotifications = {},
+                externalDrag = activeDrag,
+            )
+        }
+        assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, bmp.width)
+
+        val rule = screenshotRule.composeRule
+        rule.onNodeWithContentDescription("Remove").assertIsDisplayed()
+        rule.onNodeWithContentDescription("App info").assertIsDisplayed()
+    }
+
+    @Test
+    fun folderOverlayDisplaysRenameAndDissolveOnRemove() {
+        var workspace = seededWorkspace()
+        val mail = workspace.desktopItems(0).filterIsInstance<WorkspaceItem.App>().first { it.title == "Mail" }
+        val notes = workspace.desktopItems(0).filterIsInstance<WorkspaceItem.App>().first { it.title == "Notes" }
+        val calendar = workspace.desktopItems(0).filterIsInstance<WorkspaceItem.App>().first { it.title == "Calendar" }
+        workspace = WorkspaceGridEngine.createFolder(workspace, mail.id, notes.id, title = "Productivity")
+        val folder0 = workspace.desktopItems(0).filterIsInstance<WorkspaceItem.Folder>().single()
+        workspace = WorkspaceGridEngine.moveItem(
+            state = workspace,
+            itemId = calendar.id,
+            targetContainer = WorkspaceConstants.CONTAINER_DESKTOP,
+            targetScreen = 0,
+            targetX = folder0.cellX,
+            targetY = folder0.cellY,
+            allowFolderMerge = true,
+        )
+        val stateHolder = mutableStateOf(workspace)
+        var openFolderId by mutableStateOf<Long?>(folder0.id)
+
+        val bmp = screenshotRule.captureV5Screen(name = "FreeHome_FolderOpen") {
+            val current = stateHolder.value
+            WorkspaceHomeScreen(
+                workspace = current,
+                onLaunchApp = { _, _ -> },
+                onOpenFolder = { openFolderId = it.id },
+                onOpenAppInfo = {},
+                onMoveItem = { _, _, _, _, _, _ -> },
+                onRemoveItem = {},
+                onResizeWidget = { _, _, _, _, _ -> },
+                onOpenHomeOptions = {},
+                onOpenSearch = {},
+                onExpandNotifications = {},
+            )
+            val openFolder = openFolderId?.let { current.findItem(it) as? WorkspaceItem.Folder }
+            if (openFolder != null) {
+                FolderOverlay(
+                    folder = openFolder,
+                    onLaunchApp = { _, _ -> },
+                    onRenameFolder = { id, title ->
+                        stateHolder.value = WorkspaceGridEngine.renameFolder(stateHolder.value, id, title)
+                    },
+                    onStartDragFromFolder = { _, _ -> },
+                    onRemoveFromFolder = { fId, appId ->
+                        stateHolder.value = WorkspaceGridEngine.removeFromFolder(stateHolder.value, fId, appId)
+                    },
+                    onDismiss = { openFolderId = null },
+                )
+            }
+        }
+        assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, bmp.width)
+
+        val rule = screenshotRule.composeRule
+        rule.onNodeWithContentDescription("Rename folder Productivity").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Rename folder").performClick()
+        rule.waitForIdle()
+        // Remove two items -> folder dissolves cleanly when 1 remains.
+        rule.onNodeWithContentDescription("Remove Calendar from folder").performClick()
+        rule.waitForIdle()
+        assertNotNull(stateHolder.value.findItem(folder0.id))
+        rule.onNodeWithContentDescription("Remove Notes from folder").performClick()
+        rule.waitForIdle()
+        assertNull("Folder must dissolve when only 1 app remains", stateHolder.value.findItem(folder0.id))
+    }
+
+    @Test
+    fun widgetPickerAddsWidgetWithFakeProviderAndHomeDisplaysWidget() {
+        val fakeProviders = listOf(
+            WidgetProviderItem(
+                provider = ComponentName("org.vibeos.clock", ".AnalogClockWidget"),
+                appLabel = "Clock",
+                widgetLabel = "World clock",
+                description = "Current time in selected cities",
+                spanX = 4,
+                spanY = 2,
+                minSpanX = 2,
+                minSpanY = 1,
+            ),
+            WidgetProviderItem(
+                provider = ComponentName("org.vibeos.calendar", ".AgendaWidget"),
+                appLabel = "Calendar",
+                widgetLabel = "Upcoming events",
+                description = "Next commitments from your calendar",
+                spanX = 4,
+                spanY = 2,
+                minSpanX = 2,
+                minSpanY = 2,
+            ),
+            WidgetProviderItem(
+                provider = ComponentName("org.vibeos.notes", ".QuickNoteWidget"),
+                appLabel = "Notes",
+                widgetLabel = "Pinned note",
+                description = "Keep one note on Home",
+                spanX = 2,
+                spanY = 2,
+                minSpanX = 2,
+                minSpanY = 1,
+            ),
+        )
+        var picked: WidgetProviderItem? = null
+
+        val pickerBmp = screenshotRule.captureV5Screen(name = "FreeHome_WidgetPicker") {
+            WidgetPickerScreen(
+                providers = fakeProviders,
+                onSelectWidget = { picked = it },
+                onClose = {},
+            )
+        }
+        assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, pickerBmp.width)
+
+        val rule = screenshotRule.composeRule
+        rule.onNodeWithText("World clock").assertIsDisplayed().performClick()
+        assertEquals("org.vibeos.clock", picked?.provider?.packageName)
+
+        // Place the picked widget onto the workspace and verify rendering + resize overlay.
+        val withWidget = WorkspaceGridEngine.addWidget(
+            state = seededWorkspace(),
+            appWidgetId = 501,
+            providerPackage = picked!!.provider.packageName,
+            providerClass = picked!!.provider.className,
+            label = picked!!.widgetLabel,
+            spanX = picked!!.spanX,
+            spanY = picked!!.spanY,
+            minSpanX = picked!!.minSpanX,
+            minSpanY = picked!!.minSpanY,
+            preferredScreen = 0,
+            preferredX = 0,
+            preferredY = 3,
+        )
+        val placedWidget = withWidget.desktopItems(0).filterIsInstance<WorkspaceItem.Widget>().single()
+        assertEquals(3, placedWidget.cellY)
+
+        val widgetBmp = screenshotRule.captureV5Screen(name = "FreeHome_WidgetPlaced") {
+            WorkspaceHomeScreen(
+                workspace = withWidget,
+                onLaunchApp = { _, _ -> },
+                onOpenFolder = {},
+                onOpenAppInfo = {},
+                onMoveItem = { _, _, _, _, _, _ -> },
+                onRemoveItem = {},
+                onResizeWidget = { _, _, _, _, _ -> },
+                onOpenHomeOptions = {},
+                onOpenSearch = {},
+                onExpandNotifications = {},
+            )
+        }
+        assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, widgetBmp.width)
+        rule.onNodeWithText("World clock").assertIsDisplayed()
+    }
+
+    @Test
+    fun homeOptionsOverlayTriggersWidgetsAndWallpaper() {
+        var widgetsClicked = false
+        var wallpaperClicked = false
+
+        val bmp = screenshotRule.captureV5Screen(name = "FreeHome_HomeOptions") {
+            WorkspaceHomeScreen(
+                workspace = seededWorkspace(),
+                onLaunchApp = { _, _ -> },
+                onOpenFolder = {},
+                onOpenAppInfo = {},
+                onMoveItem = { _, _, _, _, _, _ -> },
+                onRemoveItem = {},
+                onResizeWidget = { _, _, _, _, _ -> },
+                onOpenHomeOptions = {},
+                onOpenSearch = {},
+                onExpandNotifications = {},
+            )
+            HomeOptionsOverlay(
+                onOpenWidgets = { widgetsClicked = true },
+                onOpenWallpaper = { wallpaperClicked = true },
+                onDismiss = {},
+            )
+        }
+        assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, bmp.width)
+
+        val rule = screenshotRule.composeRule
+        rule.onNodeWithText("Widgets").assertIsDisplayed().performClick()
+        assertTrue(widgetsClicked)
+        rule.onNodeWithText("Wallpaper").assertIsDisplayed().performClick()
+        assertTrue(wallpaperClicked)
+    }
+
+    @Test
+    fun universalSearchReturnsAppsContactsAndSettingsAndLaunchesEach() {
+        val apps = sampleInstalledApps()
+        val contacts = listOf(
+            ContactSearchResult("1", "Camille Laurent", "Mobile · 555-0142", "555-0142", "content://contacts/1"),
+            ContactSearchResult("2", "Marcus Chen", "Work · 555-0188", "555-0188", "content://contacts/2"),
+        )
+        val settings = HomeSearchSpec.defaultSettingsPages() + SettingsSearchResult(
+            id = "idx:camera-gesture",
+            title = "Camera quick launch",
+            subtitle = "Press power button twice for camera",
+            keywords = "camera gesture",
+            intentAction = "android.settings.GESTURE_SETTINGS",
+        )
+        var launchedApp: InstalledApp? = null
+        var calledContact: ContactSearchResult? = null
+        var openedSetting: SettingsSearchResult? = null
+
+        val bmp = screenshotRule.captureV5Screen(name = "FreeHome_SearchResults") {
+            HomeSearchScreen(
+                apps = apps,
+                contacts = contacts,
+                settingsPages = settings,
+                onLaunchApp = { app, _ -> launchedApp = app },
+                onCallContact = { calledContact = it },
+                onMessageContact = {},
+                onOpenContact = {},
+                onOpenSetting = { openedSetting = it },
+                onClose = {},
+                initialQuery = "cam",
+                initialKeyboardVisible = false,
+            )
+        }
+        assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, bmp.width)
+
+        val rule = screenshotRule.composeRule
+        rule.onNodeWithText("Apps").assertIsDisplayed()
+        rule.onNodeWithText("Contacts").assertIsDisplayed()
+        rule.onNodeWithText("Settings").assertIsDisplayed()
+
+        rule.onNodeWithText("Camera").assertIsDisplayed().performClick()
+        assertEquals("com.oplus.camera", launchedApp?.packageName)
+
+        rule.onNodeWithContentDescription("Call Camille Laurent").assertIsDisplayed().performClick()
+        assertEquals("Camille Laurent", calledContact?.name)
+
+        rule.onNodeWithText("Camera quick launch").assertIsDisplayed().performClick()
+        assertEquals("android.settings.GESTURE_SETTINGS", openedSetting?.intentAction)
+    }
+}

@@ -10,6 +10,22 @@ import android.provider.Settings as AndroidSettings
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.vibeos.ui.icons.VibeIcons
 
+import org.vibeos.launcher.workspace.WorkspaceConstants
+import org.vibeos.launcher.workspace.WorkspaceItem
+
+/**
+ * Resolves the VibeOS v5 [ImageVector] for a placed [WorkspaceItem.App] (including direct
+ * Settings shortcuts such as Battery and Network), or `null` when third-party monogram badge
+ * rendering should be used.
+ */
+fun WorkspaceItem.App.resolveVibeIcon(): ImageVector? = when (intentAction) {
+    WorkspaceConstants.ACTION_VIBEOS_SETTINGS_BATTERY -> VibeIcons.Battery
+    WorkspaceConstants.ACTION_VIBEOS_SETTINGS_INTERNET -> VibeIcons.Wifi
+    WorkspaceConstants.ACTION_VIBEOS_SETTINGS_BLUETOOTH -> VibeIcons.Bluetooth
+    WorkspaceConstants.ACTION_VIBEOS_SETTINGS_HARDWARE -> VibeIcons.Sliders
+    else -> tool.toVibeIcon()
+}
+
 /**
  * Maps canonical [KnownTool] identities to VibeOS v5 [VibeIcons].
  * Returns `null` for [KnownTool.Monogram] (third-party apps render with `InitialBadge`).

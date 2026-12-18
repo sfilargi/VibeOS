@@ -10,8 +10,12 @@
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
     <!-- Show the next calendar commitment on the Home face (pre-granted in default-permissions). -->
     <uses-permission android:name="android.permission.READ_CALENDAR" />
-    <!-- Show live contact count on the Communication Place page (pre-granted, user-revocable). -->
+    <!-- Search contacts from the Home bottom search bar (pre-granted, user-revocable). -->
     <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <!-- Host and bind Android AppWidgets on the free-placement home screen (matches Launcher3). -->
+    <uses-permission android:name="android.permission.BIND_APPWIDGET" />
+    <!-- Query on-device Settings search indexables providers (matches SettingsIntelligence). -->
+    <uses-permission android:name="android.permission.READ_SEARCH_INDEXABLES" />
     <!-- Show live photo count on the Entertainment Place page (pre-granted, user-revocable). -->
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <!-- Expand Controls / notifications via StatusBarManager. -->

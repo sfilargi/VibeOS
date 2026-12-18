@@ -25,6 +25,8 @@ runtime_cp="$kotlinc_lib/kotlin-stdlib.jar:$junit_cp"
     "$top/vendor/vibeos/ui/design/src/org/vibeos/rams/design/Spec.kt" \
     "$here/../src/org/vibeos/launcher/LauncherCatalogSpec.kt" \
     "$here/../src/org/vibeos/launcher/WallpaperContrastSpec.kt" \
+    "$here/../src/org/vibeos/launcher/workspace/WorkspaceSpec.kt" \
+    "$here/../src/org/vibeos/launcher/search/HomeSearchSpec.kt" \
     "$here/../src/org/vibeos/launcher/places/PlacesSpec.kt" \
     "$here/../src/org/vibeos/launcher/quickstep/GestureStateMachine.kt" \
     "$here/../src/org/vibeos/launcher/navbar/PhoneNavBarSpec.kt" \
@@ -35,6 +37,8 @@ runtime_cp="$kotlinc_lib/kotlin-stdlib.jar:$junit_cp"
     org.junit.runner.JUnitCore \
     org.vibeos.launcher.LauncherCatalogSpecTest \
     org.vibeos.launcher.WallpaperContrastSpecTest \
+    org.vibeos.launcher.WorkspaceSpecTest \
+    org.vibeos.launcher.HomeSearchSpecTest \
     org.vibeos.launcher.PlacesSpecTest \
     org.vibeos.launcher.QuickStepAndRecentsSpecTest \
     org.vibeos.launcher.PhoneNavBarSpecTest
