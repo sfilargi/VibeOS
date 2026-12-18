@@ -9,17 +9,15 @@ import android.graphics.Rect
 import android.os.Process
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import com.vibeos.ui.theme.VibeTheme
 import java.time.LocalDateTime
 import java.util.Locale
 import org.junit.Assert.assertEquals
@@ -31,11 +29,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.vibeos.rams.design.Grid
-import org.vibeos.rams.design.MockScreen
 import org.vibeos.rams.screenshot.RamsScreenshotRule
-import org.vibeos.rams.storybook.STORYBOOK_DAY
-import org.vibeos.rams.storybook.StorybookScreens
 
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w424dp-h933dp-xxhdpi")
@@ -45,171 +39,110 @@ class HomeScreenScreenshotTest {
     val screenshotRule = RamsScreenshotRule()
 
     @Test
-    fun fiveToolsHomeMatchesHomeMockupGolden() {
-        val state = HomeUiState(
-            time = "20:06",
-            date = "Sunday 13 December",
-            nextEvent = "Mon 09:30  Design review",
-            primaryApps = storybookPrimaryApps(),
-            layoutMode = HomeLayoutMode.FiveTools,
-            dayOfMonth = STORYBOOK_DAY,
-        )
-
-        val result = screenshotRule.assertMatchesReferenceComposable(
-            name = "launcher-home-five-tools",
-            expectedContent = StorybookScreens.getValue("home"),
-            actualContent = {
-                MockScreen {
-                    HomeScreenContent(
-                        state = state,
-                        onLaunchApp = { _, _ -> },
-                        onControls = {},
-                        onLedger = {},
-                        onAllApps = {},
-                    )
-                }
-            },
-        )
-        assertTrue(
-            "Expected near-exact match to HomeMockup, got SSIM=${result.ssim}",
-            result.ssim >= 0.999,
-        )
-    }
-
-    @Test
-    fun fourPlacesHomeMatchesCategoryHomeMockupGolden() {
-        val state = HomeUiState(
-            time = "20:06",
-            date = "Sunday 13 December",
-            nextEvent = "Mon 09:30  Design review",
-            primaryApps = emptyList(),
-            layoutMode = HomeLayoutMode.FourPlaces,
-            dayOfMonth = STORYBOOK_DAY,
-            // CategoryHomeMockup draws the plain anthracite Machine tile (signal = false);
-            // production hides Machine per DECISION-2 (showMachine = false).
-            showMachine = true,
-            showMachineSignal = false,
-        )
-
-        val result = screenshotRule.assertMatchesReferenceComposable(
-            name = "launcher-home-four-places",
-            expectedContent = StorybookScreens.getValue("categories-home"),
-            actualContent = {
-                MockScreen {
-                    HomeScreenContent(
-                        state = state,
-                        onLaunchApp = { _, _ -> },
-                        onControls = {},
-                        onLedger = {},
-                        onAllApps = {},
-                    )
-                }
-            },
-        )
-        assertTrue(
-            "Expected near-exact match to CategoryHomeMockup, got SSIM=${result.ssim}",
-            result.ssim >= 0.999,
-        )
-    }
-
-    @Test
     fun homeControlsMeetTouchTargetsAndPassTileBoundsOnLaunch() {
-        var launchedApp: InstalledApp? = null
-        var launchedBounds: Rect? = null
-        var controlsTapped = false
-        var ledgerTapped = false
-        var allAppsTapped = false
+        val launchedTargets = mutableListOf<Pair<HomeAppTarget, Rect?>>()
+        var notificationsOpened = false
+        var communicationOpened = false
 
         val state = HomeUiState(
-            time = "20:06",
-            date = "Sunday 13 December",
-            nextEvent = "Mon 09:30  Design review",
-            primaryApps = storybookPrimaryApps(),
-            layoutMode = HomeLayoutMode.FiveTools,
-            dayOfMonth = STORYBOOK_DAY,
+            clockText = "8:23",
+            weather = null,
+            calendarEvent = HomeGlanceData("Design review", "3:30 PM"),
         )
 
-        screenshotRule.captureScreen(name = "launcher-home-interactive") {
-            HomeScreen(
-                state = state,
-                onLaunchApp = { app, bounds ->
-                    launchedApp = app
-                    launchedBounds = bounds
-                },
-                onControls = { controlsTapped = true },
-                onLedger = { ledgerTapped = true },
-                onAllApps = { allAppsTapped = true },
-            )
+        screenshotRule.captureScreen(name = "launcher-home-v5-interactive") {
+            VibeTheme {
+                HomeScreen(
+                    state = state,
+                    onOpenTarget = { target, bounds -> launchedTargets.add(target to bounds) },
+                    onExpandNotifications = { notificationsOpened = true },
+                    onOpenCommunication = { communicationOpened = true },
+                )
+            }
         }
 
         val rule = screenshotRule.composeRule
-        rule.onNodeWithContentDescription("Time 20:06").assertHeightIsAtLeast(48.dp)
-        rule.onNodeWithText("Controls")
-            .assertWidthIsEqualTo(Grid.Button)
-            .assertHeightIsAtLeast(Grid.MinTarget)
-            .performClick()
-        rule.onNodeWithText("Ledger")
-            .assertWidthIsEqualTo(Grid.Button)
-            .assertHeightIsAtLeast(Grid.MinTarget)
-            .performClick()
-        rule.onNodeWithText("All apps")
-            .assertWidthIsEqualTo(Grid.Button)
-            .assertHeightIsAtLeast(Grid.MinTarget)
-            .performClick()
-        rule.onNodeWithText("Camera")
-            .assertHeightIsAtLeast(Grid.RowTile)
-            .performClick()
+        rule.onNodeWithText("8:23").assertIsDisplayed()
+        rule.onNodeWithText("Design review").assertIsDisplayed()
+        rule.onNodeWithText("3:30 PM").assertIsDisplayed()
 
-        assertTrue(controlsTapped)
-        assertTrue(ledgerTapped)
-        assertTrue(allAppsTapped)
-        assertEquals("com.oplus.camera", launchedApp?.packageName)
-        assertNotNull("Expected non-null tile sourceBounds for Camera launch", launchedBounds)
-        assertTrue("Expected positive tile width", (launchedBounds?.width() ?: 0) > 0)
-        assertEquals(launchedBounds?.width(), launchedBounds?.height())
+        // Top grabber opens notifications & quick settings.
+        rule.onNodeWithContentDescription("Open notifications and quick settings")
+            .assertIsDisplayed()
+            .performClick()
+        assertTrue(notificationsOpened)
+
+        // Communication heading opens the Communication category screen.
+        rule.onNodeWithText("Communication").assertIsDisplayed().performClick()
+        assertTrue(communicationOpened)
+
+        // Every one of the 16 Home targets meets 64 dp size and launches with valid tile bounds.
+        for (target in HomeAppTarget.entries) {
+            rule.onNodeWithContentDescription(target.label)
+                .assertWidthIsEqualTo(64.dp)
+                .assertHeightIsAtLeast(64.dp)
+                .performClick()
+        }
+
+        assertEquals(HomeAppTarget.entries, launchedTargets.map { it.first })
+        val phoneBounds = launchedTargets.first().second
+        assertNotNull("Expected non-null tile sourceBounds for Phone launch", phoneBounds)
+        assertTrue("Expected positive tile width", (phoneBounds?.width() ?: 0) > 0)
+        assertEquals(phoneBounds?.width(), phoneBounds?.height())
     }
 
     @Test
-    fun homeBottomControlsStayReachableAtLargeFontScaleAndCompactHeight() {
-        var controlsTapped = false
-        var ledgerTapped = false
-        var allAppsTapped = false
-        val state = HomeUiState(
-            time = "20:06",
-            date = "Sunday 13 December",
-            nextEvent = "Mon 09:30  Design review",
-            primaryApps = storybookPrimaryApps(),
-            layoutMode = HomeLayoutMode.FiveTools,
-            dayOfMonth = STORYBOOK_DAY,
-        )
-
+    fun homeRemainsReachableInCompactViewport() {
+        var openedSettings = false
         val rule = screenshotRule.composeRule
         rule.setContent {
-            val base = LocalDensity.current
-            CompositionLocalProvider(LocalDensity provides Density(base.density, fontScale = 2.0f)) {
+            VibeTheme {
                 Box(Modifier.size(width = 424.dp, height = 424.dp)) {
                     HomeScreen(
-                        state = state,
-                        onLaunchApp = { _, _ -> },
-                        onControls = { controlsTapped = true },
-                        onLedger = { ledgerTapped = true },
-                        onAllApps = { allAppsTapped = true },
+                        state = HomeUiState(clockText = "9:41"),
+                        onOpenTarget = { target, _ ->
+                            if (target == HomeAppTarget.Phone) openedSettings = true
+                        },
+                        onExpandNotifications = {},
+                        onOpenCommunication = {},
                     )
                 }
             }
         }
         rule.waitForIdle()
 
-        rule.onNodeWithText("Controls").assertIsDisplayed().performClick()
-        rule.onNodeWithText("Ledger").assertIsDisplayed().performClick()
-        rule.onNodeWithText("All apps").assertIsDisplayed().performClick()
-        assertTrue(controlsTapped)
-        assertTrue(ledgerTapped)
-        assertTrue(allAppsTapped)
+        rule.onNodeWithContentDescription("Phone").assertIsDisplayed().performClick()
+        assertTrue(openedSettings)
     }
 
     @Test
-    fun dateFormattersRespectRuntimeLocale() {
+    fun homeTargetResolutionPrefersVibeosAppsAndProvidesSettingsFallbacks() {
+        val user = Process.myUserHandle()
+        val allApps = listOf(
+            InstalledApp(ComponentName("com.android.dialer", ".Dialtacts"), user, 0L, "Phone", KnownTool.Phone, 'P', false),
+            InstalledApp(ComponentName("org.vibeos.phone", ".PhoneActivity"), user, 0L, "Phone", KnownTool.Phone, 'P', false),
+            InstalledApp(ComponentName("org.vibeos.listen", ".ListenActivity"), user, 0L, "Listen", KnownTool.Listen, 'L', false),
+            InstalledApp(ComponentName("org.vibeos.photos", ".PhotosActivity"), user, 0L, "Photos", KnownTool.Photos, 'P', false),
+            InstalledApp(ComponentName("org.vibeos.files", ".FilesActivity"), user, 0L, "Files", KnownTool.Files, 'F', false),
+        )
+
+        assertEquals("org.vibeos.phone", HomeAppTarget.resolveInstalledApp(HomeAppTarget.Phone, allApps)?.packageName)
+        assertEquals("org.vibeos.listen", HomeAppTarget.resolveInstalledApp(HomeAppTarget.Music, allApps)?.packageName)
+        assertEquals("org.vibeos.listen", HomeAppTarget.resolveInstalledApp(HomeAppTarget.Podcasts, allApps)?.packageName)
+        assertEquals("org.vibeos.photos", HomeAppTarget.resolveInstalledApp(HomeAppTarget.Videos, allApps)?.packageName)
+        assertEquals("org.vibeos.files", HomeAppTarget.resolveInstalledApp(HomeAppTarget.Files, allApps)?.packageName)
+
+        assertTrue(HomeAppTarget.Battery.fallbackIntents().any { it.action == android.content.Intent.ACTION_POWER_USAGE_SUMMARY })
+        assertTrue(HomeAppTarget.Network.fallbackIntents().any { it.action == HomeAppTarget.ACTION_VIBEOS_SETTINGS_INTERNET })
+    }
+
+    @Test
+    fun clockAndDateFormattersMatchV5SpecAndRespectLocale() {
+        assertEquals("12:05", formatV5HomeClock(LocalDateTime.of(2026, 12, 18, 0, 5)))
+        assertEquals("8:23", formatV5HomeClock(LocalDateTime.of(2026, 12, 18, 8, 23)))
+        assertEquals("12:00", formatV5HomeClock(LocalDateTime.of(2026, 12, 18, 12, 0)))
+        assertEquals("3:30", formatV5HomeClock(LocalDateTime.of(2026, 12, 18, 15, 30)))
+
         val sample = LocalDateTime.of(2026, 12, 13, 20, 6)
         val enDate = formatHomeDate(sample, Locale.UK)
         val elDate = formatHomeDate(sample, Locale.forLanguageTag("el-GR"))
@@ -219,29 +152,5 @@ class HomeScreenScreenshotTest {
             listOf("Sun 13 Dec", "13 Dec", "13"),
             formatStatusDateCandidates(sample.toLocalDate(), Locale.UK),
         )
-    }
-
-    private fun storybookPrimaryApps(): List<InstalledApp> {
-        val user = Process.myUserHandle()
-        val specs = listOf(
-            Triple("org.vibeos.phone", ".PhoneActivity", "Phone"),
-            Triple("org.vibeos.messages", ".MessagesActivity", "Messages"),
-            Triple("com.oplus.camera", ".CameraActivity", "Camera"),
-            Triple("org.vibeos.notes", ".NotesActivity", "Notes"),
-            Triple("org.vibeos.maps", ".MapsActivity", "Maps"),
-        )
-        return specs.map { (pkg, cls, label) ->
-            val tool = LauncherCatalogSpec.resolveTool(pkg)
-            InstalledApp(
-                componentName = ComponentName(pkg, cls),
-                userHandle = user,
-                userSerialNumber = 0L,
-                label = label,
-                tool = tool,
-                glyph = tool.toGlyph(),
-                monogram = LauncherCatalogSpec.monogramChar(label),
-                isWorkProfile = false,
-            )
-        }
     }
 }

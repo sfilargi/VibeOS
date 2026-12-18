@@ -6,12 +6,11 @@ package org.vibeos.launcher
 
 import android.app.WallpaperColors
 import android.app.WallpaperManager
-import android.content.ComponentName
+import android.content.Intent
 import android.graphics.Color as AndroidColor
 import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.drawable.ColorDrawable
-import android.os.Process
 import android.view.ContextThemeWrapper
 import android.view.View
 import android.view.WindowManager
@@ -22,14 +21,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.core.view.WindowCompat
+import androidx.test.platform.app.InstrumentationRegistry
+import com.vibeos.ui.theme.VibeTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -39,13 +37,11 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.vibeos.launcher.navbar.GestureHandleView
 import org.vibeos.launcher.navbar.HandleLumaSampler
+import org.vibeos.launcher.navbar.NavBarStockConstants
 import org.vibeos.launcher.recents.RecentsActivity
 import org.vibeos.launcher.recents.RecentsOverlay
 import org.vibeos.rams.design.R as DesignR
-import org.vibeos.rams.design.RamsSpec
-import org.vibeos.rams.design.StatusLineState
 import org.vibeos.rams.screenshot.RamsScreenshotRule
-import org.vibeos.rams.storybook.STORYBOOK_DAY
 
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w424dp-h933dp-xxhdpi")
@@ -55,7 +51,7 @@ class HomeWallpaperWindowTest {
     val composeRule = createAndroidComposeRule<MainActivity>()
 
     @Test
-    fun homeWindowHasShowWallpaperTransparentBackgroundAndIsNotTranslucent() {
+    fun homeWindowHasShowWallpaperTransparentBackgroundAndVibeThemeIsBlack() {
         composeRule.waitForIdle()
         val activity = composeRule.activity
         val window = activity.window
@@ -87,23 +83,23 @@ class HomeWallpaperWindowTest {
             ta.recycle()
         }
 
-        // Theme.RamsOS for all other apps must stay opaque Paper with windowShowWallpaper=false.
+        // Theme.RamsOS aliases Theme.VibeOS: opaque black #000000 with windowShowWallpaper=false.
         val otherAppContext = ContextThemeWrapper(activity, DesignR.style.Theme_RamsOS)
-        val ramsTa = otherAppContext.obtainStyledAttributes(
+        val vibeTa = otherAppContext.obtainStyledAttributes(
             intArrayOf(
                 android.R.attr.windowShowWallpaper,
                 android.R.attr.windowBackground,
             ),
         )
         try {
-            assertFalse("Theme.RamsOS must not set windowShowWallpaper", ramsTa.getBoolean(0, false))
+            assertFalse("Theme.VibeOS must not set windowShowWallpaper", vibeTa.getBoolean(0, false))
             assertEquals(
-                "Theme.RamsOS windowBackground must stay Rams Paper",
-                RamsSpec.PAPER.toInt(),
-                ramsTa.getColor(1, 0),
+                "Theme.VibeOS windowBackground must be VibeOS v5 black",
+                AndroidColor.BLACK,
+                vibeTa.getColor(1, -1),
             )
         } finally {
-            ramsTa.recycle()
+            vibeTa.recycle()
         }
     }
 
@@ -134,13 +130,13 @@ class HomeWallpaperWindowTest {
 
     @Test
     @Suppress("DEPRECATION")
-    fun textPaletteAndSystemBarsFollowHintSupportsDarkTextOnOffAndChange() {
+    fun systemBarsFollowWallpaperHintsAndStayLightOverDarkV5Overlays() {
         composeRule.waitForIdle()
         val activity = composeRule.activity
         val window = activity.window
         val insetsController = WindowCompat.getInsetsController(window, window.decorView)
 
-        // Default: HINT_SUPPORTS_DARK_TEXT off -> light text with shadow, light system bar icons.
+        // Default dark #000000 wallpaper -> light system bar icons.
         val darkWallpaperColors = WallpaperColors(
             AndroidColor.valueOf(AndroidColor.BLACK),
             null,
@@ -157,34 +153,8 @@ class HomeWallpaperWindowTest {
         assertFalse(activity.systemUiController.isLightNavigationBar)
         assertFalse(insetsController.isAppearanceLightStatusBars)
         assertFalse(insetsController.isAppearanceLightNavigationBars)
-        assertEquals(0, window.decorView.systemUiVisibility and View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR)
-        assertEquals(0, window.decorView.systemUiVisibility and View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR)
 
-        val lightTextPalette = HomeSurfaceColors.fromWallpaperHints(
-            supportsDarkText = activity.wallpaperColorHints.supportsDarkText,
-            density = 3f,
-        )
-        assertEquals(Color(0xFFFFFFFF), lightTextPalette.primaryText)
-        assertNotNull(lightTextPalette.textShadow)
-        assertEquals(Color(0xB0000000), lightTextPalette.textShadow?.color)
-
-        // Opening opaque Paper All apps overrides bar icons to dark while drawer is open.
-        composeRule.onNodeWithText("All apps").performClick()
-        composeRule.waitForIdle()
-        assertTrue(activity.currentLayerState.drawerOpen)
-        assertTrue(activity.systemUiController.isLightStatusBar)
-        assertTrue(activity.systemUiController.isLightNavigationBar)
-        assertTrue(insetsController.isAppearanceLightStatusBars)
-        assertTrue(insetsController.isAppearanceLightNavigationBars)
-
-        // Closing All apps reverts to dark-wallpaper light system bar icons.
-        composeRule.onNodeWithContentDescription("Close").performClick()
-        composeRule.waitForIdle()
-        assertFalse(activity.currentLayerState.drawerOpen)
-        assertFalse(activity.systemUiController.isLightStatusBar)
-        assertFalse(activity.systemUiController.isLightNavigationBar)
-
-        // Lock-only wallpaper change must not affect Home system wallpaper hints.
+        // Switch wallpaper to light -> dark system bar icons on Home.
         val lightWallpaperColors = WallpaperColors(
             AndroidColor.valueOf(AndroidColor.WHITE),
             null,
@@ -192,33 +162,37 @@ class HomeWallpaperWindowTest {
             WallpaperColors.HINT_SUPPORTS_DARK_TEXT,
         )
         composeRule.runOnUiThread {
-            activity.wallpaperColorHints.onColorsChanged(lightWallpaperColors, WallpaperManager.FLAG_LOCK)
-        }
-        composeRule.waitForIdle()
-        assertFalse(activity.wallpaperColorHints.supportsDarkText)
-
-        // System wallpaper switches to light -> dark text with no shadow, dark system bar icons.
-        composeRule.runOnUiThread {
             activity.wallpaperColorHints.onColorsChanged(lightWallpaperColors, WallpaperManager.FLAG_SYSTEM)
         }
         composeRule.waitForIdle()
-
-        assertTrue(activity.wallpaperColorHints.supportsDarkText)
         assertTrue(activity.systemUiController.isLightStatusBar)
         assertTrue(activity.systemUiController.isLightNavigationBar)
-        assertTrue(insetsController.isAppearanceLightStatusBars)
-        assertTrue(insetsController.isAppearanceLightNavigationBars)
-        assertNotEquals(0, window.decorView.systemUiVisibility and View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR)
-        assertNotEquals(0, window.decorView.systemUiVisibility and View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR)
 
-        val darkTextPalette = HomeSurfaceColors.fromWallpaperHints(
-            supportsDarkText = activity.wallpaperColorHints.supportsDarkText,
-            density = 3f,
-        )
-        assertEquals(Color(0xFF000000), darkTextPalette.primaryText)
-        assertNull(darkTextPalette.textShadow)
+        // Opening opaque #000000 v5 All apps drawer flips system bar icons to light (isLight = false).
+        composeRule.runOnUiThread {
+            InstrumentationRegistry.getInstrumentation()
+                .callActivityOnNewIntent(activity, Intent(Intent.ACTION_ALL_APPS))
+        }
+        composeRule.waitForIdle()
+        assertTrue(activity.currentLayerState.drawerOpen)
+        assertFalse(activity.systemUiController.isLightStatusBar)
+        assertFalse(activity.systemUiController.isLightNavigationBar)
+        assertEquals(0, window.decorView.systemUiVisibility and View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR)
 
-        // Gesture handle follows darkIntensity when luma sampling is disabled and samples luma when enabled.
+        // Closing All apps reverts to the underlying wallpaper contrast.
+        composeRule.onNodeWithContentDescription("Close").performClick()
+        composeRule.waitForIdle()
+        assertFalse(activity.currentLayerState.drawerOpen)
+        assertTrue(activity.systemUiController.isLightStatusBar)
+
+        // Lock-only wallpaper change must not affect Home system wallpaper hints.
+        composeRule.runOnUiThread {
+            activity.wallpaperColorHints.onColorsChanged(darkWallpaperColors, WallpaperManager.FLAG_LOCK)
+        }
+        composeRule.waitForIdle()
+        assertTrue(activity.wallpaperColorHints.supportsDarkText)
+
+        // Gesture handle uses v5 cream (#99F4ECDB) on dark and #80000000 on light.
         var lumaCallback: ((Boolean) -> Unit)? = null
         val handle = GestureHandleView(activity) { _, _, onDarkness ->
             lumaCallback = onDarkness
@@ -230,16 +204,14 @@ class HomeWallpaperWindowTest {
                 override fun dump(prefix: String, pw: java.io.PrintWriter) = Unit
             }
         }
-        handle.onDarkIntensityChanged(0f) // dark wallpaper -> light handle
-        assertEquals(0xE6FFFFFF.toInt(), handle.currentHandleColor)
-        handle.onDarkIntensityChanged(1f) // light wallpaper -> dark handle
-        assertEquals(0x80000000.toInt(), handle.currentHandleColor)
-
+        assertEquals(NavBarStockConstants.HANDLE_LIGHT_COLOR_ARGB, handle.currentHandleColor)
+        handle.onDarkIntensityChanged(1f)
+        assertEquals(NavBarStockConstants.HANDLE_DARK_COLOR_ARGB, handle.currentHandleColor)
         handle.onNavigationBarLumaSamplingEnabled(true)
-        lumaCallback?.invoke(true) // dark wallpaper sampled -> light handle
-        assertEquals(0xE6FFFFFF.toInt(), handle.currentHandleColor)
-        lumaCallback?.invoke(false) // light wallpaper sampled -> dark handle
-        assertEquals(0x80000000.toInt(), handle.currentHandleColor)
+        lumaCallback?.invoke(true)
+        assertEquals(NavBarStockConstants.HANDLE_LIGHT_COLOR_ARGB, handle.currentHandleColor)
+        lumaCallback?.invoke(false)
+        assertEquals(NavBarStockConstants.HANDLE_DARK_COLOR_ARGB, handle.currentHandleColor)
         handle.onDestroy()
     }
 }
@@ -252,103 +224,60 @@ class HomeWallpaperRenderingTest {
     val screenshotRule = RamsScreenshotRule()
 
     @Test
-    fun homeScreenIsTransparentOverDarkAndLightWallpapersAndAdaptsTextContrast() {
-        val state = HomeUiState(
-            time = "20:06",
-            date = "Sunday 13 December",
-            nextEvent = "Mon 09:30  Design review",
-            primaryApps = listOf(
-                InstalledApp(
-                    componentName = ComponentName("org.vibeos.phone", ".PhoneActivity"),
-                    userHandle = Process.myUserHandle(),
-                    userSerialNumber = 0L,
-                    label = "Phone",
-                    tool = KnownTool.Phone,
-                    glyph = KnownTool.Phone.toGlyph(),
-                    monogram = 'P',
-                    isWorkProfile = false,
-                ),
-            ),
-            layoutMode = HomeLayoutMode.FourPlaces,
-            dayOfMonth = STORYBOOK_DAY,
-        )
-
-        val darkWallpaperArgb = 0xFF102040.toInt()
-        val darkBitmap = screenshotRule.captureScreen(name = "launcher-home-wallpaper-dark") {
-            Box(Modifier.fillMaxSize().background(Color(darkWallpaperArgb))) {
-                HomeScreen(
-                    state = state,
-                    onLaunchApp = { _, _ -> },
-                    onControls = {},
-                    onLedger = {},
-                    onAllApps = {},
-                    supportsDarkText = false,
-                )
-            }
-        }
-        // Top-left corner pixel must show the underlying wallpaper, never opaque Paper (#F2F2F0).
-        assertEquals(darkWallpaperArgb, darkBitmap.getPixel(10, 10))
-        // Clock band must contain bright white text pixels (#FFFFFF).
-        var brightPixels = 0
-        for (y in 560..820 step 2) {
-            for (x in 72..760 step 2) {
-                val p = darkBitmap.getPixel(x, y)
-                if (AndroidColor.red(p) > 235 && AndroidColor.green(p) > 235 && AndroidColor.blue(p) > 235) {
-                    brightPixels++
+    fun homeScreenIsTransparentOverSystemWallpaperAndDrawsV5CreamClock() {
+        val wallpaperArgb = 0xFF000000.toInt()
+        val bitmap = screenshotRule.captureScreen(name = "launcher-home-v5-wallpaper") {
+            VibeTheme {
+                Box(Modifier.fillMaxSize().background(Color(wallpaperArgb))) {
+                    HomeScreen(
+                        state = HomeUiState(clockText = "8:23"),
+                        onOpenTarget = { _, _ -> },
+                        onExpandNotifications = {},
+                        onOpenCommunication = {},
+                        transparentBackground = true,
+                    )
                 }
             }
         }
-        assertTrue("Expected white clock text pixels over dark wallpaper, found $brightPixels", brightPixels > 500)
+        assertEquals(wallpaperArgb, bitmap.getPixel(10, 10))
 
-        val lightWallpaperArgb = 0xFFF5F5E8.toInt()
-        val lightBitmap = screenshotRule.captureScreen(name = "launcher-home-wallpaper-light") {
-            Box(Modifier.fillMaxSize().background(Color(lightWallpaperArgb))) {
-                HomeScreen(
-                    state = state,
-                    onLaunchApp = { _, _ -> },
-                    onControls = {},
-                    onLedger = {},
-                    onAllApps = {},
-                    supportsDarkText = true,
-                )
-            }
-        }
-        assertEquals(lightWallpaperArgb, lightBitmap.getPixel(10, 10))
-        var darkPixels = 0
-        for (y in 560..820 step 2) {
-            for (x in 72..760 step 2) {
-                val p = lightBitmap.getPixel(x, y)
-                if (AndroidColor.red(p) < 25 && AndroidColor.green(p) < 25 && AndroidColor.blue(p) < 25) {
-                    darkPixels++
+        // Clock band (top 72 dp = 216 px .. 360 px) must contain v5 cream pixels (#F4ECDB).
+        var creamPixels = 0
+        for (y in 210..370 step 2) {
+            for (x in 450..820 step 2) {
+                val p = bitmap.getPixel(x, y)
+                if (AndroidColor.red(p) > 220 && AndroidColor.green(p) > 210 && AndroidColor.blue(p) > 195) {
+                    creamPixels++
                 }
             }
         }
-        assertTrue("Expected dark clock text pixels over light wallpaper, found $darkPixels", darkPixels > 500)
+        assertTrue("Expected v5 cream clock pixels over dark wallpaper, found $creamPixels", creamPixels > 300)
     }
 
     @Test
-    fun recentsOverlayDrawsTranslucentScrimOverWallpaper() {
+    fun recentsOverlayDrawsTranslucentDarkScrimOverWallpaper() {
         val wallpaperArgb = 0xFF2060A0.toInt()
-        val bitmap = screenshotRule.captureScreen(name = "launcher-recents-wallpaper") {
-            Box(Modifier.fillMaxSize().background(Color(wallpaperArgb))) {
-                RecentsOverlay(
-                    tasks = emptyList(),
-                    thumbnails = emptyMap(),
-                    status = StatusLineState(time = "20:06", date = "Sun 13 Dec"),
-                    onOpenTask = {},
-                    onDismissTask = {},
-                    onClearAll = {},
-                    onClose = {},
-                    supportsDarkText = false,
-                )
+        val bitmap = screenshotRule.captureScreen(name = "launcher-recents-v5-wallpaper") {
+            VibeTheme {
+                Box(Modifier.fillMaxSize().background(Color(wallpaperArgb))) {
+                    RecentsOverlay(
+                        tasks = emptyList(),
+                        thumbnails = emptyMap(),
+                        onOpenTask = {},
+                        onDismissTask = {},
+                        onClearAll = {},
+                        onClose = {},
+                        transparentScrim = true,
+                    )
+                }
             }
         }
-        val corner = bitmap.getPixel(10, 10)
-        // Must not be opaque Paper (#F2F2F0) and must show blue wallpaper darkened by 25% scrim.
-        assertNotEquals(RamsSpec.PAPER.toInt(), corner)
+        // Sample below the black header halo (y = 500) to confirm translucent dark scrim over wallpaper.
+        val sample = bitmap.getPixel(40, 500)
+        assertNotEquals(AndroidColor.BLACK, sample)
         assertTrue(
-            "Expected blue-tinted wallpaper through translucent Recents scrim, got #${Integer.toHexString(corner)}",
-            AndroidColor.blue(corner) > AndroidColor.red(corner) + 30,
+            "Expected blue-tinted wallpaper through translucent Recents scrim, got #${Integer.toHexString(sample)}",
+            AndroidColor.blue(sample) > AndroidColor.red(sample) + 30,
         )
     }
 }

@@ -7,9 +7,9 @@ package org.vibeos.launcher.recents
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
@@ -22,8 +22,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -50,127 +48,109 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.vibeos.ui.components.BottomFloating
+import com.vibeos.ui.components.HeaderNav
+import com.vibeos.ui.components.IconBadge
+import com.vibeos.ui.components.InitialBadge
+import com.vibeos.ui.components.PillButton
+import com.vibeos.ui.components.ScreenHeader
+import com.vibeos.ui.components.VibeText
+import com.vibeos.ui.components.VibeTextLine
+import com.vibeos.ui.components.vibeOutline
+import com.vibeos.ui.theme.VibeAlpha
+import com.vibeos.ui.theme.VibeTheme
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
-import org.vibeos.launcher.HomeSurfaceColors
 import org.vibeos.launcher.LauncherCatalogSpec
 import org.vibeos.launcher.WallpaperContrastSpec
-import org.vibeos.launcher.toGlyph
-import org.vibeos.rams.design.AppTile
-import org.vibeos.rams.design.Footer
-import org.vibeos.rams.design.Grid
-import org.vibeos.rams.design.HairlineButton
+import org.vibeos.launcher.toVibeIcon
 import org.vibeos.rams.design.Haptics
-import org.vibeos.rams.design.Header
-import org.vibeos.rams.design.Label
-import org.vibeos.rams.design.Motion
-import org.vibeos.rams.design.Rams
-import org.vibeos.rams.design.RamsScreen
-import org.vibeos.rams.design.StatusLineState
-import org.vibeos.rams.design.hairline
 
 /**
- * Recents overlay rendered over the system wallpaper with a translucent scrim:
- *  - Scrim follows stock OplusLauncher `OverviewState.java:201` (0.25f) over `Scrim.java:38`
- *    (`wallpaper_popup_scrim` `#1B1B1B` -> `#401B1B1B`), with foreground chrome adapted to
- *    wallpaper `HINT_SUPPORTS_DARK_TEXT` (matching Launcher3 `RecentsActivity.java:426-427`).
- *  - Horizontal snap-scrolling cards (`reverseLayout = true`, newest app centered first, older
- *    apps to the left, matching stock OxygenOS & AOSP).
- *  - Swipe up on any card to dismiss (`removeTask`); tap card to resume (`startActivityFromRecents`);
- *    tap empty background or Close/Back to return to Home; `"Clear all"` in footer left.
+ * VibeOS v5 Recents overlay:
+ * - Translucent dark scrim (`#401B1B1B`) over the `#000000` default wallpaper (or opaque black
+ *   when [transparentScrim] is `false`).
+ * - v5 `ScreenHeader("Recent", HeaderNav.close(...))`.
+ * - Horizontal snap-scrolling cards (`reverseLayout = true`, newest centered first, older left)
+ *   wearing 1.5 dp cream `vibeOutline` frames and `IconBadge`/`InitialBadge` headers.
+ * - Swipe up on any card to dismiss (`removeTask`); tap card to resume; tap empty background
+ *   or Back/Close to return Home; floating v5 `PillButton("Clear all")` at bottom.
  */
 @Composable
 fun RecentsOverlay(
     tasks: List<RecentTaskEntry>,
     thumbnails: Map<Int, Bitmap>,
-    status: StatusLineState?,
     onOpenTask: (RecentTaskEntry) -> Unit,
     onDismissTask: (RecentTaskEntry) -> Unit,
     onClearAll: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
-    onStatusClick: (() -> Unit)? = null,
-    dayOfMonth: Int? = null,
-    supportsDarkText: Boolean = false,
+    transparentScrim: Boolean = true,
 ) {
     BackHandler(onBack = onClose)
 
-    val density = LocalDensity.current.density
-    val surfaceColors = remember(supportsDarkText, density) {
-        HomeSurfaceColors.fromWallpaperHints(supportsDarkText, density)
+    val bg = if (transparentScrim) {
+        Color(WallpaperContrastSpec.RECENTS_SCRIM_ARGB)
+    } else {
+        VibeTheme.colors.background
     }
 
-    RamsScreen(
+    Box(
         modifier = modifier
             .fillMaxSize()
+            .background(bg)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = onClose,
             ),
-        status = status,
-        onStatusClick = onStatusClick,
-        background = Color(WallpaperContrastSpec.RECENTS_SCRIM_ARGB),
-        statusTextColor = surfaceColors.primaryText,
-        statusQuietColor = surfaceColors.secondaryText,
-        statusTextShadow = surfaceColors.textShadow,
     ) {
-        Header(
-            title = "Recent",
-            close = true,
-            onClose = onClose,
-            closeDescription = "Close recent apps",
-            titleColor = surfaceColors.primaryText,
-            titleShadow = surfaceColors.textShadow,
-        )
-
         Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
+                .fillMaxSize()
+                .padding(top = VibeTheme.dimens.headerHeight, bottom = 120.dp),
             contentAlignment = Alignment.Center,
         ) {
             if (tasks.isEmpty()) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(top = 24.dp),
+                        .padding(horizontal = VibeTheme.dimens.pageMargin, vertical = 24.dp),
                     contentAlignment = Alignment.TopStart,
                 ) {
-                    Label(
+                    VibeText(
                         text = "No recent apps.",
-                        size = 17.sp,
-                        color = surfaceColors.secondaryText,
-                        shadow = surfaceColors.textShadow,
-                        modifier = Modifier.padding(start = Grid.Text - Grid.Margin),
+                        style = VibeTheme.type.bodyMedium,
+                        alpha = VibeAlpha.Muted,
                     )
                 }
             } else {
                 RecentsCardCarousel(
                     tasks = tasks,
                     thumbnails = thumbnails,
-                    dayOfMonth = dayOfMonth,
-                    surfaceColors = surfaceColors,
                     onOpenTask = onOpenTask,
                     onDismissTask = onDismissTask,
                 )
             }
         }
 
-        Footer {
-            if (tasks.isNotEmpty()) {
-                HairlineButton(
+        Box(Modifier.align(Alignment.TopStart)) {
+            ScreenHeader(
+                title = "Recent",
+                nav = HeaderNav.close(onClose, label = "Close recent apps"),
+            )
+        }
+
+        if (tasks.isNotEmpty()) {
+            BottomFloating {
+                PillButton(
                     text = "Clear all",
-                    color = Rams.Red,
                     onClick = onClearAll,
                 )
             }
-            Spacer(Modifier.weight(1f))
         }
     }
 }
@@ -179,8 +159,6 @@ fun RecentsOverlay(
 private fun RecentsCardCarousel(
     tasks: List<RecentTaskEntry>,
     thumbnails: Map<Int, Bitmap>,
-    dayOfMonth: Int?,
-    surfaceColors: HomeSurfaceColors,
     onOpenTask: (RecentTaskEntry) -> Unit,
     onDismissTask: (RecentTaskEntry) -> Unit,
 ) {
@@ -192,7 +170,7 @@ private fun RecentsCardCarousel(
         contentAlignment = Alignment.Center,
     ) {
         val cardWidth = (maxWidth * 0.72f).coerceIn(220.dp, 320.dp)
-        val cardHeight = (maxHeight * 0.80f).coerceIn(320.dp, 580.dp)
+        val cardHeight = (maxHeight * 0.86f).coerceIn(320.dp, 580.dp)
         val horizontalInset = ((maxWidth - cardWidth) / 2f).coerceAtLeast(0.dp)
 
         LazyRow(
@@ -210,8 +188,6 @@ private fun RecentsCardCarousel(
                     thumbnail = thumbnails[task.taskId],
                     cardWidth = cardWidth,
                     cardHeight = cardHeight,
-                    dayOfMonth = dayOfMonth,
-                    surfaceColors = surfaceColors,
                     onOpen = { onOpenTask(task) },
                     onDismiss = { onDismissTask(task) },
                 )
@@ -226,8 +202,6 @@ private fun RecentsTaskCard(
     thumbnail: Bitmap?,
     cardWidth: Dp,
     cardHeight: Dp,
-    dayOfMonth: Int?,
-    surfaceColors: HomeSurfaceColors,
     onOpen: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -237,13 +211,14 @@ private fun RecentsTaskCard(
     val dragOffsetY = remember(task.taskId) { Animatable(0f) }
     val cardHeightPx = with(density) { cardHeight.toPx() }
     val dismissThresholdPx = cardHeightPx * 0.30f
-    val cardShape = RoundedCornerShape(Grid.Corner)
+    val cardShape = RoundedCornerShape(18.dp)
 
     val dismissProgress = ((-dragOffsetY.value) / dismissThresholdPx.coerceAtLeast(1f)).coerceIn(0f, 1f)
     val cardAlpha = (1f - dismissProgress * 0.55f).coerceIn(0.25f, 1f)
 
     val tool = remember(task.packageName) { LauncherCatalogSpec.resolveTool(task.packageName) }
-    val monogram = remember(task.label) { LauncherCatalogSpec.monogramChar(task.label) }
+    val icon = remember(tool) { tool.toVibeIcon() }
+    val monogram = remember(task.label) { LauncherCatalogSpec.monogramChar(task.label).toString() }
     val imageBitmap = remember(thumbnail) {
         if (thumbnail != null && !thumbnail.isRecycled) thumbnail.asImageBitmap() else null
     }
@@ -269,18 +244,18 @@ private fun RecentsTaskCard(
                     if (dismiss) {
                         view.performHapticFeedback(Haptics.click)
                         scope.launch {
-                            dragOffsetY.animateTo(-cardHeightPx * 1.15f, Motion.release())
+                            dragOffsetY.animateTo(-cardHeightPx * 1.15f, tween(180))
                             onDismiss()
                         }
                     } else {
                         scope.launch {
-                            dragOffsetY.animateTo(0f, Motion.release())
+                            dragOffsetY.animateTo(0f, tween(180))
                         }
                     }
                 },
             ),
     ) {
-        // App header above the snapshot: monochrome tile + single-line app title.
+        // App header above the snapshot: v5 badge + single-line app title.
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -288,32 +263,26 @@ private fun RecentsTaskCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            AppTile(
-                glyph = tool.toGlyph(),
-                monogram = monogram,
-                size = 32.dp,
-                day = dayOfMonth,
-            )
-            Label(
+            if (icon != null) {
+                IconBadge(icon, size = 36.dp, iconSize = 16.dp)
+            } else {
+                InitialBadge(monogram, size = 36.dp)
+            }
+            VibeTextLine(
                 text = task.displayTitle,
-                size = 17.sp,
-                weight = FontWeight.Medium,
-                color = surfaceColors.primaryText,
-                maxLines = 1,
-                ellipsis = true,
-                shadow = surfaceColors.textShadow,
+                style = VibeTheme.type.body,
                 modifier = Modifier.weight(1f),
             )
         }
 
-        // Snapshot frame: 10 dp corners, crisp 1px hairline border, flat LightTone fallback.
+        // Snapshot frame: 18 dp corners, 1.5 dp cream v5 outline on pure black surface.
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(cardHeight - 44.dp)
+                .height(cardHeight - 48.dp)
                 .clip(cardShape)
-                .background(Rams.LightTone)
-                .border(hairline(), Rams.Hairline, cardShape)
+                .background(VibeTheme.colors.background)
+                .vibeOutline(cardShape)
                 .semantics {
                     role = Role.Button
                     contentDescription = "Open ${task.displayTitle}. Swipe up to dismiss."
@@ -337,20 +306,17 @@ private fun RecentsTaskCard(
             } else {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    AppTile(
-                        glyph = tool.toGlyph(),
-                        monogram = monogram,
-                        size = Grid.Tile,
-                        day = dayOfMonth,
-                    )
-                    Label(
+                    if (icon != null) {
+                        IconBadge(icon, size = 56.dp, iconSize = 24.dp)
+                    } else {
+                        InitialBadge(monogram, size = 56.dp)
+                    }
+                    VibeTextLine(
                         text = task.displayTitle,
-                        size = 15.sp,
-                        color = Rams.QuietInk,
-                        maxLines = 1,
-                        ellipsis = true,
+                        style = VibeTheme.type.bodySmall,
+                        alpha = VibeAlpha.Muted,
                         modifier = Modifier.padding(horizontal = 16.dp),
                     )
                 }

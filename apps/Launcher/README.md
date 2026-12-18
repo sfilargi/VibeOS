@@ -1,127 +1,106 @@
 # RamsLauncher (`vendor/vibeos/apps/Launcher/`)
 
-Privileged system unified **Home + QuickStep + Recents** app for **RamsOS** (`org.vibeos.launcher`, installed to `/system_ext/priv-app/RamsLauncher`, overriding `Launcher3QuickStep` and `Launcher3`).
+Privileged system unified **Home + QuickStep + Recents** app for **VibeOS v5** (`org.vibeos.launcher`, installed to `/system_ext/priv-app/RamsLauncher`, overriding `Launcher3QuickStep` and `Launcher3`).
 
-Implements:
-- The settled RamsOS **Four Places** Home (`CategoryHomeMockup`), shelved `All apps` (`CategoryAppsMockup`), and live Place pages (`Communication`, `Entertainment`, `Tools`) promoted in Phase 6 (`P6.6`, Owner `DECISION-1` Option A, omitting unbuilt `Watch`, `Read`, and `Machine` per `DECISION-2` & Rule 7), while keeping the Five-Tools Index (`HomeMockup`) + alphabetical `AllAppsDrawer` selectable via `PrimaryToolsStore`.
-- **Transparent Home over System Wallpaper (`Theme.RamsLauncher.Home` + `WallpaperContrast.kt`)**: per Owner decision (2026-12-17), the system default wallpaper is plain RamsOS Paper white (`#F2F2F0`, set via `VibeOSRamsFrameworkRes` `default_wallpaper.png`, with no wallpaper picker shipped), and both Lockscreen and Home render transparently over it. `MainActivity` and fallback `RecentsActivity` use `Theme.RamsLauncher.Home` (`windowBackground = @android:color/transparent`, `windowShowWallpaper = true`, `windowIsTranslucent = false`, matching stock `OplusLauncher` `BaseLauncherTheme` / `ActivityTheme` and AOSP Launcher3 `BaseLauncherTheme`). Home renders its text and tiles directly over the system wallpaper with foreground colors, text shadow (`#B0000000` on dark wallpapers, none on light/paper white), and system bar icon contrast driven live by `WallpaperManager` `HINT_SUPPORTS_DARK_TEXT` (`LauncherWallpaperColorHints` + `LauncherSystemUiController`, sharing `RamsWallpaperContrastSpec` with `RamsLockscreen`). All apps, Places drawer, Place detail, and Ledger keep opaque `Rams.Paper` (`#F2F2F0`) surfaces and flip system bar icons to dark while open.
-- **Unified QuickStep & Gesture Navigation (`RamsTouchInteractionService` + `QuickStepController`)**: replaces `Launcher3QuickStep` completely (reversing legacy `DECISION-4`). Bound by SystemUI's `LauncherProxyService` via `android.intent.action.QUICKSTEP_SERVICE` and framework `config_recentsComponentName`. Because Home and QuickStep live in one app:
-  - Bottom-edge swipe-up on Home is handled **in-process** inside `MainActivity` with no WM `RecentsTransition` — eliminating the two-launcher window shrink completely.
-  - Swipe up from an app smoothly animates the app leash into Home over the system wallpaper (`toHome = true, sendUserLeaveHint = true`).
-  - Swipe up and hold (from an app or Home) opens **Recents** (`RecentsOverlay`) over the wallpaper scrim.
-  - Horizontal swipe along the bottom bar quick-switches between recent tasks (or from Home into the most recent app).
-  - 3-button Overview button (`onOverviewToggle` / `onOverviewShown` / `onOverviewHidden`) opens and toggles Recents.
-  - Back edges remain owned by SystemUI `EdgeBackGestureHandler`.
-- **Wallpaper-Scrim Recents (`RecentsOverlay` + `RecentsActivity`)**: translucent `#401B1B1B` scrim over the live system wallpaper (matching stock `OplusLauncher` `OverviewState.java:201` 25% `wallpaper_popup_scrim`), hiding Home underneath while open (Launcher3 `OverviewState.java:110-117`), horizontal snap-scrolling task cards (newest centered first, older to the left), live task snapshots via `TaskSnapshotManager` / WM Shell `IRecentTasks`, Work and fail-closed Private Space profile handling, lock-task / screen-pinning rules, swipe-up-to-dismiss, tap-to-open, tap empty background or Back/Close to return Home, and `"Clear all"`. Hosted directly inside `MainActivity` when `RamsLauncher` holds `ROLE_HOME`, and inside `RecentsActivity` (`ACTIVITY_TYPE_RECENTS`, `Theme.RamsLauncher.Home`) when a third-party launcher holds `ROLE_HOME`.
+## What Changed in VibeOS v5
+
+Replaced the entire RamsOS UI layer (Paper/Ink/Braun Four Places tiles, legacy Five-Tools Index, RamsKeyboard tray, Paper Recents, and light-theme window parent) with the **VibeOS v5** design system (`com.vibeos.ui.*` in `RamsDesignSystem` — pure `#000000` black, `#F4ECDB` cream ink/outlines, `#F26B1F` orange accent, Inter 4.1 ExtraLight/Light), while preserving all real system behaviour (default `ROLE_HOME`, QuickStep/Recents provider, gesture navigation, 3-button nav bar, Private Space fail-closed handling, and Ledger notification listener/provider).
+
+### Surfaces
+- **Home (`HomeScreen.kt`, mockup `Home.dc.html` — 99.58% pixel match):**
+  - Top grabber (`"Open notifications and quick settings"`) invokes `StatusBarManager.expandNotificationsPanel()` (matching `PanelShade`).
+  - Live 12-hour clock (`VibeTheme.type.displayClock`) at `top = 72 dp`, optional weather glance slot (`top = 132 dp`, omitted in production until a real weather provider exists), and real next calendar event glance (`top = 164 dp`, queried from `CalendarContract.Instances` via `READ_CALENDAR`).
+  - Four categorised groups (`Communication` at `244 dp`, `Entertainment` at `372 dp`, `Tools` at `500 dp`, `Machine` at `771 dp`), each with four `64 dp` outlined `CircleIconButton`s (`26 dp` icons) wired to real apps/intents:
+    - **Communication:** Phone (`org.vibeos.phone`), Messages (`org.vibeos.messages`), Mail (`org.vibeos.mail`), Contacts (`org.vibeos.people`). Tapping the `"Communication"` heading opens the v5 `Communication` category screen.
+    - **Entertainment:** Music (`org.vibeos.listen`), Videos (`org.vibeos.photos`), Photos (`org.vibeos.photos`), Podcasts (`org.vibeos.listen`).
+    - **Tools:** Calendar (`org.vibeos.calendar`), Calculator (`org.vibeos.calculator`), Notes (`org.vibeos.notes`), Clock (`org.vibeos.clock`).
+    - **Machine:** Settings (`org.vibeos.settings`), Files (`org.vibeos.files`), Battery (`ACTION_POWER_USAGE_SUMMARY` with Settings fallback), Network (`org.vibeos.settings.ACTION_INTERNET` with `ACTION_WIRELESS_SETTINGS` fallback).
+  - Renders transparently (`Theme.RamsLauncher.Home`, `windowShowWallpaper = true`, dark parent `android:Theme.DeviceDefault.NoActionBar`) over the pure `#000000` default system wallpaper.
+- **Communication (`CommunicationScreen.kt` + `CommunicationContactsProvider.kt`, mockup `Communication.dc.html` — 99.15% pixel match):**
+  - Three floating pill tabs (`Recent`, `Favorites`, `Everyone`) using real `ContactsContract` data (`STARRED = 1` for `Favorites`, all contacts alphabetically for `Everyone`, and unread Phone/Messages `LedgerRepository` notices merged with `LAST_TIME_CONTACTED` for `Recent`).
+  - Every person row provides direct `Call` (`ACTION_DIAL`) and `Message` (`ACTION_SENDTO`) buttons, and tapping a contact row opens it in Contacts (`ACTION_VIEW`).
+  - Shows honest empty states when a tab has no real contacts or permission is revoked.
+- **App Drawer / All Apps (`AllAppsDrawer.kt`, no mockup — built in v5):**
+  - Opened via upward vertical swipe anywhere on Home (1:1 finger tracking via `DrawerState`) or `Intent.ACTION_ALL_APPS`; closed via pull-down at the top of the list, dragging the header, Close button, or predictive back.
+  - Built from v5 `ScreenHeader`, outlined search pill (`AllAppsSearchPill`), alphabetical `SectionLabel`s, `ListRow`s with `IconBadge` (for known VibeOS/AOSP tools) and `InitialBadge` (for third-party apps such as F-Droid and Fennec), Work profile subtitles, Private Space lock/unlock controls, hardware keyboard support, and embedded `VibeKeyboard`.
+- **Recents (`recents/RecentsOverlay.kt` + `recents/RecentsActivity.kt`, no mockup — restyled in v5):**
+  - v5 `ScreenHeader("Recent", HeaderNav.close(...))`, horizontal snap-scrolling task cards wearing `18 dp` rounded `vibeOutline` cream frames and `IconBadge`/`InitialBadge` headers, swipe-up-to-dismiss, tap-to-open, and floating v5 `PillButton("Clear all")`.
+- **Gesture Navigation Bar & 3-Button Nav Bar (`navbar/*`, `res/values/colors.xml`):**
+  - Gesture handle uses v5 cream (`#99F4ECDB`, matching `HomeBar`) on dark backgrounds and defaults to dark-region assumption on first boot; switches dynamically to `#80000000` over bright third-party apps via `RegionSamplingHelper`.
+  - 3-button nav icons use v5 cream (`#FFF4ECDB`) on dark surfaces and `#99000000` on light surfaces.
+
+## Deviations from the Mockups (with Reasons)
+
+1. **Home weather glance line (`54° Partly cloudy`):** The UI slot is built and pixel-verified at `99.58%` against `Home.dc.html`, but `weather` is `null` in production (`MainActivity`) because VibeOS ships no weather provider and Owner rules forbid fake data or unsolicited network access (`DECISION`).
+2. **Home calendar glance line (`Design review 3:30 PM`):** Wired to real `CalendarContract.Instances`; omitted honestly when no upcoming event exists or `READ_CALENDAR` is revoked.
+3. **Home `Videos` and `Podcasts` targets:** VibeOS currently ships unified `Photos` (images + video) and `Listen` (music + podcasts); `Videos` launches `org.vibeos.photos` and `Podcasts` launches `org.vibeos.listen` until dedicated apps exist (`DECISION`).
+4. **Home `Battery` and `Network` targets:** `Network` opens `org.vibeos.settings.ACTION_INTERNET` (`RamsSettings` Network page, with `ACTION_WIRELESS_SETTINGS` fallback); `Battery` opens `Intent.ACTION_POWER_USAGE_SUMMARY` (with `ACTION_SETTINGS` fallback).
+5. **Communication screen entry & real data:** Opened by tapping the `"Communication"` group heading on Home (preserving `Home.dc.html` pixel fidelity). Production starts scrolled to top (`0 dp`) with real contacts/starred favorites/Ledger notices rather than sample `"Mom"`/`"Maya"` rows.
+6. **App Drawer (`All apps`):** No mockup exists; built from v5 list/header/search/keyboard components and opened by swiping up on Home (`DECISION`).
+7. **Outlined circular buttons (`OutlinedCircleIconButton`):** App-local wrapper omitting the redundant `.clip(CircleShape)` before `.vibeOutline(CircleShape)` in shared `CircleButton` (which caused Skia double-antialiasing on outer circle edges, `168` vs Blink `203`). Reported for `v5-design` upstream follow-up.
 
 ## Structure
 
 | File | Role |
 | --- | --- |
-| `Android.bp` | Builds `RamsLauncherLib` (linking `SystemUISharedLib`, `RamsDesignSystem`, `RamsKeyboardLib`, `RamsLedgerLib`), `RamsLauncher` (`android_app`, `/system_ext/priv-app`, `platform_apis: true`, `certificate: "platform"`, `overrides: ["Launcher3QuickStep", "Launcher3"]`), and `/system_ext/etc/{permissions,default-permissions}/*`. |
-| `AndroidManifest.xml` | Declares `.MainActivity` (`CATEGORY_HOME` `priority="10"`, `directBootAware="true"`, no `CATEGORY_LAUNCHER`), `.quickstep.RamsTouchInteractionService` (`ACTION_QUICKSTEP_SERVICE`, `STATUS_BAR_SERVICE`, `directBootAware="true"`), `.recents.RecentsActivity` (`excludeFromRecents="true"`, `launchMode="singleTask"`, `taskAffinity=""`), Ledger service/provider, and QuickStep/Recents permissions. |
-| `etc/privapp-permissions-org.vibeos.launcher.xml` | Allowlists the 5 privileged QuickStep/Recents permissions (`ACCESS_HIDDEN_PROFILES_FULL`, `BROADCAST_CLOSE_SYSTEM_DIALOGS`, `CONTROL_REMOTE_APP_TRANSITION_ANIMATIONS`, `START_TASKS_FROM_RECENTS`, `STOP_APP_SWITCHES`). |
-| `etc/default-permissions-org.vibeos.launcher.xml` | Pre-grants `READ_CALENDAR`, `READ_CONTACTS`, and `READ_MEDIA_IMAGES` (`fixed="false"`, user-revocable). |
-| `res/values/styles.xml` | Declares `Theme.RamsLauncher.Home` (`windowBackground = @android:color/transparent`, `windowShowWallpaper = true`, `windowIsTranslucent = false`, `colorBackgroundCacheHint = @null`) without modifying `Theme.RamsOS` for other apps. |
-| `res/values/arrays.xml` | Declares empty `back_gesture_blocking_activities` read by SystemUI `EdgeBackGestureHandler`. |
-| `src/org/vibeos/launcher/WallpaperContrastSpec.kt`, `WallpaperContrast.kt` | Pure-JVM wallpaper-hint palette and 5-slot `SystemUiStateResolver` (host-tested via `./vos test`), plus `LauncherWallpaperColorHints` (`WallpaperManager.OnColorsChangedListener`) and `LauncherSystemUiController`. |
-| `src/org/vibeos/launcher/quickstep/GestureStateMachine.kt` | Pure-Kotlin `NavBarMode`, `SystemUiGesturePolicy`, `HitRegionSpec`, `MotionPauseClassifier`, `GestureClassifier`, and `AppWindowTransformSpec` (host-tested via `./vos test`). |
-| `src/org/vibeos/launcher/quickstep/QuickStepController.kt` | Process-wide coordinator bridging `ILauncherProxy`, `ISystemUiProxy`, WM Shell `IRecentTasks` / `IRecentsAnimationRunner` / `IRecentsAnimationController`, `SurfaceControl.Transaction` drag/settle animations, in-process Home gestures, and 3-button Overview. |
-| `src/org/vibeos/launcher/quickstep/RamsTouchInteractionService.kt` | `QUICKSTEP_SERVICE` bound by SystemUI `LauncherProxyService`; manages `InputMonitorCompat` lifecycle in sync with navigation mode (`Settings.Secure.navigation_mode` / overlay config), replies to `onUnbind`, and implements `dumpsys` diagnostics. |
-| `src/org/vibeos/launcher/recents/RecentsModel.kt` | Pure-Kotlin task filtering, fail-closed Private Space hiding, Work/Private/Split card formatting, dismissal, and quick-switch ordering rules (host-tested via `./vos test`). |
-| `src/org/vibeos/launcher/recents/RecentsRepository.kt` | Queries WM Shell `IRecentTasks.getRecentTasks()`, captures/loads `TaskSnapshot` bitmaps via `ActivityManagerWrapper` / `TaskSnapshotManager`, resolves cross-profile labels, and executes task launch/remove/clear-all. |
-| `src/org/vibeos/launcher/recents/RecentsOverlay.kt` | Wallpaper-scrim Compose Recents UI (horizontal snap carousel, swipe-up-to-dismiss, tap-to-open, `"Clear all"`, empty state, wallpaper-hint contrast). |
-| `src/org/vibeos/launcher/recents/RecentsActivity.kt` | Fallback `ACTIVITY_TYPE_RECENTS` activity named in framework `config_recentsComponentName` for third-party launcher `ROLE_HOME` users. |
-| `src/org/vibeos/launcher/LauncherCatalogSpec.kt` | Pure-Kotlin package-to-tool mapping, monogram fallback, profile suffixes, locale-aware sorting, Private Space sectioning, and `LauncherLayerState` (including `recentsOpen`). |
-| `src/org/vibeos/launcher/InstalledAppsRepository.kt` | Live `LauncherApps` catalog across Personal, Work, and Private Space profiles. |
-| `src/org/vibeos/launcher/HomeScreen.kt`, `AllAppsDrawer.kt`, `LauncherRoot.kt`, `places/`, `MainActivity.kt` | Four Places Home, All apps shelves/drawer, Place pages, Ledger sheet, and unified Home+Recents coordinator. |
-| `tests/` | Pure-JVM JUnit suite (`run.sh`, invoked by `./vos test` via `tools/vblobs/tests/test_rams_launcher_host.py`). |
-| `robotests/` | Host Robolectric Android, Compose, and Native Graphics (`graphicsMode=NATIVE`, `sdk=36`) test & golden screenshot suite (`RamsLauncherRoboTests`). |
+| `Android.bp` | Builds `RamsLauncherLib` (`RamsDesignSystem`, `RamsLauncherRes`, `RamsLedgerLib`, `SystemUISharedLib`), `RamsLauncher` (`/system_ext/priv-app`, `overrides: ["Launcher3QuickStep", "Launcher3"]`), and `/system_ext/etc/{permissions,default-permissions}/*`. |
+| `AndroidManifest.xml` | Declares `.MainActivity` (`CATEGORY_HOME` `priority="10"`, `directBootAware="true"`, no `CATEGORY_LAUNCHER`), `.quickstep.RamsTouchInteractionService`, `.recents.RecentsActivity`, Ledger service/provider, and QuickStep/Recents permissions. |
+| `res/values/styles.xml`, `res/values/colors.xml` | Dark `Theme.RamsLauncher.Home` (transparent over `#000000` default wallpaper) and v5 cream navbar handle/icon colors (`#99F4ECDB` / `#FFF4ECDB`). |
+| `src/org/vibeos/launcher/VibeLauncherIcons.kt` | Maps `KnownTool` -> `VibeIcons.*` and resolves the 16 `HomeAppTarget`s to canonical apps or Settings intents. |
+| `src/org/vibeos/launcher/HomeScreen.kt` | VibeOS v5 Home screen (`Home.dc.html`), live clock, and `CalendarContract.Instances` next-event query. |
+| `src/org/vibeos/launcher/CommunicationScreen.kt`, `CommunicationContactsProvider.kt` | VibeOS v5 Communication screen (`Communication.dc.html`) and real `ContactsContract` + `LedgerRepository` provider. |
+| `src/org/vibeos/launcher/AllAppsDrawer.kt` | VibeOS v5 searchable alphabetical All apps drawer with `IconBadge`/`InitialBadge`, Work/Private Space support, and embedded `VibeKeyboard`. |
+| `src/org/vibeos/launcher/LauncherRoot.kt`, `MainActivity.kt` | Unified Home + Communication + All apps + Recents coordinator and `ROLE_HOME` Activity. |
+| `src/org/vibeos/launcher/recents/*` | VibeOS v5 `RecentsOverlay`, fallback `RecentsActivity`, `RecentsModel`, and `RecentsRepository`. |
+| `src/org/vibeos/launcher/quickstep/*`, `navbar/*` | QuickStep gesture state machine, `RamsTouchInteractionService`, `QuickStepController`, `PhoneNavBarController`, `GestureHandleView`, and `ThreeButtonNavView`. |
+| `tests/`, `robotests/` | Pure-JVM host JUnit suite (`./vos test`) and Robolectric Native Graphics (SDK 36) UI + v5 pixelmatch screenshot tests (`RamsLauncherRoboTests`). |
 
-## Deviations from Stock OxygenOS
-
-- **Visual design**: Home draws transparently over the system wallpaper with RamsOS typography, Four-Places tiles, and stock/Launcher3 `HINT_SUPPORTS_DARK_TEXT` contrast; Recents draws a translucent `#401B1B1B` scrim over the live wallpaper without OxygenOS static wallpaper blur cache, split-pair creation, Breeno, or floating-window shortcuts (Owner Rules 3 & 7). All apps, Places drawer, Place detail, and Ledger keep flat opaque `Rams.Paper` (`#F2F2F0`) surfaces.
-- **Wallpaper brightness sampling**: Uses standard AOSP/stock `WallpaperManager.getWallpaperColors(FLAG_SYSTEM)` + `OnColorsChangedListener` (`HINT_SUPPORTS_DARK_TEXT`) rather than stock OplusLauncher's privileged bitmap brightness sampler (`d0c.java`).
-- **Wallpaper zoom, Monet, & wallpaper picker**: Per Owner decision (2026-12-17), `VibeOSRamsSystemUIRes` keeps `config_wallpaperZoomEnabled = false` and `flag_monet = false`, `RamsLauncher` does not drive `WallpaperManager.setWallpaperZoomOut()`, and `LiveWallpapersPicker` / `ThemePicker` / `WallpaperCropper` remain removed (`config/removed-apps.txt:9-13`). The default wallpaper is plain paper white (`#F2F2F0`).
-- **Split-screen creation**: Split-pair *display*, launch, and dismissal in Recents are supported (`GroupedTaskInfo.TYPE_SPLIT`), while interactive split-screen entry shortcuts from Recents are omitted (matching RamsOS single-task focus).
-- **OTA `ROLE_HOME` migration**: Because `Launcher3QuickStep` is completely removed via `overrides`, AOSP `RoleService` + `HomeRoleBehavior` automatically purges the absent `com.android.launcher3` and grants `ROLE_HOME` to `org.vibeos.launcher` (`priority="10"`) on first boot after OTA for all users with zero prompt; the legacy synchronous `RamsHomeRoleUpgradeService` (W-22) has been removed.
-
-## How to Build
+## How to Build & Test
 
 ```bash
+# Build for macan
 flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug \
-  ./vos build RamsLauncher VibeOSRamsFrameworkRes SystemUI services RamsLauncherRoboTests
-```
+  ./vos build RamsLauncher RamsLauncherRoboTests
 
-## How to Test
-
-```bash
+# Host unit & policy tests
 ./vos test
+
+# Robolectric UI & screenshot tests
 ./vos shell bash vendor/vibeos/apps/Launcher/robotests/run.sh
-./vos blobs policy-check macan
+
+# Offline v5 pixelmatch scoring (Home & Communication)
+vendor/vibeos/tools/pixelmatch/score.sh \
+  --robo vendor/vibeos/apps/Launcher/robotests/run.sh \
+  --test org.vibeos.launcher.LauncherV5ScreenshotTest \
+  --out out/host/linux-x86/v5-scores/Launcher \
+  Home Communication
 ```
 
 ## On-Phone Verification Checks
 
 ```bash
-# 1. Confirm Launcher3 is completely gone from the device
+# 1. Confirm Launcher3 is absent and ROLE_HOME is org.vibeos.launcher
 adb shell pm list packages | grep -i launcher3
-# Expected: empty output (exit code 1).
-
-# 2. Confirm ROLE_HOME is org.vibeos.launcher (user 0 and any secondary user)
 adb shell cmd role get-role-holders android.app.role.HOME
-# Expected: org.vibeos.launcher
+# Expected: Launcher3 absent; ROLE_HOME = org.vibeos.launcher.
 
-# 3. Confirm framework config_recentsComponentName & SystemUI LauncherProxyService binding
-adb shell dumpsys activity service com.android.systemui/.SystemUIService | grep -A15 -E "LauncherProxyService|mRecentsComponentName"
-# Expected: mRecentsComponentName=ComponentInfo{org.vibeos.launcher/org.vibeos.launcher.recents.RecentsActivity},
-#           mIsEnabled=true, mBound=true, mLauncherProxy!=null.
-
+# 2. Confirm QuickStep service binding and TYPE_NAVIGATION_BAR window
 adb shell dumpsys activity service org.vibeos.launcher/.quickstep.RamsTouchInteractionService
-# Expected: boundToSystemUi=true, inputMonitor=true (in gesture mode),
-#           defaultHome=true, systemUiProxy=true, recentTasks=true, shellTransitions=true.
+adb shell dumpsys window windows | grep -E "Taskbar|org\.vibeos\.launcher"
+# Expected: boundToSystemUi=true, inputMonitor=true (gesture mode), SHOW_WALLPAPER on MainActivity.
 
-# 4. Confirm privileged & recents permissions on org.vibeos.launcher
-adb shell dumpsys package org.vibeos.launcher | grep -E "MANAGE_ACTIVITY_TASKS|MONITOR_INPUT|CONTROL_REMOTE_APP_TRANSITION_ANIMATIONS|START_TASKS_FROM_RECENTS|REMOVE_TASKS|READ_FRAME_BUFFER|BROADCAST_CLOSE_SYSTEM_DIALOGS|STOP_APP_SWITCHES|ACCESS_HIDDEN_PROFILES_FULL|STATUS_BAR_SERVICE"
-# Expected: all listed permissions granted=true.
-
-# 5. Transparent Home over wallpaper & contrast checks
-adb shell dumpsys window windows | grep -A3 org.vibeos.launcher
-# Expected: SHOW_WALLPAPER present in the org.vibeos.launcher/.MainActivity window flags.
-#
-# Interactive wallpaper checks:
-# - Boot: the wallpaper visible before Home is the exact same wallpaper Home then shows
-#   behind its clock, Places rows, and buttons (no opaque paper flash on boot).
-# - Dark wallpaper: Home text is crisp white with a subtle dark drop shadow; transient status
-#   bar icons and navigation bar handle/buttons are light.
-# - Switch to a light wallpaper: Home text flips to dark with no shadow, and status bar /
-#   navigation bar icons flip to dark automatically without restarting the launcher.
-# - Open All apps, Place detail, or Ledger: opaque Paper (#F2F2F0) surface covers Home and
-#   system bar icons stay dark; closing returns to wallpaper-driven contrast.
-# - Swipe up and hold for Recents: translucent dark scrim over live wallpaper shows recent
-#   task cards cleanly without Home text bleeding through behind them.
-#
-# 6. Gesture navigation & Recents checks (interactive)
-# - Swipe up from bottom bar while on Home (quick flick): Home stays calm over the wallpaper; zero window shrink.
-# - Swipe up and hold from bottom bar while on Home: Recents opens smoothly over the wallpaper scrim.
-# - Open an app -> swipe up from bottom bar: app shrinks smoothly into Home over the wallpaper.
-# - Open an app -> swipe up and hold: Recents opens showing the app's snapshot card over the wallpaper scrim.
-# - In Recents: swipe horizontally to browse cards, swipe a card up to dismiss, tap a card to open, tap "Clear all" to clear.
-# - Open two apps -> swipe right/left along the bottom bar: quick-switches between them.
-# - Switch Settings -> System -> Navigation mode -> 3-button navigation -> tap Overview button: opens Recents cleanly; tap again to return.
-# - Switch back to Gesture navigation -> confirm gestures resume immediately without reboot.
-#
-# 7. Drawer, Places, and Place detail slow-drag scrolling & touch-blocking checks (interactive)
-# - Open All apps (both Four Places shelves and Five-Tools A-Z list), drag slowly up and down:
-#   the list follows the finger from the first pixels past touch slop without stalling.
-# - Pull down when the list is at the top: the drawer follows 1:1 and closes past halfway (or on downward flick).
-# - While the drawer is partially open, push up on the list: it finishes opening and hands remaining travel to the list.
-# - Open a Place detail page (e.g. Tools) with overflowing rows and drag slowly up and down: the list scrolls smoothly.
-# - Tap and long-press empty Paper areas in open All apps or Place detail: Home underneath never opens or reacts.
+# 3. Interactive VibeOS v5 checks on OnePlus 15R (macan):
+# - Home screen: pure #000000 backdrop with cream Inter clock, next real calendar event (when present),
+#   and the 4 categorised groups (Communication, Entertainment, Tools, Machine).
+# - Tap top grabber (or swipe down on Home): opens SystemUI notifications & quick settings panel.
+# - Tap each of the 16 Home buttons: launches the real target app or Battery/Network Settings screen.
+# - Tap "Communication" group heading: opens v5 Communication screen with real starred Favorites,
+#   Recent activity, and Everyone tabs; verify Call (ACTION_DIAL), Message (ACTION_SENDTO), and row open.
+# - Swipe up anywhere on Home: drags v5 All apps drawer open 1:1; verify every installed app
+#   (including F-Droid, Fennec, Work profile, and Private Space lock/unlock) is reachable and searchable
+#   with the embedded v5 keyboard; pull down at top or swipe Back to close.
+# - Swipe up & hold from bottom bar (or tap 3-button Overview): opens v5 Recents with cream-outlined
+#   cards, swipe-up-to-dismiss, tap-to-resume, and "Clear all".
+# - Verify bottom gesture handle renders in v5 cream (#99F4ECDB) over dark apps and flips to dark
+#   (#80000000) over bright third-party apps; verify 3-button nav icons render in v5 cream (#FFF4ECDB).
 ```
-
-## What Is Not Done Yet
-
-- On-device verification of gesture navigation physics, OTA removal of `com.android.launcher3` from Release 21, and 3-button Overview on `macan` hardware.
-- `Watch`, `Read`, and `Machine` tiles/surfaces (hidden per Owner `DECISION-2` & Rule 7).
-- User-facing Settings UI for switching between Four Places (default) and Five-Tools Index or editing custom primary Home tools.

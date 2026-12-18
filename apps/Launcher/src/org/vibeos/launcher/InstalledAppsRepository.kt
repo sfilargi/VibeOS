@@ -35,33 +35,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.vibeos.rams.design.Glyph
-
-/** Maps pure-Kotlin [KnownTool] identities 1-to-1 onto [RamsDesignSystem]'s [Glyph]. */
-fun KnownTool.toGlyph(): Glyph = when (this) {
-    KnownTool.Phone -> Glyph.Phone
-    KnownTool.Messages -> Glyph.Messages
-    KnownTool.People -> Glyph.People
-    KnownTool.Mail -> Glyph.Mail
-    KnownTool.Camera -> Glyph.Camera
-    KnownTool.Photos -> Glyph.Photos
-    KnownTool.Listen -> Glyph.Listen
-    KnownTool.Calendar -> Glyph.Calendar
-    KnownTool.Notes -> Glyph.Notes
-    KnownTool.Clock -> Glyph.Clock
-    KnownTool.Calculator -> Glyph.Calculator
-    KnownTool.Maps -> Glyph.Maps
-    KnownTool.Browser -> Glyph.Browser
-    KnownTool.Files -> Glyph.Files
-    KnownTool.Settings -> Glyph.Settings
-    KnownTool.AppStore -> Glyph.AppStore
-    KnownTool.Monogram -> Glyph.Monogram
-}
 
 /**
  * A launchable activity discovered through [LauncherApps] across all profiles in the user's
- * profile group. System apps wear their drawn [Glyph]; third-party apps always wear
- * [Glyph.Monogram] (never vendor icons).
+ * profile group. System apps wear their VibeOS v5 [KnownTool] icon (`toVibeIcon()`);
+ * third-party apps render their monogram initial via `InitialBadge`.
  */
 @Immutable
 data class InstalledApp(
@@ -70,7 +48,6 @@ data class InstalledApp(
     val userSerialNumber: Long,
     val label: String,
     val tool: KnownTool,
-    val glyph: Glyph,
     val monogram: Char,
     val isWorkProfile: Boolean,
     val isPrivateProfile: Boolean = false,
@@ -221,7 +198,6 @@ class SystemLauncherAppsSource(
                         userSerialNumber = serial,
                         label = label,
                         tool = tool,
-                        glyph = tool.toGlyph(),
                         monogram = LauncherCatalogSpec.monogramChar(label),
                         isWorkProfile = isWork,
                         isPrivateProfile = isPrivate,

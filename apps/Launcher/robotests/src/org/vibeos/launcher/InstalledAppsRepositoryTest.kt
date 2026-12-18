@@ -12,6 +12,7 @@ import android.os.Bundle
 import android.os.Process
 import android.os.UserHandle
 import androidx.test.core.app.ApplicationProvider
+import com.vibeos.ui.icons.VibeIcons
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
@@ -25,7 +26,6 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.vibeos.rams.design.Glyph
 
 @RunWith(RobolectricTestRunner::class)
 class InstalledAppsRepositoryTest {
@@ -42,7 +42,7 @@ class InstalledAppsRepositoryTest {
     }
 
     @Test
-    fun mapsKnownPackagesToDrawnGlyphsAndThirdPartyToMonogram() {
+    fun mapsKnownPackagesToVibeIconsAndThirdPartyToMonogram() {
         val personal = Process.myUserHandle()
         val work = UserHandle.of(10)
         val source = FakeLauncherAppsSource(
@@ -69,27 +69,27 @@ class InstalledAppsRepositoryTest {
         val all = repo.allApps.value
         val byKey = all.associateBy { it.storageKey }
 
-        assertEquals(Glyph.Phone, byKey["0/org.vibeos.phone/.PhoneActivity"]?.glyph)
-        assertEquals(Glyph.Messages, byKey["0/com.android.messaging/.Main"]?.glyph)
-        assertEquals(Glyph.Camera, byKey["0/com.oplus.camera/.CameraActivity"]?.glyph)
-        assertEquals(Glyph.Notes, byKey["0/org.vibeos.notes/.NotesActivity"]?.glyph)
-        assertEquals(Glyph.Maps, byKey["0/org.vibeos.maps/.MapsActivity"]?.glyph)
-        assertEquals(Glyph.Browser, byKey["0/org.vibeos.browser/.BrowserActivity"]?.glyph)
-        assertEquals(Glyph.AppStore, byKey["0/org.fdroid.fdroid/.Main"]?.glyph)
+        assertEquals(VibeIcons.Phone, byKey["0/org.vibeos.phone/.PhoneActivity"]?.tool?.toVibeIcon())
+        assertEquals(VibeIcons.Message, byKey["0/com.android.messaging/.Main"]?.tool?.toVibeIcon())
+        assertEquals(VibeIcons.Camera, byKey["0/com.oplus.camera/.CameraActivity"]?.tool?.toVibeIcon())
+        assertEquals(VibeIcons.Pen, byKey["0/org.vibeos.notes/.NotesActivity"]?.tool?.toVibeIcon())
+        assertEquals(VibeIcons.MapPin, byKey["0/org.vibeos.maps/.MapsActivity"]?.tool?.toVibeIcon())
+        assertEquals(VibeIcons.Globe, byKey["0/org.vibeos.browser/.BrowserActivity"]?.tool?.toVibeIcon())
+        assertEquals(VibeIcons.Download, byKey["0/org.fdroid.fdroid/.Main"]?.tool?.toVibeIcon())
 
         val personalBank = byKey.getValue("0/com.example.bank/.Main")
-        assertEquals(Glyph.Monogram, personalBank.glyph)
+        assertEquals(KnownTool.Monogram, personalBank.tool)
+        assertNull(personalBank.tool.toVibeIcon())
         assertEquals('B', personalBank.monogram)
         assertFalse(personalBank.isWorkProfile)
         assertNull(personalBank.profileWord)
 
         val workBank = byKey.getValue("10/com.example.bank/.Main")
-        assertEquals(Glyph.Monogram, workBank.glyph)
+        assertEquals(KnownTool.Monogram, workBank.tool)
         assertEquals('B', workBank.monogram)
         assertTrue(workBank.isWorkProfile)
         assertEquals("Work", workBank.profileWord)
 
-        // Default primary 5 tools appear in exact HomeMockup order.
         assertEquals(
             listOf("Phone", "Messages", "Camera", "Notes", "Maps"),
             repo.primaryApps.value.map { it.label },
@@ -115,14 +115,12 @@ class InstalledAppsRepositoryTest {
         repo.start()
         assertEquals(listOf("Phone", "Camera"), repo.primaryApps.value.map { it.label })
 
-        // Install Notes & Signal -> callback refreshes live StateFlows.
         source.entries.add(notes)
         source.entries.add(signal)
         source.dispatchChanged()
         assertEquals(listOf("Phone", "Camera", "Notes"), repo.primaryApps.value.map { it.label })
-        assertTrue(repo.allApps.value.any { it.label == "Signal" && it.glyph == Glyph.Monogram && it.monogram == 'S' })
+        assertTrue(repo.allApps.value.any { it.label == "Signal" && it.tool == KnownTool.Monogram && it.monogram == 'S' })
 
-        // Uninstall Notes -> removed from primary and all apps immediately.
         source.entries.remove(notes)
         source.dispatchChanged()
         assertEquals(listOf("Phone", "Camera"), repo.primaryApps.value.map { it.label })
@@ -149,7 +147,6 @@ class InstalledAppsRepositoryTest {
         repo.start()
         repo.setPrimaryTools(listOf(bank.storageKey, browser.storageKey))
 
-        // Re-read from a fresh PrimaryToolsStore instance backed by DeviceProtectedStorage.
         val reloadedRepo = InstalledAppsRepository(
             source = source,
             store = PrimaryToolsStore(context),
@@ -159,7 +156,6 @@ class InstalledAppsRepositoryTest {
         reloadedRepo.start()
         assertEquals(listOf("Bank", "Browser"), reloadedRepo.primaryApps.value.map { it.label })
 
-        // Launching passes exact component, userHandle, tile sourceBounds, and ActivityOptions bundle.
         val bounds = Rect(72, 912, 204, 1044)
         val opts = Bundle().apply { putString("test_anim", "clip_reveal") }
         assertTrue(reloadedRepo.launch(bank, bounds, opts))
@@ -214,7 +210,6 @@ class InstalledAppsRepositoryTest {
 
     @Test
     fun launchReturnsFalseOnStaleActivityWithoutThrowingAndPausedWorkCarriesSuffix() {
-        val personal = Process.myUserHandle()
         val work = UserHandle.of(10)
         val pausedWorkMail = makeApp(
             "org.vibeos.mail",
@@ -253,7 +248,6 @@ class InstalledAppsRepositoryTest {
 
     @Test
     fun privateSpaceFailClosedOnBinderErrorsAndLockUnlockToggleCallsQuietMode() {
-        // Binder failure (null) fails closed for Private Space, and open for non-private profiles.
         assertEquals(
             true to false,
             SystemLauncherAppsSource.resolveProfileLockState(
@@ -289,17 +283,14 @@ class InstalledAppsRepositoryTest {
         repo.start()
         assertTrue(repo.catalogLoaded.value)
 
-        // While locked, even if a misbehaving source returned a private app, repo strips it.
         assertTrue(repo.privateSpace.value?.isLocked == true)
         assertFalse(repo.allApps.value.any { it.isPrivateProfile })
 
-        // Requesting unlock calls requestPrivateSpaceLocked(privateUser, false) and refreshes.
         repo.setPrivateSpaceLocked(false)
         assertEquals(listOf(privateUser to false), source.quietModeRequests)
         assertTrue(repo.privateSpace.value?.isLocked == false)
         assertTrue(repo.allApps.value.any { it.packageName == "com.example.vault" })
 
-        // Requesting lock calls requestPrivateSpaceLocked(privateUser, true) and strips private apps.
         repo.setPrivateSpaceLocked(true)
         assertEquals(listOf(privateUser to false, privateUser to true), source.quietModeRequests)
         assertTrue(repo.privateSpace.value?.isLocked == true)
@@ -325,7 +316,6 @@ class InstalledAppsRepositoryTest {
             userSerialNumber = serial,
             label = label,
             tool = tool,
-            glyph = tool.toGlyph(),
             monogram = LauncherCatalogSpec.monogramChar(label),
             isWorkProfile = isWork,
             isPrivateProfile = isPrivate,

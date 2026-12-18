@@ -5,10 +5,11 @@
 package org.vibeos.launcher
 
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import com.vibeos.ui.theme.VibeTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -18,7 +19,6 @@ import org.robolectric.RobolectricTestRunner
 import org.vibeos.launcher.recents.RecentTaskEntry
 import org.vibeos.launcher.recents.RecentsOverlay
 import org.vibeos.launcher.recents.TaskProfileKind
-import org.vibeos.rams.design.StatusLineState
 
 @RunWith(RobolectricTestRunner::class)
 class RecentsOverlayTest {
@@ -30,15 +30,16 @@ class RecentsOverlayTest {
     fun emptyRecentsShowsQuietEmptySentenceAndHidesClearAll() {
         var closed = false
         composeRule.setContent {
-            RecentsOverlay(
-                tasks = emptyList(),
-                thumbnails = emptyMap(),
-                status = StatusLineState(time = "20:10", date = "13 Dec"),
-                onOpenTask = {},
-                onDismissTask = {},
-                onClearAll = {},
-                onClose = { closed = true },
-            )
+            VibeTheme {
+                RecentsOverlay(
+                    tasks = emptyList(),
+                    thumbnails = emptyMap(),
+                    onOpenTask = {},
+                    onDismissTask = {},
+                    onClearAll = {},
+                    onClose = { closed = true },
+                )
+            }
         }
 
         composeRule.onNodeWithText("Recent").assertIsDisplayed()
@@ -80,15 +81,16 @@ class RecentsOverlayTest {
         var cleared = false
 
         composeRule.setContent {
-            RecentsOverlay(
-                tasks = sampleTasks,
-                thumbnails = emptyMap(),
-                status = StatusLineState(time = "20:10", date = "13 Dec"),
-                onOpenTask = { openedId = it.taskId },
-                onDismissTask = {},
-                onClearAll = { cleared = true },
-                onClose = {},
-            )
+            VibeTheme {
+                RecentsOverlay(
+                    tasks = sampleTasks,
+                    thumbnails = emptyMap(),
+                    onOpenTask = { openedId = it.taskId },
+                    onDismissTask = {},
+                    onClearAll = { cleared = true },
+                    onClose = {},
+                )
+            }
         }
 
         composeRule.onNodeWithText("Recent").assertIsDisplayed()

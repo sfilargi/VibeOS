@@ -126,7 +126,7 @@ class GestureHandleView(
     private var isDestroyed: Boolean = false
 
     @ColorInt
-    var currentHandleColor: Int = darkHandleColor
+    var currentHandleColor: Int = lightHandleColor
         private set
 
     init {
@@ -292,10 +292,10 @@ class GestureHandleView(
     private fun readSavedRegionDark(): Boolean = try {
         val storageContext = context.createDeviceProtectedStorageContext()
         storageContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getBoolean(PREF_REGION_IS_DARK, false)
+            .getBoolean(PREF_REGION_IS_DARK, true)
     } catch (e: RuntimeException) {
         Log.w(TAG, "Failed to read saved handle contrast preference", e)
-        false
+        true
     }
 
     private fun saveRegionDark(isDark: Boolean) {

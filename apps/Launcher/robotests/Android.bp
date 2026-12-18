@@ -17,7 +17,6 @@ android_app {
     static_libs: [
         "RamsDesignSystem",
         "RamsLauncherRes",
-        "RamsStorybookCatalog",
         "androidx.activity_activity",
         "androidx.compose.ui_ui-test",
         "androidx.compose.ui_ui-test-junit4",
@@ -35,11 +34,9 @@ android_robolectric_test {
     srcs: ["src/**/*.kt"],
     static_libs: [
         "RamsDesignSystem",
-        "RamsKeyboardLib",
         "RamsLedgerLib",
         "RamsLauncherLib",
         "RamsScreenshotRuleLib",
-        "RamsStorybookCatalog",
         "platform-screenshot-diff-core",
         "androidx.compose.ui_ui-test",
         "androidx.compose.ui_ui-test-junit4",

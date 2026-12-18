@@ -6,8 +6,10 @@ package org.vibeos.launcher
 
 import android.app.ActivityOptions
 import android.app.StatusBarManager
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.Rect
+import android.net.Uri
 import android.os.Bundle
 import android.util.Log
 import android.view.View
@@ -26,7 +28,7 @@ import org.vibeos.launcher.quickstep.QuickStepController
 import org.vibeos.rams.ledger.LedgerSheet
 
 /**
- * Primary unified HOME + Recents activity for RamsOS (`org.vibeos.launcher`).
+ * Primary unified HOME + Recents activity for VibeOS v5 (`org.vibeos.launcher`).
  *
  * Owns `ROLE_HOME` via `android:priority="10"` and coordinates directly with
  * [org.vibeos.launcher.quickstep.RamsTouchInteractionService] via [QuickStepController] so
@@ -35,13 +37,13 @@ import org.vibeos.rams.ledger.LedgerSheet
  */
 class MainActivity : ComponentActivity(), HomeHostCallbacks {
 
-    /** Incremented on every `CATEGORY_HOME` intent so [LauncherRoot] returns to the Index. */
+    /** Incremented on every `CATEGORY_HOME` intent so [LauncherRoot] returns to Home. */
     private val homePresses = mutableIntStateOf(0)
 
-    /** Incremented on `ACTION_ALL_APPS` intents to open the All apps sheet. */
+    /** Incremented on `ACTION_ALL_APPS` intents to open the All apps drawer. */
     private val allAppsTriggers = mutableIntStateOf(0)
 
-    /** True while in-window Recents is displayed over the wallpaper scrim. */
+    /** True while in-window Recents is displayed over the dark scrim. */
     private val recentsVisible = mutableStateOf(false)
 
     @Volatile
@@ -73,10 +75,10 @@ class MainActivity : ComponentActivity(), HomeHostCallbacks {
         super.onCreate(savedInstanceState)
 
         // Transparent edge-to-edge window over the system wallpaper (Theme.RamsLauncher.Home).
-        // System bar icon contrast follows wallpaper HINT_SUPPORTS_DARK_TEXT on Home/Recents
-        // and flips to light bars (dark icons) when an opaque Paper overlay is open, matching
-        // Launcher3 Launcher.java:506-507 / ScrimView.java:125 and stock OplusLauncher
-        // Launcher.java:2599 / OplusAllAppsTransitionController.java:1030.
+        // Default VibeOS v5 wallpaper is pure #000000; system bar icons stay light on dark
+        // surfaces and adapt to wallpaper HINT_SUPPORTS_DARK_TEXT on Home if a custom wallpaper
+        // is set. All opaque v5 overlays (All apps, Communication) are #000000 so bar icons stay
+        // light while open.
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.attributes.layoutInDisplayCutoutMode =
             WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
@@ -113,27 +115,22 @@ class MainActivity : ComponentActivity(), HomeHostCallbacks {
         }
 
         setContent {
-            val primaryApps by repository.primaryApps.collectAsState()
             val allApps by repository.allApps.collectAsState()
-            val layoutMode by repository.layoutMode.collectAsState()
             val privateSpace by repository.privateSpace.collectAsState()
-            val catalogLoaded by repository.catalogLoaded.collectAsState()
             val recentTasks by quickStep.recentsRepository.tasks.collectAsState()
             val recentThumbnails by quickStep.recentsRepository.thumbnails.collectAsState()
-            val colorHints by wallpaperColorHints.colorHints.collectAsState()
-            val supportsDarkText = WallpaperContrastSpec.supportsDarkText(colorHints)
 
             LauncherRoot(
-                primaryApps = primaryApps,
                 allApps = allApps,
-                layoutMode = layoutMode,
                 homePresses = homePresses.intValue,
                 allAppsTriggers = allAppsTriggers.intValue,
                 onLaunchApp = { app, bounds -> launchFromTile(app, bounds) },
-                onOpenControls = { expandControlsPanel() },
+                onOpenHomeTarget = { target, bounds -> launchHomeTarget(target, allApps, bounds) },
                 onExpandNotifications = { expandNotificationsPanel() },
-                supportsDarkText = supportsDarkText,
-                catalogLoaded = catalogLoaded,
+                onCallPerson = { person -> callPerson(person, allApps) },
+                onMessagePerson = { person -> messagePerson(person, allApps) },
+                onOpenPerson = { person -> openPerson(person, allApps) },
+                transparentHome = true,
                 privateSpace = privateSpace,
                 onSetPrivateSpaceLocked = { lock -> repository.setPrivateSpaceLocked(lock) },
                 onLayerStateChanged = { state ->
@@ -205,10 +202,11 @@ class MainActivity : ComponentActivity(), HomeHostCallbacks {
 
     private fun updateOverlaySystemBarContrast(state: LauncherLayerState) {
         if (!::systemUiController.isInitialized) return
-        val hasOpaquePaperOverlay =
+        val hasOpaqueDarkOverlay =
             state.drawerOpen || state.ledgerOpen || state.activePlaceName != null
-        if (hasOpaquePaperOverlay) {
-            systemUiController.updateUiState(SystemUiStateResolver.UI_STATE_SCRIM_VIEW, isLight = true)
+        if (hasOpaqueDarkOverlay) {
+            // VibeOS v5 overlays are pure #000000: keep system bar icons light (isLight = false).
+            systemUiController.updateUiState(SystemUiStateResolver.UI_STATE_SCRIM_VIEW, isLight = false)
         } else {
             systemUiController.updateUiState(SystemUiStateResolver.UI_STATE_SCRIM_VIEW, 0)
         }
@@ -252,32 +250,100 @@ class MainActivity : ComponentActivity(), HomeHostCallbacks {
 
     override fun getDecorView(): View? = window?.decorView
 
-    private fun launchFromTile(app: InstalledApp, sourceBounds: Rect?) {
-        val optionsBundle = sourceBounds?.let { bounds ->
-            val decor = window.decorView
-            val origin = IntArray(2)
-            decor.getLocationOnScreen(origin)
+    private fun launchHomeTarget(
+        target: HomeAppTarget,
+        allApps: List<InstalledApp>,
+        sourceBounds: Rect?,
+    ) {
+        val installed = HomeAppTarget.resolveInstalledApp(target, allApps)
+        if (installed != null) {
+            launchFromTile(installed, sourceBounds)
+            return
+        }
+        val options = buildClipRevealOptions(sourceBounds)
+        for (intent in target.fallbackIntents()) {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             try {
-                ActivityOptions.makeClipRevealAnimation(
-                    decor,
-                    bounds.left - origin[0],
-                    bounds.top - origin[1],
-                    bounds.width().coerceAtLeast(1),
-                    bounds.height().coerceAtLeast(1),
-                ).toBundle()
-            } catch (e: RuntimeException) {
-                Log.w(TAG, "makeClipRevealAnimation failed", e)
-                null
+                startActivity(intent, options)
+                return
+            } catch (e: ActivityNotFoundException) {
+                Log.w(TAG, "Fallback intent ${intent.action} unavailable for Home target ${target.name}", e)
+            } catch (e: SecurityException) {
+                Log.w(TAG, "Fallback intent ${intent.action} denied for Home target ${target.name}", e)
             }
         }
+        Log.w(TAG, "No launchable app or fallback intent found for Home target ${target.name}")
+    }
+
+    private fun callPerson(person: CommunicationPerson, allApps: List<InstalledApp>) {
+        val number = person.phoneNumber
+        if (!number.isNullOrBlank()) {
+            val dialIntent = Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            try {
+                startActivity(dialIntent)
+                return
+            } catch (e: RuntimeException) {
+                Log.w(TAG, "Failed to start ACTION_DIAL for ${person.name}", e)
+            }
+        }
+        launchHomeTarget(HomeAppTarget.Phone, allApps, null)
+    }
+
+    private fun messagePerson(person: CommunicationPerson, allApps: List<InstalledApp>) {
+        val number = person.phoneNumber
+        if (!number.isNullOrBlank()) {
+            val smsIntent = Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", number, null))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            try {
+                startActivity(smsIntent)
+                return
+            } catch (e: RuntimeException) {
+                Log.w(TAG, "Failed to start ACTION_SENDTO for ${person.name}", e)
+            }
+        }
+        launchHomeTarget(HomeAppTarget.Messages, allApps, null)
+    }
+
+    private fun openPerson(person: CommunicationPerson, allApps: List<InstalledApp>) {
+        val uri = person.contactUri
+        if (uri != null) {
+            val viewIntent = Intent(Intent.ACTION_VIEW, uri)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            try {
+                startActivity(viewIntent)
+                return
+            } catch (e: RuntimeException) {
+                Log.w(TAG, "Failed to open contact ${person.name}", e)
+            }
+        }
+        launchHomeTarget(HomeAppTarget.Contacts, allApps, null)
+    }
+
+    private fun buildClipRevealOptions(sourceBounds: Rect?): Bundle? = sourceBounds?.let { bounds ->
+        val decor = window.decorView
+        val origin = IntArray(2)
+        decor.getLocationOnScreen(origin)
+        try {
+            ActivityOptions.makeClipRevealAnimation(
+                decor,
+                bounds.left - origin[0],
+                bounds.top - origin[1],
+                bounds.width().coerceAtLeast(1),
+                bounds.height().coerceAtLeast(1),
+            ).toBundle()
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "makeClipRevealAnimation failed", e)
+            null
+        }
+    }
+
+    private fun launchFromTile(app: InstalledApp, sourceBounds: Rect?) {
+        val optionsBundle = buildClipRevealOptions(sourceBounds)
         if (!repository.launch(app, sourceBounds, optionsBundle)) {
             Log.w(TAG, "Launch failed for ${app.componentName.flattenToShortString()}; refreshing catalog")
             repository.refresh()
         }
-    }
-
-    companion object {
-        private const val TAG = "RamsLauncher"
     }
 
     private fun expandControlsPanel() {
@@ -294,5 +360,9 @@ class MainActivity : ComponentActivity(), HomeHostCallbacks {
         } catch (e: RuntimeException) {
             Log.w(TAG, "expandNotificationsPanel failed", e)
         }
+    }
+
+    companion object {
+        private const val TAG = "RamsLauncher"
     }
 }

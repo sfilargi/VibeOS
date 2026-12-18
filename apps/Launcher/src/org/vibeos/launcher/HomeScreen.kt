@@ -17,18 +17,22 @@ import android.os.Looper
 import android.os.UserManager
 import android.provider.CalendarContract
 import android.view.View
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -37,8 +41,10 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
@@ -46,12 +52,25 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.unit.Density
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import com.vibeos.ui.components.VibeIcon
+import com.vibeos.ui.components.VibeText
+import com.vibeos.ui.components.vibeClickable
+import com.vibeos.ui.icons.VibeIcons
+import com.vibeos.ui.theme.VibeAlpha
+import com.vibeos.ui.theme.VibeTheme
+import com.vibeos.ui.theme.vibeTextStyle
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -63,88 +82,320 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import org.vibeos.rams.design.AppRow
-import org.vibeos.rams.design.Face
-import org.vibeos.rams.design.Footer
-import org.vibeos.rams.design.ForwardButton
-import org.vibeos.rams.design.Grid
-import org.vibeos.rams.design.HairlineButton
-import org.vibeos.rams.design.PairRow
-import org.vibeos.rams.design.Place
-import org.vibeos.rams.design.PlaceRow
-import org.vibeos.rams.design.RamsScreen
+
+/** One centred glance line shown below the Home clock (weather or next calendar event). */
+@Immutable
+data class HomeGlanceData(
+    val primary: String,
+    val detail: String,
+)
 
 /**
- * Snapshot rendered by [HomeScreen] and [HomeScreenContent].
+ * Snapshot rendered by [HomeScreen] (mockup `Home.dc.html`).
  *
- * Defaults to [HomeLayoutMode.FourPlaces] in Phase 6 (`P6.6`, Owner DECISION-1 Option A),
- * omitting [Place.Machine] by default ([showMachine] = `false`) per Owner DECISION-2 & Rule 7.
+ * [weather] is `null` in production until a real weather data source exists (no fake data).
+ * [calendarEvent] is populated from `CalendarContract.Instances` when `READ_CALENDAR` is granted.
  */
 @Immutable
 data class HomeUiState(
-    val time: String,
-    val date: String,
-    val nextEvent: String?,
-    val primaryApps: List<InstalledApp>,
-    val layoutMode: HomeLayoutMode = HomeLayoutMode.FourPlaces,
-    val dayOfMonth: Int? = null,
-    val showMachine: Boolean = false,
-    val showMachineSignal: Boolean = false,
-    val placeDescriptions: PlaceDescriptions = PlaceDescriptions(),
+    val clockText: String,
+    val weather: HomeGlanceData? = null,
+    val calendarEvent: HomeGlanceData? = null,
 )
 
-/** Subtitle lines for the Four-Places layout (matching `CategoryStudy.kt`). */
-@Immutable
-data class PlaceDescriptions(
-    val communication: String = "Phone, Messages, Mail, People",
-    val entertainment: String = "Listen, Watch, Read, Photos",
-    val tools: String = "Maps, Camera, Clock, Torch and 4 more",
-    val machine: String = "Ask for anything else",
+private data class HomeGroupSpec(
+    val title: String,
+    val top: Dp,
+    val targets: List<HomeAppTarget>,
 )
+
+/** Exact four groups and vertical positions from `Home.dc.html` (source of truth). */
+private val HomeGroups = listOf(
+    HomeGroupSpec(
+        title = "Communication",
+        top = 244.dp,
+        targets = listOf(
+            HomeAppTarget.Phone,
+            HomeAppTarget.Messages,
+            HomeAppTarget.Mail,
+            HomeAppTarget.Contacts,
+        ),
+    ),
+    HomeGroupSpec(
+        title = "Entertainment",
+        top = 372.dp,
+        targets = listOf(
+            HomeAppTarget.Music,
+            HomeAppTarget.Videos,
+            HomeAppTarget.Photos,
+            HomeAppTarget.Podcasts,
+        ),
+    ),
+    HomeGroupSpec(
+        title = "Tools",
+        top = 500.dp,
+        targets = listOf(
+            HomeAppTarget.Calendar,
+            HomeAppTarget.Calculator,
+            HomeAppTarget.Notes,
+            HomeAppTarget.Clock,
+        ),
+    ),
+    HomeGroupSpec(
+        title = "Machine",
+        top = 771.dp,
+        targets = listOf(
+            HomeAppTarget.Settings,
+            HomeAppTarget.Files,
+            HomeAppTarget.Battery,
+            HomeAppTarget.Network,
+        ),
+    ),
+)
+
+/** Home glance text: 16 / 22, 300, tabular numbers (`Home.dc.html:22,27`). */
+private val HomeLine: TextStyle = vibeTextStyle(16.sp, FontWeight.Light, 22.sp, tabularNumbers = true)
 
 /**
- * Full-screen production Home surface wrapped in transparent [RamsScreen] over the system
- * wallpaper.
+ * VibeOS v5 categorised Home screen (mockup `Home.dc.html`, ported from handover `HomeScreen.kt`).
  *
- * Text, hairlines, and optional text shadow adapt to the wallpaper's `HINT_SUPPORTS_DARK_TEXT`
- * flag (matching stock OplusLauncher `Themes.java:14-31` / `oplauncher-res.txt:13205-13208,
- * 133645-133662` and AOSP Launcher3 `Themes.java:45-60` / `styles.xml:62-66, 111-116`).
- * StatusLine time/date is omitted on Home (the large 88 sp clock gives the time there),
- * keeping the top 59 dp band clear of the camera punch-hole.
+ * - Top grabber (`top = 8.dp`, `120 x 36 dp` hit area, `48 x 4 dp` bar at `VibeAlpha.Faint`)
+ *   opens notifications and quick settings (`onExpandNotifications`).
+ * - Live clock (`top = 72.dp`), optional weather glance (`top = 132.dp`), and next calendar
+ *   event glance (`top = 164.dp`).
+ * - Four categorised app rows (`Communication`, `Entertainment`, `Tools`, `Machine`) at exact
+ *   mockup coordinates (`244`, `372`, `500`, `771.dp`), with `64 dp` `CircleIconButton`s (`26 dp`
+ *   icons). Tapping `"Communication"` opens the v5 [CommunicationScreen].
+ *
+ * When [transparentBackground] is `true` (inside `MainActivity` with `Theme.RamsLauncher.Home`),
+ * the root renders transparently over the pure `#000000` default system wallpaper.
  */
 @Composable
 fun HomeScreen(
     state: HomeUiState,
-    onLaunchApp: (InstalledApp, Rect?) -> Unit,
-    onControls: () -> Unit,
-    onLedger: () -> Unit,
-    onAllApps: () -> Unit,
+    onOpenTarget: (HomeAppTarget, Rect?) -> Unit,
+    onExpandNotifications: () -> Unit,
+    onOpenCommunication: () -> Unit,
     modifier: Modifier = Modifier,
-    supportsDarkText: Boolean = false,
-    onOpenPlace: (Place) -> Unit = {},
+    onLedger: () -> Unit = onExpandNotifications,
+    transparentBackground: Boolean = false,
 ) {
-    val density = LocalDensity.current.density
-    val surfaceColors = remember(supportsDarkText, density) {
-        HomeSurfaceColors.fromWallpaperHints(supportsDarkText, density)
-    }
-    RamsScreen(
-        modifier = modifier,
-        status = null,
-        background = Color.Transparent,
+    val colors = VibeTheme.colors
+    val margin = VibeTheme.dimens.pageMargin
+    val view = LocalView.current
+    val buttonSizePx = with(LocalDensity.current) { 64.dp.roundToPx() }
+    val bgColor = if (transparentBackground) Color.Transparent else colors.background
+
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxSize()
+            .background(bgColor),
     ) {
-        HomeScreenContent(
-            state = state,
-            onLaunchApp = onLaunchApp,
-            onControls = onControls,
-            onLedger = onLedger,
-            onAllApps = onAllApps,
-            onOpenPlace = onOpenPlace,
-            colors = surfaceColors,
+        if (maxHeight >= 880.dp) {
+            // Exact mockup coordinates (412 x 915 frame on 424 x 933 dp macan).
+            HomeTopGrabber(
+                onExpandNotifications = onLedger,
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp),
+            )
+
+            VibeText(
+                text = state.clockText,
+                style = VibeTheme.type.displayClock,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(top = 72.dp)
+                    .fillMaxWidth(),
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+            )
+
+            state.weather?.let { weather ->
+                HomeGlanceLine(
+                    icon = VibeIcons.CloudSun,
+                    iconSize = 20.dp,
+                    gap = 8.dp,
+                    style = HomeLine,
+                    text = weather.primary,
+                    detail = weather.detail,
+                    modifier = Modifier.align(Alignment.TopStart).padding(top = 132.dp),
+                )
+            }
+
+            state.calendarEvent?.let { event ->
+                HomeGlanceLine(
+                    icon = VibeIcons.Calendar,
+                    iconSize = 18.dp,
+                    gap = 8.dp,
+                    style = HomeLine,
+                    text = event.primary,
+                    detail = event.detail,
+                    onClick = { onOpenTarget(HomeAppTarget.Calendar, null) },
+                    modifier = Modifier.align(Alignment.TopStart).padding(top = 164.dp),
+                )
+            }
+
+            HomeGroups.forEach { group ->
+                HomeCategoryGroup(
+                    group = group,
+                    view = view,
+                    buttonSizePx = buttonSizePx,
+                    onOpenTarget = onOpenTarget,
+                    onGroupClick = if (group.title == "Communication") onOpenCommunication else null,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(top = group.top, start = margin, end = margin)
+                        .fillMaxWidth(),
+                )
+            }
+        } else {
+            // Compact / landscape viewport fallback so all controls remain reachable.
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(bottom = 24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                HomeTopGrabber(
+                    onExpandNotifications = onLedger,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+                Spacer(Modifier.height(20.dp))
+                VibeText(
+                    text = state.clockText,
+                    style = VibeTheme.type.displayClock,
+                    modifier = Modifier.fillMaxWidth(),
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                )
+                state.weather?.let { weather ->
+                    Spacer(Modifier.height(12.dp))
+                    HomeGlanceLine(
+                        icon = VibeIcons.CloudSun,
+                        iconSize = 20.dp,
+                        gap = 8.dp,
+                        style = HomeLine,
+                        text = weather.primary,
+                        detail = weather.detail,
+                    )
+                }
+                state.calendarEvent?.let { event ->
+                    Spacer(Modifier.height(10.dp))
+                    HomeGlanceLine(
+                        icon = VibeIcons.Calendar,
+                        iconSize = 18.dp,
+                        gap = 8.dp,
+                        style = HomeLine,
+                        text = event.primary,
+                        detail = event.detail,
+                        onClick = { onOpenTarget(HomeAppTarget.Calendar, null) },
+                    )
+                }
+                HomeGroups.forEach { group ->
+                    Spacer(Modifier.height(28.dp))
+                    HomeCategoryGroup(
+                        group = group,
+                        view = view,
+                        buttonSizePx = buttonSizePx,
+                        onOpenTarget = onOpenTarget,
+                        onGroupClick = if (group.title == "Communication") onOpenCommunication else null,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = margin),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeTopGrabber(
+    onExpandNotifications: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = VibeTheme.colors
+    Box(
+        modifier = modifier
+            .size(width = 120.dp, height = 36.dp)
+            .vibeClickable(onExpandNotifications, label = "Open notifications and quick settings"),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier
+                .size(width = 48.dp, height = 4.dp)
+                .background(colors.content.copy(alpha = VibeAlpha.Faint), RoundedCornerShape(2.dp)),
         )
     }
 }
 
-private const val MAX_CLOCK_FONT_SCALE = 1.3f
+@Composable
+private fun HomeGlanceLine(
+    icon: ImageVector,
+    iconSize: Dp,
+    gap: Dp,
+    style: TextStyle,
+    text: String,
+    detail: String,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .then(if (onClick != null) Modifier.vibeClickable(onClick) else Modifier),
+        horizontalArrangement = Arrangement.spacedBy(gap, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        VibeIcon(icon, iconSize)
+        VibeText(text, style)
+        if (detail.isNotEmpty()) {
+            VibeText(detail, style, alpha = VibeAlpha.Soft)
+        }
+    }
+}
+
+@Composable
+private fun HomeCategoryGroup(
+    group: HomeGroupSpec,
+    view: View,
+    buttonSizePx: Int,
+    onOpenTarget: (HomeAppTarget, Rect?) -> Unit,
+    onGroupClick: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        VibeText(
+            text = group.title,
+            style = VibeTheme.type.group,
+            alpha = VibeAlpha.Muted,
+            modifier = Modifier
+                .semantics { heading() }
+                .then(if (onGroupClick != null) Modifier.vibeClickable(onGroupClick) else Modifier),
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            group.targets.forEach { target ->
+                val boundsHolder = remember(target) { TileBoundsHolder() }
+                OutlinedCircleIconButton(
+                    icon = target.icon,
+                    contentDescription = target.label,
+                    onClick = { onOpenTarget(target, boundsHolder.snapshotOrNull()) },
+                    size = 64.dp,
+                    iconSize = 26.dp,
+                    modifier = Modifier.onGloballyPositioned { coords ->
+                        boundsHolder.update(view, coords, buttonSizePx)
+                    },
+                )
+            }
+        }
+    }
+}
 
 /**
  * Non-state mutable holder for tile screen bounds so `.onGloballyPositioned` updates
@@ -179,204 +430,16 @@ internal class TileBoundsHolder {
     fun snapshotOrNull(): Rect? = if (hasBounds) Rect(rect) else null
 }
 
-/**
- * Caps font scaling for display-scale numerals (the 88 sp Home clock face) so large
- * accessibility font scales (1.5x–2.0x) stay legible without pushing controls off-screen.
- * At 1.0x font scale this is a strict no-op.
- */
-@Composable
-private fun WithCappedFontScale(
-    maxScale: Float,
-    content: @Composable () -> Unit,
-) {
-    val density = LocalDensity.current
-    if (density.fontScale <= maxScale) {
-        content()
-    } else {
-        CompositionLocalProvider(
-            LocalDensity provides Density(density.density, maxScale),
-            content = content,
-        )
-    }
-}
-
-/**
- * Pure slot-map body of Home, composable inside either [RamsScreen] (production) or
- * [org.vibeos.rams.design.MockScreen] (host RNG golden screenshot tests).
- *
- * Matches `HomeMockup` (`Screens.kt:57-67`) in [HomeLayoutMode.FiveTools] and
- * `CategoryHomeMockup` (`CategoryStudy.kt:108-116`) in [HomeLayoutMode.FourPlaces].
- *
- * Keeps the bottom controls (`Controls`, `Ledger`, `All apps ↑`, or `Machine`) pinned while
- * making the upper face + app list vertically scrollable whenever viewport height is tight
- * (landscape or 1.5x–2.0x font scale). At 1.0x portrait `scrollState.maxValue == 0`, so
- * vertical scrolling is disabled and swipe gestures on Home pass cleanly to [LauncherRoot].
- */
-@Composable
-fun ColumnScope.HomeScreenContent(
-    state: HomeUiState,
-    onLaunchApp: (InstalledApp, Rect?) -> Unit,
-    onControls: () -> Unit,
-    onLedger: () -> Unit,
-    onAllApps: () -> Unit,
-    onOpenPlace: (Place) -> Unit = {},
-    colors: HomeSurfaceColors = HomeSurfaceColors.Paper,
-) {
-    val scrollState = rememberScrollState()
-    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-        val topGap = if (maxHeight < 500.dp) 16.dp else Grid.Band + 66.dp
-        Column(
-            Modifier
-                .fillMaxSize()
-                .verticalScroll(scrollState, enabled = scrollState.maxValue > 0),
-        ) {
-            Spacer(Modifier.height(topGap))
-            WithCappedFontScale(maxScale = MAX_CLOCK_FONT_SCALE) {
-                Face(
-                    time = state.time,
-                    date = state.date,
-                    nextEvent = state.nextEvent,
-                    textColor = colors.primaryText,
-                    quietColor = colors.secondaryText,
-                    hairlineColor = colors.hairline,
-                    textShadow = colors.textShadow,
-                )
-            }
-            when (state.layoutMode) {
-                HomeLayoutMode.FiveTools -> {
-                    FiveToolsPrimaryList(
-                        primaryApps = state.primaryApps,
-                        dayOfMonth = state.dayOfMonth,
-                        colors = colors,
-                        onLaunchApp = onLaunchApp,
-                    )
-                }
-                HomeLayoutMode.FourPlaces -> {
-                    FourPlacesUpperList(
-                        descriptions = state.placeDescriptions,
-                        colors = colors,
-                        onOpenPlace = onOpenPlace,
-                    )
-                }
-            }
-        }
-    }
-
-    when {
-        state.layoutMode == HomeLayoutMode.FourPlaces && state.showMachine -> {
-            PlaceRow(
-                place = Place.Machine,
-                description = state.placeDescriptions.machine,
-                showSignal = state.showMachineSignal,
-                line = false,
-                onClick = { onOpenPlace(Place.Machine) },
-                textColor = colors.primaryText,
-                quietColor = colors.secondaryText,
-                hairlineColor = colors.hairline,
-                textShadow = colors.textShadow,
-            )
-        }
-        else -> {
-            PairRow(
-                left = {
-                    HairlineButton(
-                        "Controls",
-                        onClick = onControls,
-                        modifier = Modifier.width(Grid.Button),
-                    )
-                },
-                right = {
-                    HairlineButton(
-                        "Ledger",
-                        onClick = onLedger,
-                        modifier = Modifier.width(Grid.Button),
-                    )
-                },
-            )
-            Footer {
-                Spacer(Modifier.weight(1f))
-                ForwardButton("All apps", "↑", onClick = onAllApps)
-            }
-        }
-    }
-}
-
-@Composable
-private fun FiveToolsPrimaryList(
-    primaryApps: List<InstalledApp>,
-    dayOfMonth: Int?,
-    colors: HomeSurfaceColors,
-    onLaunchApp: (InstalledApp, Rect?) -> Unit,
-) {
-    val view = LocalView.current
-    val tileSizePx = with(LocalDensity.current) { Grid.Tile.roundToPx() }
-
-    primaryApps.forEach { app ->
-        val boundsHolder = remember(app.storageKey) { TileBoundsHolder() }
-        AppRow(
-            name = app.label,
-            glyph = app.glyph,
-            monogram = app.monogram,
-            badgeText = app.profileWord,
-            line = true,
-            day = dayOfMonth,
-            modifier = Modifier.onGloballyPositioned { coords ->
-                boundsHolder.update(view, coords, tileSizePx)
-            },
-            onClick = { onLaunchApp(app, boundsHolder.snapshotOrNull()) },
-            textColor = colors.primaryText,
-            quietColor = colors.secondaryText,
-            hairlineColor = colors.hairline,
-            textShadow = colors.textShadow,
-        )
-    }
-}
-
-@Composable
-private fun FourPlacesUpperList(
-    descriptions: PlaceDescriptions,
-    colors: HomeSurfaceColors,
-    onOpenPlace: (Place) -> Unit,
-) {
-    PlaceRow(
-        place = Place.Communication,
-        description = descriptions.communication,
-        onClick = { onOpenPlace(Place.Communication) },
-        textColor = colors.primaryText,
-        quietColor = colors.secondaryText,
-        hairlineColor = colors.hairline,
-        textShadow = colors.textShadow,
-    )
-    PlaceRow(
-        place = Place.Entertainment,
-        description = descriptions.entertainment,
-        onClick = { onOpenPlace(Place.Entertainment) },
-        textColor = colors.primaryText,
-        quietColor = colors.secondaryText,
-        hairlineColor = colors.hairline,
-        textShadow = colors.textShadow,
-    )
-    PlaceRow(
-        place = Place.Tools,
-        description = descriptions.tools,
-        line = false,
-        onClick = { onOpenPlace(Place.Tools) },
-        textColor = colors.primaryText,
-        quietColor = colors.secondaryText,
-        hairlineColor = colors.hairline,
-        textShadow = colors.textShadow,
-    )
-}
-
 private data class LocaleDateFormatters(
     val homeDate: DateTimeFormatter,
     val nextDayPrefix: DateTimeFormatter,
     val statusFullDate: DateTimeFormatter,
     val statusMediumDate: DateTimeFormatter,
     val statusDayOnly: DateTimeFormatter,
+    val eventTime12h: DateTimeFormatter,
 )
 
-private val HOME_TIME_FORMATTER: DateTimeFormatter =
+private val HOME_TIME_24H_FORMATTER: DateTimeFormatter =
     DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT)
 
 private val LOCALE_FORMATTERS_CACHE = ConcurrentHashMap<Locale, LocaleDateFormatters>()
@@ -389,16 +452,15 @@ private fun formattersFor(locale: Locale): LocaleDateFormatters =
             statusFullDate = DateTimeFormatter.ofPattern("EEE d MMM", loc),
             statusMediumDate = DateTimeFormatter.ofPattern("d MMM", loc),
             statusDayOnly = DateTimeFormatter.ofPattern("d", loc),
+            eventTime12h = DateTimeFormatter.ofPattern("h:mm a", loc),
         )
     }
 
 /**
  * Yields the current local date/time while the host lifecycle is at least [Lifecycle.State.STARTED].
  *
- * Updates immediately on resume/start, on system time/timezone/date/locale broadcasts
- * (`ACTION_TIME_TICK`, `ACTION_TIME_CHANGED`, `ACTION_TIMEZONE_CHANGED`, `ACTION_DATE_CHANGED`,
- * `ACTION_LOCALE_CHANGED`), and on minute boundaries — never polling every second or waking while
- * backgrounded.
+ * Updates immediately on resume/start, on system time/timezone/date/locale broadcasts,
+ * and on minute boundaries — never polling every second or waking while backgrounded.
  */
 @Composable
 fun rememberLiveClock(): LocalDateTime {
@@ -440,10 +502,20 @@ fun rememberLiveClock(): LocalDateTime {
     return now
 }
 
-/** Formats [now] for the 88 sp Home clock face (`"HH:mm"`). */
-fun formatHomeTime(now: LocalDateTime): String = now.format(HOME_TIME_FORMATTER)
+/**
+ * Formats [now] for the VibeOS v5 Home clock (`Home.dc.html:80-82`): 12-hour, no leading zero,
+ * no AM/PM (e.g. `"8:23"`, `"12:05"`).
+ */
+fun formatV5HomeClock(now: LocalDateTime): String {
+    val h = now.hour % 12
+    val hour12 = if (h == 0) 12 else h
+    return "$hour12:${now.minute.toString().padStart(2, '0')}"
+}
 
-/** Formats [now] for the quiet Home date line (`"Sunday 13 December"`) in [locale]. */
+/** Formats [now] in 24-hour `"HH:mm"` format. */
+fun formatHomeTime(now: LocalDateTime): String = now.format(HOME_TIME_24H_FORMATTER)
+
+/** Formats [now] for locale date strings (`"Sunday 13 December"`). */
 fun formatHomeDate(now: LocalDateTime, locale: Locale = Locale.getDefault()): String =
     now.format(formattersFor(locale).homeDate)
 
@@ -451,10 +523,7 @@ fun formatHomeDate(now: LocalDateTime, locale: Locale = Locale.getDefault()): St
 internal fun formatNextDayPrefix(begin: LocalDateTime, locale: Locale = Locale.getDefault()): String =
     begin.format(formattersFor(locale).nextDayPrefix)
 
-/**
- * Formats longest-first short date candidates (`"Sun 13 Dec"`, `"13 Dec"`, `"13"`) in [locale]
- * for [org.vibeos.rams.design.StatusLine].
- */
+/** Formats longest-first short date candidates (`"Sun 13 Dec"`, `"13 Dec"`, `"13"`) in [locale]. */
 fun formatStatusDateCandidates(
     date: LocalDate,
     locale: Locale = Locale.getDefault(),
@@ -469,14 +538,11 @@ fun formatStatusDateCandidates(
 
 /**
  * Queries the next non-all-day calendar event in the coming 7 days (`CalendarContract.Instances`)
- * off the main thread on [Dispatchers.IO].
- *
- * Re-queries on minute boundaries, locale/timezone changes, `CalendarContract` content updates,
- * and `ACTION_USER_UNLOCKED` (Direct Boot unlock). Respects DESIGN-RULES Rule 7 (returns `null`
- * when `READ_CALENDAR` is not granted or no event exists — nothing is invented).
+ * off the main thread on [Dispatchers.IO]. Returns `null` when `READ_CALENDAR` is not granted or
+ * no upcoming event exists (never invents fake events).
  */
 @Composable
-fun rememberNextEvent(now: LocalDateTime): String? {
+fun rememberNextHomeEvent(now: LocalDateTime): HomeGlanceData? {
     val context = LocalContext.current
     val config = LocalConfiguration.current
     val locale = remember(config) {
@@ -485,7 +551,7 @@ fun rememberNextEvent(now: LocalDateTime): String? {
     }
     val minute = now.withSecond(0).withNano(0)
     var refreshNonce by remember { mutableIntStateOf(0) }
-    var nextEvent by remember { mutableStateOf<String?>(null) }
+    var nextEvent by remember { mutableStateOf<HomeGlanceData?>(null) }
 
     DisposableEffect(context) {
         val handler = Handler(Looper.getMainLooper())
@@ -530,17 +596,17 @@ fun rememberNextEvent(now: LocalDateTime): String? {
 
     LaunchedEffect(context, minute, locale, refreshNonce) {
         nextEvent = withContext(Dispatchers.IO) {
-            queryNextCalendarEvent(context, now, locale)
+            queryNextHomeEvent(context, now, locale)
         }
     }
     return nextEvent
 }
 
-internal fun queryNextCalendarEvent(
+internal fun queryNextHomeEvent(
     context: Context,
     now: LocalDateTime,
     locale: Locale = Locale.getDefault(),
-): String? {
+): HomeGlanceData? {
     val userManager = context.getSystemService(UserManager::class.java)
     if (userManager != null && !userManager.isUserUnlocked) {
         return null
@@ -569,12 +635,13 @@ internal fun queryNextCalendarEvent(
             val begin = Instant.ofEpochMilli(cursor.getLong(1))
                 .atZone(ZoneId.systemDefault())
                 .toLocalDateTime()
-            val dayPrefix = if (begin.toLocalDate() == now.toLocalDate()) {
-                ""
+            val timeStr = begin.format(formattersFor(locale).eventTime12h)
+            val detail = if (begin.toLocalDate() == now.toLocalDate()) {
+                timeStr
             } else {
-                formatNextDayPrefix(begin, locale)
+                "${formatNextDayPrefix(begin, locale)}$timeStr"
             }
-            "$dayPrefix${formatHomeTime(begin)}  $title"
+            HomeGlanceData(primary = title, detail = detail)
         }
     }.getOrNull()
 }

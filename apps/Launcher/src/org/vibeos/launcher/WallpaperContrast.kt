@@ -17,14 +17,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.core.view.WindowCompat
+import com.vibeos.ui.theme.VibeAlpha
+import com.vibeos.ui.theme.VibePalette
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import org.vibeos.rams.design.Rams
 
 /**
- * Foreground colors and shadow used by Home and Recents over the system wallpaper (or Paper
- * defaults inside storybook golden tests).
+ * Foreground colors and shadow resolved from wallpaper hints when rendering over a wallpaper.
  */
 @Immutable
 data class HomeSurfaceColors(
@@ -34,19 +34,15 @@ data class HomeSurfaceColors(
     val textShadow: Shadow?,
 ) {
     companion object {
-        /** Neutral RamsOS Paper defaults (used by `MockScreen` storybook golden tests). */
-        val Paper = HomeSurfaceColors(
-            primaryText = Rams.Ink,
-            secondaryText = Rams.QuietInk,
-            hairline = Rams.Hairline,
+        /** Default VibeOS v5 cream-on-black tokens. */
+        val VibeDark = HomeSurfaceColors(
+            primaryText = VibePalette.Cream,
+            secondaryText = VibePalette.Cream.copy(alpha = VibeAlpha.Muted),
+            hairline = VibePalette.Cream.copy(alpha = VibeAlpha.Line),
             textShadow = null,
         )
 
-        /**
-         * Resolves workspace foreground colors and shadow from `HINT_SUPPORTS_DARK_TEXT`,
-         * matching stock OplusLauncher `Themes.java:14-31` / `oplauncher-res.txt:13205-13208,
-         * 133645-133662` and AOSP Launcher3 `Themes.java:45-60` / `styles.xml:62-66, 111-116`.
-         */
+        /** Resolves workspace foreground colors and shadow from `HINT_SUPPORTS_DARK_TEXT`. */
         fun fromWallpaperHints(supportsDarkText: Boolean, density: Float): HomeSurfaceColors {
             val spec = WallpaperContrastSpec.paletteFor(supportsDarkText)
             val shadow = if (spec.hasTextShadow) {
@@ -149,10 +145,7 @@ class LauncherWallpaperColorHints(
  * Priority-ordered system bar icon contrast controller for `MainActivity` and `RecentsActivity`.
  *
  * Mirrors AOSP Launcher3 `SystemUiController.java:31-107` and stock OplusLauncher
- * `SystemUiController.java:11-55`, applying the resolved state via both
- * [WindowCompat.getInsetsController] (`APPEARANCE_LIGHT_STATUS_BARS` /
- * `APPEARANCE_LIGHT_NAVIGATION_BARS`, required on AOSP 17 `ViewRootImpl.java:3826-3836`)
- * and `decorView.systemUiVisibility` light-bar flags.
+ * `SystemUiController.java:11-55`.
  */
 class LauncherSystemUiController(private val window: Window) {
 

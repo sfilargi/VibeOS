@@ -27,7 +27,6 @@ android_library {
     srcs: ["src/**/*.kt"],
     static_libs: [
         "RamsDesignSystem",
-        "RamsKeyboardLib",
         "RamsLauncherRes",
         "RamsLedgerLib",
         "SystemUISharedLib",

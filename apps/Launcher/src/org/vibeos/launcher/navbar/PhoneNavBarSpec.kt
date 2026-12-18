@@ -33,13 +33,13 @@ object NavBarStockConstants {
     const val HANDLE_RADIUS_DP = 2f
     const val HANDLE_BOTTOM_MARGIN_DP = 7f
 
-    // Stock OnePlus 15R gesture handle colors (identical in stock SystemUI & OplusLauncher).
-    const val HANDLE_LIGHT_COLOR_ARGB = 0xE6FFFFFF.toInt()
+    // VibeOS v5 gesture handle colors (cream 60% matching HomeBar on dark, dark on light).
+    const val HANDLE_LIGHT_COLOR_ARGB = 0x99F4ECDB.toInt()
     const val HANDLE_DARK_COLOR_ARGB = 0x80000000.toInt()
     const val HANDLE_COLOR_ANIM_DURATION_MS = 120L
 
-    // Stock / AOSP 3-button icon colors.
-    const val NAV_ICON_LIGHT_COLOR_ARGB = 0xFFFFFFFF.toInt()
+    // VibeOS v5 3-button nav icon colors (cream on dark, dark on light).
+    const val NAV_ICON_LIGHT_COLOR_ARGB = 0xFFF4ECDB.toInt()
     const val NAV_ICON_DARK_COLOR_ARGB = 0x99000000.toInt()
 
     // Launcher3 3-button interaction constants.

@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <resources>
-    <!-- Stock OnePlus 15R gesture handle colors (OplusLauncher & SystemUI verified). -->
-    <color name="navbar_handle_light_color">#E6FFFFFF</color>
+    <!-- VibeOS v5 gesture handle colors (cream 60% matching HomeBar on dark, dark on light). -->
+    <color name="navbar_handle_light_color">#99F4ECDB</color>
     <color name="navbar_handle_dark_color">#80000000</color>
 
-    <!-- Stock OnePlus / AOSP Launcher3 3-button nav icon colors. -->
-    <color name="navbar_icon_light_color">#FFFFFFFF</color>
+    <!-- VibeOS v5 3-button nav icon colors (cream on dark, dark on light). -->
+    <color name="navbar_icon_light_color">#FFF4ECDB</color>
     <color name="navbar_icon_dark_color">#99000000</color>
 </resources>

@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -25,50 +26,45 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
-import java.util.Locale
+import com.vibeos.ui.theme.VibeTheme
 import kotlin.coroutines.cancellation.CancellationException
-import org.vibeos.launcher.places.PlaceDetailScreen
-import org.vibeos.launcher.places.PlacesAllAppsDrawer
-import org.vibeos.launcher.places.PlacesSpec
-import org.vibeos.launcher.places.rememberPlacePageState
-import org.vibeos.launcher.places.rememberTorchState
 import org.vibeos.launcher.recents.RecentTaskEntry
 import org.vibeos.launcher.recents.RecentsOverlay
 import org.vibeos.rams.design.DrawerState
-import org.vibeos.rams.design.Place
-import org.vibeos.rams.design.StatusLineState
 
 /**
- * Root layer coordinator for `RamsLauncher`:
- *  - Base layer: [HomeScreen] (Five-Tools Index by default; Four Places when toggled).
- *  - Upward sheet: Full [AllAppsDrawer] driven by [DrawerState] (filled search, letter sections,
- *    embedded keyboard), overridable via [allAppsSheet] for tests or Phase 6 Four Places.
- *  - Downward sheet: Optional in-launcher [ledgerSheet] (`P3.1` plugs `RamsLedgerLib` here;
- *    until then [onExpandNotifications] delegates to SystemUI's notifications panel).
- *  - [homePresses]: incremented by [MainActivity.onNewIntent] on `CATEGORY_HOME`; immediately
- *    resets all open layers and transient drawer state back to Home.
+ * Root layer coordinator for VibeOS v5 `RamsLauncher`:
+ * - Base layer: v5 [HomeScreen] (categorised Home matching `Home.dc.html`).
+ * - Upward sheet: v5 [AllAppsDrawer] opened by swiping up on Home or via `ACTION_ALL_APPS`,
+ *   driven 1:1 by [DrawerState] with predictive back.
+ * - Category layer: v5 [CommunicationScreen] opened by tapping `"Communication"` on Home.
+ * - Downward gesture / top grabber: opens SystemUI notifications & quick settings panel
+ *   ([onExpandNotifications]), or an optional [ledgerSheet] if supplied by tests.
+ * - Recents layer: v5 [RecentsOverlay] coordinated with QuickStep / 3-button Overview.
+ * - [homePresses]: incremented by [MainActivity.onNewIntent] on `CATEGORY_HOME`; immediately
+ *   resets all open layers and transient drawer state back to Home.
  */
 @Composable
 fun LauncherRoot(
-    primaryApps: List<InstalledApp>,
     allApps: List<InstalledApp>,
-    layoutMode: HomeLayoutMode,
     homePresses: Int,
     allAppsTriggers: Int = 0,
     onLaunchApp: (InstalledApp, Rect?) -> Unit,
-    onOpenControls: () -> Unit,
+    onOpenHomeTarget: (HomeAppTarget, Rect?) -> Unit,
     onExpandNotifications: () -> Unit,
+    onCallPerson: (CommunicationPerson) -> Unit = {},
+    onMessagePerson: (CommunicationPerson) -> Unit = {},
+    onOpenPerson: (CommunicationPerson) -> Unit = {},
     modifier: Modifier = Modifier,
-    supportsDarkText: Boolean = false,
+    transparentHome: Boolean = false,
     timeOverride: String? = null,
-    dateOverride: String? = null,
-    nextEventOverride: String? = null,
+    weatherOverride: HomeGlanceData? = null,
+    calendarEventOverride: HomeGlanceData? = null,
+    communicationTabsOverride: List<CommunicationTab>? = null,
     useLiveClock: Boolean = true,
-    catalogLoaded: Boolean = true,
     privateSpace: PrivateSpaceState? = null,
     onSetPrivateSpaceLocked: (Boolean) -> Unit = {},
     onLayerStateChanged: ((LauncherLayerState) -> Unit)? = null,
@@ -92,265 +88,215 @@ fun LauncherRoot(
     ) -> Unit)? = null,
     ledgerSheet: (@Composable (ledger: DrawerState, onClose: () -> Unit) -> Unit)? = null,
 ) {
-    val scope = rememberCoroutineScope()
-    val view = LocalView.current
-    val flingPx = with(LocalDensity.current) { 400.dp.toPx() }
-    val drawer = remember(scope, view, flingPx) { DrawerState(scope, view, flingPx) }
-    val ledger = remember(scope, view, flingPx) { DrawerState(scope, view, flingPx) }
-    val listState = rememberLazyListState()
+    VibeTheme {
+        val scope = rememberCoroutineScope()
+        val view = LocalView.current
+        val density = LocalDensity.current
+        val flingPx = with(density) { 400.dp.toPx() }
+        val shadeTriggerPx = with(density) { 48.dp.toPx() }
+        val drawer = remember(scope, view, flingPx) { DrawerState(scope, view, flingPx) }
+        val ledger = remember(scope, view, flingPx) { DrawerState(scope, view, flingPx) }
+        val listState = rememberLazyListState()
 
-    var layerState by remember { mutableStateOf(LauncherLayerState()) }
-    var activePlace by remember { mutableStateOf<Place?>(null) }
-    var query by rememberSaveable { mutableStateOf("") }
-    var keyboardVisible by rememberSaveable { mutableStateOf(false) }
+        var layerState by remember { mutableStateOf(LauncherLayerState()) }
+        var communicationOpen by rememberSaveable { mutableStateOf(false) }
+        var query by rememberSaveable { mutableStateOf("") }
+        var keyboardVisible by rememberSaveable { mutableStateOf(false) }
+        var downwardPullPx by remember { mutableFloatStateOf(0f) }
 
-    val (torchOn, toggleTorch) = rememberTorchState()
+        val drawerShown by remember { derivedStateOf { drawer.progress > 0f } }
+        val ledgerShown by remember { derivedStateOf { ledger.progress > 0f } }
 
-    val drawerShown by remember { derivedStateOf { drawer.progress > 0f } }
-    val ledgerShown by remember { derivedStateOf { ledger.progress > 0f } }
-
-    // Keep LauncherLayerState in sync with live DrawerState progress and report to observers.
-    LaunchedEffect(drawerShown, ledgerShown, activePlace, query, keyboardVisible, recentsOpen) {
-        val synced = layerState.copy(
-            drawerOpen = drawerShown,
-            ledgerOpen = ledgerShown,
-            activePlaceName = activePlace?.title,
-            searchQuery = if (drawerShown) query else "",
-            keyboardVisible = if (drawerShown) keyboardVisible else false,
-            recentsOpen = recentsOpen,
-        )
-        layerState = synced
-        onLayerStateChanged?.invoke(synced)
-    }
-
-    LaunchedEffect(recentsOpen) {
-        if (recentsOpen) {
-            activePlace = null
-            drawer.animateTo(0f)
-            ledger.animateTo(0f)
-        }
-    }
-
-    // Closing All apps always forgets the search query and returns the list to the top.
-    LaunchedEffect(drawerShown) {
-        if (!drawerShown) {
-            query = ""
-            keyboardVisible = false
-            listState.scrollToItem(0)
-        } else {
-            activePlace = null
-        }
-    }
-
-    LaunchedEffect(ledgerShown) {
-        if (ledgerShown) {
-            activePlace = null
-        }
-    }
-
-    // Every HOME intent returns cleanly to the Home Index, closing all open layers.
-    LaunchedEffect(homePresses) {
-        if (homePresses > 0) {
-            activePlace = null
-            layerState = layerState.resetToHome()
-            query = ""
-            keyboardVisible = false
-            drawer.animateTo(0f)
-            ledger.animateTo(0f)
-            onLayerStateChanged?.invoke(layerState)
-        }
-    }
-
-    // ACTION_ALL_APPS opens the All apps sheet.
-    LaunchedEffect(allAppsTriggers) {
-        if (allAppsTriggers > 0) {
-            activePlace = null
-            layerState = layerState.openDrawer()
-            ledger.animateTo(0f)
-            drawer.animateTo(1f)
-        }
-    }
-
-    SheetBackHandler(state = drawer, enabled = drawerShown && !keyboardVisible)
-    SheetBackHandler(state = ledger, enabled = ledgerShown)
-
-    val config = LocalConfiguration.current
-    val locale = remember(config) {
-        val locales = config.locales
-        if (!locales.isEmpty) locales[0] else Locale.getDefault()
-    }
-
-    val liveNow = if (useLiveClock) rememberLiveClock() else null
-    val liveNextEvent = if (useLiveClock && liveNow != null) rememberNextEvent(liveNow) else null
-
-    val timeText = timeOverride ?: liveNow?.let(::formatHomeTime) ?: "00:00"
-    val dateText = dateOverride ?: liveNow?.let { formatHomeDate(it, locale) } ?: ""
-    val statusDateCandidates = remember(liveNow?.toLocalDate(), locale) {
-        liveNow?.toLocalDate()?.let { formatStatusDateCandidates(it, locale) } ?: emptyList()
-    }
-    val nextEvent = if (useLiveClock) liveNextEvent else nextEventOverride
-    val dayOfMonth = liveNow?.dayOfMonth
-
-    val homeSubtitles = remember(allApps, catalogLoaded) {
-        PlacesSpec.buildHomeSubtitles(allApps.map { it.toSpec() }, catalogLoaded = catalogLoaded)
-    }
-    val homeState = HomeUiState(
-        time = timeText,
-        date = dateText,
-        nextEvent = nextEvent,
-        primaryApps = primaryApps,
-        layoutMode = layoutMode,
-        dayOfMonth = dayOfMonth,
-        showMachine = false,
-        placeDescriptions = PlaceDescriptions(
-            communication = homeSubtitles.communication,
-            entertainment = homeSubtitles.entertainment,
-            tools = homeSubtitles.tools,
-        ),
-    )
-
-    val openLedgerAction: () -> Unit = {
-        if (ledgerSheet != null) {
-            ledger.animateTo(1f)
-        } else {
-            onExpandNotifications()
-        }
-    }
-
-    Box(
-        modifier
-            .fillMaxSize()
-            .onSizeChanged { size ->
-                val heightPx = size.height.toFloat().coerceAtLeast(1f)
-                drawer.travelPx = heightPx
-                ledger.travelPx = heightPx
-            },
-    ) {
-        // Hide Home face while translucent Recents is showing over the wallpaper so Home
-        // typography never bleeds behind task cards (Launcher3 OverviewState.java:110-117).
-        if (!recentsOpen) {
-            HomeScreen(
-                state = homeState,
-                onLaunchApp = onLaunchApp,
-                onControls = onOpenControls,
-                onLedger = openLedgerAction,
-                onAllApps = { drawer.animateTo(1f) },
-                supportsDarkText = supportsDarkText,
-                onOpenPlace = { place: Place ->
-                    if (place != Place.Machine) {
-                        activePlace = place
-                    }
-                },
-                modifier = Modifier.draggable(
-                    state = rememberDraggableState { deltaPx ->
-                        when {
-                            ledgerSheet != null && ledger.progress > 0f -> ledger.dragBy(-deltaPx)
-                            drawer.progress > 0f -> drawer.dragBy(deltaPx)
-                            ledgerSheet != null && deltaPx > 0f -> ledger.dragBy(-deltaPx)
-                            deltaPx < 0f -> drawer.dragBy(deltaPx)
-                        }
-                    },
-                    orientation = Orientation.Vertical,
-                    onDragStopped = { velocity ->
-                        when {
-                            ledgerSheet != null && ledger.progress > 0f -> ledger.settle(-velocity)
-                            drawer.progress > 0f -> drawer.settle(velocity)
-                        }
-                    },
-                ),
+        // Keep LauncherLayerState in sync with live layers and report to observers.
+        LaunchedEffect(drawerShown, ledgerShown, communicationOpen, query, keyboardVisible, recentsOpen) {
+            val synced = layerState.copy(
+                drawerOpen = drawerShown,
+                ledgerOpen = ledgerShown,
+                activePlaceName = if (communicationOpen) "Communication" else null,
+                searchQuery = if (drawerShown) query else "",
+                keyboardVisible = if (drawerShown) keyboardVisible else false,
+                recentsOpen = recentsOpen,
             )
+            layerState = synced
+            onLayerStateChanged?.invoke(synced)
         }
 
-        val openedPlace = activePlace
-        if (openedPlace != null && openedPlace != Place.Machine) {
-            val placeState = rememberPlacePageState(
-                place = openedPlace,
-                allApps = allApps,
-                nextEvent = nextEvent,
-                torchOn = torchOn,
-            )
-            PlaceDetailScreen(
-                state = placeState,
-                timeText = timeText,
-                dayOfMonth = dayOfMonth,
-                onLaunchApp = onLaunchApp,
-                onOpenControls = onOpenControls,
-                onToggleTorch = toggleTorch,
-                onClose = { activePlace = null },
-                statusDateCandidates = statusDateCandidates,
-            )
-        }
-
-        if (drawerShown) {
-            if (allAppsSheet != null) {
-                allAppsSheet(
-                    drawer,
-                    allApps,
-                    listState,
-                    query,
-                    { query = it },
-                    keyboardVisible,
-                    { keyboardVisible = it },
-                    onLaunchApp,
-                    { drawer.animateTo(0f) },
-                )
-            } else if (layoutMode == HomeLayoutMode.FourPlaces) {
-                PlacesAllAppsDrawer(
-                    drawer = drawer,
-                    apps = allApps,
-                    timeText = timeText,
-                    dayOfMonth = dayOfMonth,
-                    onLaunchApp = onLaunchApp,
-                    onToggleTorch = toggleTorch,
-                    onOpenControls = onOpenControls,
-                    onClose = { drawer.animateTo(0f) },
-                    statusDateCandidates = statusDateCandidates,
-                    torchOn = torchOn,
-                    privateSpace = privateSpace,
-                    onSetPrivateSpaceLocked = onSetPrivateSpaceLocked,
-                )
-            } else {
-                AllAppsDrawer(
-                    drawer = drawer,
-                    apps = allApps,
-                    listState = listState,
-                    query = query,
-                    onQuery = { query = it },
-                    keyboardVisible = keyboardVisible,
-                    onKeyboard = { keyboardVisible = it },
-                    timeText = timeText,
-                    dayOfMonth = dayOfMonth,
-                    onLaunchApp = onLaunchApp,
-                    onClose = { drawer.animateTo(0f) },
-                    statusDateCandidates = statusDateCandidates,
-                    onOpenControls = onOpenControls,
-                    privateSpace = privateSpace,
-                    onSetPrivateSpaceLocked = onSetPrivateSpaceLocked,
-                )
+        LaunchedEffect(recentsOpen) {
+            if (recentsOpen) {
+                communicationOpen = false
+                drawer.animateTo(0f)
+                ledger.animateTo(0f)
             }
         }
 
-        if (ledgerShown && ledgerSheet != null) {
-            ledgerSheet(ledger) { ledger.animateTo(0f) }
+        // Closing All apps always forgets the search query and returns the list to the top.
+        LaunchedEffect(drawerShown) {
+            if (!drawerShown) {
+                query = ""
+                keyboardVisible = false
+                listState.scrollToItem(0)
+            } else {
+                communicationOpen = false
+            }
         }
 
-        if (recentsOpen) {
-            RecentsOverlay(
-                tasks = recentTasks,
-                thumbnails = recentThumbnails,
-                status = StatusLineState(
-                    time = timeText,
-                    date = statusDateCandidates.firstOrNull(),
-                    shortDateCandidates = statusDateCandidates,
-                ),
-                dayOfMonth = dayOfMonth,
-                supportsDarkText = supportsDarkText,
-                onStatusClick = onOpenControls,
-                onOpenTask = onOpenRecentTask,
-                onDismissTask = onDismissRecentTask,
-                onClearAll = onClearAllRecents,
-                onClose = onCloseRecents,
-            )
+        LaunchedEffect(ledgerShown) {
+            if (ledgerShown) {
+                communicationOpen = false
+            }
+        }
+
+        // Every HOME intent returns cleanly to Home, closing all open layers.
+        LaunchedEffect(homePresses) {
+            if (homePresses > 0) {
+                communicationOpen = false
+                layerState = layerState.resetToHome()
+                query = ""
+                keyboardVisible = false
+                drawer.animateTo(0f)
+                ledger.animateTo(0f)
+                onLayerStateChanged?.invoke(layerState)
+            }
+        }
+
+        // ACTION_ALL_APPS opens the All apps drawer.
+        LaunchedEffect(allAppsTriggers) {
+            if (allAppsTriggers > 0) {
+                communicationOpen = false
+                layerState = layerState.openDrawer()
+                ledger.animateTo(0f)
+                drawer.animateTo(1f)
+            }
+        }
+
+        SheetBackHandler(state = drawer, enabled = drawerShown && !keyboardVisible)
+        SheetBackHandler(state = ledger, enabled = ledgerShown)
+
+        val liveNow = if (useLiveClock) rememberLiveClock() else null
+        val liveEvent = if (useLiveClock && liveNow != null) rememberNextHomeEvent(liveNow) else null
+
+        val clockText = timeOverride ?: liveNow?.let(::formatV5HomeClock) ?: "12:00"
+        val calendarEvent = if (useLiveClock) liveEvent else calendarEventOverride
+
+        val homeState = HomeUiState(
+            clockText = clockText,
+            weather = weatherOverride,
+            calendarEvent = calendarEvent,
+        )
+
+        val openLedgerAction: () -> Unit = {
+            if (ledgerSheet != null) {
+                ledger.animateTo(1f)
+            } else {
+                onExpandNotifications()
+            }
+        }
+
+        Box(
+            modifier
+                .fillMaxSize()
+                .onSizeChanged { size ->
+                    val heightPx = size.height.toFloat().coerceAtLeast(1f)
+                    drawer.travelPx = heightPx
+                    ledger.travelPx = heightPx
+                },
+        ) {
+            // Hide Home face while translucent Recents is showing over the wallpaper so Home
+            // typography never bleeds behind task cards.
+            if (!recentsOpen) {
+                HomeScreen(
+                    state = homeState,
+                    onOpenTarget = onOpenHomeTarget,
+                    onExpandNotifications = onExpandNotifications,
+                    onLedger = openLedgerAction,
+                    onOpenCommunication = { communicationOpen = true },
+                    transparentBackground = transparentHome,
+                    modifier = Modifier.draggable(
+                        state = rememberDraggableState { deltaPx ->
+                            when {
+                                ledgerSheet != null && ledger.progress > 0f -> ledger.dragBy(-deltaPx)
+                                drawer.progress > 0f -> drawer.dragBy(deltaPx)
+                                ledgerSheet != null && deltaPx > 0f -> ledger.dragBy(-deltaPx)
+                                deltaPx < 0f -> {
+                                    downwardPullPx = 0f
+                                    drawer.dragBy(deltaPx)
+                                }
+                                deltaPx > 0f -> {
+                                    downwardPullPx += deltaPx
+                                }
+                            }
+                        },
+                        orientation = Orientation.Vertical,
+                        onDragStopped = { velocity ->
+                            when {
+                                ledgerSheet != null && ledger.progress > 0f -> ledger.settle(-velocity)
+                                drawer.progress > 0f -> drawer.settle(velocity)
+                                downwardPullPx >= shadeTriggerPx || velocity > flingPx -> {
+                                    onExpandNotifications()
+                                }
+                            }
+                            downwardPullPx = 0f
+                        },
+                    ),
+                )
+            }
+
+            if (communicationOpen) {
+                val tabs = communicationTabsOverride ?: rememberCommunicationTabs()
+                CommunicationScreen(
+                    tabs = tabs,
+                    onBack = { communicationOpen = false },
+                    onCall = onCallPerson,
+                    onMessage = onMessagePerson,
+                    onOpenPerson = onOpenPerson,
+                )
+            }
+
+            if (drawerShown) {
+                if (allAppsSheet != null) {
+                    allAppsSheet(
+                        drawer,
+                        allApps,
+                        listState,
+                        query,
+                        { query = it },
+                        keyboardVisible,
+                        { keyboardVisible = it },
+                        onLaunchApp,
+                        { drawer.animateTo(0f) },
+                    )
+                } else {
+                    AllAppsDrawer(
+                        drawer = drawer,
+                        apps = allApps,
+                        listState = listState,
+                        query = query,
+                        onQuery = { query = it },
+                        keyboardVisible = keyboardVisible,
+                        onKeyboard = { keyboardVisible = it },
+                        onLaunchApp = onLaunchApp,
+                        onClose = { drawer.animateTo(0f) },
+                        privateSpace = privateSpace,
+                        onSetPrivateSpaceLocked = onSetPrivateSpaceLocked,
+                    )
+                }
+            }
+
+            if (ledgerShown && ledgerSheet != null) {
+                ledgerSheet(ledger) { ledger.animateTo(0f) }
+            }
+
+            if (recentsOpen) {
+                RecentsOverlay(
+                    tasks = recentTasks,
+                    thumbnails = recentThumbnails,
+                    onOpenTask = onOpenRecentTask,
+                    onDismissTask = onDismissRecentTask,
+                    onClearAll = onClearAllRecents,
+                    onClose = onCloseRecents,
+                    transparentScrim = transparentHome,
+                )
+            }
         }
     }
 }

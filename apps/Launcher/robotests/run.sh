@@ -30,11 +30,11 @@ else
     "org.vibeos.launcher.HomeWallpaperWindowTest"
     "org.vibeos.launcher.HomeWallpaperRenderingTest"
     "org.vibeos.launcher.HomeScreenScreenshotTest"
+    "org.vibeos.launcher.CommunicationScreenTest"
     "org.vibeos.launcher.AllAppsDrawerTest"
-    "org.vibeos.launcher.FourPlacesScreenshotTest"
-    "org.vibeos.launcher.PlaceDetailScreenTest"
     "org.vibeos.launcher.RecentsOverlayTest"
     "org.vibeos.launcher.PhoneNavBarRoboTest"
+    "org.vibeos.launcher.LauncherV5ScreenshotTest"
   )
 fi
 

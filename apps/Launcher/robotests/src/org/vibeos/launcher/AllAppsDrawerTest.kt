@@ -7,23 +7,29 @@ package org.vibeos.launcher
 import android.content.ComponentName
 import android.graphics.Rect
 import android.os.Process
+import android.os.UserHandle
 import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import com.vibeos.ui.theme.VibeTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -34,20 +40,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.vibeos.keyboard.AccentState
-import org.vibeos.keyboard.Clip
-import org.vibeos.keyboard.KeyboardLanguage
-import org.vibeos.keyboard.KeyboardLayer
-import org.vibeos.keyboard.RamsKeyboardTray
-import org.vibeos.keyboard.ShiftState
 import org.vibeos.rams.design.DrawerState
-import org.vibeos.rams.design.Glyph
-import org.vibeos.rams.design.MockScreen
 import org.vibeos.rams.design.rememberDrawerState
 import org.vibeos.rams.screenshot.RamsScreenshotRule
-import org.vibeos.rams.storybook.Catalog
-import org.vibeos.rams.storybook.STORYBOOK_DAY
-import org.vibeos.rams.storybook.StorybookScreens
 
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w424dp-h933dp-xxhdpi")
@@ -57,195 +52,93 @@ class AllAppsDrawerTest {
     val screenshotRule = RamsScreenshotRule()
 
     @Test
-    fun allAppsDrawerMatchesAllAppsMockupGolden() {
-        val apps = storybookAllApps()
-
-        val result = screenshotRule.assertMatchesReferenceComposable(
-            name = "launcher-all-apps",
-            expectedContent = StorybookScreens.getValue("apps"),
-            actualContent = {
-                MockScreen(status = "20:16") {
-                    AllAppsDrawerContent(
-                        apps = apps,
-                        query = "",
-                        keyboardVisible = false,
-                        dayOfMonth = STORYBOOK_DAY,
-                        onActivateSearch = {},
-                        onLaunchApp = { _, _ -> },
-                        onClose = {},
-                    )
-                }
-            },
-        )
-        assertTrue(
-            "Expected near-exact match to AllAppsMockup, got SSIM=${result.ssim}",
-            result.ssim >= 0.999,
-        )
-    }
-
-    @Test
-    fun allAppsSearchWithKeyboardMatchesKeyboardSearchMockupGolden() {
-        // KeyboardSearchMockup illustrates the three "C" prefix matches ("Calculator",
-        // "Calendar", "Camera") for query "ca"; omit "Authenticator" (whose substring
-        // "Authenti[ca]tor" is also matched by real substring search, verified in
-        // typingInEmbeddedKeyboardFiltersPrefixFirstAndEnterLaunchesTopMatch).
-        val apps = storybookAllApps().filterNot { it.label == "Authenticator" }
-        val sampleFreshClip = Clip(
-            text = "Brick Lane 91, London E1 6QL",
-            time = 0L,
-            pinned = false,
-            sensitive = false,
-        )
-
-        val result = screenshotRule.assertMatchesReferenceComposable(
-            name = "launcher-all-apps-keyboard-search",
-            expectedContent = StorybookScreens.getValue("keyboard-search"),
-            actualContent = {
-                MockScreen(status = "20:45") {
-                    AllAppsDrawerContent(
-                        apps = apps,
-                        query = "ca",
-                        keyboardVisible = true,
-                        dayOfMonth = STORYBOOK_DAY,
-                        blinkCursor = false,
-                        onActivateSearch = {},
-                        onLaunchApp = { _, _ -> },
-                        onClose = {},
-                    )
-                    AllAppsKeyboardTrayBleed(bleedBottom = true) {
-                        RamsKeyboardTray(
-                            language = KeyboardLanguage.English,
-                            multiLanguage = true,
-                            nextLanguage = KeyboardLanguage.Greek,
-                            layer = KeyboardLayer.Letters,
-                            shift = ShiftState.Off,
-                            accent = AccentState.Off,
-                            enterIsAction = true,
-                            hasSelection = false,
-                            hasText = true,
-                            words = null,
-                            clipboardEnabled = true,
-                            freshClip = sampleFreshClip,
-                            clips = listOf(sampleFreshClip),
-                            confirmEraseRecent = false,
-                            onType = {},
-                            onSpace = {},
-                            onDelete = {},
-                            onEnter = {},
-                            onToggleShift = {},
-                            onToggleAccent = {},
-                            onToggleSymbols = {},
-                            onSwitchLanguage = {},
-                            onWord = {},
-                            onEdit = {},
-                            onPasteFresh = {},
-                            onToggleClipboard = {},
-                            onPasteClip = {},
-                            onTogglePin = {},
-                            onEraseRecentClick = {},
-                        )
-                    }
-                }
-            },
-        )
-        assertTrue(
-            "Expected high match to KeyboardSearchMockup, got SSIM=${result.ssim}",
-            result.ssim >= 0.99,
-        )
-    }
-
-    @Test
-    fun typingInEmbeddedKeyboardFiltersPrefixFirstAndEnterLaunchesTopMatch() {
+    fun drawerShowsAllAppsIncludingThirdPartyAndEmbeddedKeyboardFiltersAndLaunchesTopMatch() {
         val user = Process.myUserHandle()
         val apps = listOf(
-            sampleApp("com.example.art", "Art", Glyph.Monogram, user, isWork = false),
-            sampleApp("org.vibeos.calculator", "Calculator", Glyph.Calculator, user, isWork = false),
-            sampleApp("org.vibeos.calendar", "Calendar", Glyph.Calendar, user, isWork = false),
-            sampleApp("com.oplus.camera", "Camera", Glyph.Camera, user, isWork = false),
-            sampleApp("org.vibeos.mail", "Mail", Glyph.Mail, user, isWork = true),
+            sampleApp("com.example.art", "Art", user, isWork = false),
+            sampleApp("org.vibeos.calculator", "Calculator", user, isWork = false),
+            sampleApp("org.vibeos.calendar", "Calendar", user, isWork = false),
+            sampleApp("com.oplus.camera", "Camera", user, isWork = false),
+            sampleApp("org.fdroid.fdroid", "F-Droid", user, isWork = false),
+            sampleApp("org.mozilla.fennec_fdroid", "Fennec", user, isWork = false),
+            sampleApp("org.vibeos.mail", "Mail", user, isWork = true),
         )
         var launched: InstalledApp? = null
         var launchedBounds: Rect? = null
+        val allAppsTriggers = mutableIntStateOf(1)
 
         val rule = screenshotRule.composeRule
         rule.setContent {
             LauncherRoot(
-                primaryApps = listOf(apps[0]),
                 allApps = apps,
-                layoutMode = HomeLayoutMode.FiveTools,
                 homePresses = 0,
+                allAppsTriggers = allAppsTriggers.intValue,
                 onLaunchApp = { app, bounds ->
                     launched = app
                     launchedBounds = bounds
                 },
-                onOpenControls = {},
+                onOpenHomeTarget = { _, _ -> },
                 onExpandNotifications = {},
-                timeOverride = "20:45",
-                dateOverride = "Sunday 13 December",
-                nextEventOverride = null,
+                timeOverride = "8:23",
                 useLiveClock = false,
             )
         }
-
-        // Open All apps drawer and verify work-profile "Work" suffix and letter sections.
-        rule.onNodeWithText("All apps").performClick()
         rule.waitForIdle()
-        rule.onNodeWithContentDescription("Close").assertIsDisplayed()
-        rule.onNodeWithText("Work").assertIsDisplayed()
-        rule.onNodeWithText("Calculator").assertIsDisplayed()
 
-        // Tap the filled search field to raise the embedded RamsKeyboard tray.
+        // Third-party apps (F-Droid, Fennec), system apps, and Work profile subtitle are reachable.
+        rule.onNodeWithContentDescription("Close").assertIsDisplayed()
+        rule.onNodeWithText("Calculator").assertIsDisplayed()
+        rule.onNodeWithText("F-Droid").assertIsDisplayed()
+        rule.onNodeWithText("Fennec").assertIsDisplayed()
+        rule.onNodeWithText("Work").assertIsDisplayed()
+
+        // Tap the v5 outlined search pill to raise the embedded VibeKeyboard.
         rule.onNodeWithContentDescription("Search apps").performClick()
         rule.waitForIdle()
 
-        // Type "ca" on the embedded keyboard keys.
+        // Type "ca" on the embedded VibeKeyboard keys.
         rule.onNodeWithContentDescription("c").performClick()
         rule.onNodeWithContentDescription("a").performClick()
         rule.waitForIdle()
 
-        rule.onNodeWithText("ca").assertIsDisplayed()
         rule.onNodeWithText("Calculator").assertIsDisplayed()
         rule.onNodeWithText("Calendar").assertIsDisplayed()
         rule.onNodeWithText("Camera").assertIsDisplayed()
 
-        // Press Enter on the embedded keyboard -> launches the top match ("Calculator").
-        rule.onNodeWithContentDescription("Enter").performClick()
+        // Press Enter ("Open") on the embedded VibeKeyboard -> launches top match ("Calculator").
+        rule.onNodeWithContentDescription("Open").performClick()
         rule.waitForIdle()
 
         assertEquals("org.vibeos.calculator", launched?.packageName)
-        assertNotNull("Expected captured tile bounds for top match launch", launchedBounds)
+        assertNotNull("Expected captured badge bounds for top match launch", launchedBounds)
     }
 
     @Test
     fun emptySearchShowsPlainSentenceAndClosingResetsQueryAndKeyboard() {
         val user = Process.myUserHandle()
         val apps = listOf(
-            sampleApp("org.vibeos.calculator", "Calculator", Glyph.Calculator, user, isWork = false),
-            sampleApp("com.oplus.camera", "Camera", Glyph.Camera, user, isWork = false),
+            sampleApp("org.vibeos.calculator", "Calculator", user, isWork = false),
+            sampleApp("com.oplus.camera", "Camera", user, isWork = false),
         )
         var latestLayerState = LauncherLayerState()
+        val allAppsTriggers = mutableIntStateOf(1)
 
         val rule = screenshotRule.composeRule
         rule.setContent {
             LauncherRoot(
-                primaryApps = listOf(apps[1]),
                 allApps = apps,
-                layoutMode = HomeLayoutMode.FiveTools,
                 homePresses = 0,
+                allAppsTriggers = allAppsTriggers.intValue,
                 onLaunchApp = { _, _ -> },
-                onOpenControls = {},
+                onOpenHomeTarget = { _, _ -> },
                 onExpandNotifications = {},
-                timeOverride = "20:45",
-                dateOverride = "Sunday 13 December",
-                nextEventOverride = null,
+                timeOverride = "8:23",
                 useLiveClock = false,
                 onLayerStateChanged = { latestLayerState = it },
             )
         }
-
-        // Open drawer, open search keyboard, type a query with zero matches.
-        rule.onNodeWithText("All apps").performClick()
         rule.waitForIdle()
+
         rule.onNodeWithContentDescription("Search apps").performClick()
         rule.waitForIdle()
         assertTrue(latestLayerState.keyboardVisible)
@@ -257,7 +150,7 @@ class AllAppsDrawerTest {
         rule.onNodeWithText("No app called “zz”.").assertIsDisplayed()
         assertEquals("zz", latestLayerState.searchQuery)
 
-        // Close drawer via CloseKey -> query and keyboard reset cleanly.
+        // Close drawer via ScreenHeader close button -> query and keyboard reset cleanly.
         rule.onNodeWithContentDescription("Close").performClick()
         rule.waitForIdle()
 
@@ -266,7 +159,7 @@ class AllAppsDrawerTest {
         assertEquals("", latestLayerState.searchQuery)
 
         // Re-opening All apps starts fresh with placeholder and full list.
-        rule.onNodeWithText("All apps").performClick()
+        rule.runOnUiThread { allAppsTriggers.intValue++ }
         rule.waitForIdle()
         rule.onNodeWithText("Search apps").assertIsDisplayed()
         rule.onNodeWithText("Calculator").assertIsDisplayed()
@@ -276,35 +169,31 @@ class AllAppsDrawerTest {
     fun tappingEnterOnEmptySearchDoesNotLaunchFirstAppAndQueryIsReadInSemantics() {
         val user = Process.myUserHandle()
         val apps = listOf(
-            sampleApp("org.vibeos.calculator", "Calculator", Glyph.Calculator, user, isWork = false),
-            sampleApp("com.oplus.camera", "Camera", Glyph.Camera, user, isWork = false),
+            sampleApp("org.vibeos.calculator", "Calculator", user, isWork = false),
+            sampleApp("com.oplus.camera", "Camera", user, isWork = false),
         )
         var launched: InstalledApp? = null
 
         val rule = screenshotRule.composeRule
         rule.setContent {
             LauncherRoot(
-                primaryApps = listOf(apps[1]),
                 allApps = apps,
-                layoutMode = HomeLayoutMode.FiveTools,
                 homePresses = 0,
+                allAppsTriggers = 1,
                 onLaunchApp = { app, _ -> launched = app },
-                onOpenControls = {},
+                onOpenHomeTarget = { _, _ -> },
                 onExpandNotifications = {},
-                timeOverride = "20:45",
-                dateOverride = "Sunday 13 December",
-                nextEventOverride = null,
+                timeOverride = "8:23",
                 useLiveClock = false,
             )
         }
-
-        rule.onNodeWithText("All apps").performClick()
         rule.waitForIdle()
+
         rule.onNodeWithContentDescription("Search apps").performClick()
         rule.waitForIdle()
 
-        // Pressing dark Enter ("New line") when query is empty must NOT launch the first app.
-        rule.onNodeWithContentDescription("New line").performClick()
+        // Pressing Enter when query is empty must NOT launch the first app.
+        rule.onNodeWithContentDescription("Enter").performClick()
         rule.waitForIdle()
         assertNull("Enter on empty search must not launch an app", launched)
 
@@ -316,38 +205,57 @@ class AllAppsDrawerTest {
     }
 
     @Test
-    fun unlockedPrivateSpaceAppsShowInBottomPrivateSectionAndHardwareKeysEditQuery() {
+    fun privateSpaceUnlockLockControlsAndHardwareKeysWorkCleanly() {
         val user = Process.myUserHandle()
-        val privateUser = android.os.UserHandle.of(20)
+        val privateUser = UserHandle.of(20)
+        val privateState = mutableStateOf(
+            PrivateSpaceState(userHandle = privateUser, isLocked = true, hideWhenLocked = false),
+        )
+        val lockRequests = mutableListOf<Boolean>()
         val apps = listOf(
-            sampleApp("org.vibeos.calculator", "Calculator", Glyph.Calculator, user, isWork = false),
-            sampleApp(
-                "com.example.vault",
-                "Vault",
-                Glyph.Monogram,
-                privateUser,
-                isWork = false,
-                isPrivate = true,
-            ),
+            sampleApp("org.vibeos.calculator", "Calculator", user, isWork = false),
+            sampleApp("com.example.vault", "Vault", privateUser, isWork = false, isPrivate = true),
         )
 
         val rule = screenshotRule.composeRule
         rule.setContent {
-            MockScreen(status = "20:16") {
-                AllAppsDrawerContent(
+            VibeTheme {
+                AllAppsDrawerBody(
                     apps = apps,
                     query = "",
                     keyboardVisible = false,
                     onActivateSearch = {},
+                    onClearQuery = {},
                     onLaunchApp = { _, _ -> },
                     onClose = {},
+                    privateSpace = privateState.value,
+                    onSetPrivateSpaceLocked = { lock ->
+                        lockRequests.add(lock)
+                        privateState.value = privateState.value.copy(isLocked = lock)
+                    },
                 )
             }
         }
         rule.waitForIdle()
 
+        // While locked, Private Space apps must not leak, and Unlock requests unlock.
+        rule.onAllNodesWithText("Vault").assertCountEquals(0)
         rule.onNodeWithText("Private").assertIsDisplayed()
+        rule.onNodeWithText("Unlock").assertIsDisplayed().performClick()
+        rule.waitForIdle()
+        assertEquals(listOf(false), lockRequests)
+
+        // Once unlocked, Vault appears and Lock locks it back.
         rule.onNodeWithText("Vault").assertIsDisplayed()
+        rule.onNodeWithText("Lock").assertIsDisplayed().performClick()
+        rule.waitForIdle()
+        assertEquals(listOf(false, true), lockRequests)
+        rule.onAllNodesWithText("Vault").assertCountEquals(0)
+
+        // When hideWhenLocked == true while locked, Private section is hidden completely.
+        privateState.value = privateState.value.copy(hideWhenLocked = true)
+        rule.waitForIdle()
+        rule.onAllNodesWithText("Private").assertCountEquals(0)
 
         // Exercise hardware keyboard typing, backspace, enter, and escape.
         var query = ""
@@ -412,7 +320,6 @@ class AllAppsDrawerTest {
             sampleApp(
                 pkg = "com.example.app$i",
                 label = "App ${i.toString().padStart(2, '0')}",
-                glyph = Glyph.Monogram,
                 user = user,
                 isWork = false,
             )
@@ -422,25 +329,25 @@ class AllAppsDrawerTest {
 
         val rule = screenshotRule.composeRule
         rule.setContent {
-            drawer = rememberDrawerState()
-            listState = rememberLazyListState()
-            androidx.compose.runtime.LaunchedEffect(drawer) {
-                drawer.travelPx = 2800f
-                drawer.jumpTo(1f)
+            VibeTheme {
+                drawer = rememberDrawerState()
+                listState = rememberLazyListState()
+                androidx.compose.runtime.LaunchedEffect(drawer) {
+                    drawer.travelPx = 2800f
+                    drawer.jumpTo(1f)
+                }
+                AllAppsDrawer(
+                    drawer = drawer,
+                    apps = apps,
+                    listState = listState,
+                    query = "",
+                    onQuery = {},
+                    keyboardVisible = false,
+                    onKeyboard = {},
+                    onLaunchApp = { _, _ -> },
+                    onClose = {},
+                )
             }
-            AllAppsDrawer(
-                drawer = drawer,
-                apps = apps,
-                listState = listState,
-                query = "",
-                onQuery = {},
-                keyboardVisible = false,
-                onKeyboard = {},
-                timeText = "20:16",
-                dayOfMonth = STORYBOOK_DAY,
-                onLaunchApp = { _, _ -> },
-                onClose = {},
-            )
         }
         rule.waitForIdle()
         assertEquals(0, listState.firstVisibleItemIndex)
@@ -521,80 +428,57 @@ class AllAppsDrawerTest {
     fun tappingEmptyAreaOfOpenAllAppsDrawerDoesNotInvokeHomeHandlers() {
         val user = Process.myUserHandle()
         val apps = listOf(
-            sampleApp("org.vibeos.calculator", "Calculator", Glyph.Calculator, user, isWork = false),
+            sampleApp("org.vibeos.calculator", "Calculator", user, isWork = false),
         )
         var homeClicks = 0
         var homeLongClicks = 0
 
         val rule = screenshotRule.composeRule
         rule.setContent {
-            val drawer = rememberDrawerState()
-            val listState = rememberLazyListState()
-            androidx.compose.runtime.LaunchedEffect(drawer) {
-                drawer.travelPx = 2800f
-                drawer.jumpTo(1f)
-            }
-            Box(Modifier.fillMaxSize()) {
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .combinedClickable(
-                            onClick = { homeClicks++ },
-                            onLongClick = { homeLongClicks++ },
-                        ),
-                )
-                AllAppsDrawer(
-                    drawer = drawer,
-                    apps = apps,
-                    listState = listState,
-                    query = "",
-                    onQuery = {},
-                    keyboardVisible = false,
-                    onKeyboard = {},
-                    timeText = "20:16",
-                    dayOfMonth = STORYBOOK_DAY,
-                    onLaunchApp = { _, _ -> },
-                    onClose = {},
-                )
+            VibeTheme {
+                val drawer = rememberDrawerState()
+                val listState = rememberLazyListState()
+                androidx.compose.runtime.LaunchedEffect(drawer) {
+                    drawer.travelPx = 2800f
+                    drawer.jumpTo(1f)
+                }
+                Box(Modifier.fillMaxSize()) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .combinedClickable(
+                                onClick = { homeClicks++ },
+                                onLongClick = { homeLongClicks++ },
+                            ),
+                    )
+                    AllAppsDrawer(
+                        drawer = drawer,
+                        apps = apps,
+                        listState = listState,
+                        query = "",
+                        onQuery = {},
+                        keyboardVisible = false,
+                        onKeyboard = {},
+                        onLaunchApp = { _, _ -> },
+                        onClose = {},
+                    )
+                }
             }
         }
         rule.waitForIdle()
 
-        // Tap and long-press on the empty lower half of the open All apps drawer.
-        rule.onRoot().performTouchInput {
-            click(Offset(centerX, 2200f))
-        }
-        rule.waitForIdle()
-        rule.onRoot().performTouchInput {
-            longClick(Offset(centerX, 2200f))
-        }
+        rule.onRoot().performTouchInput { click(Offset(centerX, 2200f)) }
+        rule.onRoot().performTouchInput { longClick(Offset(centerX, 2200f)) }
         rule.waitForIdle()
 
         assertEquals("Tap on open AllAppsDrawer must not reach Home click handler", 0, homeClicks)
         assertEquals("Long-press on open AllAppsDrawer must not reach Home long-click handler", 0, homeLongClicks)
     }
 
-    private fun storybookAllApps(): List<InstalledApp> {
-        val user = Process.myUserHandle()
-        return Catalog.all.mapIndexed { index, app ->
-            InstalledApp(
-                componentName = ComponentName("org.vibeos.storybook.${app.id}", ".MainActivity"),
-                userHandle = user,
-                userSerialNumber = 0L,
-                label = app.name,
-                tool = KnownTool.Monogram,
-                glyph = app.glyph,
-                monogram = app.name.firstOrNull()?.uppercaseChar() ?: '?',
-                isWorkProfile = false,
-            )
-        }
-    }
-
     private fun sampleApp(
         pkg: String,
         label: String,
-        glyph: Glyph,
-        user: android.os.UserHandle,
+        user: UserHandle,
         isWork: Boolean,
         isPrivate: Boolean = false,
     ): InstalledApp = InstalledApp(
@@ -607,7 +491,6 @@ class AllAppsDrawerTest {
         },
         label = label,
         tool = LauncherCatalogSpec.resolveTool(pkg),
-        glyph = glyph,
         monogram = LauncherCatalogSpec.monogramChar(label),
         isWorkProfile = isWork,
         isPrivateProfile = isPrivate,

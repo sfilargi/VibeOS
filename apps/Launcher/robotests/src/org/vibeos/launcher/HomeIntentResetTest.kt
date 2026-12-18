@@ -11,13 +11,19 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.test.platform.app.InstrumentationRegistry
+import com.vibeos.ui.components.VibeText
+import com.vibeos.ui.theme.VibeTheme
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -25,8 +31,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.vibeos.rams.design.Glyph
-import org.vibeos.rams.design.Label
 
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w424dp-h933dp-xxhdpi")
@@ -36,12 +40,14 @@ class HomeIntentResetTest {
     val composeRule = createAndroidComposeRule<MainActivity>()
 
     @Test
-    fun mainActivityHomeIntentClosesOpenAllAppsDrawer() {
+    fun mainActivitySwipeUpOpensAllAppsAndHomeIntentClosesIt() {
         composeRule.waitForIdle()
         assertTrue(composeRule.activity.currentLayerState.isAtHome)
 
-        // Open the All apps layer by tapping the real Home footer ForwardButton.
-        composeRule.onNodeWithText("All apps").performClick()
+        // Open All apps via vertical swipe up on Home.
+        composeRule.onRoot().performTouchInput {
+            swipeUp(startY = height * 0.75f, endY = height * 0.15f)
+        }
         composeRule.waitForIdle()
         assertTrue(composeRule.activity.currentLayerState.drawerOpen)
         composeRule.onNodeWithContentDescription("Close").assertIsDisplayed()
@@ -98,7 +104,7 @@ class LauncherRootLayerResetTest {
     val composeRule = createComposeRule()
 
     @Test
-    fun launcherRootHomePressResetsLedgerAndDrawerLayers() {
+    fun launcherRootHomePressResetsNotificationSheetAndDrawerLayers() {
         val homePresses = mutableIntStateOf(0)
         var latestLayerState = LauncherLayerState()
         val sampleApps = listOf(
@@ -108,7 +114,6 @@ class LauncherRootLayerResetTest {
                 userSerialNumber = 0L,
                 label = "Phone",
                 tool = KnownTool.Phone,
-                glyph = Glyph.Phone,
                 monogram = 'P',
                 isWorkProfile = false,
             ),
@@ -116,34 +121,39 @@ class LauncherRootLayerResetTest {
 
         composeRule.setContent {
             LauncherRoot(
-                primaryApps = sampleApps,
                 allApps = sampleApps,
-                layoutMode = HomeLayoutMode.FiveTools,
                 homePresses = homePresses.intValue,
                 onLaunchApp = { _, _ -> },
-                onOpenControls = {},
+                onOpenHomeTarget = { _, _ -> },
                 onExpandNotifications = {},
-                timeOverride = "20:06",
-                dateOverride = "Sunday 13 December",
-                nextEventOverride = "Mon 09:30  Design review",
+                timeOverride = "8:23",
                 useLiveClock = false,
                 onLayerStateChanged = { latestLayerState = it },
                 ledgerSheet = { _, _ ->
-                    Box(Modifier.fillMaxSize()) { Label("Ledger layer open") }
+                    Box(Modifier.fillMaxSize()) { VibeText("Notifications layer open", VibeTheme.type.body) }
                 },
             )
         }
 
-        // Open Ledger layer via Home PairRow button.
-        composeRule.onNodeWithText("Ledger").performClick()
+        // Open notifications sheet via top grabber.
+        composeRule.onNodeWithContentDescription("Open notifications and quick settings").performClick()
         composeRule.waitForIdle()
         assertTrue(latestLayerState.ledgerOpen)
-        composeRule.onNodeWithText("Ledger layer open").assertIsDisplayed()
+        composeRule.onNodeWithText("Notifications layer open").assertIsDisplayed()
 
-        // Simulate HOME press -> Ledger layer closes and Home returns unobstructed.
+        // Simulate HOME press -> sheet closes and Home returns unobstructed.
         composeRule.runOnUiThread { homePresses.intValue++ }
         composeRule.waitForIdle()
         assertFalse(latestLayerState.ledgerOpen)
         assertTrue(latestLayerState.isAtHome)
+
+        // Verify swipe-up also opens All apps cleanly from idle Home.
+        composeRule.onRoot().performTouchInput {
+            down(Offset(centerX, height * 0.75f))
+            moveTo(Offset(centerX, height * 0.15f))
+            up()
+        }
+        composeRule.waitForIdle()
+        assertTrue(latestLayerState.drawerOpen)
     }
 }
