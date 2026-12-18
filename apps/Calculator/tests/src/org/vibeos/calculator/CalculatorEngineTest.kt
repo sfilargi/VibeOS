@@ -15,231 +15,196 @@ class CalculatorEngineTest {
     private fun enter(initial: CalculatorState = CalculatorState(), input: String): CalculatorState {
         var s = initial
         for (ch in input) {
+            if (ch == ' ') continue
             s = when (ch) {
-                in '0'..'9' -> CalculatorEngine.digit(s, ch)
-                '.' -> CalculatorEngine.decimalPoint(s)
-                '+' -> CalculatorEngine.operator(s, Operator.ADD)
-                '-', '−' -> CalculatorEngine.operator(s, Operator.SUBTRACT)
-                '*', '×' -> CalculatorEngine.operator(s, Operator.MULTIPLY)
-                '/', '÷' -> CalculatorEngine.operator(s, Operator.DIVIDE)
-                '=' -> CalculatorEngine.equals(s)
-                'C' -> CalculatorEngine.clear()
                 'E' -> CalculatorEngine.erase(s)
-                ' ' -> s
-                else -> error("Unexpected token '$ch'")
+                else -> CalculatorEngine.press(s, ch.toString())
             }
         }
         return s
     }
 
     @Test
-    fun emptyStateMatchesMockup() {
+    fun emptyStateDefaultsToZeroAndBlankPreview() {
         val s = CalculatorState()
         assertTrue(s.isEmpty)
-        assertNull(s.sumLine)
-        assertEquals("0", s.figureLine)
-        assertFalse(s.isTyped)
+        assertEquals("0", s.displayExpression)
+        assertEquals("", s.preview)
         assertNull(s.warning)
-        assertFalse(s.canClear)
-        assertFalse(s.equalsReady)
+    }
+
+    @Test
+    fun mockupExpressionEvaluatesLivePreviewAndEquals() {
+        val s = enter(input = "12×(3+4)")
+        assertEquals("12×(3+4)", s.displayExpression)
+        assertEquals("= 84", s.preview)
+        assertNull(s.warning)
+
+        val evaluated = CalculatorEngine.equals(s)
+        assertEquals("84", evaluated.displayExpression)
+        assertEquals("", evaluated.preview)
+        assertTrue(evaluated.justEvaluated)
+        assertNull(evaluated.warning)
     }
 
     @Test
     fun exactDecimalPrecisionZeroPointOnePlusZeroPointTwo() {
-        val s = enter(input = "0.1 + 0.2 =")
-        assertEquals("0.1 + 0.2 =", s.sumLine)
-        assertEquals("0.3", s.figureLine)
-        assertTrue(s.isResult)
-        assertTrue(s.canClear)
-        assertFalse(s.equalsReady)
+        val typing = enter(input = "0.1+0.2")
+        assertEquals("0.1+0.2", typing.displayExpression)
+        assertEquals("= 0.3", typing.preview)
+
+        val res = CalculatorEngine.equals(typing)
+        assertEquals("0.3", res.displayExpression)
+        assertEquals("", res.preview)
+        assertTrue(res.justEvaluated)
     }
 
     @Test
-    fun trailingZeroRetentionAndThousandsGrouping() {
-        val fig = enter(input = "2485.60")
-        assertNull(fig.sumLine)
-        assertEquals("2 485.60", fig.figureLine)
-        assertTrue(fig.isTyped)
-        assertTrue(fig.canClear)
-        assertFalse(fig.equalsReady)
+    fun operatorPrecedenceAndNestedParentheses() {
+        val prec = enter(input = "2+3×4")
+        assertEquals("= 14", prec.preview)
+        assertEquals("14", CalculatorEngine.equals(prec).displayExpression)
 
-        val exact = enter(input = "184.60")
-        assertEquals("184.60", exact.figureLine)
+        val grouped = enter(input = "(2+3)×4")
+        assertEquals("= 20", grouped.preview)
+        assertEquals("20", CalculatorEngine.equals(grouped).displayExpression)
 
-        val sum = enter(fig, "÷ 4")
-        assertEquals("2 485.60 ÷", sum.sumLine)
-        assertEquals("4", sum.figureLine)
-        assertTrue(sum.equalsReady)
-
-        val res = CalculatorEngine.equals(sum)
-        assertEquals("2 485.60 ÷ 4 =", res.sumLine)
-        assertEquals("621.4", res.figureLine)
-        assertFalse(res.equalsReady)
+        val nested = enter(input = "((1+2)×(3+4))+5=")
+        assertEquals("26", nested.displayExpression)
     }
 
     @Test
-    fun nothingEvaluatedBeforeEquals() {
-        val s = enter(input = "2 + 3 × 4")
-        assertEquals("2 + 3 ×", s.sumLine)
-        assertEquals("4", s.figureLine)
-        assertTrue(s.equalsReady)
-        assertFalse(s.isResult)
+    fun divideByZeroReportsWarningOnEqualsAndRecovers() {
+        // While typing "2485.60÷0" (user might continue with ".5"), preview is blank, no warning yet.
+        val typingZero = enter(input = "2485.60÷0")
+        assertFalse(typingZero.isError)
+        assertEquals("", typingZero.preview)
 
-        // Standard precedence applied only when '=' is pressed: 2 + (3 * 4) = 14
-        val res = CalculatorEngine.equals(s)
-        assertEquals("2 + 3 × 4 =", res.sumLine)
-        assertEquals("14", res.figureLine)
-    }
+        // Continuing with ".5" evaluates cleanly.
+        val half = enter(typingZero, ".5")
+        assertEquals("= 4971.2", half.preview)
 
-    @Test
-    fun divideByZeroAndRecovery() {
-        val err = enter(input = "2485.60 ÷ 0 =")
+        // Pressing '=' on "2485.60÷0" reports explicit divide-by-zero warning.
+        val err = CalculatorEngine.equals(typingZero)
         assertTrue(err.isError)
-        assertEquals("2 485.60 ÷ 0 =", err.sumLine)
-        assertNull(err.figureLine)
         assertEquals(CalculatorEngine.DIVIDE_BY_ZERO_WARNING, err.warning)
-        assertTrue(err.canClear)
-        assertFalse(err.equalsReady)
+        assertEquals("", err.preview)
 
-        // Recovery via Erase steps back to "2 485.60 ÷" so user can enter a valid divisor
+        // Recovery via Erase drops '0' so the user can enter a valid divisor.
         val afterErase = CalculatorEngine.erase(err)
         assertFalse(afterErase.isError)
-        assertEquals("2 485.60 ÷", afterErase.sumLine)
-        assertEquals("0", afterErase.figureLine)
-        assertFalse(afterErase.isTyped)
-        val recovered = enter(afterErase, "4 =")
-        assertEquals("621.4", recovered.figureLine)
+        assertEquals("2485.60÷", afterErase.displayExpression)
+        val recovered = enter(afterErase, "4=")
+        assertEquals("621.4", recovered.displayExpression)
 
-        // Recovery via typing a new digit starts a fresh calculation
+        // Recovery via typing a new digit starts a fresh calculation.
         val fresh = enter(err, "7")
         assertFalse(fresh.isError)
-        assertNull(fresh.sumLine)
-        assertEquals("7", fresh.figureLine)
+        assertEquals("7", fresh.displayExpression)
 
-        // Recovery via Clear returns to empty
+        // Recovery via Clear returns to empty.
         val cleared = CalculatorEngine.clear()
         assertTrue(cleared.isEmpty)
-        assertEquals("0", cleared.figureLine)
-        assertFalse(cleared.isTyped)
+        assertEquals("0", cleared.displayExpression)
     }
 
     @Test
     fun operatorReplacementAndChainingFromResult() {
-        val replaced = enter(input = "12 + × 3 =")
-        assertEquals("12 × 3 =", replaced.sumLine)
-        assertEquals("36", replaced.figureLine)
+        val replaced = enter(input = "12+×3=")
+        assertEquals("36", replaced.displayExpression)
 
-        val continued = enter(replaced, "+ 4 =")
-        assertEquals("36 + 4 =", continued.sumLine)
-        assertEquals("40", continued.figureLine)
+        // Pressing an operator after '=' chains from the result.
+        val continued = enter(replaced, "+4=")
+        assertEquals("40", continued.displayExpression)
+
+        // Pressing a digit after '=' starts a fresh expression.
+        val fresh = enter(continued, "9")
+        assertEquals("9", fresh.displayExpression)
+        assertFalse(fresh.justEvaluated)
     }
 
     @Test
     fun leadingZeroAndMultipleDecimalPoints() {
         val zeros = enter(input = "000")
-        assertEquals("0", zeros.figureLine)
-        assertTrue(zeros.isTyped)
+        assertEquals("0", zeros.displayExpression)
 
         val replacedZero = enter(zeros, "5")
-        assertEquals("5", replacedZero.figureLine)
+        assertEquals("5", replacedZero.displayExpression)
 
         val dotFirst = enter(input = ".5")
-        assertEquals("0.5", dotFirst.figureLine)
+        assertEquals("0.5", dotFirst.displayExpression)
 
         val doubleDot = enter(input = "1.2.3")
-        assertEquals("1.23", doubleDot.figureLine)
+        assertEquals("1.23", doubleDot.displayExpression)
     }
 
     @Test
-    fun negativeResultsAndZeroNormalization() {
-        val neg = enter(input = "5 − 12 =")
-        assertEquals("−7", neg.figureLine)
+    fun negativeNumbersUnaryMinusAndZeroNormalization() {
+        val neg = enter(input = "5−12=")
+        assertEquals("−7", neg.displayExpression)
+        assertEquals("", neg.preview)
 
-        val backToPos = enter(neg, "+ 10 =")
-        assertEquals("−7 + 10 =", backToPos.sumLine)
-        assertEquals("3", backToPos.figureLine)
+        val backToPos = enter(neg, "+10=")
+        assertEquals("3", backToPos.displayExpression)
 
-        val zero = enter(input = "0.50 − 0.5 =")
-        assertEquals("0", zero.figureLine)
+        val parenNeg = enter(input = "5×(−2)=")
+        assertEquals("−10", parenNeg.displayExpression)
+
+        val mulNeg = enter(input = "5×−2=")
+        assertEquals("−10", mulNeg.displayExpression)
+
+        val zero = enter(input = "0.50−0.5=")
+        assertEquals("0", zero.displayExpression)
     }
 
     @Test
-    fun eraseStepsBackThroughCurrentAndOperator() {
-        val s1 = enter(input = "12 + 34")
+    fun eraseStepsBackCharacterByCharacter() {
+        val s1 = enter(input = "12+34")
         val s2 = CalculatorEngine.erase(s1)
-        assertEquals("3", s2.figureLine)
-        assertTrue(s2.equalsReady)
+        assertEquals("12+3", s2.displayExpression)
+        assertEquals("= 15", s2.preview)
 
         val s3 = CalculatorEngine.erase(s2)
-        assertEquals("0", s3.figureLine)
-        assertFalse(s3.isTyped)
-        assertFalse(s3.equalsReady)
-        assertEquals("12 +", s3.sumLine)
+        assertEquals("12+", s3.displayExpression)
+        assertEquals("", s3.preview)
 
-        val s4 = CalculatorEngine.erase(s3)
-        assertNull(s4.sumLine)
-        assertEquals("12", s4.figureLine)
-
-        val s5 = enter(s4, "E E")
-        assertTrue(s5.isEmpty)
-        assertFalse(s5.canClear)
+        val s4 = enter(s3, "EEE")
+        assertTrue(s4.isEmpty)
+        assertEquals("0", s4.displayExpression)
     }
 
     @Test
     fun repeatingDecimalIsBoundedCleanly() {
-        val s = enter(input = "1 ÷ 3 =")
-        assertEquals("0.333333333333", s.figureLine)
-    }
-
-    @Test
-    fun formatFigureGroupsLargeNumbers() {
-        assertEquals("1 000 000", CalculatorFormatting.formatFigure("1000000"))
-        assertEquals("−12 345.670", CalculatorFormatting.formatFigure("-12345.670"))
-        assertEquals("0.", CalculatorFormatting.formatFigure("0."))
+        val s = enter(input = "1÷3=")
+        assertEquals("0.333333333333", s.displayExpression)
     }
 
     @Test
     fun largeIntegerPlusDecimalDoesNotCorruptIntegerDigits() {
-        val s = enter(input = "123456789012345 + 0.1 =")
-        assertEquals("123 456 789 012 345.1", s.figureLine)
+        val s = enter(input = "123456789012345+0.1=")
+        assertEquals("123456789012345.1", s.displayExpression)
         assertNull(s.warning)
 
-        val s2 = enter(input = "123456789012 + 0.5 =")
-        assertEquals("123 456 789 012.5", s2.figureLine)
+        val s2 = enter(input = "123456789012+0.5=")
+        assertEquals("123456789012.5", s2.displayExpression)
         assertNull(s2.warning)
     }
 
     @Test
-    fun erasingNegativeResultClearsBareMinusAndAllowsChaining() {
-        val erased = enter(input = "5 − 12 = + E E")
-        assertTrue(erased.isEmpty)
-        assertEquals("0", erased.figureLine)
-
-        val chained = enter(erased, "+ 3 =")
-        assertNull(chained.warning)
-        assertEquals("3", chained.figureLine)
-
-        // Erasing a multi-digit negative number never leaves "-05" when replacing leading zero.
-        val negZeroState = CalculatorState(current = "-0")
-        val replaced = CalculatorEngine.digit(negZeroState, '5')
-        assertEquals("-5", replaced.current)
-    }
-
-    @Test
     fun overflowAndUnderflowReportDistinctWarnings() {
-        var big = enter(input = "100000000000000 × 100000000000000 =")
+        var big = enter(input = "100000000000000×100000000000000=")
         repeat(7) {
             if (!big.isError) {
-                big = enter(big, "× 100000000000000 =")
+                big = enter(big, "×100000000000000=")
             }
         }
         assertTrue(big.isError)
         assertEquals(CalculatorEngine.OVERFLOW_WARNING, big.warning)
 
-        var tiny = enter(input = "0.0000000000001 × 0.0000000000001 =")
+        var tiny = enter(input = "0.0000000000001×0.0000000000001=")
         repeat(8) {
             if (!tiny.isError) {
-                tiny = enter(tiny, "× 0.0000000000001 =")
+                tiny = enter(tiny, "×0.0000000000001=")
             }
         }
         assertTrue(tiny.isError)

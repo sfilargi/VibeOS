@@ -14,9 +14,10 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.vibeos.ui.theme.VibeTheme
 
 /**
- * Standalone RamsOS Calculator activity (`org.vibeos.calculator/.CalculatorActivity`).
+ * Standalone VibeOS v5 Calculator activity (`org.vibeos.calculator/.CalculatorActivity`).
  */
 class CalculatorActivity : ComponentActivity() {
 
@@ -26,8 +27,8 @@ class CalculatorActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
+            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
         window.attributes.layoutInDisplayCutoutMode =
             WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
@@ -37,50 +38,32 @@ class CalculatorActivity : ComponentActivity() {
         }
 
         setContent {
-            CalculatorScreen(
-                state = state,
-                onDigit = { state = CalculatorEngine.digit(state, it) },
-                onDecimalPoint = { state = CalculatorEngine.decimalPoint(state) },
-                onOperator = { state = CalculatorEngine.operator(state, it) },
-                onErase = { state = CalculatorEngine.erase(state) },
-                onClear = { state = CalculatorEngine.clear() },
-                onEquals = { state = CalculatorEngine.equals(state) },
-                onClose = { finish() },
-            )
+            VibeTheme {
+                CalculatorScreen(
+                    state = state,
+                    onPress = { key -> state = CalculatorEngine.press(state, key) },
+                    onHome = { finish() },
+                )
+            }
         }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        outState.putStringArray(KEY_TERM_FIGURES, state.terms.map { it.rawFigure }.toTypedArray())
-        outState.putStringArray(KEY_TERM_OPS, state.terms.map { it.operator.name }.toTypedArray())
-        outState.putString(KEY_CURRENT, state.current)
-        outState.putString(KEY_RESULT_EXPR, state.resultExpression)
-        outState.putString(KEY_RESULT_RAW, state.resultRaw)
+        outState.putString(KEY_EXPRESSION, state.expression)
+        outState.putBoolean(KEY_JUST_EVALUATED, state.justEvaluated)
         outState.putString(KEY_WARNING, state.warning)
     }
 
-    private fun restoreState(bundle: Bundle): CalculatorState {
-        val figures = bundle.getStringArray(KEY_TERM_FIGURES).orEmpty()
-        val ops = bundle.getStringArray(KEY_TERM_OPS).orEmpty()
-        val terms = figures.zip(ops).mapNotNull { (fig, opName) ->
-            runCatching { Term(fig, Operator.valueOf(opName)) }.getOrNull()
-        }
-        return CalculatorState(
-            terms = terms,
-            current = bundle.getString(KEY_CURRENT).orEmpty(),
-            resultExpression = bundle.getString(KEY_RESULT_EXPR),
-            resultRaw = bundle.getString(KEY_RESULT_RAW),
-            warning = bundle.getString(KEY_WARNING),
-        )
-    }
+    private fun restoreState(bundle: Bundle): CalculatorState = CalculatorState(
+        expression = bundle.getString(KEY_EXPRESSION).orEmpty(),
+        justEvaluated = bundle.getBoolean(KEY_JUST_EVALUATED, false),
+        warning = bundle.getString(KEY_WARNING),
+    )
 
     private companion object {
-        const val KEY_TERM_FIGURES = "term_figures"
-        const val KEY_TERM_OPS = "term_ops"
-        const val KEY_CURRENT = "current"
-        const val KEY_RESULT_EXPR = "result_expr"
-        const val KEY_RESULT_RAW = "result_raw"
+        const val KEY_EXPRESSION = "expression"
+        const val KEY_JUST_EVALUATED = "just_evaluated"
         const val KEY_WARNING = "warning"
     }
 }

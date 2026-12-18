@@ -11,7 +11,7 @@
         android:enableOnBackInvokedCallback="true"
         android:label="@string/app_name"
         android:supportsRtl="true"
-        android:theme="@style/Theme.RamsOS">
+        android:theme="@style/Theme.VibeOS">
 
         <activity
             android:name=".CalculatorActivity"
@@ -19,7 +19,7 @@
             android:exported="true"
             android:launchMode="singleTop"
             android:screenOrientation="portrait"
-            android:theme="@style/Theme.RamsOS">
+            android:theme="@style/Theme.VibeOS">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.DEFAULT" />

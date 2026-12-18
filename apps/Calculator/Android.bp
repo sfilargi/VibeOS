@@ -1,8 +1,8 @@
 // Copyright (C) 2026 The VibeOS Project
 // SPDX-License-Identifier: Apache-2.0
 //
-// RamsCalculator: standalone RamsOS calculator app in Braun ET 66 key order
-// with exact BigDecimal arithmetic evaluated only when '=' is pressed.
+// RamsCalculator: standalone VibeOS v5 calculator app with exact BigDecimal
+// expression evaluation, parentheses, and live preview.
 
 package {
     default_applicable_licenses: ["Android-Apache-2.0"],

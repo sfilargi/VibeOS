@@ -64,7 +64,7 @@ class RamsCalculatorHostTests(unittest.TestCase):
 
         app = root.find("application")
         self.assertIsNotNone(app)
-        self.assertEqual(app.attrib.get(f"{ANDROID_NS}theme"), "@style/Theme.RamsOS")
+        self.assertEqual(app.attrib.get(f"{ANDROID_NS}theme"), "@style/Theme.VibeOS")
 
         activities = app.findall("activity")
         self.assertEqual(len(activities), 1)
@@ -80,11 +80,21 @@ class RamsCalculatorHostTests(unittest.TestCase):
                 has_launcher = True
         self.assertTrue(has_launcher, "CalculatorActivity missing MAIN/LAUNCHER intent-filter")
 
-    def test_uses_red_word_on_tone_for_clear_key(self):
-        screen_path = os.path.join(CALC_DIR, "src/org/vibeos/calculator/CalculatorScreen.kt")
-        with open(screen_path, encoding="utf-8") as f:
-            code = f.read()
-        self.assertIn("Rams.RedWordOnTone", code)
+    def test_uses_v5_theme_and_zero_legacy_rams_design_imports(self):
+        for rel in (
+            "src/org/vibeos/calculator/CalculatorActivity.kt",
+            "src/org/vibeos/calculator/CalculatorScreen.kt",
+        ):
+            path = os.path.join(CALC_DIR, rel)
+            with open(path, encoding="utf-8") as f:
+                code = f.read()
+            self.assertNotIn("org.vibeos.rams.design", code, f"Legacy RamsOS import in {rel}")
+        with open(
+            os.path.join(CALC_DIR, "src/org/vibeos/calculator/CalculatorScreen.kt"),
+            encoding="utf-8",
+        ) as f:
+            screen = f.read()
+        self.assertIn("com.vibeos.ui.", screen)
 
     def test_robotests_configured_for_rng_sdk36(self):
         props_path = os.path.join(CALC_DIR, "robotests/config/robolectric.properties")

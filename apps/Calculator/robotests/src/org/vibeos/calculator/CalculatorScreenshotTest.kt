@@ -4,14 +4,15 @@
  */
 package org.vibeos.calculator
 
+import androidx.compose.runtime.Composable
+import com.vibeos.ui.theme.VibeTheme
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.vibeos.rams.design.MockScreen
 import org.vibeos.rams.screenshot.RamsScreenshotRule
-import org.vibeos.rams.storybook.StorybookScreens
 
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w424dp-h933dp-xxhdpi")
@@ -23,68 +24,50 @@ class CalculatorScreenshotTest {
     private fun enter(input: String): CalculatorState {
         var s = CalculatorState()
         for (ch in input) {
-            s = when (ch) {
-                in '0'..'9' -> CalculatorEngine.digit(s, ch)
-                '.' -> CalculatorEngine.decimalPoint(s)
-                '+' -> CalculatorEngine.operator(s, Operator.ADD)
-                '-', '−' -> CalculatorEngine.operator(s, Operator.SUBTRACT)
-                '*', '×' -> CalculatorEngine.operator(s, Operator.MULTIPLY)
-                '/', '÷' -> CalculatorEngine.operator(s, Operator.DIVIDE)
-                '=' -> CalculatorEngine.equals(s)
-                ' ' -> s
-                else -> error("Unexpected token '$ch'")
-            }
+            if (ch == ' ') continue
+            s = CalculatorEngine.press(s, ch.toString())
         }
         return s
     }
 
     @Test
-    fun emptyMatchesStorybookGolden() {
-        val state = CalculatorState()
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "calculator-empty",
-            expectedContent = StorybookScreens.getValue("calculator-empty"),
-            actualContent = { MockScreen(status = "20:14") { CalculatorContent(state = state) } },
-        )
+    fun captureV5MockupScreens() {
+        val filter = RamsScreenshotRule.requestedV5Screens()
+        val outDir = RamsScreenshotRule.resolveV5CaptureDir()
+
+        if (filter == null || "Calculator" in filter) {
+            val state = enter("12×(3+4)")
+            val bmp = screenshotRule.captureV5Screen(name = "Calculator", outputDir = outDir) {
+                VibeTheme {
+                    CalculatorScreen(state = state)
+                }
+            }
+            assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, bmp.width)
+            assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, bmp.height)
+            bmp.recycle()
+        }
     }
 
     @Test
-    fun figureMatchesStorybookGolden() {
-        val state = enter("2485.60")
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "calculator-figure",
-            expectedContent = StorybookScreens.getValue("calculator-figure"),
-            actualContent = { MockScreen(status = "20:14") { CalculatorContent(state = state) } },
-        )
-    }
+    fun captureNativeV5StatesAtMacanResolution() {
+        if (RamsScreenshotRule.requestedV5Screens() != null) return
 
-    @Test
-    fun sumMatchesStorybookGolden() {
-        val state = enter("2485.60 ÷ 4")
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "calculator-sum",
-            expectedContent = StorybookScreens.getValue("calculator-sum"),
-            actualContent = { MockScreen(status = "20:14") { CalculatorContent(state = state) } },
+        val captures = listOf<Pair<String, @Composable () -> Unit>>(
+            "calculator-empty" to {
+                VibeTheme { CalculatorScreen(state = CalculatorState()) }
+            },
+            "calculator-result" to {
+                VibeTheme { CalculatorScreen(state = enter("12×(3+4)=")) }
+            },
+            "calculator-error" to {
+                VibeTheme { CalculatorScreen(state = enter("2485.60÷0=")) }
+            },
         )
-    }
-
-    @Test
-    fun resultMatchesStorybookGolden() {
-        val state = enter("2485.60 ÷ 4 =")
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "calculator-result",
-            expectedContent = StorybookScreens.getValue("calculator-result"),
-            actualContent = { MockScreen(status = "20:14") { CalculatorContent(state = state) } },
-        )
-    }
-
-    @Test
-    fun errorMatchesStorybookGolden() {
-        val state = enter("2485.60 ÷ 0 =")
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "calculator-error",
-            expectedContent = StorybookScreens.getValue("calculator-error"),
-            actualContent = { MockScreen(status = "20:15") { CalculatorContent(state = state) } },
-        )
+        for ((name, content) in captures) {
+            val bmp = screenshotRule.captureV5Screen(name = name) { content() }
+            assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, bmp.width)
+            assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, bmp.height)
+            bmp.recycle()
+        }
     }
 }

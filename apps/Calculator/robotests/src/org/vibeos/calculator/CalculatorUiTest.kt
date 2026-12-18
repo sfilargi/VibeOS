@@ -8,14 +8,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import com.vibeos.ui.theme.VibeTheme
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -31,54 +29,43 @@ class CalculatorUiTest {
     val composeRule = createComposeRule()
 
     @Test
-    fun fullInteractiveCalculationAndDivideByZeroRecovery() {
+    fun fullInteractiveCalculationParenthesesAndDivideByZeroRecovery() {
         var state by mutableStateOf(CalculatorState())
-        var closed = false
+        var wentHome = false
 
         composeRule.setContent {
-            CalculatorScreen(
-                state = state,
-                onDigit = { state = CalculatorEngine.digit(state, it) },
-                onDecimalPoint = { state = CalculatorEngine.decimalPoint(state) },
-                onOperator = { state = CalculatorEngine.operator(state, it) },
-                onErase = { state = CalculatorEngine.erase(state) },
-                onClear = { state = CalculatorEngine.clear() },
-                onEquals = { state = CalculatorEngine.equals(state) },
-                onClose = { closed = true },
-            )
+            VibeTheme {
+                CalculatorScreen(
+                    state = state,
+                    onPress = { key -> state = CalculatorEngine.press(state, key) },
+                    onHome = { wentHome = true },
+                )
+            }
         }
 
         fun clickKey(description: String) {
             composeRule.onNode(hasContentDescription(description) and hasClickAction()).performClick()
         }
 
-        // Initial empty state: Clear and Equals are disabled
-        composeRule.onNodeWithContentDescription("Clear").assertIsNotEnabled()
-        composeRule.onNodeWithContentDescription("Equals").assertIsNotEnabled()
+        // Initial empty state displays "0" and header title "Calculator".
+        composeRule.onNodeWithText("Calculator").assertIsDisplayed()
 
-        // Type 2485.60 -> displays "2 485.60", Clear enabled, Equals still disabled
-        for (ch in listOf("2", "4", "8", "5")) {
-            clickKey(ch)
-        }
-        clickKey("Decimal point")
-        clickKey("6")
-        clickKey("0")
-
-        composeRule.onNodeWithText("2 485.60").assertIsDisplayed()
-        composeRule.onNodeWithContentDescription("Clear").assertIsEnabled()
-        composeRule.onNodeWithContentDescription("Equals").assertIsNotEnabled()
-
-        // Divide by 4 -> Equals becomes enabled
-        clickKey("Divide")
-        composeRule.onNodeWithContentDescription("Equals").assertIsNotEnabled()
+        // Enter mockup expression 12×(3+4) -> shows live preview "= 84".
+        clickKey("1")
+        clickKey("2")
+        clickKey("Multiply")
+        clickKey("(")
+        clickKey("3")
+        clickKey("Plus")
         clickKey("4")
-        composeRule.onNodeWithContentDescription("Equals").assertIsEnabled()
+        clickKey(")")
 
-        // Press '=' -> shows "2 485.60 ÷ 4 =" and "621.4"
+        composeRule.onNodeWithText("12×(3+4)").assertIsDisplayed()
+        composeRule.onNodeWithText("= 84").assertIsDisplayed()
+
+        // Press '=' -> commits result "84".
         clickKey("Equals")
-        composeRule.onNodeWithText("2 485.60 ÷ 4 =").assertIsDisplayed()
-        composeRule.onNodeWithText("621.4").assertIsDisplayed()
-        composeRule.onNodeWithContentDescription("Equals").assertIsNotEnabled()
+        composeRule.onNodeWithText("84").assertIsDisplayed()
 
         // Divide by 0 -> shows "Cannot divide by 0."
         clickKey("Divide")
@@ -86,12 +73,19 @@ class CalculatorUiTest {
         clickKey("Equals")
         composeRule.onNodeWithText("Cannot divide by 0.").assertIsDisplayed()
 
-        // Clear resets back to empty
-        clickKey("Clear")
-        composeRule.onNodeWithContentDescription("Clear").assertIsNotEnabled()
+        // Delete removes '0' and clears warning, allowing recovery via "4" then '=' -> "21".
+        clickKey("Delete")
+        clickKey("4")
+        composeRule.onNodeWithText("= 21").assertIsDisplayed()
+        clickKey("Equals")
+        composeRule.onNodeWithText("21").assertIsDisplayed()
 
-        // Close button invokes callback
-        clickKey("Close")
-        assertTrue(closed)
+        // Clear resets back to empty ("0").
+        clickKey("Clear")
+        composeRule.onNodeWithText("21").assertDoesNotExist()
+
+        // Header Home button invokes callback.
+        clickKey("Home")
+        assertTrue(wentHome)
     }
 }
