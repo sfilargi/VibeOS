@@ -24,7 +24,7 @@ SELF="$(readlink -f "${BASH_SOURCE[0]}")"
 TOOL_DIR="$(dirname "$SELF")"
 ROOT="$(readlink -f "$TOOL_DIR/../../../..")"
 CACHE="${VIBEOS_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/vibeos}"
-MOCKUPS="${VIBEOS_V5_MOCKUPS:-$CACHE/home/ui-v5/VibeOS-v5/design/mockups}"
+MOCKUPS="${VIBEOS_V5_MOCKUPS:-$CACHE/home/ui-v5.1/VibeOS-v5/design/mockups}"
 UIDGID="${VIBEOS_SCORER_UIDGID:-1000:1000}"
 
 die() { echo "pixelmatch-score: $*" >&2; exit 2; }
