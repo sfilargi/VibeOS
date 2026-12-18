@@ -103,11 +103,28 @@ What was ported
      (`ro.vibeos.audio.a2dp_lea_delay_optimize=true`): removes the `200 ms`
      post-connection unmute delay in `AudioDeviceBroker` when no conflicting
      Bluetooth routing messages are queued.
-   - **Settings UI**: injects **Settings > Sound & vibration > Audio features**
+   - **Settings UI (VibeOS v5)**: injects **Settings > Sound & vibration > Audio features**
+     (`AudioSettingsActivity`, built with `RamsDesignSystem` Compose — `VibeTheme`, `ListScreen`,
+     `ScreenHeader`, `SectionLabel`, `Chip`, `VibeSwitch`, zero Material / SettingsLib dependencies)
      exposing the stock Settings keys (`oplus_customize_default_volume_type`,
-     `multi_sounds_play`, `op_voice_call_nc_enabled`,
-     `ring_not_duplicate_output`, `vibeos_audio_mute_on_call`,
-     `thermal_safety_mode`).
+     `multi_sounds_play`, `op_voice_call_nc_enabled` when not delegated to `VibeOSMacanCallVoice`,
+     `ring_not_duplicate_output`, `vibeos_audio_mute_on_call`, `thermal_safety_mode`) with live
+     `ContentObserver` refresh.
+
+VibeOS v5 UI changes & deviations
+---------------------------------
+
+- Replaced legacy AOSP `CollapsingToolbarBaseActivity` / `PreferenceFragmentCompat` /
+  `Theme.SubSettingsBase` (`audio_preferences.xml`) with VibeOS v5 Compose (`AudioV5Screens.kt`,
+  `AudioSettingsActivity.kt`, `Theme.VibeOSAudio` inheriting `Theme.VibeOS`).
+- Rendered **Volume button function** (`oplus_customize_default_volume_type`) as inline v5
+  `Chip` pills (`Media volume` / `Ringtone volume`) matching `SettingsHardwareScreen` and
+  `TouchModesScreen`, instead of a modal `ListPreference` dialog.
+- Used multi-line-capable `AudioSwitchRow` (`heightIn(min = 76.dp)`, `bottomDivider()`,
+  `VibeSwitch`) so full policy explanations wrap cleanly without ellipsizing.
+- No HTML mockup exists for `Audio features` (device-specific screen); Robolectric Native Graphics
+  tests (`robotests/run.sh`) verify both default and standalone states at `1272 x 2800 px @ 480 dpi`
+  and all 6 Settings key contracts.
 
 Deviations from stock
 ---------------------
@@ -260,12 +277,15 @@ Run each check via `adb shell` after flashing a macan build:
    # Expected: first app pauses on AUDIOFOCUS_LOSS.
    ```
 
-6. **Verify Voice Isolation v2 & Ringtone Bluetooth-only settings**
+6. **Verify Audio features VibeOS v5 UI, Voice Isolation v2 & Ringtone Bluetooth-only settings**
    ```sh
-   # Open Settings -> Sound & vibration -> Audio features
-   # Expected: "Volume button function", "Multi-app audio playback",
-   # "Clear Voice", "Ringtone on Bluetooth only", "Mute media during calls",
-   # and "Extended thermal volume protection" are visible and persist across reopen.
+   # Open Settings -> Hardware -> More audio features (or Settings -> Sound & vibration -> Audio features)
+   # Expected: pure black (#000000) v5 surface with cream (#F4ECDB) Inter typography, orange (#F26B1F)
+   # active switch dots, inline "Media volume" / "Ringtone volume" chips, and switches for
+   # "Multi-app audio playback", "Clear Voice" (hidden when ro.vibeos.audio.call_voice_controller=true),
+   # "Ringtone on Bluetooth only", "Mute media during calls", and "Extended thermal volume protection".
+   # Confirm dark system bars (no light flash on launch), smooth back navigation, live sync when
+   # toggling shared keys from Settings -> Hardware, and persistence across reopen.
 
    settings put system op_voice_call_nc_enabled 1
    # Place a voice or VoIP call on earpiece/speaker, then check:

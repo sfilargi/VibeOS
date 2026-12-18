@@ -9,6 +9,9 @@
     <string name="default_volume_media">Media volume</string>
     <string name="default_volume_ring">Ringtone volume</string>
 
+    <string name="audio_section_playback_calls">Playback and calls</string>
+    <string name="audio_section_protection">Protection</string>
+
     <string name="multi_sounds_play_title">Multi-app audio playback</string>
     <string name="multi_sounds_play_summary">Allow multiple media apps to play audio at the same time</string>
 
