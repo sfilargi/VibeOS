@@ -2,7 +2,6 @@
 package org.vibeos.macan.charging;
 
 import android.app.ActivityManager;
-import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
 import android.net.TetheringManager;
@@ -59,7 +58,7 @@ final class Thermal {
     private boolean mThirdStep;
     private int mCountdown;
     private boolean mShutdownPending;
-    private AlertDialog mShutdownDialog;
+    private VibeSystemDialog mShutdownDialog;
     private int mShutdownLeft;
 
     Thermal(Charging c) {
@@ -391,15 +390,17 @@ final class Thermal {
 
     private void showShutdown() {
         mShutdownLeft = mShutdown.shutdownSeconds;
-        mShutdownDialog = new AlertDialog.Builder(mCtx,
-                com.android.internal.R.style.Theme_DeviceDefault_Dialog_Alert_DayNight)
-                .setMessage(shutdownMessage())
-                .setPositiveButton(R.string.high_temperature_shutdown_now, (d, w) -> shutdown())
-                .setNegativeButton(R.string.high_temperature_shutdown_auto, null)
-                .setCancelable(false)
-                .create();
-        mShutdownDialog.getWindow().setType(WindowManager.LayoutParams.TYPE_KEYGUARD_DIALOG);
-        mShutdownDialog.show();
+        mShutdownDialog = VibeSystemDialog.show(
+                mCtx,
+                null,
+                shutdownMessage(),
+                mCtx.getString(R.string.high_temperature_shutdown_now),
+                mCtx.getString(R.string.high_temperature_shutdown_auto),
+                this::shutdown,
+                null,
+                false,
+                true,
+                WindowManager.LayoutParams.TYPE_KEYGUARD_DIALOG);
         mCtx.getSystemService(PowerManager.class)
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "VibeOSCharging:shutdown")
                 .acquire(mShutdownLeft * 1000L + 5000L);

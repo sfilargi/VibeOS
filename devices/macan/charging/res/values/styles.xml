@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <resources>
-    <!-- AOSP Settings' sub-page look (SettingsLib), as the pages are entered from Settings. -->
-    <style name="Theme.VibeOSCharging" parent="@style/Theme.SubSettingsBase" />
+    <!-- VibeOS v5 theme (pure black background, cream foreground, orange accent). -->
+    <style name="Theme.VibeOSCharging" parent="@style/Theme.VibeOS" />
 </resources>

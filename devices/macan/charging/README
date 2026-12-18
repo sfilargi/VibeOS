@@ -195,10 +195,31 @@ Deviations from stock, and why
    broadcasts to itself and then opens it; an activity started from a notification's
    broadcast is a trampoline on current Android). Notification 36's "Turn on" opens the
    Charging settings page directly (stock: through a transparent activity).
-7. The UI is AOSP Settings' style (SettingsLib), not COUI. Pages are injected into
-   Settings > Battery as two tiles, "Battery health" and "Charging settings". English
-   strings only; they are stock's (charging-re/partA/battery-res-en.tsv) except those
-   marked VibeOS in res/values/strings.xml.
+7. VibeOS v5 UI (2026-12-18): every user-visible surface (HealthActivity,
+   ChargeSettingsActivity, BatteryInfoActivity, the Smart charging "Charged by" time
+   picker, and the Protection/Thermal system alert dialogs) is built with Jetpack Compose
+   on RamsDesignSystem (Theme.VibeOS: black #000000, cream #F4ECDB, orange #F26B1F, Inter
+   4.1), following apps/Settings' SetBattery/SetSound/SetAbout patterns and Clock's
+   circular 24-hour time picker. Zero Material / SettingsLib UI libraries remain
+   (SettingsLibTile is kept solely for the non-UI OtgSwitchProvider IA_SETTINGS tile).
+   Deviations from stock UI / v5 design notes:
+   - HealthActivity maps stock's low-capacity / error red (#DB382C / #FF6C61) to
+     VibeTheme.colors.accent (#F26B1F) and "Calculating..." blue (#2D40E9 / #5476FF) to
+     muted cream (VibeAlpha.Muted), with no hard-coded colours.
+   - "Charged by" uses an in-activity v5 circular 24-hour keypad instead of AOSP
+     TimePickerDialog.
+   - Protection (notify-code bits 28/29) and Thermal (high-temperature shutdown countdown)
+     system dialogs use VibeSystemDialog (ComposeViewOwner + ChargingAlertCard) instead of
+     Theme_DeviceDefault_Dialog_Alert_DayNight AlertDialog.
+   - Stepped sliders (Custom charging limit 80..100 % step 5, Bypass threshold 20..80 %
+     step 20) use a local ChargingSteppedSlider variant of ScaleSlider whose major ticks
+     match the 4-interval / 3-interval labels and disable touch input when gated off.
+   Pages remain injected into Settings > Battery as "Battery health" and "Charging
+   settings" (and opened from RamsSettings Hardware). English strings are unchanged
+   (charging-re/partA/battery-res-en.tsv plus strings marked VibeOS in res/values/strings.xml).
+   Host Robolectric Native Graphics screenshot + behavior tests live in robotests/
+   (`VibeOSMacanChargingRoboTests`, run via `./vos shell bash
+   vendor/vibeos/devices/macan/charging/robotests/run.sh`).
 8. Super endurance is left out: it runs only in OnePlus's "Super power saving mode"
    (super_powersave_mode_state), which AOSP does not have. Its nodes are still chowned as
    stock does.
@@ -346,11 +367,19 @@ Smart charging:
   settings get system smart_charge_protection_status / smart_charge_protection_end_time
   dumpsys alarm | grep -A3 SMART_            # start and end alarms
 Health and info:
-  Settings > Battery > Battery health: capacity matches
+  Settings > Battery > Battery health: renders in VibeOS v5 (black/cream/orange, Inter
+  4.1, capsule capacity bar); capacity matches
   service call vendor.oplus.hardware.charger.ICharger/default 58
-  dial *#*#588#*#*: Battery information (only if eco_design_status is 1)
+  Tap "Charged by" (with Smart charging on): opens v5 circular keypad picker, saves time
+  and updates smart_charge_ready_by_minute.
+  Settings > Battery > Charging settings (and RamsSettings > Hardware > More charging
+  settings): renders in v5; Bypass charging switch is dimmed/disabled off charger and
+  enabled on AC/USB; Threshold slider snaps 20/40/60/80 %.
+  dial *#*#588#*#*: Battery information renders in v5 (only if eco_design_status is 1)
   cat /sys/class/oplus_chg/battery/battery_ui_cc /sys/class/oplus_chg/battery/battery_manu_date \
       /sys/class/oplus_chg/battery/battery_first_usage_date
+  Notify-code (bits 28/29) and high-temperature shutdown overlays render as v5 outlined
+  dialog cards (VibeSystemDialog) above apps / keyguard without DeviceDefault chrome.
 State:
   dumpsys notification --noredact | grep -A3 -i charg
 Never run getPsyBatterySN (125) or queryChargeInfo (79) without masking their output.

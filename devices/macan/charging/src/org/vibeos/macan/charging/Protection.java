@@ -3,7 +3,6 @@ package org.vibeos.macan.charging;
 
 import android.app.AlarmManager;
 import android.app.ActivityManager;
-import android.app.AlertDialog;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
@@ -324,38 +323,38 @@ final class Protection {
         }
     }
 
-    private AlertDialog.Builder dialog() {
-        return new AlertDialog.Builder(mCtx,
-                com.android.internal.R.style.Theme_DeviceDefault_Dialog_Alert_DayNight);
-    }
-
-    private void showDialog(AlertDialog d) {
-        d.getWindow().setType(WindowManager.LayoutParams.TYPE_SYSTEM_ALERT);
-        d.show();
-    }
-
     private void openHealth() {
         mCtx.startActivity(new Intent(mCtx, HealthActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
     }
 
     /** notify code bit 28: "Set charging limit to 80%". */
     private void showRecommendDialog() {
-        showDialog(dialog()
-                .setTitle(R.string.regular_charge_protection_recommend_alert_title)
-                .setMessage(R.string.regular_charge_protection_recommend_alert_content)
-                .setPositiveButton(R.string.regular_charge_protection_recommend_alert_yes, (d, w) -> openHealth())
-                .setNegativeButton(R.string.regular_charge_protection_recommend_alert_no, null)
-                .create());
+        VibeSystemDialog.show(
+                mCtx,
+                mCtx.getString(R.string.regular_charge_protection_recommend_alert_title),
+                mCtx.getString(R.string.regular_charge_protection_recommend_alert_content),
+                mCtx.getString(R.string.regular_charge_protection_recommend_alert_yes),
+                mCtx.getString(R.string.regular_charge_protection_recommend_alert_no),
+                this::openHealth,
+                null,
+                true,
+                false,
+                WindowManager.LayoutParams.TYPE_SYSTEM_ALERT);
     }
 
     /** notify code bit 29: the limit was turned on at 80 %. */
     private void showOpenedDialog() {
-        showDialog(dialog()
-                .setTitle(R.string.regular_charge_protection_open_alert_title)
-                .setMessage(R.string.regular_charge_protection_open_alert_content)
-                .setPositiveButton(R.string.regular_charge_protection_open_alert_know, null)
-                .setNegativeButton(R.string.regular_charge_protection_open_alert_set, (d, w) -> openHealth())
-                .create());
+        VibeSystemDialog.show(
+                mCtx,
+                mCtx.getString(R.string.regular_charge_protection_open_alert_title),
+                mCtx.getString(R.string.regular_charge_protection_open_alert_content),
+                mCtx.getString(R.string.regular_charge_protection_open_alert_know),
+                mCtx.getString(R.string.regular_charge_protection_open_alert_set),
+                null,
+                this::openHealth,
+                true,
+                false,
+                WindowManager.LayoutParams.TYPE_SYSTEM_ALERT);
     }
 
     // ---------------------------------------------------------------- Smart charging
