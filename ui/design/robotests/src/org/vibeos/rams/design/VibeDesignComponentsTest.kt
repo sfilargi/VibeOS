@@ -30,7 +30,11 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyPress
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.requestFocus
+import android.view.KeyEvent as NativeKeyEvent
+import androidx.compose.ui.input.key.KeyEvent as ComposeKeyEvent
 import androidx.compose.ui.text.Paragraph
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextMotion
@@ -39,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.vibeos.ui.icons.VibeIcons
+import com.vibeos.ui.theme.VibeAlpha
 import com.vibeos.ui.theme.VibeDimens
 import com.vibeos.ui.theme.VibeTheme
 import com.vibeos.ui.theme.interNormalLineHeightPx
@@ -357,5 +362,90 @@ class VibeDesignComponentsTest {
         assertEquals(base, base.belowStatusBar(40.dp))
         assertEquals(base, base.belowStatusBar(24.dp))
         assertEquals(base, base.belowStatusBar(0.dp))
+    }
+
+    @Test
+    fun v51DesignTokensBorderlessPillAndKeyboardControlsWork() {
+        assertEquals(0.05f, VibeAlpha.ViewfinderSurface, 0f)
+        assertEquals(0.16f, VibeAlpha.ViewfinderForeground, 0f)
+        assertEquals(0.3f, VibeAlpha.ViewfinderGrid, 0f)
+        assertEquals(0.85f, VibeAlpha.ViewfinderOverlay, 0f)
+        assertEquals("Zap", VibeIcons.Zap.name)
+
+        var pillClicked = false
+        var sliderVal = 50f
+        var swipeCompleted = false
+        composeRule.setContent {
+            VibeTheme {
+                assertEquals(14.sp, VibeTheme.type.cameraLabel.fontSize)
+                assertEquals(14.sp, VibeTheme.type.cameraControl.fontSize)
+                assertEquals("tnum", VibeTheme.type.cameraControl.fontFeatureSettings)
+                assertEquals(15.sp, VibeTheme.type.cameraMode.fontSize)
+                assertEquals(11.sp, VibeTheme.type.cameraZoom.fontSize)
+                assertEquals(17.sp, VibeTheme.type.cameraRecordingTime.fontSize)
+                assertEquals(120.sp, VibeTheme.type.cameraCountdown.fontSize)
+
+                var value by remember { mutableStateOf(50f) }
+                Column {
+                    PillButton(
+                        text = "Flash",
+                        onClick = { pillClicked = true },
+                        filled = false,
+                        bordered = false,
+                        icon = VibeIcons.Zap,
+                        iconGap = 6.dp,
+                    )
+                    ScaleSlider(
+                        value = value,
+                        onValueChange = {
+                            value = it
+                            sliderVal = it
+                        },
+                        labels = listOf("0", "50", "100"),
+                        contentDescription = "Exposure",
+                        valueText = "${value.toInt()}",
+                        step = 10f,
+                        labelStyle = VibeTheme.type.cameraZoom,
+                        tickIntervals = 16,
+                        scaleWidth = 240.dp,
+                        roundTickPositions = false,
+                        keyboardEnabled = true,
+                    )
+                    SwipeTrack(
+                        direction = SwipeDirection.Right,
+                        length = 174.dp,
+                        goalIcon = VibeIcons.Camera,
+                        contentDescription = "Swipe right to open the camera",
+                        knobSize = 48.dp,
+                        goalIconSize = 22.dp,
+                        onComplete = { swipeCompleted = true },
+                        completionDelayMillis = 260L,
+                        keyboardEnabled = true,
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithText("Flash").performClick()
+        assertTrue(pillClicked)
+
+        val slider = composeRule.onNodeWithContentDescription("Exposure")
+        // With keyboardEnabled = true, setProgress rounds to the nearest step (10f).
+        slider.performSemanticsAction(SemanticsActions.SetProgress) { it(64f) }
+        assertEquals(60f, sliderVal, 0.01f)
+        slider.requestFocus()
+        slider.performKeyPress(
+            ComposeKeyEvent(NativeKeyEvent(NativeKeyEvent.ACTION_DOWN, NativeKeyEvent.KEYCODE_DPAD_RIGHT)),
+        )
+        assertEquals(70f, sliderVal, 0.01f)
+
+        val knob = composeRule.onNodeWithContentDescription("Swipe right to open the camera")
+        knob.requestFocus()
+        knob.performKeyPress(
+            ComposeKeyEvent(NativeKeyEvent(NativeKeyEvent.ACTION_DOWN, NativeKeyEvent.KEYCODE_DPAD_RIGHT)),
+        )
+        composeRule.mainClock.advanceTimeBy(400L)
+        composeRule.waitForIdle()
+        assertTrue(swipeCompleted)
     }
 }

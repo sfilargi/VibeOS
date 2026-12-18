@@ -34,6 +34,11 @@ object VibeAlpha {
     const val KeyCap = 0.1f
     /** Placeholder artwork tiles (0.2). */
     const val Artwork = 0.2f
+    /** Camera viewfinder surface, foreground scene fill, grid and capture overlays. */
+    const val ViewfinderSurface = 0.05f
+    const val ViewfinderForeground = 0.16f
+    const val ViewfinderGrid = 0.3f
+    const val ViewfinderOverlay = 0.85f
 }
 
 @Immutable

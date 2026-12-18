@@ -19,6 +19,7 @@ names = {
  'I88':'StarFilled','I89':'Dialpad','I90':'MicOff','I91':None,'I92':'PhoneOff','I93':'Voicemail',
  'I94':'Accessibility','I95':'Building','I96':'RotateCcw','I97':'Type','I98':'Pointer','I99':'Key','I100':'Nfc',
  'I101':'Printer','I102':'HardDrive','I103':'Languages','I104':'ArrowRight','I105':'Bed',
+ 'I106':'Zap',
 }
 # Icons that are the same drawing as another one (same paths, other order or other fill colour).
 aliases = {'I83': 'PhoneMissed', 'I91': 'Dialpad'}

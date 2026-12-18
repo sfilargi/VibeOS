@@ -1,6 +1,7 @@
 package com.vibeos.ui.components
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
@@ -17,6 +18,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
@@ -24,6 +30,7 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -48,9 +55,30 @@ fun ScaleSlider(
     valueRange: ClosedFloatingPointRange<Float> = 0f..100f,
     step: Float = 1f,
     labelWidth: Dp = 28.dp,
+    labelStyle: TextStyle = VibeTheme.type.scale,
+    tickIntervals: Int = 20,
+    scaleWidth: Dp? = null,
+    roundTickPositions: Boolean = true,
+    keyboardEnabled: Boolean = false,
 ) {
     val colors = VibeTheme.colors
     val currentOnChange by rememberUpdatedState(onValueChange)
+    fun stepped(raw: Float): Float =
+        ((raw / step).roundToInt() * step).coerceIn(valueRange.start, valueRange.endInclusive)
+
+    val keyboard = if (keyboardEnabled) {
+        Modifier.onKeyEvent { event ->
+            val target = when (event.key) {
+                Key.DirectionLeft, Key.DirectionDown -> value - step
+                Key.DirectionRight, Key.DirectionUp -> value + step
+                Key.MoveHome -> valueRange.start
+                Key.MoveEnd -> valueRange.endInclusive
+                else -> return@onKeyEvent false
+            }
+            if (event.type == KeyEventType.KeyDown) currentOnChange(stepped(target))
+            true
+        }.focusable()
+    } else Modifier
     BoxWithConstraints(
         modifier
             .fillMaxWidth()
@@ -60,29 +88,30 @@ fun ScaleSlider(
                 stateDescription = valueText
                 progressBarRangeInfo = ProgressBarRangeInfo(value, valueRange, steps = 0)
                 setProgress { target ->
-                    currentOnChange(target.coerceIn(valueRange.start, valueRange.endInclusive))
+                    val clamped = target.coerceIn(valueRange.start, valueRange.endInclusive)
+                    currentOnChange(if (keyboardEnabled) stepped(clamped) else clamped)
                     true
                 }
-            },
+            }
+            .then(keyboard),
     ) {
         val start = 12.dp
-        val scale = maxWidth - 24.dp
+        val scale = scaleWidth ?: (maxWidth - 24.dp)
         val span = valueRange.endInclusive - valueRange.start
         fun xFor(v: Float): Dp = start + scale * ((v - valueRange.start) / span)
         fun valueAt(px: Float, density: Float): Float {
             val raw = valueRange.start + ((px / density) - start.value) / scale.value * span
-            val stepped = (raw / step).roundToInt() * step
-            return stepped.coerceIn(valueRange.start, valueRange.endInclusive)
+            return stepped(raw)
         }
         val x = xFor(value.coerceIn(valueRange.start, valueRange.endInclusive))
 
         Canvas(
             Modifier
                 .fillMaxSize()
-                .pointerInput(valueRange, step) {
+                .pointerInput(valueRange, step, scale) {
                     detectTapGestures { currentOnChange(valueAt(it.x, density)) }
                 }
-                .pointerInput(valueRange, step) {
+                .pointerInput(valueRange, step, scale) {
                     detectHorizontalDragGestures { change, _ ->
                         change.consume()
                         currentOnChange(valueAt(change.position.x, density))
@@ -98,13 +127,14 @@ fun ScaleSlider(
                 cornerRadius = CornerRadius(2.dp.toPx()),
             )
             // Ticks, bottom-aligned on y = 56.
-            for (i in 0..20) {
+            for (i in 0..tickIntervals) {
                 val h = when {
                     i % 4 == 0 -> 22.dp
                     i % 2 == 0 -> 14.dp
                     else -> 8.dp
                 }
-                val tx = ((start + scale * (i / 20f)).toPx() * 2).roundToInt() / 2f
+                val position = (start + scale * (i / tickIntervals.toFloat())).toPx()
+                val tx = if (roundTickPositions) (position * 2).roundToInt() / 2f else position
                 drawRect(
                     color = colors.content,
                     topLeft = Offset(tx, (56.dp - h).toPx()),
@@ -135,7 +165,7 @@ fun ScaleSlider(
             ) {
                 VibeText(
                     text = label,
-                    style = VibeTheme.type.scale,
+                    style = labelStyle,
                     alpha = VibeAlpha.Soft,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth(),

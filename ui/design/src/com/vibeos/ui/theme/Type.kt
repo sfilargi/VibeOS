@@ -289,6 +289,12 @@ data class VibeTypography(
     val caption: TextStyle = vibeTextStyle(12.sp, FontWeight.Light),
     /** Scale numbers under a level: 11 / 14, 300, tabular. */
     val scale: TextStyle = vibeTextStyle(11.sp, FontWeight.Light, 14.sp, tabularNumbers = true),
+    val cameraLabel: TextStyle = vibeTextStyle(14.sp),
+    val cameraControl: TextStyle = vibeTextStyle(14.sp, tabularNumbers = true),
+    val cameraMode: TextStyle = vibeTextStyle(15.sp),
+    val cameraZoom: TextStyle = vibeTextStyle(11.sp),
+    val cameraRecordingTime: TextStyle = vibeTextStyle(17.sp, tabularNumbers = true),
+    val cameraCountdown: TextStyle = vibeTextStyle(120.sp, FontWeight.ExtraLight, tabularNumbers = true),
 ) {
     /** Inline meta text sharing the label's CSS normal line box and baseline. */
     val metaInLabelLineBox: TextStyle = meta.copy(

@@ -200,6 +200,7 @@ fun PillButton(
     iconSize: Dp = 20.dp,
     contentDescription: String? = null,
     bordered: Boolean = !filled,
+    iconGap: Dp = 10.dp,
 ) {
     val colors = VibeTheme.colors
     val shape = RoundedCornerShape(height / 2)
@@ -207,12 +208,12 @@ fun PillButton(
         modifier = modifier
             .height(height)
             .clip(shape)
-            .then(if (filled) Modifier.background(colors.content) else Modifier.vibeOutline(shape))
+            .then(if (filled) Modifier.background(colors.content) else if (bordered) Modifier.vibeOutline(shape) else Modifier)
             .vibeClickable(onClick, label = contentDescription)
             // CSS border-box: the padding starts inside the snapped border, drawn or not.
-            .then(if (bordered || !filled) Modifier.padding(cssBorderInset()) else Modifier)
+            .then(if (bordered) Modifier.padding(cssBorderInset()) else Modifier)
             .padding(contentPadding),
-        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+        horizontalArrangement = Arrangement.spacedBy(iconGap, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val ink = if (filled) colors.onContent else colors.content

@@ -4,6 +4,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
@@ -24,6 +25,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -34,6 +40,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.vibeos.ui.theme.VibeTheme
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
@@ -107,6 +115,8 @@ fun SwipeKnob(
     backwardActionLabel: String? = null,
     onForward: () -> Unit = {},
     onBackward: () -> Unit = {},
+    forwardActionDelayMillis: Long? = null,
+    keyboardEnabled: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
     val forward by rememberUpdatedState(onForward)
@@ -116,12 +126,26 @@ fun SwipeKnob(
     val vertical = direction == SwipeDirection.Up || direction == SwipeDirection.Down
     // Screen-axis sign of "forward": up and left are negative on screen.
     val sign = if (direction == SwipeDirection.Up || direction == SwipeDirection.Left) -1f else 1f
+    val pendingForward = remember { arrayOfNulls<Job>(1) }
+
+    fun completeForward() {
+        pendingForward[0]?.cancel()
+        pendingForward[0] = scope.launch {
+            if (forwardActionDelayMillis == null) {
+                state.offset.animateTo(max, KnobSpec)
+            } else {
+                launch { state.offset.animateTo(max, KnobSpec) }
+                delay(forwardActionDelayMillis)
+            }
+            forward()
+        }
+    }
 
     fun release() {
         scope.launch {
             val v = state.offset.value
             when {
-                max > 0f && v >= max * CompleteAt -> { state.offset.animateTo(max, KnobSpec); forward() }
+                max > 0f && v >= max * CompleteAt -> completeForward()
                 min < 0f && v <= min * CompleteAt -> { state.offset.animateTo(min, KnobSpec); backward() }
                 else -> state.offset.animateTo(0f, KnobSpec)
             }
@@ -134,12 +158,35 @@ fun SwipeKnob(
 
     val actions = if (!enabled) emptyList() else buildList {
         if (max > 0f) add(CustomAccessibilityAction(forwardActionLabel) {
-            scope.launch { state.offset.animateTo(max, KnobSpec); forward() }; true
+            completeForward()
+            true
         })
         if (min < 0f && backwardActionLabel != null) add(CustomAccessibilityAction(backwardActionLabel) {
             scope.launch { state.offset.animateTo(min, KnobSpec); backward() }; true
         })
     }
+
+    val keyboard = if (enabled && keyboardEnabled) {
+        val (forwardKey, resetKey) = when (direction) {
+            SwipeDirection.Up -> Key.DirectionUp to Key.DirectionDown
+            SwipeDirection.Down -> Key.DirectionDown to Key.DirectionUp
+            SwipeDirection.Left -> Key.DirectionLeft to Key.DirectionRight
+            SwipeDirection.Right -> Key.DirectionRight to Key.DirectionLeft
+        }
+        Modifier.onKeyEvent { event ->
+            when (event.key) {
+                forwardKey, Key.Enter, Key.NumPadEnter, Key.Spacebar -> {
+                    if (event.type == KeyEventType.KeyDown) completeForward()
+                    true
+                }
+                resetKey, Key.Escape -> {
+                    if (event.type == KeyEventType.KeyDown) scope.launch { state.reset() }
+                    true
+                }
+                else -> false
+            }
+        }.focusable()
+    } else Modifier
 
     KnobDisc(
         size = size,
@@ -152,6 +199,7 @@ fun SwipeKnob(
                 this.contentDescription = contentDescription
                 customActions = actions
             }
+            .then(keyboard)
             .then(
                 if (!enabled) Modifier
                 else if (vertical) Modifier.pointerInput(direction, max, min) {
@@ -185,6 +233,8 @@ fun SwipeTrack(
     goalIconSize: Dp = 28.dp,
     state: SwipeKnobState = rememberSwipeKnobState(),
     onComplete: () -> Unit = {},
+    completionDelayMillis: Long? = null,
+    keyboardEnabled: Boolean = false,
 ) {
     val thickness = knobSize + GrooveInset * 2
     val vertical = direction == SwipeDirection.Up || direction == SwipeDirection.Down
@@ -209,6 +259,8 @@ fun SwipeTrack(
             contentDescription = contentDescription,
             size = knobSize,
             onForward = onComplete,
+            forwardActionDelayMillis = completionDelayMillis,
+            keyboardEnabled = keyboardEnabled,
             modifier = Modifier.align(knobAlign),
         )
     }
