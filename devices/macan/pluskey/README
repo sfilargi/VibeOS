@@ -59,27 +59,30 @@ VibeOS
   service (frameworks/base patch 0005 / devices/macan/haptics, TX 100): effect 1 @ 2400 (default),
   effect 308 @ 2000 (ring_mode Silent -> Ring), effect 430 @ 2000 (ring_mode Ring -> Vibrate),
   none for screen_shot and nothing (B.2.4), with predefined Vibrator fallback if unavailable.
-- Hint overlay (HintOverlay): drawn by us to RamsOS design rules (Paper #F2F2F0, Ink #262626,
-  QuietInk #6B6B6B border, Braun Orange #F08A1D edge signal bar, 10 dp card corners, 200 ms
-  cubic-bezier(0.2, 0, 0, 1) ease-out, zero Material, zero drop shadows or neon glow). Top status
-  card clears macan's 47 dp top camera hole by at least 8 dp; side hint joins it on a second tap
-  within 5 s at the key's physical edge (y 475..615 of 2376 px reference). Dismissed on long
-  press and ACTION_SCREEN_OFF.
-- Settings entry: declares com.android.settings.action.IA_SETTINGS in category ia.homepage with
-  group_key top_level_system_info_category, order -25 (after Battery -30, before System -20);
-  AOSP Settings is not patched. Also exports action org.vibeos.macan.pluskey.ACTION_SETTINGS.
+- Hint overlay (HintOverlay + PlusKeyHintOverlayUi): rendered through RamsDesignSystem
+  (VibeTheme + ComposeViewOwner): pure black (#000000) surface, CSS-snapped 1.5 dp cream (#F4ECDB)
+  vibeOutline, Inter 4.1 typography, and v5 orange (#F26B1F) 4 dp edge ready-signal bar, 200 ms
+  cubic-bezier(0.2, 0, 0, 1) ease-out, zero hard-coded colours, zero Material, zero drop shadows
+  or neon glow. Top status capsule clears macan's 47 dp top camera hole by at least 8 dp; side
+  hint joins it on a second tap within 5 s at the key's physical edge (y 475..615 of 2376 px
+  reference). Dismissed on long press and ACTION_SCREEN_OFF.
+- Settings entry: PlusKeySettingsActivity (ComponentActivity + Theme.VibeOS + VibeTheme Compose
+  screen built on ListScreen, ScreenHeader, IconBadge ListRow + PhoneDisplayOptions RadioMark,
+  muted footnote description, and Camera mode Chips). Declares
+  com.android.settings.action.IA_SETTINGS in category ia.homepage with group_key
+  top_level_system_info_category, order -25 (after Battery -30, before System -20); AOSP Settings
+  is not patched. Also exports action org.vibeos.macan.pluskey.ACTION_SETTINGS (launched from
+  RamsSettings Hardware > Plus key).
 
-Note for ui-p4-1 (RamsSettings)
+Note for RamsSettings integration
 - RamsSettings' macan Hardware section can either:
   1. Read/write the exact same Settings.System keys directly (no IPC needed):
      - `oplus_action_button_switch_state`: one of `ring_mode`, `no_disturb`, `camera`,
        `flash_light`, `screen_shot`, `nothing` (unset/empty/unknown means `nothing`).
      - `vibeos_action_button_camera_mode`: `photo` (default), `selfie`, or `video` (used when
        `oplus_action_button_switch_state == "camera"`).
-  2. Or launch `new Intent("org.vibeos.macan.pluskey.ACTION_SETTINGS")` (resolved to
-     `org.vibeos.macan.pluskey/.PlusKeySettingsActivity`).
-  Prefer (1) with RamsDesignSystem `Choice`/`PageRow` components so the Settings screen stays
-  100% Paper/Ink in RamsSettings; keep `PlusKeySettingsActivity` for AOSP Settings compatibility.
+  2. Launch `new Intent("org.vibeos.macan.pluskey.ACTION_SETTINGS")` (resolved to
+     `org.vibeos.macan.pluskey/.PlusKeySettingsActivity`), which renders directly in VibeOS v5.
 
 Actions (stock's order, B.3.1): ring_mode "Sound & vibration" (Ring -> Vibrate -> Silent ->
 Ring, from getRingerModeInternal), no_disturb (off if on, else priority only; after 500 ms if
@@ -107,9 +110,10 @@ Deviations from stock, with reasons
    or needs OnePlus cloud services. recording is not offered because VibeOS ships no recorder
    with a "start recording" intent (stock: com.oneplus.soundrecorder, B.3.2). start_app and
    quick_function are not in macan's list (B.3.2).
-3. Hint art (owner decision + RamsOS rules): drawn by us in HintOverlay using RamsOS Paper/Ink/
-   Orange tokens and 10 dp cards instead of stock's dark Pantanal Seedling capsule and lottie
-   radial glow (B.7). Top status card clears macan's camera punch-hole by >= 8 dp.
+3. Hint art (owner decision + VibeOS v5 rules): rendered in HintOverlay + PlusKeyHintOverlayUi
+   using VibeTheme (black surface, 1.5 dp cream vibeOutline, Inter 4.1 typography, 4 dp orange
+   edge signal bar) instead of stock's Pantanal Seedling capsule and lottie radial glow (B.7).
+   Top status card clears macan's camera punch-hole by >= 8 dp.
 4. Tap while screen off: ignored. Stock also shows a hint when AOD is "always on"
    (Setting_AodState), which is not ported here.
 5. Camera: Oplus extras (com.oplus.camera.magic, android_camera_launch_type, CMD_PRE_OPEN) and
@@ -124,9 +128,14 @@ Deviations from stock, with reasons
    stock wakes the screen and takes no screenshot (B.4.2); the same here.
 7. Keyguard dismiss for activity actions on a locked screen (B.4.2): only the camera is an
    activity action here and it uses the secure camera, so none is needed.
-8. Settings page: a PreferenceActivity list with description (no Material dependency), not
-   stock's tab strip, video and Set button (B.5). Strings are stock's English wording (B.5),
-   shortened where stock names Mind Space or OnePlus apps. Only English is provided.
+8. Settings page: a VibeOS v5 Compose screen (PlusKeySettingsActivity + PlusKeySettingsScreen,
+   zero Material dependency) with inline radio rows for the 6 actions, a muted description
+   footnote, and Camera mode Chips, rather than stock's tab strip, video and Set button (B.5).
+   No dedicated v5 HTML mockup exists for Plus Key; the layout follows SetGestures/SetNetwork
+   (ListScreen, ScreenHeader, IconBadge ListRow), PhoneDisplayOptions (26 dp RadioMark with 10 dp
+   orange AccentDot), SetLanguages (13 sp / 1.45 em footnote), and SettingsLockScreen (Chip row).
+   Strings are stock's English wording (B.5), shortened where stock names Mind Space or OnePlus
+   apps. Only English is provided.
 9. Multi-user: ActionKeyController runs in the system user and reads settings with USER_CURRENT;
    secondary-user UI launches of PlusKeySettingsActivity skip starting a duplicate controller.
    Not tested on-phone.
@@ -136,12 +145,16 @@ Deviations from stock, with reasons
 11. The key is not delivered to the focused window for any gesture. Stock also swallows 780
     but lets 781/782 reach the focused window (B.1.4); no app needs them.
 
-Host tests: tests/run.sh (JUnit) and tools/vblobs/tests/test_pluskey.py (run by `./vos test`)
-cover PlusKeyLogic (action normalisation, ringer cycle, haptic effect IDs and strengths,
-screen-off plan, gating, 5 s rule, DND toggle), ActionKeyGesture (taken from patch 0054: tap,
-hold, threshold, cancel by another key, repeat and stray events), and key layout matching
-(verifying gpio-keys.kl against Generic.kl and Android's InputDevice.cpp resolution order so
-volume-down on the second gpio-keys device is unaffected).
+Host tests: tests/run.sh (JUnit), robotests/run.sh (Robolectric Native Graphics SDK 36 at macan
+1272 x 2800 px @ 480 dpi, capturing PlusKeySettingsDefault, PlusKeySettingsRingMode,
+PlusKeySettingsCamera, PlusKeyHintStatusCard, PlusKeyHintEdgeLeft, and PlusKeyHintEdgeRight under
+out/host/linux-x86/rams-screenshots/pluskey/v5-captures/), and tools/vblobs/tests/test_pluskey.py
+(run by `./vos test`) cover PlusKeyLogic (action normalisation, ringer cycle, haptic effect IDs
+and strengths, screen-off plan, gating, 5 s rule, DND toggle), ActionKeyGesture (taken from patch
+0054: tap, hold, threshold, cancel by another key, repeat and stray events), VibeOS v5 UI/overlay
+rendering and interactions, and key layout matching (verifying gpio-keys.kl against Generic.kl
+and Android's InputDevice.cpp resolution order so volume-down on the second gpio-keys device is
+unaffected).
 
 On-phone checks (phone on VibeOS release 19, userdebug, adb root; spec D / C.3.7).
 Not run: no phone access.
@@ -162,14 +175,14 @@ Not run: no phone access.
        # Expect no "gesture " lines after "start: action nothing".
      adb shell dumpsys power | grep -i actionButtonWakeLock
        # Expect no wake lock acquired.
-  3. Policy, timing, RamsOS hint overlay, and linear-motor haptic
+  3. Policy, timing, VibeOS v5 hint overlay, and linear-motor haptic
      adb shell settings put system oplus_action_button_switch_state ring_mode
      adb shell logcat -c && adb shell logcat -s VibeOSPlusKey:V PhoneWindowManager:V
      # Tap (< 0.45 s): log shows "gesture SINGLE_TAP action ring_mode interactive true";
-     #   Paper (#F2F2F0) status card ("Ring") appears cleanly below the camera punch-hole
-     #   with no side hint.
-     # Tap again within 5 s: Paper status card + left-edge Orange (#F08A1D) bar and Paper
-     #   card ("Press and hold to switch to Vibrate mode") appear at the Plus key's edge.
+     #   v5 black/cream outlined status capsule ("Ring") appears cleanly below the camera
+     #   punch-hole with no side hint.
+     # Tap again within 5 s: v5 status capsule + left-edge orange (#F26B1F) bar and black/cream
+     #   outlined card ("Press and hold to switch to Vibrate mode") appear at the Plus key's edge.
      # Hold (~0.6 s): log shows "gesture LONG_PRESS" at ~495 ms and "ringer mode -> 1";
      #   hints dismiss immediately; linear-motor haptic fires (308/430/1).
      adb shell dumpsys audio | grep -i 'ringer mode'
@@ -198,9 +211,12 @@ Not run: no phone access.
      # Plus key with flash_light/camera/no_disturb -> logcat "dropped: pocket sensor near".
      # Repeat with ring_mode -> NOT dropped (ring_mode is exempt, stock B.4.1).
   7. Settings
-     # Open AOSP Settings -> "Plus Key" appears after Battery and before System.
+     # Open RamsSettings > Hardware > Plus key (or AOSP Settings > Plus Key, after Battery and
+     # before System): verifies pure black (#000000) VibeOS v5 theme, Inter 4.1 type, cream
+     # outlines, orange selected RadioMark dot, and dark system bar icons (no light flash).
      # Selecting an action writes Settings.System oplus_action_button_switch_state and updates
-     # the description; Camera enables the Camera mode selector; "No action" restores default.
+     # the muted description footnote; Camera enables the Camera mode Chips (Photo/Selfie/Video);
+     # "No action" restores default and dims/disables Camera mode.
      adb shell am start -a org.vibeos.macan.pluskey.ACTION_SETTINGS
        # Opens PlusKeySettingsActivity directly (for RamsSettings integration).
   Note: synthetic `input keyevent` has deviceId -1 and does not match input device "gpio-keys";

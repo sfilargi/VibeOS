@@ -27,6 +27,7 @@
     <application
         android:name=".PlusKeyApp"
         android:label="@string/app_name"
+        android:theme="@style/Theme.VibeOS"
         android:persistent="true"
         android:directBootAware="true"
         android:allowBackup="false">
@@ -38,7 +39,7 @@
             android:name=".PlusKeySettingsActivity"
             android:label="@string/app_name"
             android:icon="@drawable/ic_plus_key"
-            android:theme="@android:style/Theme.DeviceDefault.Settings"
+            android:theme="@style/Theme.VibeOS"
             android:exported="true">
             <intent-filter>
                 <action android:name="com.android.settings.action.IA_SETTINGS" />

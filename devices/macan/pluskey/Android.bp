@@ -3,11 +3,50 @@
 //
 // The Plus key (OnePlus's action button). See README.
 
+package {
+    default_applicable_licenses: ["Android-Apache-2.0"],
+}
+
+// Shared resources (strings and tile icon) with public SDK so both the shipped platform_apis
+// app and the Robolectric SDK 36 stub APK resolve identical R.string.* / R.drawable.* entries.
+android_library {
+    name: "VibeOSMacanPlusKeyRes",
+    manifest: "lib-manifest.xml",
+    resource_dirs: ["res"],
+    sdk_version: "current",
+    min_sdk_version: "35",
+    use_resource_processor: true,
+}
+
+// Reusable library linked by both the shipped VibeOSMacanPlusKey APK and host Robolectric tests.
+android_library {
+    name: "VibeOSMacanPlusKeyLib",
+    defaults: ["RamsCompose-defaults"],
+    manifest: "lib-manifest.xml",
+    srcs: [
+        "src/**/*.java",
+        "src/**/*.kt",
+    ],
+    static_libs: [
+        "RamsDesignSystem",
+        "VibeOSMacanPlusKeyRes",
+        "androidx.activity_activity",
+        "androidx.activity_activity-compose",
+        "androidx.core_core",
+        "androidx.core_core-ktx",
+    ],
+    platform_apis: true,
+}
+
 android_app {
     name: "VibeOSMacanPlusKey",
-    srcs: ["src/**/*.java"],
-    resource_dirs: ["res"],
+    defaults: ["RamsCompose-defaults"],
+    srcs: [],
     manifest: "AndroidManifest.xml",
+    static_libs: [
+        "RamsDesignSystem",
+        "VibeOSMacanPlusKeyLib",
+    ],
     platform_apis: true,
     certificate: "platform",
     system_ext_specific: true,

@@ -17,6 +17,16 @@ OVERLAY_CONFIG = os.path.join(PLUSKEY_DIR, "overlay/res/values/config.xml")
 HINT_OVERLAY_JAVA = os.path.join(
     PLUSKEY_DIR, "src/org/vibeos/macan/pluskey/HintOverlay.java"
 )
+HINT_OVERLAY_UI_KT = os.path.join(
+    PLUSKEY_DIR, "src/org/vibeos/macan/pluskey/PlusKeyHintOverlayUi.kt"
+)
+SETTINGS_SCREEN_KT = os.path.join(
+    PLUSKEY_DIR, "src/org/vibeos/macan/pluskey/PlusKeySettingsScreen.kt"
+)
+SETTINGS_ACTIVITY_KT = os.path.join(
+    PLUSKEY_DIR, "src/org/vibeos/macan/pluskey/PlusKeySettingsActivity.kt"
+)
+PLUSKEY_MANIFEST = os.path.join(PLUSKEY_DIR, "AndroidManifest.xml")
 
 
 def _canonical_name(name: str) -> str:
@@ -130,19 +140,44 @@ class PlusKeyLayoutMatchingTests(unittest.TestCase):
         self.assertIn('>org.vibeos.macan.pluskey</string>', xml)
         self.assertIn('>oplus_action_button_switch_state</string>', xml)
 
-    def test_hint_overlay_uses_rams_tokens_and_no_material(self):
+    def test_v5_ui_uses_vibe_theme_and_no_material_or_legacy_rams_colors(self):
         with open(HINT_OVERLAY_JAVA, encoding="utf-8") as f:
-            src = f.read()
-        self.assertIn("0xFFF2F2F0", src)  # Rams.Paper
-        self.assertIn("0xFF262626", src)  # Rams.Ink
-        self.assertIn("0xFF6B6B6B", src)  # Rams.QuietInk
-        self.assertIn("0xFFF08A1D", src)  # Rams.Orange
-        self.assertNotIn("com.google.android.material", src)
-        self.assertNotIn("androidx.compose.material", src)
-        self.assertNotIn("RadialGradient", src)
-        self.assertNotIn("setShadowLayer", src)
-        # Ensure keylayout regex check on overlay priority does not regress.
-        self.assertIsNotNone(re.search(r"MIN_TOP_OFFSET_DP\s*=\s*56", src))
+            overlay_java = f.read()
+        with open(HINT_OVERLAY_UI_KT, encoding="utf-8") as f:
+            overlay_ui = f.read()
+        with open(SETTINGS_SCREEN_KT, encoding="utf-8") as f:
+            settings_screen = f.read()
+        with open(SETTINGS_ACTIVITY_KT, encoding="utf-8") as f:
+            settings_activity = f.read()
+        with open(PLUSKEY_MANIFEST, encoding="utf-8") as f:
+            manifest = f.read()
+
+        # HintOverlay delegates drawing to VibeTheme + ComposeViewOwner with zero hard-coded colours.
+        self.assertIn("PlusKeyHintViewFactory", overlay_java)
+        self.assertIn("VibeTheme", overlay_ui)
+        self.assertIn("ComposeViewOwner", overlay_ui)
+        self.assertIn("VibeTheme.colors.background", overlay_ui)
+        self.assertIn("VibeTheme.colors.accent", overlay_ui)
+        self.assertIn("vibeOutline", overlay_ui)
+        self.assertIsNotNone(re.search(r"MIN_TOP_OFFSET_DP\s*=\s*56", overlay_java))
+
+        # PlusKeySettingsActivity + PlusKeySettingsScreen use VibeTheme / Theme.VibeOS (no PreferenceActivity).
+        self.assertIn("VibeTheme", settings_activity)
+        self.assertIn("ListScreen", settings_screen)
+        self.assertIn("ScreenHeader", settings_screen)
+        self.assertIn("@style/Theme.VibeOS", manifest)
+        self.assertNotIn("Theme.DeviceDefault.Settings", manifest)
+
+        for src in (overlay_java, overlay_ui, settings_screen, settings_activity):
+            self.assertNotIn("0xFFF2F2F0", src)
+            self.assertNotIn("0xFF262626", src)
+            self.assertNotIn("0xFF6B6B6B", src)
+            self.assertNotIn("0xFFF08A1D", src)
+            self.assertNotIn("com.google.android.material", src)
+            self.assertNotIn("androidx.compose.material", src)
+            self.assertNotIn("RadialGradient", src)
+            self.assertNotIn("setShadowLayer", src)
+            self.assertNotIn("PreferenceActivity", src)
 
     def test_torch_thermal_lockout_strength_and_pocket_guard_gating(self):
         actions_src = open(

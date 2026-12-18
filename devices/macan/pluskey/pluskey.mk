@@ -3,7 +3,7 @@
 #
 # Plus key (OnePlus action button) on OnePlus 15R (macan). See pluskey/README.
 # Ships:
-# - VibeOSMacanPlusKey (system_ext app: action runner, pocket guard, RamsOS hint overlay,
+# - VibeOSMacanPlusKey (system_ext app: action runner, pocket guard, VibeOS v5 hint overlay,
 #   and Settings entry)
 # - VibeOSMacanPlusKeyFrameworkRes (product RRO enabling PhoneWindowManager's action-key
 #   timing from frameworks/base patch 0054)
