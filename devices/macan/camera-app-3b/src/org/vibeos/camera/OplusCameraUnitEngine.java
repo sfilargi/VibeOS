@@ -45,8 +45,11 @@ import org.vibeos.camera.core.ShutterGatingController;
 
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -145,7 +148,23 @@ public final class OplusCameraUnitEngine implements CameraEngine {
     private boolean mIsRecording = false;
     private int mSessionGeneration = 0;
     private CameraPreviewCallbackAdapter mActivePreviewCallback;
-    private Runnable mCaptureTimeoutRunnable;
+    /** Captures in flight by request tag (stock {@code CaptureProcessor.f15727x0}). */
+    private final Map<Long, PendingCapture> mPendingCaptures = new LinkedHashMap<>();
+    /** The capture still receiving frames (stock {@code mForegroundCaptureId}). */
+    private PendingCapture mForegroundCapture;
+
+    /** One capture in flight (stock {@code dn.c}): its frame timestamps route its JPEG back. */
+    private static final class PendingCapture {
+        final long requestTag;
+        final int generation;
+        final Set<Long> frameTimestamps = new HashSet<>();
+        Runnable timeout;
+
+        PendingCapture(long requestTag, int generation) {
+            this.requestTag = requestTag;
+            this.generation = generation;
+        }
+    }
 
     public OplusCameraUnitEngine(
             Context context, ExtCamCmdDispatcher extCamCmd, Listener listener) {
@@ -297,7 +316,7 @@ public final class OplusCameraUnitEngine implements CameraEngine {
     public void release() {
         mHandler.post(() -> {
             mReleased = true;
-            cancelCaptureTimeoutLocked();
+            clearPendingCapturesLocked();
             closeSessionLocked();
             mPresenter.release();
             releasePersistentVideoSurfaceLocked();
@@ -662,7 +681,7 @@ public final class OplusCameraUnitEngine implements CameraEngine {
                             Log.e(TAG, "onSessionConfigureFail code=" + code + " info=" + info
                                     + " raw=" + errorResult);
                             if (gen == mSessionGeneration && !mReleased) {
-                                cancelCaptureTimeoutLocked();
+                                clearPendingCapturesLocked();
                                 mShutterGate.onSessionClosed();
                                 boolean restart =
                                         CameraServiceLifecycle.isServiceRestartErrorCode(code);
@@ -678,7 +697,7 @@ public final class OplusCameraUnitEngine implements CameraEngine {
                             Log.e(TAG, "onCameraError code=" + code + " info=" + info
                                     + " raw=" + errorResult);
                             if (gen == mSessionGeneration && !mReleased) {
-                                cancelCaptureTimeoutLocked();
+                                clearPendingCapturesLocked();
                                 mShutterGate.onSessionClosed();
                                 abortActiveRecordingOnDisconnectLocked();
                                 mPresenter.clearBuffer();
@@ -697,8 +716,8 @@ public final class OplusCameraUnitEngine implements CameraEngine {
                         public void onApsFrameworkError(String err, String msg) {
                             Log.e(TAG, "onApsFrameworkError err=" + err + " msg=" + msg);
                             if (gen == mSessionGeneration && !mReleased) {
-                                cancelCaptureTimeoutLocked();
-                                mShutterGate.onCaptureFailed();
+                                clearPendingCapturesLocked();
+                                mShutterGate.onCaptureAborted();
                                 String shortMsg = (err != null && !err.isEmpty())
                                         ? "APS error: " + err
                                         : "APS framework error";
@@ -713,7 +732,7 @@ public final class OplusCameraUnitEngine implements CameraEngine {
                         public void onCameraDisconnected() {
                             Log.w(TAG, "onCameraDisconnected (camera provider/HAL disconnected)");
                             if (gen == mSessionGeneration && !mReleased) {
-                                cancelCaptureTimeoutLocked();
+                                clearPendingCapturesLocked();
                                 mShutterGate.onSessionClosed();
                                 abortActiveRecordingOnDisconnectLocked();
                                 mPresenter.clearBuffer();
@@ -1086,9 +1105,8 @@ public final class OplusCameraUnitEngine implements CameraEngine {
             mListener.onCaptureRejectedNotReady();
             return;
         }
-        cancelCaptureTimeoutLocked();
         final int captureGen = mSessionGeneration;
-        final AtomicBoolean settled = new AtomicBoolean(false);
+        final long requestTag = mCaptureRequestSequence.getAndIncrement();
         try {
             // Send CMD_PRE_EVLIST + setPreCaptureParams(Bundle) before shutter when APS
             // preview decision requests ZSL pre-collection (stock BaseMode.java:10843-10886).
@@ -1109,7 +1127,6 @@ public final class OplusCameraUnitEngine implements CameraEngine {
             boolean zslEnabled = ModeConfigBuilder.shouldEnableZsl(mActiveRequest.mode);
             final int jpegOrientation = PreviewTransformMath.computeJpegOrientation(
                     mSensorOrientation, deviceOrientationDegrees, mActiveRequest.frontFacing);
-            final Long requestTag = mCaptureRequestSequence.getAndIncrement();
             final long decisionIdentity = decision != null ? decision.identity : 0L;
 
             // Stock OplusCamera.apk BaseMode.java:8080-8085 + jb/d1.java:2097-2104 +
@@ -1139,123 +1156,209 @@ public final class OplusCameraUnitEngine implements CameraEngine {
                                     + ",ev=" + Arrays.toString(decision.captureEvList))
                             : "null"));
 
-            mCaptureTimeoutRunnable = () -> {
-                if (captureGen != mSessionGeneration || mReleased) {
+            final PendingCapture capture = new PendingCapture(requestTag, captureGen);
+            capture.timeout = () -> {
+                if (capture.generation != mSessionGeneration || mReleased) {
                     return;
                 }
-                if (settled.compareAndSet(false, true)) {
-                    Log.e(TAG, "APS capture timed out after " + CAPTURE_TIMEOUT_MS
-                            + "ms; calling abortCaptures()");
-                    // Stock ProducerImpl.java:1030-1063 + CaptureProcessor.java:3552-3568:
-                    // abortCaptures() resets ProducerImpl.mbApsFinishAddFrame & mbTakingPicture
-                    // and notifies APS so the session is not left wedged after a lost/timed-out
-                    // capture.
-                    safeAbortCapturesLocked("capture timeout");
-                    mShutterGate.onCaptureAborted();
-                    mListener.onCaptureError(
-                            CameraServiceLifecycle.ERROR_CAPTURE_TIMEOUT,
-                            "Capture timed out");
+                Log.e(TAG, "APS capture reqTag=" + requestTag + " timed out after "
+                        + CAPTURE_TIMEOUT_MS + "ms; calling abortCaptures()");
+                // abortCaptures() aborts every capture in flight and resets
+                // ProducerImpl.mbApsFinishAddFrame & mbTakingPicture so the session is not
+                // left wedged (stock captureStateForceReset, CaptureProcessor.java:3970-3990).
+                safeAbortCapturesLocked("capture timeout");
+                clearPendingCapturesLocked();
+                mShutterGate.onCaptureAborted();
+                mListener.onCaptureError(
+                        CameraServiceLifecycle.ERROR_CAPTURE_TIMEOUT,
+                        "Capture timed out");
+            };
+            mPendingCaptures.put(requestTag, capture);
+            mForegroundCapture = capture;
+            mHandler.postDelayed(capture.timeout, CAPTURE_TIMEOUT_MS);
+
+            mShutterGate.onCaptureSubmitted(requestTag);
+            mListener.onCaptureStarted();
+            mDevice.takePicture(mPictureDispatcher, mHandler);
+        } catch (Throwable t) {
+            PendingCapture capture = mPendingCaptures.get(requestTag);
+            if (capture != null) {
+                finishPendingCaptureLocked(capture);
+            }
+            mShutterGate.onCaptureFailed(requestTag);
+            Log.e(TAG, "APS takePicture threw", t);
+            mListener.onCaptureError(
+                    CameraServiceLifecycle.ERROR_CAPTURE_FAILED,
+                    "Capture error: " + t.getClass().getSimpleName());
+        }
+    }
+
+    /**
+     * The one picture callback given to every {@code takePicture}, as stock gives its
+     * dispatcher ({@code CaptureProcessor.java:1565}): the SDK keeps a single
+     * {@code ConsumerImpl.mCameraPictureCallbackAdapter}, replaced on each call, so callbacks of
+     * a capture that moved to the background arrive on the newest callback. Frames go to the
+     * foreground capture; images are matched to their capture by timestamp (stock
+     * {@code CaptureProcessor.k(Long)}, {@code :550-562}, timestamps recorded in
+     * {@code onDeviceCaptureStarted}, {@code :2342}).
+     */
+    private final CameraPictureCallbackAdapter mPictureDispatcher =
+            new CameraPictureCallbackAdapter() {
+                // The SDK reports each frame of a capture here (also via the (J) overload);
+                // the APS JPEG carries the timestamp of its capture's first frame.
+                @Override
+                public void onCaptureStarted(CaptureRequest captureRequest, long timestamp,
+                        int frameIndex, int frameNum) {
+                    PendingCapture capture = mForegroundCapture;
+                    if (capture == null || capture.generation != mSessionGeneration) {
+                        Log.w(TAG, "onCaptureStarted ts=" + timestamp + " frame=" + frameNum
+                                + " index=" + frameIndex + " with no foreground capture");
+                        return;
+                    }
+                    capture.frameTimestamps.add(timestamp);
+                    Log.i(TAG, "onCaptureStarted reqTag=" + capture.requestTag
+                            + " ts=" + timestamp + " index=" + frameIndex + " frame=" + frameNum);
+                }
+
+                @Override
+                public void onFinishAddFrame(PictureResult pictureResult) {
+                    PendingCapture capture = mForegroundCapture;
+                    if (capture == null || capture.generation != mSessionGeneration
+                            || mReleased) {
+                        return;
+                    }
+                    Log.i(TAG, "APS onFinishAddFrame reqTag=" + capture.requestTag);
+                    // Stock CaptureProcessor.java:2986-2997: with CamCmdUtil.a(3) the capture
+                    // moves to the background (moveCaptureToBackground, :2231) and the shutter
+                    // is free while APS finishes the JPEG.
+                    if (mShutterGate.onFinishAddFrame(
+                            capture.requestTag, mExtCamCmd.isCamCmdSupported(3))) {
+                        mForegroundCapture = null;
+                        Log.i(TAG, "moveCaptureToBackground reqTag=" + capture.requestTag
+                                + ", " + mPendingCaptures.size() + " capture(s) in flight");
+                        mListener.onCaptureMovedToBackground();
+                    }
+                }
+
+                @Override
+                public void onImageReceived(CameraImage cameraImage) {
+                    if (mReleased) {
+                        return;
+                    }
+                    long ts = cameraImage != null ? cameraImage.getTimestamp() : -1L;
+                    PendingCapture capture = findCaptureForImageLocked(ts);
+                    if (capture == null) {
+                        // Stock CaptureProcessor.java:537-538: no listener owns the image.
+                        Log.e(TAG, "APS image ts=" + ts + " matches no capture in flight "
+                                + mPendingCaptures.keySet());
+                        return;
+                    }
+                    finishPendingCaptureLocked(capture);
+                    if (capture.generation != mSessionGeneration) {
+                        return;
+                    }
+                    final boolean foreground =
+                            mShutterGate.onCaptureImageReceived(capture.requestTag);
+                    byte[] bytes = readJpeg(cameraImage);
+                    if (bytes == null || bytes.length == 0) {
+                        Log.e(TAG, "APS onImageReceived returned empty image reqTag="
+                                + capture.requestTag);
+                        mListener.onCaptureError(
+                                CameraServiceLifecycle.ERROR_EMPTY_IMAGE,
+                                "Empty image returned");
+                        return;
+                    }
+                    Log.i(TAG, "APS image reqTag=" + capture.requestTag + " ts=" + ts
+                            + " foreground=" + foreground);
+                    mListener.onPhotoCaptured(bytes, cameraImage.getOrientation(), foreground);
+                }
+
+                @Override
+                public void onCaptureFailed(
+                        CaptureRequest captureRequest, PictureResult pictureResult) {
+                    PendingCapture capture = latestPendingCaptureLocked();
+                    Log.e(TAG, "APS onCaptureFailed request=" + captureRequest
+                            + " result=" + pictureResult + " reqTag="
+                            + (capture != null ? capture.requestTag : "none"));
+                    failCaptureLocked(capture, "Capture failed");
+                }
+
+                @Override
+                public void onCaptureFailed(
+                        CaptureRequest captureRequest,
+                        PictureResult pictureResult,
+                        int requestId) {
+                    Log.e(TAG, "APS onCaptureFailed requestId=" + requestId);
+                    onCaptureFailed(captureRequest, pictureResult);
+                }
+
+                @Override
+                public void onPictureCaptureBufferLost(
+                        CaptureRequest captureRequest, Surface surface, long frameNumber) {
+                    // Matches stock ConsumerImpl.java:3238: log buffer loss; no retry or
+                    // fallback path.
+                    Log.w(TAG, "onPictureCaptureBufferLost frame=" + frameNumber
+                            + " surface=" + surface);
+                }
+
+                @Override
+                public void onPictureCaptureSequenceAborted(int sequenceId) {
+                    PendingCapture capture = latestPendingCaptureLocked();
+                    Log.e(TAG, "onPictureCaptureSequenceAborted sequenceId=" + sequenceId
+                            + " reqTag=" + (capture != null ? capture.requestTag : "none"));
+                    failCaptureLocked(capture, "Capture aborted");
                 }
             };
-            mHandler.postDelayed(mCaptureTimeoutRunnable, CAPTURE_TIMEOUT_MS);
 
-            mShutterGate.onCaptureSubmitted();
-            mListener.onCaptureStarted();
-            mDevice.takePicture(
-                    new CameraPictureCallbackAdapter() {
-                        @Override
-                        public void onFinishAddFrame(PictureResult pictureResult) {
-                            if (captureGen != mSessionGeneration || mReleased) {
-                                return;
-                            }
-                            Log.i(TAG, "APS onFinishAddFrame reqTag=" + requestTag);
-                            mShutterGate.onFinishAddFrame();
-                        }
+    /**
+     * A failure carries no image or timestamp. Stock attributes it to the capture whose
+     * callback it reached ({@code CaptureProcessor.b}, {@code :318-336}); as the SDK keeps
+     * only the newest callback, that is the most recently submitted capture.
+     */
+    private PendingCapture latestPendingCaptureLocked() {
+        PendingCapture latest = null;
+        for (PendingCapture c : mPendingCaptures.values()) {
+            latest = c;
+        }
+        return latest;
+    }
 
-                        @Override
-                        public void onImageReceived(CameraImage cameraImage) {
-                            cancelCaptureTimeoutLocked();
-                            if (captureGen != mSessionGeneration || mReleased) {
-                                return;
-                            }
-                            mShutterGate.onCaptureImageReceived();
-                            if (!settled.compareAndSet(false, true)) {
-                                return;
-                            }
-                            byte[] bytes = cameraImage != null ? readJpeg(cameraImage) : null;
-                            if (bytes == null || bytes.length == 0) {
-                                Log.e(TAG, "APS onImageReceived returned empty image");
-                                mListener.onCaptureError(
-                                        CameraServiceLifecycle.ERROR_EMPTY_IMAGE,
-                                        "Empty image returned");
-                                return;
-                            }
-                            mListener.onPhotoCaptured(bytes, cameraImage.getOrientation());
-                        }
+    private void failCaptureLocked(PendingCapture capture, String message) {
+        if (capture == null || mReleased) {
+            return;
+        }
+        finishPendingCaptureLocked(capture);
+        if (capture.generation != mSessionGeneration) {
+            return;
+        }
+        mShutterGate.onCaptureFailed(capture.requestTag);
+        mListener.onCaptureError(CameraServiceLifecycle.ERROR_CAPTURE_FAILED, message);
+    }
 
-                        @Override
-                        public void onCaptureFailed(
-                                CaptureRequest captureRequest, PictureResult pictureResult) {
-                            cancelCaptureTimeoutLocked();
-                            if (captureGen != mSessionGeneration || mReleased) {
-                                return;
-                            }
-                            mShutterGate.onCaptureFailed();
-                            if (!settled.compareAndSet(false, true)) {
-                                return;
-                            }
-                            Log.e(TAG, "APS onCaptureFailed request=" + captureRequest
-                                    + " result=" + pictureResult);
-                            mListener.onCaptureError(
-                                    CameraServiceLifecycle.ERROR_CAPTURE_FAILED,
-                                    "Capture failed");
-                        }
-
-                        @Override
-                        public void onCaptureFailed(
-                                CaptureRequest captureRequest,
-                                PictureResult pictureResult,
-                                int requestId) {
-                            Log.e(TAG, "APS onCaptureFailed requestId=" + requestId);
-                            onCaptureFailed(captureRequest, pictureResult);
-                        }
-
-                        @Override
-                        public void onPictureCaptureBufferLost(
-                                CaptureRequest captureRequest, Surface surface, long frameNumber) {
-                            // Matches stock ConsumerImpl.java:3238: log buffer loss; no retry or
-                            // fallback path.
-                            Log.w(TAG, "onPictureCaptureBufferLost frame=" + frameNumber
-                                    + " surface=" + surface);
-                        }
-
-                        @Override
-                        public void onPictureCaptureSequenceAborted(int sequenceId) {
-                            cancelCaptureTimeoutLocked();
-                            if (captureGen != mSessionGeneration || mReleased) {
-                                return;
-                            }
-                            mShutterGate.onCaptureFailed();
-                            Log.e(TAG, "onPictureCaptureSequenceAborted sequenceId=" + sequenceId);
-                            if (!settled.compareAndSet(false, true)) {
-                                return;
-                            }
-                            mListener.onCaptureError(
-                                    CameraServiceLifecycle.ERROR_CAPTURE_FAILED,
-                                    "Capture aborted");
-                        }
-                    },
-                    mHandler);
-        } catch (Throwable t) {
-            cancelCaptureTimeoutLocked();
-            mShutterGate.onCaptureFailed();
-            if (settled.compareAndSet(false, true)) {
-                Log.e(TAG, "APS takePicture threw", t);
-                mListener.onCaptureError(
-                        CameraServiceLifecycle.ERROR_CAPTURE_FAILED,
-                        "Capture error: " + t.getClass().getSimpleName());
+    private PendingCapture findCaptureForImageLocked(long timestamp) {
+        for (PendingCapture c : mPendingCaptures.values()) {
+            if (c.frameTimestamps.contains(timestamp)) {
+                return c;
             }
         }
+        return null;
+    }
+
+    private void finishPendingCaptureLocked(PendingCapture capture) {
+        mHandler.removeCallbacks(capture.timeout);
+        mPendingCaptures.remove(capture.requestTag);
+        if (mForegroundCapture == capture) {
+            mForegroundCapture = null;
+        }
+    }
+
+    /** Drops every capture in flight (session closed, errors, abortCaptures()). */
+    private void clearPendingCapturesLocked() {
+        for (PendingCapture c : mPendingCaptures.values()) {
+            mHandler.removeCallbacks(c.timeout);
+        }
+        mPendingCaptures.clear();
+        mForegroundCapture = null;
     }
 
     private void safeAbortCapturesLocked(String reason) {
@@ -1266,13 +1369,6 @@ public final class OplusCameraUnitEngine implements CameraEngine {
             mDevice.abortCaptures();
         } catch (Throwable t) {
             Log.w(TAG, "abortCaptures failed (" + reason + ")", t);
-        }
-    }
-
-    private void cancelCaptureTimeoutLocked() {
-        if (mCaptureTimeoutRunnable != null) {
-            mHandler.removeCallbacks(mCaptureTimeoutRunnable);
-            mCaptureTimeoutRunnable = null;
         }
     }
 
@@ -1488,7 +1584,7 @@ public final class OplusCameraUnitEngine implements CameraEngine {
     }
 
     private void closeSessionLocked() {
-        cancelCaptureTimeoutLocked();
+        clearPendingCapturesLocked();
         mShutterGate.onSessionClosed();
         if (mIsRecording) {
             stopRecordingLocked();

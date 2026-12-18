@@ -113,7 +113,18 @@ public interface CameraEngine {
          */
         default void onCaptureRejectedNotReady() {}
 
-        void onPhotoCaptured(byte[] jpegBytes, int orientationDegrees);
+        /**
+         * The foreground capture has all its frames and moved to the background (stock
+         * {@code CaptureProcessor.moveCaptureToBackground}): the shutter may fire again while
+         * its JPEG is still being processed.
+         */
+        void onCaptureMovedToBackground();
+
+        /**
+         * A JPEG is ready. {@code foreground} is false for a capture that had already moved to
+         * the background, so it must not end a newer capture in progress.
+         */
+        void onPhotoCaptured(byte[] jpegBytes, int orientationDegrees, boolean foreground);
 
         void onCaptureError(int errorCode, String message);
 

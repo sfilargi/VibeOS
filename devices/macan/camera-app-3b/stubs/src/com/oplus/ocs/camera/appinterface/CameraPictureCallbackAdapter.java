@@ -17,7 +17,14 @@ public abstract class CameraPictureCallbackAdapter {
     public void onCaptureFirstFrameArrived(
             CaptureRequest captureRequest, PictureResult pictureResult) {}
 
+    public void onCaptureStarted(CaptureRequest captureRequest, long timestamp) {}
+
     public void onCaptureStarted(CaptureRequest captureRequest, long timestamp, int frameNum) {}
+
+    public void onCaptureStarted(
+            CaptureRequest captureRequest, long timestamp, int frameIndex, int frameNum) {}
+
+    public void onCaptureStarted(CaptureRequest captureRequest, long timestamp, long frameNumber) {}
 
     public void onFinishAddFrame(PictureResult pictureResult) {}
 

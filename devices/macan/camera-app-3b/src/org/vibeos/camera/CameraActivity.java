@@ -1026,7 +1026,21 @@ public class CameraActivity extends ComponentActivity
     }
 
     @Override
-    public void onPhotoCaptured(byte[] jpegBytes, int orientationDegrees) {
+    public void onCaptureMovedToBackground() {
+        mUiHandler.post(() -> {
+            if (isFinishing() || isDestroyed()) {
+                return;
+            }
+            // ACTION_IMAGE_CAPTURE returns exactly one photo and finishes when it is saved, so
+            // its shutter stays locked until then.
+            if (!mIsImageCaptureIntent) {
+                resetCaptureState();
+            }
+        });
+    }
+
+    @Override
+    public void onPhotoCaptured(byte[] jpegBytes, int orientationDegrees, boolean foreground) {
         final Uri outputUri = mExplicitOutputUri;
         final boolean imageCaptureIntent = mIsImageCaptureIntent;
         executeIo(() -> {
@@ -1038,7 +1052,10 @@ public class CameraActivity extends ComponentActivity
                 if (isFinishing() || isDestroyed()) {
                     return;
                 }
-                resetCaptureState();
+                // A capture that moved to the background must not end a newer one in progress.
+                if (foreground || imageCaptureIntent) {
+                    resetCaptureState();
+                }
                 refreshStorageEstimateAsync();
                 if (saved != null) {
                     mSecureSession.onMediaCaptured(

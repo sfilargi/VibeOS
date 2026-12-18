@@ -107,6 +107,19 @@ Engine & HAL pipeline (`core/` + `src/`):
     `ProducerImpl.mbApsFinishAddFrame` and `mbTakingPicture` reset cleanly.
   - Preview frames close their `HardwareBuffer` wrapper before `PreviewResult.close()`
     (matching `fn/g.java:149, 159`), eliminating `HardwareBuffer.close` CloseGuard warnings.
+  - Background processing like stock (2026-12-18): when APS reports all frames added
+    (`onFinishAddFrame`) and ExtCamCmd bit 3 is supported (`CamCmdUtil.a(3)`; macan
+    `com.oplus.cam.cmd.support.value` = 7), the capture moves to the background
+    (`CaptureProcessor.java:2986-2997`, `moveCaptureToBackground` `:2231-2241`) and the shutter
+    is free again while APS merges and encodes the JPEG. Measured on macan: shutter free
+    0.50-0.54 s after the press, three rapid shots all saved. `ACTION_IMAGE_CAPTURE` keeps its
+    shutter locked until its single photo is saved.
+  - One picture callback for every `takePicture` (`mPictureDispatcher`), as stock's dispatcher:
+    the SDK keeps a single `ConsumerImpl.mCameraPictureCallbackAdapter`, replaced per call.
+    Each capture records its frame timestamps from `onCaptureStarted(CaptureRequest, long, int,
+    int)` and an APS JPEG goes to the capture owning its timestamp (stock
+    `CaptureProcessor.k(Long)` `:550-562`, recorded in `onDeviceCaptureStarted` `:2342`); APS
+    may finish captures out of order. Per-capture 8 s timeouts.
   - Sets stock Qualcomm ZSL & system-camera parameters verified from `OplusCamera.apk`:
     - Configure: `com.oplus.camera.is.turn.on=(byte)1`, `com.oplus.caller.package.name="com.oplus.camera"`,
       `com.oplus.control.capture.zsl.mode={1}` (Photo/Portrait) / `{0}` (Night/Pro),

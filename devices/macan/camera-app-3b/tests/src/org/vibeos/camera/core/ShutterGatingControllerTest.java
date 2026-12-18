@@ -79,33 +79,67 @@ public class ShutterGatingControllerTest {
         assertTrue(gate.checkReadyToCapture(true).allowed);
 
         // Submitting capture blocks concurrent shutter taps until settled.
-        gate.onCaptureSubmitted();
+        gate.onCaptureSubmitted(1L);
         assertTrue(gate.isCaptureInProgress());
         assertFalse(gate.isApsFinishAddFrame());
         assertEquals(BlockReason.CAPTURE_IN_PROGRESS, gate.checkReadyToCapture(true).reason);
 
-        // onFinishAddFrame clears addFrame pending, but foreground capture is still in flight.
-        gate.onFinishAddFrame();
+        // Without cam-cmd bit 3, onFinishAddFrame keeps the capture in the foreground.
+        assertFalse(gate.onFinishAddFrame(1L, false));
         assertTrue(gate.isApsFinishAddFrame());
         assertEquals(BlockReason.CAPTURE_IN_PROGRESS, gate.checkReadyToCapture(true).reason);
 
         // Image received clears in-flight capture and allows the next shot.
-        gate.onCaptureImageReceived();
+        assertTrue(gate.onCaptureImageReceived(1L));
         assertFalse(gate.isCaptureInProgress());
         assertTrue(gate.checkReadyToCapture(true).allowed);
 
         // Capture failure resets both captureInProgress and apsFinishAddFrame.
-        gate.onCaptureSubmitted();
-        gate.onCaptureFailed();
+        gate.onCaptureSubmitted(2L);
+        gate.onCaptureFailed(2L);
         assertFalse(gate.isCaptureInProgress());
         assertTrue(gate.isApsFinishAddFrame());
         assertTrue(gate.checkReadyToCapture(true).allowed);
 
         // Capture abort (timeout -> abortCaptures()) resets both flags cleanly.
-        gate.onCaptureSubmitted();
+        gate.onCaptureSubmitted(3L);
         gate.onCaptureAborted();
         assertFalse(gate.isCaptureInProgress());
         assertTrue(gate.isApsFinishAddFrame());
+        assertTrue(gate.checkReadyToCapture(true).allowed);
+    }
+
+    @Test
+    public void finishAddFrameMovesCaptureToBackgroundLikeStock() {
+        ShutterGatingController gate = new ShutterGatingController(true);
+        gate.onSessionOpening();
+        gate.onSessionConfigured();
+        gate.onPreviewStarted();
+        gate.onFirstPreviewFrameDrawn();
+        gate.onApsPreviewDecision(true, false, 0);
+
+        // Frames still being added to APS: stock "still adding frames to APS".
+        gate.onCaptureSubmitted(1L);
+        assertEquals(BlockReason.CAPTURE_IN_PROGRESS, gate.checkReadyToCapture(true).reason);
+
+        // CamCmdUtil.a(3): moveCaptureToBackground frees the shutter before the JPEG exists.
+        assertTrue(gate.onFinishAddFrame(1L, true));
+        assertFalse(gate.isCaptureInProgress());
+        assertTrue(gate.checkReadyToCapture(true).allowed);
+
+        // A second capture starts while the first is still processing.
+        gate.onCaptureSubmitted(2L);
+        assertEquals(BlockReason.CAPTURE_IN_PROGRESS, gate.checkReadyToCapture(true).reason);
+
+        // The first capture's JPEG or failure must not touch the second capture.
+        assertFalse(gate.onCaptureImageReceived(1L));
+        gate.onCaptureFailed(1L);
+        assertTrue(gate.isCaptureInProgress());
+        assertFalse(gate.isApsFinishAddFrame());
+        assertFalse(gate.onFinishAddFrame(1L, true));
+        assertEquals(BlockReason.CAPTURE_IN_PROGRESS, gate.checkReadyToCapture(true).reason);
+
+        assertTrue(gate.onFinishAddFrame(2L, true));
         assertTrue(gate.checkReadyToCapture(true).allowed);
     }
 
@@ -118,7 +152,7 @@ public class ShutterGatingControllerTest {
         gate.onPreviewStarted();
         gate.onFirstPreviewFrameDrawn();
         gate.onApsPreviewDecision(true, false, 0);
-        gate.onCaptureSubmitted();
+        gate.onCaptureSubmitted(1L);
 
         // Closing session resets preview/decision/capture state but keeps APS connected.
         gate.onSessionClosed();

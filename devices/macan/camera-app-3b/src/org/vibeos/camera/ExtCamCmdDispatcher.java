@@ -47,6 +47,14 @@ public final class ExtCamCmdDispatcher {
         return mSupportMask;
     }
 
+    /**
+     * Stock {@code CamCmdUtil.a(int)}: the command channel is initialised and bit
+     * {@code oneBasedBit} of {@code com.oplus.cam.cmd.support.value} is set.
+     */
+    public boolean isCamCmdSupported(int oneBasedBit) {
+        return mSupportMaskLoaded && ExtCamCmdNative.isCmdSupported(mSupportMask, oneBasedBit);
+    }
+
     /** Sends CMD_PRE_OPEN (ord 2) with stock launch mode (0 = DEFAULT_MODE). */
     public void sendPreOpen(int launchMode) {
         if (!ExtCamCmdNative.isCmdSupported(mSupportMask, 2)) {

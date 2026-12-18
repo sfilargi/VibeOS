@@ -75,7 +75,9 @@ public final class ShutterGatingController {
     private int mApsForbiddenReason = 0;
     private ApsAlgoInitState mApsAlgoInitState = ApsAlgoInitState.UNKNOWN;
     private boolean mApsFinishAddFrame = true;
-    private boolean mCaptureInProgress = false;
+    /** Stock {@code CaptureProcessor.f15740n} ({@code mForegroundCaptureId}, -1 = none). */
+    public static final long NO_CAPTURE = -1L;
+    private long mForegroundCaptureId = NO_CAPTURE;
 
     public ShutterGatingController() {}
 
@@ -97,7 +99,7 @@ public final class ShutterGatingController {
         mApsForbiddenReason = 0;
         mApsAlgoInitState = ApsAlgoInitState.UNKNOWN;
         mApsFinishAddFrame = true;
-        mCaptureInProgress = false;
+        mForegroundCaptureId = NO_CAPTURE;
     }
 
     /** Called when {@code onSessionConfigured} fires. */
@@ -149,40 +151,65 @@ public final class ShutterGatingController {
      * Marks a capture as submitted to {@code CameraDevice.takePicture()}.
      * Mirrors {@code ProducerImpl.java:824-829} ({@code mbApsFinishAddFrame = false}).
      */
-    public synchronized void onCaptureSubmitted() {
-        mCaptureInProgress = true;
+    public synchronized void onCaptureSubmitted(long captureId) {
+        mForegroundCaptureId = captureId;
         mApsFinishAddFrame = false;
     }
 
     /**
-     * Called when {@code CameraPictureCallbackAdapter.onFinishAddFrame} fires
-     * ({@code CaptureProcessor.java:2184}).
+     * Called when {@code CameraPictureCallbackAdapter.onFinishAddFrame} fires for
+     * {@code captureId}. When {@code moveToBackground} is set (stock: {@code CamCmdUtil.a(3)},
+     * {@code CaptureProcessor.java:2986-2997}), the capture leaves the foreground as stock
+     * {@code moveCaptureToBackground} does ({@code CaptureProcessor.P()}, {@code :2231-2241}:
+     * {@code b0(-1L)}): the shutter is free again while APS finishes the JPEG.
+     *
+     * @return {@code true} if the capture was the foreground one and moved to the background
      */
-    public synchronized void onFinishAddFrame() {
+    public synchronized boolean onFinishAddFrame(long captureId, boolean moveToBackground) {
+        if (captureId != mForegroundCaptureId) {
+            return false;
+        }
         mApsFinishAddFrame = true;
-    }
-
-    /** Called when the captured JPEG is delivered via {@code onImageReceived}. */
-    public synchronized void onCaptureImageReceived() {
-        mCaptureInProgress = false;
-        mApsFinishAddFrame = true;
+        if (moveToBackground) {
+            mForegroundCaptureId = NO_CAPTURE;
+            return true;
+        }
+        return false;
     }
 
     /**
-     * Called when {@code onCaptureFailed} or {@code onPictureCaptureSequenceAborted} fires
-     * ({@code CaptureProcessor.java:325-336, 916-951}).
+     * Called when the JPEG of {@code captureId} is delivered via {@code onImageReceived}. Only
+     * the foreground capture completes the gate (stock {@code onForegroundCaptureCompleted},
+     * {@code CaptureProcessor.java:1497-1498, 3014-3015}); a background capture leaves it alone.
+     *
+     * @return {@code true} if {@code captureId} was the foreground capture
      */
-    public synchronized void onCaptureFailed() {
-        mCaptureInProgress = false;
+    public synchronized boolean onCaptureImageReceived(long captureId) {
+        if (captureId != mForegroundCaptureId) {
+            return false;
+        }
+        mForegroundCaptureId = NO_CAPTURE;
         mApsFinishAddFrame = true;
+        return true;
     }
 
     /**
-     * Called after {@code CameraDevice.abortCaptures()} on timeout/cancel
-     * ({@code ProducerImpl.java:1030-1063}, {@code CaptureProcessor.java:3552-3568}).
+     * Called when {@code onCaptureFailed} or {@code onPictureCaptureSequenceAborted} fires for
+     * {@code captureId} ({@code CaptureProcessor.java:325-336, 916-951}).
+     */
+    public synchronized void onCaptureFailed(long captureId) {
+        if (captureId == mForegroundCaptureId) {
+            mForegroundCaptureId = NO_CAPTURE;
+            mApsFinishAddFrame = true;
+        }
+    }
+
+    /**
+     * Called after {@code CameraDevice.abortCaptures()} on timeout/cancel, which aborts every
+     * capture ({@code ProducerImpl.java:1030-1063}, {@code CaptureProcessor.java:3552-3568}).
      */
     public synchronized void onCaptureAborted() {
-        mCaptureInProgress = false;
+        mForegroundCaptureId = NO_CAPTURE;
         mApsFinishAddFrame = true;
     }
 
@@ -195,7 +222,7 @@ public final class ShutterGatingController {
         mApsForbiddenReason = 0;
         mApsAlgoInitState = ApsAlgoInitState.UNKNOWN;
         mApsFinishAddFrame = true;
-        mCaptureInProgress = false;
+        mForegroundCaptureId = NO_CAPTURE;
     }
 
     /**
@@ -220,7 +247,7 @@ public final class ShutterGatingController {
                     BlockReason.APS_NOT_CONNECTED,
                     "APS service not connected");
         }
-        if (mCaptureInProgress) {
+        if (mForegroundCaptureId != NO_CAPTURE) {
             return GateResult.block(
                     BlockReason.CAPTURE_IN_PROGRESS,
                     "capture already in progress");
@@ -261,7 +288,7 @@ public final class ShutterGatingController {
     }
 
     public synchronized boolean isCaptureInProgress() {
-        return mCaptureInProgress;
+        return mForegroundCaptureId != NO_CAPTURE;
     }
 
     public synchronized boolean isApsFinishAddFrame() {
