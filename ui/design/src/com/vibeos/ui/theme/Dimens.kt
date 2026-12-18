@@ -29,4 +29,20 @@ data class VibeDimens(
     val gap: Dp = 12.dp,
     /** Floating bars sit 48 above the bottom edge. */
     val floatingBottom: Dp = 48.dp,
-)
+) {
+    /**
+     * The same dimensions below a status bar [statusBarTop] tall. The mockups leave 40 above
+     * the header row; a taller status bar pushes the header row, the header and the list start
+     * down by the difference, as Material3's TopAppBar pads itself by
+     * `TopAppBarDefaults.windowInsets` and Scaffold moves the content below the bar.
+     */
+    fun belowStatusBar(statusBarTop: Dp): VibeDimens {
+        val extra = (statusBarTop - headerTop).coerceAtLeast(0.dp)
+        if (extra == 0.dp) return this
+        return copy(
+            headerTop = headerTop + extra,
+            headerHeight = headerHeight + extra,
+            listTop = listTop + extra,
+        )
+    }
+}

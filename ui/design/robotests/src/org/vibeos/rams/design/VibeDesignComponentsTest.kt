@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.vibeos.ui.icons.VibeIcons
+import com.vibeos.ui.theme.VibeDimens
 import com.vibeos.ui.theme.VibeTheme
 import com.vibeos.ui.theme.interNormalLineHeightPx
 import com.vibeos.ui.theme.resolveBlinkLineHeight
@@ -341,5 +342,20 @@ class VibeDesignComponentsTest {
         composeRule.onNodeWithContentDescription("a").performClick()
         composeRule.onNodeWithContentDescription("b").performClick()
         assertEquals("ab", typedState?.text)
+    }
+
+    @Test
+    fun dimensMoveHeaderBelowATallerStatusBar() {
+        val base = VibeDimens()
+        // macan's status bar is 47 dp: the header row, header and list start move down 7.
+        val macan = base.belowStatusBar(47.dp)
+        assertEquals(47.dp, macan.headerTop)
+        assertEquals(111.dp, macan.headerHeight)
+        assertEquals(127.dp, macan.listTop)
+        assertEquals(base.headerBottom, macan.headerBottom)
+        // A status bar no taller than the mockups' 40 leaves the mockup geometry unchanged.
+        assertEquals(base, base.belowStatusBar(40.dp))
+        assertEquals(base, base.belowStatusBar(24.dp))
+        assertEquals(base, base.belowStatusBar(0.dp))
     }
 }
