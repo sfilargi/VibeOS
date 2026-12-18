@@ -49,8 +49,8 @@ fun VibeSwitch(
             .vibeOutline(shape)
             .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
             .then(if (contentDescription != null) Modifier.semantics { this.contentDescription = contentDescription } else Modifier)
-            // 1.5 border + 3 padding
-            .padding(4.5.dp),
+            // CSS border-box: snapped 1.5 border (4 px at 3x) + 3 padding (9 px) = 13 px.
+            .padding(cssBorderInset() + 3.dp),
         horizontalArrangement = if (checked) Arrangement.End else Arrangement.Start,
         verticalAlignment = Alignment.CenterVertically,
     ) {

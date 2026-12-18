@@ -26,8 +26,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.vibeos.ui.theme.CssNormalLineHeight
 import com.vibeos.ui.theme.VibeAlpha
 import com.vibeos.ui.theme.VibeTheme
+import com.vibeos.ui.theme.interNormalLineHeight
 import com.vibeos.ui.theme.vibeTextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.em
@@ -142,10 +144,19 @@ fun SwitchRow(
     )
 }
 
-/** Trailing value at the end of a row (e.g. "Chime"): 15 sp, Muted, tabular. */
+/** Trailing value at the end of a row (e.g. "Chime"): 15 sp, CSS normal line height, Muted, tabular. */
 @Composable
 fun RowValue(text: String, modifier: Modifier = Modifier) =
-    VibeTextLine(text, VibeTheme.type.bodySmall.copy(lineHeight = TextStyle.Default.lineHeight, fontFeatureSettings = "tnum"), modifier, alpha = VibeAlpha.Muted)
+    VibeTextLine(
+        text = text,
+        style = VibeTheme.type.bodySmall.copy(
+            lineHeight = interNormalLineHeight(VibeTheme.type.bodySmall.fontSize),
+            lineHeightStyle = CssNormalLineHeight,
+            fontFeatureSettings = "tnum",
+        ),
+        modifier = modifier,
+        alpha = VibeAlpha.Muted,
+    )
 
 /** Leading round badge with a line icon (44, 18 icon). Decorative. */
 @Composable

@@ -11,6 +11,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
@@ -28,6 +31,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.dp
 import com.vibeos.ui.icons.VibeIcons
 import com.vibeos.ui.theme.VibeTheme
+import com.vibeos.ui.theme.interNormalLineHeightPx
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -50,6 +54,44 @@ class VibeDesignComponentsTest {
         org.junit.Assert.assertEquals(3f, snapBorderWidth(3f), 0f)
         org.junit.Assert.assertEquals(1f, snapBorderWidth(0.5f), 0f)
         org.junit.Assert.assertEquals(0f, snapBorderWidth(0f), 0f)
+    }
+
+    @Test
+    fun cssBorderInsetAndNormalLineHeightMatchBlinkAt3x() {
+        // Blink SimpleFontData::PlatformInit (lroundf(ascent) + lroundf(descent)) for Inter 4.1 at 3x.
+        assertEquals(40f, interNormalLineHeightPx(11f * 3f), 0f)
+        assertEquals(44f, interNormalLineHeightPx(12f * 3f), 0f)
+        assertEquals(47f, interNormalLineHeightPx(13f * 3f), 0f)
+        assertEquals(51f, interNormalLineHeightPx(14f * 3f), 0f)
+        assertEquals(55f, interNormalLineHeightPx(15f * 3f), 0f)
+        assertEquals(59f, interNormalLineHeightPx(16f * 3f), 0f)
+        assertEquals(61f, interNormalLineHeightPx(17f * 3f), 0f)
+        assertEquals(95f, interNormalLineHeightPx(26f * 3f), 0f)
+
+        var insetPx = 0f
+        var labelHeightPx = 0
+        var rowValueHeightPx = 0
+        composeRule.setContent {
+            VibeTheme {
+                val density = LocalDensity.current
+                insetPx = with(density) { cssBorderInset().toPx() }
+                Column {
+                    VibeText(
+                        text = "About 1 d 4 hr left",
+                        style = VibeTheme.type.label,
+                        modifier = Modifier.onGloballyPositioned { labelHeightPx = it.size.height },
+                    )
+                    RowValue(
+                        text = "09:41",
+                        modifier = Modifier.onGloballyPositioned { rowValueHeightPx = it.size.height },
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        assertEquals(4f, insetPx, 0.01f)
+        assertEquals(59, labelHeightPx)
+        assertEquals(55, rowValueHeightPx)
     }
 
     @Test

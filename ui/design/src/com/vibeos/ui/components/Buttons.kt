@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -56,6 +57,17 @@ fun snapBorderWidth(px: Float): Float = when {
     px <= 0f -> 0f
     px < 1f -> 1f
     else -> floor(px)
+}
+
+/**
+ * CSS Values 4 "snap as a border width" expressed in [Dp], matching [Modifier.vibeOutline] so
+ * `box-sizing: border-box` inner padding starts immediately inside the snapped border (4 device
+ * px at 3x for 1.5 dp, rather than `1.5.dp` rounding to 5 px).
+ */
+@Composable
+fun cssBorderInset(width: Dp = VibeTheme.dimens.outline): Dp {
+    val density = LocalDensity.current
+    return with(density) { snapBorderWidth(width.toPx()).toDp() }
 }
 
 @Composable
@@ -197,8 +209,8 @@ fun PillButton(
             .clip(shape)
             .then(if (filled) Modifier.background(colors.content) else Modifier.vibeOutline(shape))
             .vibeClickable(onClick, label = contentDescription)
-            // CSS border-box: the padding starts inside the 1.5 border, drawn or not.
-            .then(if (bordered || !filled) Modifier.padding(VibeTheme.dimens.outline) else Modifier)
+            // CSS border-box: the padding starts inside the snapped border, drawn or not.
+            .then(if (bordered || !filled) Modifier.padding(cssBorderInset()) else Modifier)
             .padding(contentPadding),
         horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,

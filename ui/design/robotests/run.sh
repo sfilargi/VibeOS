@@ -20,6 +20,14 @@ fi
 jdk="$top/prebuilts/jdk/jdk25/linux-x86/bin/java"
 [ -x "$jdk" ] || jdk="$top/prebuilts/jdk/jdk21/linux-x86/bin/java"
 
+tests=("$@")
+if [ ${#tests[@]} -eq 0 ]; then
+  tests=(
+    org.vibeos.rams.design.RamsDesignControlsTest
+    com.vibeos.ui.components.VibeDesignComponentsTest
+  )
+fi
+
 cd "$tc"
 exec "$jdk" \
   -Drobolectric=true \
@@ -45,4 +53,4 @@ exec "$jdk" \
   --add-opens=jdk.compiler/com.sun.tools.javac.util=ALL-UNNAMED \
   -cp "RamsDesignControlsRoboTests.jar:$android_all" \
   org.junit.runner.JUnitCore \
-  org.vibeos.rams.design.RamsDesignControlsTest
+  "${tests[@]}"
