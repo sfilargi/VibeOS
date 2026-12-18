@@ -249,4 +249,58 @@ class CalendarMathTest {
         assertEquals(targetDate, draft.day)
         assertTrue(draft.allDay)
     }
+
+    @Test
+    fun v5MonthCellsAndWeekDatesMatchMockupDecember2026() {
+        val cells = CalendarMath.buildV5MonthCells(YearMonth.of(2026, 12), WeekStart.Sunday)
+        assertEquals(35, cells.size)
+        assertEquals(LocalDate.of(2026, 11, 29), cells.first().date)
+        assertFalse(cells.first().inMonth)
+        assertEquals(LocalDate.of(2026, 12, 1), cells[2].date)
+        assertTrue(cells[2].inMonth)
+        assertEquals(LocalDate.of(2027, 1, 2), cells.last().date)
+        assertFalse(cells.last().inMonth)
+
+        val week = CalendarMath.weekDatesContaining(LocalDate.of(2026, 12, 17), WeekStart.Sunday)
+        assertEquals(7, week.size)
+        assertEquals(LocalDate.of(2026, 12, 13), week.first())
+        assertEquals(LocalDate.of(2026, 12, 19), week.last())
+
+        val mondayWeek = CalendarMath.weekDatesContaining(LocalDate.of(2026, 12, 17), WeekStart.Monday)
+        assertEquals(LocalDate.of(2026, 12, 14), mondayWeek.first())
+        assertEquals(LocalDate.of(2026, 12, 20), mondayWeek.last())
+    }
+
+    @Test
+    fun v5TimeAndEventFormattingMatchesMockups() {
+        assertEquals("5:00 PM", CalendarMath.formatV5ClockTime(17, 0, compact = false))
+        assertEquals("10 AM", CalendarMath.formatV5ClockTime(10, 0, compact = true))
+        assertEquals("9:30 AM", CalendarMath.formatV5ClockTime(9, 30, compact = true))
+        assertEquals("Thursday, December 17", CalendarMath.formatV5FullDate(LocalDate.of(2026, 12, 17)))
+        assertEquals("Thursday, Dec 17", CalendarMath.formatV5ShortDate(LocalDate.of(2026, 12, 17)))
+
+        val review = CalendarEvent(
+            id = 1L,
+            title = "Design review",
+            location = "Studio, 2nd floor",
+            startMillis = millis(2026, 12, 17, 15, 30),
+            endMillis = millis(2026, 12, 17, 16, 30),
+            rrule = "FREQ=WEEKLY",
+        )
+        assertEquals(
+            "3:30 PM \u2013 4:30 PM \u00B7 Studio, 2nd floor",
+            CalendarMath.formatV5EventDetail(review, utc),
+        )
+        assertEquals(
+            "3:30 \u2013 4:30 PM \u00B7 Weekly on Thursday",
+            CalendarMath.formatV5EventTimeAndRepeat(review, utc),
+        )
+        val guests = listOf(
+            EventAttendee("You", status = AttendeeStatus.Organizer),
+            EventAttendee("Priya", status = AttendeeStatus.Accepted),
+            EventAttendee("Jonas", status = AttendeeStatus.Accepted),
+            EventAttendee("Ben", status = AttendeeStatus.Invited),
+        )
+        assertEquals("4 guests \u00B7 3 yes, 1 awaiting", CalendarMath.formatV5GuestSummary(guests))
+    }
 }

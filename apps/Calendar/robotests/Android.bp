@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Host Robolectric CalendarProvider, reminder receiver, Compose UI flow, and
-// 8-screen Native Graphics (RNG) screenshot tests for RamsCalendar.
+// VibeOS v5 Native Graphics (RNG) screenshot tests for RamsCalendar.
 
 package {
     default_applicable_licenses: ["Android-Apache-2.0"],
@@ -15,7 +15,6 @@ android_app {
     static_libs: [
         "RamsDesignSystem",
         "RamsCalendarLib",
-        "RamsStorybookCatalog",
         "androidx.activity_activity",
         "androidx.compose.ui_ui-test",
         "androidx.compose.ui_ui-test-junit4",
@@ -35,7 +34,6 @@ android_robolectric_test {
         "RamsDesignSystem",
         "RamsCalendarLib",
         "RamsScreenshotRuleLib",
-        "RamsStorybookCatalog",
         "platform-screenshot-diff-core",
         "androidx.compose.ui_ui-test",
         "androidx.compose.ui_ui-test-junit4",

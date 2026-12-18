@@ -24,8 +24,10 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -44,10 +46,10 @@ import java.time.ZonedDateTime
 
 /**
  * Tests real CalendarProviderRepository CRUD/RRULE/Reminder/soft-Delete/Put-back/Erase logic,
- * CalendarReminderReceiver notification posting, and end-to-end Compose UI navigation.
+ * CalendarReminderReceiver notification posting, and end-to-end VibeOS v5 Compose UI navigation.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(qualifiers = "w424dp-h933dp-xxhdpi")
+@Config(sdk = [36], qualifiers = "w424dp-h933dp-xxhdpi")
 class CalendarFlowAndProviderTest {
 
     @get:Rule
@@ -63,7 +65,6 @@ class CalendarFlowAndProviderTest {
         val info = ProviderInfo().apply { authority = CalendarContract.AUTHORITY }
         Robolectric.buildContentProvider(FakeCalendarContentProvider::class.java)
             .create(info)
-        // Register our stateful instance directly via ShadowContentResolver
         Shadows.shadowOf(context.contentResolver).let {
             org.robolectric.shadows.ShadowContentResolver.registerProviderInternal(
                 CalendarContract.AUTHORITY,
@@ -105,6 +106,12 @@ class CalendarFlowAndProviderTest {
             assertNotNull(loaded)
             assertEquals(15, loaded!!.alertMinutes)
             assertEquals("FREQ=WEEKLY", loaded.rrule)
+
+            // Calendar visibility toggle and local calendar creation
+            val calId = repo.createLocalCalendar("Work", zone)
+            assertNotNull(calId)
+            assertTrue(repo.setCalendarVisible(calId!!, false))
+            assertEquals(0, fakeProvider.calendars[calId]?.getAsInteger(CalendarContract.Calendars.VISIBLE))
 
             // 1-step soft Delete removes from CalendarProvider and preserves in CalendarDeletedStore
             assertTrue(repo.softDeleteEvent(loaded, nowMillis))
@@ -189,9 +196,12 @@ class CalendarFlowAndProviderTest {
     }
 
     @Test
-    fun interactiveUiFlowCreateEditDeletePutBackAndErase() {
+    fun interactiveV5UiFlowCreateViewDeletePutBackAndSwitchTabs() {
         val store = InMemoryCalendarStore()
-        var route by mutableStateOf<CalendarRoute>(CalendarRoute.Month(YearMonth.of(2026, 12)))
+        var route by mutableStateOf<CalendarRoute>(
+            CalendarRoute.Month(YearMonth.of(2026, 12), LocalDate.of(2026, 12, 13)),
+        )
+        var settings by mutableStateOf(CalendarSettings())
         var revision by mutableIntStateOf(0)
 
         composeRule.setContent {
@@ -200,41 +210,49 @@ class CalendarFlowAndProviderTest {
                 route = route,
                 nowMillis = nowMillis,
                 zone = zone,
+                settings = settings,
                 revision = revision,
+                ioDispatcher = Dispatchers.Unconfined,
                 onRouteChange = { route = it },
+                onSettingsChange = { settings = it },
                 onDataChanged = { revision++ },
                 onCloseApp = {},
             )
         }
 
-        // Start on December 2026 -> tap New event
-        composeRule.onNodeWithText("December 2026").assertIsDisplayed()
-        composeRule.onNodeWithText("New event").performClick()
+        // Start on December Month view -> tap floating New event button
+        composeRule.onNodeWithText("December").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("New event").performClick()
 
-        // Fill title, pick start time via Keypad, and Save
+        // Fill title, pick start time via keypad, and Save
         composeRule.onNodeWithContentDescription("Title").performTextInput("Haircut")
         composeRule.onNodeWithText("Starts").performClick()
-        composeRule.onNodeWithText("1").performClick()
-        composeRule.onNodeWithText("0").performClick()
-        composeRule.onNodeWithText("3").performClick()
-        composeRule.onNodeWithText("0").performClick()
+        composeRule.onNodeWithContentDescription("1").performClick()
+        composeRule.onNodeWithContentDescription("0").performClick()
+        composeRule.onNodeWithContentDescription("3").performClick()
+        composeRule.onNodeWithContentDescription("0").performClick()
         composeRule.onNodeWithText("Done").performClick()
         composeRule.onNodeWithText("Save").performClick()
 
-        // Lands on Day view showing the created event -> open detail -> Delete
+        // Lands on Schedule view showing created event -> open CalEvent detail -> Delete
         composeRule.onNodeWithText("Haircut").assertIsDisplayed()
         composeRule.onNodeWithText("Haircut").performClick()
-        composeRule.onNodeWithText("Delete").performClick()
+        composeRule.onNodeWithContentDescription("Delete event").performClick()
 
-        // Day is now empty; go back to Month -> Deleted -> Put back
-        composeRule.onNodeWithText("No events.").assertIsDisplayed()
-        composeRule.onNodeWithContentDescription("Back to Calendar").performClick()
-        composeRule.onNodeWithText("Deleted").performClick()
+        // Schedule is now empty -> open Calendar settings -> Deleted -> Haircut -> Put back
+        composeRule.onNodeWithText("Nothing planned").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Calendar settings").performClick()
+        composeRule.onNodeWithText("Settings").assertIsDisplayed()
+        composeRule.onNodeWithText("Deleted").performScrollTo().performClick()
         composeRule.onNodeWithText("Haircut").performClick()
         composeRule.onNodeWithText("Put back").performClick()
 
-        // Restored! Month now shows 1 event again.
-        composeRule.onNodeWithText("1 event").assertIsDisplayed()
+        // Restored! Back on Schedule showing Haircut again, and tabs switch cleanly.
+        composeRule.onNodeWithText("Haircut").assertIsDisplayed()
+        composeRule.onNodeWithText("Week").performClick()
+        composeRule.onNodeWithText("Day").performClick()
+        composeRule.onNodeWithText("Month").performClick()
+        composeRule.onNodeWithText("Haircut").assertIsDisplayed()
     }
 }
 
@@ -242,28 +260,69 @@ private class InMemoryCalendarStore : CalendarStore {
     private var nextId = 1L
     private val active = mutableListOf<CalendarEvent>()
     private val deleted = mutableListOf<CalendarEvent>()
+    private val calendars = mutableListOf(
+        CalendarAccount(1L, "Personal", visible = true, writable = true, isPrimary = true),
+        CalendarAccount(2L, "Work", visible = true, writable = true, isPrimary = false),
+    )
 
     override fun queryMonthSummary(yearMonth: YearMonth, zone: ZoneId): MonthSummary {
-        val days = mutableSetOf<Int>()
-        var count = 0
-        for (ev in active) {
-            val d = CalendarMath.eventDaysInMonth(ev, yearMonth, zone)
-            if (d.isNotEmpty()) {
-                days.addAll(d)
-                count++
-            }
-        }
-        return MonthSummary(days, count)
+        val byDay = queryMonthEvents(yearMonth, zone)
+        return MonthSummary(byDay.keys, byDay.values.flatten().distinctBy { it.id }.size)
     }
 
-    override fun queryDayEvents(date: LocalDate, zone: ZoneId): List<CalendarEvent> =
+    override fun queryMonthEvents(
+        yearMonth: YearMonth,
+        zone: ZoneId,
+        showDeclined: Boolean,
+    ): Map<Int, List<CalendarEvent>> {
+        val byDay = mutableMapOf<Int, MutableList<CalendarEvent>>()
+        for (ev in active) {
+            for (d in CalendarMath.eventDaysInMonth(ev, yearMonth, zone)) {
+                byDay.getOrPut(d) { mutableListOf() }.add(ev)
+            }
+        }
+        return byDay
+    }
+
+    override fun queryDayEvents(
+        date: LocalDate,
+        zone: ZoneId,
+        showDeclined: Boolean,
+    ): List<CalendarEvent> =
         active.filter { CalendarMath.eventOccursOnDate(it, date, zone) }
             .sortedWith(compareByDescending<CalendarEvent> { it.allDay }.thenBy { it.startMillis })
+
+    override fun queryRangeEvents(
+        startDate: LocalDate,
+        endDateInclusive: LocalDate,
+        zone: ZoneId,
+        showDeclined: Boolean,
+    ): List<CalendarEvent> {
+        val rangeStart = startDate.atStartOfDay(zone).toInstant().toEpochMilli()
+        val rangeEnd = endDateInclusive.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        return active.filter { it.startMillis < rangeEnd && it.endMillis > rangeStart }
+            .sortedBy { it.startMillis }
+    }
 
     override fun queryNextEvent(nowMillis: Long, zone: ZoneId): CalendarEvent? =
         active.filter { !it.allDay && it.startMillis >= nowMillis }.minByOrNull { it.startMillis }
 
     override fun queryEventById(eventId: Long): CalendarEvent? = active.firstOrNull { it.id == eventId }
+
+    override fun queryCalendars(): List<CalendarAccount> = calendars.toList()
+
+    override fun setCalendarVisible(calendarId: Long, visible: Boolean): Boolean {
+        val idx = calendars.indexOfFirst { it.id == calendarId }
+        if (idx < 0) return false
+        calendars[idx] = calendars[idx].copy(visible = visible)
+        return true
+    }
+
+    override fun createLocalCalendar(displayName: String, zone: ZoneId): Long? {
+        val id = (calendars.maxOfOrNull { it.id } ?: 0L) + 1L
+        calendars.add(CalendarAccount(id, displayName.trim(), visible = true, writable = true))
+        return id
+    }
 
     override fun saveEvent(draft: EventDraft, zone: ZoneId): Long? {
         if (!draft.canSave) return null
@@ -279,9 +338,12 @@ private class InMemoryCalendarStore : CalendarStore {
                 startMillis = start,
                 endMillis = end,
                 allDay = draft.allDay,
-                rrule = draft.repeat.rrule,
-                alertMinutes = draft.alert.minutes,
+                rrule = draft.effectiveRrule(),
+                alertMinutes = draft.effectiveAlertMinutes(),
                 timeZone = zone.id,
+                calendarName = draft.calendarName.ifBlank { "Personal" },
+                availability = draft.availability,
+                attendees = draft.attendees,
             ),
         )
         return id
@@ -342,8 +404,35 @@ private class FakeCalendarContentProvider : ContentProvider() {
         val path = uri.path.orEmpty()
         return when {
             path.startsWith("/calendars") -> {
-                val c = MatrixCursor(arrayOf(CalendarContract.Calendars._ID))
-                calendars.keys.forEach { c.addRow(arrayOf(it)) }
+                val cols = projection ?: arrayOf(
+                    CalendarContract.Calendars._ID,
+                    CalendarContract.Calendars.CALENDAR_DISPLAY_NAME,
+                    CalendarContract.Calendars.ACCOUNT_NAME,
+                    CalendarContract.Calendars.VISIBLE,
+                    CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL,
+                    CalendarContract.Calendars.IS_PRIMARY,
+                )
+                val c = MatrixCursor(cols)
+                calendars.forEach { (id, v) ->
+                    val row = cols.map<String, Any?> { col ->
+                        when (col) {
+                            CalendarContract.Calendars._ID -> id
+                            CalendarContract.Calendars.CALENDAR_DISPLAY_NAME ->
+                                v.getAsString(CalendarContract.Calendars.CALENDAR_DISPLAY_NAME) ?: "Calendar"
+                            CalendarContract.Calendars.ACCOUNT_NAME ->
+                                v.getAsString(CalendarContract.Calendars.ACCOUNT_NAME) ?: "local"
+                            CalendarContract.Calendars.VISIBLE ->
+                                v.getAsInteger(CalendarContract.Calendars.VISIBLE) ?: 1
+                            CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL ->
+                                v.getAsInteger(CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL)
+                                    ?: CalendarContract.Calendars.CAL_ACCESS_OWNER
+                            CalendarContract.Calendars.IS_PRIMARY ->
+                                v.getAsInteger(CalendarContract.Calendars.IS_PRIMARY) ?: 0
+                            else -> null
+                        }
+                    }.toTypedArray()
+                    c.addRow(row)
+                }
                 c
             }
             path.startsWith("/instances/when") -> {
@@ -396,6 +485,8 @@ private class FakeCalendarContentProvider : ContentProvider() {
                         CalendarContract.Events.RRULE,
                         CalendarContract.Events.DURATION,
                         CalendarContract.Events.EVENT_TIMEZONE,
+                        CalendarContract.Events.AVAILABILITY,
+                        CalendarContract.Events.SELF_ATTENDEE_STATUS,
                     ),
                 )
                 val ev = events[id]
@@ -413,6 +504,8 @@ private class FakeCalendarContentProvider : ContentProvider() {
                             ev.getAsString(CalendarContract.Events.RRULE),
                             ev.getAsString(CalendarContract.Events.DURATION),
                             ev.getAsString(CalendarContract.Events.EVENT_TIMEZONE) ?: "UTC",
+                            ev.getAsInteger(CalendarContract.Events.AVAILABILITY) ?: 0,
+                            ev.getAsInteger(CalendarContract.Events.SELF_ATTENDEE_STATUS),
                         ),
                     )
                 }
@@ -430,6 +523,8 @@ private class FakeCalendarContentProvider : ContentProvider() {
                     arrayOf(
                         CalendarContract.Attendees.ATTENDEE_NAME,
                         CalendarContract.Attendees.ATTENDEE_EMAIL,
+                        CalendarContract.Attendees.ATTENDEE_STATUS,
+                        CalendarContract.Attendees.ATTENDEE_RELATIONSHIP,
                     ),
                 )
             }
@@ -484,6 +579,12 @@ private class FakeCalendarContentProvider : ContentProvider() {
         val v = values ?: return 0
         val path = uri.path.orEmpty()
         return when {
+            path.startsWith("/calendars") -> {
+                val id = ContentUris.parseId(uri)
+                val existing = calendars[id] ?: return 0
+                existing.putAll(v)
+                1
+            }
             path.startsWith("/events") -> {
                 val id = ContentUris.parseId(uri)
                 val existing = events[id] ?: return 0

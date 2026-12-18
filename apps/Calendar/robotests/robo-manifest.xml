@@ -12,7 +12,7 @@
 
     <application
         android:enableOnBackInvokedCallback="true"
-        android:theme="@style/Theme.RamsOS">
+        android:theme="@style/Theme.VibeOS">
         <activity
             android:name="androidx.activity.ComponentActivity"
             android:exported="true" />
@@ -20,7 +20,7 @@
             android:name="org.vibeos.calendar.CalendarActivity"
             android:exported="true"
             android:launchMode="singleTop"
-            android:theme="@style/Theme.RamsOS">
+            android:theme="@style/Theme.VibeOS">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
