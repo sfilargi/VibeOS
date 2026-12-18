@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalCursorBlinkEnabled
 import androidx.compose.ui.platform.ViewRootForTest
@@ -24,7 +25,9 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
 import java.io.File
 import java.io.FileOutputStream
+import java.util.TimeZone
 import java.util.concurrent.TimeUnit
+import com.vibeos.ui.theme.VibeTheme
 import org.junit.rules.RuleChain
 import org.junit.rules.TestRule
 import org.junit.runner.Description
@@ -70,6 +73,25 @@ class RamsScreenshotRule(
         const val PROP_OUTPUT_DIR = "rams.screenshot.outputDir"
         const val PROP_REFERENCE_DIR = "rams.screenshot.referenceDir"
         const val PROP_SAVE_RENDERED = "rams.screenshot.saveRendered"
+        const val PROP_V5_CAPTURE_DIR = "vibe.pixelmatch.captureDir"
+        const val PROP_V5_SCREENS = "vibe.pixelmatch.screens"
+
+        /** Resolves the optional comma-separated screen filter (`-Dvibe.pixelmatch.screens=Main,Home`). */
+        fun requestedV5Screens(): Set<String>? =
+            System.getProperty(PROP_V5_SCREENS)
+                ?.split(",")
+                ?.map { it.trim() }
+                ?.filter { it.isNotEmpty() }
+                ?.toSet()
+                ?.takeIf { it.isNotEmpty() }
+
+        /** Resolves the directory where [captureV5Screen] writes `<Name>.png` + `<Name>.meta.json`. */
+        fun resolveV5CaptureDir(): File {
+            System.getProperty(PROP_V5_CAPTURE_DIR)?.takeIf { it.isNotBlank() }?.let {
+                return File(it).apply { mkdirs() }
+            }
+            return File(resolveOutputDir(), "v5-captures").apply { mkdirs() }
+        }
 
         /**
          * Resolves the artifact output directory under `out/host/linux-x86/rams-screenshots`
@@ -182,9 +204,22 @@ class RamsScreenshotRule(
         } else {
             composeRule.runOnUiThread {
                 activeContent.value = nextGen to content
+                Snapshot.sendApplyNotifications()
             }
         }
-        composeRule.waitForIdle()
+        if (!composeRule.mainClock.autoAdvance) {
+            // Pump 3 frames when autoAdvance is disabled (used for screens with infinite
+            // LaunchedEffect clock loops):
+            //   1) Recompose the new key(gen) slot and launch initial effects.
+            //   2) Apply state/scroll mutations from LaunchedEffect / withFrameNanos and re-layout.
+            //   3) Complete final Choreographer draw traversal before capturing the framebuffer.
+            repeat(3) {
+                composeRule.mainClock.advanceTimeByFrame()
+                composeRule.waitForIdle()
+            }
+        } else {
+            composeRule.waitForIdle()
+        }
 
         val rootView = (composeRule.onRoot().fetchSemanticsNode().root as ViewRootForTest).view
         val captured = captureViewExact(rootView)
@@ -194,6 +229,32 @@ class RamsScreenshotRule(
             savePng(captured, File(renderedDir, "$name.png"))
         }
         return captured
+    }
+
+    /**
+     * Captures a VibeOS v5 screen inside [VibeTheme] at exact `macan` resolution
+     * (`1272 x 2800 px` @ `480 dpi` / DPR 3) and writes `<outputDir>/<name>.png` plus
+     * `<outputDir>/<name>.meta.json` (capture epoch, timezone, and geometry) for the
+     * containerized `pixelmatch` scoring tool.
+     */
+    fun captureV5Screen(
+        name: String,
+        outputDir: File = resolveV5CaptureDir(),
+        epochSeconds: Long? = null,
+        timezoneId: String = TimeZone.getDefault().id,
+        content: @Composable () -> Unit,
+    ): Bitmap {
+        val epoch = epochSeconds ?: (System.currentTimeMillis() / 1000L)
+        val bitmap = captureScreen(name = null) {
+            VibeTheme {
+                content()
+            }
+        }
+        outputDir.mkdirs()
+        savePng(bitmap, File(outputDir, "$name.png"))
+        val metaJson = """{"name":"$name","epoch":$epoch,"timezone":"$timezoneId","width":$targetWidthPx,"height":$targetHeightPx,"dpr":3}"""
+        File(outputDir, "$name.meta.json").writeText(metaJson, Charsets.UTF_8)
+        return bitmap
     }
 
     /**
@@ -400,6 +461,9 @@ class RamsScreenshotRule(
             view.layout(0, 0, widthPx, heightPx)
             val canvas = Canvas(bitmap)
             view.draw(canvas)
+        }
+        if (!composeRule.mainClock.autoAdvance) {
+            composeRule.mainClock.advanceTimeByFrame()
         }
         composeRule.waitForIdle()
         return bitmap

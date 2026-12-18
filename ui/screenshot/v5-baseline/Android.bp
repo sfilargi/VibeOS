@@ -1,0 +1,63 @@
+// Copyright (C) 2026 The VibeOS Project
+// SPDX-License-Identifier: Apache-2.0
+//
+// Host/test-only VibeOS v5 104-screen handover baseline capture suite.
+// Never added to rams.mk or shipped in system images.
+
+package {
+    default_applicable_licenses: ["Android-Apache-2.0"],
+}
+
+android_library {
+    name: "VibeV5BaselineCatalog",
+    defaults: ["RamsCompose-defaults"],
+    srcs: ["catalog/src/**/*.kt"],
+    manifest: "catalog/AndroidManifest.xml",
+    static_libs: [
+        "RamsDesignSystem",
+    ],
+    sdk_version: "current",
+    min_sdk_version: "35",
+}
+
+android_app {
+    name: "VibeV5BaselineStubApp",
+    defaults: ["RamsCompose-defaults"],
+    srcs: [],
+    static_libs: [
+        "RamsDesignSystem",
+        "VibeV5BaselineCatalog",
+        "androidx.activity_activity",
+        "androidx.compose.ui_ui-test",
+        "androidx.compose.ui_ui-test-junit4",
+        "androidx.compose.ui_ui-test-manifest",
+    ],
+    manifest: "AndroidManifest.xml",
+    dont_merge_manifests: true,
+    sdk_version: "current",
+    min_sdk_version: "35",
+}
+
+android_robolectric_test {
+    name: "VibeV5BaselineRoboTests",
+    defaults: ["RamsCompose-defaults"],
+    srcs: ["src/**/*.kt"],
+    static_libs: [
+        "RamsDesignSystem",
+        "VibeV5BaselineCatalog",
+        "RamsScreenshotRuleLib",
+        "platform-screenshot-diff-core",
+        "androidx.compose.ui_ui-test",
+        "androidx.compose.ui_ui-test-junit4",
+        "androidx.test.core",
+        "androidx.test.ext.junit",
+    ],
+    libs: [
+        "android.test.runner.stubs.system",
+        "android.test.base.stubs.system",
+        "android.test.mock.stubs.system",
+    ],
+    java_resource_dirs: ["config"],
+    instrumentation_for: "VibeV5BaselineStubApp",
+    strict_mode: false,
+}
