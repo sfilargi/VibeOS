@@ -49,6 +49,7 @@ object Rfc5322MimeParser {
         mailbox: Mailbox = Mailbox.Inbox,
         remoteUid: Long? = null,
         isNew: Boolean = true,
+        isStarred: Boolean = false,
         fallbackSentAtMillis: Long = System.currentTimeMillis(),
     ): ParsedMessage {
         val (headers, bodyBytes) = splitHeadersAndBody(rawBytes)
@@ -92,6 +93,7 @@ object Rfc5322MimeParser {
             subject = subject,
             sentAtMillis = sentAtMillis,
             isNew = isNew,
+            isStarred = isStarred,
             isAutomated = isAutomated,
             bodyText = bodyText,
             rawHtml = rawHtml,

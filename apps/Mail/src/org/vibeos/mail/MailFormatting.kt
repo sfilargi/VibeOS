@@ -18,6 +18,8 @@ object MailFormatting {
 
     private val TIME_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.UK)
     private val DATE_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM", Locale.UK)
+    private val V5_TIME_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm a", Locale.US)
+    private val V5_DATE_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d", Locale.US)
 
     /** Day section heading for list grouping: Today, Yesterday, This week, Earlier. */
     fun daySectionLabel(
@@ -178,7 +180,7 @@ object MailFormatting {
                 if (unread > 0) "$unread new" else formatMailCount(messages.size)
             }
             Mailbox.Drafts -> if (messages.size == 1) "1 draft" else "${messages.size} drafts"
-            Mailbox.Sent, Mailbox.Deleted -> formatMailCount(messages.size)
+            Mailbox.Sent, Mailbox.Deleted, Mailbox.Archive -> formatMailCount(messages.size)
         }
     }
 
@@ -189,6 +191,88 @@ object MailFormatting {
         Mailbox.Drafts -> "No drafts."
         Mailbox.Sent -> "No sent mail."
         Mailbox.Deleted -> "No deleted mail."
+        Mailbox.Archive -> "No archived mail."
+    }
+
+    fun formatEmptyTabMessage(tab: MailFolderTab): String = when (tab) {
+        MailFolderTab.Inbox -> "No mail."
+        MailFolderTab.Starred -> "No starred mail."
+        MailFolderTab.Sent -> "No sent mail."
+        MailFolderTab.Drafts -> "No drafts."
+    }
+
+    /**
+     * VibeOS v5 list timestamp matching `MailInbox.dc.html`:
+     * `"1:58 PM"` today, `"Yesterday"` yesterday, `"Dec 15"` earlier.
+     */
+    fun formatV5ListTime(
+        sentAtMillis: Long,
+        nowMillis: Long,
+        zoneId: ZoneId = ZoneId.systemDefault(),
+    ): String {
+        val posted = Instant.ofEpochMilli(sentAtMillis).atZone(zoneId)
+        val today = Instant.ofEpochMilli(nowMillis).atZone(zoneId).toLocalDate()
+        val days = ChronoUnit.DAYS.between(posted.toLocalDate(), today)
+        return when {
+            days <= 0L -> posted.format(V5_TIME_FMT)
+            days == 1L -> "Yesterday"
+            else -> posted.format(V5_DATE_FMT)
+        }
+    }
+
+    /**
+     * VibeOS v5 message-header subtitle matching `MailRead.dc.html`:
+     * `"to you, Priya, Jonas, Ben · 11:04 AM"`.
+     */
+    fun formatV5RecipientsMeta(
+        message: MailMessage,
+        selfEmail: String,
+        nowMillis: Long,
+        zoneId: ZoneId = ZoneId.systemDefault(),
+    ): String {
+        val whenText = formatV5ListTime(message.sentAtMillis, nowMillis, zoneId)
+        val selfLower = selfEmail.trim().lowercase(Locale.ROOT)
+        val recipients = ArrayList<String>()
+        val seen = LinkedHashSet<String>()
+        for (addr in message.to + message.cc) {
+            val addrLower = addr.address.trim().lowercase(Locale.ROOT)
+            val label = if (selfLower.isNotEmpty() && addrLower == selfLower) {
+                "you"
+            } else {
+                addr.displayLabel
+            }
+            if (label.isNotBlank() && seen.add(label.lowercase(Locale.ROOT))) {
+                recipients.add(label)
+            }
+        }
+        val toPart = if (recipients.isNotEmpty()) {
+            "to ${recipients.joinToString(", ")}"
+        } else if (message.mailbox == Mailbox.Sent) {
+            "to you"
+        } else {
+            "to you"
+        }
+        return when {
+            message.mailbox == Mailbox.Deleted -> "$toPart · In Deleted · $whenText"
+            message.mailbox == Mailbox.Archive -> "$toPart · Archived · $whenText"
+            message.isAutomated -> "$toPart · Automated · $whenText"
+            else -> "$toPart · $whenText"
+        }
+    }
+
+    /** VibeOS v5 attachment row label matching `MailRead.dc.html`: `"review-notes.pdf · 240 KB"`. */
+    fun formatV5AttachmentLabel(attachment: MailAttachment): String =
+        "${attachment.fileName} · ${formatByteSize(attachment.sizeBytes)}"
+
+    /** Single-line preview snippet extracted from a message's plain-text body. */
+    fun formatBodyPreview(message: MailMessage): String {
+        val collapsed = message.bodyText
+            .replace('\r', ' ')
+            .replace('\n', ' ')
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+        if (collapsed.isNotEmpty()) return collapsed
+        return if (message.isAutomated) "Automated message" else ""
     }
 
     fun formatEraseRowSubtitle(count: Int): String =

@@ -47,6 +47,10 @@ class MailRepository(
 
     fun listMailbox(mailbox: Mailbox): List<MailMessage> = db.listMessages(mailbox)
 
+    fun listStarred(): List<MailMessage> = db.listStarredMessages()
+
+    fun searchMessages(query: String): List<MailMessage> = db.searchMessages(query)
+
     fun getMessage(id: Long): MailMessage? = db.getMessage(id)
 
     /**
@@ -62,6 +66,7 @@ class MailRepository(
             draftsFolder = folders.drafts,
             sentFolder = folders.sent,
             trashFolder = folders.trash,
+            archiveFolder = folders.archive,
         )
         accountStore.save(resolved)
         return resolved
@@ -92,6 +97,7 @@ class MailRepository(
                     mailbox = mailbox,
                     remoteUid = remote.uid,
                     isNew = !remote.isSeen && mailbox == Mailbox.Inbox,
+                    isStarred = remote.isFlagged,
                 )
                 val savedAttachments = parsed.parsedAttachments.map { att ->
                     val savedFile = saveAttachmentBytes(att.meta.fileName, att.bytes)
@@ -129,6 +135,56 @@ class MailRepository(
         } catch (_: IOException) {
             // Local read state is already saved; server flag will reconcile later.
         }
+    }
+
+    /** Marks a message unread locally and clears `\Seen` on the IMAP server when possible. */
+    fun markMessageUnread(message: MailMessage) {
+        db.markUnread(message.id)
+        val account = accountStore.load() ?: return
+        val uid = message.remoteUid ?: return
+        try {
+            imapClient.markUnread(account, account.folderFor(message.mailbox), uid)
+        } catch (_: IOException) {
+            // Local unread state is already saved.
+        }
+    }
+
+    /** Toggles starred state locally and updates `\Flagged` on the IMAP server when possible. */
+    fun setMessageStarred(message: MailMessage, starred: Boolean) {
+        db.setStarred(message.id, starred)
+        val account = accountStore.load() ?: return
+        val uid = message.remoteUid ?: return
+        try {
+            imapClient.setFlagged(account, account.folderFor(message.mailbox), uid, starred)
+        } catch (_: IOException) {
+            // Local starred state is already saved.
+        }
+    }
+
+    /** Moves [message] to local `Archive` and server `\Archive` when configured. */
+    fun archiveMessage(message: MailMessage): MailMessage? {
+        val originalBox = message.mailbox
+        val sourceUid = message.remoteUid
+        var updated = db.archiveMessage(message.id, newRemoteUid = null)
+        val account = accountStore.load()
+        if (account != null && sourceUid != null && originalBox != Mailbox.Archive) {
+            try {
+                val archiveUid = imapClient.moveMessage(
+                    account = account,
+                    fromFolder = account.folderFor(originalBox),
+                    toFolder = account.archiveFolder,
+                    uid = sourceUid,
+                    messageIdHeader = message.messageIdHeader,
+                )
+                if (archiveUid != null) {
+                    db.updateRemoteUid(message.id, archiveUid)
+                    updated = db.getMessage(message.id)
+                }
+            } catch (_: IOException) {
+                // Local Archive state is preserved until next sync.
+            }
+        }
+        return updated
     }
 
     /**

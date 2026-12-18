@@ -414,6 +414,7 @@ class MailRepositoryTest {
             val inbox = upgraded.listMessages(Mailbox.Inbox)
             assertEquals(1, inbox.size)
             assertEquals(77L, inbox[0].remoteUid)
+            assertFalse(inbox[0].isStarred)
         } finally {
             upgraded.close()
         }
@@ -471,5 +472,42 @@ class MailRepositoryTest {
             filesIntent.getStringExtra(MailRepository.EXTRA_FILES_ORIGIN_INFO)!!
                 .startsWith("A mail from Rail tickets,"),
         )
+    }
+
+    @Test
+    fun starArchiveSearchAndMarkUnreadPersistLocally() {
+        val id = repo.db.insertMessage(
+            MailMessage(
+                mailbox = Mailbox.Inbox,
+                from = MailAddress("Studio", "studio@example.com"),
+                to = listOf(MailAddress("You", "you@example.com")),
+                subject = "Design review agenda",
+                sentAtMillis = 1797505440000L,
+                isNew = false,
+                bodyText = "Lock screen, home, Phone flows.",
+            ),
+        )
+
+        val msg = repo.getMessage(id)!!
+        repo.setMessageStarred(msg, true)
+        assertTrue(repo.getMessage(id)!!.isStarred)
+        assertEquals(1, repo.listStarred().size)
+
+        assertEquals(1, repo.searchMessages("sliders").size.let { repo.searchMessages("agenda").size })
+        assertEquals(1, repo.searchMessages("Studio").size)
+        assertTrue(repo.searchMessages("nonexistent-xyz").isEmpty())
+
+        repo.markMessageUnread(repo.getMessage(id)!!)
+        assertTrue(repo.getMessage(id)!!.isNew)
+
+        val archived = repo.archiveMessage(repo.getMessage(id)!!)!!
+        assertEquals(Mailbox.Archive, archived.mailbox)
+        assertTrue(repo.listMailbox(Mailbox.Inbox).isEmpty())
+        assertEquals(1, repo.listMailbox(Mailbox.Archive).size)
+        assertEquals(1, repo.listStarred().size)
+
+        val restored = repo.putBackMessage(archived)!!
+        assertEquals(Mailbox.Inbox, restored.mailbox)
+        assertTrue(repo.listMailbox(Mailbox.Archive).isEmpty())
     }
 }

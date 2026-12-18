@@ -46,6 +46,7 @@ class MailDatabaseHelper(
                 subject TEXT NOT NULL,
                 sent_at_millis INTEGER NOT NULL,
                 is_new INTEGER NOT NULL DEFAULT 0,
+                is_starred INTEGER NOT NULL DEFAULT 0,
                 is_automated INTEGER NOT NULL DEFAULT 0,
                 body_text TEXT NOT NULL,
                 raw_html TEXT,
@@ -89,6 +90,22 @@ class MailDatabaseHelper(
                 arrayOf(Mailbox.Deleted.name),
             )
         }
+        if (oldVersion < 3 && !hasColumn(db, "messages", "is_starred")) {
+            db.execSQL(
+                "ALTER TABLE messages ADD COLUMN is_starred INTEGER NOT NULL DEFAULT 0",
+            )
+        }
+    }
+
+    private fun hasColumn(db: SQLiteDatabase, table: String, column: String): Boolean {
+        db.rawQuery("PRAGMA table_info($table)", null).use { c ->
+            val nameIdx = c.getColumnIndex("name")
+            if (nameIdx < 0) return false
+            while (c.moveToNext()) {
+                if (column.equals(c.getString(nameIdx), ignoreCase = true)) return true
+            }
+        }
+        return false
     }
 
     fun listMessages(mailbox: Mailbox): List<MailMessage> {
@@ -102,6 +119,56 @@ class MailDatabaseHelper(
             null,
             null,
             "sent_at_millis DESC, id DESC",
+        ).use { c ->
+            while (c.moveToNext()) {
+                baseMessages.add(readMessageRow(c))
+            }
+        }
+        if (baseMessages.isEmpty()) return baseMessages
+        val attachmentsByMsg = listAttachmentsForMessages(db, baseMessages.map { it.id })
+        return baseMessages.map { base ->
+            base.copy(attachments = attachmentsByMsg[base.id].orEmpty())
+        }
+    }
+
+    fun listStarredMessages(): List<MailMessage> {
+        val db = readableDatabase
+        val baseMessages = ArrayList<MailMessage>()
+        db.query(
+            "messages",
+            null,
+            "is_starred = 1 AND mailbox != ?",
+            arrayOf(Mailbox.Deleted.name),
+            null,
+            null,
+            "sent_at_millis DESC, id DESC",
+        ).use { c ->
+            while (c.moveToNext()) {
+                baseMessages.add(readMessageRow(c))
+            }
+        }
+        if (baseMessages.isEmpty()) return baseMessages
+        val attachmentsByMsg = listAttachmentsForMessages(db, baseMessages.map { it.id })
+        return baseMessages.map { base ->
+            base.copy(attachments = attachmentsByMsg[base.id].orEmpty())
+        }
+    }
+
+    fun searchMessages(query: String): List<MailMessage> {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return emptyList()
+        val pattern = "%$trimmed%"
+        val db = readableDatabase
+        val baseMessages = ArrayList<MailMessage>()
+        db.query(
+            "messages",
+            null,
+            "mailbox != ? AND (subject LIKE ? OR from_name LIKE ? OR from_address LIKE ? OR to_json LIKE ? OR body_text LIKE ?)",
+            arrayOf(Mailbox.Deleted.name, pattern, pattern, pattern, pattern, pattern),
+            null,
+            null,
+            "sent_at_millis DESC, id DESC",
+            "100",
         ).use { c ->
             while (c.moveToNext()) {
                 baseMessages.add(readMessageRow(c))
@@ -145,6 +212,7 @@ class MailDatabaseHelper(
                 message.copy(
                     id = existing.id,
                     originMailbox = existing.originMailbox ?: message.originMailbox,
+                    isStarred = existing.isStarred || message.isStarred,
                     picturesLoaded = existing.picturesLoaded || message.picturesLoaded,
                 ),
             )
@@ -176,6 +244,28 @@ class MailDatabaseHelper(
     fun markRead(messageId: Long) {
         val cv = ContentValues().apply { put("is_new", 0) }
         writableDatabase.update("messages", cv, "id = ?", arrayOf(messageId.toString()))
+    }
+
+    fun markUnread(messageId: Long) {
+        val cv = ContentValues().apply { put("is_new", 1) }
+        writableDatabase.update("messages", cv, "id = ?", arrayOf(messageId.toString()))
+    }
+
+    fun setStarred(messageId: Long, starred: Boolean) {
+        val cv = ContentValues().apply { put("is_starred", if (starred) 1 else 0) }
+        writableDatabase.update("messages", cv, "id = ?", arrayOf(messageId.toString()))
+    }
+
+    fun archiveMessage(messageId: Long, newRemoteUid: Long? = null): MailMessage? {
+        val current = getMessage(messageId) ?: return null
+        if (current.mailbox == Mailbox.Archive) return current
+        val cv = ContentValues().apply {
+            put("origin_mailbox", current.mailbox.name)
+            put("mailbox", Mailbox.Archive.name)
+            if (newRemoteUid != null) put("remote_uid", newRemoteUid) else putNull("remote_uid")
+        }
+        writableDatabase.update("messages", cv, "id = ?", arrayOf(messageId.toString()))
+        return getMessage(messageId)
     }
 
     fun setPicturesLoaded(messageId: Long, loaded: Boolean) {
@@ -392,6 +482,7 @@ class MailDatabaseHelper(
         put("subject", m.subject)
         put("sent_at_millis", m.sentAtMillis)
         put("is_new", if (m.isNew) 1 else 0)
+        put("is_starred", if (m.isStarred) 1 else 0)
         put("is_automated", if (m.isAutomated) 1 else 0)
         put("body_text", m.bodyText)
         put("raw_html", m.rawHtml)
@@ -421,6 +512,7 @@ class MailDatabaseHelper(
             subject = c.getString(c.getColumnIndexOrThrow("subject")),
             sentAtMillis = c.getLong(c.getColumnIndexOrThrow("sent_at_millis")),
             isNew = c.getInt(c.getColumnIndexOrThrow("is_new")) != 0,
+            isStarred = c.getColumnIndex("is_starred").let { idx -> idx >= 0 && c.getInt(idx) != 0 },
             isAutomated = c.getInt(c.getColumnIndexOrThrow("is_automated")) != 0,
             bodyText = c.getString(c.getColumnIndexOrThrow("body_text")),
             rawHtml = c.getString(c.getColumnIndexOrThrow("raw_html")),
@@ -482,6 +574,6 @@ class MailDatabaseHelper(
 
     companion object {
         const val DB_NAME = "rams_mail.db"
-        const val DB_VERSION = 2
+        const val DB_VERSION = 3
     }
 }

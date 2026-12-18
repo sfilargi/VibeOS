@@ -129,6 +129,7 @@ class AccountStore(
             draftsFolder = prefs.getString(KEY_DRAFTS_FOLDER, "Drafts") ?: "Drafts",
             sentFolder = prefs.getString(KEY_SENT_FOLDER, "Sent") ?: "Sent",
             trashFolder = prefs.getString(KEY_TRASH_FOLDER, "Trash") ?: "Trash",
+            archiveFolder = prefs.getString(KEY_ARCHIVE_FOLDER, "Archive") ?: "Archive",
         )
     }
 
@@ -155,6 +156,7 @@ class AccountStore(
             putString(KEY_DRAFTS_FOLDER, account.draftsFolder)
             putString(KEY_SENT_FOLDER, account.sentFolder)
             putString(KEY_TRASH_FOLDER, account.trashFolder)
+            putString(KEY_ARCHIVE_FOLDER, account.archiveFolder)
         }.apply()
     }
 
@@ -181,5 +183,6 @@ class AccountStore(
         private const val KEY_DRAFTS_FOLDER = "drafts_folder"
         private const val KEY_SENT_FOLDER = "sent_folder"
         private const val KEY_TRASH_FOLDER = "trash_folder"
+        private const val KEY_ARCHIVE_FOLDER = "archive_folder"
     }
 }

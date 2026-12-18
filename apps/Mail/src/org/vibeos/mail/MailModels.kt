@@ -5,14 +5,14 @@
 package org.vibeos.mail
 
 /**
- * The four fixed mailboxes presented as a radio-style [Choice] row:
- * Inbox, Drafts, Sent, Deleted. No tabs, no drawers, no algorithmic folders.
+ * Real IMAP / local mailboxes.
  */
 enum class Mailbox(val label: String, val defaultImapName: String) {
     Inbox("Inbox", "INBOX"),
     Drafts("Drafts", "Drafts"),
     Sent("Sent", "Sent"),
-    Deleted("Deleted", "Trash");
+    Deleted("Deleted", "Trash"),
+    Archive("Archive", "Archive");
 
     companion object {
         val labels: List<String> = entries.map { it.label }
@@ -22,6 +22,16 @@ enum class Mailbox(val label: String, val defaultImapName: String) {
         fun fromStorage(name: String?): Mailbox =
             entries.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: Inbox
     }
+}
+
+/**
+ * The four filter chips on the VibeOS v5 MailInbox screen.
+ */
+enum class MailFolderTab(val label: String) {
+    Inbox("Inbox"),
+    Starred("Starred"),
+    Sent("Sent"),
+    Drafts("Drafts");
 }
 
 /**
@@ -55,6 +65,7 @@ data class MailAccount(
     val draftsFolder: String = "Drafts",
     val sentFolder: String = "Sent",
     val trashFolder: String = "Trash",
+    val archiveFolder: String = "Archive",
 ) {
     val effectiveUsername: String
         get() = username.trim().ifEmpty { emailAddress.trim() }
@@ -70,6 +81,7 @@ data class MailAccount(
         Mailbox.Drafts -> draftsFolder.ifBlank { "Drafts" }
         Mailbox.Sent -> sentFolder.ifBlank { "Sent" }
         Mailbox.Deleted -> trashFolder.ifBlank { "Trash" }
+        Mailbox.Archive -> archiveFolder.ifBlank { "Archive" }
     }
 
     fun isValid(): Boolean =
@@ -139,6 +151,7 @@ data class MailMessage(
     val subject: String = "",
     val sentAtMillis: Long = 0L,
     val isNew: Boolean = false,
+    val isStarred: Boolean = false,
     val isAutomated: Boolean = false,
     val bodyText: String = "",
     val rawHtml: String? = null,
@@ -155,7 +168,7 @@ data class MailMessage(
         Mailbox.Sent, Mailbox.Drafts -> {
             to.joinToString(", ") { it.displayLabel }.ifBlank { from.displayLabel }
         }
-        Mailbox.Inbox, Mailbox.Deleted -> from.displayLabel
+        Mailbox.Inbox, Mailbox.Deleted, Mailbox.Archive -> from.displayLabel
     }
 
     /**
@@ -186,7 +199,7 @@ data class MailMessage(
  * Mode for the compose screen, determining its header title and initial fields.
  */
 enum class ComposeMode(val headerTitle: String) {
-    New("New mail"),
+    New("Compose"),
     Reply("Reply"),
     ReplyAll("Reply all"),
     Forward("Forward"),

@@ -4,22 +4,24 @@
  */
 package org.vibeos.mail
 
+import androidx.compose.runtime.Composable
+import com.vibeos.ui.theme.VibeTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.vibeos.rams.design.MockScreen
 import org.vibeos.rams.screenshot.RamsScreenshotRule
-import org.vibeos.rams.storybook.StorybookScreens
 import java.time.ZoneId
 import java.time.ZonedDateTime
 
 /**
- * Robolectric Native Graphics (RNG) screenshot tests verifying all 9 `mail-*` storybook screens
- * against `RamsStorybookCatalog` (`StorybookScreens`) plus the first-run IMAP/SMTP account
- * setup form at OnePlus 15R (`macan`) resolution (`424 x 933 dp`, `1272 x 2800 px @ 480 dpi`).
+ * Robolectric Native Graphics (`1272 x 2800 px` @ `480 dpi` / DPR 3) VibeOS v5 screenshot tests
+ * capturing all 3 Mail mockups (`MailInbox`, `MailRead`, `MailCompose`) through production
+ * `RamsMailLib` composables for offline pixelmatch scoring, plus geometry render checks for all
+ * native non-mockup v5 Mail screens (`MailSearch`, `MailFolder` Deleted/Archive, `MailErase`,
+ * `MailAccountSetup`).
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w424dp-h933dp-xxhdpi")
@@ -33,342 +35,219 @@ class MailScreenshotTest {
     private fun millis(month: Int, day: Int, hour: Int, minute: Int): Long =
         ZonedDateTime.of(2026, month, day, hour, minute, 0, 0, zone).toInstant().toEpochMilli()
 
-    private val now2010 = millis(12, 13, 20, 10)
-    private val now2011 = millis(12, 13, 20, 11)
-    private val now2012 = millis(12, 13, 20, 12)
-    private val now2018 = millis(12, 13, 20, 18)
-    private val now2019 = millis(12, 13, 20, 19)
+    private val nowDec17 = millis(12, 17, 14, 10)
+    private val selfEmail = "you@example.com"
 
-    private val selfEmail = "office@studio.example"
-
-    private fun sampleInboxMessages(): List<MailMessage> = listOf(
+    // Sample data matching design/mockups/MailInbox.dc.html.
+    private fun mockupInboxMessages(): List<MailMessage> = listOf(
         MailMessage(
             id = 1L,
             mailbox = Mailbox.Inbox,
-            from = MailAddress("Anna Weber", "anna@studio.example"),
-            to = listOf(
-                MailAddress("Office", selfEmail),
-                MailAddress("Jonas Berg", "jonas@studio.example"),
-            ),
-            subject = "Agenda for Monday",
-            sentAtMillis = millis(12, 13, 19, 48),
+            from = MailAddress("Priya", "priya@example.com"),
+            to = listOf(MailAddress("You", selfEmail)),
+            subject = "Lunch photos",
+            bodyText = "Here are the ones from the café — the light was great.",
+            sentAtMillis = millis(12, 17, 13, 58),
             isNew = true,
         ),
         MailMessage(
             id = 2L,
             mailbox = Mailbox.Inbox,
-            from = MailAddress("Rail tickets", "tickets@rail.example"),
-            to = listOf(MailAddress("Office", selfEmail)),
-            subject = "Your ticket: King's Cross to Cambridge, Monday 14 December",
-            sentAtMillis = millis(12, 13, 17, 20),
-            isNew = false,
-            isAutomated = true,
+            from = MailAddress("Studio", "studio@example.com"),
+            to = listOf(
+                MailAddress("You", selfEmail),
+                MailAddress("Priya", "priya@example.com"),
+                MailAddress("Jonas", "jonas@example.com"),
+                MailAddress("Ben", "ben@example.com"),
+            ),
+            subject = "Design review agenda",
+            bodyText = "Lock screen, home, Phone flows. Please bring notes on the sliders.",
+            sentAtMillis = millis(12, 17, 11, 4),
+            isNew = true,
         ),
         MailMessage(
             id = 3L,
             mailbox = Mailbox.Inbox,
-            from = MailAddress("Jonas Berg", "jonas@studio.example"),
-            to = listOf(MailAddress("Office", selfEmail)),
-            subject = "Printer quote for the icon sheet",
-            sentAtMillis = millis(12, 13, 12, 5),
-            isNew = true,
+            from = MailAddress("Ben", "ben@example.com"),
+            to = listOf(MailAddress("You", selfEmail)),
+            subject = "Files for Monday",
+            bodyText = "I\u2019ve put the exports in the shared folder.",
+            sentAtMillis = millis(12, 16, 16, 0),
         ),
         MailMessage(
             id = 4L,
             mailbox = Mailbox.Inbox,
-            from = MailAddress("Marta Ruiz", "marta@studio.example"),
-            to = listOf(MailAddress("Office", selfEmail)),
-            subject = "Re: Studio keys",
-            sentAtMillis = millis(12, 12, 16, 32),
-            isNew = false,
+            from = MailAddress("Bank", "alerts@bank.example"),
+            to = listOf(MailAddress("You", selfEmail)),
+            subject = "Your December statement is ready",
+            bodyText = "Sign in to view your statement.",
+            sentAtMillis = millis(12, 15, 9, 0),
         ),
         MailMessage(
             id = 5L,
             mailbox = Mailbox.Inbox,
-            from = MailAddress("Library", "notices@library.example"),
-            to = listOf(MailAddress("Office", selfEmail)),
-            subject = "Two books are due back on Friday",
-            sentAtMillis = millis(12, 12, 9, 14),
-            isNew = false,
-            isAutomated = true,
+            from = MailAddress("Rosa", "rosa@example.com"),
+            to = listOf(MailAddress("You", selfEmail)),
+            subject = "Book club pick",
+            bodyText = "How about something short for January?",
+            sentAtMillis = millis(12, 12, 18, 30),
         ),
         MailMessage(
             id = 6L,
             mailbox = Mailbox.Inbox,
-            from = MailAddress("Mum", "mum@family.example"),
-            to = listOf(MailAddress("Office", selfEmail)),
-            subject = "Christmas lunch at ours, 13:00",
-            sentAtMillis = millis(12, 10, 13, 0),
-            isNew = false,
+            from = MailAddress("Mom", "mom@example.com"),
+            to = listOf(MailAddress("You", selfEmail)),
+            subject = "Recipe",
+            bodyText = "The blue dish one — you asked for it last time!",
+            sentAtMillis = millis(12, 9, 12, 15),
         ),
     )
 
-    private fun sampleDeletedMessages(): List<MailMessage> = listOf(
-        MailMessage(
-            id = 11L,
-            mailbox = Mailbox.Deleted,
-            originMailbox = Mailbox.Inbox,
-            from = MailAddress("Printworks", "proofs@printworks.example"),
-            subject = "Your proof is ready to approve",
-            sentAtMillis = millis(12, 13, 8, 2),
-            isAutomated = true,
+    // Sample data matching design/mockups/MailRead.dc.html.
+    private fun mockupReadMessage(): MailMessage = MailMessage(
+        id = 2L,
+        mailbox = Mailbox.Inbox,
+        from = MailAddress("Studio", "studio@example.com"),
+        to = listOf(
+            MailAddress("You", selfEmail),
+            MailAddress("Priya", "priya@example.com"),
+            MailAddress("Jonas", "jonas@example.com"),
+            MailAddress("Ben", "ben@example.com"),
         ),
-        MailMessage(
-            id = 12L,
-            mailbox = Mailbox.Deleted,
-            originMailbox = Mailbox.Inbox,
-            from = MailAddress("Jonas Berg", "jonas@studio.example"),
-            subject = "Re: Printer quote",
-            sentAtMillis = millis(12, 11, 14, 0),
-        ),
-        MailMessage(
-            id = 13L,
-            mailbox = Mailbox.Deleted,
-            originMailbox = Mailbox.Inbox,
-            from = MailAddress("Bookshop", "orders@bookshop.example"),
-            subject = "Your order has been sent",
-            sentAtMillis = millis(12, 9, 10, 0),
-            isAutomated = true,
-        ),
-        MailMessage(
-            id = 14L,
-            mailbox = Mailbox.Deleted,
-            originMailbox = Mailbox.Inbox,
-            from = MailAddress("Marta Ruiz", "marta@studio.example"),
-            subject = "Studio keys",
-            sentAtMillis = millis(11, 28, 11, 5),
-            bodyText = "The spare keys are with the porter until Friday. Ask for the envelope with your name on it.\n\nMarta",
-        ),
-        MailMessage(
-            id = 15L,
-            mailbox = Mailbox.Deleted,
-            originMailbox = Mailbox.Inbox,
-            from = MailAddress("Anna Weber", "anna@studio.example"),
-            subject = "Old agenda, please ignore",
-            sentAtMillis = millis(11, 20, 9, 0),
+        subject = "Design review agenda",
+        sentAtMillis = millis(12, 17, 11, 4),
+        bodyText = "Hi all,\n\n" +
+            "For today\u2019s review at 3:30 we\u2019ll walk through the lock screen, the home screen " +
+            "and the Phone flows. Please bring notes on the action sliders — especially the " +
+            "emergency slider on the PIN screen.\n\n" +
+            "The prototype link is in the calendar invite.\n\n" +
+            "Thanks,\nStudio",
+        attachments = listOf(
+            MailAttachment(
+                fileName = "review-notes.pdf",
+                mimeType = "application/pdf",
+                sizeBytes = 240_000L,
+            ),
         ),
     )
 
+    // Sample data matching design/mockups/MailCompose.dc.html.
+    private fun mockupComposeDraft(): ComposeDraft = ComposeDraft(
+        mode = ComposeMode.New,
+        fromAddress = selfEmail,
+        to = "mom@example.com",
+        subject = "",
+        body = "",
+    )
+
+    private val v5MockupScreens: List<Pair<String, @Composable () -> Unit>> = listOf(
+        "MailInbox" to {
+            VibeTheme {
+                MailInboxContent(
+                    selectedTab = MailFolderTab.Inbox,
+                    messages = mockupInboxMessages(),
+                    nowMillis = nowDec17,
+                    zoneId = zone,
+                )
+            }
+        },
+        "MailRead" to {
+            VibeTheme {
+                MailReadContent(
+                    message = mockupReadMessage(),
+                    selfEmail = selfEmail,
+                    nowMillis = nowDec17,
+                    zoneId = zone,
+                )
+            }
+        },
+        "MailCompose" to {
+            VibeTheme {
+                MailComposeContent(
+                    draft = mockupComposeDraft(),
+                )
+            }
+        },
+    )
+
     @Test
-    fun mailInboxMatchesStorybookGolden() {
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "mail-inbox",
-            expectedContent = StorybookScreens.getValue("mail-inbox"),
-            actualContent = {
-                MockScreen(status = "20:10") {
-                    MailMailboxContent(
-                        mailbox = Mailbox.Inbox,
-                        messages = sampleInboxMessages(),
-                        nowMillis = now2010,
+    fun captureV5MockupScreens() {
+        val filter = RamsScreenshotRule.requestedV5Screens()
+        val targets = if (filter != null) {
+            v5MockupScreens.filter { (name, _) -> name in filter }
+        } else {
+            v5MockupScreens
+        }
+        val outDir = RamsScreenshotRule.resolveV5CaptureDir()
+        var captured = 0
+        for ((name, content) in targets) {
+            screenshotRule.composeRule.mainClock.autoAdvance = false
+            val bmp = screenshotRule.captureV5Screen(name = name, outputDir = outDir, content = content)
+            assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, bmp.width)
+            assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, bmp.height)
+            bmp.recycle()
+            captured++
+        }
+        assertEquals(targets.size, captured)
+    }
+
+    @Test
+    fun nativeNonMockupScreensRenderAtMacanGeometry() {
+        // Skip native smoke renders when invoked with a specific v5 pixelmatch screen filter.
+        if (RamsScreenshotRule.requestedV5Screens() != null) return
+
+        val nativeScreens: List<Pair<String, @Composable () -> Unit>> = listOf(
+            "mail-search" to {
+                VibeTheme {
+                    MailSearchContent(
+                        query = "review",
+                        results = listOf(mockupInboxMessages()[1]),
+                        nowMillis = nowDec17,
                         zoneId = zone,
                     )
                 }
             },
-        )
-    }
-
-    @Test
-    fun mailInboxEmptyMatchesStorybookGolden() {
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "mail-inbox-empty",
-            expectedContent = StorybookScreens.getValue("mail-inbox-empty"),
-            actualContent = {
-                MockScreen(status = "20:10") {
-                    MailMailboxContent(
-                        mailbox = Mailbox.Inbox,
-                        messages = emptyList(),
-                        nowMillis = now2010,
-                        zoneId = zone,
-                    )
-                }
-            },
-        )
-    }
-
-    @Test
-    fun mailMessageMatchesStorybookGolden() {
-        val message = MailMessage(
-            id = 1L,
-            mailbox = Mailbox.Inbox,
-            from = MailAddress("Anna Weber", "anna@studio.example"),
-            to = listOf(
-                MailAddress("Office", selfEmail),
-                MailAddress("Jonas Berg", "jonas@studio.example"),
-            ),
-            subject = "Agenda for Monday",
-            sentAtMillis = millis(12, 13, 19, 48),
-            bodyText = "Hello both,\n\n" +
-                "We start at 09:30 at the studio.\n\n" +
-                "1. The printed icon sheet\n" +
-                "2. Does the Ledger need a second page?\n" +
-                "3. Dates for the next round\n\n" +
-                "The sheet is attached. Please print it in A3.\n\n" +
-                "Anna",
-            attachments = listOf(
-                MailAttachment(
-                    fileName = "Icon sheet v4.pdf",
-                    mimeType = "application/pdf",
-                    sizeBytes = 2_400_000L,
-                ),
-            ),
-        )
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "mail-message",
-            expectedContent = StorybookScreens.getValue("mail-message"),
-            actualContent = {
-                MockScreen(status = "20:11") {
-                    MailMessageContent(
-                        message = message,
-                        selfEmail = selfEmail,
-                        nowMillis = now2011,
-                        zoneId = zone,
-                    )
-                }
-            },
-        )
-    }
-
-    @Test
-    fun mailMessageAutomatedMatchesStorybookGolden() {
-        val message = MailMessage(
-            id = 2L,
-            mailbox = Mailbox.Inbox,
-            from = MailAddress("Rail tickets", "tickets@rail.example"),
-            to = listOf(MailAddress("Office", selfEmail)),
-            subject = "Your ticket: King's Cross to Cambridge",
-            sentAtMillis = millis(12, 13, 17, 20),
-            isAutomated = true,
-            hasRemoteImages = true,
-            remoteImageUrls = listOf("https://rail.example/pixel.gif"),
-            picturesLoaded = false,
-            bodyText = "Monday 14 December\n" +
-                "King's Cross 07:42 to Cambridge 08:31\n" +
-                "Coach C, seat 42\n\n" +
-                "Show the code on your ticket at the gate.",
-            attachments = listOf(
-                MailAttachment(
-                    fileName = "Ticket.pdf",
-                    mimeType = "application/pdf",
-                    sizeBytes = 86_000L,
-                ),
-            ),
-        )
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "mail-message-automated",
-            expectedContent = StorybookScreens.getValue("mail-message-automated"),
-            actualContent = {
-                MockScreen(status = "20:12") {
-                    MailMessageContent(
-                        message = message,
-                        selfEmail = selfEmail,
-                        nowMillis = now2012,
-                        zoneId = zone,
-                    )
-                }
-            },
-        )
-    }
-
-    @Test
-    fun mailNewMatchesStorybookGolden() {
-        val draft = ComposeDraft(
-            mode = ComposeMode.New,
-            backLabel = "Mail",
-            fromAddress = selfEmail,
-        )
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "mail-new",
-            expectedContent = StorybookScreens.getValue("mail-new"),
-            actualContent = {
-                MockScreen(status = "20:14") {
-                    MailComposeContent(draft = draft)
-                }
-            },
-        )
-    }
-
-    @Test
-    fun mailReplyMatchesStorybookGolden() {
-        val draft = ComposeDraft(
-            mode = ComposeMode.Reply,
-            backLabel = "Anna Weber",
-            fromAddress = selfEmail,
-            to = "Anna Weber",
-            subject = "Re: Agenda for Monday",
-            body = "Thank you. I'll bring the printed sheet and two dates for the next round.\n\nSee you at 09:30.",
-        )
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "mail-reply",
-            expectedContent = StorybookScreens.getValue("mail-reply"),
-            actualContent = {
-                MockScreen(status = "20:16") {
-                    MailComposeContent(draft = draft)
-                }
-            },
-        )
-    }
-
-    @Test
-    fun mailDeletedMatchesStorybookGolden() {
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "mail-deleted",
-            expectedContent = StorybookScreens.getValue("mail-deleted"),
-            actualContent = {
-                MockScreen(status = "20:18") {
-                    MailMailboxContent(
+            "mail-deleted" to {
+                VibeTheme {
+                    MailFolderContent(
                         mailbox = Mailbox.Deleted,
-                        messages = sampleDeletedMessages(),
-                        nowMillis = now2018,
+                        messages = listOf(mockupInboxMessages()[2].copy(mailbox = Mailbox.Deleted)),
+                        nowMillis = nowDec17,
                         zoneId = zone,
                     )
                 }
             },
-        )
-    }
-
-    @Test
-    fun mailDeletedMessageMatchesStorybookGolden() {
-        val deletedMsg = sampleDeletedMessages()[3]
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "mail-deleted-message",
-            expectedContent = StorybookScreens.getValue("mail-deleted-message"),
-            actualContent = {
-                MockScreen(status = "20:19") {
-                    MailMessageContent(
-                        message = deletedMsg,
-                        selfEmail = selfEmail,
-                        nowMillis = now2019,
+            "mail-archive" to {
+                VibeTheme {
+                    MailFolderContent(
+                        mailbox = Mailbox.Archive,
+                        messages = listOf(mockupInboxMessages()[3].copy(mailbox = Mailbox.Archive)),
+                        nowMillis = nowDec17,
                         zoneId = zone,
                     )
                 }
             },
-        )
-    }
-
-    @Test
-    fun mailEraseMatchesStorybookGolden() {
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "mail-erase",
-            expectedContent = StorybookScreens.getValue("mail-erase"),
-            actualContent = {
-                MockScreen(status = "20:18") {
+            "mail-erase" to {
+                VibeTheme {
                     MailEraseContent(count = 5, single = false)
                 }
             },
+            "mail-account-setup" to {
+                VibeTheme {
+                    MailAccountSetupContent(
+                        form = AccountSetupFormState(),
+                        isFirstRun = true,
+                    )
+                }
+            },
         )
-    }
 
-    @Test
-    fun mailAccountSetupRendersAtMacanGeometry() {
-        val bmp = screenshotRule.captureScreen("mail-account-setup") {
-            MockScreen(status = "20:10") {
-                MailAccountSetupContent(
-                    form = AccountSetupFormState(),
-                    isFirstRun = true,
-                )
-            }
+        for ((name, content) in nativeScreens) {
+            screenshotRule.composeRule.mainClock.autoAdvance = false
+            val bmp = screenshotRule.captureScreen(name = name, content = content)
+            assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, bmp.width)
+            assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, bmp.height)
+            bmp.recycle()
         }
-        assertEquals(1272, bmp.width)
-        assertEquals(2800, bmp.height)
     }
 }

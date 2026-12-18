@@ -100,4 +100,37 @@ class MailFormattingTest {
         assertEquals("Re: Agenda", MailFormatting.formatReplySubject("Re: Agenda"))
         assertEquals("Fwd: Agenda", MailFormatting.formatForwardSubject("Agenda"))
     }
+
+    @Test
+    fun formatsV5ListTimesRecipientsAttachmentsAndPreviews() {
+        val nowDec17 = millis(12, 17, 14, 10)
+        assertEquals("1:58 PM", MailFormatting.formatV5ListTime(millis(12, 17, 13, 58), nowDec17, zone))
+        assertEquals("11:04 AM", MailFormatting.formatV5ListTime(millis(12, 17, 11, 4), nowDec17, zone))
+        assertEquals("Yesterday", MailFormatting.formatV5ListTime(millis(12, 16, 16, 0), nowDec17, zone))
+        assertEquals("Dec 15", MailFormatting.formatV5ListTime(millis(12, 15, 9, 0), nowDec17, zone))
+
+        val msg = MailMessage(
+            mailbox = Mailbox.Inbox,
+            from = MailAddress("Studio", "studio@example.com"),
+            to = listOf(
+                MailAddress("You", "you@example.com"),
+                MailAddress("Priya", "priya@example.com"),
+                MailAddress("Jonas", "jonas@example.com"),
+                MailAddress("Ben", "ben@example.com"),
+            ),
+            subject = "Design review agenda",
+            bodyText = "Hi all,\n\nFor today's review at 3:30.",
+            sentAtMillis = millis(12, 17, 11, 4),
+        )
+        assertEquals(
+            "to you, Priya, Jonas, Ben · 11:04 AM",
+            MailFormatting.formatV5RecipientsMeta(msg, "you@example.com", nowDec17, zone),
+        )
+        assertEquals(
+            "Hi all, For today's review at 3:30.",
+            MailFormatting.formatBodyPreview(msg),
+        )
+        val att = MailAttachment(fileName = "review-notes.pdf", mimeType = "application/pdf", sizeBytes = 240_000L)
+        assertEquals("review-notes.pdf · 240 KB", MailFormatting.formatV5AttachmentLabel(att))
+    }
 }

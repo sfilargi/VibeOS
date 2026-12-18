@@ -32,6 +32,7 @@ class ImapClient(
         val rawBytes: ByteArray,
     ) {
         val isSeen: Boolean get() = flags.any { it.equals("\\Seen", ignoreCase = true) }
+        val isFlagged: Boolean get() = flags.any { it.equals("\\Flagged", ignoreCase = true) }
     }
 
     data class DiscoveredFolders(
@@ -39,6 +40,7 @@ class ImapClient(
         val drafts: String = "Drafts",
         val sent: String = "Sent",
         val trash: String = "Trash",
+        val archive: String = "Archive",
     )
 
     internal data class UntaggedResponse(
@@ -96,6 +98,23 @@ class ImapClient(
         val selectRes = session.command("SELECT ${quoteImapString(folder)}")
         if (!selectRes.isOk) return@withSession
         session.command("UID STORE $uid +FLAGS.SILENT (\\Seen)")
+    }
+
+    /** Clears `\Seen` on [uid] in [folder] on the server. */
+    @Throws(IOException::class)
+    fun markUnread(account: MailAccount, folder: String, uid: Long) = withSession(account) { session ->
+        val selectRes = session.command("SELECT ${quoteImapString(folder)}")
+        if (!selectRes.isOk) return@withSession
+        session.command("UID STORE $uid -FLAGS.SILENT (\\Seen)")
+    }
+
+    /** Sets or clears `\Flagged` (starred) on [uid] in [folder] on the server. */
+    @Throws(IOException::class)
+    fun setFlagged(account: MailAccount, folder: String, uid: Long, flagged: Boolean) = withSession(account) { session ->
+        val selectRes = session.command("SELECT ${quoteImapString(folder)}")
+        if (!selectRes.isOk) return@withSession
+        val op = if (flagged) "+FLAGS.SILENT" else "-FLAGS.SILENT"
+        session.command("UID STORE $uid $op (\\Flagged)")
     }
 
     /**
@@ -270,10 +289,11 @@ class ImapClient(
             var drafts = account.draftsFolder.ifBlank { "Drafts" }
             var sent = account.sentFolder.ifBlank { "Sent" }
             var trash = account.trashFolder.ifBlank { "Trash" }
+            var archive = account.archiveFolder.ifBlank { "Archive" }
 
             val listRes = command("LIST \"\" \"*\"")
             if (!listRes.isOk) {
-                return DiscoveredFolders(inbox, drafts, sent, trash)
+                return DiscoveredFolders(inbox, drafts, sent, trash, archive)
             }
             for (u in listRes.untagged) {
                 val parsed = parseListLine(u.line) ?: continue
@@ -284,9 +304,10 @@ class ImapClient(
                     "\\drafts" in attrsLower -> drafts = name
                     "\\sent" in attrsLower -> sent = name
                     "\\trash" in attrsLower -> trash = name
+                    "\\archive" in attrsLower -> archive = name
                 }
             }
-            return DiscoveredFolders(inbox = inbox, drafts = drafts, sent = sent, trash = trash)
+            return DiscoveredFolders(inbox = inbox, drafts = drafts, sent = sent, trash = trash, archive = archive)
         }
 
         fun searchAllUids(): List<Long> {
