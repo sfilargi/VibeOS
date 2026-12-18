@@ -52,7 +52,6 @@ public interface CameraEngine {
         public final float zoomRatio;
         public final String flashMode;
         public final String hdrMode;
-        public final boolean ultraHdrEnabled;
         public final int portraitBlurIndex;
         public final int videoFps;
         public final boolean video4k;
@@ -70,7 +69,6 @@ public interface CameraEngine {
                 float zoomRatio,
                 String flashMode,
                 String hdrMode,
-                boolean ultraHdrEnabled,
                 int portraitBlurIndex,
                 int videoFps,
                 boolean video4k,
@@ -86,7 +84,6 @@ public interface CameraEngine {
             this.zoomRatio = zoomRatio;
             this.flashMode = flashMode;
             this.hdrMode = hdrMode;
-            this.ultraHdrEnabled = ultraHdrEnabled;
             this.portraitBlurIndex = portraitBlurIndex;
             this.videoFps = videoFps;
             this.video4k = video4k;

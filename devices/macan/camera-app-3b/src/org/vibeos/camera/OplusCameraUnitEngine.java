@@ -772,7 +772,7 @@ public final class OplusCameraUnitEngine implements CameraEngine {
                             clampToDeviceRange(request.zoomRatio),
                             request.flashMode,
                             request.hdrMode,
-                            request.ultraHdrEnabled,
+                            isPreviewHdrEnabled(request.mode, request.frontFacing),
                             request.portraitBlurIndex,
                             request.videoFps,
                             request.video4k,
@@ -884,7 +884,7 @@ public final class OplusCameraUnitEngine implements CameraEngine {
                             mCurrentZoom,
                             request.flashMode,
                             request.hdrMode,
-                            request.ultraHdrEnabled,
+                            isPreviewHdrEnabled(request.mode, request.frontFacing),
                             request.portraitBlurIndex,
                             request.videoFps,
                             request.video4k,
@@ -1183,7 +1183,7 @@ public final class OplusCameraUnitEngine implements CameraEngine {
                             if (!settled.compareAndSet(false, true)) {
                                 return;
                             }
-                            byte[] bytes = cameraImage != null ? cameraImage.getImage() : null;
+                            byte[] bytes = cameraImage != null ? readJpeg(cameraImage) : null;
                             if (bytes == null || bytes.length == 0) {
                                 Log.e(TAG, "APS onImageReceived returned empty image");
                                 mListener.onCaptureError(
@@ -1719,5 +1719,75 @@ public final class OplusCameraUnitEngine implements CameraEngine {
 
     private static long longOr(Long v, long fallback) {
         return v != null ? v : fallback;
+    }
+
+    /**
+     * Stock OplusCamera {@code eo.k0.h(mode)} (PreviewHDRControl.isCapModeSupportHDR), sent as
+     * PREVIEW_HDR_ENABLE by every buildSession ({@code BaseMode.N7()}): preview HDR is on when
+     * {@code com.oplus.camera.preview.hdr.support} is true and the mode is listed in
+     * {@code com.oplus.camera.preview.hdr.cap.mode.value}, or for front portrait when
+     * {@code com.oplus.camera.preview.hdr.front.portrait.support} (default true) also holds. The
+     * video term needs the user's video HDR switch (stock {@code P_HDR}, default off), which this
+     * app does not offer, so it is off here as in stock by default. The camera is always entered
+     * from the main menu (IS_FROM_MAIN_MENU) and there is no underwater mode.
+     *
+     * <p>ULTRA_HDR_ENABLE is not sent: stock sends it only from the hdr_all_route feature
+     * ({@code xd.b}), which odm camera_unit_feature_config.protobuf registers for
+     * under_water_mode alone, and from the video HDR feature ({@code vd.i}). Photo-mode Ultra
+     * HDR JPEGs are encoded by APS with the TurboHDR gain map; with ULTRA_HDR_ENABLE on, APS
+     * instead expects the HDR-transform gain map, which photo captures never produce, and
+     * jpegrCodec fails (encodeJPEGR -10001) leaving a raw YUV result.
+     */
+    private static boolean isPreviewHdrEnabled(CameraMode mode, boolean frontFacing) {
+        String support = CameraConfigHelper.getConfigValue("com.oplus.camera.preview.hdr.support");
+        String modes = CameraConfigHelper.getConfigValue("com.oplus.camera.preview.hdr.cap.mode.value");
+        String frontPortrait = CameraConfigHelper.getConfigValue(
+                "com.oplus.camera.preview.hdr.front.portrait.support");
+        boolean supported = parseConfigBoolean(support, false);
+        boolean capModes = supported && modes != null && !modes.isEmpty()
+                && java.util.Arrays.asList(modes.split(",")).contains(mode.appModeName);
+        boolean frontPortraitHdr = supported && parseConfigBoolean(frontPortrait, true)
+                && frontFacing && mode == CameraMode.PORTRAIT;
+        boolean enabled = capModes || frontPortraitHdr;
+        Log.i(TAG, "preview HDR: mode=" + mode.appModeName + " preview.hdr.support=" + support
+                + " cap.mode.value=" + modes + " front.portrait.support=" + frontPortrait
+                + " -> PREVIEW_HDR_ENABLE=" + enabled);
+        return enabled;
+    }
+
+    /** Stock {@code CameraConfig.d()}: "true"/"false", otherwise a byte > 0; empty or unparsable gives the default. */
+    private static boolean parseConfigBoolean(String value, boolean def) {
+        if (value == null || value.isEmpty()) {
+            return def;
+        }
+        if ("true".equalsIgnoreCase(value) || "false".equalsIgnoreCase(value)) {
+            return Boolean.parseBoolean(value);
+        }
+        try {
+            return Byte.parseByte(value) > 0;
+        } catch (NumberFormatException e) {
+            return def;
+        }
+    }
+
+    /**
+     * The encoded picture of an APS result, as stock OplusCamera saves it (gn/o.java saveFinal):
+     * when the CameraImage carries a HardwareBuffer the JPEG is its first getDataSize() bytes,
+     * read with the stock FormatConverter, and the buffer is then closed (util/Util.java:1607);
+     * otherwise the image bytes are the picture.
+     */
+    private static byte[] readJpeg(com.oplus.ocs.camera.common.util.CameraImage image) {
+        HardwareBuffer buffer = image.getHardwareBuffer();
+        if (buffer == null || buffer.isClosed()) {
+            return image.getImage();
+        }
+        long dataSize = image.getDataSize();
+        Log.i(TAG, "APS image in HardwareBuffer format=" + image.getFormat()
+                + " dataSize=" + dataSize);
+        try {
+            return com.oplus.camera.jni.FormatConverter.getDataFromHardwareBuffer(buffer, dataSize);
+        } finally {
+            com.oplus.camera.jni.FormatConverter.closeHardwareBuffer(buffer);
+        }
     }
 }

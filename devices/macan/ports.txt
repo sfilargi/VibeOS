@@ -79,12 +79,15 @@ my_product:/lib64/libOplusStringJNI.so  ef4bdf1d49e98b308689084c59d07140a248eeb2
 my_product:/lib64/libAPSClient-cmd-jni.so  559cd5e9fc533cbce3cc3390cecad74127167daaf3e964e0cec424fcbc3eff9c  lib  to=system_ext
 my_product:/lib64/libAPSClient-jni.so  f108594528f2c191d2ce59165d20335415d87233fd1d681625897058e7414047  lib  to=system_ext
 my_product:/lib64/libAPSClient-alog-jni.so  b3c60f0d731c8ff4475a3053bc282c31a5ce97b59e72356974c6804abff00131  lib  to=system_ext
-# libAPSClient-jni.so loadAPSAdapterLib() dlopens libNativeWinBuffExchange.so for the APS
-# hardware-buffer ops (pfnAPSMemHWAcquire/Release) used to build capture metadata buffers;
-# stock ships it in system_ext/lib64 (not in a public.libraries file). Without it capture
-# metadata is lost and ARC_Turbo_HDR_Process crashes (camera-r25-2026-12-17.log:3954, :9257).
+# libAPSClient-cmd-jni.so / libAPSClient-jni.so dlopen libNativeWinBuffExchange.so ("Heif and
+# WinBufExchg.so exist, using dlsym way"); stock ships it in system_ext/lib64.
 system_ext:/lib64/libNativeWinBuffExchange.so  30ec27d53ec498ac2e738f1c02decfb065667b9253d276a3d4abaa048c23c478  lib
 my_product:/app/OplusCamera/OplusCamera.apk  8a58bf9211f4e33df966bb52427ec8753147f8acad380a8bb9401cc9d3564c85  lib  to=system_ext  zip_entry=lib/arm64-v8a/libJniMetaTransform.so
+# Stock OplusCamera reads the APS JPEG out of CameraImage.getHardwareBuffer() with
+# FormatConverter.getDataFromHardwareBuffer(buffer, getDataSize()) and frees it with
+# closeHardwareBuffer (gn/o.java saveFinal, util/Util.java:1607). Static JNI binding to
+# com.oplus.camera.jni.FormatConverter; NEEDED only NDK libraries.
+my_product:/app/OplusCamera/OplusCamera.apk  879532f7b2826541bae1e5cd70e2f6fbad11ac791658970607f3959a61d911f9  lib  to=system_ext  zip_entry=lib/arm64-v8a/libFormatConverter.so
 system_ext:/framework/androidx.camera.extensions.impl.jar  68e124565aa36e4dfb86b4345d02ec38bf5455dcd36cd278223ccad5d8dc2fc6  jar  name=port_androidx.camera.extensions.impl
 my_product:/product_overlay/framework/com.oplus.camera.unit.sdk.jar  e1354cb85f6157cf5f094c2617f2e87c2936c5b4f5f40758581fb8878b276215  jar  to=system_ext
 system:/app/ExtensionsService/ExtensionsService.apk  4ce6eec567d3f78bd612ef8f2de06eee416b55c1f087a4c2e4bd194f287dd79b  app  to=system_ext  certificate=platform  name=port_ExtensionsService

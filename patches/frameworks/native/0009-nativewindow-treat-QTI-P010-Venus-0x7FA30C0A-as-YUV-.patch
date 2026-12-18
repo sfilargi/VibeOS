@@ -1,0 +1,38 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 00:00:00 +0000
+Subject: [PATCH] nativewindow: treat QTI P010 Venus (0x7FA30C0A) as YUV in
+ AHardwareBuffer_formatIsYuv
+
+The OnePlus CPH2771 APS camera pipeline locks its 10-bit capture buffers
+(HAL_PIXEL_FORMAT_YCbCr_420_P010_VENUS, 0x7FA30C0A) with
+AHardwareBuffer_lockPlanes. AOSP only reports planes for formats that
+AHardwareBuffer_formatIsYuv accepts, so the CbCr plane came back empty and
+the APS IPE path failed. Stock CPH2771 17.0.1.200 /system/lib64/libnativewindow.so
+accepts 0x7FA30C0A in the same switch; match it.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01BnX9wiTHQHs1jcE2Df5hcU
+Change-Id: I2d270bbc87869c63e4b59140001954b250f16e08
+---
+ libs/nativewindow/AHardwareBuffer.cpp | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/libs/nativewindow/AHardwareBuffer.cpp b/libs/nativewindow/AHardwareBuffer.cpp
+index fa71a787cd..b8d643c4e0 100644
+--- a/libs/nativewindow/AHardwareBuffer.cpp
++++ b/libs/nativewindow/AHardwareBuffer.cpp
+@@ -764,6 +764,10 @@ bool AHardwareBuffer_formatIsYuv(uint32_t format) {
+         case AHARDWAREBUFFER_FORMAT_YCbCr_422_I:
+         case AHARDWAREBUFFER_FORMAT_YCbCr_P010:
+         case AHARDWAREBUFFER_FORMAT_YCbCr_P210:
++        // Qualcomm HAL_PIXEL_FORMAT_YCbCr_420_P010_VENUS. Stock OnePlus CPH2771
++        // libnativewindow.so treats it as YUV in AHardwareBuffer_lockPlanes, so that
++        // lockAsyncYCbCr returns the CbCr plane; the APS IPE path depends on it.
++        case 0x7FA30C0A:
+             return true;
+         default:
+             return false;
+-- 
+2.47.3
+

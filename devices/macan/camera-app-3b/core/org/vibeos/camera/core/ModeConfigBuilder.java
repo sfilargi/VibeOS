@@ -29,7 +29,8 @@ public final class ModeConfigBuilder {
     public static final String KEY_VIDEO_LIVE_PHOTO_OPEN = "com.oplus.camera.video.livephoto.open";
     public static final String KEY_BURST_CAPTURE_SUPPORT = "com.oplus.burst.capture.support";
     public static final String KEY_CUSTOM_ZOOM_RATIO = "com.oplus.original.zoomRatio";
-    public static final String KEY_ULTRA_HDR_ENABLE = "com.oplus.feature.ultra.hdr.enable";
+    /** Stock {@code CameraParameter.PREVIEW_HDR_ENABLE}, set in every buildSession ({@code BaseMode.N7()}). */
+    public static final String KEY_PREVIEW_HDR_ENABLE = "com.oplus.camera.preview.hdr.enable";
     public static final String KEY_PORTRAIT_BODY_TYPE = "com.oplus.portrait.body.type";
     public static final String KEY_PORTRAIT_BOKEH_TYPE = "com.oplus.portrait.bokeh.type";
     public static final String KEY_VIDEO_FPS = "com.oplus.configure.video.fps";
@@ -118,7 +119,7 @@ public final class ModeConfigBuilder {
         public final float zoomRatio;
         public final String flashMode;
         public final String hdrMode;
-        public final boolean ultraHdrEnabled;
+        public final boolean previewHdrEnabled;
         public final int portraitBlurIndex;
         public final int videoFps;
         public final boolean video4k;
@@ -133,7 +134,7 @@ public final class ModeConfigBuilder {
                 float zoomRatio,
                 String flashMode,
                 String hdrMode,
-                boolean ultraHdrEnabled,
+                boolean previewHdrEnabled,
                 int portraitBlurIndex,
                 int videoFps,
                 boolean video4k,
@@ -146,7 +147,7 @@ public final class ModeConfigBuilder {
             this.zoomRatio = zoomRatio;
             this.flashMode = flashMode != null ? flashMode : VALUE_OFF;
             this.hdrMode = hdrMode != null ? hdrMode : VALUE_AUTO;
-            this.ultraHdrEnabled = ultraHdrEnabled;
+            this.previewHdrEnabled = previewHdrEnabled;
             this.portraitBlurIndex = clampBlurIndex(portraitBlurIndex);
             this.videoFps = (videoFps == 60) ? 60 : 30;
             this.video4k = video4k && !frontFacing && !superEisEnabled;
@@ -260,6 +261,7 @@ public final class ModeConfigBuilder {
         params.put(KEY_CONFIGURE_THERMAL_LEVEL, 0);
         params.put(KEY_VIDEO_LIVE_PHOTO_OPEN, Boolean.FALSE);
         params.put(KEY_BURST_CAPTURE_SUPPORT, VALUE_OFF);
+        params.put(KEY_PREVIEW_HDR_ENABLE, opts.previewHdrEnabled);
         params.put(
                 KEY_CONFIGURE_SIZE_RATIO_TYPE,
                 computeSizeRatioType(opts.previewWidth, opts.previewHeight));
@@ -279,9 +281,6 @@ public final class ModeConfigBuilder {
         }
 
         switch (opts.mode) {
-            case PHOTO:
-                params.put(KEY_ULTRA_HDR_ENABLE, opts.ultraHdrEnabled ? VALUE_ON : VALUE_OFF);
-                break;
             case PORTRAIT:
                 if (opts.frontFacing) {
                     params.put(KEY_PORTRAIT_BOKEH_TYPE, PORTRAIT_BOKEH_SINGLE);

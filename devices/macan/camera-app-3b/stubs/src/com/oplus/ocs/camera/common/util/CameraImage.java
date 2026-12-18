@@ -30,4 +30,12 @@ public final class CameraImage {
     public long getTimestamp() {
         throw new RuntimeException("stub");
     }
+
+    public android.hardware.HardwareBuffer getHardwareBuffer() {
+        throw new RuntimeException("stub");
+    }
+
+    public long getDataSize() {
+        throw new RuntimeException("stub");
+    }
 }

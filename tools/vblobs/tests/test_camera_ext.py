@@ -19,7 +19,10 @@ JAVAC = os.path.join(TOP, "prebuilts/jdk/jdk21/linux-x86/bin/javac")
 class MacanCameraExtPort(unittest.TestCase):
     def test_ports_txt_entries(self):
         with open(os.path.join(MACAN, "ports.txt")) as f:
-            entries = {e["path"]: e for e in parse(f.read())}
+            parsed = parse(f.read())
+        # Several libs come out of one stock APK, so APK entries are keyed by zip_entry.
+        entries = {e["path"]: e for e in parsed if "zip_entry" not in e}
+        apk_libs = {e["zip_entry"]: e for e in parsed if "zip_entry" in e}
 
         for lib in (
             "/lib64/libAPSClient-cmd-jni-extension.oplus.so",
@@ -57,15 +60,21 @@ class MacanCameraExtPort(unittest.TestCase):
             "30ec27d53ec498ac2e738f1c02decfb065667b9253d276a3d4abaa048c23c478",
         )
 
-        meta_lib = entries["/app/OplusCamera/OplusCamera.apk"]
-        self.assertEqual(meta_lib["image"], "my_product")
-        self.assertEqual(installed(meta_lib), "system_ext")
-        self.assertEqual(meta_lib["kind"], "lib")
-        self.assertEqual(meta_lib["zip_entry"], "lib/arm64-v8a/libJniMetaTransform.so")
-        self.assertEqual(installed_path(meta_lib), "/lib64/libJniMetaTransform.so")
-        name, bp = module(meta_lib)
-        self.assertEqual(name, "libJniMetaTransform")
-        self.assertIn("system_ext_specific: true", bp)
+        # sha256 of the lib inside the stock APK (the APK's own hash differs).
+        for stem, sha in (
+            ("libJniMetaTransform", "8a58bf9211f4e33df966bb52427ec8753147f8acad380a8bb9401cc9d3564c85"),
+            ("libFormatConverter", "879532f7b2826541bae1e5cd70e2f6fbad11ac791658970607f3959a61d911f9"),
+        ):
+            apk_lib = apk_libs[f"lib/arm64-v8a/{stem}.so"]
+            self.assertEqual(apk_lib["sha256"], sha)
+            self.assertEqual(apk_lib["image"], "my_product")
+            self.assertEqual(apk_lib["path"], "/app/OplusCamera/OplusCamera.apk")
+            self.assertEqual(installed(apk_lib), "system_ext")
+            self.assertEqual(apk_lib["kind"], "lib")
+            self.assertEqual(installed_path(apk_lib), f"/lib64/{stem}.so")
+            name, bp = module(apk_lib)
+            self.assertEqual(name, stem)
+            self.assertIn("system_ext_specific: true", bp)
 
         ext_jar = entries["/framework/androidx.camera.extensions.impl.jar"]
         self.assertEqual(ext_jar["kind"], "jar")

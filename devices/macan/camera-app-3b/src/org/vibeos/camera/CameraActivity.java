@@ -793,7 +793,6 @@ public class CameraActivity extends ComponentActivity
                 zoomRatio,
                 hasLight ? mFlashMode : ModeConfigBuilder.VALUE_OFF,
                 mHdrMode,
-                true /* ultraHdrEnabled */,
                 ModeConfigBuilder.DEFAULT_BLUR_INDEX,
                 30 /* videoFps */,
                 false /* video4k */,

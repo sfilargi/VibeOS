@@ -38,10 +38,11 @@ public class ModeConfigBuilderTest {
         assertEquals(0, cfg.get(ModeConfigBuilder.KEY_CONFIGURE_THERMAL_LEVEL));
         assertEquals(Boolean.FALSE, cfg.get(ModeConfigBuilder.KEY_VIDEO_LIVE_PHOTO_OPEN));
         assertEquals("off", cfg.get(ModeConfigBuilder.KEY_BURST_CAPTURE_SUPPORT));
+        assertEquals(Boolean.TRUE, cfg.get(ModeConfigBuilder.KEY_PREVIEW_HDR_ENABLE));
         assertEquals(ModeConfigBuilder.RATIO_4_3, cfg.get(ModeConfigBuilder.KEY_CONFIGURE_SIZE_RATIO_TYPE));
         assertEquals(2.0f, (Float) cfg.get(ModeConfigBuilder.KEY_CUSTOM_ZOOM_RATIO), 0.001f);
         assertEquals(120.5f, (Float) cfg.get(ModeConfigBuilder.KEY_LIGHT_SENSOR_LUX), 0.001f);
-        assertEquals("on", cfg.get(ModeConfigBuilder.KEY_ULTRA_HDR_ENABLE));
+        assertFalse(cfg.containsKey("com.oplus.feature.ultra.hdr.enable"));
 
         Map<String, Object> prev = ModeConfigBuilder.buildPreviewParameters(opts, 95);
         assertEquals(Boolean.TRUE, prev.get(ModeConfigBuilder.KEY_PREVIEW_IS_FROM_MAIN_MENU));
