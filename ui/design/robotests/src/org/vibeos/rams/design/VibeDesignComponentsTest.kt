@@ -554,7 +554,7 @@ class VibeDesignComponentsTest {
         composeRule.waitForIdle()
 
         assertEquals(false, headerHaloWithPinned)
-        assertEquals(true, pinnedFloating)
+        assertEquals(false, pinnedFloating)
         val pinnedTopBefore = composeRule.onNodeWithText("Search catalog").fetchSemanticsNode().boundsInRoot.top
         val item0TopBefore = composeRule.onNodeWithText("Item 0").fetchSemanticsNode().boundsInRoot.top
         assertTrue("Pinned bar must be placed below header", pinnedTopBefore > 0f)

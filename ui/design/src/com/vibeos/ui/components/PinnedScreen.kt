@@ -41,14 +41,13 @@ private enum class PinnedScaffoldSlot {
  * 1. `topPadding` passed to [content] (`pinnedTop + pinnedHeight + pinnedBottomGap`, or
  *    [VibeDimens.listTop] when [pinned] is null or empty), so initial list layout sits cleanly
  *    below the pinned controls.
- * 2. A solid black [floatingSurface] backdrop from the top of the screen down to the vertical
- *    midline of the bottom pinned row (at most 24 dp above its bottom edge), hiding scrolled rows
- *    behind the header-to-control gap and rounded corners while feathering open horizontal space
- *    beside short chip rows.
+ * 2. A solid black [floatingSurface] backdrop (20/14 [blackHalo]) from the top of the screen down
+ *    to 8 dp above the bottom of the pinned bar, hiding scrolled rows behind the header-to-control
+ *    gap, inter-chip gaps, and rounded corners while feathering smoothly below the entire bar.
  * 3. Drawing order (bottom to top): [content] → backdrop → [pinned] (with
- *    [LocalFloatingOverlay] = `true` so chips, pills, and search bars paint opaque with a `20/14`
- *    [blackHalo]) → [header] (invoked with `halo = false` when [pinned] is present so the pinned
- *    controls' upward halo never darkens the header) → [overlay].
+ *    [LocalFloatingOverlay] = `false` so adjacent chips and stacked search/chip rows paint crisp
+ *    opaque fills without casting halos onto each other) → [header] (invoked with `halo = false`
+ *    when [pinned] is present) → [overlay].
  */
 @Composable
 fun PinnedHeaderScaffold(
@@ -72,7 +71,10 @@ fun PinnedHeaderScaffold(
 
         val pinnedPlaceables = if (pinned != null) {
             subcompose(PinnedScaffoldSlot.Pinned) {
-                CompositionLocalProvider(LocalFloatingOverlay provides true) {
+                // The unified backdrop behind the pinned bar owns the 20/14 blackHalo; resetting
+                // LocalFloatingOverlay prevents adjacent chips (8 dp apart) or stacked search +
+                // chip rows from casting shadows across neighboring cream pills and outlines.
+                CompositionLocalProvider(LocalFloatingOverlay provides false) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -97,7 +99,7 @@ fun PinnedHeaderScaffold(
         }
 
         val backdropPlaceables = if (hasPinned) {
-            val tailInset = minOf(pinnedHeightDp / 2, 24.dp)
+            val tailInset = minOf(pinnedHeightDp / 2, 8.dp)
             val backdropHeight = (pinnedTop + pinnedHeightDp - tailInset).coerceAtLeast(d.headerHeight)
             subcompose(PinnedScaffoldSlot.Backdrop) {
                 Box(
