@@ -240,9 +240,12 @@ def verify(lock_path: str = LOCK, stage_dir: str = STAGE) -> bool:
     if not os.path.isfile(bp_path):
         print(f"fonts: missing {bp_path}")
         ok = False
-    elif open(bp_path, encoding="utf-8").read() != render_android_bp(spec):
-        print(f"fonts: {bp_path} is out of date; re-run `vos fonts fetch`")
-        ok = False
+    else:
+        with open(bp_path, encoding="utf-8") as f:
+            bp_text = f.read()
+        if bp_text != render_android_bp(spec):
+            print(f"fonts: {bp_path} is out of date; re-run `vos fonts fetch`")
+            ok = False
     if ok:
         print(f"fonts: all {len(spec['fonts'])} staged fonts and {spec['license']['file']} match pins")
     return ok
