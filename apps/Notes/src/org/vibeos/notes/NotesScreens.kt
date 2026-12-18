@@ -1043,7 +1043,6 @@ fun DeletedNoteDetailContent(
                 onClick = onPutBack,
                 filled = true,
                 icon = VibeIcons.RotateCcw,
-                modifier = Modifier.blackHalo(RoundedCornerShape(24.dp), blur = 16.dp, spread = 10.dp),
             )
         }
     }
@@ -1075,7 +1074,6 @@ fun NotesEraseContent(
                     onClick = onConfirmErase,
                     filled = true,
                     icon = VibeIcons.Trash,
-                    modifier = Modifier.blackHalo(RoundedCornerShape(24.dp), blur = 16.dp, spread = 10.dp),
                 )
             }
         },

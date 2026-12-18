@@ -289,9 +289,8 @@ fun UpdaterScreenContent(
                     text = state.actionLabel,
                     onClick = if (state.actionEnabled) onAction else null,
                     filled = state.actionEnabled,
+                    contentAlpha = if (state.actionEnabled) 1f else VibeAlpha.Placeholder,
                     modifier = Modifier
-                        .blackHalo(RoundedCornerShape(24.dp), blur = 16.dp, spread = 10.dp)
-                        .graphicsLayer { alpha = if (state.actionEnabled) 1f else VibeAlpha.Placeholder }
                         .semantics(mergeDescendants = true) { if (!state.actionEnabled) disabled() },
                 )
             }

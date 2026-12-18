@@ -1348,8 +1348,6 @@ fun MsgDeletedDetailScreen(
                 text = "Put back",
                 onClick = onPutBack,
                 filled = true,
-                modifier = Modifier
-                    .blackHalo(RoundedCornerShape(24.dp), blur = 16.dp, spread = 10.dp),
             )
         }
     }

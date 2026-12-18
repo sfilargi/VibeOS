@@ -62,6 +62,7 @@ import com.vibeos.ui.components.KeyboardLanguage
 import com.vibeos.ui.components.KeyboardMode
 import com.vibeos.ui.components.KeyboardState
 import com.vibeos.ui.components.ListRow
+import com.vibeos.ui.components.PillButton
 import com.vibeos.ui.components.ScreenHeader
 import com.vibeos.ui.components.VibeIcon
 import com.vibeos.ui.components.VibeText
@@ -188,24 +189,19 @@ internal fun MsgPillButton(
     contentDescription: String? = null,
     bordered: Boolean = !filled,
 ) {
-    val colors = VibeTheme.colors
-    val shape = RoundedCornerShape(height / 2)
-    val borderInset = cssBorderInset()
-    Row(
-        modifier = modifier
-            .height(height)
-            .clip(shape)
-            .then(if (filled) Modifier.background(colors.content) else Modifier.vibeOutline(shape))
-            .vibeClickable(onClick, label = contentDescription)
-            .then(if (bordered || !filled) Modifier.padding(borderInset) else Modifier)
-            .padding(contentPadding),
-        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        val ink = if (filled) colors.onContent else colors.content
-        if (icon != null) VibeIcon(icon, iconSize, tint = ink)
-        VibeTextLine(text, textStyle, color = ink)
-    }
+    PillButton(
+        text = text,
+        onClick = onClick,
+        modifier = modifier,
+        filled = filled,
+        height = height,
+        contentPadding = contentPadding,
+        textStyle = textStyle,
+        icon = icon,
+        iconSize = iconSize,
+        contentDescription = contentDescription,
+        bordered = bordered || !filled,
+    )
 }
 
 /**

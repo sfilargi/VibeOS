@@ -6,6 +6,7 @@ package org.vibeos.launcher
 
 import android.content.ComponentName
 import android.os.Process
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.ui.unit.dp
 import java.time.Instant
 import java.time.ZoneId
@@ -114,6 +115,22 @@ class LauncherV5ScreenshotTest {
         assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, drawerBmp.width)
         assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, drawerBmp.height)
         drawerBmp.recycle()
+
+        val scrolledDrawerBmp = screenshotRule.captureV5Screen(name = "AllAppsDrawerScrolled", outputDir = outDir) {
+            AllAppsDrawerBody(
+                apps = sampleApps,
+                query = "",
+                keyboardVisible = false,
+                listState = LazyListState(firstVisibleItemIndex = 4, firstVisibleItemScrollOffset = 140),
+                onActivateSearch = {},
+                onClearQuery = {},
+                onLaunchApp = { _, _ -> },
+                onClose = {},
+            )
+        }
+        assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, scrolledDrawerBmp.width)
+        assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, scrolledDrawerBmp.height)
+        scrolledDrawerBmp.recycle()
 
         val recentsBmp = screenshotRule.captureV5Screen(name = "RecentsOverlay", outputDir = outDir) {
             RecentsOverlay(

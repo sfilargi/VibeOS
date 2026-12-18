@@ -22,7 +22,7 @@ Replaced the entire RamsOS UI layer (Paper/Ink/Braun Four Places tiles, legacy F
   - Shows honest empty states when a tab has no real contacts or permission is revoked.
 - **App Drawer / All Apps (`AllAppsDrawer.kt`, no mockup — built in v5):**
   - Opened via upward vertical swipe anywhere on Home (1:1 finger tracking via `DrawerState`) or `Intent.ACTION_ALL_APPS`; closed via pull-down at the top of the list, dragging the header, Close button, or predictive back.
-  - Built from v5 `ScreenHeader`, outlined search pill (`AllAppsSearchPill`), alphabetical `SectionLabel`s, `ListRow`s with `IconBadge` (for known VibeOS/AOSP tools) and `InitialBadge` (for third-party apps such as F-Droid and Fennec), Work profile subtitles, Private Space lock/unlock controls, hardware keyboard support, and embedded `VibeKeyboard`.
+  - Built from v5 `ScreenHeader`, opaque haloed floating search pill (`AllAppsSearchPill` using shared `FloatingSearchPill`, `20 dp / 14 dp` black halo with a top backdrop bridging the 8 dp header gap so scrolled rows fade cleanly beneath it and never show through), alphabetical `SectionLabel`s, `ListRow`s with `IconBadge` (for known VibeOS/AOSP tools) and `InitialBadge` (for third-party apps such as F-Droid and Fennec), Work profile subtitles, Private Space lock/unlock controls, hardware keyboard support, and embedded `VibeKeyboard`.
 - **Recents (`recents/RecentsOverlay.kt` + `recents/RecentsActivity.kt`, no mockup — restyled in v5):**
   - v5 `ScreenHeader("Recent", HeaderNav.close(...))`, horizontal snap-scrolling task cards wearing `18 dp` rounded `vibeOutline` cream frames and `IconBadge`/`InitialBadge` headers, swipe-up-to-dismiss, tap-to-open, and floating v5 `PillButton("Clear all")`.
 - **Gesture Navigation Bar & 3-Button Nav Bar (`navbar/*`, `res/values/colors.xml`):**
@@ -98,7 +98,8 @@ adb shell dumpsys window windows | grep -E "Taskbar|org\.vibeos\.launcher"
 #   Recent activity, and Everyone tabs; verify Call (ACTION_DIAL), Message (ACTION_SENDTO), and row open.
 # - Swipe up anywhere on Home: drags v5 All apps drawer open 1:1; verify every installed app
 #   (including F-Droid, Fennec, Work profile, and Private Space lock/unlock) is reachable and searchable
-#   with the embedded v5 keyboard; pull down at top or swipe Back to close.
+#   with the embedded v5 keyboard; scroll the app list and verify items fade cleanly under the opaque
+#   "Search apps" pill and header without showing through; pull down at top or swipe Back to close.
 # - Swipe up & hold from bottom bar (or tap 3-button Overview): opens v5 Recents with cream-outlined
 #   cards, swipe-up-to-dismiss, tap-to-resume, and "Clear all".
 # - Verify bottom gesture handle renders in v5 cream (#99F4ECDB) over dark apps and flips to dark

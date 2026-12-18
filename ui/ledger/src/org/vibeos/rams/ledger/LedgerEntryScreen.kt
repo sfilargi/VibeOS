@@ -22,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import com.vibeos.ui.components.BottomFloating
 import com.vibeos.ui.components.HeaderNav
 import com.vibeos.ui.components.IconBadge
 import com.vibeos.ui.components.ListRow
@@ -123,13 +124,7 @@ fun LedgerEntryContent(
                 )
             }
 
-            Row(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .padding(start = d.pageMargin, end = d.pageMargin, bottom = d.floatingBottom),
-                horizontalArrangement = Arrangement.End,
-            ) {
+            BottomFloating(alignment = Alignment.BottomEnd) {
                 PillButton("Done", onClick = onDone, filled = true)
             }
 

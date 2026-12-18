@@ -192,6 +192,39 @@ class LedgerScreenshotTest {
         }
         assertEquals(AndroidColor.BLACK, machineBmp.getPixel(10, 10))
         screenshotRule.composeRule.onNodeWithText("Ledger entries").assertIsDisplayed()
+
+        val longPeople = (1..10).map { i ->
+            LedgerEntry(
+                id = 100L + i,
+                notificationKey = "k-scroll-$i",
+                bucket = LedgerBucket.PEOPLE,
+                from = "Contact ${i.toString().padStart(2, '0')}",
+                keptIn = "Messages",
+                targetAppName = "Messages",
+                text = "Message $i scrolling behind the header and bottom floating bar.",
+                postedAtMillis = utc(13, 20 - (i % 10), i),
+                isNew = i <= 4,
+                isAutomated = false,
+                packageName = "org.vibeos.messages",
+                uid = 10011,
+            )
+        }
+        val scrolledSnap = LedgerSnapshot(
+            people = longPeople,
+            machines = sampleMachineEntries(),
+        )
+        val scrolledBmp = screenshotRule.captureScreen("ledger-v5-main-scrolled") {
+            LedgerListContent(
+                snapshot = scrolledSnap,
+                nowMillis = nowMain,
+                onClose = {},
+                onSelectEntry = {},
+                onAllDone = {},
+                zoneId = ZoneOffset.UTC,
+            )
+        }
+        assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, scrolledBmp.width)
+        assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, scrolledBmp.height)
     }
 
     @Test

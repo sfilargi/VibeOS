@@ -420,6 +420,7 @@ private fun TimeZonePickerScreen(
                 title = state.step.title,
                 nav = HeaderNav.back(onBack, label = "Back to ${state.step.backTitle}"),
                 titleStyle = VibeTheme.type.titleMedium,
+                halo = false,
             ) {
                 if (filtered.isNotEmpty()) {
                     RowValue(countLabel)
@@ -529,7 +530,6 @@ private fun BoxScope.SetupActionBar(
     secondaryLabel: String? = null,
     onSecondary: (() -> Unit)? = null,
 ) {
-    val pillShape = RoundedCornerShape(24.dp)
     BottomFloating {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -540,9 +540,6 @@ private fun BoxScope.SetupActionBar(
                 PillButton(
                     text = secondaryLabel,
                     onClick = onSecondary,
-                    modifier = Modifier
-                        .blackHalo(pillShape, blur = 16.dp, spread = 10.dp)
-                        .background(VibeTheme.colors.background, pillShape),
                 )
             } else {
                 Spacer(Modifier.weight(1f))
@@ -551,7 +548,6 @@ private fun BoxScope.SetupActionBar(
                 text = primaryLabel,
                 onClick = onPrimary,
                 filled = true,
-                modifier = Modifier.blackHalo(pillShape, blur = 16.dp, spread = 10.dp),
             )
         }
     }

@@ -13,6 +13,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
@@ -61,6 +62,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import com.vibeos.ui.components.CircleIconButton
+import com.vibeos.ui.components.FloatingSearchPill
 import com.vibeos.ui.components.HeaderNav
 import com.vibeos.ui.components.IconBadge
 import com.vibeos.ui.components.InitialBadge
@@ -281,7 +283,7 @@ fun AllAppsDrawerBody(
         LazyColumn(
             state = listState,
             contentPadding = PaddingValues(
-                top = 180.dp,
+                top = VibeTheme.dimens.headerHeight + 76.dp,
                 bottom = if (keyboardVisible) 16.dp else VibeTheme.dimens.listBottom,
             ),
             modifier = Modifier
@@ -370,31 +372,41 @@ fun AllAppsDrawerBody(
             }
         }
 
-        // Fixed v5 header + outlined search bar floating over the scrolling list.
-        Column(
+        // Fixed v5 header + opaque, haloed search pill floating over the scrolling list.
+        // A solid black backdrop covers the header and the 8 dp gap down to the search pill's
+        // vertical midline so scrolled rows never peek around the pill's top rounded corners.
+        // The search pill is drawn behind ScreenHeader (which omits its downward halo here) so
+        // its 20/14 halo fades scrolling rows below without darkening the header title or button.
+        Box(
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .fillMaxWidth()
+                .height(VibeTheme.dimens.headerHeight + 32.dp)
+                .background(VibeTheme.colors.background)
+                .then(headerDragModifier),
+        )
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .fillMaxWidth()
+                .padding(top = VibeTheme.dimens.headerHeight + 8.dp, start = margin, end = margin)
                 .then(headerDragModifier),
         ) {
-            ScreenHeader(
-                title = "All apps",
-                nav = HeaderNav.close(onClose),
+            AllAppsSearchPill(
+                query = query,
+                active = keyboardVisible,
+                onClick = onActivateSearch,
+                onClear = onClearQuery,
             )
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = margin)
-                    .padding(top = 8.dp, bottom = 12.dp),
-            ) {
-                AllAppsSearchPill(
-                    query = query,
-                    active = keyboardVisible,
-                    onClick = onActivateSearch,
-                    onClear = onClearQuery,
-                )
-            }
         }
+        ScreenHeader(
+            title = "All apps",
+            nav = HeaderNav.close(onClose),
+            halo = false,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .then(headerDragModifier),
+        )
     }
 }
 
@@ -444,19 +456,13 @@ internal fun AllAppsSearchPill(
     onClear: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val shape = RoundedCornerShape(24.dp)
     val searchDescription = if (query.isEmpty()) "Search apps" else "Search apps, $query"
-    Row(
+    FloatingSearchPill(
         modifier = modifier
-            .fillMaxWidth()
-            .height(48.dp)
-            .clip(shape)
-            .vibeOutline(shape)
-            .vibeClickable(onClick, role = Role.Button, label = searchDescription)
-            .padding(horizontal = 16.dp + VibeTheme.dimens.outline)
             .semantics(mergeDescendants = true) { contentDescription = searchDescription },
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        onClick = onClick,
+        role = Role.Button,
+        contentDescription = searchDescription,
     ) {
         VibeIcon(VibeIcons.Search, 18.dp, tint = VibeTheme.colors.content.copy(alpha = VibeAlpha.Muted))
         Box(

@@ -24,6 +24,7 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -60,6 +61,7 @@ import com.vibeos.ui.components.IconBadge
 import com.vibeos.ui.components.InitialBadge
 import com.vibeos.ui.components.ListRow
 import com.vibeos.ui.components.ListScreen
+import com.vibeos.ui.components.LocalFloatingOverlay
 import com.vibeos.ui.components.PillButton
 import com.vibeos.ui.components.RowSubtitle
 import com.vibeos.ui.components.RowTitle
@@ -864,29 +866,31 @@ private fun BoxScope.MomComposer(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(60.dp)
-                    .vibeOutline(shape)
-                    .padding(start = 22.dp + borderInset, end = 4.5.dp + borderInset),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                VibeTextField(
-                    state = draft,
-                    placeholder = "Message",
+            CompositionLocalProvider(LocalFloatingOverlay provides false) {
+                Row(
                     modifier = Modifier
                         .weight(1f)
-                        .height(48.dp),
-                    placeholderAlpha = ComposerPlaceholderAlpha,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                    onKeyboardAction = { onSend() },
-                    contentDescription = "Message $personName",
-                )
-                CircleIconButton(VibeIcons.ArrowUp, "Send", onSend, filled = true, iconSize = 20.dp)
+                        .height(60.dp)
+                        .vibeOutline(shape)
+                        .padding(start = 22.dp + borderInset, end = 4.5.dp + borderInset),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    VibeTextField(
+                        state = draft,
+                        placeholder = "Message",
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp),
+                        placeholderAlpha = ComposerPlaceholderAlpha,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                        onKeyboardAction = { onSend() },
+                        contentDescription = "Message $personName",
+                    )
+                    CircleIconButton(VibeIcons.ArrowUp, "Send", onSend, filled = true, iconSize = 20.dp)
+                }
+                CircleIconButton(VibeIcons.Phone, "Call $personName", onClick = onCall, size = 60.dp, iconSize = 22.dp)
             }
-            CircleIconButton(VibeIcons.Phone, "Call $personName", onClick = onCall, size = 60.dp, iconSize = 22.dp)
         }
     }
 }

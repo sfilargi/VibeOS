@@ -87,6 +87,7 @@ import com.vibeos.ui.components.VibeIcon
 import com.vibeos.ui.components.VibeSwitch
 import com.vibeos.ui.components.VibeText
 import com.vibeos.ui.components.VibeTextLine
+import com.vibeos.ui.components.floatingSurface
 import com.vibeos.ui.components.snapBorderWidth
 import com.vibeos.ui.components.topDivider
 import com.vibeos.ui.components.vibeOutline
@@ -1144,8 +1145,8 @@ private fun KeyPreviewBubble(
             .offset { IntOffset(leftPx, topPx) }
             .defaultMinSize(minWidth = with(density) { bubbleWidthPx.toDp() }, minHeight = 52.dp)
             .height(52.dp)
+            .floatingSurface(VibeKeyShape)
             .clip(VibeKeyShape)
-            .background(colors.background)
             .vibeOutline(VibeKeyShape),
         contentAlignment = Alignment.Center,
     ) {

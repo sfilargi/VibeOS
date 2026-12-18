@@ -67,6 +67,7 @@ import com.vibeos.ui.components.HeaderNav
 import com.vibeos.ui.components.IconBadge
 import com.vibeos.ui.components.ListRow
 import com.vibeos.ui.components.ListScreen
+import com.vibeos.ui.components.PillButton
 import com.vibeos.ui.components.RowTitle
 import com.vibeos.ui.components.ScreenHeader
 import com.vibeos.ui.components.VibeIcon
@@ -194,23 +195,17 @@ internal fun PhonePillButton(
     contentDescription: String? = null,
     bordered: Boolean = !filled,
 ) {
-    val colors = VibeTheme.colors
-    val shape = RoundedCornerShape(height / 2)
-    val borderInset = cssBorderInset()
-    Row(
-        modifier = modifier
-            .height(height)
-            .clip(shape)
-            .then(if (filled) Modifier.background(colors.content) else Modifier.vibeOutline(shape))
-            .vibeClickable(onClick, label = contentDescription)
-            .then(if (bordered || !filled) Modifier.padding(borderInset) else Modifier)
-            .padding(contentPadding),
-        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        val ink = if (filled) colors.onContent else colors.content
-        VibeTextLine(text, textStyle, color = ink)
-    }
+    PillButton(
+        text = text,
+        onClick = onClick,
+        modifier = modifier,
+        filled = filled,
+        height = height,
+        contentPadding = contentPadding,
+        textStyle = textStyle,
+        contentDescription = contentDescription,
+        bordered = bordered || !filled,
+    )
 }
 
 /**

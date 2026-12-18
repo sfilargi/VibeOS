@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.vibeos.ui.components.AccentDot
+import com.vibeos.ui.components.BottomFloating
 import com.vibeos.ui.components.HeaderNav
 import com.vibeos.ui.components.IconBadge
 import com.vibeos.ui.components.PillButton
@@ -52,6 +53,7 @@ import com.vibeos.ui.components.ScreenHeader
 import com.vibeos.ui.components.SectionLabel
 import com.vibeos.ui.components.VibeScreen
 import com.vibeos.ui.components.VibeText
+import com.vibeos.ui.components.floatingSurface
 import com.vibeos.ui.components.vibeClickable
 import com.vibeos.ui.components.vibeOutline
 import com.vibeos.ui.icons.VibeIcons
@@ -286,24 +288,29 @@ fun LedgerListContent(
                     Spacer(Modifier.height(8.dp))
                 }
 
-                Row(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .padding(start = d.pageMargin, end = d.pageMargin, bottom = d.floatingBottom),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (snapshot.newCount > 0) {
-                        VibeText(
-                            text = "${snapshot.newCount} new",
-                            style = VibeTheme.type.bodySmall,
-                            alpha = VibeAlpha.Muted,
-                        )
-                    } else {
-                        Spacer(Modifier.height(1.dp))
+                BottomFloating {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (snapshot.newCount > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .floatingSurface(RoundedCornerShape(16.dp))
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                            ) {
+                                VibeText(
+                                    text = "${snapshot.newCount} new",
+                                    style = VibeTheme.type.bodySmall,
+                                    alpha = VibeAlpha.Muted,
+                                )
+                            }
+                        } else {
+                            Spacer(Modifier.height(1.dp))
+                        }
+                        PillButton("All done", onClick = onAllDone, filled = true)
                     }
-                    PillButton("All done", onClick = onAllDone, filled = true)
                 }
             }
 

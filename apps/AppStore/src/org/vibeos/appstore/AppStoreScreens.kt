@@ -446,21 +446,18 @@ fun AppStoreAppDetailContent(
                             text = "Delete",
                             onClick = onDelete,
                             icon = VibeIcons.Trash,
-                            modifier = Modifier.blackHalo(PillHaloShape, blur = 16.dp, spread = 10.dp),
                         )
                         when {
                             detail.progress != null -> PillButton(
                                 text = "Stop",
                                 onClick = onStop,
                                 icon = VibeIcons.Close,
-                                modifier = Modifier.blackHalo(PillHaloShape, blur = 16.dp, spread = 10.dp),
                             )
                             detail.update != null -> PillButton(
                                 text = "Update",
                                 onClick = onInstallOrUpdate,
                                 filled = true,
                                 icon = VibeIcons.Download,
-                                modifier = Modifier.blackHalo(PillHaloShape, blur = 16.dp, spread = 10.dp),
                             )
                         }
                     } else {
@@ -469,7 +466,6 @@ fun AppStoreAppDetailContent(
                                 text = "Stop",
                                 onClick = onStop,
                                 icon = VibeIcons.Close,
-                                modifier = Modifier.blackHalo(PillHaloShape, blur = 16.dp, spread = 10.dp),
                             )
                         } else {
                             PillButton(
@@ -477,7 +473,6 @@ fun AppStoreAppDetailContent(
                                 onClick = onInstallOrUpdate,
                                 filled = true,
                                 icon = VibeIcons.Download,
-                                modifier = Modifier.blackHalo(PillHaloShape, blur = 16.dp, spread = 10.dp),
                             )
                         }
                     }
@@ -620,7 +615,6 @@ fun AppStoreDeletedAppContent(
                     onClick = onPutBack,
                     filled = true,
                     icon = VibeIcons.RotateCcw,
-                    modifier = Modifier.blackHalo(PillHaloShape, blur = 16.dp, spread = 10.dp),
                 )
             }
         },
@@ -671,7 +665,6 @@ fun AppStoreEraseContent(
                     onClick = if (canErase) onConfirmErase else null,
                     filled = canErase,
                     icon = VibeIcons.Trash,
-                    modifier = Modifier.blackHalo(PillHaloShape, blur = 16.dp, spread = 10.dp),
                 )
             }
         },

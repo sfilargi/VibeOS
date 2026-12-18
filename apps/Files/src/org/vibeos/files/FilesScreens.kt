@@ -20,6 +20,7 @@ import androidx.compose.foundation.text.input.KeyboardActionHandler
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,6 +36,7 @@ import com.vibeos.ui.components.HeaderNav
 import com.vibeos.ui.components.IconBadge
 import com.vibeos.ui.components.ListRow
 import com.vibeos.ui.components.ListScreen
+import com.vibeos.ui.components.LocalFloatingOverlay
 import com.vibeos.ui.components.PillButton
 import com.vibeos.ui.components.ScreenHeader
 import com.vibeos.ui.components.SectionLabel
@@ -42,8 +44,8 @@ import com.vibeos.ui.components.UnderlineTextField
 import com.vibeos.ui.components.VibeIcon
 import com.vibeos.ui.components.VibeText
 import com.vibeos.ui.components.VibeTextField
-import com.vibeos.ui.components.blackHalo
 import com.vibeos.ui.components.cssBorderInset
+import com.vibeos.ui.components.floatingSurface
 import com.vibeos.ui.components.vibeClickable
 import com.vibeos.ui.components.vibeOutline
 import com.vibeos.ui.icons.VibeIcons
@@ -422,9 +424,7 @@ fun FilesFileDetailScreen(
         overlay = {
             BottomFloating {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .blackHalo(RoundedCornerShape(24.dp), blur = 16.dp, spread = 10.dp),
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -527,9 +527,7 @@ fun FilesFolderActionsScreen(
         overlay = {
             BottomFloating {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .blackHalo(RoundedCornerShape(24.dp), blur = 16.dp, spread = 10.dp),
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -604,7 +602,6 @@ fun FilesRenameScreen(
                     text = "Save",
                     onClick = if (canSave) onSave else null,
                     filled = canSave,
-                    modifier = Modifier.blackHalo(RoundedCornerShape(24.dp), blur = 16.dp, spread = 10.dp),
                 )
             }
         },
@@ -655,7 +652,6 @@ fun FilesNewFolderScreen(
                     text = "Save",
                     onClick = if (canSave) onSave else null,
                     filled = canSave,
-                    modifier = Modifier.blackHalo(RoundedCornerShape(24.dp), blur = 16.dp, spread = 10.dp),
                 )
             }
         },
@@ -717,31 +713,33 @@ fun FilesSelectScreen(
         bottomPadding = 176.dp,
         overlay = {
             BottomFloating {
+                val dockShape = RoundedCornerShape(24.dp)
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .blackHalo(RoundedCornerShape(24.dp), blur = 16.dp, spread = 12.dp)
-                        .background(VibeTheme.colors.background),
+                        .floatingSurface(dockShape),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    ActionRow(modifier = Modifier.fillMaxWidth()) {
-                        Chip("Move", onClick = if (hasSelection) onMove else null)
-                        Chip("Copy", onClick = if (hasSelection) onCopy else null)
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        PillButton(
-                            text = if (hasSelection) "Delete $selectedCount" else "Delete",
-                            onClick = if (hasSelection) onDeleteSelected else null,
-                        )
-                        PillButton(
-                            text = "Share",
-                            onClick = if (selectedFilesOnly) onShareSelected else null,
-                            filled = selectedFilesOnly,
-                        )
+                    CompositionLocalProvider(LocalFloatingOverlay provides false) {
+                        ActionRow(modifier = Modifier.fillMaxWidth()) {
+                            Chip("Move", onClick = if (hasSelection) onMove else null)
+                            Chip("Copy", onClick = if (hasSelection) onCopy else null)
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            PillButton(
+                                text = if (hasSelection) "Delete $selectedCount" else "Delete",
+                                onClick = if (hasSelection) onDeleteSelected else null,
+                            )
+                            PillButton(
+                                text = "Share",
+                                onClick = if (selectedFilesOnly) onShareSelected else null,
+                                filled = selectedFilesOnly,
+                            )
+                        }
                     }
                 }
             }
@@ -795,9 +793,7 @@ fun FilesMoveCopyScreen(
         overlay = {
             BottomFloating {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .blackHalo(RoundedCornerShape(24.dp), blur = 16.dp, spread = 10.dp),
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -955,7 +951,6 @@ fun FilesDeletedDetailScreen(
                     text = "Put back",
                     onClick = onPutBack,
                     filled = true,
-                    modifier = Modifier.blackHalo(RoundedCornerShape(24.dp), blur = 16.dp, spread = 10.dp),
                 )
             }
         },
@@ -1012,7 +1007,6 @@ fun FilesEraseScreen(
                     text = FilesFormatting.formatEraseButtonLabel(count),
                     onClick = if (canErase) onEraseForGood else null,
                     filled = canErase,
-                    modifier = Modifier.blackHalo(RoundedCornerShape(24.dp), blur = 16.dp, spread = 10.dp),
                 )
             }
         },
@@ -1051,7 +1045,6 @@ fun FilesPermissionNeededScreen(
                     text = "Allow access",
                     onClick = onOpenPermissionSettings,
                     filled = true,
-                    modifier = Modifier.blackHalo(RoundedCornerShape(24.dp), blur = 16.dp, spread = 10.dp),
                 )
             }
         },

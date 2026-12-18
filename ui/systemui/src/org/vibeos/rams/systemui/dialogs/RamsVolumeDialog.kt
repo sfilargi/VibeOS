@@ -43,6 +43,7 @@ import com.vibeos.ui.components.IconBadge
 import com.vibeos.ui.components.LevelSlider
 import com.vibeos.ui.components.PillButton
 import com.vibeos.ui.components.VibeText
+import com.vibeos.ui.components.floatingSurface
 import com.vibeos.ui.components.vibeOutline
 import com.vibeos.ui.icons.VibeIcons
 import com.vibeos.ui.theme.VibeTheme
@@ -137,8 +138,8 @@ fun RamsVolumeSheet(
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
                 .semantics { testTag = RamsVolumeTags.CARD }
+                .floatingSurface(shape)
                 .clip(shape)
-                .background(VibeTheme.colors.background, shape)
                 .vibeOutline(shape)
                 .padding(horizontal = 20.dp + outline, vertical = 16.dp + outline),
             verticalArrangement = Arrangement.spacedBy(10.dp),

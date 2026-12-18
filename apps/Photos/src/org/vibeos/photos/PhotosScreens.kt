@@ -57,6 +57,7 @@ import com.vibeos.ui.components.SectionLabel
 import com.vibeos.ui.components.VibeIcon
 import com.vibeos.ui.components.VibeScreen
 import com.vibeos.ui.components.VibeText
+import com.vibeos.ui.components.floatingSurface
 import com.vibeos.ui.components.vibeClickable
 import com.vibeos.ui.components.vibeOutline
 import com.vibeos.ui.icons.VibeIcons
@@ -421,14 +422,15 @@ fun PhotoViewScreen(
         }
 
         if (showInfoOverlay) {
+            val infoShape = RoundedCornerShape(18.dp)
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(top = 108.dp, end = margin, start = margin)
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(VibeTheme.colors.background)
-                    .vibeOutline(RoundedCornerShape(18.dp))
+                    .floatingSurface(infoShape)
+                    .clip(infoShape)
+                    .vibeOutline(infoShape)
                     .padding(16.dp),
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

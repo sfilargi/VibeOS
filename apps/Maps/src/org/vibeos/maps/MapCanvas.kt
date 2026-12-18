@@ -35,8 +35,11 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
@@ -606,16 +609,16 @@ fun VectorMapWindow(
             drawCircle(positionInnerColor, 4.dp.toPx(), pp)
         }
 
-        // 7. Ruled scale bar
+        // 7. Ruled scale bar (opaque black + halo over map geometry)
         if (scale) {
             val spec = GeoMath.chooseScaleBar(viewport.acrossMeters)
             val barLenPx = (spec.meters * k).toFloat().coerceIn(36.dp.toPx(), size.width * 0.42f)
-            drawScaleBar(textMeasurer, barLenPx, spec.label, scaleColor)
+            drawScaleBar(textMeasurer, barLenPx, spec.label, scaleColor, colors.background)
         }
 
-        // 8. OpenStreetMap ODbL-1.0 attribution (bottom-right, opposite scale bar)
+        // 8. OpenStreetMap ODbL-1.0 attribution (bottom-right, opaque black + halo over map geometry)
         if (tiles.isNotEmpty()) {
-            drawMapAttribution(textMeasurer, "© OpenStreetMap", attributionColor)
+            drawMapAttribution(textMeasurer, "© OpenStreetMap", attributionColor, colors.background)
         }
 
         // 9. Snapped 1.5 dp cream frame outline matching v5 cards
@@ -708,7 +711,7 @@ fun MetricPlanMapWindow(
         }
         if (scale) {
             val spec = GeoMath.chooseScaleBar(scene.across.toDouble())
-            drawScaleBar(textMeasurer, spec.meters.toFloat() * k, spec.label, scaleColor)
+            drawScaleBar(textMeasurer, spec.meters.toFloat() * k, spec.label, scaleColor, colors.background)
         }
         drawMapFrameOutline(colors.content, outlineWidth)
     }
@@ -759,24 +762,69 @@ private fun DrawScope.drawCenteredLabel(
     )
 }
 
+private fun DrawScope.drawCanvasHaloPill(
+    left: Float,
+    top: Float,
+    right: Float,
+    bottom: Float,
+    radiusPx: Float,
+    backgroundColor: Color,
+) {
+    val spreadPx = 6.dp.toPx()
+    val blurPx = 10.dp.toPx()
+    drawIntoCanvas { canvas ->
+        val haloPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = backgroundColor.toArgb()
+            maskFilter = android.graphics.BlurMaskFilter(blurPx, android.graphics.BlurMaskFilter.Blur.NORMAL)
+        }
+        canvas.nativeCanvas.drawRoundRect(
+            left - spreadPx,
+            top - spreadPx,
+            right + spreadPx,
+            bottom + spreadPx,
+            radiusPx + spreadPx,
+            radiusPx + spreadPx,
+            haloPaint,
+        )
+    }
+    drawRoundRect(
+        color = backgroundColor,
+        topLeft = Offset(left, top),
+        size = Size(right - left, bottom - top),
+        cornerRadius = CornerRadius(radiusPx, radiusPx),
+    )
+}
+
 private fun DrawScope.drawScaleBar(
     textMeasurer: TextMeasurer,
     lengthPx: Float,
     label: String,
     color: Color,
+    backgroundColor: Color,
 ) {
     val x = 16.dp.toPx()
     val y = size.height - 16.dp.toPx()
     val w = 1.5.dp.toPx()
     val tick = 5.dp.toPx()
+    val layout = textMeasurer.measure(text = label, style = MapScaleStyle)
+    val padX = 6.dp.toPx()
+    val padY = 4.dp.toPx()
+    val labelTop = y - 4.dp.toPx() - layout.size.height
+    drawCanvasHaloPill(
+        left = x - padX,
+        top = labelTop - padY,
+        right = x + lengthPx + padX,
+        bottom = y + padY,
+        radiusPx = 8.dp.toPx(),
+        backgroundColor = backgroundColor,
+    )
     drawLine(color, Offset(x, y), Offset(x + lengthPx, y), w)
     drawLine(color, Offset(x, y - tick), Offset(x, y + w / 2f), w)
     drawLine(color, Offset(x + lengthPx, y - tick), Offset(x + lengthPx, y + w / 2f), w)
-    val layout = textMeasurer.measure(text = label, style = MapScaleStyle)
     drawText(
         textLayoutResult = layout,
         color = color,
-        topLeft = Offset(x + (lengthPx - layout.size.width) / 2f, y - 4.dp.toPx() - layout.size.height),
+        topLeft = Offset(x + (lengthPx - layout.size.width) / 2f, labelTop),
     )
 }
 
@@ -784,10 +832,21 @@ private fun DrawScope.drawMapAttribution(
     textMeasurer: TextMeasurer,
     text: String,
     color: Color,
+    backgroundColor: Color,
 ) {
     val layout = textMeasurer.measure(text = text, style = MapAttributionStyle)
     val x = size.width - 16.dp.toPx() - layout.size.width
     val y = size.height - 14.dp.toPx() - layout.size.height
+    val padX = 6.dp.toPx()
+    val padY = 3.dp.toPx()
+    drawCanvasHaloPill(
+        left = x - padX,
+        top = y - padY,
+        right = x + layout.size.width + padX,
+        bottom = y + layout.size.height + padY,
+        radiusPx = 8.dp.toPx(),
+        backgroundColor = backgroundColor,
+    )
     drawText(textLayoutResult = layout, color = color, topLeft = Offset(x, y))
 }
 

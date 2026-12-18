@@ -59,6 +59,8 @@ import com.vibeos.ui.components.VibeIcon
 import com.vibeos.ui.components.VibeScreen
 import com.vibeos.ui.components.VibeText
 import com.vibeos.ui.components.VibeTextLine
+import com.vibeos.ui.components.blackHalo
+import com.vibeos.ui.components.floatingSurface
 import com.vibeos.ui.components.rememberSwipeKnobState
 import com.vibeos.ui.components.vibeClickable
 import com.vibeos.ui.components.vibeOutline
@@ -459,6 +461,8 @@ private fun SecondaryCallStrip(
     Column(
         modifier = modifier
             .fillMaxWidth()
+            .floatingSurface(shape)
+            .clip(shape)
             .vibeOutline(shape)
             .padding(horizontal = 16.dp + inset, vertical = 12.dp + inset),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -570,8 +574,8 @@ fun PhoneVideoCallScreen(
                 .align(Alignment.TopEnd)
                 .padding(top = 140.dp, end = 24.dp)
                 .size(width = 112.dp, height = 150.dp)
+                .floatingSurface(SelfViewShape)
                 .clip(SelfViewShape)
-                .background(colors.background)
                 .vibeOutline(SelfViewShape),
             contentAlignment = Alignment.Center,
         ) {
@@ -606,6 +610,7 @@ fun PhoneVideoCallScreen(
             Box(
                 modifier = Modifier
                     .size(72.dp)
+                    .blackHalo(CircleShape)
                     .clip(CircleShape)
                     .background(colors.accent)
                     .vibeClickable(onClick = onEndCall, label = "End call"),
@@ -622,8 +627,8 @@ private fun VideoCallCircle(modifier: Modifier, content: @Composable BoxScope.()
     Box(
         modifier = Modifier
             .size(64.dp)
+            .floatingSurface(CircleShape)
             .clip(CircleShape)
-            .background(VibeTheme.colors.background)
             .vibeOutline(CircleShape)
             .then(modifier),
         contentAlignment = Alignment.Center,

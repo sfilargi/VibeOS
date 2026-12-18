@@ -158,6 +158,16 @@ class FilesScreenshotTest {
             movingFolderPaths = emptySet(),
             pluralItems = false,
         )
+        val manyDestinations = FilesFormatting.buildFlatFolderDestinations(
+            allFolderPaths = listOf(
+                "Archive", "Documents", "Documents/Invoices", "Documents/Notes",
+                "Downloads", "Mail", "Music", "Photos", "Photos/2026",
+                "Projects", "Receipts", "Reference", "Travel", "Work",
+            ),
+            currentParentPath = "Downloads",
+            movingFolderPaths = emptySet(),
+            pluralItems = false,
+        )
 
         val nativeScreens: List<Pair<String, @Composable () -> Unit>> = listOf(
             "FilesBrowseGrid" to {
@@ -269,6 +279,21 @@ class FilesScreenshotTest {
                         backLabel = "Downloads",
                         summaryText = FilesFormatting.formatMoveCopySummary(listOf(sampleFile), "Downloads"),
                         destinations = destinations,
+                        chosenPath = "Documents",
+                        onChooseDestination = {},
+                        onNewFolder = {},
+                        onConfirm = {},
+                        onBack = {},
+                    )
+                }
+            },
+            "FilesMoveCopyScrolled" to {
+                VibeTheme {
+                    FilesMoveCopyScreen(
+                        isCopy = false,
+                        backLabel = "Downloads",
+                        summaryText = FilesFormatting.formatMoveCopySummary(listOf(sampleFile), "Downloads"),
+                        destinations = manyDestinations,
                         chosenPath = "Documents",
                         onChooseDestination = {},
                         onNewFolder = {},
