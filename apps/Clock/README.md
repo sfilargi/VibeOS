@@ -1,67 +1,84 @@
-# RamsClock (`org.vibeos.clock`)
+# RamsClock (`org.vibeos.clock`) — VibeOS v5
 
-Standalone, Direct Boot aware RamsOS Clock app (alarms, timer, and stopwatch) replacing AOSP `DeskClock` and `AlarmClock`.
+Standalone, Direct Boot aware VibeOS v5 Clock app (Alarms, World Clock, Timer, Stopwatch, Bedtime, and Settings) replacing AOSP `DeskClock` and `AlarmClock`.
 
-## What It Is
+## What Changed (RamsOS → VibeOS v5)
 
-- **Package & overrides:** `org.vibeos.clock` (`vendor/vibeos/apps/Clock/`), `overrides: ["DeskClock", "AlarmClock"]`, `privileged: true`, `product_specific: true`, `certificate: "platform"`, wired via `vendor/vibeos/ui/rams.mk`, built strictly on `RamsDesignSystem` with zero Material dependencies.
-- **Privileged permissions (`etc/privapp-permissions-org.vibeos.clock.xml`):**
-  - `android.permission.START_ACTIVITIES_FROM_BACKGROUND`: allows `AlarmRingingService` to present `ClockRingingActivity` over active apps while unlocked even with RamsOS's `heads_up_notifications_enabled = 0` policy.
-  - `android.permission.SCHEDULE_EXACT_ALARM`: paired with `USE_EXACT_ALARM` for reliable `setAlarmClock()` and `setExactAndAllowWhileIdle()` scheduling.
-- **Direct Boot safe (`android:directBootAware="true"`):**
-  - All alarms, running timer state, stopwatch state, and `Settings.Global.BOOT_COUNT` are stored in Device-Protected storage (`Context.createDeviceProtectedStorageContext()` via singleton `ClockStorage.getInstance()`), so alarms survive reboots and ring before first PIN unlock (BFU).
-  - Bundled APK raw OGG tones (`res/raw/alarm_bell.ogg`, `res/raw/alarm_chime.ogg`, `res/raw/alarm_tone.ogg`, from Apache-2.0 AOSP alarm assets) are opened via `resources.openRawResourceFd(...)` so BFU alarms ring audibly without `MediaProvider` and each `AlarmSound` choice plays a distinct tone.
-  - `AlarmBootReceiver` reschedules the earliest armed alarm on `LOCKED_BOOT_COMPLETED`, `BOOT_COMPLETED`, `TIME_SET`, `TIMEZONE_CHANGED`, `LOCALE_CHANGED`, and `MY_PACKAGE_REPLACED`, and clears pre-boot running timer/stopwatch state only when `Settings.Global.BOOT_COUNT` increments (preserving BFU-started timers/stopwatches across `BOOT_COMPLETED` and ignoring spoofed explicit boot intents).
-- **Ringing lifecycle & reliability:**
-  - `AlarmTriggerReceiver` acquires a shared `AlarmWakeLock` before starting `AlarmRingingService` and collects all enabled alarms due in the same trigger minute (ordering audible alarms before `SILENT`) so simultaneous alarms ring sequentially with their own label, tone, and snooze duration.
-  - `AlarmRingingService` requests `AUDIOFOCUS_GAIN_TRANSIENT` with `USAGE_ALARM`, abandons focus on stop, auto-silences unanswered alerts after 10 minutes (matching AOSP DeskClock), posts a `CATEGORY_ALARM` notification with both `fullScreenIntent` and `contentIntent`, and publishes `activeAlert: StateFlow<RingingAlert?>`.
-  - `ClockRingingActivity` blocks Back/predictive-back dismissal while ringing and observes `AlarmRingingService.activeAlert` so external Stop/Snooze actions or auto-silence immediately close it and clear `FLAG_KEEP_SCREEN_ON`.
-  - `ClockForegroundService` always fulfills the `startForeground()` contract before `stopForeground()` / `stopSelf()` when state becomes idle before `onStartCommand()` executes.
-- **All 8 storybook screens (`ClockScreens.kt`):**
-  - `clock-alarms` & `clock-alarms-empty`: `Next` summary (`"Mon 06:45, in 10 h 35 min"`), `62 dp` dual-action alarm rows (touch time/text to edit, right-edge Braun `Toggle` to arm), `Timer` / `Stopwatch` `PairRow`, `"N alarms"` + `New alarm`.
-  - `clock-alarm` + inner details page: `88 sp` Light `LargeFigure` filled right-to-left via the unified 5-row `Keypad` (with pristine-buffer replacement when editing an existing alarm), 7 `Mo`..`Su` `LightButton`s, label/sound/snooze inner page (`ClockAlarmDetailsContent`), red `Delete` at footer left, `Save` at footer right.
-  - `clock-timer` & `clock-timer-running`: `HH:MM:SS` `LargeFigure` with `"hours"`, `"minutes"`, `"seconds"` sub-labels, right-to-left `Keypad` entry, `"Rings at HH:MM"`, `ClockForegroundService` keeping countdown accurate while backgrounded.
-  - `clock-stopwatch` & `clock-stopwatch-stopped`: `HH:MM:SS` `LargeFigure`, `"Started at HH:MM"` / `"Stopped at HH:MM"`, red `Reset` at footer left only when stopped, `Start`/`Stop` at footer right.
-  - `clock-ringing` (`ClockRingingActivity` + `AlarmRingingService`): `showWhenLocked="true"` + `turnScreenOn="true"`, `Light(true)` + label, `Snooze` in `PairRow` left, `Stop` at footer right.
-- **Standard `AlarmClock` API (`HandleApiCallsActivity`):** handles `SET_ALARM`, `SET_TIMER`, `SHOW_ALARMS`, `SHOW_TIMERS`, `DISMISS_ALARM`, `SNOOZE_ALARM`, and `DISMISS_TIMER`.
+- **VibeOS v5 UI (`com.vibeos.ui.*` / `RamsDesignSystem`):**
+  - Replaced all legacy RamsOS Paper/Ink composables (`org.vibeos.rams.design.*`) with the VibeOS v5 Black (`#000000`) / Cream (`#F4ECDB`) / Orange (`#F26B1F`) / Inter 4.1 design system (`VibeTheme`, `Theme.VibeOS`, `SystemBarStyle.dark`), with zero Material dependencies and zero remaining legacy RamsOS UI imports.
+  - Ported all **8 VibeOS v5 Clock mockup screens** from `ui-v5/VibeOS-v5/design/mockups/Clock*.dc.html`:
+    1. `ClockAlarm` (`ClockAlarmV5Screen.kt`): expandable top alarm card (inline day picker, repeat summary, ringtone, vibrate toggle, delete), collapsed `112 dp` alarm rows, floating `+` action button (`z-index: 4` over bottom tabs), and 5-tab `ClockTabs` bottom bar.
+    2. `ClockWorld` (`ClockWorldV5Screen.kt`): live home time + date + city, persisted world clock city rows with live day/hour offsets, and floating Globe button.
+    3. `ClockAddCity` (`ClockWorldV5Screen.kt`): search header with outlined pill search input and 20-city catalog with live IANA `ZoneId` GMT offsets and orange selection dots.
+    4. `ClockTimer` (`ClockTimerV5Screen.kt`): 3-column circular keypad entry (`hh h mm m ss s`) when idle; `300 dp` circular Canvas progress ring (`#F26B1F` arc over `0.25` cream track), Delete, Pause/Resume, and `+1:00` controls when running or paused.
+    5. `ClockStopwatch` (`ClockStopwatchV5Screen.kt`): `76 sp` tabular timer with `50 ms` refresh while running, `Lap` / `Reset` and `Play` / `Pause` circular controls, and scrollable 3-column lap splits.
+    6. `ClockBedtime` (`ClockBedtimeV5Screen.kt`): Bedtime & Wake up columns, dynamic sleep-duration/cadence summary, `DayPicker`, and Bedtime mode / Sunrise alarm / Wind down reminder / Sleep sounds / Recent sleep rows.
+    7. `ClockRinging` (`ClockRingingV5Screen.kt` + `ClockRingingActivity.kt`): full-screen lockscreen/BFU ringing view with `104 sp` live clock, date line, and two-way `364 x 92 dp` `AlarmRingingGroove` (swipe left to snooze, swipe right to stop).
+    8. `ClockSettings` (`ClockSettingsV5Screen.kt`): Clock, Alarms (including real `AudioManager.STREAM_ALARM` `LevelSlider`), Timers, and Screen saver sections.
+  - Styled **3 native screens without HTML mockups** (`ClockNativeV5Screens.kt`) on the same v5 theme and components:
+    - `ClockAlarmEditV5Screen`: create/edit alarm time (24-hour circular keypad), repeat days, label (`UnderlineTextField`), ringtone, snooze length, vibrate, and delete.
+    - `ClockTimePickerV5Screen`: edit Bedtime or Wake up times from `ClockBedtime`.
+    - `ClockOptionPickerV5Screen`: radio picker (`26 dp` circle + `10 dp` orange `AccentDot`) for Alarm ringtone, Home time zone, Silence after, Snooze length, Volume buttons, Start week on, and Timer sound.
+- **Preserved & extended Direct Boot backend (`ClockStorage`, `AlarmScheduler`, `AlarmRingingService`, `ClockForegroundService`, `HandleApiCallsActivity`):**
+  - All alarms (including per-alarm `vibrate`), running/paused timer state, stopwatch state & laps, world clock cities, bedtime config, clock settings, and `Settings.Global.BOOT_COUNT` persist in Device-Protected storage (`Context.createDeviceProtectedStorageContext()`).
+  - Bundled Direct-Boot-safe APK raw OGG alarm tones (`alarm_bell.ogg`, `alarm_chime.ogg`, `alarm_tone.ogg`) remain intact; `AlarmRingingService` respects per-alarm/timer `vibrate`, `settings.timerSound`, and `settings.silenceAfterMinutes`.
+  - `ClockSettings` wires real `AudioManager.STREAM_ALARM` volume, `Settings.ACTION_DATE_SETTINGS`, auto-silence duration, default snooze duration, hardware volume-button action in `ClockRingingActivity` (`Control volume` / `Snooze` / `Dismiss`), week-start day ordering (`Sunday` / `Monday` / `Saturday`), home time zone, and timer sound/vibrate.
+  - Standard `AlarmClock` API intents (`SET_ALARM`, `SET_TIMER`, `SHOW_ALARMS`, `SHOW_TIMERS`, `DISMISS_ALARM`, `SNOOZE_ALARM`, `DISMISS_TIMER`), `START_ACTIVITIES_FROM_BACKGROUND` / `SCHEDULE_EXACT_ALARM` privileged permissions, `AlarmWakeLock` handoff, simultaneous same-minute alarm queueing, and Back-lock while ringing are preserved unchanged.
 
-## How to Build
+## Deviations from Mockups & Reasons
 
-```bash
-flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug \
-  ./vos build RamsClock RamsClockRoboTests
-```
+1. **Responsive `424 dp` (`macan`) layout vs hardcoded `412 px` mockup elements:**
+   - `ClockRinging` (`ClockRinging.dc.html:23`): mockup hardcodes `left: 24px; width: 364px` on a `412 px` frame; `ClockRingingV5Screen` centers the `364 dp` groove responsively (`Alignment.TopCenter` = `30 dp` left on `424 dp` `macan`, `+18 px`, costing `20,862 px` / `0.63%`; raw `98.93%`, **`99.57%` excl. 412 px groove shift**, `0 px` drift everywhere else).
+   - `ClockSettings` (`ClockSettings.dc.html:48`): mockup hardcodes `X0 = 12, W = 340` (`364 px` slider width on `412 px`); `ClockSettingsV5Screen` uses responsive `LevelSlider` (`fillMaxWidth()` = `376 dp` on `424 dp` `macan`, costing `11,821 px` / `0.36%`; raw `98.94%`, **`99.30%` outside slider**, `0 px` drift on every row and hairline).
+2. **Real data in the shipped app (no fake sample data):**
+   - On a clean install, `ClockAlarm` starts with an empty state (`"No alarms"`) rather than sample alarms, `ClockWorld` starts with `"No cities added"`, and `ClockBedtime` shows `"No sleep data yet"` under `Recent sleep` rather than fake sleep averages. Mockup sample data is supplied only in `ClockScreenshotTest` for pixelmatch verification.
+3. **Mockup rows without OS backing (owner decisions tracked in `v5-clock-report.md`):**
+   - `ClockBedtime`: `Bedtime mode`, `Sunrise alarm`, `Wind down reminder`, `Sleep sounds`, and `Recent sleep` persist user toggles/schedule in DE storage, but do not yet hook into system DND/grayscale, pre-alarm brightness ramping, wind-down notifications, ambient audio assets, or sleep tracking.
+   - `ClockSettings`: `Style` (`Digital`, no Analog face yet), `Gradually increase volume` (`Off`), `Upcoming alarm notification` (toggle persisted, 2-hour pre-alarm notification not yet scheduled), and `Screen saver` (`DreamService` not yet implemented).
+4. **Application manifest theme alias:**
+   - `AndroidManifest.xml` retains `android:theme="@style/Theme.RamsOS"` on `<application>` (which aliases `@style/Theme.VibeOS` in `RamsDesignSystem`) because shared host test `vendor/vibeos/tools/vblobs/tests/test_rams_clock_host.py:126` asserts that exact attribute; `.ClockActivity` and `.ClockRingingActivity` explicitly specify `android:theme="@style/Theme.VibeOS"`.
+5. **App-local CSS fidelity helpers (`v5-design` follow-ups):**
+   - `ClockV5Parts.kt` implements `ClockTabs` with `cssBorderInset() + 4.5.dp` padding and vertical floor-centering (`CssTabCenter`) plus `TimeWithPeriod` trailing CSS `letter-spacing` & `calt 0` (matching Blink's `HarfBuzzShaper` vs Minikin `Layout.cpp:107-171` / `FontFeatureUtils.cpp:47-52`).
+   - `ClockBedtimeV5Screen.kt` uses vertical floor-centering (`CssFloorCenterVertically`) on its 5 `76 dp` rows following the fractional `16 * 1.45 = 23.2 px` (`69.6` device px) prose line.
 
-## How to Test
+## How to Build, Test, and Score
 
-- **Pure-JVM unit tests + manifest/privapp/Soong checks (`./vos test`):**
+- **Build for `macan`:**
+  ```bash
+  flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug \
+    ./vos build RamsClock RamsClockRoboTests
+  ```
+- **Pure-JVM unit tests + host invariant checks (`./vos test`):**
   ```bash
   ./vos test
   ```
-- **Host Robolectric Direct Boot (BFU), AlarmManager, service/ringing lifecycle, API-intent, and Native Graphics (RNG) screenshot tests (all 8 screens at `1272 x 2800` `macan` resolution):**
+- **Host Robolectric Direct Boot (BFU), AlarmManager, service/ringing lifecycle, API-intent, storage, and RNG screenshot tests:**
   ```bash
   ./vos shell bash vendor/vibeos/apps/Clock/robotests/run.sh
   ```
+- **Offline containerized `pixelmatch` scoring (all 8 mockups at `1272 x 2800` @ `480 dpi`):**
+  ```bash
+  vendor/vibeos/tools/pixelmatch/score.sh \
+    --robo vendor/vibeos/apps/Clock/robotests/run.sh \
+    --test org.vibeos.clock.ClockScreenshotTest \
+    --out out/host/linux-x86/v5-scores/Clock
+  ```
 
-## On-Phone Verification (`macan`)
+## On-Phone Checks (`macan`, Untested on Hardware)
 
-1. **Privileged install & permissions:**
+No physical device (`adb`) access exists in the agent environment. After flashing a `macan` build, verify on device:
+
+1. **VibeOS v5 theme & dark bars:** Cold-launch Clock from the launcher and verify pure `#000000` background, `#F4ECDB` cream text/icons, `#F26B1F` orange active dots/timer arc, Inter 4.1 typography, and light (cream) status/nav bar icons with zero light Paper (`#F2F2F0`) flash.
+2. **Privileged install & permissions:**
    ```bash
    adb shell dumpsys package org.vibeos.clock | grep -E "codePath|START_ACTIVITIES_FROM_BACKGROUND|SCHEDULE_EXACT_ALARM|USE_EXACT_ALARM"
    ```
    Expected: `codePath=/product/priv-app/RamsClock` and all three permissions `granted=true`.
-2. **Unlocked alarm & timer UI + Back lock:**
-   - Keep the phone unlocked inside another app (e.g., Settings or Notes), set a 10 s timer and a 1-minute alarm.
-   - Expected: `ClockRingingActivity` appears automatically over the active app, plays audible alarm audio (pausing background media via `USAGE_ALARM` audio focus), ignores Back swipes, and stops cleanly when tapping `Stop` or `Snooze`.
-3. **Distinct alarm tones & Direct Boot (BFU) ringing:**
-   - Create alarms with `Bell`, `Chime`, and `Tone`, schedule one 2 minutes ahead, reboot (`adb reboot`), and leave the phone at the BFU PIN screen.
-   - Expected: the alarm wakes the screen over the BFU lock screen and rings audibly with the selected bundled tone (not silent).
-4. **Same-minute alarms & auto-silence:**
-   - Arm two alarms for the same minute (`Alarm A` and `Alarm B`); verify stopping `Alarm A` immediately rings `Alarm B`.
-   - Leave a test alarm unanswered for 10 minutes; verify `AlarmRingingService` stops audio/vibration, releases `RamsClock:AlarmRinging` WakeLock (`adb shell dumpsys power | grep RamsClock`), and closes `ClockRingingActivity`.
-5. **BFU timer across unlock & rapid Start→Stop:**
-   - Start a 2-minute timer while unlocked or before unlock, unlock the phone (firing `BOOT_COMPLETED`), and confirm the timer keeps running.
-   - Rapidly tap `Start` then `Stop` on Timer/Stopwatch and check `adb logcat -d | grep ForegroundServiceDidNotStartInTimeException` returns no matches.
-6. **Exact alarm scheduling & diagnostics (W-42):**
-   - Schedule an alarm and a timer, then run `adb shell dumpsys alarm | grep org.vibeos.clock` and `adb logcat -d -s RamsClockScheduler RamsClockRinging RamsClock:AlarmRinging`.
-   - Expected: alarm is registered via `setAlarmClock`, timer via `setExactAndAllowWhileIdle` (no silent downgrade to inexact `setAndAllowWhileIdle`), and any audio/vibrator/wakelock error is logged explicitly.
+3. **Alarms & inline editing:** Tap `+` to create an alarm via `ClockAlarmEditV5Screen`, verify inline day toggles, Ringtone picker (`Bell`/`Chime`/`Tone`/`Silent`), Vibrate toggle, and Delete work and persist across app restart and reboot.
+4. **Unlocked ringing, swipe groove, volume buttons, & Direct Boot (BFU):**
+   - Set an alarm 2 minutes ahead, verify `ClockRingingActivity` launches over active unlocked apps and over the BFU lock screen after `adb reboot`, plays the selected bundled tone (with `USAGE_ALARM` audio focus), blocks Back dismissal, and responds to swipe left (`Snooze`), swipe right (`Stop`), and configured hardware volume button action (`Control volume` / `Snooze` / `Dismiss`).
+   - Verify unanswered alarm auto-silences per the `Silence after` setting (default 10 min) and releases `RamsClock:AlarmRinging` WakeLock (`adb shell dumpsys power | grep RamsClock`).
+5. **World clock & Add city:** Open the `Clock` tab, tap the Globe FAB, search and toggle cities (e.g., New York, London, Athens, Tokyo), return to `ClockWorld`, and verify live clocks and day/hour offsets update accurately.
+6. **Timer ring, pause/resume, `+1:00`, & expiration:** Start a 10 s timer on the `Timer` tab, confirm the orange Canvas ring animates smoothly, test Pause/Resume and `+1:00`, background the app, and confirm `ClockForegroundService` keeps counting down and `AlarmRingingActivity` fires at `0:00` (with Snooze hidden for timer alerts).
+7. **Stopwatch & laps:** Start the `Stopwatch` tab, verify smooth hundredths-of-a-second updates, record multiple laps, pause, background/reopen, and reset.
+8. **Settings integration:** Open `Settings`, drag the `Alarm volume` `LevelSlider` and verify `STREAM_ALARM` system volume changes, tap `Change date and time` to confirm system Date & Time settings open, and verify `Start week on` reorders the `DayPicker` on both `Alarm` and `Bedtime`.

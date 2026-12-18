@@ -573,4 +573,72 @@ class ClockDirectBootAndScheduleTest {
         assertNull(AlarmScheduler.syncNextAlarm(noAlarmCtx, storage))
         assertFalse(AlarmScheduler.scheduleTimerExpiration(noAlarmCtx, 999_999L))
     }
+
+    @Test
+    fun storagePersistsV5WorldCitiesBedtimeSettingsPausedTimerAndLaps() {
+        val first = ClockStorage(app)
+        first.upsertAlarm(Alarm(id = 0L, hour = 6, minute = 30, label = "Wake", vibrate = false))
+        first.saveTimer(TimerState.Paused(durationMillis = 300_000L, remainingMillis = 120_000L))
+        first.saveStopwatch(
+            StopwatchState.Stopped(
+                elapsedMillis = 84_360L,
+                stoppedAtWallMillis = 5_000_000L,
+                laps = listOf(84_360L, 57_120L, 28_940L),
+            ),
+        )
+        first.saveWorldCities(listOf("New York", "London", "Tokyo"))
+        first.saveBedtime(
+            BedtimeConfig(
+                bedtimeHour = 23,
+                bedtimeMinute = 15,
+                wakeHour = 7,
+                wakeMinute = 0,
+                daysOfWeek = setOf(DayOfWeek.MONDAY, DayOfWeek.WEDNESDAY),
+                bedtimeMode = true,
+                sunriseAlarm = true,
+                windDownReminder = false,
+                sleepSound = "Rain",
+            ),
+        )
+        first.saveSettings(
+            ClockSettingsState(
+                autoHomeClock = false,
+                homeTimeZoneId = "Europe/London",
+                silenceAfterMinutes = 15,
+                defaultSnoozeMinutes = 5,
+                volumeButtonAction = VolumeButtonAction.SNOOZE,
+                startWeekOn = DayOfWeek.MONDAY,
+                upcomingAlarmNotification = false,
+                timerSound = AlarmSound.CHIME,
+                timerVibrate = false,
+            ),
+        )
+
+        val reopened = ClockStorage(app)
+        assertFalse(reopened.loadAlarms().single().vibrate)
+        assertEquals(TimerState.Paused(300_000L, 120_000L), reopened.loadTimer())
+        val sw = reopened.loadStopwatch() as StopwatchState.Stopped
+        assertEquals(listOf(84_360L, 57_120L, 28_940L), sw.laps)
+        assertEquals(listOf("New York", "London", "Tokyo"), reopened.loadWorldCities())
+
+        val bedtime = reopened.loadBedtime()
+        assertEquals(23, bedtime.bedtimeHour)
+        assertEquals(15, bedtime.bedtimeMinute)
+        assertEquals(7, bedtime.wakeHour)
+        assertEquals(setOf(DayOfWeek.MONDAY, DayOfWeek.WEDNESDAY), bedtime.daysOfWeek)
+        assertTrue(bedtime.bedtimeMode)
+        assertTrue(bedtime.sunriseAlarm)
+        assertFalse(bedtime.windDownReminder)
+
+        val settings = reopened.loadSettings()
+        assertFalse(settings.autoHomeClock)
+        assertEquals("Europe/London", settings.homeTimeZoneId)
+        assertEquals(15, settings.silenceAfterMinutes)
+        assertEquals(5, settings.defaultSnoozeMinutes)
+        assertEquals(VolumeButtonAction.SNOOZE, settings.volumeButtonAction)
+        assertEquals(DayOfWeek.MONDAY, settings.startWeekOn)
+        assertFalse(settings.upcomingAlarmNotification)
+        assertEquals(AlarmSound.CHIME, settings.timerSound)
+        assertFalse(settings.timerVibrate)
+    }
 }

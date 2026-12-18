@@ -7,6 +7,7 @@ package org.vibeos.clock
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
+import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
@@ -17,14 +18,16 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import com.vibeos.ui.theme.VibeTheme
 import kotlinx.coroutines.delay
-import org.vibeos.rams.design.RamsScreen
+import java.time.ZoneId
 
 /**
  * Full-screen ringing activity (`showWhenLocked="true"`, `turnScreenOn="true"`, `directBootAware="true"`)
  * launched by [AlarmRingingService] over the lock screen, during Direct Boot, and over active
- * unlocked apps.
+ * unlocked apps. Renders the VibeOS v5 `ClockRinging` screen.
  */
 class ClockRingingActivity : ComponentActivity() {
 
@@ -46,7 +49,7 @@ class ClockRingingActivity : ComponentActivity() {
             this,
             object : OnBackPressedCallback(true) {
                 override fun handleOnBackPressed() {
-                    // Intentionally ignored: user must tap Snooze or Stop.
+                    // Intentionally ignored: user must swipe Snooze or Stop.
                 }
             },
         )
@@ -56,8 +59,8 @@ class ClockRingingActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
+            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
         window.attributes.layoutInDisplayCutoutMode =
             WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
@@ -75,7 +78,7 @@ class ClockRingingActivity : ComponentActivity() {
                 }
             }
 
-            var nowMillis by androidx.compose.runtime.remember {
+            var nowMillis by remember {
                 mutableLongStateOf(
                     alert.firedAtMillis.takeIf { it > 0L } ?: System.currentTimeMillis(),
                 )
@@ -83,30 +86,30 @@ class ClockRingingActivity : ComponentActivity() {
             LaunchedEffect(Unit) {
                 while (true) {
                     nowMillis = System.currentTimeMillis()
-                    delay(10_000L)
+                    delay(1_000L)
                 }
             }
 
-            RamsScreen(status = null) {
-                ClockRingingContent(
-                    alert = alert,
-                    nowMillis = nowMillis,
-                    onSnooze = if (!alert.isTimer) {
-                        {
-                            sendServiceAction(AlarmRingingService.ACTION_SNOOZE)
-                            if (!AlarmRingingService.hasPendingAlerts()) {
-                                finish()
-                            }
-                        }
-                    } else {
-                        null
-                    },
-                    onStop = {
-                        sendServiceAction(AlarmRingingService.ACTION_STOP)
-                        if (!AlarmRingingService.hasPendingAlerts()) {
-                            finish()
-                        }
-                    },
+            val zone = ZoneId.systemDefault()
+            val (timeStr, periodStr) = AlarmSchedule.formatTime12h(nowMillis, zone)
+            val dateText = AlarmSchedule.formatUsFullDate(nowMillis, zone)
+            val trimmedLabel = alert.label.trim()
+            val heading = when {
+                alert.isTimer && trimmedLabel.isNotEmpty() -> "Timer · $trimmedLabel"
+                alert.isTimer -> "Timer"
+                trimmedLabel.isNotEmpty() -> "Alarm · $trimmedLabel"
+                else -> "Alarm"
+            }
+
+            VibeTheme {
+                ClockRingingV5Screen(
+                    heading = heading,
+                    time = timeStr,
+                    period = periodStr,
+                    dateText = dateText,
+                    canSnooze = !alert.isTimer,
+                    onSnooze = { triggerSnooze() },
+                    onStop = { triggerStop() },
                 )
             }
         }
@@ -123,9 +126,41 @@ class ClockRingingActivity : ComponentActivity() {
         }
     }
 
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
+            val action = ClockStorage.getInstance(this).loadSettings().volumeButtonAction
+            when (action) {
+                VolumeButtonAction.SNOOZE -> {
+                    if (!alert.isTimer) triggerSnooze() else triggerStop()
+                    return true
+                }
+                VolumeButtonAction.DISMISS -> {
+                    triggerStop()
+                    return true
+                }
+                VolumeButtonAction.CONTROL_VOLUME -> Unit
+            }
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
     override fun onDestroy() {
         window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         super.onDestroy()
+    }
+
+    private fun triggerSnooze() {
+        sendServiceAction(AlarmRingingService.ACTION_SNOOZE)
+        if (!AlarmRingingService.hasPendingAlerts()) {
+            finish()
+        }
+    }
+
+    private fun triggerStop() {
+        sendServiceAction(AlarmRingingService.ACTION_STOP)
+        if (!AlarmRingingService.hasPendingAlerts()) {
+            finish()
+        }
     }
 
     private fun sendServiceAction(action: String) {
@@ -144,6 +179,7 @@ class ClockRingingActivity : ComponentActivity() {
         const val EXTRA_SNOOZE_MINUTES = "snooze_minutes"
         const val EXTRA_SOUND = "sound"
         const val EXTRA_FIRED_AT = "fired_at"
+        const val EXTRA_VIBRATE = "vibrate"
 
         fun createIntent(context: android.content.Context, alert: RingingAlert): Intent =
             Intent(context, ClockRingingActivity::class.java).apply {
@@ -156,6 +192,7 @@ class ClockRingingActivity : ComponentActivity() {
                 putExtra(EXTRA_SNOOZE_MINUTES, alert.snoozeMinutes)
                 putExtra(EXTRA_SOUND, alert.sound.name)
                 putExtra(EXTRA_FIRED_AT, alert.firedAtMillis)
+                putExtra(EXTRA_VIBRATE, alert.vibrate)
             }
     }
 }

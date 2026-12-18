@@ -69,6 +69,7 @@ class AlarmTriggerReceiver : BroadcastReceiver() {
                             snoozeMinutes = alarm.snoozeMinutes,
                             sound = alarm.sound,
                             firedAtMillis = nowMillis,
+                            vibrate = alarm.vibrate,
                         )
                     }
                     AlarmWakeLock.acquire(deContext, AlarmWakeLock.HANDOFF_TIMEOUT_MILLIS)
@@ -86,13 +87,15 @@ class AlarmTriggerReceiver : BroadcastReceiver() {
             AlarmScheduler.ACTION_TIMER_EXPIRED -> {
                 storage.saveTimer(TimerState.Idle)
                 ClockForegroundService.sync(deContext, storage)
+                val settings = storage.loadSettings()
                 val alert = RingingAlert(
                     isTimer = true,
                     alarmId = -1L,
                     label = "Timer finished",
                     snoozeMinutes = 0,
-                    sound = AlarmSound.BELL,
+                    sound = settings.timerSound,
                     firedAtMillis = nowMillis,
+                    vibrate = settings.timerVibrate,
                 )
                 AlarmWakeLock.acquire(deContext, AlarmWakeLock.HANDOFF_TIMEOUT_MILLIS)
                 AlarmRingingService.startRinging(deContext, alert)

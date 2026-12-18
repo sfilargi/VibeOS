@@ -335,4 +335,51 @@ class AlarmScheduleTest {
         )
         assertEquals(listOf("00", "07", "42"), AlarmSchedule.formatDurationGroups((7 * 60 + 42) * 1000L))
     }
+
+    @Test
+    fun v5FormattersMatchExpectedCopyAndCalculations() {
+        assertEquals("6:30" to "AM", AlarmSchedule.formatTime12h(6, 30))
+        assertEquals("12:00" to "AM", AlarmSchedule.formatTime12h(0, 0))
+        assertEquals("12:15" to "PM", AlarmSchedule.formatTime12h(12, 15))
+        assertEquals("10:30" to "PM", AlarmSchedule.formatTime12h(22, 30))
+
+        val weekdays = setOf(
+            DayOfWeek.MONDAY,
+            DayOfWeek.TUESDAY,
+            DayOfWeek.WEDNESDAY,
+            DayOfWeek.THURSDAY,
+            DayOfWeek.FRIDAY,
+        )
+        assertEquals("Weekdays", AlarmSchedule.formatRepeatSummary(weekdays))
+        assertEquals("Every day", AlarmSchedule.formatRepeatSummary(WEEK_DAYS_ORDERED.toSet()))
+        assertEquals("Weekends", AlarmSchedule.formatRepeatSummary(setOf(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY)))
+        assertEquals("Not scheduled", AlarmSchedule.formatRepeatSummary(emptySet()))
+        assertEquals("Mon, Wed", AlarmSchedule.formatRepeatSummary(setOf(DayOfWeek.WEDNESDAY, DayOfWeek.MONDAY)))
+
+        assertEquals(
+            "8 hours of sleep · weekdays",
+            AlarmSchedule.formatSleepSummary(BedtimeConfig(22, 30, 6, 30, weekdays)),
+        )
+        assertEquals(
+            "7 h 30 min of sleep · every day",
+            AlarmSchedule.formatSleepSummary(BedtimeConfig(23, 0, 6, 30, WEEK_DAYS_ORDERED.toSet())),
+        )
+
+        assertEquals("5:00", AlarmSchedule.formatTimerCompact(300))
+        assertEquals("1:05:00", AlarmSchedule.formatTimerCompact(3900))
+        assertEquals("0:00", AlarmSchedule.formatTimerCompact(0))
+
+        assertEquals("0.00", AlarmSchedule.formatStopwatchCompact(0L))
+        assertEquals("8.12", AlarmSchedule.formatStopwatchCompact(8_120L))
+        assertEquals("1:24.36", AlarmSchedule.formatStopwatchCompact(84_360L))
+
+        val la = ZoneId.of("America/Los_Angeles")
+        val ny = ZoneId.of("America/New_York")
+        val tokyo = ZoneId.of("Asia/Tokyo")
+        val sampleTime = millis(2026, 12, 17, 14, 30, utc) // 6:30 AM LA, 9:30 AM NY, 11:30 PM Tokyo
+        assertEquals("Today, +3 hr", AlarmSchedule.formatWorldCityDetail(sampleTime, la, ny))
+        assertEquals("Today, +17 hr", AlarmSchedule.formatWorldCityDetail(sampleTime, la, tokyo))
+        val eveningTime = millis(2026, 12, 17, 22, 0, utc) // 2:00 PM LA, 7:00 AM next day Tokyo
+        assertEquals("Tomorrow, +17 hr", AlarmSchedule.formatWorldCityDetail(eveningTime, la, tokyo))
+    }
 }

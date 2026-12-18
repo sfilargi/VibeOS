@@ -67,6 +67,7 @@ class AlarmRingingService : Service() {
                         ClockRingingActivity.EXTRA_FIRED_AT,
                         System.currentTimeMillis(),
                     ),
+                    vibrate = intent.getBooleanExtra(ClockRingingActivity.EXTRA_VIBRATE, true),
                 )
                 val queued = parseQueuedAlerts(intent.getStringExtra(EXTRA_QUEUED_ALERTS_JSON))
                 synchronized(pendingLock) {
@@ -175,11 +176,15 @@ class AlarmRingingService : Service() {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
         )
 
-        startAudioAndVibration(alert.sound)
+        startAudioAndVibration(alert.sound, alert.vibrate)
 
-        val elapsed = (System.currentTimeMillis() - alert.firedAtMillis).coerceAtLeast(0L)
-        val remainingAutoSilence = (AUTO_SILENCE_MILLIS - elapsed).coerceIn(1_000L, AUTO_SILENCE_MILLIS)
-        mainHandler.postDelayed(autoSilenceRunnable, remainingAutoSilence)
+        val silenceMin = ClockStorage.getInstance(this).loadSettings().silenceAfterMinutes
+        if (silenceMin > 0) {
+            val autoSilenceMs = silenceMin * 60_000L
+            val elapsed = (System.currentTimeMillis() - alert.firedAtMillis).coerceAtLeast(0L)
+            val remainingAutoSilence = (autoSilenceMs - elapsed).coerceIn(1_000L, autoSilenceMs)
+            mainHandler.postDelayed(autoSilenceRunnable, remainingAutoSilence)
+        }
 
         try {
             startActivity(fullScreenIntent)
@@ -188,7 +193,7 @@ class AlarmRingingService : Service() {
         }
     }
 
-    private fun startAudioAndVibration(sound: AlarmSound) {
+    private fun startAudioAndVibration(sound: AlarmSound, vibrate: Boolean) {
         val rawResId = rawResIdFor(sound)
         if (rawResId != null) {
             val attrs = AudioAttributes.Builder()
@@ -222,6 +227,7 @@ class AlarmRingingService : Service() {
             }
         }
 
+        if (!vibrate) return
         try {
             val vm = getSystemService(VibratorManager::class.java)
             if (vm == null) {
@@ -402,6 +408,7 @@ class AlarmRingingService : Service() {
                 putExtra(ClockRingingActivity.EXTRA_SNOOZE_MINUTES, primary.snoozeMinutes)
                 putExtra(ClockRingingActivity.EXTRA_SOUND, primary.sound.name)
                 putExtra(ClockRingingActivity.EXTRA_FIRED_AT, primary.firedAtMillis)
+                putExtra(ClockRingingActivity.EXTRA_VIBRATE, primary.vibrate)
                 if (alerts.size > 1) {
                     putExtra(EXTRA_QUEUED_ALERTS_JSON, serializeAlerts(alerts.drop(1)))
                 }
@@ -420,6 +427,7 @@ class AlarmRingingService : Service() {
                         put("snoozeMinutes", alert.snoozeMinutes)
                         put("sound", alert.sound.name)
                         put("firedAtMillis", alert.firedAtMillis)
+                        put("vibrate", alert.vibrate)
                     },
                 )
             }
@@ -441,6 +449,7 @@ class AlarmRingingService : Service() {
                             snoozeMinutes = obj.optInt("snoozeMinutes", 10).coerceIn(1, 60),
                             sound = AlarmSound.fromName(obj.optString("sound", AlarmSound.BELL.name)),
                             firedAtMillis = obj.optLong("firedAtMillis", System.currentTimeMillis()),
+                            vibrate = obj.optBoolean("vibrate", true),
                         ),
                     )
                 }

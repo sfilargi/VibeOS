@@ -41,6 +41,15 @@ class ClockStorage private constructor(
     private val _stopwatch = MutableStateFlow(loadStopwatch())
     val stopwatch: StateFlow<StopwatchState> = _stopwatch.asStateFlow()
 
+    private val _worldCities = MutableStateFlow(loadWorldCities())
+    val worldCities: StateFlow<List<String>> = _worldCities.asStateFlow()
+
+    private val _bedtime = MutableStateFlow(loadBedtime())
+    val bedtime: StateFlow<BedtimeConfig> = _bedtime.asStateFlow()
+
+    private val _settings = MutableStateFlow(loadSettings())
+    val settings: StateFlow<ClockSettingsState> = _settings.asStateFlow()
+
     private val prefListener: SharedPreferences.OnSharedPreferenceChangeListener? =
         if (observePrefs) {
             SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> refresh() }.also {
@@ -54,6 +63,9 @@ class ClockStorage private constructor(
         _alarms.value = loadAlarms()
         _timer.value = loadTimer()
         _stopwatch.value = loadStopwatch()
+        _worldCities.value = loadWorldCities()
+        _bedtime.value = loadBedtime()
+        _settings.value = loadSettings()
     }
 
     fun loadAlarms(): List<Alarm> {
@@ -95,6 +107,7 @@ class ClockStorage private constructor(
                         enabled = obj.optBoolean("enabled", true),
                         snoozedUntilMillis = snoozed,
                         onceEpochDay = onceEpochDay,
+                        vibrate = obj.optBoolean("vibrate", true),
                     ),
                 )
             }
@@ -117,6 +130,7 @@ class ClockStorage private constructor(
                 put("sound", alarm.sound.name)
                 put("snoozeMinutes", alarm.snoozeMinutes)
                 put("enabled", alarm.enabled)
+                put("vibrate", alarm.vibrate)
                 if (alarm.snoozedUntilMillis != null) {
                     put("snoozedUntil", alarm.snoozedUntilMillis)
                 }
@@ -171,16 +185,29 @@ class ClockStorage private constructor(
 
     fun loadTimer(): TimerState {
         val mode = prefs.getString(KEY_TIMER_MODE, null) ?: return TimerState.Idle
-        if (mode != "running") return TimerState.Idle
-        val duration = prefs.getLong(KEY_TIMER_DURATION, 0L)
-        val endElapsed = prefs.getLong(KEY_TIMER_END_ELAPSED, 0L)
-        val ringsAtWall = prefs.getLong(KEY_TIMER_RINGS_WALL, 0L)
-        if (duration <= 0L || ringsAtWall <= 0L) return TimerState.Idle
-        return TimerState.Running(
-            durationMillis = duration,
-            endElapsedRealtime = endElapsed,
-            ringsAtWallMillis = ringsAtWall,
-        )
+        return when (mode) {
+            "running" -> {
+                val duration = prefs.getLong(KEY_TIMER_DURATION, 0L)
+                val endElapsed = prefs.getLong(KEY_TIMER_END_ELAPSED, 0L)
+                val ringsAtWall = prefs.getLong(KEY_TIMER_RINGS_WALL, 0L)
+                if (duration <= 0L || ringsAtWall <= 0L) TimerState.Idle
+                else TimerState.Running(
+                    durationMillis = duration,
+                    endElapsedRealtime = endElapsed,
+                    ringsAtWallMillis = ringsAtWall,
+                )
+            }
+            "paused" -> {
+                val duration = prefs.getLong(KEY_TIMER_DURATION, 0L)
+                val remaining = prefs.getLong(KEY_TIMER_REMAINING, 0L)
+                if (duration <= 0L) TimerState.Idle
+                else TimerState.Paused(
+                    durationMillis = duration,
+                    remainingMillis = remaining.coerceAtLeast(0L),
+                )
+            }
+            else -> TimerState.Idle
+        }
     }
 
     fun saveTimer(state: TimerState) {
@@ -192,6 +219,7 @@ class ClockStorage private constructor(
                     .remove(KEY_TIMER_DURATION)
                     .remove(KEY_TIMER_END_ELAPSED)
                     .remove(KEY_TIMER_RINGS_WALL)
+                    .remove(KEY_TIMER_REMAINING)
             }
             is TimerState.Running -> {
                 editor
@@ -199,6 +227,15 @@ class ClockStorage private constructor(
                     .putLong(KEY_TIMER_DURATION, state.durationMillis)
                     .putLong(KEY_TIMER_END_ELAPSED, state.endElapsedRealtime)
                     .putLong(KEY_TIMER_RINGS_WALL, state.ringsAtWallMillis)
+                    .remove(KEY_TIMER_REMAINING)
+            }
+            is TimerState.Paused -> {
+                editor
+                    .putString(KEY_TIMER_MODE, "paused")
+                    .putLong(KEY_TIMER_DURATION, state.durationMillis)
+                    .putLong(KEY_TIMER_REMAINING, state.remainingMillis)
+                    .remove(KEY_TIMER_END_ELAPSED)
+                    .remove(KEY_TIMER_RINGS_WALL)
             }
         }
         editor.commit()
@@ -207,15 +244,18 @@ class ClockStorage private constructor(
 
     fun loadStopwatch(): StopwatchState {
         val mode = prefs.getString(KEY_SW_MODE, null) ?: return StopwatchState.Idle
+        val laps = parseLaps(prefs.getString(KEY_SW_LAPS, null))
         return when (mode) {
             "running" -> StopwatchState.Running(
                 accumulatedMillis = prefs.getLong(KEY_SW_ACCUM, 0L),
                 startedElapsedRealtime = prefs.getLong(KEY_SW_START_ELAPSED, 0L),
                 startedAtWallMillis = prefs.getLong(KEY_SW_WALL, 0L),
+                laps = laps,
             )
             "stopped" -> StopwatchState.Stopped(
                 elapsedMillis = prefs.getLong(KEY_SW_ACCUM, 0L),
                 stoppedAtWallMillis = prefs.getLong(KEY_SW_WALL, 0L),
+                laps = laps,
             )
             else -> StopwatchState.Idle
         }
@@ -230,6 +270,7 @@ class ClockStorage private constructor(
                     .remove(KEY_SW_ACCUM)
                     .remove(KEY_SW_START_ELAPSED)
                     .remove(KEY_SW_WALL)
+                    .remove(KEY_SW_LAPS)
             }
             is StopwatchState.Running -> {
                 editor
@@ -237,6 +278,7 @@ class ClockStorage private constructor(
                     .putLong(KEY_SW_ACCUM, state.accumulatedMillis)
                     .putLong(KEY_SW_START_ELAPSED, state.startedElapsedRealtime)
                     .putLong(KEY_SW_WALL, state.startedAtWallMillis)
+                    .putString(KEY_SW_LAPS, JSONArray(state.laps).toString())
             }
             is StopwatchState.Stopped -> {
                 editor
@@ -244,10 +286,122 @@ class ClockStorage private constructor(
                     .putLong(KEY_SW_ACCUM, state.elapsedMillis)
                     .remove(KEY_SW_START_ELAPSED)
                     .putLong(KEY_SW_WALL, state.stoppedAtWallMillis)
+                    .putString(KEY_SW_LAPS, JSONArray(state.laps).toString())
             }
         }
         editor.commit()
         _stopwatch.value = state
+    }
+
+    private fun parseLaps(raw: String?): List<Long> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            List(arr.length()) { arr.optLong(it, 0L) }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun loadWorldCities(): List<String> {
+        val raw = prefs.getString(KEY_WORLD_CITIES, null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            List(arr.length()) { arr.optString(it, "") }.filter { it.isNotEmpty() }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun saveWorldCities(cities: List<String>) {
+        prefs.edit().putString(KEY_WORLD_CITIES, JSONArray(cities).toString()).commit()
+        _worldCities.value = cities
+    }
+
+    fun loadBedtime(): BedtimeConfig {
+        val raw = prefs.getString(KEY_BEDTIME, null) ?: return BedtimeConfig()
+        return try {
+            val obj = JSONObject(raw)
+            val daysArr = obj.optJSONArray("days")
+            val days = LinkedHashSet<DayOfWeek>()
+            if (daysArr != null) {
+                for (i in 0 until daysArr.length()) {
+                    val v = daysArr.optInt(i, -1)
+                    if (v in 1..7) days.add(DayOfWeek.of(v))
+                }
+            }
+            BedtimeConfig(
+                bedtimeHour = obj.optInt("bedtimeHour", 22).coerceIn(0, 23),
+                bedtimeMinute = obj.optInt("bedtimeMinute", 30).coerceIn(0, 59),
+                wakeHour = obj.optInt("wakeHour", 6).coerceIn(0, 23),
+                wakeMinute = obj.optInt("wakeMinute", 30).coerceIn(0, 59),
+                daysOfWeek = days,
+                bedtimeMode = obj.optBoolean("bedtimeMode", false),
+                sunriseAlarm = obj.optBoolean("sunriseAlarm", false),
+                windDownReminder = obj.optBoolean("windDownReminder", false),
+                sleepSound = obj.optString("sleepSound", "None"),
+            )
+        } catch (_: Exception) {
+            BedtimeConfig()
+        }
+    }
+
+    fun saveBedtime(config: BedtimeConfig) {
+        val obj = JSONObject().apply {
+            put("bedtimeHour", config.bedtimeHour)
+            put("bedtimeMinute", config.bedtimeMinute)
+            put("wakeHour", config.wakeHour)
+            put("wakeMinute", config.wakeMinute)
+            put("days", JSONArray(config.daysOfWeek.map { it.value }))
+            put("bedtimeMode", config.bedtimeMode)
+            put("sunriseAlarm", config.sunriseAlarm)
+            put("windDownReminder", config.windDownReminder)
+            put("sleepSound", config.sleepSound)
+        }
+        prefs.edit().putString(KEY_BEDTIME, obj.toString()).commit()
+        _bedtime.value = config
+    }
+
+    fun loadSettings(): ClockSettingsState {
+        val raw = prefs.getString(KEY_SETTINGS, null) ?: return ClockSettingsState()
+        return try {
+            val obj = JSONObject(raw)
+            val startWeekVal = obj.optInt("startWeekOn", DayOfWeek.SUNDAY.value)
+            val startWeek = if (startWeekVal in 1..7) DayOfWeek.of(startWeekVal) else DayOfWeek.SUNDAY
+            ClockSettingsState(
+                style = obj.optString("style", "Digital"),
+                autoHomeClock = obj.optBoolean("autoHomeClock", true),
+                homeTimeZoneId = obj.optString("homeTimeZoneId", ""),
+                silenceAfterMinutes = obj.optInt("silenceAfterMinutes", 10).coerceIn(0, 60),
+                defaultSnoozeMinutes = obj.optInt("defaultSnoozeMinutes", 10).coerceIn(1, 60),
+                gradualVolumeSeconds = obj.optInt("gradualVolumeSeconds", 0).coerceIn(0, 60),
+                volumeButtonAction = VolumeButtonAction.fromName(obj.optString("volumeButtonAction", null)),
+                startWeekOn = startWeek,
+                upcomingAlarmNotification = obj.optBoolean("upcomingAlarmNotification", true),
+                timerSound = AlarmSound.fromName(obj.optString("timerSound", AlarmSound.BELL.name)),
+                timerVibrate = obj.optBoolean("timerVibrate", true),
+            )
+        } catch (_: Exception) {
+            ClockSettingsState()
+        }
+    }
+
+    fun saveSettings(settings: ClockSettingsState) {
+        val obj = JSONObject().apply {
+            put("style", settings.style)
+            put("autoHomeClock", settings.autoHomeClock)
+            put("homeTimeZoneId", settings.homeTimeZoneId)
+            put("silenceAfterMinutes", settings.silenceAfterMinutes)
+            put("defaultSnoozeMinutes", settings.defaultSnoozeMinutes)
+            put("gradualVolumeSeconds", settings.gradualVolumeSeconds)
+            put("volumeButtonAction", settings.volumeButtonAction.name)
+            put("startWeekOn", settings.startWeekOn.value)
+            put("upcomingAlarmNotification", settings.upcomingAlarmNotification)
+            put("timerSound", settings.timerSound.name)
+            put("timerVibrate", settings.timerVibrate)
+        }
+        prefs.edit().putString(KEY_SETTINGS, obj.toString()).commit()
+        _settings.value = settings
     }
 
     fun loadBootCount(): Int = prefs.getInt(KEY_BOOT_COUNT, -1)
@@ -272,10 +426,15 @@ class ClockStorage private constructor(
         private const val KEY_TIMER_DURATION = "timer_duration"
         private const val KEY_TIMER_END_ELAPSED = "timer_end_elapsed"
         private const val KEY_TIMER_RINGS_WALL = "timer_rings_wall"
+        private const val KEY_TIMER_REMAINING = "timer_remaining"
         private const val KEY_SW_MODE = "sw_mode"
         private const val KEY_SW_ACCUM = "sw_accum"
         private const val KEY_SW_START_ELAPSED = "sw_start_elapsed"
         private const val KEY_SW_WALL = "sw_wall"
+        private const val KEY_SW_LAPS = "sw_laps"
+        private const val KEY_WORLD_CITIES = "world_cities_json"
+        private const val KEY_BEDTIME = "bedtime_json"
+        private const val KEY_SETTINGS = "settings_json"
         private const val KEY_BOOT_COUNT = "boot_count"
 
         @Volatile

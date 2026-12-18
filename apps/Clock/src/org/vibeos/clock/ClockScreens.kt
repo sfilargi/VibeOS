@@ -5,78 +5,56 @@
 package org.vibeos.clock
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import org.vibeos.rams.design.Choice
-import org.vibeos.rams.design.Footer
-import org.vibeos.rams.design.FormField
-import org.vibeos.rams.design.ForwardButton
-import org.vibeos.rams.design.Grid
-import org.vibeos.rams.design.Hairline
-import org.vibeos.rams.design.HairlineButton
-import org.vibeos.rams.design.Header
-import org.vibeos.rams.design.Keypad
-import org.vibeos.rams.design.Label
-import org.vibeos.rams.design.LargeFigure
-import org.vibeos.rams.design.Light
-import org.vibeos.rams.design.LightButton
-import org.vibeos.rams.design.PageRow
-import org.vibeos.rams.design.PairRow
-import org.vibeos.rams.design.Rams
-import org.vibeos.rams.design.RamsScreen
-import org.vibeos.rams.design.SwitchRow
+import com.vibeos.ui.theme.VibeTheme
 import java.time.DayOfWeek
 import java.time.ZoneId
 
-/** Navigation routes within [ClockApp]. */
+/** Navigation routes within [ClockApp] (VibeOS v5). */
 sealed interface ClockRoute {
     data object Alarms : ClockRoute
-    data class AlarmEditor(val alarmId: Long?) : ClockRoute
-    data class AlarmDetails(
-        val alarmId: Long?,
-        val buffer: AlarmDigitBuffer,
-        val days: Set<DayOfWeek>,
-        val label: String,
-        val sound: AlarmSound,
-        val snoozeMinutes: Int,
-        val enabled: Boolean,
-        val onceEpochDay: Long?,
-    ) : ClockRoute
+    data object World : ClockRoute
+    data object AddCity : ClockRoute
     data object Timer : ClockRoute
     data object Stopwatch : ClockRoute
+    data object Bedtime : ClockRoute
+    data object Settings : ClockRoute
+    data class AlarmEditor(val alarmId: Long?) : ClockRoute
+    data class BedtimeTimePicker(val editingWakeUp: Boolean) : ClockRoute
+    data class OptionPicker(val kind: ClockOptionKind) : ClockRoute
 }
 
-private val DURATION_UNITS = listOf("hours", "minutes", "seconds")
+/** Sub-pickers launched from Clock Settings or Alarm Ringtone rows. */
+enum class ClockOptionKind {
+    ALARM_RINGTONE,
+    HOME_TIME_ZONE,
+    SILENCE_AFTER,
+    SNOOZE_LENGTH,
+    VOLUME_BUTTONS,
+    START_WEEK_ON,
+    TIMER_SOUND,
+}
 
 /**
- * Top-level stateful RamsClock host inside [RamsScreen].
+ * Top-level stateful RamsClock UI host wrapped in [VibeTheme].
  */
 @Composable
 fun ClockApp(
     alarms: List<Alarm>,
     timerState: TimerState,
     stopwatchState: StopwatchState,
+    worldCityNames: List<String>,
+    bedtimeConfig: BedtimeConfig,
+    settings: ClockSettingsState,
+    alarmVolumePercent: Int,
     route: ClockRoute,
     nowWallMillis: Long,
     nowElapsedRealtime: Long,
@@ -86,88 +64,323 @@ fun ClockApp(
     onSaveAlarm: (Alarm) -> Unit,
     onDeleteAlarm: (Long) -> Unit,
     onStartTimer: (Long) -> Unit,
-    onStopTimer: () -> Unit,
-    onStartStopwatch: () -> Unit,
-    onStopStopwatch: () -> Unit,
-    onResetStopwatch: () -> Unit,
+    onPauseResumeTimer: () -> Unit,
+    onAddTimerMinute: () -> Unit,
+    onCancelTimer: () -> Unit,
+    onToggleStopwatch: () -> Unit,
+    onLapOrResetStopwatch: () -> Unit,
+    onToggleWorldCity: (String) -> Unit,
+    onUpdateBedtime: (BedtimeConfig) -> Unit,
+    onUpdateSettings: (ClockSettingsState) -> Unit,
+    onAlarmVolumeChange: (Int) -> Unit,
+    onOpenSystemDateTimeSettings: () -> Unit,
     onCloseApp: () -> Unit,
 ) {
-    var timerDraft by remember { mutableStateOf(TimerDigitBuffer()) }
+    var timerEntry by remember { mutableStateOf("") }
+    var expandedAlarmId by remember { mutableStateOf<Long?>(null) }
+    var ringtoneTargetAlarmId by remember { mutableStateOf<Long?>(null) }
+    var lastTab by remember { mutableStateOf(ClockTab.Alarm) }
 
-    // Draft state for alarm editor preserved across AlarmEditor <-> AlarmDetails transitions.
+    // Draft state for native v5 Alarm Editor.
     var draftAlarmId by remember { mutableStateOf<Long?>(null) }
     var draftBuffer by remember { mutableStateOf(AlarmDigitBuffer()) }
     var draftDays by remember { mutableStateOf<Set<DayOfWeek>>(emptySet()) }
-    var draftLabel by remember { mutableStateOf("") }
+    val draftLabelState = rememberTextFieldState()
     var draftSound by remember { mutableStateOf(AlarmSound.BELL) }
-    var draftSnooze by remember { mutableIntStateOf(10) }
-    var draftEnabled by remember { mutableStateOf(true) }
+    var draftSnooze by remember { mutableIntStateOf(settings.defaultSnoozeMinutes) }
+    var draftVibrate by remember { mutableStateOf(true) }
     var draftOnceEpochDay by remember { mutableStateOf<Long?>(null) }
 
-    fun openEditor(alarm: Alarm?) {
+    // Draft state for Bedtime / Wake-up time picker.
+    var bedtimeBuffer by remember { mutableStateOf(AlarmDigitBuffer.fromTime(22, 30)) }
+
+    // Keep expandedAlarmId pointing at a valid alarm (defaulting to first).
+    val resolvedExpandedId = when {
+        alarms.isEmpty() -> null
+        expandedAlarmId != null && alarms.any { it.id == expandedAlarmId } -> expandedAlarmId
+        else -> alarms.first().id
+    }
+
+    fun selectTab(tab: ClockTab) {
+        lastTab = tab
+        onRouteChange(
+            when (tab) {
+                ClockTab.Alarm -> ClockRoute.Alarms
+                ClockTab.World -> ClockRoute.World
+                ClockTab.Timer -> ClockRoute.Timer
+                ClockTab.Stopwatch -> ClockRoute.Stopwatch
+                ClockTab.Bedtime -> ClockRoute.Bedtime
+            },
+        )
+    }
+
+    fun routeForTab(tab: ClockTab): ClockRoute = when (tab) {
+        ClockTab.Alarm -> ClockRoute.Alarms
+        ClockTab.World -> ClockRoute.World
+        ClockTab.Timer -> ClockRoute.Timer
+        ClockTab.Stopwatch -> ClockRoute.Stopwatch
+        ClockTab.Bedtime -> ClockRoute.Bedtime
+    }
+
+    fun openAlarmEditor(alarm: Alarm?) {
         if (alarm != null) {
             draftAlarmId = alarm.id
             draftBuffer = AlarmDigitBuffer.fromTime(alarm.hour, alarm.minute)
             draftDays = alarm.daysOfWeek
-            draftLabel = alarm.label
+            draftLabelState.setTextAndPlaceCursorAtEnd(alarm.label)
             draftSound = alarm.sound
             draftSnooze = alarm.snoozeMinutes
-            draftEnabled = alarm.enabled
+            draftVibrate = alarm.vibrate
             draftOnceEpochDay = alarm.onceEpochDay
             onRouteChange(ClockRoute.AlarmEditor(alarm.id))
         } else {
             draftAlarmId = null
             draftBuffer = AlarmDigitBuffer()
             draftDays = emptySet()
-            draftLabel = ""
+            draftLabelState.setTextAndPlaceCursorAtEnd("")
             draftSound = AlarmSound.BELL
-            draftSnooze = 10
-            draftEnabled = true
+            draftSnooze = settings.defaultSnoozeMinutes
+            draftVibrate = true
             draftOnceEpochDay = null
             onRouteChange(ClockRoute.AlarmEditor(null))
         }
     }
 
+    val homeZone: ZoneId = remember(settings.homeTimeZoneId, zone) {
+        if (settings.homeTimeZoneId.isNotEmpty()) {
+            runCatching { ZoneId.of(settings.homeTimeZoneId) }.getOrDefault(zone)
+        } else {
+            zone
+        }
+    }
+
+    LaunchedEffect(route) {
+        when (route) {
+            ClockRoute.Alarms -> lastTab = ClockTab.Alarm
+            ClockRoute.World -> lastTab = ClockTab.World
+            ClockRoute.Timer -> lastTab = ClockTab.Timer
+            ClockRoute.Stopwatch -> lastTab = ClockTab.Stopwatch
+            ClockRoute.Bedtime -> lastTab = ClockTab.Bedtime
+            else -> Unit
+        }
+    }
+
     BackHandler(enabled = route !is ClockRoute.Alarms) {
         when (route) {
-            is ClockRoute.AlarmDetails -> onRouteChange(ClockRoute.AlarmEditor(route.alarmId))
+            ClockRoute.AddCity -> onRouteChange(ClockRoute.World)
+            ClockRoute.Settings -> onRouteChange(routeForTab(lastTab))
+            is ClockRoute.AlarmEditor -> onRouteChange(ClockRoute.Alarms)
+            is ClockRoute.BedtimeTimePicker -> onRouteChange(ClockRoute.Bedtime)
+            is ClockRoute.OptionPicker -> {
+                if (route.kind == ClockOptionKind.ALARM_RINGTONE) {
+                    onRouteChange(ClockRoute.Alarms)
+                } else {
+                    onRouteChange(ClockRoute.Settings)
+                }
+            }
             else -> onRouteChange(ClockRoute.Alarms)
         }
     }
 
-    RamsScreen {
+    VibeTheme {
         when (route) {
-            is ClockRoute.Alarms -> {
-                ClockAlarmsContent(
-                    alarms = alarms,
-                    nowMillis = nowWallMillis,
-                    zone = zone,
+            ClockRoute.Alarms -> {
+                val models = alarms.map { alarm ->
+                    alarm.toRowModel(
+                        nowMillis = nowWallMillis,
+                        zone = zone,
+                        startWeekOn = settings.startWeekOn,
+                        isExpanded = alarm.id == resolvedExpandedId,
+                    )
+                }
+                ClockAlarmV5Screen(
+                    alarms = models,
+                    expandedAlarmId = resolvedExpandedId,
+                    startWeekOn = settings.startWeekOn,
+                    onSelectExpanded = { id -> expandedAlarmId = id },
                     onToggleAlarm = onToggleAlarm,
-                    onOpenAlarm = { id -> openEditor(alarms.firstOrNull { it.id == id }) },
-                    onNewAlarm = { openEditor(null) },
-                    onOpenTimer = { onRouteChange(ClockRoute.Timer) },
-                    onOpenStopwatch = { onRouteChange(ClockRoute.Stopwatch) },
-                    onClose = onCloseApp,
+                    onToggleDay = { id, day ->
+                        val target = alarms.firstOrNull { it.id == id } ?: return@ClockAlarmV5Screen
+                        val nextDays = if (day in target.daysOfWeek) target.daysOfWeek - day else target.daysOfWeek + day
+                        onSaveAlarm(
+                            target.copy(
+                                daysOfWeek = nextDays,
+                                onceEpochDay = if (nextDays.isNotEmpty()) null else target.onceEpochDay,
+                            ),
+                        )
+                    },
+                    onClickRingtone = { id ->
+                        ringtoneTargetAlarmId = id
+                        onRouteChange(ClockRoute.OptionPicker(ClockOptionKind.ALARM_RINGTONE))
+                    },
+                    onToggleVibrate = { id, vib ->
+                        val target = alarms.firstOrNull { it.id == id } ?: return@ClockAlarmV5Screen
+                        onSaveAlarm(target.copy(vibrate = vib))
+                    },
+                    onDeleteAlarm = onDeleteAlarm,
+                    onEditAlarm = { id -> openAlarmEditor(alarms.firstOrNull { it.id == id }) },
+                    onAddAlarm = { openAlarmEditor(null) },
+                    onSelectTab = ::selectTab,
+                    onHome = onCloseApp,
+                    onSettings = { onRouteChange(ClockRoute.Settings) },
+                )
+            }
+
+            ClockRoute.World -> {
+                val displayZone = if (settings.autoHomeClock) homeZone else zone
+                val (homeTime, homePeriod) = AlarmSchedule.formatTime12h(nowWallMillis, displayZone)
+                val homeDate = AlarmSchedule.formatUsFullDate(nowWallMillis, displayZone)
+                val homeCity = AlarmSchedule.displayZoneCity(displayZone)
+                val cities = computeWorldCityTimes(worldCityNames, nowWallMillis, displayZone)
+                ClockWorldV5Screen(
+                    homeTime = homeTime,
+                    homePeriod = homePeriod,
+                    homeDateAndCity = "$homeDate · $homeCity",
+                    cities = cities,
+                    onAddCity = { onRouteChange(ClockRoute.AddCity) },
+                    onSelectTab = ::selectTab,
+                    onHome = onCloseApp,
+                    onSettings = { onRouteChange(ClockRoute.Settings) },
+                )
+            }
+
+            ClockRoute.AddCity -> {
+                val queryState = rememberTextFieldState()
+                val pickedSet = worldCityNames.toSet()
+                val rows = WORLD_CITY_CATALOG
+                    .filter { it.name != "Los Angeles" }
+                    .map { city ->
+                        AddCityRowModel(
+                            name = city.name,
+                            zoneSubtitle = AlarmSchedule.formatCityZoneSubtitle(city, nowWallMillis),
+                            picked = city.name in pickedSet,
+                        )
+                    }
+                ClockAddCityV5Screen(
+                    rows = rows,
+                    query = queryState,
+                    onToggleCity = onToggleWorldCity,
+                    onBack = { onRouteChange(ClockRoute.World) },
+                )
+            }
+
+            ClockRoute.Timer -> {
+                ClockTimerV5Screen(
+                    entryDigits = timerEntry,
+                    timerState = timerState,
+                    nowElapsedRealtime = nowElapsedRealtime,
+                    onAppendKey = { k ->
+                        val next = (timerEntry + k).trimStart('0')
+                        if (next.length <= 6) timerEntry = next
+                    },
+                    onDeleteDigit = { timerEntry = timerEntry.dropLast(1) },
+                    onStartTimer = {
+                        val padded = timerEntry.padStart(6, '0')
+                        val totalSec = padded.substring(0, 2).toLong() * 3600L +
+                            padded.substring(2, 4).toLong() * 60L +
+                            padded.substring(4, 6).toLong()
+                        if (totalSec > 0L) {
+                            timerEntry = ""
+                            onStartTimer(totalSec * 1000L)
+                        }
+                    },
+                    onCancelTimer = onCancelTimer,
+                    onTogglePause = onPauseResumeTimer,
+                    onAddMinute = onAddTimerMinute,
+                    onSelectTab = ::selectTab,
+                    onHome = onCloseApp,
+                    onSettings = { onRouteChange(ClockRoute.Settings) },
+                )
+            }
+
+            ClockRoute.Stopwatch -> {
+                val elapsedMillis = when (stopwatchState) {
+                    StopwatchState.Idle -> 0L
+                    is StopwatchState.Running -> stopwatchState.elapsedMillis(nowElapsedRealtime)
+                    is StopwatchState.Stopped -> stopwatchState.elapsedMillis
+                }
+                val laps = when (stopwatchState) {
+                    StopwatchState.Idle -> emptyList()
+                    is StopwatchState.Running -> stopwatchState.laps
+                    is StopwatchState.Stopped -> stopwatchState.laps
+                }
+                ClockStopwatchV5Screen(
+                    elapsedMillis = elapsedMillis,
+                    running = stopwatchState is StopwatchState.Running,
+                    laps = laps,
+                    onToggleStartPause = onToggleStopwatch,
+                    onLapOrReset = onLapOrResetStopwatch,
+                    onSelectTab = ::selectTab,
+                    onHome = onCloseApp,
+                    onSettings = { onRouteChange(ClockRoute.Settings) },
+                )
+            }
+
+            ClockRoute.Bedtime -> {
+                ClockBedtimeV5Screen(
+                    config = bedtimeConfig,
+                    recentSleepSubtitle = "No sleep data yet",
+                    startWeekOn = settings.startWeekOn,
+                    onEditBedtime = {
+                        bedtimeBuffer = AlarmDigitBuffer.fromTime(bedtimeConfig.bedtimeHour, bedtimeConfig.bedtimeMinute)
+                        onRouteChange(ClockRoute.BedtimeTimePicker(editingWakeUp = false))
+                    },
+                    onEditWakeUp = {
+                        bedtimeBuffer = AlarmDigitBuffer.fromTime(bedtimeConfig.wakeHour, bedtimeConfig.wakeMinute)
+                        onRouteChange(ClockRoute.BedtimeTimePicker(editingWakeUp = true))
+                    },
+                    onToggleDay = { day ->
+                        val next = if (day in bedtimeConfig.daysOfWeek) {
+                            bedtimeConfig.daysOfWeek - day
+                        } else {
+                            bedtimeConfig.daysOfWeek + day
+                        }
+                        onUpdateBedtime(bedtimeConfig.copy(daysOfWeek = next))
+                    },
+                    onBedtimeModeChange = { onUpdateBedtime(bedtimeConfig.copy(bedtimeMode = it)) },
+                    onSunriseAlarmChange = { onUpdateBedtime(bedtimeConfig.copy(sunriseAlarm = it)) },
+                    onWindDownChange = { onUpdateBedtime(bedtimeConfig.copy(windDownReminder = it)) },
+                    onClickSleepSounds = {},
+                    onClickRecentSleep = {},
+                    onSelectTab = ::selectTab,
+                    onHome = onCloseApp,
+                    onSettings = { onRouteChange(ClockRoute.Settings) },
+                )
+            }
+
+            ClockRoute.Settings -> {
+                ClockSettingsV5Screen(
+                    settings = settings,
+                    homeTimeZoneLabel = AlarmSchedule.displayZoneCity(homeZone),
+                    alarmVolumePercent = alarmVolumePercent,
+                    onAutoHomeClockChange = { onUpdateSettings(settings.copy(autoHomeClock = it)) },
+                    onClickStyle = {},
+                    onClickHomeTimeZone = { onRouteChange(ClockRoute.OptionPicker(ClockOptionKind.HOME_TIME_ZONE)) },
+                    onClickChangeDateTime = onOpenSystemDateTimeSettings,
+                    onClickSilenceAfter = { onRouteChange(ClockRoute.OptionPicker(ClockOptionKind.SILENCE_AFTER)) },
+                    onClickSnoozeLength = { onRouteChange(ClockRoute.OptionPicker(ClockOptionKind.SNOOZE_LENGTH)) },
+                    onAlarmVolumeChange = onAlarmVolumeChange,
+                    onClickGradualVolume = {},
+                    onClickVolumeButtons = { onRouteChange(ClockRoute.OptionPicker(ClockOptionKind.VOLUME_BUTTONS)) },
+                    onClickStartWeekOn = { onRouteChange(ClockRoute.OptionPicker(ClockOptionKind.START_WEEK_ON)) },
+                    onUpcomingAlarmNotifChange = { onUpdateSettings(settings.copy(upcomingAlarmNotification = it)) },
+                    onClickTimerSound = { onRouteChange(ClockRoute.OptionPicker(ClockOptionKind.TIMER_SOUND)) },
+                    onTimerVibrateChange = { onUpdateSettings(settings.copy(timerVibrate = it)) },
+                    onClickScreenSaver = {},
+                    onBack = { onRouteChange(routeForTab(lastTab)) },
                 )
             }
 
             is ClockRoute.AlarmEditor -> {
-                val previewAlarm = Alarm(
-                    id = draftAlarmId ?: -1L,
-                    hour = draftBuffer.hour.coerceIn(0, 23),
-                    minute = draftBuffer.minute.coerceIn(0, 59),
-                    daysOfWeek = draftDays,
-                    label = draftLabel,
-                    sound = draftSound,
-                    snoozeMinutes = draftSnooze,
-                    enabled = draftEnabled,
-                    onceEpochDay = draftOnceEpochDay,
-                )
-                ClockAlarmEditorContent(
+                ClockAlarmEditV5Screen(
+                    isNew = draftAlarmId == null,
                     buffer = draftBuffer,
                     selectedDays = draftDays,
-                    alarmForDetails = previewAlarm,
-                    canDelete = draftAlarmId != null,
+                    labelState = draftLabelState,
+                    sound = draftSound,
+                    snoozeMinutes = draftSnooze,
+                    vibrate = draftVibrate,
+                    startWeekOn = settings.startWeekOn,
                     onDigit = {
                         draftBuffer = draftBuffer.append(it)
                         draftOnceEpochDay = null
@@ -180,433 +393,170 @@ fun ClockApp(
                         draftDays = if (day in draftDays) draftDays - day else draftDays + day
                         if (draftDays.isNotEmpty()) draftOnceEpochDay = null
                     },
-                    onOpenDetails = {
-                        onRouteChange(
-                            ClockRoute.AlarmDetails(
-                                alarmId = draftAlarmId,
-                                buffer = draftBuffer,
-                                days = draftDays,
-                                label = draftLabel,
-                                sound = draftSound,
-                                snoozeMinutes = draftSnooze,
-                                enabled = draftEnabled,
-                                onceEpochDay = draftOnceEpochDay,
-                            ),
-                        )
+                    onCycleSound = {
+                        val all = AlarmSound.entries
+                        draftSound = all[(all.indexOf(draftSound) + 1) % all.size]
                     },
-                    onDelete = {
-                        draftAlarmId?.let { onDeleteAlarm(it) }
-                        onRouteChange(ClockRoute.Alarms)
+                    onCycleSnooze = {
+                        val idx = SNOOZE_OPTIONS.indexOf(draftSnooze)
+                        draftSnooze = SNOOZE_OPTIONS[(idx + 1) % SNOOZE_OPTIONS.size]
                     },
-                    onSave = {
-                        if (draftBuffer.isValid) {
-                            onSaveAlarm(
-                                Alarm(
-                                    id = draftAlarmId ?: 0L,
-                                    hour = draftBuffer.hour,
-                                    minute = draftBuffer.minute,
-                                    daysOfWeek = draftDays,
-                                    label = draftLabel.trim(),
-                                    sound = draftSound,
-                                    snoozeMinutes = draftSnooze,
-                                    enabled = true,
-                                    snoozedUntilMillis = null,
-                                    onceEpochDay = if (draftDays.isEmpty()) draftOnceEpochDay else null,
-                                ),
-                            )
+                    onVibrateChange = { draftVibrate = it },
+                    onDelete = draftAlarmId?.let { id ->
+                        {
+                            onDeleteAlarm(id)
                             onRouteChange(ClockRoute.Alarms)
                         }
                     },
-                    onBack = { onRouteChange(ClockRoute.Alarms) },
+                    onSave = {
+                        if (draftBuffer.isValid) {
+                            val saved = Alarm(
+                                id = draftAlarmId ?: 0L,
+                                hour = draftBuffer.hour,
+                                minute = draftBuffer.minute,
+                                daysOfWeek = draftDays,
+                                label = draftLabelState.text.toString().trim(),
+                                sound = draftSound,
+                                snoozeMinutes = draftSnooze,
+                                enabled = true,
+                                snoozedUntilMillis = null,
+                                onceEpochDay = if (draftDays.isEmpty()) draftOnceEpochDay else null,
+                                vibrate = draftVibrate,
+                            )
+                            onSaveAlarm(saved)
+                            onRouteChange(ClockRoute.Alarms)
+                        }
+                    },
+                    onClose = { onRouteChange(ClockRoute.Alarms) },
                 )
             }
 
-            is ClockRoute.AlarmDetails -> {
-                ClockAlarmDetailsContent(
-                    label = draftLabel,
-                    sound = draftSound,
-                    snoozeMinutes = draftSnooze,
-                    onLabelChange = { draftLabel = it },
-                    onSoundChange = { draftSound = it },
-                    onSnoozeChange = { draftSnooze = it },
-                    onBack = { onRouteChange(ClockRoute.AlarmEditor(route.alarmId)) },
-                    onDone = { onRouteChange(ClockRoute.AlarmEditor(route.alarmId)) },
+            is ClockRoute.BedtimeTimePicker -> {
+                ClockTimePickerV5Screen(
+                    title = if (route.editingWakeUp) "Wake up time" else "Bedtime",
+                    buffer = bedtimeBuffer,
+                    onDigit = { bedtimeBuffer = bedtimeBuffer.append(it) },
+                    onErase = { bedtimeBuffer = bedtimeBuffer.erase() },
+                    onSave = {
+                        if (bedtimeBuffer.isValid) {
+                            val updated = if (route.editingWakeUp) {
+                                bedtimeConfig.copy(wakeHour = bedtimeBuffer.hour, wakeMinute = bedtimeBuffer.minute)
+                            } else {
+                                bedtimeConfig.copy(bedtimeHour = bedtimeBuffer.hour, bedtimeMinute = bedtimeBuffer.minute)
+                            }
+                            onUpdateBedtime(updated)
+                            onRouteChange(ClockRoute.Bedtime)
+                        }
+                    },
+                    onBack = { onRouteChange(ClockRoute.Bedtime) },
                 )
             }
 
-            is ClockRoute.Timer -> {
-                when (timerState) {
-                    TimerState.Idle -> {
-                        ClockTimerSetContent(
-                            buffer = timerDraft,
-                            onDigit = { timerDraft = timerDraft.append(it) },
-                            onErase = { timerDraft = timerDraft.erase() },
-                            onStart = {
-                                if (timerDraft.isValid) {
-                                    val millis = timerDraft.totalMillis
-                                    timerDraft = TimerDigitBuffer()
-                                    onStartTimer(millis)
+            is ClockRoute.OptionPicker -> {
+                when (route.kind) {
+                    ClockOptionKind.ALARM_RINGTONE -> {
+                        val alarm = alarms.firstOrNull { it.id == ringtoneTargetAlarmId }
+                        val currentSound = alarm?.sound ?: AlarmSound.BELL
+                        ClockOptionPickerV5Screen(
+                            title = "Ringtone",
+                            options = AlarmSound.entries.map { it.displayName to null },
+                            selectedIndex = AlarmSound.entries.indexOf(currentSound).coerceAtLeast(0),
+                            onSelect = { idx ->
+                                if (alarm != null) {
+                                    onSaveAlarm(alarm.copy(sound = AlarmSound.entries[idx]))
                                 }
+                                onRouteChange(ClockRoute.Alarms)
                             },
                             onBack = { onRouteChange(ClockRoute.Alarms) },
                         )
                     }
 
-                    is TimerState.Running -> {
-                        val remaining = timerState.remainingMillis(nowElapsedRealtime)
-                        ClockTimerRunningContent(
-                            remainingMillis = remaining,
-                            ringsAtWallMillis = timerState.ringsAtWallMillis,
-                            zone = zone,
-                            onStop = onStopTimer,
-                            onBack = { onRouteChange(ClockRoute.Alarms) },
+                    ClockOptionKind.HOME_TIME_ZONE -> {
+                        val options = WORLD_CITY_CATALOG.map { city ->
+                            city.name to AlarmSchedule.formatCityZoneSubtitle(city, nowWallMillis)
+                        }
+                        val currentZoneId = homeZone.id
+                        val selected = WORLD_CITY_CATALOG.indexOfFirst { it.zoneId == currentZoneId }
+                        ClockOptionPickerV5Screen(
+                            title = "Home time zone",
+                            options = options,
+                            selectedIndex = selected,
+                            onSelect = { idx ->
+                                onUpdateSettings(settings.copy(homeTimeZoneId = WORLD_CITY_CATALOG[idx].zoneId))
+                                onRouteChange(ClockRoute.Settings)
+                            },
+                            onBack = { onRouteChange(ClockRoute.Settings) },
+                        )
+                    }
+
+                    ClockOptionKind.SILENCE_AFTER -> {
+                        ClockOptionPickerV5Screen(
+                            title = "Silence after",
+                            options = SILENCE_AFTER_OPTIONS.map { mins ->
+                                (if (mins == 0) "Never" else "$mins minutes") to null
+                            },
+                            selectedIndex = SILENCE_AFTER_OPTIONS.indexOf(settings.silenceAfterMinutes).coerceAtLeast(0),
+                            onSelect = { idx ->
+                                onUpdateSettings(settings.copy(silenceAfterMinutes = SILENCE_AFTER_OPTIONS[idx]))
+                                onRouteChange(ClockRoute.Settings)
+                            },
+                            onBack = { onRouteChange(ClockRoute.Settings) },
+                        )
+                    }
+
+                    ClockOptionKind.SNOOZE_LENGTH -> {
+                        ClockOptionPickerV5Screen(
+                            title = "Snooze length",
+                            options = SNOOZE_OPTIONS.map { "$it minutes" to null },
+                            selectedIndex = SNOOZE_OPTIONS.indexOf(settings.defaultSnoozeMinutes).coerceAtLeast(0),
+                            onSelect = { idx ->
+                                onUpdateSettings(settings.copy(defaultSnoozeMinutes = SNOOZE_OPTIONS[idx]))
+                                onRouteChange(ClockRoute.Settings)
+                            },
+                            onBack = { onRouteChange(ClockRoute.Settings) },
+                        )
+                    }
+
+                    ClockOptionKind.VOLUME_BUTTONS -> {
+                        ClockOptionPickerV5Screen(
+                            title = "Volume buttons",
+                            options = VolumeButtonAction.entries.map { it.displayName to null },
+                            selectedIndex = VolumeButtonAction.entries.indexOf(settings.volumeButtonAction).coerceAtLeast(0),
+                            onSelect = { idx ->
+                                onUpdateSettings(settings.copy(volumeButtonAction = VolumeButtonAction.entries[idx]))
+                                onRouteChange(ClockRoute.Settings)
+                            },
+                            onBack = { onRouteChange(ClockRoute.Settings) },
+                        )
+                    }
+
+                    ClockOptionKind.START_WEEK_ON -> {
+                        ClockOptionPickerV5Screen(
+                            title = "Start week on",
+                            options = START_WEEK_OPTIONS.map { it.fullEnglishName() to null },
+                            selectedIndex = START_WEEK_OPTIONS.indexOf(settings.startWeekOn).coerceAtLeast(0),
+                            onSelect = { idx ->
+                                onUpdateSettings(settings.copy(startWeekOn = START_WEEK_OPTIONS[idx]))
+                                onRouteChange(ClockRoute.Settings)
+                            },
+                            onBack = { onRouteChange(ClockRoute.Settings) },
+                        )
+                    }
+
+                    ClockOptionKind.TIMER_SOUND -> {
+                        ClockOptionPickerV5Screen(
+                            title = "Timer sound",
+                            options = AlarmSound.entries.map { it.displayName to null },
+                            selectedIndex = AlarmSound.entries.indexOf(settings.timerSound).coerceAtLeast(0),
+                            onSelect = { idx ->
+                                onUpdateSettings(settings.copy(timerSound = AlarmSound.entries[idx]))
+                                onRouteChange(ClockRoute.Settings)
+                            },
+                            onBack = { onRouteChange(ClockRoute.Settings) },
                         )
                     }
                 }
             }
-
-            is ClockRoute.Stopwatch -> {
-                ClockStopwatchContent(
-                    state = stopwatchState,
-                    nowElapsedRealtime = nowElapsedRealtime,
-                    zone = zone,
-                    onStart = onStartStopwatch,
-                    onStop = onStopStopwatch,
-                    onReset = onResetStopwatch,
-                    onBack = { onRouteChange(ClockRoute.Alarms) },
-                )
-            }
         }
     }
 }
-
-/**
- * Main Clock screen (`clock-alarms` and `clock-alarms-empty`).
- */
-@Composable
-fun ColumnScope.ClockAlarmsContent(
-    alarms: List<Alarm>,
-    nowMillis: Long,
-    zone: ZoneId = ZoneId.systemDefault(),
-    onToggleAlarm: (Long, Boolean) -> Unit = { _, _ -> },
-    onOpenAlarm: (Long) -> Unit = {},
-    onNewAlarm: () -> Unit = {},
-    onOpenTimer: () -> Unit = {},
-    onOpenStopwatch: () -> Unit = {},
-    onClose: () -> Unit = {},
-) {
-    Header("Clock", close = true, onClose = onClose)
-
-    if (alarms.isEmpty()) {
-        Spacer(Modifier.height(28.dp))
-        Label("No alarms.", size = 17.sp, color = Rams.QuietInk)
-        Spacer(Modifier.weight(1f))
-        ClockPair(onOpenTimer = onOpenTimer, onOpenStopwatch = onOpenStopwatch)
-        Footer {
-            Spacer(Modifier.weight(1f))
-            ForwardButton("New alarm", onClick = onNewAlarm)
-        }
-        return
-    }
-
-    val next = AlarmSchedule.nextUpcomingAlarm(alarms, nowMillis, zone)
-    if (next != null) {
-        Spacer(Modifier.height(12.dp))
-        Row {
-            Label("Next", Modifier.width(Grid.Text), size = 15.sp, color = Rams.QuietInk)
-            Label(
-                AlarmSchedule.formatNextSummary(next.second, nowMillis, zone),
-                size = 15.sp,
-                tabular = true,
-            )
-        }
-        Spacer(Modifier.height(20.dp))
-    } else {
-        Spacer(Modifier.height(12.dp))
-    }
-
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .weight(1f)
-            .verticalScroll(rememberScrollState()),
-    ) {
-        Hairline()
-        alarms.forEach { alarm ->
-            val subtitle = AlarmSchedule.formatAlarmSubtitle(alarm, nowMillis, zone)
-            SwitchRow(
-                title = alarm.formattedTime(),
-                state = subtitle,
-                on = alarm.enabled,
-                onToggle = { enabled -> onToggleAlarm(alarm.id, enabled) },
-                onOpen = { onOpenAlarm(alarm.id) },
-                tabularTitle = true,
-            )
-            Hairline()
-        }
-    }
-
-    ClockPair(onOpenTimer = onOpenTimer, onOpenStopwatch = onOpenStopwatch)
-    Footer {
-        Label(AlarmSchedule.formatAlarmCount(alarms.size), size = 15.sp, color = Rams.QuietInk)
-        Spacer(Modifier.weight(1f))
-        ForwardButton("New alarm", onClick = onNewAlarm)
-    }
-}
-
-/**
- * Alarm editor screen (`clock-alarm`).
- */
-@Composable
-fun ColumnScope.ClockAlarmEditorContent(
-    buffer: AlarmDigitBuffer,
-    selectedDays: Set<DayOfWeek>,
-    alarmForDetails: Alarm,
-    canDelete: Boolean,
-    onDigit: (String) -> Unit = {},
-    onErase: () -> Unit = {},
-    onToggleDay: (DayOfWeek) -> Unit = {},
-    onOpenDetails: () -> Unit = {},
-    onDelete: () -> Unit = {},
-    onSave: () -> Unit = {},
-    onBack: () -> Unit = {},
-) {
-    Header(null, back = "Clock", onBack = onBack)
-    Spacer(Modifier.height(8.dp))
-    LargeFigure(groups = buffer.groups, typed = buffer.typedGroups)
-    Spacer(Modifier.height(12.dp))
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        WEEK_DAYS_ORDERED.forEach { day ->
-            LightButton(
-                text = day.shortTwoLetter(),
-                on = day in selectedDays,
-                modifier = Modifier.weight(1f),
-                onClick = { onToggleDay(day) },
-            )
-        }
-    }
-    Spacer(Modifier.height(12.dp))
-    Hairline()
-    val (detailsTitle, detailsState) = AlarmSchedule.formatDetailsRow(alarmForDetails)
-    PageRow(title = detailsTitle, state = detailsState, onClick = onOpenDetails)
-    Hairline()
-    Spacer(Modifier.weight(1f))
-    Keypad(
-        eraseEnabled = buffer.digits.isNotEmpty(),
-        onDigit = onDigit,
-        onErase = onErase,
-    )
-    Footer {
-        if (canDelete) {
-            HairlineButton("Delete", onClick = onDelete, color = Rams.Red)
-        }
-        Spacer(Modifier.weight(1f))
-        ForwardButton("Save", onClick = onSave, enabled = buffer.isValid)
-    }
-}
-
-/**
- * Inner alarm details page: Label, Sound, Snooze.
- */
-@Composable
-fun ColumnScope.ClockAlarmDetailsContent(
-    label: String,
-    sound: AlarmSound,
-    snoozeMinutes: Int,
-    onLabelChange: (String) -> Unit = {},
-    onSoundChange: (AlarmSound) -> Unit = {},
-    onSnoozeChange: (Int) -> Unit = {},
-    onBack: () -> Unit = {},
-    onDone: () -> Unit = {},
-) {
-    Header("Alarm", back = "Clock", onBack = onBack)
-    Spacer(Modifier.height(16.dp))
-    FormField(
-        label = "Label",
-        text = label,
-        onTextChange = onLabelChange,
-        example = "Wake up",
-        singleLine = true,
-    )
-    Choice(
-        label = "Sound",
-        options = AlarmSound.entries.map { it.displayName },
-        chosen = AlarmSound.entries.indexOf(sound).coerceAtLeast(0),
-        onChoose = { index -> onSoundChange(AlarmSound.entries[index]) },
-    )
-    Spacer(Modifier.height(Grid.FieldGap))
-    Choice(
-        label = "Snooze",
-        options = SNOOZE_OPTIONS.map { "$it min" },
-        chosen = SNOOZE_OPTIONS.indexOf(snoozeMinutes).let { if (it >= 0) it else 1 },
-        onChoose = { index -> onSnoozeChange(SNOOZE_OPTIONS[index]) },
-    )
-    Spacer(Modifier.weight(1f))
-    Footer {
-        Spacer(Modifier.weight(1f))
-        ForwardButton("Done", onClick = onDone)
-    }
-}
-
-/**
- * Timer entry screen (`clock-timer`).
- */
-@Composable
-fun ColumnScope.ClockTimerSetContent(
-    buffer: TimerDigitBuffer,
-    onDigit: (String) -> Unit = {},
-    onErase: () -> Unit = {},
-    onStart: () -> Unit = {},
-    onBack: () -> Unit = {},
-) {
-    Header("Timer", back = "Clock", onBack = onBack)
-    Spacer(Modifier.height(8.dp))
-    LargeFigure(
-        groups = buffer.groups,
-        units = DURATION_UNITS,
-        typed = buffer.typedGroups,
-    )
-    Spacer(Modifier.weight(1f))
-    Keypad(
-        eraseEnabled = buffer.digits.isNotEmpty(),
-        onDigit = onDigit,
-        onErase = onErase,
-    )
-    Footer {
-        Spacer(Modifier.weight(1f))
-        ForwardButton("Start", onClick = onStart, enabled = buffer.isValid)
-    }
-}
-
-/**
- * Running timer countdown screen (`clock-timer-running`).
- */
-@Composable
-fun ColumnScope.ClockTimerRunningContent(
-    remainingMillis: Long,
-    ringsAtWallMillis: Long,
-    zone: ZoneId = ZoneId.systemDefault(),
-    onStop: () -> Unit = {},
-    onBack: () -> Unit = {},
-) {
-    Header("Timer", back = "Clock", onBack = onBack)
-    Spacer(Modifier.height(8.dp))
-    LargeFigure(
-        groups = AlarmSchedule.formatDurationGroups(remainingMillis),
-        units = DURATION_UNITS,
-    )
-    Spacer(Modifier.height(20.dp))
-    StateLine("Rings at", AlarmSchedule.formatWallTime(ringsAtWallMillis, zone))
-    Spacer(Modifier.weight(1f))
-    Footer {
-        Spacer(Modifier.weight(1f))
-        ForwardButton("Stop", onClick = onStop)
-    }
-}
-
-/**
- * Stopwatch screen (`clock-stopwatch` and `clock-stopwatch-stopped`).
- */
-@Composable
-fun ColumnScope.ClockStopwatchContent(
-    state: StopwatchState,
-    nowElapsedRealtime: Long,
-    zone: ZoneId = ZoneId.systemDefault(),
-    onStart: () -> Unit = {},
-    onStop: () -> Unit = {},
-    onReset: () -> Unit = {},
-    onBack: () -> Unit = {},
-) {
-    Header("Stopwatch", back = "Clock", onBack = onBack)
-    Spacer(Modifier.height(8.dp))
-
-    val elapsedMillis = when (state) {
-        StopwatchState.Idle -> 0L
-        is StopwatchState.Running -> state.elapsedMillis(nowElapsedRealtime)
-        is StopwatchState.Stopped -> state.elapsedMillis
-    }
-    LargeFigure(
-        groups = AlarmSchedule.formatDurationGroups(elapsedMillis),
-        units = DURATION_UNITS,
-    )
-    Spacer(Modifier.height(20.dp))
-
-    when (state) {
-        StopwatchState.Idle -> Unit
-        is StopwatchState.Running -> {
-            StateLine("Started at", AlarmSchedule.formatWallTime(state.startedAtWallMillis, zone))
-        }
-        is StopwatchState.Stopped -> {
-            StateLine("Stopped at", AlarmSchedule.formatWallTime(state.stoppedAtWallMillis, zone))
-        }
-    }
-
-    Spacer(Modifier.weight(1f))
-    Footer {
-        if (state is StopwatchState.Stopped) {
-            HairlineButton("Reset", onClick = onReset, color = Rams.Red)
-        }
-        Spacer(Modifier.weight(1f))
-        if (state is StopwatchState.Running) {
-            ForwardButton("Stop", onClick = onStop)
-        } else {
-            ForwardButton("Start", onClick = onStart)
-        }
-    }
-}
-
-/**
- * Full-screen ringing screen (`clock-ringing`): Home's face in Home's place, lit orange lamp,
- * Snooze in `PairRow` left (for alarms), and Stop at footer right.
- */
-@Composable
-fun ColumnScope.ClockRingingContent(
-    alert: RingingAlert,
-    nowMillis: Long,
-    zone: ZoneId = ZoneId.systemDefault(),
-    onSnooze: (() -> Unit)? = null,
-    onStop: () -> Unit = {},
-) {
-    Spacer(Modifier.height(Grid.Band + 66.dp))
-    Label(
-        AlarmSchedule.formatRingingDate(nowMillis, zone),
-        size = 15.sp,
-        color = Rams.QuietInk,
-    )
-    Label(
-        AlarmSchedule.formatWallTime(nowMillis, zone),
-        Modifier.offset(x = (-4).dp),
-        size = 88.sp,
-        weight = FontWeight.Light,
-        tabular = true,
-    )
-    Spacer(Modifier.height(8.dp))
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.width(Grid.Text)) { Light(on = true) }
-        Label(AlarmSchedule.formatRingingSubtitle(alert), size = 15.sp)
-    }
-    Spacer(Modifier.weight(1f))
-    if (onSnooze != null) {
-        PairRow(
-            { HairlineButton("Snooze", onClick = onSnooze, Modifier.width(Grid.Button)) },
-            {},
-        )
-    }
-    Footer {
-        Spacer(Modifier.weight(1f))
-        ForwardButton("Stop", onClick = onStop)
-    }
-}
-
-@Composable
-private fun ClockPair(
-    onOpenTimer: () -> Unit,
-    onOpenStopwatch: () -> Unit,
-) = PairRow(
-    { HairlineButton("Timer", onClick = onOpenTimer, Modifier.width(Grid.Button)) },
-    { HairlineButton("Stopwatch", onClick = onOpenStopwatch, Modifier.width(Grid.Button)) },
-)
-
-@Composable
-private fun StateLine(label: String, time: String) =
-    Label("$label $time", size = 15.sp, color = Rams.QuietInk, tabular = true)

@@ -81,6 +81,7 @@ data class Alarm(
     val enabled: Boolean = true,
     val snoozedUntilMillis: Long? = null,
     val onceEpochDay: Long? = null,
+    val vibrate: Boolean = true,
 ) {
     fun formattedTime(): String = "%02d:%02d".format(hour, minute)
 }
@@ -208,6 +209,10 @@ sealed interface TimerState {
         fun remainingMillis(nowElapsedRealtime: Long): Long =
             (endElapsedRealtime - nowElapsedRealtime).coerceAtLeast(0L)
     }
+    data class Paused(
+        val durationMillis: Long,
+        val remainingMillis: Long,
+    ) : TimerState
 }
 
 /** Persisted stopwatch state. */
@@ -217,6 +222,7 @@ sealed interface StopwatchState {
         val accumulatedMillis: Long,
         val startedElapsedRealtime: Long,
         val startedAtWallMillis: Long,
+        val laps: List<Long> = emptyList(),
     ) : StopwatchState {
         fun elapsedMillis(nowElapsedRealtime: Long): Long =
             accumulatedMillis + (nowElapsedRealtime - startedElapsedRealtime).coerceAtLeast(0L)
@@ -224,6 +230,7 @@ sealed interface StopwatchState {
     data class Stopped(
         val elapsedMillis: Long,
         val stoppedAtWallMillis: Long,
+        val laps: List<Long> = emptyList(),
     ) : StopwatchState
 }
 
@@ -235,4 +242,102 @@ data class RingingAlert(
     val snoozeMinutes: Int = 10,
     val sound: AlarmSound = AlarmSound.BELL,
     val firedAtMillis: Long = 0L,
+    val vibrate: Boolean = true,
 )
+
+/** A city entry for the world clock and Add City search list. */
+data class WorldCity(
+    val name: String,
+    val country: String,
+    val zoneId: String,
+)
+
+/** Built-in world clock city catalog matching the VibeOS v5 ClockAddCity list. */
+val WORLD_CITY_CATALOG: List<WorldCity> = listOf(
+    WorldCity("Amsterdam", "Netherlands", "Europe/Amsterdam"),
+    WorldCity("Athens", "Greece", "Europe/Athens"),
+    WorldCity("Auckland", "New Zealand", "Pacific/Auckland"),
+    WorldCity("Berlin", "Germany", "Europe/Berlin"),
+    WorldCity("Buenos Aires", "Argentina", "America/Argentina/Buenos_Aires"),
+    WorldCity("Cairo", "Egypt", "Africa/Cairo"),
+    WorldCity("Chicago", "United States", "America/Chicago"),
+    WorldCity("Dubai", "United Arab Emirates", "Asia/Dubai"),
+    WorldCity("Hong Kong", "China", "Asia/Hong_Kong"),
+    WorldCity("Lisbon", "Portugal", "Europe/Lisbon"),
+    WorldCity("London", "United Kingdom", "Europe/London"),
+    WorldCity("Los Angeles", "United States", "America/Los_Angeles"),
+    WorldCity("Mexico City", "Mexico", "America/Mexico_City"),
+    WorldCity("Mumbai", "India", "Asia/Kolkata"),
+    WorldCity("New York", "United States", "America/New_York"),
+    WorldCity("Paris", "France", "Europe/Paris"),
+    WorldCity("Seoul", "South Korea", "Asia/Seoul"),
+    WorldCity("Sydney", "Australia", "Australia/Sydney"),
+    WorldCity("Thessaloniki", "Greece", "Europe/Athens"),
+    WorldCity("Tokyo", "Japan", "Asia/Tokyo"),
+    WorldCity("Toronto", "Canada", "America/Toronto"),
+)
+
+/** Persisted Bedtime schedule configuration. */
+data class BedtimeConfig(
+    val bedtimeHour: Int = 22,
+    val bedtimeMinute: Int = 30,
+    val wakeHour: Int = 6,
+    val wakeMinute: Int = 30,
+    val daysOfWeek: Set<DayOfWeek> = setOf(
+        DayOfWeek.MONDAY,
+        DayOfWeek.TUESDAY,
+        DayOfWeek.WEDNESDAY,
+        DayOfWeek.THURSDAY,
+        DayOfWeek.FRIDAY,
+    ),
+    val bedtimeMode: Boolean = false,
+    val sunriseAlarm: Boolean = false,
+    val windDownReminder: Boolean = false,
+    val sleepSound: String = "None",
+)
+
+/** Action taken when hardware volume buttons are pressed while an alarm is ringing. */
+enum class VolumeButtonAction(val displayName: String) {
+    CONTROL_VOLUME("Control volume"),
+    SNOOZE("Snooze"),
+    DISMISS("Dismiss");
+
+    companion object {
+        fun fromName(name: String?): VolumeButtonAction =
+            entries.firstOrNull { it.name.equals(name, ignoreCase = true) || it.displayName.equals(name, ignoreCase = true) }
+                ?: CONTROL_VOLUME
+    }
+}
+
+/** Allowed auto-silence durations (minutes; 0 means Never). */
+val SILENCE_AFTER_OPTIONS: List<Int> = listOf(5, 10, 15, 20, 25, 0)
+
+/** Allowed week-start days in Clock Settings. */
+val START_WEEK_OPTIONS: List<DayOfWeek> = listOf(
+    DayOfWeek.SUNDAY,
+    DayOfWeek.MONDAY,
+    DayOfWeek.SATURDAY,
+)
+
+/** Persisted Clock Settings stored in Device-Protected storage. */
+data class ClockSettingsState(
+    val style: String = "Digital",
+    val autoHomeClock: Boolean = true,
+    val homeTimeZoneId: String = "",
+    val silenceAfterMinutes: Int = 10,
+    val defaultSnoozeMinutes: Int = 10,
+    val gradualVolumeSeconds: Int = 0,
+    val volumeButtonAction: VolumeButtonAction = VolumeButtonAction.CONTROL_VOLUME,
+    val startWeekOn: DayOfWeek = DayOfWeek.SUNDAY,
+    val upcomingAlarmNotification: Boolean = true,
+    val timerSound: AlarmSound = AlarmSound.BELL,
+    val timerVibrate: Boolean = true,
+) {
+    fun silenceAfterLabel(): String =
+        if (silenceAfterMinutes <= 0) "Never" else "$silenceAfterMinutes minutes"
+
+    fun snoozeLengthLabel(): String = "$defaultSnoozeMinutes minutes"
+
+    fun gradualVolumeLabel(): String =
+        if (gradualVolumeSeconds <= 0) "Off" else "$gradualVolumeSeconds seconds"
+}

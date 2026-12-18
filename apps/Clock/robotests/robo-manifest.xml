@@ -10,23 +10,23 @@
 
     <application
         android:directBootAware="true"
-        android:theme="@style/Theme.RamsOS">
+        android:theme="@style/Theme.VibeOS">
         <activity
             android:name="androidx.activity.ComponentActivity"
             android:exported="true"
-            android:theme="@style/Theme.RamsOS" />
+            android:theme="@style/Theme.VibeOS" />
         <activity
             android:name="org.vibeos.clock.ClockActivity"
             android:directBootAware="true"
             android:exported="true"
-            android:theme="@style/Theme.RamsOS" />
+            android:theme="@style/Theme.VibeOS" />
         <activity
             android:name="org.vibeos.clock.ClockRingingActivity"
             android:directBootAware="true"
             android:exported="false"
             android:showWhenLocked="true"
             android:turnScreenOn="true"
-            android:theme="@style/Theme.RamsOS" />
+            android:theme="@style/Theme.VibeOS" />
         <activity
             android:name="org.vibeos.clock.HandleApiCallsActivity"
             android:directBootAware="true"

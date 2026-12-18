@@ -27,7 +27,7 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.RamsOS">
 
-        <!-- Main Clock activity: Alarms, Timer, Stopwatch -->
+        <!-- Main Clock activity: Alarms, World Clock, Timer, Stopwatch, Bedtime, Settings -->
         <activity
             android:name=".ClockActivity"
             android:configChanges="mcc|mnc|fontScale|uiMode|density|screenSize|smallestScreenSize|screenLayout|orientation|keyboard|keyboardHidden|navigation"
@@ -35,7 +35,7 @@
             android:exported="true"
             android:launchMode="singleTop"
             android:screenOrientation="portrait"
-            android:theme="@style/Theme.RamsOS"
+            android:theme="@style/Theme.VibeOS"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -57,7 +57,7 @@
             android:showOnLockScreen="true"
             android:showWhenLocked="true"
             android:taskAffinity=""
-            android:theme="@style/Theme.RamsOS"
+            android:theme="@style/Theme.VibeOS"
             android:turnScreenOn="true"
             android:windowSoftInputMode="stateAlwaysHidden" />
 

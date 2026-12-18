@@ -5,6 +5,7 @@
 package org.vibeos.clock
 
 import java.time.DayOfWeek
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -12,6 +13,8 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
  * Pure-JVM alarm recurrence calculation and British-English formatting matching
@@ -244,4 +247,157 @@ object AlarmSchedule {
      */
     fun sortAlarms(alarms: List<Alarm>): List<Alarm> =
         alarms.sortedWith(compareBy<Alarm>({ it.hour }, { it.minute }, { it.id }))
+
+    // ---- VibeOS v5 display formatters (pure JVM) ----
+
+    private val FMT_12H_TIME = DateTimeFormatter.ofPattern("h:mm", Locale.US)
+    private val FMT_12H_PERIOD = DateTimeFormatter.ofPattern("a", Locale.US)
+    private val FMT_US_FULL_DATE = DateTimeFormatter.ofPattern("EEEE, MMMM d", Locale.US)
+    private val FMT_US_SHORT_DATE = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US)
+
+    private val SUNDAY_FIRST_DAYS: List<DayOfWeek> = listOf(
+        DayOfWeek.SUNDAY,
+        DayOfWeek.MONDAY,
+        DayOfWeek.TUESDAY,
+        DayOfWeek.WEDNESDAY,
+        DayOfWeek.THURSDAY,
+        DayOfWeek.FRIDAY,
+        DayOfWeek.SATURDAY,
+    )
+
+    /** Returns the 7 days of the week starting on [startWeekOn]. */
+    fun daysStartingOn(startWeekOn: DayOfWeek = DayOfWeek.SUNDAY): List<DayOfWeek> {
+        val idx = SUNDAY_FIRST_DAYS.indexOf(startWeekOn).coerceAtLeast(0)
+        return List(7) { offset -> SUNDAY_FIRST_DAYS[(idx + offset) % 7] }
+    }
+
+    /** Single-letter day label for the v5 round day buttons (`S M T W T F S`). */
+    fun singleLetterDay(day: DayOfWeek): String = when (day) {
+        DayOfWeek.SUNDAY -> "S"
+        DayOfWeek.MONDAY -> "M"
+        DayOfWeek.TUESDAY -> "T"
+        DayOfWeek.WEDNESDAY -> "W"
+        DayOfWeek.THURSDAY -> "T"
+        DayOfWeek.FRIDAY -> "F"
+        DayOfWeek.SATURDAY -> "S"
+    }
+
+    /** Formats `(hour, minute)` in 12-hour `en-US` style as `("6:30", "AM")`. */
+    fun formatTime12h(hour: Int, minute: Int): Pair<String, String> {
+        val t = LocalTime.of(hour.coerceIn(0, 23), minute.coerceIn(0, 59))
+        return FMT_12H_TIME.format(t) to FMT_12H_PERIOD.format(t)
+    }
+
+    /** Formats epoch [millis] in [zone] as `("6:30", "AM")`. */
+    fun formatTime12h(millis: Long, zone: ZoneId): Pair<String, String> {
+        val zdt = Instant.ofEpochMilli(millis).atZone(zone)
+        return FMT_12H_TIME.format(zdt) to FMT_12H_PERIOD.format(zdt)
+    }
+
+    /** Formats epoch [millis] in [zone] as `"Thursday, December 17"`. */
+    fun formatUsFullDate(millis: Long, zone: ZoneId): String =
+        FMT_US_FULL_DATE.format(Instant.ofEpochMilli(millis).atZone(zone))
+
+    /** Formats repeat days for the v5 alarm/bedtime day summary (`Every day`, `Weekdays`, `Weekends`, `Sat, Sun`, `Not scheduled`). */
+    fun formatRepeatSummary(days: Set<DayOfWeek>, startWeekOn: DayOfWeek = DayOfWeek.SUNDAY): String {
+        val ordered = daysStartingOn(startWeekOn).filter { it in days }
+        return when {
+            ordered.size == 7 -> "Every day"
+            ordered.size == 5 && DayOfWeek.SUNDAY !in days && DayOfWeek.SATURDAY !in days -> "Weekdays"
+            ordered.size == 2 && DayOfWeek.SUNDAY in days && DayOfWeek.SATURDAY in days -> "Weekends"
+            ordered.isEmpty() -> "Not scheduled"
+            else -> ordered.joinToString(", ") { it.shortThreeLetter() }
+        }
+    }
+
+    /** Formats the collapsed alarm repeat/date line in v5 `ClockAlarm` (e.g. `"Sat, Sun"`, `"Sun, Dec 20"`, `"Every day"`). */
+    fun formatV5AlarmRepeat(alarm: Alarm, nowMillis: Long, zone: ZoneId, startWeekOn: DayOfWeek = DayOfWeek.SUNDAY): String {
+        if (alarm.daysOfWeek.isEmpty()) {
+            val date = resolveOnceDate(alarm, nowMillis, zone)
+            return FMT_US_SHORT_DATE.format(date)
+        }
+        val ordered = daysStartingOn(startWeekOn).filter { it in alarm.daysOfWeek }
+        return when {
+            ordered.size == 7 -> "Every day"
+            ordered.size == 5 && DayOfWeek.SUNDAY !in alarm.daysOfWeek && DayOfWeek.SATURDAY !in alarm.daysOfWeek -> "Weekdays"
+            else -> ordered.joinToString(", ") { it.shortThreeLetter() }
+        }
+    }
+
+    /** Formats the Bedtime sleep duration + cadence summary: e.g. `"8 hours of sleep · weekdays"`. */
+    fun formatSleepSummary(config: BedtimeConfig, startWeekOn: DayOfWeek = DayOfWeek.SUNDAY): String {
+        val startMin = config.bedtimeHour * 60 + config.bedtimeMinute
+        val endMin = config.wakeHour * 60 + config.wakeMinute
+        val diff = ((endMin - startMin) + 24 * 60) % (24 * 60)
+        val totalMin = if (diff == 0) 24 * 60 else diff
+        val h = totalMin / 60
+        val m = totalMin % 60
+        val durationPart = when {
+            m == 0 && h == 1 -> "1 hour of sleep"
+            m == 0 -> "$h hours of sleep"
+            h == 0 -> "$m min of sleep"
+            else -> "$h h $m min of sleep"
+        }
+        val cadence = formatRepeatSummary(config.daysOfWeek, startWeekOn).lowercase(Locale.US)
+        return "$durationPart · $cadence"
+    }
+
+    /** Compact timer string (`1:05:00` / `5:00` — hours only when non-zero). */
+    fun formatTimerCompact(totalSeconds: Int): String {
+        val s = totalSeconds.coerceAtLeast(0)
+        val h = s / 3600
+        val m = (s % 3600) / 60
+        val x = s % 60
+        val head = if (h > 0) "$h:${m.toString().padStart(2, '0')}" else "$m"
+        return "$head:${x.toString().padStart(2, '0')}"
+    }
+
+    /** Compact stopwatch string (`1:24.36` / `8.12` / `0.00`). */
+    fun formatStopwatchCompact(elapsedMillis: Long): String {
+        val t = elapsedMillis.coerceAtLeast(0L)
+        val m = t / 60_000L
+        val s = (t % 60_000L) / 1000L
+        val c = (t % 1000L) / 10L
+        val head = if (m > 0L) "$m:${s.toString().padStart(2, '0')}" else "$s"
+        return "$head.${c.toString().padStart(2, '0')}"
+    }
+
+    /** Formats a world city's day & hour difference from [homeZone] at [nowMillis], e.g. `"Tomorrow, +10 hr"`. */
+    fun formatWorldCityDetail(nowMillis: Long, homeZone: ZoneId, cityZone: ZoneId): String {
+        val instant = Instant.ofEpochMilli(nowMillis)
+        val here = instant.atZone(homeZone).toLocalDateTime()
+        val there = instant.atZone(cityZone).toLocalDateTime()
+        val diff = (Duration.between(here, there).toMinutes() / 60.0).roundToInt()
+        val day = when {
+            there.dayOfMonth == here.dayOfMonth -> "Today"
+            diff > 0 -> "Tomorrow"
+            else -> "Yesterday"
+        }
+        return "$day, ${if (diff >= 0) "+" else ""}$diff hr"
+    }
+
+    /** Formats a city's country & live GMT offset for ClockAddCity, e.g. `"Greece · GMT+2"`. */
+    fun formatCityZoneSubtitle(city: WorldCity, nowMillis: Long): String {
+        val offsetSeconds = Instant.ofEpochMilli(nowMillis)
+            .atZone(ZoneId.of(city.zoneId))
+            .offset
+            .totalSeconds
+        val offsetPart = if (offsetSeconds == 0) {
+            "GMT"
+        } else {
+            val sign = if (offsetSeconds > 0) "+" else "−"
+            val absSec = abs(offsetSeconds)
+            val h = absSec / 3600
+            val m = (absSec % 3600) / 60
+            if (m == 0) "GMT$sign$h" else "GMT$sign$h:%02d".format(m)
+        }
+        return "${city.country} · $offsetPart"
+    }
+
+    /** Human-readable city name for a [ZoneId] (e.g. `"America/Los_Angeles"` -> `"Los Angeles"`). */
+    fun displayZoneCity(zoneId: ZoneId): String {
+        val id = zoneId.id
+        val tail = id.substringAfterLast('/')
+        return tail.replace('_', ' ')
+    }
 }
