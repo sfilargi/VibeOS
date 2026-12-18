@@ -9,10 +9,27 @@
 //   - packages/modules/Nfc/rust/jni/Android.bp (prefer_rlib: true)
 //   - packages/apps/OpenEUICC/Android.bp (system_ext platform android_app + jni_libs)
 
+// Pure Compose v5 UI library shared by VibeOSMacanRamExpand and host Robolectric tests.
+android_library {
+    name: "VibeOSMacanRamExpandUiLib",
+    defaults: ["RamsCompose-defaults"],
+    manifest: "ui-lib-manifest.xml",
+    srcs: [
+        "ui/**/*.kt",
+    ],
+    static_libs: [
+        "RamsDesignSystem",
+    ],
+    sdk_version: "current",
+    min_sdk_version: "35",
+}
+
 android_app {
     name: "VibeOSMacanRamExpand",
+    defaults: ["RamsCompose-defaults"],
     srcs: [
         "src/**/*.java",
+        "src/**/*.kt",
     ],
     resource_dirs: ["res"],
     platform_apis: true,
@@ -22,10 +39,12 @@ android_app {
         "libvibeos_ramexpand_jni",
     ],
     static_libs: [
-        "androidx.preference_preference",
-        "SettingsLibCollapsingToolbarBaseActivity",
-        "SettingsLibSettingsTheme",
-        "SettingsLibFooterPreference",
+        "RamsDesignSystem",
+        "VibeOSMacanRamExpandUiLib",
+        "androidx.activity_activity",
+        "androidx.activity_activity-compose",
+        "androidx.core_core",
+        "androidx.core_core-ktx",
         "SettingsLibTile",
     ],
     optimize: {

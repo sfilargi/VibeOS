@@ -11,7 +11,7 @@
 
     <application
         android:label="@string/device_info_show_RAM"
-        android:theme="@style/Theme.VibeOSRamExpand"
+        android:theme="@style/Theme.VibeOS"
         android:allowBackup="false"
         android:supportsRtl="true">
 

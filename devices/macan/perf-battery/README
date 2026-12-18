@@ -80,6 +80,12 @@ RE specifications:
        (`com.android.settings.category.ia.my_device_info`, order `35`, also handles
        stock `oplus.intent.action.settings.RAM_EXPANSION_SETTINGS`), matching stock
        **Settings > About device > RAM**.
+     - Rebuilt in Jetpack Compose on `RamsDesignSystem` (`Theme.VibeOS`: black
+       `#000000`, cream `#F4ECDB`, orange `#F26B1F`, Inter 4.1) via
+       `VibeOSMacanRamExpandUiLib` (`RamExpandV5Parts.kt`, `RamExpandV5Screen.kt`)
+       and `RamExpandSettingsActivity.kt` (`ComponentActivity`), removing the legacy
+       SettingsLib `CollapsingToolbarBaseActivity` / `PreferenceFragmentCompat` /
+       `Theme.SubSettingsBase` / `SeekBar` / DeviceDefault `AlertDialog` presentation.
      - Pure property-parsing, storage-threshold, pending-change, RAM-tier, and
        summary-formatting logic is implemented in Rust
        (`libvibeos_ramexpand_core`, `#![forbid(unsafe_code)]`) and exposed via
@@ -91,10 +97,10 @@ RE specifications:
      - Dynamic summary provider (`RamExpandSummaryProvider`) displays
        `"12 GB + 12 GB"` / `"16 GB + 12 GB"` when active, or `"12 GB"` / `"16 GB"`
        when off.
-     - Exact stock English strings, toggle (`persist.sys.oplus.nandswap`),
-       discrete 3-stop slider (`4 GB` / `8 GB` / `12 GB` via
-       `persist.sys.oplus.nandswap.lvl`), 19 GiB `/data` storage check, reboot tip
-       footer, and 3-button reboot prompt dialog on Back / Up exit when pending
+     - Exact stock English strings, v5 `VibeSwitch` toggle (`persist.sys.oplus.nandswap`),
+       discrete 3-stop `ScaleSlider` (`4 GB` / `8 GB` / `12 GB` via
+       `persist.sys.oplus.nandswap.lvl`), 19 GiB `/data` storage check, v5 footnote
+       tip, and v5 3-button reboot prompt overlay on Back / Up exit when pending
        changes exist (`Restart now` / `Not now` / `Discard changes`).
 
 3. **Screen-Off Alarm Alignment & `FLAG_WAKE_FROM_IDLE` Downgrade (W7.12):**
@@ -287,8 +293,9 @@ RE specifications:
 ```sh
 ./vos shell vendor/vibeos/devices/macan/perf-battery/tests/run.sh
 ./vos test
-flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug ./vos build libvibeos_ramexpand_core_test
+flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug ./vos build libvibeos_ramexpand_core_test VibeOSMacanRamExpandRoboTests
 ./vos shell /src/out/host/linux-x86/nativetest64/libvibeos_ramexpand_core_test/libvibeos_ramexpand_core_test
+./vos shell bash vendor/vibeos/devices/macan/perf-battery/robotests/run.sh
 ```
 
 ## On-phone checks
@@ -322,16 +329,20 @@ flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug ./
      **RAM** shows `12 GB + 12 GB` (or `16 GB + 12 GB`). Tap **RAM** (or launch
      directly with
      `adb shell am start -a oplus.intent.action.settings.RAM_EXPANSION_SETTINGS`),
-     confirm the same `4 GB` / `8 GB` / `12 GB` options and toggle state as
-     release 24, and check logcat for JNI load errors:
+     confirm the VibeOS v5 dark surface (`#000000` background, `#F4ECDB` cream
+     text/outlines, `#F26B1F` orange switch dot and `ScaleSlider` needle, Inter
+     4.1 type, no light/Material flash), the `4 GB` / `8 GB` / `12 GB` options
+     and toggle state, and check logcat for JNI load errors:
      ```sh
      adb shell ls -l /system_ext/app/VibeOSMacanRamExpand/lib/arm64/ /system_ext/lib64/libvibeos_ramexpand_jni.so
      adb logcat -d | grep -iE "ramexpand|UnsatisfiedLink"
      ```
      Expected: symlink points to `/system_ext/lib64/libvibeos_ramexpand_jni.so`
      and no `UnsatisfiedLinkError` or crash in logcat. Change **Expand by**
-     to `8 GB`, press Back -> confirm 3-button dialog (`Restart now` / `Not now`
-     / `Discard changes`). Tap `Restart now`; after reboot verify
+     to `8 GB`, verify the reboot tip footnote appears, press Back (header Back
+     or system Back) -> confirm the v5 3-button dialog overlay (`Restart now` /
+     `Not now` / `Discard changes`) appears, does not dismiss on outside tap,
+     and dismisses cleanly on system Back. Tap `Restart now`; after reboot verify
      `persist.sys.oplus.nandswap.swapsize.curr=8` and
      `mmd.status.zram.writeback.device_size=4294967296` (4 GiB). Toggle **RAM
      expansion** OFF and reboot -> verify `condition=false`, `swapsize.curr=0`,
