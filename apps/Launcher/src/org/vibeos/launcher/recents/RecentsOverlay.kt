@@ -10,6 +10,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
@@ -59,7 +60,6 @@ import com.vibeos.ui.components.PillButton
 import com.vibeos.ui.components.ScreenHeader
 import com.vibeos.ui.components.VibeText
 import com.vibeos.ui.components.VibeTextLine
-import com.vibeos.ui.components.vibeOutline
 import com.vibeos.ui.theme.VibeAlpha
 import com.vibeos.ui.theme.VibeTheme
 import kotlin.math.roundToInt
@@ -75,7 +75,7 @@ import org.vibeos.rams.design.Haptics
  *   when [transparentScrim] is `false`).
  * - v5 `ScreenHeader("Recent", HeaderNav.close(...))`.
  * - Horizontal snap-scrolling cards (`reverseLayout = true`, newest centered first, older left)
- *   wearing 1.5 dp cream `vibeOutline` frames and `IconBadge`/`InitialBadge` headers.
+ *   wearing faint 1 dp v5 line outlines over the snapshots and `IconBadge`/`InitialBadge` headers.
  * - Swipe up on any card to dismiss (`removeTask`); tap card to resume; tap empty background
  *   or Back/Close to return Home; floating v5 `PillButton("Clear all")` at bottom.
  */
@@ -275,14 +275,16 @@ private fun RecentsTaskCard(
             )
         }
 
-        // Snapshot frame: 18 dp corners, 1.5 dp cream v5 outline on pure black surface.
+        // Snapshot frame: 18 dp corners on pure black. The faint outline (v5 line, cream at
+        // 0.35) is drawn over the snapshot (Modifier.border draws after the content) so a
+        // dark app stays apart from the black Recents background (owner 2026-12-18).
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(cardHeight - 48.dp)
                 .clip(cardShape)
                 .background(VibeTheme.colors.background)
-                .vibeOutline(cardShape)
+                .border(1.dp, VibeTheme.colors.line, cardShape)
                 .semantics {
                     role = Role.Button
                     contentDescription = "Open ${task.displayTitle}. Swipe up to dismiss."
