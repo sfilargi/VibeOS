@@ -2,19 +2,19 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="org.vibeos.messages.robotests">
-    <application android:theme="@style/Theme.RamsOS">
+    <application android:theme="@style/Theme.VibeOS">
         <activity
             android:name="androidx.activity.ComponentActivity"
             android:exported="true"
-            android:theme="@style/Theme.RamsOS" />
+            android:theme="@style/Theme.VibeOS" />
         <activity
             android:name="org.vibeos.messages.MessagesActivity"
             android:exported="true"
-            android:theme="@style/Theme.RamsOS" />
+            android:theme="@style/Theme.VibeOS" />
         <activity
             android:name="org.vibeos.messages.ComposeSmsActivity"
             android:exported="true"
-            android:theme="@style/Theme.RamsOS" />
+            android:theme="@style/Theme.VibeOS" />
         <service
             android:name="org.vibeos.messages.service.PendingQueueJobService"
             android:exported="false"

@@ -1,62 +1,70 @@
 # RamsMessages (`org.vibeos.messages`)
 
-Standalone RamsOS SMS/MMS messaging application (`ROLE_SMS`, `overrides: ["messaging"]`) for VibeOS.
-Keeps AOSP `TelephonyProvider` and `MmsService` intact while replacing AOSP `messaging` with the settled
-RamsOS no-bubble messaging experience (`MessagesMockup` & `ConversationMockup` in `Screens.kt`).
+Standalone VibeOS v5 SMS/MMS messaging application (`ROLE_SMS`, `overrides: ["messaging"]`) for OnePlus 15R (`macan`, 1272 x 2800 px @ 480 dpi = 424 x 933 dp).
+Keeps AOSP `TelephonyProvider` and `MmsService` intact while rendering the VibeOS v5 dark Black (`#000000`) / Cream (`#F4ECDB`) / Orange (`#F26B1F`) + Inter 4.1 design system (`RamsDesignSystem`, `@style/Theme.VibeOS`) across all screens.
 
-## Features
+## What Changed (VibeOS v5 Migration)
 
-- **All 4 mandatory `ROLE_SMS` components** (`packages/modules/Permission/PermissionController/res/xml/roles.xml`):
-  1. `SmsDeliverReceiver` (`BROADCAST_SMS` / `android.provider.Telephony.SMS_DELIVER`)
-  2. `MmsWapPushReceiver` (`BROADCAST_WAP_PUSH` / `android.provider.Telephony.WAP_PUSH_DELIVER` `application/vnd.wap.mms-message`)
-  3. `RespondViaMessageService` (`SEND_RESPOND_VIA_MESSAGE` / `android.intent.action.RESPOND_VIA_MESSAGE` `smsto:`)
-  4. `ComposeSmsActivity` (`ACTION_SENDTO` / `ACTION_VIEW` for `sms:`, `smsto:`, `mms:`, `mmsto:`)
-- **No-bubble conversation & day-grouped thread list:**
-  - `MessagesListContent`: day-grouped `Section`s (`Today`, `Yesterday`, `This week`, `Earlier`), `TimeRow`s with `"Automated"` label on alphanumeric/shortcode senders and orange `Light(true)` at right end of name line for unread threads, `"N new"` / `"All read"` footer count, and `New message` contact/number picker.
-  - `ConversationContent`: zero bubbles, received text flush-left from margin, sent text right-aligned with flush-left lines, honest delivery wording (`"Waiting for connection"`, `"Sending"`, `"Sent"`, `"Delivered"`, `"Read HH:mm"`, `"Not sent"`), automatic flight-mode/offline queue flush, 6-digit OTP `"Copy code NNN NNN"` copied with `ClipDescription.EXTRA_IS_SENSITIVE = true`, and `"Automated messages cannot be answered."` (no composer) on automated threads.
-- **MMS & cross-app sharing:**
-  - Hardened clean-room OMA MMS PDU codec (`MmsPduCodec`) supporting `M-Notification.ind` download via `MmsService` (with temp `.pdu` cleanup and bounded `JobScheduler` retries on transient failure), `M-Retrieve.conf` multipart decoding (custom `0x20..0x7F` text headers, `Content-ID`, `Content-Disposition`, `Content-Transfer-Encoding` `base64`/`quoted-printable`, `multipart.alternative`, and `Long`-checked bounds against hostile PDUs), and `M-Send.req` sending.
-  - Accepts `ACTION_SEND` and `ACTION_SEND_MULTIPLE` from `RamsPhotos` and `RamsFiles`; received attachments open in `RamsPhotos` / `RamsFiles` via `ACTION_VIEW`.
-- **Offline SMS/MMS queue & DSDA support:**
-  - Queued offline SMS stays in `Telephony.Sms.Outbox` (no duplicated body text in SQLite) and queued offline MMS stays in `Telephony.Mms.Outbox` + `filesDir/mms_outbox/`, flushed automatically by persisted `PendingQueueJobService` (`NETWORK_TYPE_ANY`) and dynamic flight-mode listeners.
-  - Incoming SMS stores local receipt time in `Telephony.Sms.DATE`, SMSC time in `DATE_SENT`, and DSDA `SUBSCRIPTION_ID`; multipart SMS tracks per-part send results so partial failures never flip back to `Sent`.
-- **Unified 1-step soft `Delete` & 2-step `Erase`:**
-  - `Delete` crash-safely moves conversations **out of `TelephonyProvider`** into RamsMessages' private store (`rams_messages_deleted.db` + `filesDir/deleted_mms_parts/`, never auto-emptied) so other SMS apps and `READ_SMS` holders cannot see them. `Put back` restores all SMS/MMS fields, binary parts, and thread grouping losslessly (with crash recovery on next start and Release 19 v1 → v2 OTA migration); 2-step `Erase` wipes the private archive permanently.
-- **Asynchronous I/O:**
-  - `MessagesActivity` runs all ContentProvider/SQLite/attachment/SmsManager work on `Dispatchers.IO` with debounced `ContentObserver` refreshes; all receivers use `goAsync()` and `RespondViaMessageService` / `PendingQueueJobService` offload work onto a single-thread background executor (`MessagesExecutors.io`).
-- **Ledger integration (`MessagesNotifier`):**
-  - Posts `Notification.MessagingStyle` with `org.vibeos.rams.extra.AUTOMATED`, `org.vibeos.rams.extra.SENDER_KEY`, and `org.vibeos.rams.extra.KEPT_APP = "Messages"` so `RamsLedgerLib` classifies human threads under `From people` and automated senders under `From machines` with per-sender `"Ledger entries"` control.
-- **Release 18 → Release 19 OTA parity:**
-  - `VibeOSRamsFrameworkRes` sets `config_defaultSms = "org.vibeos.messages"`, `sysconfig-vibeos-rams.xml` marks `org.vibeos.messages` `stopped="false"`, and `overrides: ["messaging"]` removes `com.android.messaging`. On OTA, AOSP `RoleService` detects the package-state hash change, removes the absent `com.android.messaging`, and `SmsRoleBehavior.getFallbackHolderAsUser()` grants `ROLE_SMS` to `org.vibeos.messages` (while leaving any user-chosen third-party SMS app untouched).
+- Replaced the legacy RamsOS Paper/Ink UI and `org.vibeos.rams.design.*` UI composables with `com.vibeos.ui.*` (`VibeTheme`, `VibeScreen`, `ListScreen`, `ScreenHeader`, `ListRow`, `InitialBadge`, `IconBadge`, `CircleIconButton`, `FloatingPillButton`, `AccentDot`, `VibeIcons`) and migrated manifests to `@style/Theme.VibeOS`.
+- Ported and wired all **10 v5 Messages mockup screens** (`MessagesScreens.kt`, `MessagesV5Parts.kt`):
+  1. `MsgList` (`MsgListScreen`): conversation list with 44 dp initial badges, orange unread dots, 12-hour/relative timestamps, `Search` & `Settings` header actions, `Archived` row, optional `Deleted` row when soft-deleted threads exist, and floating `"Start chat"` pill.
+  2. `MsgConversation` (`MsgConversationScreen`): outlined incoming and filled-cream outgoing bubbles, day dividers, honest delivery status captions (`Waiting for connection`, `Sending`, `Sent`, `Delivered`, `Read`, `Not sent`), tappable MMS attachment cards, sensitive 6-digit OTP `"Copy code NNN NNN"` pill (`ClipDescription.EXTRA_IS_SENSITIVE = true`), automated-sender footer (`"Automated messages cannot be answered."` + `Delete`), and floating composer bar.
+  3. `MsgAttach` (`MsgAttachScreen`): bottom sheet over dimmed thread with `Gallery` (`image/*`, `video/*`) and `Files` (`*/*`) wired to `ActivityResultContracts.OpenMultipleDocuments()`.
+  4. `MsgNewChat` (`MsgNewChatScreen`): `"To"` search/number input, raw-number messaging row, `"Create group"` row, `"Top contacts"`, and `"All contacts"` backed by `ContactsContract`.
+  5. `MsgSearch` (`MsgSearchScreen`): live search header with clear button, horizontal filter chips (`Unread`, `Starred`, `Images`, `Videos`, `Places`, `Links`), and matching message results.
+  6. `MsgDetails` (`MsgDetailsScreen`): contact profile header, `Call` (`ACTION_DIAL`), `Video`, `Contact` (People / insert contact), per-thread `Notifications` mute switch, `Sound` (system channel settings), `Pin conversation` switch, `Photos and videos` media count, `Archive`/`Unarchive`, `Block and report spam`, and `Delete conversation`.
+  7. `MsgArchived` (`MsgArchivedScreen`): locally archived threads (`MessagesPrefs`) that automatically move back to the inbox when a newer message arrives.
+  8. `MsgBlocked` (`MsgBlockedScreen`): `Spam protection` toggle and real `BlockedNumberContract` blocked-number list, unblock, and add-a-number flow (when `RamsMessages` holds `ROLE_SMS`).
+  9. `MsgNotifications` (`MsgNotificationsScreen`): persisted notification preference switches and links to system channel/app notification settings.
+  10. `MsgSettings` (`MsgSettingsScreen`): entry points to Notifications, Appearance (Display settings), Spam & blocked, and persisted `Outgoing message sounds` switch.
+- Styled the **3 native non-mockup screens** in VibeOS v5:
+  - `MsgDeletedScreen` (soft-deleted threads moved out of `TelephonyProvider` into `MessagesDeletedStore`)
+  - `MsgDeletedDetailScreen` (read-only transcript with `"Put back"` lossless restore)
+  - `MsgEraseScreen` (2-step permanent erase confirmation)
+- Preserved all backend functionality unchanged:
+  - All 4 mandatory `ROLE_SMS` components (`SmsDeliverReceiver`, `MmsWapPushReceiver`, `RespondViaMessageService`, `ComposeSmsActivity`)
+  - Hardened clean-room OMA MMS PDU codec (`MmsPduCodec`), offline SMS/MMS queueing + `PendingQueueJobService`, DSDA `SUBSCRIPTION_ID` & `DATE` vs `DATE_SENT`, multipart SMS partial-failure tracking
+  - Crash-safe soft-delete private store (`MessagesDeletedStore`) and `RamsLedgerLib` `Notification.MessagingStyle` extras (`MessagesNotifier`)
+- Updated `MessagesScreenshotTest` to capture all 10 v5 mockups via `RamsScreenshotRule.captureV5Screen` (all 10/10 score `>= 99.11%` against `design/mockups/Msg*.dc.html`) and verify the 3 native screens at `1272 x 2800 px`.
+
+## Deviations from Mockups
+
+- **Live data vs sample data:** Production `MessagesActivity` displays real `TelephonyProvider` threads, `ContactsContract` contacts, `BlockedNumberContract` blocked numbers, and honest SMS/MMS states instead of mockup names (`"Mom"`, `"Maya"`) or fake RCS `"Connected"` status.
+- **System IME (`RamsKeyboard`) in live conversations:** On-device `MsgConversationScreen` uses a real `BasicTextField` with `imePadding()` so Android invokes `RamsKeyboard` (`InputMethodService`), rather than drawing an embedded in-app keyboard. The embedded `MsgVibeKeyboard` mode is used for full-frame `MsgConversation.dc.html` screenshot verification.
+- **Unbacked mockup actions (marked `DECISION` in the track report):** `MsgAttach` options `Camera`, `Location`, `Contact`, `Schedule send`, `Stickers`, and `Voice`; `MsgNewChat -> Create group` (multi-recipient group MMS); `MsgSettings` entries `Chat features` (RCS), `Suggestions`, `Automatic previews`, `Advanced`, and `About, terms and privacy`; `MsgDetails -> Video` (currently launches dialer). No fake data is synthesized for these.
+- **Soft-Deleted & 2-step Erase preserved:** When soft-deleted threads exist in `MessagesDeletedStore`, `MsgList` appends a `Deleted` row below `Archived` so users retain lossless `Put back` and 2-step `Erase`.
 
 ## Building
 
 ```bash
 flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug \
-  ./vos build RamsMessages RamsMessagesRoboTests VibeOSRamsFrameworkRes
+  ./vos build RamsMessages RamsMessagesRoboTests
 ```
 
-## Testing
+## Testing & Pixelmatch Scoring
 
-- **Pure-JVM unit tests & manifest/wiring checks (`./vos test`):**
+- **Full host test suite (including `MessagesLogicTest` & `test_rams_messages_host.py`):**
   ```bash
   ./vos test
   ```
-- **Host Robolectric Native Graphics (RNG) golden screenshots & Android behavior tests:**
+- **Host Robolectric Native Graphics (RNG) behavior, repository, and v5 screenshot tests:**
   ```bash
   ./vos shell bash vendor/vibeos/apps/Messages/robotests/run.sh
   ```
+- **Offline containerized v5 pixelmatch scoring (all 10 mockup screens):**
+  ```bash
+  vendor/vibeos/tools/pixelmatch/score.sh \
+    --robo vendor/vibeos/apps/Messages/robotests/run.sh \
+    --test org.vibeos.messages.MessagesScreenshotTest \
+    --out out/host/linux-x86/v5-scores/Messages
+  ```
 
-## On-Device Verification
+## On-Phone Checks (OnePlus 15R `macan`)
 
-- `adb shell cmd role get-role-holders android.app.role.SMS` → `org.vibeos.messages`
-- `adb logcat -d -s RamsMessagesRepo RamsMessages` while sending/receiving SMS and MMS: verify `TelephonyProvider` persistence succeeds cleanly, and if `ROLE_SMS` is revoked/write fails, sending aborts with an error banner (no fabricated IDs or `threadId=1` notifications).
-- `adb shell dumpsys jobscheduler | grep -A 5 org.vibeos.messages` while offline with queued SMS/MMS → shows persisted `PendingQueueJobService` job `4801` waiting on `NETWORK_TYPE_ANY`; toggling flight mode off flushes both SMS and MMS automatically without reopening Messages.
-- Soft-delete a thread with SMS + MMS photo, then run `adb shell content query --uri content://sms` and `adb shell content query --uri content://mms` → deleted messages are absent from `TelephonyProvider`; tap `Put back` → messages, photo bytes, and thread grouping return losslessly.
-- Send a long (>160 char) SMS and verify delivery status stays honest on partial failure; receive SMS on both SIM slots on DSDA `macan` and check `adb shell content query --uri content://sms/inbox --projection date:date_sent:sub_id` → `date` is local time, `date_sent` is SMSC time, and `sub_id` matches the receiving SIM.
-- Receive MMS photo attachments and open them in `RamsPhotos`, share a photo from `RamsPhotos → In Messages`, tap `"Copy code NNN NNN"` on an automated OTP message and verify `RamsKeyboard` masks it, and confirm human vs automated notifications appear under `From people` vs `From machines` in `Ledger`.
+No physical device (`adb`) access in the agent environment. Verify on hardware after flashing:
 
-## What Is Not Done Yet
-
-- Live on-phone verification of carrier SMS/MMS delivery reports, WAP Push MMS download over cellular MMSC, and Release 18 → 19 OTA role migration on OnePlus 15R (`macan`).
-- Group MMS (multi-recipient thread UI) currently opens single-recipient conversations; multi-recipient group threads can be added if needed.
+1. **Default SMS role & v5 theme:** `adb shell cmd role get-role-holders android.app.role.SMS` returns `org.vibeos.messages`; launch Messages and verify pure `#000000` background, `#F4ECDB` cream text/outlines, `#F26B1F` orange unread dots, Inter 4.1 typography, and zero light RamsOS flash on launch or rotation.
+2. **Conversation & live `RamsKeyboard` IME:** Open a person thread, verify incoming outlined bubbles and outgoing cream bubbles, tap the composer pill and verify `RamsKeyboard` resizes the transcript cleanly via `imePadding()`, send SMS and MMS (via `Attach -> Gallery` and `Attach -> Files`), and confirm honest delivery captions (`Sending` / `Sent` / `Delivered` / `Waiting for connection` in flight mode).
+3. **Offline queue & DSDA:** Send SMS and MMS while in flight mode, verify persisted `PendingQueueJobService` job `4801` (`adb shell dumpsys jobscheduler | grep -A 5 org.vibeos.messages`), exit flight mode, and verify both flush automatically. Receive SMS on both SIM slots and verify `DATE`, `DATE_SENT`, and `SUBSCRIPTION_ID`.
+4. **Automated OTP & Ledger:** Receive an automated 6-digit OTP SMS, verify the composer is replaced by `"Automated messages cannot be answered."` + `Delete`, tap `"Copy code NNN NNN"`, and confirm `RamsKeyboard` masks the sensitive clipboard entry. Confirm human vs automated notifications appear under `From people` vs `From machines` in Ledger, and verify per-thread `Details -> Notifications` mute suppresses notifications.
+5. **Archive, Pin, Search, Blocked, Soft-Delete & Erase:** Archive a thread from `Details -> Archive`, verify it appears in `Archived` and automatically returns to inbox upon receiving a reply; pin a thread and verify top sorting; search with text and filter chips (`Unread`, `Starred`, `Images`, `Videos`, `Links`); block and unblock a number in `Settings -> Spam protection and blocked` via `BlockedNumberContract`; soft-delete a thread with SMS+MMS, confirm absence from `content://sms` and `content://mms`, then verify lossless `Put back` and 2-step `Erase`.

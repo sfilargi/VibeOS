@@ -13,17 +13,25 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.ContactsContract
+import android.provider.Settings
 import android.provider.Telephony
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.core.view.WindowCompat
+import com.vibeos.ui.theme.VibeTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -32,37 +40,46 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.vibeos.rams.design.RamsScreen
+import java.time.ZoneId
 
-/** Navigation destinations within RamsMessages. */
+/** Navigation destinations within RamsMessages (VibeOS v5). */
 sealed interface MessagesRoute {
     data object List : MessagesRoute
     data class Conversation(val threadId: Long) : MessagesRoute
+    data class Attach(val threadId: Long) : MessagesRoute
     data class Details(val threadId: Long) : MessagesRoute
-    data object NewMessage : MessagesRoute
+    data object NewChat : MessagesRoute
+    data object Search : MessagesRoute
+    data object Archived : MessagesRoute
+    data object Settings : MessagesRoute
+    data object Notifications : MessagesRoute
+    data object Blocked : MessagesRoute
     data object Deleted : MessagesRoute
     data class DeletedDetail(val threadId: Long) : MessagesRoute
     data object Erase : MessagesRoute
 }
 
 /**
- * Main RamsMessages activity hosting thread list, no-bubble transcript, contact picker,
- * soft-Deleted conversations, 2-step Erase, and `ACTION_SEND` / `ACTION_SEND_MULTIPLE` sharing.
+ * Main RamsMessages activity hosting the VibeOS v5 messaging screens:
+ * thread list, conversation transcript, attach sheet, details, new conversation,
+ * search, archived, settings, notifications, spam/blocked, soft-deleted, and 2-step erase,
+ * plus `ACTION_SEND` / `ACTION_SEND_MULTIPLE` sharing.
  *
  * All ContentProvider, SQLite, attachment, and SmsManager I/O executes on `Dispatchers.IO`.
  */
 open class MessagesActivity : ComponentActivity() {
 
     private lateinit var repository: MessagesRepository
+    private lateinit var prefs: MessagesPrefs
     private val activityScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private var activeThreads by mutableStateOf<List<MessageThread>>(emptyList())
     private var deletedThreads by mutableStateOf<List<MessageThread>>(emptyList())
     private var contacts by mutableStateOf<List<ContactEntry>>(emptyList())
+    private var prefsState by mutableStateOf(MessagesPreferencesState())
     private var route by mutableStateOf<MessagesRoute>(MessagesRoute.List)
     private var ephemeralThread by mutableStateOf<MessageThread?>(null)
     private var draftText by mutableStateOf("")
-    private var searchQuery by mutableStateOf("")
     private var pendingAttachments by mutableStateOf<List<MessageAttachment>>(emptyList())
     private var sendError by mutableStateOf<String?>(null)
     private var nowMillis by mutableLongStateOf(System.currentTimeMillis())
@@ -70,6 +87,25 @@ open class MessagesActivity : ComponentActivity() {
 
     private var refreshJob: Job? = null
     private var airplaneReceiverRegistered = false
+    private var pendingAttachReturnThreadId: Long? = null
+
+    private val openDocumentsLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments(),
+    ) { uris: List<Uri> ->
+        val returnThreadId = pendingAttachReturnThreadId
+        pendingAttachReturnThreadId = null
+        if (uris.isNotEmpty()) {
+            activityScope.launch {
+                val described = withContext(Dispatchers.IO) {
+                    uris.map { uri -> repository.describeAttachmentUri(uri, null) }
+                }
+                pendingAttachments = pendingAttachments + described
+            }
+        }
+        if (returnThreadId != null) {
+            route = MessagesRoute.Conversation(returnThreadId)
+        }
+    }
 
     private val smsObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
         override fun onChange(selfChange: Boolean) {
@@ -97,14 +133,19 @@ open class MessagesActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         repository = MessagesRepository(applicationContext)
+        prefs = MessagesPrefs(applicationContext)
 
         runCatching {
             contentResolver.registerContentObserver(Telephony.MmsSms.CONTENT_URI, true, smsObserver)
             contentResolver.registerContentObserver(Telephony.Sms.CONTENT_URI, true, smsObserver)
+        }.onFailure { e ->
+            Log.w(TAG, "Could not register Telephony ContentObserver", e)
         }
 
         setContent {
-            MessagesRoot()
+            VibeTheme {
+                MessagesRoot()
+            }
         }
 
         activityScope.launch {
@@ -123,6 +164,8 @@ open class MessagesActivity : ComponentActivity() {
                     Context.RECEIVER_NOT_EXPORTED,
                 )
                 airplaneReceiverRegistered = true
+            }.onFailure { e ->
+                Log.w(TAG, "Could not register airplane mode receiver", e)
             }
         }
     }
@@ -173,7 +216,11 @@ open class MessagesActivity : ComponentActivity() {
 
     private suspend fun refreshDataNow() {
         val currentRoute = route
-        val activeConversationId = (currentRoute as? MessagesRoute.Conversation)?.threadId
+        val activeConversationId = when (currentRoute) {
+            is MessagesRoute.Conversation -> currentRoute.threadId
+            is MessagesRoute.Attach -> currentRoute.threadId
+            else -> null
+        }
         val result = withContext(Dispatchers.IO) {
             val (loadedActive, loadedDeleted) = repository.loadAllThreads()
             var finalActive = loadedActive
@@ -186,15 +233,27 @@ open class MessagesActivity : ComponentActivity() {
                     }
                 }
             }
-            finalActive to loadedDeleted
+            // Auto-unarchive threads that received a newer message since being archived.
+            for (thread in finalActive) {
+                prefs.isThreadArchived(thread.threadId, thread.lastTimestampMillis)
+            }
+            val loadedPrefs = prefs.loadState()
+            Triple(finalActive, loadedDeleted, loadedPrefs)
         }
         nowMillis = System.currentTimeMillis()
         activeThreads = result.first
         deletedThreads = result.second
+        prefsState = result.third
         if (activeConversationId != null && result.first.any { it.threadId == activeConversationId }) {
             ephemeralThread = null
         }
         initialLoadDone = true
+    }
+
+    private fun refreshPrefsAsync() {
+        activityScope.launch {
+            prefsState = withContext(Dispatchers.IO) { prefs.loadState() }
+        }
     }
 
     private suspend fun handleIncomingIntentAsync(intent: Intent?) {
@@ -221,7 +280,7 @@ open class MessagesActivity : ComponentActivity() {
                 if (firstRecipient != null) {
                     openThreadForAddressAsync(firstRecipient)
                 } else {
-                    openNewMessagePickerAsync()
+                    openNewChatPickerAsync()
                 }
                 return
             }
@@ -249,7 +308,7 @@ open class MessagesActivity : ComponentActivity() {
                     uris.map { repository.describeAttachmentUri(it, fallbackMime) }
                 }
             }
-            openNewMessagePickerAsync()
+            openNewChatPickerAsync()
         }
     }
 
@@ -276,7 +335,7 @@ open class MessagesActivity : ComponentActivity() {
             prepared
         }
         if (thread == null) {
-            android.util.Log.e("RamsMessages", "Could not open or create conversation for $address")
+            Log.e(TAG, "Could not open or create conversation for $address")
             return
         }
         sendError = null
@@ -285,15 +344,29 @@ open class MessagesActivity : ComponentActivity() {
         refreshDataNow()
     }
 
-    private suspend fun openNewMessagePickerAsync() {
-        searchQuery = ""
-        route = MessagesRoute.NewMessage
+    private suspend fun openNewChatPickerAsync() {
+        route = MessagesRoute.NewChat
         contacts = withContext(Dispatchers.IO) { repository.loadContacts() }
     }
 
     private fun currentThread(threadId: Long): MessageThread? =
         activeThreads.firstOrNull { it.threadId == threadId }
             ?: ephemeralThread?.takeIf { it.threadId == threadId }
+
+    private fun openThreadFromList(thread: MessageThread) {
+        draftText = ""
+        sendError = null
+        ephemeralThread = null
+        route = MessagesRoute.Conversation(thread.threadId)
+        if (thread.unread) {
+            activeThreads = activeThreads.map {
+                if (it.threadId == thread.threadId) it.copy(unread = false) else it
+            }
+            activityScope.launch {
+                withContext(Dispatchers.IO) { repository.markThreadRead(thread.threadId) }
+            }
+        }
+    }
 
     private fun sendCurrentDraft(thread: MessageThread) {
         val text = draftText.trim()
@@ -328,7 +401,6 @@ open class MessagesActivity : ComponentActivity() {
         val viewIntent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, attachment.mimeType)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            // Prefer RamsPhotos for images/videos and RamsFiles/system viewer otherwise.
             if (attachment.isImage || attachment.isVideo) {
                 setPackage("org.vibeos.photos")
             }
@@ -338,27 +410,132 @@ open class MessagesActivity : ComponentActivity() {
                 setDataAndType(uri, attachment.mimeType)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            runCatching { startActivity(fallback) }
+            runCatching { startActivity(fallback) }.onFailure { e ->
+                Log.w(TAG, "No activity available to view attachment ${attachment.mimeType}", e)
+            }
         }
     }
 
-    private fun openContactInPeople(lookupUri: String) {
-        val viewIntent = Intent(Intent.ACTION_VIEW, Uri.parse(lookupUri)).apply {
-            setPackage("org.vibeos.people")
+    private fun dialAddress(address: String) {
+        val dialIntent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:${Uri.encode(address)}"))
+        runCatching { startActivity(dialIntent) }.onFailure { e ->
+            Log.w(TAG, "Could not launch dialer for $address", e)
         }
-        runCatching { startActivity(viewIntent) }.onFailure {
-            runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(lookupUri))) }
+    }
+
+    private fun openContactForThread(thread: MessageThread) {
+        val lookupUri = thread.contactLookupUri
+        if (!lookupUri.isNullOrBlank()) {
+            val viewIntent = Intent(Intent.ACTION_VIEW, Uri.parse(lookupUri)).apply {
+                setPackage("org.vibeos.people")
+            }
+            runCatching { startActivity(viewIntent) }.onFailure {
+                runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(lookupUri))) }
+                    .onFailure { e -> Log.w(TAG, "Could not open contact $lookupUri", e) }
+            }
+        } else {
+            val insertIntent = Intent(ContactsContract.Intents.Insert.ACTION).apply {
+                type = ContactsContract.RawContacts.CONTENT_TYPE
+                putExtra(ContactsContract.Intents.Insert.PHONE, thread.address)
+            }
+            runCatching { startActivity(insertIntent) }.onFailure { e ->
+                Log.w(TAG, "Could not open insert contact intent", e)
+            }
         }
+    }
+
+    private fun openNotificationChannelSettings() {
+        MessagesNotifier.ensureChannel(applicationContext)
+        val intent = Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).apply {
+            putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+            putExtra(Settings.EXTRA_CHANNEL_ID, MessagesNotifier.CHANNEL_ID)
+        }
+        runCatching { startActivity(intent) }.onFailure {
+            openAppNotificationSettings()
+        }
+    }
+
+    private fun openAppNotificationSettings() {
+        val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+            putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+        }
+        runCatching { startActivity(intent) }.onFailure { e ->
+            Log.w(TAG, "Could not open notification settings", e)
+        }
+    }
+
+    private fun openDisplaySettings() {
+        runCatching { startActivity(Intent(Settings.ACTION_DISPLAY_SETTINGS)) }.onFailure { e ->
+            Log.w(TAG, "Could not open display settings", e)
+        }
+    }
+
+    private fun launchAttachmentPicker(threadId: Long, option: AttachOptionKind) {
+        when (option) {
+            AttachOptionKind.Gallery -> {
+                pendingAttachReturnThreadId = threadId
+                openDocumentsLauncher.launch(arrayOf("image/*", "video/*"))
+            }
+            AttachOptionKind.Files -> {
+                pendingAttachReturnThreadId = threadId
+                openDocumentsLauncher.launch(arrayOf("*/*"))
+            }
+            // Camera, Location, Contact, ScheduleSend, Stickers, Voice: no backend yet (DECISION)
+            else -> {
+                route = MessagesRoute.Conversation(threadId)
+            }
+        }
+    }
+
+    private fun MessageThread.toConversationRowModel(
+        now: Long,
+        zone: ZoneId,
+        useDeletedTime: Boolean = false,
+    ): ConversationRowModel {
+        val ts = if (useDeletedTime) (deletedAtMillis ?: lastTimestampMillis) else lastTimestampMillis
+        return ConversationRowModel(
+            id = threadId,
+            name = displayName,
+            time = MessagesFormatting.formatV5ThreadStamp(ts, now, zone),
+            snippet = MessagesFormatting.formatThreadPreview(lastMessage),
+            unread = !useDeletedTime && unread,
+            initial = MessagesFormatting.initialForName(displayName),
+            automated = (senderKind == SenderKind.Machine),
+        )
     }
 
     @Composable
     private fun MessagesRoot() {
-        // Redirect out of deleted/missing routes only after initial async load completes,
-        // never mutating Compose state during composition.
+        val zone = ZoneId.systemDefault()
+
+        // Partition active threads into inbox vs archived using persisted archive timestamps.
+        val (inboxThreads, archivedThreads) = remember(activeThreads, prefsState) {
+            val archivedMap = prefsState.archivedTimestamps
+            val pinnedIds = prefsState.pinnedThreadIds
+            val inbox = mutableListOf<MessageThread>()
+            val archived = mutableListOf<MessageThread>()
+            for (t in activeThreads) {
+                val archivedAt = archivedMap[t.threadId]
+                if (archivedAt != null && t.lastTimestampMillis <= archivedAt) {
+                    archived += t
+                } else {
+                    inbox += t
+                }
+            }
+            val sortedInbox = inbox.sortedWith(
+                compareByDescending<MessageThread> { it.threadId in pinnedIds }
+                    .thenByDescending { it.lastTimestampMillis },
+            )
+            sortedInbox to archived
+        }
+
         LaunchedEffect(route, activeThreads, deletedThreads, ephemeralThread, initialLoadDone) {
             if (!initialLoadDone) return@LaunchedEffect
             when (val r = route) {
                 is MessagesRoute.Conversation -> {
+                    if (currentThread(r.threadId) == null) route = MessagesRoute.List
+                }
+                is MessagesRoute.Attach -> {
                     if (currentThread(r.threadId) == null) route = MessagesRoute.List
                 }
                 is MessagesRoute.Details -> {
@@ -373,9 +550,16 @@ open class MessagesActivity : ComponentActivity() {
 
         BackHandler(enabled = route !is MessagesRoute.List) {
             route = when (val r = route) {
+                is MessagesRoute.Attach -> MessagesRoute.Conversation(r.threadId)
                 is MessagesRoute.Details -> MessagesRoute.Conversation(r.threadId)
+                is MessagesRoute.Notifications -> MessagesRoute.Settings
+                is MessagesRoute.Blocked -> MessagesRoute.Settings
                 is MessagesRoute.DeletedDetail -> MessagesRoute.Deleted
                 is MessagesRoute.Erase -> MessagesRoute.Deleted
+                is MessagesRoute.NewChat -> {
+                    pendingAttachments = emptyList()
+                    MessagesRoute.List
+                }
                 else -> {
                     ephemeralThread = null
                     MessagesRoute.List
@@ -383,154 +567,387 @@ open class MessagesActivity : ComponentActivity() {
             }
         }
 
-        RamsScreen {
-            when (val r = route) {
-                is MessagesRoute.List -> {
-                    MessagesListContent(
-                        activeThreads = activeThreads,
-                        deletedCount = deletedThreads.size,
-                        nowMillis = nowMillis,
-                        onOpenThread = { thread ->
-                            draftText = ""
+        when (val r = route) {
+            is MessagesRoute.List -> {
+                val rows = remember(inboxThreads, nowMillis, zone) {
+                    inboxThreads.map { it.toConversationRowModel(nowMillis, zone) }
+                }
+                MsgListScreen(
+                    conversations = rows,
+                    archivedCount = archivedThreads.size,
+                    showArchivedRow = true,
+                    deletedCount = deletedThreads.size,
+                    onOpenConversation = { id ->
+                        inboxThreads.firstOrNull { it.threadId == id }?.let(::openThreadFromList)
+                    },
+                    onStartChat = { activityScope.launch { openNewChatPickerAsync() } },
+                    onSearch = { route = MessagesRoute.Search },
+                    onSettings = {
+                        refreshPrefsAsync()
+                        route = MessagesRoute.Settings
+                    },
+                    onOpenArchived = { route = MessagesRoute.Archived },
+                    onOpenDeleted = { route = MessagesRoute.Deleted },
+                    onClose = { finish() },
+                )
+            }
+
+            is MessagesRoute.Conversation -> {
+                val thread = currentThread(r.threadId)
+                if (thread != null) {
+                    val items = remember(thread, nowMillis, zone) {
+                        buildV5TranscriptItems(thread, nowMillis, zone)
+                    }
+                    MsgConversationScreen(
+                        title = thread.displayName,
+                        items = items,
+                        isAutomated = (thread.senderKind == SenderKind.Machine),
+                        draft = draftText,
+                        onDraftChange = {
+                            draftText = it
+                            sendError = null
+                        },
+                        pendingAttachments = pendingAttachments,
+                        errorMessage = sendError,
+                        onRemoveAttachment = { att ->
+                            pendingAttachments = pendingAttachments.filterNot { it.id == att.id }
+                        },
+                        onSend = { sendCurrentDraft(thread) },
+                        onAttach = { route = MessagesRoute.Attach(thread.threadId) },
+                        onCall = { dialAddress(thread.address) },
+                        onVideoCall = { dialAddress(thread.address) },
+                        onDetails = { route = MessagesRoute.Details(thread.threadId) },
+                        onDeleteThread = {
                             sendError = null
                             ephemeralThread = null
-                            route = MessagesRoute.Conversation(thread.threadId)
-                            if (thread.unread) {
-                                activeThreads = activeThreads.map {
-                                    if (it.threadId == thread.threadId) it.copy(unread = false) else it
-                                }
-                                activityScope.launch {
-                                    withContext(Dispatchers.IO) { repository.markThreadRead(thread.threadId) }
-                                }
-                            }
-                        },
-                        onNewMessage = { activityScope.launch { openNewMessagePickerAsync() } },
-                        onOpenDeleted = { route = MessagesRoute.Deleted },
-                        onClose = { finish() },
-                    )
-                }
-
-                is MessagesRoute.Conversation -> {
-                    val thread = currentThread(r.threadId)
-                    if (thread != null) {
-                        ConversationContent(
-                            thread = thread,
-                            draft = draftText,
-                            onDraftChange = {
-                                draftText = it
-                                sendError = null
-                            },
-                            nowMillis = nowMillis,
-                            pendingAttachments = pendingAttachments,
-                            errorMessage = sendError,
-                            onRemoveAttachment = { att ->
-                                pendingAttachments = pendingAttachments.filterNot { it.id == att.id }
-                            },
-                            onSend = { sendCurrentDraft(thread) },
-                            onOpenAttachment = ::openAttachment,
-                            onOpenDetails = { route = MessagesRoute.Details(thread.threadId) },
-                            onDeleteThread = {
-                                sendError = null
-                                ephemeralThread = null
-                                route = MessagesRoute.List
-                                activityScope.launch {
-                                    withContext(Dispatchers.IO) { repository.softDeleteThread(thread) }
-                                    refreshDataNow()
-                                }
-                            },
-                            onBack = {
-                                sendError = null
-                                ephemeralThread = null
-                                route = MessagesRoute.List
-                            },
-                        )
-                    }
-                }
-
-                is MessagesRoute.Details -> {
-                    val thread = currentThread(r.threadId)
-                    if (thread != null) {
-                        ThreadDetailsContent(
-                            thread = thread,
-                            onOpenInPeople = thread.contactLookupUri?.let { uri ->
-                                { openContactInPeople(uri) }
-                            },
-                            onDelete = {
-                                ephemeralThread = null
-                                route = MessagesRoute.List
-                                activityScope.launch {
-                                    withContext(Dispatchers.IO) { repository.softDeleteThread(thread) }
-                                    refreshDataNow()
-                                }
-                            },
-                            onBack = { route = MessagesRoute.Conversation(r.threadId) },
-                        )
-                    }
-                }
-
-                is MessagesRoute.NewMessage -> {
-                    val sharingSummary = when {
-                        pendingAttachments.size == 1 ->
-                            "Attaching ${pendingAttachments.first().displayName}"
-                        pendingAttachments.size > 1 ->
-                            "Attaching ${pendingAttachments.size} items"
-                        draftText.isNotBlank() ->
-                            "Choose a person for your message"
-                        else -> null
-                    }
-                    NewMessageContent(
-                        contacts = contacts,
-                        query = searchQuery,
-                        onQueryChange = { searchQuery = it },
-                        sharingSummary = sharingSummary,
-                        onPickContact = { contact ->
-                            activityScope.launch { openThreadForAddressAsync(contact.phoneNumber) }
-                        },
-                        onPickRawNumber = { number ->
-                            activityScope.launch { openThreadForAddressAsync(number) }
-                        },
-                        onBack = {
-                            pendingAttachments = emptyList()
-                            route = MessagesRoute.List
-                        },
-                    )
-                }
-
-                is MessagesRoute.Deleted -> {
-                    DeletedThreadsContent(
-                        deletedThreads = deletedThreads,
-                        nowMillis = nowMillis,
-                        onOpenDeletedThread = { t -> route = MessagesRoute.DeletedDetail(t.threadId) },
-                        onOpenErase = { route = MessagesRoute.Erase },
-                        onBack = { route = MessagesRoute.List },
-                    )
-                }
-
-                is MessagesRoute.DeletedDetail -> {
-                    val thread = deletedThreads.firstOrNull { it.threadId == r.threadId }
-                    if (thread != null) {
-                        DeletedThreadDetailContent(
-                            thread = thread,
-                            nowMillis = nowMillis,
-                            onPutBack = {
-                                route = MessagesRoute.List
-                                activityScope.launch {
-                                    withContext(Dispatchers.IO) { repository.restoreThread(thread.threadId) }
-                                    refreshDataNow()
-                                }
-                            },
-                            onBack = { route = MessagesRoute.Deleted },
-                        )
-                    }
-                }
-
-                is MessagesRoute.Erase -> {
-                    EraseThreadsContent(
-                        deletedCount = deletedThreads.size,
-                        onConfirmErase = {
                             route = MessagesRoute.List
                             activityScope.launch {
-                                withContext(Dispatchers.IO) { repository.eraseAllDeletedThreads() }
+                                withContext(Dispatchers.IO) { repository.softDeleteThread(thread) }
+                                refreshDataNow()
+                            }
+                        },
+                        onBack = {
+                            sendError = null
+                            ephemeralThread = null
+                            route = MessagesRoute.List
+                        },
+                        onOpenAttachment = ::openAttachment,
+                    )
+                }
+            }
+
+            is MessagesRoute.Attach -> {
+                val thread = currentThread(r.threadId)
+                if (thread != null) {
+                    val items = remember(thread, nowMillis, zone) {
+                        buildV5TranscriptItems(thread, nowMillis, zone)
+                    }
+                    MsgAttachScreen(
+                        title = thread.displayName,
+                        items = items,
+                        onBack = { route = MessagesRoute.List },
+                        onCall = { dialAddress(thread.address) },
+                        onVideoCall = { dialAddress(thread.address) },
+                        onDetails = { route = MessagesRoute.Details(thread.threadId) },
+                        onClose = { route = MessagesRoute.Conversation(thread.threadId) },
+                        onSelectOption = { option -> launchAttachmentPicker(thread.threadId, option) },
+                    )
+                }
+            }
+
+            is MessagesRoute.Details -> {
+                val thread = currentThread(r.threadId)
+                if (thread != null) {
+                    val isArchived = prefsState.archivedTimestamps.containsKey(thread.threadId)
+                    val isPinned = thread.threadId in prefsState.pinnedThreadIds
+                    val notificationsEnabled = thread.threadId !in prefsState.mutedThreadIds
+                    val mediaCount = remember(thread.messages) {
+                        thread.messages.sumOf { msg -> msg.attachments.count { it.isImage || it.isVideo } }
+                    }
+                    val mediaSubtitle = when (mediaCount) {
+                        0 -> "None yet"
+                        1 -> "1 item"
+                        else -> "$mediaCount items"
+                    }
+                    val subtitle = if (thread.senderKind == SenderKind.Machine) {
+                        "Automated · ${thread.address}"
+                    } else {
+                        "Mobile · ${thread.address}"
+                    }
+                    MsgDetailsScreen(
+                        name = thread.displayName,
+                        subtitle = subtitle,
+                        notificationsEnabled = notificationsEnabled,
+                        onNotificationsChange = { enabled ->
+                            prefs.setMuted(thread.threadId, !enabled)
+                            refreshPrefsAsync()
+                        },
+                        soundLabel = "Default",
+                        onSoundClick = ::openNotificationChannelSettings,
+                        pinned = isPinned,
+                        onPinnedChange = { pinned ->
+                            prefs.setPinned(thread.threadId, pinned)
+                            refreshPrefsAsync()
+                        },
+                        mediaSubtitle = mediaSubtitle,
+                        onMediaClick = {
+                            val firstMedia = thread.messages.flatMap { it.attachments }
+                                .firstOrNull { it.isImage || it.isVideo }
+                            if (firstMedia != null) openAttachment(firstMedia)
+                        },
+                        isArchived = isArchived,
+                        onArchiveClick = {
+                            if (isArchived) {
+                                prefs.unarchiveThread(thread.threadId)
+                            } else {
+                                prefs.archiveThread(thread.threadId, thread.lastTimestampMillis)
+                            }
+                            refreshPrefsAsync()
+                            route = MessagesRoute.List
+                        },
+                        onBlockClick = {
+                            activityScope.launch {
+                                withContext(Dispatchers.IO) {
+                                    if (prefs.canUseBlockedNumberProvider()) {
+                                        prefs.blockNumber(thread.address)
+                                    }
+                                    prefs.archiveThread(thread.threadId, thread.lastTimestampMillis)
+                                }
+                                refreshDataNow()
+                                route = MessagesRoute.List
+                            }
+                        },
+                        onDeleteClick = {
+                            ephemeralThread = null
+                            route = MessagesRoute.List
+                            activityScope.launch {
+                                withContext(Dispatchers.IO) { repository.softDeleteThread(thread) }
+                                refreshDataNow()
+                            }
+                        },
+                        onCallClick = { dialAddress(thread.address) },
+                        onVideoClick = { dialAddress(thread.address) },
+                        onContactClick = { openContactForThread(thread) },
+                        onBack = { route = MessagesRoute.Conversation(thread.threadId) },
+                    )
+                }
+            }
+
+            is MessagesRoute.NewChat -> {
+                val toState = rememberTextFieldState()
+                val sharingSummary = when {
+                    pendingAttachments.size == 1 -> "Attaching ${pendingAttachments.first().displayName}"
+                    pendingAttachments.size > 1 -> "Attaching ${pendingAttachments.size} items"
+                    draftText.isNotBlank() -> "Choose a person for your message"
+                    else -> null
+                }
+                val (topContacts, remainingContacts) = remember(contacts, activeThreads) {
+                    val recentAddresses = activeThreads
+                        .asSequence()
+                        .filter { it.senderKind == SenderKind.Person }
+                        .map { MessagesFormatting.normalizeAddress(it.address) }
+                        .take(4)
+                        .toSet()
+                    val top = contacts.filter {
+                        MessagesFormatting.normalizeAddress(it.phoneNumber) in recentAddresses
+                    }.take(4)
+                    val topIds = top.map { it.id }.toSet()
+                    top to contacts.filterNot { it.id in topIds }
+                }
+                MsgNewChatScreen(
+                    topContacts = topContacts,
+                    allContacts = remainingContacts,
+                    toState = toState,
+                    sharingSummary = sharingSummary,
+                    onPickContact = { contact ->
+                        activityScope.launch { openThreadForAddressAsync(contact.phoneNumber) }
+                    },
+                    onPickRawNumber = { number ->
+                        activityScope.launch { openThreadForAddressAsync(number) }
+                    },
+                    onCreateGroup = {},
+                    onCancel = {
+                        pendingAttachments = emptyList()
+                        route = MessagesRoute.List
+                    },
+                )
+            }
+
+            is MessagesRoute.Search -> {
+                val queryState = rememberTextFieldState()
+                var selectedFilter by rememberSaveable { mutableStateOf("") }
+                val q = queryState.text.toString().trim().lowercase()
+                val pinnedIds = prefsState.pinnedThreadIds
+
+                val results = remember(activeThreads, q, selectedFilter, pinnedIds, nowMillis, zone) {
+                    if (q.isEmpty() && selectedFilter.isEmpty()) {
+                        emptyList()
+                    } else {
+                        val matches = mutableListOf<SearchResultItem>()
+                        for (thread in activeThreads) {
+                            if (selectedFilter == "Unread" && !thread.unread) continue
+                            if (selectedFilter == "Starred" && thread.threadId !in pinnedIds) continue
+                            for (msg in thread.messages.asReversed()) {
+                                val filterOk = when (selectedFilter) {
+                                    "Images" -> msg.attachments.any { it.isImage }
+                                    "Videos" -> msg.attachments.any { it.isVideo }
+                                    "Links" -> MessagesFormatting.containsLink(msg.text)
+                                    "Places" -> msg.text.contains("maps.", ignoreCase = true) ||
+                                        msg.text.contains("geo:", ignoreCase = true)
+                                    else -> true
+                                }
+                                if (!filterOk) continue
+                                val textToSearch = MessagesFormatting.formatThreadPreview(msg)
+                                val queryOk = q.isEmpty() ||
+                                    msg.text.lowercase().contains(q) ||
+                                    thread.displayName.lowercase().contains(q) ||
+                                    thread.address.lowercase().contains(q)
+                                if (queryOk) {
+                                    matches += SearchResultItem(
+                                        threadId = thread.threadId,
+                                        name = thread.displayName,
+                                        text = textToSearch,
+                                        time = MessagesFormatting.formatV5ThreadStamp(msg.timestampMillis, nowMillis, zone),
+                                        initial = MessagesFormatting.initialForName(thread.displayName),
+                                    )
+                                }
+                            }
+                        }
+                        matches
+                    }
+                }
+
+                MsgSearchScreen(
+                    queryState = queryState,
+                    selectedFilter = selectedFilter,
+                    onSelectFilter = { selectedFilter = it },
+                    results = results,
+                    onResultClick = { item ->
+                        activeThreads.firstOrNull { it.threadId == item.threadId }?.let(::openThreadFromList)
+                    },
+                    onBack = { route = MessagesRoute.List },
+                )
+            }
+
+            is MessagesRoute.Archived -> {
+                val rows = remember(archivedThreads, nowMillis, zone) {
+                    archivedThreads.map { it.toConversationRowModel(nowMillis, zone) }
+                }
+                MsgArchivedScreen(
+                    conversations = rows,
+                    onOpenConversation = { id ->
+                        archivedThreads.firstOrNull { it.threadId == id }?.let(::openThreadFromList)
+                    },
+                    onBack = { route = MessagesRoute.List },
+                )
+            }
+
+            is MessagesRoute.Settings -> {
+                val blockedCount = prefsState.blockedNumbers.size
+                MsgSettingsScreen(
+                    chatFeaturesSubtitle = "SMS and MMS",
+                    blockedSubtitle = "$blockedCount blocked",
+                    outgoingSounds = prefsState.outgoingSounds,
+                    onOutgoingSoundsChange = { enabled ->
+                        prefs.setOutgoingSounds(enabled)
+                        refreshPrefsAsync()
+                    },
+                    onNotifications = { route = MessagesRoute.Notifications },
+                    onAppearance = ::openDisplaySettings,
+                    onBlocked = {
+                        refreshPrefsAsync()
+                        route = MessagesRoute.Blocked
+                    },
+                    onBack = { route = MessagesRoute.List },
+                )
+            }
+
+            is MessagesRoute.Notifications -> {
+                MsgNotificationsScreen(
+                    showNotifications = prefsState.showNotifications,
+                    onShowNotificationsChange = { enabled ->
+                        prefs.setShowNotifications(enabled)
+                        refreshPrefsAsync()
+                    },
+                    showOnLockScreen = prefsState.showOnLockScreen,
+                    onShowOnLockScreenChange = { enabled ->
+                        prefs.setShowOnLockScreen(enabled)
+                        refreshPrefsAsync()
+                    },
+                    popOnScreen = prefsState.popOnScreen,
+                    onPopOnScreenChange = { enabled ->
+                        prefs.setPopOnScreen(enabled)
+                        refreshPrefsAsync()
+                    },
+                    bubblesEnabled = prefsState.bubblesEnabled,
+                    onBubblesChange = { enabled ->
+                        prefs.setBubblesEnabled(enabled)
+                        refreshPrefsAsync()
+                    },
+                    vibrateEnabled = prefsState.vibrateEnabled,
+                    onVibrateChange = { enabled ->
+                        prefs.setVibrateEnabled(enabled)
+                        refreshPrefsAsync()
+                    },
+                    soundLabel = "Default",
+                    onSoundClick = ::openNotificationChannelSettings,
+                    dotLabel = if (prefsState.showNotifications) "On" else "Off",
+                    onDotClick = ::openAppNotificationSettings,
+                    onBack = { route = MessagesRoute.Settings },
+                )
+            }
+
+            is MessagesRoute.Blocked -> {
+                MsgBlockedScreen(
+                    spamProtection = prefsState.spamProtection,
+                    onSpamProtectionChange = { enabled ->
+                        prefs.setSpamProtection(enabled)
+                        refreshPrefsAsync()
+                    },
+                    blockedNumbers = prefsState.blockedNumbers,
+                    onUnblockNumber = { number ->
+                        activityScope.launch {
+                            withContext(Dispatchers.IO) { prefs.unblockNumber(number) }
+                            refreshPrefsAsync()
+                        }
+                    },
+                    onAddNumber = { number ->
+                        activityScope.launch {
+                            withContext(Dispatchers.IO) { prefs.blockNumber(number) }
+                            refreshPrefsAsync()
+                        }
+                    },
+                    spamConversationsSubtitle = MessagesFormatting.conversationCountLabel(0),
+                    canBlockNumbers = prefsState.canBlockNumbers,
+                    onBack = { route = MessagesRoute.Settings },
+                )
+            }
+
+            is MessagesRoute.Deleted -> {
+                val rows = remember(deletedThreads, nowMillis, zone) {
+                    deletedThreads.map { it.toConversationRowModel(nowMillis, zone, useDeletedTime = true) }
+                }
+                MsgDeletedScreen(
+                    conversations = rows,
+                    onOpenDeletedConversation = { id -> route = MessagesRoute.DeletedDetail(id) },
+                    onOpenErase = { route = MessagesRoute.Erase },
+                    onBack = { route = MessagesRoute.List },
+                )
+            }
+
+            is MessagesRoute.DeletedDetail -> {
+                val thread = deletedThreads.firstOrNull { it.threadId == r.threadId }
+                if (thread != null) {
+                    val items = remember(thread, nowMillis, zone) {
+                        buildV5TranscriptItems(thread, nowMillis, zone, showDeliveryStatus = false)
+                    }
+                    MsgDeletedDetailScreen(
+                        title = thread.displayName,
+                        items = items,
+                        onPutBack = {
+                            route = MessagesRoute.List
+                            activityScope.launch {
+                                withContext(Dispatchers.IO) { repository.restoreThread(thread.threadId) }
                                 refreshDataNow()
                             }
                         },
@@ -538,10 +955,25 @@ open class MessagesActivity : ComponentActivity() {
                     )
                 }
             }
+
+            is MessagesRoute.Erase -> {
+                MsgEraseScreen(
+                    deletedCount = deletedThreads.size,
+                    onConfirmErase = {
+                        route = MessagesRoute.List
+                        activityScope.launch {
+                            withContext(Dispatchers.IO) { repository.eraseAllDeletedThreads() }
+                            refreshDataNow()
+                        }
+                    },
+                    onBack = { route = MessagesRoute.Deleted },
+                )
+            }
         }
     }
 
     companion object {
+        private const val TAG = "RamsMessages"
         private const val OBSERVER_DEBOUNCE_MILLIS = 100L
     }
 }

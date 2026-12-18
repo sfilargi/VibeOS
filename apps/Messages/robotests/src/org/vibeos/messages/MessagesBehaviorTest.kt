@@ -12,13 +12,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
+import com.vibeos.ui.theme.VibeTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -28,7 +27,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.vibeos.rams.design.RamsScreen
 import java.time.ZoneId
 
 @RunWith(RobolectricTestRunner::class)
@@ -75,15 +73,14 @@ class MessagesBehaviorTest {
                 ),
             ),
         )
+        val items = buildV5TranscriptItems(bankThread, 1_765_656_600_000L, ZoneId.of("UTC"))
 
         composeRule.setContent {
-            RamsScreen {
-                ConversationContent(
-                    thread = bankThread,
-                    draft = "",
-                    onDraftChange = {},
-                    nowMillis = 1_765_656_600_000L,
-                    zone = ZoneId.of("UTC"),
+            VibeTheme {
+                MsgConversationScreen(
+                    title = bankThread.displayName,
+                    items = items,
+                    isAutomated = true,
                 )
             }
         }
@@ -100,33 +97,26 @@ class MessagesBehaviorTest {
     }
 
     @Test
-    fun personConversationSendButtonActivatesOnlyWhenDraftNonBlank() {
+    fun personConversationSendButtonAppearsOnlyWhenDraftNonBlank() {
         var draft by mutableStateOf("")
         var sentCount = 0
-        val anna = MessageThread(
-            threadId = 1L,
-            address = "+447700900142",
-            displayName = "Anna Weber",
-            senderKind = SenderKind.Person,
-            messages = emptyList(),
-        )
 
         composeRule.setContent {
-            RamsScreen {
-                ConversationContent(
-                    thread = anna,
+            VibeTheme {
+                MsgConversationScreen(
+                    title = "Anna Weber",
+                    items = emptyList(),
+                    isAutomated = false,
                     draft = draft,
                     onDraftChange = { draft = it },
-                    nowMillis = 1_765_656_600_000L,
-                    zone = ZoneId.of("UTC"),
                     onSend = { sentCount++ },
                 )
             }
         }
 
-        composeRule.onNodeWithText("Send").assertIsNotEnabled()
+        composeRule.onNodeWithContentDescription("Record voice message").assertIsDisplayed()
         composeRule.runOnIdle { draft = "On my way." }
-        composeRule.onNodeWithText("Send").assertIsEnabled().performClick()
+        composeRule.onNodeWithContentDescription("Send").assertIsDisplayed().performClick()
         assertEquals(1, sentCount)
     }
 
@@ -164,59 +154,38 @@ class MessagesBehaviorTest {
     }
 
     @Test
-    fun unreadThreadRowExposesTalkBackNewSemantics() {
-        val threads = listOf(
-            MessageThread(
-                threadId = 1L,
-                address = "+447700900142",
-                displayName = "Anna Weber",
-                senderKind = SenderKind.Person,
-                messages = listOf(
-                    ChatMessage(
-                        id = 101L,
-                        threadId = 1L,
-                        address = "+447700900142",
-                        text = "Running late.",
-                        timestampMillis = 1_765_617_120_000L,
-                        isMine = false,
-                        isRead = false,
-                    ),
-                ),
-                unread = true,
-            ),
-            MessageThread(
-                threadId = 2L,
-                address = "+447700900318",
-                displayName = "Jonas Berg",
-                senderKind = SenderKind.Person,
-                messages = listOf(
-                    ChatMessage(
-                        id = 201L,
-                        threadId = 2L,
-                        address = "+447700900318",
-                        text = "Thanks.",
-                        timestampMillis = 1_765_610_000_000L,
-                        isMine = false,
-                        isRead = true,
-                    ),
-                ),
-                unread = false,
-            ),
+    fun unreadThreadRowExposesTalkBackUnreadSemantics() {
+        val rows = listOf(
+            ConversationRowModel(1L, "Anna Weber", "9:12 AM", "Running late.", unread = true),
+            ConversationRowModel(2L, "Jonas Berg", "8:40 AM", "Thanks.", unread = false),
         )
 
         composeRule.setContent {
-            RamsScreen {
-                MessagesListContent(
-                    activeThreads = threads,
-                    deletedCount = 0,
-                    nowMillis = 1_765_656_600_000L,
-                    zone = ZoneId.of("UTC"),
-                )
+            VibeTheme {
+                MsgListScreen(conversations = rows, archivedCount = 0)
             }
         }
 
-        composeRule.onNodeWithContentDescription("Anna Weber, new").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Anna Weber, unread").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("Jonas Berg").assertIsDisplayed()
+    }
+
+    @Test
+    fun prefsPersistArchiveAutoUnarchivePinAndMute() {
+        val prefs = MessagesPrefs(context)
+        prefs.archiveThread(threadId = 77L, archivedAtMillis = 1_000L)
+        assertTrue(prefs.isThreadArchived(77L, lastMessageMillis = 1_000L))
+        // Receiving a newer message automatically moves the thread back to the inbox.
+        assertFalse(prefs.isThreadArchived(77L, lastMessageMillis = 2_000L))
+
+        prefs.setPinned(77L, true)
+        prefs.setMuted(77L, true)
+        assertTrue(77L in prefs.loadState().pinnedThreadIds)
+        assertFalse(prefs.shouldNotifyThread(77L))
+
+        prefs.setMuted(77L, false)
+        prefs.setPinned(77L, false)
+        assertTrue(prefs.shouldNotifyThread(77L))
     }
 
     @Test

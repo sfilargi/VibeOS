@@ -114,6 +114,7 @@ object MessagesNotifier {
         body: String,
         timestampMillis: Long,
     ) {
+        if (!MessagesPrefs(context).shouldNotifyThread(threadId)) return
         val nm = context.getSystemService(NotificationManager::class.java) ?: return
         val notification = buildIncomingNotification(
             context = context,

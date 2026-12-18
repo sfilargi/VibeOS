@@ -380,4 +380,25 @@ class MessagesLogicTest {
             MessagesFormatting.evaluateMultipartSendOutcome(3, mapOf(0 to true, 1 to false, 2 to true)),
         )
     }
+
+    @Test
+    fun formatsV5TimestampsInitialsAndLinkDetection() {
+        val now = millis(2026, 12, 13, 20, 10) // Sunday
+        assertEquals("9:02 AM", MessagesFormatting.formatV5ThreadStamp(millis(2026, 12, 13, 9, 2), now, zone))
+        assertEquals("2:08 PM", MessagesFormatting.formatV5ThreadStamp(millis(2026, 12, 13, 14, 8), now, zone))
+        assertEquals("Yesterday", MessagesFormatting.formatV5ThreadStamp(millis(2026, 12, 12, 18, 40), now, zone))
+        assertEquals("Wed", MessagesFormatting.formatV5ThreadStamp(millis(2026, 12, 9, 16, 47), now, zone))
+        assertEquals("Dec 3", MessagesFormatting.formatV5ThreadStamp(millis(2026, 12, 3, 10, 0), now, zone))
+
+        assertEquals("Today", MessagesFormatting.formatV5DayHeading(millis(2026, 12, 13, 8, 55), now, zone))
+        assertEquals("Yesterday", MessagesFormatting.formatV5DayHeading(millis(2026, 12, 12, 21, 15), now, zone))
+        assertEquals("Monday", MessagesFormatting.formatV5DayHeading(millis(2026, 12, 7, 8, 30), now, zone))
+
+        assertEquals("M", MessagesFormatting.initialForName("Mom"))
+        assertEquals("#", MessagesFormatting.initialForName("+1 555 0109"))
+        assertEquals("1 conversation", MessagesFormatting.conversationCountLabel(1))
+        assertEquals("3 conversations", MessagesFormatting.conversationCountLabel(3))
+        assertTrue(MessagesFormatting.containsLink("See https://example.com/map"))
+        assertFalse(MessagesFormatting.containsLink("Bring the blue dish"))
+    }
 }

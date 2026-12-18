@@ -4,18 +4,26 @@
  */
 package org.vibeos.messages
 
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.runtime.Composable
+import com.vibeos.ui.components.KeyboardLanguage
+import com.vibeos.ui.components.KeyboardMode
+import com.vibeos.ui.components.rememberKeyboardState
+import com.vibeos.ui.theme.VibeTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.vibeos.rams.design.MockScreen
 import org.vibeos.rams.screenshot.RamsScreenshotRule
-import org.vibeos.rams.storybook.StorybookScreens
-import java.time.ZoneId
-import java.time.ZonedDateTime
 
+/**
+ * Captures all 10 VibeOS v5 Messages mockup screens through production `RamsMessagesLib`
+ * composables at OnePlus 15R (`macan`) resolution (`1272 x 2800 px` @ `480 dpi` / DPR 3)
+ * for offline `pixelmatch` verification against `design/mockups/Msg*.dc.html`, plus verifies
+ * the 3 native non-mockup screens (`Deleted`, `DeletedDetail`, `Erase`).
+ */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w424dp-h933dp-xxhdpi")
 class MessagesScreenshotTest {
@@ -23,254 +31,192 @@ class MessagesScreenshotTest {
     @get:Rule
     val screenshotRule = RamsScreenshotRule()
 
-    private val zone = ZoneId.of("UTC")
-    // Sunday 13 December 2026, 20:10 UTC (matches MessagesMockup & ConversationMockup)
-    private val nowMillis = millis(2026, 12, 13, 20, 10)
+    private val mockupConversations = listOf(
+        ConversationRowModel(1L, "Maya", "2:08 PM", "Did you get my voicemail? It’s about Saturday", unread = true),
+        ConversationRowModel(2L, "Jonas", "1:48 PM", "Sounds good, see you then", unread = true),
+        ConversationRowModel(3L, "Mom", "9:02 AM", "Bring the blue dish if you can", unread = true),
+        ConversationRowModel(4L, "Priya", "Yesterday", "You: Lunch was great, thanks!"),
+        ConversationRowModel(5L, "Leo", "Yesterday", "Call you back in a bit"),
+        ConversationRowModel(6L, "Sam", "Tue", "Photo"),
+        ConversationRowModel(7L, "Ben", "Mon", "You: Sent the files"),
+        ConversationRowModel(8L, "Nina", "Dec 14", "Happy birthday!! 🎉"),
+        ConversationRowModel(9L, "Alex", "Dec 12", "You: See you at 4"),
+        ConversationRowModel(10L, "Omar", "Dec 9", "Thanks again"),
+    )
 
-    private fun millis(year: Int, month: Int, day: Int, hour: Int, minute: Int): Long =
-        ZonedDateTime.of(year, month, day, hour, minute, 0, 0, zone).toInstant().toEpochMilli()
+    private val mockupMomThread = listOf(
+        TranscriptItem.Day("Monday"),
+        TranscriptItem.In("Happy Monday! Call me when you have a minute.", "8:30 AM"),
+        TranscriptItem.Out("Great talking. I’ll check the train times for Sunday.", "12:31 PM"),
+        TranscriptItem.Day("Yesterday"),
+        TranscriptItem.In("Did you get home okay?", "9:15 PM"),
+        TranscriptItem.Out("Yes, just walked in. Thanks for dinner!", "9:18 PM"),
+        TranscriptItem.Day("Today"),
+        TranscriptItem.In("Are you still coming Sunday?", "8:55 AM"),
+        TranscriptItem.In("Bring the blue dish if you can", "9:02 AM"),
+    )
 
-    private fun sampleThreads(): List<MessageThread> = listOf(
-        MessageThread(
-            threadId = 1L,
-            address = "+44 7700 900142",
-            displayName = "Anna Weber",
-            senderKind = SenderKind.Person,
-            messages = listOf(
-                ChatMessage(
-                    id = 101L,
-                    threadId = 1L,
-                    address = "+44 7700 900142",
-                    text = "Are we still on for the design review tomorrow?",
-                    timestampMillis = millis(2026, 12, 12, 21, 4),
-                    isMine = true,
-                ),
-                ChatMessage(
-                    id = 102L,
-                    threadId = 1L,
-                    address = "+44 7700 900142",
-                    text = "Yes. 09:30 at the studio.",
-                    timestampMillis = millis(2026, 12, 12, 21, 10),
-                    isMine = false,
-                ),
-                ChatMessage(
-                    id = 103L,
-                    threadId = 1L,
-                    address = "+44 7700 900142",
-                    text = "Good. I'll bring the printed icon sheet.",
-                    timestampMillis = millis(2026, 12, 13, 8, 53),
-                    isMine = true,
-                    deliveryState = DeliveryState.Read,
-                    statusTimeMillis = millis(2026, 12, 13, 8, 55),
-                ),
-                ChatMessage(
-                    id = 104L,
-                    threadId = 1L,
-                    address = "+44 7700 900142",
-                    text = "Running ten minutes late. Start without me.",
-                    timestampMillis = millis(2026, 12, 13, 9, 12),
-                    isMine = false,
-                    isRead = false,
-                ),
-            ),
-            unread = true,
-        ),
-        MessageThread(
-            threadId = 2L,
-            address = "Parcel service",
-            displayName = "Parcel service",
-            senderKind = SenderKind.Machine,
-            messages = listOf(
-                ChatMessage(
-                    id = 201L,
-                    threadId = 2L,
-                    address = "Parcel service",
-                    text = "Your parcel arrives today between 14:00 and 16:00.",
-                    timestampMillis = millis(2026, 12, 13, 8, 30),
-                    isMine = false,
-                ),
-            ),
-            unread = false,
-        ),
-        MessageThread(
-            threadId = 3L,
-            address = "Bank",
-            displayName = "Bank",
-            senderKind = SenderKind.Machine,
-            messages = listOf(
-                ChatMessage(
-                    id = 301L,
-                    threadId = 3L,
-                    address = "Bank",
-                    text = "Your sign-in code is 482 913. It expires in 10 minutes. Do not share it.",
-                    timestampMillis = millis(2026, 12, 13, 7, 58),
-                    isMine = false,
-                ),
-            ),
-            unread = false,
-        ),
-        MessageThread(
-            threadId = 4L,
-            address = "+44 7700 900771",
-            displayName = "Mum",
-            senderKind = SenderKind.Person,
-            messages = listOf(
-                ChatMessage(
-                    id = 401L,
-                    threadId = 4L,
-                    address = "+44 7700 900771",
-                    text = "Photos from Sunday are in the shared album.",
-                    timestampMillis = millis(2026, 12, 13, 7, 30),
-                    isMine = false,
-                    isRead = false,
-                ),
-            ),
-            unread = true,
-        ),
-        MessageThread(
-            threadId = 5L,
-            address = "+44 7700 900318",
-            displayName = "Jonas Berg",
-            senderKind = SenderKind.Person,
-            messages = listOf(
-                ChatMessage(
-                    id = 501L,
-                    threadId = 5L,
-                    address = "+44 7700 900318",
-                    text = "Thanks. See you there.",
-                    timestampMillis = millis(2026, 12, 12, 18, 40),
-                    isMine = false,
-                ),
-            ),
-            unread = false,
-        ),
-        MessageThread(
-            threadId = 6L,
-            address = "+44 7700 900604",
-            displayName = "Marta Ruiz",
-            senderKind = SenderKind.Person,
-            messages = listOf(
-                ChatMessage(
-                    id = 601L,
-                    threadId = 6L,
-                    address = "+44 7700 900604",
-                    text = "Agreed. I'll change it.",
-                    timestampMillis = millis(2026, 12, 9, 16, 47),
-                    isMine = true,
-                ),
-            ),
-            unread = false,
-        ),
+    private val mockupTopContacts = listOf("Mom", "Maya", "Jonas", "Priya").mapIndexed { i, name ->
+        ContactEntry(id = "top_$i", displayName = name, phoneNumber = "+1 555 010$i", label = "Mobile")
+    }
+
+    private val mockupAllContacts = listOf("Alex", "Ben", "Leo", "Nina", "Omar", "Rosa", "Sam", "Tom").mapIndexed { i, name ->
+        ContactEntry(id = "all_$i", displayName = name, phoneNumber = "+1 555 020$i", label = "Mobile")
+    }
+
+    private val mockupSearchResults = listOf(
+        SearchResultItem(3L, "Mom", "Great talking. I’ll check the train times for Sunday.", "12:31 PM", clickable = true),
+        SearchResultItem(3L, "Mom", "Are you still coming Sunday?", "8:55 AM", clickable = true),
+        SearchResultItem(2L, "Jonas", "Are we still on for Sunday brunch?", "Mon", clickable = false),
+    )
+
+    private val mockupArchived = listOf(
+        ConversationRowModel(11L, "Rosa", "Nov 30", "You: Thanks for the recipe"),
+        ConversationRowModel(12L, "Tom", "Nov 12", "Got it"),
+        ConversationRowModel(13L, "+1 555 0109", "Oct 3", "Your parcel is out for delivery", initial = "#"),
+    )
+
+    private val v5Screens: List<Pair<String, @Composable () -> Unit>> = listOf(
+        "MsgList" to {
+            MsgListScreen(
+                conversations = mockupConversations,
+                archivedCount = 3,
+                showArchivedRow = true,
+                deletedCount = 0,
+            )
+        },
+        "MsgConversation" to {
+            val kb = rememberKeyboardState("Yes! I’ll bring the", KeyboardLanguage.English, KeyboardMode.Letters)
+            MsgConversationScreen(
+                title = "Mom",
+                items = mockupMomThread,
+                embeddedKeyboard = kb,
+            )
+        },
+        "MsgNewChat" to {
+            MsgNewChatScreen(
+                topContacts = mockupTopContacts,
+                allContacts = mockupAllContacts,
+            )
+        },
+        "MsgSearch" to {
+            val query = rememberTextFieldState("Sunday")
+            MsgSearchScreen(
+                queryState = query,
+                selectedFilter = "",
+                onSelectFilter = {},
+                results = mockupSearchResults,
+            )
+        },
+        "MsgDetails" to {
+            MsgDetailsScreen(
+                name = "Mom",
+                subtitle = "Mobile · +1 555 0142",
+                notificationsEnabled = true,
+                soundLabel = "Chime",
+                pinned = false,
+                mediaSubtitle = "None yet",
+            )
+        },
+        "MsgAttach" to {
+            MsgAttachScreen(
+                title = "Mom",
+                items = mockupMomThread,
+            )
+        },
+        "MsgArchived" to {
+            MsgArchivedScreen(
+                conversations = mockupArchived,
+            )
+        },
+        "MsgBlocked" to {
+            MsgBlockedScreen(
+                spamProtection = true,
+                onSpamProtectionChange = {},
+                blockedNumbers = listOf("+1 555 0109", "+1 555 0111"),
+                onUnblockNumber = {},
+                spamConversationsSubtitle = "4 conversations",
+            )
+        },
+        "MsgNotifications" to {
+            MsgNotificationsScreen(
+                showNotifications = true,
+                onShowNotificationsChange = {},
+                showOnLockScreen = true,
+                onShowOnLockScreenChange = {},
+                popOnScreen = true,
+                onPopOnScreenChange = {},
+                bubblesEnabled = false,
+                onBubblesChange = {},
+                vibrateEnabled = true,
+                onVibrateChange = {},
+                soundLabel = "Chime",
+                dotLabel = "On",
+            )
+        },
+        "MsgSettings" to {
+            MsgSettingsScreen(
+                chatFeaturesSubtitle = "Connected · typing indicators, read receipts",
+                blockedSubtitle = "2 blocked",
+                outgoingSounds = true,
+            )
+        },
     )
 
     @Test
-    fun messagesListMatchesStorybookGolden() {
-        val threads = sampleThreads()
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "messages-list",
-            expectedContent = StorybookScreens.getValue("messages"),
-            actualContent = {
-                MockScreen(status = "20:10") {
-                    MessagesListContent(
-                        activeThreads = threads,
-                        deletedCount = 0,
-                        nowMillis = nowMillis,
-                        zone = zone,
-                    )
+    fun captureAllV5MockupScreens() {
+        val filter = RamsScreenshotRule.requestedV5Screens()
+        val targets = if (filter != null) {
+            v5Screens.filter { it.first in filter }
+        } else {
+            v5Screens
+        }
+        val outDir = RamsScreenshotRule.resolveV5CaptureDir()
+        var captured = 0
+        for ((name, content) in targets) {
+            screenshotRule.composeRule.mainClock.autoAdvance = false
+            val bmp = screenshotRule.captureV5Screen(name = name, outputDir = outDir) {
+                VibeTheme {
+                    content()
                 }
-            },
-        )
+            }
+            assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, bmp.width)
+            assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, bmp.height)
+            bmp.recycle()
+            captured++
+        }
+        assertEquals(targets.size, captured)
     }
 
     @Test
-    fun conversationMatchesStorybookGolden() {
-        val anna = sampleThreads().first()
-        screenshotRule.assertMatchesReferenceComposable(
-            name = "messages-conversation",
-            expectedContent = StorybookScreens.getValue("conversation"),
-            actualContent = {
-                MockScreen(status = "20:10") {
-                    ConversationContent(
-                        thread = anna,
-                        draft = "",
-                        onDraftChange = {},
-                        nowMillis = nowMillis,
-                        zone = zone,
-                    )
-                }
-            },
-        )
-    }
+    fun nativeNonMockupV5ScreensRenderAtMacanResolution() {
+        if (RamsScreenshotRule.requestedV5Screens() != null) return
 
-    @Test
-    fun automatedOtpEmptyNewDeletedAndEraseRenderAtMacanResolution() {
-        val threads = sampleThreads()
-        val bank = threads[2]
-        val deleted = listOf(
-            threads[4].copy(deletedAtMillis = millis(2026, 12, 13, 19, 40)),
-            threads[5].copy(deletedAtMillis = millis(2026, 12, 12, 11, 20)),
-        )
-
-        val bankBmp = screenshotRule.captureScreen("messages-automated-otp") {
-            MockScreen(status = "20:10") {
-                ConversationContent(
-                    thread = bank,
-                    draft = "",
-                    onDraftChange = {},
-                    nowMillis = nowMillis,
-                    zone = zone,
-                )
+        val deletedBmp = screenshotRule.captureScreen("messages-v5-deleted") {
+            VibeTheme {
+                MsgDeletedScreen(conversations = mockupArchived)
             }
         }
-        assertEquals(1272, bankBmp.width)
-        assertEquals(2800, bankBmp.height)
+        assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, deletedBmp.width)
+        assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, deletedBmp.height)
+        deletedBmp.recycle()
 
-        val emptyBmp = screenshotRule.captureScreen("messages-empty") {
-            MockScreen(status = "20:10") {
-                MessagesListContent(
-                    activeThreads = emptyList(),
-                    deletedCount = 0,
-                    nowMillis = nowMillis,
-                    zone = zone,
-                )
+        val detailBmp = screenshotRule.captureScreen("messages-v5-deleted-detail") {
+            VibeTheme {
+                MsgDeletedDetailScreen(title = "Rosa", items = mockupMomThread)
             }
         }
-        assertEquals(1272, emptyBmp.width)
-        assertEquals(2800, emptyBmp.height)
+        assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, detailBmp.width)
+        assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, detailBmp.height)
+        detailBmp.recycle()
 
-        val newBmp = screenshotRule.captureScreen("messages-new") {
-            MockScreen(status = "20:10") {
-                NewMessageContent(
-                    contacts = listOf(
-                        ContactEntry("1", "Anna Weber", "+44 7700 900142", "Mobile"),
-                        ContactEntry("2", "Jonas Berg", "+44 7700 900318", "Mobile"),
-                    ),
-                    query = "",
-                    onQueryChange = {},
-                )
+        val eraseBmp = screenshotRule.captureScreen("messages-v5-erase") {
+            VibeTheme {
+                MsgEraseScreen(deletedCount = 3)
             }
         }
-        assertEquals(1272, newBmp.width)
-        assertEquals(2800, newBmp.height)
-
-        val deletedBmp = screenshotRule.captureScreen("messages-deleted") {
-            MockScreen(status = "20:10") {
-                DeletedThreadsContent(
-                    deletedThreads = deleted,
-                    nowMillis = nowMillis,
-                    zone = zone,
-                )
-            }
-        }
-        assertEquals(1272, deletedBmp.width)
-        assertEquals(2800, deletedBmp.height)
-
-        val eraseBmp = screenshotRule.captureScreen("messages-erase") {
-            MockScreen(status = "20:10") {
-                EraseThreadsContent(deletedCount = deleted.size)
-            }
-        }
-        assertEquals(1272, eraseBmp.width)
-        assertEquals(2800, eraseBmp.height)
+        assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, eraseBmp.width)
+        assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, eraseBmp.height)
+        eraseBmp.recycle()
     }
 }

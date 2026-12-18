@@ -10,71 +10,90 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.os.PersistableBundle
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.delay
-import org.vibeos.rams.design.DayLabel
-import org.vibeos.rams.design.FactRow
-import org.vibeos.rams.design.Field
-import org.vibeos.rams.design.Footer
-import org.vibeos.rams.design.ForwardButton
-import org.vibeos.rams.design.Grid
-import org.vibeos.rams.design.Hairline
-import org.vibeos.rams.design.HairlineButton
-import org.vibeos.rams.design.Haptics
-import org.vibeos.rams.design.Header
-import org.vibeos.rams.design.Label
-import org.vibeos.rams.design.Light
-import org.vibeos.rams.design.Name
-import org.vibeos.rams.design.PageRow
-import org.vibeos.rams.design.Rams
-import org.vibeos.rams.design.RowLine
-import org.vibeos.rams.design.Section
-import org.vibeos.rams.design.TimeRow
-import org.vibeos.rams.design.hairline
+import com.vibeos.ui.components.BottomFloating
+import com.vibeos.ui.components.CircleIconButton
+import com.vibeos.ui.components.Divider
+import com.vibeos.ui.components.FloatingPillButton
+import com.vibeos.ui.components.HeaderNav
+import com.vibeos.ui.components.IconBadge
+import com.vibeos.ui.components.InitialBadge
+import com.vibeos.ui.components.KeyboardState
+import com.vibeos.ui.components.ListRow
+import com.vibeos.ui.components.ListScreen
+import com.vibeos.ui.components.ScreenHeader
+import com.vibeos.ui.components.SectionLabel
+import com.vibeos.ui.components.TextWithCaret
+import com.vibeos.ui.components.UnderlineTextField
+import com.vibeos.ui.components.VibeIcon
+import com.vibeos.ui.components.VibeScreen
+import com.vibeos.ui.components.VibeText
+import com.vibeos.ui.components.VibeTextLine
+import com.vibeos.ui.components.blackHalo
+import com.vibeos.ui.components.bottomDivider
+import com.vibeos.ui.components.snapBorderWidth
+import com.vibeos.ui.components.vibeOutline
+import com.vibeos.ui.icons.VibeIcons
+import com.vibeos.ui.theme.VibeAlpha
+import com.vibeos.ui.theme.VibeTheme
+import com.vibeos.ui.theme.vibeTextStyle
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlin.math.floor
 
 /**
  * Copies a 6-digit verification code to the system clipboard with `ClipDescription.EXTRA_IS_SENSITIVE = true`,
@@ -90,750 +109,1284 @@ fun copySensitiveOtpToClipboard(context: Context, rawSixDigits: String): ClipDat
     return clip
 }
 
-/**
- * Active Messages list screen matching `MessagesMockup` (`Screens.kt:168-205`):
- * day-grouped `Section`s, `TimeRow`s with optional `"Automated"` label and right-edge unread
- * `Light(true)`, optional `Deleted` `PageRow` at list end, and `"N new"` + `New message` footer.
- */
-@Composable
-fun ColumnScope.MessagesListContent(
-    activeThreads: List<MessageThread>,
-    deletedCount: Int,
+/** Converts a production [MessageThread] into v5 [TranscriptItem] entries grouped by day. */
+fun buildV5TranscriptItems(
+    thread: MessageThread,
     nowMillis: Long,
     zone: ZoneId = ZoneId.systemDefault(),
-    onOpenThread: (MessageThread) -> Unit = {},
-    onNewMessage: () -> Unit = {},
-    onOpenDeleted: () -> Unit = {},
-    onClose: () -> Unit = {},
-) {
-    val sections = remember(activeThreads, nowMillis, zone) {
-        MessagesFormatting.groupThreadsByDay(activeThreads, nowMillis, zone)
-    }
-    val footerCount = remember(activeThreads) {
-        MessagesFormatting.formatUnreadFooterCount(activeThreads)
-    }
-
-    Header("Messages", close = true, onClose = onClose)
-
-    if (activeThreads.isEmpty() && deletedCount == 0) {
-        Column(Modifier.weight(1f).fillMaxWidth()) {
-            Spacer(Modifier.height(Grid.SectionTop))
-            Label("No messages.", size = 15.sp, color = Rams.QuietInk)
-        }
-    } else {
-        LazyColumn(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
-            if (activeThreads.isEmpty()) {
-                item(key = "empty") {
-                    Spacer(Modifier.height(Grid.SectionTop))
-                    Label("No messages.", size = 15.sp, color = Rams.QuietInk)
-                }
-            } else {
-                sections.forEach { section ->
-                    item(key = "sec_${section.title}") {
-                        Section(section.title)
-                    }
-                    itemsIndexed(
-                        items = section.threads,
-                        key = { _, t -> "thread_${t.threadId}" },
-                    ) { index, thread ->
-                        val stamp = MessagesFormatting.formatThreadStamp(
-                            timestampMillis = thread.lastTimestampMillis,
-                            nowMillis = nowMillis,
-                            zone = zone,
-                        )
-                        val preview = MessagesFormatting.formatThreadPreview(thread.lastMessage)
-                        ThreadListRow(
-                            time = stamp,
-                            name = thread.displayName,
-                            preview = preview,
-                            unread = thread.unread,
-                            automated = (thread.senderKind == SenderKind.Machine),
-                            onClick = { onOpenThread(thread) },
-                        )
-                        if (index < section.threads.lastIndex) {
-                            RowLine()
-                        }
-                    }
-                }
-            }
-
-            if (deletedCount > 0) {
-                item(key = "deleted_section") {
-                    Section("Deleted")
-                    PageRow(
-                        title = "Deleted",
-                        state = MessagesFormatting.deletedSummary(deletedCount),
-                        onClick = onOpenDeleted,
-                    )
-                }
-            }
-        }
-    }
-
-    Footer {
-        if (footerCount != null) {
-            Label(footerCount, size = 15.sp, color = Rams.QuietInk, tabular = true)
-        }
-        Spacer(Modifier.weight(1f))
-        ForwardButton("New message", onClick = onNewMessage)
-    }
-}
-
-@Composable
-private fun ThreadListRow(
-    time: String,
-    name: String,
-    preview: String,
-    unread: Boolean,
-    automated: Boolean,
-    onClick: () -> Unit,
-) {
-    val spoken = buildString {
-        append(name)
-        if (automated) append(", Automated")
-        if (unread) append(", new")
-    }
-    TimeRow(
-        time = time,
-        modifier = Modifier.semantics { contentDescription = spoken },
-        onClick = onClick,
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Label(
-                text = name,
-                modifier = Modifier.weight(1f, fill = false),
-                size = 17.sp,
-                weight = FontWeight.Medium,
-                maxLines = 1,
-                ellipsis = true,
-            )
-            if (automated) {
-                Spacer(Modifier.width(8.dp))
-                Label("Automated", size = 13.sp, color = Rams.QuietInk, maxLines = 1)
-            }
-            Spacer(Modifier.weight(1f))
-            if (unread) {
-                Spacer(Modifier.width(8.dp))
-                Light(on = true)
-            }
-        }
-        Spacer(Modifier.height(2.dp))
-        Label(preview, size = 15.sp, maxLines = 2, ellipsis = true)
-    }
-}
-
-private sealed interface TranscriptEntry {
-    val key: String
-}
-
-private data class DayHeaderEntry(
-    val label: String,
-    override val key: String,
-) : TranscriptEntry
-
-private data class MessageEntry(
-    val message: ChatMessage,
-    val isLastSent: Boolean,
-    override val key: String,
-) : TranscriptEntry
-
-private fun buildTranscriptEntries(
-    messages: List<ChatMessage>,
-    nowMillis: Long,
-    zone: ZoneId,
-): List<TranscriptEntry> {
+    showDeliveryStatus: Boolean = true,
+): List<TranscriptItem> {
+    val messages = thread.messages
     if (messages.isEmpty()) return emptyList()
     val lastSentId = messages.lastOrNull { it.isMine }?.id
-    val out = ArrayList<TranscriptEntry>(messages.size + 4)
+    val isAutomated = (thread.senderKind == SenderKind.Machine)
+    val out = ArrayList<TranscriptItem>(messages.size + 4)
     var previousDate: LocalDate? = null
     for (msg in messages) {
         val date = Instant.ofEpochMilli(msg.timestampMillis).atZone(zone).toLocalDate()
         if (date != previousDate) {
-            out += DayHeaderEntry(
-                label = MessagesFormatting.conversationDayLabel(msg.timestampMillis, nowMillis, zone),
-                key = "day_${date}",
-            )
+            out += TranscriptItem.Day(MessagesFormatting.formatV5DayHeading(msg.timestampMillis, nowMillis, zone))
             previousDate = date
         }
-        out += MessageEntry(
+        val caption = MessagesFormatting.formatV5MessageCaption(
             message = msg,
-            isLastSent = (msg.isMine && msg.id == lastSentId),
-            key = "msg_${msg.protocol}_${msg.id}",
+            showDeliveryStatus = showDeliveryStatus && msg.isMine && msg.id == lastSentId,
+            zone = zone,
         )
+        if (msg.isMine) {
+            out += TranscriptItem.Out(
+                text = msg.text,
+                time = caption,
+                attachments = msg.attachments,
+            )
+        } else {
+            val otp = if (isAutomated) MessagesFormatting.extractOtpCode(msg.text) else null
+            out += TranscriptItem.In(
+                text = msg.text,
+                time = caption,
+                attachments = msg.attachments,
+                otpCode = otp,
+            )
+        }
     }
     return out
 }
 
-/**
- * Conversation transcript matching `ConversationMockup` (`Screens.kt:209-249`):
- * zero bubbles, received text flush-left from margin (`end = Grid.Text`), sent text held to right
- * (`start = Grid.Text`, lines flush-left), honest delivery wording, 6-digit sensitive OTP copy button
- * on automated messages, and filled `Field` + `Send` footer (or `"Automated messages cannot be answered."`
- * + red `Delete` for automated threads).
- */
+// =============================================================================================
+// 1. MsgList — conversation list (mockup MsgList.dc.html)
+// =============================================================================================
+
 @Composable
-fun ColumnScope.ConversationContent(
-    thread: MessageThread,
-    draft: String,
-    onDraftChange: (String) -> Unit,
-    nowMillis: Long,
-    zone: ZoneId = ZoneId.systemDefault(),
+fun MsgListScreen(
+    conversations: List<ConversationRowModel>,
+    archivedCount: Int = 0,
+    showArchivedRow: Boolean = true,
+    deletedCount: Int = 0,
+    onOpenConversation: (Long) -> Unit = {},
+    onStartChat: () -> Unit = {},
+    onSearch: () -> Unit = {},
+    onSettings: () -> Unit = {},
+    onOpenArchived: () -> Unit = {},
+    onOpenDeleted: () -> Unit = {},
+    onClose: () -> Unit = {},
+) {
+    val d = VibeTheme.dimens
+    ListScreen(
+        header = {
+            ScreenHeader(title = "Messages", nav = HeaderNav.home(onClose)) {
+                CircleIconButton(VibeIcons.Search, "Search messages", onSearch)
+                CircleIconButton(VibeIcons.MoreVertical, "Messages settings", onSettings)
+            }
+        },
+        bottomPadding = 140.dp,
+        overlay = {
+            FloatingPillButton(
+                icon = VibeIcons.Message,
+                text = "Start chat",
+                onClick = onStartChat,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = d.pageMargin, bottom = d.floatingBottom),
+            )
+        },
+    ) {
+        if (conversations.isEmpty() && !showArchivedRow && deletedCount == 0) {
+            VibeText(
+                text = "No messages.",
+                style = VibeTheme.type.bodySmall,
+                modifier = Modifier.padding(top = 16.dp),
+                alpha = VibeAlpha.Muted,
+            )
+        } else {
+            conversations.forEach { c ->
+                ConversationRow(c, onClick = { onOpenConversation(c.id) })
+            }
+            if (showArchivedRow) {
+                ListRow(
+                    title = "Archived",
+                    subtitle = MessagesFormatting.conversationCountLabel(archivedCount),
+                    leading = { IconBadge(VibeIcons.Archive) },
+                    onClick = onOpenArchived,
+                )
+            }
+            if (deletedCount > 0) {
+                ListRow(
+                    title = "Deleted",
+                    subtitle = MessagesFormatting.deletedSummary(deletedCount),
+                    leading = { IconBadge(VibeIcons.Trash) },
+                    onClick = onOpenDeleted,
+                )
+            }
+        }
+    }
+}
+
+// =============================================================================================
+// 2. MsgConversation — conversation transcript + composer (mockup MsgConversation.dc.html)
+// =============================================================================================
+
+private val ComposerShape = RoundedCornerShape(24.dp)
+private val ComposerTextStyle = vibeTextStyle(16.sp, FontWeight.Light, 22.sp)
+
+@Composable
+fun MsgConversationScreen(
+    title: String,
+    items: List<TranscriptItem>,
+    isAutomated: Boolean = false,
+    draft: String = "",
+    onDraftChange: (String) -> Unit = {},
     pendingAttachments: List<MessageAttachment> = emptyList(),
     errorMessage: String? = null,
     onRemoveAttachment: (MessageAttachment) -> Unit = {},
     onSend: () -> Unit = {},
-    onOpenAttachment: (MessageAttachment) -> Unit = {},
-    onOpenDetails: () -> Unit = {},
+    onAttach: () -> Unit = {},
+    onCall: () -> Unit = {},
+    onVideoCall: () -> Unit = {},
+    onDetails: () -> Unit = {},
     onDeleteThread: () -> Unit = {},
     onBack: () -> Unit = {},
+    onOpenAttachment: (MessageAttachment) -> Unit = {},
     onCopyCode: ((String) -> Unit)? = null,
+    embeddedKeyboard: KeyboardState? = null,
 ) {
-    val entries = remember(thread.messages, nowMillis, zone) {
-        buildTranscriptEntries(thread.messages, nowMillis, zone)
-    }
-    val listState = rememberLazyListState()
-    LaunchedEffect(entries.size) {
-        if (entries.isNotEmpty()) {
-            listState.scrollToItem(entries.size)
+    val colors = VibeTheme.colors
+    val borderInset = cssBorderInset()
+    val scroll = rememberScrollState()
+
+    LaunchedEffect(items.size) { scroll.scrollTo(0) }
+
+    VibeScreen {
+        if (embeddedKeyboard != null) {
+            // Mockup / embedded-keyboard layout matching MsgConversation.dc.html
+            val has = embeddedKeyboard.text.trim().isNotEmpty()
+            ThreadColumn(
+                items = items,
+                bottomPadding = 400.dp,
+                scrollState = scroll,
+                startAtEnd = true,
+                onOpenAttachment = onOpenAttachment,
+                onCopyCode = onCopyCode,
+            )
+            ConversationHeader(
+                title = title,
+                onBack = onBack,
+                showCallActions = !isAutomated,
+                onCall = onCall,
+                onVideoCall = onVideoCall,
+                onDetails = onDetails,
+            )
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(start = 16.dp, end = 16.dp, bottom = 328.dp)
+                    .fillMaxWidth()
+                    .blackHalo(ComposerShape, blur = 18.dp, spread = 12.dp)
+                    .background(colors.background, ComposerShape),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                CircleIconButton(VibeIcons.Plus, "Attach", onAttach)
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .vibeOutline(ComposerShape)
+                        .padding(
+                            start = 18.dp + borderInset,
+                            end = 12.dp + borderInset,
+                            top = 12.dp + borderInset,
+                            bottom = 12.dp + borderInset,
+                        ),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextWithCaret(
+                        text = if (has) embeddedKeyboard.text else "Text message" + embeddedKeyboard.text,
+                        style = ComposerTextStyle,
+                        modifier = Modifier
+                            .weight(1f)
+                            .semantics { contentDescription = "Text message" },
+                        caretHeight = 20.dp,
+                        caretDrop = 4.dp,
+                        alpha = if (has) 1f else VibeAlpha.Placeholder,
+                    )
+                    VibeIcon(VibeIcons.Smile, 20.dp, tint = colors.content.copy(alpha = VibeAlpha.Quiet))
+                }
+                if (has) {
+                    CircleIconButton(VibeIcons.Send, "Send", onSend, filled = true)
+                } else {
+                    CircleIconButton(VibeIcons.Mic, "Record voice message", {})
+                }
+            }
+            MsgVibeKeyboard(
+                state = embeddedKeyboard,
+                modifier = Modifier.align(Alignment.BottomCenter),
+                enterLabel = "Send",
+                onEnter = onSend,
+            )
+        } else {
+            // Production layout with real Android IME (RamsKeyboard) via imePadding()
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .navigationBarsPadding()
+                    .imePadding(),
+            ) {
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    if (items.isEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = VibeTheme.dimens.pageMargin),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            VibeText(
+                                text = "No messages with $title yet.",
+                                style = VibeTheme.type.bodySmall,
+                                alpha = VibeAlpha.Muted,
+                            )
+                        }
+                    } else {
+                        ThreadColumn(
+                            items = items,
+                            bottomPadding = 24.dp,
+                            scrollState = scroll,
+                            startAtEnd = true,
+                            onOpenAttachment = onOpenAttachment,
+                            onCopyCode = onCopyCode,
+                        )
+                    }
+                    ConversationHeader(
+                        title = title,
+                        onBack = onBack,
+                        showCallActions = !isAutomated,
+                        onCall = onCall,
+                        onVideoCall = onVideoCall,
+                        onDetails = onDetails,
+                    )
+                }
+
+                if (pendingAttachments.isNotEmpty() && !isAutomated) {
+                    PendingAttachmentsStrip(
+                        attachments = pendingAttachments,
+                        onRemove = onRemoveAttachment,
+                    )
+                }
+
+                if (!errorMessage.isNullOrBlank()) {
+                    VibeText(
+                        text = errorMessage,
+                        style = VibeTheme.type.supporting,
+                        color = colors.accent,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = VibeTheme.dimens.pageMargin, vertical = 8.dp),
+                    )
+                }
+
+                if (isAutomated) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = VibeTheme.dimens.pageMargin, vertical = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        VibeText(
+                            text = MessagesFormatting.AUTOMATED_UNANSWERABLE,
+                            style = VibeTheme.type.bodySmall,
+                            alpha = VibeAlpha.Muted,
+                        )
+                        MsgPillButton(
+                            text = "Delete",
+                            onClick = onDeleteThread,
+                            icon = VibeIcons.Trash,
+                            iconSize = 18.dp,
+                        )
+                    }
+                } else {
+                    val canSend = draft.isNotBlank() || pendingAttachments.isNotEmpty()
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp)
+                            .blackHalo(ComposerShape, blur = 18.dp, spread = 12.dp)
+                            .background(colors.background, ComposerShape),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.Bottom,
+                    ) {
+                        CircleIconButton(VibeIcons.Plus, "Attach", onAttach)
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .vibeOutline(ComposerShape)
+                                .padding(
+                                    start = 18.dp + borderInset,
+                                    end = 12.dp + borderInset,
+                                    top = 12.dp + borderInset,
+                                    bottom = 12.dp + borderInset,
+                                ),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            BasicTextField(
+                                value = draft,
+                                onValueChange = onDraftChange,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .semantics { contentDescription = "Text message" },
+                                textStyle = ComposerTextStyle.merge(color = colors.content),
+                                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                                cursorBrush = SolidColor(colors.accent),
+                                decorationBox = { inner ->
+                                    Box(contentAlignment = Alignment.CenterStart) {
+                                        if (draft.isEmpty()) {
+                                            VibeText(
+                                                text = "Text message",
+                                                style = ComposerTextStyle,
+                                                alpha = VibeAlpha.Placeholder,
+                                            )
+                                        }
+                                        inner()
+                                    }
+                                },
+                            )
+                            VibeIcon(VibeIcons.Smile, 20.dp, tint = colors.content.copy(alpha = VibeAlpha.Quiet))
+                        }
+                        if (canSend) {
+                            CircleIconButton(VibeIcons.Send, "Send", onSend, filled = true)
+                        } else {
+                            CircleIconButton(VibeIcons.Mic, "Record voice message", {})
+                        }
+                    }
+                }
+            }
         }
     }
+}
 
-    Header(null, back = "Messages", close = false, onBack = onBack)
+@Composable
+private fun PendingAttachmentsStrip(
+    attachments: List<MessageAttachment>,
+    onRemove: (MessageAttachment) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = VibeTheme.dimens.pageMargin, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Divider()
+        attachments.forEach { att ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconBadge(
+                    icon = when {
+                        att.isImage -> VibeIcons.Image
+                        att.isVideo -> VibeIcons.Video
+                        att.isAudio -> VibeIcons.Mic
+                        else -> VibeIcons.File
+                    },
+                    size = 40.dp,
+                    iconSize = 18.dp,
+                )
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    VibeTextLine(att.displayName, VibeTheme.type.bodySmall)
+                    VibeTextLine(
+                        MessagesFormatting.attachmentFallbackLabel(att),
+                        VibeTheme.type.supporting,
+                        alpha = VibeAlpha.Muted,
+                    )
+                }
+                CircleIconButton(
+                    icon = VibeIcons.Close,
+                    contentDescription = "Remove ${att.displayName}",
+                    onClick = { onRemove(att) },
+                    size = 40.dp,
+                    iconSize = 18.dp,
+                )
+            }
+        }
+    }
+}
 
-    Name(
-        text = thread.displayName,
-        modifier = Modifier.clickable(
-            interactionSource = remember { MutableInteractionSource() },
-            indication = null,
-            role = Role.Button,
-            onClickLabel = "Conversation details",
-            onClick = onOpenDetails,
-        ),
-        tabular = thread.displayName == thread.address && thread.senderKind == SenderKind.Person,
+// =============================================================================================
+// 3. MsgAttach — attachment bottom sheet over dimmed thread (mockup MsgAttach.dc.html)
+// =============================================================================================
+
+enum class AttachOptionKind(val icon: ImageVector, val label: String) {
+    Gallery(VibeIcons.Image, "Gallery"),
+    Camera(VibeIcons.Camera, "Camera"),
+    Files(VibeIcons.File, "Files"),
+    Location(VibeIcons.MapPin, "Location"),
+    Contact(VibeIcons.User, "Contact"),
+    ScheduleSend(VibeIcons.Clock, "Schedule send"),
+    Stickers(VibeIcons.Smile, "Stickers"),
+    Voice(VibeIcons.Mic, "Voice"),
+}
+
+private const val AttachColumns = 4
+private val AttachSheetRadius = 28.dp
+
+@Composable
+fun MsgAttachScreen(
+    title: String,
+    items: List<TranscriptItem>,
+    onBack: () -> Unit = {},
+    onCall: () -> Unit = {},
+    onVideoCall: () -> Unit = {},
+    onDetails: () -> Unit = {},
+    onClose: () -> Unit = {},
+    onSelectOption: (AttachOptionKind) -> Unit = {},
+) {
+    val colors = VibeTheme.colors
+    val d = VibeTheme.dimens
+    val borderInset = cssBorderInset()
+    val sheetTitleStyle = vibeTextStyle(
+        size = 26.sp,
+        weight = FontWeight.ExtraLight,
+        lineHeight = interNormalLineHeight(26f),
     )
 
-    Column(Modifier.weight(1f).fillMaxWidth().imePadding()) {
-        if (entries.isEmpty()) {
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
-                Label("No messages with ${thread.displayName} yet.", size = 15.sp, color = Rams.QuietInk)
-            }
-        } else {
-            LazyColumn(
-                modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds(),
-                state = listState,
-                verticalArrangement = Arrangement.Bottom,
+    VibeScreen {
+        // The thread behind the sheet at opacity .35 (header stays at full opacity).
+        ThreadColumn(
+            items = items,
+            bottomPadding = 330.dp,
+            modifier = Modifier.alpha(VibeAlpha.Line),
+        )
+        ConversationHeader(
+            title = title,
+            onBack = onBack,
+            onCall = onCall,
+            onVideoCall = onVideoCall,
+            onDetails = onDetails,
+        )
+
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .background(colors.background, RoundedCornerShape(topStart = AttachSheetRadius, topEnd = AttachSheetRadius))
+                .topEdgeOutline(AttachSheetRadius)
+                .semantics { paneTitle = "Attach" }
+                .padding(start = d.pageMargin, end = d.pageMargin, top = 16.dp + borderInset, bottom = 40.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                items(entries, key = { it.key }) { entry ->
-                    when (entry) {
-                        is DayHeaderEntry -> DayLabel(entry.label)
-                        is MessageEntry -> {
-                            val timeLine = MessagesFormatting.formatMessageTimestampLine(
-                                message = entry.message,
-                                showDeliveryStatus = entry.isLastSent,
-                                zone = zone,
-                            )
-                            if (entry.message.isMine) {
-                                SentMessageBlock(
-                                    message = entry.message,
-                                    timeLine = timeLine,
-                                    onOpenAttachment = onOpenAttachment,
-                                )
-                            } else {
-                                ReceivedMessageBlock(
-                                    message = entry.message,
-                                    timeLine = timeLine,
-                                    isAutomated = (thread.senderKind == SenderKind.Machine),
-                                    onOpenAttachment = onOpenAttachment,
-                                    onCopyCode = onCopyCode,
+                VibeText("Attach", sheetTitleStyle, Modifier.semantics { heading() })
+                CircleIconButton(VibeIcons.Close, "Close", onClose)
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                AttachOptionKind.entries.chunked(AttachColumns).forEach { row ->
+                    Row(Modifier.fillMaxWidth()) {
+                        row.forEach { option ->
+                            Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {
+                                CircleAction(
+                                    icon = option.icon,
+                                    label = option.label,
+                                    onClick = { onSelectOption(option) },
+                                    circleSize = 60.dp,
+                                    iconSize = 24.dp,
                                 )
                             }
                         }
                     }
                 }
-                item(key = "bottom_pad") {
-                    Spacer(Modifier.height(16.dp))
-                }
             }
-        }
-
-        if (pendingAttachments.isNotEmpty() && thread.senderKind == SenderKind.Person) {
-            Hairline()
-            PendingAttachmentsBar(
-                attachments = pendingAttachments,
-                onRemove = onRemoveAttachment,
+            Box(
+                Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .size(width = 108.dp, height = 4.dp)
+                    .background(colors.content.copy(alpha = VibeAlpha.Faint), RoundedCornerShape(2.dp)),
             )
         }
-
-        if (!errorMessage.isNullOrBlank()) {
-            Label(
-                text = errorMessage,
-                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                size = 14.sp,
-                color = Rams.Red,
-            )
-        }
-
-        if (thread.senderKind == SenderKind.Machine) {
-            Label(
-                text = MessagesFormatting.AUTOMATED_UNANSWERABLE,
-                modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
-                size = 15.sp,
-                color = Rams.QuietInk,
-            )
-            Footer {
-                HairlineButton("Delete", onClick = onDeleteThread, color = Rams.Red)
-            }
-        } else {
-            val canSend = draft.isNotBlank() || pendingAttachments.isNotEmpty()
-            Footer {
-                Field(
-                    value = draft,
-                    onValueChange = onDraftChange,
-                    placeholder = "Message",
-                    modifier = Modifier.weight(1f),
-                    singleLine = false,
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                    contentDescription = "Message",
-                )
-                Spacer(Modifier.width(8.dp))
-                HairlineButton(
-                    text = "Send",
-                    onClick = onSend,
-                    color = if (canSend) Rams.Ink else Rams.QuietInk,
-                    enabled = canSend,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ReceivedMessageBlock(
-    message: ChatMessage,
-    timeLine: String,
-    isAutomated: Boolean,
-    onOpenAttachment: (MessageAttachment) -> Unit,
-    onCopyCode: ((String) -> Unit)?,
-) {
-    val otpCode = remember(message.text, isAutomated) {
-        if (isAutomated) MessagesFormatting.extractOtpCode(message.text) else null
-    }
-    Column(Modifier.fillMaxWidth().padding(top = 12.dp, end = Grid.Text)) {
-        if (message.text.isNotBlank()) {
-            Label(message.text, size = 17.sp)
-        }
-        message.attachments.forEach { att ->
-            Spacer(Modifier.height(6.dp))
-            AttachmentRow(att, onClick = { onOpenAttachment(att) })
-        }
-        if (otpCode != null) {
-            Spacer(Modifier.height(8.dp))
-            CopyCodeButton(code = otpCode, onCopyCode = onCopyCode)
-        }
-        Spacer(Modifier.height(2.dp))
-        Label(timeLine, size = 13.sp, color = Rams.QuietInk, tabular = true)
-    }
-}
-
-@Composable
-private fun SentMessageBlock(
-    message: ChatMessage,
-    timeLine: String,
-    onOpenAttachment: (MessageAttachment) -> Unit,
-) {
-    Box(
-        Modifier.fillMaxWidth().padding(top = 12.dp, start = Grid.Text),
-        contentAlignment = Alignment.TopEnd,
-    ) {
-        Column {
-            if (message.text.isNotBlank()) {
-                Label(message.text, size = 17.sp)
-            }
-            message.attachments.forEach { att ->
-                Spacer(Modifier.height(6.dp))
-                AttachmentRow(att, onClick = { onOpenAttachment(att) })
-            }
-            Spacer(Modifier.height(2.dp))
-            Label(timeLine, size = 13.sp, color = Rams.QuietInk, tabular = true)
-        }
-    }
-}
-
-@Composable
-private fun AttachmentRow(
-    attachment: MessageAttachment,
-    onClick: () -> Unit,
-) {
-    val view = LocalView.current
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val kindWord = MessagesFormatting.attachmentFallbackLabel(attachment)
-    val subtitle = buildString {
-        append(kindWord)
-        if (attachment.sizeBytes > 0L) {
-            append(" · ")
-            append(MessagesFormatting.formatByteSize(attachment.sizeBytes))
-        }
-    }
-    Row(
-        modifier = Modifier
-            .heightIn(min = Grid.MinTarget)
-            .clip(RoundedCornerShape(Grid.Corner))
-            .background(if (pressed) lerp(Rams.LightTone, Rams.Ink, 0.12f) else Rams.LightTone)
-            .border(hairline(), Rams.Hairline, RoundedCornerShape(Grid.Corner))
-            .clickable(interaction, indication = null, role = Role.Button, onClickLabel = "Open ${attachment.displayName}") {
-                view.performHapticFeedback(Haptics.click)
-                onClick()
-            }
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column {
-            Label(attachment.displayName, size = 15.sp, weight = FontWeight.Medium, maxLines = 1, ellipsis = true)
-            Label(subtitle, size = 13.sp, color = Rams.QuietInk, tabular = true, maxLines = 1)
-        }
-    }
-}
-
-@Composable
-private fun PendingAttachmentsBar(
-    attachments: List<MessageAttachment>,
-    onRemove: (MessageAttachment) -> Unit,
-) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-        attachments.forEach { att ->
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = Grid.MinTarget),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Label(att.displayName, size = 15.sp, weight = FontWeight.Medium, maxLines = 1, ellipsis = true)
-                    Label(MessagesFormatting.attachmentFallbackLabel(att), size = 13.sp, color = Rams.QuietInk)
-                }
-                Spacer(Modifier.width(8.dp))
-                HairlineButton(
-                    text = "Remove",
-                    onClick = { onRemove(att) },
-                    color = Rams.Red,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun CopyCodeButton(
-    code: String,
-    onCopyCode: ((String) -> Unit)? = null,
-) {
-    val context = LocalContext.current
-    val view = LocalView.current
-    var copied by remember(code) { mutableStateOf(false) }
-    LaunchedEffect(copied) {
-        if (copied) {
-            delay(2500)
-            copied = false
-        }
-    }
-    val pretty = MessagesFormatting.formatOtpForDisplay(code)
-    HairlineButton(
-        text = if (copied) "Copied. Forgotten in a minute." else "Copy code $pretty",
-        onClick = {
-            if (onCopyCode != null) {
-                onCopyCode(code)
-            } else {
-                copySensitiveOtpToClipboard(context, code)
-            }
-            view.performHapticFeedback(Haptics.confirm)
-            copied = true
-        },
-    )
-}
-
-/**
- * Conversation details page (opened by tapping the person's Name on a conversation):
- * shows phone number / sender fact, optional "In People" link, and 1-step red Delete at footer left.
- */
-@Composable
-fun ColumnScope.ThreadDetailsContent(
-    thread: MessageThread,
-    onOpenInPeople: (() -> Unit)? = null,
-    onDelete: () -> Unit = {},
-    onBack: () -> Unit = {},
-) {
-    Header(null, back = thread.displayName, close = false, onBack = onBack)
-    Name(thread.displayName)
-    Spacer(Modifier.height(16.dp))
-    Hairline()
-    FactRow(
-        title = if (thread.senderKind == SenderKind.Machine) "Sender" else "Number",
-        value = if (thread.senderKind == SenderKind.Machine) {
-            "${thread.address} · Automated"
-        } else {
-            thread.address
-        },
-        tabular = true,
-    )
-    Hairline()
-    if (onOpenInPeople != null) {
-        PageRow(title = "In People", state = "Open contact", onClick = onOpenInPeople)
-        Hairline()
-    }
-    Spacer(Modifier.weight(1f))
-    Footer {
-        HairlineButton("Delete", onClick = onDelete, color = Rams.Red)
     }
 }
 
 /**
- * Contact & number picker for starting a new message (or choosing a recipient for shared media).
+ * Sheet's `border-top: 1.5px` with 28 dp top corners using CSS-snapped border width
+ * (`snapBorderWidth`: 4 px at 3x), matching `Modifier.vibeOutline`.
  */
 @Composable
-fun ColumnScope.NewMessageContent(
-    contacts: List<ContactEntry>,
-    query: String,
-    onQueryChange: (String) -> Unit,
+private fun Modifier.topEdgeOutline(radius: Dp): Modifier {
+    val color = VibeTheme.colors.content
+    val width = VibeTheme.dimens.outline
+    return drawBehind {
+        val w = snapBorderWidth(width.toPx())
+        val r = radius.toPx()
+        val half = w / 2f
+        val edge = Path().apply {
+            moveTo(half, r)
+            arcTo(Rect(half, half, 2 * r - half, 2 * r - half), 180f, 90f, false)
+            lineTo(size.width - r, half)
+            arcTo(Rect(size.width - 2 * r + half, half, size.width - half, 2 * r - half), 270f, 90f, false)
+        }
+        drawPath(edge, color, style = Stroke(w))
+    }
+}
+
+// =============================================================================================
+// 4. MsgNewChat — new conversation recipient picker (mockup MsgNewChat.dc.html)
+// =============================================================================================
+
+private val ToFieldShape = RoundedCornerShape(28.dp)
+
+@Composable
+fun MsgNewChatScreen(
+    topContacts: List<ContactEntry>,
+    allContacts: List<ContactEntry>,
+    toState: TextFieldState = rememberTextFieldState(),
     sharingSummary: String? = null,
     onPickContact: (ContactEntry) -> Unit = {},
     onPickRawNumber: (String) -> Unit = {},
-    onBack: () -> Unit = {},
+    onCreateGroup: () -> Unit = {},
+    onCancel: () -> Unit = {},
 ) {
-    val trimmed = query.trim()
-    val filtered = remember(contacts, trimmed) {
-        if (trimmed.isEmpty()) {
-            contacts
-        } else {
-            val qLower = trimmed.lowercase()
-            val qDigits = MessagesFormatting.normalizeAddress(trimmed)
-            contacts.filter { c ->
-                c.displayName.lowercase().contains(qLower) ||
-                    (qDigits.isNotEmpty() && MessagesFormatting.normalizeAddress(c.phoneNumber).contains(qDigits))
-            }.sortedWith(
-                compareByDescending<ContactEntry> { it.displayName.lowercase().startsWith(qLower) }
-                    .thenBy { it.displayName.lowercase() },
+    val borderInset = cssBorderInset()
+    val toLabelStyle = vibeTextStyle(16.sp, FontWeight.Light, lineHeight = interNormalLineHeight(16f))
+    val trimmed = toState.text.toString().trim()
+    val canMessageRaw = MessagesFormatting.isDialableNumber(trimmed)
+
+    val filteredTop = remember(topContacts, trimmed) { filterContacts(topContacts, trimmed) }
+    val filteredAll = remember(allContacts, trimmed) { filterContacts(allContacts, trimmed) }
+
+    ListScreen(
+        header = {
+            ScreenHeader(
+                title = "New conversation",
+                nav = HeaderNav.close(onCancel, label = "Cancel"),
+            )
+        },
+    ) {
+        Row(
+            modifier = Modifier
+                .padding(bottom = 8.dp)
+                .fillMaxWidth()
+                .height(56.dp)
+                .vibeOutline(ToFieldShape)
+                .padding(horizontal = 20.dp + borderInset),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            VibeTextLine("To", toLabelStyle, alpha = VibeAlpha.Muted)
+            InlineInput(
+                state = toState,
+                placeholder = "Name, phone number or email",
+                label = "To",
+                modifier = Modifier.weight(1f),
+            )
+        }
+
+        if (!sharingSummary.isNullOrBlank()) {
+            VibeText(
+                text = sharingSummary,
+                style = VibeTheme.type.supporting,
+                modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
+                alpha = VibeAlpha.Muted,
+            )
+        }
+
+        if (canMessageRaw) {
+            ListRow(
+                title = "Message $trimmed",
+                subtitle = "Phone number",
+                height = 72.dp,
+                leading = { IconBadge(VibeIcons.Message) },
+                onClick = { onPickRawNumber(trimmed) },
+            )
+        }
+
+        ListRow(
+            title = "Create group",
+            leading = { IconBadge(VibeIcons.Users) },
+            onClick = onCreateGroup,
+        )
+
+        if (filteredTop.isNotEmpty()) {
+            SectionLabel("Top contacts", top = 20.dp)
+            filteredTop.forEach { contact ->
+                NewChatContactRow(contact, onClick = { onPickContact(contact) })
+            }
+        }
+
+        if (filteredAll.isNotEmpty()) {
+            SectionLabel("All contacts", top = 24.dp)
+            filteredAll.forEach { contact ->
+                NewChatContactRow(contact, onClick = { onPickContact(contact) })
+            }
+        }
+
+        if (filteredTop.isEmpty() && filteredAll.isEmpty() && !canMessageRaw) {
+            VibeText(
+                text = if (trimmed.isEmpty()) "No contacts with phone numbers." else "No contacts match \"$trimmed\".",
+                style = VibeTheme.type.bodySmall,
+                modifier = Modifier.padding(top = 24.dp),
+                alpha = VibeAlpha.Muted,
             )
         }
     }
-    val grouped = remember(filtered) {
-        filtered.groupBy { entry ->
-            val first = entry.displayName.firstOrNull()?.uppercaseChar() ?: '#'
-            if (first.isLetter()) first.toString() else "#"
-        }
-    }
-    val canMessageRaw = MessagesFormatting.isDialableNumber(trimmed)
+}
 
-    Header("New message", back = "Messages", close = false, onBack = onBack)
-    Spacer(Modifier.height(16.dp))
-    Field(
-        value = query,
-        onValueChange = onQueryChange,
-        placeholder = "Search people or number",
-        modifier = Modifier.fillMaxWidth(),
-        search = true,
-        contentDescription = "Search people or number",
+private fun filterContacts(contacts: List<ContactEntry>, trimmedQuery: String): List<ContactEntry> {
+    if (trimmedQuery.isEmpty()) return contacts
+    val qLower = trimmedQuery.lowercase()
+    val qDigits = MessagesFormatting.normalizeAddress(trimmedQuery)
+    return contacts.filter { c ->
+        c.displayName.lowercase().contains(qLower) ||
+            (qDigits.isNotEmpty() && MessagesFormatting.normalizeAddress(c.phoneNumber).contains(qDigits))
+    }
+}
+
+@Composable
+private fun NewChatContactRow(contact: ContactEntry, onClick: () -> Unit) {
+    ListRow(
+        title = contact.displayName,
+        subtitle = contact.label?.takeIf { it.isNotBlank() } ?: contact.phoneNumber,
+        height = 72.dp,
+        leading = { InitialBadge(MessagesFormatting.initialForName(contact.displayName)) },
+        onClick = onClick,
     )
-    if (!sharingSummary.isNullOrBlank()) {
-        Spacer(Modifier.height(12.dp))
-        Label(sharingSummary, size = 14.sp, color = Rams.QuietInk)
-    }
+}
 
-    LazyColumn(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
-        if (canMessageRaw) {
-            item(key = "raw_number") {
-                Spacer(Modifier.height(12.dp))
-                Hairline()
-                PageRow(
-                    title = "Message $trimmed",
-                    state = "Number",
-                    onClick = { onPickRawNumber(trimmed) },
-                    tabularState = true,
+// =============================================================================================
+// 5. MsgSearch — search messages + filter chips (mockup MsgSearch.dc.html)
+// =============================================================================================
+
+data class SearchResultItem(
+    val threadId: Long,
+    val name: String,
+    val text: String,
+    val time: String,
+    val initial: String = MessagesFormatting.initialForName(name),
+    val clickable: Boolean = true,
+)
+
+private val SearchFilterLabels = listOf("Unread", "Starred", "Images", "Videos", "Places", "Links")
+private val SearchFieldShape = RoundedCornerShape(24.dp)
+private val SearchEmptyStyle = vibeTextStyle(16.sp, FontWeight.Light, 1.45.em)
+
+@Composable
+fun MsgSearchScreen(
+    queryState: TextFieldState,
+    selectedFilter: String,
+    onSelectFilter: (String) -> Unit,
+    results: List<SearchResultItem>,
+    onResultClick: (SearchResultItem) -> Unit = {},
+    onBack: () -> Unit = {},
+) {
+    val d = VibeTheme.dimens
+    val q = queryState.text.toString().trim()
+    val chipStyle = vibeTextStyle(15.sp, FontWeight.Light, lineHeight = interNormalLineHeight(15f))
+    val resultNameStyle = vibeTextStyle(19.sp, FontWeight.Light, lineHeight = interNormalLineHeight(19f))
+    val resultTimeStyle = vibeTextStyle(13.sp, FontWeight.Light, lineHeight = interNormalLineHeight(13f))
+    val resultSnippetStyle = vibeTextStyle(15.sp, FontWeight.Light, lineHeight = interNormalLineHeight(15f))
+
+    ListScreen(header = { MsgSearchHeader(queryState, onBack = onBack) }) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(bottom = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            SearchFilterLabels.forEach { label ->
+                val on = selectedFilter == label
+                MsgPillButton(
+                    text = label,
+                    onClick = { onSelectFilter(if (on) "" else label) },
+                    modifier = Modifier.semantics { selected = on },
+                    filled = on,
+                    bordered = true,
+                    height = 40.dp,
+                    contentPadding = PaddingValues(horizontal = 18.dp),
+                    textStyle = chipStyle,
                 )
-                Hairline()
             }
         }
-        if (filtered.isEmpty() && !canMessageRaw) {
-            item(key = "no_contacts") {
-                Spacer(Modifier.height(Grid.SectionTop))
-                Label(
-                    text = if (trimmed.isEmpty()) "No people with phone numbers." else "No one called \"$trimmed\".",
-                    size = 15.sp,
-                    color = Rams.QuietInk,
-                )
-            }
-        } else {
-            grouped.forEach { (letter, people) ->
-                item(key = "letter_$letter") {
-                    Section(letter)
+
+        SectionLabel(
+            text = "Messages",
+            top = 16.dp,
+            modifier = Modifier.semantics {
+                stateDescription = "${results.size} results"
+                liveRegion = LiveRegionMode.Polite
+            },
+        )
+
+        results.forEach { r ->
+            ListRow(
+                height = 76.dp + d.divider,
+                onClick = if (r.clickable) ({ onResultClick(r) }) else null,
+                leading = { InitialBadge(r.initial) },
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    VibeTextLine(r.name, resultNameStyle, Modifier.weight(1f))
+                    VibeTextLine(r.time, resultTimeStyle, alpha = VibeAlpha.Muted)
                 }
-                itemsIndexed(people, key = { _, c -> "contact_${c.id}" }) { index, contact ->
-                    ContactPickRow(contact = contact, onClick = { onPickContact(contact) })
-                    if (index < people.lastIndex) {
-                        Hairline()
-                    }
-                }
+                VibeTextLine(r.text, resultSnippetStyle, alpha = VibeAlpha.Quiet)
             }
+        }
+
+        if ((q.isNotEmpty() || selectedFilter.isNotEmpty()) && results.isEmpty()) {
+            VibeText(
+                text = "No messages match",
+                style = SearchEmptyStyle,
+                modifier = Modifier.padding(top = 32.dp),
+                alpha = VibeAlpha.Muted,
+            )
         }
     }
 }
 
 @Composable
-private fun ContactPickRow(
-    contact: ContactEntry,
-    onClick: () -> Unit,
-) {
-    val view = LocalView.current
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
+private fun MsgSearchHeader(query: TextFieldState, onBack: () -> Unit) {
+    val d = VibeTheme.dimens
+    val borderInset = cssBorderInset()
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = Grid.Row)
-            .background(if (pressed) lerp(Rams.Paper, Rams.Ink, 0.06f) else Rams.Paper)
-            .clickable(interaction, indication = null, role = Role.Button) {
-                view.performHapticFeedback(Haptics.click)
-                onClick()
-            }
-            .padding(vertical = 10.dp),
+            .blackHalo()
+            .background(VibeTheme.colors.background)
+            .height(d.headerHeight)
+            .padding(start = d.pageMargin, end = d.pageMargin, top = d.headerTop, bottom = d.headerBottom),
+        horizontalArrangement = Arrangement.spacedBy(d.gap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f)) {
-            Label(contact.displayName, size = 17.sp, maxLines = 1, ellipsis = true)
-            Label(contact.phoneNumber, size = 13.sp, color = Rams.QuietInk, tabular = true, maxLines = 1)
-        }
-        if (!contact.label.isNullOrBlank()) {
-            Spacer(Modifier.width(8.dp))
-            Label(contact.label, size = 13.sp, color = Rams.QuietInk)
+        CircleIconButton(VibeIcons.ArrowLeft, "Back", onBack)
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .height(48.dp)
+                .vibeOutline(SearchFieldShape)
+                .padding(start = 18.dp + borderInset, end = 4.dp + borderInset),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            VibeIcon(VibeIcons.Search, 18.dp)
+            InlineInput(
+                state = query,
+                placeholder = "Search messages",
+                label = "Search messages",
+                modifier = Modifier.weight(1f),
+            )
+            CircleIconButton(
+                icon = VibeIcons.Close,
+                contentDescription = "Clear search",
+                onClick = { query.clearText() },
+                size = 40.dp,
+                iconSize = 18.dp,
+                outlined = false,
+            )
         }
     }
 }
 
-/**
- * Deleted conversations list (1-step Delete lands here; never auto-emptied).
- */
+// =============================================================================================
+// 6. MsgDetails — conversation details (mockup MsgDetails.dc.html)
+// =============================================================================================
+
 @Composable
-fun ColumnScope.DeletedThreadsContent(
-    deletedThreads: List<MessageThread>,
-    nowMillis: Long,
-    zone: ZoneId = ZoneId.systemDefault(),
-    onOpenDeletedThread: (MessageThread) -> Unit = {},
+fun MsgDetailsScreen(
+    name: String,
+    subtitle: String,
+    initial: String = MessagesFormatting.initialForName(name),
+    notificationsEnabled: Boolean = true,
+    onNotificationsChange: (Boolean) -> Unit = {},
+    soundLabel: String = "Chime",
+    onSoundClick: () -> Unit = {},
+    pinned: Boolean = false,
+    onPinnedChange: (Boolean) -> Unit = {},
+    mediaSubtitle: String = "None yet",
+    onMediaClick: () -> Unit = {},
+    isArchived: Boolean = false,
+    onArchiveClick: () -> Unit = {},
+    onBlockClick: () -> Unit = {},
+    onDeleteClick: () -> Unit = {},
+    onCallClick: () -> Unit = {},
+    onVideoClick: () -> Unit = {},
+    onContactClick: () -> Unit = {},
+    onBack: () -> Unit = {},
+) {
+    val nameStyle = vibeTextStyle(32.sp, FontWeight.ExtraLight, lineHeight = interNormalLineHeight(32f))
+    val numberStyle = vibeTextStyle(15.sp, FontWeight.Light, lineHeight = interNormalLineHeight(15f))
+
+    ListScreen(
+        header = { ScreenHeader(title = "Details", nav = HeaderNav.back(onBack)) },
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            InitialBadge(initial, size = 96.dp)
+            VibeText(name, nameStyle, Modifier.semantics { heading() })
+            VibeText(subtitle, numberStyle, alpha = VibeAlpha.Muted)
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .bottomDivider()
+                .padding(bottom = 20.dp + VibeTheme.dimens.divider),
+            horizontalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterHorizontally),
+        ) {
+            CircleAction(VibeIcons.Phone, "Call", onCallClick, circleSize = 56.dp, iconSize = 22.dp, modifier = Modifier.width(72.dp))
+            CircleAction(VibeIcons.Video, "Video", onVideoClick, circleSize = 56.dp, iconSize = 22.dp, modifier = Modifier.width(72.dp))
+            CircleAction(VibeIcons.Info, "Contact", onContactClick, circleSize = 56.dp, iconSize = 22.dp, modifier = Modifier.width(72.dp))
+        }
+
+        SectionLabel("Conversation", top = 20.dp)
+        MsgSwitchRow(
+            title = "Notifications",
+            subtitle = "Sound, pop on screen",
+            checked = notificationsEnabled,
+            onCheckedChange = onNotificationsChange,
+            leading = { IconBadge(VibeIcons.Bell) },
+        )
+        ListRow(
+            title = "Sound",
+            subtitle = soundLabel,
+            leading = { IconBadge(VibeIcons.Bell) },
+            onClick = onSoundClick,
+        )
+        MsgSwitchRow(
+            title = "Pin conversation",
+            subtitle = "Keep at the top of the list",
+            checked = pinned,
+            onCheckedChange = onPinnedChange,
+            leading = { IconBadge(VibeIcons.Tag) },
+        )
+        ListRow(
+            title = "Photos and videos",
+            subtitle = mediaSubtitle,
+            leading = { IconBadge(VibeIcons.Image) },
+            onClick = onMediaClick,
+        )
+        ListRow(
+            title = if (isArchived) "Unarchive" else "Archive",
+            leading = { IconBadge(VibeIcons.Archive) },
+            onClick = onArchiveClick,
+        )
+        ListRow(
+            title = "Block and report spam",
+            leading = { IconBadge(VibeIcons.Ban) },
+            onClick = onBlockClick,
+        )
+        ListRow(
+            title = "Delete conversation",
+            leading = { IconBadge(VibeIcons.Trash) },
+            onClick = onDeleteClick,
+        )
+    }
+}
+
+// =============================================================================================
+// 7. MsgArchived — archived conversations (mockup MsgArchived.dc.html)
+// =============================================================================================
+
+@Composable
+fun MsgArchivedScreen(
+    conversations: List<ConversationRowModel>,
+    onOpenConversation: (Long) -> Unit = {},
+    onBack: () -> Unit = {},
+) {
+    // CSS line-height: 1.45 on 15px = 21.75 CSS px -> Blink floors per-line height to 21.75*3 = 65 px.
+    val density = LocalDensity.current
+    val noteLineHeight = with(density) { floor(15.sp.toPx() * 1.45f).toSp() }
+    val noteStyle = vibeTextStyle(15.sp, FontWeight.Light, lineHeight = noteLineHeight)
+
+    ListScreen(
+        header = { ScreenHeader(title = "Archived", nav = HeaderNav.back(onBack)) },
+    ) {
+        VibeText(
+            text = "Archived conversations move back to your inbox when someone replies.",
+            style = noteStyle,
+            modifier = Modifier.padding(top = 4.dp, bottom = 16.dp),
+            alpha = VibeAlpha.Muted,
+        )
+        conversations.forEach { c ->
+            ConversationRow(c, onClick = { onOpenConversation(c.id) })
+        }
+    }
+}
+
+// =============================================================================================
+// 8. MsgBlocked — spam protection & blocked numbers (mockup MsgBlocked.dc.html)
+// =============================================================================================
+
+@Composable
+fun MsgBlockedScreen(
+    spamProtection: Boolean,
+    onSpamProtectionChange: (Boolean) -> Unit,
+    blockedNumbers: List<String>,
+    onUnblockNumber: (String) -> Unit,
+    onAddNumber: (String) -> Unit = {},
+    spamConversationsSubtitle: String = "0 conversations",
+    onOpenSpamConversations: () -> Unit = {},
+    canBlockNumbers: Boolean = true,
+    onBack: () -> Unit = {},
+) {
+    val d = VibeTheme.dimens
+    var addingNumber by rememberSaveable { mutableStateOf(false) }
+    val newNumberState = rememberTextFieldState()
+    val numberStyle = vibeTextStyle(19.sp, FontWeight.Light, lineHeight = interNormalLineHeight(19f))
+    val unblockStyle = vibeTextStyle(14.sp, FontWeight.Light, lineHeight = interNormalLineHeight(14f))
+    val emptyStyle = vibeTextStyle(15.sp, FontWeight.Light, 1.45.em)
+
+    ListScreen(
+        header = { ScreenHeader(title = "Spam and blocked", nav = HeaderNav.back(onBack)) },
+    ) {
+        MsgSwitchRow(
+            title = "Spam protection",
+            subtitle = "Warn about suspected spam messages",
+            checked = spamProtection,
+            onCheckedChange = onSpamProtectionChange,
+            leading = { IconBadge(VibeIcons.Shield) },
+        )
+        ListRow(
+            title = "Spam and blocked conversations",
+            subtitle = spamConversationsSubtitle,
+            leading = { IconBadge(VibeIcons.Archive) },
+            onClick = onOpenSpamConversations,
+        )
+
+        SectionLabel("Blocked numbers", top = 24.dp)
+        blockedNumbers.forEach { number ->
+            ListRow(
+                height = 72.dp + d.divider,
+                leading = { IconBadge(VibeIcons.Ban) },
+                trailing = {
+                    MsgPillButton(
+                        text = "Unblock",
+                        onClick = { onUnblockNumber(number) },
+                        height = 40.dp,
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        textStyle = unblockStyle,
+                        contentDescription = "Unblock $number",
+                    )
+                },
+            ) {
+                VibeTextLine(number, numberStyle)
+            }
+        }
+        if (blockedNumbers.isEmpty()) {
+            VibeText(
+                text = if (canBlockNumbers) "No blocked numbers" else "Set Messages as default SMS app to manage blocked numbers",
+                style = emptyStyle,
+                modifier = Modifier.padding(top = 20.dp),
+                alpha = VibeAlpha.Muted,
+            )
+        }
+
+        if (addingNumber) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 12.dp, bottom = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                UnderlineTextField(
+                    state = newNumberState,
+                    placeholder = "Phone number",
+                    height = 48.dp,
+                    accent = true,
+                    contentDescription = "Phone number to block",
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    MsgPillButton(
+                        text = "Block",
+                        filled = true,
+                        onClick = {
+                            val trimmed = newNumberState.text.toString().trim()
+                            if (trimmed.isNotEmpty()) {
+                                onAddNumber(trimmed)
+                                newNumberState.clearText()
+                                addingNumber = false
+                            }
+                        },
+                    )
+                    MsgPillButton(
+                        text = "Cancel",
+                        onClick = {
+                            newNumberState.clearText()
+                            addingNumber = false
+                        },
+                    )
+                }
+            }
+        } else {
+            ListRow(
+                title = "Add a number",
+                leading = { IconBadge(VibeIcons.Plus) },
+                onClick = { if (canBlockNumbers) addingNumber = true },
+            )
+        }
+    }
+}
+
+// =============================================================================================
+// 9. MsgNotifications — notification settings (mockup MsgNotifications.dc.html)
+// =============================================================================================
+
+@Composable
+fun MsgNotificationsScreen(
+    showNotifications: Boolean,
+    onShowNotificationsChange: (Boolean) -> Unit,
+    showOnLockScreen: Boolean,
+    onShowOnLockScreenChange: (Boolean) -> Unit,
+    popOnScreen: Boolean,
+    onPopOnScreenChange: (Boolean) -> Unit,
+    bubblesEnabled: Boolean,
+    onBubblesChange: (Boolean) -> Unit,
+    vibrateEnabled: Boolean,
+    onVibrateChange: (Boolean) -> Unit,
+    soundLabel: String = "Chime",
+    onSoundClick: () -> Unit = {},
+    dotLabel: String = "On",
+    onDotClick: () -> Unit = {},
+    onBack: () -> Unit = {},
+) {
+    ListScreen(
+        header = { ScreenHeader(title = "Notifications", nav = HeaderNav.back(onBack)) },
+    ) {
+        MsgSwitchRow(
+            title = "Show notifications",
+            subtitle = "For new messages and replies",
+            checked = showNotifications,
+            onCheckedChange = onShowNotificationsChange,
+        )
+        MsgSwitchRow(
+            title = "On lock screen",
+            subtitle = "Show message content",
+            checked = showOnLockScreen,
+            onCheckedChange = onShowOnLockScreenChange,
+        )
+        MsgSwitchRow(
+            title = "Pop on screen",
+            subtitle = "Show a preview at the top of the screen",
+            checked = popOnScreen,
+            onCheckedChange = onPopOnScreenChange,
+        )
+        MsgSwitchRow(
+            title = "Bubbles",
+            subtitle = "Float conversations over other apps",
+            checked = bubblesEnabled,
+            onCheckedChange = onBubblesChange,
+        )
+        MsgSwitchRow(
+            title = "Vibrate",
+            checked = vibrateEnabled,
+            onCheckedChange = onVibrateChange,
+        )
+        ListRow(
+            title = "Sound",
+            onClick = onSoundClick,
+            trailing = { MsgRowValue(soundLabel) },
+        )
+        ListRow(
+            title = "Notification dot",
+            onClick = onDotClick,
+            trailing = { MsgRowValue(dotLabel) },
+        )
+    }
+}
+
+// =============================================================================================
+// 10. MsgSettings — messages settings (mockup MsgSettings.dc.html)
+// =============================================================================================
+
+@Composable
+fun MsgSettingsScreen(
+    chatFeaturesSubtitle: String = "SMS and MMS",
+    blockedSubtitle: String = "0 blocked",
+    outgoingSounds: Boolean = true,
+    onOutgoingSoundsChange: (Boolean) -> Unit = {},
+    onChatFeatures: () -> Unit = {},
+    onNotifications: () -> Unit = {},
+    onAppearance: () -> Unit = {},
+    onBlocked: () -> Unit = {},
+    onSuggestions: () -> Unit = {},
+    onAutomaticPreviews: () -> Unit = {},
+    onAdvanced: () -> Unit = {},
+    onAbout: () -> Unit = {},
+    onBack: () -> Unit = {},
+) {
+    ListScreen(
+        header = { ScreenHeader(title = "Settings", nav = HeaderNav.back(onBack)) },
+    ) {
+        ListRow(
+            title = "Chat features",
+            subtitle = chatFeaturesSubtitle,
+            leading = { IconBadge(VibeIcons.Message) },
+            onClick = onChatFeatures,
+        )
+        ListRow(
+            title = "Notifications",
+            subtitle = "Sound, lock screen, bubbles",
+            leading = { IconBadge(VibeIcons.Bell) },
+            onClick = onNotifications,
+        )
+        ListRow(
+            title = "Appearance",
+            subtitle = "Theme, text size",
+            leading = { IconBadge(VibeIcons.Palette) },
+            onClick = onAppearance,
+        )
+        ListRow(
+            title = "Spam protection and blocked",
+            subtitle = blockedSubtitle,
+            leading = { IconBadge(VibeIcons.Shield) },
+            onClick = onBlocked,
+        )
+        ListRow(
+            title = "Suggestions",
+            subtitle = "Smart reply, suggested actions",
+            leading = { IconBadge(VibeIcons.MessageText) },
+            onClick = onSuggestions,
+        )
+        ListRow(
+            title = "Automatic previews",
+            subtitle = "Show link previews",
+            leading = { IconBadge(VibeIcons.Link) },
+            onClick = onAutomaticPreviews,
+        )
+        MsgSwitchRow(
+            title = "Outgoing message sounds",
+            checked = outgoingSounds,
+            onCheckedChange = onOutgoingSoundsChange,
+            leading = { IconBadge(VibeIcons.Volume) },
+        )
+        ListRow(
+            title = "Advanced",
+            subtitle = "Group messaging, auto-download, delivery reports",
+            leading = { IconBadge(VibeIcons.Gear) },
+            onClick = onAdvanced,
+        )
+        ListRow(
+            title = "About, terms and privacy",
+            leading = { IconBadge(VibeIcons.Info) },
+            onClick = onAbout,
+        )
+    }
+}
+
+// =============================================================================================
+// Native Non-Mockup Screens Styled in VibeOS v5 (Deleted, DeletedDetail, Erase)
+// =============================================================================================
+
+/** Soft-deleted conversations kept in RamsMessages' private store until Put back or Erase. */
+@Composable
+fun MsgDeletedScreen(
+    conversations: List<ConversationRowModel>,
+    onOpenDeletedConversation: (Long) -> Unit = {},
     onOpenErase: () -> Unit = {},
     onBack: () -> Unit = {},
 ) {
-    val sections = remember(deletedThreads, nowMillis, zone) {
-        MessagesFormatting.groupThreadsByDay(deletedThreads, nowMillis, zone, useDeletedTime = true)
-    }
-
-    Header("Deleted", back = "Messages", close = false, onBack = onBack)
-
-    if (deletedThreads.isEmpty()) {
-        Column(Modifier.weight(1f).fillMaxWidth()) {
-            Spacer(Modifier.height(Grid.SectionTop))
-            Label("No deleted messages.", size = 15.sp, color = Rams.QuietInk)
-        }
-    } else {
-        LazyColumn(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
-            sections.forEach { section ->
-                item(key = "del_sec_${section.title}") {
-                    Section(section.title)
-                }
-                itemsIndexed(section.threads, key = { _, t -> "del_${t.threadId}" }) { index, thread ->
-                    val ts = thread.deletedAtMillis ?: thread.lastTimestampMillis
-                    val stamp = MessagesFormatting.formatThreadStamp(ts, nowMillis, zone)
-                    ThreadListRow(
-                        time = stamp,
-                        name = thread.displayName,
-                        preview = MessagesFormatting.formatThreadPreview(thread.lastMessage),
-                        unread = false,
-                        automated = (thread.senderKind == SenderKind.Machine),
-                        onClick = { onOpenDeletedThread(thread) },
-                    )
-                    if (index < section.threads.lastIndex) {
-                        RowLine()
-                    }
-                }
+    ListScreen(
+        header = { ScreenHeader(title = "Deleted", nav = HeaderNav.back(onBack)) },
+    ) {
+        VibeText(
+            text = "Deleted conversations are removed from your phone's message store and kept here until you erase them.",
+            style = VibeTheme.type.bodySmall,
+            modifier = Modifier.padding(top = 4.dp, bottom = 16.dp),
+            alpha = VibeAlpha.Muted,
+        )
+        if (conversations.isEmpty()) {
+            VibeText(
+                text = "No deleted messages.",
+                style = VibeTheme.type.bodySmall,
+                modifier = Modifier.padding(top = 12.dp),
+                alpha = VibeAlpha.Muted,
+            )
+        } else {
+            conversations.forEach { c ->
+                ConversationRow(c, onClick = { onOpenDeletedConversation(c.id) })
             }
-            item(key = "erase_section") {
-                Section("Erase")
-                PageRow(
-                    title = "Erase deleted messages",
-                    state = MessagesFormatting.eraseRowSubtitle(deletedThreads.size),
-                    onClick = onOpenErase,
-                )
-            }
+            SectionLabel("Erase", top = 24.dp)
+            ListRow(
+                title = "Erase deleted messages",
+                subtitle = MessagesFormatting.eraseRowSubtitle(conversations.size),
+                leading = { IconBadge(VibeIcons.Trash) },
+                onClick = onOpenErase,
+            )
         }
     }
 }
 
-/**
- * Read-only inspection of a soft-deleted conversation with `Put back` as its forward act.
- */
+/** Read-only view of a soft-deleted conversation with "Put back" forward action. */
 @Composable
-fun ColumnScope.DeletedThreadDetailContent(
-    thread: MessageThread,
-    nowMillis: Long,
-    zone: ZoneId = ZoneId.systemDefault(),
+fun MsgDeletedDetailScreen(
+    title: String,
+    items: List<TranscriptItem>,
     onPutBack: () -> Unit = {},
     onBack: () -> Unit = {},
 ) {
-    val entries = remember(thread.messages, nowMillis, zone) {
-        buildTranscriptEntries(thread.messages, nowMillis, zone)
-    }
-
-    Header(null, back = "Deleted", close = false, onBack = onBack)
-    Name(thread.displayName)
-    Label("Kept in Deleted until you erase it.", size = 14.sp, color = Rams.QuietInk)
-
-    LazyColumn(
-        modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds(),
-        verticalArrangement = Arrangement.Bottom,
-    ) {
-        items(entries, key = { it.key }) { entry ->
-            when (entry) {
-                is DayHeaderEntry -> DayLabel(entry.label)
-                is MessageEntry -> {
-                    val timeLine = MessagesFormatting.formatMessageTimestampLine(
-                        message = entry.message,
-                        showDeliveryStatus = false,
-                        zone = zone,
-                    )
-                    if (entry.message.isMine) {
-                        SentMessageBlock(entry.message, timeLine, onOpenAttachment = {})
-                    } else {
-                        ReceivedMessageBlock(entry.message, timeLine, isAutomated = false, onOpenAttachment = {}, onCopyCode = null)
-                    }
-                }
-            }
+    val d = VibeTheme.dimens
+    VibeScreen {
+        ThreadColumn(
+            items = items,
+            bottomPadding = 140.dp,
+            startAtEnd = true,
+        )
+        ConversationHeader(
+            title = title,
+            onBack = onBack,
+            showCallActions = false,
+            showDetailsAction = false,
+        )
+        BottomFloating(alignment = Alignment.BottomEnd) {
+            MsgPillButton(
+                text = "Put back",
+                onClick = onPutBack,
+                filled = true,
+                modifier = Modifier
+                    .blackHalo(RoundedCornerShape(24.dp), blur = 16.dp, spread = 10.dp),
+            )
         }
-        item(key = "del_pad") {
-            Spacer(Modifier.height(16.dp))
-        }
-    }
-
-    Footer {
-        Spacer(Modifier.weight(1f))
-        ForwardButton("Put back", onClick = onPutBack)
     }
 }
 
-/**
- * Step 2 of Erase: states exact loss in plain British English with filled red `main = true` button.
- */
+/** Step 2 permanent erase confirmation screen in VibeOS v5 style. */
 @Composable
-fun ColumnScope.EraseThreadsContent(
+fun MsgEraseScreen(
     deletedCount: Int,
     onConfirmErase: () -> Unit = {},
     onBack: () -> Unit = {},
 ) {
-    Header("Erase deleted messages", back = "Deleted", close = false, onBack = onBack)
-    Spacer(Modifier.height(Grid.FormTop))
-    Label(MessagesFormatting.eraseLossStatement(deletedCount), size = 17.sp)
-    Spacer(Modifier.weight(1f))
-    Footer {
-        HairlineButton(
-            text = MessagesFormatting.eraseButtonLabel(deletedCount),
-            onClick = onConfirmErase,
-            color = Rams.Red,
-            main = true,
-        )
+    VibeScreen {
+        ListScreen(
+            header = {
+                ScreenHeader(
+                    title = "Erase deleted messages",
+                    nav = HeaderNav.back(onBack),
+                    titleStyle = VibeTheme.type.titleMedium,
+                )
+            },
+            bottomPadding = 140.dp,
+        ) {
+            VibeText(
+                text = MessagesFormatting.eraseLossStatement(deletedCount),
+                style = VibeTheme.type.bodyMedium,
+                modifier = Modifier.padding(top = 12.dp),
+            )
+            Spacer(Modifier.height(16.dp))
+        }
+        BottomFloating {
+            MsgPillButton(
+                text = MessagesFormatting.eraseButtonLabel(deletedCount),
+                onClick = onConfirmErase,
+                filled = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
     }
 }

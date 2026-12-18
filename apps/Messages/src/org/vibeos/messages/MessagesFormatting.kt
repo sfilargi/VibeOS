@@ -25,6 +25,10 @@ object MessagesFormatting {
     private val timeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.UK)
     private val shortDateFormatter = DateTimeFormatter.ofPattern("d MMM", Locale.UK)
     private val longDayFormatter = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.UK)
+    private val v5ShortWeekdayFormatter = DateTimeFormatter.ofPattern("EEE", Locale.US)
+    private val v5LongWeekdayFormatter = DateTimeFormatter.ofPattern("EEEE", Locale.US)
+    private val v5MonthDayFormatter = DateTimeFormatter.ofPattern("MMM d", Locale.US)
+    private val LINK_REGEX = Regex("""(?i)(https?://\S+|www\.\S+)""")
 
     /**
      * Six-digit sign-in / verification code detector.
@@ -317,6 +321,87 @@ object MessagesFormatting {
             MultipartSendOutcome.InProgress
         }
     }
+
+    /** Returns the avatar badge initial for a contact/thread name (`#` for raw phone numbers). */
+    fun initialForName(displayName: String): String {
+        val trimmed = displayName.trim()
+        if (trimmed.isEmpty()) return "#"
+        val first = trimmed.first()
+        return if (first == '+' || first.isDigit()) "#" else first.uppercaseChar().toString()
+    }
+
+    /** Formats a 12-hour clock label matching the v5 Messages mockups (`9:02 AM`, `2:08 PM`). */
+    fun formatV5ClockTime(millis: Long, zone: ZoneId = ZoneId.systemDefault()): String {
+        val zdt = Instant.ofEpochMilli(millis).atZone(zone)
+        val hour12 = (zdt.hour % 12).let { if (it == 0) 12 else it }
+        val minute = zdt.minute.toString().padStart(2, '0')
+        val amPm = if (zdt.hour < 12) "AM" else "PM"
+        return "$hour12:$minute $amPm"
+    }
+
+    /** Formats a thread timestamp matching `MsgList` / `MsgArchived` (`2:08 PM`, `Yesterday`, `Tue`, `Dec 14`). */
+    fun formatV5ThreadStamp(
+        timestampMillis: Long,
+        nowMillis: Long,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): String {
+        val itemZdt = Instant.ofEpochMilli(timestampMillis).atZone(zone)
+        val today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
+        val days = ChronoUnit.DAYS.between(itemZdt.toLocalDate(), today)
+        return when {
+            days <= 0L -> formatV5ClockTime(timestampMillis, zone)
+            days == 1L -> "Yesterday"
+            days in 2L..6L -> itemZdt.format(v5ShortWeekdayFormatter)
+            else -> itemZdt.format(v5MonthDayFormatter)
+        }
+    }
+
+    /** Formats a transcript day divider matching `MsgConversation` (`Today`, `Yesterday`, `Monday`, `Dec 14`). */
+    fun formatV5DayHeading(
+        timestampMillis: Long,
+        nowMillis: Long,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): String {
+        val itemZdt = Instant.ofEpochMilli(timestampMillis).atZone(zone)
+        val today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
+        val days = ChronoUnit.DAYS.between(itemZdt.toLocalDate(), today)
+        return when {
+            days <= 0L -> "Today"
+            days == 1L -> "Yesterday"
+            days in 2L..6L -> itemZdt.format(v5LongWeekdayFormatter)
+            else -> itemZdt.format(v5MonthDayFormatter)
+        }
+    }
+
+    /** Formats a v5 bubble caption combining 12-hour time with honest delivery status on sent messages. */
+    fun formatV5MessageCaption(
+        message: ChatMessage,
+        showDeliveryStatus: Boolean,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): String {
+        val baseTime = formatV5ClockTime(message.timestampMillis, zone)
+        if (!message.isMine) return baseTime
+        val state = message.deliveryState ?: return baseTime
+        val statusWord = when (state) {
+            DeliveryState.WaitingForConnection -> WAITING_FOR_CONNECTION
+            DeliveryState.Failed -> "Not sent"
+            DeliveryState.Sending -> if (showDeliveryStatus) "Sending" else null
+            DeliveryState.Sent -> if (showDeliveryStatus) "Sent" else null
+            DeliveryState.Delivered -> if (showDeliveryStatus) "Delivered" else null
+            DeliveryState.Read -> if (showDeliveryStatus) {
+                val readTime = message.statusTimeMillis?.let { formatV5ClockTime(it, zone) }
+                if (readTime != null) "Read $readTime" else "Read"
+            } else {
+                null
+            }
+        }
+        return if (statusWord != null) "$baseTime · $statusWord" else baseTime
+    }
+
+    fun conversationCountLabel(count: Int): String =
+        if (count == 1) "1 conversation" else "$count conversations"
+
+    fun containsLink(text: String): Boolean = LINK_REGEX.containsMatchIn(text)
 
     private fun decodeUriComponent(value: String): String = try {
         URLDecoder.decode(value.replace("+", "%2B"), StandardCharsets.UTF_8.name())
