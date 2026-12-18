@@ -14,6 +14,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
@@ -28,10 +29,16 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.Paragraph
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextMotion
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.vibeos.ui.icons.VibeIcons
 import com.vibeos.ui.theme.VibeTheme
 import com.vibeos.ui.theme.interNormalLineHeightPx
+import com.vibeos.ui.theme.vibeTextStyle
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -92,6 +99,41 @@ class VibeDesignComponentsTest {
         assertEquals(4f, insetPx, 0.01f)
         assertEquals(59, labelHeightPx)
         assertEquals(55, rowValueHeightPx)
+    }
+
+    @Test
+    fun vibeTextStyleUsesSubpixelLinearAdvancesMatchingBlink() {
+        val sample = "Wi-Fi, mobile, data saver, hotspot"
+        assertEquals(TextMotion.Animated, vibeTextStyle(14.sp).textMotion)
+        var lastRight14 = 0f
+        var lastRight19 = 0f
+        composeRule.setContent {
+            VibeTheme {
+                val density = LocalDensity.current
+                val resolver = LocalFontFamilyResolver.current
+                val p14 = Paragraph(
+                    text = sample,
+                    style = vibeTextStyle(14.sp, FontWeight.Light),
+                    constraints = Constraints(),
+                    density = density,
+                    fontFamilyResolver = resolver,
+                )
+                val p19 = Paragraph(
+                    text = sample,
+                    style = vibeTextStyle(19.sp, FontWeight.Light),
+                    constraints = Constraints(),
+                    density = density,
+                    fontFamilyResolver = resolver,
+                )
+                lastRight14 = p14.getBoundingBox(sample.lastIndex).right
+                lastRight19 = p19.getBoundingBox(sample.lastIndex).right
+            }
+        }
+        composeRule.waitForIdle()
+        // Chromium Blink linear subpixel advances at 3x: 651.30 px (14sp), 883.89 px (19sp).
+        // Under TextMotion.Static integer rounding these drift to 654.73 px (+3.44) and 881.21 px (-2.68).
+        assertEquals(651.30f, lastRight14, 0.15f)
+        assertEquals(883.89f, lastRight19, 0.15f)
     }
 
     @Test

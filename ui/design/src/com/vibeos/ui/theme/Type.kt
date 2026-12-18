@@ -9,6 +9,7 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.text.style.TextMotion
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -94,6 +95,11 @@ private fun isTight(size: TextUnit, lineHeight: TextUnit): Boolean = when {
 /**
  * Builds an Inter style the way the mockups specify one: size, weight, line height, tracking.
  * [lineHeight] unspecified = CSS `normal` (the font's own metrics).
+ *
+ * Uses [TextMotion.Animated] (`SUBPIXEL_TEXT_FLAG | LINEAR_TEXT_FLAG | HINTING_OFF` in
+ * `TextPaintExtensions.android.kt:171-183`) so Skia FreeType uses unhinted linear glyph advances
+ * (`SkFontHost_FreeType.cpp:964-967,1382-1385`) and subpixel horizontal positioning rather than
+ * legacy integer-rounded hinted advances, matching Blink/HarfBuzz at HiDPI (480 dpi / 3x).
  */
 fun vibeTextStyle(
     size: TextUnit,
@@ -110,6 +116,7 @@ fun vibeTextStyle(
     fontFeatureSettings = if (tabularNumbers) "tnum" else null,
     lineHeightStyle = if (isTight(size, lineHeight)) CssTightLineHeight else CssLineHeight,
     platformStyle = PlatformTextStyle(includeFontPadding = false),
+    textMotion = TextMotion.Animated,
 )
 
 /** The type scale used across the mockups, by role. Sizes are CSS px = sp. */
