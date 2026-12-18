@@ -5,8 +5,10 @@
 package org.vibeos.launcher
 
 import android.content.ComponentName
+import android.graphics.Color
 import android.os.Process
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.unit.dp
 import java.time.Instant
 import java.time.ZoneId
@@ -114,6 +116,9 @@ class LauncherV5ScreenshotTest {
         }
         assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, drawerBmp.width)
         assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, drawerBmp.height)
+        val searchBoundsBefore = screenshotRule.composeRule
+            .onNodeWithContentDescription("Search apps")
+            .fetchSemanticsNode().boundsInRoot
         drawerBmp.recycle()
 
         val scrolledDrawerBmp = screenshotRule.captureV5Screen(name = "AllAppsDrawerScrolled", outputDir = outDir) {
@@ -130,6 +135,18 @@ class LauncherV5ScreenshotTest {
         }
         assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, scrolledDrawerBmp.width)
         assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, scrolledDrawerBmp.height)
+        val searchBoundsAfter = screenshotRule.composeRule
+            .onNodeWithContentDescription("Search apps")
+            .fetchSemanticsNode().boundsInRoot
+        assertEquals(searchBoundsBefore.top, searchBoundsAfter.top, 0.5f)
+        assertEquals(searchBoundsBefore.bottom, searchBoundsAfter.bottom, 0.5f)
+        val sampleY = (searchBoundsAfter.top + 18f).toInt()
+        val sampleX = ((searchBoundsAfter.left + searchBoundsAfter.right) / 2f).toInt()
+        assertEquals(
+            "Pinned All apps search pill interior must be opaque black",
+            Color.BLACK,
+            scrolledDrawerBmp.getPixel(sampleX, sampleY),
+        )
         scrolledDrawerBmp.recycle()
 
         val recentsBmp = screenshotRule.captureV5Screen(name = "RecentsOverlay", outputDir = outDir) {

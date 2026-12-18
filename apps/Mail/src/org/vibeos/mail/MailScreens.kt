@@ -6,6 +6,7 @@ package org.vibeos.mail
 
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicSecureTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -60,6 +62,7 @@ import com.vibeos.ui.components.InitialBadge
 import com.vibeos.ui.components.ListRow
 import com.vibeos.ui.components.ListScreen
 import com.vibeos.ui.components.PillButton
+import com.vibeos.ui.components.PinnedListScreen
 import com.vibeos.ui.components.RowValue
 import com.vibeos.ui.components.ScreenHeader
 import com.vibeos.ui.components.SectionLabel
@@ -110,14 +113,28 @@ fun MailInboxContent(
     onOpenDeleted: (() -> Unit)? = null,
     onOpenAccountSettings: (() -> Unit)? = null,
     onClose: () -> Unit = {},
+    scrollState: ScrollState = rememberScrollState(),
 ) {
-    ListScreen(
-        header = {
-            ScreenHeader(title = "Mail", nav = HeaderNav.home(onClose)) {
+    PinnedListScreen(
+        header = { halo ->
+            ScreenHeader(title = "Mail", nav = HeaderNav.home(onClose), halo = halo) {
                 CircleIconButton(VibeIcons.Search, "Search mail", onClick = onOpenSearch)
             }
         },
+        pinned = {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MailFolderTab.entries.forEach { tab ->
+                    Chip(
+                        text = tab.label,
+                        onClick = { onSelectTab(tab) },
+                        selected = tab == selectedTab,
+                    )
+                }
+            }
+        },
+        pinnedBottomGap = 8.dp,
         bottomPadding = 140.dp,
+        scrollState = scrollState,
         overlay = {
             FloatingPillButton(
                 icon = VibeIcons.Pen,
@@ -129,16 +146,6 @@ fun MailInboxContent(
             )
         },
     ) {
-        Row(Modifier.padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            MailFolderTab.entries.forEach { tab ->
-                Chip(
-                    text = tab.label,
-                    onClick = { onSelectTab(tab) },
-                    selected = tab == selectedTab,
-                )
-            }
-        }
-
         if (!statusNotice.isNullOrBlank()) {
             VibeText(
                 text = statusNotice,

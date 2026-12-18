@@ -13,7 +13,6 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
@@ -25,19 +24,16 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -67,7 +63,9 @@ import com.vibeos.ui.components.HeaderNav
 import com.vibeos.ui.components.IconBadge
 import com.vibeos.ui.components.InitialBadge
 import com.vibeos.ui.components.ListRow
+import com.vibeos.ui.components.LocalFloatingOverlay
 import com.vibeos.ui.components.PillButton
+import com.vibeos.ui.components.PinnedHeaderScaffold
 import com.vibeos.ui.components.ScreenHeader
 import com.vibeos.ui.components.SectionLabel
 import com.vibeos.ui.components.TextWithCaret
@@ -78,8 +76,6 @@ import com.vibeos.ui.components.VibeText
 import com.vibeos.ui.components.VibeTextLine
 import com.vibeos.ui.components.rememberKeyboardState
 import com.vibeos.ui.components.topDivider
-import com.vibeos.ui.components.vibeClickable
-import com.vibeos.ui.components.vibeOutline
 import com.vibeos.ui.icons.VibeIcons
 import com.vibeos.ui.theme.VibeAlpha
 import com.vibeos.ui.theme.VibeTheme
@@ -279,11 +275,32 @@ fun AllAppsDrawerBody(
         Modifier
     }
 
-    Box(modifier.fillMaxSize()) {
+    PinnedHeaderScaffold(
+        header = { halo ->
+            ScreenHeader(
+                title = "All apps",
+                nav = HeaderNav.close(onClose),
+                halo = halo,
+            )
+        },
+        pinned = {
+            AllAppsSearchPill(
+                query = query,
+                active = keyboardVisible,
+                onClick = onActivateSearch,
+                onClear = onClearQuery,
+            )
+        },
+        modifier = modifier,
+        pinnedTop = VibeTheme.dimens.headerHeight + 8.dp,
+        pinnedBottomGap = 20.dp,
+        headerModifier = headerDragModifier,
+        pinnedModifier = headerDragModifier,
+    ) { topPadding ->
         LazyColumn(
             state = listState,
             contentPadding = PaddingValues(
-                top = VibeTheme.dimens.headerHeight + 76.dp,
+                top = topPadding,
                 bottom = if (keyboardVisible) 16.dp else VibeTheme.dimens.listBottom,
             ),
             modifier = Modifier
@@ -371,42 +388,6 @@ fun AllAppsDrawerBody(
                 }
             }
         }
-
-        // Fixed v5 header + opaque, haloed search pill floating over the scrolling list.
-        // A solid black backdrop covers the header and the 8 dp gap down to the search pill's
-        // vertical midline so scrolled rows never peek around the pill's top rounded corners.
-        // The search pill is drawn behind ScreenHeader (which omits its downward halo here) so
-        // its 20/14 halo fades scrolling rows below without darkening the header title or button.
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .fillMaxWidth()
-                .height(VibeTheme.dimens.headerHeight + 32.dp)
-                .background(VibeTheme.colors.background)
-                .then(headerDragModifier),
-        )
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .fillMaxWidth()
-                .padding(top = VibeTheme.dimens.headerHeight + 8.dp, start = margin, end = margin)
-                .then(headerDragModifier),
-        ) {
-            AllAppsSearchPill(
-                query = query,
-                active = keyboardVisible,
-                onClick = onActivateSearch,
-                onClear = onClearQuery,
-            )
-        }
-        ScreenHeader(
-            title = "All apps",
-            nav = HeaderNav.close(onClose),
-            halo = false,
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .then(headerDragModifier),
-        )
     }
 }
 
@@ -460,6 +441,7 @@ internal fun AllAppsSearchPill(
     FloatingSearchPill(
         modifier = modifier
             .semantics(mergeDescendants = true) { contentDescription = searchDescription },
+        floating = LocalFloatingOverlay.current,
         onClick = onClick,
         role = Role.Button,
         contentDescription = searchDescription,

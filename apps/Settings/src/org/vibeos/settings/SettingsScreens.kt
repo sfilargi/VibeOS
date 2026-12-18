@@ -4,6 +4,7 @@
  */
 package org.vibeos.settings
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
@@ -44,12 +46,15 @@ import androidx.compose.ui.unit.sp
 import com.vibeos.ui.components.AccentDot
 import com.vibeos.ui.components.BottomFloating
 import com.vibeos.ui.components.Chip
+import com.vibeos.ui.components.FloatingSearchPill
 import com.vibeos.ui.components.HeaderNav
 import com.vibeos.ui.components.IconBadge
 import com.vibeos.ui.components.InitialBadge
 import com.vibeos.ui.components.ListRow
 import com.vibeos.ui.components.ListScreen
+import com.vibeos.ui.components.LocalFloatingOverlay
 import com.vibeos.ui.components.PillButton
+import com.vibeos.ui.components.PinnedListScreen
 import com.vibeos.ui.components.ScreenHeader
 import com.vibeos.ui.components.SectionLabel
 import com.vibeos.ui.components.UnderlineTextField
@@ -84,6 +89,7 @@ fun SetMainScreen(
     onOpenAccount: () -> Unit = {},
     onOpenRoute: (SettingsRoute) -> Unit = {},
     onOpenMoreSettings: () -> Unit = {},
+    scrollState: ScrollState = rememberScrollState(),
 ) {
     fun sub(key: String, live: String): String = state.mainSubtitlesOverride[key] ?: live
 
@@ -199,12 +205,16 @@ fun SetMainScreen(
         ),
     )
 
-    ListScreen(
-        header = {
-            ScreenHeader(title = "Settings", nav = HeaderNav.home(onClose))
+    PinnedListScreen(
+        header = { halo ->
+            ScreenHeader(title = "Settings", nav = HeaderNav.home(onClose), halo = halo)
         },
+        pinned = {
+            SearchPillButton(onClick = onOpenSearch)
+        },
+        pinnedBottomGap = 12.dp,
+        scrollState = scrollState,
     ) {
-        SearchPillButton(onClick = onOpenSearch)
         ListRow(
             title = state.account.title,
             subtitle = state.account.subtitle,
@@ -242,22 +252,14 @@ fun SetMainScreen(
     }
 }
 
-/** "Search settings": 52 dp tall outlined pill, CSS border-box 20 dp horizontal padding inside border. */
+/** "Search settings": 52 dp tall opaque haloed pill pinned beneath the Settings header. */
 @Composable
 private fun SearchPillButton(onClick: () -> Unit) {
-    val shape = RoundedCornerShape(26.dp)
-    val borderInset = cssBorderInset()
-    Row(
-        modifier = Modifier
-            .padding(bottom = 12.dp)
-            .fillMaxWidth()
-            .height(52.dp)
-            .clip(shape)
-            .vibeOutline(shape)
-            .vibeClickable(onClick = onClick)
-            .padding(horizontal = 20.dp + borderInset),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    FloatingSearchPill(
+        height = 52.dp,
+        floating = LocalFloatingOverlay.current,
+        horizontalPadding = 20.dp,
+        onClick = onClick,
     ) {
         VibeIcon(VibeIcons.Search, 18.dp)
         VibeText(

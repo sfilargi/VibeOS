@@ -9,6 +9,7 @@ import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.os.PersistableBundle
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -34,6 +35,7 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -74,6 +76,8 @@ import com.vibeos.ui.components.InitialBadge
 import com.vibeos.ui.components.KeyboardState
 import com.vibeos.ui.components.ListRow
 import com.vibeos.ui.components.ListScreen
+import com.vibeos.ui.components.LocalFloatingOverlay
+import com.vibeos.ui.components.PinnedListScreen
 import com.vibeos.ui.components.ScreenHeader
 import com.vibeos.ui.components.SectionLabel
 import com.vibeos.ui.components.TextWithCaret
@@ -84,6 +88,7 @@ import com.vibeos.ui.components.VibeText
 import com.vibeos.ui.components.VibeTextLine
 import com.vibeos.ui.components.blackHalo
 import com.vibeos.ui.components.bottomDivider
+import com.vibeos.ui.components.floatingSurface
 import com.vibeos.ui.components.snapBorderWidth
 import com.vibeos.ui.components.vibeOutline
 import com.vibeos.ui.icons.VibeIcons
@@ -781,6 +786,7 @@ fun MsgSearchScreen(
     results: List<SearchResultItem>,
     onResultClick: (SearchResultItem) -> Unit = {},
     onBack: () -> Unit = {},
+    scrollState: ScrollState = rememberScrollState(),
 ) {
     val d = VibeTheme.dimens
     val q = queryState.text.toString().trim()
@@ -789,29 +795,35 @@ fun MsgSearchScreen(
     val resultTimeStyle = vibeTextStyle(13.sp, FontWeight.Light, lineHeight = interNormalLineHeight(13f))
     val resultSnippetStyle = vibeTextStyle(15.sp, FontWeight.Light, lineHeight = interNormalLineHeight(15f))
 
-    ListScreen(header = { MsgSearchHeader(queryState, onBack = onBack) }) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(bottom = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            SearchFilterLabels.forEach { label ->
-                val on = selectedFilter == label
-                MsgPillButton(
-                    text = label,
-                    onClick = { onSelectFilter(if (on) "" else label) },
-                    modifier = Modifier.semantics { selected = on },
-                    filled = on,
-                    bordered = true,
-                    height = 40.dp,
-                    contentPadding = PaddingValues(horizontal = 18.dp),
-                    textStyle = chipStyle,
-                )
+    PinnedListScreen(
+        header = { halo -> MsgSearchHeader(queryState, onBack = onBack, halo = halo) },
+        pinned = {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = d.pageMargin),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                SearchFilterLabels.forEach { label ->
+                    val on = selectedFilter == label
+                    MsgPillButton(
+                        text = label,
+                        onClick = { onSelectFilter(if (on) "" else label) },
+                        modifier = Modifier.semantics { selected = on },
+                        filled = on,
+                        bordered = true,
+                        height = 40.dp,
+                        contentPadding = PaddingValues(horizontal = 18.dp),
+                        textStyle = chipStyle,
+                    )
+                }
             }
-        }
-
+        },
+        pinnedBottomGap = 8.dp,
+        pinnedHorizontalPadding = 0.dp,
+        scrollState = scrollState,
+    ) {
         SectionLabel(
             text = "Messages",
             top = 16.dp,
@@ -847,44 +859,55 @@ fun MsgSearchScreen(
 }
 
 @Composable
-private fun MsgSearchHeader(query: TextFieldState, onBack: () -> Unit) {
+private fun MsgSearchHeader(
+    query: TextFieldState,
+    onBack: () -> Unit,
+    halo: Boolean = true,
+) {
     val d = VibeTheme.dimens
     val borderInset = cssBorderInset()
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .blackHalo()
-            .background(VibeTheme.colors.background)
+            .then(
+                if (halo) {
+                    Modifier.floatingSurface()
+                } else {
+                    Modifier.background(VibeTheme.colors.background)
+                },
+            )
             .height(d.headerHeight)
             .padding(start = d.pageMargin, end = d.pageMargin, top = d.headerTop, bottom = d.headerBottom),
         horizontalArrangement = Arrangement.spacedBy(d.gap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CircleIconButton(VibeIcons.ArrowLeft, "Back", onBack)
-        Row(
-            modifier = Modifier
-                .weight(1f)
-                .height(48.dp)
-                .vibeOutline(SearchFieldShape)
-                .padding(start = 18.dp + borderInset, end = 4.dp + borderInset),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            VibeIcon(VibeIcons.Search, 18.dp)
-            InlineInput(
-                state = query,
-                placeholder = "Search messages",
-                label = "Search messages",
-                modifier = Modifier.weight(1f),
-            )
-            CircleIconButton(
-                icon = VibeIcons.Close,
-                contentDescription = "Clear search",
-                onClick = { query.clearText() },
-                size = 40.dp,
-                iconSize = 18.dp,
-                outlined = false,
-            )
+        CompositionLocalProvider(LocalFloatingOverlay provides false) {
+            CircleIconButton(VibeIcons.ArrowLeft, "Back", onBack)
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .vibeOutline(SearchFieldShape)
+                    .padding(start = 18.dp + borderInset, end = 4.dp + borderInset),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                VibeIcon(VibeIcons.Search, 18.dp)
+                InlineInput(
+                    state = query,
+                    placeholder = "Search messages",
+                    label = "Search messages",
+                    modifier = Modifier.weight(1f),
+                )
+                CircleIconButton(
+                    icon = VibeIcons.Close,
+                    contentDescription = "Clear search",
+                    onClick = { query.clearText() },
+                    size = 40.dp,
+                    iconSize = 18.dp,
+                    outlined = false,
+                )
+            }
         }
     }
 }

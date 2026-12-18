@@ -4,9 +4,13 @@
  */
 package org.vibeos.mail
 
+import android.graphics.Color
+import androidx.compose.foundation.ScrollState
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.test.onNodeWithText
 import com.vibeos.ui.theme.VibeTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -248,6 +252,70 @@ class MailScreenshotTest {
             assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, bmp.width)
             assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, bmp.height)
             bmp.recycle()
+        }
+    }
+
+    @Test
+    fun mailInboxFolderChipsStayPinnedAndOpaqueOnScroll() {
+        if (RamsScreenshotRule.requestedV5Screens() != null) return
+
+        val base = mockupInboxMessages()
+        val manyMessages = base + base.mapIndexed { idx, msg ->
+            msg.copy(id = 100L + idx, subject = "${msg.subject} (follow-up)")
+        }
+
+        screenshotRule.composeRule.mainClock.autoAdvance = false
+        val bmpTop = screenshotRule.captureScreen(name = null) {
+            VibeTheme {
+                MailInboxContent(
+                    selectedTab = MailFolderTab.Inbox,
+                    messages = manyMessages,
+                    nowMillis = nowDec17,
+                    zoneId = zone,
+                    scrollState = ScrollState(initial = 0),
+                )
+            }
+        }
+        val inboxBefore = screenshotRule.composeRule.onNodeWithText("Inbox").fetchSemanticsNode().boundsInRoot
+        val starredBefore = screenshotRule.composeRule.onNodeWithText("Starred").fetchSemanticsNode().boundsInRoot
+        val priyaBefore = screenshotRule.composeRule.onNodeWithText("Lunch photos").fetchSemanticsNode().boundsInRoot
+        bmpTop.recycle()
+
+        // Scroll email rows directly behind the pinned folder chips.
+        val bmpScrolled = screenshotRule.captureScreen(name = "MailInboxScrolled") {
+            VibeTheme {
+                MailInboxContent(
+                    selectedTab = MailFolderTab.Inbox,
+                    messages = manyMessages,
+                    nowMillis = nowDec17,
+                    zoneId = zone,
+                    scrollState = ScrollState(initial = 480),
+                )
+            }
+        }
+        try {
+            val inboxAfter = screenshotRule.composeRule.onNodeWithText("Inbox").fetchSemanticsNode().boundsInRoot
+            val starredAfter = screenshotRule.composeRule.onNodeWithText("Starred").fetchSemanticsNode().boundsInRoot
+            val priyaAfter = screenshotRule.composeRule.onNodeWithText("Lunch photos").fetchSemanticsNode().boundsInRoot
+
+            assertEquals(inboxBefore.top, inboxAfter.top, 0.5f)
+            assertEquals(starredBefore.top, starredAfter.top, 0.5f)
+            assertTrue("Inbox list must scroll upward under pinned chips", priyaAfter.top < priyaBefore.top - 400f)
+
+            // Selected "Inbox" chip interior must be opaque cream (#F4ECDB).
+            assertEquals(
+                "Selected Inbox chip interior must be opaque cream",
+                0xFFF4ECDB.toInt(),
+                bmpScrolled.getPixel(((inboxAfter.left + inboxAfter.right) / 2f).toInt(), (inboxAfter.top + 14f).toInt()),
+            )
+            // Unselected "Starred" chip interior must be opaque black (#000000).
+            assertEquals(
+                "Unselected Starred chip interior must be opaque black",
+                Color.BLACK,
+                bmpScrolled.getPixel(((starredAfter.left + starredAfter.right) / 2f).toInt(), (starredAfter.top + 14f).toInt()),
+            )
+        } finally {
+            bmpScrolled.recycle()
         }
     }
 }

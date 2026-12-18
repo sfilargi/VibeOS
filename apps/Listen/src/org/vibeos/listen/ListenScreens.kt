@@ -19,8 +19,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldState
@@ -48,6 +50,7 @@ import com.vibeos.ui.components.LevelSlider
 import com.vibeos.ui.components.ListRow
 import com.vibeos.ui.components.ListScreen
 import com.vibeos.ui.components.PillButton
+import com.vibeos.ui.components.PinnedHeaderScaffold
 import com.vibeos.ui.components.RowSubtitle
 import com.vibeos.ui.components.RowTitle
 import com.vibeos.ui.components.ScreenHeader
@@ -140,44 +143,62 @@ fun MusicLibraryContent(
     deletedCount: Int = 0,
     onOpenDeleted: (() -> Unit)? = null,
     onClose: () -> Unit = {},
+    listState: LazyListState = rememberLazyListState(),
 ) {
     val d = VibeTheme.dimens
     val bottomPad = if (miniPlayerTitle != null) 140.dp else d.listBottom
 
     VibeScreen {
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = d.pageMargin),
-            contentPadding = PaddingValues(top = d.listTop, bottom = bottomPad),
-        ) {
-            if (searchOpen && searchState != null) {
-                item(key = "music_search") {
-                    ListenSearchBar(
-                        state = searchState,
-                        placeholder = "Search music",
-                        onClearOrClose = onCloseSearch,
-                        modifier = Modifier.padding(bottom = 12.dp),
-                    )
+        PinnedHeaderScaffold(
+            header = { halo ->
+                ScreenHeader(title = "Music", nav = HeaderNav.home(onClose), halo = halo) {
+                    CircleIconButton(VibeIcons.Search, "Search music", onClick = onToggleSearch)
                 }
-            }
-
-            item(key = "music_chips") {
-                Row(
-                    modifier = Modifier.padding(bottom = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    MusicLibraryView.entries.forEach { view ->
-                        Chip(
-                            text = view.label,
-                            onClick = { onSelectView(view) },
-                            selected = view == selectedView,
+            },
+            pinned = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (searchOpen && searchState != null) {
+                        ListenSearchBar(
+                            state = searchState,
+                            placeholder = "Search music",
+                            onClearOrClose = onCloseSearch,
                         )
                     }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        MusicLibraryView.entries.forEach { view ->
+                            Chip(
+                                text = view.label,
+                                onClick = { onSelectView(view) },
+                                selected = view == selectedView,
+                            )
+                        }
+                    }
                 }
-            }
-
-            if (selectedView == MusicLibraryView.Songs) {
+            },
+            pinnedBottomGap = 12.dp,
+            overlay = {
+                if (miniPlayerTitle != null) {
+                    BottomFloating {
+                        BottomBar {
+                            ListenMiniPlayer(
+                                title = miniPlayerTitle,
+                                isPlaying = miniPlayerPlaying,
+                                onOpenPlayer = onOpenPlayer,
+                                onTogglePlayPause = onToggleMiniPlayer,
+                            )
+                        }
+                    }
+                }
+            },
+        ) { topPadding ->
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = d.pageMargin),
+                contentPadding = PaddingValues(top = topPadding, bottom = bottomPad),
+            ) {
+                if (selectedView == MusicLibraryView.Songs) {
                 if (allSongs.isEmpty()) {
                     item(key = "songs_empty") {
                         VibeText(
@@ -262,24 +283,6 @@ fun MusicLibraryContent(
                     }
                 }
             }
-        }
-
-        Box(Modifier.align(Alignment.TopStart)) {
-            ScreenHeader(title = "Music", nav = HeaderNav.home(onClose)) {
-                CircleIconButton(VibeIcons.Search, "Search music", onClick = onToggleSearch)
-            }
-        }
-
-        if (miniPlayerTitle != null) {
-            BottomFloating {
-                BottomBar {
-                    ListenMiniPlayer(
-                        title = miniPlayerTitle,
-                        isPlaying = miniPlayerPlaying,
-                        onOpenPlayer = onOpenPlayer,
-                        onTogglePlayPause = onToggleMiniPlayer,
-                    )
-                }
             }
         }
     }
@@ -638,28 +641,38 @@ fun PodHomeContent(
     deletedCount: Int = 0,
     onOpenDeleted: (() -> Unit)? = null,
     onClose: () -> Unit = {},
+    listState: LazyListState = rememberLazyListState(),
 ) {
     val d = VibeTheme.dimens
 
     VibeScreen {
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = d.pageMargin),
-            contentPadding = PaddingValues(top = d.listTop, bottom = d.listBottom),
-        ) {
-            if (searchOpen && searchState != null) {
-                item(key = "pod_search") {
+        PinnedHeaderScaffold(
+            header = { halo ->
+                ScreenHeader(title = "Podcasts", nav = HeaderNav.home(onClose), halo = halo) {
+                    CircleIconButton(VibeIcons.Search, "Search podcasts", onClick = onToggleSearch)
+                }
+            },
+            pinned = if (searchOpen && searchState != null) {
+                {
                     ListenSearchBar(
                         state = searchState,
                         placeholder = "Search podcasts",
                         onClearOrClose = onCloseSearch,
-                        modifier = Modifier.padding(bottom = 12.dp),
                     )
                 }
-            }
-
-            if (fetchError != null) {
+            } else {
+                null
+            },
+            pinnedBottomGap = 12.dp,
+        ) { topPadding ->
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = d.pageMargin),
+                contentPadding = PaddingValues(top = topPadding, bottom = d.listBottom),
+            ) {
+                if (fetchError != null) {
                 item(key = "pod_error") {
                     VibeText(
                         text = fetchError,
@@ -757,11 +770,6 @@ fun PodHomeContent(
                     }
                 }
             }
-        }
-
-        Box(Modifier.align(Alignment.TopStart)) {
-            ScreenHeader(title = "Podcasts", nav = HeaderNav.home(onClose)) {
-                CircleIconButton(VibeIcons.Search, "Search podcasts", onClick = onToggleSearch)
             }
         }
     }

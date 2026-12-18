@@ -4,10 +4,14 @@
  */
 package org.vibeos.phone
 
+import android.graphics.Color
+import androidx.compose.foundation.ScrollState
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.test.onNodeWithText
 import com.vibeos.ui.icons.VibeIcons
 import com.vibeos.ui.theme.VibeTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -453,5 +457,72 @@ class PhoneScreenshotTest {
             captured++
         }
         assertEquals(selected.size, captured)
+    }
+
+    @Test
+    fun phoneRecentsFilterPillsStayPinnedAndOpaqueOnScroll() {
+        if (RamsScreenshotRule.requestedV5Screens() != null) return
+
+        screenshotRule.composeRule.mainClock.autoAdvance = false
+        val bmpTop = screenshotRule.captureScreen(name = null) {
+            VibeTheme {
+                PhoneRecentsScreen(
+                    dayGroups = mockupRecentGroups,
+                    onHome = {},
+                    onOpenSearch = {},
+                    onOpenSettings = {},
+                    onSelectTab = {},
+                    onOpenDialpad = {},
+                    onOpenCallDetails = {},
+                    onCallEntry = {},
+                    scrollState = ScrollState(initial = 0),
+                )
+            }
+        }
+        val allBefore = screenshotRule.composeRule.onNodeWithText("All").fetchSemanticsNode().boundsInRoot
+        val missedBefore = screenshotRule.composeRule.onNodeWithText("Missed").fetchSemanticsNode().boundsInRoot
+        val todayBefore = screenshotRule.composeRule.onNodeWithText("Today").fetchSemanticsNode().boundsInRoot
+        bmpTop.recycle()
+
+        // Scroll call history directly behind the pinned "All" / "Missed" filter pills.
+        val bmpScrolled = screenshotRule.captureScreen(name = "PhoneRecentsScrolled") {
+            VibeTheme {
+                PhoneRecentsScreen(
+                    dayGroups = mockupRecentGroups,
+                    onHome = {},
+                    onOpenSearch = {},
+                    onOpenSettings = {},
+                    onSelectTab = {},
+                    onOpenDialpad = {},
+                    onOpenCallDetails = {},
+                    onCallEntry = {},
+                    scrollState = ScrollState(initial = 520),
+                )
+            }
+        }
+        try {
+            val allAfter = screenshotRule.composeRule.onNodeWithText("All").fetchSemanticsNode().boundsInRoot
+            val missedAfter = screenshotRule.composeRule.onNodeWithText("Missed").fetchSemanticsNode().boundsInRoot
+            val todayAfter = screenshotRule.composeRule.onNodeWithText("Today").fetchSemanticsNode().boundsInRoot
+
+            assertEquals(allBefore.top, allAfter.top, 0.5f)
+            assertEquals(missedBefore.top, missedAfter.top, 0.5f)
+            assertTrue("Recents list must scroll upward under pinned filter pills", todayAfter.top < todayBefore.top - 400f)
+
+            // Selected "All" pill interior must be opaque cream (#F4ECDB).
+            assertEquals(
+                "Selected All pill interior must be opaque cream",
+                0xFFF4ECDB.toInt(),
+                bmpScrolled.getPixel(((allAfter.left + allAfter.right) / 2f).toInt(), (allAfter.top + 16f).toInt()),
+            )
+            // Unselected "Missed" pill interior must be opaque black (#000000).
+            assertEquals(
+                "Unselected Missed pill interior must be opaque black",
+                Color.BLACK,
+                bmpScrolled.getPixel(((missedAfter.left + missedAfter.right) / 2f).toInt(), (missedAfter.top + 16f).toInt()),
+            )
+        } finally {
+            bmpScrolled.recycle()
+        }
     }
 }

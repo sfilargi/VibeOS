@@ -44,6 +44,8 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vibeos.ui.components.CircleIconButton
+import com.vibeos.ui.components.FloatingSearchPill
+import com.vibeos.ui.components.LocalFloatingOverlay
 import com.vibeos.ui.components.ScaleSlider
 import com.vibeos.ui.components.VibeIcon
 import com.vibeos.ui.components.VibeTextField
@@ -345,7 +347,7 @@ internal fun RowScope.ListenMiniPlayer(
     }
 }
 
-/** Outlined v5 pill search bar used when Search is toggled in Music or Podcasts. */
+/** Opaque, haloed 48 dp pill search bar pinned under the header when Search is toggled in Music or Podcasts. */
 @Composable
 internal fun ListenSearchBar(
     state: TextFieldState,
@@ -353,17 +355,10 @@ internal fun ListenSearchBar(
     onClearOrClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val shape = RoundedCornerShape(24.dp)
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(48.dp)
-            .clip(shape)
-            .vibeOutline(shape)
-            .padding(cssBorderInset())
-            .padding(start = 16.dp, end = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    FloatingSearchPill(
+        modifier = modifier,
+        floating = LocalFloatingOverlay.current,
+        horizontalPadding = 16.dp,
     ) {
         VibeIcon(VibeIcons.Search, 18.dp, tint = VibeTheme.colors.content.copy(alpha = VibeAlpha.Muted))
         VibeTextField(

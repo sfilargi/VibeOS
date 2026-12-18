@@ -4,6 +4,7 @@
  */
 package org.vibeos.phone
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
@@ -68,6 +70,7 @@ import com.vibeos.ui.components.IconBadge
 import com.vibeos.ui.components.ListRow
 import com.vibeos.ui.components.ListScreen
 import com.vibeos.ui.components.PillButton
+import com.vibeos.ui.components.PinnedListScreen
 import com.vibeos.ui.components.RowTitle
 import com.vibeos.ui.components.ScreenHeader
 import com.vibeos.ui.components.VibeIcon
@@ -262,18 +265,24 @@ internal fun PhoneTabsScreen(
     onOpenSettings: () -> Unit,
     onSelectTab: (PhoneTab) -> Unit,
     onOpenDialpad: () -> Unit,
+    pinned: (@Composable () -> Unit)? = null,
+    pinnedBottomGap: Dp = 8.dp,
+    scrollState: ScrollState = rememberScrollState(),
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val d = VibeTheme.dimens
     val tabs = PhoneTab.entries
-    ListScreen(
-        header = {
-            ScreenHeader(title = "Phone", nav = HeaderNav.home(onHome)) {
+    PinnedListScreen(
+        header = { halo ->
+            ScreenHeader(title = "Phone", nav = HeaderNav.home(onHome), halo = halo) {
                 CircleIconButton(VibeIcons.Search, "Search contacts and numbers", onOpenSearch)
                 CircleIconButton(VibeIcons.MoreVertical, "Call settings", onOpenSettings)
             }
         },
+        pinned = pinned,
+        pinnedBottomGap = pinnedBottomGap,
         bottomPadding = 210.dp,
+        scrollState = scrollState,
         overlay = {
             BottomFloating {
                 BottomBar(Modifier.semantics { contentDescription = "Phone sections" }) {

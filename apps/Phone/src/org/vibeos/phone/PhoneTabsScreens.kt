@@ -5,6 +5,7 @@
 package org.vibeos.phone
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -226,6 +228,7 @@ fun PhoneRecentsScreen(
     onOpenCallDetails: (CallEntry) -> Unit,
     onCallEntry: (CallEntry) -> Unit,
     onOpenDeleted: () -> Unit = {},
+    scrollState: ScrollState = rememberScrollState(),
 ) {
     var missedOnly by rememberSaveable { mutableStateOf(false) }
 
@@ -236,26 +239,26 @@ fun PhoneRecentsScreen(
         onOpenSettings = onOpenSettings,
         onSelectTab = onSelectTab,
         onOpenDialpad = onOpenDialpad,
-    ) {
-        Row(
-            Modifier.padding(bottom = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            RecentsFilters.forEach { (label, missed) ->
-                val on = missedOnly == missed
-                PhonePillButton(
-                    text = label,
-                    onClick = { missedOnly = missed },
-                    modifier = Modifier.semantics { selected = on },
-                    filled = on,
-                    bordered = true,
-                    height = 40.dp,
-                    contentPadding = PaddingValues(horizontal = 20.dp),
-                    textStyle = vibeTextStyle(15.sp, FontWeight.Light, lineHeight = interNormalLineHeight(15f)),
-                )
+        pinned = {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                RecentsFilters.forEach { (label, missed) ->
+                    val on = missedOnly == missed
+                    PhonePillButton(
+                        text = label,
+                        onClick = { missedOnly = missed },
+                        modifier = Modifier.semantics { selected = on },
+                        filled = on,
+                        bordered = true,
+                        height = 40.dp,
+                        contentPadding = PaddingValues(horizontal = 20.dp),
+                        textStyle = vibeTextStyle(15.sp, FontWeight.Light, lineHeight = interNormalLineHeight(15f)),
+                    )
+                }
             }
-        }
-
+        },
+        pinnedBottomGap = 8.dp,
+        scrollState = scrollState,
+    ) {
         val visibleGroups = dayGroups.mapNotNull { group ->
             val shown = group.items.filter { !missedOnly || it.primaryEntry.kind == CallKind.MISSED }
             if (shown.isEmpty()) null else group.copy(items = shown)

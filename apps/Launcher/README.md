@@ -96,10 +96,11 @@ adb shell dumpsys window windows | grep -E "Taskbar|org\.vibeos\.launcher"
 # - Tap each of the 17 Home buttons (including Entertainment -> Camera): launches the real target app or Battery/Network Settings screen.
 # - Tap "Communication" group heading: opens v5 Communication screen with real starred Favorites,
 #   Recent activity, and Everyone tabs; verify Call (ACTION_DIAL), Message (ACTION_SENDTO), and row open.
-# - Swipe up anywhere on Home: drags v5 All apps drawer open 1:1; verify every installed app
-#   (including F-Droid, Fennec, Work profile, and Private Space lock/unlock) is reachable and searchable
-#   with the embedded v5 keyboard; scroll the app list and verify items fade cleanly under the opaque
-#   "Search apps" pill and header without showing through; pull down at top or swipe Back to close.
+# - Swipe up anywhere on Home: drags v5 All apps drawer open 1:1 (hosted on shared `PinnedHeaderScaffold`);
+#   verify every installed app (including F-Droid, Fennec, Work profile, and Private Space lock/unlock)
+#   is reachable and searchable with the embedded v5 keyboard; scroll the app list and verify items fade
+#   cleanly under the opaque "Search apps" pill and header without showing through; pull down at top or
+#   swipe Back to close.
 # - Swipe up & hold from bottom bar (or tap 3-button Overview): opens v5 Recents with cream-outlined
 #   cards, swipe-up-to-dismiss, tap-to-resume, and "Clear all".
 # - Verify bottom gesture handle renders in v5 cream (#99F4ECDB) over dark apps and flips to dark

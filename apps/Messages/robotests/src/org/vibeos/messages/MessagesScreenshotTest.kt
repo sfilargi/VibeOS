@@ -4,13 +4,17 @@
  */
 package org.vibeos.messages
 
+import android.graphics.Color
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.test.onNodeWithText
 import com.vibeos.ui.components.KeyboardLanguage
 import com.vibeos.ui.components.KeyboardMode
 import com.vibeos.ui.components.rememberKeyboardState
 import com.vibeos.ui.theme.VibeTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -218,5 +222,78 @@ class MessagesScreenshotTest {
         assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, eraseBmp.width)
         assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, eraseBmp.height)
         eraseBmp.recycle()
+    }
+
+    @Test
+    fun msgSearchFilterChipsStayPinnedAndOpaqueOnScroll() {
+        if (RamsScreenshotRule.requestedV5Screens() != null) return
+
+        val manyResults = (1..15).map { idx ->
+            SearchResultItem(
+                threadId = idx.toLong(),
+                name = if (idx % 2 == 0) "Mom" else "Jonas",
+                text = "Sunday message match #$idx — see you at noon",
+                time = "12:${(10 + idx).toString().padStart(2, '0')} PM",
+                clickable = true,
+            )
+        }
+
+        screenshotRule.composeRule.mainClock.autoAdvance = false
+        val bmpTop = screenshotRule.captureScreen(name = null) {
+            VibeTheme {
+                MsgSearchScreen(
+                    queryState = rememberTextFieldState("Sunday"),
+                    selectedFilter = "Unread",
+                    onSelectFilter = {},
+                    results = manyResults,
+                    scrollState = ScrollState(initial = 0),
+                )
+            }
+        }
+        val unreadBefore = screenshotRule.composeRule.onNodeWithText("Unread").fetchSemanticsNode().boundsInRoot
+        val starredBefore = screenshotRule.composeRule.onNodeWithText("Starred").fetchSemanticsNode().boundsInRoot
+        val firstRowBefore = screenshotRule.composeRule
+            .onNodeWithText("Sunday message match #1 — see you at noon")
+            .fetchSemanticsNode().boundsInRoot
+        bmpTop.recycle()
+
+        // Scroll search results directly behind the pinned filter chip row.
+        val bmpScrolled = screenshotRule.captureScreen(name = "MsgSearchScrolled") {
+            VibeTheme {
+                MsgSearchScreen(
+                    queryState = rememberTextFieldState("Sunday"),
+                    selectedFilter = "Unread",
+                    onSelectFilter = {},
+                    results = manyResults,
+                    scrollState = ScrollState(initial = 480),
+                )
+            }
+        }
+        try {
+            val unreadAfter = screenshotRule.composeRule.onNodeWithText("Unread").fetchSemanticsNode().boundsInRoot
+            val starredAfter = screenshotRule.composeRule.onNodeWithText("Starred").fetchSemanticsNode().boundsInRoot
+            val firstRowAfter = screenshotRule.composeRule
+                .onNodeWithText("Sunday message match #1 — see you at noon")
+                .fetchSemanticsNode().boundsInRoot
+
+            assertEquals(unreadBefore.top, unreadAfter.top, 0.5f)
+            assertEquals(starredBefore.top, starredAfter.top, 0.5f)
+            assertTrue("Search results must scroll upward under pinned chips", firstRowAfter.top < firstRowBefore.top - 400f)
+
+            // Selected "Unread" chip interior must be opaque cream (#F4ECDB).
+            assertEquals(
+                "Selected Unread chip interior must be opaque cream",
+                0xFFF4ECDB.toInt(),
+                bmpScrolled.getPixel(((unreadAfter.left + unreadAfter.right) / 2f).toInt(), (unreadAfter.top + 16f).toInt()),
+            )
+            // Unselected "Starred" chip interior must be opaque black (#000000).
+            assertEquals(
+                "Unselected Starred chip interior must be opaque black",
+                Color.BLACK,
+                bmpScrolled.getPixel(((starredAfter.left + starredAfter.right) / 2f).toInt(), (starredAfter.top + 16f).toInt()),
+            )
+        } finally {
+            bmpScrolled.recycle()
+        }
     }
 }

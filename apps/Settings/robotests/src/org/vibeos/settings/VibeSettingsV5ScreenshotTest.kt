@@ -4,9 +4,13 @@
  */
 package org.vibeos.settings
 
+import android.graphics.Color
+import androidx.compose.foundation.ScrollState
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.test.onNodeWithText
 import com.vibeos.ui.theme.VibeTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -441,5 +445,47 @@ class VibeSettingsV5ScreenshotTest {
             captured++
         }
         assertEquals(selected.size, captured)
+    }
+
+    @Test
+    fun setMainSearchPillStaysPinnedAndOpaqueOnScroll() {
+        if (RamsScreenshotRule.requestedV5Screens() != null) return
+
+        val f = mockupFixtureState()
+        screenshotRule.composeRule.mainClock.autoAdvance = false
+
+        val bmpTop = screenshotRule.captureScreen(name = null) {
+            VibeTheme {
+                SetMainScreen(state = f, scrollState = ScrollState(initial = 0))
+            }
+        }
+        val pillBefore = screenshotRule.composeRule.onNodeWithText("Search settings").fetchSemanticsNode().boundsInRoot
+        val accountBefore = screenshotRule.composeRule.onNodeWithText("Your account").fetchSemanticsNode().boundsInRoot
+        bmpTop.recycle()
+
+        // Scroll so list rows pass directly behind the pinned "Search settings" pill.
+        val bmpScrolled = screenshotRule.captureScreen(name = "SetMainScrolled") {
+            VibeTheme {
+                SetMainScreen(state = f, scrollState = ScrollState(initial = 520))
+            }
+        }
+        try {
+            val pillAfter = screenshotRule.composeRule.onNodeWithText("Search settings").fetchSemanticsNode().boundsInRoot
+            val accountAfter = screenshotRule.composeRule.onNodeWithText("Your account").fetchSemanticsNode().boundsInRoot
+            assertEquals(pillBefore.top, pillAfter.top, 0.5f)
+            assertEquals(pillBefore.bottom, pillAfter.bottom, 0.5f)
+            assertTrue("Settings list must scroll upward under search pill", accountAfter.top < accountBefore.top - 400f)
+
+            // Sample right-hand interior of the 52 dp pill (y = 120..172 dp = 360..516 px; centerY = 438 px).
+            val interiorX = 960
+            val interiorY = ((pillAfter.top + pillAfter.bottom) / 2f).toInt()
+            assertEquals(
+                "Pinned Search settings pill interior must be opaque black",
+                Color.BLACK,
+                bmpScrolled.getPixel(interiorX, interiorY),
+            )
+        } finally {
+            bmpScrolled.recycle()
+        }
     }
 }

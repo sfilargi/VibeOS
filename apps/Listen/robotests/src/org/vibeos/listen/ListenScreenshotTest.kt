@@ -4,10 +4,14 @@
  */
 package org.vibeos.listen
 
+import android.graphics.Color
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.test.onNodeWithText
 import com.vibeos.ui.theme.VibeTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -333,6 +337,187 @@ class ListenScreenshotTest {
             assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, bmp.width)
             assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, bmp.height)
             bmp.recycle()
+        }
+    }
+
+    @Test
+    fun musicLibraryChipsAndSearchStayPinnedAndOpaqueOnScroll() {
+        if (RamsScreenshotRule.requestedV5Screens() != null) return
+
+        val manyTiles = mockupPlaylists + listOf(
+            MusicGridTile("p5", "Night Drive", "Playlist · 16 songs", 0.26f),
+            MusicGridTile("p6", "Rainy Studio", "Playlist · 22 songs", 0.18f),
+            MusicGridTile("p7", "Harbor Walk", "Playlist · 14 songs", 0.30f),
+            MusicGridTile("p8", "Late Coffee", "Playlist · 19 songs", 0.22f),
+        )
+
+        screenshotRule.composeRule.mainClock.autoAdvance = false
+        val bmpTop = screenshotRule.captureScreen(name = null) {
+            VibeTheme {
+                MusicLibraryContent(
+                    selectedView = MusicLibraryView.Playlists,
+                    onSelectView = {},
+                    gridTiles = manyTiles,
+                    recentTracks = mockupRecentTracks,
+                    miniPlayerTitle = "Morning Light · Field Recordings",
+                    listState = LazyListState(firstVisibleItemIndex = 0, firstVisibleItemScrollOffset = 0),
+                )
+            }
+        }
+        val playlistsBefore = screenshotRule.composeRule.onNodeWithText("Playlists").fetchSemanticsNode().boundsInRoot
+        val albumsBefore = screenshotRule.composeRule.onNodeWithText("Albums").fetchSemanticsNode().boundsInRoot
+        val firstCardBefore = screenshotRule.composeRule.onNodeWithText("Field Recordings").fetchSemanticsNode().boundsInRoot
+        bmpTop.recycle()
+
+        // Scroll so tinted album cover tiles sit directly behind the pinned filter chips.
+        val bmpScrolled = screenshotRule.captureScreen(name = "MusicLibraryScrolled") {
+            VibeTheme {
+                MusicLibraryContent(
+                    selectedView = MusicLibraryView.Playlists,
+                    onSelectView = {},
+                    gridTiles = manyTiles,
+                    recentTracks = mockupRecentTracks,
+                    miniPlayerTitle = "Morning Light · Field Recordings",
+                    listState = LazyListState(firstVisibleItemIndex = 0, firstVisibleItemScrollOffset = 220),
+                )
+            }
+        }
+        try {
+            val playlistsAfter = screenshotRule.composeRule.onNodeWithText("Playlists").fetchSemanticsNode().boundsInRoot
+            val albumsAfter = screenshotRule.composeRule.onNodeWithText("Albums").fetchSemanticsNode().boundsInRoot
+            val firstCardAfter = screenshotRule.composeRule.onNodeWithText("Field Recordings").fetchSemanticsNode().boundsInRoot
+
+            assertEquals(playlistsBefore.top, playlistsAfter.top, 0.5f)
+            assertEquals(albumsBefore.top, albumsAfter.top, 0.5f)
+            assertTrue("Music grid must scroll upward under pinned chips", firstCardAfter.top < firstCardBefore.top - 150f)
+
+            // Selected "Playlists" chip interior must be opaque cream (#F4ECDB).
+            assertEquals(
+                "Selected Playlists chip interior must be opaque cream",
+                0xFFF4ECDB.toInt(),
+                bmpScrolled.getPixel(((playlistsAfter.left + playlistsAfter.right) / 2f).toInt(), (playlistsAfter.top + 14f).toInt()),
+            )
+            // Unselected "Albums" chip interior must be opaque black (#000000), zero album-art bleed-through.
+            assertEquals(
+                "Unselected Albums chip interior must be opaque black",
+                Color.BLACK,
+                bmpScrolled.getPixel(((albumsAfter.left + albumsAfter.right) / 2f).toInt(), (albumsAfter.top + 14f).toInt()),
+            )
+        } finally {
+            bmpScrolled.recycle()
+        }
+
+        // With search open, both ListenSearchBar and the chip row stay pinned and opaque over scrolled art.
+        val bmpSearchTop = screenshotRule.captureScreen(name = null) {
+            VibeTheme {
+                MusicLibraryContent(
+                    selectedView = MusicLibraryView.Playlists,
+                    onSelectView = {},
+                    gridTiles = manyTiles,
+                    recentTracks = mockupRecentTracks,
+                    searchOpen = true,
+                    searchState = rememberTextFieldState(),
+                    miniPlayerTitle = "Morning Light · Field Recordings",
+                    listState = LazyListState(firstVisibleItemIndex = 0, firstVisibleItemScrollOffset = 0),
+                )
+            }
+        }
+        val searchBefore = screenshotRule.composeRule
+            .onNodeWithText("Search music")
+            .fetchSemanticsNode().boundsInRoot
+        bmpSearchTop.recycle()
+
+        val bmpSearchScrolled = screenshotRule.captureScreen(name = "MusicLibrarySearchScrolled") {
+            VibeTheme {
+                MusicLibraryContent(
+                    selectedView = MusicLibraryView.Playlists,
+                    onSelectView = {},
+                    gridTiles = manyTiles,
+                    recentTracks = mockupRecentTracks,
+                    searchOpen = true,
+                    searchState = rememberTextFieldState(),
+                    miniPlayerTitle = "Morning Light · Field Recordings",
+                    listState = LazyListState(firstVisibleItemIndex = 0, firstVisibleItemScrollOffset = 320),
+                )
+            }
+        }
+        try {
+            val searchAfter = screenshotRule.composeRule
+                .onNodeWithText("Search music")
+                .fetchSemanticsNode().boundsInRoot
+            assertEquals(searchBefore.top, searchAfter.top, 0.5f)
+            assertEquals(
+                "Pinned Music search pill interior must be opaque black",
+                Color.BLACK,
+                bmpSearchScrolled.getPixel(920, ((searchAfter.top + searchAfter.bottom) / 2f).toInt()),
+            )
+        } finally {
+            bmpSearchScrolled.recycle()
+        }
+    }
+
+    @Test
+    fun podHomeSearchBarStaysPinnedAndOpaqueOnScroll() {
+        if (RamsScreenshotRule.requestedV5Screens() != null) return
+
+        val manyEpisodes = mockupPodHomeEpisodes + mockupPodHomeEpisodes.mapIndexed { idx, row ->
+            row.copy(
+                episode = row.episode.copy(
+                    id = 100L + idx,
+                    guid = "p-ep-extra-$idx",
+                    title = "${row.episode.title} (Part 2)",
+                ),
+            )
+        }
+
+        screenshotRule.composeRule.mainClock.autoAdvance = false
+        val bmpTop = screenshotRule.captureScreen(name = null) {
+            VibeTheme {
+                PodHomeContent(
+                    subscriptions = mockupSubscriptions,
+                    episodes = manyEpisodes,
+                    searchOpen = true,
+                    searchState = rememberTextFieldState(),
+                    listState = LazyListState(firstVisibleItemIndex = 0, firstVisibleItemScrollOffset = 0),
+                )
+            }
+        }
+        val searchBefore = screenshotRule.composeRule
+            .onNodeWithText("Search podcasts")
+            .fetchSemanticsNode().boundsInRoot
+        val epBefore = screenshotRule.composeRule.onNodeWithText("Making things slowly").fetchSemanticsNode().boundsInRoot
+        bmpTop.recycle()
+
+        // Scroll subscriptions & episodes behind the pinned "Search podcasts" pill.
+        val bmpScrolled = screenshotRule.captureScreen(name = "PodHomeScrolled") {
+            VibeTheme {
+                PodHomeContent(
+                    subscriptions = mockupSubscriptions,
+                    episodes = manyEpisodes,
+                    searchOpen = true,
+                    searchState = rememberTextFieldState(),
+                    listState = LazyListState(firstVisibleItemIndex = 1, firstVisibleItemScrollOffset = 200),
+                )
+            }
+        }
+        try {
+            val searchAfter = screenshotRule.composeRule
+                .onNodeWithText("Search podcasts")
+                .fetchSemanticsNode().boundsInRoot
+            val epAfter = screenshotRule.composeRule.onNodeWithText("Making things slowly").fetchSemanticsNode().boundsInRoot
+            assertEquals(searchBefore.top, searchAfter.top, 0.5f)
+            assertEquals(searchBefore.bottom, searchAfter.bottom, 0.5f)
+            assertTrue(
+                "Podcasts list must scroll upward under pinned search bar",
+                epAfter.top < epBefore.top - 150f,
+            )
+            assertEquals(
+                "Pinned Podcasts search pill interior must be opaque black",
+                Color.BLACK,
+                bmpScrolled.getPixel(920, ((searchAfter.top + searchAfter.bottom) / 2f).toInt()),
+            )
+        } finally {
+            bmpScrolled.recycle()
         }
     }
 }
