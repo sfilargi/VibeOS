@@ -40,8 +40,8 @@ class HomeScreenScreenshotTest {
     @get:Rule
     val screenshotRule = RamsScreenshotRule()
 
-    private fun sampleWorkspace() = WorkspaceGridEngine.seedDefaultWorkspace(
-        installedApps = listOf(
+    private fun sampleWorkspace() = TestWorkspaces.withPageApps(
+        listOf(
             AppEntrySpec("org.vibeos.phone", ".PhoneActivity", 0L, "Phone", false),
             AppEntrySpec("org.vibeos.messages", ".MessagesActivity", 0L, "Messages", false),
             AppEntrySpec("org.vibeos.mail", ".MailActivity", 0L, "Mail", false),
@@ -61,7 +61,6 @@ class HomeScreenScreenshotTest {
     @Test
     fun homeControlsMeetTouchTargetsAndPassTileBoundsOnLaunch() {
         val launched = mutableListOf<Pair<WorkspaceItem.App, Rect?>>()
-        var notificationsOpened = false
         var searchOpened = false
 
         val workspace = sampleWorkspace()
@@ -78,17 +77,11 @@ class HomeScreenScreenshotTest {
                     onResizeWidget = { _, _, _, _, _ -> },
                     onOpenHomeOptions = {},
                     onOpenSearch = { searchOpened = true },
-                    onExpandNotifications = { notificationsOpened = true },
                 )
             }
         }
 
         val rule = screenshotRule.composeRule
-        rule.onNodeWithContentDescription("Open notifications and quick settings")
-            .assertIsDisplayed()
-            .performClick()
-        assertTrue(notificationsOpened)
-
         rule.onNodeWithContentDescription("Search apps, contacts, settings")
             .assertIsDisplayed()
             .performClick()
@@ -123,7 +116,6 @@ class HomeScreenScreenshotTest {
                         onResizeWidget = { _, _, _, _, _ -> },
                         onOpenHomeOptions = {},
                         onOpenSearch = {},
-                        onExpandNotifications = {},
                     )
                 }
             }

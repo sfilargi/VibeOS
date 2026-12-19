@@ -62,6 +62,7 @@ class WorkspaceRepositoryTest {
             Triple("org.vibeos.files", ".FilesActivity", "Files"),
             Triple("org.vibeos.settings", ".SettingsActivity", "Settings"),
             Triple("org.mozilla.fennec_fdroid", ".App", "Fennec"),
+            Triple("org.vibeos.browser", ".BrowserActivity", "Browser"),
         )
         return entries.map { (pkg, cls, label) ->
             InstalledApp(
@@ -91,8 +92,12 @@ class WorkspaceRepositoryTest {
 
         val seeded = repo1.state.value
         assertEquals(4, seeded.dockItems().size)
-        assertTrue(seeded.desktopItems(0).isNotEmpty())
+        assertTrue("Home pages start empty", seeded.desktopItems(0).isEmpty())
         assertFalse(seeded.items.any { it is WorkspaceItem.App && it.title == "Communication" })
+
+        // The user places Mail and Notes on page 0 from All apps.
+        repo1.addApp(apps.first { it.label == "Mail" }, WorkspaceConstants.CONTAINER_DESKTOP)
+        repo1.addApp(apps.first { it.label == "Notes" }, WorkspaceConstants.CONTAINER_DESKTOP)
 
         // Add Fennec to page 1, create a folder on page 0, and add a widget.
         val fennec = apps.first { it.label == "Fennec" }
@@ -155,6 +160,8 @@ class WorkspaceRepositoryTest {
         val repo = openRepository()
         repo.load()
         repo.syncWithInstalledApps(apps)
+        repo.addApp(apps.first { it.label == "Mail" }, WorkspaceConstants.CONTAINER_DESKTOP)
+        repo.addApp(apps.first { it.label == "Notes" }, WorkspaceConstants.CONTAINER_DESKTOP)
 
         val mail = repo.state.value.desktopItems(0).filterIsInstance<WorkspaceItem.App>().first { it.title == "Mail" }
         val notes = repo.state.value.desktopItems(0).filterIsInstance<WorkspaceItem.App>().first { it.title == "Notes" }

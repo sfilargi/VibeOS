@@ -90,8 +90,8 @@ class FreeHomeInteractionTest {
         }.sortedBy { it.label }
     }
 
-    private fun seededWorkspace() = WorkspaceGridEngine.seedDefaultWorkspace(
-        installedApps = sampleInstalledApps().map { it.toSpec() },
+    private fun seededWorkspace() = TestWorkspaces.withPageApps(
+        sampleInstalledApps().map { it.toSpec() },
     )
 
     @Test
@@ -112,7 +112,6 @@ class FreeHomeInteractionTest {
                 onResizeWidget = { _, _, _, _, _ -> },
                 onOpenHomeOptions = { optionsOpened = true },
                 onOpenSearch = { searchOpened = true },
-                onExpandNotifications = {},
             )
         }
         assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, bmp.width)
@@ -159,7 +158,6 @@ class FreeHomeInteractionTest {
                 onResizeWidget = { _, _, _, _, _ -> },
                 onOpenHomeOptions = {},
                 onOpenSearch = {},
-                onExpandNotifications = {},
                 externalDrag = activeDrag,
             )
         }
@@ -202,7 +200,6 @@ class FreeHomeInteractionTest {
                 onResizeWidget = { _, _, _, _, _ -> },
                 onOpenHomeOptions = {},
                 onOpenSearch = {},
-                onExpandNotifications = {},
             )
             val openFolder = openFolderId?.let { current.findItem(it) as? WorkspaceItem.Folder }
             if (openFolder != null) {
@@ -313,7 +310,6 @@ class FreeHomeInteractionTest {
                 onResizeWidget = { _, _, _, _, _ -> },
                 onOpenHomeOptions = {},
                 onOpenSearch = {},
-                onExpandNotifications = {},
             )
         }
         assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, widgetBmp.width)
@@ -336,7 +332,6 @@ class FreeHomeInteractionTest {
                 onResizeWidget = { _, _, _, _, _ -> },
                 onOpenHomeOptions = {},
                 onOpenSearch = {},
-                onExpandNotifications = {},
             )
             HomeOptionsOverlay(
                 onOpenWidgets = { widgetsClicked = true },

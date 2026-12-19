@@ -159,7 +159,6 @@ fun WorkspaceHomeScreen(
     onResizeWidget: (widgetId: Long, cellX: Int, cellY: Int, spanX: Int, spanY: Int) -> Unit,
     onOpenHomeOptions: () -> Unit,
     onOpenSearch: () -> Unit,
-    onExpandNotifications: () -> Unit,
     modifier: Modifier = Modifier,
     notificationDots: NotificationDotState = NotificationDotState(),
     transparentBackground: Boolean = false,
@@ -409,19 +408,9 @@ fun WorkspaceHomeScreen(
             modifier = Modifier.fillMaxSize(),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(VibeTheme.dimens.headerHeight - 8.dp),
-                contentAlignment = Alignment.TopCenter,
-            ) {
-                if (!draggingNow && pendingDrawerApp == null) {
-                    WorkspaceTopGrabber(
-                        onExpandNotifications = onExpandNotifications,
-                        modifier = Modifier.padding(top = 8.dp),
-                    )
-                }
-            }
+            // No top grabber (owner, 2026-12-19): it sat on the front-camera hole, and pulling
+            // down anywhere on Home opens notifications, as on stock OplusLauncher.
+            Spacer(Modifier.height(VibeTheme.dimens.headerHeight - 8.dp))
 
             HorizontalPager(
                 state = pagerState,
@@ -1260,22 +1249,3 @@ private fun DragPreviewGhost(
     }
 }
 
-@Composable
-private fun WorkspaceTopGrabber(
-    onExpandNotifications: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = VibeTheme.colors
-    Box(
-        modifier = modifier
-            .size(width = 120.dp, height = 36.dp)
-            .vibeClickable(onExpandNotifications, label = "Open notifications and quick settings"),
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(
-            Modifier
-                .size(width = 48.dp, height = 4.dp)
-                .background(colors.content.copy(alpha = VibeAlpha.Faint), RoundedCornerShape(2.dp)),
-        )
-    }
-}

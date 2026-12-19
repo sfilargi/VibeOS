@@ -100,8 +100,8 @@ class NotificationDotsRoboTest {
         }.sortedBy { it.label }
     }
 
-    private fun seededWorkspace() = WorkspaceGridEngine.seedDefaultWorkspace(
-        installedApps = sampleInstalledApps().map { it.toSpec() },
+    private fun seededWorkspace() = TestWorkspaces.withPageApps(
+        sampleInstalledApps().map { it.toSpec() },
     )
 
     private fun record(
@@ -148,7 +148,6 @@ class NotificationDotsRoboTest {
                     onResizeWidget = { _, _, _, _, _ -> },
                     onOpenHomeOptions = {},
                     onOpenSearch = {},
-                    onExpandNotifications = {},
                 )
             }
         }
@@ -182,11 +181,9 @@ class NotificationDotsRoboTest {
             .assertIsDisplayed()
         rule.onNodeWithTag("notification-dot-dock-org.vibeos.messages", useUnmergedTree = true)
             .assertIsDisplayed()
-        rule.onNodeWithTag("notification-dot-dock-org.vibeos.settings", useUnmergedTree = true)
+        // Mail sits both in the default dock and on the page: both icons carry its dot.
+        rule.onNodeWithTag("notification-dot-dock-org.vibeos.mail", useUnmergedTree = true)
             .assertIsDisplayed()
-        // Settings shortcuts on home (Battery, Network) must NOT inherit Settings dots.
-        rule.onNodeWithTag("notification-dot-home-org.vibeos.settings", useUnmergedTree = true)
-            .assertDoesNotExist()
         // Ineligible notifications produce no dots.
         rule.onNodeWithTag("notification-dot-home-org.vibeos.notes", useUnmergedTree = true)
             .assertDoesNotExist()
@@ -233,7 +230,6 @@ class NotificationDotsRoboTest {
                     onResizeWidget = { _, _, _, _, _ -> },
                     onOpenHomeOptions = {},
                     onOpenSearch = {},
-                    onExpandNotifications = {},
                 )
                 if (openFolder) {
                     FolderOverlay(
@@ -301,7 +297,6 @@ class NotificationDotsRoboTest {
                     onResizeWidget = { _, _, _, _, _ -> },
                     onOpenHomeOptions = {},
                     onOpenSearch = {},
-                    onExpandNotifications = {},
                 )
             }
         }
@@ -382,7 +377,7 @@ class NotificationDotsRoboTest {
             ),
         )
         val apps = sampleInstalledApps()
-        var workspace = WorkspaceGridEngine.seedDefaultWorkspace(apps.map { it.toSpec() })
+        var workspace = TestWorkspaces.withPageApps(apps.map { it.toSpec() })
         val mail = workspace.desktopItems(0).filterIsInstance<WorkspaceItem.App>().first { it.title == "Mail" }
         val notes = workspace.desktopItems(0).filterIsInstance<WorkspaceItem.App>().first { it.title == "Notes" }
         workspace = WorkspaceGridEngine.createFolder(workspace, mail.id, notes.id, title = "Work")
@@ -404,7 +399,6 @@ class NotificationDotsRoboTest {
                 onResizeWidget = { _, _, _, _, _ -> },
                 onOpenHomeOptions = {},
                 onOpenSearch = {},
-                onExpandNotifications = {},
             )
         }
         assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, homeBmp.width)

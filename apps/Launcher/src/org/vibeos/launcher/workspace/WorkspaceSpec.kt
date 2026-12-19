@@ -184,28 +184,15 @@ object WorkspaceGridEngine {
     private val DEFAULT_DOCK_TOOLS = listOf(
         KnownTool.Phone,
         KnownTool.Messages,
-        KnownTool.Camera,
-        KnownTool.Settings,
-    )
-
-    private val DEFAULT_PAGE_TOOLS = listOf(
         KnownTool.Mail,
-        KnownTool.People,
-        KnownTool.Photos,
-        KnownTool.Listen,
-        KnownTool.Calendar,
-        KnownTool.Calculator,
-        KnownTool.Notes,
-        KnownTool.Clock,
-        KnownTool.Files,
+        KnownTool.Browser,
     )
 
     /**
-     * Seeds the initial workspace on first run from today's 4 home rows (Communication,
-     * Entertainment, Tools, Machine — minus the removed Communication screen entry):
-     * - Fixed bottom dock (4 slots): Phone, Messages, Camera, Settings.
-     * - Page 0: Mail, Contacts, Photos, Listen, Calendar, Calculator, Notes, Clock, Files,
-     *   plus Battery and Network direct Settings shortcuts.
+     * Seeds the initial workspace on first run (owner, 2026-12-19): only the fixed bottom dock
+     * above the search bar, holding Phone, Messages, Mail and Browser; the pages start empty and
+     * every other app is reached from All apps, as AOSP Launcher3 seeds only its hotseat when
+     * the device default layout lists no workspace items.
      *
      * Only places apps that actually exist in [installedApps] (never invents missing apps).
      */
@@ -254,77 +241,6 @@ object WorkspaceGridEngine {
                 ),
             )
             dockSlot++
-        }
-
-        // Page 0 apps from remaining home rows
-        var page = 0
-        var col = 0
-        var row = 0
-        fun advanceCell(): GridPosition {
-            val pos = GridPosition(page, col, row)
-            col++
-            if (col >= columns) {
-                col = 0
-                row++
-                if (row >= rows) {
-                    row = 0
-                    page++
-                }
-            }
-            return pos
-        }
-
-        for (tool in DEFAULT_PAGE_TOOLS) {
-            val resolved = resolveTool(tool) ?: continue
-            val pos = advanceCell()
-            items.add(
-                WorkspaceItem.App(
-                    id = nextId++,
-                    container = WorkspaceConstants.CONTAINER_DESKTOP,
-                    screen = pos.screen,
-                    cellX = pos.cellX,
-                    cellY = pos.cellY,
-                    packageName = resolved.packageName,
-                    className = resolved.className,
-                    userSerialNumber = resolved.userSerialNumber,
-                    title = resolved.label,
-                ),
-            )
-        }
-
-        // Preserve Battery and Network shortcuts from the Machine row when Settings is installed.
-        val settingsApp = resolveTool(KnownTool.Settings)
-        if (settingsApp != null) {
-            val batteryPos = advanceCell()
-            items.add(
-                WorkspaceItem.App(
-                    id = nextId++,
-                    container = WorkspaceConstants.CONTAINER_DESKTOP,
-                    screen = batteryPos.screen,
-                    cellX = batteryPos.cellX,
-                    cellY = batteryPos.cellY,
-                    packageName = settingsApp.packageName,
-                    className = settingsApp.className,
-                    userSerialNumber = settingsApp.userSerialNumber,
-                    title = "Battery",
-                    intentAction = WorkspaceConstants.ACTION_VIBEOS_SETTINGS_BATTERY,
-                ),
-            )
-            val networkPos = advanceCell()
-            items.add(
-                WorkspaceItem.App(
-                    id = nextId++,
-                    container = WorkspaceConstants.CONTAINER_DESKTOP,
-                    screen = networkPos.screen,
-                    cellX = networkPos.cellX,
-                    cellY = networkPos.cellY,
-                    packageName = settingsApp.packageName,
-                    className = settingsApp.className,
-                    userSerialNumber = settingsApp.userSerialNumber,
-                    title = "Network",
-                    intentAction = WorkspaceConstants.ACTION_VIBEOS_SETTINGS_INTERNET,
-                ),
-            )
         }
 
         return WorkspaceState(

@@ -256,7 +256,6 @@ class HomeWallpaperRenderingTest {
                         onResizeWidget = { _, _, _, _, _ -> },
                         onOpenHomeOptions = {},
                         onOpenSearch = {},
-                        onExpandNotifications = {},
                         transparentBackground = true,
                     )
                 }

@@ -32,25 +32,35 @@ class WorkspaceSpecTest {
         AppEntrySpec("org.vibeos.files", ".FilesActivity", 0L, "Files", false),
         AppEntrySpec("org.vibeos.settings", ".SettingsActivity", 0L, "Settings", false),
         AppEntrySpec("org.mozilla.fennec_fdroid", ".App", 0L, "Fennec", false),
+        AppEntrySpec("org.vibeos.browser", ".BrowserActivity", 0L, "Browser", false),
     )
 
+    /** The default dock plus a page of apps placed by hand, as a user would from All apps. */
+    private fun workspaceWithPageApps(): WorkspaceState {
+        val apps = sampleInstalledApps()
+        var state = WorkspaceGridEngine.seedDefaultWorkspace(apps)
+        for (label in listOf("Mail", "Contacts", "Photos", "Listen", "Calendar", "Notes")) {
+            state = WorkspaceGridEngine.addApp(state, apps.first { it.label == label })
+        }
+        return state
+    }
+
     @Test
-    fun firstRunSeedingPopulatesDockAndPageZeroWithoutCommunicationEntry() {
+    fun firstRunSeedingPlacesOnlyPhoneMessagesMailAndBrowserInTheDock() {
         val state = WorkspaceGridEngine.seedDefaultWorkspace(sampleInstalledApps())
         val dock = state.dockItems().filterIsInstance<WorkspaceItem.App>()
-        assertEquals(listOf("Phone", "Messages", "Camera", "Settings"), dock.map { it.title })
+        assertEquals(listOf("Phone", "Messages", "Mail", "Browser"), dock.map { it.title })
         assertEquals(listOf(0, 1, 2, 3), dock.map { it.cellX })
+        assertEquals("org.vibeos.browser", dock.last().packageName)
 
-        val page0 = state.desktopItems(0).filterIsInstance<WorkspaceItem.App>()
-        val titles = page0.map { it.title }
-        assertTrue(titles.containsAll(listOf("Mail", "Contacts", "Photos", "Listen", "Calendar", "Calculator", "Notes", "Clock", "Files", "Battery", "Network")))
-        assertFalse("Communication screen entry must not be seeded", titles.contains("Communication"))
+        assertTrue("Home pages start empty", state.desktopItems(0).isEmpty())
+        assertEquals(state.dockItems().size, state.items.size)
         assertEquals(1, state.pageCount)
     }
 
     @Test
     fun movingItemToOccupiedCellPushesOccupantAsideAndMovesAcrossPages() {
-        var state = WorkspaceGridEngine.seedDefaultWorkspace(sampleInstalledApps())
+        var state = workspaceWithPageApps()
         val mail = state.desktopItems(0).filterIsInstance<WorkspaceItem.App>().first { it.title == "Mail" }
         val contacts = state.desktopItems(0).filterIsInstance<WorkspaceItem.App>().first { it.title == "Contacts" }
         assertEquals(0, mail.cellX)
@@ -102,7 +112,7 @@ class WorkspaceSpecTest {
 
     @Test
     fun folderCreateAddRenameAndDissolveOnLastItem() {
-        var state = WorkspaceGridEngine.seedDefaultWorkspace(sampleInstalledApps())
+        var state = workspaceWithPageApps()
         val mail = state.desktopItems(0).filterIsInstance<WorkspaceItem.App>().first { it.title == "Mail" }
         val contacts = state.desktopItems(0).filterIsInstance<WorkspaceItem.App>().first { it.title == "Contacts" }
         val notes = state.desktopItems(0).filterIsInstance<WorkspaceItem.App>().first { it.title == "Notes" }
@@ -196,7 +206,7 @@ class WorkspaceSpecTest {
 
     @Test
     fun packageRemovalDissolvesFolderWhenOnlyOneAppSurvives() {
-        var state = WorkspaceGridEngine.seedDefaultWorkspace(sampleInstalledApps())
+        var state = workspaceWithPageApps()
         val mail = state.desktopItems(0).filterIsInstance<WorkspaceItem.App>().first { it.title == "Mail" }
         val notes = state.desktopItems(0).filterIsInstance<WorkspaceItem.App>().first { it.title == "Notes" }
         state = WorkspaceGridEngine.createFolder(state, mail.id, notes.id, title = "Reading")

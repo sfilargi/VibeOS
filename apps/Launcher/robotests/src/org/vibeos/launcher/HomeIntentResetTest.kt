@@ -131,13 +131,7 @@ class LauncherRootLayerResetTest {
             )
         }
 
-        // 1. Tapping the top grabber opens SystemUI notifications shade.
-        composeRule.onNodeWithContentDescription("Open notifications and quick settings").performClick()
-        composeRule.waitForIdle()
-        assertEquals(1, notificationsExpanded)
-        assertTrue(latestLayerState.isAtHome)
-
-        // 2. Pulling down in the middle of Home opens SystemUI notifications shade
+        // 1. Pulling down in the middle of Home opens SystemUI notifications shade
         // (matching stock OnePlus OplusLauncher default slide-down behaviour).
         composeRule.onRoot().performTouchInput {
             down(Offset(centerX, height * 0.45f))
@@ -145,10 +139,10 @@ class LauncherRootLayerResetTest {
             up()
         }
         composeRule.waitForIdle()
-        assertEquals(2, notificationsExpanded)
+        assertEquals(1, notificationsExpanded)
         assertTrue(latestLayerState.isAtHome)
 
-        // 3. Swipe-up opens All apps cleanly from idle Home, and HOME resets it.
+        // 2. Swipe-up opens All apps cleanly from idle Home, and HOME resets it.
         composeRule.onRoot().performTouchInput {
             down(Offset(centerX, height * 0.75f))
             moveTo(Offset(centerX, height * 0.15f))

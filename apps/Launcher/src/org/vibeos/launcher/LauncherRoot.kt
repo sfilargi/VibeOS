@@ -63,7 +63,7 @@ import org.vibeos.rams.design.DrawerState
  *   driven 1:1 by [DrawerState] with predictive back.
  * - Overlays: [FolderOverlay], [HomeOptionsOverlay] (`Widgets` / `Wallpaper`),
  *   [WidgetPickerScreen], [HomeSearchScreen] (apps, contacts, settings), and [RecentsOverlay].
- * - Downward gesture anywhere on Home / top grabber: opens SystemUI's Notifications shade
+ * - Downward gesture anywhere on Home: opens SystemUI's Notifications shade
  *   ([onExpandNotifications] -> `StatusBarManager.expandNotificationsPanel()`).
  * - [homePresses]: incremented by [MainActivity.onNewIntent] on `CATEGORY_HOME`; immediately
  *   resets all open layers and transient state back to Home.
@@ -286,7 +286,6 @@ fun LauncherRoot(
                     onResizeWidget = onResizeWidget,
                     onOpenHomeOptions = { homeOptionsOpen = true },
                     onOpenSearch = { searchOpen = true },
-                    onExpandNotifications = onExpandNotifications,
                     notificationDots = notificationDots,
                     transparentBackground = transparentHome,
                     pendingDrawerApp = pendingDrawerApp,
