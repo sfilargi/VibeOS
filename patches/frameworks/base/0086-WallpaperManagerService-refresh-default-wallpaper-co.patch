@@ -1,0 +1,210 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 11:00:32 -0800
+Subject: [PATCH] WallpaperManagerService: refresh default wallpaper colours
+ whenever the default changes
+
+The RamsOS default wallpaper colour refresh (RamsDefaultWallpaperUpgrade) ran
+once per user, gated by vibeos_rams_default_wallpaper_upgrade_v1=1. When v5
+replaced the paper-white default_wallpaper.png with black, phones that had
+already run it kept the cached paper-white primaryColors (fff2f2f0,
+HINT_SUPPORTS_DARK_TEXT), so the home status line drew dark text on the black
+home screen.
+
+Record which default the cached colours belong to instead: the new per-user
+Secure setting vibeos_rams_default_wallpaper_id holds the SHA-256 of the raw
+default wallpaper (WallpaperManager.openRawDefaultWallpaper, the image
+ImageWallpaper decodes). Whenever it differs and no user- or app-set
+wallpaper exists, the stale crops and primaryColors are cleared as before, as
+AOSP WallpaperUpdateReceiver resets a never-set wallpaper when the device
+default changes (WallpaperUpdateReceiver.java:52-104).
+
+Tested: vendor/vibeos/ui/tests/run_upgrade_tests.sh, 34 tests OK, including
+a paper-white -> black default change.
+
+Change-Id: I2002e2a781699efa4806ee1a1a1870ab782b330b
+---
+ .../RamsDefaultWallpaperUpgrade.java          | 77 ++++++++++++++-----
+ .../wallpaper/WallpaperManagerService.java    | 15 ++--
+ 2 files changed, 68 insertions(+), 24 deletions(-)
+
+diff --git a/services/core/java/com/android/server/wallpaper/RamsDefaultWallpaperUpgrade.java b/services/core/java/com/android/server/wallpaper/RamsDefaultWallpaperUpgrade.java
+index ea11ee5502fc..4392295c71c9 100644
+--- a/services/core/java/com/android/server/wallpaper/RamsDefaultWallpaperUpgrade.java
++++ b/services/core/java/com/android/server/wallpaper/RamsDefaultWallpaperUpgrade.java
+@@ -16,31 +16,38 @@
+ 
+ package com.android.server.wallpaper;
+ 
++import java.io.IOException;
++import java.io.InputStream;
++import java.security.MessageDigest;
++import java.security.NoSuchAlgorithmException;
++
+ /**
+- * Pure decision logic for VibeOS's gated one-time default wallpaper refresh on OTA upgrade.
++ * Pure decision logic for VibeOS's default wallpaper colour refresh on OTA upgrade.
+  *
+- * <p>On an existing device upgraded from Release 24 to Release 25 where no user or app ever set
+- * a wallpaper, {@code /data/system/users/<uId>/wallpaper} does not exist, so {@code ImageWallpaper}
+- * decodes the new paper-white {@code default_wallpaper.png} automatically. However,
++ * <p>When an OTA changes {@code default_wallpaper.png} on a device where no user or app ever set a
++ * wallpaper, {@code ImageWallpaper} decodes the new default automatically because
++ * {@code /data/system/users/<uId>/wallpaper} does not exist. However,
+  * {@code /data/system/users/<uId>/wallpaper_info.xml} still stores cached {@code primaryColors}
+- * extracted from the previous AOSP default wallpaper (where {@code HINT_SUPPORTS_DARK_TEXT} was
+- * false), and {@code WallpaperManagerService.systemReady()} cannot clear them because its
+- * {@code clearWallpaperLocked()} call runs while {@code mCurrentUserId == USER_NULL} and fails
+- * {@code checkCallingPermission()} inside {@code system_server}. As a result,
+- * {@code attachEngine()} skips {@code requestWallpaperColors()} and leaves Home/Lockscreen drawing
+- * white text on the paper-white wallpaper.
++ * extracted from the previous default, and {@code WallpaperManagerService.systemReady()} cannot
++ * clear them because its {@code clearWallpaperLocked()} call runs while
++ * {@code mCurrentUserId == USER_NULL} and fails {@code checkCallingPermission()} inside
++ * {@code system_server}. {@code attachEngine()} then skips {@code requestWallpaperColors()} and
++ * Home/Lockscreen draw text in the contrast of the old default (RamsOS paper white -> dark text,
++ * now invisible on the black v5 default).
+  *
+- * <p>Following AOSP's {@code WallpaperUpdateReceiver.isUserSetWallpaper()} predicate
+- * ({@code frameworks/base/services/core/java/com/android/server/WallpaperUpdateReceiver.java:84-104}),
+- * this one-time per-user step clears stale cached default crops and {@code primaryColors} ONLY when
+- * {@link #GATE_PROPERTY} is true, {@link #MARKER_SETTING} is not {@link #MARKER_DONE}, and neither
+- * the user nor an app has set a custom system image, lock image, or live wallpaper.
++ * <p>Following AOSP's {@code WallpaperUpdateReceiver} (reset a wallpaper the user never set when
++ * the device's default changes; predicate {@code isUserSetWallpaper()},
++ * {@code frameworks/base/services/core/java/com/android/server/WallpaperUpdateReceiver.java:84-104}),
++ * {@link #MARKER_SETTING} records which default wallpaper the cached colours belong to: the
++ * SHA-256 of the raw default image. Whenever the default image differs from the recorded one and
++ * neither the user nor an app has set a custom system image, lock image, or live wallpaper, the
++ * stale cached default crops and {@code primaryColors} are cleared so they are recomputed.
+  */
+ final class RamsDefaultWallpaperUpgrade {
+ 
+     static final String GATE_PROPERTY = "ro.vibeos.ui.rams";
+-    static final String MARKER_SETTING = "vibeos_rams_default_wallpaper_upgrade_v1";
+-    static final String MARKER_DONE = "1";
++    /** Replaces the one-shot {@code vibeos_rams_default_wallpaper_upgrade_v1} flag. */
++    static final String MARKER_SETTING = "vibeos_rams_default_wallpaper_id";
+ 
+     static final class Decision {
+         final boolean shouldResetDefaultWallpaper;
+@@ -54,11 +61,42 @@ final class RamsDefaultWallpaperUpgrade {
+ 
+     private RamsDefaultWallpaperUpgrade() {}
+ 
++    /**
++     * Identifies a default wallpaper image by the SHA-256 of its bytes, lower-case hex.
++     *
++     * @param image the raw default wallpaper, as {@code WallpaperManager.openRawDefaultWallpaper}
++     *     returns it; null when the device defines no default
++     * @return the identity, or null when there is no default image
++     */
++    static String identify(InputStream image) throws IOException {
++        if (image == null) {
++            return null;
++        }
++        final MessageDigest digest;
++        try {
++            digest = MessageDigest.getInstance("SHA-256");
++        } catch (NoSuchAlgorithmException e) {
++            throw new IllegalStateException("SHA-256 is required by the Java platform", e);
++        }
++        final byte[] buffer = new byte[8192];
++        int read;
++        while ((read = image.read(buffer)) != -1) {
++            digest.update(buffer, 0, read);
++        }
++        final StringBuilder hex = new StringBuilder(64);
++        for (byte b : digest.digest()) {
++            hex.append(Character.forDigit((b >> 4) & 0xF, 16));
++            hex.append(Character.forDigit(b & 0xF, 16));
++        }
++        return hex.toString();
++    }
++
+     /**
+      * Evaluates whether a user's default wallpaper metadata and cached colors should be refreshed.
+      *
+      * @param gateEnabled whether {@link #GATE_PROPERTY} is enabled on this build
+      * @param markerValue current value of {@link #MARKER_SETTING} (null if unset)
++     * @param defaultWallpaperId {@link #identify} of the current default wallpaper (null if none)
+      * @param systemIsStaticImageComponent true if system wallpaper is unset or {@code ImageWallpaper}
+      * @param systemHasCustomFiles true if {@code wallpaper_orig} or {@code wallpaper} exists on disk
+      * @param lockSeparateFromSystem true if a distinct lock-screen {@code WallpaperData} exists
+@@ -68,15 +106,16 @@ final class RamsDefaultWallpaperUpgrade {
+     static Decision evaluate(
+             boolean gateEnabled,
+             String markerValue,
++            String defaultWallpaperId,
+             boolean systemIsStaticImageComponent,
+             boolean systemHasCustomFiles,
+             boolean lockSeparateFromSystem,
+             boolean lockIsStaticImageComponent,
+             boolean lockHasCustomFiles) {
+-        if (!gateEnabled) {
++        if (!gateEnabled || defaultWallpaperId == null) {
+             return new Decision(false, false);
+         }
+-        if (MARKER_DONE.equals(markerValue)) {
++        if (defaultWallpaperId.equals(markerValue)) {
+             return new Decision(false, false);
+         }
+ 
+diff --git a/services/core/java/com/android/server/wallpaper/WallpaperManagerService.java b/services/core/java/com/android/server/wallpaper/WallpaperManagerService.java
+index 6f4593c7ae9e..3fd88a8dab0f 100644
+--- a/services/core/java/com/android/server/wallpaper/WallpaperManagerService.java
++++ b/services/core/java/com/android/server/wallpaper/WallpaperManagerService.java
+@@ -149,6 +149,7 @@ import java.io.File;
+ import java.io.FileDescriptor;
+ import java.io.FileNotFoundException;
+ import java.io.IOException;
++import java.io.InputStream;
+ import java.io.PrintWriter;
+ import java.util.ArrayList;
+ import java.util.Arrays;
+@@ -1961,18 +1962,21 @@ public class WallpaperManagerService extends IWallpaperManager.Stub
+             final boolean ramsGateEnabled = SystemProperties.getBoolean(
+                     RamsDefaultWallpaperUpgrade.GATE_PROPERTY, false);
+             String ramsWallpaperMarker = null;
++            String ramsDefaultWallpaperId = null;
+             boolean ramsMarkerReadOk = false;
+             if (ramsGateEnabled) {
+                 final long token = Binder.clearCallingIdentity();
+-                try {
++                try (InputStream defaultWallpaper =
++                        WallpaperManager.openRawDefaultWallpaper(mContext)) {
+                     ramsWallpaperMarker = Settings.Secure.getStringForUser(
+                             mContext.getContentResolver(),
+                             RamsDefaultWallpaperUpgrade.MARKER_SETTING,
+                             userId);
++                    ramsDefaultWallpaperId = RamsDefaultWallpaperUpgrade.identify(defaultWallpaper);
+                     ramsMarkerReadOk = true;
+-                } catch (RuntimeException e) {
+-                    Slog.e(TAG, "RamsDefaultWallpaperUpgrade: failed to read marker for user "
+-                            + userId, e);
++                } catch (IOException | RuntimeException e) {
++                    Slog.e(TAG, "RamsDefaultWallpaperUpgrade: failed to read marker or default"
++                            + " wallpaper for user " + userId, e);
+                 } finally {
+                     Binder.restoreCallingIdentity(token);
+                 }
+@@ -2010,6 +2014,7 @@ public class WallpaperManagerService extends IWallpaperManager.Stub
+                             RamsDefaultWallpaperUpgrade.evaluate(
+                                     ramsGateEnabled,
+                                     ramsWallpaperMarker,
++                                    ramsDefaultWallpaperId,
+                                     systemIsStatic,
+                                     systemHasCustomFiles,
+                                     lockSeparate,
+@@ -2074,7 +2079,7 @@ public class WallpaperManagerService extends IWallpaperManager.Stub
+                     Settings.Secure.putStringForUser(
+                             mContext.getContentResolver(),
+                             RamsDefaultWallpaperUpgrade.MARKER_SETTING,
+-                            RamsDefaultWallpaperUpgrade.MARKER_DONE,
++                            ramsDefaultWallpaperId,
+                             userId);
+                 } catch (RuntimeException e) {
+                     Slog.e(TAG, "RamsDefaultWallpaperUpgrade: failed to persist marker for user "
+-- 
+2.47.3
+

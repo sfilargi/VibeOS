@@ -27,7 +27,7 @@ Shared RamsOS UI foundations, static Resource Overlays (RROs), host screenshot v
 3. **Default Paper-White Wallpaper & Color Refresh (`RamsDefaultWallpaperUpgrade` in `WallpaperManagerService`):**
    - `VibeOSRamsFrameworkRes` sets the system and lock default wallpaper to plain RamsOS Paper white (`#F2F2F0`, 69-byte 1×1 RGB PNG). No wallpaper picker is shipped (`removed-apps.txt:9-13`).
    - On OTA from Release 24 where no user or app ever set a wallpaper, `ImageWallpaper` automatically decodes the new `#F2F2F0` default bitmap, but `/data/system/users/<uId>/wallpaper_info.xml` still holds cached `primaryColors` from Release 24's dark AOSP default wallpaper (and `WallpaperManagerService.systemReady()` returns early from `clearWallpaperLocked()` because `mCurrentUserId == USER_NULL`). Without clearing those stale colors, `attachEngine()` skips `requestWallpaperColors()` and Home/Lockscreen would draw white text on paper white.
-   - `WallpaperManagerService.switchUser()` runs `RamsDefaultWallpaperUpgrade` (gated on `ro.vibeos.ui.rams=true`, per-user marker `vibeos_rams_default_wallpaper_upgrade_v1=1`, matching AOSP `WallpaperUpdateReceiver.isUserSetWallpaper()`): if no custom system/lock image file or live wallpaper is set, it deletes cached default crops, clears stale `primaryColors` so `ImageWallpaper` recomputes `HINT_SUPPORTS_DARK_TEXT = true`, and records the marker. Any wallpaper set by the user or an app is preserved untouched.
+   - `WallpaperManagerService.switchUser()` runs `RamsDefaultWallpaperUpgrade` (gated on `ro.vibeos.ui.rams=true`, per-user marker `vibeos_rams_default_wallpaper_id` = SHA-256 of the raw default wallpaper, matching AOSP `WallpaperUpdateReceiver`): whenever the default image differs from the recorded one and no custom system/lock image file or live wallpaper is set, it deletes cached default crops, clears stale `primaryColors` so `ImageWallpaper` recomputes its colour hints for the new default, and records the new id. Any wallpaper set by the user or an app is preserved untouched.
 
 ## How it is built
 
@@ -78,15 +78,15 @@ On a device upgraded via OTA, additionally verify the per-user defaults:
 
 ```sh
 adb shell settings get secure vibeos_rams_ime_upgrade_v1
-adb shell settings get secure vibeos_rams_default_wallpaper_upgrade_v1
+adb shell settings get secure vibeos_rams_default_wallpaper_id
 adb shell dumpsys wallpaper
 adb shell dumpsys window windows | grep -A8 NotificationShade
 adb shell cmd role get-role-holders android.app.role.HOME
 adb shell settings get secure default_input_method
 adb shell settings get secure enabled_input_methods
 
-# Expected: vibeos_rams_ime_upgrade_v1 is "1", vibeos_rams_default_wallpaper_upgrade_v1 is "1",
-# dumpsys wallpaper shows ImageWallpaper with primaryColors carrying HINT_SUPPORTS_DARK_TEXT (h: 1 or 5),
+# Expected: vibeos_rams_ime_upgrade_v1 is "1", vibeos_rams_default_wallpaper_id is the 64-hex SHA-256 of the default wallpaper,
+# dumpsys wallpaper shows ImageWallpaper with primaryColors matching the current default (v5 black: no HINT_SUPPORTS_DARK_TEXT),
 # NotificationShade carries SHOW_WALLPAPER while locked, ROLE_HOME is "org.vibeos.launcher",
 # default_input_method is "org.vibeos.keyboard/.RamsImeService",
 # enabled_input_methods contains "org.vibeos.keyboard/.RamsImeService" (no com.android.inputmethod.latin/.LatinIME).
