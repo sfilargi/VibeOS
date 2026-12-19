@@ -84,6 +84,8 @@ python3 -I -c 'import sys; sys.path.insert(0, "/src/vendor/vibeos/tools"); from 
 for p in "${stockdyn[@]}"; do rm -f "tf/RADIO/$p.img"; done
 echo "== no app left on an AOSP dev key"
 python3 -I "$here/check_apk_certs.py" "$dir/tf" /src
+echo "== every privileged permission a priv-app requests is allowlisted"
+"$here/check_privapp_permissions.sh" "$dir/tf"
 if [ -f "/src/vendor/vibeos/devices/$dev/ports.txt" ]; then
   echo "== ported stock files unchanged, platform apps on our platform key"
   # Against the ports.txt this build was made from (vos release build snapshots

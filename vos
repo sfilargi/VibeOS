@@ -249,6 +249,10 @@ cmd_release() {
         else n=$d$(printf %02d $((10#${last:8} + 1))); fi
       fi
       [[ "$n" =~ ^[0-9]{10}$ ]] || die "build number must be YYYYMMDDNN"
+      # A release is built from the tree as it is. Release 29 was built with an
+      # older apps/Launcher mounted over it; its outputs were newer than the real
+      # sources, ninja kept the stale privapp allowlist, and release 30 boot-looped.
+      [ -z "${VIBEOS_DOCKER_ARGS:-}" ] || die "release build with VIBEOS_DOCKER_ARGS set: build releases from the tree as it is"
       [ ! -e "$rel/$n/unsigned-target_files.zip" ] || die "$rel/$n already built"
       mkdir -p "$rel/$n"
       # What the build is made from, for the checks run later by `release sign`
