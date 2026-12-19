@@ -32,6 +32,7 @@ else
     "org.vibeos.launcher.HomeScreenScreenshotTest"
     "org.vibeos.launcher.WorkspaceRepositoryTest"
     "org.vibeos.launcher.FreeHomeInteractionTest"
+    "org.vibeos.launcher.NotificationDotsRoboTest"
     "org.vibeos.launcher.AllAppsDrawerTest"
     "org.vibeos.launcher.RecentsOverlayTest"
     "org.vibeos.launcher.PhoneNavBarRoboTest"

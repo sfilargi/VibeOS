@@ -30,6 +30,11 @@ Replaced the hardcoded four-row Home screen (`Communication`, `Entertainment`, `
   - Long-pressing any non-private app closes the drawer (`alpha = 0f` at `translationY = 0f` during pointer drag) so the user can drag and drop it straight onto Home or dock.
 - **Recents & Nav Bar (`recents/*`, `quickstep/*`, `navbar/*`):**
   - Unchanged v5 dark styling, QuickStep gesture handling, and RegionSampling navbar contrast.
+- **Orange Notification Dots (`notifications/NotificationDotSpec.kt`, `notifications/LauncherNotificationListener.kt`, `notifications/NotificationDotUi.kt`):**
+  - Ports AOSP Launcher3's `NotificationListener` + `DotInfo` + `FolderDotInfo` + `PopupDataProvider` + `DotRenderer` geometry and AOSP `BadgeExtractor` filtering rules (channel `canShowBadge`, DND `SUPPRESSED_EFFECT_BADGE`, suppressed bubbles, ongoing on `"miscellaneous"`, group summaries, empty title/text, profile scoping by user serial, excluding direct Settings shortcuts).
+  - Declared as `.notifications.LauncherNotificationListener` (`BIND_NOTIFICATION_LISTENER_SERVICE`) in `AndroidManifest.xml` and registered as a privileged system listener via `NotificationListenerService.registerAsSystemService` (authorized by `STATUS_BAR_SERVICE`, matching SystemUI and stock OnePlus `OplusLauncher`) so dots work immediately on clean install and OTA without `config_defaultListenerAccessPackages`.
+  - Observes `Settings.Secure.NOTIFICATION_BADGING` ("Notification dots", default on `1`): toggling off immediately hides all dots and unregisters the listener; toggling back on re-registers and refreshes.
+  - Renders v5 orange `AccentDot` (`VibeTheme.colors.accent` = `#F26B1F`, no numeric counts) with a `1.5 dp` black cutout ring at the 45° top-right perimeter of circular icons (mirrored in RTL) across every app icon surface: Home grid, fixed dock, closed folders (when any contained app has a dot), open folder cells, All apps drawer, and Home search results.
 
 ## Deviations from Mockups (with Reasons)
 
@@ -44,6 +49,7 @@ Replaced the hardcoded four-row Home screen (`Communication`, `Entertainment`, `
 | `Android.bp` | Builds `RamsLauncherLib`, `RamsLauncher` (`/system_ext/priv-app`, overrides `Launcher3`/`Launcher3QuickStep`), and `/system_ext/etc/{permissions,default-permissions}/*`. |
 | `AndroidManifest.xml`, `etc/privapp-permissions-org.vibeos.launcher.xml` | Declares `.MainActivity` (`CATEGORY_HOME`), QuickStep/Recents components, and privileged `BIND_APPWIDGET` + `READ_SEARCH_INDEXABLES` allowlist entries. |
 | `src/org/vibeos/launcher/workspace/*` | `WorkspaceSpec.kt` (pure-JVM grid/folder/seeding engine), `WorkspaceDatabase.kt` (SQLite `favorites`), `WorkspaceRepository.kt`, `WorkspaceHomeScreen.kt`, `FolderOverlay.kt`, `HomeOptionsOverlay.kt`. |
+| `src/org/vibeos/launcher/notifications/*` | `NotificationDotSpec.kt` (pure-JVM `DotInfo`, filter, folder aggregation), `LauncherNotificationListener.kt` (`NotificationListenerService`, `NotificationDotRepository`, `NotificationDotController`), `NotificationDotUi.kt` (v5 orange `AccentDot` overlay). |
 | `src/org/vibeos/launcher/widgets/*` | `LauncherWidgetHost.kt` (`AppWidgetHost` + bind/configure facade), `WidgetPickerScreen.kt`, `AppWidgetResizeOverlay.kt`. |
 | `src/org/vibeos/launcher/search/*` | `HomeSearchSpec.kt` (pure-JVM filter & VibeOS Settings routes), `HomeSearchProviders.kt` (`ContactsContract` + `SearchIndexablesContract`), `HomeSearchScreen.kt`. |
 | `src/org/vibeos/launcher/AllAppsDrawer.kt` | Pinned-search v5 All apps drawer with long-press drag-to-home. |
@@ -89,4 +95,13 @@ adb shell dumpsys package org.vibeos.launcher | grep -E "BIND_APPWIDGET|READ_SEA
 # - Tap the bottom floating "Search" bar: type queries matching installed apps, real contacts (verify Call,
 #   Message, and open contact), and Settings pages (verify VibeOS and AOSP Settings deep links open cleanly),
 #   and confirm zero network traffic / web results.
+# - Notification dots:
+#   - Post a notification (e.g. SMS / Mail / 3rd-party app): verify an orange (#F26B1F) dot appears at the
+#     top-right of the icon circle on Home, in the dock, on any folder containing the app, inside the open
+#     folder, in All apps, and in Home search results.
+#   - Dismiss the notification from the Notifications shade: verify the orange dot disappears immediately.
+#   - Toggle Settings -> Notifications -> Notification dot on app icon off (`settings put secure notification_badging 0`):
+#     verify all dots hide immediately; toggle back on (`1`) and verify dots reappear.
+#   - Verify ongoing notifications on channels with showBadge=false (e.g. foreground services) and DND with
+#     badge suppression do not show dots, and Work-profile notifications only badge the Work-profile icon.
 ```
