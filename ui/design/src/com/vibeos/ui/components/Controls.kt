@@ -69,8 +69,8 @@ fun VibeSwitch(
 @Composable
 fun BottomBar(
     modifier: Modifier = Modifier,
-    blur: Dp = 20.dp,
-    spread: Dp = 14.dp,
+    blur: Dp = HaloSize.Default.blur,
+    spread: Dp = HaloSize.Default.spread,
     content: @Composable RowScope.() -> Unit,
 ) {
     val shape = RoundedCornerShape(30.dp)

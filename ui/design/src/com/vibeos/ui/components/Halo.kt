@@ -2,6 +2,7 @@ package com.vibeos.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.dropShadow
@@ -24,6 +25,26 @@ import com.vibeos.ui.theme.VibeTheme
 val LocalFloatingOverlay = compositionLocalOf { false }
 
 /**
+ * Size of a [blackHalo]: the mockups' `box-shadow: 0 0 <blur> <spread> #000`. Every floating
+ * control takes its default halo from [Default]; a screen that needs another size passes one of
+ * these to the control's `haloBlur` / `haloSpread` (or `blur` / `spread`) parameters.
+ */
+@Immutable
+data class HaloSize(val blur: Dp, val spread: Dp) {
+    companion object {
+        /** The mockups' floating-control halo, `box-shadow: 0 0 20px 14px #000`. */
+        val Default = HaloSize(blur = 20.dp, spread = 14.dp)
+
+        /**
+         * Small halo for controls with nothing scrolling beneath them, such as the home screen's
+         * search bar 16 dp under the dock: it reaches about 12 dp, so it stops short of the dock
+         * icons instead of dimming their lower edge (owner, 2026-12-19).
+         */
+        val Small = HaloSize(blur = 8.dp, spread = 4.dp)
+    }
+}
+
+/**
  * Black halo around a floating element (header, bottom bar, floating button): content that
  * scrolls under it fades out instead of being cut. Same as the mockups'
  * `box-shadow: 0 0 <blur> <spread> #000`.
@@ -31,8 +52,8 @@ val LocalFloatingOverlay = compositionLocalOf { false }
 @Composable
 fun Modifier.blackHalo(
     shape: Shape = RectangleShape,
-    blur: Dp = 20.dp,
-    spread: Dp = 14.dp,
+    blur: Dp = HaloSize.Default.blur,
+    spread: Dp = HaloSize.Default.spread,
 ): Modifier = dropShadow(
     shape = shape,
     shadow = Shadow(radius = blur, color = VibeTheme.colors.background, spread = spread),
@@ -47,8 +68,8 @@ fun Modifier.blackHalo(
 @Composable
 fun Modifier.floatingSurface(
     shape: Shape = RectangleShape,
-    blur: Dp = 20.dp,
-    spread: Dp = 14.dp,
+    blur: Dp = HaloSize.Default.blur,
+    spread: Dp = HaloSize.Default.spread,
     color: Color = VibeTheme.colors.background,
 ): Modifier = this
     .blackHalo(shape = shape, blur = blur, spread = spread)

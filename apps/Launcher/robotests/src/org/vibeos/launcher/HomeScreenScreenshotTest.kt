@@ -11,6 +11,9 @@ import android.provider.MediaStore
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -95,6 +98,42 @@ class HomeScreenScreenshotTest {
         assertNotNull("Expected non-null tile sourceBounds for Mail launch", mailBounds)
         assertTrue("Expected positive tile width", (mailBounds?.width() ?: 0) > 0)
         assertEquals(mailBounds?.width(), mailBounds?.height())
+    }
+
+    /**
+     * The search bar's halo must not reach the dock (owner, 2026-12-19: on the phone it dimmed the
+     * lower edge of the dock rings to 73 %). Compares the brightest outline pixel in the top and
+     * bottom bands of each dock ring.
+     */
+    @Test
+    fun searchBarHaloLeavesTheDockRingsAtFullBrightness() {
+        val workspace = sampleWorkspace()
+        screenshotRule.composeRule.setContent {
+            VibeTheme {
+                WorkspaceHomeScreen(
+                    workspace = workspace,
+                    onLaunchApp = { _, _ -> },
+                    onOpenFolder = {},
+                    onOpenAppInfo = {},
+                    onMoveItem = { _, _, _, _, _, _ -> },
+                    onRemoveItem = {},
+                    onResizeWidget = { _, _, _, _, _ -> },
+                    onOpenHomeOptions = {},
+                    onOpenSearch = {},
+                )
+            }
+        }
+        val rule = screenshotRule.composeRule
+        val pixels = rule.onRoot().captureToImage().toPixelMap()
+        val ring = rule.onNodeWithContentDescription("Phone").fetchSemanticsNode().boundsInRoot
+        val x = ring.center.x.toInt()
+        fun brightest(y0: Int, y1: Int): Float =
+            (y0 until y1).maxOf { y -> pixels[x, y].let { it.red + it.green + it.blue } }
+        val band = 8
+        val top = brightest(ring.top.toInt(), ring.top.toInt() + band)
+        val bottom = brightest(ring.bottom.toInt() - band, ring.bottom.toInt())
+        assertTrue("dock ring outline missing at the top ($top)", top > 1.5f)
+        assertEquals("dock ring bottom dimmed by the search bar halo", top, bottom, 0.03f)
     }
 
     @Test

@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.vibeos.ui.components.BottomFloating
 import com.vibeos.ui.components.FloatingSearchPill
+import com.vibeos.ui.components.HaloSize
 import com.vibeos.ui.components.LocalFloatingOverlay
 import com.vibeos.ui.components.PillButton
 import com.vibeos.ui.components.VibeIcon
@@ -590,7 +591,11 @@ fun WorkspaceHomeScreen(
         }
 
         BottomFloating(bottom = VibeTheme.dimens.floatingBottom) {
+            // Nothing scrolls under the home search bar and the dock sits 16 dp above it: the
+            // small halo keeps the dock icons' lower edge at full brightness (owner, 2026-12-19).
             FloatingSearchPill(
+                haloBlur = HaloSize.Small.blur,
+                haloSpread = HaloSize.Small.spread,
                 onClick = onOpenSearch,
                 role = Role.Button,
                 contentDescription = "Search apps, contacts, settings",
@@ -838,7 +843,7 @@ private fun HomeAppTile(
             modifier = Modifier
                 .then(
                     if (floatingHalo) {
-                        Modifier.blackHalo(CircleShape, blur = 20.dp, spread = 14.dp)
+                        Modifier.blackHalo(CircleShape, blur = HaloSize.Default.blur, spread = HaloSize.Default.spread)
                     } else {
                         Modifier
                     },
@@ -888,7 +893,7 @@ private fun HomeFolderTile(
             modifier = Modifier
                 .then(
                     if (floatingHalo) {
-                        Modifier.blackHalo(CircleShape, blur = 20.dp, spread = 14.dp)
+                        Modifier.blackHalo(CircleShape, blur = HaloSize.Default.blur, spread = HaloSize.Default.spread)
                     } else {
                         Modifier
                     },
@@ -1191,7 +1196,7 @@ private fun DropTargetPill(
     val inkColor = if (hovered) colors.accent else colors.content
     Row(
         modifier = modifier
-            .blackHalo(shape, blur = 20.dp, spread = 14.dp)
+            .blackHalo(shape, blur = HaloSize.Default.blur, spread = HaloSize.Default.spread)
             .height(44.dp)
             .clip(shape)
             .background(colors.background)
@@ -1236,7 +1241,7 @@ private fun DragPreviewGhost(
                 Box(
                     modifier = Modifier
                         .size(80.dp)
-                        .blackHalo(shape, blur = 20.dp, spread = 14.dp)
+                        .blackHalo(shape, blur = HaloSize.Default.blur, spread = HaloSize.Default.spread)
                         .clip(shape)
                         .background(VibeTheme.colors.background)
                         .vibeOutline(shape, color = VibeTheme.colors.accent),

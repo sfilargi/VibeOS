@@ -156,8 +156,8 @@ fun CircleButton(
     filled: Boolean = false,
     outlined: Boolean = !filled,
     floating: Boolean = LocalFloatingOverlay.current,
-    haloBlur: Dp = 20.dp,
-    haloSpread: Dp = 14.dp,
+    haloBlur: Dp = HaloSize.Default.blur,
+    haloSpread: Dp = HaloSize.Default.spread,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val colors = VibeTheme.colors
@@ -197,8 +197,8 @@ fun CircleIconButton(
     filled: Boolean = false,
     outlined: Boolean = !filled,
     floating: Boolean = LocalFloatingOverlay.current,
-    haloBlur: Dp = 20.dp,
-    haloSpread: Dp = 14.dp,
+    haloBlur: Dp = HaloSize.Default.blur,
+    haloSpread: Dp = HaloSize.Default.spread,
 ) {
     CircleButton(
         onClick = onClick,
@@ -240,8 +240,8 @@ fun PillButton(
     bordered: Boolean = !filled,
     iconGap: Dp = 10.dp,
     floating: Boolean = LocalFloatingOverlay.current,
-    haloBlur: Dp = 20.dp,
-    haloSpread: Dp = 14.dp,
+    haloBlur: Dp = HaloSize.Default.blur,
+    haloSpread: Dp = HaloSize.Default.spread,
     contentAlpha: Float = 1f,
 ) {
     val colors = VibeTheme.colors
@@ -291,8 +291,8 @@ fun Chip(
     modifier: Modifier = Modifier,
     selected: Boolean = false,
     floating: Boolean = LocalFloatingOverlay.current,
-    haloBlur: Dp = 20.dp,
-    haloSpread: Dp = 14.dp,
+    haloBlur: Dp = HaloSize.Default.blur,
+    haloSpread: Dp = HaloSize.Default.spread,
 ) {
     PillButton(
         text = text,
