@@ -25,6 +25,7 @@ if [ "$#" -gt 0 ]; then
 else
   classes=(
     "org.vibeos.rams.systemui.controls.RamsControlsRoboTest"
+    "org.vibeos.rams.systemui.controls.VibeNotificationsShadeRoboTest"
   )
 fi
 

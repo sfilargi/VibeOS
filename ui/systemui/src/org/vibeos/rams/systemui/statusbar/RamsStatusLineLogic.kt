@@ -80,6 +80,17 @@ data class CutoutSplitPx(
 )
 
 /**
+ * Target shade overlay for a top-edge pull-down or status-line tap, matching stock
+ * OnePlus OxygenOS (`OplusPanelViewPagerController.java:1572-1583`,
+ * `OplusSeparateNotificationAndQSExImpl.java:147-154`): exact 50% horizontal split,
+ * mirrored in RTL.
+ */
+enum class TopEdgeShadeTarget {
+    Notifications,
+    Controls,
+}
+
+/**
  * Pure-JVM decision logic for [RamsStatusLine] implementing every rule from
  * `guidelines/components/StatusLine/README.md`, `DESIGN-RULES.md`, and `Phone.kt`.
  */
@@ -91,6 +102,25 @@ object RamsStatusLineLogic {
     const val HOLE_CLEARANCE_DP: Float = DeviceSpec.HOLE_CLEARANCE_DP
     const val STATUS_BAR_HEIGHT_DP: Float = DeviceSpec.HOLE_HEIGHT_DP
     const val TOP_BAND_DP: Float = GridSpec.TOP_DP
+    const val SPLIT_RATIO: Float = 0.5f
+
+    /**
+     * Resolves whether a touch at [xPx] across [totalWidthPx] targets the Notifications shade
+     * (start/left half in LTR) or Control center (end/right half in LTR).
+     *
+     * Matches OxygenOS `OplusPanelViewPagerController.isRightArea(x)` (`x >= width * 0.5f`) and
+     * `OplusSeparateNotificationAndQSExImpl.isInputOnQsArea(x)` (RTL mirrors QS to the left half).
+     */
+    fun resolveTopEdgeTarget(
+        xPx: Float,
+        totalWidthPx: Int,
+        isRtl: Boolean = false,
+    ): TopEdgeShadeTarget {
+        if (totalWidthPx <= 0) return TopEdgeShadeTarget.Notifications
+        val isRightHalf = xPx >= totalWidthPx * SPLIT_RATIO
+        val isQsArea = if (isRtl) !isRightHalf else isRightHalf
+        return if (isQsArea) TopEdgeShadeTarget.Controls else TopEdgeShadeTarget.Notifications
+    }
 
     /**
      * Time and date are omitted on Lockscreen and when RamsLauncher's Home face is visible

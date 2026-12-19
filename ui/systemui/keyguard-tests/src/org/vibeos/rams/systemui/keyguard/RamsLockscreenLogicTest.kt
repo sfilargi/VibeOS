@@ -18,26 +18,26 @@ import org.vibeos.rams.design.RamsWallpaperContrastSpec
 class RamsLockscreenLogicTest {
 
     @Test
-    fun ledgerCountsFormatExactLockSentencesAndNeverAllowNegative() {
+    fun notificationCountsFormatAccessibleSummaryAndNeverAllowNegative() {
         assertEquals(
-            "Nothing is waiting in the Ledger.",
-            RamsLockscreenLedgerCounts(0, 0).toLockSentence(),
+            "No notifications",
+            RamsLockscreenNotificationCounts(0, 0, 0).toContentDescription(),
         )
         assertEquals(
-            "Nothing is waiting in the Ledger.",
-            RamsLockscreenLedgerCounts(-2, -1).toLockSentence(),
+            "No notifications",
+            RamsLockscreenNotificationCounts(-2, -1, -3).toContentDescription(),
         )
         assertEquals(
-            "2 from people in the Ledger.",
-            RamsLockscreenLedgerCounts(2, 0).toLockSentence(),
+            "2 missed calls",
+            RamsLockscreenNotificationCounts(missedCalls = 2).toContentDescription(),
         )
         assertEquals(
-            "3 from machines in the Ledger.",
-            RamsLockscreenLedgerCounts(0, 3).toLockSentence(),
+            "1 unread message, 3 notifications",
+            RamsLockscreenNotificationCounts(messages = 1, other = 3).toContentDescription(),
         )
         assertEquals(
-            "3 from people and 3 from machines in the Ledger.",
-            RamsLockscreenLedgerCounts(3, 3).toLockSentence(),
+            "2 missed calls, 5 unread messages, 1 notification",
+            RamsLockscreenNotificationCounts(missedCalls = 2, messages = 5, other = 1).toContentDescription(),
         )
     }
 
@@ -115,10 +115,10 @@ class RamsLockscreenLogicTest {
     }
 
     @Test
-    fun ledgerCountVisibilityAndCameraPolicyGates() {
-        assertTrue(RamsLockscreenLogic.canShowLedgerCounts(true, false))
-        assertFalse(RamsLockscreenLogic.canShowLedgerCounts(false, false))
-        assertFalse(RamsLockscreenLogic.canShowLedgerCounts(true, true))
+    fun lockscreenNotificationVisibilityAndCameraPolicyGates() {
+        assertTrue(RamsLockscreenLogic.canShowLockscreenNotifications(true, false))
+        assertFalse(RamsLockscreenLogic.canShowLockscreenNotifications(false, false))
+        assertFalse(RamsLockscreenLogic.canShowLockscreenNotifications(true, true))
 
         assertTrue(RamsLockscreenLogic.canLaunchSecureCamera(true, false, false))
         assertFalse(RamsLockscreenLogic.canLaunchSecureCamera(false, false, false))

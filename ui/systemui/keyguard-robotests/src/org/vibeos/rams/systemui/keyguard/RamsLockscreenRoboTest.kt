@@ -54,12 +54,6 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.vibeos.rams.design.DeviceSpec
-import org.vibeos.rams.ledger.LedgerClassifier
-import org.vibeos.rams.ledger.LedgerContract
-import org.vibeos.rams.ledger.LedgerCountProvider
-import org.vibeos.rams.ledger.LedgerRepository
-import org.vibeos.rams.ledger.NotificationSignal
-import org.vibeos.rams.ledger.SqliteLedgerBackingStore
 import org.vibeos.rams.screenshot.RamsScreenshotRule
 
 /**
@@ -78,7 +72,6 @@ class RamsLockscreenRoboTest {
 
     @After
     fun tearDown() {
-        LedgerRepository.setInstanceForTesting(null)
         FakeCalendarProvider.reset()
     }
 
@@ -121,7 +114,7 @@ class RamsLockscreenRoboTest {
         val armedState = RamsLockscreenUiState(
             time = "9:41",
             date = "Fri, Dec 18",
-            ledgerCounts = RamsLockscreenLedgerCounts(peopleCount = 2, machineCount = 3),
+            notificationCounts = RamsLockscreenNotificationCounts(missedCalls = 2, messages = 3),
             hasTorch = true,
             torchOn = false,
             cameraAvailable = true,
@@ -189,46 +182,6 @@ class RamsLockscreenRoboTest {
             ProviderInfo().apply { authority = CalendarContract.AUTHORITY },
         )
 
-        var ceOpened = false
-        val db = SqliteLedgerBackingStore(ctx, dbName = "lockscreen_bfu_test.db")
-        val repo = LedgerRepository(
-            appContext = ctx,
-            initiallyUnlocked = false,
-            backingStoreFactory = {
-                ceOpened = true
-                db
-            },
-            notifyCountsChanged = {},
-        )
-        LedgerRepository.setInstanceForTesting(repo)
-        Robolectric.buildContentProvider(LedgerCountProvider::class.java).create(
-            ProviderInfo().apply { authority = LedgerContract.COUNTS_AUTHORITY },
-        )
-        repo.onNotificationPosted(
-            NotificationSignal(
-                key = "bfu-person-1",
-                packageName = "org.vibeos.messages",
-                uid = 10011,
-                appLabel = "Messages",
-                postedAtMillis = 1_000L,
-                title = "Anna Weber",
-                text = "Secret code 998877",
-                category = LedgerClassifier.CATEGORY_MESSAGE,
-            ),
-        )
-        repo.onNotificationPosted(
-            NotificationSignal(
-                key = "bfu-machine-1",
-                packageName = "org.vibeos.calendar",
-                uid = 10013,
-                appLabel = "Calendar",
-                postedAtMillis = 2_000L,
-                title = "Calendar",
-                text = "Private dentist appointment",
-                category = LedgerClassifier.CATEGORY_EVENT,
-            ),
-        )
-
         Settings.Secure.putInt(ctx.contentResolver, Settings.Secure.LOCK_SCREEN_SHOW_NOTIFICATIONS, 1)
         Settings.Secure.putInt(ctx.contentResolver, Settings.Secure.LOCK_SCREEN_ALLOW_PRIVATE_NOTIFICATIONS, 1)
 
@@ -245,16 +198,17 @@ class RamsLockscreenRoboTest {
         controller.start()
         try {
             assertEquals(0, FakeCalendarProvider.queryCount.get())
-            assertFalse("CE Ledger SQLite must not be touched during Direct Boot", ceOpened)
             assertNull(controller.state.value.nextEvent)
-            assertEquals(1, controller.state.value.ledgerCounts.peopleCount)
-            assertEquals(1, controller.state.value.ledgerCounts.machineCount)
-            assertTrue(controller.state.value.ledgerCounts.lockedMode)
 
             screenshotRule.composeRule.setContent {
                 LiveRamsLockscreen(
                     bridge = RamsLockscreenBridgeState(
                         udfpsState = UdfpsLockState.NotArmed,
+                        notificationCounts = RamsLockscreenNotificationCounts(
+                            missedCalls = 1,
+                            messages = 2,
+                            other = 1,
+                        ),
                         onUnlock = {},
                     ),
                     locale = Locale.UK,
@@ -264,14 +218,13 @@ class RamsLockscreenRoboTest {
             screenshotRule.composeRule.waitForIdle()
 
             screenshotRule.composeRule
-                .onNodeWithTag(RamsLockscreenTags.LEDGER_SENTENCE)
+                .onNodeWithTag(RamsLockscreenTags.NOTIFICATION_COUNTS)
                 .assertIsDisplayed()
             assertEquals(0, screenshotRule.composeRule.onAllNodesWithText("Anna", substring = true).fetchSemanticsNodes().size)
             assertEquals(0, screenshotRule.composeRule.onAllNodesWithText("998877", substring = true).fetchSemanticsNodes().size)
             assertEquals(0, screenshotRule.composeRule.onAllNodesWithText("dentist", substring = true).fetchSemanticsNodes().size)
         } finally {
             controller.stop()
-            db.close()
         }
     }
 
@@ -554,7 +507,7 @@ class RamsLockscreenRoboTest {
             }
             screenshotRule.composeRule.waitForIdle()
             screenshotRule.composeRule.onNodeWithTag(RamsLockscreenTags.TORCH_BUTTON).assertDoesNotExist()
-            screenshotRule.composeRule.onNodeWithTag(RamsLockscreenTags.LEDGER_SENTENCE).assertDoesNotExist()
+            screenshotRule.composeRule.onNodeWithTag(RamsLockscreenTags.NOTIFICATION_COUNTS).assertDoesNotExist()
         } finally {
             controller.stop()
         }

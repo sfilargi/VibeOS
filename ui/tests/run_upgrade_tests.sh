@@ -11,6 +11,8 @@ ime_prod="$top/frameworks/base/packages/SettingsProvider/src/com/android/provide
 ime_test="$here/RamsImeDefaultUpgradeTest.java"
 wp_prod="$top/frameworks/base/services/core/java/com/android/server/wallpaper/RamsDefaultWallpaperUpgrade.java"
 wp_test="$here/RamsDefaultWallpaperUpgradeTest.java"
+hu_prod="$top/frameworks/base/packages/SettingsProvider/src/com/android/providers/settings/RamsHeadsUpRestoreUpgrade.java"
+hu_test="$here/RamsHeadsUpRestoreUpgradeTest.java"
 
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
@@ -28,10 +30,13 @@ cp="$junit:$hamcrest"
     "$ime_prod" \
     "$ime_test" \
     "$wp_prod" \
-    "$wp_test"
+    "$wp_test" \
+    "$hu_prod" \
+    "$hu_test"
 
 "$jdk/bin/java" \
     -cp "$out:$cp" \
     org.junit.runner.JUnitCore \
     com.android.providers.settings.RamsImeDefaultUpgradeTest \
+    com.android.providers.settings.RamsHeadsUpRestoreUpgradeTest \
     com.android.server.wallpaper.RamsDefaultWallpaperUpgradeTest

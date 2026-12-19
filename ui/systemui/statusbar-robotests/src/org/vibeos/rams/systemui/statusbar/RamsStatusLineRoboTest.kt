@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
@@ -21,6 +22,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.unit.Density
 import androidx.test.core.app.ApplicationProvider
@@ -244,6 +246,68 @@ class RamsStatusLineRoboTest {
         assertEquals(1, pulledDown)
         assertEquals(1, controlsOpened)
         assertEquals(1, returnedToCall)
+    }
+
+    @Test
+    fun leftHalfPullOpensNotificationsAndRightHalfPullOpensControls() {
+        var notifPulled = 0
+        var controlsPulled = 0
+        var notifTapped = 0
+        var controlsTapped = 0
+
+        val inputs = RamsStatusLineInputs(
+            showTime = true,
+            timeText = "20:18",
+            dateCandidates = listOf("Sun 13 Dec", "13 Dec", "13"),
+            flightMode = false,
+            online = true,
+            batteryPercent = 82,
+            charging = false,
+            ongoingCall = OngoingCallState.None,
+        )
+
+        screenshotRule.composeRule.setContent {
+            Box(Modifier.fillMaxSize().background(Color.Black)) {
+                RamsStatusLine(
+                    inputs = inputs,
+                    cutoutRectPx = macanCutout,
+                    onOpenNotifications = { notifTapped++ },
+                    onPullDownNotifications = { notifPulled++ },
+                    onOpenControls = { controlsTapped++ },
+                    onPullDownControls = { controlsPulled++ },
+                )
+            }
+        }
+        screenshotRule.composeRule.waitForIdle()
+
+        // Swipe down in left half (x = 200 px < 636 px) -> Notifications shade.
+        screenshotRule.composeRule.onNodeWithTag(RamsStatusLineTags.ROOT).performTouchInput {
+            swipe(
+                start = Offset(width * 0.2f, top + 4f),
+                end = Offset(width * 0.2f, bottom + 120f),
+            )
+        }
+        assertEquals(1, notifPulled)
+        assertEquals(0, controlsPulled)
+
+        // Swipe down in right half (x = 1000 px >= 636 px) -> Control center.
+        screenshotRule.composeRule.onNodeWithTag(RamsStatusLineTags.ROOT).performTouchInput {
+            swipe(
+                start = Offset(width * 0.8f, top + 4f),
+                end = Offset(width * 0.8f, bottom + 120f),
+            )
+        }
+        assertEquals(1, notifPulled)
+        assertEquals(1, controlsPulled)
+
+        // Split tap targets also route left -> Notifications and right -> Control center.
+        screenshotRule.composeRule.onNodeWithTag(RamsStatusLineTags.NOTIFICATIONS_TARGET).performClick()
+        assertEquals(1, notifTapped)
+        assertEquals(0, controlsTapped)
+
+        screenshotRule.composeRule.onNodeWithTag(RamsStatusLineTags.CONTROLS_TARGET).performClick()
+        assertEquals(1, notifTapped)
+        assertEquals(1, controlsTapped)
     }
 
     @Test

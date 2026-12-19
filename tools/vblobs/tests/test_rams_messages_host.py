@@ -19,8 +19,6 @@ ROBO_BP = APP_DIR / "robotests" / "Android.bp"
 README = APP_DIR / "README.md"
 JVM_TEST_RUNNER = APP_DIR / "tests" / "run.sh"
 ROBO_RUNNER = APP_DIR / "robotests" / "run.sh"
-NOTIFIER_KT = APP_DIR / "src" / "org" / "vibeos" / "messages" / "MessagesNotifier.kt"
-LEDGER_CONTRACT_KT = VIBEOS_ROOT / "ui" / "ledger" / "src" / "org" / "vibeos" / "rams" / "ledger" / "LedgerContract.kt"
 FRAMEWORK_CONFIG = VIBEOS_ROOT / "ui" / "overlays" / "framework-res" / "res" / "values" / "config.xml"
 SYSCONFIG_XML = VIBEOS_ROOT / "ui" / "config" / "sysconfig-vibeos-rams.xml"
 RAMS_MK = VIBEOS_ROOT / "ui" / "rams.mk"
@@ -156,18 +154,6 @@ class RamsMessagesHostTest(unittest.TestCase):
                 content = path.read_text(encoding="utf-8")
                 for token in forbidden:
                     self.assertNotIn(token, content, f"Forbidden Material token {token} in {path}")
-
-    def test_ledger_contract_extras_match_rams_ledger_lib(self) -> None:
-        notifier = NOTIFIER_KT.read_text(encoding="utf-8")
-        ledger = LEDGER_CONTRACT_KT.read_text(encoding="utf-8")
-        for value in (
-            "org.vibeos.rams.extra.AUTOMATED",
-            "org.vibeos.rams.extra.SENDER_KEY",
-            "org.vibeos.rams.extra.KEPT_APP",
-            "org.vibeos.rams.extra.KEPT_SUBTITLE",
-        ):
-            self.assertIn(f'"{value}"', ledger)
-            self.assertIn(f'"{value}"', notifier)
 
     def test_role_sms_overlay_sysconfig_and_rams_mk_wiring(self) -> None:
         fw_root = ET.parse(FRAMEWORK_CONFIG).getroot()

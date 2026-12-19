@@ -15,9 +15,8 @@
     <!-- RamsOS forbids floating notification bubbles. -->
     <bool name="def_notification_bubbles">false</bool>
 
-    <!-- Phase 3 (P3.1): disable heads-up pop-ups so PeekDisabledSuppressor routes all
-         notifications quietly into the Ledger while preserving fullScreenIntent for calls/alarms. -->
-    <integer name="def_heads_up_enabled">0</integer>
+    <!-- Release 30: Ledger removed; re-enable stock heads-up notifications. -->
+    <integer name="def_heads_up_enabled">1</integer>
 
     <!-- Note for Phase 2 (P2.6): AOSP 17 SettingsProvider has no def_input_method or
          def_enabled_input_methods resource keys. InputMethodManagerService selects the default

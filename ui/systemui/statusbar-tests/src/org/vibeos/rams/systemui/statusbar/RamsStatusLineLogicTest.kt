@@ -414,6 +414,39 @@ class RamsStatusLineLogicTest {
         }
     }
 
+    // --- Top-edge 50% left/right Dual Shade split (LTR and RTL) ---
+
+    @Test
+    fun topEdgeSplit_matchesOxygenOsHalfWidthAndMirrorsInRtl() {
+        // OnePlus 15R macan width = 1272 px -> midpoint = 636 px.
+        assertEquals(
+            TopEdgeShadeTarget.Notifications,
+            RamsStatusLineLogic.resolveTopEdgeTarget(xPx = 0f, totalWidthPx = 1272, isRtl = false),
+        )
+        assertEquals(
+            TopEdgeShadeTarget.Notifications,
+            RamsStatusLineLogic.resolveTopEdgeTarget(xPx = 635.9f, totalWidthPx = 1272, isRtl = false),
+        )
+        assertEquals(
+            TopEdgeShadeTarget.Controls,
+            RamsStatusLineLogic.resolveTopEdgeTarget(xPx = 636f, totalWidthPx = 1272, isRtl = false),
+        )
+        assertEquals(
+            TopEdgeShadeTarget.Controls,
+            RamsStatusLineLogic.resolveTopEdgeTarget(xPx = 1271f, totalWidthPx = 1272, isRtl = false),
+        )
+
+        // RTL mirrors Control center to the left half and Notifications to the right half.
+        assertEquals(
+            TopEdgeShadeTarget.Controls,
+            RamsStatusLineLogic.resolveTopEdgeTarget(xPx = 200f, totalWidthPx = 1272, isRtl = true),
+        )
+        assertEquals(
+            TopEdgeShadeTarget.Notifications,
+            RamsStatusLineLogic.resolveTopEdgeTarget(xPx = 900f, totalWidthPx = 1272, isRtl = true),
+        )
+    }
+
     private fun approxWidthAt1x(text: String, mediumWeight: Boolean): Int =
         text.length * if (mediumWeight) 24 else 22
 }

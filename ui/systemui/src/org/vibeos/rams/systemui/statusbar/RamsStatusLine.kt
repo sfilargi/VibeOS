@@ -35,6 +35,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -45,6 +46,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -66,6 +68,7 @@ import org.vibeos.rams.design.rememberTopDisplayCutoutRect
 /** Semantics test tags for [RamsStatusLine] instrumentation and host Robolectric tests. */
 object RamsStatusLineTags {
     const val ROOT = "rams_status_line_root"
+    const val NOTIFICATIONS_TARGET = "rams_status_line_notifications"
     const val CONTROLS_TARGET = "rams_status_line_controls"
     const val CALL_TARGET = "rams_status_line_call"
 }
@@ -85,8 +88,10 @@ private val StatusTextStyle = vibeTextStyle(14.sp, FontWeight.Light, tabularNumb
  * - **Right half:** empty when normal; muted `"Battery 18%"` (`<= 20%` and not charging),
  *   orange accent `"Battery 7%"` (`<= 10%` and not charging), or `"On a call  06:02"` with
  *   an orange [AccentDot] when a call continues in the background (tapping invokes [onReturnToCall]).
- * - **Interaction:** tapping anywhere (except the call notice) or pulling down opens the v5
- *   Quick Settings / Notification Shade panel.
+ * - **Interaction:** pulling down or tapping the start (left) half opens the Notifications shade;
+ *   pulling down or tapping the end (right) half opens Control center (`RamsControlsSheet`),
+ *   mirroring stock OnePlus OxygenOS (`OplusPanelViewPagerController.java:1572-1583`).
+ *   Tapping the active call notice returns to the ongoing call.
  */
 @Composable
 fun RamsStatusLine(
@@ -99,6 +104,8 @@ fun RamsStatusLine(
     textColor: Color = Color.Unspecified,
     quietColor: Color = Color.Unspecified,
     textShadow: Shadow? = null,
+    onOpenNotifications: (() -> Unit)? = null,
+    onPullDownNotifications: (() -> Unit)? = onOpenNotifications,
     onOpenControls: (() -> Unit)? = null,
     onPullDownControls: (() -> Unit)? = onOpenControls,
     onReturnToCall: (() -> Unit)? = null,
@@ -112,6 +119,7 @@ fun RamsStatusLine(
         val textStyle = if (textShadow != null) StatusTextStyle.copy(shadow = textShadow) else StatusTextStyle
 
         val density = LocalDensity.current
+        val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
         val touchSlop = LocalViewConfiguration.current.touchSlop
 
         val connection = RamsStatusLineLogic.connectionNotice(
@@ -127,22 +135,46 @@ fun RamsStatusLine(
 
         val resolvedCutout = cutoutRectPx ?: rememberTopDisplayCutoutRect()
 
-        val pullDownModifier = if (onPullDownControls != null) {
+        val hasPullDown = onPullDownControls != null || onPullDownNotifications != null
+        val pullDownModifier = if (hasPullDown) {
             Modifier.detectPullDownGesture(
                 touchSlop = touchSlop,
-                onPullDown = onPullDownControls,
+                isRtl = isRtl,
+                onPullDown = { target ->
+                    when (target) {
+                        TopEdgeShadeTarget.Notifications ->
+                            (onPullDownNotifications ?: onPullDownControls)?.invoke()
+                        TopEdgeShadeTarget.Controls ->
+                            (onPullDownControls ?: onPullDownNotifications)?.invoke()
+                    }
+                },
             )
         } else {
             Modifier
         }
 
-        val openControlsClickable = if (onOpenControls != null) {
+        val leftClickTarget = onOpenNotifications ?: onOpenControls
+        val rightClickTarget = onOpenControls ?: onOpenNotifications
+        val hasSplitTapTargets = onOpenNotifications != null && onOpenControls != null
+
+        val openNotificationsClickable = if (leftClickTarget != null) {
+            Modifier.clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                role = Role.Button,
+                onClickLabel = if (onOpenNotifications != null) "Open Notifications" else "Open Controls",
+            ) { leftClickTarget() }
+        } else {
+            Modifier
+        }
+
+        val openControlsClickable = if (rightClickTarget != null) {
             Modifier.clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 role = Role.Button,
                 onClickLabel = "Open Controls",
-            ) { onOpenControls() }
+            ) { rightClickTarget() }
         } else {
             Modifier
         }
@@ -153,7 +185,7 @@ fun RamsStatusLine(
             Modifier
         }
 
-        val containerModifier = if (hasCallTarget) {
+        val containerModifier = if (hasCallTarget || hasSplitTapTargets) {
             modifier
                 .fillMaxWidth()
                 .height(bandHeight)
@@ -219,19 +251,32 @@ fun RamsStatusLine(
                     .padding(horizontal = horizontalMargin),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                val leftAndGapModifier = if (hasCallTarget) {
-                    Modifier
-                        .width(leftWidthDp + gapWidthDp)
-                        .fillMaxHeight()
-                        .then(openControlsClickable)
-                        .semantics(mergeDescendants = true) {
-                            testTag = RamsStatusLineTags.CONTROLS_TARGET
-                            liveRegion = LiveRegionMode.Polite
-                        }
-                } else {
-                    Modifier
-                        .width(leftWidthDp + gapWidthDp)
-                        .fillMaxHeight()
+                val leftAndGapModifier = when {
+                    hasSplitTapTargets -> {
+                        Modifier
+                            .width(leftWidthDp + gapWidthDp)
+                            .fillMaxHeight()
+                            .then(openNotificationsClickable)
+                            .semantics(mergeDescendants = true) {
+                                testTag = RamsStatusLineTags.NOTIFICATIONS_TARGET
+                                liveRegion = LiveRegionMode.Polite
+                            }
+                    }
+                    hasCallTarget -> {
+                        Modifier
+                            .width(leftWidthDp + gapWidthDp)
+                            .fillMaxHeight()
+                            .then(openControlsClickable)
+                            .semantics(mergeDescendants = true) {
+                                testTag = RamsStatusLineTags.CONTROLS_TARGET
+                                liveRegion = LiveRegionMode.Polite
+                            }
+                    }
+                    else -> {
+                        Modifier
+                            .width(leftWidthDp + gapWidthDp)
+                            .fillMaxHeight()
+                    }
                 }
 
                 Row(
@@ -277,24 +322,37 @@ fun RamsStatusLine(
                     Spacer(Modifier.width(gapWidthDp))
                 }
 
-                val rightModifier = if (hasCallTarget) {
-                    Modifier
-                        .width(rightWidthDp)
-                        .fillMaxHeight()
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            role = Role.Button,
-                            onClickLabel = "Return to call",
-                        ) { onReturnToCall!!() }
-                        .semantics(mergeDescendants = true) {
-                            testTag = RamsStatusLineTags.CALL_TARGET
-                            liveRegion = LiveRegionMode.Polite
-                        }
-                } else {
-                    Modifier
-                        .width(rightWidthDp)
-                        .fillMaxHeight()
+                val rightModifier = when {
+                    hasCallTarget -> {
+                        Modifier
+                            .width(rightWidthDp)
+                            .fillMaxHeight()
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                role = Role.Button,
+                                onClickLabel = "Return to call",
+                            ) { onReturnToCall!!() }
+                            .semantics(mergeDescendants = true) {
+                                testTag = RamsStatusLineTags.CALL_TARGET
+                                liveRegion = LiveRegionMode.Polite
+                            }
+                    }
+                    hasSplitTapTargets -> {
+                        Modifier
+                            .width(rightWidthDp)
+                            .fillMaxHeight()
+                            .then(openControlsClickable)
+                            .semantics(mergeDescendants = true) {
+                                testTag = RamsStatusLineTags.CONTROLS_TARGET
+                                liveRegion = LiveRegionMode.Polite
+                            }
+                    }
+                    else -> {
+                        Modifier
+                            .width(rightWidthDp)
+                            .fillMaxHeight()
+                    }
                 }
 
                 Box(
@@ -353,6 +411,8 @@ fun LiveRamsStatusLine(
     quietColor: Color = VibePalette.Cream.copy(alpha = VibeAlpha.Muted),
     textShadow: Shadow? = null,
     locale: Locale = Locale.getDefault(),
+    onOpenNotifications: (() -> Unit)? = null,
+    onPullDownNotifications: (() -> Unit)? = null,
     onOpenControls: (() -> Unit)? = null,
     onPullDownControls: (() -> Unit)? = null,
     onReturnToCall: (() -> Unit)? = null,
@@ -407,7 +467,8 @@ fun LiveRamsStatusLine(
     )
 
     val effectiveOpenControls = onOpenControls ?: activeController::openControls
-    val effectivePullDown = onPullDownControls ?: effectiveOpenControls
+    val effectivePullDownControls = onPullDownControls ?: effectiveOpenControls
+    val effectivePullDownNotifications = onPullDownNotifications ?: onOpenNotifications
     val effectiveReturnToCall = onReturnToCall ?: ongoingCall?.onReturnToCall ?: activeController::returnToCall
 
     RamsStatusLine(
@@ -419,8 +480,10 @@ fun LiveRamsStatusLine(
         textColor = textColor,
         quietColor = quietColor,
         textShadow = textShadow,
+        onOpenNotifications = onOpenNotifications,
+        onPullDownNotifications = effectivePullDownNotifications,
         onOpenControls = effectiveOpenControls,
-        onPullDownControls = effectivePullDown,
+        onPullDownControls = effectivePullDownControls,
         onReturnToCall = effectiveReturnToCall,
     )
 }
@@ -458,15 +521,22 @@ object RamsStatusLineViewFactory {
 
 /**
  * Detects a downward vertical pull exceeding [touchSlop] anywhere on the status line
- * and invokes [onPullDown], consuming the rest of the gesture so child `clickable`
- * targets do not also fire a tap.
+ * and invokes [onPullDown] with the resolved [TopEdgeShadeTarget] (50% horizontal split,
+ * mirrored in RTL), consuming the rest of the gesture so child `clickable` targets do not
+ * also fire a tap.
  */
 private fun Modifier.detectPullDownGesture(
     touchSlop: Float,
-    onPullDown: () -> Unit,
-): Modifier = pointerInput(touchSlop, onPullDown) {
+    isRtl: Boolean,
+    onPullDown: (TopEdgeShadeTarget) -> Unit,
+): Modifier = pointerInput(touchSlop, isRtl, onPullDown) {
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        val target = RamsStatusLineLogic.resolveTopEdgeTarget(
+            xPx = down.position.x,
+            totalWidthPx = size.width,
+            isRtl = isRtl,
+        )
         var triggered = false
         do {
             val event = awaitPointerEvent(pass = PointerEventPass.Initial)
@@ -479,7 +549,7 @@ private fun Modifier.detectPullDownGesture(
                 if (dy > touchSlop && dy > dx) {
                     triggered = true
                     event.changes.forEach { it.consume() }
-                    onPullDown()
+                    onPullDown(target)
                 }
             }
         } while (event.changes.any { it.pressed })

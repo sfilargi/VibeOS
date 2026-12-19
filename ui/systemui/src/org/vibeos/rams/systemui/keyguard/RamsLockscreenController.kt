@@ -13,7 +13,6 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.database.ContentObserver
-import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.UserHandle
@@ -45,9 +44,8 @@ import kotlinx.coroutines.flow.update
  * Direct-Boot-safe by construction:
  *  - Before FBE CE unlock (`isUserUnlocked == false`), [nextEvent] is always `null` and
  *    `CalendarContract` is never queried.
- *  - [ledgerCounts] contains only aggregate integer counts read from the Direct-Boot-aware
- *    `LedgerCountProvider` (`content://org.vibeos.launcher.ledger.counts/counts`), never
- *    sender names or message bodies.
+ *  - Active notification counts are bridged directly from SystemUI's real
+ *    `ActiveNotificationsInteractor` via [RamsLockscreenBridgeState.notificationCounts].
  */
 @Immutable
 data class RamsLockscreenSystemState(
@@ -58,7 +56,6 @@ data class RamsLockscreenSystemState(
     val dpmDisableUnredactedNotifications: Boolean = true,
     val dpmDisableSecureNotifications: Boolean = true,
     val nextEvent: String? = null,
-    val ledgerCounts: RamsLockscreenLedgerCounts = RamsLockscreenLedgerCounts(),
     val cameraAvailable: Boolean = false,
 )
 
@@ -71,7 +68,7 @@ data class RamsLockscreenSystemState(
  *    (Owner DECISION-8 Option B: 8 dp unlit ink ring while armed);
  *  - `NotificationLockscreenUserManager` authoritative lockscreen notification privacy flags;
  *  - `KeyguardOcclusionInteractor` / `CameraGestureHelper` secure camera launch (`Scenes.Occluded`);
- *  - Optional `ActiveNotificationsInteractor` Ledger count override;
+ *  - `ActiveNotificationsInteractor` aggregate notification counts (zero PII);
  *  - Flexiglass `Overlays.Bouncer` unlock transition callback.
  */
 @Immutable
@@ -82,7 +79,7 @@ data class RamsLockscreenBridgeState(
     val cameraAvailable: Boolean? = null,
     val showLockscreenNotifications: Boolean? = null,
     val allowPrivateNotifications: Boolean? = null,
-    val ledgerCounts: RamsLockscreenLedgerCounts? = null,
+    val notificationCounts: RamsLockscreenNotificationCounts = RamsLockscreenNotificationCounts(),
     val supportsDarkText: Boolean? = null,
     val isDozing: Boolean = false,
     val isBouncerOpen: Boolean = false,
@@ -96,8 +93,8 @@ data class RamsLockscreenBridgeState(
  *
  * Observes clock ticks, user unlock (`ACTION_USER_UNLOCKED`), lockscreen privacy settings
  * (`LOCK_SCREEN_ALLOW_PRIVATE_NOTIFICATIONS`, `LOCK_SCREEN_SHOW_NOTIFICATIONS`),
- * `DevicePolicyManager` keyguard restrictions, `LedgerCountProvider` aggregate counts,
- * and (strictly when unlocked + permitted) 7-day `CalendarContract.Instances` next events.
+ * `DevicePolicyManager` keyguard restrictions, and (strictly when unlocked + permitted)
+ * 7-day `CalendarContract.Instances` next events.
  *
  * All DPM and privacy checks fail closed on error and log failures explicitly.
  * Torch state/control is delegated exclusively to SystemUI's `FlashlightInteractor` via
@@ -127,16 +124,6 @@ class RamsLockscreenController(
     @Volatile
     private var bridgeAllowPrivateNotifications: Boolean? = null
 
-    private val ledgerCountsUri: Uri =
-        if (targetUserId == UserHandle.myUserId()) {
-            Uri.parse(RamsLockscreenLedgerContract.COUNTS_URI_STRING)
-        } else {
-            ContentProvider.maybeAddUserId(
-                Uri.parse(RamsLockscreenLedgerContract.COUNTS_URI_STRING),
-                targetUserId,
-            )
-        }
-
     private val _state = MutableStateFlow(
         RamsLockscreenSystemState(
             now = clockNow(),
@@ -148,7 +135,6 @@ class RamsLockscreenController(
     private var started = false
     private var receiverRegistered = false
     private var settingsObserverRegistered = false
-    private var ledgerObserverRegistered = false
     private var calendarObserverRegistered = false
 
     private val broadcastReceiver = object : BroadcastReceiver() {
@@ -166,7 +152,6 @@ class RamsLockscreenController(
                 Intent.ACTION_USER_UNLOCKED -> {
                     refreshPolicyAndUnlockState()
                     ensureCalendarObserverIfUnlocked()
-                    refreshLedgerCountsAsync()
                     refreshNextEventAsync()
                 }
                 DevicePolicyManager.ACTION_DEVICE_POLICY_MANAGER_STATE_CHANGED -> {
@@ -181,12 +166,6 @@ class RamsLockscreenController(
         override fun onChange(selfChange: Boolean) {
             refreshPolicyAndUnlockState()
             refreshNextEventAsync()
-        }
-    }
-
-    private val ledgerObserver = object : ContentObserver(mainHandler) {
-        override fun onChange(selfChange: Boolean) {
-            refreshLedgerCountsAsync()
         }
     }
 
@@ -224,7 +203,6 @@ class RamsLockscreenController(
 
         refreshClock()
         refreshPolicyAndUnlockState()
-        refreshLedgerCountsAsync()
         refreshNextEventAsync()
 
         val filter = IntentFilter().apply {
@@ -283,26 +261,6 @@ class RamsLockscreenController(
             Log.e(TAG, "Failed to register lockscreen settings observer for user $targetUserId", err)
         }
 
-        runCatching {
-            if (targetUserId == UserHandle.myUserId()) {
-                userContext.contentResolver.registerContentObserver(
-                    ledgerCountsUri,
-                    /* notifyForDescendants = */ false,
-                    ledgerObserver,
-                )
-            } else {
-                userContext.contentResolver.registerContentObserver(
-                    Uri.parse(RamsLockscreenLedgerContract.COUNTS_URI_STRING),
-                    /* notifyForDescendants = */ false,
-                    ledgerObserver,
-                    targetUserId,
-                )
-            }
-            ledgerObserverRegistered = true
-        }.onFailure { err ->
-            Log.w(TAG, "Failed to register Ledger counts observer for user $targetUserId", err)
-        }
-
         ensureCalendarObserverIfUnlocked()
     }
 
@@ -320,11 +278,6 @@ class RamsLockscreenController(
             runCatching { userContext.contentResolver.unregisterContentObserver(settingsObserver) }
                 .onFailure { err -> Log.w(TAG, "Failed to unregister settings observer", err) }
             settingsObserverRegistered = false
-        }
-        if (ledgerObserverRegistered) {
-            runCatching { userContext.contentResolver.unregisterContentObserver(ledgerObserver) }
-                .onFailure { err -> Log.w(TAG, "Failed to unregister ledger observer", err) }
-            ledgerObserverRegistered = false
         }
         if (calendarObserverRegistered) {
             runCatching { userContext.contentResolver.unregisterContentObserver(calendarObserver) }
@@ -467,17 +420,6 @@ class RamsLockscreenController(
     }
 
     /**
-     * Queries `LedgerCountProvider` off the main thread for aggregate integer counts.
-     * Safe in both Direct Boot (BFU) and unlocked (AFU) modes; never reads PII strings.
-     */
-    fun refreshLedgerCountsAsync() {
-        ioExecutor.execute {
-            val counts = queryLedgerCounts()
-            _state.update { it.copy(ledgerCounts = counts) }
-        }
-    }
-
-    /**
      * Queries `CalendarContract.Instances` off the main thread **ONLY** when
      * [RamsLockscreenLogic.canQueryNextEvent] permits it (FBE unlocked AND
      * `LOCK_SCREEN_ALLOW_PRIVATE_NOTIFICATIONS == 1` AND `READ_CALENDAR` granted AND
@@ -582,35 +524,6 @@ class RamsLockscreenController(
         }.onFailure { err ->
             Log.w(TAG, "Failed to register Calendar observer for user $targetUserId", err)
         }
-    }
-
-    private fun queryLedgerCounts(): RamsLockscreenLedgerCounts {
-        val unlocked = readUserUnlocked()
-        return runCatching {
-            userContext.contentResolver.query(
-                ledgerCountsUri,
-                null,
-                null,
-                null,
-                null,
-            )?.use { cursor ->
-                if (!cursor.moveToFirst()) {
-                    return@use RamsLockscreenLedgerCounts(lockedMode = !unlocked)
-                }
-                val peopleIdx = cursor.getColumnIndex(RamsLockscreenLedgerContract.COL_PEOPLE_COUNT)
-                val machineIdx = cursor.getColumnIndex(RamsLockscreenLedgerContract.COL_MACHINE_COUNT)
-                val newIdx = cursor.getColumnIndex(RamsLockscreenLedgerContract.COL_NEW_COUNT)
-                val lockedIdx = cursor.getColumnIndex(RamsLockscreenLedgerContract.COL_LOCKED_MODE)
-                RamsLockscreenLedgerCounts(
-                    peopleCount = if (peopleIdx >= 0) cursor.getInt(peopleIdx) else 0,
-                    machineCount = if (machineIdx >= 0) cursor.getInt(machineIdx) else 0,
-                    newCount = if (newIdx >= 0) cursor.getInt(newIdx) else 0,
-                    lockedMode = if (lockedIdx >= 0) cursor.getInt(lockedIdx) != 0 else !unlocked,
-                )
-            } ?: RamsLockscreenLedgerCounts(lockedMode = !unlocked)
-        }.onFailure { err ->
-            Log.w(TAG, "Failed to query LedgerCountProvider for user $targetUserId", err)
-        }.getOrDefault(RamsLockscreenLedgerCounts(lockedMode = !unlocked))
     }
 
     private fun queryNextCalendarEvent(now: LocalDateTime, locale: Locale): String? {

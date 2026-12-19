@@ -12,9 +12,6 @@ SYSUI_DIR = os.path.join(VIBEOS, "ui/systemui")
 KEYGUARD_SRC = os.path.join(SYSUI_DIR, "src/org/vibeos/rams/systemui/keyguard")
 KEYGUARD_TESTS = os.path.join(SYSUI_DIR, "keyguard-tests")
 KEYGUARD_ROBO = os.path.join(SYSUI_DIR, "keyguard-robotests")
-LEDGER_CONTRACT = os.path.join(
-    VIBEOS, "ui/ledger/src/org/vibeos/rams/ledger/LedgerContract.kt"
-)
 RUN = os.path.join(KEYGUARD_TESTS, "run.sh")
 JAVA = os.path.join(TOP, "prebuilts/jdk/jdk21/linux-x86/bin/java")
 KOTLINC_JAR = os.path.join(TOP, "external/kotlinc/lib/kotlin-compiler.jar")
@@ -70,28 +67,19 @@ class RamsLockscreenHostTests(unittest.TestCase):
                         f"Prototype LockActivity must not exist in apps ({root}/{name})",
                     )
 
-    def test_ledger_count_contract_matches_rams_ledger_lib(self):
-        with open(LEDGER_CONTRACT, encoding="utf-8") as f:
-            ledger_src = f.read()
+    def test_lockscreen_uses_real_notification_counts_without_ledger(self):
+        self.assertFalse(
+            os.path.exists(os.path.join(VIBEOS, "ui/ledger")),
+            "ui/ledger must be removed",
+        )
         with open(os.path.join(KEYGUARD_SRC, "RamsLockscreenLogic.kt"), encoding="utf-8") as f:
             lock_src = f.read()
-
-        for const_name in (
-            "COUNTS_AUTHORITY",
-            "COL_PEOPLE_COUNT",
-            "COL_MACHINE_COUNT",
-            "COL_NEW_COUNT",
-            "COL_LOCKED_MODE",
-        ):
-            m_ledger = re.search(rf'const val {const_name}(?:\s*:\s*String)?\s*=\s*"([^"]+)"', ledger_src)
-            m_lock = re.search(rf'const val {const_name}(?:\s*:\s*String)?\s*=\s*"([^"]+)"', lock_src)
-            self.assertIsNotNone(m_ledger, f"Missing {const_name} in LedgerContract.kt")
-            self.assertIsNotNone(m_lock, f"Missing {const_name} in RamsLockscreenLogic.kt")
-            self.assertEqual(
-                m_ledger.group(1),
-                m_lock.group(1),
-                f"{const_name} mismatch between RamsLedgerLib and RamsLockscreen",
-            )
+        self.assertIn("data class RamsLockscreenNotificationCounts(", lock_src)
+        self.assertNotIn("LedgerContract", lock_src)
+        self.assertNotIn("org.vibeos.launcher.ledger.counts", lock_src)
+        with open(os.path.join(KEYGUARD_SRC, "RamsLockscreenController.kt"), encoding="utf-8") as f:
+            ctrl_src = f.read()
+        self.assertNotIn("LedgerCountProvider", ctrl_src)
 
     def test_robolectric_config_uses_sdk_36_and_native_graphics(self):
         props_path = os.path.join(KEYGUARD_ROBO, "config/robolectric.properties")

@@ -12,53 +12,36 @@ import org.vibeos.rams.design.DeviceSpec
 import org.vibeos.rams.design.GridSpec
 
 /**
- * Cross-process contract constants matching `org.vibeos.rams.ledger.LedgerContract`
- * (`RamsLedgerLib`). Kept pure-JVM here so `RamsSystemUILib` does not pull `RamsLedgerLib`
- * UI or SQLite dependencies into `SystemUI-core`.
+ * Aggregate active notification counts shown on the lock face from SystemUI's real
+ * `ActiveNotificationsInteractor` pipeline (zero PII: integer counts only).
  */
-object RamsLockscreenLedgerContract {
-    const val COUNTS_AUTHORITY: String = "org.vibeos.launcher.ledger.counts"
-    const val COUNTS_URI_STRING: String = "content://$COUNTS_AUTHORITY/counts"
-    const val COL_PEOPLE_COUNT: String = "people_count"
-    const val COL_MACHINE_COUNT: String = "machine_count"
-    const val COL_NEW_COUNT: String = "new_count"
-    const val COL_LOCKED_MODE: String = "locked_mode"
-}
-
-/**
- * Aggregate Ledger counts shown on the lock face.
- *
- * By design, this model holds ONLY non-negative integers (never sender names, titles,
- * app labels, or message previews), making it structurally impossible for the lock face
- * to leak private notification text.
- */
-data class RamsLockscreenLedgerCounts(
-    val peopleCount: Int = 0,
-    val machineCount: Int = 0,
-    val newCount: Int = 0,
-    val lockedMode: Boolean = false,
+data class RamsLockscreenNotificationCounts(
+    val missedCalls: Int = 0,
+    val messages: Int = 0,
+    val other: Int = 0,
 ) {
-    val safePeopleCount: Int get() = peopleCount.coerceAtLeast(0)
-    val safeMachineCount: Int get() = machineCount.coerceAtLeast(0)
-    val safeNewCount: Int get() = newCount.coerceAtLeast(0)
+    val safeMissedCalls: Int get() = missedCalls.coerceAtLeast(0)
+    val safeMessages: Int get() = messages.coerceAtLeast(0)
+    val safeOther: Int get() = other.coerceAtLeast(0)
+    val totalCount: Int get() = safeMissedCalls + safeMessages + safeOther
 
     /**
-     * Formats the exact lock-face count sentence (matching `LockMockup` and
-     * `LedgerCounts.toLockSentence()`):
-     *  - (0, 0) -> "Nothing is waiting in the Ledger."
-     *  - (p, 0) -> "$p from people in the Ledger."
-     *  - (0, m) -> "$m from machines in the Ledger."
-     *  - (p, m) -> "$p from people and $m from machines in the Ledger."
+     * Accessible summary describing the lock-face notification badges without exposing
+     * sender names or message content.
      */
-    fun toLockSentence(): String {
-        val people = safePeopleCount
-        val machines = safeMachineCount
-        return when {
-            people == 0 && machines == 0 -> "Nothing is waiting in the Ledger."
-            machines == 0 -> "$people from people in the Ledger."
-            people == 0 -> "$machines from machines in the Ledger."
-            else -> "$people from people and $machines from machines in the Ledger."
+    fun toContentDescription(): String {
+        val parts = buildList {
+            if (safeMissedCalls > 0) {
+                add("$safeMissedCalls ${if (safeMissedCalls == 1) "missed call" else "missed calls"}")
+            }
+            if (safeMessages > 0) {
+                add("$safeMessages ${if (safeMessages == 1) "unread message" else "unread messages"}")
+            }
+            if (safeOther > 0) {
+                add("$safeOther ${if (safeOther == 1) "notification" else "notifications"}")
+            }
         }
+        return if (parts.isEmpty()) "No notifications" else parts.joinToString(", ")
     }
 }
 
@@ -180,13 +163,11 @@ object RamsLockscreenLogic {
         hasReadCalendarPermission
 
     /**
-     * Returns true when the non-private aggregate Ledger count sentence may be displayed
-     * on the lock face. Note that aggregate counts stay visible even when
-     * `LOCK_SCREEN_ALLOW_PRIVATE_NOTIFICATIONS == 0` or during Direct Boot BFU, because
-     * counts never expose sender names or message content; they are hidden only if the user
-     * or device admin disabled all lockscreen notifications.
+     * Returns true when lockscreen notifications and aggregate counts may be displayed
+     * on the lock face. Hidden only when the user or device admin disabled lockscreen
+     * notifications.
      */
-    fun canShowLedgerCounts(
+    fun canShowLockscreenNotifications(
         showLockscreenNotifications: Boolean = true,
         dpmDisableSecureNotifications: Boolean = false,
     ): Boolean = showLockscreenNotifications && !dpmDisableSecureNotifications

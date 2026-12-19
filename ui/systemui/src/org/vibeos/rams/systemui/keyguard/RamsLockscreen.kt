@@ -77,7 +77,7 @@ import kotlinx.coroutines.launch
 object RamsLockscreenTags {
     const val ROOT = "rams_lockscreen_root"
     const val FACE_SECTION = "rams_lockscreen_face_section"
-    const val LEDGER_SENTENCE = "rams_lockscreen_ledger_sentence"
+    const val NOTIFICATION_COUNTS = "rams_lockscreen_notification_counts"
     const val UDFPS_RING = "rams_lockscreen_udfps_ring"
     const val PAIR_ROW = "rams_lockscreen_pair_row"
     const val TORCH_BUTTON = "rams_lockscreen_torch"
@@ -109,7 +109,8 @@ data class VibeLockNotice(
  *  - [weather] (when supplied) renders the v5 weather glance at `top = 212.dp`; otherwise [date]
  *    and optional CE-gated [nextEvent] render cleanly without inventing fake weather data.
  *  - [lockNotices] (when supplied) renders explicit icon + count pairs at `top = 252.dp`;
- *    otherwise live aggregate [ledgerCounts] render as v5 icon + count badges (zero PII).
+ *    otherwise live aggregate [notificationCounts] from SystemUI's notification pipeline
+ *    render as v5 icon + count badges (zero PII).
  *  - [udfpsState] renders the v5 `96 dp` dashed ring centred on HAL-reported ultrasonic UDFPS
  *    bounds when [UdfpsLockState.Armed] (or at mockup `top = 494.dp` when
  *    [useMockupFingerprintPosition] is true), or the `300 dp` vertical `SwipeTrack` (`Main`)
@@ -120,8 +121,8 @@ data class RamsLockscreenUiState(
     val time: String,
     val date: String,
     val nextEvent: String? = null,
-    val ledgerCounts: RamsLockscreenLedgerCounts = RamsLockscreenLedgerCounts(),
-    val showLedgerSentence: Boolean = true,
+    val notificationCounts: RamsLockscreenNotificationCounts = RamsLockscreenNotificationCounts(),
+    val showNotificationCounts: Boolean = true,
     val hasTorch: Boolean = true,
     val torchOn: Boolean = false,
     val cameraAvailable: Boolean = true,
@@ -134,7 +135,7 @@ data class RamsLockscreenUiState(
     val lockNotices: List<VibeLockNotice>? = null,
     val useMockupFingerprintPosition: Boolean = false,
 ) {
-    val ledgerSentence: String get() = ledgerCounts.toLockSentence()
+    val notificationSummary: String get() = notificationCounts.toContentDescription()
 }
 
 private const val MAX_CLOCK_FONT_SCALE = 1.3f
@@ -329,8 +330,8 @@ private fun BoxScope.LockGlanceContent(state: RamsLockscreenUiState) {
         }
     }
 
-    if (state.showLedgerSentence) {
-        val notices = state.lockNotices ?: buildLiveLockNotices(state.ledgerCounts)
+    if (state.showNotificationCounts) {
+        val notices = state.lockNotices ?: buildLiveLockNotices(state.notificationCounts)
         if (notices.isNotEmpty()) {
             Row(
                 modifier = Modifier
@@ -338,9 +339,9 @@ private fun BoxScope.LockGlanceContent(state: RamsLockscreenUiState) {
                     .padding(top = 252.dp)
                     .fillMaxWidth()
                     .semantics {
-                        testTag = RamsLockscreenTags.LEDGER_SENTENCE
+                        testTag = RamsLockscreenTags.NOTIFICATION_COUNTS
                         if (state.lockNotices == null) {
-                            contentDescription = state.ledgerSentence
+                            contentDescription = state.notificationSummary
                         }
                     },
                 horizontalArrangement = Arrangement.spacedBy(28.dp, Alignment.CenterHorizontally),
@@ -363,14 +364,18 @@ private fun BoxScope.LockGlanceContent(state: RamsLockscreenUiState) {
     }
 }
 
-private fun buildLiveLockNotices(counts: RamsLockscreenLedgerCounts): List<VibeLockNotice> = buildList {
-    val people = counts.safePeopleCount
-    val machines = counts.safeMachineCount
-    if (people > 0) {
-        add(VibeLockNotice(VibeIcons.Message, people.toString(), "from people in the Ledger"))
+private fun buildLiveLockNotices(counts: RamsLockscreenNotificationCounts): List<VibeLockNotice> = buildList {
+    val calls = counts.safeMissedCalls
+    val messages = counts.safeMessages
+    val other = counts.safeOther
+    if (calls > 0) {
+        add(VibeLockNotice(VibeIcons.PhoneMissed, calls.toString(), if (calls == 1) "missed call" else "missed calls"))
     }
-    if (machines > 0) {
-        add(VibeLockNotice(VibeIcons.Bell, machines.toString(), "from machines in the Ledger"))
+    if (messages > 0) {
+        add(VibeLockNotice(VibeIcons.Message, messages.toString(), if (messages == 1) "unread message" else "unread messages"))
+    }
+    if (other > 0) {
+        add(VibeLockNotice(VibeIcons.Bell, other.toString(), if (other == 1) "notification" else "notifications"))
     }
 }
 
@@ -578,7 +583,7 @@ fun LiveRamsLockscreen(
         } else {
             systemState.dpmDisableSecureNotifications
         }
-    val showLedgerSentence = RamsLockscreenLogic.canShowLedgerCounts(
+    val showNotificationCounts = RamsLockscreenLogic.canShowLockscreenNotifications(
         showLockscreenNotifications = effectiveShowNotifications,
         dpmDisableSecureNotifications = effectiveDpmDisableSecure,
     )
@@ -587,7 +592,6 @@ fun LiveRamsLockscreen(
     } else {
         systemState.nextEvent
     }
-    val effectiveCounts = bridge.ledgerCounts ?: systemState.ledgerCounts
     // Torch is wired exclusively through SystemUI's FlashlightInteractor (preserving Oplus
     // multi-level strength & thermal lockout). Never fall back to raw CameraManager.
     val effectiveHasTorch = bridge.hasTorch == true && bridge.onToggleTorch != null
@@ -598,8 +602,8 @@ fun LiveRamsLockscreen(
         time = RamsLockscreenLogic.formatV5Clock(systemState.now),
         date = RamsLockscreenLogic.formatV5Date(systemState.now, locale),
         nextEvent = effectiveNextEvent,
-        ledgerCounts = effectiveCounts,
-        showLedgerSentence = showLedgerSentence,
+        notificationCounts = bridge.notificationCounts,
+        showNotificationCounts = showNotificationCounts,
         hasTorch = effectiveHasTorch,
         torchOn = effectiveTorchOn,
         cameraAvailable = effectiveCameraAvailable,

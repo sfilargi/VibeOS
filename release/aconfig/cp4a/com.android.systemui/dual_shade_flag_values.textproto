@@ -1,0 +1,9 @@
+# Enables AOSP Dual Shade (Overlays.NotificationsShade on the top-left half and
+# Overlays.QuickSettingsShade on the top-right half) to match stock OnePlus OxygenOS
+# split shade (CPH2771 17.0.1.200).
+flag_value {
+  package: "com.android.systemui"
+  name: "dual_shade"
+  state: ENABLED
+  permission: READ_ONLY
+}

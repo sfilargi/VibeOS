@@ -16,4 +16,10 @@
          app behind (owner 2026-12-18, unlock in 150 ms). AOSP's switch, read only with the
          keyguard_surface_behind_animation_enabled_config flag (vendor/vibeos/release). -->
     <bool name="config_keyguardSurfaceBehindAnimationEnabled">false</bool>
+
+    <!-- Dual Shade (matching OnePlus OxygenOS CPH2771 17.0.1.200 separate shade): top-left half
+         opens Notifications, top-right half opens Control center (RamsControlsSheet). -->
+    <bool name="config_dualShadeEnabledByDefault">true</bool>
+    <bool name="config_isFullWidthShade">true</bool>
+    <bool name="config_disableDualShadeEducationalTooltips">true</bool>
 </resources>

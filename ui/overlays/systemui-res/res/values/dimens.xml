@@ -2,8 +2,22 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <resources>
     <!-- Stock OnePlus SystemUI (ScrimState.java:170,180; ScrimController.java:132) uses 0.0
-         behind-scrim alpha on KEYGUARD so the lock screen shows the wallpaper undimmed
-         (exact #F2F2F0 paper white matching Home). LockscreenBehindScrimViewModel.kt:70-75
-         still composites aodDimInteractor.wallpaperDimAmount over this for AOD dimming. -->
+         behind-scrim alpha on KEYGUARD so the lock screen shows the wallpaper undimmed.
+         LockscreenBehindScrimViewModel.kt:70-75 still composites aodDimInteractor.wallpaperDimAmount
+         over this for AOD dimming. -->
     <item name="lockscreen_behind_scrim_alpha" format="float" type="dimen">0.0</item>
+
+    <!-- Exact 50% top-edge split matching stock OnePlus OxygenOS
+         (OplusPanelViewPagerController.java:1580-1583: x >= displayWidth * 0.5f). -->
+    <item name="config_invocationGestureSplitRatio" format="float" type="dimen">0.5</item>
+
+    <!-- VibeOS v5 notification card geometry (PanelShade.dc.html):
+         24 dp rounded outlined cards, 24 dp horizontal page margins, 12 dp card gap, flat. -->
+    <dimen name="notification_corner_radius">24dp</dimen>
+    <dimen name="notification_corner_radius_small">24dp</dimen>
+    <dimen name="notification_side_paddings_dual">24dp</dimen>
+    <dimen name="notification_side_paddings_single">24dp</dimen>
+    <dimen name="notification_divider_height">12dp</dimen>
+    <dimen name="notification_section_divider_height">16dp</dimen>
+    <dimen name="notification_shadow_radius">0dp</dimen>
 </resources>

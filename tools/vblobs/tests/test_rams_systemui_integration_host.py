@@ -91,11 +91,66 @@ class RamsSystemUiIntegrationHostTests(unittest.TestCase):
         self.assertIn("visibility = View.GONE", status_root)
         self.assertIn("andThen(this)", status_root)
 
-        # SceneWindowRootViewBinder must suppress stock NSSL cards over Lockscreen/Controls.
+        # SceneWindowRootViewBinder must NOT suppress stock NSSL and must mount VibeOS v5
+        # floating notification shade chrome above SharedNotificationContainer.
         binder = (
             SYSUI_ROOT / "src/com/android/systemui/scene/ui/view/SceneWindowRootViewBinder.kt"
         ).read_text(encoding="utf-8")
-        self.assertIn("sharedNotificationContainer.isVisible = false", binder)
+        self.assertNotIn("sharedNotificationContainer.isVisible = false", binder)
+        self.assertIn("RamsNotificationsShadeChromeProvider", binder)
+
+        # Dual Shade split: 50/50 split ratio in systemui-res, dual_shade aconfig flag enabled,
+        # heads-up re-enabled in settingsprovider-res, and Ledger listener removed from framework-res.
+        dimens_root = ET.parse(VIBEOS_ROOT / "ui/overlays/systemui-res/res/values/dimens.xml").getroot()
+        split_item = dimens_root.find("./item[@name='config_invocationGestureSplitRatio']")
+        self.assertIsNotNone(split_item)
+        self.assertEqual((split_item.text or "").strip(), "0.5")
+
+        dual_flag = (
+            VIBEOS_ROOT / "release/aconfig/cp4a/com.android.systemui/dual_shade_flag_values.textproto"
+        ).read_text(encoding="utf-8")
+        self.assertIn('name: "dual_shade"', dual_flag)
+        self.assertIn("state: ENABLED", dual_flag)
+
+        defs_root = ET.parse(
+            VIBEOS_ROOT / "ui/overlays/settingsprovider-res/res/values/defaults.xml"
+        ).getroot()
+        heads_up = defs_root.find("./integer[@name='def_heads_up_enabled']")
+        self.assertIsNotNone(heads_up)
+        self.assertEqual((heads_up.text or "").strip(), "1")
+
+        fw_root = ET.parse(
+            VIBEOS_ROOT / "ui/overlays/framework-res/res/values/config.xml"
+        ).getroot()
+        self.assertIsNone(fw_root.find("./string[@name='config_defaultListenerAccessPackages']"))
+
+        # RamsStatusBarHost routes left half to NotificationsShade and right half to QuickSettingsShade.
+        status_host = (RAMS_SYSUI_HOSTS / "RamsStatusBarHost.kt").read_text(encoding="utf-8")
+        self.assertIn("expandNotificationsShade(", status_host)
+        self.assertIn("expandQuickSettingsShade(", status_host)
+
+        # NotificationsShadeOverlay hosts real ScrollingNotificationPanel + RamsNotificationsShadeHost.
+        notif_overlay = (
+            SYSUI_ROOT
+            / "compose/features/src/com/android/systemui/notifications/ui/composable/NotificationsShadeOverlay.kt"
+        ).read_text(encoding="utf-8")
+        self.assertIn("RamsNotificationsShadeHost", notif_overlay)
+        self.assertNotIn("ramsControlsHost", notif_overlay)
+
+        # NotificationBackgroundView & ActivatableNotificationView apply v5 card styling.
+        bg_view = (
+            SYSUI_ROOT
+            / "src/com/android/systemui/statusbar/notification/row/NotificationBackgroundView.java"
+        ).read_text(encoding="utf-8")
+        self.assertIn("VibeNotificationsStyle", bg_view)
+        self.assertIn("CARD_OUTLINE_ARGB", bg_view)
+        self.assertIn("CARD_BACKGROUND_ARGB", bg_view)
+
+        # Lockscreen uses ActiveNotificationsInteractor (real pipeline) with no Ledger.
+        lock_host = (RAMS_SYSUI_HOSTS / "RamsLockscreenHost.kt").read_text(encoding="utf-8")
+        self.assertIn("ActiveNotificationsInteractor", lock_host)
+        self.assertNotIn("LedgerCountProvider", lock_host)
+        self.assertNotIn("ledgerCounts", lock_host)
 
     def test_security_invariants_in_rams_systemui_hosts(self) -> None:
         bouncer = (RAMS_SYSUI_HOSTS / "RamsBouncerHost.kt").read_text(encoding="utf-8")
@@ -214,18 +269,25 @@ class RamsSystemUiIntegrationHostTests(unittest.TestCase):
                 f"Material import forbidden in RamsOS host {kt.name}",
             )
 
-    def test_launcher_wires_ledger_sheet_and_controls(self) -> None:
+    def test_launcher_removes_ledger_shows_status_bar_and_pulls_notifications(self) -> None:
+        self.assertFalse((VIBEOS_ROOT / "ui/ledger").exists(), "ui/ledger must be removed")
         main_act = (LAUNCHER_DIR / "src/org/vibeos/launcher/MainActivity.kt").read_text(
             encoding="utf-8"
         )
         root_kt = (LAUNCHER_DIR / "src/org/vibeos/launcher/LauncherRoot.kt").read_text(
             encoding="utf-8"
         )
-        self.assertIn("org.vibeos.rams.ledger.LedgerSheet", main_act)
-        self.assertIn("ledgerSheet = { ledger, onClose ->", main_act)
-        self.assertIn("expandSettingsPanel()", main_act)
-        self.assertIn("onLedger = openLedgerAction", root_kt)
-        self.assertIn("ledgerSheet != null && deltaPx > 0f -> ledger.dragBy(-deltaPx)", root_kt)
+        manifest = (LAUNCHER_DIR / "AndroidManifest.xml").read_text(encoding="utf-8")
+        bp = (LAUNCHER_DIR / "Android.bp").read_text(encoding="utf-8")
+        self.assertNotIn("RamsLedgerLib", bp)
+        self.assertNotIn("LedgerNotificationService", manifest)
+        self.assertNotIn("LedgerCountProvider", manifest)
+        self.assertNotIn("org.vibeos.rams.ledger", main_act)
+        self.assertNotIn("ledgerSheet", root_kt)
+        self.assertIn("show(WindowInsetsCompat.Type.statusBars())", main_act)
+        self.assertNotIn("hide(WindowInsetsCompat.Type.statusBars())", main_act)
+        self.assertIn("expandNotificationsPanel()", main_act)
+        self.assertIn("onExpandNotifications()", root_kt)
 
     def test_exported_patch_hygiene_and_rams_mk_phase3_exclusions(self) -> None:
         self.assertTrue(PATCH_PATH.is_file(), f"Missing exported patch {PATCH_PATH}")
