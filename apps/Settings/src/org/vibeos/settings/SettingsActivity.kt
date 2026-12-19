@@ -12,18 +12,24 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.database.ContentObserver
 import android.media.AudioManager
+import android.media.RingtoneManager
+import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.service.notification.StatusBarNotification
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.vibeos.ui.theme.VibeTheme
 
@@ -46,6 +52,11 @@ class SettingsActivity : ComponentActivity() {
     private var wifiScanning: Boolean = false
     private var wifiError: String? = null
     private var uiState: SettingsUiState by mutableStateOf(SettingsUiState())
+    private var notifRevision: Int by mutableIntStateOf(0)
+    private var showAllChannelsForPkg: String? by mutableStateOf(null)
+    private var pendingSoundChannel: SettingsRoute.ChannelNotificationDetail? = null
+    private var historySnoozed: List<StatusBarNotification> by mutableStateOf(emptyList())
+    private var historyLiveDismissed: List<StatusBarNotification> by mutableStateOf(emptyList())
 
     private val currentRoute: SettingsRoute
         get() = backStack.lastOrNull() ?: SettingsRoute.Main
@@ -54,6 +65,26 @@ class SettingsActivity : ComponentActivity() {
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             if (result.resultCode == RESULT_OK && repo.canErasePhone()) {
                 repo.erasePhone()
+            }
+        }
+
+    private val ringtonePickerLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            val target = pendingSoundChannel
+            pendingSoundChannel = null
+            if (result.resultCode == RESULT_OK && target != null) {
+                val pickedUri = result.data?.getParcelableExtra(
+                    RingtoneManager.EXTRA_RINGTONE_PICKED_URI,
+                    Uri::class.java,
+                )
+                repo.notificationsBackend.setChannelSound(
+                    packageName = target.packageName,
+                    uid = target.uid,
+                    channelId = target.channelId,
+                    conversationId = target.conversationId,
+                    uri = pickedUri,
+                )
+                notifRevision++
             }
         }
 
@@ -257,10 +288,10 @@ class SettingsActivity : ComponentActivity() {
                         dndOn = uiState.silenceOn,
                         onBack = { navigateBack() },
                         onOpenAppNotifications = { navigateTo(SettingsRoute.AppNotifications) },
-                        onOpenNotificationHistory = { repo.launchAospAction("android.settings.NOTIFICATION_HISTORY") },
-                        onOpenConversations = { repo.launchAospAction(Settings.ACTION_ALL_APPS_NOTIFICATION_SETTINGS) },
-                        onOpenBubbles = { repo.launchAospAction(Settings.ACTION_ALL_APPS_NOTIFICATION_SETTINGS) },
-                        onOpenLockScreenNotifications = { repo.launchAospAction(Settings.ACTION_ALL_APPS_NOTIFICATION_SETTINGS) },
+                        onOpenNotificationHistory = { navigateTo(SettingsRoute.NotificationHistory) },
+                        onOpenConversations = { navigateTo(SettingsRoute.Conversations) },
+                        onOpenBubbles = { navigateTo(SettingsRoute.Bubbles) },
+                        onOpenLockScreenNotifications = { navigateTo(SettingsRoute.LockScreenNotifications) },
                         onToggleSensitive = { on -> repo.setSensitiveNotifications(on); refreshState() },
                         onOpenDnd = { navigateTo(SettingsRoute.DND) },
                         onToggleSnooze = { on -> repo.setAllowNotificationSnoozing(on); refreshState() },
@@ -271,8 +302,482 @@ class SettingsActivity : ComponentActivity() {
                     SettingsRoute.AppNotifications -> SetAppNotificationsScreen(
                         state = uiState.notifications,
                         onBack = { navigateBack() },
-                        onToggleApp = { app, _ -> repo.launchAppNotificationSettings(app.packageName) },
+                        onOpenApp = { app ->
+                            showAllChannelsForPkg = null
+                            navigateTo(
+                                SettingsRoute.AppNotificationDetail(
+                                    packageName = app.packageName,
+                                    uid = app.uid,
+                                ),
+                            )
+                        },
+                        onToggleApp = { app, on ->
+                            repo.notificationsBackend.setAppNotificationsEnabled(app.packageName, app.uid, on)
+                            refreshState()
+                        },
                     )
+                    is SettingsRoute.AppNotificationDetail -> {
+                        val showAll = showAllChannelsForPkg == current.packageName
+                        val appDetail = remember(current, notifRevision, showAll, uiState.notifications) {
+                            repo.notificationsBackend.loadAppNotificationDetail(
+                                packageName = current.packageName,
+                                requestedUid = current.uid,
+                                showAllChannels = showAll,
+                                highlightChannelId = current.highlightChannelId,
+                                highlightConversationId = current.highlightConversationId,
+                            )
+                        }
+                        SetAppNotificationDetailScreen(
+                            state = appDetail,
+                            onBack = { navigateBack() },
+                            onToggleAppNotifications = { on ->
+                                repo.notificationsBackend.setAppNotificationsEnabled(
+                                    appDetail.packageName,
+                                    appDetail.uid,
+                                    on,
+                                )
+                                notifRevision++
+                                refreshState()
+                            },
+                            onToggleGroupBlocked = { groupId, blocked ->
+                                repo.notificationsBackend.setChannelGroupBlocked(
+                                    appDetail.packageName,
+                                    appDetail.uid,
+                                    groupId,
+                                    blocked,
+                                )
+                                notifRevision++
+                            },
+                            onToggleChannel = { channelId, on ->
+                                repo.notificationsBackend.setChannelEnabled(
+                                    appDetail.packageName,
+                                    appDetail.uid,
+                                    channelId,
+                                    conversationId = null,
+                                    enabled = on,
+                                )
+                                notifRevision++
+                            },
+                            onOpenChannel = { channelId, convoId ->
+                                navigateTo(
+                                    SettingsRoute.ChannelNotificationDetail(
+                                        packageName = appDetail.packageName,
+                                        uid = appDetail.uid,
+                                        channelId = channelId,
+                                        conversationId = convoId,
+                                    ),
+                                )
+                            },
+                            onShowAllChannels = {
+                                showAllChannelsForPkg = current.packageName
+                            },
+                            onToggleDefaultAllowSound = { allow ->
+                                repo.notificationsBackend.setDefaultChannelAllowSound(
+                                    appDetail.packageName,
+                                    appDetail.uid,
+                                    allow,
+                                )
+                                notifRevision++
+                            },
+                            onSelectDefaultVisibility = { vis ->
+                                val def = appDetail.defaultChannel
+                                if (def != null) {
+                                    repo.notificationsBackend.setChannelLockScreenVisibility(
+                                        appDetail.packageName,
+                                        appDetail.uid,
+                                        NotificationSettingsLogic.DEFAULT_CHANNEL_ID,
+                                        null,
+                                        vis,
+                                        def.globalVisibility,
+                                    )
+                                    notifRevision++
+                                }
+                            },
+                            onToggleDefaultOverrideDnd = { bypass ->
+                                repo.notificationsBackend.setChannelBypassDnd(
+                                    appDetail.packageName,
+                                    appDetail.uid,
+                                    NotificationSettingsLogic.DEFAULT_CHANNEL_ID,
+                                    null,
+                                    bypass,
+                                )
+                                notifRevision++
+                            },
+                            onToggleAppBadge = { show ->
+                                repo.notificationsBackend.setAppShowBadge(
+                                    appDetail.packageName,
+                                    appDetail.uid,
+                                    show,
+                                )
+                                notifRevision++
+                            },
+                            onOpenAppBubbles = {
+                                navigateTo(
+                                    SettingsRoute.AppBubblesDetail(
+                                        packageName = appDetail.packageName,
+                                        uid = appDetail.uid,
+                                    ),
+                                )
+                            },
+                            onOpenAdditionalSettings = {
+                                repo.notificationsBackend.launchAdditionalAppSettings(appDetail.packageName)
+                            },
+                        )
+                    }
+                    is SettingsRoute.ChannelNotificationDetail -> {
+                        val channelState = remember(current, notifRevision, uiState.notifications) {
+                            repo.notificationsBackend.loadChannelDetail(
+                                packageName = current.packageName,
+                                requestedUid = current.uid,
+                                channelId = current.channelId,
+                                conversationId = current.conversationId,
+                            )
+                        }
+                        SetChannelNotificationScreen(
+                            state = channelState,
+                            onBack = { navigateBack() },
+                            onToggleChannelEnabled = { on ->
+                                repo.notificationsBackend.setChannelEnabled(
+                                    channelState.packageName,
+                                    channelState.uid,
+                                    channelState.channelId,
+                                    channelState.conversationId,
+                                    on,
+                                )
+                                notifRevision++
+                                refreshState()
+                            },
+                            onSelectAlertMode = { mode ->
+                                repo.notificationsBackend.setChannelAlertMode(
+                                    channelState.packageName,
+                                    channelState.uid,
+                                    channelState.channelId,
+                                    channelState.conversationId,
+                                    mode,
+                                )
+                                notifRevision++
+                            },
+                            onSelectConversationPriority = { mode ->
+                                val cid = channelState.conversationId
+                                if (!cid.isNullOrEmpty()) {
+                                    repo.notificationsBackend.setConversationPriority(
+                                        channelState.packageName,
+                                        channelState.uid,
+                                        channelState.channelId,
+                                        cid,
+                                        mode,
+                                    )
+                                    notifRevision++
+                                    refreshState()
+                                }
+                            },
+                            onTogglePopOnScreen = { pop ->
+                                repo.notificationsBackend.setChannelPopOnScreen(
+                                    channelState.packageName,
+                                    channelState.uid,
+                                    channelState.channelId,
+                                    channelState.conversationId,
+                                    pop,
+                                )
+                                notifRevision++
+                            },
+                            onToggleMinimized = { min ->
+                                repo.notificationsBackend.setChannelMinimized(
+                                    channelState.packageName,
+                                    channelState.uid,
+                                    channelState.channelId,
+                                    channelState.conversationId,
+                                    min,
+                                )
+                                notifRevision++
+                            },
+                            onPickSound = {
+                                pendingSoundChannel = current
+                                try {
+                                    ringtonePickerLauncher.launch(
+                                        repo.notificationsBackend.createSoundPickerIntent(channelState),
+                                    )
+                                } catch (_: Throwable) {
+                                    pendingSoundChannel = null
+                                }
+                            },
+                            onToggleVibration = { vib ->
+                                repo.notificationsBackend.setChannelVibration(
+                                    channelState.packageName,
+                                    channelState.uid,
+                                    channelState.channelId,
+                                    channelState.conversationId,
+                                    vib,
+                                )
+                                notifRevision++
+                            },
+                            onToggleLights = { lights ->
+                                repo.notificationsBackend.setChannelLights(
+                                    channelState.packageName,
+                                    channelState.uid,
+                                    channelState.channelId,
+                                    channelState.conversationId,
+                                    lights,
+                                )
+                                notifRevision++
+                            },
+                            onSelectLockScreenVisibility = { vis ->
+                                repo.notificationsBackend.setChannelLockScreenVisibility(
+                                    channelState.packageName,
+                                    channelState.uid,
+                                    channelState.channelId,
+                                    channelState.conversationId,
+                                    vis,
+                                    channelState.globalVisibility,
+                                )
+                                notifRevision++
+                            },
+                            onToggleBadge = { show ->
+                                repo.notificationsBackend.setChannelShowBadge(
+                                    channelState.packageName,
+                                    channelState.uid,
+                                    channelState.channelId,
+                                    channelState.conversationId,
+                                    show,
+                                )
+                                notifRevision++
+                            },
+                            onToggleOverrideDnd = { bypass ->
+                                repo.notificationsBackend.setChannelBypassDnd(
+                                    channelState.packageName,
+                                    channelState.uid,
+                                    channelState.channelId,
+                                    channelState.conversationId,
+                                    bypass,
+                                )
+                                notifRevision++
+                            },
+                            onToggleBubbleConversation = { allow ->
+                                val cid = channelState.conversationId
+                                if (!cid.isNullOrEmpty()) {
+                                    repo.notificationsBackend.setConversationAllowBubbles(
+                                        channelState.packageName,
+                                        channelState.uid,
+                                        channelState.channelId,
+                                        cid,
+                                        allow,
+                                    )
+                                    notifRevision++
+                                }
+                            },
+                            onOpenAppBubbles = {
+                                navigateTo(
+                                    SettingsRoute.AppBubblesDetail(
+                                        packageName = channelState.packageName,
+                                        uid = channelState.uid,
+                                    ),
+                                )
+                            },
+                            onDemoteConversation = {
+                                val cid = channelState.conversationId
+                                if (!cid.isNullOrEmpty()) {
+                                    repo.notificationsBackend.setConversationDemoted(
+                                        channelState.packageName,
+                                        channelState.uid,
+                                        channelState.channelId,
+                                        cid,
+                                        demoted = true,
+                                    )
+                                    notifRevision++
+                                    refreshState()
+                                    navigateBack()
+                                }
+                            },
+                            onPromoteConversation = {
+                                val cid = channelState.conversationId
+                                if (!cid.isNullOrEmpty()) {
+                                    repo.notificationsBackend.setConversationDemoted(
+                                        channelState.packageName,
+                                        channelState.uid,
+                                        channelState.channelId,
+                                        cid,
+                                        demoted = false,
+                                    )
+                                    notifRevision++
+                                    refreshState()
+                                    navigateBack()
+                                }
+                            },
+                        )
+                    }
+                    SettingsRoute.NotificationHistory -> {
+                        val historyState = remember(
+                            notifRevision,
+                            historySnoozed,
+                            historyLiveDismissed,
+                            uiState.notifications,
+                        ) {
+                            repo.notificationsBackend.loadNotificationHistory(
+                                snoozedSbns = historySnoozed,
+                                liveDismissedSbns = historyLiveDismissed,
+                            )
+                        }
+                        DisposableEffect(historyState.enabled) {
+                            val handle = if (historyState.enabled) {
+                                repo.notificationsBackend.registerHistoryListener { snoozed, dismissed ->
+                                    mainHandler.post {
+                                        historySnoozed = snoozed
+                                        historyLiveDismissed = dismissed
+                                    }
+                                }
+                            } else {
+                                null
+                            }
+                            onDispose { handle?.unregister() }
+                        }
+                        SetNotificationHistoryScreen(
+                            state = historyState,
+                            onBack = { navigateBack() },
+                            onToggleHistory = { enabled ->
+                                repo.notificationsBackend.setNotificationHistoryEnabled(enabled)
+                                if (!enabled) {
+                                    historySnoozed = emptyList()
+                                    historyLiveDismissed = emptyList()
+                                }
+                                notifRevision++
+                                refreshState()
+                            },
+                            onOpenItem = { item ->
+                                if (!item.channelId.isNullOrBlank()) {
+                                    navigateTo(
+                                        SettingsRoute.ChannelNotificationDetail(
+                                            packageName = item.packageName,
+                                            uid = item.uid,
+                                            channelId = item.channelId,
+                                            conversationId = item.conversationId,
+                                        ),
+                                    )
+                                } else {
+                                    navigateTo(
+                                        SettingsRoute.AppNotificationDetail(
+                                            packageName = item.packageName,
+                                            uid = item.uid,
+                                        ),
+                                    )
+                                }
+                            },
+                        )
+                    }
+                    SettingsRoute.Conversations -> {
+                        val convoState = remember(notifRevision, uiState.notifications) {
+                            repo.notificationsBackend.loadConversationsState()
+                        }
+                        SetConversationsScreen(
+                            state = convoState,
+                            onBack = { navigateBack() },
+                            onOpenConversation = { entry ->
+                                navigateTo(
+                                    SettingsRoute.ChannelNotificationDetail(
+                                        packageName = entry.packageName,
+                                        uid = entry.uid,
+                                        channelId = entry.channelId,
+                                        conversationId = entry.conversationId,
+                                    ),
+                                )
+                            },
+                            onOpenRecentConversation = { entry ->
+                                repo.notificationsBackend.materializeRecentConversationChannel(entry)
+                                notifRevision++
+                                navigateTo(
+                                    SettingsRoute.ChannelNotificationDetail(
+                                        packageName = entry.packageName,
+                                        uid = entry.uid,
+                                        channelId = entry.parentChannelId,
+                                        conversationId = entry.conversationId,
+                                    ),
+                                )
+                            },
+                            onRemoveRecent = { entry ->
+                                repo.notificationsBackend.removeRecentConversation(entry)
+                                notifRevision++
+                            },
+                            onClearAllRecent = {
+                                repo.notificationsBackend.removeAllRecentConversations()
+                                notifRevision++
+                            },
+                        )
+                    }
+                    SettingsRoute.Bubbles -> {
+                        val bubblesState = remember(notifRevision, uiState.notifications) {
+                            repo.notificationsBackend.loadBubblesState()
+                        }
+                        SetBubblesScreen(
+                            state = bubblesState,
+                            onBack = { navigateBack() },
+                            onToggleGlobalBubbles = { on ->
+                                repo.notificationsBackend.setBubblesGloballyEnabled(on)
+                                notifRevision++
+                                refreshState()
+                            },
+                            onOpenAppBubbles = { app ->
+                                navigateTo(
+                                    SettingsRoute.AppBubblesDetail(
+                                        packageName = app.packageName,
+                                        uid = app.uid,
+                                    ),
+                                )
+                            },
+                        )
+                    }
+                    is SettingsRoute.AppBubblesDetail -> {
+                        val appBubblesState = remember(current, notifRevision, uiState.notifications) {
+                            repo.notificationsBackend.loadAppBubblesState(
+                                packageName = current.packageName,
+                                requestedUid = current.uid,
+                            )
+                        }
+                        SetAppBubblesScreen(
+                            state = appBubblesState,
+                            onBack = { navigateBack() },
+                            onSelectPreference = { pref ->
+                                repo.notificationsBackend.setAppBubblePreference(
+                                    appBubblesState.packageName,
+                                    appBubblesState.uid,
+                                    pref,
+                                )
+                                notifRevision++
+                                refreshState()
+                            },
+                            onResetConversationBubble = { entry ->
+                                repo.notificationsBackend.resetConversationBubbleOverride(entry)
+                                notifRevision++
+                            },
+                        )
+                    }
+                    SettingsRoute.LockScreenNotifications -> {
+                        val lockNotifState = remember(notifRevision, uiState.notifications) {
+                            repo.notificationsBackend.loadLockScreenNotificationsState()
+                        }
+                        SetLockScreenNotificationsScreen(
+                            state = lockNotifState,
+                            onBack = { navigateBack() },
+                            onToggleShowNotifications = { on ->
+                                repo.notificationsBackend.setLockScreenShowNotifications(on)
+                                notifRevision++
+                                refreshState()
+                            },
+                            onToggleShowSilent = { on ->
+                                repo.notificationsBackend.setLockScreenShowSilent(on)
+                                notifRevision++
+                                refreshState()
+                            },
+                            onToggleShowSensitive = { on ->
+                                repo.notificationsBackend.setLockScreenShowSensitive(on)
+                                notifRevision++
+                                refreshState()
+                            },
+                            onToggleShowSeen = { on ->
+                                repo.notificationsBackend.setLockScreenShowSeen(on)
+                                notifRevision++
+                                refreshState()
+                            },
+                        )
+                    }
                     SettingsRoute.Battery -> SetBatteryScreen(
                         state = uiState.battery,
                         onBack = { navigateBack() },
@@ -735,6 +1240,42 @@ class SettingsActivity : ComponentActivity() {
             }
             SettingsActions.ACTION_NOTIFICATIONS -> {
                 backStack.add(SettingsRoute.Notifications)
+                launchedDirectly = true
+            }
+            SettingsActions.ACTION_APP_NOTIFICATIONS -> {
+                val pkg = intent.getStringExtra(Settings.EXTRA_APP_PACKAGE)?.takeIf { it.isNotBlank() }
+                if (pkg != null) {
+                    val uid = intent.getIntExtra(Settings.EXTRA_APP_UID, -1)
+                    val channelId = intent.getStringExtra(Settings.EXTRA_CHANNEL_ID)
+                        ?: intent.getStringExtra(AospSettingsTargets.EXTRA_FRAGMENT_ARG_KEY)
+                    val convoId = intent.getStringExtra(Settings.EXTRA_CONVERSATION_ID)
+                    backStack.add(
+                        SettingsRoute.AppNotificationDetail(
+                            packageName = pkg,
+                            uid = uid,
+                            highlightChannelId = channelId?.takeIf { it.isNotBlank() },
+                            highlightConversationId = convoId?.takeIf { it.isNotBlank() },
+                        ),
+                    )
+                } else {
+                    backStack.add(SettingsRoute.AppNotifications)
+                }
+                launchedDirectly = true
+            }
+            SettingsActions.ACTION_CONVERSATIONS -> {
+                backStack.add(SettingsRoute.Conversations)
+                launchedDirectly = true
+            }
+            SettingsActions.ACTION_NOTIFICATION_HISTORY -> {
+                backStack.add(SettingsRoute.NotificationHistory)
+                launchedDirectly = true
+            }
+            SettingsActions.ACTION_BUBBLES -> {
+                backStack.add(SettingsRoute.Bubbles)
+                launchedDirectly = true
+            }
+            SettingsActions.ACTION_LOCK_SCREEN_NOTIFICATIONS -> {
+                backStack.add(SettingsRoute.LockScreenNotifications)
                 launchedDirectly = true
             }
             SettingsActions.ACTION_HARDWARE -> {

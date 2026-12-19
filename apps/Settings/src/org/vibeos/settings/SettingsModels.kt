@@ -19,6 +19,26 @@ sealed interface SettingsRoute {
     data object Apps : SettingsRoute
     data object Notifications : SettingsRoute
     data object AppNotifications : SettingsRoute
+    data class AppNotificationDetail(
+        val packageName: String,
+        val uid: Int = -1,
+        val highlightChannelId: String? = null,
+        val highlightConversationId: String? = null,
+    ) : SettingsRoute
+    data class ChannelNotificationDetail(
+        val packageName: String,
+        val uid: Int,
+        val channelId: String,
+        val conversationId: String? = null,
+    ) : SettingsRoute
+    data object NotificationHistory : SettingsRoute
+    data object Conversations : SettingsRoute
+    data object Bubbles : SettingsRoute
+    data class AppBubblesDetail(
+        val packageName: String,
+        val uid: Int,
+    ) : SettingsRoute
+    data object LockScreenNotifications : SettingsRoute
     data object Battery : SettingsRoute
     data object BatteryUsage : SettingsRoute
     data object Storage : SettingsRoute
@@ -85,6 +105,8 @@ data class AppEntry(
     val label: String,
     val subtitle: String = "",
     val notificationsEnabled: Boolean = true,
+    val uid: Int = -1,
+    val canToggleNotifications: Boolean = true,
 )
 
 data class BatteryUsageEntry(

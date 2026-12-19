@@ -27,9 +27,12 @@ runtime_cp="$out/classes:$kotlinc_lib/kotlin-stdlib.jar:$junit:$hamcrest"
     -cp "$compile_cp" \
     -d "$out/classes" \
     "$app/src/org/vibeos/settings/SettingsLogic.kt" \
-    "$here/src/org/vibeos/settings/SettingsLogicTest.kt"
+    "$app/src/org/vibeos/settings/NotificationSettingsLogic.kt" \
+    "$here/src/org/vibeos/settings/SettingsLogicTest.kt" \
+    "$here/src/org/vibeos/settings/NotificationSettingsLogicTest.kt"
 
 "$jdk/java" \
     -cp "$runtime_cp" \
     org.junit.runner.JUnitCore \
-    org.vibeos.settings.SettingsLogicTest
+    org.vibeos.settings.SettingsLogicTest \
+    org.vibeos.settings.NotificationSettingsLogicTest

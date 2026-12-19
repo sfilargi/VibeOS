@@ -25,6 +25,7 @@ if [ "$#" -gt 0 ]; then
 else
   classes=(
     "org.vibeos.settings.RamsSettingsRoboTest"
+    "org.vibeos.settings.NotificationSettingsRoboTest"
     "org.vibeos.settings.VibeSettingsV5ScreenshotTest"
   )
 fi

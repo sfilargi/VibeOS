@@ -137,6 +137,7 @@ class SettingsRepository(private val context: Context) {
 
     private val cr = context.contentResolver
     private val pm = context.packageManager
+    val notificationsBackend = NotificationBackendRepository(context)
 
     private val displayManager: DisplayManager? =
         context.getSystemService(DisplayManager::class.java)
@@ -2026,14 +2027,6 @@ class SettingsRepository(private val context: Context) {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         )
 
-    fun launchAppNotificationSettings(packageName: String): Boolean =
-        startActivitySafe(
-            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
-                .setPackage(AospSettingsTargets.PKG_AOSP_SETTINGS)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-        )
-
     private fun readRingtoneTitle(type: Int): String = try {
         val uri = RingtoneManager.getActualDefaultRingtoneUri(context, type)
         if (uri == null) {
@@ -2082,28 +2075,19 @@ class SettingsRepository(private val context: Context) {
         val dot = Settings.Secure.getIntForUser(cr, "notification_badging", 1, userId) != 0
         val hideSilent = Settings.Secure.getIntForUser(cr, "notification_show_silent_icons", 1, userId) == 0
         val flash = Settings.System.getIntForUser(cr, "screen_flash_notification", 0, userId) != 0
-        val bubbles = Settings.Secure.getIntForUser(cr, "notification_bubbles", 1, userId) != 0
-        val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        val allApps = try {
-            pm.queryIntentActivities(launcherIntent, 0)
-                .mapNotNull { ri ->
-                    val pkg = ri.activityInfo?.packageName ?: return@mapNotNull null
-                    val label = ri.loadLabel(pm)?.toString()?.takeIf { it.isNotBlank() } ?: pkg
-                    AppEntry(packageName = pkg, label = label, subtitle = pkg, notificationsEnabled = true)
-                }
-                .distinctBy { it.packageName }
-                .sortedBy { it.label.lowercase() }
-        } catch (_: Throwable) {
-            apps
-        }
+        val bubbles = notificationsBackend.isBubblesGloballyEnabled(userId)
+        val (convoSummary, lockSummary, loadedApps) = notificationsBackend.loadNotificationsOverview(userId)
+        val allApps = loadedApps.ifEmpty { apps }
+        val enabledCount = allApps.count { it.notificationsEnabled }
         return NotificationsState(
             appNotificationCountSummary = if (allApps.isNotEmpty()) {
-                "Manage notifications for ${allApps.size} apps"
+                "On for $enabledCount of ${allApps.size} apps"
             } else {
                 "Manage app notifications"
             },
+            conversationsSummary = convoSummary,
             bubblesSummary = if (bubbles) "On" else "Off",
-            lockScreenSummary = if (sensitive) "Show all" else "Hide sensitive",
+            lockScreenSummary = lockSummary,
             sensitiveOnLockScreen = sensitive,
             allowSnoozing = snooze,
             notificationDot = dot,

@@ -24,6 +24,21 @@ object SettingsActions {
 
     /** The shade's Manage button: the Notifications page, as AOSP opens ACTION_NOTIFICATION_SETTINGS. */
     const val ACTION_NOTIFICATIONS = "org.vibeos.settings.ACTION_NOTIFICATIONS"
+
+    /** SystemUI notification long-press gear / Settings entry -> per-app notifications page. */
+    const val ACTION_APP_NOTIFICATIONS = "org.vibeos.settings.ACTION_APP_NOTIFICATIONS"
+
+    /** SystemUI / internal jump -> Conversations settings page. */
+    const val ACTION_CONVERSATIONS = "org.vibeos.settings.ACTION_CONVERSATIONS"
+
+    /** Internal jump -> Notification history page. */
+    const val ACTION_NOTIFICATION_HISTORY = "org.vibeos.settings.ACTION_NOTIFICATION_HISTORY"
+
+    /** Internal jump -> Bubbles settings page. */
+    const val ACTION_BUBBLES = "org.vibeos.settings.ACTION_BUBBLES"
+
+    /** Internal jump -> Notifications on lock screen page. */
+    const val ACTION_LOCK_SCREEN_NOTIFICATIONS = "org.vibeos.settings.ACTION_LOCK_SCREEN_NOTIFICATIONS"
 }
 
 /**

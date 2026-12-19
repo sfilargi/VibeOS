@@ -221,6 +221,7 @@ fun SetNotificationsScreen(
 fun SetAppNotificationsScreen(
     state: NotificationsState,
     onBack: () -> Unit = {},
+    onOpenApp: (AppEntry) -> Unit = {},
     onToggleApp: (AppEntry, Boolean) -> Unit = { _, _ -> },
 ) {
     ListScreen(
@@ -234,11 +235,18 @@ fun SetAppNotificationsScreen(
     ) {
         SettingsFootnote("Turn notifications on or off for each app. Sorted by most recent.")
         state.appList.forEach { app ->
-            SettingsSwitchRow(
+            ListRow(
                 title = app.label,
                 subtitle = app.subtitle.ifBlank { null },
-                checked = app.notificationsEnabled,
-                onCheckedChange = { on -> onToggleApp(app, on) },
+                onClick = { onOpenApp(app) },
+                trailing = {
+                    SettingsSwitch(
+                        checked = app.notificationsEnabled,
+                        onCheckedChange = { on -> onToggleApp(app, on) },
+                        contentDescription = app.label,
+                        enabled = app.canToggleNotifications,
+                    )
+                },
             )
         }
     }

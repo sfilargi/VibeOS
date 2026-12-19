@@ -96,15 +96,22 @@ internal fun SettingsSwitch(
     onCheckedChange: (Boolean) -> Unit,
     contentDescription: String?,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
 ) {
     val shape = RoundedCornerShape(18.dp)
     val inset = cssBorderInset() + 3.dp
+    val contentAlpha = if (enabled) 1f else VibeAlpha.Line
     Row(
         modifier = modifier
             .size(width = 60.dp, height = 36.dp)
             .clip(shape)
-            .vibeOutline(shape)
-            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
+            .vibeOutline(shape, color = VibeTheme.colors.content.copy(alpha = contentAlpha))
+            .toggleable(
+                value = checked,
+                enabled = enabled,
+                role = Role.Switch,
+                onValueChange = onCheckedChange,
+            )
             .then(
                 if (contentDescription != null) {
                     Modifier.semantics { this.contentDescription = contentDescription }
@@ -119,7 +126,11 @@ internal fun SettingsSwitch(
         if (checked) {
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { AccentDot() }
         }
-        Box(Modifier.size(27.dp).background(VibeTheme.colors.content, CircleShape))
+        Box(
+            Modifier
+                .size(27.dp)
+                .background(VibeTheme.colors.content.copy(alpha = contentAlpha), CircleShape),
+        )
     }
 }
 
@@ -132,6 +143,7 @@ internal fun SettingsSwitchRow(
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     height: Dp = if (subtitle != null) 76.dp else 72.dp,
+    enabled: Boolean = true,
     leading: (@Composable () -> Unit)? = null,
 ) {
     ListRow(
@@ -140,7 +152,14 @@ internal fun SettingsSwitchRow(
         modifier = modifier,
         height = height,
         leading = leading,
-        trailing = { SettingsSwitch(checked, onCheckedChange, contentDescription = title) },
+        trailing = {
+            SettingsSwitch(
+                checked = checked,
+                onCheckedChange = onCheckedChange,
+                contentDescription = title,
+                enabled = enabled,
+            )
+        },
     )
 }
 

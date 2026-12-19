@@ -488,4 +488,311 @@ class VibeSettingsV5ScreenshotTest {
             bmpScrolled.recycle()
         }
     }
+
+    @Test
+    fun captureAllNotificationSubpagesV5() {
+        if (RamsScreenshotRule.requestedV5Screens() != null) return
+
+        val appDetail = AppNotificationDetailState(
+            packageName = "org.vibeos.messages",
+            uid = 10123,
+            appLabel = "Messages",
+            notificationsEnabled = true,
+            canToggleApp = true,
+            channelGroups = listOf(
+                NotificationChannelGroupUi(
+                    id = "messages_group",
+                    name = "Incoming messages",
+                    blocked = false,
+                    canToggleGroup = true,
+                    channels = listOf(
+                        NotificationChannelItemUi(
+                            id = "default_msg",
+                            name = "Default messages",
+                            description = "New SMS and MMS messages",
+                            importance = NotificationSettingsLogic.IMPORTANCE_HIGH,
+                            enabled = true,
+                            canToggle = true,
+                            alerting = true,
+                            highlighted = true,
+                        ),
+                        NotificationChannelItemUi(
+                            id = "group_msg",
+                            name = "Group chats",
+                            importance = NotificationSettingsLogic.IMPORTANCE_DEFAULT,
+                            enabled = true,
+                            canToggle = true,
+                            alerting = true,
+                        ),
+                    ),
+                ),
+                NotificationChannelGroupUi(
+                    id = null,
+                    name = "Other",
+                    channels = listOf(
+                        NotificationChannelItemUi(
+                            id = "bg_sync",
+                            name = "Background sync",
+                            importance = NotificationSettingsLogic.IMPORTANCE_LOW,
+                            enabled = true,
+                            canToggle = true,
+                            alerting = false,
+                        ),
+                    ),
+                ),
+            ),
+            totalChannelCount = 4,
+            conversations = listOf(
+                ConversationEntryUi(
+                    packageName = "org.vibeos.messages",
+                    uid = 10123,
+                    appLabel = "Messages",
+                    channelId = "default_msg:mom",
+                    parentChannelId = "default_msg",
+                    conversationId = "mom",
+                    title = "Mom",
+                    subtitle = "Messages · Default messages",
+                    isPriority = true,
+                ),
+            ),
+            showAppBadgeRow = true,
+            appShowBadge = true,
+            showAppBubblesRow = true,
+            appBubbleSummary = "Selected conversations can bubble",
+            hasAdditionalSettingsInApp = true,
+            highlightChannelId = "default_msg",
+        )
+
+        val channelDetail = ChannelNotificationState(
+            packageName = "org.vibeos.messages",
+            uid = 10123,
+            appLabel = "Messages",
+            channelId = "default_msg",
+            channelName = "Default messages",
+            description = "New SMS and MMS messages",
+            groupName = "Incoming messages",
+            importance = NotificationSettingsLogic.IMPORTANCE_HIGH,
+            enabled = true,
+            canToggle = true,
+            configurable = true,
+            soundTitle = "Note",
+            vibrationOn = true,
+            effectiveVisibility = NotificationSettingsLogic.VISIBILITY_NO_OVERRIDE,
+            globalVisibility = NotificationSettingsLogic.VISIBILITY_NO_OVERRIDE,
+            visibilityOptions = NotificationSettingsLogic.availableChannelVisibilities(
+                showNotifications = true,
+                allowPrivate = true,
+            ),
+            showBadge = true,
+            bypassDnd = false,
+            visibility = NotificationSettingsLogic.channelControlVisibility(
+                appBanned = false,
+                groupBlocked = false,
+                importance = NotificationSettingsLogic.IMPORTANCE_HIGH,
+                isDefaultChannel = false,
+                isConversation = false,
+                isDemotedConversation = false,
+                hasVibrator = true,
+                globalBadgingOn = true,
+                appShowBadge = true,
+                hasNotificationLed = false,
+                ledPulseOn = false,
+                lockScreenSecure = true,
+                bubblesGloballyEnabled = true,
+                appBubblePreference = NotificationSettingsLogic.BUBBLE_PREFERENCE_SELECTED,
+            ),
+        )
+
+        val convoChannelDetail = channelDetail.copy(
+            channelId = "default_msg:mom",
+            channelName = "Mom",
+            conversationId = "mom",
+            conversationTitle = "Mom",
+            parentChannelName = "Default messages",
+            isConversation = true,
+            isImportantConversation = true,
+            allowBubbles = true,
+            showBubbleAppLink = true,
+            visibility = NotificationSettingsLogic.channelControlVisibility(
+                appBanned = false,
+                groupBlocked = false,
+                importance = NotificationSettingsLogic.IMPORTANCE_HIGH,
+                isDefaultChannel = false,
+                isConversation = true,
+                isDemotedConversation = false,
+                hasVibrator = true,
+                globalBadgingOn = true,
+                appShowBadge = true,
+                hasNotificationLed = false,
+                ledPulseOn = false,
+                lockScreenSecure = true,
+                bubblesGloballyEnabled = true,
+                appBubblePreference = NotificationSettingsLogic.BUBBLE_PREFERENCE_SELECTED,
+            ),
+        )
+
+        val historyState = NotificationHistoryState(
+            enabled = true,
+            snoozed = listOf(
+                NotificationHistoryItemUi(
+                    key = "s1",
+                    packageName = "org.vibeos.calendar",
+                    uid = 10124,
+                    appLabel = "Calendar",
+                    title = "Design review",
+                    text = "Starts in 15 minutes",
+                    postedTimeMs = 1_000L,
+                    relativeTime = "10m ago",
+                    channelId = "events",
+                    isSnoozed = true,
+                ),
+            ),
+            recentlyDismissed = listOf(
+                NotificationHistoryItemUi(
+                    key = "d1",
+                    packageName = "org.vibeos.messages",
+                    uid = 10123,
+                    appLabel = "Messages",
+                    title = "Mom",
+                    text = "Dinner at 7?",
+                    postedTimeMs = 2_000L,
+                    relativeTime = "18m ago",
+                    channelId = "default_msg",
+                    conversationId = "mom",
+                    isDismissed = true,
+                ),
+            ),
+            last24HoursByApp = listOf(
+                NotificationHistoryAppGroupUi(
+                    packageName = "org.vibeos.mail",
+                    uid = 10125,
+                    appLabel = "Mail",
+                    items = listOf(
+                        NotificationHistoryItemUi(
+                            key = "h1",
+                            packageName = "org.vibeos.mail",
+                            uid = 10125,
+                            appLabel = "Mail",
+                            title = "Release 34 notes",
+                            text = "Notification settings summary",
+                            postedTimeMs = 3_000L,
+                            relativeTime = "2h ago",
+                            channelId = "inbox",
+                        ),
+                    ),
+                ),
+            ),
+        )
+
+        val conversationsState = ConversationsState(
+            priority = listOf(
+                ConversationEntryUi(
+                    packageName = "org.vibeos.messages",
+                    uid = 10123,
+                    appLabel = "Messages",
+                    channelId = "default_msg:mom",
+                    parentChannelId = "default_msg",
+                    conversationId = "mom",
+                    title = "Mom",
+                    subtitle = "Messages · Default messages",
+                    isPriority = true,
+                ),
+            ),
+            modified = listOf(
+                ConversationEntryUi(
+                    packageName = "org.vibeos.messages",
+                    uid = 10123,
+                    appLabel = "Messages",
+                    channelId = "default_msg:jonas",
+                    parentChannelId = "default_msg",
+                    conversationId = "jonas",
+                    title = "Jonas",
+                    subtitle = "Messages · Default messages",
+                    isPriority = false,
+                ),
+            ),
+            recent = listOf(
+                ConversationEntryUi(
+                    packageName = "org.vibeos.messages",
+                    uid = 10123,
+                    appLabel = "Messages",
+                    channelId = "default_msg",
+                    parentChannelId = "default_msg",
+                    conversationId = "maya",
+                    title = "Maya",
+                    subtitle = "Messages · Default messages",
+                    isRecent = true,
+                    canRemoveRecent = true,
+                ),
+            ),
+            canClearRecent = true,
+        )
+
+        val bubblesState = BubblesState(
+            supported = true,
+            globallyEnabled = true,
+            apps = listOf(
+                BubbleAppItemUi(
+                    packageName = "org.vibeos.messages",
+                    uid = 10123,
+                    label = "Messages",
+                    preference = NotificationSettingsLogic.BUBBLE_PREFERENCE_SELECTED,
+                    summary = "Selected conversations can bubble",
+                ),
+                BubbleAppItemUi(
+                    packageName = "org.vibeos.mail",
+                    uid = 10125,
+                    label = "Mail",
+                    preference = NotificationSettingsLogic.BUBBLE_PREFERENCE_NONE,
+                    summary = "Nothing can bubble",
+                ),
+            ),
+        )
+
+        val appBubblesState = AppBubblesState(
+            packageName = "org.vibeos.messages",
+            uid = 10123,
+            appLabel = "Messages",
+            globallyEnabled = true,
+            preference = NotificationSettingsLogic.BUBBLE_PREFERENCE_SELECTED,
+            showSelectedOption = true,
+            exceptionConversations = conversationsState.priority,
+        )
+
+        val lockScreenState = LockScreenNotificationsState(
+            showNotifications = true,
+            canToggleShowNotifications = true,
+            showSilent = false,
+            showSensitive = true,
+            canToggleShowSensitive = true,
+            lockScreenSecure = true,
+            sensitiveRestrictedByAdmin = false,
+            showSeenNotifications = true,
+            showSeenRowVisible = true,
+        )
+
+        val notifPages: List<Pair<String, @Composable () -> Unit>> = listOf(
+            "SetAppNotificationDetail" to { SetAppNotificationDetailScreen(state = appDetail) },
+            "SetChannelNotification" to { SetChannelNotificationScreen(state = channelDetail) },
+            "SetConversationChannel" to { SetChannelNotificationScreen(state = convoChannelDetail) },
+            "SetNotificationHistory" to { SetNotificationHistoryScreen(state = historyState) },
+            "SetConversations" to { SetConversationsScreen(state = conversationsState) },
+            "SetBubbles" to { SetBubblesScreen(state = bubblesState) },
+            "SetAppBubbles" to { SetAppBubblesScreen(state = appBubblesState) },
+            "SetLockScreenNotifications" to { SetLockScreenNotificationsScreen(state = lockScreenState) },
+        )
+
+        for ((name, content) in notifPages) {
+            screenshotRule.composeRule.mainClock.autoAdvance = false
+            val bmp = screenshotRule.captureScreen(name = name) {
+                VibeTheme {
+                    content()
+                }
+            }
+            assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, bmp.width)
+            assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, bmp.height)
+            assertEquals(Color.BLACK, bmp.getPixel(12, 1400))
+            bmp.recycle()
+        }
+    }
 }
