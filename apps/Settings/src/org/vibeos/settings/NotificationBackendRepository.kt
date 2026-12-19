@@ -5,7 +5,6 @@
 package org.vibeos.settings
 
 import android.app.ActivityManager
-import android.app.AppOpsManager
 import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationChannel
@@ -27,7 +26,6 @@ import android.content.res.Resources
 import android.media.AudioAttributes
 import android.media.RingtoneManager
 import android.net.Uri
-import android.os.Process
 import android.os.ServiceManager
 import android.os.UserHandle
 import android.os.Vibrator
@@ -70,8 +68,6 @@ class NotificationBackendRepository(
         context.getSystemService(Vibrator::class.java)
     private val activityManager: ActivityManager? =
         context.getSystemService(ActivityManager::class.java)
-    private val appOpsManager: AppOpsManager? =
-        context.getSystemService(AppOpsManager::class.java)
 
     private fun currentUserId(): Int = try {
         ActivityManager.getCurrentUser()
@@ -202,9 +198,6 @@ class NotificationBackendRepository(
         if (nm != null && uid >= 0) {
             try {
                 systemLocked = nm.isImportanceLocked(pkg, uid)
-            } catch (e: SecurityException) {
-                // NotificationManagerService.isImportanceLocked checks checkCallerIsSystem() (NMS:5047).
-                Log.w(TAG, "isImportanceLocked denied for $pkg (requires SYSTEM_UID): ${e.message}")
             } catch (e: Throwable) {
                 Log.e(TAG, "isImportanceLocked failed for $pkg", e)
             }
@@ -519,8 +512,8 @@ class NotificationBackendRepository(
         }
 
         // App-level notification dot (BadgePreferenceController.java:46-110).
-        // NMS.canShowBadge checks checkCallerIsSystem() (NMS:5053); hide the control if denied
-        // rather than rendering a dead switch.
+        // NMS.canShowBadge (STATUS_BAR_SERVICE callers since patches/frameworks/base 0090); hide
+        // the control if the call fails rather than rendering a dead switch.
         val globalBadging = isGlobalBadgingEnabled(userId)
         var showAppBadgeRow = false
         var appShowBadge = true
@@ -528,8 +521,6 @@ class NotificationBackendRepository(
             try {
                 appShowBadge = nm.canShowBadge(packageName, uid)
                 showAppBadgeRow = true
-            } catch (e: SecurityException) {
-                Log.w(TAG, "canShowBadge denied for $packageName (requires SYSTEM_UID): ${e.message}")
             } catch (e: Throwable) {
                 Log.e(TAG, "canShowBadge failed for $packageName", e)
             }
@@ -545,9 +536,6 @@ class NotificationBackendRepository(
         }
         val hasSentValidBubble = try {
             nm.hasSentValidBubble(packageName, uid)
-        } catch (e: SecurityException) {
-            Log.w(TAG, "hasSentValidBubble denied for $packageName (requires SYSTEM_UID): ${e.message}")
-            onlyDefault || conversations.isNotEmpty() || bubblePref != NotificationSettingsLogic.BUBBLE_PREFERENCE_NONE
         } catch (e: Throwable) {
             Log.e(TAG, "hasSentValidBubble failed for $packageName", e)
             false
@@ -808,10 +796,10 @@ class NotificationBackendRepository(
         val globalBadging = isGlobalBadgingEnabled(userId)
         val appShowBadge = try {
             nm.canShowBadge(packageName, uid)
-        } catch (_: Throwable) {
-            // If SYSTEM_UID-only app-level canShowBadge is unavailable, allow channel badge control
-            // when global badging is enabled so the working channel badge toggle stays usable.
-            true
+        } catch (e: Throwable) {
+            // BadgePreferenceController shows the channel dot only when the app may show badges.
+            Log.e(TAG, "canShowBadge failed for $packageName", e)
+            false
         }
         val lockState = loadLockScreenNotificationsState(userId)
         val disabledFeatures = keyguardDisabledFeatures()
@@ -1185,27 +1173,9 @@ class NotificationBackendRepository(
             .sortedByDescending { it.postTime }
             .map { sbn -> sbnToHistoryItem(sbn, nowMs, redacted, isSnoozed = true) }
 
-        val opMode = try {
-            appOpsManager?.unsafeCheckOpNoThrow(
-                AppOpsManager.OPSTR_ACCESS_NOTIFICATIONS,
-                Process.myUid(),
-                context.packageName,
-            ) ?: AppOpsManager.MODE_ALLOWED
-        } catch (e: Throwable) {
-            Log.e(TAG, "Failed to check OP_ACCESS_NOTIFICATIONS", e)
-            AppOpsManager.MODE_DEFAULT
-        }
-
-        val opAllowed = opMode == AppOpsManager.MODE_ALLOWED || opMode == AppOpsManager.MODE_DEFAULT
+        // NMS lets STATUS_BAR_SERVICE holders read history (patches/frameworks/base 0090);
+        // a real failure is reported below with its cause.
         var accessError: String? = null
-        if (!opAllowed) {
-            Log.e(
-                TAG,
-                "OP_ACCESS_NOTIFICATIONS mode=$opMode for ${context.packageName}; " +
-                    "INotificationManager.getNotificationHistory requires MODE_ALLOWED or SYSTEM_UID",
-            )
-            accessError = "Notification history access requires system permission (OP_ACCESS_NOTIFICATIONS)."
-        }
 
         val historicalDismissed = try {
             nm.getHistoricalNotificationsWithAttribution(
@@ -1244,7 +1214,7 @@ class NotificationBackendRepository(
             snoozed = snoozedItems,
             recentlyDismissed = combinedDismissed,
             last24HoursByApp = groupsByApp,
-            accessError = if (groupsByApp.isEmpty() && combinedDismissed.isEmpty()) accessError else null,
+            accessError = accessError,
         )
     }
 

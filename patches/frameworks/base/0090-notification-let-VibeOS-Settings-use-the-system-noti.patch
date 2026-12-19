@@ -1,0 +1,169 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 13:58:35 -0800
+Subject: [PATCH] notification: let VibeOS Settings use the system
+ notification-settings calls
+
+VibeOS Settings (org.vibeos.settings) is platform-signed and holds
+STATUS_BAR_SERVICE, but it is not the system uid, which AOSP's
+com.android.settings runs as. Seven INotificationManager calls and two
+IPeopleManager calls only accepted the system uid, so its notification
+pages could not read history, the app-level dot, or bubble/message
+eligibility, nor delete history items or recent conversations.
+
+Accept STATUS_BAR_SERVICE holders there with the checks AOSP already uses
+for the neighbouring notification-settings calls:
+- NMS: enforceSystemOrSystemUI for deleteNotificationHistoryItem,
+  isImportanceLocked, canShowBadge, setShowBadge, hasSentValidMsg,
+  isInInvalidMsgState, hasSentValidBubble (as setNotificationsEnabledForPackage,
+  updateNotificationChannelForPackage).
+- NMS: getNotificationHistory / getHistoricalNotificationsWithAttribution
+  also serve STATUS_BAR_SERVICE holders; OP_ACCESS_NOTIFICATIONS defaults
+  to MODE_ERRORED for every uid but system (AppOpsManager.java:3450).
+- PeopleService: enforceSystemRootOrSystemUI for removeRecentConversation
+  and removeAllRecentConversations (as getRecentConversations).
+
+The system uid keeps every right it had; no uid or shared-user change, so
+the update from release 33 keeps org.vibeos.settings' data.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01BnX9wiTHQHs1jcE2Df5hcU
+Change-Id: I25a1415cda930277fed45e1cbaaf68c850f37c1a
+---
+ .../NotificationManagerService.java           | 39 ++++++++++++++-----
+ .../android/server/people/PeopleService.java  |  6 ++-
+ 2 files changed, 34 insertions(+), 11 deletions(-)
+
+diff --git a/services/core/java/com/android/server/notification/NotificationManagerService.java b/services/core/java/com/android/server/notification/NotificationManagerService.java
+index 93e18e10adf0..ab97d358b8ac 100644
+--- a/services/core/java/com/android/server/notification/NotificationManagerService.java
++++ b/services/core/java/com/android/server/notification/NotificationManagerService.java
+@@ -5013,7 +5013,8 @@ public class NotificationManagerService extends SystemService {
+ 
+         @Override
+         public void deleteNotificationHistoryItem(String pkg, int uid, long postedTime) {
+-            checkCallerIsSystem();
++            // VibeOS: also VibeOS Settings (STATUS_BAR_SERVICE), like setShowBadge's neighbours.
++            enforceSystemOrSystemUI("INotificationManager.deleteNotificationHistoryItem");
+             mHistoryManager.deleteNotificationHistoryItem(pkg, uid, postedTime);
+         }
+ 
+@@ -5044,19 +5045,22 @@ public class NotificationManagerService extends SystemService {
+ 
+         @Override
+         public boolean isImportanceLocked(String pkg, int uid) {
+-            checkCallerIsSystem();
++            // VibeOS: also VibeOS Settings (STATUS_BAR_SERVICE), like setShowBadge's neighbours.
++            enforceSystemOrSystemUI("INotificationManager.isImportanceLocked");
+             return mPreferencesHelper.isImportanceLocked(pkg, uid);
+         }
+ 
+         @Override
+         public boolean canShowBadge(String pkg, int uid) {
+-            checkCallerIsSystem();
++            // VibeOS: also VibeOS Settings (STATUS_BAR_SERVICE), like setShowBadge's neighbours.
++            enforceSystemOrSystemUI("INotificationManager.canShowBadge");
+             return mPreferencesHelper.canShowBadge(pkg, uid);
+         }
+ 
+         @Override
+         public void setShowBadge(String pkg, int uid, boolean showBadge) {
+-            checkCallerIsSystem();
++            // VibeOS: also VibeOS Settings (STATUS_BAR_SERVICE), like setShowBadge's neighbours.
++            enforceSystemOrSystemUI("INotificationManager.setShowBadge");
+             mPreferencesHelper.setShowBadge(pkg, uid, showBadge);
+             handleSavePolicyFile();
+         }
+@@ -5444,13 +5448,15 @@ public class NotificationManagerService extends SystemService {
+ 
+         @Override
+         public boolean hasSentValidMsg(String pkg, int uid) {
+-            checkCallerIsSystem();
++            // VibeOS: also VibeOS Settings (STATUS_BAR_SERVICE), like setShowBadge's neighbours.
++            enforceSystemOrSystemUI("INotificationManager.hasSentValidMsg");
+             return mPreferencesHelper.hasSentValidMsg(pkg, uid);
+         }
+ 
+         @Override
+         public boolean isInInvalidMsgState(String pkg, int uid) {
+-            checkCallerIsSystem();
++            // VibeOS: also VibeOS Settings (STATUS_BAR_SERVICE), like setShowBadge's neighbours.
++            enforceSystemOrSystemUI("INotificationManager.isInInvalidMsgState");
+             return mPreferencesHelper.isInInvalidMsgState(pkg, uid);
+         }
+ 
+@@ -5469,7 +5475,8 @@ public class NotificationManagerService extends SystemService {
+ 
+         @Override
+         public boolean hasSentValidBubble(String pkg, int uid) {
+-            checkCallerIsSystem();
++            // VibeOS: also VibeOS Settings (STATUS_BAR_SERVICE), like setShowBadge's neighbours.
++            enforceSystemOrSystemUI("INotificationManager.hasSentValidBubble");
+             return mPreferencesHelper.hasSentValidBubble(pkg, uid);
+         }
+ 
+@@ -6387,7 +6394,8 @@ public class NotificationManagerService extends SystemService {
+             // noteOp will check to make sure the callingPkg matches the uid
+             int mode = mAppOps.noteOpNoThrow(AppOpsManager.OP_ACCESS_NOTIFICATIONS, uid, callingPkg,
+                         callingAttributionTag, null);
+-            if (mode == MODE_ALLOWED || mode == MODE_DEFAULT) {
++            if (mode == MODE_ALLOWED || mode == MODE_DEFAULT
++                    || callerHoldsStatusBarService()) {
+                 synchronized (mArchive) {
+                     tmp = mArchive.getArray(mUm, count, includeSnoozed);
+                 }
+@@ -6412,7 +6420,8 @@ public class NotificationManagerService extends SystemService {
+             // noteOp will check to make sure the callingPkg matches the uid
+             int mode = mAppOps.noteOpNoThrow(AppOpsManager.OP_ACCESS_NOTIFICATIONS, uid, callingPkg,
+                         callingAttributionTag, null);
+-            if (mode == MODE_ALLOWED || mode == MODE_DEFAULT) {
++            if (mode == MODE_ALLOWED || mode == MODE_DEFAULT
++                    || callerHoldsStatusBarService()) {
+                 IntArray currentUserIds = mUserProfiles.getCurrentProfileIds();
+                 Trace.traceBegin(TRACE_TAG_SYSTEM_SERVER, "notifHistoryReadHistory");
+                 try {
+@@ -7423,6 +7432,18 @@ public class NotificationManagerService extends SystemService {
+             }
+         }
+ 
++        /**
++         * VibeOS: VibeOS Settings is platform-signed but not the system uid, so the
++         * OP_ACCESS_NOTIFICATIONS app-op (default MODE_ERRORED, AppOpsManager.java:3450) only
++         * lets the system read history. Callers that hold STATUS_BAR_SERVICE, which
++         * enforceSystemOrSystemUI already trusts for the rest of the notification settings,
++         * may read it too.
++         */
++        private boolean callerHoldsStatusBarService() {
++            return getContext().checkCallingPermission(STATUS_BAR_SERVICE)
++                    == PackageManager.PERMISSION_GRANTED;
++        }
++
+         private void enforceSystemOrSystemUI(String message) {
+             if (isCallerSystemOrPhone()) return;
+             getContext().enforceCallingPermission(STATUS_BAR_SERVICE,
+diff --git a/services/people/java/com/android/server/people/PeopleService.java b/services/people/java/com/android/server/people/PeopleService.java
+index 8c82324e8363..d6ccd22daa6f 100644
+--- a/services/people/java/com/android/server/people/PeopleService.java
++++ b/services/people/java/com/android/server/people/PeopleService.java
+@@ -215,14 +215,16 @@ public class PeopleService extends SystemService {
+ 
+         @Override
+         public void removeRecentConversation(String packageName, int userId, String shortcutId) {
+-            enforceSystemOrRoot("remove a recent conversation");
++            // VibeOS: also VibeOS Settings (STATUS_BAR_SERVICE), like getRecentConversations.
++            enforceSystemRootOrSystemUI(getContext(), "remove a recent conversation");
+             getDataManager().removeRecentConversation(packageName, userId, shortcutId,
+                     Binder.getCallingUserHandle().getIdentifier());
+         }
+ 
+         @Override
+         public void removeAllRecentConversations() {
+-            enforceSystemOrRoot("remove all recent conversations");
++            // VibeOS: also VibeOS Settings (STATUS_BAR_SERVICE), like getRecentConversations.
++            enforceSystemRootOrSystemUI(getContext(), "remove all recent conversations");
+             getDataManager().removeAllRecentConversations(
+                     Binder.getCallingUserHandle().getIdentifier());
+         }
+-- 
+2.47.3
+
