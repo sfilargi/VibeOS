@@ -4,8 +4,11 @@
  */
 package org.vibeos.rams.systemui.controls
 
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.graphics.Color as AndroidColor
 import android.media.AudioManager
 import android.os.BatteryManager
@@ -26,11 +29,13 @@ import java.time.LocalDateTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.vibeos.rams.design.DrawerState
 import org.vibeos.rams.design.rememberDrawerState
@@ -305,6 +310,31 @@ class RamsControlsRoboTest {
             controller.stop()
             Settings.Global.putInt(context.contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0)
         }
+    }
+
+    /**
+     * The gear must start an intent that resolves under startActivity's MATCH_DEFAULT_ONLY rule:
+     * release 34's implicit MAIN/LAUNCHER intent did not (START_INTENT_NOT_RESOLVED, owner
+     * 2026-12-19 "the settings button ... is crashing the control panel").
+     */
+    @Test
+    fun gearIntentNamesTheSettingsLauncherActivity() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val component = ComponentName(RamsControlsIntents.SETTINGS_PACKAGE, "org.vibeos.settings.SettingsActivity")
+        val pm = shadowOf(context.packageManager)
+        assertNull(RamsControlsIntents.settingsIntent(context))
+
+        pm.addActivityIfNotPresent(component)
+        pm.addIntentFilterForActivity(
+            component,
+            IntentFilter(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_LAUNCHER) },
+        )
+
+        val intent = RamsControlsIntents.settingsIntent(context)
+        assertNotNull(intent)
+        assertEquals(component, intent!!.component)
+        assertTrue((intent.flags and Intent.FLAG_ACTIVITY_NEW_TASK) != 0)
+        assertNotNull(context.packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY))
     }
 
     @Test

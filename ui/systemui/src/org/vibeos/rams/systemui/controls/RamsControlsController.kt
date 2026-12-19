@@ -100,13 +100,16 @@ object RamsControlsIntents {
      * affinity). VibeOS Settings does not take `android.settings.SETTINGS` (that stays with AOSP
      * Settings), so asking for it here opened a second, AOSP Settings task (owner 2026-12-19:
      * "Settings 3 times" in Recents).
+     *
+     * The entry is resolved to its component with PackageManager.getLaunchIntentForPackage
+     * (ApplicationPackageManager.getLaunchIntentForPackage: MAIN + INFO, then MAIN + LAUNCHER,
+     * setClassName, FLAG_ACTIVITY_NEW_TASK). An implicit MAIN/LAUNCHER intent cannot be started:
+     * startActivity resolves implicit intents with MATCH_DEFAULT_ONLY and the launcher filter has
+     * no CATEGORY_DEFAULT, so release 34 got START_INTENT_NOT_RESOLVED (-91). Null when the
+     * package has no launcher entry.
      */
-    @Suppress("UNUSED_PARAMETER")
-    fun settingsIntent(context: Context): Intent =
-        Intent(Intent.ACTION_MAIN)
-            .addCategory(Intent.CATEGORY_LAUNCHER)
-            .setPackage(SETTINGS_PACKAGE)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    fun settingsIntent(context: Context): Intent? =
+        context.packageManager.getLaunchIntentForPackage(SETTINGS_PACKAGE)
 
     /** Resolves Notification Settings intent (`Manage` button in Notification Shade). */
     fun notificationsSettingsIntent(): Intent =
@@ -649,7 +652,13 @@ class RamsControlsController(
 
     /** Launches `RamsSettings` main page (or system fallback). */
     fun openSettings(onDismiss: () -> Unit = {}) {
-        launchSettingsPage(RamsControlsIntents.settingsIntent(appContext), onDismiss)
+        val intent = RamsControlsIntents.settingsIntent(appContext)
+        if (intent == null) {
+            onDismiss()
+            Log.e(TAG, "${RamsControlsIntents.SETTINGS_PACKAGE} has no launcher activity; cannot open Settings")
+            return
+        }
+        launchSettingsPage(intent, onDismiss)
     }
 
     /** Launches Notification Settings (`Manage` pill in Notification Shade). */
