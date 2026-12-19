@@ -97,6 +97,23 @@
         </service>
 
         <!--
+          NotificationListenerService for v5 orange notification dots on app icons (matches
+          packages/apps/Launcher3/AndroidManifest-common.xml:158-166). Also registered as a
+          privileged system listener via STATUS_BAR_SERVICE (matching SystemUI and stock
+          OplusLauncher) so dots work out of the box when Settings.Secure.NOTIFICATION_BADGING=1.
+        -->
+        <service
+            android:name=".notifications.LauncherNotificationListener"
+            android:directBootAware="true"
+            android:exported="true"
+            android:label="@string/notification_dots_service_title"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
+        <!--
           Fallback ACTIVITY_TYPE_RECENTS host referenced by framework config_recentsComponentName
           when a third-party launcher holds ROLE_HOME.
         -->

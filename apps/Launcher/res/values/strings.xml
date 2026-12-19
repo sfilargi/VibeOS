@@ -2,6 +2,7 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <resources>
     <string name="app_name">RamsOS</string>
+    <string name="notification_dots_service_title">Notification dots</string>
     <string name="navbar_phone_a11y_title">Navigation bar</string>
     <string name="navbar_button_back">Back</string>
     <string name="navbar_button_home">Home</string>
