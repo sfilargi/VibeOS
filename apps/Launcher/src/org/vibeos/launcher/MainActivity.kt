@@ -7,15 +7,19 @@ package org.vibeos.launcher
 import android.app.ActivityOptions
 import android.app.StatusBarManager
 import android.content.ActivityNotFoundException
+import android.content.ComponentName
 import android.content.Intent
 import android.graphics.Rect
 import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings as AndroidSettings
 import android.util.Log
 import android.view.View
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -25,15 +29,23 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import org.vibeos.launcher.quickstep.HomeHostCallbacks
 import org.vibeos.launcher.quickstep.QuickStepController
+import org.vibeos.launcher.search.ContactSearchResult
+import org.vibeos.launcher.search.SettingsSearchResult
+import org.vibeos.launcher.widgets.PendingWidgetAdd
+import org.vibeos.launcher.widgets.SystemWidgetManagerFacade
+import org.vibeos.launcher.widgets.WidgetManagerFacade
+import org.vibeos.launcher.widgets.WidgetProviderItem
+import org.vibeos.launcher.workspace.WorkspaceItem
+import org.vibeos.launcher.workspace.WorkspaceRepository
 import org.vibeos.rams.ledger.LedgerSheet
 
 /**
- * Primary unified HOME + Recents activity for VibeOS v5 (`org.vibeos.launcher`).
+ * Primary unified HOME + Recents activity for VibeOS v5.1 (`org.vibeos.launcher`).
  *
- * Owns `ROLE_HOME` via `android:priority="10"` and coordinates directly with
- * [org.vibeos.launcher.quickstep.RamsTouchInteractionService] via [QuickStepController] so
- * bottom-edge gestures on Home stay in-process over the system wallpaper, and app-to-Home /
- * app-to-Recents transitions land cleanly over the wallpaper and scrim.
+ * Owns `ROLE_HOME` via `android:priority="10"`, hosts the free-placement workspace
+ * ([WorkspaceRepository]), Android AppWidget host ([SystemWidgetManagerFacade]), on-device
+ * universal search (apps, contacts, Settings), and coordinates directly with
+ * [org.vibeos.launcher.quickstep.RamsTouchInteractionService] via [QuickStepController].
  */
 class MainActivity : ComponentActivity(), HomeHostCallbacks {
 
@@ -59,6 +71,15 @@ class MainActivity : ComponentActivity(), HomeHostCallbacks {
     internal lateinit var repository: InstalledAppsRepository
         private set
 
+    internal lateinit var workspaceRepository: WorkspaceRepository
+        private set
+
+    internal lateinit var widgetHost: WidgetManagerFacade
+        private set
+
+    private var packageRemovedHandle: AutoCloseable? = null
+    private var pendingWidgetAdd: PendingWidgetAdd? = null
+
     lateinit var wallpaperColorHints: LauncherWallpaperColorHints
         private set
 
@@ -71,14 +92,20 @@ class MainActivity : ComponentActivity(), HomeHostCallbacks {
     var currentLayerState: LauncherLayerState = LauncherLayerState()
         private set
 
+    private val bindWidgetLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            val pending = pendingWidgetAdd ?: return@registerForActivityResult
+            if (result.resultCode == RESULT_OK) {
+                completeWidgetBindOrConfigure(pending)
+            } else {
+                widgetHost.deleteAppWidgetId(pending.appWidgetId)
+                pendingWidgetAdd = null
+            }
+        }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Transparent edge-to-edge window over the system wallpaper (Theme.RamsLauncher.Home).
-        // Default VibeOS v5 wallpaper is pure #000000; system bar icons stay light on dark
-        // surfaces and adapt to wallpaper HINT_SUPPORTS_DARK_TEXT on Home if a custom wallpaper
-        // is set. All opaque v5 overlays (All apps, Communication) are #000000 so bar icons stay
-        // light while open.
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.attributes.layoutInDisplayCutoutMode =
             WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
@@ -103,11 +130,20 @@ class MainActivity : ComponentActivity(), HomeHostCallbacks {
         quickStep = QuickStepController.get(this)
         quickStep.attachHomeHost(this)
 
-        // Bind LauncherApps on this Activity so startMainActivity receives the activity token.
+        widgetHost = SystemWidgetManagerFacade(this)
+        workspaceRepository = WorkspaceRepository(
+            context = this,
+            onDeleteAppWidgetId = { id -> widgetHost.deleteAppWidgetId(id) },
+        )
+        workspaceRepository.load()
+
         repository = InstalledAppsRepository(
             source = SystemLauncherAppsSource(this),
             store = PrimaryToolsStore(this),
         )
+        packageRemovedHandle = repository.addPackageRemovedListener { pkg, serial ->
+            workspaceRepository.onPackageRemoved(pkg, serial)
+        }
         repository.start()
 
         if (HomeIntentClassifier.isAllAppsIntent(intent?.action)) {
@@ -116,20 +152,52 @@ class MainActivity : ComponentActivity(), HomeHostCallbacks {
 
         setContent {
             val allApps by repository.allApps.collectAsState()
+            val catalogLoaded by repository.catalogLoaded.collectAsState()
+            val workspace by workspaceRepository.state.collectAsState()
             val privateSpace by repository.privateSpace.collectAsState()
             val recentTasks by quickStep.recentsRepository.tasks.collectAsState()
             val recentThumbnails by quickStep.recentsRepository.thumbnails.collectAsState()
+
+            LaunchedEffect(allApps, catalogLoaded) {
+                if (catalogLoaded) {
+                    workspaceRepository.syncWithInstalledApps(allApps)
+                }
+            }
 
             LauncherRoot(
                 allApps = allApps,
                 homePresses = homePresses.intValue,
                 allAppsTriggers = allAppsTriggers.intValue,
+                workspace = workspace,
                 onLaunchApp = { app, bounds -> launchFromTile(app, bounds) },
-                onOpenHomeTarget = { target, bounds -> launchHomeTarget(target, allApps, bounds) },
+                onLaunchWorkspaceApp = { item, bounds -> launchWorkspaceApp(item, allApps, bounds) },
+                onOpenAppInfo = { item -> openAppInfo(item, allApps) },
+                onMoveItem = { itemId, container, screen, x, y, merge ->
+                    workspaceRepository.moveItem(itemId, container, screen, x, y, merge)
+                },
+                onRemoveItem = { itemId -> workspaceRepository.removeItem(itemId) },
+                onRenameFolder = { folderId, title -> workspaceRepository.renameFolder(folderId, title) },
+                onRemoveFromFolder = { folderId, appId -> workspaceRepository.removeFromFolder(folderId, appId) },
+                onDropDrawerApp = { app, container, screen, x, y, merge ->
+                    workspaceRepository.addApp(app, container, screen, x, y, merge)
+                },
+                onResizeWidget = { widgetId, cellX, cellY, spanX, spanY ->
+                    workspaceRepository.resizeWidget(widgetId, cellX, cellY, spanX, spanY)
+                },
+                widgetProvidersProvider = { widgetHost.getInstalledProviders() },
+                onSelectWidgetToAdd = { provider, screen -> startAddWidgetFlow(provider, screen) },
+                onOpenWallpaper = { openWallpaperPicker() },
+                onCallContact = { contact -> callContact(contact) },
+                onMessageContact = { contact -> messageContact(contact) },
+                onOpenContact = { contact -> openContact(contact) },
+                onOpenSetting = { page -> openSettingPage(page) },
+                widgetViewFactory = { widgetId, provider, widthDp, heightDp ->
+                    widgetHost.createHostView(this@MainActivity, widgetId, provider, widthDp, heightDp)
+                },
+                onUpdateWidgetViewSize = { view, widthDp, heightDp ->
+                    widgetHost.updateHostViewSize(view, widthDp, heightDp)
+                },
                 onExpandNotifications = { expandNotificationsPanel() },
-                onCallPerson = { person -> callPerson(person, allApps) },
-                onMessagePerson = { person -> messagePerson(person, allApps) },
-                onOpenPerson = { person -> openPerson(person, allApps) },
                 transparentHome = true,
                 privateSpace = privateSpace,
                 onSetPrivateSpaceLocked = { lock -> repository.setPrivateSpaceLocked(lock) },
@@ -174,7 +242,13 @@ class MainActivity : ComponentActivity(), HomeHostCallbacks {
 
     override fun onStart() {
         super.onStart()
+        widgetHost.startListening()
         repository.refresh()
+    }
+
+    override fun onStop() {
+        widgetHost.stopListening()
+        super.onStop()
     }
 
     override fun onResume() {
@@ -188,6 +262,8 @@ class MainActivity : ComponentActivity(), HomeHostCallbacks {
     }
 
     override fun onDestroy() {
+        packageRemovedHandle?.close()
+        packageRemovedHandle = null
         if (::wallpaperColorHints.isInitialized) {
             wallpaperColorHints.stop()
         }
@@ -197,15 +273,93 @@ class MainActivity : ComponentActivity(), HomeHostCallbacks {
         if (::repository.isInitialized) {
             repository.stop()
         }
+        if (::workspaceRepository.isInitialized) {
+            workspaceRepository.close()
+        }
         super.onDestroy()
+    }
+
+    @Deprecated("Required for AppWidgetHost.startAppWidgetConfigureActivityForResult")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == SystemWidgetManagerFacade.REQUEST_CONFIGURE_APPWIDGET) {
+            val pending = pendingWidgetAdd ?: return
+            pendingWidgetAdd = null
+            if (resultCode == RESULT_OK) {
+                commitWidgetToWorkspace(pending)
+            } else {
+                widgetHost.deleteAppWidgetId(pending.appWidgetId)
+            }
+        }
+    }
+
+    private fun startAddWidgetFlow(provider: WidgetProviderItem, targetScreen: Int) {
+        val appWidgetId = widgetHost.allocateAppWidgetId()
+        val pending = PendingWidgetAdd(
+            appWidgetId = appWidgetId,
+            provider = provider,
+            targetScreen = targetScreen,
+        )
+        pendingWidgetAdd = pending
+        if (widgetHost.bindAppWidgetIdIfAllowed(appWidgetId, provider.provider)) {
+            completeWidgetBindOrConfigure(pending)
+        } else {
+            val bindIntent = widgetHost.createBindIntent(appWidgetId, provider.provider)
+            try {
+                bindWidgetLauncher.launch(bindIntent)
+            } catch (e: RuntimeException) {
+                Log.w(TAG, "ACTION_APPWIDGET_BIND failed for ${provider.provider}", e)
+                widgetHost.deleteAppWidgetId(appWidgetId)
+                pendingWidgetAdd = null
+            }
+        }
+    }
+
+    private fun completeWidgetBindOrConfigure(pending: PendingWidgetAdd) {
+        if (pending.provider.needsConfigure()) {
+            val started = widgetHost.startConfigureActivity(
+                activity = this,
+                appWidgetId = pending.appWidgetId,
+                requestCode = SystemWidgetManagerFacade.REQUEST_CONFIGURE_APPWIDGET,
+            )
+            if (!started) {
+                widgetHost.deleteAppWidgetId(pending.appWidgetId)
+                pendingWidgetAdd = null
+            }
+        } else {
+            pendingWidgetAdd = null
+            commitWidgetToWorkspace(pending)
+        }
+    }
+
+    private fun commitWidgetToWorkspace(pending: PendingWidgetAdd) {
+        val p = pending.provider
+        workspaceRepository.addWidget(
+            appWidgetId = pending.appWidgetId,
+            providerPackage = p.provider.packageName,
+            providerClass = p.provider.className,
+            label = p.widgetLabel,
+            spanX = p.spanX,
+            spanY = p.spanY,
+            minSpanX = p.minSpanX,
+            minSpanY = p.minSpanY,
+            maxSpanX = p.maxSpanX,
+            maxSpanY = p.maxSpanY,
+            preferredScreen = pending.targetScreen,
+            preferredX = pending.targetX,
+            preferredY = pending.targetY,
+        )
     }
 
     private fun updateOverlaySystemBarContrast(state: LauncherLayerState) {
         if (!::systemUiController.isInitialized) return
-        val hasOpaqueDarkOverlay =
-            state.drawerOpen || state.ledgerOpen || state.activePlaceName != null
+        val hasOpaqueDarkOverlay = state.drawerOpen ||
+            state.ledgerOpen ||
+            state.searchOpen ||
+            state.widgetPickerOpen ||
+            state.homeOptionsOpen ||
+            state.openFolderId != null
         if (hasOpaqueDarkOverlay) {
-            // VibeOS v5 overlays are pure #000000: keep system bar icons light (isLight = false).
             systemUiController.updateUiState(SystemUiStateResolver.UI_STATE_SCRIM_VIEW, isLight = false)
         } else {
             systemUiController.updateUiState(SystemUiStateResolver.UI_STATE_SCRIM_VIEW, 0)
@@ -250,33 +404,78 @@ class MainActivity : ComponentActivity(), HomeHostCallbacks {
 
     override fun getDecorView(): View? = window?.decorView
 
-    private fun launchHomeTarget(
-        target: HomeAppTarget,
+    private fun launchWorkspaceApp(
+        item: WorkspaceItem.App,
         allApps: List<InstalledApp>,
         sourceBounds: Rect?,
     ) {
-        val installed = HomeAppTarget.resolveInstalledApp(target, allApps)
-        if (installed != null) {
-            launchFromTile(installed, sourceBounds)
-            return
-        }
         val options = buildClipRevealOptions(sourceBounds)
-        for (intent in target.fallbackIntents()) {
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (!item.intentAction.isNullOrBlank()) {
+            val direct = Intent(item.intentAction).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             try {
-                startActivity(intent, options)
+                startActivity(direct, options)
                 return
-            } catch (e: ActivityNotFoundException) {
-                Log.w(TAG, "Fallback intent ${intent.action} unavailable for Home target ${target.name}", e)
-            } catch (e: SecurityException) {
-                Log.w(TAG, "Fallback intent ${intent.action} denied for Home target ${target.name}", e)
+            } catch (e: RuntimeException) {
+                Log.w(TAG, "Direct action ${item.intentAction} failed for ${item.title}", e)
             }
         }
-        Log.w(TAG, "No launchable app or fallback intent found for Home target ${target.name}")
+        val exact = allApps.firstOrNull {
+            it.packageName == item.packageName &&
+                it.className == item.className &&
+                it.userSerialNumber == item.userSerialNumber
+        } ?: allApps.firstOrNull {
+            it.packageName == item.packageName && it.userSerialNumber == item.userSerialNumber
+        } ?: allApps.firstOrNull {
+            it.packageName == item.packageName
+        }
+        if (exact != null) {
+            launchFromTile(exact, sourceBounds)
+            return
+        }
+        val launchIntent = packageManager.getLaunchIntentForPackage(item.packageName)
+            ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (launchIntent != null) {
+            try {
+                startActivity(launchIntent, options)
+                return
+            } catch (e: RuntimeException) {
+                Log.w(TAG, "Fallback launch failed for ${item.packageName}", e)
+            }
+        }
+        Log.w(TAG, "No launchable app found for ${item.packageName}/${item.className}")
     }
 
-    private fun callPerson(person: CommunicationPerson, allApps: List<InstalledApp>) {
-        val number = person.phoneNumber
+    private fun openAppInfo(item: WorkspaceItem.App, allApps: List<InstalledApp>) {
+        val matched = allApps.firstOrNull {
+            it.packageName == item.packageName && it.userSerialNumber == item.userSerialNumber
+        } ?: allApps.firstOrNull { it.packageName == item.packageName }
+        if (matched != null && repository.openAppInfo(matched)) {
+            return
+        }
+        val fallback = Intent(
+            AndroidSettings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.fromParts("package", item.packageName, null),
+        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        try {
+            startActivity(fallback)
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "Failed to open App info for ${item.packageName}", e)
+        }
+    }
+
+    private fun openWallpaperPicker() {
+        // Matches Launcher3 WorkspaceLongPressOptions.kt:414 (Intent.ACTION_SET_WALLPAPER).
+        val intent = Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Choose wallpaper")
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        try {
+            startActivity(intent)
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "Failed to open wallpaper picker", e)
+        }
+    }
+
+    private fun callContact(contact: ContactSearchResult) {
+        val number = contact.phoneNumber
         if (!number.isNullOrBlank()) {
             val dialIntent = Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -284,14 +483,14 @@ class MainActivity : ComponentActivity(), HomeHostCallbacks {
                 startActivity(dialIntent)
                 return
             } catch (e: RuntimeException) {
-                Log.w(TAG, "Failed to start ACTION_DIAL for ${person.name}", e)
+                Log.w(TAG, "Failed to start ACTION_DIAL for ${contact.name}", e)
             }
         }
-        launchHomeTarget(HomeAppTarget.Phone, allApps, null)
+        openContact(contact)
     }
 
-    private fun messagePerson(person: CommunicationPerson, allApps: List<InstalledApp>) {
-        val number = person.phoneNumber
+    private fun messageContact(contact: ContactSearchResult) {
+        val number = contact.phoneNumber
         if (!number.isNullOrBlank()) {
             val smsIntent = Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", number, null))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -299,25 +498,48 @@ class MainActivity : ComponentActivity(), HomeHostCallbacks {
                 startActivity(smsIntent)
                 return
             } catch (e: RuntimeException) {
-                Log.w(TAG, "Failed to start ACTION_SENDTO for ${person.name}", e)
+                Log.w(TAG, "Failed to start ACTION_SENDTO for ${contact.name}", e)
             }
         }
-        launchHomeTarget(HomeAppTarget.Messages, allApps, null)
+        openContact(contact)
     }
 
-    private fun openPerson(person: CommunicationPerson, allApps: List<InstalledApp>) {
-        val uri = person.contactUri
-        if (uri != null) {
-            val viewIntent = Intent(Intent.ACTION_VIEW, uri)
+    private fun openContact(contact: ContactSearchResult) {
+        val uriStr = contact.contactUriString
+        if (!uriStr.isNullOrBlank()) {
+            val viewIntent = Intent(Intent.ACTION_VIEW, Uri.parse(uriStr))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             try {
                 startActivity(viewIntent)
                 return
             } catch (e: RuntimeException) {
-                Log.w(TAG, "Failed to open contact ${person.name}", e)
+                Log.w(TAG, "Failed to open contact ${contact.name}", e)
             }
         }
-        launchHomeTarget(HomeAppTarget.Contacts, allApps, null)
+        Log.w(TAG, "No URI available for contact ${contact.name}")
+    }
+
+    private fun openSettingPage(page: SettingsSearchResult) {
+        val intent = Intent(page.intentAction).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).apply {
+            if (!page.targetPackage.isNullOrBlank() && !page.targetClass.isNullOrBlank()) {
+                component = ComponentName(page.targetPackage, page.targetClass)
+            } else if (!page.targetPackage.isNullOrBlank()) {
+                setPackage(page.targetPackage)
+            }
+        }
+        try {
+            startActivity(intent)
+        } catch (e: ActivityNotFoundException) {
+            Log.w(TAG, "Settings action ${page.intentAction} unavailable; opening Settings root", e)
+            runCatching {
+                startActivity(Intent(AndroidSettings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+        } catch (e: SecurityException) {
+            Log.w(TAG, "Settings action ${page.intentAction} denied; opening Settings root", e)
+            runCatching {
+                startActivity(Intent(AndroidSettings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+        }
     }
 
     private fun buildClipRevealOptions(sourceBounds: Rect?): Bundle? = sourceBounds?.let { bounds ->

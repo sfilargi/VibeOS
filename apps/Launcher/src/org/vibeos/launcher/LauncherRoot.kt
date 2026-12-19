@@ -4,8 +4,10 @@
  */
 package org.vibeos.launcher
 
+import android.content.ComponentName
 import android.graphics.Bitmap
 import android.graphics.Rect
+import android.view.View
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
@@ -19,6 +21,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -28,24 +31,41 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import com.vibeos.ui.theme.VibeTheme
 import kotlin.coroutines.cancellation.CancellationException
 import org.vibeos.launcher.recents.RecentTaskEntry
 import org.vibeos.launcher.recents.RecentsOverlay
+import org.vibeos.launcher.search.ContactSearchResult
+import org.vibeos.launcher.search.HomeSearchCatalog
+import org.vibeos.launcher.search.HomeSearchScreen
+import org.vibeos.launcher.search.SettingsSearchResult
+import org.vibeos.launcher.search.rememberHomeSearchCatalog
+import org.vibeos.launcher.widgets.WidgetPickerScreen
+import org.vibeos.launcher.widgets.WidgetProviderItem
+import org.vibeos.launcher.workspace.ActiveHomeDrag
+import org.vibeos.launcher.workspace.ExternalDragBridge
+import org.vibeos.launcher.workspace.FolderOverlay
+import org.vibeos.launcher.workspace.HomeOptionsOverlay
+import org.vibeos.launcher.workspace.WorkspaceGridEngine
+import org.vibeos.launcher.workspace.WorkspaceHomeScreen
+import org.vibeos.launcher.workspace.WorkspaceItem
+import org.vibeos.launcher.workspace.WorkspaceState
 import org.vibeos.rams.design.DrawerState
 
 /**
- * Root layer coordinator for VibeOS v5 `RamsLauncher`:
- * - Base layer: v5 [HomeScreen] (categorised Home matching `Home.dc.html`).
+ * Root layer coordinator for VibeOS v5.1 `RamsLauncher`:
+ * - Base layer: free-placement multi-page [WorkspaceHomeScreen] with fixed bottom dock and
+ *   floating bottom search bar.
  * - Upward sheet: v5 [AllAppsDrawer] opened by swiping up on Home or via `ACTION_ALL_APPS`,
  *   driven 1:1 by [DrawerState] with predictive back.
- * - Category layer: v5 [CommunicationScreen] opened by tapping `"Communication"` on Home.
+ * - Overlays: [FolderOverlay], [HomeOptionsOverlay] (`Widgets` / `Wallpaper`),
+ *   [WidgetPickerScreen], [HomeSearchScreen] (apps, contacts, settings), and [RecentsOverlay].
  * - Downward gesture / top grabber: opens SystemUI notifications & quick settings panel
  *   ([onExpandNotifications]), or an optional [ledgerSheet] if supplied by tests.
- * - Recents layer: v5 [RecentsOverlay] coordinated with QuickStep / 3-button Overview.
  * - [homePresses]: incremented by [MainActivity.onNewIntent] on `CATEGORY_HOME`; immediately
- *   resets all open layers and transient drawer state back to Home.
+ *   resets all open layers and transient state back to Home.
  */
 @Composable
 fun LauncherRoot(
@@ -53,18 +73,42 @@ fun LauncherRoot(
     homePresses: Int,
     allAppsTriggers: Int = 0,
     onLaunchApp: (InstalledApp, Rect?) -> Unit,
-    onOpenHomeTarget: (HomeAppTarget, Rect?) -> Unit,
     onExpandNotifications: () -> Unit,
-    onCallPerson: (CommunicationPerson) -> Unit = {},
-    onMessagePerson: (CommunicationPerson) -> Unit = {},
-    onOpenPerson: (CommunicationPerson) -> Unit = {},
     modifier: Modifier = Modifier,
+    workspace: WorkspaceState? = null,
+    onLaunchWorkspaceApp: (WorkspaceItem.App, Rect?) -> Unit = { _, _ -> },
+    onOpenAppInfo: (WorkspaceItem.App) -> Unit = {},
+    onMoveItem: (
+        itemId: Long,
+        targetContainer: Int,
+        targetScreen: Int,
+        targetX: Int,
+        targetY: Int,
+        allowFolderMerge: Boolean,
+    ) -> Unit = { _, _, _, _, _, _ -> },
+    onRemoveItem: (Long) -> Unit = {},
+    onRenameFolder: (Long, String) -> Unit = { _, _ -> },
+    onRemoveFromFolder: (Long, Long) -> Unit = { _, _ -> },
+    onDropDrawerApp: (
+        app: InstalledApp,
+        targetContainer: Int,
+        targetScreen: Int,
+        targetX: Int,
+        targetY: Int,
+        allowFolderMerge: Boolean,
+    ) -> Unit = { _, _, _, _, _, _ -> },
+    onResizeWidget: (widgetId: Long, cellX: Int, cellY: Int, spanX: Int, spanY: Int) -> Unit = { _, _, _, _, _ -> },
+    widgetProvidersProvider: () -> List<WidgetProviderItem> = { emptyList() },
+    onSelectWidgetToAdd: (WidgetProviderItem, Int) -> Unit = { _, _ -> },
+    onOpenWallpaper: () -> Unit = {},
+    onCallContact: (ContactSearchResult) -> Unit = {},
+    onMessageContact: (ContactSearchResult) -> Unit = {},
+    onOpenContact: (ContactSearchResult) -> Unit = {},
+    onOpenSetting: (SettingsSearchResult) -> Unit = {},
+    searchCatalogOverride: HomeSearchCatalog? = null,
+    widgetViewFactory: ((appWidgetId: Int, provider: ComponentName, widthDp: Int, heightDp: Int) -> View?)? = null,
+    onUpdateWidgetViewSize: ((View, Int, Int) -> Unit)? = null,
     transparentHome: Boolean = false,
-    timeOverride: String? = null,
-    weatherOverride: HomeGlanceData? = null,
-    calendarEventOverride: HomeGlanceData? = null,
-    communicationTabsOverride: List<CommunicationTab>? = null,
-    useLiveClock: Boolean = true,
     privateSpace: PrivateSpaceState? = null,
     onSetPrivateSpaceLocked: (Boolean) -> Unit = {},
     onLayerStateChanged: ((LauncherLayerState) -> Unit)? = null,
@@ -98,8 +142,23 @@ fun LauncherRoot(
         val ledger = remember(scope, view, flingPx) { DrawerState(scope, view, flingPx) }
         val listState = rememberLazyListState()
 
+        val fallbackWorkspace = remember(allApps) {
+            WorkspaceGridEngine.seedDefaultWorkspace(allApps.map { it.toSpec() })
+        }
+        val activeWorkspace = workspace ?: fallbackWorkspace
+
         var layerState by remember { mutableStateOf(LauncherLayerState()) }
-        var communicationOpen by rememberSaveable { mutableStateOf(false) }
+        var searchOpen by rememberSaveable { mutableStateOf(false) }
+        var widgetPickerOpen by rememberSaveable { mutableStateOf(false) }
+        var homeOptionsOpen by rememberSaveable { mutableStateOf(false) }
+        var openFolderId by rememberSaveable { mutableStateOf<Long?>(null) }
+        var resizingWidgetId by rememberSaveable { mutableStateOf<Long?>(null) }
+        var currentPage by rememberSaveable { mutableIntStateOf(0) }
+        var pendingDrawerApp by remember { mutableStateOf<InstalledApp?>(null) }
+        var externalDrag by remember { mutableStateOf<ActiveHomeDrag?>(null) }
+        var drawerDraggingToHome by remember { mutableStateOf(false) }
+        val externalDragBridge = remember { ExternalDragBridge() }
+        var widgetProviders by remember { mutableStateOf<List<WidgetProviderItem>>(emptyList()) }
         var query by rememberSaveable { mutableStateOf("") }
         var keyboardVisible by rememberSaveable { mutableStateOf(false) }
         var downwardPullPx by remember { mutableFloatStateOf(0f) }
@@ -107,12 +166,36 @@ fun LauncherRoot(
         val drawerShown by remember { derivedStateOf { drawer.progress > 0f } }
         val ledgerShown by remember { derivedStateOf { ledger.progress > 0f } }
 
-        // Keep LauncherLayerState in sync with live layers and report to observers.
-        LaunchedEffect(drawerShown, ledgerShown, communicationOpen, query, keyboardVisible, recentsOpen) {
+        // Close open folder automatically if it was dissolved or removed.
+        val openFolder = remember(activeWorkspace, openFolderId) {
+            openFolderId?.let { id -> activeWorkspace.findItem(id) as? WorkspaceItem.Folder }
+        }
+        LaunchedEffect(openFolderId, openFolder) {
+            if (openFolderId != null && openFolder == null) {
+                openFolderId = null
+            }
+        }
+
+        // Sync LauncherLayerState with live layers and report to observers.
+        LaunchedEffect(
+            drawerShown,
+            ledgerShown,
+            searchOpen,
+            widgetPickerOpen,
+            homeOptionsOpen,
+            openFolderId,
+            query,
+            keyboardVisible,
+            recentsOpen,
+        ) {
             val synced = layerState.copy(
                 drawerOpen = drawerShown,
                 ledgerOpen = ledgerShown,
-                activePlaceName = if (communicationOpen) "Communication" else null,
+                searchOpen = searchOpen,
+                widgetPickerOpen = widgetPickerOpen,
+                homeOptionsOpen = homeOptionsOpen,
+                openFolderId = openFolderId,
+                activePlaceName = null,
                 searchQuery = if (drawerShown) query else "",
                 keyboardVisible = if (drawerShown) keyboardVisible else false,
                 recentsOpen = recentsOpen,
@@ -123,33 +206,51 @@ fun LauncherRoot(
 
         LaunchedEffect(recentsOpen) {
             if (recentsOpen) {
-                communicationOpen = false
+                searchOpen = false
+                widgetPickerOpen = false
+                homeOptionsOpen = false
+                openFolderId = null
+                resizingWidgetId = null
+                pendingDrawerApp = null
                 drawer.animateTo(0f)
                 ledger.animateTo(0f)
             }
         }
 
-        // Closing All apps always forgets the search query and returns the list to the top.
         LaunchedEffect(drawerShown) {
             if (!drawerShown) {
                 query = ""
                 keyboardVisible = false
                 listState.scrollToItem(0)
             } else {
-                communicationOpen = false
+                searchOpen = false
+                widgetPickerOpen = false
+                homeOptionsOpen = false
+                openFolderId = null
+                resizingWidgetId = null
             }
         }
 
         LaunchedEffect(ledgerShown) {
             if (ledgerShown) {
-                communicationOpen = false
+                searchOpen = false
+                widgetPickerOpen = false
+                homeOptionsOpen = false
+                openFolderId = null
+                resizingWidgetId = null
             }
         }
 
         // Every HOME intent returns cleanly to Home, closing all open layers.
         LaunchedEffect(homePresses) {
             if (homePresses > 0) {
-                communicationOpen = false
+                searchOpen = false
+                widgetPickerOpen = false
+                homeOptionsOpen = false
+                openFolderId = null
+                resizingWidgetId = null
+                pendingDrawerApp = null
+                externalDrag = null
                 layerState = layerState.resetToHome()
                 query = ""
                 keyboardVisible = false
@@ -162,7 +263,11 @@ fun LauncherRoot(
         // ACTION_ALL_APPS opens the All apps drawer.
         LaunchedEffect(allAppsTriggers) {
             if (allAppsTriggers > 0) {
-                communicationOpen = false
+                searchOpen = false
+                widgetPickerOpen = false
+                homeOptionsOpen = false
+                openFolderId = null
+                resizingWidgetId = null
                 layerState = layerState.openDrawer()
                 ledger.animateTo(0f)
                 drawer.animateTo(1f)
@@ -172,18 +277,6 @@ fun LauncherRoot(
         SheetBackHandler(state = drawer, enabled = drawerShown && !keyboardVisible)
         SheetBackHandler(state = ledger, enabled = ledgerShown)
 
-        val liveNow = if (useLiveClock) rememberLiveClock() else null
-        val liveEvent = if (useLiveClock && liveNow != null) rememberNextHomeEvent(liveNow) else null
-
-        val clockText = timeOverride ?: liveNow?.let(::formatV5HomeClock) ?: "12:00"
-        val calendarEvent = if (useLiveClock) liveEvent else calendarEventOverride
-
-        val homeState = HomeUiState(
-            clockText = clockText,
-            weather = weatherOverride,
-            calendarEvent = calendarEvent,
-        )
-
         val openLedgerAction: () -> Unit = {
             if (ledgerSheet != null) {
                 ledger.animateTo(1f)
@@ -191,6 +284,12 @@ fun LauncherRoot(
                 onExpandNotifications()
             }
         }
+
+        val noModalOpen = !searchOpen && !widgetPickerOpen && !homeOptionsOpen &&
+            openFolder == null && resizingWidgetId == null
+        val homeCoveredByOpaqueSheet = searchOpen ||
+            widgetPickerOpen ||
+            (drawer.progress >= 0.99f && !drawerDraggingToHome)
 
         Box(
             modifier
@@ -201,17 +300,45 @@ fun LauncherRoot(
                     ledger.travelPx = heightPx
                 },
         ) {
-            // Hide Home face while translucent Recents is showing over the wallpaper so Home
-            // typography never bleeds behind task cards.
             if (!recentsOpen) {
-                HomeScreen(
-                    state = homeState,
-                    onOpenTarget = onOpenHomeTarget,
+                WorkspaceHomeScreen(
+                    workspace = activeWorkspace,
+                    onLaunchApp = onLaunchWorkspaceApp,
+                    onOpenFolder = { folder -> openFolderId = folder.id },
+                    onOpenAppInfo = onOpenAppInfo,
+                    onMoveItem = onMoveItem,
+                    onRemoveItem = onRemoveItem,
+                    onResizeWidget = onResizeWidget,
+                    onOpenHomeOptions = { homeOptionsOpen = true },
+                    onOpenSearch = { searchOpen = true },
                     onExpandNotifications = onExpandNotifications,
                     onLedger = openLedgerAction,
-                    onOpenCommunication = { communicationOpen = true },
                     transparentBackground = transparentHome,
-                    modifier = Modifier.draggable(
+                    pendingDrawerApp = pendingDrawerApp,
+                    onDropDrawerApp = { app, container, screen, x, y, merge ->
+                        onDropDrawerApp(app, container, screen, x, y, merge)
+                        pendingDrawerApp = null
+                    },
+                    onCancelDrawerApp = { pendingDrawerApp = null },
+                    externalDrag = externalDrag,
+                    onClearExternalDrag = {
+                        externalDrag = null
+                        drawerDraggingToHome = false
+                    },
+                    externalDragBridge = externalDragBridge,
+                    onExternalDragUnplaced = { unplacedApp ->
+                        pendingDrawerApp = unplacedApp
+                    },
+                    initialPage = currentPage,
+                    onCurrentPageChanged = { currentPage = it },
+                    resizingWidgetId = resizingWidgetId,
+                    onResizingWidgetChanged = { resizingWidgetId = it },
+                    widgetViewFactory = widgetViewFactory,
+                    onUpdateWidgetViewSize = onUpdateWidgetViewSize,
+                    modifier = Modifier
+                        .then(if (homeCoveredByOpaqueSheet) Modifier.clearAndSetSemantics {} else Modifier)
+                        .draggable(
+                        enabled = noModalOpen && externalDrag == null,
                         state = rememberDraggableState { deltaPx ->
                             when {
                                 ledgerSheet != null && ledger.progress > 0f -> ledger.dragBy(-deltaPx)
@@ -241,18 +368,82 @@ fun LauncherRoot(
                 )
             }
 
-            if (communicationOpen) {
-                val tabs = communicationTabsOverride ?: rememberCommunicationTabs()
-                CommunicationScreen(
-                    tabs = tabs,
-                    onBack = { communicationOpen = false },
-                    onCall = onCallPerson,
-                    onMessage = onMessagePerson,
-                    onOpenPerson = onOpenPerson,
+            if (openFolder != null) {
+                FolderOverlay(
+                    folder = openFolder,
+                    onLaunchApp = onLaunchWorkspaceApp,
+                    onRenameFolder = onRenameFolder,
+                    onStartDragFromFolder = { folder, app ->
+                        openFolderId = null
+                        // Remove app from folder onto workspace first or begin placement; moving out of folder
+                        // onto the current page lets the user immediately position or drop it anywhere.
+                        onMoveItem(
+                            app.id,
+                            org.vibeos.launcher.workspace.WorkspaceConstants.CONTAINER_DESKTOP,
+                            currentPage,
+                            folder.cellX,
+                            folder.cellY,
+                            false,
+                        )
+                    },
+                    onRemoveFromFolder = onRemoveFromFolder,
+                    onDismiss = { openFolderId = null },
                 )
             }
 
-            if (drawerShown) {
+            if (homeOptionsOpen) {
+                HomeOptionsOverlay(
+                    onOpenWidgets = {
+                        widgetProviders = widgetProvidersProvider()
+                        widgetPickerOpen = true
+                    },
+                    onOpenWallpaper = onOpenWallpaper,
+                    onDismiss = { homeOptionsOpen = false },
+                )
+            }
+
+            if (widgetPickerOpen) {
+                WidgetPickerScreen(
+                    providers = widgetProviders,
+                    onSelectWidget = { provider ->
+                        widgetPickerOpen = false
+                        onSelectWidgetToAdd(provider, currentPage)
+                    },
+                    onClose = { widgetPickerOpen = false },
+                )
+            }
+
+            if (searchOpen) {
+                val catalog = searchCatalogOverride ?: rememberHomeSearchCatalog()
+                HomeSearchScreen(
+                    apps = allApps,
+                    contacts = catalog.contacts,
+                    settingsPages = catalog.settings,
+                    onLaunchApp = { app, bounds ->
+                        searchOpen = false
+                        onLaunchApp(app, bounds)
+                    },
+                    onCallContact = { contact ->
+                        searchOpen = false
+                        onCallContact(contact)
+                    },
+                    onMessageContact = { contact ->
+                        searchOpen = false
+                        onMessageContact(contact)
+                    },
+                    onOpenContact = { contact ->
+                        searchOpen = false
+                        onOpenContact(contact)
+                    },
+                    onOpenSetting = { page ->
+                        searchOpen = false
+                        onOpenSetting(page)
+                    },
+                    onClose = { searchOpen = false },
+                )
+            }
+
+            if (drawerShown || drawerDraggingToHome) {
                 if (allAppsSheet != null) {
                     allAppsSheet(
                         drawer,
@@ -278,6 +469,23 @@ fun LauncherRoot(
                         onClose = { drawer.animateTo(0f) },
                         privateSpace = privateSpace,
                         onSetPrivateSpaceLocked = onSetPrivateSpaceLocked,
+                        hiddenDuringDragToHome = drawerDraggingToHome,
+                        onStartDragToHome = { app, startPos ->
+                            drawerDraggingToHome = true
+                            drawer.animateTo(0f)
+                            externalDragBridge.start(app, startPos)
+                        },
+                        onDragToHomeDelta = { delta ->
+                            externalDragBridge.moveBy(delta)
+                        },
+                        onDragToHomeEnd = {
+                            externalDragBridge.end()
+                            drawerDraggingToHome = false
+                        },
+                        onDragToHomeCancel = {
+                            externalDragBridge.cancel()
+                            drawerDraggingToHome = false
+                        },
                     )
                 }
             }

@@ -92,6 +92,30 @@ data class ActiveHomeDrag(
     val hoverTarget: DragHoverTarget? = null,
 )
 
+/** Bridge allowing [org.vibeos.launcher.AllAppsDrawer] to drive a live drag directly on [WorkspaceHomeScreen]. */
+class ExternalDragBridge {
+    internal var onStart: ((InstalledApp, Offset) -> Unit)? = null
+    internal var onDelta: ((Offset) -> Unit)? = null
+    internal var onEnd: (() -> Unit)? = null
+    internal var onCancel: (() -> Unit)? = null
+
+    fun start(app: InstalledApp, pointerInRoot: Offset) {
+        onStart?.invoke(app, pointerInRoot)
+    }
+
+    fun moveBy(delta: Offset) {
+        onDelta?.invoke(delta)
+    }
+
+    fun end() {
+        onEnd?.invoke()
+    }
+
+    fun cancel() {
+        onCancel?.invoke()
+    }
+}
+
 /** Live target currently under the dragged item's finger. */
 sealed class DragHoverTarget {
     data object Remove : DragHoverTarget()
@@ -135,6 +159,7 @@ fun WorkspaceHomeScreen(
     onOpenSearch: () -> Unit,
     onExpandNotifications: () -> Unit,
     modifier: Modifier = Modifier,
+    onLedger: () -> Unit = onExpandNotifications,
     transparentBackground: Boolean = false,
     pendingDrawerApp: InstalledApp? = null,
     onDropDrawerApp: (
@@ -148,6 +173,8 @@ fun WorkspaceHomeScreen(
     onCancelDrawerApp: () -> Unit = {},
     externalDrag: ActiveHomeDrag? = null,
     onClearExternalDrag: () -> Unit = {},
+    externalDragBridge: ExternalDragBridge? = null,
+    onExternalDragUnplaced: (InstalledApp) -> Unit = {},
     initialPage: Int = 0,
     onCurrentPageChanged: (Int) -> Unit = {},
     resizingWidgetId: Long? = null,
@@ -320,13 +347,54 @@ fun WorkspaceHomeScreen(
                 }
             }
             null -> {
-                if (drag.isExternalFromDrawer) {
-                    onCancelDrawerApp()
+                if (drag.isExternalFromDrawer && drag.externalApp != null) {
+                    onExternalDragUnplaced(drag.externalApp)
                 }
             }
         }
         activeDrag = null
         onClearExternalDrag()
+    }
+
+    // Bind ExternalDragBridge so AllAppsDrawer long-press drags reuse Home's exact hit-testing.
+    LaunchedEffect(externalDragBridge, workspace, pagerState.currentPage) {
+        if (externalDragBridge == null) return@LaunchedEffect
+        externalDragBridge.onStart = { app, pointer ->
+            val tempItem = WorkspaceItem.App(
+                id = -1L,
+                container = WorkspaceConstants.CONTAINER_DESKTOP,
+                screen = pagerState.currentPage,
+                cellX = 0,
+                cellY = 0,
+                packageName = app.packageName,
+                className = app.className,
+                userSerialNumber = app.userSerialNumber,
+                title = app.label,
+            )
+            val started = ActiveHomeDrag(
+                item = tempItem,
+                pointerInRoot = pointer,
+                isExternalFromDrawer = true,
+                externalApp = app,
+            )
+            activeDrag = started.copy(hoverTarget = resolveHoverTarget(started, pointer))
+        }
+        externalDragBridge.onDelta = { delta ->
+            activeDrag?.let { current ->
+                val nextPointer = current.pointerInRoot + delta
+                activeDrag = current.copy(
+                    pointerInRoot = nextPointer,
+                    hoverTarget = resolveHoverTarget(current, nextPointer),
+                )
+            }
+        }
+        externalDragBridge.onEnd = {
+            activeDrag?.let(::finishDrag)
+        }
+        externalDragBridge.onCancel = {
+            activeDrag = null
+            onClearExternalDrag()
+        }
     }
 
     Box(
@@ -347,7 +415,7 @@ fun WorkspaceHomeScreen(
             ) {
                 if (!draggingNow && pendingDrawerApp == null) {
                     WorkspaceTopGrabber(
-                        onExpandNotifications = onExpandNotifications,
+                        onExpandNotifications = onLedger,
                         modifier = Modifier.padding(top = 8.dp),
                     )
                 }

@@ -5,6 +5,7 @@
 package org.vibeos.launcher
 
 import android.graphics.Rect
+import android.view.HapticFeedbackConstants
 import android.view.KeyCharacterMap
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -15,6 +16,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
@@ -31,7 +33,10 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -50,6 +55,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
@@ -107,6 +113,11 @@ fun AllAppsDrawer(
     modifier: Modifier = Modifier,
     privateSpace: PrivateSpaceState? = null,
     onSetPrivateSpaceLocked: (Boolean) -> Unit = {},
+    hiddenDuringDragToHome: Boolean = false,
+    onStartDragToHome: ((InstalledApp, Offset) -> Unit)? = null,
+    onDragToHomeDelta: ((Offset) -> Unit)? = null,
+    onDragToHomeEnd: (() -> Unit)? = null,
+    onDragToHomeCancel: (() -> Unit)? = null,
 ) {
     // Back closes the embedded keyboard first; a second Back is handled by LauncherRoot's
     // PredictiveBackHandler to dismiss the drawer.
@@ -173,7 +184,10 @@ fun AllAppsDrawer(
             // hit-testing from reaching Home underneath without cancelling child drag slop
             // detection, and keeps local coordinates untranslated so 1:1 drags never drop.
             .pointerInput(Unit) {}
-            .graphicsLayer { translationY = (1f - drawer.progress) * drawer.travelPx }
+            .graphicsLayer {
+                translationY = if (hiddenDuringDragToHome) 0f else (1f - drawer.progress) * drawer.travelPx
+                alpha = if (hiddenDuringDragToHome) 0f else 1f
+            }
             .topDivider(),
     ) {
         Column(Modifier.fillMaxSize()) {
@@ -195,6 +209,10 @@ fun AllAppsDrawer(
                 onClose = onClose,
                 privateSpace = privateSpace,
                 onSetPrivateSpaceLocked = onSetPrivateSpaceLocked,
+                onStartDragToHome = onStartDragToHome,
+                onDragToHomeDelta = onDragToHomeDelta,
+                onDragToHomeEnd = onDragToHomeEnd,
+                onDragToHomeCancel = onDragToHomeCancel,
                 modifier = Modifier.weight(1f),
             )
 
@@ -237,6 +255,10 @@ fun AllAppsDrawerBody(
     onTopMatchBounds: ((Rect?) -> Unit)? = null,
     privateSpace: PrivateSpaceState? = null,
     onSetPrivateSpaceLocked: (Boolean) -> Unit = {},
+    onStartDragToHome: ((InstalledApp, Offset) -> Unit)? = null,
+    onDragToHomeDelta: ((Offset) -> Unit)? = null,
+    onDragToHomeEnd: (() -> Unit)? = null,
+    onDragToHomeCancel: (() -> Unit)? = null,
 ) {
     val view = LocalView.current
     val badgeSizePx = with(LocalDensity.current) { VibeTheme.dimens.badge.roundToPx() }
@@ -335,18 +357,40 @@ fun AllAppsDrawerBody(
                         key = { _, app -> app.storageKey },
                     ) { _, app ->
                         val boundsHolder = remember(app.storageKey) { TileBoundsHolder() }
+                        var rowRootPos by remember(app.storageKey) { mutableStateOf(Offset.Zero) }
+                        val dragToHomeModifier = if (onStartDragToHome != null && !app.isPrivateProfile) {
+                            Modifier.pointerInput(app.storageKey) {
+                                detectDragGesturesAfterLongPress(
+                                    onDragStart = { localOffset ->
+                                        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                        onStartDragToHome(app, rowRootPos + localOffset)
+                                    },
+                                    onDrag = { change, dragAmount ->
+                                        change.consume()
+                                        onDragToHomeDelta?.invoke(dragAmount)
+                                    },
+                                    onDragEnd = { onDragToHomeEnd?.invoke() },
+                                    onDragCancel = { onDragToHomeCancel?.invoke() },
+                                )
+                            }
+                        } else {
+                            Modifier
+                        }
                         ListRow(
                             title = app.label,
                             subtitle = app.profileWord,
                             height = if (app.profileWord != null) 76.dp else 72.dp,
                             leading = { AppBadge(app) },
                             onClick = { onLaunchApp(app, boundsHolder.snapshotOrNull()) },
-                            modifier = Modifier.onGloballyPositioned { coords ->
-                                val rect = boundsHolder.update(view, coords, badgeSizePx)
-                                if (app.storageKey == topMatchKey) {
-                                    onTopMatchBounds?.invoke(rect)
+                            modifier = Modifier
+                                .onGloballyPositioned { coords ->
+                                    rowRootPos = coords.positionInRoot()
+                                    val rect = boundsHolder.update(view, coords, badgeSizePx)
+                                    if (app.storageKey == topMatchKey) {
+                                        onTopMatchBounds?.invoke(rect)
+                                    }
                                 }
-                            },
+                                .then(dragToHomeModifier),
                         )
                     }
                 }
