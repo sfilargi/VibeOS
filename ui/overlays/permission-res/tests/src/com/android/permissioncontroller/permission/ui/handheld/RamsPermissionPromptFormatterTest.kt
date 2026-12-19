@@ -45,13 +45,29 @@ class RamsPermissionPromptFormatterTest {
             ),
         )
         assertEquals(
-            "Transit asks to reach Ledger.",
+            "Notifications",
+            RamsPermissionPromptFormatter.permissionLabelForGroup(
+                "android.permission-group.NOTIFICATIONS",
+            ),
+        )
+        assertEquals(
+            "Allow Transit to send you notifications?",
             RamsPermissionPromptFormatter.formatRequestSentence(
                 appLabel = "Transit",
                 groupName = "android.permission-group.NOTIFICATIONS",
                 promptName = "BASIC",
                 isDeviceAware = false,
                 fallbackMessage = "Allow Transit to send you notifications?",
+            ),
+        )
+        assertEquals(
+            "Allow Transit to send you notifications?",
+            RamsPermissionPromptFormatter.formatRequestSentence(
+                appLabel = "Transit",
+                groupName = "android.permission-group.NOTIFICATIONS",
+                promptName = "BASIC",
+                isDeviceAware = false,
+                fallbackMessage = "",
             ),
         )
         assertEquals(

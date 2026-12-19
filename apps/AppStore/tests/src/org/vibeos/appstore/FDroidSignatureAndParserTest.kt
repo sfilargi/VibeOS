@@ -231,7 +231,7 @@ class FDroidSignatureAndParserTest {
             installedVersionCode = 301L,
             installedVersionName = "3.0.1",
             installedSignerSha256 = TRANSIT_SIGNER,
-            installedReach = listOf(ReachKind.Internet, ReachKind.Ledger),
+            installedReach = listOf(ReachKind.Internet, ReachKind.Notifications),
             catalogPackage = transitPkg,
             supportedAbis = listOf("arm64-v8a"),
             sdkInt = 36,
@@ -331,8 +331,8 @@ class FDroidSignatureAndParserTest {
         assertEquals("Unsigned App", pkg.name)
         assertEquals(1, pkg.versions.size)
         assertEquals(32, pkg.versions[0].targetSdkVersion)
-        // SDK <= 32 implicitly exposes Ledger reach even without POST_NOTIFICATIONS.
-        assertEquals(listOf(ReachKind.Internet, ReachKind.Ledger), pkg.versions[0].reachKinds)
+        // SDK <= 32 implicitly exposes Notifications reach even without POST_NOTIFICATIONS.
+        assertEquals(listOf(ReachKind.Internet, ReachKind.Notifications), pkg.versions[0].reachKinds)
 
         // Blank signer on version must fail closed in selectBestVersion().
         val selected = FDroidIndexV2Parser.selectBestVersion(
@@ -344,18 +344,28 @@ class FDroidSignatureAndParserTest {
     }
 
     @Test
-    fun locationReachExcludesBackgroundLocationAndSdk32IncludesLedger() {
+    fun locationReachExcludesBackgroundLocationAndSdk32IncludesNotifications() {
         assertFalse(
             "Location reach must not silently grant ACCESS_BACKGROUND_LOCATION",
             "android.permission.ACCESS_BACKGROUND_LOCATION" in ReachKind.Location.androidPermissions,
         )
         assertEquals(
-            listOf(ReachKind.Internet, ReachKind.Ledger),
+            listOf(ReachKind.Internet, ReachKind.Notifications),
             ReachKind.fromPermissions(listOf("android.permission.INTERNET"), targetSdkVersion = 32),
         )
         assertEquals(
             listOf(ReachKind.Internet),
             ReachKind.fromPermissions(listOf("android.permission.INTERNET"), targetSdkVersion = 33),
+        )
+        assertEquals(ReachKind.Notifications, ReachKind.fromStoredName("Notifications"))
+        assertEquals(ReachKind.Notifications, ReachKind.fromStoredName("Ledger"))
+        assertEquals(
+            "It can send you notifications.",
+            AppStoreFormatting.formatDefaultReachStateLine(ReachKind.Notifications, true),
+        )
+        assertEquals(
+            "It cannot send you notifications.",
+            AppStoreFormatting.formatDefaultReachStateLine(ReachKind.Notifications, false),
         )
     }
 

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """Host validation tests for RamsMessages (P4.8): pure-JVM logic, ROLE_SMS manifest,
-Ledger contract parity, zero Material deps, and framework/sysconfig/rams.mk wiring."""
+notification metadata parity, zero Material deps, and framework/sysconfig/rams.mk wiring."""
 
 from __future__ import annotations
 

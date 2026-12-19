@@ -572,7 +572,7 @@ class MessagesRepository(
 
     /**
      * Inserts an incoming SMS from `SMS_DELIVER`, storing local receipt time in `DATE`,
-     * carrier SMSC time in `DATE_SENT`, and DSDA `SUBSCRIPTION_ID` when supplied, then notifies Ledger.
+     * carrier SMSC time in `DATE_SENT`, and DSDA `SUBSCRIPTION_ID` when supplied, then posts a notification.
      */
     fun onIncomingSms(
         address: String,

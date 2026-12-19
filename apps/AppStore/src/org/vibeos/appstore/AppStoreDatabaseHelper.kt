@@ -111,7 +111,7 @@ class AppStoreDatabaseHelper(context: Context) : SQLiteOpenHelper(
             null,
         ).use { c ->
             while (c.moveToNext()) {
-                val kind = runCatching { ReachKind.valueOf(c.getString(0)) }.getOrNull() ?: continue
+                val kind = ReachKind.fromStoredName(c.getString(0)) ?: continue
                 out[kind] = c.getInt(1) != 0
             }
         }
@@ -308,7 +308,7 @@ class AppStoreDatabaseHelper(context: Context) : SQLiteOpenHelper(
             for (part in encoded.split(",")) {
                 val kv = part.split("=", limit = 2)
                 if (kv.size != 2) continue
-                val kind = runCatching { ReachKind.valueOf(kv[0]) }.getOrNull() ?: continue
+                val kind = ReachKind.fromStoredName(kv[0]) ?: continue
                 out[kind] = kv[1] == "1"
             }
             return out

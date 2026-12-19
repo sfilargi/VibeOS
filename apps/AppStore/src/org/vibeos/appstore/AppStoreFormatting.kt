@@ -174,8 +174,8 @@ object AppStoreFormatting {
             when (kind) {
                 ReachKind.Internet ->
                     if (enabled) "It connects to the internet." else "It cannot connect."
-                ReachKind.Ledger ->
-                    if (enabled) "It writes in the Ledger." else "It cannot write in the Ledger."
+                ReachKind.Notifications ->
+                    if (enabled) "It can send you notifications." else "It cannot send you notifications."
                 ReachKind.Location ->
                     if (enabled) "It sees where you are." else "It cannot see where you are."
                 ReachKind.Camera ->

@@ -4,7 +4,7 @@
 // RamsMessages: standalone RamsOS SMS/MMS app (ROLE_SMS, overrides AOSP messaging).
 // Keeps TelephonyProvider & MmsService untouched, implements no-bubble MessagesMockup
 // and ConversationMockup geometry, 6-digit sensitive OTP copying, MMS attachments,
-// soft-Deleted threads (Put back) and 2-step permanent Erase, and Ledger notifications.
+// soft-Deleted threads (Put back) and 2-step permanent Erase, and incoming notifications.
 
 package {
     default_applicable_licenses: ["Android-Apache-2.0"],

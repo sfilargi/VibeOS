@@ -26,7 +26,7 @@ import java.util.Locale
 /**
  * Coordinates local SQLite storage, IMAP4rev1 sync, SMTP sending, attachment saving
  * into `/storage/emulated/0/Mail`, `RamsFiles` handoff, on-demand remote image loading,
- * and `RamsLedgerLib`-compatible notifications for new messages.
+ * and standard notifications for new messages.
  */
 class MailRepository(
     private val context: Context,
@@ -83,7 +83,7 @@ class MailRepository(
 
     /**
      * Synchronizes [mailbox] from the IMAP server on demand using `BODY.PEEK[]`.
-     * Newly arrived unseen Inbox messages are announced cleanly to `RamsLedgerLib`.
+     * Newly arrived unseen Inbox messages post standard notifications.
      */
     fun syncMailbox(mailbox: Mailbox, limit: Int = 50): SyncResult {
         val account = accountStore.load() ?: return SyncResult(0, emptyList())
@@ -111,7 +111,7 @@ class MailRepository(
                 if (inserted && mailbox == Mailbox.Inbox && toStore.isNew) {
                     val stored = toStore.copy(id = msgId)
                     newlyArrived.add(stored)
-                    postLedgerNotification(stored)
+                    postIncomingNotification(stored)
                 }
             }
             SyncResult(syncedCount = fetched.size, newlyArrived = newlyArrived)
@@ -494,10 +494,10 @@ class MailRepository(
     }
 
     /**
-     * Posts a Ledger-compatible notification (`CATEGORY_EMAIL`, `EXTRA_AUTOMATED`, `EXTRA_SENDER_KEY`)
-     * so `RamsLedgerLib` routes human mail to `From people` and RFC-3834 automated mail to `From machines`.
+     * Posts a notification (`CATEGORY_EMAIL`, `NOTIFICATION_EXTRA_AUTOMATED`,
+     * `NOTIFICATION_EXTRA_SENDER_KEY`) distinguishing human mail from RFC-3834 automated mail.
      */
-    internal fun postLedgerNotification(message: MailMessage) {
+    internal fun postIncomingNotification(message: MailMessage) {
         try {
             val nm = context.getSystemService(NotificationManager::class.java) ?: return
             val channel = NotificationChannel(
@@ -519,10 +519,10 @@ class MailRepository(
             )
 
             val extras = Bundle().apply {
-                putBoolean(LEDGER_EXTRA_AUTOMATED, message.isAutomated)
+                putBoolean(NOTIFICATION_EXTRA_AUTOMATED, message.isAutomated)
                 val senderId = message.from.address.trim().lowercase(Locale.ROOT)
                     .ifEmpty { message.from.displayLabel.lowercase(Locale.ROOT) }
-                putString(LEDGER_EXTRA_SENDER_KEY, "org.vibeos.mail|$senderId")
+                putString(NOTIFICATION_EXTRA_SENDER_KEY, "org.vibeos.mail|$senderId")
             }
 
             val notification = Notification.Builder(context, CHANNEL_NEW_MAIL)
@@ -584,8 +584,8 @@ class MailRepository(
         const val EXTRA_FILES_BACK_LABEL = "org.vibeos.files.EXTRA_BACK_LABEL"
         const val EXTRA_FILES_ORIGIN_INFO = "org.vibeos.files.EXTRA_ORIGIN_INFO"
 
-        const val LEDGER_EXTRA_AUTOMATED = "org.vibeos.rams.extra.AUTOMATED"
-        const val LEDGER_EXTRA_SENDER_KEY = "org.vibeos.rams.extra.SENDER_KEY"
+        const val NOTIFICATION_EXTRA_AUTOMATED = "org.vibeos.rams.extra.AUTOMATED"
+        const val NOTIFICATION_EXTRA_SENDER_KEY = "org.vibeos.rams.extra.SENDER_KEY"
 
         private const val CHANNEL_NEW_MAIL = "rams_mail_incoming"
         private const val MAX_REMOTE_IMAGES = 12

@@ -17,7 +17,7 @@ import java.lang.reflect.InvocationTargetException
  * Controls what an installed app is allowed to reach:
  *  - Runtime permissions (`Location`, `Camera`, `Microphone`, `People`) via
  *    `PackageManager.grantRuntimePermission` / `revokeRuntimePermission`.
- *  - `Ledger` (`POST_NOTIFICATIONS`) via `INotificationManager.setNotificationsEnabledForPackage`
+ *  - `Notifications` (`POST_NOTIFICATIONS`) via `INotificationManager.setNotificationsEnabledForPackage`
  *    plus `POST_NOTIFICATIONS` runtime permission grant/revoke.
  *  - `Internet` via AOSP 17's eBPF per-UID firewall chain
  *    `ConnectivityManager.FIREWALL_CHAIN_OEM_DENY_1`, persisted in [AppStoreDatabaseHelper]
@@ -76,9 +76,9 @@ class SystemReachController(
                         readUidNetworkAllowed(uid)
                     }
                 }
-                ReachKind.Ledger -> {
+                ReachKind.Notifications -> {
                     if (uid == null) {
-                        Log.w(TAG, "Cannot read Ledger reach for $packageName: UID unavailable")
+                        Log.w(TAG, "Cannot read Notifications reach for $packageName: UID unavailable")
                         null
                     } else {
                         areNotificationsAllowed(packageName, uid)
@@ -103,7 +103,7 @@ class SystemReachController(
         val enforceResult = runCatching {
             when (kind) {
                 ReachKind.Internet -> applyUidNetworkRule(uid, allow = enabled)
-                ReachKind.Ledger -> {
+                ReachKind.Notifications -> {
                     applyRuntimePermissions(packageName, kind.androidPermissions, enabled, user)
                     applyNotificationsEnabled(packageName, uid, enabled)
                 }

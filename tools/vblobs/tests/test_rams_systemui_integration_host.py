@@ -118,6 +118,25 @@ class RamsSystemUiIntegrationHostTests(unittest.TestCase):
         heads_up = defs_root.find("./integer[@name='def_heads_up_enabled']")
         self.assertIsNotNone(heads_up)
         self.assertEqual((heads_up.text or "").strip(), "1")
+        snooze = defs_root.find("./bool[@name='def_show_notification_snooze']")
+        self.assertIsNotNone(snooze)
+        self.assertEqual((snooze.text or "").strip(), "true")
+
+        # Horizontal paging between Notifications and Control center via AOSP overlay transitions.
+        transitions_kt = (
+            SYSUI_ROOT
+            / "compose/features/src/com/android/systemui/scene/ui/composable/SceneContainerTransitions.kt"
+        ).read_text(encoding="utf-8")
+        self.assertIn("notificationsShadeToQuickSettingsShadeTransition()", transitions_kt)
+        qs_overlay = (
+            SYSUI_ROOT
+            / "compose/features/src/com/android/systemui/qs/ui/composable/QuickSettingsShadeOverlay.kt"
+        ).read_text(encoding="utf-8")
+        self.assertIn("QuickSettingsShade.Elements.Panel", qs_overlay)
+        controls_host = (RAMS_SYSUI_HOSTS / "RamsControlsHost.kt").read_text(encoding="utf-8")
+        self.assertIn("replaceOverlay(", controls_host)
+        notif_host = (RAMS_SYSUI_HOSTS / "RamsNotificationsShadeHost.kt").read_text(encoding="utf-8")
+        self.assertIn("replaceOverlay(", notif_host)
 
         fw_root = ET.parse(
             VIBEOS_ROOT / "ui/overlays/framework-res/res/values/config.xml"

@@ -26,6 +26,7 @@ else
   classes=(
     "org.vibeos.rams.systemui.controls.RamsControlsRoboTest"
     "org.vibeos.rams.systemui.controls.VibeNotificationsShadeRoboTest"
+    "org.vibeos.rams.systemui.controls.RamsShadePagerRoboTest"
   )
 fi
 

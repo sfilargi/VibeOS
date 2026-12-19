@@ -1,0 +1,219 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 18:18:23 -0800
+Subject: [PATCH 81/82] SettingsProvider: enable notification snooze default
+ and one-time OTA upgrade
+
+Stock OxygenOS EXP (CPH2771 17.0.1.200) exposes notification snoozing in the
+notification menu (NotificationPopupMenuItemCreatorImpl.java:402-415,
+NotificationCenterHelper.java:44,151,325-327, NotificationCenterManager.java:94-96),
+and VibeOS Settings already defaults show_notification_snooze to 1
+(SettingsRepository.kt:2068), while AOSP NotifUiAdjustmentProvider.kt:117 and
+Notification.java:7358 fall back to 0 when the secure key is absent.
+
+Add def_show_notification_snooze (false in base AOSP, overlaid to true by
+VibeOSRamsSettingsProviderRes) loaded by DatabaseHelper.loadSecureSettings for
+fresh installs and new users, plus RamsNotificationSnoozeUpgrade running once
+per user in SettingsProvider.UpgradeController to seed show_notification_snooze=1
+on OTA upgrades when unset without overwriting any explicit user preference.
+
+Change-Id: I3ba9060aa73f44b5036ade0144875deb52795d0c
+---
+ .../SettingsProvider/res/values/defaults.xml  |  3 +
+ .../providers/settings/DatabaseHelper.java    |  3 +
+ .../RamsNotificationSnoozeUpgrade.java        | 74 +++++++++++++++++++
+ .../providers/settings/SettingsProvider.java  | 62 ++++++++++++++++
+ 4 files changed, 142 insertions(+)
+ create mode 100644 packages/SettingsProvider/src/com/android/providers/settings/RamsNotificationSnoozeUpgrade.java
+
+diff --git a/packages/SettingsProvider/res/values/defaults.xml b/packages/SettingsProvider/res/values/defaults.xml
+index 10fe3ec3ce57..3b2d651c82fd 100644
+--- a/packages/SettingsProvider/res/values/defaults.xml
++++ b/packages/SettingsProvider/res/values/defaults.xml
+@@ -248,6 +248,9 @@
+     <!-- Default for Settings.Secure.NOTIFICATION_BUBBLES -->
+     <bool name="def_notification_bubbles">true</bool>
+ 
++    <!-- Default for Settings.Secure.SHOW_NOTIFICATION_SNOOZE -->
++    <bool name="def_show_notification_snooze">false</bool>
++
+     <!-- Default for Settings.Secure.AWARE_ENABLED -->
+     <bool name="def_aware_enabled">false</bool>
+ 
+diff --git a/packages/SettingsProvider/src/com/android/providers/settings/DatabaseHelper.java b/packages/SettingsProvider/src/com/android/providers/settings/DatabaseHelper.java
+index 58147d6e1c64..2fad9f561e62 100644
+--- a/packages/SettingsProvider/src/com/android/providers/settings/DatabaseHelper.java
++++ b/packages/SettingsProvider/src/com/android/providers/settings/DatabaseHelper.java
+@@ -2243,6 +2243,9 @@ final class DatabaseHelper extends SQLiteOpenHelper {
+             loadBooleanSetting(stmt, Secure.LOCK_SCREEN_ALLOW_PRIVATE_NOTIFICATIONS,
+                     R.bool.def_lock_screen_allow_private_notifications);
+ 
++            loadBooleanSetting(stmt, Secure.SHOW_NOTIFICATION_SNOOZE,
++                    R.bool.def_show_notification_snooze);
++
+             loadIntegerSetting(stmt, Settings.Secure.SLEEP_TIMEOUT,
+                     R.integer.def_sleep_timeout);
+ 
+diff --git a/packages/SettingsProvider/src/com/android/providers/settings/RamsNotificationSnoozeUpgrade.java b/packages/SettingsProvider/src/com/android/providers/settings/RamsNotificationSnoozeUpgrade.java
+new file mode 100644
+index 000000000000..f8b65cc23497
+--- /dev/null
++++ b/packages/SettingsProvider/src/com/android/providers/settings/RamsNotificationSnoozeUpgrade.java
+@@ -0,0 +1,74 @@
++/*
++ * Copyright (C) 2026 The VibeOS Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.providers.settings;
++
++/**
++ * Pure decision logic for one-time per-user default-ON seeding of
++ * {@code Settings.Secure.SHOW_NOTIFICATION_SNOOZE} on OTA upgrades.
++ *
++ * <p>Fresh installs seed {@code show_notification_snooze} from
++ * {@code R.bool.def_show_notification_snooze} (overlaid to {@code true} by
++ * {@code VibeOSRamsSettingsProviderRes}). Existing installs upgrading from earlier releases
++ * never had {@code show_notification_snooze} populated in XML settings unless the user toggled
++ * it manually, so {@code NotifUiAdjustmentProvider} and {@code Notification.Builder} fell back
++ * to {@code 0}. This upgrade seeds {@code "1"} once per user when the key is unset, while
++ * preserving any explicit user value ({@code "0"} or {@code "1"}) and recording
++ * {@link #MARKER_SETTING} = {@code "1"} so later toggles persist.
++ */
++final class RamsNotificationSnoozeUpgrade {
++    static final String GATE_PROPERTY = "ro.vibeos.ui.rams";
++    static final String MARKER_SETTING = "vibeos_rams_notification_snooze_upgrade_v1";
++    static final String MARKER_DONE = "1";
++
++    static final String SNOOZE_ON = "1";
++
++    static final class Decision {
++        final boolean recordMarker;
++        final String snoozeValue;
++
++        Decision(boolean recordMarker, String snoozeValue) {
++            this.recordMarker = recordMarker;
++            this.snoozeValue = snoozeValue;
++        }
++
++        boolean shouldWriteSnooze() {
++            return snoozeValue != null;
++        }
++    }
++
++    private RamsNotificationSnoozeUpgrade() {}
++
++    static Decision evaluate(
++            boolean gateEnabled,
++            boolean defaultEnabled,
++            String markerValue,
++            String currentSnoozeValue) {
++        if (!gateEnabled) {
++            return new Decision(false, null);
++        }
++        if (MARKER_DONE.equals(markerValue)) {
++            return new Decision(false, null);
++        }
++        if (!defaultEnabled) {
++            return new Decision(/* recordMarker= */ true, null);
++        }
++        if (currentSnoozeValue == null || currentSnoozeValue.trim().isEmpty()) {
++            return new Decision(/* recordMarker= */ true, SNOOZE_ON);
++        }
++        return new Decision(/* recordMarker= */ true, null);
++    }
++}
+diff --git a/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java b/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
+index 092c838298b2..a00abb4a06ce 100644
+--- a/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
++++ b/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
+@@ -4550,6 +4550,7 @@ public class SettingsProvider extends ContentProvider {
+                         getSettingsLocked(SETTINGS_TYPE_SECURE, mUserId, mDeviceId);
+                 maybeUpgradeDefaultCredentialServiceLocked(updatedSecureSettings);
+                 maybeUpgradeRamsDefaultImeLocked(updatedSecureSettings);
++                maybeUpgradeRamsNotificationSnoozeLocked(updatedSecureSettings);
+                 final SettingsState updatedSystemSettings =
+                         getSettingsLocked(SETTINGS_TYPE_SYSTEM, mUserId, mDeviceId);
+                 maybeUpgradeOplusNaturalToneLocked(updatedSecureSettings, updatedSystemSettings);
+@@ -4608,6 +4609,67 @@ public class SettingsProvider extends ContentProvider {
+                 }
+             }
+ 
++            @SuppressWarnings("GuardedBy")
++            private void maybeUpgradeRamsNotificationSnoozeLocked(
++                    @Nullable SettingsState secureSettings) {
++                if (secureSettings == null) {
++                    return;
++                }
++                final boolean gateEnabled = SystemProperties.getBoolean(
++                        RamsNotificationSnoozeUpgrade.GATE_PROPERTY, false);
++                if (!gateEnabled) {
++                    return;
++                }
++
++                final Setting markerSetting = secureSettings.getSettingLocked(
++                        RamsNotificationSnoozeUpgrade.MARKER_SETTING);
++                final String markerValue =
++                        (markerSetting == null || markerSetting.isNull())
++                                ? null
++                                : markerSetting.getValue();
++                if (RamsNotificationSnoozeUpgrade.MARKER_DONE.equals(markerValue)) {
++                    return;
++                }
++
++                final Setting snoozeSetting = secureSettings.getSettingLocked(
++                        Settings.Secure.SHOW_NOTIFICATION_SNOOZE);
++                final String currentSnooze =
++                        (snoozeSetting == null || snoozeSetting.isNull())
++                                ? null
++                                : snoozeSetting.getValue();
++                final boolean defaultEnabled = getContext().getResources().getBoolean(
++                        R.bool.def_show_notification_snooze);
++
++                final RamsNotificationSnoozeUpgrade.Decision decision =
++                        RamsNotificationSnoozeUpgrade.evaluate(
++                                gateEnabled,
++                                defaultEnabled,
++                                markerValue,
++                                currentSnooze);
++                if (decision.shouldWriteSnooze()) {
++                    Slog.i(
++                            LOG_TAG,
++                            "VibeOS upgrade: enabling show_notification_snooze="
++                                    + decision.snoozeValue
++                                    + " for user "
++                                    + mUserId);
++                    secureSettings.insertSettingLocked(
++                            Settings.Secure.SHOW_NOTIFICATION_SNOOZE,
++                            decision.snoozeValue,
++                            null,
++                            true,
++                            SettingsState.SYSTEM_PACKAGE_NAME);
++                }
++                if (decision.recordMarker) {
++                    secureSettings.insertSettingLocked(
++                            RamsNotificationSnoozeUpgrade.MARKER_SETTING,
++                            RamsNotificationSnoozeUpgrade.MARKER_DONE,
++                            null,
++                            true,
++                            SettingsState.SYSTEM_PACKAGE_NAME);
++                }
++            }
++
+             @SuppressWarnings("GuardedBy")
+             private void maybeRestoreRamsHeadsUpLocked(
+                     @Nullable SettingsState globalSettings) {
+-- 
+2.47.3
+

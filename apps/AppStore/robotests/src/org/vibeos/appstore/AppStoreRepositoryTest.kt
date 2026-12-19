@@ -92,7 +92,7 @@ class AppStoreRepositoryTest {
 
     @Test
     fun automaticUpdatesInstallNoNewReachAndHoldUpdatesAskingForMoreReach() {
-        // Pre-install Bank 6.2 (Internet) and Transit 3.0.1 (Internet + Ledger).
+        // Pre-install Bank 6.2 (Internet) and Transit 3.0.1 (Internet + Notifications).
         fakePkg.installed["org.example.bank"] = InstalledSystemPackage(
             packageName = "org.example.bank",
             label = "Bank",
@@ -285,7 +285,7 @@ class AppStoreRepositoryTest {
     }
 
     @Test
-    fun sdk32InstalledAppExposesLedgerAndExternalUninstallPrunesDbRows() {
+    fun sdk32InstalledAppExposesNotificationsAndExternalUninstallPrunesDbRows() {
         fakePkg.installed["org.example.legacy"] = InstalledSystemPackage(
             packageName = "org.example.legacy",
             label = "Legacy App",
@@ -299,7 +299,7 @@ class AppStoreRepositoryTest {
         )
         repo.loadInitialState()
         val rec = repo.state.value.installedApps.first { it.packageName == "org.example.legacy" }
-        assertTrue(ReachKind.Ledger in rec.requestedReach)
+        assertTrue(ReachKind.Notifications in rec.requestedReach)
 
         // Soft delete, then simulate external uninstall broadcast (ACTION_PACKAGE_FULLY_REMOVED).
         assertTrue(repo.softDelete("org.example.legacy").isSuccess)

@@ -32,7 +32,7 @@ Standalone VibeOS v5 IMAP4rev1 + SMTP-over-TLS email client built strictly on `R
   - `HtmlMailSanitizer` renders plain-text-first without WebView or JavaScript. External `http://`/`https://` image URLs are blocked by default behind the `Pictures` `SwitchRow`.
 - **Attachments, Notifications & Credentials:**
   - Received attachments save under Mail's app-private `Mail/` directory and open in `RamsFiles` (`org.vibeos.files/.FilesActivity`) via unexported `FileProvider` (`org.vibeos.mail.provider`, `FLAG_GRANT_READ_URI_PERMISSION`, `EXTRA_BACK_LABEL = "Mail"`, `EXTRA_ORIGIN_INFO`).
-  - Pre-grants `android.permission.POST_NOTIFICATIONS` via `/product/etc/default-permissions/default-permissions-org.vibeos.mail.xml` and posts `CATEGORY_EMAIL` notifications with `LedgerContract` extras.
+  - Pre-grants `android.permission.POST_NOTIFICATIONS` via `/product/etc/default-permissions/default-permissions-org.vibeos.mail.xml` and posts `CATEGORY_EMAIL` notifications with sender metadata extras.
   - Account passwords are encrypted with Android Keystore AES-256-GCM; refuses to save if Keystore encryption fails and scrubs any legacy `password_fb` key.
 
 ## Deviations from Mockups
@@ -90,5 +90,5 @@ After flashing a `macan` build, verify on hardware:
    Confirm `POST_NOTIFICATIONS: granted=true`, `FileProvider` `exported=false`, and `password_enc`/`password_iv` present with no `password_fb`.
 3. **Live IMAP/SMTP flows:** Configure an account, verify TLS login and folder discovery, sync Inbox/Sent/Drafts/Archive/Deleted, toggle Star (`\Flagged`) and verify in the `Starred` chip, Archive a message and move it back to Inbox, Mark as unread (`-\Seen`), search locally, attach a document via the Compose Attach button, and send via SMTP TLS.
 4. **Delete / Put back / 2-step Erase:** Delete a message from Inbox -> verify in `Deleted` -> `Put back` -> delete again -> 2-step `Erase` -> confirm only the targeted UID is expunged from server Trash.
-5. **Attachment handoff & Ledger notifications:** Tap a PDF/image attachment card in `MailRead` -> confirms `RamsFiles` opens it cleanly without `FileUriExposedException` and Back returns to Mail. Receive a new email -> verify Ledger notification classification and TalkBack `"New"` announcement on unread rows.
+5. **Attachment handoff & notifications:** Tap a PDF/image attachment card in `MailRead` -> confirms `RamsFiles` opens it cleanly without `FileUriExposedException` and Back returns to Mail. Receive a new email -> verify incoming notification in the Notifications shade and TalkBack `"New"` announcement on unread rows.
 6. **Pinned folder chips (`MailInbox`, v5.1 floating2 owner decision 2026-12-18):** Scroll a populated Inbox and confirm the `Inbox` / `Starred` / `Sent` / `Drafts` chip row (hosted in shared `PinnedListScreen`) stays pinned below the header with opaque cream/black fills and a smooth `20/14` backdrop halo (`98.82%`, `-0.25` owner-accepted departure strictly in `y = 120..137.7 dp` where the pinned chip tops are no longer shadowed by the header).

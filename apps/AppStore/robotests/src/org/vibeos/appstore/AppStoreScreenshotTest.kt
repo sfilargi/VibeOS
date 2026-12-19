@@ -146,7 +146,7 @@ class AppStoreScreenshotTest {
         antiFeatures = emptyList(),
         reachRows = listOf(
             ReachRowItem(ReachKind.Internet, "It connects, to fetch new timetables.", enabled = true),
-            ReachRowItem(ReachKind.Ledger, "It writes there when a bus you saved is late.", enabled = true),
+            ReachRowItem(ReachKind.Notifications, "It sends a notification when a bus you saved is late.", enabled = true),
             ReachRowItem(ReachKind.Location, "Asked for by 3.1, to find stops. It cannot see you.", enabled = false),
         ),
         update = sampleTransitUpdate(),

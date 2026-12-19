@@ -53,6 +53,8 @@ import kotlinx.coroutines.flow.StateFlow
 import org.vibeos.rams.design.ComposeViewOwner
 import org.vibeos.rams.design.DrawerState
 import org.vibeos.rams.design.StatusLineState
+import org.vibeos.rams.systemui.notifications.ShadePage
+import org.vibeos.rams.systemui.notifications.ramsShadeHorizontalPager
 
 /** Dimmed scrim alpha behind the pull-down Controls sheet. */
 const val RAMS_CONTROLS_SCRIM_ALPHA: Float = 0.22f
@@ -286,6 +288,7 @@ fun RamsControlsSheetFrame(
     onDismissScrim: () -> Unit = actions.onClose,
     onMeasuredHeightPx: (Float) -> Unit = {},
     sheetGestureModifier: Modifier = Modifier,
+    onPageToNotifications: (() -> Unit)? = null,
 ) {
     val clampedProgress = progress.coerceIn(0f, 1f)
     if (clampedProgress <= 0f) return
@@ -325,6 +328,11 @@ fun RamsControlsSheetFrame(
                     translationY = -(1f - clampedProgress) * size.height
                 }
             }
+            .ramsShadeHorizontalPager(
+                currentPage = ShadePage.Controls,
+                enabled = page == VibePanelPage.Expanded && onPageToNotifications != null,
+                onSwitchPage = { onPageToNotifications?.invoke() },
+            )
             .then(sheetGestureModifier),
     ) {
         when (page) {
@@ -456,6 +464,7 @@ fun LiveRamsControlsSheet(
     bridge: RamsControlsSystemBridge = RamsControlsSystemBridge(),
     overridesFlow: StateFlow<RamsControlsBridgeOverrides?> = remember { MutableStateFlow(null) },
     controller: RamsControlsController = rememberRamsControlsController(bridge),
+    onPageToNotifications: (() -> Unit)? = null,
 ) {
     val controllerState by controller.state.collectAsState()
     val overrides by overridesFlow.collectAsState()
@@ -502,6 +511,7 @@ fun LiveRamsControlsSheet(
         wifiNetworks = wifiNetworks,
         bluetoothDevices = bluetoothDevices,
         onDismissScrim = onClose,
+        onPageToNotifications = onPageToNotifications,
     )
 }
 

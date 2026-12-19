@@ -286,7 +286,7 @@ internal fun RamsMailApp(
         initialLoadDone = true
     }
 
-    // Handle external intents (mailto:, ACTION_SEND, ACTION_ACCOUNT_SETTINGS, Ledger tap).
+    // Handle external intents (mailto:, ACTION_SEND, ACTION_ACCOUNT_SETTINGS, notification tap).
     LaunchedEffect(incomingIntent, initialLoadDone) {
         if (!initialLoadDone) return@LaunchedEffect
         val intent = incomingIntent ?: return@LaunchedEffect

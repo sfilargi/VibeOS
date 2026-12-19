@@ -33,8 +33,8 @@ enum class ReachKind(
         title = "Internet",
         androidPermissions = listOf("android.permission.INTERNET"),
     ),
-    Ledger(
-        title = "Ledger",
+    Notifications(
+        title = "Notifications",
         androidPermissions = listOf("android.permission.POST_NOTIFICATIONS"),
     ),
     Location(
@@ -65,18 +65,26 @@ enum class ReachKind(
         /**
          * Extracts requested reach categories in stable canonical order from raw Android
          * permissions. Apps targeting SDK <= 32 do not declare `POST_NOTIFICATIONS` yet can still
-         * post notifications, so [Ledger] is exposed whenever [targetSdkVersion] is in `1..32`.
+         * post notifications, so [Notifications] is exposed whenever [targetSdkVersion] is in
+         * `1..32`.
          */
         fun fromPermissions(
             usesPermissions: Collection<String>,
             targetSdkVersion: Int? = null,
         ): List<ReachKind> {
-            val implicitLedger = targetSdkVersion != null && targetSdkVersion in 1..32
-            if (usesPermissions.isEmpty() && !implicitLedger) return emptyList()
+            val implicitNotifications = targetSdkVersion != null && targetSdkVersion in 1..32
+            if (usesPermissions.isEmpty() && !implicitNotifications) return emptyList()
             val set = usesPermissions.toSet()
             return entries.filter { kind ->
-                (kind == Ledger && implicitLedger) || kind.androidPermissions.any { it in set }
+                (kind == Notifications && implicitNotifications) ||
+                    kind.androidPermissions.any { it in set }
             }
+        }
+
+        /** Decodes a persisted reach kind name, migrating pre-release-30 legacy rows. */
+        fun fromStoredName(name: String): ReachKind? = when (name) {
+            "Ledger" -> Notifications
+            else -> entries.firstOrNull { it.name == name }
         }
     }
 }

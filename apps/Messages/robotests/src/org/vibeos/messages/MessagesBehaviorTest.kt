@@ -127,7 +127,7 @@ class MessagesBehaviorTest {
     }
 
     @Test
-    fun ledgerNotificationExtrasDistinguishPeopleAndMachines() {
+    fun notificationExtrasDistinguishPeopleAndMachines() {
         val humanNotification = MessagesNotifier.buildIncomingNotification(
             context = context,
             threadId = 1L,
@@ -138,8 +138,8 @@ class MessagesBehaviorTest {
             timestampMillis = 1_765_617_120_000L,
         )
         assertEquals(Notification.CATEGORY_MESSAGE, humanNotification.category)
-        assertFalse(humanNotification.extras.getBoolean(MessagesNotifier.EXTRA_LEDGER_AUTOMATED, true))
-        assertEquals("Messages", humanNotification.extras.getString(MessagesNotifier.EXTRA_LEDGER_KEPT_APP))
+        assertFalse(humanNotification.extras.getBoolean(MessagesNotifier.EXTRA_NOTIFICATION_AUTOMATED, true))
+        assertEquals("Messages", humanNotification.extras.getString(MessagesNotifier.EXTRA_NOTIFICATION_APP))
 
         val machineNotification = MessagesNotifier.buildIncomingNotification(
             context = context,
@@ -151,12 +151,12 @@ class MessagesBehaviorTest {
             timestampMillis = 1_765_614_600_000L,
         )
         assertEquals(Notification.CATEGORY_MESSAGE, machineNotification.category)
-        assertTrue(machineNotification.extras.getBoolean(MessagesNotifier.EXTRA_LEDGER_AUTOMATED, false))
+        assertTrue(machineNotification.extras.getBoolean(MessagesNotifier.EXTRA_NOTIFICATION_AUTOMATED, false))
         assertEquals(
             "org.vibeos.messages|parcel service",
-            machineNotification.extras.getString(MessagesNotifier.EXTRA_LEDGER_SENDER_KEY),
+            machineNotification.extras.getString(MessagesNotifier.EXTRA_NOTIFICATION_SENDER_KEY),
         )
-        assertEquals("Messages", machineNotification.extras.getString(MessagesNotifier.EXTRA_LEDGER_KEPT_APP))
+        assertEquals("Messages", machineNotification.extras.getString(MessagesNotifier.EXTRA_NOTIFICATION_APP))
     }
 
     @Test

@@ -312,7 +312,7 @@ open class MessagesActivity : ComponentActivity() {
         if (intent == null) return
         val action = intent.action
 
-        // 1. Opened from a Ledger notification
+        // 1. Opened from a notification
         val extraThreadId = intent.getLongExtra(MessagesNotifier.EXTRA_THREAD_ID, -1L)
         if (extraThreadId > 0L) {
             openThreadByIdAsync(extraThreadId, intent.getStringExtra(MessagesNotifier.EXTRA_ADDRESS))

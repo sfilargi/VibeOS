@@ -1058,7 +1058,7 @@ private fun StoreErrorNotice(message: String) {
 
 private fun reachIcon(kind: ReachKind): ImageVector = when (kind) {
     ReachKind.Internet -> VibeIcons.Globe
-    ReachKind.Ledger -> VibeIcons.Bell
+    ReachKind.Notifications -> VibeIcons.Bell
     ReachKind.Location -> VibeIcons.MapPin
     ReachKind.Camera -> VibeIcons.Camera
     ReachKind.Microphone -> VibeIcons.Mic

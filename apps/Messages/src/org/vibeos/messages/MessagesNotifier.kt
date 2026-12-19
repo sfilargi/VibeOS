@@ -14,21 +14,19 @@ import android.content.Intent
 import android.os.Bundle
 
 /**
- * Posts incoming SMS/MMS notifications using `Notification.MessagingStyle` with explicit
- * RamsOS Ledger extras (`LedgerContract`) so `RamsLedgerLib` classifies human messages into
- * "From people" and automated shortcodes / alphanumeric senders into "From machines" with
- * per-sender "Ledger entries" control.
+ * Posts incoming SMS/MMS notifications using `Notification.MessagingStyle` with sender
+ * classification metadata (`EXTRA_NOTIFICATION_AUTOMATED`, `EXTRA_NOTIFICATION_SENDER_KEY`) for
+ * human messages vs automated shortcodes / alphanumeric senders.
  */
 object MessagesNotifier {
 
     const val CHANNEL_ID = "rams_messages"
     const val CHANNEL_NAME = "Messages"
 
-    // Exact keys matching org.vibeos.rams.ledger.LedgerContract (verified in host tests).
-    const val EXTRA_LEDGER_AUTOMATED = "org.vibeos.rams.extra.AUTOMATED"
-    const val EXTRA_LEDGER_SENDER_KEY = "org.vibeos.rams.extra.SENDER_KEY"
-    const val EXTRA_LEDGER_KEPT_APP = "org.vibeos.rams.extra.KEPT_APP"
-    const val EXTRA_LEDGER_KEPT_SUBTITLE = "org.vibeos.rams.extra.KEPT_SUBTITLE"
+    const val EXTRA_NOTIFICATION_AUTOMATED = "org.vibeos.rams.extra.AUTOMATED"
+    const val EXTRA_NOTIFICATION_SENDER_KEY = "org.vibeos.rams.extra.SENDER_KEY"
+    const val EXTRA_NOTIFICATION_APP = "org.vibeos.rams.extra.KEPT_APP"
+    const val EXTRA_NOTIFICATION_SUBTITLE = "org.vibeos.rams.extra.KEPT_SUBTITLE"
 
     const val EXTRA_THREAD_ID = "org.vibeos.messages.extra.THREAD_ID"
     const val EXTRA_ADDRESS = "org.vibeos.messages.extra.ADDRESS"
@@ -82,11 +80,11 @@ object MessagesNotifier {
             .addMessage(body, timestampMillis, senderPerson)
 
         val extras = Bundle().apply {
-            putBoolean(EXTRA_LEDGER_AUTOMATED, isAutomated)
-            putString(EXTRA_LEDGER_SENDER_KEY, MessagesFormatting.ledgerSenderKey(displayName))
-            putString(EXTRA_LEDGER_KEPT_APP, "Messages")
+            putBoolean(EXTRA_NOTIFICATION_AUTOMATED, isAutomated)
+            putString(EXTRA_NOTIFICATION_SENDER_KEY, MessagesFormatting.notificationSenderKey(displayName))
+            putString(EXTRA_NOTIFICATION_APP, "Messages")
             putString(
-                EXTRA_LEDGER_KEPT_SUBTITLE,
+                EXTRA_NOTIFICATION_SUBTITLE,
                 if (isAutomated) "Automated message" else address,
             )
         }

@@ -15,7 +15,7 @@ import java.util.Locale
 
 /**
  * Pure-JVM formatting, sender classification, OTP extraction, URI parsing, and day-grouping
- * rules for RamsMessages. Shared by the UI, Telephony repository, Ledger notifier, and host tests.
+ * rules for RamsMessages. Shared by the UI, Telephony repository, notifier, and host tests.
  */
 object MessagesFormatting {
 
@@ -56,10 +56,10 @@ object MessagesFormatting {
     }
 
     /**
-     * Stable normalized sender key used by Ledger's per-sender "Ledger entries" switch
+     * Stable normalized sender key for incoming message notifications
      * (`org.vibeos.messages|<normalized>`).
      */
-    fun ledgerSenderKey(displayNameOrAddress: String): String {
+    fun notificationSenderKey(displayNameOrAddress: String): String {
         val normalized = displayNameOrAddress.trim().lowercase(Locale.ROOT)
             .replace(Regex("\\s+"), " ")
         return "org.vibeos.messages|$normalized"

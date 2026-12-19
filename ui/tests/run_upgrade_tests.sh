@@ -13,6 +13,8 @@ wp_prod="$top/frameworks/base/services/core/java/com/android/server/wallpaper/Ra
 wp_test="$here/RamsDefaultWallpaperUpgradeTest.java"
 hu_prod="$top/frameworks/base/packages/SettingsProvider/src/com/android/providers/settings/RamsHeadsUpRestoreUpgrade.java"
 hu_test="$here/RamsHeadsUpRestoreUpgradeTest.java"
+snooze_prod="$top/frameworks/base/packages/SettingsProvider/src/com/android/providers/settings/RamsNotificationSnoozeUpgrade.java"
+snooze_test="$here/RamsNotificationSnoozeUpgradeTest.java"
 
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
@@ -32,11 +34,14 @@ cp="$junit:$hamcrest"
     "$wp_prod" \
     "$wp_test" \
     "$hu_prod" \
-    "$hu_test"
+    "$hu_test" \
+    "$snooze_prod" \
+    "$snooze_test"
 
 "$jdk/bin/java" \
     -cp "$out:$cp" \
     org.junit.runner.JUnitCore \
     com.android.providers.settings.RamsImeDefaultUpgradeTest \
     com.android.providers.settings.RamsHeadsUpRestoreUpgradeTest \
+    com.android.providers.settings.RamsNotificationSnoozeUpgradeTest \
     com.android.server.wallpaper.RamsDefaultWallpaperUpgradeTest

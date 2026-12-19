@@ -122,7 +122,7 @@ class MessagesLogicTest {
         assertTrue(MessagesFormatting.isDialableNumber("+44 7700 900142"))
         assertFalse(MessagesFormatting.isDialableNumber("Anna Weber"))
         assertFalse(MessagesFormatting.isDialableNumber("12"))
-        assertEquals("org.vibeos.messages|parcel service", MessagesFormatting.ledgerSenderKey("  Parcel   Service "))
+        assertEquals("org.vibeos.messages|parcel service", MessagesFormatting.notificationSenderKey("  Parcel   Service "))
     }
 
     @Test

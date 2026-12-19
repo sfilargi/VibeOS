@@ -15,8 +15,12 @@
     <!-- RamsOS forbids floating notification bubbles. -->
     <bool name="def_notification_bubbles">false</bool>
 
-    <!-- Release 30: Ledger removed; re-enable stock heads-up notifications. -->
+    <!-- Release 30: stock heads-up notifications enabled by default. -->
     <integer name="def_heads_up_enabled">1</integer>
+
+    <!-- Release 30: notification snooze available by default (matching stock OxygenOS
+         and VibeOS Settings' default). -->
+    <bool name="def_show_notification_snooze">true</bool>
 
     <!-- Note for Phase 2 (P2.6): AOSP 17 SettingsProvider has no def_input_method or
          def_enabled_input_methods resource keys. InputMethodManagerService selects the default

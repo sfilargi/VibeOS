@@ -16,7 +16,7 @@ import org.vibeos.messages.MessagesRepository
  * ROLE_SMS required component #1: receives `android.provider.Telephony.SMS_DELIVER` broadcasts
  * guarded by `android.permission.BROADCAST_SMS`, reassembles multi-part PDUs per sender on a
  * background executor via `goAsync()`, writes them to `Telephony.Sms.Inbox` with local receipt
- * `DATE`, carrier `DATE_SENT`, and DSDA `SUBSCRIPTION_ID`, and posts a Ledger notification.
+ * `DATE`, carrier `DATE_SENT`, and DSDA `SUBSCRIPTION_ID`, and posts a notification.
  */
 class SmsDeliverReceiver : BroadcastReceiver() {
 

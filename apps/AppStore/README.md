@@ -64,12 +64,12 @@ A quiet counter for installing, updating, controlling reach, and removing user a
 - **A-to-Z search only:** `Search the store` sits above the `Installed` / `Updates` tabs and
   returns exact substring matches ordered strictly by name A to Z. F-Droid `antiFeatures` are
   reported honestly under `Ads and trackers`.
-- **"It asks to reach" toggles (`SystemReachController`):** `Internet`, `Ledger`, `Location`,
+- **"It asks to reach" toggles (`SystemReachController`):** `Internet`, `Notifications`, `Location`,
   `Camera`, `Microphone`, and `People` are shown in plain English before installing, while
   installing, and after installing. Install switches none of them on unless the user toggles them
   on.
   - Runtime permissions use `PackageManager.grantRuntimePermission` / `revokeRuntimePermission`.
-  - `Ledger` uses `INotificationManager.setNotificationsEnabledForPackage` plus `POST_NOTIFICATIONS`.
+  - `Notifications` uses `INotificationManager.setNotificationsEnabledForPackage` plus `POST_NOTIFICATIONS` (with backward-compatible SQLite decoding for pre-release-30 rows).
   - `Internet` uses AOSP 17's eBPF per-UID firewall chain
     `ConnectivityManager.FIREWALL_CHAIN_OEM_DENY_1`, enforced in the OS before committing to
     Device-Protected SQLite and re-applied on `LOCKED_BOOT_COMPLETED` / `BOOT_COMPLETED`.
