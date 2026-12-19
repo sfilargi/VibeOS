@@ -537,7 +537,7 @@ class PhoneFlowAndStoreTest {
         }
     }
 
-    private class FakeCallLogRepository(
+    internal class FakeCallLogRepository(
         initialCalls: List<CallEntry> = emptyList(),
         private val lookupTable: Map<String, PhoneLookupMatch> = emptyMap(),
     ) : CallLogRepository {

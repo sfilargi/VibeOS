@@ -26,6 +26,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.FileProvider
 import androidx.core.view.WindowCompat
 import com.vibeos.ui.theme.VibeTheme
@@ -273,7 +274,10 @@ fun PeopleApp(
     val scope = rememberCoroutineScope()
 
     val pickMode = incomingIntent?.action == Intent.ACTION_PICK
-    val pickType = incomingIntent?.type
+    // ACTION_PICK usually carries its type in the data URI (e.g. Phone.CONTENT_URI), not as an
+    // explicit type: resolve it as AOSP Contacts does (ContactsIntentResolver.java:78-85).
+    val pickContext = LocalContext.current
+    val pickType = remember(incomingIntent) { incomingIntent?.resolveType(pickContext) }
 
     suspend fun reloadNow() {
         val loadedActive = withContext(ioDispatcher) { repository.loadActivePeople() }

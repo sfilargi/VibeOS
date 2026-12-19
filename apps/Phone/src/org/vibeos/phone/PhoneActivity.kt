@@ -21,6 +21,10 @@ import android.telephony.TelephonyManager
 import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import android.app.Activity
+import android.content.ActivityNotFoundException
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -309,6 +313,23 @@ fun PhoneApp(
         }
     }
 
+    // Add favorite, as AOSP Dialer's SpeedDialFragment.onAddFavoriteClicked
+    // (packages/apps/Dialer/java/com/android/dialer/speeddial/SpeedDialFragment.java:339-342, 254-266):
+    // pick a number with ACTION_PICK on Phone.CONTENT_URI, then star its contact.
+    val pickFavorite = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        val picked = result.data?.data
+        if (result.resultCode != Activity.RESULT_OK || picked == null || auxRepository == null) {
+            return@rememberLauncherForActivityResult
+        }
+        scope.launch {
+            val res = withContext(ioDispatcher) { auxRepository.starPickedContact(picked) }
+            statusMessage = (res as? PhoneActionResult.Error)?.message
+            reloadNow()
+        }
+    }
+
     LaunchedEffect(refreshTrigger) {
         reloadNow()
     }
@@ -467,7 +488,18 @@ fun PhoneApp(
                 onOpenContact = { c ->
                     route = PhoneRoute.ContactDetails(c.id, c.lookupUri, c.displayName)
                 },
-                onAddFavorite = { selectTab(PhoneTab.CONTACTS) },
+                onAddFavorite = {
+                    statusMessage = try {
+                        pickFavorite.launch(
+                            Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI),
+                        )
+                        null
+                    } catch (e: ActivityNotFoundException) {
+                        Log.e("RamsPhone", "No contact picker for ACTION_PICK on Phone.CONTENT_URI", e)
+                        "No app can pick a contact."
+                    }
+                },
+                errorMessage = statusMessage,
                 onMessageContact = { c -> onSendMessage(c.primaryPhone) },
                 onCallContact = { c ->
                     if (c.primaryPhone.isNotBlank()) onPlaceCall(c.primaryPhone)

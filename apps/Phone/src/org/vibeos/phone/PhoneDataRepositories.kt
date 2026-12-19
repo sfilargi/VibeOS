@@ -36,6 +36,8 @@ interface PhoneAuxRepository {
     suspend fun loadContacts(): List<PhoneContactSummary>
     suspend fun loadContactDetail(contactId: Long?, lookupUri: String?): PhoneContactDetail?
     suspend fun setContactStarred(contactId: Long, starred: Boolean): PhoneActionResult
+    /** Stars the contact of a number picked with ACTION_PICK on Phone.CONTENT_URI. */
+    suspend fun starPickedContact(pickedUri: Uri): PhoneActionResult
     suspend fun saveContact(draft: ContactFormDraft): Pair<Long, PhoneActionResult>
     suspend fun deleteContact(contactId: Long): PhoneActionResult
     suspend fun loadBlockedNumbers(): List<BlockedNumberEntry>
@@ -303,6 +305,27 @@ class AndroidPhoneAuxRepository(context: Context) : PhoneAuxRepository {
             Log.e(TAG, "Failed to set STARRED=$starred for contactId=$contactId", e)
             PhoneActionResult.Error("Could not update favorite.")
         }
+    }
+
+    /**
+     * As AOSP Dialer's SpeedDialUiItemMutator.insertNewContactEntry
+     * (packages/apps/Dialer/java/com/android/dialer/speeddial/loader/SpeedDialUiItemMutator.java:193-231):
+     * read the contact of the picked phone row, then set its STARRED.
+     */
+    override suspend fun starPickedContact(pickedUri: Uri): PhoneActionResult {
+        val contactId = try {
+            resolver.query(pickedUri, arrayOf(Data.CONTACT_ID), null, null, null)?.use { c ->
+                if (c.moveToFirst()) c.getLong(0) else null
+            }
+        } catch (e: Throwable) {
+            Log.e(TAG, "Failed to read CONTACT_ID of picked $pickedUri", e)
+            return PhoneActionResult.Error("Could not read the picked contact.")
+        }
+        if (contactId == null || contactId <= 0L) {
+            Log.e(TAG, "Picked $pickedUri has no contact")
+            return PhoneActionResult.Error("Could not read the picked contact.")
+        }
+        return setContactStarred(contactId, true)
     }
 
     override suspend fun saveContact(draft: ContactFormDraft): Pair<Long, PhoneActionResult> {

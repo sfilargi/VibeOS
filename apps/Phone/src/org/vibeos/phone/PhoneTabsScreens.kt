@@ -106,6 +106,7 @@ fun PhoneFavoritesScreen(
     onAddFavorite: () -> Unit,
     onMessageContact: (PhoneContactSummary) -> Unit,
     onCallContact: (PhoneContactSummary) -> Unit,
+    errorMessage: String? = null,
 ) {
     PhoneTabsScreen(
         currentTab = PhoneTab.FAVORITES,
@@ -121,6 +122,15 @@ fun PhoneFavoritesScreen(
             onOpenContact = onOpenContact,
             onAddFavorite = onAddFavorite,
         )
+        if (!errorMessage.isNullOrBlank()) {
+            // Same error line as the contact form (PhoneV5Parts.kt PhoneFormContactEditor).
+            VibeText(
+                text = errorMessage,
+                style = vibeTextStyle(14.sp, lineHeight = 18.sp),
+                color = VibeTheme.colors.accent,
+                modifier = Modifier.padding(top = 16.dp),
+            )
+        }
         if (frequents.isNotEmpty()) {
             SectionLabel("Frequents", top = 32.dp)
             frequents.forEach { contact ->
