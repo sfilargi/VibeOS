@@ -13,3 +13,7 @@ PRODUCT_NAME := vibeos_cf_x86_64_phone
 PRODUCT_BRAND := VibeOS
 PRODUCT_MANUFACTURER := VibeOS
 PRODUCT_MODEL := VibeOS Cuttlefish x86_64
+
+# RamsOS UI, the same as macan (devices/macan/device.mk), so Cuttlefish boots
+# the same SystemUI, launcher, apps and overlays as the phone.
+$(call inherit-product, vendor/vibeos/ui/rams.mk)
