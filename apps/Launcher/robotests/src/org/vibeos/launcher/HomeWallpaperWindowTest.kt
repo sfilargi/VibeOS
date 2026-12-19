@@ -224,16 +224,30 @@ class HomeWallpaperRenderingTest {
     val screenshotRule = RamsScreenshotRule()
 
     @Test
-    fun homeScreenIsTransparentOverSystemWallpaperAndDrawsV5CreamClock() {
+    fun homeScreenIsTransparentOverSystemWallpaperAndDrawsV5CreamIcons() {
         val wallpaperArgb = 0xFF000000.toInt()
+        val workspace = org.vibeos.launcher.workspace.WorkspaceGridEngine.seedDefaultWorkspace(
+            listOf(
+                AppEntrySpec("org.vibeos.phone", ".PhoneActivity", 0L, "Phone", false),
+                AppEntrySpec("org.vibeos.messages", ".MessagesActivity", 0L, "Messages", false),
+                AppEntrySpec("org.vibeos.mail", ".MailActivity", 0L, "Mail", false),
+                AppEntrySpec("org.vibeos.settings", ".SettingsActivity", 0L, "Settings", false),
+            ),
+        )
         val bitmap = screenshotRule.captureScreen(name = "launcher-home-v5-wallpaper") {
             VibeTheme {
                 Box(Modifier.fillMaxSize().background(Color(wallpaperArgb))) {
-                    HomeScreen(
-                        state = HomeUiState(clockText = "8:23"),
-                        onOpenTarget = { _, _ -> },
+                    org.vibeos.launcher.workspace.WorkspaceHomeScreen(
+                        workspace = workspace,
+                        onLaunchApp = { _, _ -> },
+                        onOpenFolder = {},
+                        onOpenAppInfo = {},
+                        onMoveItem = { _, _, _, _, _, _ -> },
+                        onRemoveItem = {},
+                        onResizeWidget = { _, _, _, _, _ -> },
+                        onOpenHomeOptions = {},
+                        onOpenSearch = {},
                         onExpandNotifications = {},
-                        onOpenCommunication = {},
                         transparentBackground = true,
                     )
                 }
@@ -241,17 +255,17 @@ class HomeWallpaperRenderingTest {
         }
         assertEquals(wallpaperArgb, bitmap.getPixel(10, 10))
 
-        // Clock band (top 72 dp = 216 px .. 360 px) must contain v5 cream pixels (#F4ECDB).
+        // Workspace and bottom search pill must contain v5 cream outline/glyph pixels (#F4ECDB).
         var creamPixels = 0
-        for (y in 210..370 step 2) {
-            for (x in 450..820 step 2) {
+        for (y in 200..2680 step 4) {
+            for (x in 100..1170 step 4) {
                 val p = bitmap.getPixel(x, y)
                 if (AndroidColor.red(p) > 220 && AndroidColor.green(p) > 210 && AndroidColor.blue(p) > 195) {
                     creamPixels++
                 }
             }
         }
-        assertTrue("Expected v5 cream clock pixels over dark wallpaper, found $creamPixels", creamPixels > 300)
+        assertTrue("Expected v5 cream icon/search pixels over dark wallpaper, found $creamPixels", creamPixels > 300)
     }
 
     @Test

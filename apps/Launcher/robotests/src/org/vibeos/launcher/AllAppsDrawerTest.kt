@@ -77,10 +77,7 @@ class AllAppsDrawerTest {
                     launched = app
                     launchedBounds = bounds
                 },
-                onOpenHomeTarget = { _, _ -> },
                 onExpandNotifications = {},
-                timeOverride = "8:23",
-                useLiveClock = false,
             )
         }
         rule.waitForIdle()
@@ -130,10 +127,7 @@ class AllAppsDrawerTest {
                 homePresses = 0,
                 allAppsTriggers = allAppsTriggers.intValue,
                 onLaunchApp = { _, _ -> },
-                onOpenHomeTarget = { _, _ -> },
                 onExpandNotifications = {},
-                timeOverride = "8:23",
-                useLiveClock = false,
                 onLayerStateChanged = { latestLayerState = it },
             )
         }
@@ -181,10 +175,7 @@ class AllAppsDrawerTest {
                 homePresses = 0,
                 allAppsTriggers = 1,
                 onLaunchApp = { app, _ -> launched = app },
-                onOpenHomeTarget = { _, _ -> },
                 onExpandNotifications = {},
-                timeOverride = "8:23",
-                useLiveClock = false,
             )
         }
         rule.waitForIdle()

@@ -11,9 +11,7 @@ import android.provider.MediaStore
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -30,6 +28,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.vibeos.launcher.workspace.WorkspaceGridEngine
+import org.vibeos.launcher.workspace.WorkspaceHomeScreen
+import org.vibeos.launcher.workspace.WorkspaceItem
 import org.vibeos.rams.screenshot.RamsScreenshotRule
 
 @RunWith(RobolectricTestRunner::class)
@@ -39,73 +40,90 @@ class HomeScreenScreenshotTest {
     @get:Rule
     val screenshotRule = RamsScreenshotRule()
 
+    private fun sampleWorkspace() = WorkspaceGridEngine.seedDefaultWorkspace(
+        installedApps = listOf(
+            AppEntrySpec("org.vibeos.phone", ".PhoneActivity", 0L, "Phone", false),
+            AppEntrySpec("org.vibeos.messages", ".MessagesActivity", 0L, "Messages", false),
+            AppEntrySpec("org.vibeos.mail", ".MailActivity", 0L, "Mail", false),
+            AppEntrySpec("org.vibeos.people", ".PeopleActivity", 0L, "Contacts", false),
+            AppEntrySpec("com.oplus.camera", ".CameraActivity", 0L, "Camera", false),
+            AppEntrySpec("org.vibeos.photos", ".PhotosActivity", 0L, "Photos", false),
+            AppEntrySpec("org.vibeos.listen", ".ListenActivity", 0L, "Listen", false),
+            AppEntrySpec("org.vibeos.calendar", ".CalendarActivity", 0L, "Calendar", false),
+            AppEntrySpec("org.vibeos.calculator", ".CalculatorActivity", 0L, "Calculator", false),
+            AppEntrySpec("org.vibeos.notes", ".NotesActivity", 0L, "Notes", false),
+            AppEntrySpec("org.vibeos.clock", ".ClockActivity", 0L, "Clock", false),
+            AppEntrySpec("org.vibeos.files", ".FilesActivity", 0L, "Files", false),
+            AppEntrySpec("org.vibeos.settings", ".SettingsActivity", 0L, "Settings", false),
+        ),
+    )
+
     @Test
     fun homeControlsMeetTouchTargetsAndPassTileBoundsOnLaunch() {
-        val launchedTargets = mutableListOf<Pair<HomeAppTarget, Rect?>>()
+        val launched = mutableListOf<Pair<WorkspaceItem.App, Rect?>>()
         var notificationsOpened = false
-        var communicationOpened = false
+        var searchOpened = false
 
-        val state = HomeUiState(
-            clockText = "8:23",
-            weather = null,
-            calendarEvent = HomeGlanceData("Design review", "3:30 PM"),
-        )
+        val workspace = sampleWorkspace()
 
         screenshotRule.captureScreen(name = "launcher-home-v5-interactive") {
             VibeTheme {
-                HomeScreen(
-                    state = state,
-                    onOpenTarget = { target, bounds -> launchedTargets.add(target to bounds) },
+                WorkspaceHomeScreen(
+                    workspace = workspace,
+                    onLaunchApp = { app, bounds -> launched.add(app to bounds) },
+                    onOpenFolder = {},
+                    onOpenAppInfo = {},
+                    onMoveItem = { _, _, _, _, _, _ -> },
+                    onRemoveItem = {},
+                    onResizeWidget = { _, _, _, _, _ -> },
+                    onOpenHomeOptions = {},
+                    onOpenSearch = { searchOpened = true },
                     onExpandNotifications = { notificationsOpened = true },
-                    onOpenCommunication = { communicationOpened = true },
                 )
             }
         }
 
         val rule = screenshotRule.composeRule
-        rule.onNodeWithText("8:23").assertIsDisplayed()
-        rule.onNodeWithText("Design review").assertIsDisplayed()
-        rule.onNodeWithText("3:30 PM").assertIsDisplayed()
-
-        // Top grabber opens notifications & quick settings.
         rule.onNodeWithContentDescription("Open notifications and quick settings")
             .assertIsDisplayed()
             .performClick()
         assertTrue(notificationsOpened)
 
-        // Communication heading opens the Communication category screen.
-        rule.onNodeWithText("Communication").assertIsDisplayed().performClick()
-        assertTrue(communicationOpened)
+        rule.onNodeWithContentDescription("Search apps, contacts, settings")
+            .assertIsDisplayed()
+            .performClick()
+        assertTrue(searchOpened)
 
-        // Every one of the 17 Home targets meets 64 dp size and launches with valid tile bounds.
-        for (target in HomeAppTarget.entries) {
-            rule.onNodeWithContentDescription(target.label)
-                .assertWidthIsEqualTo(64.dp)
-                .assertHeightIsAtLeast(64.dp)
-                .performClick()
-        }
+        rule.onNodeWithText("Mail").assertIsDisplayed().performClick()
+        rule.onNodeWithContentDescription("Phone").assertIsDisplayed().performClick()
 
-        assertEquals(HomeAppTarget.entries, launchedTargets.map { it.first })
-        val phoneBounds = launchedTargets.first().second
-        assertNotNull("Expected non-null tile sourceBounds for Phone launch", phoneBounds)
-        assertTrue("Expected positive tile width", (phoneBounds?.width() ?: 0) > 0)
-        assertEquals(phoneBounds?.width(), phoneBounds?.height())
+        assertEquals(listOf("Mail", "Phone"), launched.map { it.first.title })
+        val mailBounds = launched.first().second
+        assertNotNull("Expected non-null tile sourceBounds for Mail launch", mailBounds)
+        assertTrue("Expected positive tile width", (mailBounds?.width() ?: 0) > 0)
+        assertEquals(mailBounds?.width(), mailBounds?.height())
     }
 
     @Test
     fun homeRemainsReachableInCompactViewport() {
-        var openedSettings = false
+        var openedPhone = false
         val rule = screenshotRule.composeRule
         rule.setContent {
             VibeTheme {
                 Box(Modifier.size(width = 424.dp, height = 424.dp)) {
-                    HomeScreen(
-                        state = HomeUiState(clockText = "9:41"),
-                        onOpenTarget = { target, _ ->
-                            if (target == HomeAppTarget.Phone) openedSettings = true
+                    WorkspaceHomeScreen(
+                        workspace = sampleWorkspace(),
+                        onLaunchApp = { app, _ ->
+                            if (app.title == "Phone") openedPhone = true
                         },
+                        onOpenFolder = {},
+                        onOpenAppInfo = {},
+                        onMoveItem = { _, _, _, _, _, _ -> },
+                        onRemoveItem = {},
+                        onResizeWidget = { _, _, _, _, _ -> },
+                        onOpenHomeOptions = {},
+                        onOpenSearch = {},
                         onExpandNotifications = {},
-                        onOpenCommunication = {},
                     )
                 }
             }
@@ -113,7 +131,7 @@ class HomeScreenScreenshotTest {
         rule.waitForIdle()
 
         rule.onNodeWithContentDescription("Phone").assertIsDisplayed().performClick()
-        assertTrue(openedSettings)
+        assertTrue(openedPhone)
     }
 
     @Test

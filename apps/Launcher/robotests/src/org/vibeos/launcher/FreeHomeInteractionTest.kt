@@ -17,6 +17,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onRoot
+import androidx.compose.runtime.mutableIntStateOf
+import org.vibeos.launcher.search.HomeSearchCatalog
 import com.vibeos.ui.theme.VibeTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -84,7 +87,7 @@ class FreeHomeInteractionTest {
                 monogram = LauncherCatalogSpec.monogramChar(label),
                 isWorkProfile = false,
             )
-        }
+        }.sortedBy { it.label }
     }
 
     private fun seededWorkspace() = WorkspaceGridEngine.seedDefaultWorkspace(
@@ -398,5 +401,93 @@ class FreeHomeInteractionTest {
 
         rule.onNodeWithText("Camera quick launch").assertIsDisplayed().performClick()
         assertEquals("android.settings.GESTURE_SETTINGS", openedSetting?.intentAction)
+    }
+
+    @Test
+    fun longPressAppInDrawerClosesDrawerAndPlacesAppOnHome() {
+        val apps = sampleInstalledApps()
+        val workspaceState = mutableStateOf(seededWorkspace())
+        val allAppsTriggers = mutableIntStateOf(1)
+        var latestLayer = LauncherLayerState()
+
+        val rule = screenshotRule.composeRule
+        rule.setContent {
+            LauncherRoot(
+                allApps = apps,
+                homePresses = 0,
+                allAppsTriggers = allAppsTriggers.intValue,
+                workspace = workspaceState.value,
+                onLaunchApp = { _, _ -> },
+                onDropDrawerApp = { app, container, screen, x, y, merge ->
+                    workspaceState.value = WorkspaceGridEngine.addApp(
+                        state = workspaceState.value,
+                        app = app.toSpec(),
+                        targetContainer = container,
+                        preferredScreen = screen,
+                        preferredX = x,
+                        preferredY = y,
+                        allowFolderMerge = merge,
+                    )
+                },
+                onExpandNotifications = {},
+                onLayerStateChanged = { latestLayer = it },
+            )
+        }
+        rule.waitForIdle()
+        assertTrue(latestLayer.drawerOpen)
+
+        // Long-press and drag Fennec from AllAppsDrawer onto Home grid -> drawer closes and Fennec is added.
+        rule.onNodeWithText("Fennec").assertIsDisplayed().performTouchInput {
+            down(center)
+            advanceEventTime(700L)
+            moveBy(Offset(0f, -300f))
+            advanceEventTime(100L)
+            up()
+        }
+        rule.waitForIdle()
+
+        assertTrue(
+            "Expected Fennec to be added to workspace after drag from AllAppsDrawer",
+            workspaceState.value.items.any { it is WorkspaceItem.App && it.packageName == "org.mozilla.fennec_fdroid" },
+        )
+    }
+
+    @Test
+    fun launcherRootOpensSearchFromHomeBottomBarAndHomePressResetsIt() {
+        val apps = sampleInstalledApps()
+        val homePresses = mutableIntStateOf(0)
+        var latestLayer = LauncherLayerState()
+        val fakeCatalog = HomeSearchCatalog(
+            contacts = listOf(
+                ContactSearchResult("1", "Camille Laurent", "Mobile · 555-0142", "555-0142"),
+            ),
+            settings = HomeSearchSpec.defaultSettingsPages(),
+        )
+
+        val rule = screenshotRule.composeRule
+        rule.setContent {
+            LauncherRoot(
+                allApps = apps,
+                homePresses = homePresses.intValue,
+                workspace = seededWorkspace(),
+                onLaunchApp = { _, _ -> },
+                onExpandNotifications = {},
+                searchCatalogOverride = fakeCatalog,
+                onLayerStateChanged = { latestLayer = it },
+            )
+        }
+        rule.waitForIdle()
+        assertTrue(latestLayer.isAtHome)
+
+        // Open universal search from the bottom floating search pill on Home.
+        rule.onNodeWithContentDescription("Search apps, contacts, settings").performClick()
+        rule.waitForIdle()
+        assertTrue(latestLayer.searchOpen)
+        rule.onNodeWithText("Search").assertIsDisplayed()
+
+        // HOME press resets Search cleanly back to Home.
+        rule.runOnUiThread { homePresses.intValue++ }
+        rule.waitForIdle()
+        assertTrue(latestLayer.isAtHome)
     }
 }

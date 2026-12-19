@@ -124,10 +124,7 @@ class LauncherRootLayerResetTest {
                 allApps = sampleApps,
                 homePresses = homePresses.intValue,
                 onLaunchApp = { _, _ -> },
-                onOpenHomeTarget = { _, _ -> },
                 onExpandNotifications = {},
-                timeOverride = "8:23",
-                useLiveClock = false,
                 onLayerStateChanged = { latestLayerState = it },
                 ledgerSheet = { _, _ ->
                     Box(Modifier.fillMaxSize()) { VibeText("Notifications layer open", VibeTheme.type.body) }
