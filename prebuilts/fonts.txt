@@ -36,3 +36,15 @@ font  800  normal  extras/ttf/Inter-ExtraBold.ttf         Inter-ExtraBold.ttf   
 font  800  italic  extras/ttf/Inter-ExtraBoldItalic.ttf   Inter-ExtraBoldItalic.ttf   31b58a00cb9e8d00cb936057285282310e81d2f834461264c543c96983af64a6
 font  900  normal  extras/ttf/Inter-Black.ttf             Inter-Black.ttf             6342d3ea6dc088b43867f615e807d898adf100c93edb978b8e52c5eb71a264da
 font  900  italic  extras/ttf/Inter-BlackItalic.ttf       Inter-BlackItalic.ttf       1737f7d5b391520e9adcc3ea8c730a0854fe6fdd9b9c93c4100c89beb215a931
+
+# Verdana 5.33 (Microsoft, from the owner's Windows licence; owner decision 2026-12-19) so web
+# pages that ask for Verdana (e.g. Hacker News) render as on other phones instead of falling
+# back to Roboto. Not downloadable: copied by `vos fonts fetch` from ~/.cache/vibeos/home/
+# private-fonts/ (master copy: nas2 /tank/vibeos/private-fonts/). Never in git.
+#   local  <family> <dir under $HOME> <Soong licence kind>
+#   lfont  <weight> <style> <file> <sha256>
+local  verdana  private-fonts  legacy_by_exception_only
+lfont  400  normal  verdana.ttf   6a8481fe107ee547893c018b13dba291c2020bec3de5da6525d9ac09f6bc2105
+lfont  400  italic  verdanai.ttf  14f2ebcdaa1b77e5993a8533662e4bd3ebfe2c5771b6daafd8ccb39b2ad588b9
+lfont  700  normal  verdanab.ttf  f3245f5f38f61bd1ceefb0f1338a5b88a21e6220832c2f43a38bbc7e1547c36f
+lfont  700  italic  verdanaz.ttf  d71f81c83ec63eaa32d36d5df7be1d9e71d3ea9150f47cebda2924923cbbf18a

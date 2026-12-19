@@ -1,0 +1,37 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 12:59:37 -0800
+Subject: [PATCH] fonts: drop the verdana -> sans-serif alias; VibeOS ships
+ Verdana
+
+VibeOS installs the real Verdana as a named "verdana" family from
+/product/etc/fonts_customization.xml (owner decision 2026-12-19, so web
+pages that ask for Verdana render in it). Skia's Android font manager,
+which Chromium uses, returns the first family that carries a name
+(external/skia/src/ports/SkFontMgr_android.cpp:291-293), so this alias,
+generated into /system/etc/fonts.xml and font_fallback.xml, would keep
+"verdana" on Roboto. AOSP's desktop configuration re-points the same name
+at a real family (data/fonts/alias_desktop.json:18).
+
+Change-Id: I07db7b1ec2c43ff5691e88cf82f55b63528e1a4e
+---
+ data/fonts/alias.json | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/data/fonts/alias.json b/data/fonts/alias.json
+index b5b867a49259..5270fdf5d335 100644
+--- a/data/fonts/alias.json
++++ b/data/fonts/alias.json
+@@ -3,7 +3,8 @@
+   { "name": "arial", "to": "sans-serif" },
+   { "name": "helvetica", "to": "sans-serif" },
+   { "name": "tahoma", "to": "sans-serif" },
+-  { "name": "verdana", "to": "sans-serif" },
++  // VibeOS: no verdana alias. /product/etc/fonts_customization.xml ships a real "verdana"
++  // family, and Skia (Chromium) would return this alias first (SkFontMgr_android.cpp:291-293).
+   { "name": "sans-serif-black", "to": "sans-serif", "weight": "900" },
+   { "name": "sans-serif-light", "to": "sans-serif", "weight": "300" },
+   { "name": "sans-serif-medium", "to": "sans-serif", "weight": "500" },
+-- 
+2.47.3
+

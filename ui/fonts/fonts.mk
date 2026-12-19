@@ -2,7 +2,7 @@
 # Copyright (C) 2026 The VibeOS Project
 # SPDX-License-Identifier: Apache-2.0
 #
-# VibeOS v5 system font wiring (Inter 4.1 static TTFs + /product/etc/fonts_customization.xml).
+# VibeOS v5 system font wiring (Inter 4.1 static TTFs, Verdana + /product/etc/fonts_customization.xml).
 # Staged by `vos fonts fetch` from vendor/vibeos/prebuilts/fonts.txt into vendor/vibeos-fonts/.
 # Inherited by vendor/vibeos/ui/rams.mk.
 
@@ -25,4 +25,8 @@ PRODUCT_PACKAGES += \
     Inter-ExtraBold.ttf \
     Inter-ExtraBoldItalic.ttf \
     Inter-Black.ttf \
-    Inter-BlackItalic.ttf
+    Inter-BlackItalic.ttf \
+    verdana.ttf \
+    verdanai.ttf \
+    verdanab.ttf \
+    verdanaz.ttf

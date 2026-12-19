@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Installs /product/etc/fonts_customization.xml (SystemFonts.OEM_XML) and
-// requires the 18 Inter 4.1 static TTFs staged in vendor/vibeos-fonts/ by
+// requires the 18 Inter 4.1 static TTFs and the 4 Verdana TTFs staged in vendor/vibeos-fonts/ by
 // `vos fonts fetch` (installed to /product/fonts/, SystemFonts.OEM_FONT_DIR).
 
 package {
@@ -33,5 +33,9 @@ prebuilt_etc {
         "Inter-ExtraBoldItalic.ttf",
         "Inter-Black.ttf",
         "Inter-BlackItalic.ttf",
+        "verdana.ttf",
+        "verdanai.ttf",
+        "verdanab.ttf",
+        "verdanaz.ttf",
     ],
 }

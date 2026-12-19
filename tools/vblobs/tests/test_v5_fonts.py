@@ -120,6 +120,9 @@ class V5FontsPinningAndToolTests(unittest.TestCase):
             f"font 400 oblique a.ttf a.ttf {'a'*64}\n",
             f"font 400 normal a.ttf sub/a.ttf {'a'*64}\n",
             "unknown x y z\n",
+            "local verdana private-fonts not_a_kind\n",
+            f"lfont 400 normal sub/v.ttf {'a'*64}\n",
+            f"lfont 450 normal v.ttf {'a'*64}\n",
         ]
         for text in bad_cases:
             with self.assertRaises(SystemExit):
@@ -200,6 +203,22 @@ class V5FontsPinningAndToolTests(unittest.TestCase):
                 f"{entry['file']} PostScript name={ps_name!r}, expected {entry['file'][:-4]!r}",
             )
 
+        local = spec["local"]
+        self.assertIsNotNone(local)
+        expected_ps = {
+            (400, "normal"): "Verdana",
+            (400, "italic"): "Verdana-Italic",
+            (700, "normal"): "Verdana-Bold",
+            (700, "italic"): "Verdana-BoldItalic",
+        }
+        for entry in local["fonts"]:
+            ttf_path = FONTS_STAGE / entry["file"]
+            self.assertEqual(_sha256_file(ttf_path), entry["sha256"])
+            weight_class, is_italic, ps_name = _parse_ttf_os2_and_ps(ttf_path.read_bytes())
+            self.assertEqual(weight_class, entry["weight"], entry["file"])
+            self.assertEqual(is_italic, entry["style"] == "italic", entry["file"])
+            self.assertEqual(ps_name, expected_ps[(entry["weight"], entry["style"])], entry["file"])
+
         self.assertEqual(
             (FONTS_STAGE / "Android.bp").read_text(encoding="utf-8"),
             render_android_bp(spec),
@@ -249,6 +268,16 @@ class V5FontsConfigAndOverlayTests(unittest.TestCase):
         for required_family in ("sans-serif", "sans-serif-condensed", "inter"):
             self.assertIn(required_family, named_families)
         self.assertEqual(named_families["sans-serif"].attrib.get("preload"), "always")
+
+        # The owner's Verdana (2026-12-19) is the one non-Inter family: its own pins.
+        local = spec["local"]
+        self.assertIsNotNone(local)
+        self.assertIn(local["family"], named_families)
+        verdana = {
+            (int(e.attrib["weight"]), e.attrib["style"]): (e.text or "").strip()
+            for e in named_families.pop(local["family"]).findall("font")
+        }
+        self.assertEqual(verdana, {(e["weight"], e["style"]): e["file"] for e in local["fonts"]})
 
         for fam_name, fam_elem in named_families.items():
             mapped: dict[tuple[int, str], str] = {}
@@ -303,9 +332,17 @@ class V5FontsConfigAndOverlayTests(unittest.TestCase):
         self.assertIn("product_specific: true", bp)
         self.assertIn("fonts_customization.xml", mk)
 
-        for entry in spec["fonts"]:
+        for entry in spec["fonts"] + spec["local"]["fonts"]:
             self.assertIn(f'"{entry["file"]}"', bp)
             self.assertIn(entry["file"], mk)
+
+    def test_framework_alias_does_not_shadow_verdana(self) -> None:
+        # patches/frameworks/base 0088: Skia returns the first family with a name, so the
+        # AOSP verdana -> sans-serif alias must not exist next to the product "verdana" family.
+        alias_json = TREE_ROOT / "frameworks" / "base" / "data" / "fonts" / "alias.json"
+        if not alias_json.is_file():
+            self.skipTest(f"{alias_json} not in this checkout")
+        self.assertNotIn('"name": "verdana"', alias_json.read_text(encoding="utf-8"))
 
     def test_framework_overlay_font_config_values(self) -> None:
         root = ET.parse(FRAMEWORK_CONFIG).getroot()

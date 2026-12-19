@@ -7,6 +7,12 @@
                              Android.bp in vendor/vibeos-fonts/ (outside git: no
                              binaries in git).
     python3 -m fonts verify  verify that vendor/vibeos-fonts/ matches prebuilts/fonts.txt.
+
+Besides the downloaded archive, fonts.txt can pin one local font family that cannot be
+downloaded (the owner's licensed Verdana, 2026-12-19): `local` names the family, the
+directory under $HOME holding the files, and the Soong licence kind; each `lfont` pins one
+file. fetch copies them from that directory after checking every sha256, and fails if a file
+is missing or different.
 """
 
 from __future__ import annotations
@@ -28,6 +34,9 @@ STAGE = os.path.join(SRC, "vendor", "vibeos-fonts")
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 VALID_WEIGHTS = frozenset({100, 200, 300, 400, 500, 600, 700, 800, 900})
 VALID_STYLES = frozenset({"normal", "italic"})
+FAMILY_RE = re.compile(r"^[a-z0-9][a-z0-9._-]*$")
+# Soong licence kinds (build/soong/licenses/Android.bp), e.g. legacy_by_exception_only.
+LICENSE_KIND_RE = re.compile(r"^(legacy_[a-z_]+|SPDX-license-identifier-[A-Za-z0-9.+-]+)$")
 
 
 def parse(text: str) -> dict:
@@ -35,8 +44,11 @@ def parse(text: str) -> dict:
     archive = None
     lic = None
     fonts: list[dict] = []
+    local = None
+    local_fonts: list[dict] = []
     seen_dest: set[str] = set()
     seen_style: set[tuple[int, str]] = set()
+    seen_local_style: set[tuple[int, str]] = set()
 
     for lineno, raw in enumerate(text.splitlines(), 1):
         line = raw.split("#", 1)[0].strip()
@@ -85,12 +97,44 @@ def parse(text: str) -> dict:
                     "sha256": f[5],
                 }
             )
+        elif kind == "local":
+            if len(f) != 4 or not FAMILY_RE.match(f[1]) or not FAMILY_RE.match(f[2]) \
+                    or not LICENSE_KIND_RE.match(f[3]):
+                raise SystemExit(f"fonts: fonts.txt:{lineno}: invalid local entry {line!r}")
+            if local is not None:
+                raise SystemExit(f"fonts: fonts.txt:{lineno}: duplicate local entry")
+            local = {"family": f[1], "dir": f[2], "license_kind": f[3]}
+        elif kind == "lfont":
+            if len(f) != 5 or not f[1].isdigit() or not SHA256_RE.match(f[4]):
+                raise SystemExit(f"fonts: fonts.txt:{lineno}: invalid lfont entry {line!r}")
+            weight = int(f[1])
+            style = f[2]
+            dest = f[3]
+            if weight not in VALID_WEIGHTS or style not in VALID_STYLES:
+                raise SystemExit(
+                    f"fonts: fonts.txt:{lineno}: invalid weight/style {weight}/{style}"
+                )
+            if "/" in dest or "\\" in dest or not dest.endswith(".ttf"):
+                raise SystemExit(f"fonts: fonts.txt:{lineno}: invalid font filename {dest!r}")
+            if dest in seen_dest:
+                raise SystemExit(f"fonts: fonts.txt:{lineno}: duplicate font filename {dest!r}")
+            if (weight, style) in seen_local_style:
+                raise SystemExit(
+                    f"fonts: fonts.txt:{lineno}: duplicate local weight/style {weight}/{style}"
+                )
+            seen_dest.add(dest)
+            seen_local_style.add((weight, style))
+            local_fonts.append({"weight": weight, "style": style, "file": dest, "sha256": f[4]})
         else:
             raise SystemExit(f"fonts: fonts.txt:{lineno}: unknown directive {kind!r}")
 
     if archive is None or lic is None or not fonts:
         raise SystemExit("fonts: fonts.txt must declare archive, license, and at least one font")
-    return {"archive": archive, "license": lic, "fonts": fonts}
+    if (local is None) != (not local_fonts):
+        raise SystemExit("fonts: fonts.txt: `local` and `lfont` entries go together")
+    if local is not None:
+        local["fonts"] = local_fonts
+    return {"archive": archive, "license": lic, "fonts": fonts, "local": local}
 
 
 def _sha256_bytes(data: bytes) -> str:
@@ -146,6 +190,33 @@ def render_android_bp(spec: dict) -> str:
                 "",
             ]
         )
+    local = spec.get("local")
+    if local is not None:
+        lic_name = f'vibeos_fonts_{local["family"]}_license'
+        lines.extend(
+            [
+                "license {",
+                f'    name: "{lic_name}",',
+                '    visibility: [":__subpackages__"],',
+                "    license_kinds: [",
+                f'        "{local["license_kind"]}",',
+                "    ],",
+                "}",
+                "",
+            ]
+        )
+        for e in local["fonts"]:
+            lines.extend(
+                [
+                    "prebuilt_font {",
+                    f'    name: "{e["file"]}",',
+                    f'    src: "{e["file"]}",',
+                    f'    licenses: ["{lic_name}"],',
+                    "    product_specific: true,",
+                    "}",
+                    "",
+                ]
+            )
     return "\n".join(lines)
 
 
@@ -193,6 +264,23 @@ def fetch(lock_path: str = LOCK, cache_dir: str = CACHE, stage_dir: str = STAGE)
                 return False
             extracted[e["file"]] = data
 
+    local = spec.get("local")
+    if local is not None:
+        src_dir = os.path.join(os.environ.get("HOME", "/home/builder"), local["dir"])
+        for e in local["fonts"]:
+            path = os.path.join(src_dir, e["file"])
+            if not os.path.isfile(path):
+                print(f"fonts: missing {path} (local {local['family']} fonts)")
+                return False
+            with open(path, "rb") as fh:
+                data = fh.read()
+            got = _sha256_bytes(data)
+            if got != e["sha256"]:
+                print(f"fonts: {path} is {got}, fonts.txt says {e['sha256']}")
+                return False
+            extracted[e["file"]] = data
+        print(f"fonts: {len(local['fonts'])} local {local['family']} fonts sha256 as pinned")
+
     # Atomically populate stage_dir via a sibling temporary directory.
     parent = os.path.dirname(os.path.abspath(stage_dir))
     os.makedirs(parent, exist_ok=True)
@@ -226,6 +314,8 @@ def verify(lock_path: str = LOCK, stage_dir: str = STAGE) -> bool:
     checks = [(spec["license"]["file"], spec["license"]["sha256"])] + [
         (e["file"], e["sha256"]) for e in spec["fonts"]
     ]
+    if spec.get("local") is not None:
+        checks += [(e["file"], e["sha256"]) for e in spec["local"]["fonts"]]
     for fname, expected in checks:
         path = os.path.join(stage_dir, fname)
         if not os.path.isfile(path):
