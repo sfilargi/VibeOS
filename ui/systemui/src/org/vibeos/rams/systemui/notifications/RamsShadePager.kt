@@ -124,7 +124,29 @@ object RamsShadePagerLogic {
         density: Float,
         thresholds: ShadePagerThresholds = ShadePagerThresholds.StockOxygenOs,
     ): Boolean {
-        val sign = expectedSwipeSign(currentPage, isRtl)
+        return shouldCommitSwipe(
+            swipeSign = expectedSwipeSign(currentPage, isRtl),
+            displacementXPx = displacementXPx,
+            velocityXPxPerSec = velocityXPxPerSec,
+            density = density,
+            thresholds = thresholds,
+        )
+    }
+
+    /**
+     * The same stock release rule as [shouldSwitchPage] for a swipe whose on-screen direction is
+     * [swipeSign] (`+1f` = finger moving right, `-1f` = left): it commits iff displacement and
+     * velocity both point that way and the fling or drag threshold is met
+     * (`OplusAxisSwipeDetector.java:220-231`).
+     */
+    fun shouldCommitSwipe(
+        swipeSign: Float,
+        displacementXPx: Float,
+        velocityXPxPerSec: Float,
+        density: Float,
+        thresholds: ShadePagerThresholds = ShadePagerThresholds.StockOxygenOs,
+    ): Boolean {
+        val sign = swipeSign
         val signedDx = displacementXPx * sign
         val signedVx = velocityXPxPerSec * sign
         if (signedDx < 0f || signedVx < 0f) {
@@ -191,6 +213,44 @@ object RamsShadePagerLogic {
     }
 }
 
+/** Where a horizontal swipe on the expanded Control center leads. */
+enum class ControlsSwipeTarget {
+    /** Back to the Notifications shade (from the first page). */
+    Notifications,
+
+    /** The previous Control center page. */
+    PreviousPage,
+
+    /** The next Control center page. */
+    NextPage,
+}
+
+/**
+ * Horizontal paging of the expanded Control center (owner 2026-12-19): its pages sit in one row
+ * after Notifications, Notifications | page 1 | page 2, like AOSP's paged Quick Settings tiles
+ * (`PagedTileLayout`, `ViewPager` with `PageIndicator`). Swiping toward Notifications
+ * ([RamsShadePagerLogic.expectedSwipeSign] for [ShadePage.Controls]) goes back one page, and
+ * from the first page to Notifications as before; swiping the other way goes to the next page.
+ * The last page has nothing after it.
+ */
+object RamsControlsPaging {
+    fun target(
+        pageIndex: Int,
+        pageCount: Int,
+        swipeSign: Float,
+        isRtl: Boolean,
+        canPageToNotifications: Boolean,
+    ): ControlsSwipeTarget? {
+        val towardNotifications = swipeSign == RamsShadePagerLogic.expectedSwipeSign(ShadePage.Controls, isRtl)
+        return when {
+            towardNotifications && pageIndex > 0 -> ControlsSwipeTarget.PreviousPage
+            towardNotifications && canPageToNotifications -> ControlsSwipeTarget.Notifications
+            !towardNotifications && pageIndex < pageCount - 1 -> ControlsSwipeTarget.NextPage
+            else -> null
+        }
+    }
+}
+
 private enum class PagerAxisLock {
     Undecided,
     Horizontal,
@@ -211,16 +271,43 @@ fun Modifier.ramsShadeHorizontalPager(
     onDragOffsetChanged: (Float) -> Unit = {},
     onSwitchPage: () -> Unit,
 ): Modifier {
-    val density = LocalDensity.current.density
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val expectedSign = RamsShadePagerLogic.expectedSwipeSign(currentPage, isRtl)
+    return ramsHorizontalPaging(
+        enabled = enabled,
+        thresholds = thresholds,
+        canStartAt = canStartAt,
+        canSwipe = { sign -> sign == expectedSign },
+        onDragOffsetChanged = onDragOffsetChanged,
+        onSwipe = { onSwitchPage() },
+    )
+}
+
+/**
+ * The stock OxygenOS horizontal swipe of [ramsShadeHorizontalPager] for a surface that can page
+ * either way: [canSwipe] says whether a swipe in an on-screen direction (`+1f` right, `-1f`
+ * left) leads anywhere, and [onSwipe] gets that direction once the stock release rule
+ * ([RamsShadePagerLogic.shouldCommitSwipe]) commits it. A swipe that leads nowhere is left alone.
+ */
+@Composable
+fun Modifier.ramsHorizontalPaging(
+    enabled: Boolean = true,
+    thresholds: ShadePagerThresholds = ShadePagerThresholds.StockOxygenOs,
+    canStartAt: (downPos: Offset, size: IntSize) -> Boolean = { _, _ -> true },
+    canSwipe: (swipeSign: Float) -> Boolean,
+    onDragOffsetChanged: (Float) -> Unit = {},
+    onSwipe: (swipeSign: Float) -> Unit,
+): Modifier {
+    val density = LocalDensity.current.density
     val touchSlopPx = LocalViewConfiguration.current.touchSlop
     val currentCanStartAt by rememberUpdatedState(canStartAt)
+    val currentCanSwipe by rememberUpdatedState(canSwipe)
     val currentOnDragOffsetChanged by rememberUpdatedState(onDragOffsetChanged)
-    val currentOnSwitchPage by rememberUpdatedState(onSwitchPage)
+    val currentOnSwipe by rememberUpdatedState(onSwipe)
 
     if (!enabled) return this
 
-    return pointerInput(currentPage, isRtl, density, touchSlopPx, thresholds) {
+    return pointerInput(density, touchSlopPx, thresholds) {
         val velocityTracker = VelocityTracker()
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Main)
@@ -230,7 +317,7 @@ fun Modifier.ramsShadeHorizontalPager(
             velocityTracker.resetTracking()
             velocityTracker.addPosition(down.uptimeMillis, down.position)
 
-            val expectedSign = RamsShadePagerLogic.expectedSwipeSign(currentPage, isRtl)
+            var swipeSign = 0f
             var axisLock = PagerAxisLock.Undecided
             var lastDx = 0f
             var gestureCancelled = false
@@ -268,13 +355,15 @@ fun Modifier.ramsShadeHorizontalPager(
                             break
                         }
                         RamsShadePagerLogic.isHorizontalLock(dx, dy, touchSlopPx, thresholds) -> {
-                            if (dx * expectedSign > 0f) {
+                            val sign = if (dx > 0f) 1f else -1f
+                            if (currentCanSwipe(sign)) {
+                                swipeSign = sign
                                 axisLock = PagerAxisLock.Horizontal
                                 change.consume()
                                 currentOnDragOffsetChanged(dx)
                             } else {
-                                // Swiping toward the outer edge cannot page further; leave
-                                // untouched without switching.
+                                // Nothing lies that way (e.g. the outer edge): leave the
+                                // gesture untouched without switching.
                                 gestureCancelled = true
                                 break
                             }
@@ -282,7 +371,7 @@ fun Modifier.ramsShadeHorizontalPager(
                     }
                 } else if (axisLock == PagerAxisLock.Horizontal) {
                     change.consume()
-                    currentOnDragOffsetChanged(if (dx * expectedSign > 0f) dx else 0f)
+                    currentOnDragOffsetChanged(if (dx * swipeSign > 0f) dx else 0f)
                 }
             }
 
@@ -291,16 +380,15 @@ fun Modifier.ramsShadeHorizontalPager(
                 if (!gestureCancelled) {
                     val velocityX = velocityTracker.calculateVelocity().x
                     if (
-                        RamsShadePagerLogic.shouldSwitchPage(
-                            currentPage = currentPage,
-                            isRtl = isRtl,
+                        RamsShadePagerLogic.shouldCommitSwipe(
+                            swipeSign = swipeSign,
                             displacementXPx = lastDx,
                             velocityXPxPerSec = velocityX,
                             density = density,
                             thresholds = thresholds,
                         )
                     ) {
-                        currentOnSwitchPage()
+                        currentOnSwipe(swipeSign)
                     }
                 }
             }

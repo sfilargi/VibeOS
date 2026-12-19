@@ -36,7 +36,9 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.vibeos.ui.components.IconBadge
 import com.vibeos.ui.components.LevelSlider
@@ -53,11 +55,15 @@ import kotlinx.coroutines.flow.StateFlow
 import org.vibeos.rams.design.ComposeViewOwner
 import org.vibeos.rams.design.DrawerState
 import org.vibeos.rams.design.StatusLineState
-import org.vibeos.rams.systemui.notifications.ShadePage
-import org.vibeos.rams.systemui.notifications.ramsShadeHorizontalPager
+import org.vibeos.rams.systemui.notifications.ControlsSwipeTarget
+import org.vibeos.rams.systemui.notifications.RamsControlsPaging
+import org.vibeos.rams.systemui.notifications.ramsHorizontalPaging
 
 /** Dimmed scrim alpha behind the pull-down Controls sheet. */
 const val RAMS_CONTROLS_SCRIM_ALPHA: Float = 0.22f
+
+/** Pages of the expanded Control center: the v5 PanelExpanded page and the extra controls page. */
+private const val EXPANDED_PAGE_COUNT = 2
 
 /** Action callbacks dispatched by [RamsControlsSheet] and [RamsControlsSheetFrame]. */
 @Immutable
@@ -295,6 +301,17 @@ fun RamsControlsSheetFrame(
 
     var page by remember(initialPage) { mutableStateOf(initialPage) }
     var expandedPageIndex by remember { mutableIntStateOf(0) }
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    // Notifications | page 1 | page 2 (RamsControlsPaging).
+    val controlsSwipeTarget: (Float) -> ControlsSwipeTarget? = { sign ->
+        RamsControlsPaging.target(
+            pageIndex = expandedPageIndex,
+            pageCount = EXPANDED_PAGE_COUNT,
+            swipeSign = sign,
+            isRtl = isRtl,
+            canPageToNotifications = onPageToNotifications != null,
+        )
+    }
     var localNow by remember { mutableStateOf(nowOverride ?: LocalDateTime.now()) }
 
     if (nowOverride == null) {
@@ -328,10 +345,17 @@ fun RamsControlsSheetFrame(
                     translationY = -(1f - clampedProgress) * size.height
                 }
             }
-            .ramsShadeHorizontalPager(
-                currentPage = ShadePage.Controls,
-                enabled = page == VibePanelPage.Expanded && onPageToNotifications != null,
-                onSwitchPage = { onPageToNotifications?.invoke() },
+            .ramsHorizontalPaging(
+                enabled = page == VibePanelPage.Expanded,
+                canSwipe = { sign -> controlsSwipeTarget(sign) != null },
+                onSwipe = { sign ->
+                    when (controlsSwipeTarget(sign)) {
+                        ControlsSwipeTarget.Notifications -> onPageToNotifications?.invoke()
+                        ControlsSwipeTarget.PreviousPage -> expandedPageIndex -= 1
+                        ControlsSwipeTarget.NextPage -> expandedPageIndex += 1
+                        null -> Unit
+                    }
+                },
             )
             .then(sheetGestureModifier),
     ) {

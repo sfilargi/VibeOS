@@ -4,6 +4,11 @@
  */
 package org.vibeos.rams.systemui.controls
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -41,6 +46,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -74,6 +80,9 @@ import java.util.Locale
 
 /** CSS opacity 0.85 of the panel's status line and notification text (`PanelParts.kt:50`). */
 internal const val PanelTextAlpha = 0.85f
+
+/** Control center page slide, as the Notifications <-> Control center switch (300 ms). */
+private const val PANEL_PAGE_SLIDE_MS = 300
 
 private val PanelTimeFormat = DateTimeFormatter.ofPattern("h:mm", Locale.US)
 private val PanelDateFormat = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US)
@@ -311,7 +320,8 @@ internal fun VibeShadeCard(notice: VibePanelNotice, onClick: () -> Unit) {
  * Page 0 matches `PanelExpanded.dc.html` 1:1 (clock/status, Brightness [LevelSlider], 12 wide
  * pill tiles in 2 columns, optional Now Playing media card, and bottom Edit / page dots /
  * Settings / Power buttons). Page 1 provides owner-requested extra controls (Auto-brightness
- * switch and Media volume [LevelSlider]) via the existing bottom page indicator.
+ * switch and Media volume [LevelSlider]). The pages are swiped sideways (RamsControlsPaging in
+ * the sheet) or picked with the bottom page dots.
  */
 @Composable
 fun VibePanelExpandedScreen(
@@ -383,82 +393,103 @@ fun VibePanelExpandedScreen(
                 )
             }
 
-            if (pageIndex == 0 || secondaryPageContent == null) {
-                // 2-column grid of up to 12 wide 64 dp pill tiles; 204 from top.
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 204.dp, start = margin, end = margin),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    tiles.take(12).chunked(2).forEach { pair ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            pair.forEach { tile ->
-                                VibeWideTile(
-                                    tile = tile,
-                                    onClick = { onTileClick(tile) },
+            // The pages slide like the Notifications <-> Control center switch (300 ms
+            // FastOutSlowIn, FromNotificationsShadeToQuickSettingsShadeTransition), toward the
+            // start for the next page; slideIntoContainer mirrors it in RTL.
+            AnimatedContent(
+                targetState = pageIndex,
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.TopStart,
+                transitionSpec = {
+                    val towards = if (targetState > initialState) {
+                        AnimatedContentTransitionScope.SlideDirection.Start
+                    } else {
+                        AnimatedContentTransitionScope.SlideDirection.End
+                    }
+                    val spec = tween<IntOffset>(PANEL_PAGE_SLIDE_MS, easing = FastOutSlowInEasing)
+                    slideIntoContainer(towards, spec) togetherWith slideOutOfContainer(towards, spec)
+                },
+                label = "PanelExpandedPage",
+            ) { shownPage ->
+                Box(Modifier.fillMaxSize()) {
+                    if (shownPage == 0 || secondaryPageContent == null) {
+                        // 2-column grid of up to 12 wide 64 dp pill tiles; 204 from top.
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 204.dp, start = margin, end = margin),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            tiles.take(12).chunked(2).forEach { pair ->
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    pair.forEach { tile ->
+                                        VibeWideTile(
+                                            tile = tile,
+                                            onClick = { onTileClick(tile) },
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
+                                    if (pair.size == 1) {
+                                        Spacer(Modifier.weight(1f))
+                                    }
+                                }
+                            }
+                        }
+
+                        // Now playing card (only rendered when media is supplied/playing); 676 from top.
+                        if (media != null) {
+                            val cardShape = RoundedCornerShape(24.dp)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 676.dp, start = margin, end = margin)
+                                    .vibeOutline(cardShape)
+                                    .padding(horizontal = 16.dp + snapped, vertical = 14.dp + snapped),
+                                horizontalArrangement = Arrangement.spacedBy(VibeTheme.dimens.gap),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                IconBadge(VibeIcons.Music)
+                                Column(
                                     modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    VibeText(media.title, VibeTheme.type.label)
+                                    VibeText(media.subtitle, VibeTheme.type.meta, alpha = VibeAlpha.Soft)
+                                }
+                                CircleIconButton(
+                                    VibeIcons.SkipBack,
+                                    "Previous",
+                                    onClick = onMediaPrev,
+                                    size = 40.dp,
+                                    iconSize = 16.dp,
+                                )
+                                CircleIconButton(
+                                    if (media.playing) VibeIcons.Pause else VibeIcons.Play,
+                                    if (media.playing) "Pause" else "Play",
+                                    onClick = onMediaPlayPause,
+                                    size = 44.dp,
+                                    iconSize = 18.dp,
+                                    filled = true,
+                                )
+                                CircleIconButton(
+                                    VibeIcons.SkipForward,
+                                    "Next",
+                                    onClick = onMediaNext,
+                                    size = 40.dp,
+                                    iconSize = 16.dp,
                                 )
                             }
-                            if (pair.size == 1) {
-                                Spacer(Modifier.weight(1f))
-                            }
                         }
-                    }
-                }
-
-                // Now playing card (only rendered when media is supplied/playing); 676 from top.
-                if (media != null) {
-                    val cardShape = RoundedCornerShape(24.dp)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 676.dp, start = margin, end = margin)
-                            .vibeOutline(cardShape)
-                            .padding(horizontal = 16.dp + snapped, vertical = 14.dp + snapped),
-                        horizontalArrangement = Arrangement.spacedBy(VibeTheme.dimens.gap),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        IconBadge(VibeIcons.Music)
+                    } else {
                         Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
-                            VibeText(media.title, VibeTheme.type.label)
-                            VibeText(media.subtitle, VibeTheme.type.meta, alpha = VibeAlpha.Soft)
-                        }
-                        CircleIconButton(
-                            VibeIcons.SkipBack,
-                            "Previous",
-                            onClick = onMediaPrev,
-                            size = 40.dp,
-                            iconSize = 16.dp,
-                        )
-                        CircleIconButton(
-                            if (media.playing) VibeIcons.Pause else VibeIcons.Play,
-                            if (media.playing) "Pause" else "Play",
-                            onClick = onMediaPlayPause,
-                            size = 44.dp,
-                            iconSize = 18.dp,
-                            filled = true,
-                        )
-                        CircleIconButton(
-                            VibeIcons.SkipForward,
-                            "Next",
-                            onClick = onMediaNext,
-                            size = 40.dp,
-                            iconSize = 16.dp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 204.dp, start = margin, end = margin),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            content = secondaryPageContent,
                         )
                     }
                 }
-            } else {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 204.dp, start = margin, end = margin),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    content = secondaryPageContent,
-                )
             }
 
             // Bottom action row: Edit, page dots, Settings, Power; 48 above bottom.

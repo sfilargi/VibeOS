@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
@@ -18,6 +19,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import java.time.LocalDateTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -25,6 +27,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.vibeos.rams.screenshot.RamsScreenshotRule
+import org.vibeos.rams.systemui.notifications.ControlsSwipeTarget
+import org.vibeos.rams.systemui.notifications.RamsControlsPaging
 import org.vibeos.rams.systemui.notifications.RamsShadePagerLogic
 import org.vibeos.rams.systemui.notifications.ShadePage
 import org.vibeos.rams.systemui.notifications.ShadePagerThresholds
@@ -34,7 +38,8 @@ import org.vibeos.rams.systemui.notifications.ramsShadeHorizontalPager
  * Host Robolectric verification of stock OxygenOS horizontal shade paging between Notifications
  * (`Overlays.NotificationsShade`) and Control center (`Overlays.QuickSettingsShade`), covering
  * both directions, stock thresholds (`1.6x` touchSlop, `30 dp` / `250 dp/s` fling, `90 dp` drag),
- * RTL mirroring, notification card exclusion, brightness slider priority, and edit-mode gating.
+ * RTL mirroring, notification card exclusion, brightness slider priority, and edit-mode gating,
+ * and the Control center's own pages in the same row (Notifications | page 1 | page 2).
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w424dp-h933dp-xxhdpi")
@@ -355,6 +360,80 @@ class RamsShadePagerRoboTest {
     }
 
     @Test
+    fun controlsPagingTargetsChainNotificationsPage1AndPage2() {
+        fun target(page: Int, sign: Float, rtl: Boolean = false, toNotifications: Boolean = true) =
+            RamsControlsPaging.target(page, pageCount = 2, swipeSign = sign, isRtl = rtl, canPageToNotifications = toNotifications)
+
+        // LTR: right (+1) goes back toward Notifications, left (-1) goes to the next page.
+        assertEquals(ControlsSwipeTarget.Notifications, target(0, 1f))
+        assertEquals(ControlsSwipeTarget.NextPage, target(0, -1f))
+        assertEquals(ControlsSwipeTarget.PreviousPage, target(1, 1f))
+        assertNull(target(1, -1f))
+        // Without a Notifications shade to page to, page 1's back swipe leads nowhere.
+        assertNull(target(0, 1f, toNotifications = false))
+        // RTL mirrors both directions.
+        assertEquals(ControlsSwipeTarget.Notifications, target(0, -1f, rtl = true))
+        assertEquals(ControlsSwipeTarget.NextPage, target(0, 1f, rtl = true))
+        assertEquals(ControlsSwipeTarget.PreviousPage, target(1, -1f, rtl = true))
+        assertNull(target(1, 1f, rtl = true))
+    }
+
+    @Test
+    fun controlsSheetSwipesLeftAndRightBetweenItsPagesAndBackToNotifications() {
+        var pageToNotifCount = 0
+        val density = 3f
+
+        screenshotRule.composeRule.setContent {
+            RamsControlsSheetFrame(
+                progress = 1f,
+                state = RamsControlsState(
+                    batteryPercent = 82,
+                    brightnessPercent = 50,
+                    wifiEnabled = true,
+                    wifiSsid = "Home-5G",
+                    connection = ControlsConnection.Wifi,
+                ),
+                actions = RamsControlsActions(),
+                nowOverride = fixedNow,
+                onPageToNotifications = { pageToNotifCount++ },
+            )
+        }
+        val rule = screenshotRule.composeRule
+        val sheet = rule.onNodeWithTag("rams_controls_sheet")
+        fun swipeBy(dp: Float) = sheet.performTouchInput {
+            swipe(start = Offset(700f, 2200f), end = Offset(700f + dp * density, 2200f), durationMillis = 700L)
+        }
+
+        // Page 1: a short left drag (60 dp < 90 dp) stays.
+        swipeBy(-60f)
+        rule.waitForIdle()
+        rule.onNodeWithTag("rams_controls_auto_brightness").assertDoesNotExist()
+
+        // Page 1 -> page 2 with a left drag past 90 dp.
+        swipeBy(-110f)
+        rule.waitForIdle()
+        rule.onNodeWithTag("rams_controls_auto_brightness").assertIsDisplayed()
+        rule.onNodeWithTag("rams_controls_media").assertIsDisplayed()
+
+        // Page 2 is the last page: a further left swipe changes nothing.
+        swipeBy(-110f)
+        rule.waitForIdle()
+        rule.onNodeWithTag("rams_controls_auto_brightness").assertIsDisplayed()
+        assertEquals(0, pageToNotifCount)
+
+        // Page 2 -> page 1 with a right drag; it does not skip to Notifications.
+        swipeBy(110f)
+        rule.waitForIdle()
+        rule.onNodeWithTag("rams_controls_auto_brightness").assertDoesNotExist()
+        assertEquals(0, pageToNotifCount)
+
+        // Page 1 -> Notifications with a right drag, as before.
+        swipeBy(110f)
+        rule.waitForIdle()
+        assertEquals(1, pageToNotifCount)
+    }
+
+    @Test
     fun controlsEditSubPageDisablesHorizontalPaging() {
         var pageToNotifCount = 0
         val density = 3f
@@ -422,7 +501,7 @@ class RamsShadePagerRoboTest {
     }
 
     @Test
-    fun rtlControlsSwipesLeftToNotifications() {
+    fun rtlControlsPagesAreMirroredAndSwipeLeftFromPage1ToNotifications() {
         var controlsToNotif = 0
         val density = 3f
 
@@ -438,24 +517,30 @@ class RamsShadePagerRoboTest {
             }
         }
 
-        val sheet = screenshotRule.composeRule.onNodeWithTag("rams_controls_sheet")
-        // In RTL, Control center is on the left: swipe right must NOT switch; swipe left MUST switch.
-        sheet.performTouchInput {
-            swipe(
-                start = Offset(250f, 2200f),
-                end = Offset(250f + 140f * density, 2200f),
-                durationMillis = 120L,
-            )
+        val rule = screenshotRule.composeRule
+        val sheet = rule.onNodeWithTag("rams_controls_sheet")
+        fun swipeRight() = sheet.performTouchInput {
+            swipe(start = Offset(250f, 2200f), end = Offset(250f + 140f * density, 2200f), durationMillis = 120L)
         }
+        fun swipeLeft() = sheet.performTouchInput {
+            swipe(start = Offset(900f, 2200f), end = Offset(900f - 140f * density, 2200f), durationMillis = 120L)
+        }
+        // In RTL the row is mirrored: page 2 | page 1 | Notifications. Swiping right on page 1
+        // goes to page 2, never to Notifications.
+        swipeRight()
+        rule.waitForIdle()
         assertEquals(0, controlsToNotif)
+        rule.onNodeWithTag("rams_controls_auto_brightness").assertIsDisplayed()
 
-        sheet.performTouchInput {
-            swipe(
-                start = Offset(900f, 2200f),
-                end = Offset(900f - 140f * density, 2200f),
-                durationMillis = 120L,
-            )
-        }
+        // Swiping left on page 2 comes back to page 1, not to Notifications.
+        swipeLeft()
+        rule.waitForIdle()
+        assertEquals(0, controlsToNotif)
+        rule.onNodeWithTag("rams_controls_auto_brightness").assertDoesNotExist()
+
+        // Swiping left on page 1 goes to Notifications.
+        swipeLeft()
+        rule.waitForIdle()
         assertEquals(1, controlsToNotif)
     }
 }
