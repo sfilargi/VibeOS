@@ -123,11 +123,10 @@ object RamsStatusLineLogic {
     }
 
     /**
-     * Time and date are omitted on Lockscreen and when RamsLauncher's Home face is visible
-     * because the 88 sp clock face already shows both (DESIGN-RULES.md, StatusLine/README.md).
+     * Time and date are omitted on Lockscreen because its large clock already shows both.
+     * Home shows them: the v5 home grid has no clock face (owner, release 30 plan).
      */
-    fun shouldShowTime(isLockscreenVisible: Boolean, isHomeFaceVisible: Boolean): Boolean =
-        !isLockscreenVisible && !isHomeFaceVisible
+    fun shouldShowTime(isLockscreenVisible: Boolean): Boolean = !isLockscreenVisible
 
     /** Formats wall-clock time as 24-hour `HH:mm`. */
     fun formatTime(now: LocalDateTime): String =
@@ -365,7 +364,6 @@ object RamsStatusLineLogic {
     fun buildInputs(
         now: LocalDateTime,
         isLockscreenVisible: Boolean,
-        isHomeFaceVisible: Boolean,
         flightMode: Boolean,
         online: Boolean,
         batteryPercent: Int,
@@ -373,10 +371,7 @@ object RamsStatusLineLogic {
         ongoingCall: OngoingCallState,
         locale: Locale = Locale.getDefault(),
     ): RamsStatusLineInputs = RamsStatusLineInputs(
-        showTime = shouldShowTime(
-            isLockscreenVisible = isLockscreenVisible,
-            isHomeFaceVisible = isHomeFaceVisible,
-        ),
+        showTime = shouldShowTime(isLockscreenVisible = isLockscreenVisible),
         timeText = formatTime(now),
         dateCandidates = formatDateCandidates(now.toLocalDate(), locale),
         flightMode = flightMode,

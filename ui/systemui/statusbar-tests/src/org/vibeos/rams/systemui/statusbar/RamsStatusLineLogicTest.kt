@@ -18,7 +18,7 @@ import org.vibeos.rams.design.RamsSpec
 /**
  * Pure-JVM host unit tests for [RamsStatusLineLogic] covering all 6 conditions in
  * `guidelines/components/StatusLine/README.md`, `1.3x` font-scale truncation rules,
- * Lockscreen/Home visibility suppression, call-duration formatting, and macan cutout
+ * Lockscreen visibility suppression, call-duration formatting, and macan cutout
  * exclusion math.
  */
 class RamsStatusLineLogicTest {
@@ -33,7 +33,6 @@ class RamsStatusLineLogicTest {
         val inputs = RamsStatusLineLogic.buildInputs(
             now = sunday13Dec,
             isLockscreenVisible = false,
-            isHomeFaceVisible = false,
             flightMode = false,
             online = true,
             batteryPercent = 84,
@@ -275,17 +274,15 @@ class RamsStatusLineLogicTest {
         assertEquals("Flight mode", flightSlot.secondaryText)
     }
 
-    // --- Lockscreen & Home visibility ---
+    // --- Lockscreen visibility (Home shows the time: the v5 home grid has no clock face) ---
 
     @Test
-    fun lockscreenAndHomeOmitTimeAndDateWhilePreservingNotices() {
-        assertFalse(RamsStatusLineLogic.shouldShowTime(isLockscreenVisible = true, isHomeFaceVisible = false))
-        assertFalse(RamsStatusLineLogic.shouldShowTime(isLockscreenVisible = false, isHomeFaceVisible = true))
-        assertFalse(RamsStatusLineLogic.shouldShowTime(isLockscreenVisible = true, isHomeFaceVisible = true))
-        assertTrue(RamsStatusLineLogic.shouldShowTime(isLockscreenVisible = false, isHomeFaceVisible = false))
+    fun lockscreenOmitsTimeAndDateWhilePreservingNotices() {
+        assertFalse(RamsStatusLineLogic.shouldShowTime(isLockscreenVisible = true))
+        assertTrue(RamsStatusLineLogic.shouldShowTime(isLockscreenVisible = false))
 
-        // Normal Home/Lock state -> completely empty left slot.
-        val emptyHome = RamsStatusLineLogic.resolveLeftSlot(
+        // Normal Lockscreen state -> completely empty left slot.
+        val emptyLock = RamsStatusLineLogic.resolveLeftSlot(
             showTime = false,
             timeText = "20:10",
             dateCandidates = listOf("Sun 13 Dec", "13 Dec", "13"),
@@ -294,10 +291,10 @@ class RamsStatusLineLogicTest {
             spacingPx = 30,
             measureWidthPx = ::approxWidthAt1x,
         )
-        assertTrue(emptyHome.isEmpty)
+        assertTrue(emptyLock.isEmpty)
 
-        // Home with flight mode -> shows "Flight mode" only, still omits clock/date.
-        val flightHome = RamsStatusLineLogic.resolveLeftSlot(
+        // Lockscreen with flight mode -> shows "Flight mode" only, still omits clock/date.
+        val flightLock = RamsStatusLineLogic.resolveLeftSlot(
             showTime = false,
             timeText = "20:10",
             dateCandidates = listOf("Sun 13 Dec", "13 Dec", "13"),
@@ -306,8 +303,8 @@ class RamsStatusLineLogicTest {
             spacingPx = 30,
             measureWidthPx = ::approxWidthAt1x,
         )
-        assertNull(flightHome.timeText)
-        assertEquals("Flight mode", flightHome.secondaryText)
+        assertNull(flightLock.timeText)
+        assertEquals("Flight mode", flightLock.secondaryText)
     }
 
     // --- Ongoing call bridge resolution ---

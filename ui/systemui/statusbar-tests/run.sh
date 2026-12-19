@@ -1,7 +1,7 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
 # Pure-JVM host unit tests for RamsStatusLineLogic (condition table, 1.3x font-scale
-# truncation, Lockscreen/Home suppression, call duration formatting, cutout split math).
+# truncation, Lockscreen suppression, call duration formatting, cutout split math).
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)

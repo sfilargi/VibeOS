@@ -84,7 +84,7 @@ private val StatusTextStyle = vibeTextStyle(14.sp, FontWeight.Light, tabularNumb
  *
  * - **Left half:** `14 sp` Inter Light tabular time (`20:10`) + muted cream date (`Sun 13 Dec`,
  *   auto-shortening to `13 Dec` -> `13` under `font_scale = 1.3`), replaced by `"Flight mode"`
- *   or `"No connection"` when applicable. Omitted on Lockscreen and Home (`inputs.showTime == false`).
+ *   or `"No connection"` when applicable. Omitted on Lockscreen (`inputs.showTime == false`).
  * - **Right half:** empty when normal; muted `"Battery 18%"` (`<= 20%` and not charging),
  *   orange accent `"Battery 7%"` (`<= 10%` and not charging), or `"On a call  06:02"` with
  *   an orange [AccentDot] when a call continues in the background (tapping invokes [onReturnToCall]).
@@ -402,7 +402,6 @@ fun RamsStatusLine(
 fun LiveRamsStatusLine(
     modifier: Modifier = Modifier,
     isLockscreenVisible: Boolean = false,
-    isHomeFaceVisible: Boolean = false,
     ongoingCall: OngoingCallBridgeState? = null,
     cutoutRectPx: Rect? = null,
     bandHeight: Dp = Device.HoleCentre * 2,
@@ -457,7 +456,6 @@ fun LiveRamsStatusLine(
     val inputs = RamsStatusLineLogic.buildInputs(
         now = systemState.now,
         isLockscreenVisible = isLockscreenVisible,
-        isHomeFaceVisible = isHomeFaceVisible,
         flightMode = systemState.flightMode,
         online = systemState.online,
         batteryPercent = systemState.batteryPercent,
@@ -495,7 +493,6 @@ object RamsStatusLineViewFactory {
     fun create(
         context: Context,
         isLockscreenVisible: StateFlow<Boolean>,
-        isHomeFaceVisible: StateFlow<Boolean>,
         ongoingCall: StateFlow<OngoingCallBridgeState?>,
         onOpenControls: () -> Unit,
         onPullDownControls: (() -> Unit)? = null,
@@ -504,12 +501,10 @@ object RamsStatusLineViewFactory {
     ): ComposeView = ComposeView(context).apply {
         setContent {
             val locked by isLockscreenVisible.collectAsStateWithLifecycle()
-            val home by isHomeFaceVisible.collectAsStateWithLifecycle()
             val call by ongoingCall.collectAsStateWithLifecycle()
             LiveRamsStatusLine(
                 modifier = rootModifier,
                 isLockscreenVisible = locked,
-                isHomeFaceVisible = home,
                 ongoingCall = call,
                 backgroundColor = backgroundColor,
                 onOpenControls = onOpenControls,
