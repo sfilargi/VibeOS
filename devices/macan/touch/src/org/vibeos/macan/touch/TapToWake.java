@@ -40,6 +40,10 @@ import android.view.WindowManagerGlobal;
  *     lockscreen is secure. Type 16 pulses AOSP SystemUI ambient display immediately and runs
  *     stock's 500 ms / 5 mm software double-tap synthesizer; type 23 wakes and dismisses
  *     keyguard (matching stock {@code PanoramicAodGestureCallback}).
+ * <li>Tap to check phone (Pixel; owner 2026-12-19): with AOSP
+ *     {@code DOZE_TAP_SCREEN_GESTURE} on (AOSP default {@code config_dozeTapGestureEnabled}),
+ *     the panel runs in single-tap mode and a single tap (type 16) wakes the device with
+ *     {@code WAKE_REASON_TAP}, as AOSP {@code DozeTriggers} does for {@code REASON_SENSOR_TAP}.
  * <li>Proximity guard (stock system_server): from screen-off to screen-on, {@code gesture_prox}
  *     (33171066, fallback {@code TYPE_PROXIMITY}) drops gestures while near/face-down and turns
  *     node 1 off after 10 s; far turns it back on at once.
@@ -54,6 +58,7 @@ final class TapToWake {
     private static final String PKG_SYSTEMUI = "com.android.systemui";
     private static final String WAKE_TAG_DOUBLE_TAP =
             "oplus.wakeup.gesture:DOUBLE_TAP_SCREEN";
+    private static final String WAKE_TAG_TAP = "vibeos.wakeup.gesture:TAP_SCREEN";
     private static final String WAKE_TAG_SWIPE_UP =
             "oplus.wakeup.gesture:SWIPE_UP_ON_PANORAMIC";
 
@@ -293,9 +298,16 @@ final class TapToWake {
                 Settings.Secure.DOZE_ALWAYS_ON, 0, UserHandle.USER_CURRENT) != 0;
     }
 
+    /**
+     * Pixel's "Tap to check phone": AOSP {@code Settings.Secure.DOZE_TAP_SCREEN_GESTURE}, with
+     * AOSP's default {@code config_dozeTapGestureEnabled} when unset, as
+     * {@code AmbientDisplayConfiguration.tapGestureEnabled} reads it.
+     */
     private boolean dozeTapGesture() {
+        final int def = mContext.getResources().getBoolean(
+                com.android.internal.R.bool.config_dozeTapGestureEnabled) ? 1 : 0;
         return Settings.Secure.getIntForUser(mContext.getContentResolver(),
-                Settings.Secure.DOZE_TAP_SCREEN_GESTURE, 0, UserHandle.USER_CURRENT) != 0;
+                Settings.Secure.DOZE_TAP_SCREEN_GESTURE, def, UserHandle.USER_CURRENT) != 0;
     }
 
     private int oemGestureBitfield() {
@@ -419,7 +431,12 @@ final class TapToWake {
                 wakeDevice(WAKE_TAG_DOUBLE_TAP);
             }
         } else if (ev.type == TouchNative.GESTURE_SINGLE_TAP) {
-            if (aod) {
+            if (dozeTapGesture()) {
+                // Tap to check phone: AOSP DozeTriggers wakes on REASON_SENSOR_TAP
+                // (gentleWakeUp, PowerManager.WAKE_REASON_TAP) after its proximity check,
+                // which mNear above stands in for.
+                wakeDevice(WAKE_TAG_TAP, PowerManager.WAKE_REASON_TAP);
+            } else if (aod) {
                 handleSingleTap(ev, dbl);
             }
         } else if (ev.type == TouchNative.GESTURE_SWIPE_UP) {
@@ -474,8 +491,12 @@ final class TapToWake {
     }
 
     private void wakeDevice(String tag) {
+        wakeDevice(tag, PowerManager.WAKE_REASON_GESTURE);
+    }
+
+    private void wakeDevice(String tag, int reason) {
         try {
-            mPower.wakeUp(SystemClock.uptimeMillis(), PowerManager.WAKE_REASON_GESTURE, tag);
+            mPower.wakeUp(SystemClock.uptimeMillis(), reason, tag);
         } catch (RuntimeException e) {
             Log.e(TAG, "PowerManager.wakeUp failed (" + tag + ")", e);
         }
