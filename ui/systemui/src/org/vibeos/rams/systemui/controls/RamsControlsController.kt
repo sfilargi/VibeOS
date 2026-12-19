@@ -94,14 +94,19 @@ object RamsControlsIntents {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
 
-    /** Resolves main Settings intent (prefers `org.vibeos.settings`). */
-    fun settingsIntent(context: Context): Intent {
-        val ramsIntent = Intent(Settings.ACTION_SETTINGS)
+    /**
+     * The Control center gear: VibeOS Settings' launcher entry, the intent the home screen's
+     * Settings icon starts, so both reuse one Settings task (ActivityStarter task reuse by
+     * affinity). VibeOS Settings does not take `android.settings.SETTINGS` (that stays with AOSP
+     * Settings), so asking for it here opened a second, AOSP Settings task (owner 2026-12-19:
+     * "Settings 3 times" in Recents).
+     */
+    @Suppress("UNUSED_PARAMETER")
+    fun settingsIntent(context: Context): Intent =
+        Intent(Intent.ACTION_MAIN)
+            .addCategory(Intent.CATEGORY_LAUNCHER)
             .setPackage(SETTINGS_PACKAGE)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        if (canResolve(context, ramsIntent)) return ramsIntent
-        return Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    }
 
     /** Resolves Notification Settings intent (`Manage` button in Notification Shade). */
     fun notificationsSettingsIntent(): Intent =
