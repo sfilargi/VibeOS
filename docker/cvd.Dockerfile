@@ -8,7 +8,7 @@ ARG userid=1000
 ARG groupid=1000
 ARG username=builder
 ARG CF_CHANNEL=android-cuttlefish
-ARG CF_VERSION=1.57.15
+ARG CF_VERSION=1.60.2
 
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl \
  && install -m 0755 -d /etc/apt/keyrings \

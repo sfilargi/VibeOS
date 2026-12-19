@@ -341,21 +341,50 @@ cmd_cvd() {
   local name=vibeos-cvd
   case "${1:-}" in
     start)
+      # Through `cvd create`: launch_cvd re-execs itself that way unless its
+      # parent is cvd (ParentIsCvd in device/google/cuttlefish/host/commands/
+      # start/main.cc), and it cannot read the container init's /proc/1/exe.
+      # cvd adds files to its host tools dir, so it runs from the build's
+      # cvd-host_package.tar.gz unpacked into the writable cvd home (the way
+      # Cuttlefish is run from a fetched build), not from the read-only out/.
+      # It also takes locks next to the images (super.img.lock): the product
+      # dir is mounted writable over the read-only out/.
       shift; ensure_image "$CVD_IMG"; mkdir -p "$CACHE/cvd"
+      local pkg="$ROOT/out/host/linux-x86/cvd-host_package.tar.gz"
+      [ -f "$pkg" ] || die "no $pkg: build first"
+      if [ ! -f "$CACHE/cvd/host/.stamp" ] || [ "$pkg" -nt "$CACHE/cvd/host/.stamp" ]; then
+        rm -rf "$CACHE/cvd/host" && mkdir -p "$CACHE/cvd/host"
+        tar -xzf "$pkg" -C "$CACHE/cvd/host" && touch "$CACHE/cvd/host/.stamp"
+      fi
+      # Only the host tools the build's debian_substitution_marker names come
+      # from the cuttlefish-base package. cvd's documented default (an empty
+      # --host_substitutions) is that list, but cvd 1.60.2 swaps in far more
+      # (assemble_cvd, crosvm, adb...), older than this tree's.
+      local subs
+      subs=$(grep -o 'link_name: "[^"]*"' "$CACHE/cvd/host/etc/debian_substitution_marker" \
+        | sed 's/^link_name: "//; s/"$//' | paste -sd,)
+      [ -n "$subs" ] || die "no host substitutions in the build's debian_substitution_marker"
+      # cvd create in its default daemon mode starts the device in the
+      # background; the container then just stays up. (In the foreground,
+      # -daemon=false, cvd 1.60 needs a terminal for its log monitor.)
       docker run -d --name "$name" --privileged --init \
         -e VIBEOS_UID="$(id -u)" -e VIBEOS_GID="$(id -g)" -e KVM_GID="$(stat -c %g /dev/kvm)" \
         -e ANDROID_PRODUCT_OUT="/src/out/target/product/$PRODUCT_DEVICE" \
         -v "$ROOT/out:/src/out:ro" -v "$CACHE/cvd:/home/builder" \
+        -v "$ROOT/out/target/product/$PRODUCT_DEVICE:/src/out/target/product/$PRODUCT_DEVICE" \
         -p 127.0.0.1:8443:8443 -p 127.0.0.1:6520:6520 \
-        "$CVD_IMG" launch_cvd --report_anonymous_usage_stats=n \
+        "$CVD_IMG" bash -c 'cvd create "$@" && exec sleep infinity' cvd-start \
+          --host_path=/home/builder/host \
+          --product_path="/src/out/target/product/$PRODUCT_DEVICE" \
+          --report_anonymous_usage_stats=n --host_substitutions="$subs" \
           --cpus "${VIBEOS_CVD_CPUS:-8}" --memory_mb "${VIBEOS_CVD_MEM:-8192}" "$@"
       echo "vos: started; WebRTC at https://localhost:8443, logs: vos cvd logs" ;;
     stop) docker exec --user "$UIDGID" -e HOME=/home/builder "$name" \
-            bash -c 'PATH=/src/out/host/linux-x86/bin:$PATH stop_cvd' || true
+            cvd stop || true
           docker rm -f "$name" >/dev/null ;;
     logs) shift; docker logs "$@" "$name" ;;
     adb)  shift; docker exec --user "$UIDGID" -e HOME=/home/builder "$name" \
-            /src/out/host/linux-x86/bin/adb "$@" ;;
+            /home/builder/host/bin/adb "$@" ;;
     *) die "usage: vos cvd start|stop|logs|adb" ;;
   esac
 }
