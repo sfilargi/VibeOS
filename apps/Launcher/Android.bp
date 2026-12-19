@@ -28,7 +28,6 @@ android_library {
     static_libs: [
         "RamsDesignSystem",
         "RamsLauncherRes",
-        "RamsLedgerLib",
         "SystemUISharedLib",
         "androidx.activity_activity",
         "androidx.activity_activity-compose",

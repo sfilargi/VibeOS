@@ -147,7 +147,6 @@ class LauncherCatalogSpecTest {
 
         val opened = LauncherLayerState(
             drawerOpen = true,
-            ledgerOpen = true,
             controlsOpen = true,
             activePlaceName = "Tools",
             searchQuery = "cam",
@@ -158,7 +157,6 @@ class LauncherCatalogSpecTest {
         val reset = opened.resetToHome()
         assertTrue(reset.isAtHome)
         assertFalse(reset.drawerOpen)
-        assertFalse(reset.ledgerOpen)
         assertFalse(reset.controlsOpen)
         assertNull(reset.activePlaceName)
         assertEquals("", reset.searchQuery)

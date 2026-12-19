@@ -55,6 +55,15 @@ class HomeWallpaperWindowTest {
         composeRule.waitForIdle()
         val activity = composeRule.activity
         val window = activity.window
+        val insetsController = WindowCompat.getInsetsController(window, window.decorView)
+
+        // Home keeps the status bar visible (stock OxygenOS behaviour) so the first top-edge
+        // swipe reaches SystemUI directly instead of only revealing a hidden status bar.
+        assertEquals(
+            "MainActivity must keep status bars visible with BEHAVIOR_DEFAULT",
+            androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_DEFAULT,
+            insetsController.systemBarsBehavior,
+        )
 
         // FLAG_SHOW_WALLPAPER set from Theme.RamsLauncher.Home (windowShowWallpaper=true).
         assertTrue(

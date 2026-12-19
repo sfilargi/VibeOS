@@ -37,7 +37,6 @@ import org.vibeos.launcher.widgets.WidgetManagerFacade
 import org.vibeos.launcher.widgets.WidgetProviderItem
 import org.vibeos.launcher.workspace.WorkspaceItem
 import org.vibeos.launcher.workspace.WorkspaceRepository
-import org.vibeos.rams.ledger.LedgerSheet
 
 /**
  * Primary unified HOME + Recents activity for VibeOS v5.1 (`org.vibeos.launcher`).
@@ -109,9 +108,12 @@ class MainActivity : ComponentActivity(), HomeHostCallbacks {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.attributes.layoutInDisplayCutoutMode =
             WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        // Show the status bar on Home like stock OnePlus OplusLauncher (kpa.java:18-127,
+        // Launcher.java:3382) so the first swipe from the top reaches SystemUI directly
+        // (left half -> Notifications shade, right half -> Control center).
         WindowCompat.getInsetsController(window, window.decorView).apply {
-            hide(WindowInsetsCompat.Type.statusBars())
-            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            show(WindowInsetsCompat.Type.statusBars())
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
         }
 
         systemUiController = LauncherSystemUiController(window)
@@ -228,13 +230,6 @@ class MainActivity : ComponentActivity(), HomeHostCallbacks {
                 onCloseRecents = {
                     closeRecents()
                     quickStep.notifyOverviewShown(false)
-                },
-                ledgerSheet = { ledger, onClose ->
-                    LedgerSheet(
-                        drawer = ledger,
-                        onClose = onClose,
-                        onStatusClick = { expandControlsPanel() },
-                    )
                 },
             )
         }
@@ -354,7 +349,6 @@ class MainActivity : ComponentActivity(), HomeHostCallbacks {
     private fun updateOverlaySystemBarContrast(state: LauncherLayerState) {
         if (!::systemUiController.isInitialized) return
         val hasOpaqueDarkOverlay = state.drawerOpen ||
-            state.ledgerOpen ||
             state.searchOpen ||
             state.widgetPickerOpen ||
             state.homeOptionsOpen ||
@@ -565,14 +559,6 @@ class MainActivity : ComponentActivity(), HomeHostCallbacks {
         if (!repository.launch(app, sourceBounds, optionsBundle)) {
             Log.w(TAG, "Launch failed for ${app.componentName.flattenToShortString()}; refreshing catalog")
             repository.refresh()
-        }
-    }
-
-    private fun expandControlsPanel() {
-        try {
-            getSystemService(StatusBarManager::class.java)?.expandSettingsPanel()
-        } catch (e: RuntimeException) {
-            Log.w(TAG, "expandSettingsPanel failed", e)
         }
     }
 

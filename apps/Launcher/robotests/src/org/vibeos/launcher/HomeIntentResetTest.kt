@@ -24,6 +24,7 @@ import androidx.compose.ui.test.swipeUp
 import androidx.test.platform.app.InstrumentationRegistry
 import com.vibeos.ui.components.VibeText
 import com.vibeos.ui.theme.VibeTheme
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -104,9 +105,10 @@ class LauncherRootLayerResetTest {
     val composeRule = createComposeRule()
 
     @Test
-    fun launcherRootHomePressResetsNotificationSheetAndDrawerLayers() {
+    fun launcherRootMiddlePullDownOpensNotificationsAndHomePressResetsDrawer() {
         val homePresses = mutableIntStateOf(0)
         var latestLayerState = LauncherLayerState()
+        var notificationsExpanded = 0
         val sampleApps = listOf(
             InstalledApp(
                 componentName = ComponentName("org.vibeos.phone", ".PhoneActivity"),
@@ -124,27 +126,29 @@ class LauncherRootLayerResetTest {
                 allApps = sampleApps,
                 homePresses = homePresses.intValue,
                 onLaunchApp = { _, _ -> },
-                onExpandNotifications = {},
+                onExpandNotifications = { notificationsExpanded++ },
                 onLayerStateChanged = { latestLayerState = it },
-                ledgerSheet = { _, _ ->
-                    Box(Modifier.fillMaxSize()) { VibeText("Notifications layer open", VibeTheme.type.body) }
-                },
             )
         }
 
-        // Open notifications sheet via top grabber.
+        // 1. Tapping the top grabber opens SystemUI notifications shade.
         composeRule.onNodeWithContentDescription("Open notifications and quick settings").performClick()
         composeRule.waitForIdle()
-        assertTrue(latestLayerState.ledgerOpen)
-        composeRule.onNodeWithText("Notifications layer open").assertIsDisplayed()
-
-        // Simulate HOME press -> sheet closes and Home returns unobstructed.
-        composeRule.runOnUiThread { homePresses.intValue++ }
-        composeRule.waitForIdle()
-        assertFalse(latestLayerState.ledgerOpen)
+        assertEquals(1, notificationsExpanded)
         assertTrue(latestLayerState.isAtHome)
 
-        // Verify swipe-up also opens All apps cleanly from idle Home.
+        // 2. Pulling down in the middle of Home opens SystemUI notifications shade
+        // (matching stock OnePlus OplusLauncher default slide-down behaviour).
+        composeRule.onRoot().performTouchInput {
+            down(Offset(centerX, height * 0.45f))
+            moveTo(Offset(centerX, height * 0.65f))
+            up()
+        }
+        composeRule.waitForIdle()
+        assertEquals(2, notificationsExpanded)
+        assertTrue(latestLayerState.isAtHome)
+
+        // 3. Swipe-up opens All apps cleanly from idle Home, and HOME resets it.
         composeRule.onRoot().performTouchInput {
             down(Offset(centerX, height * 0.75f))
             moveTo(Offset(centerX, height * 0.15f))
@@ -152,5 +156,10 @@ class LauncherRootLayerResetTest {
         }
         composeRule.waitForIdle()
         assertTrue(latestLayerState.drawerOpen)
+
+        composeRule.runOnUiThread { homePresses.intValue++ }
+        composeRule.waitForIdle()
+        assertFalse(latestLayerState.drawerOpen)
+        assertTrue(latestLayerState.isAtHome)
     }
 }

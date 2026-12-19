@@ -24,7 +24,7 @@
     <uses-permission android:name="android.permission.ACCESS_HIDDEN_PROFILES" />
     <!-- Privileged Private Space task metadata / launch access for Recents. -->
     <uses-permission android:name="android.permission.ACCESS_HIDDEN_PROFILES_FULL" />
-    <!-- Platform-signature permission for Ledger per-package notification toggle, QuickStep service, and TYPE_NAVIGATION_BAR window. -->
+    <!-- Platform-signature permission for QuickStep service and TYPE_NAVIGATION_BAR window. -->
     <uses-permission android:name="android.permission.STATUS_BAR_SERVICE" />
     <!-- Internal system window token & FLAG_SLIPPERY permission for TYPE_NAVIGATION_BAR (matches Launcher3). -->
     <uses-permission android:name="android.permission.INTERNAL_SYSTEM_WINDOW" />
@@ -113,36 +113,5 @@
             android:stateNotNeeded="true"
             android:taskAffinity=""
             android:theme="@style/Theme.RamsLauncher.Home" />
-
-        <!--
-          Direct-Boot-aware Ledger NotificationListenerService (P3.1).
-          Pre-granted via config_defaultListenerAccessPackages in VibeOSRamsFrameworkRes
-          (and migrated once on OTA upgrade from Release 18 via RamsLedgerListenerUpgrade).
-        -->
-        <service
-            android:name="org.vibeos.rams.ledger.LedgerNotificationService"
-            android:directBootAware="true"
-            android:exported="true"
-            android:label="@string/ledger_service_label"
-            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
-            <intent-filter>
-                <action android:name="android.service.notification.NotificationListenerService" />
-            </intent-filter>
-            <meta-data
-                android:name="android.service.notification.default_filter_types"
-                android:value="conversations|alerting|silent" />
-        </service>
-
-        <!--
-          Count-only ContentProvider queried by SystemUI (RamsLockscreen, P3.4) to render
-          "N from people and M from machines in the Ledger." without exposing PII or touching
-          CE storage during Direct Boot.
-        -->
-        <provider
-            android:name="org.vibeos.rams.ledger.LedgerCountProvider"
-            android:authorities="org.vibeos.launcher.ledger.counts"
-            android:directBootAware="true"
-            android:exported="true"
-            android:readPermission="android.permission.STATUS_BAR_SERVICE" />
     </application>
 </manifest>

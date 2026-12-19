@@ -62,8 +62,8 @@ import org.vibeos.rams.design.DrawerState
  *   driven 1:1 by [DrawerState] with predictive back.
  * - Overlays: [FolderOverlay], [HomeOptionsOverlay] (`Widgets` / `Wallpaper`),
  *   [WidgetPickerScreen], [HomeSearchScreen] (apps, contacts, settings), and [RecentsOverlay].
- * - Downward gesture / top grabber: opens SystemUI notifications & quick settings panel
- *   ([onExpandNotifications]), or an optional [ledgerSheet] if supplied by tests.
+ * - Downward gesture anywhere on Home / top grabber: opens SystemUI's Notifications shade
+ *   ([onExpandNotifications] -> `StatusBarManager.expandNotificationsPanel()`).
  * - [homePresses]: incremented by [MainActivity.onNewIntent] on `CATEGORY_HOME`; immediately
  *   resets all open layers and transient state back to Home.
  */
@@ -130,7 +130,6 @@ fun LauncherRoot(
         onLaunchApp: (InstalledApp, Rect?) -> Unit,
         onClose: () -> Unit,
     ) -> Unit)? = null,
-    ledgerSheet: (@Composable (ledger: DrawerState, onClose: () -> Unit) -> Unit)? = null,
 ) {
     VibeTheme {
         val scope = rememberCoroutineScope()
@@ -139,7 +138,6 @@ fun LauncherRoot(
         val flingPx = with(density) { 400.dp.toPx() }
         val shadeTriggerPx = with(density) { 48.dp.toPx() }
         val drawer = remember(scope, view, flingPx) { DrawerState(scope, view, flingPx) }
-        val ledger = remember(scope, view, flingPx) { DrawerState(scope, view, flingPx) }
         val listState = rememberLazyListState()
 
         val fallbackWorkspace = remember(allApps) {
@@ -162,9 +160,9 @@ fun LauncherRoot(
         var query by rememberSaveable { mutableStateOf("") }
         var keyboardVisible by rememberSaveable { mutableStateOf(false) }
         var downwardPullPx by remember { mutableFloatStateOf(0f) }
+        var shadeTriggeredInDrag by remember { mutableStateOf(false) }
 
         val drawerShown by remember { derivedStateOf { drawer.progress > 0f } }
-        val ledgerShown by remember { derivedStateOf { ledger.progress > 0f } }
 
         // Close open folder automatically if it was dissolved or removed.
         val openFolder = remember(activeWorkspace, openFolderId) {
@@ -179,7 +177,6 @@ fun LauncherRoot(
         // Sync LauncherLayerState with live layers and report to observers.
         LaunchedEffect(
             drawerShown,
-            ledgerShown,
             searchOpen,
             widgetPickerOpen,
             homeOptionsOpen,
@@ -190,7 +187,6 @@ fun LauncherRoot(
         ) {
             val synced = layerState.copy(
                 drawerOpen = drawerShown,
-                ledgerOpen = ledgerShown,
                 searchOpen = searchOpen,
                 widgetPickerOpen = widgetPickerOpen,
                 homeOptionsOpen = homeOptionsOpen,
@@ -213,7 +209,6 @@ fun LauncherRoot(
                 resizingWidgetId = null
                 pendingDrawerApp = null
                 drawer.animateTo(0f)
-                ledger.animateTo(0f)
             }
         }
 
@@ -223,16 +218,6 @@ fun LauncherRoot(
                 keyboardVisible = false
                 listState.scrollToItem(0)
             } else {
-                searchOpen = false
-                widgetPickerOpen = false
-                homeOptionsOpen = false
-                openFolderId = null
-                resizingWidgetId = null
-            }
-        }
-
-        LaunchedEffect(ledgerShown) {
-            if (ledgerShown) {
                 searchOpen = false
                 widgetPickerOpen = false
                 homeOptionsOpen = false
@@ -255,7 +240,6 @@ fun LauncherRoot(
                 query = ""
                 keyboardVisible = false
                 drawer.animateTo(0f)
-                ledger.animateTo(0f)
                 onLayerStateChanged?.invoke(layerState)
             }
         }
@@ -269,21 +253,11 @@ fun LauncherRoot(
                 openFolderId = null
                 resizingWidgetId = null
                 layerState = layerState.openDrawer()
-                ledger.animateTo(0f)
                 drawer.animateTo(1f)
             }
         }
 
         SheetBackHandler(state = drawer, enabled = drawerShown && !keyboardVisible)
-        SheetBackHandler(state = ledger, enabled = ledgerShown)
-
-        val openLedgerAction: () -> Unit = {
-            if (ledgerSheet != null) {
-                ledger.animateTo(1f)
-            } else {
-                onExpandNotifications()
-            }
-        }
 
         val noModalOpen = !searchOpen && !widgetPickerOpen && !homeOptionsOpen &&
             openFolder == null && resizingWidgetId == null
@@ -297,7 +271,6 @@ fun LauncherRoot(
                 .onSizeChanged { size ->
                     val heightPx = size.height.toFloat().coerceAtLeast(1f)
                     drawer.travelPx = heightPx
-                    ledger.travelPx = heightPx
                 },
         ) {
             if (!recentsOpen) {
@@ -312,7 +285,6 @@ fun LauncherRoot(
                     onOpenHomeOptions = { homeOptionsOpen = true },
                     onOpenSearch = { searchOpen = true },
                     onExpandNotifications = onExpandNotifications,
-                    onLedger = openLedgerAction,
                     transparentBackground = transparentHome,
                     pendingDrawerApp = pendingDrawerApp,
                     onDropDrawerApp = { app, container, screen, x, y, merge ->
@@ -338,33 +310,36 @@ fun LauncherRoot(
                     modifier = Modifier
                         .then(if (homeCoveredByOpaqueSheet) Modifier.clearAndSetSemantics {} else Modifier)
                         .draggable(
-                        enabled = noModalOpen && externalDrag == null,
-                        state = rememberDraggableState { deltaPx ->
-                            when {
-                                ledgerSheet != null && ledger.progress > 0f -> ledger.dragBy(-deltaPx)
-                                drawer.progress > 0f -> drawer.dragBy(deltaPx)
-                                ledgerSheet != null && deltaPx > 0f -> ledger.dragBy(-deltaPx)
-                                deltaPx < 0f -> {
-                                    downwardPullPx = 0f
-                                    drawer.dragBy(deltaPx)
+                            enabled = noModalOpen && externalDrag == null,
+                            state = rememberDraggableState { deltaPx ->
+                                when {
+                                    drawer.progress > 0f -> drawer.dragBy(deltaPx)
+                                    deltaPx < 0f -> {
+                                        downwardPullPx = 0f
+                                        drawer.dragBy(deltaPx)
+                                    }
+                                    deltaPx > 0f -> {
+                                        downwardPullPx += deltaPx
+                                        if (!shadeTriggeredInDrag && downwardPullPx >= shadeTriggerPx) {
+                                            shadeTriggeredInDrag = true
+                                            onExpandNotifications()
+                                        }
+                                    }
                                 }
-                                deltaPx > 0f -> {
-                                    downwardPullPx += deltaPx
+                            },
+                            orientation = Orientation.Vertical,
+                            onDragStopped = { velocity ->
+                                when {
+                                    drawer.progress > 0f -> drawer.settle(velocity)
+                                    !shadeTriggeredInDrag &&
+                                        (downwardPullPx >= shadeTriggerPx || velocity > flingPx) -> {
+                                        onExpandNotifications()
+                                    }
                                 }
-                            }
-                        },
-                        orientation = Orientation.Vertical,
-                        onDragStopped = { velocity ->
-                            when {
-                                ledgerSheet != null && ledger.progress > 0f -> ledger.settle(-velocity)
-                                drawer.progress > 0f -> drawer.settle(velocity)
-                                downwardPullPx >= shadeTriggerPx || velocity > flingPx -> {
-                                    onExpandNotifications()
-                                }
-                            }
-                            downwardPullPx = 0f
-                        },
-                    ),
+                                downwardPullPx = 0f
+                                shadeTriggeredInDrag = false
+                            },
+                        ),
                 )
             }
 
@@ -488,10 +463,6 @@ fun LauncherRoot(
                         },
                     )
                 }
-            }
-
-            if (ledgerShown && ledgerSheet != null) {
-                ledgerSheet(ledger) { ledger.animateTo(0f) }
             }
 
             if (recentsOpen) {

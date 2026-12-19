@@ -4,7 +4,7 @@ Privileged system unified **Home + QuickStep + Recents** app for **VibeOS v5.1**
 
 ## What Changed in VibeOS v5.1
 
-Replaced the hardcoded four-row Home screen (`Communication`, `Entertainment`, `Tools`, `Machine`) and removed the `Communication` category screen (per owner decision 2026-12-18) with a stock-Android-style **free-placement Home screen** built strictly from the VibeOS v5 design system (`com.vibeos.ui.*` in `RamsDesignSystem`), preserving all QuickStep, Recents, gesture navigation, 3-button nav bar, Private Space, and Ledger notification behaviour.
+Replaced the hardcoded four-row Home screen (`Communication`, `Entertainment`, `Tools`, `Machine`) and removed the `Communication` category screen (per owner decision 2026-12-18) with a stock-Android-style **free-placement Home screen** built strictly from the VibeOS v5 design system (`com.vibeos.ui.*` in `RamsDesignSystem`), preserving all QuickStep, Recents, gesture navigation, 3-button nav bar, and Private Space behaviour. In release 30, the Ledger (`ui/ledger`) was removed: Home keeps the status bar visible (so the first top-edge swipe reaches SystemUI Dual Shade directly) and pulling down anywhere in the middle of Home opens the Notifications shade (`StatusBarManager.expandNotificationsPanel()`).
 
 ### Surfaces
 - **Free-Placement Home (`workspace/WorkspaceHomeScreen.kt`, `workspace/WorkspaceSpec.kt`, `workspace/WorkspaceDatabase.kt`, `workspace/WorkspaceRepository.kt`):**
@@ -42,7 +42,7 @@ Replaced the hardcoded four-row Home screen (`Communication`, `Entertainment`, `
 | File | Role |
 | --- | --- |
 | `Android.bp` | Builds `RamsLauncherLib`, `RamsLauncher` (`/system_ext/priv-app`, overrides `Launcher3`/`Launcher3QuickStep`), and `/system_ext/etc/{permissions,default-permissions}/*`. |
-| `AndroidManifest.xml`, `etc/privapp-permissions-org.vibeos.launcher.xml` | Declares `.MainActivity` (`CATEGORY_HOME`), QuickStep/Recents/Ledger components, and privileged `BIND_APPWIDGET` + `READ_SEARCH_INDEXABLES` allowlist entries. |
+| `AndroidManifest.xml`, `etc/privapp-permissions-org.vibeos.launcher.xml` | Declares `.MainActivity` (`CATEGORY_HOME`), QuickStep/Recents components, and privileged `BIND_APPWIDGET` + `READ_SEARCH_INDEXABLES` allowlist entries. |
 | `src/org/vibeos/launcher/workspace/*` | `WorkspaceSpec.kt` (pure-JVM grid/folder/seeding engine), `WorkspaceDatabase.kt` (SQLite `favorites`), `WorkspaceRepository.kt`, `WorkspaceHomeScreen.kt`, `FolderOverlay.kt`, `HomeOptionsOverlay.kt`. |
 | `src/org/vibeos/launcher/widgets/*` | `LauncherWidgetHost.kt` (`AppWidgetHost` + bind/configure facade), `WidgetPickerScreen.kt`, `AppWidgetResizeOverlay.kt`. |
 | `src/org/vibeos/launcher/search/*` | `HomeSearchSpec.kt` (pure-JVM filter & VibeOS Settings routes), `HomeSearchProviders.kt` (`ContactsContract` + `SearchIndexablesContract`), `HomeSearchScreen.kt`. |

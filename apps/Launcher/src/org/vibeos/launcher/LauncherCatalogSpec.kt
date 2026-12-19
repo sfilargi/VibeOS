@@ -274,7 +274,6 @@ object LauncherCatalogSpec {
  */
 data class LauncherLayerState(
     val drawerOpen: Boolean = false,
-    val ledgerOpen: Boolean = false,
     val controlsOpen: Boolean = false,
     val activePlaceName: String? = null,
     val searchQuery: String = "",
@@ -288,7 +287,6 @@ data class LauncherLayerState(
     /** True when Home is unobstructed by any launcher layer. */
     val isAtHome: Boolean
         get() = !drawerOpen &&
-            !ledgerOpen &&
             !controlsOpen &&
             !recentsOpen &&
             !searchOpen &&
@@ -300,7 +298,6 @@ data class LauncherLayerState(
     /** Pressing HOME closes every open launcher layer and clears transient drawer search state. */
     fun resetToHome(): LauncherLayerState = copy(
         drawerOpen = false,
-        ledgerOpen = false,
         controlsOpen = false,
         activePlaceName = null,
         searchQuery = "",
@@ -312,10 +309,9 @@ data class LauncherLayerState(
         openFolderId = null,
     )
 
-    /** Opening All apps dismisses Ledger/Controls/Place/Recents/Search/WidgetPicker/Folder layers. */
+    /** Opening All apps dismisses Controls/Place/Recents/Search/WidgetPicker/Folder layers. */
     fun openDrawer(): LauncherLayerState = copy(
         drawerOpen = true,
-        ledgerOpen = false,
         controlsOpen = false,
         activePlaceName = null,
         recentsOpen = false,

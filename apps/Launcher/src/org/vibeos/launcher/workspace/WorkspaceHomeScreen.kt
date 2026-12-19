@@ -159,7 +159,6 @@ fun WorkspaceHomeScreen(
     onOpenSearch: () -> Unit,
     onExpandNotifications: () -> Unit,
     modifier: Modifier = Modifier,
-    onLedger: () -> Unit = onExpandNotifications,
     transparentBackground: Boolean = false,
     pendingDrawerApp: InstalledApp? = null,
     onDropDrawerApp: (
@@ -415,7 +414,7 @@ fun WorkspaceHomeScreen(
             ) {
                 if (!draggingNow && pendingDrawerApp == null) {
                     WorkspaceTopGrabber(
-                        onExpandNotifications = onLedger,
+                        onExpandNotifications = onExpandNotifications,
                         modifier = Modifier.padding(top = 8.dp),
                     )
                 }
