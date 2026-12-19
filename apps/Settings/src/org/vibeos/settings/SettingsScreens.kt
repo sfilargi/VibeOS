@@ -284,7 +284,7 @@ fun SetDisplayScreen(
     onOpenColorTemperature: () -> Unit = {},
     onOpenLockScreen: () -> Unit = {},
     onCycleScreenTimeout: () -> Unit = {},
-    onTapToWakeToggle: (Boolean) -> Unit = {},
+    onTapToCheckToggle: (Boolean) -> Unit = {},
     onLiftToCheckToggle: (Boolean) -> Unit = {},
     onAutoRotateToggle: (Boolean) -> Unit = {},
     onSmoothDisplayToggle: (Boolean) -> Unit = {},
@@ -349,9 +349,9 @@ fun SetDisplayScreen(
             onClick = onCycleScreenTimeout,
         )
         SettingsSwitchRow(
-            title = "Tap to wake",
-            checked = state.tapToWakeOn,
-            onCheckedChange = onTapToWakeToggle,
+            title = "Tap to check phone",
+            checked = state.tapToCheckOn,
+            onCheckedChange = onTapToCheckToggle,
         )
         SettingsSwitchRow(
             title = "Lift to check phone",

@@ -49,7 +49,7 @@ class VibeSettingsV5ScreenshotTest {
             darkThemeOn = true,
             nightLightOn = false,
             lockScreenSummary = "Show all content",
-            tapToWakeOn = true,
+            tapToCheckOn = true,
             liftToCheckOn = true,
             autoRotateOn = false,
             smoothDisplayOn = true,
@@ -323,7 +323,7 @@ class VibeSettingsV5ScreenshotTest {
         gestures = GesturesState(
             flipToSilenceOn = true,
             liftToCheckOn = true,
-            doubleTapToCheckOn = true,
+            tapToCheckOn = true,
             quickCameraOn = true,
             oneHandedModeOn = false,
             quickTapOn = false,

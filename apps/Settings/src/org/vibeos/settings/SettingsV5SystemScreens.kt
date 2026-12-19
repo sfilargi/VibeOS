@@ -702,7 +702,7 @@ fun SetGesturesScreen(
     onBack: () -> Unit = {},
     onToggleFlipToSilence: (Boolean) -> Unit = {},
     onToggleLiftToCheck: (Boolean) -> Unit = {},
-    onToggleDoubleTap: (Boolean) -> Unit = {},
+    onToggleTapToCheck: (Boolean) -> Unit = {},
     onToggleQuickCamera: (Boolean) -> Unit = {},
     onToggleOneHanded: (Boolean) -> Unit = {},
     onToggleQuickTap: (Boolean) -> Unit = {},
@@ -724,7 +724,7 @@ fun SetGesturesScreen(
             onCheckedChange = onToggleFlipToSilence,
         )
         SettingsSwitchRow("Lift to check phone", state.liftToCheckOn, onToggleLiftToCheck)
-        SettingsSwitchRow("Double tap to check phone", state.doubleTapToCheckOn, onToggleDoubleTap)
+        SettingsSwitchRow("Tap to check phone", state.tapToCheckOn, onToggleTapToCheck)
         SettingsSwitchRow(
             title = "Quickly open camera",
             subtitle = "Press the power button twice",

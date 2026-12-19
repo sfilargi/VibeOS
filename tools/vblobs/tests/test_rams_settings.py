@@ -71,6 +71,7 @@ class RamsSettingsHostTests(unittest.TestCase):
         self.assertIn("org.vibeos.settings.ACTION_INTERNET", actions)
         self.assertIn("org.vibeos.settings.ACTION_BLUETOOTH", actions)
         self.assertIn("org.vibeos.settings.ACTION_BATTERY", actions)
+        self.assertIn("org.vibeos.settings.ACTION_NOTIFICATIONS", actions)
         # Must NOT hijack external android.settings.* deep links (kept on com.android.settings).
         for act_name in actions:
             self.assertFalse(

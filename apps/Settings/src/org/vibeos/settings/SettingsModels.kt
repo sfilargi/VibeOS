@@ -121,7 +121,7 @@ data class DisplayState(
     val darkThemeOn: Boolean = true,
     val nightLightOn: Boolean = false,
     val lockScreenSummary: String = "Show all content",
-    val tapToWakeOn: Boolean = true,
+    val tapToCheckOn: Boolean = true,
     val liftToCheckOn: Boolean = true,
     val autoRotateOn: Boolean = false,
     val smoothDisplayOn: Boolean = true,
@@ -352,7 +352,7 @@ data class WallpaperState(
 data class GesturesState(
     val flipToSilenceOn: Boolean = false,
     val liftToCheckOn: Boolean = true,
-    val doubleTapToCheckOn: Boolean = true,
+    val tapToCheckOn: Boolean = true,
     val quickCameraOn: Boolean = true,
     val oneHandedModeOn: Boolean = false,
     val quickTapOn: Boolean = false,

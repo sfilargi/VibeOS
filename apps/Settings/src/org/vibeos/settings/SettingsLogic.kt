@@ -21,6 +21,9 @@ object SettingsActions {
     const val ACTION_HARDWARE = "org.vibeos.settings.ACTION_HARDWARE"
     /** The home screen's Battery shortcut. */
     const val ACTION_BATTERY = "org.vibeos.settings.ACTION_BATTERY"
+
+    /** The shade's Manage button: the Notifications page, as AOSP opens ACTION_NOTIFICATION_SETTINGS. */
+    const val ACTION_NOTIFICATIONS = "org.vibeos.settings.ACTION_NOTIFICATIONS"
 }
 
 /**

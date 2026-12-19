@@ -290,10 +290,13 @@ class SettingsRepository(private val context: Context) {
             userId,
         )
         val smoothDisplayOn = peakRefresh > 65f
-        val tapToWakeOn = Settings.Secure.getIntForUser(
+        // Pixel's "Tap to check phone": AOSP DOZE_TAP_SCREEN_GESTURE, default
+        // config_dozeTapGestureEnabled as AmbientDisplayConfiguration.tapGestureEnabled reads it.
+        val tapToCheckOn = Settings.Secure.getIntForUser(
             cr,
-            MacanHardwareKeys.SECURE_DOUBLE_TAP_TO_WAKE,
-            1,
+            Settings.Secure.DOZE_TAP_SCREEN_GESTURE,
+            if (context.resources.getBoolean(
+                    com.android.internal.R.bool.config_dozeTapGestureEnabled)) 1 else 0,
             userId,
         ) != 0
         val liftToCheckOn = Settings.Secure.getIntForUser(
@@ -408,7 +411,7 @@ class SettingsRepository(private val context: Context) {
         val location = readLocationState()
         val passwords = readPasswordsState(userId, credentialProviderSummary)
         val accessibility = readAccessibilityState(userId)
-        val gestures = readGesturesState(userId, tapToWakeOn, liftToCheckOn)
+        val gestures = readGesturesState(userId, tapToCheckOn, liftToCheckOn)
         val languages = readLanguagesState()
         val dateTime = readDateTimeState(userId)
         val account = readAccountBannerState(passwords)
@@ -429,7 +432,7 @@ class SettingsRepository(private val context: Context) {
                 darkThemeOn = true,
                 nightLightOn = nightLightOn,
                 lockScreenSummary = if (notifications.sensitiveOnLockScreen) "Show all content" else "Hide sensitive content",
-                tapToWakeOn = tapToWakeOn,
+                tapToCheckOn = tapToCheckOn,
                 liftToCheckOn = liftToCheckOn,
                 autoRotateOn = autoRotateOn,
                 smoothDisplayOn = smoothDisplayOn,
@@ -1097,6 +1100,16 @@ class SettingsRepository(private val context: Context) {
     fun setOtgOn(enabled: Boolean) {
         if (!isAdminUser()) return
         Settings.Global.putInt(cr, MacanHardwareKeys.GLOBAL_OTG, if (enabled) 1 else 0)
+    }
+
+    /** Pixel's "Tap to check phone" (AOSP TapScreenGesturePreferenceController). */
+    fun setTapToCheckOn(enabled: Boolean) {
+        Settings.Secure.putIntForUser(
+            cr,
+            Settings.Secure.DOZE_TAP_SCREEN_GESTURE,
+            if (enabled) 1 else 0,
+            currentUserId(),
+        )
     }
 
     fun setDoubleTapWakeOn(enabled: Boolean) {
@@ -2265,7 +2278,7 @@ class SettingsRepository(private val context: Context) {
 
     private fun readGesturesState(
         userId: Int,
-        tapToWakeOn: Boolean,
+        tapToCheckOn: Boolean,
         liftToCheckOn: Boolean,
     ): GesturesState {
         val quickCamera = Settings.Secure.getIntForUser(
@@ -2279,7 +2292,7 @@ class SettingsRepository(private val context: Context) {
         return GesturesState(
             flipToSilenceOn = false,
             liftToCheckOn = liftToCheckOn,
-            doubleTapToCheckOn = tapToWakeOn,
+            tapToCheckOn = tapToCheckOn,
             quickCameraOn = quickCamera,
             oneHandedModeOn = oneHanded,
             quickTapOn = false,

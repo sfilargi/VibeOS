@@ -31,7 +31,8 @@ import com.vibeos.ui.theme.VibeTheme
  * Primary Settings activity for VibeOS v5 (`org.vibeos.settings`).
  *
  * Handles launcher entry (`ACTION_MAIN`) plus direct sub-page jumps from Quick Settings /
- * controls (`org.vibeos.settings.ACTION_INTERNET`, `ACTION_BLUETOOTH`, `ACTION_HARDWARE`, `ACTION_BATTERY`).
+ * controls (`org.vibeos.settings.ACTION_INTERNET`, `ACTION_BLUETOOTH`, `ACTION_HARDWARE`, `ACTION_BATTERY`,
+ * `ACTION_NOTIFICATIONS`).
  * External `android.settings.*` intents and `.FallbackHome` remain handled by AOSP
  * `com.android.settings` (styled in VibeOS v5 dark by `VibeOSRamsSettingsRes`).
  */
@@ -358,7 +359,7 @@ class SettingsActivity : ComponentActivity() {
                             repo.setScreenOffChoice(next)
                             refreshState()
                         },
-                        onTapToWakeToggle = { on -> repo.setDoubleTapWakeOn(on); refreshState() },
+                        onTapToCheckToggle = { on -> repo.setTapToCheckOn(on); refreshState() },
                         onLiftToCheckToggle = { on -> repo.setLiftToCheck(on); refreshState() },
                         onAutoRotateToggle = { on -> repo.setAutoRotate(on); refreshState() },
                         onSmoothDisplayToggle = { on -> repo.setSmoothDisplay(on); refreshState() },
@@ -544,7 +545,7 @@ class SettingsActivity : ComponentActivity() {
                             uiState = uiState.copy(gestures = uiState.gestures.copy(flipToSilenceOn = on))
                         },
                         onToggleLiftToCheck = { on -> repo.setLiftToCheck(on); refreshState() },
-                        onToggleDoubleTap = { on -> repo.setDoubleTapWakeOn(on); refreshState() },
+                        onToggleTapToCheck = { on -> repo.setTapToCheckOn(on); refreshState() },
                         onToggleQuickCamera = { on -> repo.setQuickCamera(on); refreshState() },
                         onToggleOneHanded = { on -> repo.setOneHandedMode(on); refreshState() },
                         onToggleQuickTap = { on ->
@@ -730,6 +731,10 @@ class SettingsActivity : ComponentActivity() {
             }
             SettingsActions.ACTION_BATTERY -> {
                 backStack.add(SettingsRoute.Battery)
+                launchedDirectly = true
+            }
+            SettingsActions.ACTION_NOTIFICATIONS -> {
+                backStack.add(SettingsRoute.Notifications)
                 launchedDirectly = true
             }
             SettingsActions.ACTION_HARDWARE -> {
