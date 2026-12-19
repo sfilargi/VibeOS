@@ -68,6 +68,8 @@ import com.vibeos.ui.components.VibeIcon
 import com.vibeos.ui.components.VibeText
 import com.vibeos.ui.components.VibeTextField
 import com.vibeos.ui.components.VibeTextLine
+import com.vibeos.ui.components.BubbleDefaults
+import com.vibeos.ui.components.MessageBubble
 import com.vibeos.ui.components.snapBorderWidth
 import com.vibeos.ui.components.topDivider
 import com.vibeos.ui.components.vibeClickable
@@ -352,7 +354,7 @@ internal fun ThreadColumn(
         items.forEach { item ->
             when (item) {
                 is TranscriptItem.Day -> TranscriptDayLabel(item.text)
-                is TranscriptItem.In -> MessageBubble(
+                is TranscriptItem.In -> TranscriptMessage(
                     text = item.text,
                     time = item.time,
                     outgoing = false,
@@ -361,7 +363,7 @@ internal fun ThreadColumn(
                     onOpenAttachment = onOpenAttachment,
                     onCopyCode = onCopyCode,
                 )
-                is TranscriptItem.Out -> MessageBubble(
+                is TranscriptItem.Out -> TranscriptMessage(
                     text = item.text,
                     time = item.time,
                     outgoing = true,
@@ -375,9 +377,6 @@ internal fun ThreadColumn(
     }
 }
 
-private val BubbleStyle = vibeTextStyle(16.sp, FontWeight.Light, 22.sp)
-private val InBubbleShape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomEnd = 20.dp, bottomStart = 6.dp)
-private val OutBubbleShape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomEnd = 6.dp, bottomStart = 20.dp)
 private val AttachmentCardShape = RoundedCornerShape(14.dp)
 
 @Composable
@@ -400,12 +399,12 @@ private fun TranscriptDayLabel(text: String) {
 }
 
 /**
- * Message bubble (max 272 dp): received = outlined with 6 dp bottom-left corner;
- * sent = filled cream with black text and 6 dp bottom-right corner.
+ * One transcript message: the shared v5 [MessageBubble] (received outlined faintly, sent
+ * filled cream), with its attachments and one-time code inside.
  * Caption time (12 sp, Muted) beneath, 6 dp inset from the bubble's side.
  */
 @Composable
-private fun MessageBubble(
+private fun TranscriptMessage(
     text: String,
     time: String,
     outgoing: Boolean,
@@ -414,8 +413,6 @@ private fun MessageBubble(
     onOpenAttachment: (MessageAttachment) -> Unit,
     onCopyCode: ((String) -> Unit)?,
 ) {
-    val colors = VibeTheme.colors
-    val inset = if (outgoing) 0.dp else cssBorderInset()
     val captionStyle = vibeTextStyle(12.sp, FontWeight.Light, lineHeight = interNormalLineHeight(12f))
     Column(
         modifier = Modifier
@@ -424,21 +421,13 @@ private fun MessageBubble(
         horizontalAlignment = if (outgoing) Alignment.End else Alignment.Start,
         verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
-        Box(
-            Modifier
-                .widthIn(max = 272.dp)
-                .then(
-                    if (outgoing) Modifier.background(colors.content, OutBubbleShape) else Modifier.vibeOutline(InBubbleShape),
-                )
-                .padding(horizontal = 16.dp + inset, vertical = 11.dp + inset),
-        ) {
-            val ink = if (outgoing) colors.onContent else colors.content
+        MessageBubble(outgoing = outgoing) { ink ->
             if (attachments.isEmpty() && otpCode == null) {
-                VibeText(text, BubbleStyle, color = ink)
+                VibeText(text, BubbleDefaults.TextStyle, color = ink)
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (text.isNotBlank()) {
-                        VibeText(text, BubbleStyle, color = ink)
+                        VibeText(text, BubbleDefaults.TextStyle, color = ink)
                     }
                     attachments.forEach { att ->
                         BubbleAttachmentCard(

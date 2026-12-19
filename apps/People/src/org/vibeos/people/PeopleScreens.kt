@@ -79,6 +79,7 @@ import com.vibeos.ui.components.vibeClickable
 import com.vibeos.ui.components.vibeOutline
 import com.vibeos.ui.icons.VibeIcons
 import com.vibeos.ui.theme.VibeAlpha
+import com.vibeos.ui.components.MessageBubble
 import com.vibeos.ui.theme.VibeTheme
 import com.vibeos.ui.theme.interNormalLineHeight
 import com.vibeos.ui.theme.vibeTextStyle
@@ -647,12 +648,8 @@ fun PhoneNewContactScreen(
 
 private val DayStyle = vibeTextStyle(13.sp, FontWeight.Light, 16.sp, 0.4.sp)
 private val CallTimeStyle = vibeTextStyle(13.sp, FontWeight.Light, 20.sp, tabularNumbers = true)
-private val BubbleStyle = vibeTextStyle(16.sp, FontWeight.Light, 22.sp)
 private val BubbleTimeStyle = vibeTextStyle(12.sp, FontWeight.Light, 16.sp, tabularNumbers = true)
 private const val ComposerPlaceholderAlpha = VibeAlpha.Faint
-private val BubbleMaxWidth = 272.dp
-private val IncomingShape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomEnd = 20.dp, bottomStart = 6.dp)
-private val OutgoingShape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomEnd = 6.dp, bottomStart = 20.dp)
 
 private fun currentStamp12h(): String {
     val now = LocalTime.now()
@@ -788,7 +785,6 @@ private fun TimelineEntryView(entry: PersonTimelineEntry) {
             }
         }
         TimelineEntryKind.IncomingMessage -> {
-            val borderInset = cssBorderInset()
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -796,14 +792,8 @@ private fun TimelineEntryView(entry: PersonTimelineEntry) {
                 verticalArrangement = Arrangement.spacedBy(6.dp),
                 horizontalAlignment = Alignment.Start,
             ) {
-                VibeText(
-                    text = entry.text,
-                    style = BubbleStyle,
-                    modifier = Modifier
-                        .widthIn(max = BubbleMaxWidth)
-                        .vibeOutline(IncomingShape)
-                        .padding(horizontal = 16.dp + borderInset, vertical = 12.dp + borderInset),
-                )
+                // The shared v5 bubble; Mom's mockup pads it 12 px (Messages: 11 px).
+                MessageBubble(text = entry.text, outgoing = false, verticalPadding = 12.dp)
                 Row(
                     modifier = Modifier
                         .padding(start = 6.dp)
@@ -826,15 +816,7 @@ private fun TimelineEntryView(entry: PersonTimelineEntry) {
                 verticalArrangement = Arrangement.spacedBy(6.dp),
                 horizontalAlignment = Alignment.End,
             ) {
-                VibeText(
-                    text = entry.text,
-                    style = BubbleStyle,
-                    color = VibeTheme.colors.onContent,
-                    modifier = Modifier
-                        .widthIn(max = BubbleMaxWidth)
-                        .background(VibeTheme.colors.content, OutgoingShape)
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                )
+                MessageBubble(text = entry.text, outgoing = true, verticalPadding = 12.dp)
                 VibeText(
                     entry.time,
                     BubbleTimeStyle,
