@@ -12,6 +12,7 @@ import android.database.ContentObserver
 import android.os.Handler
 import android.os.Looper
 import android.os.RemoteException
+import android.os.ServiceManager
 import android.os.UserHandle
 import android.os.UserManager
 import android.provider.Settings
@@ -248,6 +249,10 @@ class SystemNotificationListenerRegistrar : NotificationListenerRegistrar {
 
     override fun register(context: Context, repository: NotificationDotRepository) {
         if (activeListener != null || LauncherNotificationListener.isBoundConnected) return
+        if (ServiceManager.getService(Context.NOTIFICATION_SERVICE) == null) {
+            Log.e(TAG, "NOTIFICATION_SERVICE binder unavailable; cannot register listener")
+            return
+        }
         val appContext = context.applicationContext ?: context
         val listener = LauncherNotificationListener(repository).apply {
             registeredAsSystemService = true

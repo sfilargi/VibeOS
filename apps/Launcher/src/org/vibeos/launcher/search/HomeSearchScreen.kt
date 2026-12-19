@@ -63,6 +63,8 @@ import org.vibeos.launcher.AppBadge
 import org.vibeos.launcher.InstalledApp
 import org.vibeos.launcher.LauncherCatalogSpec
 import org.vibeos.launcher.handleAllAppsHardwareKey
+import org.vibeos.launcher.notifications.NotificationDotState
+import org.vibeos.launcher.notifications.hasDot
 
 /**
  * VibeOS v5 universal on-device search screen opened from the Home screen's bottom search bar.
@@ -83,6 +85,7 @@ fun HomeSearchScreen(
     onOpenSetting: (SettingsSearchResult) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    notificationDots: NotificationDotState = NotificationDotState(),
     initialQuery: String = "",
     initialKeyboardVisible: Boolean = true,
 ) {
@@ -206,7 +209,13 @@ fun HomeSearchScreen(
                                     title = app.label,
                                     subtitle = app.profileWord,
                                     height = if (app.profileWord != null) 76.dp else 72.dp,
-                                    leading = { AppBadge(app) },
+                                    leading = {
+                                        AppBadge(
+                                            app = app,
+                                            hasDot = notificationDots.hasDot(app),
+                                            dotTag = "notification-dot-search-${app.packageName}-${app.userSerialNumber}",
+                                        )
+                                    },
                                     onClick = { onLaunchApp(app, null) },
                                 )
                             }

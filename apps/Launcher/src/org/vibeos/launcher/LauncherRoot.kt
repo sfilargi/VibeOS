@@ -35,6 +35,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import com.vibeos.ui.theme.VibeTheme
 import kotlin.coroutines.cancellation.CancellationException
+import org.vibeos.launcher.notifications.NotificationDotState
 import org.vibeos.launcher.recents.RecentTaskEntry
 import org.vibeos.launcher.recents.RecentsOverlay
 import org.vibeos.launcher.search.ContactSearchResult
@@ -76,6 +77,7 @@ fun LauncherRoot(
     onExpandNotifications: () -> Unit,
     modifier: Modifier = Modifier,
     workspace: WorkspaceState? = null,
+    notificationDots: NotificationDotState = NotificationDotState(),
     onLaunchWorkspaceApp: (WorkspaceItem.App, Rect?) -> Unit = { _, _ -> },
     onOpenAppInfo: (WorkspaceItem.App) -> Unit = {},
     onMoveItem: (
@@ -285,6 +287,7 @@ fun LauncherRoot(
                     onOpenHomeOptions = { homeOptionsOpen = true },
                     onOpenSearch = { searchOpen = true },
                     onExpandNotifications = onExpandNotifications,
+                    notificationDots = notificationDots,
                     transparentBackground = transparentHome,
                     pendingDrawerApp = pendingDrawerApp,
                     onDropDrawerApp = { app, container, screen, x, y, merge ->
@@ -363,6 +366,7 @@ fun LauncherRoot(
                     },
                     onRemoveFromFolder = onRemoveFromFolder,
                     onDismiss = { openFolderId = null },
+                    notificationDots = notificationDots,
                 )
             }
 
@@ -415,6 +419,7 @@ fun LauncherRoot(
                         onOpenSetting(page)
                     },
                     onClose = { searchOpen = false },
+                    notificationDots = notificationDots,
                 )
             }
 
@@ -442,6 +447,7 @@ fun LauncherRoot(
                         onKeyboard = { keyboardVisible = it },
                         onLaunchApp = onLaunchApp,
                         onClose = { drawer.animateTo(0f) },
+                        notificationDots = notificationDots,
                         privateSpace = privateSpace,
                         onSetPrivateSpaceLocked = onSetPrivateSpaceLocked,
                         hiddenDuringDragToHome = drawerDraggingToHome,

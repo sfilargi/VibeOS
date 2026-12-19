@@ -48,6 +48,8 @@ import com.vibeos.ui.components.vibeClickable
 import com.vibeos.ui.components.vibeOutline
 import com.vibeos.ui.icons.VibeIcons
 import com.vibeos.ui.theme.VibeTheme
+import org.vibeos.launcher.notifications.NotificationDotOverlay
+import org.vibeos.launcher.notifications.NotificationDotState
 import org.vibeos.launcher.resolveVibeIcon
 
 /**
@@ -69,6 +71,7 @@ fun FolderOverlay(
     onRemoveFromFolder: (Long, Long) -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    notificationDots: NotificationDotState = NotificationDotState(),
 ) {
     val view = LocalView.current
     var editingTitle by remember(folder.id) { mutableStateOf(false) }
@@ -203,6 +206,7 @@ fun FolderOverlay(
                             ) {
                                 FolderAppCell(
                                     app = app,
+                                    hasDot = notificationDots.hasDot(app),
                                     showRemove = editingTitle,
                                     onClick = {
                                         onDismiss()
@@ -229,6 +233,7 @@ fun FolderOverlay(
 @Composable
 private fun FolderAppCell(
     app: WorkspaceItem.App,
+    hasDot: Boolean,
     showRemove: Boolean,
     onClick: () -> Unit,
     onLongPress: () -> Unit,
@@ -260,6 +265,11 @@ private fun FolderAppCell(
                 } else {
                     VibeText(app.monogram.toString(), VibeTheme.type.bodyLarge)
                 }
+                NotificationDotOverlay(
+                    iconSize = 56.dp,
+                    hasDot = hasDot && !showRemove,
+                    tag = "notification-dot-folder-app-${app.packageName}",
+                )
             }
             if (showRemove) {
                 CircleIconButton(

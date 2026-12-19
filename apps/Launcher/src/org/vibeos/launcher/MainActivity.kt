@@ -27,6 +27,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import org.vibeos.launcher.notifications.NotificationDotController
 import org.vibeos.launcher.quickstep.HomeHostCallbacks
 import org.vibeos.launcher.quickstep.QuickStepController
 import org.vibeos.launcher.search.ContactSearchResult
@@ -74,6 +75,9 @@ class MainActivity : ComponentActivity(), HomeHostCallbacks {
         private set
 
     internal lateinit var widgetHost: WidgetManagerFacade
+        private set
+
+    internal lateinit var notificationDotController: NotificationDotController
         private set
 
     private var packageRemovedHandle: AutoCloseable? = null
@@ -148,6 +152,9 @@ class MainActivity : ComponentActivity(), HomeHostCallbacks {
         }
         repository.start()
 
+        notificationDotController = NotificationDotController(this)
+        notificationDotController.start()
+
         if (HomeIntentClassifier.isAllAppsIntent(intent?.action)) {
             allAppsTriggers.intValue++
         }
@@ -156,6 +163,7 @@ class MainActivity : ComponentActivity(), HomeHostCallbacks {
             val allApps by repository.allApps.collectAsState()
             val catalogLoaded by repository.catalogLoaded.collectAsState()
             val workspace by workspaceRepository.state.collectAsState()
+            val notificationDots by notificationDotController.repository.state.collectAsState()
             val privateSpace by repository.privateSpace.collectAsState()
             val recentTasks by quickStep.recentsRepository.tasks.collectAsState()
             val recentThumbnails by quickStep.recentsRepository.thumbnails.collectAsState()
@@ -171,6 +179,7 @@ class MainActivity : ComponentActivity(), HomeHostCallbacks {
                 homePresses = homePresses.intValue,
                 allAppsTriggers = allAppsTriggers.intValue,
                 workspace = workspace,
+                notificationDots = notificationDots,
                 onLaunchApp = { app, bounds -> launchFromTile(app, bounds) },
                 onLaunchWorkspaceApp = { item, bounds -> launchWorkspaceApp(item, allApps, bounds) },
                 onOpenAppInfo = { item -> openAppInfo(item, allApps) },
@@ -239,6 +248,9 @@ class MainActivity : ComponentActivity(), HomeHostCallbacks {
         super.onStart()
         widgetHost.startListening()
         repository.refresh()
+        if (::notificationDotController.isInitialized) {
+            notificationDotController.syncBadgingSetting()
+        }
     }
 
     override fun onStop() {
@@ -267,6 +279,9 @@ class MainActivity : ComponentActivity(), HomeHostCallbacks {
         }
         if (::repository.isInitialized) {
             repository.stop()
+        }
+        if (::notificationDotController.isInitialized) {
+            notificationDotController.stop()
         }
         if (::workspaceRepository.isInitialized) {
             workspaceRepository.close()

@@ -80,6 +80,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.vibeos.launcher.InstalledApp
 import org.vibeos.launcher.TileBoundsHolder
+import org.vibeos.launcher.notifications.NotificationDotOverlay
+import org.vibeos.launcher.notifications.NotificationDotState
 import org.vibeos.launcher.resolveVibeIcon
 import org.vibeos.launcher.widgets.AppWidgetResizeOverlay
 
@@ -159,6 +161,7 @@ fun WorkspaceHomeScreen(
     onOpenSearch: () -> Unit,
     onExpandNotifications: () -> Unit,
     modifier: Modifier = Modifier,
+    notificationDots: NotificationDotState = NotificationDotState(),
     transparentBackground: Boolean = false,
     pendingDrawerApp: InstalledApp? = null,
     onDropDrawerApp: (
@@ -436,6 +439,7 @@ fun WorkspaceHomeScreen(
                     rows = workspace.rows,
                     activeDrag = activeDrag,
                     pendingDrawerApp = pendingDrawerApp,
+                    notificationDots = notificationDots,
                     onTapEmpty = { cellX, cellY ->
                         if (pendingDrawerApp != null) {
                             view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
@@ -547,6 +551,7 @@ fun WorkspaceHomeScreen(
                 dockSlots = workspace.dockSlots,
                 activeDrag = activeDrag,
                 pendingDrawerApp = pendingDrawerApp,
+                notificationDots = notificationDots,
                 onTapSlot = { slot, occupant, bounds ->
                     if (pendingDrawerApp != null) {
                         view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
@@ -683,6 +688,7 @@ private fun WorkspaceGridPage(
     rows: Int,
     activeDrag: ActiveHomeDrag?,
     pendingDrawerApp: InstalledApp?,
+    notificationDots: NotificationDotState,
     onTapEmpty: (cellX: Int, cellY: Int) -> Unit,
     onLongPressEmpty: () -> Unit,
     onLaunchApp: (WorkspaceItem.App, Rect?) -> Unit,
@@ -793,12 +799,16 @@ private fun WorkspaceGridPage(
                         HomeAppTile(
                             app = item,
                             onClick = { onLaunchApp(item, boundsHolder.snapshotOrNull()) },
+                            hasDot = notificationDots.hasDot(item),
+                            dotTag = "notification-dot-home-${item.packageName}",
                         )
                     }
                     is WorkspaceItem.Folder -> {
                         HomeFolderTile(
                             folder = item,
                             onClick = { onOpenFolder(item) },
+                            hasDot = notificationDots.hasFolderDot(item),
+                            dotTag = "notification-dot-folder-${item.id}",
                         )
                     }
                     is WorkspaceItem.Widget -> {
@@ -821,6 +831,8 @@ private fun WorkspaceGridPage(
 private fun HomeAppTile(
     app: WorkspaceItem.App,
     onClick: () -> Unit,
+    hasDot: Boolean = false,
+    dotTag: String? = null,
     showLabel: Boolean = true,
     floatingHalo: Boolean = false,
 ) {
@@ -852,6 +864,7 @@ private fun HomeAppTile(
             } else {
                 VibeText(app.monogram.toString(), VibeTheme.type.bodyLarge)
             }
+            NotificationDotOverlay(iconSize = 56.dp, hasDot = hasDot, tag = dotTag)
         }
         if (showLabel) {
             VibeTextLine(
@@ -868,6 +881,8 @@ private fun HomeAppTile(
 private fun HomeFolderTile(
     folder: WorkspaceItem.Folder,
     onClick: () -> Unit,
+    hasDot: Boolean = false,
+    dotTag: String? = null,
     showLabel: Boolean = true,
     floatingHalo: Boolean = false,
 ) {
@@ -891,11 +906,11 @@ private fun HomeFolderTile(
                 )
                 .size(56.dp)
                 .background(VibeTheme.colors.background, CircleShape)
-                .vibeOutline(CircleShape)
-                .padding(11.dp),
+                .vibeOutline(CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             Column(
+                modifier = Modifier.padding(11.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -920,6 +935,7 @@ private fun HomeFolderTile(
                     }
                 }
             }
+            NotificationDotOverlay(iconSize = 56.dp, hasDot = hasDot, tag = dotTag)
         }
         if (showLabel) {
             VibeTextLine(
@@ -1009,6 +1025,7 @@ private fun HomeDockRow(
     dockSlots: Int,
     activeDrag: ActiveHomeDrag?,
     pendingDrawerApp: InstalledApp?,
+    notificationDots: NotificationDotState,
     onTapSlot: (slot: Int, occupant: WorkspaceItem?, bounds: Rect?) -> Unit,
     onStartDrag: (WorkspaceItem, Offset) -> Unit,
     onDragDelta: (Offset) -> Unit,
@@ -1082,6 +1099,8 @@ private fun HomeDockRow(
                                 HomeAppTile(
                                     app = occupant,
                                     onClick = { onTapSlot(slot, occupant, boundsHolder.snapshotOrNull()) },
+                                    hasDot = notificationDots.hasDot(occupant),
+                                    dotTag = "notification-dot-dock-${occupant.packageName}",
                                     showLabel = false,
                                     floatingHalo = true,
                                 )
@@ -1092,6 +1111,8 @@ private fun HomeDockRow(
                                 HomeFolderTile(
                                     folder = occupant,
                                     onClick = { onTapSlot(slot, occupant, boundsHolder.snapshotOrNull()) },
+                                    hasDot = notificationDots.hasFolderDot(occupant),
+                                    dotTag = "notification-dot-dock-folder-${occupant.id}",
                                     showLabel = false,
                                     floatingHalo = true,
                                 )

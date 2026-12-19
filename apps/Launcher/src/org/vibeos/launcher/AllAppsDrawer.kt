@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -85,6 +86,9 @@ import com.vibeos.ui.components.topDivider
 import com.vibeos.ui.icons.VibeIcons
 import com.vibeos.ui.theme.VibeAlpha
 import com.vibeos.ui.theme.VibeTheme
+import org.vibeos.launcher.notifications.NotificationDotOverlay
+import org.vibeos.launcher.notifications.NotificationDotState
+import org.vibeos.launcher.notifications.hasDot
 import org.vibeos.rams.design.DrawerState
 
 /**
@@ -111,6 +115,7 @@ fun AllAppsDrawer(
     onLaunchApp: (InstalledApp, Rect?) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    notificationDots: NotificationDotState = NotificationDotState(),
     privateSpace: PrivateSpaceState? = null,
     onSetPrivateSpaceLocked: (Boolean) -> Unit = {},
     hiddenDuringDragToHome: Boolean = false,
@@ -207,6 +212,7 @@ fun AllAppsDrawer(
                     if (rect != null) topMatchBounds.copyFrom(rect) else topMatchBounds.clear()
                 },
                 onClose = onClose,
+                notificationDots = notificationDots,
                 privateSpace = privateSpace,
                 onSetPrivateSpaceLocked = onSetPrivateSpaceLocked,
                 onStartDragToHome = onStartDragToHome,
@@ -250,6 +256,7 @@ fun AllAppsDrawerBody(
     onLaunchApp: (InstalledApp, Rect?) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    notificationDots: NotificationDotState = NotificationDotState(),
     listState: LazyListState = rememberLazyListState(),
     drawer: DrawerState? = null,
     onTopMatchBounds: ((Rect?) -> Unit)? = null,
@@ -380,7 +387,13 @@ fun AllAppsDrawerBody(
                             title = app.label,
                             subtitle = app.profileWord,
                             height = if (app.profileWord != null) 76.dp else 72.dp,
-                            leading = { AppBadge(app) },
+                            leading = {
+                                AppBadge(
+                                    app = app,
+                                    hasDot = notificationDots.hasDot(app),
+                                    dotTag = "notification-dot-drawer-${app.packageName}-${app.userSerialNumber}",
+                                )
+                            },
                             onClick = { onLaunchApp(app, boundsHolder.snapshotOrNull()) },
                             modifier = Modifier
                                 .onGloballyPositioned { coords ->
@@ -418,7 +431,13 @@ fun AllAppsDrawerBody(
                                 title = app.label,
                                 subtitle = app.profileWord,
                                 height = if (app.profileWord != null) 76.dp else 72.dp,
-                                leading = { AppBadge(app) },
+                                leading = {
+                                    AppBadge(
+                                        app = app,
+                                        hasDot = notificationDots.hasDot(app),
+                                        dotTag = "notification-dot-drawer-${app.packageName}-${app.userSerialNumber}",
+                                    )
+                                },
                                 onClick = { onLaunchApp(app, boundsHolder.snapshotOrNull()) },
                                 modifier = Modifier.onGloballyPositioned { coords ->
                                     val rect = boundsHolder.update(view, coords, badgeSizePx)
@@ -437,12 +456,20 @@ fun AllAppsDrawerBody(
 
 /** Leading 44 dp circular badge: v5 icon for known tools, ExtraLight monogram for 3rd-party apps. */
 @Composable
-internal fun AppBadge(app: InstalledApp) {
-    val icon = app.tool.toVibeIcon()
-    if (icon != null) {
-        IconBadge(icon)
-    } else {
-        InitialBadge(app.monogram.toString())
+internal fun AppBadge(
+    app: InstalledApp,
+    hasDot: Boolean = false,
+    dotTag: String? = null,
+) {
+    val size = VibeTheme.dimens.badge
+    Box(Modifier.size(size), contentAlignment = Alignment.Center) {
+        val icon = app.tool.toVibeIcon()
+        if (icon != null) {
+            IconBadge(icon)
+        } else {
+            InitialBadge(app.monogram.toString())
+        }
+        NotificationDotOverlay(iconSize = size, hasDot = hasDot, tag = dotTag)
     }
 }
 
