@@ -74,6 +74,8 @@ open class MessagesActivity : ComponentActivity() {
     private val activityScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private var activeThreads by mutableStateOf<List<MessageThread>>(emptyList())
+    /** Thread archived by the last swipe, while its Undo is offered. */
+    private var undoArchiveThreadId by mutableStateOf<Long?>(null)
     private var deletedThreads by mutableStateOf<List<MessageThread>>(emptyList())
     private var contacts by mutableStateOf<List<ContactEntry>>(emptyList())
     private var prefsState by mutableStateOf(MessagesPreferencesState())
@@ -671,7 +673,26 @@ open class MessagesActivity : ComponentActivity() {
                     onOpenArchived = { route = MessagesRoute.Archived },
                     onOpenDeleted = { route = MessagesRoute.Deleted },
                     onClose = { finish() },
+                    onArchiveConversation = { id ->
+                        inboxThreads.firstOrNull { it.threadId == id }?.let { thread ->
+                            prefs.archiveThread(thread.threadId, thread.lastTimestampMillis)
+                            refreshPrefsAsync()
+                            undoArchiveThreadId = thread.threadId
+                        }
+                    },
+                    showArchivedUndo = undoArchiveThreadId != null,
+                    onUndoArchive = {
+                        undoArchiveThreadId?.let { prefs.unarchiveThread(it) }
+                        refreshPrefsAsync()
+                        undoArchiveThreadId = null
+                    },
                 )
+                LaunchedEffect(undoArchiveThreadId) {
+                    if (undoArchiveThreadId != null) {
+                        delay(ARCHIVE_UNDO_MS)
+                        undoArchiveThreadId = null
+                    }
+                }
             }
 
             is MessagesRoute.Conversation -> {
@@ -1057,6 +1078,8 @@ open class MessagesActivity : ComponentActivity() {
     companion object {
         private const val TAG = "RamsMessages"
         private const val OBSERVER_DEBOUNCE_MILLIS = 100L
+        /** AOSP Messaging SnackBar.java:37 LONG_DURATION_IN_MS: Undo stays 5 s after a swipe. */
+        private const val ARCHIVE_UNDO_MS = 5000L
         private const val STATE_PENDING_ATTACH_THREAD_ID = "pending_attach_thread_id"
         private const val STATE_PENDING_CAMERA_URI = "pending_camera_uri"
     }

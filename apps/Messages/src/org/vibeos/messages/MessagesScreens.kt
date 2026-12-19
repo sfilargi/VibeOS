@@ -35,6 +35,7 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -174,6 +175,9 @@ fun MsgListScreen(
     onOpenArchived: () -> Unit = {},
     onOpenDeleted: () -> Unit = {},
     onClose: () -> Unit = {},
+    onArchiveConversation: ((Long) -> Unit)? = null,
+    showArchivedUndo: Boolean = false,
+    onUndoArchive: () -> Unit = {},
 ) {
     val d = VibeTheme.dimens
     ListScreen(
@@ -193,6 +197,19 @@ fun MsgListScreen(
                     .align(Alignment.BottomEnd)
                     .padding(end = d.pageMargin, bottom = d.floatingBottom),
             )
+            if (showArchivedUndo) {
+                // AOSP Messaging shows "archived" with Undo for 5 s after a swipe
+                // (ConversationListItemView.java:539-551, SnackBar.java:37 LONG_DURATION_IN_MS).
+                FloatingPillButton(
+                    icon = VibeIcons.Archive,
+                    text = "Archived · Undo",
+                    onClick = onUndoArchive,
+                    filled = false,
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(start = d.pageMargin, bottom = d.floatingBottom),
+                )
+            }
         },
     ) {
         if (conversations.isEmpty() && !showArchivedRow && deletedCount == 0) {
@@ -204,7 +221,15 @@ fun MsgListScreen(
             )
         } else {
             conversations.forEach { c ->
-                ConversationRow(c, onClick = { onOpenConversation(c.id) })
+                key(c.id) {
+                    if (onArchiveConversation != null) {
+                        SwipeToArchive(onArchive = { onArchiveConversation(c.id) }) {
+                            ConversationRow(c, onClick = { onOpenConversation(c.id) })
+                        }
+                    } else {
+                        ConversationRow(c, onClick = { onOpenConversation(c.id) })
+                    }
+                }
             }
             if (showArchivedRow) {
                 ListRow(

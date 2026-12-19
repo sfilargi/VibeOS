@@ -21,6 +21,11 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.geometry.Offset
 import androidx.test.core.app.ApplicationProvider
 import com.vibeos.ui.theme.VibeTheme
 import org.junit.Assert.assertEquals
@@ -174,6 +179,45 @@ class MessagesBehaviorTest {
 
         composeRule.onNodeWithContentDescription("Anna Weber, unread").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("Jonas Berg").assertIsDisplayed()
+    }
+
+    @Test
+    fun swipingAConversationEitherWayArchivesItAndUndoIsOffered() {
+        val rows = listOf(
+            ConversationRowModel(1L, "Anna Weber", "9:12 AM", "Running late."),
+            ConversationRowModel(2L, "Jonas Berg", "8:40 AM", "Thanks."),
+        )
+        val archived = mutableListOf<Long>()
+        var undone = 0
+        var showUndo by mutableStateOf(false)
+
+        composeRule.setContent {
+            VibeTheme {
+                MsgListScreen(
+                    conversations = rows,
+                    onArchiveConversation = { archived += it; showUndo = true },
+                    showArchivedUndo = showUndo,
+                    onUndoArchive = { undone++; showUndo = false },
+                )
+            }
+        }
+
+        // A short drag (under 40 % and slow) springs back (ConversationListSwipeHelper.java:400-430).
+        composeRule.onNodeWithContentDescription("Anna Weber").performTouchInput {
+            swipe(start = centerLeft + Offset(20f, 0f), end = centerLeft + Offset(80f, 0f), durationMillis = 1000)
+        }
+        composeRule.waitForIdle()
+        assertTrue(archived.isEmpty())
+
+        composeRule.onNodeWithContentDescription("Anna Weber").performTouchInput { swipeLeft() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription("Jonas Berg").performTouchInput { swipeRight() }
+        composeRule.waitForIdle()
+        assertEquals(listOf(1L, 2L), archived)
+
+        composeRule.onNodeWithText("Archived · Undo").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, undone)
     }
 
     @Test

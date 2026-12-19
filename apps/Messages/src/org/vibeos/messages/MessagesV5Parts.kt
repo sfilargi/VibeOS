@@ -4,9 +4,14 @@
  */
 package org.vibeos.messages
 
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,6 +36,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -39,6 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -49,10 +57,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vibeos.ui.components.AccentDot
+import com.vibeos.ui.components.BubbleDefaults
 import com.vibeos.ui.components.CircleIconButton
 import com.vibeos.ui.components.HeaderNav
 import com.vibeos.ui.components.HomeBar
@@ -62,14 +72,13 @@ import com.vibeos.ui.components.KeyboardLanguage
 import com.vibeos.ui.components.KeyboardMode
 import com.vibeos.ui.components.KeyboardState
 import com.vibeos.ui.components.ListRow
+import com.vibeos.ui.components.MessageBubble
 import com.vibeos.ui.components.PillButton
 import com.vibeos.ui.components.ScreenHeader
 import com.vibeos.ui.components.VibeIcon
 import com.vibeos.ui.components.VibeText
 import com.vibeos.ui.components.VibeTextField
 import com.vibeos.ui.components.VibeTextLine
-import com.vibeos.ui.components.BubbleDefaults
-import com.vibeos.ui.components.MessageBubble
 import com.vibeos.ui.components.snapBorderWidth
 import com.vibeos.ui.components.topDivider
 import com.vibeos.ui.components.vibeClickable
@@ -78,8 +87,10 @@ import com.vibeos.ui.icons.VibeIcons
 import com.vibeos.ui.theme.VibeAlpha
 import com.vibeos.ui.theme.VibeTheme
 import com.vibeos.ui.theme.vibeTextStyle
-import kotlinx.coroutines.delay
+import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.math.sign
+import kotlinx.coroutines.delay
 
 /**
  * Shared VibeOS v5 building blocks for RamsMessages, ported from handover
@@ -831,4 +842,71 @@ private fun MsgKeyRow(
 private fun MsgKeyText(text: String, size: TextUnit, alpha: Float = 1f) {
     val style = vibeTextStyle(size, FontWeight.Light, lineHeight = interNormalLineHeight(size.value))
     VibeTextLine(text, style, alpha = alpha, textAlign = TextAlign.Center)
+}
+
+/** AOSP Messaging ConversationListSwipeHelper.java:44-45: share of the row width that archives. */
+private const val SwipeDismissFraction = 0.4f
+private const val SwipeFlingFraction = 0.05f
+/** AOSP Messaging res/values/constants.xml:84 swipe_duration_ms. */
+private const val SwipeDurationMs = 300
+
+/**
+ * Swipe a conversation row left or right to archive it, as AOSP Messaging does
+ * (packages/apps/Messaging/src/com/android/messaging/ui/conversationlist/ConversationListSwipeHelper.java):
+ * the row archives when dragged past 40 % of its width, or flung faster than the system's minimum
+ * fling velocity in the drag's direction after moving at least 5 % (isTargetSwipedFastEnough /
+ * isTargetSwipedFarEnough, :400-430); otherwise it springs back. While it moves, the archive icon
+ * shows on the uncovered side (ConversationListItemView.java:525-535).
+ */
+@Composable
+internal fun SwipeToArchive(
+    onArchive: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    // The drag moves the row synchronously; only the settle after release animates.
+    var offsetX by remember { mutableFloatStateOf(0f) }
+    var widthPx by remember { mutableIntStateOf(0) }
+    val minFling = android.view.ViewConfiguration.get(LocalContext.current).scaledMinimumFlingVelocity.toFloat()
+    val dragState = rememberDraggableState { delta -> offsetX += delta }
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .onSizeChanged { widthPx = it.width }
+            .draggable(
+                state = dragState,
+                orientation = Orientation.Horizontal,
+                onDragStopped = { velocity ->
+                    val x = offsetX
+                    val w = widthPx.toFloat().coerceAtLeast(1f)
+                    val fastEnough = abs(velocity) > minFling &&
+                        (velocity > 0f) == (x > 0f) &&
+                        abs(x) > SwipeFlingFraction * w
+                    val farEnough = (velocity >= 0f) == (x > 0f) && abs(x) > SwipeDismissFraction * w
+                    if (x != 0f && (fastEnough || farEnough)) {
+                        animate(x, sign(x) * w, animationSpec = tween(SwipeDurationMs)) { v, _ -> offsetX = v }
+                        onArchive()
+                        offsetX = 0f
+                    } else {
+                        animate(x, 0f, animationSpec = tween(SwipeDurationMs)) { v, _ -> offsetX = v }
+                    }
+                },
+            ),
+    ) {
+        if (offsetX != 0f) {
+            Box(
+                modifier = Modifier.matchParentSize().padding(horizontal = VibeTheme.dimens.pageMargin),
+                contentAlignment = if (offsetX > 0f) Alignment.CenterStart else Alignment.CenterEnd,
+            ) {
+                VibeIcon(VibeIcons.Archive, 24.dp)
+            }
+        }
+        Box(
+            Modifier
+                .offset { IntOffset(offsetX.roundToInt(), 0) }
+                .background(VibeTheme.colors.background),
+        ) {
+            content()
+        }
+    }
 }
