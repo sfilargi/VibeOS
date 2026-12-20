@@ -12,6 +12,14 @@
          Volume sheet, Power menu) via gated SystemUI integration hooks (P3.7). -->
     <bool name="config_vibeosRamsUiEnabled">true</bool>
 
+    <!-- No notification shelf on the lock screen (owner 2026-12-20: "I don't want the top left
+         pill to be there in the lock screen"). The lock screen places no notification stack
+         (human notifications are small icons on the lock face), so with
+         maxDisplayedNotifications 0 every notification fell into the shelf, drawn at the stack's
+         unplaced top-left. AOSP's own switch, NotificationShelf.updateState(). The shade still
+         lists every notification. -->
+    <bool name="config_disableNotificationShelfOnKeyguard">true</bool>
+
     <!-- Home is simply there under the fading lock screen on unlock: no 200 dp slide-up of the
          app behind (owner 2026-12-18, unlock in 150 ms). AOSP's switch, read only with the
          keyguard_surface_behind_animation_enabled_config flag (vendor/vibeos/release). -->
