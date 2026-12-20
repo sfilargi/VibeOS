@@ -8,45 +8,31 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * The target phone RamsOS is built for: OnePlus 15R (CPH2771, macan).
- * 1272 x 2800 px at 480 dpi (3.0x density) -> 424 x 933 dp.
- * Corner radius and display cutout are verified from VibeOSMacanFrameworkRes:
- *   - rounded_corner_radius = 135 px (45.0 dp)
- *   - config_mainBuiltInDisplayCutout = M -38,0 L -38,141 L 38,141 L 38,0 Z (76 x 141 px = 25.33 x 47.0 dp)
- *   - status_bar_height_portrait (sw423dp) = 47.0 dp
+ * Transitional device-geometry aliases kept strictly for `ui/systemui` (`RamsStatusLine.kt`)
+ * pending track `v37-systemui` migration (audit row 11).
+ *
+ * Runtime UI must read live [rememberStatusBarHeightDp], [rememberTopDisplayCutoutRect], and
+ * [rememberDisplayCornerRadiusDp] instead of hardcoded device constants.
  */
+@Suppress("DEPRECATION")
+@Deprecated(
+    "Do not read device constants at runtime; use rememberStatusBarHeightDp(), " +
+        "rememberTopDisplayCutoutRect(), and rememberDisplayCornerRadiusDp().",
+)
 object Device {
-    val Width: Dp = DeviceSpec.WIDTH_DP.dp
-    val Height: Dp = DeviceSpec.HEIGHT_DP.dp
-
-    /** Verified macan display corner radius (135 px at 480 dpi). */
-    val Corner: Dp = DeviceSpec.CORNER_DP.dp
-
-    /** Verified macan camera cutout bounding box (76 x 141 px at 480 dpi). */
-    val HoleWidth: Dp = DeviceSpec.HOLE_WIDTH_DP.dp
-    val HoleHeight: Dp = DeviceSpec.HOLE_HEIGHT_DP.dp
-
-    /** Compatibility aliases used by StatusLine and mockup Glass overlay. */
-    val Hole: Dp = HoleWidth
-    val HoleCentre: Dp = DeviceSpec.HOLE_CENTRE_DP.dp
-
-    /** Nothing is drawn within this distance of the camera hole on either side. */
-    val HoleClearance: Dp = DeviceSpec.HOLE_CLEARANCE_DP.dp
-
-    /** Verified macan ultrasonic UDFPS location ([636, 2089, 98] px at 480 dpi). */
-    val UdfpsCenterX: Dp = DeviceSpec.UDFPS_CENTER_X_DP.dp
-    val UdfpsCenterY: Dp = DeviceSpec.UDFPS_CENTER_Y_DP.dp
-    val UdfpsRadius: Dp = DeviceSpec.UDFPS_RADIUS_DP.dp
+    val Hole: Dp = 25.33f.dp
+    val HoleCentre: Dp = (DeviceSpec.HOLE_HEIGHT_DP / 2f).dp
+    val HoleClearance: Dp = Grid.CutoutClearance
 }
 
 /**
- * Fixed width of every button: half the content width less half the 9dp gap
- * ((424 - 2 * 24 - 9) / 2 = 183.5dp). Buttons are never sized to their words.
+ * Reference width of a paired button on a 424 dp viewport:
+ * half the content width less half the 9 dp gap ((424 - 2 * 24 - 9) / 2 = 183.5 dp).
  */
 val ButtonWidth: Dp = GridSpec.BUTTON_WIDTH_DP.dp
 
 /**
- * The fixed grid every RamsOS screen hangs from.
+ * The shared VibeOS layout grid.
  */
 object Grid {
     /** Left and right screen margins. */
@@ -58,6 +44,12 @@ object Grid {
     /** Absolute x-position of the text column from the screen edge (24 + 61 = 85dp). */
     val TextColumn: Dp = GridSpec.TEXT_COLUMN_DP.dp
 
+    /** Minimum horizontal clearance kept clear on either side of a display cutout. */
+    val CutoutClearance: Dp = GridSpec.CUTOUT_CLEARANCE_DP.dp
+
+    /** Vertical clearance between the live status bar / display cutout inset and the header band. */
+    val HeaderTopGap: Dp = GridSpec.HEADER_TOP_GAP_DP.dp
+
     /** App and place tile size. */
     val Tile: Dp = GridSpec.TILE_DP.dp
 
@@ -67,16 +59,22 @@ object Grid {
     /** Header band, footer band, every button, and every single-line field. */
     val Band: Dp = GridSpec.BAND_DP.dp
 
-    /** Top edge of the header band from the top of the screen (clears 47dp cutout by 12dp). */
+    /** Legacy fixed header-top fallback for headless layouts without window insets. */
+    @Suppress("DEPRECATION")
+    @Deprecated("Derive top clearance at runtime from WindowInsets.statusBars / displayCutout + Grid.HeaderTopGap")
     val Top: Dp = GridSpec.TOP_DP.dp
 
     /** Clearance below the footer band to the bottom edge of the screen. */
     val Bottom: Dp = GridSpec.BOTTOM_DP.dp
 
-    /** Vertical start of page content below the header band. */
+    /** Legacy fixed content-top fallback for headless layouts without window insets. */
+    @Suppress("DEPRECATION")
+    @Deprecated("Derive content top at runtime from live status/cutout insets + header height")
     val ContentTop: Dp = GridSpec.CONTENT_TOP_DP.dp
 
-    /** Top edge of the footer band on a 933dp display (933 - 34 - 48 = 851dp). */
+    /** Legacy fixed footer-top coordinate on a 933dp reference viewport (933 - 34 - 48 = 851dp). */
+    @Suppress("DEPRECATION")
+    @Deprecated("Derive footer placement at runtime from container height minus Grid.Bottom and Grid.Band")
     val FooterTop: Dp = GridSpec.FOOTER_TOP_DP.dp
 
     /** Corner radius of surfaces that show (fields, tiles, windows). Pressed controls are round. */

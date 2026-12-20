@@ -1,6 +1,6 @@
 # RamsDesignSystem (`vendor/vibeos/ui/design`) — VibeOS v5 Design System
 
-Shared Jetpack Compose design system library (`RamsDesignSystem`, module name retained for compatibility) and Soong Compose build defaults (`RamsCompose-defaults`) for **VibeOS v5** on AOSP 17 (OnePlus 15R `macan`, `424 × 933 dp` / `1272 × 2800 px` at `480 dpi` / DPR 3).
+Shared Jetpack Compose design system library (`RamsDesignSystem`, module name retained for compatibility) and Soong Compose build defaults (`RamsCompose-defaults`) for **VibeOS v5** on AOSP 17. Runtime layout adapts dynamically to each device via AOSP `WindowInsets.statusBarsIgnoringVisibility`, `WindowInsets.displayCutout`, and `android.view.RoundedCorner` (zero device-specific constants in runtime code).
 
 Following the 2026-12-17 owner decision, the **VibeOS v5** dark Black (`#000000`) / Cream (`#F4ECDB`) / Orange (`#F26B1F`) / Inter 4.1 design system replaces the former RamsOS Paper/Ink look everywhere.
 
@@ -22,7 +22,7 @@ Ported directly from the v5 handover app (`ui-v5/VibeOS-v5/app/src/main/java/com
 
 ### 2. Legacy RamsOS APIs (`org.vibeos.rams.design`)
 - All legacy RamsOS look tokens and composables (`Rams`, `RamsScreen`, `Header`, `Footer`, `HairlineButton`, `ForwardButton`, `PageRow`, `SwitchRow`, `FactRow`, `Toggle`, `CalibratedSlider`, `Keypad`, `Glyph`, etc.) are `@Deprecated` and re-pointed to the VibeOS v5 Black/Cream/Orange palette and Inter 4.1 typography so no app can render the old RamsOS Paper/Ink look while app tracks migrate to `com.vibeos.ui.*`.
-- Non-look infrastructure remains active and undeprecated: `ComposeViewOwner` (`ComposeViewHost.kt`), `Device` / `DeviceSpec` (`Geometry.kt` / `Spec.kt`), `KeyHitArea` / `KeyHitSpec`, `DrawerState` / `DrawerSpec`, `Haptics`, and `VibeSpec`.
+- Non-look infrastructure remains active and undeprecated: `ComposeViewOwner` (`ComposeViewHost.kt`), `rememberStatusBarHeightDp` / `rememberTopDisplayCutoutRect` / `rememberDisplayCornerRadiusDp` (`Screen.kt`), `KeyHitArea` / `KeyHitSpec`, `DrawerState` / `DrawerSpec`, `Haptics`, and `VibeSpec`. Device-specific reference dimensions live only in `ui/screenshot`'s `DisplayProfile`.
 - `res/values/colors.xml` contains only v5 colors (`vibe_*`); all `rams_*` XML colors were removed.
 - `res/values/themes.xml` defines `Theme.VibeOS` (inheriting `android:Theme.DeviceDefault.NoActionBar`, zero Material, dark black background, cream text, orange accent, dark system bars, `forceDarkAllowed=false`) and aliases `Theme.RamsOS` to `parent="Theme.VibeOS"`.
 
@@ -32,7 +32,7 @@ All 7 RRO overlays (`framework-res` including pure `#000000` `default_wallpaper.
 ### 4. Containerized offline pixelmatch scorer (`vendor/vibeos/tools/pixelmatch/`)
 - Separate Docker image (`vendor/vibeos/tools/pixelmatch/Dockerfile`, outside `vendor/vibeos/docker/` so the AOSP build container hash is unaffected), pinned to `debian:bookworm`, running as non-root `uid:gid 1000:1000` with `--network=none`.
 - Bundles SRI-verified React 18.3.1, ReactDOM 18.3.1, and `@babel/standalone` 7.29.0 plus their MIT licences under `vendor/vibeos/tools/pixelmatch/vendor/`, served to headless Chromium via CDP `Fetch.fulfillRequest`.
-- Renders each HTML mockup at `1272 × 2800` (DPR 3) with the app's bundled Inter 4.1 TTFs and frozen `window.Date` / timezone matching each Robolectric capture's `<Name>.meta.json`, masks macan system bars (`status: 0,0,1272,141`, `navigation: 0,2728,1272,2800`), and scores `%` matching pixels (`<= 24` per-channel tolerance, `PASS >= 99.00%`).
+- Renders each HTML mockup at `1272 × 2800` (DPR 3, reference phone profile) with the app's bundled Inter 4.1 TTFs and frozen `window.Date` / timezone matching each Robolectric capture's `<Name>.meta.json`, masks system bars (`status: 0,0,1272,141`, `navigation: 0,2728,1272,2800`), and scores `%` matching pixels (`<= 24` per-channel tolerance, `PASS >= 99.00%`).
 
 ## Deviations from mockups and known deltas
 
@@ -43,7 +43,7 @@ All 7 RRO overlays (`framework-res` including pure `#000000` `default_wallpaper.
   - `BottomFloating` provides `LocalFloatingOverlay = true` so floating buttons/pills/chips placed inside inherit an opaque fill plus the mockups' `20 dp / 14 dp` `blackHalo`; containers that draw their own halo and fill (`ScreenHeader`, `BottomBar`, `FloatingSearchPill`) reset `LocalFloatingOverlay` to `false` so halos never double-stack.
   - Added `Modifier.floatingSurface(shape, blur, spread, color)`, `FloatingSearchPill`, and `FloatingSearchField` (opaque black fill + `20 dp / 14 dp` halo by default).
   - `FloatingCircleButton` and `FloatingPillButton` retain the mockups' `16 dp / 10 dp` halo and support both filled cream and outlined opaque-black variants.
-  - `PinnedHeaderScaffold` and `PinnedListScreen` default `pinnedTop` to `VibeTheme.dimens.headerHeight` (`104 dp`, or `111 dp` on `macan`), placing pinned search/chip bars `16 dp` below the title row as part of the header block with one opaque surface and one halo below the whole block only (owner decision 2026-12-19).
+  - `PinnedHeaderScaffold` and `PinnedListScreen` default `pinnedTop` to `VibeTheme.dimens.headerHeight` (`104 dp`, expanding dynamically below taller status bars/cutouts via `rememberVibeDimens()`), placing pinned search/chip bars `16 dp` below the title row as part of the header block with one opaque surface and one halo below the whole block only (owner decision 2026-12-19).
   - Measured across all 16 apps (`111` mockup screens): `110/111 PASS` (`>= 99.00%`); `PhoneVideoCall` (`96.05%`, `-3.33%` vs baseline `99.38%`) is owner-accepted because its diff is exclusively the requested black halos around the self-view PiP and 4 floating video-call buttons.
 - **Measured all-app v5 score (`v5-design-3`)**: Across all 15 shipped v5 apps (**108 screens**) scored with `tools/pixelmatch/score.sh`, **`108/108 PASS`** (`>= 99.00%`, mean `99.403%`, `0 FAIL`, `0 ERROR`, zero app regressions). Two irreducible cross-engine layout/rasterization differences remain documented as owner `DECISION` items in `~/.cache/vibeos/home/agents/v5-design-3-report.md`:
   1. **Compose integer `LayoutNode` vs Blink `LayoutUnit` fractional propagation**: Compose rounds every child height to `Int` px (`Placeable.height: Int`), so a fractional `<p>` height (e.g. `SetDisplayText` preview card `19 / 1.45em = 82.640625 px -> 83 px`, `+0.359 px`) cannot carry a fractional offset into downstream flex rows (`72/76 dp`, `Alignment.CenterVertically` rounding `.5 -> +1`). Measured cost on `SetDisplayText`: `0.405%` (`13,333 px`) across Rows 1–4 while the screen still passes at `99.05%`.
@@ -51,10 +51,10 @@ All 7 RRO overlays (`framework-res` including pure `#000000` `default_wallpaper.
 
 ## How to build, test, and score
 
-Build the design system, screenshot harness, and overlays for `macan`:
+Build the design system, screenshot harness, and overlays:
 
 ```bash
-flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug \
+flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=${VIBEOS_LUNCH:-vibeos_<device>-cp4a-userdebug} \
   ./vos build RamsDesignSystem RamsDesignControlsRoboTests RamsScreenshotRuleLib \
   VibeOSRamsFrameworkRes VibeOSRamsSystemUIRes VibeOSRamsSettingsRes \
   VibeOSRamsDocumentsUIRes VibeOSRamsIntentResolverRes \
@@ -109,13 +109,13 @@ Set `android:theme="@style/Theme.VibeOS"` in your manifest, wrap your root compo
 
 ## On-phone checks (untested on hardware)
 
-Agents do not have physical device (`adb`) access. After flashing a `macan` build containing these changes, verify on device:
+Agents do not have physical device (`adb`) access. After flashing a build containing these changes, verify on device:
 1. Boot splash / default wallpaper renders pure `#000000` OLED black with cream status bar icons (`windowLightStatusBar=false`, `windowLightNavigationBar=false`).
 2. System dialogs (Power menu, PermissionController, IntentResolver, DocumentsUI, OpenEUICC, Settings RRO surfaces) render dark `#000000` surfaces with `#F4ECDB` cream text and `#F26B1F` orange accents — no remaining light Paper (`#F2F2F0`) flashes on cold start or night-mode toggle.
-3. Inter 4.1 ExtraLight (200) and Light (300) glyphs render crisply at `480 dpi` (`424 × 933 dp`) with zero fallback to Roboto on Latin, tabular numerals (`tnum`), and Greek characters (`Ευχαριστώ μαμά!`).
-4. `VibePressIndication` press states, `SwipeTrack` drag-and-snap physics, and `ScaleSlider` / `LevelSlider` touch/haptic tracking feel smooth at 120 Hz on `macan`.
+3. Inter 4.1 ExtraLight (200) and Light (300) glyphs render crisply with zero fallback to Roboto on Latin, tabular numerals (`tnum`), and Greek characters (`Ευχαριστώ μαμά!`).
+4. `VibePressIndication` press states, `SwipeTrack` drag-and-snap physics (with AOSP `SEGMENT_FREQUENT_TICK` / `GESTURE_THRESHOLD_ACTIVATE` haptics), and `ScaleSlider` / `LevelSlider` touch tracking feel crisp and smooth across target devices.
 5. SIL OFL 1.1 licence (`res/raw/inter_license.txt`) is visible in the OS legal/open-source notices where licences are surfaced.
-6. **Robolectric RNG vs on-phone text parity check**: Robolectric runs host-compiled AOSP 16 `libandroid_runtime.so` (CPU Skia + Minikin + FreeType + HarfBuzz, loading the exact same bundled `res/font/inter_{light,extralight}.ttf`), whereas `macan` runs AOSP 17 HWUI on GPU Skia (Ganesh/Vulkan). Glyph positioning (`Minikin` + `HarfBuzz` + `FreeType linearHoriAdvance`) is identical, but GPU vs CPU mask gamma/blending can differ slightly. After flashing, capture one text-dense screen on device and compare it directly against its Robolectric capture:
+6. **Robolectric RNG vs on-phone text parity check**: Robolectric runs host-compiled AOSP 16 `libandroid_runtime.so` (CPU Skia + Minikin + FreeType + HarfBuzz, loading the exact same bundled `res/font/inter_{light,extralight}.ttf`), whereas devices run AOSP 17 HWUI on GPU Skia (Ganesh/Vulkan). Glyph positioning (`Minikin` + `HarfBuzz` + `FreeType linearHoriAdvance`) is identical, but GPU vs CPU mask gamma/blending can differ slightly. After flashing, capture one text-dense screen on device and compare it directly against its Robolectric capture:
    ```bash
    # On device (e.g. Settings -> SetMain):
    adb shell am start -n org.vibeos.settings/.SettingsActivity

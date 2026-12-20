@@ -58,7 +58,7 @@ import org.vibeos.rams.design.Label
 import org.vibeos.rams.design.Rams
 import org.vibeos.rams.design.drawToggle
 import org.vibeos.rams.storybook.AppRow
-import org.vibeos.rams.design.Device
+import org.vibeos.rams.screenshot.DisplayProfile
 import org.vibeos.rams.design.Footer
 import org.vibeos.rams.design.Lamp
 import org.vibeos.rams.design.ForwardButton
@@ -107,7 +107,7 @@ private val Edge = KeyGap
 private val Lower = 12.dp
 
 /** One column: the width between the edges, in ten keys and nine gaps. */
-private val Column1 = (Device.Width - Edge * 2 - KeyGap * 9) / 10
+private val Column1 = (DisplayProfile.REFERENCE_PHONE.widthDp.dp - Edge * 2 - KeyGap * 9) / 10
 
 /** A key [n] columns wide, taking the gaps it spans, so every row ends at the edges. */
 private fun span(n: Float): Dp = Column1 * n + KeyGap * (n - 1f)
@@ -317,7 +317,7 @@ private fun Keyboard(
         val m = Edge.toPx()
         // Its top corners round with the glass's own radius, so the tray is the screen's shape; its
         // bottom runs under the glass, which rounds it there.
-        val r = Device.Corner.toPx()
+        val r = DisplayProfile.REFERENCE_PHONE.cornerDp.dp.toPx()
         drawRoundRect(Tray, Offset(-m, 0f), Size(size.width + 2 * m, size.height + Grid.Bottom.toPx() + r), CornerRadius(r))
     }) {
     Spacer(Modifier.height(12.dp))

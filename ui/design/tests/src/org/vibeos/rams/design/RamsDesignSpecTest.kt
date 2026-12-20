@@ -98,38 +98,37 @@ class RamsDesignSpecTest {
     }
 
     @Test
-    fun gridColumnAndButtonMathIsExact() {
+    fun gridColumnAndSpacingMathIsDeviceIndependent() {
         assertEquals(GridSpec.TEXT_OFFSET_DP, GridSpec.TILE_DP + GridSpec.TILE_GAP_DP, 0.001f)
         assertEquals(85f, GridSpec.MARGIN_DP + GridSpec.TILE_DP + GridSpec.TILE_GAP_DP, 0.001f)
         assertEquals(85f, GridSpec.TEXT_COLUMN_DP, 0.001f)
 
-        val expectedButton = (DeviceSpec.WIDTH_DP - 2f * GridSpec.MARGIN_DP - GridSpec.KEY_GAP_DP) / 2f
-        assertEquals(183.5f, expectedButton, 0.001f)
-        assertEquals(expectedButton, GridSpec.BUTTON_WIDTH_DP, 0.001f)
-
-        assertEquals(851f, DeviceSpec.HEIGHT_DP - GridSpec.BOTTOM_DP - GridSpec.BAND_DP, 0.001f)
-        assertEquals(GridSpec.FOOTER_TOP_DP, DeviceSpec.HEIGHT_DP - GridSpec.BOTTOM_DP - GridSpec.BAND_DP, 0.001f)
-        assertTrue(GridSpec.TOP_DP + GridSpec.BAND_DP <= GridSpec.CONTENT_TOP_DP)
+        assertEquals(8f, GridSpec.CUTOUT_CLEARANCE_DP, 0.001f)
+        assertEquals(12f, GridSpec.HEADER_TOP_GAP_DP, 0.001f)
+        assertTrue(GridSpec.HEADER_TOP_GAP_DP > GridSpec.CUTOUT_CLEARANCE_DP)
 
         assertTrue(GridSpec.BAND_DP >= GridSpec.MIN_TARGET_DP)
         assertTrue(GridSpec.KEY_HEIGHT_DP >= GridSpec.MIN_TARGET_DP)
     }
 
     @Test
-    fun verifiedMacanDeviceGeometryMatchesOverlayPixels() {
-        assertEquals(DeviceSpec.WIDTH_DP, DeviceSpec.WIDTH_PX / DeviceSpec.DENSITY, 0.001f)
-        assertEquals(DeviceSpec.CORNER_DP, DeviceSpec.CORNER_PX / DeviceSpec.DENSITY, 0.001f)
-        assertEquals(DeviceSpec.HOLE_WIDTH_DP, DeviceSpec.HOLE_WIDTH_PX / DeviceSpec.DENSITY, 0.01f)
-        assertEquals(DeviceSpec.HOLE_HEIGHT_DP, DeviceSpec.HOLE_HEIGHT_PX / DeviceSpec.DENSITY, 0.001f)
-        assertEquals(DeviceSpec.HOLE_HEIGHT_DP, DeviceSpec.HOLE_CENTRE_DP * 2f, 0.001f)
-
-        val cutoutClearance = GridSpec.TOP_DP - DeviceSpec.HOLE_HEIGHT_DP
-        assertEquals(12f, cutoutClearance, 0.001f)
-        assertTrue(cutoutClearance > DeviceSpec.HOLE_CLEARANCE_DP)
-
-        val udfpsBottom = DeviceSpec.UDFPS_CENTER_Y_DP + DeviceSpec.UDFPS_RADIUS_DP
-        val pairRowTop = GridSpec.FOOTER_TOP_DP - 8f - GridSpec.BAND_DP
-        assertTrue("UDFPS bottom $udfpsBottom overlaps PairRow top $pairRowTop", udfpsBottom < pairRowTop)
+    fun wallpaperContrastSpecMirrorsAospWallpaperColorsHints() {
+        assertEquals(1, RamsWallpaperContrastSpec.HINT_SUPPORTS_DARK_TEXT)
+        assertEquals(2, RamsWallpaperContrastSpec.HINT_SUPPORTS_DARK_THEME)
+        assertTrue(RamsWallpaperContrastSpec.supportsDarkText(RamsWallpaperContrastSpec.HINT_SUPPORTS_DARK_TEXT))
+        assertEquals(false, RamsWallpaperContrastSpec.supportsDarkText(0))
+        assertEquals(
+            RamsWallpaperContrastSpec.DARK_TEXT_PALETTE,
+            RamsWallpaperContrastSpec.paletteFor(supportsDarkText = true),
+        )
+        assertEquals(
+            RamsWallpaperContrastSpec.LIGHT_TEXT_PALETTE,
+            RamsWallpaperContrastSpec.paletteFor(supportsDarkText = false),
+        )
+        assertEquals(
+            RamsWallpaperContrastSpec.AOD_TEXT_PALETTE,
+            RamsWallpaperContrastSpec.lockscreenPaletteFor(supportsDarkText = true, isDozing = true),
+        )
     }
 
     @Test

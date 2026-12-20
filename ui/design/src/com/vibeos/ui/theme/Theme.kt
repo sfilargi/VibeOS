@@ -4,6 +4,7 @@ import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -12,6 +13,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.foundation.text.selection.TextSelectionColors
+import androidx.compose.ui.unit.max
 
 val LocalVibeColors = staticCompositionLocalOf { VibeColors() }
 val LocalVibeTypography = staticCompositionLocalOf { VibeTypography() }
@@ -39,15 +41,18 @@ fun VibeTheme(
 }
 
 /**
- * [VibeDimens] for this window: the header and list start move below the status bar when it is
- * taller than the 40 the mockups leave. Uses the status bar's height even while it is hidden, so
- * the layout does not jump when it shows.
+ * [VibeDimens] for this window: the header and list start move below the status bar and top
+ * display cutout when either is taller than the 40 dp the mockups leave. Uses
+ * [WindowInsets.statusBarsIgnoringVisibility] and [WindowInsets.displayCutout] so the layout
+ * adapts to any device and does not jump when the status bar hides.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun rememberVibeDimens(): VibeDimens {
     val statusBarTop = WindowInsets.statusBarsIgnoringVisibility.asPaddingValues().calculateTopPadding()
-    return remember(statusBarTop) { VibeDimens().belowStatusBar(statusBarTop) }
+    val cutoutTop = WindowInsets.displayCutout.asPaddingValues().calculateTopPadding()
+    val topInset = max(statusBarTop, cutoutTop)
+    return remember(topInset) { VibeDimens().belowStatusBar(topInset) }
 }
 
 /** Access to the current theme values: `VibeTheme.colors.content`, `VibeTheme.type.body`. */

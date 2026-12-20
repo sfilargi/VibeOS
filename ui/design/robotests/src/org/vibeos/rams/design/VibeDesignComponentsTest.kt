@@ -363,12 +363,12 @@ class VibeDesignComponentsTest {
     @Test
     fun dimensMoveHeaderBelowATallerStatusBar() {
         val base = VibeDimens()
-        // macan's status bar is 47 dp: the header row, header and list start move down 7.
-        val macan = base.belowStatusBar(47.dp)
-        assertEquals(47.dp, macan.headerTop)
-        assertEquals(111.dp, macan.headerHeight)
-        assertEquals(127.dp, macan.listTop)
-        assertEquals(base.headerBottom, macan.headerBottom)
+        // A 47 dp status bar pushes the header row, header and list start down 7 dp.
+        val tallStatusBar = base.belowStatusBar(47.dp)
+        assertEquals(47.dp, tallStatusBar.headerTop)
+        assertEquals(111.dp, tallStatusBar.headerHeight)
+        assertEquals(127.dp, tallStatusBar.listTop)
+        assertEquals(base.headerBottom, tallStatusBar.headerBottom)
         // A status bar no taller than the mockups' 40 leaves the mockup geometry unchanged.
         assertEquals(base, base.belowStatusBar(40.dp))
         assertEquals(base, base.belowStatusBar(24.dp))

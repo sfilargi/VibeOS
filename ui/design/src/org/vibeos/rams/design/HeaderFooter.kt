@@ -166,7 +166,7 @@ fun Name(
 
 /**
  * The row directly above the footer: two equal `weight(1f)` controls separated by [Grid.KeyGap]
- * (`183.5 dp` each on macan's `424 dp` display, shrinking evenly without clipping under larger
+ * (`183.5 dp` each on a `424 dp` reference display, shrinking evenly without clipping under larger
  * display sizes), or a single secondary act at the left. Followed by 8 dp separation above [Footer].
  */
 @Deprecated("Replaced by com.vibeos.ui.components.ActionRow / BottomBar")

@@ -4,7 +4,7 @@
  */
 package org.vibeos.rams.storybook
 
-import org.vibeos.rams.design.Device
+import org.vibeos.rams.screenshot.DisplayProfile
 import org.vibeos.rams.design.Face
 import org.vibeos.rams.design.Field
 import org.vibeos.rams.design.Footer
@@ -124,7 +124,7 @@ private fun Shelf(place: Place, items: List<Item>) {
     items.chunked(4).forEach { row ->
         Row(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
             row.forEach { item ->
-                Column(Modifier.width((Device.Width - Grid.Margin * 2) / 4)) {
+                Column(Modifier.width((DisplayProfile.REFERENCE_PHONE.widthDp.dp - Grid.Margin * 2) / 4)) {
                     Key(place, item.glyph, item.name.first())
                     Spacer(Modifier.height(6.dp))
                     Label(item.name, size = 13.sp)

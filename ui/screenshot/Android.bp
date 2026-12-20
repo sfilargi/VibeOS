@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Host Robolectric Native Graphics (RNG) screenshot harness and 165-screen
-// storybook golden suite for RamsOS (OnePlus 15R macan: 424 x 933 dp, 1272 x 2800 px @ 480 dpi).
+// storybook golden suite for VibeOS, parameterized by DisplayProfile
+// (default reference phone: 424 x 933 dp / 1272 x 2800 px @ 480 dpi; plus grizzly profile).
 //
 // Note: intentionally links platform-screenshot-diff-core (MSSIMMatcher, PixelPerfectMatcher,
 // ViewCapture, HardwareRenderingRule) directly instead of ScreenshotComposeUtilsLib, because
@@ -14,6 +15,13 @@ package {
     default_applicable_licenses: ["Android-Apache-2.0"],
 }
 
+// Pure-Kotlin test/screenshot display profiles (macan reference + grizzly placeholder).
+java_library {
+    name: "RamsDisplayProfile",
+    srcs: ["src/org/vibeos/rams/screenshot/DisplayProfile.kt"],
+    sdk_version: "current",
+}
+
 // Test-only catalog of all 165 non-study RamsOS storybook mockups
 // (9 core Screens + 6 Four-Places screens + 150 app screens across 16 apps).
 android_library {
@@ -23,12 +31,13 @@ android_library {
     manifest: "catalog/AndroidManifest.xml",
     static_libs: [
         "RamsDesignSystem",
+        "RamsDisplayProfile",
     ],
     sdk_version: "current",
     min_sdk_version: "35",
 }
 
-// Reusable JUnit screenshot test rule for P1.3 and all Phase 2-6 RamsOS app suites.
+// Reusable JUnit screenshot test rule for all VibeOS Robolectric screenshot suites.
 android_library {
     name: "RamsScreenshotRuleLib",
     defaults: ["RamsCompose-defaults"],
@@ -37,6 +46,7 @@ android_library {
     platform_apis: true,
     static_libs: [
         "RamsDesignSystem",
+        "RamsDisplayProfile",
         "RamsStorybookCatalog",
         "platform-screenshot-diff-core",
         "androidx.activity_activity",
@@ -70,6 +80,7 @@ android_robolectric_test {
     name: "RamsDesignSystemRoboTests",
     defaults: ["RamsCompose-defaults"],
     srcs: [
+        "src/org/vibeos/rams/screenshot/DisplayProfileScreenshotTest.kt",
         "src/org/vibeos/rams/screenshot/StorybookGoldenTest.kt",
         "src/org/vibeos/rams/screenshot/FullStorybookRenderTest.kt",
     ],

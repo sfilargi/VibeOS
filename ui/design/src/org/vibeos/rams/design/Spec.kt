@@ -5,7 +5,7 @@
 package org.vibeos.rams.design
 
 /**
- * Pure-JVM numeric specification for VibeOS v5 tokens and verified macan hardware geometry.
+ * Pure-JVM numeric specification for VibeOS v5 design tokens and device-independent layout grid.
  *
  * Kept free of Android and Compose imports so host JVM unit tests verify exact constants.
  */
@@ -58,43 +58,31 @@ object RamsSpec {
 }
 
 /**
- * Verified display geometry of the OnePlus 15R (CPH2771, macan):
- * 1272 x 2800 px at 480 dpi (3.0x density), sourced from
- * vendor/vibeos/devices/macan/overlay/VibeOSMacanFrameworkRes.
+ * Transitional reference-phone constants kept strictly for `ui/systemui` callers pending track
+ * `v37-systemui` migration (audit rows 11-12).
+ *
+ * Runtime UI must NEVER read these constants; read live [android.view.WindowInsets],
+ * [android.view.DisplayCutout], [android.view.RoundedCorner], and
+ * `FingerprintManager.getSensorPropertiesInternal()` instead. Host screenshot tests use
+ * `DisplayProfile` in `vendor/vibeos/ui/screenshot`.
  */
+@Deprecated(
+    "Do not read device constants at runtime; use WindowInsets/DisplayCutout/RoundedCorner/" +
+        "FingerprintManager, or DisplayProfile in ui/screenshot for tests.",
+)
 object DeviceSpec {
     const val WIDTH_PX: Int = 1272
     const val HEIGHT_PX: Int = 2800
-    const val DENSITY_DPI: Int = 480
     const val DENSITY: Float = 3.0f
-
-    const val WIDTH_DP: Float = 424f
-    const val HEIGHT_DP: Float = 933f
-
-    /** rounded_corner_radius = 135px / 3.0 = 45.0dp. */
-    const val CORNER_PX: Float = 135f
-    const val CORNER_DP: Float = 45f
-
-    /** config_mainBuiltInDisplayCutout: M -38,0 L -38,141 L 38,141 L 38,0 Z (76 x 141 px). */
-    const val HOLE_WIDTH_PX: Float = 76f
-    const val HOLE_HEIGHT_PX: Float = 141f
-    const val HOLE_WIDTH_DP: Float = 25.33f
     const val HOLE_HEIGHT_DP: Float = 47f
-
-    /** Vertical centre of the 47dp cutout band (HoleCentre * 2 == HoleHeight == 47dp). */
-    const val HOLE_CENTRE_DP: Float = 23.5f
-
-    /** Nothing is drawn within 8dp of either side of the camera hole. */
     const val HOLE_CLEARANCE_DP: Float = 8f
-
-    /** Ultrasonic UDFPS sensor location [636, 2089, 98] px at 3.0x density. */
     const val UDFPS_CENTER_X_DP: Float = 212f
     const val UDFPS_CENTER_Y_DP: Float = 696.33f
     const val UDFPS_RADIUS_DP: Float = 32.67f
 }
 
 /**
- * The fixed RamsOS layout grid (all values in dp except 64-unit tile grid constants).
+ * The VibeOS layout grid (all values in dp except 64-unit tile grid constants).
  */
 object GridSpec {
     const val MARGIN_DP: Float = 24f
@@ -105,19 +93,28 @@ object GridSpec {
     const val TEXT_OFFSET_DP: Float = 61f
     const val TEXT_COLUMN_DP: Float = 85f
 
+    /** Minimum horizontal clearance kept clear on either side of a top display cutout. */
+    const val CUTOUT_CLEARANCE_DP: Float = 8f
+
+    /** Vertical clearance between the live status bar / display cutout inset and the header band. */
+    const val HEADER_TOP_GAP_DP: Float = 12f
+
     /** Header band, footer band, every button, and every single-line field. */
     const val BAND_DP: Float = 48f
 
-    /** Top of the header band (clears macan's 47dp cutout with 12dp to spare). */
+    /** Legacy fixed header-top fallback for headless layouts without window insets. */
+    @Deprecated("Derive top clearance at runtime from WindowInsets.statusBars / displayCutout + HEADER_TOP_GAP_DP")
     const val TOP_DP: Float = 59f
 
-    /** Space below the footer band to the bottom glass edge. */
+    /** Space below the footer band to the bottom edge. */
     const val BOTTOM_DP: Float = 34f
 
-    /** Where page content begins under the header band (no bottom rule). */
+    /** Legacy fixed content-top fallback for headless layouts without window insets. */
+    @Deprecated("Derive content top at runtime from live status/cutout insets + header height")
     const val CONTENT_TOP_DP: Float = 108f
 
-    /** Top edge of the footer band on the 933dp screen (933 - 34 - 48 = 851). */
+    /** Legacy fixed footer-top coordinate on a 933dp reference viewport (933 - 34 - 48 = 851). */
+    @Deprecated("Derive footer placement at runtime from container height minus BOTTOM_DP and BAND_DP")
     const val FOOTER_TOP_DP: Float = 851f
 
     /** Corner radius of surfaces that show (fields, tiles, windows). */
@@ -135,7 +132,7 @@ object GridSpec {
     /** Gap between keypad keys and between paired buttons. */
     const val KEY_GAP_DP: Float = 9f
 
-    /** Fixed width of every button: (424 - 2*24 - 9) / 2 = 183.5dp. */
+    /** Reference width of a paired button on a 424dp viewport: (424 - 2*24 - 9) / 2 = 183.5dp. */
     const val BUTTON_WIDTH_DP: Float = 183.5f
 
     /** Standard row heights: 62dp without tile, 64dp with tile, 72dp for a Place on Home. */
@@ -502,12 +499,11 @@ data class WallpaperTextPaletteSpec(
  * and `RamsSystemUILib` (Lockscreen / StatusLine).
  *
  * References:
- *  - AOSP `WallpaperColors.java:77,593-595` (`HINT_SUPPORTS_DARK_TEXT = 1 << 0`)
- *  - AOSP `SysuiColorExtractor.java:99,128-130`, `Tonal.java:249-273`
+ *  - AOSP `frameworks/base/core/java/android/app/WallpaperColors.java:77,593-595` (`HINT_SUPPORTS_DARK_TEXT = 1 << 0`)
+ *  - AOSP `frameworks/base/packages/SystemUI/src/com/android/systemui/colorextraction/SysuiColorExtractor.java:99,128-130`,
+ *    `frameworks/base/core/java/com/android/internal/colorextraction/types/Tonal.java:249-273`
  *  - AOSP `packages/apps/Launcher3/src/com/android/launcher3/util/Themes.java:45-60`,
  *    `res/values/styles.xml:62-66,111-116,397-407`, `res/values/colors.xml:74`
- *  - Stock `OplusLauncher` `Themes.java:14-31`, `oplauncher-res.txt:10942-10943,13205-13208,133645-133662`
- *  - Stock `SystemUI` `OplusSysuiColorExtractorExImpl.java:38-50`
  */
 object RamsWallpaperContrastSpec {
     /** Mirrors `android.app.WallpaperColors.HINT_SUPPORTS_DARK_TEXT` (`1 << 0`). */

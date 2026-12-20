@@ -4,6 +4,7 @@
  */
 package com.vibeos.ui.components
 
+import android.view.HapticFeedbackConstants
 import android.view.View
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
@@ -23,7 +24,11 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-/** SwipeKnob plays the stock OnePlus slider haptics: 305 per step, 306 at the end. */
+/**
+ * SwipeKnob plays standard AOSP slider/gesture haptics:
+ * [HapticFeedbackConstants.SEGMENT_FREQUENT_TICK] per step of travel and
+ * [HapticFeedbackConstants.GESTURE_THRESHOLD_ACTIVATE] at the activation end.
+ */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w424dp-h933dp-xxhdpi")
 class SwipeKnobHapticsTest {
@@ -52,24 +57,30 @@ class SwipeKnobHapticsTest {
     }
 
     @Test
-    fun partialSwipeTicksWithTheStockStepEffect() {
+    fun partialSwipeTicksWithSegmentFrequentTick() {
         setTrack()
         composeRule.onNodeWithContentDescription("Swipe right").performTouchInput {
             swipeRight(startX = centerX, endX = centerX + 250f)
         }
         composeRule.waitForIdle()
-        assertEquals(305, shadowOf(view).lastHapticFeedbackPerformed())
+        assertEquals(
+            HapticFeedbackConstants.SEGMENT_FREQUENT_TICK,
+            shadowOf(view).lastHapticFeedbackPerformed(),
+        )
     }
 
     @Test
-    fun fullSwipeEndsWithTheStockEdgeEffectAndCompletes() {
+    fun fullSwipeEndsWithGestureThresholdActivateAndCompletes() {
         setTrack()
         composeRule.onNodeWithContentDescription("Swipe right").performTouchInput {
             swipeRight(startX = centerX, endX = centerX + 2000f)
         }
         composeRule.mainClock.advanceTimeBy(500L)
         composeRule.waitForIdle()
-        assertEquals(306, shadowOf(view).lastHapticFeedbackPerformed())
+        assertEquals(
+            HapticFeedbackConstants.GESTURE_THRESHOLD_ACTIVATE,
+            shadowOf(view).lastHapticFeedbackPerformed(),
+        )
         assertTrue(completed)
     }
 }

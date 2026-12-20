@@ -1,8 +1,8 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
 # Pure-JVM host tests for RamsDesignSystem spec constants (Spec.kt):
-# WCAG 2.0 contrast ratios, Oklab tone lerps, grid/button math, verified macan
-# geometry, motion timings, and the 15 named typography styles.
+# WCAG 2.0 contrast ratios, grid math, wallpaper contrast hints,
+# motion timings, and the 15 named typography styles.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)

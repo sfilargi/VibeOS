@@ -51,23 +51,50 @@ data class ScreenshotDiffResult(
 )
 
 /**
- * Host Robolectric Native Graphics (RNG) screenshot test rule for RamsOS.
+ * Host Robolectric Native Graphics (RNG) screenshot test rule for VibeOS.
  *
- * Renders Composables on the exact OnePlus 15R (`macan`) framebuffer geometry
- * (`1272 x 2800 px` at `480 dpi` / `424 x 933.33 dp`) with zero Material dependencies,
+ * Renders Composables on the configured [DisplayProfile] framebuffer geometry
+ * (default [DisplayProfile.REFERENCE_PHONE]: `1272 x 2800 px` at `480 dpi` / `424 x 933.33 dp`;
+ * also supports [DisplayProfile.GRIZZLY] or custom profiles) with zero Material dependencies,
  * compares captures via `platform-screenshot-diff-core`'s [MSSIMMatcher], and writes
  * side-by-side `[Expected | Actual | Pixel Diff]` PNG artifacts into `out/` on failure.
  */
 class RamsScreenshotRule(
-    val targetWidthPx: Int = MACAN_WIDTH_PX,
-    val targetHeightPx: Int = MACAN_HEIGHT_PX,
+    val profile: DisplayProfile = DisplayProfile.REFERENCE_PHONE,
     val defaultThreshold: Double = DEFAULT_SSIM_THRESHOLD,
 ) : TestRule {
 
+    constructor(
+        targetWidthPx: Int,
+        targetHeightPx: Int,
+        defaultThreshold: Double = DEFAULT_SSIM_THRESHOLD,
+    ) : this(
+        profile = DisplayProfile(
+            name = "custom",
+            widthPx = targetWidthPx,
+            heightPx = targetHeightPx,
+            densityDpi = DisplayProfile.REFERENCE_PHONE.densityDpi,
+        ),
+        defaultThreshold = defaultThreshold,
+    )
+
+    val targetWidthPx: Int get() = profile.widthPx
+    val targetHeightPx: Int get() = profile.heightPx
+    val targetDensityDpi: Int get() = profile.densityDpi
+
     companion object {
-        const val MACAN_WIDTH_PX = 1272
-        const val MACAN_HEIGHT_PX = 2800
-        const val MACAN_DENSITY_DPI = 480
+        val DEFAULT_PROFILE: DisplayProfile = DisplayProfile.REFERENCE_PHONE
+        const val REFERENCE_WIDTH_PX = 1272
+        const val REFERENCE_HEIGHT_PX = 2800
+        const val REFERENCE_DENSITY_DPI = 480
+
+        @Deprecated("Use DisplayProfile.MACAN.widthPx or screenshotRule.targetWidthPx")
+        const val MACAN_WIDTH_PX = REFERENCE_WIDTH_PX
+        @Deprecated("Use DisplayProfile.MACAN.heightPx or screenshotRule.targetHeightPx")
+        const val MACAN_HEIGHT_PX = REFERENCE_HEIGHT_PX
+        @Deprecated("Use DisplayProfile.MACAN.densityDpi or screenshotRule.targetDensityDpi")
+        const val MACAN_DENSITY_DPI = REFERENCE_DENSITY_DPI
+
         const val DEFAULT_SSIM_THRESHOLD = 0.99
 
         const val PROP_OUTPUT_DIR = "rams.screenshot.outputDir"
@@ -148,7 +175,7 @@ class RamsScreenshotRule(
     }
 
     private val hardwareRenderingRule = HardwareRenderingRule()
-    private val displayGeometryRule = MacanDisplayGeometryRule(targetWidthPx, targetHeightPx)
+    private val displayGeometryRule = DisplayProfileGeometryRule(profile)
     val composeRule = createAndroidComposeRule<ComponentActivity>()
 
     private var contentHostInstalled = false
@@ -232,8 +259,8 @@ class RamsScreenshotRule(
     }
 
     /**
-     * Captures a VibeOS v5 screen inside [VibeTheme] at exact `macan` resolution
-     * (`1272 x 2800 px` @ `480 dpi` / DPR 3) and writes `<outputDir>/<name>.png` plus
+     * Captures a VibeOS v5 screen inside [VibeTheme] at the active [profile] resolution
+     * (default `1272 x 2800 px` @ `480 dpi` / DPR 3) and writes `<outputDir>/<name>.png` plus
      * `<outputDir>/<name>.meta.json` (capture epoch, timezone, and geometry) for the
      * containerized `pixelmatch` scoring tool.
      */
@@ -252,7 +279,12 @@ class RamsScreenshotRule(
         }
         outputDir.mkdirs()
         savePng(bitmap, File(outputDir, "$name.png"))
-        val metaJson = """{"name":"$name","epoch":$epoch,"timezone":"$timezoneId","width":$targetWidthPx,"height":$targetHeightPx,"dpr":3}"""
+        val dpr = if (profile.density % 1f == 0f) {
+            profile.density.toInt().toString()
+        } else {
+            profile.density.toString()
+        }
+        val metaJson = """{"name":"$name","epoch":$epoch,"timezone":"$timezoneId","width":$targetWidthPx,"height":$targetHeightPx,"dpr":$dpr}"""
         File(outputDir, "$name.meta.json").writeText(metaJson, Charsets.UTF_8)
         return bitmap
     }
@@ -370,7 +402,10 @@ class RamsScreenshotRule(
         expected.getPixels(expectedPixels, 0, width, 0, 0, width, height)
         actual.getPixels(actualPixels, 0, width, 0, 0, width, height)
 
-        if (ignoreEmulatorNavPill && width == MACAN_WIDTH_PX && height == MACAN_HEIGHT_PX) {
+        if (ignoreEmulatorNavPill &&
+            width == DisplayProfile.REFERENCE_PHONE.widthPx &&
+            height == DisplayProfile.REFERENCE_PHONE.heightPx
+        ) {
             // Handover PNGs were captured via adb screencap on an emulator whose SystemUI drew
             // a centred gesture-nav pill in the bottom 16 dp (y=2752..2788), strictly below
             // KeyboardLow (22 dp = 66 px, y=2734) and Grid.Bottom (34 dp = 102 px, y=2698).
@@ -446,8 +481,8 @@ class RamsScreenshotRule(
             return raw.ensureArgb8888()
         }
 
-        // If Robolectric's integer dp qualifier (933dp * 3 = 2799px) left a 1px discrepancy,
-        // re-layout the root view to the exact macan framebuffer dimensions (1272 x 2800).
+        // If Robolectric's integer dp qualifier left a 1px discrepancy,
+        // re-layout the root view to the exact DisplayProfile framebuffer dimensions.
         return drawViewSoftware(rootView, targetWidthPx, targetHeightPx)
     }
 
@@ -498,13 +533,11 @@ class RamsScreenshotRule(
 }
 
 /**
- * Sets Robolectric's default display to the exact OnePlus 15R (`macan`) physical framebuffer
- * (`1272 x 2800 px` at `480 dpi`) before Activity launch so `w424dp-h933dp-xxhdpi` does not
- * truncate height to `933 * 3 = 2799 px`.
+ * Sets Robolectric's default display to the configured [DisplayProfile] physical framebuffer
+ * dimensions and density before Activity launch so integer dp qualifiers do not truncate height.
  */
-private class MacanDisplayGeometryRule(
-    private val widthPx: Int,
-    private val heightPx: Int,
+private class DisplayProfileGeometryRule(
+    private val profile: DisplayProfile,
 ) : TestRule {
     override fun apply(base: Statement, description: Description): Statement = object : Statement() {
         override fun evaluate() {
@@ -526,12 +559,12 @@ private class MacanDisplayGeometryRule(
             val shadowDisplay = shadowsClass.getMethod("shadowOf", Display::class.java)
                 .invoke(null, display)
             val shadowCls = shadowDisplay.javaClass
-            shadowCls.getMethod("setWidth", Int::class.javaPrimitiveType).invoke(shadowDisplay, widthPx)
-            shadowCls.getMethod("setHeight", Int::class.javaPrimitiveType).invoke(shadowDisplay, heightPx)
-            shadowCls.getMethod("setRealWidth", Int::class.javaPrimitiveType).invoke(shadowDisplay, widthPx)
-            shadowCls.getMethod("setRealHeight", Int::class.javaPrimitiveType).invoke(shadowDisplay, heightPx)
+            shadowCls.getMethod("setWidth", Int::class.javaPrimitiveType).invoke(shadowDisplay, profile.widthPx)
+            shadowCls.getMethod("setHeight", Int::class.javaPrimitiveType).invoke(shadowDisplay, profile.heightPx)
+            shadowCls.getMethod("setRealWidth", Int::class.javaPrimitiveType).invoke(shadowDisplay, profile.widthPx)
+            shadowCls.getMethod("setRealHeight", Int::class.javaPrimitiveType).invoke(shadowDisplay, profile.heightPx)
             shadowCls.getMethod("setDensityDpi", Int::class.javaPrimitiveType)
-                .invoke(shadowDisplay, RamsScreenshotRule.MACAN_DENSITY_DPI)
+                .invoke(shadowDisplay, profile.densityDpi)
         } catch (_: Throwable) {
             // Fallback handled in RamsScreenshotRule.captureViewExact.
         }

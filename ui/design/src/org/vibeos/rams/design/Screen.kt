@@ -4,8 +4,8 @@
  */
 package org.vibeos.rams.design
 
+import android.view.RoundedCorner
 import android.view.View
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -37,14 +37,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
@@ -79,10 +74,11 @@ data class StatusLineState(
 )
 
 /**
- * Production RamsOS screen frame: full-bleed [Rams.Paper] surface, live [WindowInsets] and
- * [WindowInsets.displayCutout] safety, 24 dp margins, optional [StatusLine] in the top 59 dp band,
+ * Production screen frame: full-bleed [Rams.Paper] surface, live [WindowInsets.statusBarsIgnoringVisibility]
+ * and [WindowInsets.displayCutout] safety, 24 dp margins, optional [StatusLine] in the top band,
  * content column, and bottom clearance (>= 34 dp / navigation inset).
  */
+@Suppress("DEPRECATION")
 @Deprecated("Replaced by com.vibeos.ui.components.VibeScreen / ListScreen")
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -102,11 +98,13 @@ fun RamsScreen(
     val layoutDirection = LocalLayoutDirection.current
     val cutout = WindowInsets.displayCutout
     val statusTopDp = with(density) { WindowInsets.statusBarsIgnoringVisibility.getTop(density).toDp() }
+    val cutoutTopDp = with(density) { cutout.getTop(density).toDp() }
     val navBottomDp = with(density) { WindowInsets.navigationBarsIgnoringVisibility.getBottom(density).toDp() }
     val cutoutLeftDp = with(density) { cutout.getLeft(density, layoutDirection).toDp() }
     val cutoutRightDp = with(density) { cutout.getRight(density, layoutDirection).toDp() }
 
-    val topBandHeight = max(Grid.Top, statusTopDp)
+    val liveTopInsetDp = max(statusTopDp, cutoutTopDp)
+    val topBandHeight = if (liveTopInsetDp > 0.dp) liveTopInsetDp + Grid.HeaderTopGap else Grid.Top
     val startPadding = max(Grid.Margin, cutoutLeftDp)
     val endPadding = max(Grid.Margin, cutoutRightDp)
     val bottomClearance = if (includeBottomClearance) max(Grid.Bottom, navBottomDp) else 0.dp
@@ -137,46 +135,76 @@ fun RamsScreen(
 }
 
 /**
- * Storybook & golden-test screen frame: exact 424 x 933 dp grid with optional [StatusLine]
- * and verified macan [Glass] occlusion overlay.
+ * Live status bar / top display cutout height in dp from AOSP
+ * [WindowInsets.statusBarsIgnoringVisibility] and [WindowInsets.displayCutout].
+ *
+ * When a headless host test has not dispatched window insets (both are 0), falls back to the
+ * platform `android:dimen/status_bar_height` resource
+ * (`frameworks/base/core/res/res/values/dimens.xml:44`, default 24 dp or the active device overlay).
  */
-@Deprecated("Replaced by com.vibeos.ui.components.VibeScreen")
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun MockScreen(
-    status: String? = null,
-    call: String? = null,
-    drawGlass: Boolean = true,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().background(Rams.Paper).padding(horizontal = Grid.Margin)) {
-            Box(Modifier.fillMaxWidth().height(Grid.Top)) {
-                if (status != null) StatusLine(time = status, call = call)
-            }
-            content()
-            Spacer(Modifier.height(Grid.Bottom))
-        }
-        if (drawGlass) Glass()
+fun rememberStatusBarHeightDp(): Dp {
+    val density = LocalDensity.current
+    val statusTopPx = WindowInsets.statusBarsIgnoringVisibility.getTop(density)
+    val cutoutTopPx = WindowInsets.displayCutout.getTop(density)
+    val insetPx = maxOf(statusTopPx, cutoutTopPx)
+    if (insetPx > 0) {
+        return with(density) { insetPx.toDp() }
     }
+    val resources = LocalContext.current.resources
+    val resId = remember(resources) {
+        resources.getIdentifier("status_bar_height", "dimen", "android")
+    }
+    val resPx = if (resId != 0) resources.getDimensionPixelSize(resId) else 0
+    return with(density) { resPx.toDp() }
 }
 
 /**
- * Mockup-only glass mask showing verified OnePlus 15R (macan) rounded corners (45 dp) and
- * centred camera hole (25.33 dp wide, centre at 23.5 dp) in black so nothing is ever drawn there.
+ * Reactively observes the live physical display corner radius in dp from AOSP
+ * [android.view.WindowInsets.getRoundedCorner] / [android.view.Display.getRoundedCorner]
+ * (`frameworks/base/core/java/android/view/RoundedCorner.java:48,93,136`,
+ * `frameworks/base/core/java/android/view/WindowInsets.java:648`).
+ *
+ * Returns `0.dp` on displays without rounded corners or when window insets are not attached.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun Glass(modifier: Modifier = Modifier) {
-    Canvas(modifier.fillMaxSize()) {
-        val r = Device.Corner.toPx()
-        val outside = Path().apply { addRect(Rect(Offset.Zero, size)) }
-        val screen = Path().apply { addRoundRect(RoundRect(Rect(Offset.Zero, size), CornerRadius(r))) }
-        drawPath(Path.combine(PathOperation.Difference, outside, screen), Rams.Glass)
-        drawCircle(
-            color = Rams.Glass,
-            radius = Device.Hole.toPx() / 2f,
-            center = Offset(size.width / 2f, Device.HoleCentre.toPx()),
-        )
+fun rememberDisplayCornerRadiusDp(
+    position: Int = RoundedCorner.POSITION_TOP_LEFT,
+): Dp {
+    val view = LocalView.current
+    val density = LocalDensity.current
+    val statusTop = WindowInsets.statusBarsIgnoringVisibility.getTop(density)
+    val cutoutTop = WindowInsets.displayCutout.getTop(density)
+
+    fun readRadiusPx(): Int =
+        view.rootWindowInsets?.getRoundedCorner(position)?.radius
+            ?: view.display?.getRoundedCorner(position)?.radius
+            ?: 0
+
+    var radiusPx by remember(view, position) { mutableStateOf(readRadiusPx()) }
+
+    DisposableEffect(view, position, statusTop, cutoutTop) {
+        fun refresh() {
+            radiusPx = readRadiusPx()
+        }
+        refresh()
+        val attachListener = object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) = refresh()
+            override fun onViewDetachedFromWindow(v: View) = Unit
+        }
+        val layoutListener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            refresh()
+        }
+        view.addOnAttachStateChangeListener(attachListener)
+        view.addOnLayoutChangeListener(layoutListener)
+        onDispose {
+            view.removeOnAttachStateChangeListener(attachListener)
+            view.removeOnLayoutChangeListener(layoutListener)
+        }
     }
+    return with(density) { radiusPx.toDp() }
 }
 
 /**
@@ -242,6 +270,7 @@ fun rememberTopDisplayCutoutRect(): android.graphics.Rect? {
 fun StatusLine(
     state: StatusLineState,
     modifier: Modifier = Modifier,
+    bandHeight: Dp = rememberStatusBarHeightDp(),
     cutoutWidthDp: Dp? = null,
     onStatusClick: (() -> Unit)? = null,
     onCallClick: (() -> Unit)? = null,
@@ -252,10 +281,10 @@ fun StatusLine(
     val density = LocalDensity.current
     val liveCutoutRect = if (cutoutWidthDp == null) rememberTopDisplayCutoutRect() else null
     val gap = when {
-        cutoutWidthDp != null -> cutoutWidthDp + Device.HoleClearance * 2
+        cutoutWidthDp != null -> if (cutoutWidthDp > 0.dp) cutoutWidthDp + Grid.CutoutClearance * 2 else 0.dp
         liveCutoutRect != null && !liveCutoutRect.isEmpty ->
-            with(density) { liveCutoutRect.width().toDp() + Device.HoleClearance * 2 }
-        else -> Device.Hole + Device.HoleClearance * 2
+            with(density) { liveCutoutRect.width().toDp() + Grid.CutoutClearance * 2 }
+        else -> 0.dp
     }
 
     val connection = StatusLineSpec.connectionNotice(state.flightMode, state.online)
@@ -284,11 +313,11 @@ fun StatusLine(
     val rowModifier = if (hasCallTarget) {
         modifier
             .fillMaxWidth()
-            .height(Device.HoleCentre * 2)
+            .height(bandHeight)
     } else {
         modifier
             .fillMaxWidth()
-            .height(Device.HoleCentre * 2)
+            .height(bandHeight)
             .then(clickModifier)
             .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }
     }
@@ -406,42 +435,6 @@ fun StatusLine(
                         ellipsis = true,
                     )
                 }
-            }
-        }
-    }
-}
-
-/**
- * Static preview overload of [StatusLine] matching `mockup/Parts.kt` (`StatusLine(time, call)`).
- */
-@Deprecated("Replaced by VibeOS v5 lock/panel headers")
-@Composable
-fun StatusLine(
-    time: String,
-    modifier: Modifier = Modifier,
-    date: String = "Sun 13 Dec",
-    call: String? = null,
-) {
-    Row(
-        modifier.fillMaxWidth().height(Device.HoleCentre * 2),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-            Label(time, size = 14.sp, weight = FontWeight.Medium, tabular = true, maxLines = 1)
-            Spacer(Modifier.width(10.dp))
-            Label(date, size = 14.sp, color = Rams.QuietInk, maxLines = 1)
-        }
-        Spacer(Modifier.width(Device.Hole + Device.HoleClearance * 2))
-        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End) {
-            if (call != null) {
-                Label(
-                    text = "On a call  $call",
-                    size = 14.sp,
-                    weight = FontWeight.Medium,
-                    color = Rams.Green,
-                    tabular = true,
-                    maxLines = 1,
-                )
             }
         }
     }

@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Runs RamsDesignSystemRoboTests on the host using Robolectric Native Graphics (SDK 36).
 # Build first with:
-#   flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug \
+#   flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=${VIBEOS_LUNCH:-vibeos_<device>-cp4a-userdebug} \
 #     ./vos build RamsDesignSystemRoboTests
 #
 # Optional extra JVM properties (e.g. -Drams.screenshot.saveRendered=true or
@@ -16,14 +16,20 @@ android_all=$(ls "$top/out/host/linux-x86/testcases/android-all"/android-all-16-
 
 if [ ! -f "$tc/RamsDesignSystemRoboTests.jar" ] || [ -z "$android_all" ]; then
   echo "RamsDesignSystemRoboTests is not built yet. Run:" >&2
-  echo "  flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug ./vos build RamsDesignSystemRoboTests" >&2
+  echo "  flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=\${VIBEOS_LUNCH:-vibeos_<device>-cp4a-userdebug} ./vos build RamsDesignSystemRoboTests" >&2
   exit 1
 fi
 
 jdk="$top/prebuilts/jdk/jdk25/linux-x86/bin/java"
 [ -x "$jdk" ] || jdk="$top/prebuilts/jdk/jdk21/linux-x86/bin/java"
 
-test_class="${1:-org.vibeos.rams.screenshot.StorybookGoldenTest}"
+tests=("$@")
+if [ ${#tests[@]} -eq 0 ]; then
+  tests=(
+    org.vibeos.rams.screenshot.StorybookGoldenTest
+    org.vibeos.rams.screenshot.DisplayProfileScreenshotTest
+  )
+fi
 
 cd "$tc"
 # shellcheck disable=SC2086
@@ -54,4 +60,4 @@ exec "$jdk" \
   --add-opens=jdk.compiler/com.sun.tools.javac.util=ALL-UNNAMED \
   -cp "RamsDesignSystemRoboTests.jar:$android_all" \
   org.junit.runner.JUnitCore \
-  "$test_class"
+  "${tests[@]}"

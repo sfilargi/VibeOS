@@ -309,6 +309,7 @@ class RamsDesignControlsTest {
     fun statusLineKeepsCallReturnTargetIndependentlyFocusableAndClickable() {
         var statusClicks = 0
         var callClicks = 0
+        val expectedBandHeight = 44.dp
         composeRule.setContent {
             StatusLine(
                 state = StatusLineState(
@@ -316,13 +317,14 @@ class RamsDesignControlsTest {
                     date = "Sun 13 Dec",
                     ongoingCallDuration = "06:02",
                 ),
+                bandHeight = expectedBandHeight,
                 onStatusClick = { statusClicks++ },
                 onCallClick = { callClicks++ },
             )
         }
 
         val callNode = composeRule.onNodeWithText("On a call  06:02")
-        callNode.assertHeightIsAtLeast(Device.HoleCentre * 2)
+        callNode.assertHeightIsAtLeast(expectedBandHeight)
         callNode.assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
         callNode.assert(
             SemanticsMatcher("OnClick label is Return to call") { node ->
@@ -334,7 +336,7 @@ class RamsDesignControlsTest {
         assertEquals(0, statusClicks)
 
         val statusNode = composeRule.onNodeWithText("09:41", substring = true)
-        statusNode.assertHeightIsAtLeast(Device.HoleCentre * 2)
+        statusNode.assertHeightIsAtLeast(expectedBandHeight)
         statusNode.assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
         statusNode.assert(
             SemanticsMatcher("OnClick label is Open Controls") { node ->
@@ -344,6 +346,25 @@ class RamsDesignControlsTest {
         statusNode.performClick()
         assertEquals(1, statusClicks)
         assertEquals(1, callClicks)
+    }
+
+    @Test
+    fun runtimeGeometryHelpersReadPlatformDefaultsWithoutHardcodedDeviceConstants() {
+        var statusBarHeightDp = (-1).dp
+        var cornerRadiusDp = (-1).dp
+        var topCutoutRect: android.graphics.Rect? = android.graphics.Rect(0, 0, 1, 1)
+        composeRule.setContent {
+            statusBarHeightDp = rememberStatusBarHeightDp()
+            cornerRadiusDp = rememberDisplayCornerRadiusDp()
+            topCutoutRect = rememberTopDisplayCutoutRect()
+        }
+        composeRule.waitForIdle()
+
+        // Without a device framework-res overlay, Robolectric uses AOSP's 24 dp
+        // status_bar_height_default, never a hardcoded device cutout height.
+        assertEquals(24.dp, statusBarHeightDp)
+        assertEquals(0.dp, cornerRadiusDp)
+        assertNull(topCutoutRect)
     }
 
     @Test

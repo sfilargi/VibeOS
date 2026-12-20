@@ -1,6 +1,9 @@
 package com.vibeos.ui.components
 
 import android.os.SystemClock
+import android.os.VibrationEffect
+import android.os.VibratorManager
+import android.view.HapticFeedbackConstants
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
@@ -32,13 +35,14 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.vibeos.ui.theme.VibeTheme
@@ -59,24 +63,18 @@ private val KnobSpec = tween<Float>(durationMillis = 320, easing = CubicBezierEa
 private const val CompleteAt = 0.85f
 
 /**
- * Haptics as on stock OnePlus sliders (COUIVerticalSeekBar.java:430, 1629): a granular tick
- * (Oplus constant 305, "stepable regulate") on every step of travel, and a distinct bump (306,
- * "strength level bar edge") when the knob reaches the end. The macan haptics port maps both to
- * the stock linear-motor waveforms (HapticsPolicy.mapHapticConstantToEffectId: 152 / 154).
+ * Standard AOSP slider/gesture haptics
+ * (`frameworks/base/core/java/android/view/HapticFeedbackConstants.java:217,258`, mapped in
+ * `frameworks/base/services/core/java/com/android/server/vibrator/HapticFeedbackVibrationProvider.java:231-239`):
+ * [HapticFeedbackConstants.SEGMENT_FREQUENT_TICK] on each travel step, and
+ * [HapticFeedbackConstants.GESTURE_THRESHOLD_ACTIVATE] when the knob reaches the activation end.
+ * How those standard effects feel on a specific handset is the job of its vibrator HAL.
  */
-private const val HapticStep = 305
-private const val HapticEdge = 306
+private const val HapticStep = HapticFeedbackConstants.SEGMENT_FREQUENT_TICK
+private const val HapticEdge = HapticFeedbackConstants.GESTURE_THRESHOLD_ACTIVATE
 
 /** Steps of travel that each give one [HapticStep] tick. */
 private const val HapticSteps = 20
-
-/**
- * Length of the stock step waveform (effect 152, `effect_waveform.xml`: 66 ms). A tick is not
- * started while the previous one still plays, so each plays whole instead of being cut off by
- * the next, as AOSP's SliderHapticFeedbackProvider waits for its drag texture to finish
- * before the next one (SliderHapticFeedbackProvider.kt:67, 148).
- */
-private const val HapticStepMillis = 66L
 
 /**
  * Position of a [SwipeKnob], in dp along its forward direction (negative = backward).
@@ -150,11 +148,23 @@ fun SwipeKnob(
     // Screen-axis sign of "forward": up and left are negative on screen.
     val sign = if (direction == SwipeDirection.Up || direction == SwipeDirection.Left) -1f else 1f
     val pendingForward = remember { arrayOfNulls<Job>(1) }
+    val context = LocalContext.current
     val view = LocalView.current
+    // Rate-limit step ticks by the vibrator's PRIMITIVE_LOW_TICK duration, modeled on AOSP
+    // SliderHapticFeedbackProvider (SliderHapticFeedbackProvider.kt:60-68, 115, 147;
+    // Vibrator.java:827). Returns 0 when unsupported so every discrete step ticks cleanly.
+    val stepMinIntervalMillis = remember(context) {
+        val vibrator = context.getSystemService(VibratorManager::class.java)?.defaultVibrator
+        vibrator?.getPrimitiveDurations(VibrationEffect.Composition.PRIMITIVE_LOW_TICK)
+            ?.firstOrNull()
+            ?.toLong()
+            ?.coerceAtLeast(0L)
+            ?: 0L
+    }
     // Haptic step the knob is in (negative = backward) and whether the end bump has played.
     val hapticStep = remember { intArrayOf(0) }
     val edgeFelt = remember { booleanArrayOf(false) }
-    val lastTickAt = remember { longArrayOf(0L) }
+    val lastTickAt = remember { longArrayOf(Long.MIN_VALUE) }
 
     fun stepOf(v: Float): Int = when {
         v > 0f && max > 0f -> floor(v / max * HapticSteps).toInt()
@@ -208,8 +218,8 @@ fun SwipeKnob(
                 feelEdge()
             } else {
                 edgeFelt[0] = false
-                val now = SystemClock.uptimeMillis()
-                if (now - lastTickAt[0] >= HapticStepMillis) {
+                val now = SystemClock.elapsedRealtime()
+                if (lastTickAt[0] == Long.MIN_VALUE || now - lastTickAt[0] >= stepMinIntervalMillis) {
                     lastTickAt[0] = now
                     view.performHapticFeedback(HapticStep)
                 }

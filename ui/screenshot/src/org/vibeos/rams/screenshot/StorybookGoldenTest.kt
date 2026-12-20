@@ -26,14 +26,15 @@ import org.vibeos.rams.storybook.apps.AppMockups
 
 /**
  * Host Robolectric Native Graphics (`graphicsMode=NATIVE`) golden screenshot verification suite
- * for RamsOS at OnePlus 15R (`macan`) resolution (`424 x 933 dp`, `1272 x 2800 px` @ `480 dpi`).
+ * for VibeOS at the default [DisplayProfile.REFERENCE_PHONE] resolution
+ * (`424 x 933 dp`, `1272 x 2800 px` @ `480 dpi`).
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w424dp-h933dp-xxhdpi")
 class StorybookGoldenTest {
 
     @get:Rule
-    val screenshotRule = RamsScreenshotRule()
+    val screenshotRule = RamsScreenshotRule(profile = DisplayProfile.REFERENCE_PHONE)
 
     @Test
     fun storybookCatalogCoversAll165NonStudyScreens() {
@@ -46,17 +47,17 @@ class StorybookGoldenTest {
     }
 
     @Test
-    fun renderHomeAtMacanResolution() {
+    fun renderHomeAtReferenceProfileResolution() {
         verifyScreen("home", expectedTokens = listOf(RamsSpec.PAPER, RamsSpec.LIGHT_TONE, RamsSpec.INK))
     }
 
     @Test
-    fun renderLockAtMacanResolution() {
+    fun renderLockAtReferenceProfileResolution() {
         verifyScreen("lock", expectedTokens = listOf(RamsSpec.PAPER, RamsSpec.LIGHT_TONE, RamsSpec.INK))
     }
 
     @Test
-    fun renderPinAtMacanResolution() {
+    fun renderPinAtReferenceProfileResolution() {
         verifyScreen(
             "pin",
             expectedTokens = listOf(
@@ -71,7 +72,7 @@ class StorybookGoldenTest {
     }
 
     @Test
-    fun renderControlsAtMacanResolution() {
+    fun renderControlsAtReferenceProfileResolution() {
         verifyScreen(
             "controls",
             expectedTokens = listOf(
@@ -131,7 +132,7 @@ class StorybookGoldenTest {
     }
 
     @Test
-    fun renderCategoriesHomeAtMacanResolution() {
+    fun renderCategoriesHomeAtReferenceProfileResolution() {
         verifyScreen(
             "categories-home",
             expectedTokens = listOf(
@@ -149,8 +150,8 @@ class StorybookGoldenTest {
         val clean = screenshotRule.captureScreen("home-regression-base") {
             StorybookScreens.getValue("home")()
         }
-        assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, clean.width)
-        assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, clean.height)
+        assertEquals(screenshotRule.targetWidthPx, clean.width)
+        assertEquals(screenshotRule.targetHeightPx, clean.height)
 
         // Introduce a visible regression block (violating Paper surface with a foreign bar).
         val broken = clean.copy(Bitmap.Config.ARGB_8888, true)
@@ -186,19 +187,19 @@ class StorybookGoldenTest {
         val composable = StorybookScreens.getValue(key)
         val captured = screenshotRule.captureScreen(name = key) { composable() }
         assertEquals(
-            "Screen '$key' width must be ${RamsScreenshotRule.MACAN_WIDTH_PX}",
-            RamsScreenshotRule.MACAN_WIDTH_PX,
+            "Screen '$key' width must be ${screenshotRule.targetWidthPx}",
+            screenshotRule.targetWidthPx,
             captured.width,
         )
         assertEquals(
-            "Screen '$key' height must be ${RamsScreenshotRule.MACAN_HEIGHT_PX}",
-            RamsScreenshotRule.MACAN_HEIGHT_PX,
+            "Screen '$key' height must be ${screenshotRule.targetHeightPx}",
+            screenshotRule.targetHeightPx,
             captured.height,
         )
 
-        // Verify corner glass mask is black (0, 0) and page surface contains expected Rams tokens.
+        // Verify corner glass mask is black (0, 0) and page surface contains expected design tokens.
         assertEquals(
-            "Top-left corner of '$key' must be black macan Glass mask",
+            "Top-left corner of '$key' must be black Glass mask",
             Color.BLACK,
             captured.getPixel(0, 0),
         )

@@ -13,19 +13,20 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.vibeos.rams.screenshot.DisplayProfile
 import org.vibeos.rams.screenshot.RamsScreenshotRule
 
 /**
  * Captures every handover v5 screen (or the subset named in `-Dvibe.pixelmatch.screens=...`)
- * at OnePlus 15R (`macan`) resolution (`1272 x 2800 px` @ `480 dpi` / DPR 3) into
- * `-Dvibe.pixelmatch.captureDir=...` for offline pixelmatch scoring against the HTML mockups.
+ * at the default [DisplayProfile.REFERENCE_PHONE] resolution (`1272 x 2800 px` @ `480 dpi` / DPR 3)
+ * into `-Dvibe.pixelmatch.captureDir=...` for offline pixelmatch scoring against the HTML mockups.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w424dp-h933dp-xxhdpi")
 class VibeV5BaselineCaptureTest {
 
     @get:Rule
-    val screenshotRule = RamsScreenshotRule()
+    val screenshotRule = RamsScreenshotRule(profile = DisplayProfile.REFERENCE_PHONE)
 
     @Test
     fun captureAllHandoverScreens() {
@@ -43,8 +44,8 @@ class VibeV5BaselineCaptureTest {
             val bmp = screenshotRule.captureV5Screen(name = route.name, outputDir = outDir) {
                 RouteScreen(route, PreviewNavigator)
             }
-            assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, bmp.width)
-            assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, bmp.height)
+            assertEquals(screenshotRule.targetWidthPx, bmp.width)
+            assertEquals(screenshotRule.targetHeightPx, bmp.height)
             bmp.recycle()
             captured++
         }

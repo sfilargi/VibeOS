@@ -36,10 +36,10 @@ class FullStorybookRenderTest {
     }
 
     @get:Rule
-    val screenshotRule = RamsScreenshotRule()
+    val screenshotRule = RamsScreenshotRule(profile = DisplayProfile.REFERENCE_PHONE)
 
     @Test
-    fun renderAll165StorybookScreensAtMacanResolution() {
+    fun renderAll165StorybookScreensAtReferenceProfileResolution() {
         val screens = StorybookScreens
         assertEquals("Expected 165 non-study storybook screens", 165, screens.size)
 
@@ -55,9 +55,9 @@ class FullStorybookRenderTest {
         for ((key, composable) in screens) {
             val bitmap = screenshotRule.captureScreen(name = key) { composable() }
             try {
-                assertEquals("Width mismatch for '$key'", RamsScreenshotRule.MACAN_WIDTH_PX, bitmap.width)
-                assertEquals("Height mismatch for '$key'", RamsScreenshotRule.MACAN_HEIGHT_PX, bitmap.height)
-                assertEquals("Top-left macan Glass mask missing for '$key'", Color.BLACK, bitmap.getPixel(0, 0))
+                assertEquals("Width mismatch for '$key'", screenshotRule.targetWidthPx, bitmap.width)
+                assertEquals("Height mismatch for '$key'", screenshotRule.targetHeightPx, bitmap.height)
+                assertEquals("Top-left Glass mask missing for '$key'", Color.BLACK, bitmap.getPixel(0, 0))
 
                 if (appsDir != null) {
                     val golden = File(appsDir, "$key.png")
