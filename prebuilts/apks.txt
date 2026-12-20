@@ -3,12 +3,15 @@
 # and signer) and against signed repository metadata by `vos apks index`:
 #   - fdroid (default): index-v1.jar signed by the f-droid.org repo key
 #     (cert sha256 43238d51...9ccab), downloaded from https://f-droid.org/repo/.
+#   - stavstore: the owner's StavStore (https://apk.stavros.fi/fdroid/repo/), an
+#     F-Droid repository: index-v1.jar signed by its repo key (cert sha256
+#     2f9c44a8...f47225b4), checked like f-droid.org's.
 #   - grapheneos: metadata.1.0.sjson signed with GrapheneOS's Signify Ed25519
 #     key (RWQtZwEu1br1lMh911L3yPOs97cQb9LOks/ALBbqGl21ul695ocWR/ir),
 #     downloaded from https://apps.grapheneos.org/packages/<pkg>/<vc>/<file>.
 #     Multiple lines sharing the same <module> form one split-APK bundle.
 #
-# <module> <package> <versionCode> <file> <sha256> <signer cert sha256> [abi] [source]
+# <module> <package> <versionCode> <file> <sha256> <signer cert sha256> [abi|any] [source]
 FDroid  org.fdroid.fdroid  2000053  org.fdroid.fdroid_2000053.apk  dac55a0d17b1edf7e7286b48cfbd70c7c52fbb32a00af062c68830a437c47959  43238d512c1e5eb2d6569f4a3afbf5523418b82e0a3ed1552770abb9a9c9ccab
 
 # Google Play services 26.40.32 (260400-995630914) — arm64, minSdk 35, xxhdpi + en splits

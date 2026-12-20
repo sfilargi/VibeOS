@@ -7,6 +7,9 @@ import unittest
 
 from apks.__main__ import (
     ED25519_SPKI_PREFIX,
+    FDROID_REPOS,
+    _cache_path,
+    _download_url,
     bundle_modules,
     group_entries,
     module,
@@ -26,12 +29,25 @@ class Apks(unittest.TestCase):
         g = parse(f"GmsCore com.google.android.gms 264032035 base.apk {H} {S} arm64 grapheneos\n")[0]
         self.assertEqual((g["module"], g["versionCode"], g["abi"], g["source"]),
                          ("GmsCore", 264032035, "arm64", "grapheneos"))
+        m = parse(f"StavMail com.stavmail.mail 11 com.stavmail.mail-1.apk {H} {S} any stavstore\n")[0]
+        self.assertEqual((m["module"], m["abi"], m["source"]), ("StavMail", None, "stavstore"))
         with self.assertRaises(SystemExit):
             parse(f"X p 1 f.apk {H} {H} mips\n")
         with self.assertRaises(SystemExit):
             parse(f"X p 1 f.apk {H} {H} arm64 bogus\n")
         with self.assertRaises(SystemExit):
             parse("X p 1 f.apk short short\n")
+
+    def test_stavstore_is_an_fdroid_repo_with_its_own_key(self):
+        e = parse(f"StavMail com.stavmail.mail 11 com.stavmail.mail-1.apk {H} {S} any stavstore\n")[0]
+        self.assertEqual(_download_url(e),
+                         "https://apk.stavros.fi/fdroid/repo/com.stavmail.mail-1.apk")
+        self.assertTrue(_cache_path(e).endswith(os.path.join("stavstore", "com.stavmail.mail-1.apk")))
+        repo, key = FDROID_REPOS["stavstore"]
+        self.assertEqual(key, "2f9c44a8723ffc0af49fadc2cd111746bdb9571a0fde05db0720d92af47225b4")
+        self.assertNotEqual(key, FDROID_REPOS["fdroid"][1])
+        f = parse(f"FDroid org.fdroid.fdroid 1 org.fdroid.fdroid_1.apk {H} {S}\n")[0]
+        self.assertEqual(_download_url(f), "https://f-droid.org/repo/org.fdroid.fdroid_1.apk")
 
     def test_module_is_a_preinstall_file_not_an_apk(self):
         bp = module(parse(f"FDroid org.fdroid.fdroid 1 o.apk {H} {H}\n")[0])
