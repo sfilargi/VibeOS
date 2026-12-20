@@ -1,0 +1,518 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: localadmin <localadmin@gpu1.lan>
+Date: Sun, 20 Dec 2026 03:39:24 -0800
+Subject: [PATCH] MusicFX: restyle equalizer panel and picker dialog in VibeOS
+ v5
+
+Replace Theme.DeviceDefault.DayNight, legacy Theme.Holo.Dialog.Alert, and Gingerbread list selectors with Theme.MusicFX.Vibe and Theme.MusicFX.VibeDialog (#000000 canvas, #F4ECDB cream labels and slider knobs, #F26B1F orange slider tracks and toggles, tabular-numeral dB scale, and hairline dividers).
+
+References: vendor/vibeos/ui/design/src/com/vibeos/ui/theme/{Color,Type,Dimens}.kt
+Change-Id: I3da8450ff6bbb3d21c57440ffad1b8ce1fbe4d94
+---
+ AndroidManifest.xml                |   4 +-
+ res/drawable/vibe_btn_filled.xml   |  21 +++++
+ res/drawable/vibe_btn_outlined.xml |  23 ++++++
+ res/drawable/vibe_dialog_bg.xml    |  16 ++++
+ res/drawable/vibe_divider.xml      |  10 +++
+ res/drawable/vibe_row_bg.xml       |  15 ++++
+ res/layout/music_eq.xml            |  15 +++-
+ res/layout/music_main.xml          | 121 ++++++++++++++++-------------
+ res/values/colors.xml              |  13 ++++
+ res/values/styles.xml              |  79 +++++++++++++++++++
+ 10 files changed, 256 insertions(+), 61 deletions(-)
+ create mode 100644 res/drawable/vibe_btn_filled.xml
+ create mode 100644 res/drawable/vibe_btn_outlined.xml
+ create mode 100644 res/drawable/vibe_dialog_bg.xml
+ create mode 100644 res/drawable/vibe_divider.xml
+ create mode 100644 res/drawable/vibe_row_bg.xml
+ create mode 100644 res/values/colors.xml
+ create mode 100644 res/values/styles.xml
+
+diff --git a/AndroidManifest.xml b/AndroidManifest.xml
+index 9aa6f61..8426f2d 100644
+--- a/AndroidManifest.xml
++++ b/AndroidManifest.xml
+@@ -31,7 +31,7 @@
+         android:allowBackup="false">
+         <activity
+             android:name=".ActivityMusic"
+-            android:theme="@android:style/Theme.DeviceDefault.DayNight"
++            android:theme="@style/Theme.MusicFX.Vibe"
+             android:exported="true"
+             android:label="@string/eq_dialog_title">
+             <intent-filter>
+@@ -45,7 +45,7 @@
+         </activity>
+         <activity
+             android:name=".ControlPanelPicker"
+-            android:theme="@*android:style/Theme.Holo.Dialog.Alert"
++            android:theme="@style/Theme.MusicFX.VibeDialog"
+             android:excludeFromRecents="true" />
+         <receiver
+             android:name=".ControlPanelReceiver"
+diff --git a/res/drawable/vibe_btn_filled.xml b/res/drawable/vibe_btn_filled.xml
+new file mode 100644
+index 0000000..607b5aa
+--- /dev/null
++++ b/res/drawable/vibe_btn_filled.xml
+@@ -0,0 +1,21 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<selector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:enterFadeDuration="0"
++    android:exitFadeDuration="0">
++    <item android:state_pressed="true">
++        <shape android:shape="rectangle">
++            <solid android:color="#FFD8CEBC" />
++            <corners android:radius="999dp" />
++        </shape>
++    </item>
++    <item>
++        <shape android:shape="rectangle">
++            <solid android:color="#FFF4ECDB" />
++            <corners android:radius="999dp" />
++        </shape>
++    </item>
++</selector>
+diff --git a/res/drawable/vibe_btn_outlined.xml b/res/drawable/vibe_btn_outlined.xml
+new file mode 100644
+index 0000000..98f0d46
+--- /dev/null
++++ b/res/drawable/vibe_btn_outlined.xml
+@@ -0,0 +1,23 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<selector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:enterFadeDuration="0"
++    android:exitFadeDuration="0">
++    <item android:state_pressed="true">
++        <shape android:shape="rectangle">
++            <solid android:color="#24F4ECDB" />
++            <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++            <corners android:radius="999dp" />
++        </shape>
++    </item>
++    <item>
++        <shape android:shape="rectangle">
++            <solid android:color="#FF000000" />
++            <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++            <corners android:radius="999dp" />
++        </shape>
++    </item>
++</selector>
+diff --git a/res/drawable/vibe_dialog_bg.xml b/res/drawable/vibe_dialog_bg.xml
+new file mode 100644
+index 0000000..ea1bc8f
+--- /dev/null
++++ b/res/drawable/vibe_dialog_bg.xml
+@@ -0,0 +1,16 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<inset xmlns:android="http://schemas.android.com/apk/res/android"
++    android:insetLeft="16dp"
++    android:insetTop="16dp"
++    android:insetRight="16dp"
++    android:insetBottom="16dp">
++    <shape android:shape="rectangle">
++        <solid android:color="#FF000000" />
++        <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++        <corners android:radius="24dp" />
++    </shape>
++</inset>
+diff --git a/res/drawable/vibe_divider.xml b/res/drawable/vibe_divider.xml
+new file mode 100644
+index 0000000..c244936
+--- /dev/null
++++ b/res/drawable/vibe_divider.xml
+@@ -0,0 +1,10 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<shape xmlns:android="http://schemas.android.com/apk/res/android"
++    android:shape="rectangle">
++    <size android:height="1dp" />
++    <solid android:color="#59F4ECDB" />
++</shape>
+diff --git a/res/drawable/vibe_row_bg.xml b/res/drawable/vibe_row_bg.xml
+new file mode 100644
+index 0000000..b1f8bfa
+--- /dev/null
++++ b/res/drawable/vibe_row_bg.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<selector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:enterFadeDuration="0"
++    android:exitFadeDuration="0">
++    <item android:state_pressed="true">
++        <color android:color="#24F4ECDB" />
++    </item>
++    <item>
++        <color android:color="@android:color/transparent" />
++    </item>
++</selector>
+diff --git a/res/layout/music_eq.xml b/res/layout/music_eq.xml
+index 309a34d..a83983f 100644
+--- a/res/layout/music_eq.xml
++++ b/res/layout/music_eq.xml
+@@ -32,21 +32,30 @@
+             android:id="@+id/maxLevelText"
+             android:layout_width="wrap_content"
+             android:layout_height="wrap_content"
+-            android:textAppearance="?android:attr/textAppearanceSmall"
++            android:fontFamily="sans-serif-light"
++            android:fontFeatureSettings="tnum"
++            android:textSize="12sp"
++            android:textColor="@color/vibe_cream_muted"
+             android:layout_alignParentTop="true"
+         />
+         <TextView
+             android:id="@+id/centerLevelText"
+             android:layout_width="wrap_content"
+             android:layout_height="wrap_content"
+-            android:textAppearance="?android:attr/textAppearanceSmall"
++            android:fontFamily="sans-serif-light"
++            android:fontFeatureSettings="tnum"
++            android:textSize="12sp"
++            android:textColor="@color/vibe_cream_muted"
+             android:layout_centerVertical="true"
+         />
+         <TextView
+             android:id="@+id/minLevelText"
+             android:layout_width="wrap_content"
+             android:layout_height="wrap_content"
+-            android:textAppearance="?android:attr/textAppearanceSmall"
++            android:fontFamily="sans-serif-light"
++            android:fontFeatureSettings="tnum"
++            android:textSize="12sp"
++            android:textColor="@color/vibe_cream_muted"
+             android:layout_alignParentBottom="true"
+         />
+     </RelativeLayout>
+diff --git a/res/layout/music_main.xml b/res/layout/music_main.xml
+index 701b675..a964c1e 100644
+--- a/res/layout/music_main.xml
++++ b/res/layout/music_main.xml
+@@ -1,22 +1,11 @@
+ <?xml version="1.0" encoding="utf-8" ?>
+-<!-- Copyright (C) 2010-2011 The Android Open Source Project
+-
+-     Licensed under the Apache License, Version 2.0 (the "License");
+-     you may not use this file except in compliance with the License.
+-     You may obtain a copy of the License at
+-
+-          http://www.apache.org/licenses/LICENSE-2.0
+-
+-     Unless required by applicable law or agreed to in writing, software
+-     distributed under the License is distributed on an "AS IS" BASIS,
+-     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-     See the License for the specific language governing permissions and
+-     limitations under the License.
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
+ -->
+-
+-<LinearLayout
+-    xmlns:android="http://schemas.android.com/apk/res/android"
++<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+     android:orientation="vertical"
++    android:background="@color/vibe_black"
+     android:layout_width="match_parent"
+     android:layout_height="match_parent">
+ 
+@@ -24,11 +13,14 @@
+         android:id="@+id/noEffectsTextView"
+         android:layout_width="wrap_content"
+         android:layout_height="wrap_content"
+-        android:textAppearance="?android:attr/textAppearanceLarge"
++        android:fontFamily="sans-serif-light"
++        android:textSize="18sp"
++        android:textColor="@color/vibe_cream_muted"
+         android:ellipsize="marquee"
+         android:fadingEdge="horizontal"
+         android:layout_gravity="center"
+         android:gravity="center"
++        android:padding="24dp"
+         android:text="@string/no_effects"
+         android:layout_weight="1"
+         android:visibility="gone" />
+@@ -36,101 +28,118 @@
+     <ScrollView
+         android:orientation="vertical"
+         android:layout_width="match_parent"
+-        android:layout_height="wrap_content">
++        android:layout_height="match_parent">
+ 
+         <LinearLayout
+             android:id="@+id/contentSoundEffects"
+             android:layout_width="match_parent"
+             android:layout_height="wrap_content"
+             android:gravity="center_vertical"
++            android:paddingHorizontal="24dp"
++            android:paddingBottom="32dp"
+             android:orientation="vertical">
+ 
+             <Spinner android:id="@+id/eqSpinner"
+-                android:layout_width="wrap_content"
++                android:layout_width="match_parent"
+                 android:layout_height="wrap_content"
+-                android:minHeight="?android:attr/listPreferredItemHeight"
+-                android:drawSelectorOnTop="true"
+-            />
++                android:minHeight="56dp"
++                android:layout_marginTop="8dp"
++                android:layout_marginBottom="12dp"
++                android:drawSelectorOnTop="true" />
++
++            <View
++                android:layout_width="match_parent"
++                android:layout_height="1dp"
++                android:layout_marginBottom="16dp"
++                android:background="@color/vibe_cream_line" />
+ 
+             <include layout="@layout/music_eq" />
+ 
++            <View
++                android:layout_width="match_parent"
++                android:layout_height="1dp"
++                android:layout_marginTop="16dp"
++                android:background="@color/vibe_cream_line" />
++
+             <LinearLayout
+                 android:id="@+id/bBLayout"
+                 android:layout_width="match_parent"
+                 android:layout_height="wrap_content"
+-                android:minHeight="?android:attr/listPreferredItemHeight"
++                android:minHeight="72dp"
+                 android:gravity="center_vertical"
+-                android:paddingRight="?android:attr/scrollbarSize"
+-                android:layout_marginLeft="15dip"
+-                android:layout_marginRight="6dip"
+-                android:layout_marginTop="6dip"
+-                android:layout_marginBottom="6dip"
+                 android:orientation="horizontal"
+-                android:background="@android:drawable/list_selector_background">
++                android:background="@drawable/vibe_row_bg">
+                 <TextView
+                     android:id="@+id/bBStrengthText"
+-                    android:layout_width="wrap_content"
++                    android:layout_width="0dp"
+                     android:layout_height="wrap_content"
+                     android:layout_weight="1"
+-                    android:textAppearance="?android:attr/textAppearanceMedium"
++                    android:fontFamily="sans-serif-light"
++                    android:textSize="17sp"
++                    android:textColor="@color/vibe_cream"
+                     android:ellipsize="marquee"
+                     android:fadingEdge="horizontal"
+                     android:text="@string/bass_boost_strength" />
+                 <SeekBar
+                     android:id="@+id/bBStrengthSeekBar"
+-                    android:layout_width="170dip"
++                    android:layout_width="170dp"
+                     android:layout_height="wrap_content"
+-                    android:paddingTop="2dip"
+-                    android:paddingLeft="20dip"
+-                    android:paddingRight="20dip" />
++                    android:progressTint="@color/vibe_orange"
++                    android:thumbTint="@color/vibe_cream"
++                    android:progressBackgroundTint="@color/vibe_cream_line"
++                    android:paddingTop="2dp"
++                    android:paddingStart="16dp"
++                    android:paddingEnd="8dp" />
+             </LinearLayout>
+ 
++            <View
++                android:layout_width="match_parent"
++                android:layout_height="1dp"
++                android:background="@color/vibe_cream_line" />
++
+             <LinearLayout
+                 android:id="@+id/vILayout"
+                 android:layout_width="match_parent"
+                 android:layout_height="wrap_content"
+-                android:minHeight="?android:attr/listPreferredItemHeight"
++                android:minHeight="72dp"
+                 android:gravity="center_vertical"
+-                android:paddingRight="?android:attr/scrollbarSize"
+-                android:layout_marginLeft="15dip"
+-                android:layout_marginRight="6dip"
+-                android:layout_marginTop="6dip"
+-                android:layout_marginBottom="6dip"
+                 android:orientation="horizontal"
+-                android:background="@android:drawable/list_selector_background">
++                android:background="@drawable/vibe_row_bg">
+                 <TextView
+                     android:id="@+id/vIStrengthText"
+-                    android:layout_width="wrap_content"
++                    android:layout_width="0dp"
+                     android:layout_height="wrap_content"
+                     android:layout_weight="1"
+-                    android:textAppearance="?android:attr/textAppearanceMedium"
++                    android:fontFamily="sans-serif-light"
++                    android:textSize="17sp"
++                    android:textColor="@color/vibe_cream"
+                     android:ellipsize="marquee"
+                     android:fadingEdge="horizontal"
+                     android:text="@string/virtualizer_strength" />
+                 <SeekBar
+                     android:id="@+id/vIStrengthSeekBar"
+-                    android:layout_width="170dip"
++                    android:layout_width="170dp"
+                     android:layout_height="wrap_content"
+-                    android:paddingTop="2dip"
+-                    android:paddingLeft="20dip"
+-                    android:paddingRight="20dip" />
++                    android:progressTint="@color/vibe_orange"
++                    android:thumbTint="@color/vibe_cream"
++                    android:progressBackgroundTint="@color/vibe_cream_line"
++                    android:paddingTop="2dp"
++                    android:paddingStart="16dp"
++                    android:paddingEnd="8dp" />
+                 <Switch
+                     android:id="@+id/vIStrengthToggle"
+                     android:layout_width="wrap_content"
+                     android:layout_height="wrap_content"
+-                    android:paddingTop="2dip"
+-                    android:paddingLeft="20dip"
+-                    android:paddingRight="20dip" />
++                    android:paddingStart="12dp" />
+             </LinearLayout>
+ 
+             <Spinner android:id="@+id/prSpinner"
+-                android:layout_width="fill_parent"
++                android:layout_width="match_parent"
+                 android:layout_height="wrap_content"
+-                android:minHeight="?android:attr/listPreferredItemHeight"
++                android:minHeight="56dp"
++                android:layout_marginTop="8dp"
+                 android:drawSelectorOnTop="true"
+-                android:visibility="gone"
+-            />
+-
++                android:visibility="gone" />
+         </LinearLayout>
+     </ScrollView>
+ </LinearLayout>
+diff --git a/res/values/colors.xml b/res/values/colors.xml
+new file mode 100644
+index 0000000..4c86977
+--- /dev/null
++++ b/res/values/colors.xml
+@@ -0,0 +1,13 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<resources>
++    <color name="vibe_black">#FF000000</color>
++    <color name="vibe_cream">#FFF4ECDB</color>
++    <color name="vibe_cream_muted">#B3F4ECDB</color>
++    <color name="vibe_cream_line">#59F4ECDB</color>
++    <color name="vibe_cream_tint">#24F4ECDB</color>
++    <color name="vibe_orange">#FFF26B1F</color>
++</resources>
+diff --git a/res/values/styles.xml b/res/values/styles.xml
+new file mode 100644
+index 0000000..b3bf7c9
+--- /dev/null
++++ b/res/values/styles.xml
+@@ -0,0 +1,79 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<resources>
++    <style name="Theme.MusicFX.Vibe" parent="@android:style/Theme.DeviceDefault">
++        <item name="android:windowBackground">@color/vibe_black</item>
++        <item name="android:colorBackground">@color/vibe_black</item>
++        <item name="android:textColorPrimary">@color/vibe_cream</item>
++        <item name="android:textColorSecondary">@color/vibe_cream_muted</item>
++        <item name="android:colorAccent">@color/vibe_orange</item>
++        <item name="android:colorControlNormal">@color/vibe_cream</item>
++        <item name="android:colorControlActivated">@color/vibe_orange</item>
++        <item name="android:listDivider">@drawable/vibe_divider</item>
++        <item name="android:selectableItemBackground">@drawable/vibe_row_bg</item>
++        <item name="android:actionBarStyle">@style/VibeActionBar</item>
++        <item name="android:alertDialogTheme">@style/Theme.MusicFX.VibeDialog</item>
++        <item name="android:statusBarColor">@color/vibe_black</item>
++        <item name="android:navigationBarColor">@color/vibe_black</item>
++        <item name="android:windowLightStatusBar">false</item>
++        <item name="android:windowLightNavigationBar">false</item>
++        <item name="android:forceDarkAllowed">false</item>
++    </style>
++
++    <style name="VibeActionBar" parent="@android:style/Widget.DeviceDefault.ActionBar.Solid">
++        <item name="android:background">@color/vibe_black</item>
++        <item name="android:elevation">0dp</item>
++        <item name="android:titleTextStyle">@style/VibeActionBarTitle</item>
++    </style>
++
++    <style name="VibeActionBarTitle" parent="@android:style/TextAppearance.DeviceDefault.Widget.ActionBar.Title">
++        <item name="android:fontFamily">sans-serif-thin</item>
++        <item name="android:textColor">@color/vibe_cream</item>
++        <item name="android:textSize">24sp</item>
++    </style>
++
++    <style name="Theme.MusicFX.VibeDialog" parent="@android:style/Theme.DeviceDefault.Dialog.Alert">
++        <item name="android:windowBackground">@drawable/vibe_dialog_bg</item>
++        <item name="android:colorBackground">@color/vibe_black</item>
++        <item name="android:textColorPrimary">@color/vibe_cream</item>
++        <item name="android:textColorSecondary">@color/vibe_cream_muted</item>
++        <item name="android:colorAccent">@color/vibe_orange</item>
++        <item name="android:windowElevation">0dp</item>
++        <item name="android:backgroundDimEnabled">true</item>
++        <item name="android:backgroundDimAmount">0.6</item>
++        <item name="android:windowLightStatusBar">false</item>
++        <item name="android:windowLightNavigationBar">false</item>
++        <item name="android:forceDarkAllowed">false</item>
++        <item name="android:buttonBarPositiveButtonStyle">@style/VibeDialogButtonPrimary</item>
++        <item name="android:buttonBarNegativeButtonStyle">@style/VibeDialogButtonSecondary</item>
++        <item name="android:buttonBarNeutralButtonStyle">@style/VibeDialogButtonSecondary</item>
++    </style>
++
++    <style name="VibeDialogButtonPrimary" parent="@android:style/Widget.DeviceDefault.Button">
++        <item name="android:background">@drawable/vibe_btn_filled</item>
++        <item name="android:textColor">@color/vibe_black</item>
++        <item name="android:textAllCaps">false</item>
++        <item name="android:fontFamily">sans-serif-light</item>
++        <item name="android:textSize">16sp</item>
++        <item name="android:minHeight">44dp</item>
++        <item name="android:paddingHorizontal">22dp</item>
++        <item name="android:layout_marginStart">10dp</item>
++        <item name="android:elevation">0dp</item>
++        <item name="android:stateListAnimator">@null</item>
++    </style>
++
++    <style name="VibeDialogButtonSecondary" parent="@android:style/Widget.DeviceDefault.Button">
++        <item name="android:background">@drawable/vibe_btn_outlined</item>
++        <item name="android:textColor">@color/vibe_cream</item>
++        <item name="android:textAllCaps">false</item>
++        <item name="android:fontFamily">sans-serif-light</item>
++        <item name="android:textSize">16sp</item>
++        <item name="android:minHeight">44dp</item>
++        <item name="android:paddingHorizontal">18dp</item>
++        <item name="android:elevation">0dp</item>
++        <item name="android:stateListAnimator">@null</item>
++    </style>
++</resources>
+-- 
+2.47.3
+

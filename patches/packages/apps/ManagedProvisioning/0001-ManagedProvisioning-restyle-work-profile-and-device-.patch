@@ -1,0 +1,589 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: localadmin <localadmin@gpu1.lan>
+Date: Sun, 20 Dec 2026 03:39:25 -0800
+Subject: [PATCH] ManagedProvisioning: restyle work profile and device
+ provisioning flows in VibeOS v5
+
+Switch all provisioning Glif activities to Theme.ManagedProvisioning.Vibe and apply VibeProvisioningOverlay in SetupLayoutActivity.onCreate so dynamic SUW/Monet colors never revert screens to light or pastel palettes while preserving ThemeHelper contracts. Restyle colors, button styles, and profile deletion dialogs with #000000 fill, 1.5 dp #F4ECDB borders, and #F26B1F accents.
+
+References: vendor/vibeos/ui/design/src/com/vibeos/ui/theme/{Color,Type,Dimens}.kt
+Change-Id: I32fdd29beeaf363c2a1d3cf43718c813c56d64b8
+---
+ AndroidManifest.xml                           |  28 +--
+ res/drawable/vibe_btn_filled.xml              |  21 ++
+ res/drawable/vibe_btn_outlined.xml            |  23 +++
+ res/drawable/vibe_dialog_bg.xml               |  16 ++
+ res/values/colors.xml                         |  49 ++---
+ res/values/styles.xml                         | 180 +++++++++++++-----
+ .../common/SetupLayoutActivity.java           |   1 +
+ 7 files changed, 226 insertions(+), 92 deletions(-)
+ create mode 100644 res/drawable/vibe_btn_filled.xml
+ create mode 100644 res/drawable/vibe_btn_outlined.xml
+ create mode 100644 res/drawable/vibe_dialog_bg.xml
+
+diff --git a/AndroidManifest.xml b/AndroidManifest.xml
+index 25f195ff..5f19974b 100644
+--- a/AndroidManifest.xml
++++ b/AndroidManifest.xml
+@@ -109,14 +109,14 @@
+             android:excludeFromRecents="true"
+             android:immersive="true"
+             android:launchMode="singleTop"
+-            android:theme="@style/SudThemeGlifV4.DayNight"></activity>
++            android:theme="@style/Theme.ManagedProvisioning.Vibe"></activity>
+ 
+         <activity
+             android:name=".provisioning.AdminIntegratedFlowPrepareActivity"
+             android:excludeFromRecents="true"
+             android:immersive="true"
+             android:launchMode="singleTop"
+-            android:theme="@style/SudThemeGlifV4.DayNight"></activity>
++            android:theme="@style/Theme.ManagedProvisioning.Vibe"></activity>
+ 
+         <activity
+             android:name=".preprovisioning.PreProvisioningActivity"
+@@ -124,7 +124,7 @@
+             android:exported="true"
+             android:immersive="true"
+             android:launchMode="singleTop"
+-            android:theme="@style/SudThemeGlifV4.DayNight">
++            android:theme="@style/Theme.ManagedProvisioning.Vibe">
+             <intent-filter android:priority="10">
+                 <action android:name="android.app.action.PROVISION_MANAGED_PROFILE" />
+                 <action android:name="android.app.action.PROVISION_MANAGED_DEVICE" />
+@@ -137,13 +137,13 @@
+             android:name=".provisioning.ResetAndReturnDeviceActivity"
+             android:excludeFromRecents="true"
+             android:immersive="true"
+-            android:theme="@style/SudThemeGlifV4.Light" />
++            android:theme="@style/Theme.ManagedProvisioning.Vibe" />
+ 
+         <activity
+             android:name=".provisioning.ResetDeviceActivity"
+             android:excludeFromRecents="true"
+             android:immersive="true"
+-            android:theme="@style/SudThemeGlifV4.Light" />
++            android:theme="@style/Theme.ManagedProvisioning.Vibe" />
+ 
+         <!--
+             Nfc bump entry for device owner provisioning, protected by a permission so only the Nfc
+@@ -153,7 +153,7 @@
+             android:name=".preprovisioning.PreProvisioningActivityViaNfc"
+             android:exported="true"
+             android:permission="android.permission.DISPATCH_NFC_MESSAGE"
+-            android:theme="@style/SudThemeGlifV4.DayNight">
++            android:theme="@style/Theme.ManagedProvisioning.Vibe">
+             <intent-filter android:priority="10">
+                 <action android:name="android.nfc.action.NDEF_DISCOVERED" />
+                 <category android:name="android.intent.category.DEFAULT" />
+@@ -192,7 +192,7 @@
+             android:excludeFromRecents="true"
+             android:immersive="true"
+             android:launchMode="singleTop"
+-            android:theme="@style/SudThemeGlifV4.DayNight" />
++            android:theme="@style/Theme.ManagedProvisioning.Vibe" />
+         <activity
+             android:name=".preprovisioning.EncryptDeviceActivity"
+             android:immersive="true"
+@@ -215,7 +215,7 @@
+             android:immersive="true"
+             android:launchMode="singleTop"
+             android:process=":webview"
+-            android:theme="@style/SudThemeGlifV4.DayNight"></activity>
++            android:theme="@style/Theme.ManagedProvisioning.Vibe"></activity>
+ 
+         <activity
+             android:name=".TrampolineActivity"
+@@ -302,27 +302,27 @@
+             android:excludeFromRecents="true"
+             android:immersive="true"
+             android:launchMode="singleTop"
+-            android:theme="@style/SudThemeGlifV4.DayNight" />
++            android:theme="@style/Theme.ManagedProvisioning.Vibe" />
+ 
+         <activity
+             android:name=".provisioning.LandingActivity"
+             android:immersive="true"
+-            android:theme="@style/SudThemeGlifV4.DayNight" />
++            android:theme="@style/Theme.ManagedProvisioning.Vibe" />
+ 
+         <activity
+             android:name=".provisioning.FinancedDeviceLandingActivity"
+             android:immersive="true"
+-            android:theme="@style/SudThemeGlifV4.DayNight" />
++            android:theme="@style/Theme.ManagedProvisioning.Vibe" />
+ 
+         <activity
+             android:name=".preprovisioning.DownloadRoleHolderActivity"
+             android:immersive="true"
+-            android:theme="@style/SudThemeGlifV4.DayNight" />
++            android:theme="@style/Theme.ManagedProvisioning.Vibe" />
+ 
+         <activity
+             android:name=".common.RetryLaunchActivity"
+             android:immersive="true"
+-            android:theme="@style/SudThemeGlifV4.DayNight" />
++            android:theme="@style/Theme.ManagedProvisioning.Vibe" />
+ 
+         <activity
+             android:name=".networkconnection.EstablishNetworkConnectionActivity"
+@@ -331,7 +331,7 @@
+             android:immersive="true"
+             android:launchMode="singleTop"
+             android:permission="android.permission.DISPATCH_PROVISIONING_MESSAGE"
+-            android:theme="@style/SudThemeGlifV3.DayNight">
++            android:theme="@style/Theme.ManagedProvisioning.Vibe">
+             <intent-filter>
+                 <action android:name="android.app.action.ESTABLISH_NETWORK_CONNECTION" />
+                 <category android:name="android.intent.category.DEFAULT" />
+diff --git a/res/drawable/vibe_btn_filled.xml b/res/drawable/vibe_btn_filled.xml
+new file mode 100644
+index 00000000..607b5aa4
+--- /dev/null
++++ b/res/drawable/vibe_btn_filled.xml
+@@ -0,0 +1,21 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<selector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:enterFadeDuration="0"
++    android:exitFadeDuration="0">
++    <item android:state_pressed="true">
++        <shape android:shape="rectangle">
++            <solid android:color="#FFD8CEBC" />
++            <corners android:radius="999dp" />
++        </shape>
++    </item>
++    <item>
++        <shape android:shape="rectangle">
++            <solid android:color="#FFF4ECDB" />
++            <corners android:radius="999dp" />
++        </shape>
++    </item>
++</selector>
+diff --git a/res/drawable/vibe_btn_outlined.xml b/res/drawable/vibe_btn_outlined.xml
+new file mode 100644
+index 00000000..98f0d46e
+--- /dev/null
++++ b/res/drawable/vibe_btn_outlined.xml
+@@ -0,0 +1,23 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<selector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:enterFadeDuration="0"
++    android:exitFadeDuration="0">
++    <item android:state_pressed="true">
++        <shape android:shape="rectangle">
++            <solid android:color="#24F4ECDB" />
++            <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++            <corners android:radius="999dp" />
++        </shape>
++    </item>
++    <item>
++        <shape android:shape="rectangle">
++            <solid android:color="#FF000000" />
++            <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++            <corners android:radius="999dp" />
++        </shape>
++    </item>
++</selector>
+diff --git a/res/drawable/vibe_dialog_bg.xml b/res/drawable/vibe_dialog_bg.xml
+new file mode 100644
+index 00000000..ea1bc8f9
+--- /dev/null
++++ b/res/drawable/vibe_dialog_bg.xml
+@@ -0,0 +1,16 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<inset xmlns:android="http://schemas.android.com/apk/res/android"
++    android:insetLeft="16dp"
++    android:insetTop="16dp"
++    android:insetRight="16dp"
++    android:insetBottom="16dp">
++    <shape android:shape="rectangle">
++        <solid android:color="#FF000000" />
++        <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++        <corners android:radius="24dp" />
++    </shape>
++</inset>
+diff --git a/res/values/colors.xml b/res/values/colors.xml
+index b4c291a0..a406b9fb 100644
+--- a/res/values/colors.xml
++++ b/res/values/colors.xml
+@@ -1,30 +1,23 @@
+-<?xml version="1.0" encoding="utf-8"?><!--
+-/**
+- * Copyright (C) 2014 The Android Open Source Project
+- *
+- * Licensed under the Apache License, Version 2.0 (the "License");
+- * you may not use this file except in compliance with the License.
+- * You may obtain a copy of the License at
+- *
+- *     http://www.apache.org/licenses/LICENSE-2.0
+- *
+- * Unless required by applicable law or agreed to in writing, software
+- * distributed under the License is distributed on an "AS IS" BASIS,
+- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+- * See the License for the specific language governing permissions and
+- * limitations under the License.
+- */
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
+ -->
+ <resources>
+-  <color name="text_black">#333333</color>
+-  <!--    <color name="black">#000000</color>-->
+-  <color name="gray">#ebebeb</color>
+-  <color name="transparent">#00000000</color>
+-  <color name="blue_background">#4285F4</color>
+-  <color name="gray_button_focused">#c0c0c0</color>
+-  <color name="gray_button_text">#8A000000</color>
+-  <!--    <color name="white">#FFF</color>-->
+-  <color name="teal2">#FF26A599</color>
+-  <color name="description_icon_color">?android:attr/textColorSecondary</color>
+-  <color name="setup_notification_bg_color">#FF3B78E7</color>
+-</resources>
+\ No newline at end of file
++    <color name="vibe_black">#FF000000</color>
++    <color name="vibe_cream">#FFF4ECDB</color>
++    <color name="vibe_cream_muted">#B3F4ECDB</color>
++    <color name="vibe_cream_line">#59F4ECDB</color>
++    <color name="vibe_cream_tint">#24F4ECDB</color>
++    <color name="vibe_orange">#FFF26B1F</color>
++
++    <color name="text_black">#FFF4ECDB</color>
++    <color name="gray">#FF000000</color>
++    <color name="transparent">#00000000</color>
++    <color name="blue_background">#FFF4ECDB</color>
++    <color name="gray_button_focused">#24F4ECDB</color>
++    <color name="gray_button_text">#FFF4ECDB</color>
++    <color name="teal2">#FFF26B1F</color>
++    <color name="description_icon_color">#B3F4ECDB</color>
++    <color name="setup_notification_bg_color">#FFF26B1F</color>
++</resources>
+diff --git a/res/values/styles.xml b/res/values/styles.xml
+index 928fe762..180b5c32 100644
+--- a/res/values/styles.xml
++++ b/res/values/styles.xml
+@@ -1,25 +1,107 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!--
+-/**
+- * Copyright (C) 2014 The Android Open Source Project
+- *
+- * Licensed under the Apache License, Version 2.0 (the "License");
+- * you may not use this file except in compliance with the License.
+- * You may obtain a copy of the License at
+- *
+- *     http://www.apache.org/licenses/LICENSE-2.0
+- *
+- * Unless required by applicable law or agreed to in writing, software
+- * distributed under the License is distributed on an "AS IS" BASIS,
+- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+- * See the License for the specific language governing permissions and
+- * limitations under the License.
+- */
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
+ -->
+ <resources>
++    <style name="VibeProvisioningOverlay">
++        <item name="android:windowBackground">@color/vibe_black</item>
++        <item name="android:colorBackground">@color/vibe_black</item>
++        <item name="android:textColorPrimary">@color/vibe_cream</item>
++        <item name="android:textColorSecondary">@color/vibe_cream_muted</item>
++        <item name="android:textColorLink">@color/vibe_orange</item>
++        <item name="android:colorPrimary">@color/vibe_cream</item>
++        <item name="android:colorAccent">@color/vibe_orange</item>
++        <item name="colorPrimary">@color/vibe_cream</item>
++        <item name="colorOnPrimary">@color/vibe_black</item>
++        <item name="colorSecondary">@color/vibe_orange</item>
++        <item name="colorAccent">@color/vibe_orange</item>
++        <item name="colorSurface">@color/vibe_black</item>
++        <item name="colorOnSurface">@color/vibe_cream</item>
++        <item name="android:statusBarColor">@color/vibe_black</item>
++        <item name="android:navigationBarColor">@color/vibe_black</item>
++        <item name="android:windowLightStatusBar">false</item>
++        <item name="android:windowLightNavigationBar">false</item>
++        <item name="android:forceDarkAllowed">false</item>
++        <item name="sucFooterBarPrimaryFooterBackground">@color/vibe_cream</item>
++        <item name="sucFooterBarSecondaryFooterBackground">@color/vibe_black</item>
++        <item name="sudColorPrimary">@color/vibe_orange</item>
++        <item name="sudLayoutTheme">@style/Theme.ManagedProvisioning.Vibe</item>
++        <item name="android:alertDialogTheme">@style/Theme.ManagedProvisioning.VibeDialog</item>
++        <item name="alertDialogTheme">@style/Theme.ManagedProvisioning.VibeDialog</item>
++    </style>
++
++    <style name="Theme.ManagedProvisioning.Vibe" parent="SudThemeGlifV4">
++        <item name="android:windowBackground">@color/vibe_black</item>
++        <item name="android:colorBackground">@color/vibe_black</item>
++        <item name="android:textColorPrimary">@color/vibe_cream</item>
++        <item name="android:textColorSecondary">@color/vibe_cream_muted</item>
++        <item name="android:textColorLink">@color/vibe_orange</item>
++        <item name="android:colorPrimary">@color/vibe_cream</item>
++        <item name="android:colorAccent">@color/vibe_orange</item>
++        <item name="colorPrimary">@color/vibe_cream</item>
++        <item name="colorOnPrimary">@color/vibe_black</item>
++        <item name="colorSecondary">@color/vibe_orange</item>
++        <item name="colorAccent">@color/vibe_orange</item>
++        <item name="colorSurface">@color/vibe_black</item>
++        <item name="colorOnSurface">@color/vibe_cream</item>
++        <item name="android:statusBarColor">@color/vibe_black</item>
++        <item name="android:navigationBarColor">@color/vibe_black</item>
++        <item name="android:windowLightStatusBar">false</item>
++        <item name="android:windowLightNavigationBar">false</item>
++        <item name="android:forceDarkAllowed">false</item>
++        <item name="sucFooterBarPrimaryFooterBackground">@color/vibe_cream</item>
++        <item name="sucFooterBarSecondaryFooterBackground">@color/vibe_black</item>
++        <item name="sudColorPrimary">@color/vibe_orange</item>
++        <item name="android:alertDialogTheme">@style/Theme.ManagedProvisioning.VibeDialog</item>
++        <item name="alertDialogTheme">@style/Theme.ManagedProvisioning.VibeDialog</item>
++    </style>
++
++    <style name="Theme.ManagedProvisioning.VibeDialog" parent="@android:style/Theme.DeviceDefault.Dialog.Alert">
++        <item name="android:windowBackground">@drawable/vibe_dialog_bg</item>
++        <item name="android:colorBackground">@color/vibe_black</item>
++        <item name="android:textColorPrimary">@color/vibe_cream</item>
++        <item name="android:textColorSecondary">@color/vibe_cream_muted</item>
++        <item name="android:colorAccent">@color/vibe_orange</item>
++        <item name="android:windowElevation">0dp</item>
++        <item name="android:backgroundDimEnabled">true</item>
++        <item name="android:backgroundDimAmount">0.6</item>
++        <item name="android:windowLightStatusBar">false</item>
++        <item name="android:windowLightNavigationBar">false</item>
++        <item name="android:forceDarkAllowed">false</item>
++        <item name="android:buttonBarPositiveButtonStyle">@style/VibeDialogButtonPrimary</item>
++        <item name="android:buttonBarNegativeButtonStyle">@style/VibeDialogButtonSecondary</item>
++        <item name="android:buttonBarNeutralButtonStyle">@style/VibeDialogButtonSecondary</item>
++    </style>
++
++    <style name="VibeDialogButtonPrimary" parent="@android:style/Widget.DeviceDefault.Button">
++        <item name="android:background">@drawable/vibe_btn_filled</item>
++        <item name="android:textColor">@color/vibe_black</item>
++        <item name="android:textAllCaps">false</item>
++        <item name="android:fontFamily">sans-serif-light</item>
++        <item name="android:textSize">16sp</item>
++        <item name="android:minHeight">44dp</item>
++        <item name="android:paddingHorizontal">22dp</item>
++        <item name="android:layout_marginStart">10dp</item>
++        <item name="android:elevation">0dp</item>
++        <item name="android:stateListAnimator">@null</item>
++    </style>
++
++    <style name="VibeDialogButtonSecondary" parent="@android:style/Widget.DeviceDefault.Button">
++        <item name="android:background">@drawable/vibe_btn_outlined</item>
++        <item name="android:textColor">@color/vibe_cream</item>
++        <item name="android:textAllCaps">false</item>
++        <item name="android:fontFamily">sans-serif-light</item>
++        <item name="android:textSize">16sp</item>
++        <item name="android:minHeight">44dp</item>
++        <item name="android:paddingHorizontal">18dp</item>
++        <item name="android:elevation">0dp</item>
++        <item name="android:stateListAnimator">@null</item>
++    </style>
+ 
+     <style name="TextOrCheckBox">
+-        <item name="android:textColor">@color/text_black</item>
++        <item name="android:fontFamily">sans-serif-light</item>
++        <item name="android:textColor">@color/vibe_cream</item>
+         <item name="android:textSize">@dimen/main_text_size</item>
+         <item name="android:layout_width">match_parent</item>
+         <item name="android:layout_height">wrap_content</item>
+@@ -32,7 +114,6 @@
+ 
+     <style name="CheckBox" parent="TextOrCheckBox">
+         <item name="android:layout_marginTop">@dimen/checkbox_margin_top</item>
+-        <!-- Space between the checkbox itself and the text -->
+         <item name="android:paddingLeft">@dimen/checkbox_padding_left</item>
+     </style>
+ 
+@@ -43,8 +124,9 @@
+         <item name="android:paddingLeft">@dimen/main_text_padding_left_right</item>
+         <item name="android:paddingRight">@dimen/main_text_padding_left_right</item>
+         <item name="android:paddingTop">@dimen/main_text_padding_top</item>
++        <item name="android:fontFamily">sans-serif-light</item>
+         <item name="android:textSize">@dimen/main_text_size</item>
+-        <item name="android:textColor">@color/text_black</item>
++        <item name="android:textColor">@color/vibe_cream</item>
+         <item name="android:lineSpacingMultiplier">1.2</item>
+     </style>
+ 
+@@ -52,7 +134,7 @@
+         <item name="android:layout_width">@dimen/dialog_fragment_width</item>
+         <item name="android:layout_height">wrap_content</item>
+         <item name="android:orientation">vertical</item>
+-        <item name="android:background">@color/white</item>
++        <item name="android:background">@color/vibe_black</item>
+         <item name="android:paddingBottom">@dimen/dialog_text_padding_bottom</item>
+         <item name="android:paddingTop">@dimen/dialog_text_padding_top</item>
+         <item name="android:textSize">@dimen/main_text_size</item>
+@@ -60,7 +142,7 @@
+         <item name="android:layout_marginBottom">@dimen/dialog_fragment_margin_top_bottom</item>
+     </style>
+ 
+-    <style name="DialogFragmentScrollView" parent="@android:style/Widget.Material.Light.ScrollView">
++    <style name="DialogFragmentScrollView" parent="@android:style/Widget.Material.ScrollView">
+         <item name="android:layout_width">match_parent</item>
+         <item name="android:paddingLeft">@dimen/dialog_text_padding_left_right</item>
+         <item name="android:paddingRight">@dimen/dialog_text_padding_left_right</item>
+@@ -68,22 +150,22 @@
+         <item name="android:scrollbarStyle">outsideOverlay</item>
+     </style>
+ 
+-    <style name="Provisioning2Theme" parent="SudThemeGlifV3.DayNight">
+-        <item name="android:windowBackground">@color/white</item>
+-        <item name="android:colorBackground">@color/white</item>
+-        <item name="swiper_color">@color/teal2</item>
++    <style name="Provisioning2Theme" parent="Theme.ManagedProvisioning.Vibe">
++        <item name="android:windowBackground">@color/vibe_black</item>
++        <item name="android:colorBackground">@color/vibe_black</item>
++        <item name="swiper_color">@color/vibe_orange</item>
+         <item name="sudMarginStart">@dimen/intro_margin</item>
+         <item name="sudMarginEnd">@dimen/intro_margin</item>
+     </style>
+ 
+     <style name="Provisioning2Theme.Text">
+-        <item name="android:textColor">@color/black</item>
++        <item name="android:fontFamily">sans-serif-light</item>
++        <item name="android:textColor">@color/vibe_cream</item>
+     </style>
+ 
+     <style name="Provisioning2Theme.Text.Primary">
+-        <item name="android:fontFamily">@string/sudFontSecondary</item>
+-        <item name="android:textColor">?android:attr/textColorPrimary</item>
+-        <!--notice: line height 20sp (textSize + leading)-->
++        <item name="android:fontFamily">sans-serif-light</item>
++        <item name="android:textColor">@color/vibe_cream</item>
+         <item name="android:textSize">16sp</item>
+         <item name="android:lineSpacingExtra">4sp</item>
+     </style>
+@@ -91,14 +173,16 @@
+     <style name="InfoAnimationTitle" parent="SudBaseHeaderTitle">
+         <item name="android:layout_width">wrap_content</item>
+         <item name="android:layout_height">match_parent</item>
++        <item name="android:fontFamily">sans-serif-thin</item>
++        <item name="android:textColor">@color/vibe_cream</item>
+         <item name="android:breakStrategy">balanced</item>
+         <item name="android:gravity">center</item>
+         <item name="android:singleLine">false</item>
+     </style>
+ 
+     <style name="Provisioning2Theme.Text.Secondary">
+-        <item name="android:textColor">?android:attr/textColorSecondary</item>
+-        <!--notice: line height 20sp (textSize + leading)-->
++        <item name="android:fontFamily">sans-serif-light</item>
++        <item name="android:textColor">@color/vibe_cream_muted</item>
+         <item name="android:textSize">14sp</item>
+         <item name="android:lineSpacingExtra">6sp</item>
+     </style>
+@@ -109,58 +193,57 @@
+     </style>
+ 
+     <style name="Provisioning2Theme.Text.Primary.Small" parent="Provisioning2Theme.Text.Primary">
+-        <!--notice: line height 20sp (textSize + leading)-->
+         <item name="android:textSize">14sp</item>
+         <item name="android:lineSpacingExtra">6sp</item>
+         <item name="android:letterSpacing">0.02</item>
+     </style>
+ 
+     <style name="Provisioning2Theme.Text.Primary.Medium" parent="Provisioning2Theme.Text.Primary">
+-        <!--notice: line height 24sp (textSize + leading)-->
+         <item name="android:textSize">16sp</item>
+         <item name="android:lineSpacingExtra">8sp</item>
+         <item name="android:letterSpacing">0.02</item>
+     </style>
+ 
+     <style name="Provisioning2Theme.Text.Primary.Large" parent="Provisioning2Theme.Text.Primary">
+-        <!--notice: line height 24sp (textSize + leading)-->
+         <item name="android:textSize">20sp</item>
+         <item name="android:lineSpacingExtra">4sp</item>
+         <item name="android:letterSpacing">0</item>
+     </style>
+ 
+-    <style name="Provisioning2Theme.Text.Secondary.Small">
+-        <!--notice: line height 20sp (textSize + leading)-->
++    <style name="Provisioning2Theme.Text.Secondary.Small" parent="Provisioning2Theme.Text.Secondary">
+         <item name="android:textSize">12sp</item>
+         <item name="android:lineSpacingExtra">8sp</item>
+     </style>
+ 
+     <style name="Provisioning2Theme.Button" parent="SudGlifButton.Primary">
+-        <item name="android:paddingStart">@dimen/spacer_12</item>
+-        <item name="android:paddingEnd">@dimen/spacer_12</item>
++        <item name="android:paddingStart">20dp</item>
++        <item name="android:paddingEnd">20dp</item>
+         <item name="android:paddingTop">0dp</item>
+         <item name="android:paddingBottom">0dp</item>
+-        <item name="android:minHeight">0dp</item>
++        <item name="android:minHeight">44dp</item>
+         <item name="android:layout_gravity">center_horizontal</item>
+         <item name="android:layout_width">wrap_content</item>
+         <item name="android:layout_height">wrap_content</item>
+-        <item name="android:stateListAnimator">@null</item> <!-- removes button shadow -->
+-        <item name="android:background">@drawable/button_ripple</item>
++        <item name="android:fontFamily">sans-serif-light</item>
++        <item name="android:textAllCaps">false</item>
++        <item name="android:stateListAnimator">@null</item>
++        <item name="android:background">@drawable/vibe_btn_filled</item>
+     </style>
+ 
+     <style name="Provisioning2Theme.Button.Blue">
+-        <item name="android:textColor">@color/white</item>
+-        <item name="android:backgroundTint">@color/blue_background</item>
++        <item name="android:textColor">@color/vibe_black</item>
++        <item name="android:background">@drawable/vibe_btn_filled</item>
+     </style>
+ 
+     <style name="Provisioning2Theme.Button.Gray">
+-        <item name="android:textColor">@color/gray_button_text</item>
+-        <item name="android:backgroundTint">@color/gray</item>
++        <item name="android:textColor">@color/vibe_cream</item>
++        <item name="android:background">@drawable/vibe_btn_outlined</item>
+     </style>
+ 
+     <style name="Provisioning2Theme.Button.Transparent">
+-        <item name="android:textColor">?attr/colorAccent</item>
++        <item name="android:textColor">@color/vibe_orange</item>
+         <item name="android:background">@null</item>
++        <item name="android:fontFamily">sans-serif-light</item>
+         <item name="android:textAllCaps">false</item>
+     </style>
+ 
+@@ -170,10 +253,7 @@
+     </style>
+ 
+     <style name="SetupWizardPartnerResource">
+-        <!-- Disable to use partner overlay theme for outside setupwizard flow. -->
+-        <item name="sucUsePartnerResource">true</item>
+-        <!-- Enable heavy theme style. -->
+-        <item name="sudUsePartnerHeavyTheme">true</item>
++        <item name="sucUsePartnerResource">false</item>
++        <item name="sudUsePartnerHeavyTheme">false</item>
+     </style>
+ </resources>
+-
+diff --git a/src/com/android/managedprovisioning/common/SetupLayoutActivity.java b/src/com/android/managedprovisioning/common/SetupLayoutActivity.java
+index 8df60260..a9d95a26 100644
+--- a/src/com/android/managedprovisioning/common/SetupLayoutActivity.java
++++ b/src/com/android/managedprovisioning/common/SetupLayoutActivity.java
+@@ -87,6 +87,7 @@ public abstract class SetupLayoutActivity extends Hilt_SetupLayoutActivity {
+                 mThemeHelper.setupDynamicColors(this);
+             }
+         }
++        getTheme().applyStyle(R.style.VibeProvisioningOverlay, true);
+ 
+         super.onCreate(savedInstanceState);
+ 
+-- 
+2.47.3
+

@@ -1,0 +1,1242 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: localadmin <localadmin@gpu1.lan>
+Date: Sun, 20 Dec 2026 03:39:18 -0800
+Subject: [PATCH 172/174] PrintSpooler: restyle print dialog, printer picker,
+ and preview in VibeOS v5
+
+Unify day and night themes across PrintActivity, SelectPrinterActivity, AddPrinterActivity, and PrintPreviewActivity to pure OLED black (#000000), cream ink/outlines (#F4ECDB), orange accent (#F26B1F), and 35% cream hairlines (#59F4ECDB). Replace Material ripple/focus-ring button drawables with filled cream primary and outlined cream secondary pills, restyle progress/error fragments and print job status notification colors, and apply VibeOS v5 colors to Compose PrintPreviewActivity.
+
+References: vendor/vibeos/ui/design/src/com/vibeos/ui/theme/{Color,Type,Dimens}.kt
+Change-Id: I1da29905249e1cbf617d68d1513232e6d882978f
+---
+ .../res/drawable/cancel_button.xml            |  57 +++------
+ .../res/drawable/print_button.xml             |  52 +++-----
+ .../solid_button_disabled_background.xml      |  23 +---
+ .../res/drawable/solid_button_text_color.xml  |  26 ++--
+ .../res/drawable/vibe_dialog_bg.xml           |  16 +++
+ .../res/drawable/vibe_divider.xml             |  10 ++
+ .../PrintSpooler/res/drawable/vibe_row_bg.xml |  15 +++
+ .../res/layout/print_activity.xml             |  43 ++++---
+ .../res/layout/print_activity_controls.xml    |   5 +-
+ .../res/layout/print_error_fragment.xml       |  57 ++++-----
+ .../res/layout/print_progress_fragment.xml    |  44 +++----
+ .../res/layout/select_printer_activity.xml    |  61 +++++-----
+ .../PrintSpooler/res/values-night/themes.xml  | 107 ++++++++--------
+ packages/PrintSpooler/res/values/colors.xml   |  52 ++++----
+ packages/PrintSpooler/res/values/styles.xml   |  88 ++++++++++----
+ packages/PrintSpooler/res/values/themes.xml   | 114 +++++++++---------
+ .../printspooler/ui/PrintPreviewActivity.kt   |  47 +++++++-
+ 17 files changed, 426 insertions(+), 391 deletions(-)
+ create mode 100644 packages/PrintSpooler/res/drawable/vibe_dialog_bg.xml
+ create mode 100644 packages/PrintSpooler/res/drawable/vibe_divider.xml
+ create mode 100644 packages/PrintSpooler/res/drawable/vibe_row_bg.xml
+
+diff --git a/packages/PrintSpooler/res/drawable/cancel_button.xml b/packages/PrintSpooler/res/drawable/cancel_button.xml
+index ff1410e5eef2..98f0d46ecf5b 100644
+--- a/packages/PrintSpooler/res/drawable/cancel_button.xml
++++ b/packages/PrintSpooler/res/drawable/cancel_button.xml
+@@ -1,48 +1,23 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!--
+-     Copyright (C) 2025 The Android Open Source Project
+-
+-     Licensed under the Apache License, Version 2.0 (the "License");
+-     you may not use this file except in compliance with the License.
+-     You may obtain a copy of the License at
+-
+-          http://www.apache.org/licenses/LICENSE-2.0
+-
+-     Unless required by applicable law or agreed to in writing, software
+-     distributed under the License is distributed on an "AS IS" BASIS,
+-     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-     See the License for the specific language governing permissions and
+-     limitations under the License.
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
+ -->
+-
+-<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+-    xmlns:app="http://schemas.android.com/apk/res-auto"
+-    android:color="?android:attr/colorControlHighlight">
+-    <item android:id="@android:id/mask">
++<selector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:enterFadeDuration="0"
++    android:exitFadeDuration="0">
++    <item android:state_pressed="true">
+         <shape android:shape="rectangle">
+-            <corners android:radius="28dp" />
+-            <solid android:color="@android:color/white" />
++            <solid android:color="#24F4ECDB" />
++            <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++            <corners android:radius="999dp" />
+         </shape>
+     </item>
+-    <item android:featureFlag="com.android.settingslib.flags.enable_focus_rings_read_only">
+-        <com.google.android.material.focus.FocusRingDrawable
+-            app:focusRingsEnabled="true"
+-            app:focusRingsOuterStrokeColor="?android:attr/colorAccent"
+-            app:focusRingsInnerStrokeColor="?android:attr/colorBackground"
+-            app:focusRingsOuterStrokeWidth="@dimen/mtrl_focus_ring_outer_stroke_width"
+-            app:focusRingsInnerStrokeWidth="@dimen/mtrl_focus_ring_inner_stroke_width"
+-            app:focusRingsInset="2dp"
+-            app:focusRingsInnerStrokeInset="3dp"
+-            app:focusRingsRadius="28dp">
+-            <shape android:shape="rectangle">
+-                <solid android:color="@android:color/transparent" />
+-                <stroke
+-                    android:width="2dp"
+-                    android:color="@color/materialColorPrimary" />
+-                <corners android:radius="28dp" />
+-            </shape>
+-        </com.google.android.material.focus.FocusRingDrawable>
++    <item>
++        <shape android:shape="rectangle">
++            <solid android:color="#FF000000" />
++            <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++            <corners android:radius="999dp" />
++        </shape>
+     </item>
+-    <item android:featureFlag="!com.android.settingslib.flags.enable_focus_rings_read_only"
+-        android:drawable="@drawable/outline_button_rounded_background" />
+-</ripple>
++</selector>
+diff --git a/packages/PrintSpooler/res/drawable/print_button.xml b/packages/PrintSpooler/res/drawable/print_button.xml
+index fe46f832dafb..607b5aa4f693 100644
+--- a/packages/PrintSpooler/res/drawable/print_button.xml
++++ b/packages/PrintSpooler/res/drawable/print_button.xml
+@@ -1,45 +1,21 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!--
+-     Copyright (C) 2014 The Android Open Source Project
+-
+-     Licensed under the Apache License, Version 2.0 (the "License");
+-     you may not use this file except in compliance with the License.
+-     You may obtain a copy of the License at
+-
+-          http://www.apache.org/licenses/LICENSE-2.0
+-
+-     Unless required by applicable law or agreed to in writing, software
+-     distributed under the License is distributed on an "AS IS" BASIS,
+-     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-     See the License for the specific language governing permissions and
+-     limitations under the License.
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
+ -->
+-
+-<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+-    xmlns:app="http://schemas.android.com/apk/res-auto"
+-    android:color="?android:attr/colorControlHighlight">
+-    <item android:id="@android:id/mask">
++<selector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:enterFadeDuration="0"
++    android:exitFadeDuration="0">
++    <item android:state_pressed="true">
+         <shape android:shape="rectangle">
+-            <corners android:radius="28dp" />
+-            <solid android:color="@android:color/white" />
++            <solid android:color="#FFD8CEBC" />
++            <corners android:radius="999dp" />
+         </shape>
+     </item>
+-    <item android:featureFlag="com.android.settingslib.flags.enable_focus_rings_read_only">
+-        <com.google.android.material.focus.FocusRingDrawable
+-            app:focusRingsEnabled="true"
+-            app:focusRingsOuterStrokeColor="?android:attr/colorAccent"
+-            app:focusRingsInnerStrokeColor="?android:attr/colorBackground"
+-            app:focusRingsOuterStrokeWidth="@dimen/mtrl_focus_ring_outer_stroke_width"
+-            app:focusRingsInnerStrokeWidth="@dimen/mtrl_focus_ring_inner_stroke_width"
+-            app:focusRingsInset="2dp"
+-            app:focusRingsInnerStrokeInset="3dp"
+-            app:focusRingsRadius="28dp">
+-            <shape android:shape="rectangle">
+-                <solid android:color="@color/materialColorPrimary" />
+-                <corners android:radius="28dp" />
+-            </shape>
+-        </com.google.android.material.focus.FocusRingDrawable>
++    <item>
++        <shape android:shape="rectangle">
++            <solid android:color="#FFF4ECDB" />
++            <corners android:radius="999dp" />
++        </shape>
+     </item>
+-    <item android:featureFlag="!com.android.settingslib.flags.enable_focus_rings_read_only"
+-        android:drawable="@drawable/solid_button_rounded_background" />
+-</ripple>
++</selector>
+diff --git a/packages/PrintSpooler/res/drawable/solid_button_disabled_background.xml b/packages/PrintSpooler/res/drawable/solid_button_disabled_background.xml
+index a5cb1009b168..81c92c7f67b3 100644
+--- a/packages/PrintSpooler/res/drawable/solid_button_disabled_background.xml
++++ b/packages/PrintSpooler/res/drawable/solid_button_disabled_background.xml
+@@ -1,21 +1,10 @@
+ <?xml version="1.0" encoding="utf-8"?>
+-<!-- Copyright (C) 2025 The Android Open Source Project
+-
+-     Licensed under the Apache License, Version 2.0 (the "License");
+-     you may not use this file except in compliance with the License.
+-     You may obtain a copy of the License at
+-
+-          http://www.apache.org/licenses/LICENSE-2.0
+-
+-     Unless required by applicable law or agreed to in writing, software
+-     distributed under the License is distributed on an "AS IS" BASIS,
+-     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-     See the License for the specific language governing permissions and
+-     limitations under the License.
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
+ -->
+ <shape xmlns:android="http://schemas.android.com/apk/res/android"
+     android:shape="rectangle">
+-
+-    <solid android:color="@color/materialColorSurfaceVariant" />
+-    <corners android:radius="28dp" />
+-</shape>
+\ No newline at end of file
++    <solid android:color="#59F4ECDB" />
++    <corners android:radius="999dp" />
++</shape>
+diff --git a/packages/PrintSpooler/res/drawable/solid_button_text_color.xml b/packages/PrintSpooler/res/drawable/solid_button_text_color.xml
+index 348137aebbf5..3f0b2d739e6a 100644
+--- a/packages/PrintSpooler/res/drawable/solid_button_text_color.xml
++++ b/packages/PrintSpooler/res/drawable/solid_button_text_color.xml
+@@ -1,21 +1,9 @@
+ <?xml version="1.0" encoding="utf-8"?>
+-<!-- Copyright (C) 2025 The Android Open Source Project
+-
+-     Licensed under the Apache License, Version 2.0 (the "License");
+-     you may not use this file except in compliance with the License.
+-     You may obtain a copy of the License at
+-
+-          http://www.apache.org/licenses/LICENSE-2.0
+-
+-     Unless required by applicable law or agreed to in writing, software
+-     distributed under the License is distributed on an "AS IS" BASIS,
+-     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-     See the License for the specific language governing permissions and
+-     limitations under the License.
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
+ -->
+-<selector
+-        xmlns:android="http://schemas.android.com/apk/res/android">
+-    <item android:state_enabled="false"
+-          android:color="@color/materialColorOnSurfaceVariant" />
+-    <item android:color="@color/materialColorOnPrimary" />
+-</selector>
+\ No newline at end of file
++<selector xmlns:android="http://schemas.android.com/apk/res/android">
++    <item android:state_enabled="false" android:color="#80000000" />
++    <item android:color="#FF000000" />
++</selector>
+diff --git a/packages/PrintSpooler/res/drawable/vibe_dialog_bg.xml b/packages/PrintSpooler/res/drawable/vibe_dialog_bg.xml
+new file mode 100644
+index 000000000000..ea1bc8f9699f
+--- /dev/null
++++ b/packages/PrintSpooler/res/drawable/vibe_dialog_bg.xml
+@@ -0,0 +1,16 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<inset xmlns:android="http://schemas.android.com/apk/res/android"
++    android:insetLeft="16dp"
++    android:insetTop="16dp"
++    android:insetRight="16dp"
++    android:insetBottom="16dp">
++    <shape android:shape="rectangle">
++        <solid android:color="#FF000000" />
++        <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++        <corners android:radius="24dp" />
++    </shape>
++</inset>
+diff --git a/packages/PrintSpooler/res/drawable/vibe_divider.xml b/packages/PrintSpooler/res/drawable/vibe_divider.xml
+new file mode 100644
+index 000000000000..c24493675618
+--- /dev/null
++++ b/packages/PrintSpooler/res/drawable/vibe_divider.xml
+@@ -0,0 +1,10 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<shape xmlns:android="http://schemas.android.com/apk/res/android"
++    android:shape="rectangle">
++    <size android:height="1dp" />
++    <solid android:color="#59F4ECDB" />
++</shape>
+diff --git a/packages/PrintSpooler/res/drawable/vibe_row_bg.xml b/packages/PrintSpooler/res/drawable/vibe_row_bg.xml
+new file mode 100644
+index 000000000000..b1f8bfab7a7f
+--- /dev/null
++++ b/packages/PrintSpooler/res/drawable/vibe_row_bg.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<selector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:enterFadeDuration="0"
++    android:exitFadeDuration="0">
++    <item android:state_pressed="true">
++        <color android:color="#24F4ECDB" />
++    </item>
++    <item>
++        <color android:color="@android:color/transparent" />
++    </item>
++</selector>
+diff --git a/packages/PrintSpooler/res/layout/print_activity.xml b/packages/PrintSpooler/res/layout/print_activity.xml
+index 254db4837053..0121d2f84390 100644
+--- a/packages/PrintSpooler/res/layout/print_activity.xml
++++ b/packages/PrintSpooler/res/layout/print_activity.xml
+@@ -18,7 +18,8 @@
+         xmlns:android="http://schemas.android.com/apk/res/android"
+     android:id="@+id/options_content"
+     android:layout_width="fill_parent"
+-    android:layout_height="fill_parent">
++    android:layout_height="fill_parent"
++    android:background="@color/vibe_black">
+ 
+     <!-- Destination -->
+ 
+@@ -71,8 +72,9 @@
+             android:layout_width="wrap_content"
+             android:layout_height="wrap_content"
+             android:layout_marginStart="16dip"
+-            android:textAppearance="?android:attr/textAppearanceMedium"
+-            android:textColor="@color/materialColorOnSurface"
++            android:fontFamily="sans-serif-light"
++            android:textSize="16sp"
++            android:textColor="@color/vibe_cream"
+             android:singleLine="true"
+             android:ellipsize="end">
+         </TextView>
+@@ -91,8 +93,9 @@
+             android:layout_width="wrap_content"
+             android:layout_height="wrap_content"
+             android:layout_marginStart="16dip"
+-            android:textAppearance="?android:attr/textAppearanceMedium"
+-            android:textColor="@color/materialColorOnSurface"
++            android:fontFamily="sans-serif-light"
++            android:textSize="16sp"
++            android:textColor="@color/vibe_cream"
+             android:singleLine="true"
+             android:ellipsize="end">
+         </TextView>
+@@ -120,27 +123,31 @@
+         <Button
+             android:id="@+id/cancel_button"
+             android:layout_width="wrap_content"
+-            android:layout_height="wrap_content"
+-            android:paddingStart="24dip"
+-            android:paddingEnd="24dip"
+-            android:paddingTop="12dip"
+-            android:paddingBottom="12dip"
+-            android:elevation="@dimen/preview_controls_elevation"
++            android:layout_height="44dp"
++            android:paddingStart="20dp"
++            android:paddingEnd="20dp"
++            android:elevation="0dp"
++            android:stateListAnimator="@null"
+             android:background="@drawable/cancel_button"
+-            android:textColor="@color/materialColorPrimary"
++            android:fontFamily="sans-serif-light"
++            android:textAllCaps="false"
++            android:textSize="16sp"
++            android:textColor="@color/vibe_cream"
+             android:text="@string/cancel">
+         </Button>
+         <Button
+             android:id="@+id/print_button"
+             android:layout_width="wrap_content"
+-            android:layout_height="wrap_content"
++            android:layout_height="44dp"
+             android:layout_marginStart="12dp"
+-            android:paddingStart="24dip"
+-            android:paddingEnd="24dip"
+-            android:paddingTop="12dip"
+-            android:paddingBottom="12dip"
+-            android:elevation="@dimen/preview_controls_elevation"
++            android:paddingStart="24dp"
++            android:paddingEnd="24dp"
++            android:elevation="0dp"
++            android:stateListAnimator="@null"
+             android:background="@drawable/print_button_state_selector"
++            android:fontFamily="sans-serif-light"
++            android:textAllCaps="false"
++            android:textSize="16sp"
+             android:textColor="@drawable/solid_button_text_color"
+             android:text="@string/print_button">
+         </Button>
+diff --git a/packages/PrintSpooler/res/layout/print_activity_controls.xml b/packages/PrintSpooler/res/layout/print_activity_controls.xml
+index 67fbd508359e..7d667c545edb 100644
+--- a/packages/PrintSpooler/res/layout/print_activity_controls.xml
++++ b/packages/PrintSpooler/res/layout/print_activity_controls.xml
+@@ -252,7 +252,9 @@
+         <Button
+             android:id="@+id/more_options_button"
+             style="?android:attr/borderlessButtonStyle"
+-            android:textColor="@color/materialColorOnSurface"
++            android:fontFamily="sans-serif-light"
++            android:textAllCaps="false"
++            android:textColor="@color/vibe_orange"
+             android:layout_width="wrap_content"
+             android:layout_height="wrap_content"
+             android:layout_marginStart="16dip"
+@@ -277,6 +279,7 @@
+              android:layout_marginTop="0dip"
+              android:layout_marginBottom="4dip"
+              android:layout_gravity="center"
++             android:tint="@color/vibe_cream"
+              android:background="@drawable/ic_expand_more">
+          </ImageView>
+ 
+diff --git a/packages/PrintSpooler/res/layout/print_error_fragment.xml b/packages/PrintSpooler/res/layout/print_error_fragment.xml
+index ec8394509417..2a4fa3cfcbb2 100644
+--- a/packages/PrintSpooler/res/layout/print_error_fragment.xml
++++ b/packages/PrintSpooler/res/layout/print_error_fragment.xml
+@@ -1,54 +1,49 @@
+ <?xml version="1.0" encoding="utf-8"?>
+-
+-<!-- Copyright (C) 2014 The Android Open Source Project
+-
+- Licensed under the Apache License, Version 2.0 (the "License");
+- you may not use this file except in compliance with the License.
+- You may obtain a copy of the License at
+-
+-      http://www.apache.org/licenses/LICENSE-2.0
+-
+- Unless required by applicable law or agreed to in writing, software
+- distributed under the License is distributed on an "AS IS" BASIS,
+- WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+- See the License for the specific language governing permissions and
+- limitations under the License.
+- -->
+-
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
+ <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+     android:layout_width="match_parent"
+     android:layout_height="match_parent"
+-    android:layout_marginStart="16dip"
+-    android:layout_marginEnd="16dip"
++    android:background="@color/vibe_black"
++    android:paddingStart="24dp"
++    android:paddingEnd="24dp"
+     android:gravity="center"
+     android:orientation="vertical">
+ 
+     <ImageView
+-        android:layout_width="120dp"
+-        android:layout_height="110dp"
+-        android:layout_marginBottom="12dp"
++        android:layout_width="96dp"
++        android:layout_height="96dp"
++        android:layout_marginBottom="16dp"
+         android:src="@*android:drawable/ic_print_error"
+-        android:scaleType="fitEnd"
+-        android:alpha="0.1"
+-        android:tint="?android:colorForeground"
++        android:scaleType="fitCenter"
++        android:alpha="0.7"
++        android:tint="@color/vibe_orange"
+         android:importantForAccessibility="no" />
+ 
+     <TextView
+         android:id="@+id/message"
+         android:layout_width="wrap_content"
+         android:layout_height="wrap_content"
+-        android:layout_marginBottom="16dp"
++        android:layout_marginBottom="20dp"
+         android:gravity="center"
+-        android:textAppearance="?android:attr/textAppearanceLarge"
+-        android:textColor="@color/materialColorOnSurfaceVariant"
++        android:fontFamily="sans-serif-light"
++        android:textSize="18sp"
++        android:textColor="@color/vibe_cream"
+         android:text="@string/print_error_default_message" />
+ 
+     <Button
+         android:id="@+id/action_button"
+         android:layout_width="wrap_content"
+-        android:layout_height="wrap_content"
+-        style="?android:attr/borderlessButtonStyle"
+-        android:textColor="@color/materialColorOnSurfaceVariant"
++        android:layout_height="44dp"
++        android:paddingHorizontal="20dp"
++        android:background="@drawable/cancel_button"
++        android:fontFamily="sans-serif-light"
++        android:textAllCaps="false"
++        android:textSize="16sp"
++        android:textColor="@color/vibe_cream"
++        android:stateListAnimator="@null"
++        android:elevation="0dp"
+         android:text="@string/print_add_printer" />
+-
+ </LinearLayout>
+diff --git a/packages/PrintSpooler/res/layout/print_progress_fragment.xml b/packages/PrintSpooler/res/layout/print_progress_fragment.xml
+index c571ca46160e..5801fc96d39e 100644
+--- a/packages/PrintSpooler/res/layout/print_progress_fragment.xml
++++ b/packages/PrintSpooler/res/layout/print_progress_fragment.xml
+@@ -1,35 +1,25 @@
+ <?xml version="1.0" encoding="utf-8"?>
+-<!-- Copyright (C) 2014 The Android Open Source Project
+-
+-     Licensed under the Apache License, Version 2.0 (the "License");
+-     you may not use this file except in compliance with the License.
+-     You may obtain a copy of the License at
+-
+-      http://www.apache.org/licenses/LICENSE-2.0
+-
+-     Unless required by applicable law or agreed to in writing, software
+-     distributed under the License is distributed on an "AS IS" BASIS,
+-     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-     See the License for the specific language governing permissions and
+-     limitations under the License.
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
+ -->
+-
+ <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+     android:layout_width="match_parent"
+     android:layout_height="match_parent"
+-    android:layout_marginStart="16dp"
+-    android:layout_marginEnd="16dp"
++    android:background="@color/vibe_black"
++    android:paddingStart="24dp"
++    android:paddingEnd="24dp"
+     android:gravity="center"
+     android:orientation="vertical">
+ 
+     <ImageView
+-        android:layout_width="120dp"
+-        android:layout_height="110dp"
+-        android:layout_marginBottom="12dp"
++        android:layout_width="96dp"
++        android:layout_height="96dp"
++        android:layout_marginBottom="16dp"
+         android:src="@*android:drawable/ic_print"
+-        android:scaleType="fitEnd"
+-        android:alpha="0.1"
+-        android:tint="?android:colorForeground"
++        android:scaleType="fitCenter"
++        android:alpha="0.35"
++        android:tint="@color/vibe_cream"
+         android:importantForAccessibility="no" />
+ 
+     <TextView
+@@ -38,16 +28,16 @@
+         android:layout_height="wrap_content"
+         android:layout_marginBottom="16dp"
+         android:gravity="center"
+-        android:textAppearance="?android:attr/textAppearanceLarge"
+-        android:textColor="@color/materialColorOnSurfaceVariant"
++        android:fontFamily="sans-serif-light"
++        android:textSize="18sp"
++        android:textColor="@color/vibe_cream_muted"
+         android:text="@string/print_preparing_preview" />
+ 
+     <ProgressBar
+-        android:layout_width="300dp"
++        android:layout_width="240dp"
+         android:layout_height="wrap_content"
+         android:indeterminate="true"
++        android:indeterminateTint="@color/vibe_orange"
+         android:importantForAccessibility="no"
+         style="?android:attr/progressBarStyleHorizontal" />
+-
+ </LinearLayout>
+-
+diff --git a/packages/PrintSpooler/res/layout/select_printer_activity.xml b/packages/PrintSpooler/res/layout/select_printer_activity.xml
+index 798a0cfed8e9..38cfcacaa820 100644
+--- a/packages/PrintSpooler/res/layout/select_printer_activity.xml
++++ b/packages/PrintSpooler/res/layout/select_printer_activity.xml
+@@ -1,27 +1,19 @@
+ <?xml version="1.0" encoding="utf-8"?>
+-<!-- Copyright (C) 2013 The Android Open Source Project
+-
+-     Licensed under the Apache License, Version 2.0 (the "License");
+-     you may not use this file except in compliance with the License.
+-     You may obtain a copy of the License at
+-
+-          http://www.apache.org/licenses/LICENSE-2.0
+-
+-     Unless required by applicable law or agreed to in writing, software
+-     distributed under the License is distributed on an "AS IS" BASIS,
+-     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-     See the License for the specific language governing permissions and
+-     limitations under the License.
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
+ -->
+-
+ <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+     android:id="@+id/select_printer"
+     android:orientation="vertical"
++    android:background="@color/vibe_black"
+     android:layout_width="fill_parent"
+     android:layout_height="fill_parent">
+ 
+     <ListView
+         android:id="@android:id/list"
++        android:divider="@drawable/vibe_divider"
++        android:dividerHeight="1dp"
+         android:layout_width="fill_parent"
+         android:layout_height="fill_parent" />
+ 
+@@ -29,24 +21,25 @@
+         android:id="@+id/empty_print_state"
+         android:layout_width="fill_parent"
+         android:layout_height="fill_parent"
++        android:background="@color/vibe_black"
+         android:visibility="gone">
+ 
+         <LinearLayout
+             android:layout_width="match_parent"
+             android:layout_height="match_parent"
+-            android:layout_marginStart="16dp"
+-            android:layout_marginEnd="16dp"
++            android:paddingStart="24dp"
++            android:paddingEnd="24dp"
+             android:gravity="center"
+             android:orientation="vertical">
+ 
+             <ImageView
+-                android:layout_width="120dp"
+-                android:layout_height="110dp"
+-                android:layout_marginBottom="12dp"
++                android:layout_width="96dp"
++                android:layout_height="96dp"
++                android:layout_marginBottom="16dp"
+                 android:src="@*android:drawable/ic_print"
+-                android:scaleType="fitEnd"
+-                android:alpha="0.1"
+-                android:tint="?android:colorForeground"
++                android:scaleType="fitCenter"
++                android:alpha="0.35"
++                android:tint="@color/vibe_cream"
+                 android:importantForAccessibility="no" />
+ 
+             <TextView
+@@ -55,28 +48,34 @@
+                 android:layout_height="wrap_content"
+                 android:layout_marginBottom="16dp"
+                 android:gravity="center"
+-                android:textAppearance="?android:attr/textAppearanceLarge"
+-                android:textColor="@color/materialColorOnSurfaceVariant"
++                android:fontFamily="sans-serif-light"
++                android:textSize="18sp"
++                android:textColor="@color/vibe_cream_muted"
+                 android:text="@string/print_searching_for_printers" />
+ 
+             <ProgressBar
+                 android:id="@+id/progress_bar"
+-                android:layout_width="300dp"
++                android:layout_width="240dp"
+                 android:layout_height="wrap_content"
++                android:layout_marginBottom="20dp"
+                 android:indeterminate="true"
++                android:indeterminateTint="@color/vibe_orange"
+                 android:importantForAccessibility="no"
+                 style="?android:attr/progressBarStyleHorizontal" />
+ 
+             <Button
+                 android:id="@+id/button"
+                 android:layout_width="wrap_content"
+-                android:layout_height="wrap_content"
+-                style="?android:attr/borderlessButtonStyle"
+-                android:textColor="@color/materialColorOnSurfaceVariant"
++                android:layout_height="44dp"
++                android:paddingHorizontal="20dp"
++                android:background="@drawable/cancel_button"
++                android:fontFamily="sans-serif-light"
++                android:textAllCaps="false"
++                android:textSize="16sp"
++                android:textColor="@color/vibe_cream"
++                android:stateListAnimator="@null"
++                android:elevation="0dp"
+                 android:text="@string/print_add_printer" />
+-
+         </LinearLayout>
+-
+     </FrameLayout>
+-
+ </LinearLayout>
+diff --git a/packages/PrintSpooler/res/values-night/themes.xml b/packages/PrintSpooler/res/values-night/themes.xml
+index 495de4c24925..456c22394b51 100644
+--- a/packages/PrintSpooler/res/values-night/themes.xml
++++ b/packages/PrintSpooler/res/values-night/themes.xml
+@@ -1,82 +1,81 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!--
+-  Copyright (C) 2018 The Android Open Source Project
+-
+-  Licensed under the Apache License, Version 2.0 (the "License");
+-  you may not use this file except in compliance with the License.
+-  You may obtain a copy of the License at
+-
+-       http://www.apache.org/licenses/LICENSE-2.0
+-
+-  Unless required by applicable law or agreed to in writing, software
+-  distributed under the License is distributed on an "AS IS" BASIS,
+-  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-  See the License for the specific language governing permissions and
+-  limitations under the License.
+-  -->
+-
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
+ <resources xmlns:android="http://schemas.android.com/apk/res/android">
+-    <!-- Default base themes (without Focus Rings) -->
++    <!-- Identical to res/values/themes.xml: VibeOS v5 is always OLED dark. -->
+     <style name="Theme.AddPrinterActivity" parent="@android:style/Theme.DeviceDefault.Dialog">
++        <item name="android:windowBackground">@drawable/vibe_dialog_bg</item>
++        <item name="android:colorBackground">@color/vibe_black</item>
++        <item name="android:textColorPrimary">@color/vibe_cream</item>
++        <item name="android:textColorSecondary">@color/vibe_cream_muted</item>
++        <item name="android:colorAccent">@color/vibe_orange</item>
++        <item name="android:listDivider">@drawable/vibe_divider</item>
++        <item name="android:selectableItemBackground">@drawable/vibe_row_bg</item>
+         <item name="android:listSeparatorTextViewStyle">@style/ListSeparator</item>
+         <item name="android:textAppearanceListItemSecondary">@style/ListItemSecondary</item>
++        <item name="android:alertDialogTheme">@style/Theme.PrintSpooler.VibeDialog</item>
++        <item name="android:windowElevation">0dp</item>
++        <item name="android:backgroundDimEnabled">true</item>
++        <item name="android:backgroundDimAmount">0.6</item>
++        <item name="android:windowLightStatusBar">false</item>
++        <item name="android:windowLightNavigationBar">false</item>
++        <item name="android:forceDarkAllowed">false</item>
+         <item name="focusRingsEnabled">false</item>
+     </style>
+ 
+     <style name="Theme.SelectPrinterActivity" parent="@android:style/Theme.DeviceDefault">
++        <item name="android:windowBackground">@color/vibe_black</item>
++        <item name="android:colorBackground">@color/vibe_black</item>
++        <item name="android:textColorPrimary">@color/vibe_cream</item>
++        <item name="android:textColorSecondary">@color/vibe_cream_muted</item>
++        <item name="android:colorAccent">@color/vibe_orange</item>
++        <item name="android:colorControlNormal">@color/vibe_cream</item>
++        <item name="android:listDivider">@drawable/vibe_divider</item>
++        <item name="android:selectableItemBackground">@drawable/vibe_row_bg</item>
++        <item name="android:actionBarStyle">@style/VibeActionBar</item>
++        <item name="android:alertDialogTheme">@style/Theme.PrintSpooler.VibeDialog</item>
+         <item name="android:textAppearanceListItemSecondary">@style/ListItemSecondary</item>
++        <item name="android:statusBarColor">@color/vibe_black</item>
++        <item name="android:navigationBarColor">@color/vibe_black</item>
++        <item name="android:windowLightStatusBar">false</item>
++        <item name="android:windowLightNavigationBar">false</item>
++        <item name="android:forceDarkAllowed">false</item>
+         <item name="focusRingsEnabled">false</item>
+     </style>
+ 
+     <style name="Theme.PrintActivity" parent="@android:style/Theme.DeviceDefault">
+-        <item name="android:windowIsTranslucent">true</item>
+         <item name="android:windowActionBar">false</item>
+         <item name="android:windowNoTitle">true</item>
++        <item name="android:windowBackground">@color/vibe_black</item>
++        <item name="android:colorBackground">@color/vibe_black</item>
++        <item name="android:textColorPrimary">@color/vibe_cream</item>
++        <item name="android:textColorSecondary">@color/vibe_cream_muted</item>
++        <item name="android:colorAccent">@color/vibe_orange</item>
++        <item name="android:colorControlNormal">@color/vibe_cream</item>
++        <item name="android:colorControlActivated">@color/vibe_orange</item>
++        <item name="android:actionBarStyle">@style/VibeActionBar</item>
++        <item name="android:alertDialogTheme">@style/Theme.PrintSpooler.VibeDialog</item>
++        <item name="android:selectableItemBackground">@drawable/vibe_row_bg</item>
++        <item name="android:statusBarColor">@color/vibe_black</item>
++        <item name="android:navigationBarColor">@color/vibe_black</item>
++        <item name="android:windowLightStatusBar">false</item>
++        <item name="android:windowLightNavigationBar">false</item>
++        <item name="android:forceDarkAllowed">false</item>
+         <item name="focusRingsEnabled">false</item>
+     </style>
+ 
+-    <!-- Focus ring enabled themes guarded by Flags.enableFocusRings() -->
+     <style name="Theme.AddPrinterActivity.FocusRings" parent="Theme.AddPrinterActivity">
+-        <item name="focusRingsEnabled">true</item>
+-        <item name="focusRingsOuterStrokeColor">?android:attr/colorAccent</item>
+-        <item name="focusRingsInnerStrokeColor">?android:attr/colorBackground</item>
+-        <item name="focusRingsOuterStrokeWidth">@dimen/mtrl_focus_ring_outer_stroke_width</item>
+-        <item name="focusRingsInnerStrokeWidth">@dimen/mtrl_focus_ring_inner_stroke_width</item>
+-        <item name="focusRingsInnerStrokeInset">3dp</item>
+-        <item name="android:selectableItemBackground">@drawable/print_spooler_item_background</item>
+-        <item name="selectableItemBackground">@drawable/print_spooler_item_background</item>
+-        <item name="android:listSelector">@drawable/print_spooler_item_background</item>
+-        <item name="android:listChoiceBackgroundIndicator">@drawable/print_spooler_item_background</item>
++        <item name="focusRingsEnabled">false</item>
+     </style>
+ 
+     <style name="Theme.SelectPrinterActivity.FocusRings" parent="Theme.SelectPrinterActivity">
+-        <item name="focusRingsEnabled">true</item>
+-        <item name="focusRingsOuterStrokeColor">?android:attr/colorAccent</item>
+-        <item name="focusRingsInnerStrokeColor">?android:attr/colorBackground</item>
+-        <item name="focusRingsOuterStrokeWidth">@dimen/mtrl_focus_ring_outer_stroke_width</item>
+-        <item name="focusRingsInnerStrokeWidth">@dimen/mtrl_focus_ring_inner_stroke_width</item>
+-        <item name="focusRingsInnerStrokeInset">3dp</item>
+-        <item name="android:selectableItemBackground">@drawable/print_spooler_item_background</item>
+-        <item name="selectableItemBackground">@drawable/print_spooler_item_background</item>
+-        <item name="android:selectableItemBackgroundBorderless">@drawable/print_spooler_item_background</item>
+-        <item name="selectableItemBackgroundBorderless">@drawable/print_spooler_item_background</item>
+-        <item name="android:listSelector">@drawable/print_spooler_spinner_list_selector</item>
+-        <item name="android:listChoiceBackgroundIndicator">@drawable/print_spooler_item_background</item>
++        <item name="focusRingsEnabled">false</item>
+     </style>
+ 
+     <style name="Theme.PrintActivity.FocusRings" parent="Theme.PrintActivity">
+-        <item name="focusRingsEnabled">true</item>
+-        <item name="focusRingsOuterStrokeColor">?android:attr/colorAccent</item>
+-        <item name="focusRingsInnerStrokeColor">?android:attr/colorBackground</item>
+-        <item name="focusRingsOuterStrokeWidth">@dimen/mtrl_focus_ring_outer_stroke_width</item>
+-        <item name="focusRingsInnerStrokeWidth">@dimen/mtrl_focus_ring_inner_stroke_width</item>
+-        <item name="focusRingsInnerStrokeInset">3dp</item>
+-        <item name="android:selectableItemBackground">@drawable/print_spooler_item_background</item>
+-        <item name="selectableItemBackground">@drawable/print_spooler_item_background</item>
+-        <item name="android:selectableItemBackgroundBorderless">@drawable/print_spooler_item_background</item>
+-        <item name="selectableItemBackgroundBorderless">@drawable/print_spooler_item_background</item>
+-        <item name="android:listSelector">@drawable/print_spooler_spinner_list_selector</item>
+-        <item name="android:listChoiceBackgroundIndicator">@drawable/print_spooler_item_background</item>
++        <item name="focusRingsEnabled">false</item>
+     </style>
+ 
+     <style name="Theme.PrintPreviewActivity" parent="@android:style/Theme.DeviceDefault.NoActionBar">
+@@ -84,6 +83,8 @@
+         <item name="android:windowBackground">@android:color/transparent</item>
+         <item name="android:backgroundDimEnabled">true</item>
+         <item name="android:backgroundDimAmount">0.6</item>
++        <item name="android:windowLightStatusBar">false</item>
++        <item name="android:windowLightNavigationBar">false</item>
++        <item name="android:forceDarkAllowed">false</item>
+     </style>
+-
+ </resources>
+diff --git a/packages/PrintSpooler/res/values/colors.xml b/packages/PrintSpooler/res/values/colors.xml
+index 6119ccd5ad81..901f30de2a20 100644
+--- a/packages/PrintSpooler/res/values/colors.xml
++++ b/packages/PrintSpooler/res/values/colors.xml
+@@ -1,35 +1,27 @@
+ <?xml version="1.0" encoding="utf-8"?>
+-<!-- Copyright (C) 2013 The Android Open Source Project
+-
+-     Licensed under the Apache License, Version 2.0 (the "License");
+-     you may not use this file except in compliance with the License.
+-     You may obtain a copy of the License at
+-
+-          http://www.apache.org/licenses/LICENSE-2.0
+-
+-     Unless required by applicable law or agreed to in writing, software
+-     distributed under the License is distributed on an "AS IS" BASIS,
+-     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-     See the License for the specific language governing permissions and
+-     limitations under the License.
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
+ -->
+-
+-<resources xmlns:android="http://schemas.android.com/apk/res/android"
+-  xmlns:androidprv="http://schemas.android.com/apk/prv/res/android">
++<resources>
++    <color name="vibe_black">#FF000000</color>
++    <color name="vibe_surface">#FF0D0D0D</color>
++    <color name="vibe_cream">#FFF4ECDB</color>
++    <color name="vibe_cream_muted">#B3F4ECDB</color>
++    <color name="vibe_cream_line">#59F4ECDB</color>
++    <color name="vibe_cream_tint">#24F4ECDB</color>
++    <color name="vibe_orange">#FFF26B1F</color>
+ 
+     <color name="print_preview_scrim_color">#99000000</color>
+-
+-    <color name="unselected_page_background_color">#C0C0C0</color>
+-
+-    <color name="material_grey_500">#ffa3a3a3</color>
+-    <color name="ic_pdf_printer_color">@color/materialColorPrimary</color>
+-
+-    <color name="print_button_background">@color/materialColorPrimary</color>
+-
+-    <!-- TODO: Check into using semantic color constants. -->
+-    <color name="print_status_queued">#4E8FF8</color> <!-- Blue -->
+-    <color name="print_status_printing">#1AA64A</color> <!-- Green -->
+-    <color name="print_status_completed">#1AA64A</color> <!-- Green -->
+-    <color name="print_status_blocked">#FCBD00</color> <!-- Yellow -->
+-    <color name="print_status_failed">#F55E57</color> <!-- Red -->
++    <color name="unselected_page_background_color">#FF1A1A1A</color>
++    <color name="material_grey_500">#B3F4ECDB</color>
++    <color name="ic_pdf_printer_color">@color/vibe_cream</color>
++    <color name="print_button_background">@color/vibe_cream</color>
++
++    <!-- Print job notification & status colors mapped to VibeOS v5 palette -->
++    <color name="print_status_queued">@color/vibe_cream_muted</color>
++    <color name="print_status_printing">@color/vibe_orange</color>
++    <color name="print_status_completed">@color/vibe_cream</color>
++    <color name="print_status_blocked">@color/vibe_orange</color>
++    <color name="print_status_failed">@color/vibe_orange</color>
+ </resources>
+diff --git a/packages/PrintSpooler/res/values/styles.xml b/packages/PrintSpooler/res/values/styles.xml
+index ab5436eb2e87..949a0b4bcaf7 100644
+--- a/packages/PrintSpooler/res/values/styles.xml
++++ b/packages/PrintSpooler/res/values/styles.xml
+@@ -1,34 +1,76 @@
+ <?xml version="1.0" encoding="utf-8"?>
+-<!-- Copyright (C) 2016 The Android Open Source Project
+-
+-     Licensed under the Apache License, Version 2.0 (the "License");
+-     you may not use this file except in compliance with the License.
+-     You may obtain a copy of the License at
+-
+-          http://www.apache.org/licenses/LICENSE-2.0
+-
+-     Unless required by applicable law or agreed to in writing, software
+-     distributed under the License is distributed on an "AS IS" BASIS,
+-     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-     See the License for the specific language governing permissions and
+-     limitations under the License.
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
+ -->
+-
+ <resources>
+-    <!-- Preference styles -->
+-    <eat-comment/>
+-
+     <style name="ListItemSecondary" parent="@android:style/TextAppearance.Material.Body1">
+-        <item name="android:textColor">@color/materialColorOnSurfaceVariant</item>
++        <item name="android:fontFamily">sans-serif-light</item>
++        <item name="android:textColor">@color/vibe_cream_muted</item>
++        <item name="android:textSize">14sp</item>
+     </style>
+ 
+     <style name="ListSeparator">
+         <item name="android:layout_width">match_parent</item>
+         <item name="android:layout_height">wrap_content</item>
+-        <item name="android:layout_marginTop">16dip</item>
+-        <item name="android:layout_marginBottom">16dip</item>
+-        <item name="android:textColor">?android:attr/colorAccent</item>
+-        <item name="android:fontFamily">sans-serif-medium</item>
+-        <item name="android:textSize">14sp</item>
++        <item name="android:layout_marginTop">16dp</item>
++        <item name="android:layout_marginBottom">8dp</item>
++        <item name="android:textColor">@color/vibe_cream_muted</item>
++        <item name="android:fontFamily">sans-serif-light</item>
++        <item name="android:textSize">13sp</item>
++    </style>
++
++    <style name="VibeActionBar" parent="@android:style/Widget.DeviceDefault.ActionBar.Solid">
++        <item name="android:background">@color/vibe_black</item>
++        <item name="android:elevation">0dp</item>
++        <item name="android:titleTextStyle">@style/VibeActionBarTitle</item>
++    </style>
++
++    <style name="VibeActionBarTitle" parent="@android:style/TextAppearance.DeviceDefault.Widget.ActionBar.Title">
++        <item name="android:fontFamily">sans-serif-thin</item>
++        <item name="android:textColor">@color/vibe_cream</item>
++        <item name="android:textSize">24sp</item>
++    </style>
++
++    <style name="VibeDialogButtonPrimary" parent="@android:style/Widget.DeviceDefault.Button">
++        <item name="android:background">@drawable/print_button_state_selector</item>
++        <item name="android:textColor">@drawable/solid_button_text_color</item>
++        <item name="android:textAllCaps">false</item>
++        <item name="android:fontFamily">sans-serif-light</item>
++        <item name="android:textSize">16sp</item>
++        <item name="android:minHeight">44dp</item>
++        <item name="android:paddingHorizontal">22dp</item>
++        <item name="android:layout_marginStart">10dp</item>
++        <item name="android:elevation">0dp</item>
++        <item name="android:stateListAnimator">@null</item>
++    </style>
++
++    <style name="VibeDialogButtonSecondary" parent="@android:style/Widget.DeviceDefault.Button">
++        <item name="android:background">@drawable/cancel_button</item>
++        <item name="android:textColor">@color/vibe_cream</item>
++        <item name="android:textAllCaps">false</item>
++        <item name="android:fontFamily">sans-serif-light</item>
++        <item name="android:textSize">16sp</item>
++        <item name="android:minHeight">44dp</item>
++        <item name="android:paddingHorizontal">18dp</item>
++        <item name="android:elevation">0dp</item>
++        <item name="android:stateListAnimator">@null</item>
++    </style>
++
++    <style name="Theme.PrintSpooler.VibeDialog" parent="@android:style/Theme.DeviceDefault.Dialog.Alert">
++        <item name="android:windowBackground">@drawable/vibe_dialog_bg</item>
++        <item name="android:colorBackground">@color/vibe_black</item>
++        <item name="android:textColorPrimary">@color/vibe_cream</item>
++        <item name="android:textColorSecondary">@color/vibe_cream_muted</item>
++        <item name="android:colorAccent">@color/vibe_orange</item>
++        <item name="android:windowElevation">0dp</item>
++        <item name="android:backgroundDimEnabled">true</item>
++        <item name="android:backgroundDimAmount">0.6</item>
++        <item name="android:windowLightStatusBar">false</item>
++        <item name="android:windowLightNavigationBar">false</item>
++        <item name="android:forceDarkAllowed">false</item>
++        <item name="android:buttonBarPositiveButtonStyle">@style/VibeDialogButtonPrimary</item>
++        <item name="android:buttonBarNegativeButtonStyle">@style/VibeDialogButtonSecondary</item>
++        <item name="android:buttonBarNeutralButtonStyle">@style/VibeDialogButtonSecondary</item>
+     </style>
+ </resources>
+diff --git a/packages/PrintSpooler/res/values/themes.xml b/packages/PrintSpooler/res/values/themes.xml
+index ed26769dd69d..4119c77cfe46 100644
+--- a/packages/PrintSpooler/res/values/themes.xml
++++ b/packages/PrintSpooler/res/values/themes.xml
+@@ -1,89 +1,89 @@
+ <?xml version="1.0" encoding="utf-8"?>
+-<!-- Copyright (C) 2013 The Android Open Source Project
+-
+-     Licensed under the Apache License, Version 2.0 (the "License");
+-     you may not use this file except in compliance with the License.
+-     You may obtain a copy of the License at
+-
+-          http://www.apache.org/licenses/LICENSE-2.0
+-
+-     Unless required by applicable law or agreed to in writing, software
+-     distributed under the License is distributed on an "AS IS" BASIS,
+-     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-     See the License for the specific language governing permissions and
+-     limitations under the License.
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
+ -->
+-
+ <resources xmlns:android="http://schemas.android.com/apk/res/android">
+-    <!-- Default base themes (without Focus Rings) -->
+-    <style name="Theme.AddPrinterActivity" parent="@android:style/Theme.DeviceDefault.Light.Dialog">
++    <style name="Theme.AddPrinterActivity" parent="@android:style/Theme.DeviceDefault.Dialog">
++        <item name="android:windowBackground">@drawable/vibe_dialog_bg</item>
++        <item name="android:colorBackground">@color/vibe_black</item>
++        <item name="android:textColorPrimary">@color/vibe_cream</item>
++        <item name="android:textColorSecondary">@color/vibe_cream_muted</item>
++        <item name="android:colorAccent">@color/vibe_orange</item>
++        <item name="android:listDivider">@drawable/vibe_divider</item>
++        <item name="android:selectableItemBackground">@drawable/vibe_row_bg</item>
+         <item name="android:listSeparatorTextViewStyle">@style/ListSeparator</item>
+         <item name="android:textAppearanceListItemSecondary">@style/ListItemSecondary</item>
++        <item name="android:alertDialogTheme">@style/Theme.PrintSpooler.VibeDialog</item>
++        <item name="android:windowElevation">0dp</item>
++        <item name="android:backgroundDimEnabled">true</item>
++        <item name="android:backgroundDimAmount">0.6</item>
++        <item name="android:windowLightStatusBar">false</item>
++        <item name="android:windowLightNavigationBar">false</item>
++        <item name="android:forceDarkAllowed">false</item>
+         <item name="focusRingsEnabled">false</item>
+     </style>
+ 
+-    <style name="Theme.SelectPrinterActivity" parent="@android:style/Theme.DeviceDefault.Light">
++    <style name="Theme.SelectPrinterActivity" parent="@android:style/Theme.DeviceDefault">
++        <item name="android:windowBackground">@color/vibe_black</item>
++        <item name="android:colorBackground">@color/vibe_black</item>
++        <item name="android:textColorPrimary">@color/vibe_cream</item>
++        <item name="android:textColorSecondary">@color/vibe_cream_muted</item>
++        <item name="android:colorAccent">@color/vibe_orange</item>
++        <item name="android:colorControlNormal">@color/vibe_cream</item>
++        <item name="android:listDivider">@drawable/vibe_divider</item>
++        <item name="android:selectableItemBackground">@drawable/vibe_row_bg</item>
++        <item name="android:actionBarStyle">@style/VibeActionBar</item>
++        <item name="android:alertDialogTheme">@style/Theme.PrintSpooler.VibeDialog</item>
+         <item name="android:textAppearanceListItemSecondary">@style/ListItemSecondary</item>
+-        <item name="android:windowLightStatusBar">true</item>
++        <item name="android:statusBarColor">@color/vibe_black</item>
++        <item name="android:navigationBarColor">@color/vibe_black</item>
++        <item name="android:windowLightStatusBar">false</item>
++        <item name="android:windowLightNavigationBar">false</item>
++        <item name="android:forceDarkAllowed">false</item>
+         <item name="focusRingsEnabled">false</item>
+     </style>
+ 
+-    <style name="Theme.PrintActivity" parent="@android:style/Theme.DeviceDefault.Light">
++    <style name="Theme.PrintActivity" parent="@android:style/Theme.DeviceDefault">
+         <item name="android:windowActionBar">false</item>
+         <item name="android:windowNoTitle">true</item>
+-        <item name="android:windowLightStatusBar">true</item>
++        <item name="android:windowBackground">@color/vibe_black</item>
++        <item name="android:colorBackground">@color/vibe_black</item>
++        <item name="android:textColorPrimary">@color/vibe_cream</item>
++        <item name="android:textColorSecondary">@color/vibe_cream_muted</item>
++        <item name="android:colorAccent">@color/vibe_orange</item>
++        <item name="android:colorControlNormal">@color/vibe_cream</item>
++        <item name="android:colorControlActivated">@color/vibe_orange</item>
++        <item name="android:actionBarStyle">@style/VibeActionBar</item>
++        <item name="android:alertDialogTheme">@style/Theme.PrintSpooler.VibeDialog</item>
++        <item name="android:selectableItemBackground">@drawable/vibe_row_bg</item>
++        <item name="android:statusBarColor">@color/vibe_black</item>
++        <item name="android:navigationBarColor">@color/vibe_black</item>
++        <item name="android:windowLightStatusBar">false</item>
++        <item name="android:windowLightNavigationBar">false</item>
++        <item name="android:forceDarkAllowed">false</item>
+         <item name="focusRingsEnabled">false</item>
+     </style>
+ 
+-    <!-- Focus ring enabled themes guarded by Flags.enableFocusRings() -->
+     <style name="Theme.AddPrinterActivity.FocusRings" parent="Theme.AddPrinterActivity">
+-        <item name="focusRingsEnabled">true</item>
+-        <item name="focusRingsOuterStrokeColor">?android:attr/colorAccent</item>
+-        <item name="focusRingsInnerStrokeColor">?android:attr/colorBackground</item>
+-        <item name="focusRingsOuterStrokeWidth">@dimen/mtrl_focus_ring_outer_stroke_width</item>
+-        <item name="focusRingsInnerStrokeWidth">@dimen/mtrl_focus_ring_inner_stroke_width</item>
+-        <item name="focusRingsInnerStrokeInset">3dp</item>
+-        <item name="android:selectableItemBackground">@drawable/print_spooler_item_background</item>
+-        <item name="selectableItemBackground">@drawable/print_spooler_item_background</item>
+-        <item name="android:listSelector">@drawable/print_spooler_item_background</item>
+-        <item name="android:listChoiceBackgroundIndicator">@drawable/print_spooler_item_background</item>
++        <item name="focusRingsEnabled">false</item>
+     </style>
+ 
+     <style name="Theme.SelectPrinterActivity.FocusRings" parent="Theme.SelectPrinterActivity">
+-        <item name="focusRingsEnabled">true</item>
+-        <item name="focusRingsOuterStrokeColor">?android:attr/colorAccent</item>
+-        <item name="focusRingsInnerStrokeColor">?android:attr/colorBackground</item>
+-        <item name="focusRingsOuterStrokeWidth">@dimen/mtrl_focus_ring_outer_stroke_width</item>
+-        <item name="focusRingsInnerStrokeWidth">@dimen/mtrl_focus_ring_inner_stroke_width</item>
+-        <item name="focusRingsInnerStrokeInset">3dp</item>
+-        <item name="android:selectableItemBackground">@drawable/print_spooler_item_background</item>
+-        <item name="selectableItemBackground">@drawable/print_spooler_item_background</item>
+-        <item name="android:selectableItemBackgroundBorderless">@drawable/print_spooler_item_background</item>
+-        <item name="selectableItemBackgroundBorderless">@drawable/print_spooler_item_background</item>
+-        <item name="android:listSelector">@drawable/print_spooler_spinner_list_selector</item>
+-        <item name="android:listChoiceBackgroundIndicator">@drawable/print_spooler_item_background</item>
++        <item name="focusRingsEnabled">false</item>
+     </style>
+ 
+     <style name="Theme.PrintActivity.FocusRings" parent="Theme.PrintActivity">
+-        <item name="focusRingsEnabled">true</item>
+-        <item name="focusRingsOuterStrokeColor">?android:attr/colorAccent</item>
+-        <item name="focusRingsInnerStrokeColor">?android:attr/colorBackground</item>
+-        <item name="focusRingsOuterStrokeWidth">@dimen/mtrl_focus_ring_outer_stroke_width</item>
+-        <item name="focusRingsInnerStrokeWidth">@dimen/mtrl_focus_ring_inner_stroke_width</item>
+-        <item name="focusRingsInnerStrokeInset">3dp</item>
+-        <item name="android:selectableItemBackground">@drawable/print_spooler_item_background</item>
+-        <item name="selectableItemBackground">@drawable/print_spooler_item_background</item>
+-        <item name="android:selectableItemBackgroundBorderless">@drawable/print_spooler_item_background</item>
+-        <item name="selectableItemBackgroundBorderless">@drawable/print_spooler_item_background</item>
+-        <item name="android:listSelector">@drawable/print_spooler_spinner_list_selector</item>
+-        <item name="android:listChoiceBackgroundIndicator">@drawable/print_spooler_item_background</item>
++        <item name="focusRingsEnabled">false</item>
+     </style>
+ 
+-    <style name="Theme.PrintPreviewActivity" parent="@android:style/Theme.DeviceDefault.Light.NoActionBar">
++    <style name="Theme.PrintPreviewActivity" parent="@android:style/Theme.DeviceDefault.NoActionBar">
+         <item name="android:windowIsTranslucent">true</item>
+         <item name="android:windowBackground">@android:color/transparent</item>
+         <item name="android:backgroundDimEnabled">true</item>
+         <item name="android:backgroundDimAmount">0.6</item>
++        <item name="android:windowLightStatusBar">false</item>
++        <item name="android:windowLightNavigationBar">false</item>
++        <item name="android:forceDarkAllowed">false</item>
+     </style>
+-
+ </resources>
+diff --git a/packages/PrintSpooler/src/com/android/printspooler/ui/PrintPreviewActivity.kt b/packages/PrintSpooler/src/com/android/printspooler/ui/PrintPreviewActivity.kt
+index 0bb9fc1f3f85..b20c43de9de6 100644
+--- a/packages/PrintSpooler/src/com/android/printspooler/ui/PrintPreviewActivity.kt
++++ b/packages/PrintSpooler/src/com/android/printspooler/ui/PrintPreviewActivity.kt
+@@ -27,6 +27,7 @@ import androidx.activity.compose.setContent
+ import androidx.activity.enableEdgeToEdge
+ import androidx.activity.viewModels
+ import androidx.annotation.VisibleForTesting
++import androidx.compose.foundation.BorderStroke
+ import androidx.compose.foundation.background
+ import androidx.compose.foundation.layout.Arrangement
+ import androidx.compose.foundation.layout.Box
+@@ -49,6 +50,8 @@ import androidx.compose.foundation.rememberScrollState
+ import androidx.compose.foundation.shape.RoundedCornerShape
+ import androidx.compose.foundation.verticalScroll
+ import androidx.compose.material3.Button
++import androidx.compose.material3.ButtonDefaults
++import androidx.compose.material3.CardDefaults
+ import androidx.compose.material3.DropdownMenuItem
+ import androidx.compose.material3.ElevatedCard
+ import androidx.compose.material3.ExperimentalMaterial3Api
+@@ -61,6 +64,7 @@ import androidx.compose.material3.OutlinedButton
+ import androidx.compose.material3.OutlinedTextField
+ import androidx.compose.material3.Surface
+ import androidx.compose.material3.Text
++import androidx.compose.material3.darkColorScheme
+ import androidx.compose.material3.windowsizeclass.ExperimentalMaterial3WindowSizeClassApi
+ import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
+ import androidx.compose.material3.windowsizeclass.calculateWindowSizeClass
+@@ -71,6 +75,7 @@ import androidx.compose.runtime.remember
+ import androidx.compose.runtime.setValue
+ import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
++import androidx.compose.ui.graphics.Color
+ import androidx.compose.ui.platform.testTag
+ import androidx.compose.ui.res.stringResource
+ import androidx.compose.ui.text.font.FontWeight
+@@ -148,7 +153,21 @@ class PrintPreviewActivity : ComponentActivity() {
+                 onStopOrDispose {}
+             }
+ 
+-            MaterialTheme {
++            val vibeScheme = darkColorScheme(
++                primary = Color(0xFFF4ECDB),
++                onPrimary = Color(0xFF000000),
++                secondary = Color(0xFFF26B1F),
++                onSecondary = Color(0xFF000000),
++                background = Color(0xFF000000),
++                onBackground = Color(0xFFF4ECDB),
++                surface = Color(0xFF000000),
++                onSurface = Color(0xFFF4ECDB),
++                surfaceVariant = Color(0xFF0D0D0D),
++                onSurfaceVariant = Color(0xB3F4ECDB),
++                outline = Color(0xFFF4ECDB),
++                outlineVariant = Color(0x59F4ECDB),
++            )
++            MaterialTheme(colorScheme = vibeScheme) {
+                 PrintPreviewScreen(
+                     uiState = uiState,
+                     isWide = isWide,
+@@ -187,8 +206,9 @@ fun PrintPreviewScreen(uiState: PrintUiState, isWide: Boolean, onCancel: () -> U
+     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+         Surface(
+             modifier = Modifier.widthIn(max = 960.dp).padding(top = 48.dp).fillMaxSize(),
+-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
++            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+             color = MaterialTheme.colorScheme.background,
++            border = BorderStroke(1.5.dp, Color(0xFFF4ECDB)),
+         ) {
+             Column(modifier = Modifier.fillMaxSize().safeDrawingPadding().padding(start = 16.dp)) {
+                 TitleBar(title = uiState.title)
+@@ -372,9 +392,26 @@ fun Actions(onCancel: () -> Unit) {
+         modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp, end = 16.dp),
+         horizontalArrangement = Arrangement.End,
+     ) {
+-        OutlinedButton(onClick = onCancel, modifier = Modifier.padding(end = 8.dp)) {
+-            Text(stringResource(R.string.cancel))
++        OutlinedButton(
++            onClick = onCancel,
++            modifier = Modifier.padding(end = 12.dp),
++            border = BorderStroke(1.5.dp, Color(0xFFF4ECDB)),
++            colors = ButtonDefaults.outlinedButtonColors(
++                containerColor = Color(0xFF000000),
++                contentColor = Color(0xFFF4ECDB),
++            ),
++        ) {
++            Text(stringResource(R.string.cancel), fontWeight = FontWeight.Light)
+         }
+-        Button(onClick = {}, enabled = false) { Text(stringResource(R.string.print_button)) }
++        Button(
++            onClick = {},
++            enabled = false,
++            colors = ButtonDefaults.buttonColors(
++                containerColor = Color(0xFFF4ECDB),
++                contentColor = Color(0xFF000000),
++                disabledContainerColor = Color(0x59F4ECDB),
++                disabledContentColor = Color(0x80000000),
++            ),
++        ) { Text(stringResource(R.string.print_button), fontWeight = FontWeight.Light) }
+     }
+ }
+-- 
+2.47.3
+

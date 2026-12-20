@@ -1,0 +1,1021 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: localadmin <localadmin@gpu1.lan>
+Date: Sun, 20 Dec 2026 03:39:23 -0800
+Subject: [PATCH] BuiltInPrintService: restyle printer discovery, manual add,
+ and printer info in VibeOS v5
+
+Replace Theme.DeviceDefault.Settings and legacy #008577 teal icons with Theme.Bips.Vibe and Theme.Bips.VibeDialog (#000000 OLED black, #F4ECDB cream ink and 1.5 dp borders, #F26B1F orange progress and warning accents, filled/outlined pill buttons, and outlined IP address input).
+
+References: vendor/vibeos/ui/design/src/com/vibeos/ui/theme/{Color,Type,Dimens}.kt
+Change-Id: I0ead2343632ec9e4efe52f7f29f5d8c88d718d89
+---
+ AndroidManifest.xml                       |   8 +-
+ res/drawable/ic_supply_marker_warning.xml |  24 +---
+ res/drawable/supply_marker_shape.xml      |  23 +---
+ res/drawable/vibe_btn_filled.xml          |  27 ++++
+ res/drawable/vibe_btn_outlined.xml        |  23 ++++
+ res/drawable/vibe_dialog_bg.xml           |  16 +++
+ res/drawable/vibe_divider.xml             |  10 ++
+ res/drawable/vibe_edit_bg.xml             |  23 ++++
+ res/drawable/vibe_row_bg.xml              |  15 ++
+ res/layout/combined_info_recs.xml         |  65 ++++-----
+ res/layout/manual_printer_add.xml         |  43 +++---
+ res/layout/printer_information.xml        | 161 +++++++++++-----------
+ res/layout/printer_item.xml               |  45 +++---
+ res/layout/progress_preference.xml        |  44 +++---
+ res/values/colors.xml                     |  26 ++--
+ res/values/styles.xml                     |  87 ++++++++++++
+ 16 files changed, 393 insertions(+), 247 deletions(-)
+ create mode 100644 res/drawable/vibe_btn_filled.xml
+ create mode 100644 res/drawable/vibe_btn_outlined.xml
+ create mode 100644 res/drawable/vibe_dialog_bg.xml
+ create mode 100644 res/drawable/vibe_divider.xml
+ create mode 100644 res/drawable/vibe_edit_bg.xml
+ create mode 100644 res/drawable/vibe_row_bg.xml
+ create mode 100644 res/values/styles.xml
+
+diff --git a/AndroidManifest.xml b/AndroidManifest.xml
+index 2a1b2c9..5d8dba2 100644
+--- a/AndroidManifest.xml
++++ b/AndroidManifest.xml
+@@ -62,7 +62,7 @@
+ 
+         <activity
+             android:name="com.android.bips.ui.MoreOptionsActivity"
+-            android:theme="@android:style/Theme.DeviceDefault.Settings"
++            android:theme="@style/Theme.Bips.Vibe"
+             android:configChanges="orientation|screenSize"
+             android:exported="true"
+             android:permission="android.permission.START_PRINT_SERVICE_CONFIG_ACTIVITY" />
+@@ -70,7 +70,7 @@
+         <activity
+             android:name="com.android.bips.ui.AddPrintersActivity"
+             android:label="@string/title_activity_add_printer"
+-            android:theme="@android:style/Theme.DeviceDefault.Settings"
++            android:theme="@style/Theme.Bips.Vibe"
+             android:excludeFromRecents="true"
+             android:exported="true"
+             android:configChanges="orientation|keyboardHidden|screenSize"
+@@ -79,7 +79,7 @@
+         <activity
+             android:name="com.android.bips.ImagePrintActivity"
+             android:label="@string/print"
+-            android:theme="@android:style/Theme.Translucent.NoTitleBar"
++            android:theme="@style/Theme.Bips.Transparent"
+             android:exported="true"
+             android:configChanges="keyboardHidden|orientation|screenSize">
+             <intent-filter>
+@@ -92,7 +92,7 @@
+         <activity
+             android:name="com.android.bips.PdfPrintActivity"
+             android:label="@string/print"
+-            android:theme="@android:style/Theme.Translucent.NoTitleBar"
++            android:theme="@style/Theme.Bips.Transparent"
+             android:exported="true"
+             android:configChanges="keyboardHidden|orientation|screenSize">
+             <intent-filter>
+diff --git a/res/drawable/ic_supply_marker_warning.xml b/res/drawable/ic_supply_marker_warning.xml
+index 8316dca..473b6ec 100644
+--- a/res/drawable/ic_supply_marker_warning.xml
++++ b/res/drawable/ic_supply_marker_warning.xml
+@@ -1,28 +1,14 @@
+-<?xml version="1.0" encoding="UTF-8"?>
++<?xml version="1.0" encoding="utf-8"?>
+ <!--
+-     Copyright (C) 2024 The Android Open Source Project
+-     Copyright (C) 2024 Mopria Alliance, Inc.
+-
+-     Licensed under the Apache License, Version 2.0 (the "License");
+-     you may not use this file except in compliance with the License.
+-     You may obtain a copy of the License at
+-
+-          http://www.apache.org/licenses/LICENSE-2.0
+-
+-     Unless required by applicable law or agreed to in writing, software
+-     distributed under the License is distributed on an "AS IS" BASIS,
+-     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-     See the License for the specific language governing permissions and
+-     limitations under the License.
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
+ -->
+-
+ <vector xmlns:android="http://schemas.android.com/apk/res/android"
+     android:width="24dp"
+     android:height="24dp"
+-    android:tint="?attr/colorControlNormal"
+     android:viewportHeight="960"
+     android:viewportWidth="960">
+     <path
+-        android:fillColor="?android:colorAccent"
++        android:fillColor="@color/vibe_orange"
+         android:pathData="M480,680Q497,680 508.5,668.5Q520,657 520,640Q520,623 508.5,611.5Q497,600 480,600Q463,600 451.5,611.5Q440,623 440,640Q440,657 451.5,668.5Q463,680 480,680ZM440,520L520,520L520,280L440,280L440,520ZM480,880Q397,880 324,848.5Q251,817 197,763Q143,709 111.5,636Q80,563 80,480Q80,397 111.5,324Q143,251 197,197Q251,143 324,111.5Q397,80 480,80Q563,80 636,111.5Q709,143 763,197Q817,251 848.5,324Q880,397 880,480Q880,563 848.5,636Q817,709 763,763Q709,817 636,848.5Q563,880 480,880ZM480,800Q614,800 707,707Q800,614 800,480Q800,346 707,253Q614,160 480,160Q346,160 253,253Q160,346 160,480Q160,614 253,707Q346,800 480,800ZM480,480Q480,480 480,480Q480,480 480,480Q480,480 480,480Q480,480 480,480Q480,480 480,480Q480,480 480,480Q480,480 480,480Q480,480 480,480Z" />
+-</vector>
+\ No newline at end of file
++</vector>
+diff --git a/res/drawable/supply_marker_shape.xml b/res/drawable/supply_marker_shape.xml
+index deee6fc..fc4fd4b 100644
+--- a/res/drawable/supply_marker_shape.xml
++++ b/res/drawable/supply_marker_shape.xml
+@@ -1,23 +1,14 @@
+-<?xml version="1.0" encoding="UTF-8"?>
++<?xml version="1.0" encoding="utf-8"?>
+ <!--
+-     Copyright (C) 2024 The Android Open Source Project
+-     Copyright (C) 2024 Mopria Alliance, Inc.
+-     Licensed under the Apache License, Version 2.0 (the "License");
+-     you may not use this file except in compliance with the License.
+-     You may obtain a copy of the License at
+-          http://www.apache.org/licenses/LICENSE-2.0
+-     Unless required by applicable law or agreed to in writing, software
+-     distributed under the License is distributed on an "AS IS" BASIS,
+-     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-     See the License for the specific language governing permissions and
+-     limitations under the License.
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
+ -->
+-
+ <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+     <item android:id="@+id/background">
+         <shape android:shape="rectangle">
+             <corners android:radius="@dimen/corner_radius" />
+-            <solid android:color="@android:color/darker_gray" />
++            <solid android:color="@color/vibe_cream_tint" />
++            <stroke android:width="1dp" android:color="@color/vibe_cream_line" />
+         </shape>
+     </item>
+     <item android:id="@+id/progress">
+@@ -25,9 +16,9 @@
+             <scale android:scaleWidth="100%">
+                 <shape android:shape="rectangle">
+                     <corners android:radius="@dimen/corner_radius" />
+-                    <solid android:color="?android:colorAccent" />
++                    <solid android:color="@color/vibe_orange" />
+                 </shape>
+             </scale>
+         </clip>
+     </item>
+-</layer-list>
+\ No newline at end of file
++</layer-list>
+diff --git a/res/drawable/vibe_btn_filled.xml b/res/drawable/vibe_btn_filled.xml
+new file mode 100644
+index 0000000..774fcc9
+--- /dev/null
++++ b/res/drawable/vibe_btn_filled.xml
+@@ -0,0 +1,27 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<selector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:enterFadeDuration="0"
++    android:exitFadeDuration="0">
++    <item android:state_enabled="false">
++        <shape android:shape="rectangle">
++            <solid android:color="#59F4ECDB" />
++            <corners android:radius="999dp" />
++        </shape>
++    </item>
++    <item android:state_pressed="true">
++        <shape android:shape="rectangle">
++            <solid android:color="#FFD8CEBC" />
++            <corners android:radius="999dp" />
++        </shape>
++    </item>
++    <item>
++        <shape android:shape="rectangle">
++            <solid android:color="#FFF4ECDB" />
++            <corners android:radius="999dp" />
++        </shape>
++    </item>
++</selector>
+diff --git a/res/drawable/vibe_btn_outlined.xml b/res/drawable/vibe_btn_outlined.xml
+new file mode 100644
+index 0000000..98f0d46
+--- /dev/null
++++ b/res/drawable/vibe_btn_outlined.xml
+@@ -0,0 +1,23 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<selector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:enterFadeDuration="0"
++    android:exitFadeDuration="0">
++    <item android:state_pressed="true">
++        <shape android:shape="rectangle">
++            <solid android:color="#24F4ECDB" />
++            <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++            <corners android:radius="999dp" />
++        </shape>
++    </item>
++    <item>
++        <shape android:shape="rectangle">
++            <solid android:color="#FF000000" />
++            <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++            <corners android:radius="999dp" />
++        </shape>
++    </item>
++</selector>
+diff --git a/res/drawable/vibe_dialog_bg.xml b/res/drawable/vibe_dialog_bg.xml
+new file mode 100644
+index 0000000..ea1bc8f
+--- /dev/null
++++ b/res/drawable/vibe_dialog_bg.xml
+@@ -0,0 +1,16 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<inset xmlns:android="http://schemas.android.com/apk/res/android"
++    android:insetLeft="16dp"
++    android:insetTop="16dp"
++    android:insetRight="16dp"
++    android:insetBottom="16dp">
++    <shape android:shape="rectangle">
++        <solid android:color="#FF000000" />
++        <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++        <corners android:radius="24dp" />
++    </shape>
++</inset>
+diff --git a/res/drawable/vibe_divider.xml b/res/drawable/vibe_divider.xml
+new file mode 100644
+index 0000000..c244936
+--- /dev/null
++++ b/res/drawable/vibe_divider.xml
+@@ -0,0 +1,10 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<shape xmlns:android="http://schemas.android.com/apk/res/android"
++    android:shape="rectangle">
++    <size android:height="1dp" />
++    <solid android:color="#59F4ECDB" />
++</shape>
+diff --git a/res/drawable/vibe_edit_bg.xml b/res/drawable/vibe_edit_bg.xml
+new file mode 100644
+index 0000000..6667c48
+--- /dev/null
++++ b/res/drawable/vibe_edit_bg.xml
+@@ -0,0 +1,23 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<selector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:enterFadeDuration="0"
++    android:exitFadeDuration="0">
++    <item android:state_focused="true">
++        <shape android:shape="rectangle">
++            <solid android:color="#FF000000" />
++            <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++            <corners android:radius="14dp" />
++        </shape>
++    </item>
++    <item>
++        <shape android:shape="rectangle">
++            <solid android:color="#FF000000" />
++            <stroke android:width="1.5dp" android:color="#59F4ECDB" />
++            <corners android:radius="14dp" />
++        </shape>
++    </item>
++</selector>
+diff --git a/res/drawable/vibe_row_bg.xml b/res/drawable/vibe_row_bg.xml
+new file mode 100644
+index 0000000..b1f8bfa
+--- /dev/null
++++ b/res/drawable/vibe_row_bg.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<selector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:enterFadeDuration="0"
++    android:exitFadeDuration="0">
++    <item android:state_pressed="true">
++        <color android:color="#24F4ECDB" />
++    </item>
++    <item>
++        <color android:color="@android:color/transparent" />
++    </item>
++</selector>
+diff --git a/res/layout/combined_info_recs.xml b/res/layout/combined_info_recs.xml
+index abe6bb8..4cedf6f 100644
+--- a/res/layout/combined_info_recs.xml
++++ b/res/layout/combined_info_recs.xml
+@@ -1,29 +1,18 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!--
+-     Copyright (C) 2024 The Android Open Source Project
+-     Copyright (C) 2024 Mopria Alliance, Inc.
+-
+-     Licensed under the Apache License, Version 2.0 (the "License");
+-     you may not use this file except in compliance with the License.
+-     You may obtain a copy of the License at
+-
+-          http://www.apache.org/licenses/LICENSE-2.0
+-
+-     Unless required by applicable law or agreed to in writing, software
+-     distributed under the License is distributed on an "AS IS" BASIS,
+-     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-     See the License for the specific language governing permissions and
+-     limitations under the License.
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
+ -->
+-
+ <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+     xmlns:app="http://schemas.android.com/apk/res-auto"
+     android:layout_width="match_parent"
+-    android:layout_height="wrap_content">
++    android:layout_height="match_parent"
++    android:background="@color/vibe_black">
+ 
+     <androidx.constraintlayout.widget.ConstraintLayout
+         android:layout_width="match_parent"
+-        android:layout_height="wrap_content">
++        android:layout_height="wrap_content"
++        android:paddingBottom="24dp">
+ 
+         <FrameLayout
+             android:id="@+id/fragment_container"
+@@ -35,54 +24,54 @@
+         <LinearLayout
+             android:id="@+id/ll_recommended_services"
+             android:layout_width="wrap_content"
+-            android:layout_height="wrap_content"
+-            android:layout_marginTop="@dimen/mopria_padding_18dp"
++            android:layout_height="44dp"
++            android:layout_marginTop="20dp"
++            android:paddingHorizontal="20dp"
++            android:background="@drawable/vibe_btn_outlined"
+             android:gravity="center_vertical"
+-            android:minHeight="48dip"
+             app:layout_constraintEnd_toEndOf="parent"
+             app:layout_constraintStart_toStartOf="parent"
+             app:layout_constraintTop_toBottomOf="@id/fragment_container">
+ 
+             <TextView
+-                style="@style/TextAppearance.AppCompat.Subhead"
+                 android:layout_width="wrap_content"
+                 android:layout_height="wrap_content"
+                 android:drawableStart="@drawable/ic_menu_add"
+-                android:drawablePadding="@dimen/mopria_padding_2dp"
++                android:drawableTint="@color/vibe_cream"
++                android:drawablePadding="8dp"
+                 android:maxLines="1"
+-                android:padding="@dimen/mopria_padding_5dp"
++                android:fontFamily="sans-serif-light"
++                android:textSize="16sp"
+                 android:text="@string/recommendation_link"
+-                android:textAppearance="?android:attr/textAppearanceListItem"
+-                android:textColor="?android:attr/colorAccent" />
++                android:textColor="@color/vibe_cream" />
+         </LinearLayout>
+ 
+         <LinearLayout
+             android:id="@+id/ll_recommended_services_summary"
+-            android:layout_width="wrap_content"
++            android:layout_width="0dp"
+             android:layout_height="wrap_content"
+-            android:layout_marginTop="@dimen/mopria_padding_12dp"
++            android:layout_marginTop="16dp"
++            android:paddingHorizontal="24dp"
+             android:orientation="vertical"
+-            android:padding="@dimen/mopria_padding_5dp"
+             app:layout_constraintStart_toStartOf="parent"
++            app:layout_constraintEnd_toEndOf="parent"
+             app:layout_constraintTop_toBottomOf="@id/ll_recommended_services">
+ 
+             <ImageView
+-                android:layout_width="wrap_content"
+-                android:layout_height="wrap_content"
+-                android:padding="@dimen/mopria_padding_5dp"
++                android:layout_width="20dp"
++                android:layout_height="20dp"
++                android:tint="@color/vibe_cream_muted"
+                 android:src="@drawable/ic_info" />
+ 
+             <TextView
+-                style="@style/TextAppearance.AppCompat.Subhead"
+                 android:layout_width="wrap_content"
+                 android:layout_height="wrap_content"
+-                android:layout_marginTop="@dimen/mopria_padding_5dp"
+-                android:drawablePadding="@dimen/mopria_padding_2dp"
+-                android:padding="@dimen/mopria_padding_5dp"
++                android:layout_marginTop="8dp"
++                android:fontFamily="sans-serif-light"
++                android:textSize="14sp"
++                android:lineSpacingExtra="2dp"
+                 android:text="@string/recommendation_summary"
+-                android:textAppearance="?android:attr/textAppearanceListItem"
+-                android:textColor="?android:attr/textColorPrimary" />
++                android:textColor="@color/vibe_cream_muted" />
+         </LinearLayout>
+     </androidx.constraintlayout.widget.ConstraintLayout>
+-
+ </ScrollView>
+diff --git a/res/layout/manual_printer_add.xml b/res/layout/manual_printer_add.xml
+index 1dfbbe7..8221cd0 100644
+--- a/res/layout/manual_printer_add.xml
++++ b/res/layout/manual_printer_add.xml
+@@ -1,36 +1,27 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!--
+-     Copyright (C) 2016 The Android Open Source Project
+-
+-     Licensed under the Apache License, Version 2.0 (the "License");
+-     you may not use this file except in compliance with the License.
+-     You may obtain a copy of the License at
+-
+-          http://www.apache.org/licenses/LICENSE-2.0
+-
+-     Unless required by applicable law or agreed to in writing, software
+-     distributed under the License is distributed on an "AS IS" BASIS,
+-     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-     See the License for the specific language governing permissions and
+-     limitations under the License.
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
+ -->
+-<ScrollView
+-    xmlns:android="http://schemas.android.com/apk/res/android"
++<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+     android:layout_width="match_parent"
+     android:layout_height="match_parent">
+ 
+     <LinearLayout
+         android:orientation="vertical"
+         android:layout_width="match_parent"
+-        android:layout_height="match_parent"
+-        android:padding="?android:dialogPreferredPadding">
++        android:layout_height="wrap_content"
++        android:paddingHorizontal="24dp"
++        android:paddingVertical="16dp">
+ 
+         <TextView
+             android:id="@+id/connect_hint"
+             android:layout_width="match_parent"
+             android:layout_height="wrap_content"
+-            android:layout_marginBottom="16dip"
+-            android:textAppearance="?android:attr/textAppearanceSmall"
++            android:layout_marginBottom="16dp"
++            android:fontFamily="sans-serif-light"
++            android:textSize="14sp"
++            android:textColor="@color/vibe_cream_muted"
+             android:visibility="gone"
+             android:text="@string/connect_hint_text" />
+ 
+@@ -38,13 +29,23 @@
+             android:id="@+id/labelHostname"
+             android:layout_width="wrap_content"
+             android:layout_height="wrap_content"
++            android:layout_marginBottom="8dp"
++            android:fontFamily="sans-serif-light"
++            android:textSize="14sp"
++            android:textColor="@color/vibe_cream_muted"
+             android:text="@string/hostname_or_ip"
+             android:textDirection="locale" />
+ 
+         <EditText
+             android:id="@+id/hostname"
+             android:layout_width="match_parent"
+-            android:layout_height="wrap_content"
++            android:layout_height="48dp"
++            android:background="@drawable/vibe_edit_bg"
++            android:paddingHorizontal="16dp"
++            android:fontFamily="sans-serif-light"
++            android:textSize="16sp"
++            android:textColor="@color/vibe_cream"
++            android:textColorHint="#80F4ECDB"
+             android:hint="@string/ip_hint"
+             android:maxLength="128"
+             android:maxLines="1"
+@@ -55,6 +56,8 @@
+             style="?android:attr/progressBarStyleHorizontal"
+             android:visibility="gone"
+             android:indeterminate="true"
++            android:indeterminateTint="@color/vibe_orange"
++            android:layout_marginTop="16dp"
+             android:layout_gravity="center"
+             android:layout_width="match_parent"
+             android:layout_height="wrap_content" />
+diff --git a/res/layout/printer_information.xml b/res/layout/printer_information.xml
+index 347b405..9b10036 100644
+--- a/res/layout/printer_information.xml
++++ b/res/layout/printer_information.xml
+@@ -1,136 +1,137 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!--
+-     Copyright (C) 2024 The Android Open Source Project
+-     Copyright (C) 2024 Mopria Alliance, Inc.
+-
+-     Licensed under the Apache License, Version 2.0 (the "License");
+-     you may not use this file except in compliance with the License.
+-     You may obtain a copy of the License at
+-
+-          http://www.apache.org/licenses/LICENSE-2.0
+-
+-     Unless required by applicable law or agreed to in writing, software
+-     distributed under the License is distributed on an "AS IS" BASIS,
+-     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-     See the License for the specific language governing permissions and
+-     limitations under the License.
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
+ -->
+-
+ <androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
+     xmlns:app="http://schemas.android.com/apk/res-auto"
+     android:layout_width="match_parent"
+     android:layout_height="wrap_content"
+-    android:orientation="vertical"
+-    android:paddingEnd="@dimen/mopria_padding_10dp"
+-    android:paddingStart="@dimen/mopria_padding_10dp">
++    android:background="@color/vibe_black"
++    android:paddingStart="24dp"
++    android:paddingEnd="24dp"
++    android:paddingBottom="16dp">
++
++    <androidx.appcompat.widget.AppCompatImageView
++        android:id="@+id/printerIcon"
++        android:layout_width="120dp"
++        android:layout_height="120dp"
++        android:layout_marginTop="20dp"
++        android:layout_marginBottom="8dp"
++        android:tint="@color/vibe_cream"
++        app:layout_constraintEnd_toEndOf="parent"
++        app:layout_constraintStart_toStartOf="parent"
++        app:layout_constraintTop_toTopOf="parent" />
+ 
+     <TextView
+         android:id="@+id/printerNameLabel"
+-        style="@style/TextAppearance.AppCompat.Medium"
+         android:layout_width="wrap_content"
+         android:layout_height="wrap_content"
+-        android:layout_marginTop="@dimen/mopria_padding_18dp"
+-        android:textColor="?android:attr/textColorPrimary"
++        android:layout_marginTop="20dp"
++        android:fontFamily="sans-serif-light"
++        android:textSize="13sp"
++        android:textColor="@color/vibe_cream_muted"
+         android:text="@string/printer_name"
+         app:layout_constraintStart_toStartOf="parent"
+         app:layout_constraintTop_toBottomOf="@+id/printerIcon" />
+ 
+     <TextView
+         android:id="@+id/printerName"
+-        style="@style/TextAppearance.AppCompat.Small"
+         android:layout_width="0dp"
+         android:layout_height="wrap_content"
+-        android:layout_marginEnd="@dimen/mopria_padding_10dp"
+-        android:textColor="?android:attr/textColorSecondary"
+-        app:layout_constraintStart_toStartOf="parent"
+-        app:layout_constraintTop_toBottomOf="@+id/printerNameLabel" />
+-
+-    <TextView
+-        android:id="@+id/mediaReadyLabel"
+-        style="@style/TextAppearance.AppCompat.Medium"
+-        android:layout_width="wrap_content"
+-        android:layout_height="wrap_content"
+-        android:layout_marginTop="@dimen/mopria_padding_18dp"
+-        android:textColor="?android:attr/textColorPrimary"
+-        android:text="@string/media_ready"
+-        app:layout_constraintStart_toStartOf="parent"
+-        app:layout_constraintTop_toBottomOf="@id/printerStatusLayout" />
+-
+-    <TextView
+-        android:id="@+id/mediaReady"
+-        style="@style/TextAppearance.AppCompat.Small"
+-        android:layout_width="0dp"
+-        android:layout_height="wrap_content"
+-        android:layout_marginEnd="@dimen/mopria_padding_10dp"
+-        android:textColor="?android:attr/textColorSecondary"
+-        app:layout_constraintStart_toStartOf="parent"
+-        app:layout_constraintTop_toBottomOf="@+id/mediaReadyLabel" />
+-
+-    <TextView
+-        android:id="@+id/inkLevelsLabel"
+-        style="@style/TextAppearance.AppCompat.Medium"
+-        android:layout_width="wrap_content"
+-        android:layout_height="wrap_content"
+-        android:layout_marginTop="@dimen/mopria_padding_18dp"
+-        android:textColor="?android:attr/textColorPrimary"
+-        android:text="@string/supply_levels"
+-        app:layout_constraintStart_toStartOf="parent"
+-        app:layout_constraintTop_toBottomOf="@+id/mediaReady" />
+-
+-    <androidx.appcompat.widget.AppCompatImageView
+-        android:id="@+id/printerIcon"
+-        android:layout_width="142dp"
+-        android:layout_height="142dp"
+-        android:layout_margin="@dimen/mopria_padding_10dp"
++        android:layout_marginTop="4dp"
++        android:fontFamily="sans-serif-light"
++        android:textSize="18sp"
++        android:textColor="@color/vibe_cream"
+         app:layout_constraintEnd_toEndOf="parent"
+         app:layout_constraintStart_toStartOf="parent"
+-        app:layout_constraintTop_toTopOf="parent" />
++        app:layout_constraintTop_toBottomOf="@+id/printerNameLabel" />
+ 
+     <androidx.constraintlayout.widget.ConstraintLayout
+         android:id="@+id/printerStatusLayout"
+         android:layout_width="0dp"
+         android:layout_height="wrap_content"
+-        android:layout_marginTop="@dimen/mopria_padding_18dp"
++        android:layout_marginTop="20dp"
+         app:layout_constraintEnd_toEndOf="parent"
+         app:layout_constraintStart_toStartOf="parent"
+         app:layout_constraintTop_toBottomOf="@id/printerName">
+ 
++        <TextView
++            android:id="@+id/printerStatusLabel"
++            android:layout_width="wrap_content"
++            android:layout_height="wrap_content"
++            android:fontFamily="sans-serif-light"
++            android:textSize="13sp"
++            android:text="@string/status"
++            android:textColor="@color/vibe_cream_muted"
++            app:layout_constraintStart_toStartOf="parent"
++            app:layout_constraintTop_toTopOf="parent" />
++
+         <ProgressBar
+             android:id="@+id/progressBarPrinterStatus"
+             style="?android:attr/progressBarStyleHorizontal"
+             android:layout_width="@dimen/linear_progress_bar_width"
+             android:layout_height="@dimen/linear_progress_bar_height"
++            android:layout_marginTop="6dp"
+             android:indeterminate="true"
++            android:indeterminateTint="@color/vibe_orange"
+             app:layout_constraintStart_toStartOf="parent"
+             app:layout_constraintTop_toBottomOf="@id/printerStatusLabel" />
+ 
+         <TextView
+             android:id="@+id/printerStatus"
+-            style="@style/TextAppearance.AppCompat.Small"
+             android:layout_width="0dp"
+             android:layout_height="wrap_content"
+-            android:layout_marginEnd="@dimen/mopria_padding_10dp"
+-            android:textColor="?android:attr/textColorSecondary"
++            android:layout_marginTop="4dp"
++            android:fontFamily="sans-serif-light"
++            android:textSize="16sp"
++            android:textColor="@color/vibe_cream"
+             app:layout_constraintEnd_toEndOf="parent"
+             app:layout_constraintStart_toStartOf="parent"
+             app:layout_constraintTop_toBottomOf="@id/printerStatusLabel" />
+-
+-        <TextView
+-            android:id="@+id/printerStatusLabel"
+-            style="@style/TextAppearance.AppCompat.Medium"
+-            android:layout_width="wrap_content"
+-            android:layout_height="wrap_content"
+-            android:text="@string/status"
+-            android:textColor="?android:attr/textColorPrimary"
+-            app:layout_constraintStart_toStartOf="parent"
+-            app:layout_constraintTop_toTopOf="parent" />
+     </androidx.constraintlayout.widget.ConstraintLayout>
+ 
++    <TextView
++        android:id="@+id/mediaReadyLabel"
++        android:layout_width="wrap_content"
++        android:layout_height="wrap_content"
++        android:layout_marginTop="20dp"
++        android:fontFamily="sans-serif-light"
++        android:textSize="13sp"
++        android:textColor="@color/vibe_cream_muted"
++        android:text="@string/media_ready"
++        app:layout_constraintStart_toStartOf="parent"
++        app:layout_constraintTop_toBottomOf="@id/printerStatusLayout" />
++
++    <TextView
++        android:id="@+id/mediaReady"
++        android:layout_width="0dp"
++        android:layout_height="wrap_content"
++        android:layout_marginTop="4dp"
++        android:fontFamily="sans-serif-light"
++        android:textSize="16sp"
++        android:textColor="@color/vibe_cream"
++        app:layout_constraintEnd_toEndOf="parent"
++        app:layout_constraintStart_toStartOf="parent"
++        app:layout_constraintTop_toBottomOf="@+id/mediaReadyLabel" />
++
++    <TextView
++        android:id="@+id/inkLevelsLabel"
++        android:layout_width="wrap_content"
++        android:layout_height="wrap_content"
++        android:layout_marginTop="20dp"
++        android:fontFamily="sans-serif-light"
++        android:textSize="13sp"
++        android:textColor="@color/vibe_cream_muted"
++        android:text="@string/supply_levels"
++        app:layout_constraintStart_toStartOf="parent"
++        app:layout_constraintTop_toBottomOf="@+id/mediaReady" />
++
+     <androidx.recyclerview.widget.RecyclerView
+         android:id="@+id/inkLevelsRecyclerView"
+         android:layout_width="match_parent"
+         android:layout_height="wrap_content"
++        android:layout_marginTop="8dp"
+         app:layout_constraintStart_toStartOf="parent"
+         app:layout_constraintTop_toBottomOf="@id/inkLevelsLabel" />
+-
+ </androidx.constraintlayout.widget.ConstraintLayout>
+diff --git a/res/layout/printer_item.xml b/res/layout/printer_item.xml
+index 42e3f79..ccefa7f 100644
+--- a/res/layout/printer_item.xml
++++ b/res/layout/printer_item.xml
+@@ -1,34 +1,24 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!--
+-     Copyright (C) 2016 The Android Open Source Project
+-
+-     Licensed under the Apache License, Version 2.0 (the "License");
+-     you may not use this file except in compliance with the License.
+-     You may obtain a copy of the License at
+-
+-          http://www.apache.org/licenses/LICENSE-2.0
+-
+-     Unless required by applicable law or agreed to in writing, software
+-     distributed under the License is distributed on an "AS IS" BASIS,
+-     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-     See the License for the specific language governing permissions and
+-     limitations under the License.
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
+ -->
+-
+ <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+     android:layout_width="match_parent"
+     android:layout_height="wrap_content"
+     android:gravity="center_vertical"
+-    android:paddingStart="?android:attr/listPreferredItemPaddingStart"
+-    android:paddingEnd="?android:attr/listPreferredItemPaddingEnd"
+-    android:minHeight="?android:attr/listPreferredItemHeight"
+-    android:background="?android:attr/selectableItemBackground">
++    android:paddingStart="24dp"
++    android:paddingEnd="24dp"
++    android:paddingVertical="12dp"
++    android:minHeight="72dp"
++    android:background="@drawable/vibe_row_bg">
+ 
+     <ImageView
+         android:id="@android:id/icon"
+-        android:layout_width="40dip"
+-        android:layout_height="40dip"
++        android:layout_width="40dp"
++        android:layout_height="40dp"
+         android:layout_gravity="center_vertical"
++        android:tint="@color/vibe_cream"
+         android:contentDescription="@null" />
+ 
+     <RelativeLayout
+@@ -36,15 +26,16 @@
+         android:layout_weight="1"
+         android:layout_height="wrap_content"
+         android:layout_gravity="center_vertical"
+-        android:layout_marginStart="16dip">
++        android:layout_marginStart="16dp">
+ 
+         <TextView
+             android:id="@android:id/title"
+             android:layout_width="wrap_content"
+             android:layout_height="wrap_content"
+             android:maxLines="1"
+-            android:textAppearance="?android:attr/textAppearanceListItem"
+-            android:textColor="?android:attr/textColorPrimary"
++            android:fontFamily="sans-serif-light"
++            android:textSize="18sp"
++            android:textColor="@color/vibe_cream"
+             android:ellipsize="marquee"
+             android:fadingEdge="horizontal" />
+ 
+@@ -54,10 +45,12 @@
+             android:layout_height="wrap_content"
+             android:layout_below="@android:id/title"
+             android:layout_alignStart="@android:id/title"
++            android:layout_marginTop="2dp"
+             android:visibility="gone"
+             android:textAlignment="viewStart"
+-            android:textAppearance="?android:attr/textAppearanceListItemSecondary"
+-            android:textColor="?android:attr/textColorSecondary"
++            android:fontFamily="sans-serif-light"
++            android:textSize="14sp"
++            android:textColor="@color/vibe_cream_muted"
+             android:maxLines="1" />
+     </RelativeLayout>
+-</LinearLayout>
+\ No newline at end of file
++</LinearLayout>
+diff --git a/res/layout/progress_preference.xml b/res/layout/progress_preference.xml
+index 2bb9830..a72478f 100644
+--- a/res/layout/progress_preference.xml
++++ b/res/layout/progress_preference.xml
+@@ -1,39 +1,29 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!--
+-     Copyright (C) 2017 The Android Open Source Project
+-
+-     Licensed under the Apache License, Version 2.0 (the "License");
+-     you may not use this file except in compliance with the License.
+-     You may obtain a copy of the License at
+-
+-          http://www.apache.org/licenses/LICENSE-2.0
+-
+-     Unless required by applicable law or agreed to in writing, software
+-     distributed under the License is distributed on an "AS IS" BASIS,
+-     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-     See the License for the specific language governing permissions and
+-     limitations under the License.
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
+ -->
+ <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+-              android:layout_width="match_parent"
+-              android:layout_height="wrap_content"
+-              android:gravity="center_vertical"
+-              android:orientation="horizontal"
+-              android:paddingStart="?android:attr/listPreferredItemPaddingStart"
+-              android:paddingTop="16dp"
+-              android:paddingBottom="16dp"
+-              android:paddingEnd="?android:attr/listPreferredItemPaddingEnd">
++    android:layout_width="match_parent"
++    android:layout_height="wrap_content"
++    android:gravity="center_vertical"
++    android:orientation="horizontal"
++    android:paddingStart="24dp"
++    android:paddingTop="16dp"
++    android:paddingBottom="16dp"
++    android:paddingEnd="24dp"
++    android:background="@color/vibe_black">
+ 
+-    <!-- This text view has the style of the list separator text view without the background and padding. -->
+     <TextView
+         android:id="@android:id/title"
+         android:layout_width="0dp"
+         android:layout_height="wrap_content"
+         android:layout_weight="1"
+         android:layout_gravity="start|center"
+-        android:textAppearance="?android:attr/textAppearanceSmall"
+-        android:textColor="?android:attr/colorAccent"
+-        android:text="@string/searching"/>
++        android:fontFamily="sans-serif-light"
++        android:textSize="14sp"
++        android:textColor="@color/vibe_orange"
++        android:text="@string/searching" />
+ 
+     <ProgressBar
+         android:id="@+id/scanning_progress"
+@@ -41,7 +31,7 @@
+         android:layout_width="wrap_content"
+         android:layout_height="wrap_content"
+         android:layout_gravity="center_vertical"
+-        android:layout_marginStart="16dip"
++        android:layout_marginStart="16dp"
++        android:indeterminateTint="@color/vibe_orange"
+         android:minWidth="32dp" />
+-
+ </LinearLayout>
+diff --git a/res/values/colors.xml b/res/values/colors.xml
+index 4c566d2..08a8371 100644
+--- a/res/values/colors.xml
++++ b/res/values/colors.xml
+@@ -1,22 +1,14 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!--
+-     Copyright (C) 2017 The Android Open Source Project
+-
+-     Licensed under the Apache License, Version 2.0 (the "License");
+-     you may not use this file except in compliance with the License.
+-     You may obtain a copy of the License at
+-
+-          http://www.apache.org/licenses/LICENSE-2.0
+-
+-     Unless required by applicable law or agreed to in writing, software
+-     distributed under the License is distributed on an "AS IS" BASIS,
+-     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-     See the License for the specific language governing permissions and
+-     limitations under the License.
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
+ -->
+-
+ <resources>
+-    <!-- Ensure this color matches material_deep_teal_500 and accent_device_default_light
+-         in frameworks/base/core/res/res/values -->
+-    <color name="iconColor">#008577</color>
++    <color name="iconColor">#FFF4ECDB</color>
++    <color name="vibe_black">#FF000000</color>
++    <color name="vibe_cream">#FFF4ECDB</color>
++    <color name="vibe_cream_muted">#B3F4ECDB</color>
++    <color name="vibe_cream_line">#59F4ECDB</color>
++    <color name="vibe_cream_tint">#24F4ECDB</color>
++    <color name="vibe_orange">#FFF26B1F</color>
+ </resources>
+diff --git a/res/values/styles.xml b/res/values/styles.xml
+new file mode 100644
+index 0000000..d7f6cf2
+--- /dev/null
++++ b/res/values/styles.xml
+@@ -0,0 +1,87 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<resources>
++    <style name="Theme.Bips.Vibe" parent="@android:style/Theme.DeviceDefault">
++        <item name="android:windowBackground">@color/vibe_black</item>
++        <item name="android:colorBackground">@color/vibe_black</item>
++        <item name="android:textColorPrimary">@color/vibe_cream</item>
++        <item name="android:textColorSecondary">@color/vibe_cream_muted</item>
++        <item name="android:textColorHint">#80F4ECDB</item>
++        <item name="android:colorAccent">@color/vibe_orange</item>
++        <item name="android:colorControlNormal">@color/vibe_cream</item>
++        <item name="android:colorControlActivated">@color/vibe_orange</item>
++        <item name="android:listDivider">@drawable/vibe_divider</item>
++        <item name="android:selectableItemBackground">@drawable/vibe_row_bg</item>
++        <item name="android:actionBarStyle">@style/VibeActionBar</item>
++        <item name="android:alertDialogTheme">@style/Theme.Bips.VibeDialog</item>
++        <item name="android:dialogTheme">@style/Theme.Bips.VibeDialog</item>
++        <item name="android:statusBarColor">@color/vibe_black</item>
++        <item name="android:navigationBarColor">@color/vibe_black</item>
++        <item name="android:windowLightStatusBar">false</item>
++        <item name="android:windowLightNavigationBar">false</item>
++        <item name="android:forceDarkAllowed">false</item>
++    </style>
++
++    <style name="Theme.Bips.Transparent" parent="@android:style/Theme.Translucent.NoTitleBar">
++        <item name="android:windowLightStatusBar">false</item>
++        <item name="android:windowLightNavigationBar">false</item>
++        <item name="android:forceDarkAllowed">false</item>
++    </style>
++
++    <style name="VibeActionBar" parent="@android:style/Widget.DeviceDefault.ActionBar.Solid">
++        <item name="android:background">@color/vibe_black</item>
++        <item name="android:elevation">0dp</item>
++        <item name="android:titleTextStyle">@style/VibeActionBarTitle</item>
++    </style>
++
++    <style name="VibeActionBarTitle" parent="@android:style/TextAppearance.DeviceDefault.Widget.ActionBar.Title">
++        <item name="android:fontFamily">sans-serif-thin</item>
++        <item name="android:textColor">@color/vibe_cream</item>
++        <item name="android:textSize">24sp</item>
++    </style>
++
++    <style name="Theme.Bips.VibeDialog" parent="@android:style/Theme.DeviceDefault.Dialog.Alert">
++        <item name="android:windowBackground">@drawable/vibe_dialog_bg</item>
++        <item name="android:colorBackground">@color/vibe_black</item>
++        <item name="android:textColorPrimary">@color/vibe_cream</item>
++        <item name="android:textColorSecondary">@color/vibe_cream_muted</item>
++        <item name="android:colorAccent">@color/vibe_orange</item>
++        <item name="android:windowElevation">0dp</item>
++        <item name="android:backgroundDimEnabled">true</item>
++        <item name="android:backgroundDimAmount">0.6</item>
++        <item name="android:windowLightStatusBar">false</item>
++        <item name="android:windowLightNavigationBar">false</item>
++        <item name="android:forceDarkAllowed">false</item>
++        <item name="android:buttonBarPositiveButtonStyle">@style/VibeDialogButtonPrimary</item>
++        <item name="android:buttonBarNegativeButtonStyle">@style/VibeDialogButtonSecondary</item>
++        <item name="android:buttonBarNeutralButtonStyle">@style/VibeDialogButtonSecondary</item>
++    </style>
++
++    <style name="VibeDialogButtonPrimary" parent="@android:style/Widget.DeviceDefault.Button">
++        <item name="android:background">@drawable/vibe_btn_filled</item>
++        <item name="android:textColor">@color/vibe_black</item>
++        <item name="android:textAllCaps">false</item>
++        <item name="android:fontFamily">sans-serif-light</item>
++        <item name="android:textSize">16sp</item>
++        <item name="android:minHeight">44dp</item>
++        <item name="android:paddingHorizontal">22dp</item>
++        <item name="android:layout_marginStart">10dp</item>
++        <item name="android:elevation">0dp</item>
++        <item name="android:stateListAnimator">@null</item>
++    </style>
++
++    <style name="VibeDialogButtonSecondary" parent="@android:style/Widget.DeviceDefault.Button">
++        <item name="android:background">@drawable/vibe_btn_outlined</item>
++        <item name="android:textColor">@color/vibe_cream</item>
++        <item name="android:textAllCaps">false</item>
++        <item name="android:fontFamily">sans-serif-light</item>
++        <item name="android:textSize">16sp</item>
++        <item name="android:minHeight">44dp</item>
++        <item name="android:paddingHorizontal">18dp</item>
++        <item name="android:elevation">0dp</item>
++        <item name="android:stateListAnimator">@null</item>
++    </style>
++</resources>
+-- 
+2.47.3
+

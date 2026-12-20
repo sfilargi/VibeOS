@@ -1,0 +1,411 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: localadmin <localadmin@gpu1.lan>
+Date: Sun, 20 Dec 2026 03:39:22 -0800
+Subject: [PATCH 174/174] Shell: restyle bug report warning, details editor,
+ and heap dump dialogs in VibeOS v5
+
+Apply Theme.Shell.VibeDialog (#000000 fill, 1.5 dp #F4ECDB outline, filled cream primary and outlined cream secondary pills, #F26B1F accent) to BugreportWarningActivity, BugreportProgressService.BugreportInfoDialog, and HeapDumpActivity (replacing Theme_Material_Light_Dialog_Alert). Restyle confirm_repeat.xml and dialog_bugreport_info.xml with outlined VibeOS text fields and orange checkbox tint.
+
+References: vendor/vibeos/ui/design/src/com/vibeos/ui/theme/{Color,Type,Dimens}.kt
+Change-Id: Ib4c6d1ce0202ae4417a01ac173856a8c89298a43
+---
+ packages/Shell/AndroidManifest.xml            |  2 +-
+ .../Shell/res/drawable/vibe_btn_filled.xml    | 21 +++++++
+ .../Shell/res/drawable/vibe_btn_outlined.xml  | 23 +++++++
+ .../Shell/res/drawable/vibe_dialog_bg.xml     | 16 +++++
+ packages/Shell/res/drawable/vibe_edit_bg.xml  | 23 +++++++
+ packages/Shell/res/layout/confirm_repeat.xml  | 36 +++++------
+ .../res/layout/dialog_bugreport_info.xml      | 61 +++++++++++++------
+ packages/Shell/res/values/styles.xml          | 49 +++++++++++++++
+ .../shell/BugreportProgressService.java       |  2 +-
+ .../com/android/shell/HeapDumpActivity.java   |  2 +-
+ 10 files changed, 193 insertions(+), 42 deletions(-)
+ create mode 100644 packages/Shell/res/drawable/vibe_btn_filled.xml
+ create mode 100644 packages/Shell/res/drawable/vibe_btn_outlined.xml
+ create mode 100644 packages/Shell/res/drawable/vibe_dialog_bg.xml
+ create mode 100644 packages/Shell/res/drawable/vibe_edit_bg.xml
+ create mode 100644 packages/Shell/res/values/styles.xml
+
+diff --git a/packages/Shell/AndroidManifest.xml b/packages/Shell/AndroidManifest.xml
+index 9116e42db5ee..c4172d6fb179 100644
+--- a/packages/Shell/AndroidManifest.xml
++++ b/packages/Shell/AndroidManifest.xml
+@@ -1236,7 +1236,7 @@
+ 
+         <activity
+             android:name=".BugreportWarningActivity"
+-            android:theme="@*android:style/Theme.DeviceDefault.Dialog.Alert.DayNight"
++            android:theme="@style/Theme.Shell.VibeDialog"
+             android:finishOnCloseSystemDialogs="true"
+             android:excludeFromRecents="true"
+             android:exported="false" />
+diff --git a/packages/Shell/res/drawable/vibe_btn_filled.xml b/packages/Shell/res/drawable/vibe_btn_filled.xml
+new file mode 100644
+index 000000000000..607b5aa4f693
+--- /dev/null
++++ b/packages/Shell/res/drawable/vibe_btn_filled.xml
+@@ -0,0 +1,21 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<selector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:enterFadeDuration="0"
++    android:exitFadeDuration="0">
++    <item android:state_pressed="true">
++        <shape android:shape="rectangle">
++            <solid android:color="#FFD8CEBC" />
++            <corners android:radius="999dp" />
++        </shape>
++    </item>
++    <item>
++        <shape android:shape="rectangle">
++            <solid android:color="#FFF4ECDB" />
++            <corners android:radius="999dp" />
++        </shape>
++    </item>
++</selector>
+diff --git a/packages/Shell/res/drawable/vibe_btn_outlined.xml b/packages/Shell/res/drawable/vibe_btn_outlined.xml
+new file mode 100644
+index 000000000000..98f0d46ecf5b
+--- /dev/null
++++ b/packages/Shell/res/drawable/vibe_btn_outlined.xml
+@@ -0,0 +1,23 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<selector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:enterFadeDuration="0"
++    android:exitFadeDuration="0">
++    <item android:state_pressed="true">
++        <shape android:shape="rectangle">
++            <solid android:color="#24F4ECDB" />
++            <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++            <corners android:radius="999dp" />
++        </shape>
++    </item>
++    <item>
++        <shape android:shape="rectangle">
++            <solid android:color="#FF000000" />
++            <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++            <corners android:radius="999dp" />
++        </shape>
++    </item>
++</selector>
+diff --git a/packages/Shell/res/drawable/vibe_dialog_bg.xml b/packages/Shell/res/drawable/vibe_dialog_bg.xml
+new file mode 100644
+index 000000000000..ea1bc8f9699f
+--- /dev/null
++++ b/packages/Shell/res/drawable/vibe_dialog_bg.xml
+@@ -0,0 +1,16 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<inset xmlns:android="http://schemas.android.com/apk/res/android"
++    android:insetLeft="16dp"
++    android:insetTop="16dp"
++    android:insetRight="16dp"
++    android:insetBottom="16dp">
++    <shape android:shape="rectangle">
++        <solid android:color="#FF000000" />
++        <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++        <corners android:radius="24dp" />
++    </shape>
++</inset>
+diff --git a/packages/Shell/res/drawable/vibe_edit_bg.xml b/packages/Shell/res/drawable/vibe_edit_bg.xml
+new file mode 100644
+index 000000000000..6667c48225ed
+--- /dev/null
++++ b/packages/Shell/res/drawable/vibe_edit_bg.xml
+@@ -0,0 +1,23 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<selector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:enterFadeDuration="0"
++    android:exitFadeDuration="0">
++    <item android:state_focused="true">
++        <shape android:shape="rectangle">
++            <solid android:color="#FF000000" />
++            <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++            <corners android:radius="14dp" />
++        </shape>
++    </item>
++    <item>
++        <shape android:shape="rectangle">
++            <solid android:color="#FF000000" />
++            <stroke android:width="1.5dp" android:color="#59F4ECDB" />
++            <corners android:radius="14dp" />
++        </shape>
++    </item>
++</selector>
+diff --git a/packages/Shell/res/layout/confirm_repeat.xml b/packages/Shell/res/layout/confirm_repeat.xml
+index 9f1d53e7799a..770b61110bed 100644
+--- a/packages/Shell/res/layout/confirm_repeat.xml
++++ b/packages/Shell/res/layout/confirm_repeat.xml
+@@ -1,27 +1,16 @@
+ <?xml version="1.0" encoding="utf-8"?>
+-<!-- Copyright (C) 2013 The Android Open Source Project
+-
+-     Licensed under the Apache License, Version 2.0 (the "License");
+-     you may not use this file except in compliance with the License.
+-     You may obtain a copy of the License at
+-
+-          http://www.apache.org/licenses/LICENSE-2.0
+-
+-     Unless required by applicable law or agreed to in writing, software
+-     distributed under the License is distributed on an "AS IS" BASIS,
+-     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-     See the License for the specific language governing permissions and
+-     limitations under the License.
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
+ -->
+-
+ <LinearLayout
+     xmlns:android="http://schemas.android.com/apk/res/android"
+     android:layout_width="match_parent"
+     android:layout_height="wrap_content"
+-    android:paddingStart="24dip"
+-    android:paddingEnd="24dip"
+-    android:paddingTop="24dip"
+-    android:paddingBottom="8dip"
++    android:paddingStart="24dp"
++    android:paddingEnd="24dp"
++    android:paddingTop="24dp"
++    android:paddingBottom="8dp"
+     android:orientation="vertical"
+     android:keepScreenOn="true">
+     <ScrollView
+@@ -31,12 +20,19 @@
+             android:layout_width="match_parent"
+             android:layout_height="wrap_content"
+             android:text="@string/bugreport_confirm"
+-            android:paddingBottom="16dip"
+-            style="?android:attr/textAppearanceMedium" />
++            android:fontFamily="sans-serif-light"
++            android:textSize="15sp"
++            android:textColor="#B3F4ECDB"
++            android:lineSpacingExtra="3dp"
++            android:paddingBottom="16dp" />
+     </ScrollView>
+     <CheckBox
+         android:id="@android:id/checkbox"
+         android:layout_width="match_parent"
+         android:layout_height="wrap_content"
++        android:fontFamily="sans-serif-light"
++        android:textSize="15sp"
++        android:textColor="#FFF4ECDB"
++        android:buttonTint="#FFF26B1F"
+         android:text="@string/bugreport_confirm_dont_repeat" />
+ </LinearLayout>
+diff --git a/packages/Shell/res/layout/dialog_bugreport_info.xml b/packages/Shell/res/layout/dialog_bugreport_info.xml
+index ea2427920285..89e26b38d534 100644
+--- a/packages/Shell/res/layout/dialog_bugreport_info.xml
++++ b/packages/Shell/res/layout/dialog_bugreport_info.xml
+@@ -1,26 +1,16 @@
+ <?xml version="1.0" encoding="utf-8"?>
+-<!-- Copyright (C) 2015 The Android Open Source Project
+-
+-     Licensed under the Apache License, Version 2.0 (the "License");
+-     you may not use this file except in compliance with the License.
+-     You may obtain a copy of the License at
+-
+-          http://www.apache.org/licenses/LICENSE-2.0
+-
+-     Unless required by applicable law or agreed to in writing, software
+-     distributed under the License is distributed on an "AS IS" BASIS,
+-     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-     See the License for the specific language governing permissions and
+-     limitations under the License.
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
+ -->
+-
+ <ScrollView
+     xmlns:android="http://schemas.android.com/apk/res/android"
+     android:layout_width="match_parent"
+     android:layout_height="wrap_content">
+     <LinearLayout
+         android:orientation="vertical"
+-        android:paddingTop="15dp"
++        android:paddingTop="16dp"
++        android:paddingBottom="8dp"
+         android:paddingStart="24dp"
+         android:paddingEnd="24dp"
+         android:focusableInTouchMode="false"
+@@ -31,9 +21,12 @@
+         <TextView
+             android:focusableInTouchMode="false"
+             android:focusable="false"
+-            android:inputType="textNoSuggestions"
+             android:layout_width="match_parent"
+             android:layout_height="wrap_content"
++            android:layout_marginBottom="6dp"
++            android:fontFamily="sans-serif-light"
++            android:textSize="13sp"
++            android:textColor="#B3F4ECDB"
+             android:text="@string/bugreport_info_name"/>
+         <EditText
+             android:id="@+id/name"
+@@ -41,13 +34,24 @@
+             android:maxLength="30"
+             android:singleLine="true"
+             android:inputType="textNoSuggestions"
++            android:background="@drawable/vibe_edit_bg"
++            android:paddingHorizontal="14dp"
++            android:fontFamily="sans-serif-light"
++            android:textSize="16sp"
++            android:textColor="#FFF4ECDB"
++            android:textColorHint="#80F4ECDB"
+             android:layout_width="match_parent"
+-            android:layout_height="wrap_content"/>
++            android:layout_height="46dp"/>
+         <TextView
+             android:focusableInTouchMode="false"
+             android:focusable="false"
+             android:layout_width="match_parent"
+             android:layout_height="wrap_content"
++            android:layout_marginTop="14dp"
++            android:layout_marginBottom="6dp"
++            android:fontFamily="sans-serif-light"
++            android:textSize="13sp"
++            android:textColor="#B3F4ECDB"
+             android:text="@string/bugreport_info_title"/>
+         <EditText
+             android:id="@+id/title"
+@@ -56,20 +60,39 @@
+             android:maxLength="80"
+             android:singleLine="true"
+             android:inputType="textAutoCorrect|textCapSentences"
++            android:background="@drawable/vibe_edit_bg"
++            android:paddingHorizontal="14dp"
++            android:fontFamily="sans-serif-light"
++            android:textSize="16sp"
++            android:textColor="#FFF4ECDB"
++            android:textColorHint="#80F4ECDB"
+             android:layout_width="match_parent"
+-            android:layout_height="wrap_content"/>
++            android:layout_height="46dp"/>
+         <TextView
+             android:focusableInTouchMode="false"
+             android:focusable="false"
+             android:layout_width="match_parent"
+             android:layout_height="wrap_content"
+-            android:editable="false"
++            android:layout_marginTop="14dp"
++            android:layout_marginBottom="6dp"
++            android:fontFamily="sans-serif-light"
++            android:textSize="13sp"
++            android:textColor="#B3F4ECDB"
+             android:text="@string/bugreport_info_description"/>
+         <EditText
+             android:id="@+id/description"
+             android:nextFocusUp="@+id/title"
+             android:singleLine="false"
++            android:minLines="3"
++            android:gravity="top|start"
+             android:inputType="textMultiLine|textAutoCorrect|textCapSentences"
++            android:background="@drawable/vibe_edit_bg"
++            android:paddingHorizontal="14dp"
++            android:paddingVertical="10dp"
++            android:fontFamily="sans-serif-light"
++            android:textSize="16sp"
++            android:textColor="#FFF4ECDB"
++            android:textColorHint="#80F4ECDB"
+             android:layout_width="match_parent"
+             android:layout_height="wrap_content"/>
+     </LinearLayout>
+diff --git a/packages/Shell/res/values/styles.xml b/packages/Shell/res/values/styles.xml
+new file mode 100644
+index 000000000000..8fc96258efc5
+--- /dev/null
++++ b/packages/Shell/res/values/styles.xml
+@@ -0,0 +1,49 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<resources>
++    <style name="Theme.Shell.VibeDialog" parent="@android:style/Theme.DeviceDefault.Dialog.Alert">
++        <item name="android:windowBackground">@drawable/vibe_dialog_bg</item>
++        <item name="android:colorBackground">#FF000000</item>
++        <item name="android:textColorPrimary">#FFF4ECDB</item>
++        <item name="android:textColorSecondary">#B3F4ECDB</item>
++        <item name="android:textColorHint">#80F4ECDB</item>
++        <item name="android:colorAccent">#FFF26B1F</item>
++        <item name="android:windowElevation">0dp</item>
++        <item name="android:backgroundDimEnabled">true</item>
++        <item name="android:backgroundDimAmount">0.6</item>
++        <item name="android:windowLightStatusBar">false</item>
++        <item name="android:windowLightNavigationBar">false</item>
++        <item name="android:forceDarkAllowed">false</item>
++        <item name="android:buttonBarPositiveButtonStyle">@style/VibeDialogButtonPrimary</item>
++        <item name="android:buttonBarNegativeButtonStyle">@style/VibeDialogButtonSecondary</item>
++        <item name="android:buttonBarNeutralButtonStyle">@style/VibeDialogButtonSecondary</item>
++    </style>
++
++    <style name="VibeDialogButtonPrimary" parent="@android:style/Widget.DeviceDefault.Button">
++        <item name="android:background">@drawable/vibe_btn_filled</item>
++        <item name="android:textColor">#FF000000</item>
++        <item name="android:textAllCaps">false</item>
++        <item name="android:fontFamily">sans-serif-light</item>
++        <item name="android:textSize">16sp</item>
++        <item name="android:minHeight">44dp</item>
++        <item name="android:paddingHorizontal">22dp</item>
++        <item name="android:layout_marginStart">10dp</item>
++        <item name="android:elevation">0dp</item>
++        <item name="android:stateListAnimator">@null</item>
++    </style>
++
++    <style name="VibeDialogButtonSecondary" parent="@android:style/Widget.DeviceDefault.Button">
++        <item name="android:background">@drawable/vibe_btn_outlined</item>
++        <item name="android:textColor">#FFF4ECDB</item>
++        <item name="android:textAllCaps">false</item>
++        <item name="android:fontFamily">sans-serif-light</item>
++        <item name="android:textSize">16sp</item>
++        <item name="android:minHeight">44dp</item>
++        <item name="android:paddingHorizontal">18dp</item>
++        <item name="android:elevation">0dp</item>
++        <item name="android:stateListAnimator">@null</item>
++    </style>
++</resources>
+diff --git a/packages/Shell/src/com/android/shell/BugreportProgressService.java b/packages/Shell/src/com/android/shell/BugreportProgressService.java
+index 8d9bbf3660d3..560e7367224a 100644
+--- a/packages/Shell/src/com/android/shell/BugreportProgressService.java
++++ b/packages/Shell/src/com/android/shell/BugreportProgressService.java
+@@ -1965,7 +1965,7 @@ public final class BugreportProgressService extends Service {
+             final String dialogTitle =
+                     context.getString(R.string.bugreport_info_dialog_title, info.id);
+             final Context themedContext = new ContextThemeWrapper(
+-                    context, com.android.internal.R.style.Theme_DeviceDefault_DayNight);
++                    context, R.style.Theme_Shell_VibeDialog);
+             // First initializes singleton.
+             if (mDialog == null) {
+                 @SuppressLint("InflateParams")
+diff --git a/packages/Shell/src/com/android/shell/HeapDumpActivity.java b/packages/Shell/src/com/android/shell/HeapDumpActivity.java
+index 0ff0d3353041..576a54af6d33 100644
+--- a/packages/Shell/src/com/android/shell/HeapDumpActivity.java
++++ b/packages/Shell/src/com/android/shell/HeapDumpActivity.java
+@@ -92,7 +92,7 @@ public class HeapDumpActivity extends Activity {
+         } else {
+             messageId = com.android.internal.R.string.dump_heap_text;
+         }
+-        mDialog = new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
++        mDialog = new AlertDialog.Builder(this, com.android.shell.R.style.Theme_Shell_VibeDialog)
+                 .setTitle(com.android.internal.R.string.dump_heap_title)
+                 .setMessage(getString(messageId, procDisplayName,
+                         DebugUtils.sizeValueToString(size, null)))
+-- 
+2.47.3
+

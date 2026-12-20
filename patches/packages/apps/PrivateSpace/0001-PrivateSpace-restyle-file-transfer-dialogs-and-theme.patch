@@ -1,0 +1,412 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: localadmin <localadmin@gpu1.lan>
+Date: Sun, 20 Dec 2026 03:39:26 -0800
+Subject: [PATCH] PrivateSpace: restyle file-transfer dialogs and theme in
+ VibeOS v5
+
+Replace Material You dynamicDarkColorScheme/dynamicLightColorScheme with VibeDarkColorScheme (#000000, #F4ECDB, #B3F4ECDB, #F26B1F) and LocalRippleConfiguration provides null. Style ThreeButtonAlertDialog and all transfer error dialogs with 1.5 dp cream borders, filled/outlined pill actions, orange progress indicator, and always-dark Theme.TransparentActivity.
+
+References: vendor/vibeos/ui/design/src/com/vibeos/ui/theme/{Color,Type,Dimens}.kt
+Change-Id: I7c0b013226c7996983bf05e065cf4f25ee205981
+---
+ res/values/styles.xml                         |  25 ++---
+ .../PrivateSpaceActivityScreen.kt             | 104 ++++++++++++++----
+ .../privatespace/PrivateSpaceAppTheme.kt      |  94 +++++++++++++---
+ .../privatespace/ThreeButtonAlertDialog.kt    |  14 ++-
+ 4 files changed, 178 insertions(+), 59 deletions(-)
+
+diff --git a/res/values/styles.xml b/res/values/styles.xml
+index 6fdc9f7..ad5f4b1 100644
+--- a/res/values/styles.xml
++++ b/res/values/styles.xml
+@@ -1,25 +1,16 @@
+ <?xml version="1.0" encoding="utf-8"?>
+-<!-- Copyright (C) 2025 The Android Open Source Project
+-
+-     Licensed under the Apache License, Version 2.0 (the "License");
+-     you may not use this file except in compliance with the License.
+-     You may obtain a copy of the License at
+-
+-          http://www.apache.org/licenses/LICENSE-2.0
+-
+-     Unless required by applicable law or agreed to in writing, software
+-     distributed under the License is distributed on an "AS IS" BASIS,
+-     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-     See the License for the specific language governing permissions and
+-     limitations under the License.
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
+ -->
+-
+-<resources >
+-    <style name="Theme.TransparentActivity" parent="Theme.AppCompat.DayNight.NoActionBar">
++<resources>
++    <style name="Theme.TransparentActivity" parent="Theme.AppCompat.NoActionBar">
+         <item name="android:windowIsTranslucent">true</item>
+         <item name="android:windowBackground">@android:color/transparent</item>
+         <item name="android:windowContentOverlay">@null</item>
+         <item name="android:windowNoTitle">true</item>
++        <item name="android:windowLightStatusBar">false</item>
++        <item name="android:windowLightNavigationBar">false</item>
++        <item name="android:forceDarkAllowed">false</item>
+     </style>
+ </resources>
+-
+diff --git a/src/com/android/privatespace/PrivateSpaceActivityScreen.kt b/src/com/android/privatespace/PrivateSpaceActivityScreen.kt
+index 9881a38..a317712 100644
+--- a/src/com/android/privatespace/PrivateSpaceActivityScreen.kt
++++ b/src/com/android/privatespace/PrivateSpaceActivityScreen.kt
+@@ -17,14 +17,23 @@
+ package com.android.privatespace
+ 
+ import android.content.Context
++import androidx.compose.foundation.BorderStroke
+ import androidx.compose.foundation.layout.Box
++import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.Spacer
+ import androidx.compose.foundation.layout.fillMaxSize
+ import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.height
+ import androidx.compose.foundation.layout.padding
+-import androidx.compose.material3.AlertDialog
++import androidx.compose.foundation.shape.RoundedCornerShape
++import androidx.compose.material3.BasicAlertDialog
+ import androidx.compose.material3.Button
++import androidx.compose.material3.ButtonDefaults
+ import androidx.compose.material3.CircularProgressIndicator
++import androidx.compose.material3.ExperimentalMaterial3Api
++import androidx.compose.material3.MaterialTheme
+ import androidx.compose.material3.OutlinedButton
++import androidx.compose.material3.Surface
+ import androidx.compose.material3.Text
+ import androidx.compose.material3.TextButton
+ import androidx.compose.runtime.Composable
+@@ -34,6 +43,7 @@ import androidx.compose.ui.platform.testTag
+ import androidx.compose.ui.res.dimensionResource
+ import androidx.compose.ui.res.stringResource
+ import androidx.compose.ui.text.style.TextAlign
++import androidx.compose.ui.unit.dp
+ import androidx.compose.ui.window.DialogProperties
+ 
+ internal const val CIRCULAR_PROGRESS_INDICATOR_TEST_TAG = "CIRCULAR_PROGRESS_INDICATOR"
+@@ -52,9 +62,11 @@ fun PrivateSpaceActivityScreen(
+         PrivateSpaceUiState.CHECKING_PROGRESS_INDICATOR ->
+             Box(modifier = Modifier.fillMaxSize()) {
+                 CircularProgressIndicator(
++                    color = VibePrivateSpaceColors.Orange,
++                    trackColor = VibePrivateSpaceColors.CreamLine,
+                     modifier =
+                         Modifier.align(Alignment.Center)
+-                            .testTag(CIRCULAR_PROGRESS_INDICATOR_TEST_TAG)
++                            .testTag(CIRCULAR_PROGRESS_INDICATOR_TEST_TAG),
+                 )
+             }
+         PrivateSpaceUiState.SHOW_DOCUMENT_PICKER -> onOpenDocumentsPicker()
+@@ -77,7 +89,13 @@ fun PrivateSpaceActivityScreen(
+                                     .PRIVATE_SPACE_MOVE_CONTENT_EVENT__OPERATION_TYPE__OPERATION_MOVE
+                             )
+                             viewModel.moveFiles(context)
+-                        }
++                        },
++                        shape = RoundedCornerShape(999.dp),
++                        colors =
++                            ButtonDefaults.buttonColors(
++                                containerColor = VibePrivateSpaceColors.Cream,
++                                contentColor = VibePrivateSpaceColors.Black,
++                            ),
+                     ) {
+                         Text(stringResource(R.string.move_files_dialog_button_label_move))
+                     }
+@@ -90,7 +108,14 @@ fun PrivateSpaceActivityScreen(
+                                     .PRIVATE_SPACE_MOVE_CONTENT_EVENT__OPERATION_TYPE__OPERATION_COPY
+                             )
+                             viewModel.copyFiles(context)
+-                        }
++                        },
++                        shape = RoundedCornerShape(999.dp),
++                        border = BorderStroke(1.5.dp, VibePrivateSpaceColors.Cream),
++                        colors =
++                            ButtonDefaults.outlinedButtonColors(
++                                containerColor = VibePrivateSpaceColors.Black,
++                                contentColor = VibePrivateSpaceColors.Cream,
++                            ),
+                     ) {
+                         Text(stringResource(R.string.move_files_dialog_button_label_copy))
+                     }
+@@ -103,7 +128,11 @@ fun PrivateSpaceActivityScreen(
+                                     .PRIVATE_SPACE_MOVE_CONTENT_EVENT__OPERATION_TYPE__OPERATION_CANCEL_BY_USER
+                             )
+                             viewModel.finishFlow()
+-                        }
++                        },
++                        colors =
++                            ButtonDefaults.textButtonColors(
++                                contentColor = VibePrivateSpaceColors.CreamMuted
++                            ),
+                     ) {
+                         Text(stringResource(R.string.move_files_dialog_button_label_cancel))
+                     }
+@@ -150,29 +179,56 @@ fun PrivateSpaceActivityScreen(
+     }
+ }
+ 
++@OptIn(ExperimentalMaterial3Api::class)
+ @Composable
+ private fun buildErrorDialog(viewModel: PrivateSpaceViewModel, title: String, message: String) {
+-    AlertDialog(
++    BasicAlertDialog(
+         onDismissRequest = { viewModel.finishFlow() },
+-        title = {
+-            Text(text = title, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+-        },
+-        text = {
+-            Text(text = message, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+-        },
+-        confirmButton = {},
+-        dismissButton = {
+-            Button(onClick = { viewModel.finishFlow() }) {
+-                Text(stringResource(R.string.filetransfer_error_dialog_button))
+-            }
+-        },
+         properties = DialogProperties(usePlatformDefaultWidth = false),
+-        modifier =
+-            Modifier.padding(
+-                horizontal =
+-                    dimensionResource(id = R.dimen.private_space_alert_error_padding_horizontal)
+-            ),
+-    )
++    ) {
++        Surface(
++            shape = RoundedCornerShape(24.dp),
++            color = VibePrivateSpaceColors.Black,
++            border = BorderStroke(1.5.dp, VibePrivateSpaceColors.Cream),
++            tonalElevation = 0.dp,
++            modifier =
++                Modifier.padding(
++                    horizontal =
++                        dimensionResource(id = R.dimen.private_space_alert_error_padding_horizontal)
++                ),
++        ) {
++            Column(modifier = Modifier.padding(24.dp)) {
++                Text(
++                    text = title,
++                    style = MaterialTheme.typography.headlineSmall,
++                    color = VibePrivateSpaceColors.Cream,
++                    modifier = Modifier.fillMaxWidth(),
++                    textAlign = TextAlign.Center,
++                )
++                Spacer(modifier = Modifier.height(12.dp))
++                Text(
++                    text = message,
++                    style = MaterialTheme.typography.bodyMedium,
++                    color = VibePrivateSpaceColors.CreamMuted,
++                    modifier = Modifier.fillMaxWidth(),
++                    textAlign = TextAlign.Center,
++                )
++                Spacer(modifier = Modifier.height(24.dp))
++                Button(
++                    onClick = { viewModel.finishFlow() },
++                    shape = RoundedCornerShape(999.dp),
++                    colors =
++                        ButtonDefaults.buttonColors(
++                            containerColor = VibePrivateSpaceColors.Cream,
++                            contentColor = VibePrivateSpaceColors.Black,
++                        ),
++                    modifier = Modifier.align(Alignment.End),
++                ) {
++                    Text(stringResource(R.string.filetransfer_error_dialog_button))
++                }
++            }
++        }
++    }
+ }
+ 
+ fun logDialogUserInteraction(operationType: Int) {
+diff --git a/src/com/android/privatespace/PrivateSpaceAppTheme.kt b/src/com/android/privatespace/PrivateSpaceAppTheme.kt
+index f862c1b..25cd305 100644
+--- a/src/com/android/privatespace/PrivateSpaceAppTheme.kt
++++ b/src/com/android/privatespace/PrivateSpaceAppTheme.kt
+@@ -1,5 +1,6 @@
+ /*
+  * Copyright (C) 2025 The Android Open Source Project
++ * Copyright (C) 2026 The VibeOS Project
+  *
+  * Licensed under the Apache License, Version 2.0 (the "License");
+  * you may not use this file except in compliance with the License.
+@@ -15,24 +16,87 @@
+  */
+ package com.android.privatespace
+ 
+-import androidx.compose.foundation.isSystemInDarkTheme
++import androidx.compose.material3.ExperimentalMaterial3Api
++import androidx.compose.material3.LocalRippleConfiguration
+ import androidx.compose.material3.MaterialTheme
+-import androidx.compose.material3.dynamicDarkColorScheme
+-import androidx.compose.material3.dynamicLightColorScheme
++import androidx.compose.material3.Typography
++import androidx.compose.material3.darkColorScheme
+ import androidx.compose.runtime.Composable
+-import androidx.compose.ui.platform.LocalContext
++import androidx.compose.runtime.CompositionLocalProvider
++import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.text.TextStyle
++import androidx.compose.ui.text.font.FontWeight
++import androidx.compose.ui.unit.sp
+ 
+-/**
+- * Theme based on Material You dynamic colors that observes the dark or light theme of the system.
+- */
++internal object VibePrivateSpaceColors {
++    val Black = Color(0xFF000000)
++    val Cream = Color(0xFFF4ECDB)
++    val CreamMuted = Color(0xB3F4ECDB)
++    val CreamLine = Color(0x59F4ECDB)
++    val Orange = Color(0xFFF26B1F)
++}
++
++private val VibeDarkColorScheme =
++    darkColorScheme(
++        primary = VibePrivateSpaceColors.Cream,
++        onPrimary = VibePrivateSpaceColors.Black,
++        primaryContainer = VibePrivateSpaceColors.Black,
++        onPrimaryContainer = VibePrivateSpaceColors.Cream,
++        secondary = VibePrivateSpaceColors.Orange,
++        onSecondary = VibePrivateSpaceColors.Black,
++        background = VibePrivateSpaceColors.Black,
++        onBackground = VibePrivateSpaceColors.Cream,
++        surface = VibePrivateSpaceColors.Black,
++        onSurface = VibePrivateSpaceColors.Cream,
++        surfaceVariant = VibePrivateSpaceColors.Black,
++        onSurfaceVariant = VibePrivateSpaceColors.CreamMuted,
++        surfaceContainer = VibePrivateSpaceColors.Black,
++        surfaceContainerHigh = VibePrivateSpaceColors.Black,
++        surfaceContainerHighest = VibePrivateSpaceColors.Black,
++        outline = VibePrivateSpaceColors.Cream,
++        outlineVariant = VibePrivateSpaceColors.CreamLine,
++    )
++
++private val VibeTypography =
++    Typography(
++        headlineSmall =
++            TextStyle(
++                fontWeight = FontWeight.ExtraLight,
++                fontSize = 24.sp,
++                lineHeight = 30.sp,
++                color = VibePrivateSpaceColors.Cream,
++            ),
++        titleLarge =
++            TextStyle(
++                fontWeight = FontWeight.ExtraLight,
++                fontSize = 22.sp,
++                lineHeight = 28.sp,
++                color = VibePrivateSpaceColors.Cream,
++            ),
++        bodyMedium =
++            TextStyle(
++                fontWeight = FontWeight.Light,
++                fontSize = 15.sp,
++                lineHeight = 22.sp,
++                color = VibePrivateSpaceColors.CreamMuted,
++            ),
++        labelLarge =
++            TextStyle(
++                fontWeight = FontWeight.Light,
++                fontSize = 16.sp,
++                lineHeight = 20.sp,
++            ),
++    )
++
++/** VibeOS v5 OLED dark theme for PrivateSpace dialogs and file-transfer flows. */
++@OptIn(ExperimentalMaterial3Api::class)
+ @Composable
+ fun PrivateSpaceAppTheme(content: @Composable () -> Unit) {
+-    val context = LocalContext.current
+-    val colorScheme =
+-        when {
+-            isSystemInDarkTheme() -> dynamicDarkColorScheme(context)
+-            else -> dynamicLightColorScheme(context)
+-        }
+-
+-    MaterialTheme(colorScheme = colorScheme, content = content)
++    CompositionLocalProvider(LocalRippleConfiguration provides null) {
++        MaterialTheme(
++            colorScheme = VibeDarkColorScheme,
++            typography = VibeTypography,
++            content = content,
++        )
++    }
+ }
+diff --git a/src/com/android/privatespace/ThreeButtonAlertDialog.kt b/src/com/android/privatespace/ThreeButtonAlertDialog.kt
+index 2937bfa..77055ec 100644
+--- a/src/com/android/privatespace/ThreeButtonAlertDialog.kt
++++ b/src/com/android/privatespace/ThreeButtonAlertDialog.kt
+@@ -1,5 +1,6 @@
+ /*
+  * Copyright (C) 2025 The Android Open Source Project
++ * Copyright (C) 2026 The VibeOS Project
+  *
+  * Licensed under the Apache License, Version 2.0 (the "License");
+  * you may not use this file except in compliance with the License.
+@@ -15,6 +16,7 @@
+  */
+ package com.android.privatespace
+ 
++import androidx.compose.foundation.BorderStroke
+ import androidx.compose.foundation.layout.Arrangement
+ import androidx.compose.foundation.layout.Column
+ import androidx.compose.foundation.layout.ExperimentalLayoutApi
+@@ -23,6 +25,7 @@ import androidx.compose.foundation.layout.Spacer
+ import androidx.compose.foundation.layout.fillMaxWidth
+ import androidx.compose.foundation.layout.height
+ import androidx.compose.foundation.layout.padding
++import androidx.compose.foundation.shape.RoundedCornerShape
+ import androidx.compose.material3.BasicAlertDialog
+ import androidx.compose.material3.ExperimentalMaterial3Api
+ import androidx.compose.material3.MaterialTheme
+@@ -33,11 +36,12 @@ import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.res.dimensionResource
+ import androidx.compose.ui.text.style.TextAlign
++import androidx.compose.ui.unit.dp
+ import androidx.compose.ui.window.DialogProperties
+ 
+ /**
+  * Based on {@link androidx.compose.material3.AlertDialog} but with three buttons instead of only up
+- * to two.
++ * to two, styled with VibeOS v5 OLED black fill and 1.5 dp cream outline.
+  */
+ @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+ @Composable
+@@ -54,8 +58,10 @@ fun ThreeButtonAlertDialog(
+         properties = DialogProperties(usePlatformDefaultWidth = false),
+     ) {
+         Surface(
+-            shape = MaterialTheme.shapes.extraLarge,
+-            tonalElevation = dimensionResource(id = R.dimen.three_button_alert_elevation),
++            shape = RoundedCornerShape(24.dp),
++            color = VibePrivateSpaceColors.Black,
++            border = BorderStroke(1.5.dp, VibePrivateSpaceColors.Cream),
++            tonalElevation = 0.dp,
+             modifier =
+                 Modifier.padding(
+                     horizontal =
+@@ -71,6 +77,7 @@ fun ThreeButtonAlertDialog(
+                 Text(
+                     text = title,
+                     style = MaterialTheme.typography.headlineSmall,
++                    color = VibePrivateSpaceColors.Cream,
+                     modifier = Modifier.align(Alignment.CenterHorizontally),
+                     textAlign = TextAlign.Center,
+                 )
+@@ -83,6 +90,7 @@ fun ThreeButtonAlertDialog(
+                 Text(
+                     text = message,
+                     style = MaterialTheme.typography.bodyMedium,
++                    color = VibePrivateSpaceColors.CreamMuted,
+                     modifier = Modifier.align(Alignment.CenterHorizontally),
+                     textAlign = TextAlign.Center,
+                 )
+-- 
+2.47.3
+

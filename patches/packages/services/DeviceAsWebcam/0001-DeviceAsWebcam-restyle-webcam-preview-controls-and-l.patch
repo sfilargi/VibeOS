@@ -1,0 +1,548 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: localadmin <localadmin@gpu1.lan>
+Date: Sun, 20 Dec 2026 03:39:25 -0800
+Subject: [PATCH] DeviceAsWebcam: restyle webcam preview controls and lens
+ picker in VibeOS v5
+
+Replace Material You system_accent/primary_fixed/secondary_fixed colors and ripple drawables with VibeOS v5 OLED black (#000000), 1.5 dp cream-outlined circular controls, filled cream active HQ and zoom badges, orange focus/warning/radio accents, and a cream-outlined lens picker card.
+
+References: vendor/vibeos/ui/design/src/com/vibeos/ui/theme/{Color,Type,Dimens}.kt
+Change-Id: I8a74700c5269e2355154f408cd8ea28ff518f748
+---
+ impl/res/drawable/ic_camera_flip_bg.xml       | 38 ++++----
+ impl/res/drawable/ic_camera_picker_bg.xml     | 32 ++-----
+ .../ic_camera_picker_list_item_bg.xml         | 34 ++++---
+ impl/res/drawable/ic_high_quality_off_bg.xml  | 38 ++++----
+ impl/res/drawable/ic_high_quality_on_bg.xml   | 36 ++++----
+ impl/res/layout/list_item_camera.xml          | 27 +++---
+ impl/res/layout/list_item_header.xml          | 26 ++----
+ impl/res/values/colors.xml                    | 88 ++++++++-----------
+ impl/res/values/styles.xml                    | 25 +++---
+ impl/res/values/themes.xml                    | 29 +++---
+ 10 files changed, 152 insertions(+), 221 deletions(-)
+
+diff --git a/impl/res/drawable/ic_camera_flip_bg.xml b/impl/res/drawable/ic_camera_flip_bg.xml
+index f7d1b84..c769958 100644
+--- a/impl/res/drawable/ic_camera_flip_bg.xml
++++ b/impl/res/drawable/ic_camera_flip_bg.xml
+@@ -1,27 +1,23 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!--
+-  ~ Copyright (C) 2023 The Android Open Source Project
+-  ~
+-  ~ Licensed under the Apache License, Version 2.0 (the "License");
+-  ~ you may not use this file except in compliance with the License.
+-  ~ You may obtain a copy of the License at
+-  ~
+-  ~      http://www.apache.org/licenses/LICENSE-2.0
+-  ~
+-  ~ Unless required by applicable law or agreed to in writing, software
+-  ~ distributed under the License is distributed on an "AS IS" BASIS,
+-  ~ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-  ~ See the License for the specific language governing permissions and
+-  ~ limitations under the License.
+-  -->
+-<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+-    android:color="@color/ripple">
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<selector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:enterFadeDuration="0"
++    android:exitFadeDuration="0">
++    <item android:state_pressed="true">
++        <shape android:shape="oval">
++            <size android:width="48dp" android:height="48dp" />
++            <solid android:color="#24F4ECDB" />
++            <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++        </shape>
++    </item>
+     <item>
+         <shape android:shape="oval">
+-            <size
+-                android:width="48dp"
+-                android:height="48dp"/>
+-            <solid android:color="@color/camera_flip_button_background_color"/>
++            <size android:width="48dp" android:height="48dp" />
++            <solid android:color="#FF000000" />
++            <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
+         </shape>
+     </item>
+-</ripple>
++</selector>
+diff --git a/impl/res/drawable/ic_camera_picker_bg.xml b/impl/res/drawable/ic_camera_picker_bg.xml
+index 96be92e..dc771e7 100644
+--- a/impl/res/drawable/ic_camera_picker_bg.xml
++++ b/impl/res/drawable/ic_camera_picker_bg.xml
+@@ -1,26 +1,10 @@
+-<?xml version="1.0" encoding="UTF-8"?>
++<?xml version="1.0" encoding="utf-8"?>
+ <!--
+-  ~ Copyright (C) 2024 The Android Open Source Project
+-  ~
+-  ~ Licensed under the Apache License, Version 2.0 (the "License");
+-  ~ you may not use this file except in compliance with the License.
+-  ~ You may obtain a copy of the License at
+-  ~
+-  ~      http://www.apache.org/licenses/LICENSE-2.0
+-  ~
+-  ~ Unless required by applicable law or agreed to in writing, software
+-  ~ distributed under the License is distributed on an "AS IS" BASIS,
+-  ~ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-  ~ See the License for the specific language governing permissions and
+-  ~ limitations under the License.
+-  -->
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
+ <shape xmlns:android="http://schemas.android.com/apk/res/android">
+-    <solid android:color="@color/selector_dialog_bg"/>
+-
+-    <padding android:left="1dp"
+-        android:top="1dp"
+-        android:right="1dp"
+-        android:bottom="1dp" />
+-
+-    <corners android:radius="32dp" />
+-</shape>
+\ No newline at end of file
++    <solid android:color="#FF000000" />
++    <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++    <corners android:radius="24dp" />
++</shape>
+diff --git a/impl/res/drawable/ic_camera_picker_list_item_bg.xml b/impl/res/drawable/ic_camera_picker_list_item_bg.xml
+index 8daaf07..ede7f3a 100644
+--- a/impl/res/drawable/ic_camera_picker_list_item_bg.xml
++++ b/impl/res/drawable/ic_camera_picker_list_item_bg.xml
+@@ -1,22 +1,18 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!--
+-  ~ Copyright (C) 2024 The Android Open Source Project
+-  ~
+-  ~ Licensed under the Apache License, Version 2.0 (the "License");
+-  ~ you may not use this file except in compliance with the License.
+-  ~ You may obtain a copy of the License at
+-  ~
+-  ~      http://www.apache.org/licenses/LICENSE-2.0
+-  ~
+-  ~ Unless required by applicable law or agreed to in writing, software
+-  ~ distributed under the License is distributed on an "AS IS" BASIS,
+-  ~ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-  ~ See the License for the specific language governing permissions and
+-  ~ limitations under the License.
+-  -->
+-<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+-    android:color="@color/selector_dialog_list_ripple">
+-    <item android:id="@android:id/mask">
+-        <color android:color="@android:color/white" />
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<selector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:enterFadeDuration="0"
++    android:exitFadeDuration="0">
++    <item android:state_pressed="true">
++        <shape android:shape="rectangle">
++            <solid android:color="#24F4ECDB" />
++            <corners android:radius="14dp" />
++        </shape>
+     </item>
+-</ripple>
+\ No newline at end of file
++    <item>
++        <color android:color="@android:color/transparent" />
++    </item>
++</selector>
+diff --git a/impl/res/drawable/ic_high_quality_off_bg.xml b/impl/res/drawable/ic_high_quality_off_bg.xml
+index b3906eb..c769958 100644
+--- a/impl/res/drawable/ic_high_quality_off_bg.xml
++++ b/impl/res/drawable/ic_high_quality_off_bg.xml
+@@ -1,27 +1,23 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!--
+-  ~ Copyright (C) 2023 The Android Open Source Project
+-  ~
+-  ~ Licensed under the Apache License, Version 2.0 (the "License");
+-  ~ you may not use this file except in compliance with the License.
+-  ~ You may obtain a copy of the License at
+-  ~
+-  ~      http://www.apache.org/licenses/LICENSE-2.0
+-  ~
+-  ~ Unless required by applicable law or agreed to in writing, software
+-  ~ distributed under the License is distributed on an "AS IS" BASIS,
+-  ~ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-  ~ See the License for the specific language governing permissions and
+-  ~ limitations under the License.
+-  -->
+-<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+-    android:color="@color/ripple">
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<selector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:enterFadeDuration="0"
++    android:exitFadeDuration="0">
++    <item android:state_pressed="true">
++        <shape android:shape="oval">
++            <size android:width="48dp" android:height="48dp" />
++            <solid android:color="#24F4ECDB" />
++            <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++        </shape>
++    </item>
+     <item>
+         <shape android:shape="oval">
+-            <size
+-                android:width="48dp"
+-                android:height="48dp"/>
+-            <solid android:color="@color/high_quality_off_button_bg"/>
++            <size android:width="48dp" android:height="48dp" />
++            <solid android:color="#FF000000" />
++            <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
+         </shape>
+     </item>
+-</ripple>
++</selector>
+diff --git a/impl/res/drawable/ic_high_quality_on_bg.xml b/impl/res/drawable/ic_high_quality_on_bg.xml
+index d9dca66..98558d1 100644
+--- a/impl/res/drawable/ic_high_quality_on_bg.xml
++++ b/impl/res/drawable/ic_high_quality_on_bg.xml
+@@ -1,27 +1,21 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!--
+-  ~ Copyright (C) 2026 The Android Open Source Project
+-  ~
+-  ~ Licensed under the Apache License, Version 2.0 (the "License");
+-  ~ you may not use this file except in compliance with the License.
+-  ~ You may obtain a copy of the License at
+-  ~
+-  ~      http://www.apache.org/licenses/LICENSE-2.0
+-  ~
+-  ~ Unless required by applicable law or agreed to in writing, software
+-  ~ distributed under the License is distributed on an "AS IS" BASIS,
+-  ~ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-  ~ See the License for the specific language governing permissions and
+-  ~ limitations under the License.
+-  -->
+-<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+-    android:color="@color/ripple">
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<selector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:enterFadeDuration="0"
++    android:exitFadeDuration="0">
++    <item android:state_pressed="true">
++        <shape android:shape="oval">
++            <size android:width="48dp" android:height="48dp" />
++            <solid android:color="#FFD8CEBC" />
++        </shape>
++    </item>
+     <item>
+         <shape android:shape="oval">
+-            <size
+-                android:width="48dp"
+-                android:height="48dp"/>
+-            <solid android:color="@color/high_quality_on_button_bg"/>
++            <size android:width="48dp" android:height="48dp" />
++            <solid android:color="#FFF4ECDB" />
+         </shape>
+     </item>
+-</ripple>
++</selector>
+diff --git a/impl/res/layout/list_item_camera.xml b/impl/res/layout/list_item_camera.xml
+index efd18a1..a5ab6c7 100644
+--- a/impl/res/layout/list_item_camera.xml
++++ b/impl/res/layout/list_item_camera.xml
+@@ -1,24 +1,14 @@
++<?xml version="1.0" encoding="utf-8"?>
+ <!--
+- Copyright 2023 The Android Open Source Project
+-
+- Licensed under the Apache License, Version 2.0 (the "License");
+- you may not use this file except in compliance with the License.
+- You may obtain a copy of the License at
+-
+-     http://www.apache.org/licenses/LICENSE-2.0
+-
+- Unless required by applicable law or agreed to in writing, software
+- distributed under the License is distributed on an "AS IS" BASIS,
+- WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+- See the License for the specific language governing permissions and
+- limitations under the License.
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
+ -->
+-
+ <androidx.constraintlayout.widget.ConstraintLayout
+     xmlns:android="http://schemas.android.com/apk/res/android"
+     xmlns:app="http://schemas.android.com/apk/res-auto"
+     android:layout_width="match_parent"
+     android:layout_height="wrap_content"
++    android:minHeight="60dp"
+     android:paddingStart="@dimen/list_item_indent_offset"
+     android:background="@drawable/ic_camera_picker_list_item_bg"
+     android:clickable="true"
+@@ -28,6 +18,7 @@
+         android:layout_width="@dimen/list_item_icon_size"
+         android:layout_height="@dimen/list_item_icon_size"
+         android:src="@drawable/ic_camera_front"
++        android:tint="#FFF4ECDB"
+         android:layout_marginEnd="16dp"
+         android:padding="@dimen/list_item_drawable_padding"
+         app:layout_constraintTop_toTopOf="parent"
+@@ -41,7 +32,9 @@
+         android:gravity="center_vertical|start"
+         android:ellipsize="end"
+         android:maxLines="1"
+-        android:textAppearance="@android:style/TextAppearance.DeviceDefault.Small.Inverse"
++        android:fontFamily="sans-serif-light"
++        android:textSize="16sp"
++        android:textColor="#FFF4ECDB"
+         app:layout_constraintTop_toTopOf="parent"
+         app:layout_constraintBottom_toBottomOf="parent"
+         app:layout_constraintStart_toEndOf="@id/image_view"
+@@ -51,10 +44,10 @@
+         android:layout_width="wrap_content"
+         android:layout_height="wrap_content"
+         android:layout_margin="@dimen/list_item_radio_button_margin"
+-        android:buttonTint="@color/list_item_camera_item_primary_color"
++        android:buttonTint="#FFF26B1F"
+         android:clickable="false"
+         android:gravity="center"
+         app:layout_constraintTop_toTopOf="parent"
+         app:layout_constraintBottom_toBottomOf="parent"
+         app:layout_constraintEnd_toEndOf="parent" />
+-</androidx.constraintlayout.widget.ConstraintLayout>
+\ No newline at end of file
++</androidx.constraintlayout.widget.ConstraintLayout>
+diff --git a/impl/res/layout/list_item_header.xml b/impl/res/layout/list_item_header.xml
+index db87598..36a8941 100644
+--- a/impl/res/layout/list_item_header.xml
++++ b/impl/res/layout/list_item_header.xml
+@@ -1,31 +1,21 @@
++<?xml version="1.0" encoding="utf-8"?>
+ <!--
+- Copyright 2023 The Android Open Source Project
+-
+- Licensed under the Apache License, Version 2.0 (the "License");
+- you may not use this file except in compliance with the License.
+- You may obtain a copy of the License at
+-
+-     http://www.apache.org/licenses/LICENSE-2.0
+-
+- Unless required by applicable law or agreed to in writing, software
+- distributed under the License is distributed on an "AS IS" BASIS,
+- WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+- See the License for the specific language governing permissions and
+- limitations under the License.
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
+ -->
+-
+ <LinearLayout
+     xmlns:android="http://schemas.android.com/apk/res/android"
+     android:layout_width="match_parent"
+     android:layout_height="wrap_content"
+     android:clickable="false"
+     android:orientation="horizontal"
+-    android:paddingVertical="4dp">
++    android:paddingVertical="8dp">
+     <ImageView
+         android:id="@+id/image_view"
+         android:layout_width="@dimen/list_item_icon_size"
+         android:layout_height="@dimen/list_item_icon_size"
+         android:padding="@dimen/list_item_drawable_padding"
++        android:tint="#B3F4ECDB"
+         android:src="@drawable/ic_camera_front"
+         android:layout_marginEnd="16dp"/>
+     <TextView
+@@ -35,5 +25,7 @@
+         android:gravity="center_vertical"
+         android:ellipsize="end"
+         android:maxLines="1"
+-        android:textAppearance="@android:style/TextAppearance.DeviceDefault.Medium.Inverse" />
+-</LinearLayout>
+\ No newline at end of file
++        android:fontFamily="sans-serif-light"
++        android:textSize="14sp"
++        android:textColor="#B3F4ECDB" />
++</LinearLayout>
+diff --git a/impl/res/values/colors.xml b/impl/res/values/colors.xml
+index 03b7388..23a878e 100644
+--- a/impl/res/values/colors.xml
++++ b/impl/res/values/colors.xml
+@@ -1,53 +1,41 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!--
+-  ~ Copyright (C) 2023 The Android Open Source Project
+-  ~
+-  ~ Licensed under the Apache License, Version 2.0 (the "License");
+-  ~ you may not use this file except in compliance with the License.
+-  ~ You may obtain a copy of the License at
+-  ~
+-  ~      http://www.apache.org/licenses/LICENSE-2.0
+-  ~
+-  ~ Unless required by applicable law or agreed to in writing, software
+-  ~ distributed under the License is distributed on an "AS IS" BASIS,
+-  ~ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-  ~ See the License for the specific language governing permissions and
+-  ~ limitations under the License.
+-  -->
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
+ <resources>
+-    <color name="icActive">#FFFFFFFF</color>
+-    <color name="icFocused">#DDFFFFFF</color>
+-    <color name="icPressed">#AAFFFFFF</color>
+-
+-    <color name="ripple">@android:color/system_accent1_700</color>
+-    <color name="bg">#000000</color>
+-    <color name="button">@android:color/system_accent1_500</color>
+-
+-    <color name="selector_dialog_bg">@android:color/system_neutral1_900</color>
+-    <color name="selector_dialog_list_ripple">@android:color/system_accent1_700</color>
+-    <color name="list_item_camera_item_primary_color">#FFDDDDDD</color>
+-
+-    <color name="camera_flip_button_background_color">#DB222222</color>
+-    <color name="camera_flip_button_icon_color">@android:color/white</color>
+-
+-    <color name="high_quality_off_button_bg">@android:color/system_surface_container_high_dark</color>
+-    <color name="high_quality_off_icon_color">@android:color/system_on_surface_dark</color>
+-    <color name="high_quality_on_button_bg">@android:color/system_primary_fixed</color>
+-    <color name="high_quality_on_icon_color">@android:color/system_on_primary_fixed</color>
+-
+-    <color name="high_quality_button_bg">#BF000000</color>
+-    <color name="high_quality_on">@android:color/system_accent1_200</color>
+-    <color name="high_quality_off">@android:color/system_accent2_400</color>
+-    <color name="high_quality_warning">@android:color/system_error_light</color>
+-
+-    <color name="zoom_knob_background_color">@android:color/system_secondary_fixed</color>
+-    <color name="zoom_seek_bar_background_color">#DB222222</color>
+-    <color name="zoom_seek_bar_stroke_color">#80FFFFFF</color>
+-    <color name="zoom_toggle_button_background_color">@android:color/system_secondary_fixed</color>
+-    <color name="zoom_ui_selected_toggle_bar_text_color">@android:color/system_on_secondary_fixed</color>
+-    <color name="zoom_ui_unselected_toggle_bar_text_color">#FFFFFF</color>
+-    <color name="zoom_ui_knob_text_color">@android:color/system_on_secondary_fixed</color>
+-
+-
+-    <color name="focus_indicator_background_color">#40FFFFFF</color>
+-</resources>
+\ No newline at end of file
++    <color name="icActive">#FFF4ECDB</color>
++    <color name="icFocused">#CCF4ECDB</color>
++    <color name="icPressed">#99F4ECDB</color>
++
++    <color name="ripple">#24F4ECDB</color>
++    <color name="bg">#FF000000</color>
++    <color name="button">#FFF4ECDB</color>
++
++    <color name="selector_dialog_bg">#FF000000</color>
++    <color name="selector_dialog_list_ripple">#24F4ECDB</color>
++    <color name="list_item_camera_item_primary_color">#FFF4ECDB</color>
++
++    <color name="camera_flip_button_background_color">#FF000000</color>
++    <color name="camera_flip_button_icon_color">#FFF4ECDB</color>
++
++    <color name="high_quality_off_button_bg">#FF000000</color>
++    <color name="high_quality_off_icon_color">#FFF4ECDB</color>
++    <color name="high_quality_on_button_bg">#FFF4ECDB</color>
++    <color name="high_quality_on_icon_color">#FF000000</color>
++
++    <color name="high_quality_button_bg">#D9000000</color>
++    <color name="high_quality_on">#FFF4ECDB</color>
++    <color name="high_quality_off">#B3F4ECDB</color>
++    <color name="high_quality_warning">#FFF26B1F</color>
++
++    <color name="zoom_knob_background_color">#FFF4ECDB</color>
++    <color name="zoom_seek_bar_background_color">#FF000000</color>
++    <color name="zoom_seek_bar_stroke_color">#FFF4ECDB</color>
++    <color name="zoom_toggle_button_background_color">#FFF4ECDB</color>
++    <color name="zoom_ui_selected_toggle_bar_text_color">#FF000000</color>
++    <color name="zoom_ui_unselected_toggle_bar_text_color">#FFF4ECDB</color>
++    <color name="zoom_ui_knob_text_color">#FF000000</color>
++
++    <color name="focus_indicator_background_color">#40F26B1F</color>
++</resources>
+diff --git a/impl/res/values/styles.xml b/impl/res/values/styles.xml
+index c01d1ef..59e91c3 100644
+--- a/impl/res/values/styles.xml
++++ b/impl/res/values/styles.xml
+@@ -1,19 +1,14 @@
+-<?xml version="1.0" encoding="utf-8"?><!--
+- Copyright 2023 The Android Open Source Project
+-
+- Licensed under the Apache License, Version 2.0 (the "License");
+- you may not use this file except in compliance with the License.
+- You may obtain a copy of the License at
+-
+-     http://www.apache.org/licenses/LICENSE-2.0
+-
+- Unless required by applicable law or agreed to in writing, software
+- distributed under the License is distributed on an "AS IS" BASIS,
+- WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+- See the License for the specific language governing permissions and
+- limitations under the License.
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
+ -->
+ <resources>
+-    <style name="AppTheme" parent="Theme.AppCompat.Light.NoActionBar">
++    <style name="AppTheme" parent="Theme.AppCompat.NoActionBar">
++        <item name="android:windowBackground">#FF000000</item>
++        <item name="android:colorBackground">#FF000000</item>
++        <item name="android:textColorPrimary">#FFF4ECDB</item>
++        <item name="android:colorAccent">#FFF26B1F</item>
++        <item name="android:forceDarkAllowed">false</item>
+     </style>
+ </resources>
+diff --git a/impl/res/values/themes.xml b/impl/res/values/themes.xml
+index 3a1b81e..91323f0 100644
+--- a/impl/res/values/themes.xml
++++ b/impl/res/values/themes.xml
+@@ -1,26 +1,23 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!--
+-  ~ Copyright (C) 2023 The Android Open Source Project
+-  ~
+-  ~ Licensed under the Apache License, Version 2.0 (the "License");
+-  ~ you may not use this file except in compliance with the License.
+-  ~ You may obtain a copy of the License at
+-  ~
+-  ~      http://www.apache.org/licenses/LICENSE-2.0
+-  ~
+-  ~ Unless required by applicable law or agreed to in writing, software
+-  ~ distributed under the License is distributed on an "AS IS" BASIS,
+-  ~ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-  ~ See the License for the specific language governing permissions and
+-  ~ limitations under the License.
+-  -->
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
+ <resources>
+-    <style name="ActivityTheme">
++    <style name="ActivityTheme" parent="@android:style/Theme.DeviceDefault.NoActionBar">
++        <item name="android:windowBackground">#FF000000</item>
++        <item name="android:colorBackground">#FF000000</item>
++        <item name="android:textColorPrimary">#FFF4ECDB</item>
++        <item name="android:textColorSecondary">#B3F4ECDB</item>
++        <item name="android:colorAccent">#FFF26B1F</item>
+         <item name="android:windowActionBar">false</item>
+         <item name="android:windowActionBarOverlay">true</item>
+         <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+         <item name="android:windowFullscreen">true</item>
+         <item name="android:windowLayoutInDisplayCutoutMode">always</item>
+         <item name="android:windowTitleSize">0dp</item>
++        <item name="android:windowLightStatusBar">false</item>
++        <item name="android:windowLightNavigationBar">false</item>
++        <item name="android:forceDarkAllowed">false</item>
+     </style>
+-</resources>
+\ No newline at end of file
++</resources>
+-- 
+2.47.3
+

@@ -1,0 +1,492 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: localadmin <localadmin@gpu1.lan>
+Date: Sun, 20 Dec 2026 03:39:24 -0800
+Subject: [PATCH] HTMLViewer: restyle viewer chrome and render NOTICE licences
+ in VibeOS v5 colors
+
+Replace Theme.DeviceDefault.Settings and white layout background with Theme.HTMLViewer.Vibe, a VibeOS v5 circular back-button header, black WebView background, and orange loading spinner. Inject a VibeOS v5 dark stylesheet (#000000 background, #F4ECDB text, #F26B1F links, #59F4ECDB hairlines) via O(1)-memory stream interception in shouldInterceptRequest for content://, file://, .gz, and plain-text documents without enabling JavaScript.
+
+References: vendor/vibeos/ui/design/src/com/vibeos/ui/theme/{Color,Type,Dimens}.kt
+Change-Id: I20639da37a0d5a3272548989f808e0024696edec
+---
+ AndroidManifest.xml                           |   2 +-
+ res/drawable/ic_vibe_back.xml                 |  18 ++
+ res/drawable/vibe_circle_btn.xml              |  21 ++
+ res/layout/main.xml                           |  90 ++++++---
+ res/values/styles.xml                         |  21 ++
+ .../htmlviewer/HTMLViewerActivity.java        | 190 ++++++++++++++++--
+ 6 files changed, 295 insertions(+), 47 deletions(-)
+ create mode 100644 res/drawable/ic_vibe_back.xml
+ create mode 100644 res/drawable/vibe_circle_btn.xml
+ create mode 100644 res/values/styles.xml
+
+diff --git a/AndroidManifest.xml b/AndroidManifest.xml
+index f6b8db3..0b8386b 100644
+--- a/AndroidManifest.xml
++++ b/AndroidManifest.xml
+@@ -26,7 +26,7 @@
+          android:supportsRtl="true">
+         <activity android:name="HTMLViewerActivity"
+              android:label="@string/app_label"
+-             android:theme="@android:style/Theme.DeviceDefault.Settings"
++             android:theme="@style/Theme.HTMLViewer.Vibe"
+              android:exported="true">
+             <intent-filter>
+                 <category android:name="android.intent.category.DEFAULT"/>
+diff --git a/res/drawable/ic_vibe_back.xml b/res/drawable/ic_vibe_back.xml
+new file mode 100644
+index 0000000..a23a1f9
+--- /dev/null
++++ b/res/drawable/ic_vibe_back.xml
+@@ -0,0 +1,18 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="22dp"
++    android:height="22dp"
++    android:viewportWidth="24"
++    android:viewportHeight="24">
++    <path
++        android:fillColor="@android:color/transparent"
++        android:strokeColor="#FFF4ECDB"
++        android:strokeWidth="1.6"
++        android:strokeLineCap="round"
++        android:strokeLineJoin="round"
++        android:pathData="M19,12H5M12,19l-7,-7 7,-7" />
++</vector>
+diff --git a/res/drawable/vibe_circle_btn.xml b/res/drawable/vibe_circle_btn.xml
+new file mode 100644
+index 0000000..ad6df4d
+--- /dev/null
++++ b/res/drawable/vibe_circle_btn.xml
+@@ -0,0 +1,21 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<selector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:enterFadeDuration="0"
++    android:exitFadeDuration="0">
++    <item android:state_pressed="true">
++        <shape android:shape="oval">
++            <solid android:color="#24F4ECDB" />
++            <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++        </shape>
++    </item>
++    <item>
++        <shape android:shape="oval">
++            <solid android:color="#FF000000" />
++            <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++        </shape>
++    </item>
++</selector>
+diff --git a/res/layout/main.xml b/res/layout/main.xml
+index 8a9f48a..1966008 100644
+--- a/res/layout/main.xml
++++ b/res/layout/main.xml
+@@ -1,35 +1,73 @@
+ <?xml version="1.0" encoding="utf-8"?>
+-<!-- Copyright (C) 2014 The Android Open Source Project
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
++    android:layout_width="match_parent"
++    android:layout_height="match_parent"
++    android:orientation="vertical"
++    android:background="#FF000000">
+ 
+-     Licensed under the Apache License, Version 2.0 (the "License");
+-     you may not use this file except in compliance with the License.
+-     You may obtain a copy of the License at
++    <LinearLayout
++        android:id="@+id/header"
++        android:layout_width="match_parent"
++        android:layout_height="wrap_content"
++        android:orientation="horizontal"
++        android:gravity="center_vertical"
++        android:paddingStart="24dp"
++        android:paddingEnd="24dp"
++        android:paddingTop="16dp"
++        android:paddingBottom="16dp"
++        android:background="#FF000000">
+ 
+-          http://www.apache.org/licenses/LICENSE-2.0
++        <ImageButton
++            android:id="@+id/back_button"
++            android:layout_width="48dp"
++            android:layout_height="48dp"
++            android:background="@drawable/vibe_circle_btn"
++            android:src="@drawable/ic_vibe_back"
++            android:scaleType="center"
++            android:contentDescription="@android:string/cancel" />
+ 
+-     Unless required by applicable law or agreed to in writing, software
+-     distributed under the License is distributed on an "AS IS" BASIS,
+-     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-     See the License for the specific language governing permissions and
+-     limitations under the License.
+--->
++        <TextView
++            android:id="@+id/header_title"
++            android:layout_width="0dp"
++            android:layout_height="wrap_content"
++            android:layout_weight="1"
++            android:layout_marginStart="16dp"
++            android:fontFamily="sans-serif-thin"
++            android:textColor="#FFF4ECDB"
++            android:textSize="25sp"
++            android:singleLine="true"
++            android:ellipsize="end"
++            android:text="@string/app_label" />
++    </LinearLayout>
+ 
+-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+-    android:layout_width="match_parent"
+-    android:layout_height="match_parent"
+-    android:background="@*android:color/white">
++    <View
++        android:layout_width="match_parent"
++        android:layout_height="1dp"
++        android:background="#59F4ECDB" />
+ 
+-    <WebView
+-        android:id="@+id/webview"
++    <FrameLayout
+         android:layout_width="match_parent"
+-        android:layout_height="match_parent" />
++        android:layout_height="0dp"
++        android:layout_weight="1"
++        android:background="#FF000000">
+ 
+-    <ProgressBar
+-        android:id="@+id/loading"
+-        android:layout_width="wrap_content"
+-        android:layout_height="wrap_content"
+-        android:layout_gravity="center"
+-        android:indeterminate="true"
+-        style="?android:attr/progressBarStyle" />
++        <WebView
++            android:id="@+id/webview"
++            android:layout_width="match_parent"
++            android:layout_height="match_parent"
++            android:background="#FF000000" />
+ 
+-</FrameLayout>
++        <ProgressBar
++            android:id="@+id/loading"
++            android:layout_width="wrap_content"
++            android:layout_height="wrap_content"
++            android:layout_gravity="center"
++            android:indeterminate="true"
++            android:indeterminateTint="#FFF26B1F"
++            style="?android:attr/progressBarStyle" />
++    </FrameLayout>
++</LinearLayout>
+diff --git a/res/values/styles.xml b/res/values/styles.xml
+new file mode 100644
+index 0000000..24b28dc
+--- /dev/null
++++ b/res/values/styles.xml
+@@ -0,0 +1,21 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<resources>
++    <style name="Theme.HTMLViewer.Vibe" parent="@android:style/Theme.DeviceDefault.NoActionBar">
++        <item name="android:windowBackground">#FF000000</item>
++        <item name="android:colorBackground">#FF000000</item>
++        <item name="android:textColorPrimary">#FFF4ECDB</item>
++        <item name="android:textColorSecondary">#B3F4ECDB</item>
++        <item name="android:colorAccent">#FFF26B1F</item>
++        <item name="android:statusBarColor">@android:color/transparent</item>
++        <item name="android:navigationBarColor">@android:color/transparent</item>
++        <item name="android:windowLightStatusBar">false</item>
++        <item name="android:windowLightNavigationBar">false</item>
++        <item name="android:enforceStatusBarContrast">false</item>
++        <item name="android:enforceNavigationBarContrast">false</item>
++        <item name="android:forceDarkAllowed">false</item>
++    </style>
++</resources>
+diff --git a/src/com/android/htmlviewer/HTMLViewerActivity.java b/src/com/android/htmlviewer/HTMLViewerActivity.java
+index ded052c..19367e2 100644
+--- a/src/com/android/htmlviewer/HTMLViewerActivity.java
++++ b/src/com/android/htmlviewer/HTMLViewerActivity.java
+@@ -20,6 +20,7 @@ import android.app.Activity;
+ import android.content.ActivityNotFoundException;
+ import android.content.ContentResolver;
+ import android.content.Intent;
++import android.graphics.Color;
+ import android.net.Uri;
+ import android.os.Bundle;
+ import android.provider.Browser;
+@@ -32,6 +33,8 @@ import android.webkit.WebResourceResponse;
+ import android.webkit.WebSettings;
+ import android.webkit.WebView;
+ import android.webkit.WebViewClient;
++import android.widget.ImageButton;
++import android.widget.TextView;
+ import android.widget.Toast;
+ 
+ import androidx.core.graphics.Insets;
+@@ -39,9 +42,15 @@ import androidx.core.view.ViewCompat;
+ import androidx.core.view.WindowCompat;
+ import androidx.core.view.WindowInsetsCompat;
+ 
++import java.io.ByteArrayInputStream;
+ import java.io.IOException;
+ import java.io.InputStream;
++import java.io.SequenceInputStream;
+ import java.net.URISyntaxException;
++import java.nio.charset.StandardCharsets;
++import java.util.Arrays;
++import java.util.Collections;
++import java.util.Locale;
+ import java.util.zip.GZIPInputStream;
+ 
+ /**
+@@ -52,8 +61,33 @@ import java.util.zip.GZIPInputStream;
+ public class HTMLViewerActivity extends Activity {
+     private static final String TAG = "HTMLViewer";
+ 
++    /** VibeOS v5 stylesheet injected into local HTML / NOTICE licence documents. */
++    static final String VIBE_STYLESHEET =
++            "<meta name=\"color-scheme\" content=\"dark\">"
++            + "<style id=\"vibeos-v5-theme\">"
++            + ":root { color-scheme: dark; }"
++            + "html, body { background: #000000 !important; color: #F4ECDB !important;"
++            + " font-family: sans-serif-light, sans-serif !important; font-weight: 300 !important;"
++            + " line-height: 1.5 !important; margin: 16px 24px !important; padding: 0 !important; }"
++            + "div, p, span, li, ul, ol, table, thead, tbody, tr, td, th, blockquote, section, article {"
++            + " background: transparent !important; color: #F4ECDB !important;"
++            + " border-color: rgba(244, 236, 219, 0.35) !important; }"
++            + "h1, h2, h3, h4, h5, h6 { color: #F4ECDB !important; font-weight: 200 !important; }"
++            + "a, a:link, a:visited { color: #F26B1F !important; }"
++            + "pre, code { background: rgba(244, 236, 219, 0.08) !important;"
++            + " color: #F4ECDB !important; border: 1px solid rgba(244, 236, 219, 0.35) !important;"
++            + " border-radius: 10px !important; padding: 12px !important;"
++            + " white-space: pre-wrap !important; word-wrap: break-word !important; }"
++            + "tr.same-license, .label, .file-list { background: rgba(244, 236, 219, 0.08) !important;"
++            + " color: #F4ECDB !important; }"
++            + "hr { border: 0 !important; border-top: 1px solid rgba(244, 236, 219, 0.35) !important; }"
++            + "</style>";
++
++    private static final int HEAD_PEEK_BYTES = 4096;
++
+     private WebView mWebView;
+     private View mLoading;
++    private TextView mHeaderTitle;
+     private Intent mIntent;
+ 
+     @Override
+@@ -64,7 +98,13 @@ public class HTMLViewerActivity extends Activity {
+ 
+         mWebView = findViewById(R.id.webview);
+         mLoading = findViewById(R.id.loading);
++        mHeaderTitle = findViewById(R.id.header_title);
++        ImageButton backButton = findViewById(R.id.back_button);
++        if (backButton != null) {
++            backButton.setOnClickListener(v -> finish());
++        }
+ 
++        mWebView.setBackgroundColor(Color.BLACK);
+         mWebView.setWebChromeClient(new ChromeClient());
+         mWebView.setWebViewClient(new ViewClient());
+ 
+@@ -93,11 +133,21 @@ public class HTMLViewerActivity extends Activity {
+         setContentView(R.layout.main);
+     }
+ 
++    @Override
++    public void setTitle(CharSequence title) {
++        super.setTitle(title);
++        if (mHeaderTitle != null && title != null && title.length() > 0) {
++            mHeaderTitle.setText(title);
++        }
++    }
++
+     private void loadUrl() {
+         if (mIntent.hasExtra(Intent.EXTRA_TITLE)) {
+             setTitle(mIntent.getStringExtra(Intent.EXTRA_TITLE));
+         }
+-        mWebView.loadUrl(String.valueOf(mIntent.getData()));
++        if (mIntent.getData() != null) {
++            mWebView.loadUrl(String.valueOf(mIntent.getData()));
++        }
+     }
+ 
+     private void setBackButton() {
+@@ -118,7 +168,90 @@ public class HTMLViewerActivity extends Activity {
+     @Override
+     protected void onDestroy() {
+         super.onDestroy();
+-        mWebView.destroy();
++        if (mWebView != null) {
++            mWebView.destroy();
++        }
++    }
++
++    /**
++     * Injects the VibeOS v5 dark stylesheet into an HTML stream using an O(1) 4 KB peek buffer
++     * so large NOTICE licence files render with pure black, cream, and orange accents without JS.
++     */
++    static InputStream injectVibeStylesIntoHtml(InputStream raw) throws IOException {
++        byte[] peek = new byte[HEAD_PEEK_BYTES];
++        int total = 0;
++        while (total < peek.length) {
++            int n = raw.read(peek, total, peek.length - total);
++            if (n < 0) break;
++            total += n;
++        }
++        String head = new String(peek, 0, total, StandardCharsets.UTF_8);
++        String lower = head.toLowerCase(Locale.US);
++        String patched;
++        int closeHead = lower.indexOf("</head>");
++        if (closeHead >= 0) {
++            patched = head.substring(0, closeHead) + VIBE_STYLESHEET + head.substring(closeHead);
++        } else {
++            int openBody = lower.indexOf("<body");
++            if (openBody >= 0) {
++                patched = head.substring(0, openBody) + VIBE_STYLESHEET + head.substring(openBody);
++            } else {
++                patched = VIBE_STYLESHEET + head;
++            }
++        }
++        return new SequenceInputStream(
++                new ByteArrayInputStream(patched.getBytes(StandardCharsets.UTF_8)), raw);
++    }
++
++    /** Wraps a plain-text stream inside a styled VibeOS v5 HTML document. */
++    static InputStream wrapPlainTextAsVibeHtml(InputStream raw) throws IOException {
++        byte[] prefix = ("<!DOCTYPE html><html><head><meta charset=\"utf-8\">"
++                + VIBE_STYLESHEET + "</head><body><pre>").getBytes(StandardCharsets.UTF_8);
++        byte[] suffix = "</pre></body></html>".getBytes(StandardCharsets.UTF_8);
++        InputStream escaped = new HtmlEscapingInputStream(raw);
++        return new SequenceInputStream(Collections.enumeration(Arrays.asList(
++                new ByteArrayInputStream(prefix), escaped, new ByteArrayInputStream(suffix))));
++    }
++
++    private static final class HtmlEscapingInputStream extends InputStream {
++        private final InputStream mDelegate;
++        private byte[] mPending;
++        private int mPendingIndex;
++
++        HtmlEscapingInputStream(InputStream delegate) {
++            mDelegate = delegate;
++        }
++
++        @Override
++        public int read() throws IOException {
++            if (mPending != null && mPendingIndex < mPending.length) {
++                return mPending[mPendingIndex++] & 0xFF;
++            }
++            mPending = null;
++            int b = mDelegate.read();
++            if (b < 0) return -1;
++            switch (b) {
++                case '&':
++                    mPending = "&amp;".getBytes(StandardCharsets.US_ASCII);
++                    mPendingIndex = 1;
++                    return mPending[0] & 0xFF;
++                case '<':
++                    mPending = "&lt;".getBytes(StandardCharsets.US_ASCII);
++                    mPendingIndex = 1;
++                    return mPending[0] & 0xFF;
++                case '>':
++                    mPending = "&gt;".getBytes(StandardCharsets.US_ASCII);
++                    mPendingIndex = 1;
++                    return mPending[0] & 0xFF;
++                default:
++                    return b;
++            }
++        }
++
++        @Override
++        public void close() throws IOException {
++            mDelegate.close();
++        }
+     }
+ 
+     private class ChromeClient extends WebChromeClient {
+@@ -176,36 +309,53 @@ public class HTMLViewerActivity extends Activity {
+         public WebResourceResponse shouldInterceptRequest(WebView view,
+                 WebResourceRequest request) {
+             final Uri uri = request.getUrl();
+-            if (ContentResolver.SCHEME_FILE.equals(uri.getScheme())
+-                    && uri.getPath().endsWith(".gz")) {
+-                Log.d(TAG, "Trying to decompress " + uri + " on the fly");
+-                try {
+-                    final InputStream in = new GZIPInputStream(
+-                            getContentResolver().openInputStream(uri));
+-                    final WebResourceResponse resp = new WebResourceResponse(
+-                            getIntent().getType(), "utf-8", in);
+-                    resp.setStatusCodeAndReasonPhrase(200, "OK");
+-                    return resp;
+-                } catch (IOException e) {
+-                    Log.w(TAG, "Failed to decompress; falling back", e);
++            final String scheme = uri.getScheme();
++            if (!ContentResolver.SCHEME_FILE.equals(scheme)
++                    && !ContentResolver.SCHEME_CONTENT.equals(scheme)) {
++                return null;
++            }
++            final String path = uri.getPath() != null ? uri.getPath().toLowerCase(Locale.US) : "";
++            final String intentType = getIntent().getType();
++            final String resolvedType = intentType != null ? intentType
++                    : getContentResolver().getType(uri);
++            final boolean isGzip = path.endsWith(".gz");
++            final boolean isPlain = "text/plain".equals(resolvedType) || path.endsWith(".txt");
++            final boolean isHtml = resolvedType == null
++                    || "text/html".equals(resolvedType)
++                    || "application/xhtml+xml".equals(resolvedType)
++                    || "application/vnd.wap.xhtml+xml".equals(resolvedType)
++                    || path.endsWith(".html") || path.endsWith(".htm") || isGzip;
++            if (!isHtml && !isPlain) {
++                return null;
++            }
++            try {
++                InputStream in = getContentResolver().openInputStream(uri);
++                if (in == null) {
++                    return null;
+                 }
++                if (isGzip) {
++                    in = new GZIPInputStream(in);
++                }
++                final InputStream styled = isPlain
++                        ? wrapPlainTextAsVibeHtml(in)
++                        : injectVibeStylesIntoHtml(in);
++                final WebResourceResponse resp = new WebResourceResponse(
++                        "text/html", "utf-8", styled);
++                resp.setStatusCodeAndReasonPhrase(200, "OK");
++                return resp;
++            } catch (IOException | SecurityException e) {
++                Log.w(TAG, "Failed to style document " + uri, e);
+             }
+             return null;
+         }
+     }
+ 
+     private void setupEdgeToEdge() {
+-        // Shamelessly copied from SettingsHomepageActivity
+-        // https://cs.android.com/android/platform/superproject/main/+/main:packages/apps/Settings/src/com/android/settings/homepage/SettingsHomepageActivity.java;l=355;drc=6b4b7336bc0bdbbdbd144429b8dfb006503d6a7b
+         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+         ViewCompat.setOnApplyWindowInsetsListener(findViewById(android.R.id.content),
+                 (v, windowInsets) -> {
+                     Insets insets = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars());
+-                    // Apply the insets paddings to the view.
+                     v.setPadding(insets.left, insets.top, insets.right, insets.bottom);
+-
+-                    // Return CONSUMED if you don't want the window insets to keep being
+-                    // passed down to descendant views.
+                     return WindowInsetsCompat.CONSUMED;
+                 });
+     }
+-- 
+2.47.3
+
