@@ -41,6 +41,9 @@ import com.vibeos.ui.components.VibeText
 import com.vibeos.ui.components.cssBorderInset
 import com.vibeos.ui.components.vibeOutline
 import com.vibeos.ui.theme.VibeAlpha
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.graphics.toPixelMap
 import com.vibeos.ui.theme.VibeTheme
 import com.vibeos.ui.theme.interNormalLineHeight
 import com.vibeos.ui.theme.vibeTextStyle
@@ -212,6 +215,38 @@ class RamsKeyboardScreenshotTest {
             assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, bmp.width)
             assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, bmp.height)
             bmp.recycle()
+        }
+    }
+
+    /**
+     * Owner 2026-12-19: shift, ?123, backspace and the language key have no outline. Samples the
+     * middle of each key's left and top edges: the background shows there, not a cream line.
+     */
+    @Test
+    fun specialKeysHaveNoOutline() {
+        screenshotRule.composeRule.setContent {
+            VibeTheme {
+                RamsKeyboard(
+                    onText = {},
+                    onDelete = {},
+                    onEnter = {},
+                    clipboard = null,
+                    allowCopyCut = false,
+                    hasText = false,
+                    onEdit = {},
+                )
+            }
+        }
+        val r = screenshotRule.composeRule
+        val pixels = r.onRoot().captureToImage().toPixelMap()
+        for (key in listOf("Shift", "Erase", "Numbers and symbols")) {
+            val b = r.onNodeWithContentDescription(key).fetchSemanticsNode().boundsInRoot
+            val cx = b.center.x.toInt()
+            val cy = b.center.y.toInt()
+            for ((x, y) in listOf(b.left.toInt() + 1 to cy, cx to b.top.toInt() + 1)) {
+                val c = pixels[x, y]
+                assertTrue("$key has an outline at ($x, $y): $c", c.red + c.green + c.blue < 0.3f)
+            }
         }
     }
 

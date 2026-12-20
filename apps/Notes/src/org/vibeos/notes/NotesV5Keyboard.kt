@@ -41,7 +41,6 @@ import com.vibeos.ui.components.VibeTextLine
 import com.vibeos.ui.components.snapBorderWidth
 import com.vibeos.ui.components.topDivider
 import com.vibeos.ui.components.vibeClickable
-import com.vibeos.ui.components.vibeOutline
 import com.vibeos.ui.icons.VibeIcons
 import com.vibeos.ui.theme.VibeAlpha
 import com.vibeos.ui.theme.VibeTheme
@@ -259,7 +258,8 @@ private fun NotesKeyRow(
                         .then(
                             when (spec.look) {
                                 NotesKeyLook.Plain -> Modifier.background(colors.content.copy(alpha = VibeAlpha.KeyCap))
-                                NotesKeyLook.Special -> Modifier.vibeOutline(shape)
+                                // No outline on shift, ?123, backspace and language (owner, 2026-12-19).
+                                NotesKeyLook.Special -> Modifier
                                 NotesKeyLook.Enter -> Modifier.background(colors.content)
                             },
                         )

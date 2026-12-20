@@ -338,7 +338,8 @@ private fun RowScope.Key(
             .then(
                 when (look) {
                     KeyLook.Plain -> Modifier.background(colors.content.copy(alpha = VibeAlpha.KeyCap))
-                    KeyLook.Special -> Modifier.vibeOutline(shape)
+                    // No outline on shift, ?123, backspace and language (owner, 2026-12-19).
+                    KeyLook.Special -> Modifier
                     KeyLook.Enter -> Modifier.background(colors.content)
                 },
             )

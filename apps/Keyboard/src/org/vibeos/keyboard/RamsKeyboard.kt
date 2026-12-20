@@ -188,7 +188,7 @@ internal fun WithKeyCapFontScale(
  *   clipboard history with 2-step `Erase recent` confirmation.
  * - Four rows of 48 dp rounded-10dp keys spaced 8 dp vertically and 6 dp horizontally, sized
  *   using CSS Flexbox §9.2.3 border-box rules (`Plain` tinted `10%` cream caps, `Special`
- *   outlined 1.5 dp cream caps, filled cream `Enter` cap with black icon) with gap-free
+ *   caps with no fill or outline (owner 2026-12-19; the mockup outlines them), filled cream `Enter` cap with black icon) with gap-free
  *   [KeyHitArea] nearest-key touch routing, multi-touch rollover, repeating `Erase`, and
  *   key-press previews.
  * - For [InputMode.Number] and [InputMode.Phone], renders [NumericKeyboard] in the v5 palette.
@@ -1096,13 +1096,8 @@ private fun VibeKeyCap(
                 )
             }
             .clip(VibeKeyShape)
-            .then(
-                if (spec.look == KeyLook.Special) {
-                    Modifier.vibeOutline(VibeKeyShape)
-                } else {
-                    Modifier
-                },
-            )
+            // Special keys (shift, ?123, backspace, language) have no outline: owner 2026-12-19,
+            // "remove the highlighted border". Their widths keep the mockup's border-box sizing.
             .background(bg)
             .clearAndSetSemantics {
                 contentDescription = spec.description
