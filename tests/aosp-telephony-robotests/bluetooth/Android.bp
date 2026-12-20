@@ -1,0 +1,35 @@
+// Copyright (C) 2026 The VibeOS Project
+// SPDX-License-Identifier: Apache-2.0
+
+package {
+    default_applicable_licenses: ["Android-Apache-2.0"],
+}
+
+android_app {
+    name: "BluetoothV5RoboApp",
+    srcs: [],
+    static_libs: [
+        "BluetoothLib",
+    ],
+    manifest: "robo-manifest.xml",
+    dont_merge_manifests: true,
+    sdk_version: "module_current",
+    min_sdk_version: "36",
+}
+
+android_robolectric_test {
+    name: "BluetoothV5RoboTests",
+    srcs: ["src/**/*.kt"],
+    static_libs: [
+        "androidx.test.core",
+        "androidx.test.ext.junit",
+    ],
+    libs: [
+        "android.test.runner.stubs.system",
+        "android.test.base.stubs.system",
+        "android.test.mock.stubs.system",
+    ],
+    java_resource_dirs: ["config"],
+    instrumentation_for: "BluetoothV5RoboApp",
+    strict_mode: false,
+}

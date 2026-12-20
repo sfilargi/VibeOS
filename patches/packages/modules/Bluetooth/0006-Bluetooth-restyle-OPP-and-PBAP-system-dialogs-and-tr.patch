@@ -1,0 +1,319 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: localadmin <localadmin@gpu1.lan>
+Date: Sun, 20 Dec 2026 03:29:22 -0800
+Subject: [PATCH] Bluetooth: restyle OPP and PBAP system dialogs and transfer
+ history to VibeOS v5
+
+Restyle Bluetooth OPP file-transfer dialogs, PBAP access dialog, and
+BluetoothOppTransferHistory to pure black VibeOS v5 with 1.5 dp cream borders,
+cream/muted labels, and orange transfer progress bar. Expose BluetoothLib and
+Bluetooth visibility to vendor host screenshot tests.
+
+References:
+- vendor/vibeos/ui/design/src/com/vibeos/ui/theme/Color.kt
+
+Change-Id: Icaf1cb84647fb7a70f2195d13c36670e3b5b2538
+---
+ android/app/Android.bp                        |  8 +++
+ android/app/AndroidManifest.xml               |  2 +-
+ android/app/LibAndroidManifest.xml            |  2 +-
+ android/app/res/drawable/vibe_dialog_bg.xml   | 14 +++++
+ android/app/res/drawable/vibe_divider.xml     | 11 ++++
+ .../res/layout/bluetooth_transfer_item.xml    | 44 +++++++-------
+ android/app/res/layout/file_transfer.xml      |  2 +
+ android/app/res/values-night/styles.xml       |  4 +-
+ android/app/res/values/styles.xml             | 60 +++++++++++++++++--
+ 9 files changed, 118 insertions(+), 29 deletions(-)
+ create mode 100644 android/app/res/drawable/vibe_dialog_bg.xml
+ create mode 100644 android/app/res/drawable/vibe_divider.xml
+
+diff --git a/android/app/Android.bp b/android/app/Android.bp
+index b2aec85aa3..89dbee55e5 100644
+--- a/android/app/Android.bp
++++ b/android/app/Android.bp
+@@ -150,6 +150,10 @@ cc_library_shared {
+ 
+ android_library {
+     name: "BluetoothLib",
++    visibility: [
++        "//packages/modules/Bluetooth:__subpackages__",
++        "//vendor:__subpackages__",
++    ],
+     defaults: [
+         "bluetooth_framework_errorprone_rules",
+         "bluetooth_lint_rules",
+@@ -249,6 +253,10 @@ filegroup {
+ // Bluetooth APK
+ android_app {
+     name: "Bluetooth",
++    visibility: [
++        "//packages/modules/Bluetooth:__subpackages__",
++        "//vendor:__subpackages__",
++    ],
+     certificate: ":com.android.bluetooth.certificate",
+     static_libs: ["BluetoothLib"],
+     additional_manifests: [":Bluetooth-budget-manifest"],
+diff --git a/android/app/AndroidManifest.xml b/android/app/AndroidManifest.xml
+index 304aabdcc8..309da59cea 100644
+--- a/android/app/AndroidManifest.xml
++++ b/android/app/AndroidManifest.xml
+@@ -301,7 +301,7 @@
+              android:excludeFromRecents="true"
+              android:configChanges="orientation|keyboardHidden"
+              android:enabled="false"
+-             android:theme="@android:style/Theme.DeviceDefault.Settings"
++             android:theme="@style/BluetoothTransferHistoryTheme"
+              android:exported="true">
+             <intent-filter>
+                 <action android:name="com.android.bluetooth.action.TransferHistory"/>
+diff --git a/android/app/LibAndroidManifest.xml b/android/app/LibAndroidManifest.xml
+index 405c66ad73..ef48acedfc 100644
+--- a/android/app/LibAndroidManifest.xml
++++ b/android/app/LibAndroidManifest.xml
+@@ -152,7 +152,7 @@
+              android:excludeFromRecents="true"
+              android:configChanges="orientation|keyboardHidden"
+              android:enabled="false"
+-             android:theme="@android:style/Theme.DeviceDefault.Settings"
++             android:theme="@style/BluetoothTransferHistoryTheme"
+              android:exported="true">
+             <intent-filter>
+                 <action android:name="com.android.bluetooth.action.TransferHistory"/>
+diff --git a/android/app/res/drawable/vibe_dialog_bg.xml b/android/app/res/drawable/vibe_dialog_bg.xml
+new file mode 100644
+index 0000000000..0241b5c6e9
+--- /dev/null
++++ b/android/app/res/drawable/vibe_dialog_bg.xml
+@@ -0,0 +1,14 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 The VibeOS Project
++     SPDX-License-Identifier: Apache-2.0 -->
++<inset xmlns:android="http://schemas.android.com/apk/res/android"
++    android:insetLeft="16dp"
++    android:insetTop="16dp"
++    android:insetRight="16dp"
++    android:insetBottom="16dp">
++    <shape android:shape="rectangle">
++        <solid android:color="#FF000000" />
++        <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++        <corners android:radius="24dp" />
++    </shape>
++</inset>
+diff --git a/android/app/res/drawable/vibe_divider.xml b/android/app/res/drawable/vibe_divider.xml
+new file mode 100644
+index 0000000000..5606ad81dc
+--- /dev/null
++++ b/android/app/res/drawable/vibe_divider.xml
+@@ -0,0 +1,11 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 The VibeOS Project
++     SPDX-License-Identifier: Apache-2.0 -->
++<inset xmlns:android="http://schemas.android.com/apk/res/android"
++    android:insetLeft="24dp"
++    android:insetRight="24dp">
++    <shape android:shape="rectangle">
++        <size android:height="1dp" />
++        <solid android:color="#59F4ECDB" />
++    </shape>
++</inset>
+diff --git a/android/app/res/layout/bluetooth_transfer_item.xml b/android/app/res/layout/bluetooth_transfer_item.xml
+index cbc97064e0..f096e0849c 100644
+--- a/android/app/res/layout/bluetooth_transfer_item.xml
++++ b/android/app/res/layout/bluetooth_transfer_item.xml
+@@ -19,19 +19,23 @@
+ -->
+ 
+ <RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
+-    android:layout_width="fill_parent"
+-    android:theme="@android:style/Theme.DeviceDefault.DayNight"
+-    android:layout_height="wrap_content">
++    android:layout_width="match_parent"
++    android:layout_height="wrap_content"
++    android:paddingStart="24dp"
++    android:paddingEnd="24dp"
++    android:paddingTop="14dp"
++    android:paddingBottom="14dp"
++    android:background="#FF000000">
+ 
+     <ImageView android:id="@+id/transfer_icon"
+-        android:layout_width="@android:dimen/app_icon_size"
+-        android:layout_height="@android:dimen/app_icon_size"
++        android:layout_width="40dp"
++        android:layout_height="40dp"
+         android:layout_alignParentTop="true"
+         android:layout_alignParentStart="true"
+-        android:contentDescription ="@string/bluetooth_map_settings_app_icon"
+-        android:tint="?android:attr/colorControlNormal"
+-        android:scaleType="center"
+-    />
++        android:layout_marginEnd="16dp"
++        android:contentDescription="@string/bluetooth_map_settings_app_icon"
++        android:tint="#FFF4ECDB"
++        android:scaleType="center" />
+ 
+     <TextView android:id="@+id/transfer_title"
+         android:layout_width="wrap_content"
+@@ -39,8 +43,9 @@
+         android:maxLines="1"
+         android:layout_alignParentTop="true"
+         android:layout_toEndOf="@id/transfer_icon"
+-        android:textAppearance="?android:attr/textAppearanceMedium"
+-    />
++        android:textSize="17sp"
++        android:fontFamily="sans-serif-light"
++        android:textColor="#FFF4ECDB" />
+ 
+     <TextView android:id="@+id/targetdevice"
+         android:layout_width="wrap_content"
+@@ -48,19 +53,19 @@
+         android:layout_toEndOf="@id/transfer_icon"
+         android:layout_below="@id/transfer_title"
+         android:maxLines="1"
+-        android:textAppearance="?android:attr/textAppearanceSmall"
+-    />
++        android:textSize="14sp"
++        android:textColor="#B3F4ECDB" />
+ 
+     <TextView android:id="@+id/complete_date"
+         android:layout_width="wrap_content"
+         android:layout_height="wrap_content"
+         android:maxLines="1"
+-        android:textAppearance="?android:attr/textAppearanceSmall"
++        android:textSize="13sp"
++        android:textColor="#B3F4ECDB"
+         android:layout_below="@id/targetdevice"
+         android:layout_alignParentEnd="true"
+         android:paddingStart="10dip"
+-        android:visibility="gone"
+-    />
++        android:visibility="gone" />
+ 
+     <TextView android:id="@+id/complete_text"
+         android:layout_width="wrap_content"
+@@ -69,8 +74,7 @@
+         android:layout_toEndOf="@id/transfer_icon"
+         android:layout_toStartOf="@id/complete_date"
+         android:textDirection="locale"
+-        android:textAppearance="?android:attr/textAppearanceSmall"
+-        android:visibility="gone"
+-    />
++        android:textSize="13sp"
++        android:textColor="#B3F4ECDB"
++        android:visibility="gone" />
+ </RelativeLayout>
+-
+diff --git a/android/app/res/layout/file_transfer.xml b/android/app/res/layout/file_transfer.xml
+index 37cc79a34a..3bce7b5444 100644
+--- a/android/app/res/layout/file_transfer.xml
++++ b/android/app/res/layout/file_transfer.xml
+@@ -90,6 +90,8 @@
+ 
+             <ProgressBar android:id="@+id/progress_transfer"
+                 style="?android:attr/progressBarStyleHorizontal"
++                android:progressTint="#FFF26B1F"
++                android:progressBackgroundTint="#33F4ECDB"
+                 android:layout_height="wrap_content"
+                 android:layout_marginEnd="20dip"
+                 android:layout_width="0dip"
+diff --git a/android/app/res/values-night/styles.xml b/android/app/res/values-night/styles.xml
+index a251ecb6a9..86a56e4c88 100644
+--- a/android/app/res/values-night/styles.xml
++++ b/android/app/res/values-night/styles.xml
+@@ -15,7 +15,5 @@
+ -->
+ 
+ <resources>
+-
+-    <style name="dialog" parent="android:style/Theme.Material.Dialog.Alert" />
+-
++    <!-- Inherit VibeOS v5 dark dialog style from values/styles.xml -->
+ </resources>
+diff --git a/android/app/res/values/styles.xml b/android/app/res/values/styles.xml
+index a0ed22b313..4ba8658885 100644
+--- a/android/app/res/values/styles.xml
++++ b/android/app/res/values/styles.xml
+@@ -23,7 +23,8 @@
+         <item name="android:layout_marginEnd">20dip</item>
+         <item name="android:paddingTop">10dip</item>
+         <item name="android:textAlignment">viewStart</item>
+-        <item name="android:textAppearance">@android:style/TextAppearance.Material.Body1</item>
++        <item name="android:textSize">13sp</item>
++        <item name="android:textColor">#B3F4ECDB</item>
+     </style>
+ 
+     <style name="file_transfer_item_content">
+@@ -33,17 +34,68 @@
+         <item name="android:layout_marginEnd">20dip</item>
+         <item name="android:paddingBottom">10dip</item>
+         <item name="android:textAlignment">viewStart</item>
+-        <item name="android:textAppearance">@android:style/TextAppearance.Material.Subhead</item>
++        <item name="android:textSize">16sp</item>
++        <item name="android:fontFamily">sans-serif-light</item>
++        <item name="android:textColor">#FFF4ECDB</item>
+     </style>
+ 
+-    <style name="dialog" parent="android:style/Theme.Material.Light.Dialog.Alert"/>
++    <style name="dialog" parent="@android:style/Theme.DeviceDefault.Dialog.Alert">
++        <item name="android:forceDarkAllowed">false</item>
++        <item name="android:windowBackground">@drawable/vibe_dialog_bg</item>
++        <item name="android:colorBackground">#FF000000</item>
++        <item name="android:colorBackgroundFloating">#FF000000</item>
++        <item name="android:colorPrimary">#FFF4ECDB</item>
++        <item name="android:colorAccent">#FFF26B1F</item>
++        <item name="android:colorControlActivated">#FFF26B1F</item>
++        <item name="android:colorControlNormal">#FFF4ECDB</item>
++        <item name="android:textColorPrimary">#FFF4ECDB</item>
++        <item name="android:textColorSecondary">#B3F4ECDB</item>
++        <item name="android:textColorAlertDialogListItem">#FFF4ECDB</item>
++        <item name="android:windowElevation">0dp</item>
++        <item name="android:backgroundDimAmount">0.6</item>
++    </style>
+ 
+-    <style name="dialog_day_night" parent="android:style/Theme.DeviceDefault.DayNight">
++    <style name="dialog_day_night" parent="@android:style/Theme.DeviceDefault">
++        <item name="android:forceDarkAllowed">false</item>
+         <item name="android:windowIsFloating">true</item>
+         <item name="android:windowIsTranslucent">true</item>
+         <item name="android:windowNoTitle">true</item>
+         <item name="android:windowBackground">@android:color/transparent</item>
+         <item name="android:backgroundDimEnabled">true</item>
++        <item name="android:alertDialogTheme">@style/dialog</item>
++        <item name="android:dialogTheme">@style/dialog</item>
++    </style>
++
++    <style name="BluetoothActionBar" parent="@android:style/Widget.DeviceDefault.ActionBar">
++        <item name="android:background">#FF000000</item>
++        <item name="android:elevation">0dp</item>
++        <item name="android:titleTextStyle">@style/BluetoothActionBarTitle</item>
++    </style>
++
++    <style name="BluetoothActionBarTitle"
++           parent="@android:style/TextAppearance.DeviceDefault.Widget.ActionBar.Title">
++        <item name="android:textColor">#FFF4ECDB</item>
++        <item name="android:textSize">24sp</item>
++        <item name="android:fontFamily">sans-serif-light</item>
++    </style>
++
++    <style name="BluetoothTransferHistoryTheme" parent="@android:style/Theme.DeviceDefault">
++        <item name="android:forceDarkAllowed">false</item>
++        <item name="android:windowBackground">#FF000000</item>
++        <item name="android:colorBackground">#FF000000</item>
++        <item name="android:colorPrimary">#FF000000</item>
++        <item name="android:colorPrimaryDark">#FF000000</item>
++        <item name="android:colorAccent">#FFF26B1F</item>
++        <item name="android:textColorPrimary">#FFF4ECDB</item>
++        <item name="android:textColorSecondary">#B3F4ECDB</item>
++        <item name="android:statusBarColor">#FF000000</item>
++        <item name="android:navigationBarColor">#FF000000</item>
++        <item name="android:windowLightStatusBar">false</item>
++        <item name="android:windowLightNavigationBar">false</item>
++        <item name="android:actionBarStyle">@style/BluetoothActionBar</item>
++        <item name="android:listDivider">@drawable/vibe_divider</item>
++        <item name="android:alertDialogTheme">@style/dialog</item>
++        <item name="android:dialogTheme">@style/dialog</item>
+     </style>
+ 
+ </resources>
+-- 
+2.47.3
+

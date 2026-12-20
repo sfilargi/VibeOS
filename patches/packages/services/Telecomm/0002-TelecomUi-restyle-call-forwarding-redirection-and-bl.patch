@@ -1,0 +1,399 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: localadmin <localadmin@gpu1.lan>
+Date: Sun, 20 Dec 2026 03:29:20 -0800
+Subject: [PATCH] TelecomUi: restyle call forwarding, redirection, and
+ blocked-numbers UI to VibeOS v5
+
+Rewrite TelecomUi dialogs and settings (CallForwardingConfirmationDialogActivity,
+call redirection dialog, BlockedNumbersActivity, RespondViaSmsSettings, and
+error/call-block dialogs) to the VibeOS v5 dark palette (#000000 black, #F4ECDB
+cream, #F26B1F orange accent, 1.5 dp cream outlines, dark system bars).
+
+References:
+- vendor/vibeos/ui/design/src/com/vibeos/ui/theme/Color.kt
+
+Change-Id: I479eb8b1c6b28e6bc99ae937f9808548e538eaf6
+---
+ TelecomUi/res/drawable/vibe_dialog_bg.xml     | 14 ++++
+ TelecomUi/res/drawable/vibe_divider.xml       | 11 +++
+ TelecomUi/res/values-night/styles.xml         | 32 +-------
+ TelecomUi/res/values/colors.xml               | 14 ++--
+ TelecomUi/res/values/styles.xml               | 73 +++++++++++--------
+ TelecomUi/res/values/themes.xml               | 20 ++++-
+ .../call_redirection_button_ripple_effect.xml | 16 ++--
+ .../call_redirection_dialog_background.xml    |  7 +-
+ res/values/colors.xml                         | 15 ++--
+ 9 files changed, 113 insertions(+), 89 deletions(-)
+ create mode 100644 TelecomUi/res/drawable/vibe_dialog_bg.xml
+ create mode 100644 TelecomUi/res/drawable/vibe_divider.xml
+
+diff --git a/TelecomUi/res/drawable/vibe_dialog_bg.xml b/TelecomUi/res/drawable/vibe_dialog_bg.xml
+new file mode 100644
+index 000000000..0241b5c6e
+--- /dev/null
++++ b/TelecomUi/res/drawable/vibe_dialog_bg.xml
+@@ -0,0 +1,14 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 The VibeOS Project
++     SPDX-License-Identifier: Apache-2.0 -->
++<inset xmlns:android="http://schemas.android.com/apk/res/android"
++    android:insetLeft="16dp"
++    android:insetTop="16dp"
++    android:insetRight="16dp"
++    android:insetBottom="16dp">
++    <shape android:shape="rectangle">
++        <solid android:color="#FF000000" />
++        <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++        <corners android:radius="24dp" />
++    </shape>
++</inset>
+diff --git a/TelecomUi/res/drawable/vibe_divider.xml b/TelecomUi/res/drawable/vibe_divider.xml
+new file mode 100644
+index 000000000..5606ad81d
+--- /dev/null
++++ b/TelecomUi/res/drawable/vibe_divider.xml
+@@ -0,0 +1,11 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 The VibeOS Project
++     SPDX-License-Identifier: Apache-2.0 -->
++<inset xmlns:android="http://schemas.android.com/apk/res/android"
++    android:insetLeft="24dp"
++    android:insetRight="24dp">
++    <shape android:shape="rectangle">
++        <size android:height="1dp" />
++        <solid android:color="#59F4ECDB" />
++    </shape>
++</inset>
+diff --git a/TelecomUi/res/values-night/styles.xml b/TelecomUi/res/values-night/styles.xml
+index 7d77fd9cf..c3712e72a 100644
+--- a/TelecomUi/res/values-night/styles.xml
++++ b/TelecomUi/res/values-night/styles.xml
+@@ -16,35 +16,5 @@
+   -->
+ 
+ <resources>
+-
+-    <style name="Theme.Telecom.DialerSettings" parent="@android:style/Theme.DeviceDefault.Light">
+-        <item name="android:forceDarkAllowed">true</item>
+-        <item name="android:actionBarStyle">@style/TelecomDialerSettingsActionBarStyle</item>
+-        <item name="android:actionOverflowButtonStyle">@style/TelecomDialerSettingsActionOverflowButtonStyle</item>
+-        <item name="android:navigationBarColor">@android:color/transparent</item>
+-        <item name="android:windowLightStatusBar">false</item>
+-        <item name="android:windowLightNavigationBar">false</item>
+-        <item name="android:windowContentOverlay">@null</item>
+-
+-        <!--
+-            TODO(b/309578419): Make activities handle insets properly and then remove this.
+-        -->
+-        <item name="android:windowOptOutEdgeToEdgeEnforcement">true</item>
+-    </style>
+-
+-    <style name="Theme.Telecom.BlockedNumbers" parent="@android:style/Theme.DeviceDefault.Light">
+-        <item name="android:forceDarkAllowed">true</item>
+-        <item name="android:actionBarStyle">@style/TelecomDialerSettingsActionBarStyle</item>
+-        <item name="android:navigationBarColor">@android:color/transparent</item>
+-        <item name="android:windowLightStatusBar">false</item>
+-        <item name="android:windowLightNavigationBar">false</item>
+-        <item name="android:windowContentOverlay">@null</item>
+-        <item name="android:listDivider">@null</item>
+-
+-        <!--
+-            TODO(b/309578419): Make activities handle insets properly and then remove this.
+-        -->
+-        <item name="android:windowOptOutEdgeToEdgeEnforcement">true</item>
+-    </style>
+-
++    <!-- Inherit VibeOS v5 dark definitions from values/styles.xml -->
+ </resources>
+diff --git a/TelecomUi/res/values/colors.xml b/TelecomUi/res/values/colors.xml
+index 89cb72c42..56a556a17 100644
+--- a/TelecomUi/res/values/colors.xml
++++ b/TelecomUi/res/values/colors.xml
+@@ -15,12 +15,8 @@
+ -->
+ 
+ <resources>
+-     <!--follows the dialer theme color-->
+-     <color name="background_color">#fafafa</color>
+-
+-     <!--Use the one consistence with dialer-->
+-     <color name="blocked_numbers_divider_color">#d8d8d8</color>
+-     <color name="blocked_numbers_primary_text_color">#202124</color>
+-     <color name="blocked_numbers_secondary_text_color">#5f6368</color>
+-
+-</resources>
+\ No newline at end of file
++    <color name="background_color">#FF000000</color>
++    <color name="blocked_numbers_divider_color">#59F4ECDB</color>
++    <color name="blocked_numbers_primary_text_color">#FFF4ECDB</color>
++    <color name="blocked_numbers_secondary_text_color">#B3F4ECDB</color>
++</resources>
+diff --git a/TelecomUi/res/values/styles.xml b/TelecomUi/res/values/styles.xml
+index 926bc11f7..9686febdd 100644
+--- a/TelecomUi/res/values/styles.xml
++++ b/TelecomUi/res/values/styles.xml
+@@ -16,8 +16,8 @@
+ 
+ <resources>
+ 
+-    <style name="Theme.Telecomm.Transparent" parent="@android:style/Theme.DeviceDefault.Light">
+-        <item name="android:forceDarkAllowed">true</item>
++    <style name="Theme.Telecomm.Transparent" parent="@android:style/Theme.DeviceDefault">
++        <item name="android:forceDarkAllowed">false</item>
+         <item name="android:windowIsTranslucent">true</item>
+         <item name="android:windowBackground">@android:color/transparent</item>
+         <item name="android:windowContentOverlay">@null</item>
+@@ -25,18 +25,30 @@
+         <item name="android:windowIsFloating">true</item>
+         <item name="android:backgroundDimEnabled">true</item>
+         <item name="android:windowAnimationStyle">@android:style/Animation.Dialog</item>
+-    </style>
+-
+-   <style name="Theme.Telecom.DialerSettings" parent="@android:style/Theme.DeviceDefault.Light">
+-        <item name="android:forceDarkAllowed">true</item>
++        <item name="android:alertDialogTheme">@style/Theme.Telecom.VibeAlertDialog</item>
++        <item name="android:dialogTheme">@style/Theme.Telecom.VibeAlertDialog</item>
++    </style>
++
++    <style name="Theme.Telecom.DialerSettings" parent="@android:style/Theme.DeviceDefault">
++        <item name="android:forceDarkAllowed">false</item>
++        <item name="android:windowBackground">#FF000000</item>
++        <item name="android:colorBackground">#FF000000</item>
++        <item name="android:colorPrimary">#FF000000</item>
++        <item name="android:colorPrimaryDark">#FF000000</item>
++        <item name="android:colorAccent">#FFF26B1F</item>
++        <item name="android:colorControlActivated">#FFF26B1F</item>
++        <item name="android:colorControlNormal">#FFF4ECDB</item>
++        <item name="android:colorControlHighlight">#24F4ECDB</item>
++        <item name="android:textColorPrimary">#FFF4ECDB</item>
++        <item name="android:textColorSecondary">#B3F4ECDB</item>
+         <item name="android:actionBarStyle">@style/TelecomDialerSettingsActionBarStyle</item>
+-        <item name="android:navigationBarColor">@android:color/transparent</item>
+-        <item name="android:windowLightStatusBar">true</item>
+-        <item name="android:windowLightNavigationBar">true</item>
+-
+-        <!--
+-            TODO(b/309578419): Make activities handle insets properly and then remove this.
+-        -->
++        <item name="android:statusBarColor">#FF000000</item>
++        <item name="android:navigationBarColor">#FF000000</item>
++        <item name="android:windowLightStatusBar">false</item>
++        <item name="android:windowLightNavigationBar">false</item>
++        <item name="android:listDivider">@drawable/vibe_divider</item>
++        <item name="android:alertDialogTheme">@style/Theme.Telecom.VibeAlertDialog</item>
++        <item name="android:dialogTheme">@style/Theme.Telecom.VibeAlertDialog</item>
+         <item name="android:windowOptOutEdgeToEdgeEnforcement">true</item>
+     </style>
+ 
+@@ -54,40 +66,41 @@
+ 
+     <style name="TelecomDialerSettingsActionBarStyle"
+            parent="android:Widget.DeviceDefault.ActionBar">
+-        <item name="android:forceDarkAllowed">true</item>
++        <item name="android:background">#FF000000</item>
+         <item name="android:titleTextStyle">@style/BlockedNumbersTextHead1</item>
+-        <item name="android:elevation">@dimen/dialer_settings_actionbar_elevation</item>
+-        <!-- Empty icon -->
++        <item name="android:elevation">0dp</item>
+         <item name="android:icon">@android:color/transparent</item>
+     </style>
+ 
+     <style name="TelecomDialerSettingsActionOverflowButtonStyle"
+-           parent="@android:style/Widget.DeviceDefault.Light.ActionButton.Overflow">
+-        <item name="android:forceDarkAllowed">true</item>
++           parent="@android:style/Widget.DeviceDefault.ActionButton.Overflow">
+         <item name="android:src">@drawable/ic_more_vert_24dp</item>
++        <item name="android:tint">#FFF4ECDB</item>
+     </style>
+ 
+     <style name="BlockedNumbersButton" parent="BlockedNumbersTextPrimary2">
+-        <item name="android:textColor">#202124</item>
++        <item name="android:textColor">#FFF26B1F</item>
+     </style>
+ 
+     <style name="BlockedNumbersTextHead1"
+            parent="@android:style/TextAppearance.DeviceDefault.Widget.ActionBar.Title">
+-        <item name="android:forceDarkAllowed">true</item>
+-        <item name="android:textSize">@dimen/blocked_numbers_head1_font_size</item>
+-        <item name="android:fontFamily">sans-serif-regular</item>
++        <item name="android:textColor">#FFF4ECDB</item>
++        <item name="android:textSize">24sp</item>
++        <item name="android:fontFamily">sans-serif-light</item>
+     </style>
+ 
+     <style name="BlockedNumbersTextPrimary2" parent="Theme.Telecom.BlockedNumbers">
++        <item name="android:textColor">@color/blocked_numbers_primary_text_color</item>
+         <item name="android:textSize">@dimen/blocked_numbers_primary2_font_size</item>
+-        <item name="android:fontFamily">sans-serif-regular</item>
++        <item name="android:fontFamily">sans-serif-light</item>
+         <item name="android:lineSpacingExtra">@dimen/blocked_numbers_line_spacing</item>
+         <item name="android:capitalize">sentences</item>
+     </style>
+ 
+     <style name="BlockedNumbersTextSecondary" parent="Theme.Telecom.BlockedNumbers">
++        <item name="android:textColor">@color/blocked_numbers_secondary_text_color</item>
+         <item name="android:textSize">@dimen/blocked_numbers_secondary_font_size</item>
+-        <item name="android:fontFamily">sans-serif-regular</item>
++        <item name="android:fontFamily">sans-serif</item>
+         <item name="android:lineSpacingExtra">@dimen/blocked_numbers_secondary_line_spacing</item>
+         <item name="android:capitalize">sentences</item>
+     </style>
+@@ -116,7 +129,7 @@
+         <item name="android:layout_height">@dimen/settingslib_expressive_space_medium1</item>
+         <item name="android:layout_gravity">center</item>
+         <item name="android:scaleType">fitCenter</item>
+-        <item name="android:tint">@color/settingslib_materialColorPrimary</item>
++        <item name="android:tint">#FFF26B1F</item>
+         <item name="android:contentDescription">@null</item>
+     </style>
+ 
+@@ -127,7 +140,7 @@
+         <item name="android:layout_marginBottom">@dimen/settingslib_expressive_space_extrasmall6</item>
+         <item name="android:gravity">center</item>
+         <item name="android:textAppearance">@style/TextAppearance.SettingsLib.LabelLarge</item>
+-        <item name="android:textColor">@color/settingslib_materialColorOnSurfaceVariant</item>
++        <item name="android:textColor">#B3F4ECDB</item>
+     </style>
+ 
+     <style name="CallForwardingConfirmationDialogHeader">
+@@ -136,7 +149,7 @@
+         <item name="android:layout_marginBottom">@dimen/settingslib_expressive_space_small1</item>
+         <item name="android:gravity">center</item>
+         <item name="android:textAppearance">@style/TextAppearance.SettingsLib.HeadlineSmall</item>
+-        <item name="android:textColor">@color/settingslib_materialColorOnSurface</item>
++        <item name="android:textColor">#FFF4ECDB</item>
+     </style>
+ 
+     <style name="CallForwardingConfirmationDialogDescription">
+@@ -144,7 +157,7 @@
+         <item name="android:layout_height">wrap_content</item>
+         <item name="android:layout_marginBottom">@dimen/settingslib_expressive_space_extrasmall2</item>
+         <item name="android:textAppearance">@style/TextAppearance.SettingsLib.BodyMedium</item>
+-        <item name="android:textColor">@color/settingslib_materialColorOnSurfaceVariant</item>
++        <item name="android:textColor">#B3F4ECDB</item>
+     </style>
+ 
+     <style name="CallForwardingConfirmationDialogGuideline">
+@@ -159,14 +172,14 @@
+         <item name="android:layout_height">@dimen/settingslib_expressive_space_small4</item>
+         <item name="android:layout_marginEnd">@dimen/settingslib_expressive_space_small3</item>
+         <item name="android:scaleType">fitCenter</item>
+-        <item name="android:tint">@color/settingslib_materialColorOnSurface</item>
++        <item name="android:tint">#FFF4ECDB</item>
+     </style>
+ 
+     <style name="CallForwardingConfirmationDialogGuidelineText">
+         <item name="android:layout_width">match_parent</item>
+         <item name="android:layout_height">wrap_content</item>
+         <item name="android:textAppearance">@style/TextAppearance.SettingsLib.BodyLarge.Emphasized</item>
+-        <item name="android:textColor">@color/settingslib_materialColorOnSurface</item>
++        <item name="android:textColor">#FFF4ECDB</item>
+     </style>
+ 
+ </resources>
+diff --git a/TelecomUi/res/values/themes.xml b/TelecomUi/res/values/themes.xml
+index 7443aaa47..7cb38eaf6 100644
+--- a/TelecomUi/res/values/themes.xml
++++ b/TelecomUi/res/values/themes.xml
+@@ -16,10 +16,26 @@
+   -->
+ 
+ <resources>
++    <style name="Theme.Telecom.VibeAlertDialog"
++           parent="@android:style/Theme.DeviceDefault.Dialog.Alert">
++        <item name="android:forceDarkAllowed">false</item>
++        <item name="android:windowBackground">@drawable/vibe_dialog_bg</item>
++        <item name="android:colorBackground">#FF000000</item>
++        <item name="android:colorBackgroundFloating">#FF000000</item>
++        <item name="android:colorPrimary">#FFF4ECDB</item>
++        <item name="android:colorAccent">#FFF26B1F</item>
++        <item name="android:textColorPrimary">#FFF4ECDB</item>
++        <item name="android:textColorSecondary">#B3F4ECDB</item>
++        <item name="android:textColorAlertDialogListItem">#FFF4ECDB</item>
++        <item name="android:listDivider">@drawable/vibe_divider</item>
++        <item name="android:windowElevation">0dp</item>
++        <item name="android:backgroundDimAmount">0.6</item>
++    </style>
++
+     <style name="Theme.Telecom.CallForwardingConfirmationDialogActivity"
+-           parent="@style/Theme.DeviceDefault.Dialog.Alert.DayNight">
++           parent="Theme.Telecom.VibeAlertDialog">
+         <item name="android:windowNoTitle">true</item>
+-        <item name="android:alertDialogTheme">@style/Theme.DeviceDefault.AlertDialog.SettingsLib.Expressive</item>
++        <item name="android:alertDialogTheme">@style/Theme.Telecom.VibeAlertDialog</item>
+     </style>
+ 
+     <!-- This is not overlayable -->
+diff --git a/res/drawable/call_redirection_button_ripple_effect.xml b/res/drawable/call_redirection_button_ripple_effect.xml
+index 7fa7e7094..9362e750a 100644
+--- a/res/drawable/call_redirection_button_ripple_effect.xml
++++ b/res/drawable/call_redirection_button_ripple_effect.xml
+@@ -14,11 +14,15 @@
+   ~ See the License for the specific language governing permissions and
+   ~ limitations under the License
+   -->
+-<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+-        android:color="?android:attr/colorControlHighlight">
+-    <item android:id="@android:id/mask">
+-        <shape>
+-            <solid android:color="@android:color/white"/>
++<selector xmlns:android="http://schemas.android.com/apk/res/android">
++    <item android:state_pressed="true">
++        <shape android:shape="rectangle">
++            <solid android:color="#FF22211F"/>
+         </shape>
+     </item>
+-</ripple>
+\ No newline at end of file
++    <item>
++        <shape android:shape="rectangle">
++            <solid android:color="@android:color/transparent"/>
++        </shape>
++    </item>
++</selector>
+diff --git a/res/drawable/call_redirection_dialog_background.xml b/res/drawable/call_redirection_dialog_background.xml
+index 71277fd47..e35806fa7 100644
+--- a/res/drawable/call_redirection_dialog_background.xml
++++ b/res/drawable/call_redirection_dialog_background.xml
+@@ -15,6 +15,7 @@
+   ~ limitations under the License
+   -->
+ <shape xmlns:android="http://schemas.android.com/apk/res/android">
+-    <solid android:color="@android:color/white"/>
+-    <corners android:radius="15dp" />
+-</shape>
+\ No newline at end of file
++    <solid android:color="#FF000000"/>
++    <stroke android:width="1.5dp" android:color="#FFF4ECDB"/>
++    <corners android:radius="24dp" />
++</shape>
+diff --git a/res/values/colors.xml b/res/values/colors.xml
+index 2d8d3bda8..af836d707 100644
+--- a/res/values/colors.xml
++++ b/res/values/colors.xml
+@@ -15,15 +15,14 @@
+   -->
+ 
+ <resources>
+-    <!--follows the dialer theme color-->
+-    <color name="theme_color">#2a56c6</color>
++    <!-- VibeOS v5 palette -->
++    <color name="theme_color">#FFF26B1F</color>
+ 
+-    <!--follows dialer color-->
+-    <color name="notification_action_answer">#097138</color>
+-    <color name="notification_action_decline">#A52714</color>
++    <color name="notification_action_answer">#FFF4ECDB</color>
++    <color name="notification_action_decline">#FFF26B1F</color>
+ 
+-    <color name="call_redirection_dialog_icon_tint_color">#4089F4</color>
+-    <color name="call_redirection_dialog_text_color">#212121</color>
+-    <color name="call_redirection_dialog_view_divider_color">#B8B8B8</color>
++    <color name="call_redirection_dialog_icon_tint_color">#FFF26B1F</color>
++    <color name="call_redirection_dialog_text_color">#FFF4ECDB</color>
++    <color name="call_redirection_dialog_view_divider_color">#59F4ECDB</color>
+ 
+ </resources>
+-- 
+2.47.3
+

@@ -1,0 +1,222 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: localadmin <localadmin@gpu1.lan>
+Date: Sun, 20 Dec 2026 03:29:22 -0800
+Subject: [PATCH] CarrierDefaultApp: restyle carrier captive portal and slice
+ purchase chrome to VibeOS v5
+
+Restyle CarrierDefaultApp (CaptivePortalLoginActivity and SlicePurchaseActivity)
+to pure black VibeOS v5 chrome with a cream-outlined URL pill, orange progress
+bar, and dark cream-outlined alert dialogs.
+
+References:
+- vendor/vibeos/ui/design/src/com/vibeos/ui/theme/Color.kt
+
+Change-Id: Id0d22fc2ea3c4bacbfe93e38d6762709f7539e24
+---
+ packages/CarrierDefaultApp/Android.bp         |  1 +
+ .../CarrierDefaultApp/AndroidManifest.xml     |  1 +
+ .../res/drawable/vibe_dialog_bg.xml           | 14 +++++
+ .../res/drawable/vibe_url_pill.xml            |  9 +++
+ .../layout/activity_captive_portal_login.xml  | 57 ++++++++++++-------
+ .../CarrierDefaultApp/res/values/styles.xml   | 51 +++++++++++++----
+ 6 files changed, 102 insertions(+), 31 deletions(-)
+ create mode 100644 packages/CarrierDefaultApp/res/drawable/vibe_dialog_bg.xml
+ create mode 100644 packages/CarrierDefaultApp/res/drawable/vibe_url_pill.xml
+
+diff --git a/packages/CarrierDefaultApp/Android.bp b/packages/CarrierDefaultApp/Android.bp
+index a21638180887..7131d8906fc1 100644
+--- a/packages/CarrierDefaultApp/Android.bp
++++ b/packages/CarrierDefaultApp/Android.bp
+@@ -12,6 +12,7 @@ android_app {
+     srcs: ["src/**/*.java"],
+     libs: ["SlicePurchaseController"],
+     platform_apis: true,
++    min_sdk_version: "36",
+     certificate: "platform",
+     optimize: {
+         proguard_flags_files: [
+diff --git a/packages/CarrierDefaultApp/AndroidManifest.xml b/packages/CarrierDefaultApp/AndroidManifest.xml
+index f07e33e768c4..ec5cb72e73bf 100644
+--- a/packages/CarrierDefaultApp/AndroidManifest.xml
++++ b/packages/CarrierDefaultApp/AndroidManifest.xml
+@@ -86,6 +86,7 @@
+         </receiver>
+         <activity android:name="com.android.carrierdefaultapp.SlicePurchaseActivity"
+                   android:label="@string/slice_purchase_app_label"
++                  android:theme="@style/AppTheme"
+                   android:exported="true"
+                   android:configChanges="keyboardHidden|orientation|screenSize">
+             <intent-filter>
+diff --git a/packages/CarrierDefaultApp/res/drawable/vibe_dialog_bg.xml b/packages/CarrierDefaultApp/res/drawable/vibe_dialog_bg.xml
+new file mode 100644
+index 000000000000..0241b5c6e927
+--- /dev/null
++++ b/packages/CarrierDefaultApp/res/drawable/vibe_dialog_bg.xml
+@@ -0,0 +1,14 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 The VibeOS Project
++     SPDX-License-Identifier: Apache-2.0 -->
++<inset xmlns:android="http://schemas.android.com/apk/res/android"
++    android:insetLeft="16dp"
++    android:insetTop="16dp"
++    android:insetRight="16dp"
++    android:insetBottom="16dp">
++    <shape android:shape="rectangle">
++        <solid android:color="#FF000000" />
++        <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++        <corners android:radius="24dp" />
++    </shape>
++</inset>
+diff --git a/packages/CarrierDefaultApp/res/drawable/vibe_url_pill.xml b/packages/CarrierDefaultApp/res/drawable/vibe_url_pill.xml
+new file mode 100644
+index 000000000000..04c727533e87
+--- /dev/null
++++ b/packages/CarrierDefaultApp/res/drawable/vibe_url_pill.xml
+@@ -0,0 +1,9 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 The VibeOS Project
++     SPDX-License-Identifier: Apache-2.0 -->
++<shape xmlns:android="http://schemas.android.com/apk/res/android"
++    android:shape="rectangle">
++    <solid android:color="#FF000000" />
++    <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++    <corners android:radius="999dp" />
++</shape>
+diff --git a/packages/CarrierDefaultApp/res/layout/activity_captive_portal_login.xml b/packages/CarrierDefaultApp/res/layout/activity_captive_portal_login.xml
+index 528576b57e5a..48c8cb72e67e 100644
+--- a/packages/CarrierDefaultApp/res/layout/activity_captive_portal_login.xml
++++ b/packages/CarrierDefaultApp/res/layout/activity_captive_portal_login.xml
+@@ -3,32 +3,47 @@
+     android:id="@+id/container"
+     android:layout_width="match_parent"
+     android:layout_height="match_parent"
++    android:background="#FF000000"
+     tools:context="com.android.carrierdefaultapp.CaptivePortalLoginActivity"
+     tools:ignore="MergeRootFrame">
+     <LinearLayout
+-    android:layout_width="match_parent"
+-    android:layout_height="match_parent"
+-    android:orientation="vertical" >
+-
+-    <TextView
+-        android:id="@+id/url_bar"
+         android:layout_width="match_parent"
+-        android:layout_height="wrap_content"
+-        android:textSize="20sp"
+-        android:singleLine="true" />
++        android:layout_height="match_parent"
++        android:background="#FF000000"
++        android:orientation="vertical">
+ 
+-    <ProgressBar
+-        android:id="@+id/progress_bar"
+-        android:layout_width="match_parent"
+-        android:layout_height="wrap_content"
+-        style="?android:attr/progressBarStyleHorizontal" />
++        <TextView
++            android:id="@+id/url_bar"
++            android:layout_width="match_parent"
++            android:layout_height="wrap_content"
++            android:layout_marginStart="16dp"
++            android:layout_marginEnd="16dp"
++            android:layout_marginTop="8dp"
++            android:layout_marginBottom="8dp"
++            android:paddingStart="16dp"
++            android:paddingEnd="16dp"
++            android:paddingTop="10dp"
++            android:paddingBottom="10dp"
++            android:background="@drawable/vibe_url_pill"
++            android:textColor="#FFF4ECDB"
++            android:textColorHint="#80F4ECDB"
++            android:textSize="14sp"
++            android:ellipsize="end"
++            android:singleLine="true" />
+ 
+-    <WebView
+-        android:id="@+id/webview"
+-        android:layout_width="match_parent"
+-        android:layout_height="match_parent"
+-        android:layout_alignParentBottom="false"
+-        android:layout_alignParentRight="false" />
++        <ProgressBar
++            android:id="@+id/progress_bar"
++            android:layout_width="match_parent"
++            android:layout_height="3dp"
++            android:progressTint="#FFF26B1F"
++            android:progressBackgroundTint="#33F4ECDB"
++            style="?android:attr/progressBarStyleHorizontal" />
++
++        <WebView
++            android:id="@+id/webview"
++            android:layout_width="match_parent"
++            android:layout_height="0dp"
++            android:layout_weight="1" />
+ 
+-</LinearLayout>
++    </LinearLayout>
+ </FrameLayout>
+diff --git a/packages/CarrierDefaultApp/res/values/styles.xml b/packages/CarrierDefaultApp/res/values/styles.xml
+index 939c1aa4c5da..ac23c6df1621 100644
+--- a/packages/CarrierDefaultApp/res/values/styles.xml
++++ b/packages/CarrierDefaultApp/res/values/styles.xml
+@@ -1,16 +1,47 @@
++<?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <style name="AppBaseTheme" parent="@android:style/Theme.Material.Settings">
+-        <!--
+-            Theme customizations available in newer API levels can go in
+-            res/values-vXX/styles.xml, while customizations related to
+-            backward-compatibility can go here.
+-        -->
++    <style name="CarrierActionBar" parent="@android:style/Widget.DeviceDefault.ActionBar">
++        <item name="android:background">#FF000000</item>
++        <item name="android:elevation">0dp</item>
++        <item name="android:titleTextStyle">@style/CarrierActionBarTitle</item>
++    </style>
++
++    <style name="CarrierActionBarTitle" parent="@android:style/TextAppearance.DeviceDefault.Widget.ActionBar.Title">
++        <item name="android:textColor">#FFF4ECDB</item>
++        <item name="android:textSize">22sp</item>
++        <item name="android:fontFamily">sans-serif-light</item>
++    </style>
++
++    <style name="CarrierAlertDialogTheme" parent="@android:style/Theme.DeviceDefault.Dialog.Alert">
++        <item name="android:forceDarkAllowed">false</item>
++        <item name="android:windowBackground">@drawable/vibe_dialog_bg</item>
++        <item name="android:colorBackground">#FF000000</item>
++        <item name="android:colorBackgroundFloating">#FF000000</item>
++        <item name="android:colorPrimary">#FFF4ECDB</item>
++        <item name="android:colorAccent">#FFF26B1F</item>
++        <item name="android:textColorPrimary">#FFF4ECDB</item>
++        <item name="android:textColorSecondary">#B3F4ECDB</item>
++        <item name="android:windowElevation">0dp</item>
++    </style>
++
++    <style name="AppBaseTheme" parent="@android:style/Theme.DeviceDefault">
++        <item name="android:forceDarkAllowed">false</item>
++        <item name="android:windowBackground">#FF000000</item>
++        <item name="android:colorBackground">#FF000000</item>
++        <item name="android:colorPrimary">#FF000000</item>
++        <item name="android:colorPrimaryDark">#FF000000</item>
++        <item name="android:textColorPrimary">#FFF4ECDB</item>
++        <item name="android:textColorSecondary">#B3F4ECDB</item>
++        <item name="android:statusBarColor">#FF000000</item>
++        <item name="android:navigationBarColor">#FF000000</item>
++        <item name="android:windowLightStatusBar">false</item>
++        <item name="android:windowLightNavigationBar">false</item>
++        <item name="android:actionBarStyle">@style/CarrierActionBar</item>
++        <item name="android:alertDialogTheme">@style/CarrierAlertDialogTheme</item>
++        <item name="android:dialogTheme">@style/CarrierAlertDialogTheme</item>
+     </style>
+ 
+-    <!-- Application theme. -->
+     <style name="AppTheme" parent="AppBaseTheme">
+-        <!-- All customizations that are NOT specific to a particular API-level can go here. -->
+-        <!-- Setting's theme's accent color makes ProgressBar useless, reset back. -->
+-        <item name="android:colorAccent">@*android:color/material_deep_teal_500</item>
++        <item name="android:colorAccent">#FFF26B1F</item>
+     </style>
+ </resources>
+-- 
+2.47.3
+

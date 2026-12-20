@@ -1,0 +1,1359 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: localadmin <localadmin@gpu1.lan>
+Date: Sun, 20 Dec 2026 03:29:20 -0800
+Subject: [PATCH] TeleService: restyle EmergencyDialer, USSD/MMI, SIM and call
+ settings to VibeOS v5
+
+Rewrite TeleService UI surfaces (EmergencyDialer, USSD/MMI dialogs, call
+settings, SIM PIN/FDN screens, Emergency Callback Mode dialogs, and
+notification accent color) to the VibeOS v5 dark palette (#000000 black,
+#F4ECDB cream, #F26B1F orange accent, 1.5 dp cream outlines, 999 dp pills,
+dark system bars, zero Material ripples) while preserving all emergency
+calling, Direct Boot, RTT, and USSD/MMI platform contracts.
+
+References:
+- vendor/vibeos/ui/design/src/com/vibeos/ui/theme/Color.kt
+
+Change-Id: I3e1528d78af1b945553333313d019a6fb0219e90
+---
+ Android.bp                                    |   1 +
+ res/color/default_sim_icon_tint_color.xml     |   2 +-
+ res/color/ota_title_color.xml                 |   2 +-
+ .../btn_emergency_confirm_information.xml     |   4 +-
+ .../btn_emergency_confirm_shortcuts.xml       |   4 +-
+ res/drawable/btn_emergency_information.xml    |   4 +-
+ res/drawable/btn_emergency_shortcuts.xml      |   4 +-
+ res/drawable/floating_action_button.xml       |  17 +-
+ res/drawable/floating_action_button_red.xml   |  18 +-
+ res/drawable/ic_sim_card.xml                  |   2 +-
+ res/drawable/preference_background.xml        |   2 +-
+ res/drawable/vibe_btn_filled.xml              |  24 ++
+ res/drawable/vibe_btn_outlined.xml            |  19 ++
+ res/drawable/vibe_dialog_bg.xml               |  14 +
+ res/drawable/vibe_divider.xml                 |  11 +
+ res/drawable/vibe_input_bg.xml                |  21 ++
+ res/layout/change_sim_pin_screen.xml          |   4 +-
+ res/layout/dialog_ussd_response.xml           |   5 +-
+ res/layout/emergency_shortcut_button.xml      |   4 +-
+ res/layout/enable_fdn_screen.xml              |   2 +-
+ res/layout/enable_sim_pin_screen.xml          |  10 +-
+ res/layout/sim_ndp.xml                        |   5 +-
+ ...telephony_disallowed_preference_screen.xml |   4 +-
+ res/values-night/colors.xml                   |  28 +-
+ res/values-night/styles.xml                   |  26 +-
+ res/values/colors.xml                         |  83 +++---
+ res/values/styles.xml                         | 243 +++++++++++-------
+ .../EmergencyCallbackModeExitDialog.java      |   6 +-
+ src/com/android/phone/EmergencyDialer.java    |  15 +-
+ .../android/phone/ErrorDialogActivity.java    |   3 +-
+ src/com/android/phone/PhoneUtils.java         |   9 +-
+ src/com/android/phone/VibeDialogStyler.java   |  56 ++++
+ 32 files changed, 435 insertions(+), 217 deletions(-)
+ create mode 100644 res/drawable/vibe_btn_filled.xml
+ create mode 100644 res/drawable/vibe_btn_outlined.xml
+ create mode 100644 res/drawable/vibe_dialog_bg.xml
+ create mode 100644 res/drawable/vibe_divider.xml
+ create mode 100644 res/drawable/vibe_input_bg.xml
+ create mode 100644 src/com/android/phone/VibeDialogStyler.java
+
+diff --git a/Android.bp b/Android.bp
+index 30a2e245f..3d6be22e2 100644
+--- a/Android.bp
++++ b/Android.bp
+@@ -72,6 +72,7 @@ android_app {
+     ],
+ 
+     platform_apis: true,
++    min_sdk_version: "36",
+ 
+     certificate: "platform",
+     privileged: true,
+diff --git a/res/color/default_sim_icon_tint_color.xml b/res/color/default_sim_icon_tint_color.xml
+index 100a96938..d687a4b0f 100644
+--- a/res/color/default_sim_icon_tint_color.xml
++++ b/res/color/default_sim_icon_tint_color.xml
+@@ -17,5 +17,5 @@
+  */
+ -->
+ <selector xmlns:android="http://schemas.android.com/apk/res/android">
+-    <item android:color="#FF555555"/>
++    <item android:color="#FFF4ECDB"/>
+ </selector>
+diff --git a/res/color/ota_title_color.xml b/res/color/ota_title_color.xml
+index 208170354..e65c44213 100644
+--- a/res/color/ota_title_color.xml
++++ b/res/color/ota_title_color.xml
+@@ -18,6 +18,6 @@
+ -->
+ 
+ <selector xmlns:android="http://schemas.android.com/apk/res/android">
+-    <item android:color="#FFA6C839"/>
++    <item android:color="#FFF4ECDB"/>
+ </selector>
+ 
+diff --git a/res/drawable/btn_emergency_confirm_information.xml b/res/drawable/btn_emergency_confirm_information.xml
+index 22b3069ab..1eca3c3b7 100644
+--- a/res/drawable/btn_emergency_confirm_information.xml
++++ b/res/drawable/btn_emergency_confirm_information.xml
+@@ -15,6 +15,6 @@
+ -->
+ <shape xmlns:android="http://schemas.android.com/apk/res/android"
+        android:shape="rectangle">
+-    <corners android:radius="8dp"/>
++    <corners android:radius="24dp"/>
+     <solid android:color="@color/emergency_shortcut_confirm_button_background_color"/>
+-</shape>
+\ No newline at end of file
++</shape>
+diff --git a/res/drawable/btn_emergency_confirm_shortcuts.xml b/res/drawable/btn_emergency_confirm_shortcuts.xml
+index 22b3069ab..1eca3c3b7 100644
+--- a/res/drawable/btn_emergency_confirm_shortcuts.xml
++++ b/res/drawable/btn_emergency_confirm_shortcuts.xml
+@@ -15,6 +15,6 @@
+ -->
+ <shape xmlns:android="http://schemas.android.com/apk/res/android"
+        android:shape="rectangle">
+-    <corners android:radius="8dp"/>
++    <corners android:radius="24dp"/>
+     <solid android:color="@color/emergency_shortcut_confirm_button_background_color"/>
+-</shape>
+\ No newline at end of file
++</shape>
+diff --git a/res/drawable/btn_emergency_information.xml b/res/drawable/btn_emergency_information.xml
+index cd57bd33c..eca9e12f3 100644
+--- a/res/drawable/btn_emergency_information.xml
++++ b/res/drawable/btn_emergency_information.xml
+@@ -15,8 +15,8 @@
+ -->
+ <shape xmlns:android="http://schemas.android.com/apk/res/android"
+        android:shape="rectangle">
+-    <corners android:radius="8dp"/>
++    <corners android:radius="24dp"/>
+     <solid android:color="@color/emergency_info_btn_background_color"/>
+-    <stroke android:width="1dp"
++    <stroke android:width="1.5dp"
+             android:color="@color/emergency_info_btn_bolder"/>
+ </shape>
+diff --git a/res/drawable/btn_emergency_shortcuts.xml b/res/drawable/btn_emergency_shortcuts.xml
+index 9717e8110..140872734 100644
+--- a/res/drawable/btn_emergency_shortcuts.xml
++++ b/res/drawable/btn_emergency_shortcuts.xml
+@@ -15,6 +15,8 @@
+ -->
+ <shape xmlns:android="http://schemas.android.com/apk/res/android"
+        android:shape="rectangle">
+-    <corners android:radius="8dp"/>
++    <corners android:radius="24dp"/>
+     <solid android:color="@color/emergency_shortcut_button_background_color"/>
++    <stroke android:width="1.5dp"
++            android:color="#FFF4ECDB"/>
+ </shape>
+diff --git a/res/drawable/floating_action_button.xml b/res/drawable/floating_action_button.xml
+index 52799e4a6..6381c8d8b 100644
+--- a/res/drawable/floating_action_button.xml
++++ b/res/drawable/floating_action_button.xml
+@@ -14,8 +14,15 @@
+      See the License for the specific language governing permissions and
+      limitations under the License.
+ -->
+-
+-<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+-    android:color="@color/floating_action_button_touch_tint">
+-    <item android:drawable="@drawable/fab_green" />
+-</ripple>
++<selector xmlns:android="http://schemas.android.com/apk/res/android">
++    <item android:state_pressed="true">
++        <shape android:shape="oval">
++            <solid android:color="#FFD95B14" />
++        </shape>
++    </item>
++    <item>
++        <shape android:shape="oval">
++            <solid android:color="#FFF26B1F" />
++        </shape>
++    </item>
++</selector>
+diff --git a/res/drawable/floating_action_button_red.xml b/res/drawable/floating_action_button_red.xml
+index 5fe74a3c7..3060f3622 100644
+--- a/res/drawable/floating_action_button_red.xml
++++ b/res/drawable/floating_action_button_red.xml
+@@ -14,7 +14,17 @@
+      See the License for the specific language governing permissions and
+      limitations under the License.
+ -->
+-<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+-        android:color="@color/floating_action_button_touch_tint">
+-    <item android:drawable="@drawable/fab_red" />
+-</ripple>
+\ No newline at end of file
++<selector xmlns:android="http://schemas.android.com/apk/res/android">
++    <item android:state_pressed="true">
++        <shape android:shape="oval">
++            <solid android:color="#FF22211F" />
++            <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++        </shape>
++    </item>
++    <item>
++        <shape android:shape="oval">
++            <solid android:color="#FF000000" />
++            <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++        </shape>
++    </item>
++</selector>
+diff --git a/res/drawable/ic_sim_card.xml b/res/drawable/ic_sim_card.xml
+index f563d23cf..abe7135bd 100644
+--- a/res/drawable/ic_sim_card.xml
++++ b/res/drawable/ic_sim_card.xml
+@@ -20,6 +20,6 @@
+         android:viewportWidth="24.0"
+         android:viewportHeight="24.0">
+ <path
+-    android:fillColor="#757575"
++    android:fillColor="#FFF4ECDB"
+     android:pathData="M18,2h-8L4.02,8 4,20c0,1.1 0.9,2 2,2h12c1.1,0 2,-0.9 2,-2L20,4c0,-1.1 -0.9,-2 -2,-2zM13,17h-2v-2h2v2zM13,13h-2L11,8h2v5z"/>
+ </vector>
+diff --git a/res/drawable/preference_background.xml b/res/drawable/preference_background.xml
+index 1ec90fbdc..26a1299e2 100644
+--- a/res/drawable/preference_background.xml
++++ b/res/drawable/preference_background.xml
+@@ -21,7 +21,7 @@
+         android:insetBottom="0dip">
+ 
+     <shape android:shape="rectangle">
+-        <solid android:color="@color/background_material_light" />
++        <solid android:color="#FF000000" />
+     </shape>
+ 
+ </inset>
+diff --git a/res/drawable/vibe_btn_filled.xml b/res/drawable/vibe_btn_filled.xml
+new file mode 100644
+index 000000000..4a84dcc3d
+--- /dev/null
++++ b/res/drawable/vibe_btn_filled.xml
+@@ -0,0 +1,24 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 The VibeOS Project
++     SPDX-License-Identifier: Apache-2.0 -->
++<selector xmlns:android="http://schemas.android.com/apk/res/android">
++    <item android:state_pressed="true">
++        <shape android:shape="rectangle">
++            <solid android:color="#FFEEE4CF" />
++            <corners android:radius="999dp" />
++        </shape>
++    </item>
++    <item android:state_enabled="false">
++        <shape android:shape="rectangle">
++            <solid android:color="#FF22211F" />
++            <stroke android:width="1.5dp" android:color="#59F4ECDB" />
++            <corners android:radius="999dp" />
++        </shape>
++    </item>
++    <item>
++        <shape android:shape="rectangle">
++            <solid android:color="#FFF4ECDB" />
++            <corners android:radius="999dp" />
++        </shape>
++    </item>
++</selector>
+diff --git a/res/drawable/vibe_btn_outlined.xml b/res/drawable/vibe_btn_outlined.xml
+new file mode 100644
+index 000000000..e330b6cea
+--- /dev/null
++++ b/res/drawable/vibe_btn_outlined.xml
+@@ -0,0 +1,19 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 The VibeOS Project
++     SPDX-License-Identifier: Apache-2.0 -->
++<selector xmlns:android="http://schemas.android.com/apk/res/android">
++    <item android:state_pressed="true">
++        <shape android:shape="rectangle">
++            <solid android:color="#FF22211F" />
++            <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++            <corners android:radius="999dp" />
++        </shape>
++    </item>
++    <item>
++        <shape android:shape="rectangle">
++            <solid android:color="#FF000000" />
++            <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++            <corners android:radius="999dp" />
++        </shape>
++    </item>
++</selector>
+diff --git a/res/drawable/vibe_dialog_bg.xml b/res/drawable/vibe_dialog_bg.xml
+new file mode 100644
+index 000000000..0241b5c6e
+--- /dev/null
++++ b/res/drawable/vibe_dialog_bg.xml
+@@ -0,0 +1,14 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 The VibeOS Project
++     SPDX-License-Identifier: Apache-2.0 -->
++<inset xmlns:android="http://schemas.android.com/apk/res/android"
++    android:insetLeft="16dp"
++    android:insetTop="16dp"
++    android:insetRight="16dp"
++    android:insetBottom="16dp">
++    <shape android:shape="rectangle">
++        <solid android:color="#FF000000" />
++        <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++        <corners android:radius="24dp" />
++    </shape>
++</inset>
+diff --git a/res/drawable/vibe_divider.xml b/res/drawable/vibe_divider.xml
+new file mode 100644
+index 000000000..5606ad81d
+--- /dev/null
++++ b/res/drawable/vibe_divider.xml
+@@ -0,0 +1,11 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 The VibeOS Project
++     SPDX-License-Identifier: Apache-2.0 -->
++<inset xmlns:android="http://schemas.android.com/apk/res/android"
++    android:insetLeft="24dp"
++    android:insetRight="24dp">
++    <shape android:shape="rectangle">
++        <size android:height="1dp" />
++        <solid android:color="#59F4ECDB" />
++    </shape>
++</inset>
+diff --git a/res/drawable/vibe_input_bg.xml b/res/drawable/vibe_input_bg.xml
+new file mode 100644
+index 000000000..bf5a2f29e
+--- /dev/null
++++ b/res/drawable/vibe_input_bg.xml
+@@ -0,0 +1,21 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 The VibeOS Project
++     SPDX-License-Identifier: Apache-2.0 -->
++<selector xmlns:android="http://schemas.android.com/apk/res/android">
++    <item android:state_focused="true">
++        <shape android:shape="rectangle">
++            <solid android:color="#FF000000" />
++            <stroke android:width="1.5dp" android:color="#FFF26B1F" />
++            <corners android:radius="16dp" />
++            <padding android:left="16dp" android:top="12dp" android:right="16dp" android:bottom="12dp" />
++        </shape>
++    </item>
++    <item>
++        <shape android:shape="rectangle">
++            <solid android:color="#FF000000" />
++            <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++            <corners android:radius="16dp" />
++            <padding android:left="16dp" android:top="12dp" android:right="16dp" android:bottom="12dp" />
++        </shape>
++    </item>
++</selector>
+diff --git a/res/layout/change_sim_pin_screen.xml b/res/layout/change_sim_pin_screen.xml
+index 6653dc449..33ec7422a 100644
+--- a/res/layout/change_sim_pin_screen.xml
++++ b/res/layout/change_sim_pin_screen.xml
+@@ -42,7 +42,7 @@
+ 
+             <TextView android:id="@+id/bad_pin"
+                     android:textSize="12sp"
+-                    android:textColor="#FF888888"
++                    android:textColor="#FFF26B1F"
+                     android:visibility="gone"
+                     android:text="@string/badPin"
+                     android:layout_width="match_parent"
+@@ -80,7 +80,7 @@
+ 
+             <TextView android:id="@+id/mismatch"
+                     android:textSize="12sp"
+-                    android:textColor="#FF888888"
++                    android:textColor="#FFF26B1F"
+                     android:visibility="gone"
+                     android:text="@string/mismatchPin"
+                     android:layout_width="match_parent"
+diff --git a/res/layout/dialog_ussd_response.xml b/res/layout/dialog_ussd_response.xml
+index 93efee3c9..e7d3fb54b 100644
+--- a/res/layout/dialog_ussd_response.xml
++++ b/res/layout/dialog_ussd_response.xml
+@@ -27,6 +27,9 @@
+ 
+     <EditText android:id="@+id/input_field"
+         android:layout_width="match_parent"
+-        android:layout_height="wrap_content" />
++        android:layout_height="wrap_content"
++        android:background="@drawable/vibe_input_bg"
++        android:textColor="#FFF4ECDB"
++        android:textColorHint="#80F4ECDB" />
+ 
+ </FrameLayout>
+diff --git a/res/layout/emergency_shortcut_button.xml b/res/layout/emergency_shortcut_button.xml
+index ce4d60e33..aaa4899f6 100644
+--- a/res/layout/emergency_shortcut_button.xml
++++ b/res/layout/emergency_shortcut_button.xml
+@@ -107,14 +107,14 @@
+                 android:layout_marginStart="@dimen/emergency_dialer_image_margin_start"
+                 android:layout_marginEnd="@dimen/emergency_dialer_image_margin_end"
+                 android:background="@drawable/phone_type_icon_background"
+-                android:backgroundTint="@android:color/white">
++                android:backgroundTint="#FF000000">
+                 <ImageView
+                     android:id="@+id/confirmed_phone_type_icon"
+                     android:layout_width="@dimen/phone_number_type_image_height"
+                     android:layout_height="@dimen/phone_number_type_image_width"
+                     android:layout_gravity="center"
+                     android:scaleType="centerInside"
+-                    android:tint="@color/emergency_shortcut_confirm_button_background_color"/>
++                    android:tint="#FFF26B1F"/>
+             </FrameLayout>
+             <FrameLayout
+                 android:layout_height="wrap_content"
+diff --git a/res/layout/enable_fdn_screen.xml b/res/layout/enable_fdn_screen.xml
+index 9eb6fa5ac..d089a5cc8 100644
+--- a/res/layout/enable_fdn_screen.xml
++++ b/res/layout/enable_fdn_screen.xml
+@@ -46,6 +46,6 @@
+         android:visibility="gone"
+         android:layout_width="wrap_content"
+         android:layout_height="wrap_content"
+-        android:textColor="#FF000000" />
++        android:textColor="#FFF4ECDB" />
+ 
+ </RelativeLayout>
+diff --git a/res/layout/enable_sim_pin_screen.xml b/res/layout/enable_sim_pin_screen.xml
+index fc2e4f268..279caf63b 100644
+--- a/res/layout/enable_sim_pin_screen.xml
++++ b/res/layout/enable_sim_pin_screen.xml
+@@ -28,12 +28,16 @@
+         <TextView
+             android:layout_width="wrap_content"
+             android:layout_height="wrap_content"
+-            android:textColor="#FF000000"
++            android:textColor="#FFF4ECDB"
+             android:text="@string/enter_pin_text" />
+ 
+         <EditText android:id="@+id/pin"
+-            android:layout_width="200dip"
++            android:layout_width="240dip"
+             android:layout_height="wrap_content"
++            android:layout_marginTop="12dp"
++            android:background="@drawable/vibe_input_bg"
++            android:textColor="#FFF4ECDB"
++            android:textColorHint="#80F4ECDB"
+             android:maxLines="1"
+             android:scrollHorizontally="true"
+             android:autoText="false"
+@@ -47,6 +51,6 @@
+         android:visibility="gone"
+         android:layout_width="wrap_content"
+         android:layout_height="wrap_content"
+-        android:textColor="#FF000000" />
++        android:textColor="#FFF4ECDB" />
+ 
+ </RelativeLayout>
+diff --git a/res/layout/sim_ndp.xml b/res/layout/sim_ndp.xml
+index e16f99af7..779e0c9c9 100644
+--- a/res/layout/sim_ndp.xml
++++ b/res/layout/sim_ndp.xml
+@@ -76,15 +76,14 @@
+             android:layout_width="wrap_content"
+             android:layout_height="wrap_content"
+             android:layout_centerInParent="true"
+-            android:colorBackground="#80808080"
+-            android:panelColorBackground="#fff">
++            android:background="#FF000000">
+ 
+         <TextView android:id="@+id/status_text"
+             android:textAppearance="?android:attr/textAppearanceMedium"
+             android:textStyle="bold"
++            android:textColor="#FFF4ECDB"
+             android:layout_width="match_parent"
+             android:layout_height="wrap_content"
+-            android:colorBackground="#80808080"
+             android:text="@string/requesting_unlock" />
+     </LinearLayout>
+ 
+diff --git a/res/layout/telephony_disallowed_preference_screen.xml b/res/layout/telephony_disallowed_preference_screen.xml
+index baa049f6d..be3a4fa11 100644
+--- a/res/layout/telephony_disallowed_preference_screen.xml
++++ b/res/layout/telephony_disallowed_preference_screen.xml
+@@ -26,8 +26,8 @@
+                 android:layout_height="match_parent"
+                 android:drawSelectorOnTop="false"
+                 android:scrollbarStyle="insideOverlay"
+-                android:background="@android:color/white"
+-                android:cacheColorHint="@android:color/white"
++                android:background="#FF000000"
++                android:cacheColorHint="#FF000000"
+                 android:fadingEdgeLength="16dip" />
+ 
+         <TextView android:id="@+id/empty"
+diff --git a/res/values-night/colors.xml b/res/values-night/colors.xml
+index fd7089ef7..499d3ad35 100644
+--- a/res/values-night/colors.xml
++++ b/res/values-night/colors.xml
+@@ -16,19 +16,19 @@
+ 
+ <resources>
+ 
+-    <!-- Colors for shortcut view -->
+-    <color name="emergency_info_btn_bolder">#85ffffff</color>
+-    <color name="emergency_info_btn_background_color">#202124</color>
+-    <color name="emergency_shortcut_button_background_color">#202124</color>
+-    <color name="emergency_shortcut_phone_type_icon_color">#f28b82</color>
+-    <color name="emergency_shortcut_confirm_button_background_color">#3c4043</color>
+-    <color name="emergency_shortcut_confirm_phone_type_icon_color">#f28b82</color>
+-    <color name="emergency_call_icon_color">#e8eaed</color>
+-    <color name="emergency_dialpad_fab_tint_color">#f28b82</color>
++    <!-- VibeOS v5 colors for EmergencyDialer shortcut & info cards (always dark) -->
++    <color name="emergency_info_btn_bolder">#FFF4ECDB</color>
++    <color name="emergency_info_btn_background_color">#FF000000</color>
++    <color name="emergency_shortcut_button_background_color">#FF000000</color>
++    <color name="emergency_shortcut_phone_type_icon_color">#FFF26B1F</color>
++    <color name="emergency_shortcut_confirm_button_background_color">#FFF26B1F</color>
++    <color name="emergency_shortcut_confirm_phone_type_icon_color">#FFF26B1F</color>
++    <color name="emergency_call_icon_color">#FFF4ECDB</color>
++    <color name="emergency_dialpad_fab_tint_color">@null</color>
+ 
+-    <!-- High-contrast colors for toggle switches to meet 3.0:1 requirements -->
+-    <color name="switch_track_on">#5195EA</color>
+-    <color name="switch_thumb_on">#FFFFFF</color>
+-    <color name="switch_track_off">#78788C</color>
+-    <color name="switch_thumb_off">#FFFFFF</color>
++    <!-- VibeOS v5 toggle switches -->
++    <color name="switch_track_on">#FFF26B1F</color>
++    <color name="switch_thumb_on">#FFF4ECDB</color>
++    <color name="switch_track_off">#FF22211F</color>
++    <color name="switch_thumb_off">#B3F4ECDB</color>
+ </resources>
+diff --git a/res/values-night/styles.xml b/res/values-night/styles.xml
+index 5b557c147..f2f2abf09 100644
+--- a/res/values-night/styles.xml
++++ b/res/values-night/styles.xml
+@@ -17,56 +17,60 @@
+ <resources>
+ 
+     <style name="DialerSettingsLight" parent="SettingsLight">
+-        <!-- Action bar.-->
+         <item name="android:windowBackground">@color/dialer_background_color</item>
+         <item name="android:actionModeBackground">@color/dialer_background_color</item>
+-        <!-- Navigation bar.-->
+         <item name="android:navigationBarColor">@color/dialer_background_color</item>
+-        <item name="android:navigationBarDividerColor">@color/dialer_divider_color</item>
++        <item name="android:navigationBarDividerColor">@android:color/transparent</item>
++        <item name="android:windowLightStatusBar">false</item>
++        <item name="android:windowLightNavigationBar">false</item>
+         <item name="android:colorAccent">@color/dialer_theme_color</item>
+         <item name="android:dialogTheme">@style/DialerAlertDialogTheme</item>
++        <item name="android:alertDialogTheme">@style/DialerAlertDialogTheme</item>
++        <item name="android:homeAsUpIndicator">@drawable/ic_back_arrow</item>
+         <item name="android:switchStyle">@style/TelephonySwitch</item>
+         <item name="switchStyle">@style/TelephonySwitch</item>
+     </style>
+ 
+     <style name="EmergencyInfoNameTextAppearance"
+            parent="@android:style/TextAppearance.Material.Subhead">
+-        <item name="android:textColor">@android:color/white</item>
++        <item name="android:textColor">#FFF4ECDB</item>
++        <item name="android:fontFamily">sans-serif-light</item>
+         <item name="android:textSize">@dimen/emergency_info_name_text_size</item>
+     </style>
+ 
+     <style name="EmergencyInfoHintTextAppearance"
+            parent="@android:style/TextAppearance.Material.Subhead">
+-        <item name="android:textColor">@color/white_70_percent</item>
++        <item name="android:textColor">#B3F4ECDB</item>
+         <item name="android:textSize">@dimen/emergency_info_hint_text_size</item>
+     </style>
+ 
+     <style name="EmergencyInfoTapHintTextAppearance"
+            parent="@android:style/TextAppearance.Material.Subhead">
+-        <item name="android:textColor">@android:color/white</item>
++        <item name="android:textColor">#FF000000</item>
+         <item name="android:textSize">@dimen/emergency_info_tap_hint_text_size</item>
+     </style>
+ 
+     <style name="ShortcutViewHintTextAppearance"
+            parent="@android:style/TextAppearance.Material.Subhead">
+-        <item name="android:textColor">@android:color/white</item>
++        <item name="android:textColor">#B3F4ECDB</item>
+     </style>
+ 
+     <style name="PhoneNumberTextAppearance"
+            parent="@android:style/TextAppearance.Material.Subhead">
+-        <item name="android:textColor">@android:color/white</item>
++        <item name="android:textColor">#FFF4ECDB</item>
++        <item name="android:fontFamily">sans-serif-light</item>
+         <item name="android:textSize">@dimen/emergency_shortcut_number_text_size</item>
+     </style>
+ 
+     <style name="PhoneNumberTypeAppearance">
+-        <item name="android:fontFamily">roboto</item>
+-        <item name="android:textColor">@color/white_70_percent</item>
++        <item name="android:fontFamily">sans-serif</item>
++        <item name="android:textColor">#B3F4ECDB</item>
+         <item name="android:textSize">@dimen/emergency_shortcut_type_text_size</item>
+     </style>
+ 
+     <style name="PhoneNumberTapHintAppearance"
+            parent="@android:style/TextAppearance.Material.Subhead">
+-        <item name="android:textColor">@android:color/white</item>
++        <item name="android:textColor">#FF000000</item>
+         <item name="android:textSize">@dimen/emergency_shortcut_tap_hint_text_size</item>
+     </style>
+ </resources>
+diff --git a/res/values/colors.xml b/res/values/colors.xml
+index 32ea604cf..28971d982 100644
+--- a/res/values/colors.xml
++++ b/res/values/colors.xml
+@@ -17,64 +17,59 @@
+ <resources>
+ 
+     <!-- In-call UI -->
+-    <color name="incall_callTypeSip">#99CE3F</color> <!-- green -->
+-    <color name="incall_call_banner_background">#A0000000</color> <!-- semitransparent black -->
+-    <color name="incall_secondary_info_background">#8033b5e5</color> <!-- semitransparent blueish grey -->
+-    <color name="incall_call_banner_text_color">#FFFFFF</color> <!-- white -->
++    <color name="incall_callTypeSip">#FFF26B1F</color>
++    <color name="incall_call_banner_background">#FF000000</color>
++    <color name="incall_secondary_info_background">#FF22211F</color>
++    <color name="incall_call_banner_text_color">#FFF4ECDB</color>
+ 
+     <!-- DTMF Dialer -->
+-    <color name="dtmf_dialer_display_text">#FFFFFF</color> <!-- white -->
++    <color name="dtmf_dialer_display_text">#FFF4ECDB</color>
+ 
+     <!-- Color of the theme of the People app -->
+-    <color name="people_app_theme_color">#33B5E5</color>
++    <color name="people_app_theme_color">#FFF26B1F</color>
+ 
+     <!-- Put on top of each photo, implying 80% darker than usual. -->
+-    <color name="on_hold_dim_effect">#cc000000</color>
++    <color name="on_hold_dim_effect">#CC000000</color>
+ 
+     <!-- Used with some smaller texts in manage conference screen. -->
+-    <color name="manage_conference_secondary_text_color">#888888</color>
++    <color name="manage_conference_secondary_text_color">#B3F4ECDB</color>
+ 
+-    <!-- Settings screen should use the same colors as the Dialer -->
+-    <color name="phone_settings_background_color">#f5f5f5</color>
+-    <!-- Action bar text color.  Ensure this stays in sync with dialer_icon_color in action bar. -->
+-    <color name="phone_settings_actionbar_text_color">#5f6368</color>
+-    <!-- Background color of action bars.  Ensure this stays in sync with Dialer
+-         actionbar_background_color. -->
+-    <color name="actionbar_background_color">#ffffff</color>
+-    <!-- Dark variant of the action bar color.  Ensure this stays in sync with Dialer version. -->
+-    <color name="actionbar_background_color_dark">#ffffff</color>
+-    <!-- Color for icons in the actionbar. Ensure this stays in sync with Dialer version. -->
+-    <color name="actionbar_icon_color">#5f6368</color>
++    <!-- VibeOS v5 palette for TeleService settings and notifications -->
++    <color name="dialer_theme_color">#FFF26B1F</color>
++    <color name="dialer_theme_color_dark">#FF000000</color>
++    <color name="phone_settings_background_color">#FF000000</color>
++    <color name="phone_settings_actionbar_text_color">#FFF4ECDB</color>
++    <color name="actionbar_background_color">#FF000000</color>
++    <color name="actionbar_background_color_dark">#FF000000</color>
++    <color name="actionbar_icon_color">#FFF4ECDB</color>
+ 
+     <!-- Color for the setting text. -->
+-    <color name="setting_primary_color">#333333</color>
+-    <!-- Color for the setting description text. -->
+-    <color name="setting_secondary_color">#737373</color>
+-    <color name="setting_disabled_color">#aaaaaa</color>
++    <color name="setting_primary_color">#FFF4ECDB</color>
++    <color name="setting_secondary_color">#B3F4ECDB</color>
++    <color name="setting_disabled_color">#80F4ECDB</color>
+ 
+-    <color name="dialer_dialpad_touch_tint">#330288d1</color>
+-    <color name="floating_action_button_touch_tint">#80ffffff</color>
++    <color name="dialer_dialpad_touch_tint">#24F4ECDB</color>
++    <color name="floating_action_button_touch_tint">#24F4ECDB</color>
+ 
+-    <!-- Color matches dialer settings light M2 theme.-->
+-    <color name="dialer_background_color">#ffffff</color>
+-    <color name="dialer_divider_color">#d8d8d8</color>
+-    <color name="dialer_primary_text_color">#202124</color>
+-    <color name="dialer_secondary_text_color">#5f6368</color>
++    <color name="dialer_background_color">#FF000000</color>
++    <color name="dialer_divider_color">#59F4ECDB</color>
++    <color name="dialer_primary_text_color">#FFF4ECDB</color>
++    <color name="dialer_secondary_text_color">#B3F4ECDB</color>
+ 
+-    <!-- Colors for shortcut view -->
+-    <color name="emergency_info_btn_bolder">#40ffffff</color>
+-    <color name="emergency_info_btn_background_color">@android:color/transparent</color>
+-    <color name="emergency_shortcut_button_background_color">#eae8e9</color>
+-    <color name="emergency_shortcut_phone_type_icon_color">#e25142</color>
+-    <color name="emergency_shortcut_confirm_button_background_color">#e25142</color>
+-    <color name="emergency_shortcut_confirm_phone_type_icon_color">#e25142</color>
+-    <color name="emergency_call_icon_color">#3c4043</color>
++    <!-- VibeOS v5 colors for EmergencyDialer shortcut & info cards -->
++    <color name="emergency_info_btn_bolder">#FFF4ECDB</color>
++    <color name="emergency_info_btn_background_color">#FF000000</color>
++    <color name="emergency_shortcut_button_background_color">#FF000000</color>
++    <color name="emergency_shortcut_phone_type_icon_color">#FFF26B1F</color>
++    <color name="emergency_shortcut_confirm_button_background_color">#FFF26B1F</color>
++    <color name="emergency_shortcut_confirm_phone_type_icon_color">#FFF26B1F</color>
++    <color name="emergency_call_icon_color">#FFF4ECDB</color>
+     <color name="emergency_dialpad_fab_tint_color">@null</color>
+-    <color name="white_70_percent">#b3ffffff</color>
++    <color name="white_70_percent">#B3F4ECDB</color>
+ 
+-    <!-- High-contrast colors for toggle switches to meet 3.0:1 requirements -->
+-    <color name="switch_track_on">#5195EA</color>
+-    <color name="switch_thumb_on">#000000</color>
+-    <color name="switch_track_off">#5F5F64</color>
+-    <color name="switch_thumb_off">#000000</color>
++    <!-- VibeOS v5 toggle switches -->
++    <color name="switch_track_on">#FFF26B1F</color>
++    <color name="switch_thumb_on">#FFF4ECDB</color>
++    <color name="switch_track_off">#FF22211F</color>
++    <color name="switch_thumb_off">#B3F4ECDB</color>
+ </resources>
+diff --git a/res/values/styles.xml b/res/values/styles.xml
+index d9ba6dc5c..d5aa631e2 100644
+--- a/res/values/styles.xml
++++ b/res/values/styles.xml
+@@ -15,11 +15,20 @@
+ -->
+ 
+ <resources>
+-    <drawable name="grayBg">#FF333333</drawable>
++    <drawable name="grayBg">#FF000000</drawable>
+ 
+-    <style name="IccPanel">
++    <style name="IccPanel" parent="@android:style/Theme.DeviceDefault.NoActionBar">
+         <item name="android:windowFrame">@null</item>
+         <item name="android:windowBackground">@drawable/grayBg</item>
++        <item name="android:colorBackground">#FF000000</item>
++        <item name="android:textColorPrimary">#FFF4ECDB</item>
++        <item name="android:textColorSecondary">#B3F4ECDB</item>
++        <item name="android:colorAccent">#FFF26B1F</item>
++        <item name="android:statusBarColor">#FF000000</item>
++        <item name="android:navigationBarColor">#FF000000</item>
++        <item name="android:windowLightStatusBar">false</item>
++        <item name="android:windowLightNavigationBar">false</item>
++        <item name="android:forceDarkAllowed">false</item>
+     </style>
+ 
+     <style name="info_label">
+@@ -31,10 +40,10 @@
+ 
+     <style name="info_layout">
+         <item name="android:orientation">vertical</item>
+-        <item name="android:paddingStart">10dip</item>
+-        <item name="android:paddingTop">10dip</item>
+-        <item name="android:paddingEnd">10dip</item>
+-        <item name="android:paddingBottom">10dip</item>
++        <item name="android:paddingStart">24dip</item>
++        <item name="android:paddingTop">16dip</item>
++        <item name="android:paddingEnd">24dip</item>
++        <item name="android:paddingBottom">24dip</item>
+         <item name="android:layout_width">match_parent</item>
+         <item name="android:layout_height">match_parent</item>
+     </style>
+@@ -67,12 +76,14 @@
+ 
+     <style name="TextAppearance.info_label">
+         <item name="android:textSize">14sp</item>
+-        <item name="android:textStyle">bold</item>
++        <item name="android:textColor">#B3F4ECDB</item>
++        <item name="android:fontFamily">sans-serif</item>
+     </style>
+ 
+     <style name="TextAppearance.info_value">
+-        <item name="android:textSize">14sp</item>
+-        <item name="android:textStyle">normal</item>
++        <item name="android:textSize">15sp</item>
++        <item name="android:textColor">#FFF4ECDB</item>
++        <item name="android:fontFamily">sans-serif-light</item>
+     </style>
+ 
+     <!-- Preference Style for the phone number preferences -->
+@@ -85,10 +96,9 @@
+ 
+     <!-- OTA Call Card styles -->
+     <style name="ccOtaButtonBar">
+-        <!-- TODO: change height to 'wrap_content' when layout bug is fixed -->
+         <item name="android:layout_height">60dip</item>
+         <item name="android:layout_width">match_parent</item>
+-        <item name="android:background">@android:drawable/bottom_bar</item>
++        <item name="android:background">#FF000000</item>
+     </style>
+ 
+     <style name="ccOtaButton">
+@@ -99,9 +109,6 @@
+     </style>
+ 
+     <style name="ccOtaNextButton" parent="ccOtaButton">
+-        <!-- <item name="android:drawableEnd">@drawable/ic_btn_next</item>
+-             <item name="android:drawablePadding">10dip</item>
+-          -->
+         <item name="android:layout_alignParentBottom">true</item>
+         <item name="android:layout_alignParentEnd">true</item>
+         <item name="android:layout_marginEnd">4dip</item>
+@@ -131,38 +138,29 @@
+         <item name="android:background">?android:attr/selectableItemBackground</item>
+     </style>
+ 
+-    <!-- "Compound button" variation of InCallButton.
+-         These buttons have the concept of two states: checked and unchecked.
+-         (This style is just like "InCallButton" except that we also
+-         clear out android:textOn and android:textOff, to avoid the default
+-         text label behavior of the ToggleButton class.) -->
+     <style name="InCallCompoundButton" parent="InCallButton">
+         <item name="android:textOn">@null</item>
+         <item name="android:textOff">@null</item>
+     </style>
+ 
+     <style name="VerticalSeparator">
+-        <item name="android:layout_width">2dp</item>
++        <item name="android:layout_width">1dp</item>
+         <item name="android:layout_height">match_parent</item>
+-        <item name="android:background">@android:color/black</item>
++        <item name="android:background">#59F4ECDB</item>
+     </style>
+ 
+-    <!-- "End" button; similar to InCallButton. -->
+     <style name="InCallEndButton">
+         <item name="android:layout_width">0dip</item>
+         <item name="android:layout_height">@dimen/in_call_end_button_height</item>
+         <item name="android:layout_weight">1</item>
+     </style>
+ 
+-    <!-- Buttons in extra button row. -->
+     <style name="InCallExtraRowButton">
+         <item name="android:layout_width">@dimen/extra_row_button_width</item>
+         <item name="android:layout_height">@dimen/extra_row_button_height</item>
+         <item name="android:background">@null</item>
+     </style>
+ 
+-    <!-- Text label drawn alongside buttons in the "extra button row" of
+-         the in-call onscreen touch UI. -->
+     <style name="InCallExtraRowButtonLabel">
+         <item name="android:textAppearance">?android:attr/textAppearanceSmall</item>
+         <item name="android:textColor">@color/incall_call_banner_text_color</item>
+@@ -175,27 +173,39 @@
+         <item name="android:layout_marginEnd">5dip</item>
+     </style>
+ 
+-    <style name="SettingsLight" parent="android:Theme.Material.Light">
+-        <item name="android:forceDarkAllowed">true</item>
++    <!-- VibeOS v5 dark settings theme for TeleService -->
++    <style name="SettingsLight" parent="android:Theme.DeviceDefault">
++        <item name="android:forceDarkAllowed">false</item>
+         <item name="android:windowBackground">@color/phone_settings_background_color</item>
++        <item name="android:colorBackground">#FF000000</item>
+         <item name="android:windowContentOverlay">@null</item>
+         <item name="android:actionBarStyle">@style/DialtactsActionBarStyle</item>
+         <item name="android:actionMenuTextColor">@color/phone_settings_actionbar_text_color</item>
+         <item name="android:actionOverflowButtonStyle">@style/DialtactsActionBarOverflow</item>
+         <item name="android:windowActionBarOverlay">false</item>
+-        <item name="android:colorPrimaryDark">@color/actionbar_background_color_dark</item>
+-        <!-- Setting text. -->
++        <item name="android:colorPrimary">#FF000000</item>
++        <item name="android:colorPrimaryDark">#FF000000</item>
++        <item name="android:colorAccent">@color/dialer_theme_color</item>
++        <item name="android:colorControlActivated">#FFF26B1F</item>
++        <item name="android:colorControlNormal">#FFF4ECDB</item>
++        <item name="android:colorControlHighlight">#24F4ECDB</item>
++        <item name="android:statusBarColor">#FF000000</item>
++        <item name="android:navigationBarColor">#FF000000</item>
++        <item name="android:windowLightStatusBar">false</item>
++        <item name="android:windowLightNavigationBar">false</item>
+         <item name="android:textColorPrimary">@color/settings_text_color_primary</item>
+-        <!-- Setting description. -->
+         <item name="android:textColorSecondary">@color/settings_text_color_secondary</item>
++        <item name="android:listDivider">@drawable/vibe_divider</item>
++        <item name="android:alertDialogTheme">@style/DialerAlertDialogTheme</item>
++        <item name="android:dialogTheme">@style/DialerAlertDialogTheme</item>
+         <item name="android:switchStyle">@style/TelephonySwitch</item>
+         <item name="switchStyle">@style/TelephonySwitch</item>
+     </style>
+ 
+     <style name="TelephonySwitch" parent="Widget.AppCompat.CompoundButton.Switch">
+         <item name="android:thumb">@drawable/switch_thumb_on_telephony</item>
+-	<item name="android:thumbTint">@color/switch_thumb_telephony</item>
+-	<item name="android:track">@drawable/switch_track_on_telephony</item>
++        <item name="android:thumbTint">@color/switch_thumb_telephony</item>
++        <item name="android:track">@drawable/switch_track_on_telephony</item>
+         <item name="android:trackTint">@color/switch_track_telephony</item>
+         <item name="android:textOn">@null</item>
+         <item name="android:textOff">@null</item>
+@@ -203,102 +213,119 @@
+     </style>
+ 
+     <style name="DialerSettingsLight" parent="SettingsLight">
+-        <!-- Action bar.-->
+         <item name="android:windowBackground">@color/dialer_background_color</item>
+         <item name="android:actionModeBackground">@color/dialer_background_color</item>
+-        <item name="android:windowLightStatusBar">true</item>
+-        <!-- Navigation bar.-->
++        <item name="android:windowLightStatusBar">false</item>
+         <item name="android:navigationBarColor">@color/dialer_background_color</item>
+-        <item name="android:navigationBarDividerColor">@color/dialer_divider_color</item>
+-        <item name="android:windowLightNavigationBar">true</item>
++        <item name="android:navigationBarDividerColor">@android:color/transparent</item>
++        <item name="android:windowLightNavigationBar">false</item>
+         <item name="android:colorAccent">@color/dialer_theme_color</item>
+         <item name="android:dialogTheme">@style/DialerAlertDialogTheme</item>
++        <item name="android:alertDialogTheme">@style/DialerAlertDialogTheme</item>
+         <item name="android:homeAsUpIndicator">@drawable/ic_back_arrow</item>
+     </style>
+ 
+     <style name="DialerAlertDialogTheme"
+-        parent="@android:style/Theme.Material.Light.Dialog">
+-        <item name="android:forceDarkAllowed">true</item>
+-    </style>
+-
+-    <style name="Empty" parent="@android:style/Theme.Material.Light">
+-        <item name="android:forceDarkAllowed">true</item>
++        parent="@android:style/Theme.DeviceDefault.Dialog.Alert">
++        <item name="android:forceDarkAllowed">false</item>
++        <item name="android:windowBackground">@drawable/vibe_dialog_bg</item>
++        <item name="android:colorBackground">#FF000000</item>
++        <item name="android:colorBackgroundFloating">#FF000000</item>
++        <item name="android:colorPrimary">#FFF4ECDB</item>
++        <item name="android:colorAccent">#FFF26B1F</item>
++        <item name="android:colorControlActivated">#FFF26B1F</item>
++        <item name="android:colorControlNormal">#FFF4ECDB</item>
++        <item name="android:colorControlHighlight">#24F4ECDB</item>
++        <item name="android:textColorPrimary">#FFF4ECDB</item>
++        <item name="android:textColorSecondary">#B3F4ECDB</item>
++        <item name="android:textColorAlertDialogListItem">#FFF4ECDB</item>
++        <item name="android:listDivider">@drawable/vibe_divider</item>
++        <item name="android:windowElevation">0dp</item>
++        <item name="android:backgroundDimAmount">0.6</item>
++    </style>
++
++    <style name="Empty" parent="@android:style/Theme.DeviceDefault">
++        <item name="android:forceDarkAllowed">false</item>
+         <item name="android:windowIsTranslucent">true</item>
+         <item name="android:windowBackground">@android:color/transparent</item>
+         <item name="android:windowContentOverlay">@null</item>
+         <item name="android:windowNoTitle">true</item>
+         <item name="android:windowIsFloating">true</item>
+         <item name="android:backgroundDimEnabled">true</item>
++        <item name="android:alertDialogTheme">@style/DialerAlertDialogTheme</item>
++        <item name="android:dialogTheme">@style/DialerAlertDialogTheme</item>
+     </style>
+ 
+-    <!-- Style for the call settings action bar.  Should be kept in sync with Dialer. -->
+     <style name="DialtactsActionBarStyle" parent="@style/TelephonyActionBarStyle">
+-        <!-- Shift the title text to the right -->
+         <item name="android:contentInsetStart">@dimen/actionbar_contentInsetStart</item>
+     </style>
+ 
+-    <style name="TelephonyActionBarStyle" parent="android:Widget.Material.ActionBar">
++    <style name="TelephonyActionBarStyle" parent="android:Widget.DeviceDefault.ActionBar">
+         <item name="android:displayOptions">showHome|homeAsUp|showTitle</item>
+         <item name="android:background">@color/actionbar_background_color</item>
+         <item name="android:titleTextStyle">@style/DialtactsActionBarTitleText</item>
+         <item name="android:height">@dimen/action_bar_height</item>
+-        <item name="android:elevation">@dimen/action_bar_elevation</item>
+-        <!-- Empty icon -->
++        <item name="android:elevation">0dp</item>
+         <item name="android:icon">@android:color/transparent</item>
+     </style>
+ 
+-    <!-- Text in the action bar at the top of the screen.  Should be kept in sync with Dialer. -->
+     <style name="DialtactsActionBarTitleText"
+-           parent="@android:style/TextAppearance.Material.Widget.ActionBar.Title">
++           parent="@android:style/TextAppearance.DeviceDefault.Widget.ActionBar.Title">
+         <item name="android:textColor">@color/dialer_primary_text_color</item>
+-        <item name="android:textSize">@dimen/dialer_head1_font_size</item>
+-        <item name="android:fontFamily">sans-serif-regular</item>
++        <item name="android:textSize">24sp</item>
++        <item name="android:fontFamily">sans-serif-light</item>
+     </style>
+ 
+-    <!-- Action bar overflow menu icon. -->
+     <style name="DialtactsActionBarOverflow"
+-           parent="@android:style/Widget.Holo.ActionButton.Overflow">
++           parent="@android:style/Widget.DeviceDefault.ActionButton.Overflow">
+         <item name="android:src">@drawable/overflow_menu</item>
+     </style>
+ 
+-    <style name="EmergencyDialerTheme" parent="@android:style/Theme.Material.NoActionBar">
+-        <item name="android:forceDarkAllowed">true</item>
+-        <item name="android:colorPrimaryDark">?android:attr/colorPrimary</item>
++    <style name="EmergencyDialerTheme" parent="@android:style/Theme.DeviceDefault.NoActionBar">
++        <item name="android:forceDarkAllowed">false</item>
++        <item name="android:windowBackground">#FF000000</item>
++        <item name="android:colorBackground">#FF000000</item>
++        <item name="android:colorPrimary">#FF000000</item>
++        <item name="android:colorPrimaryDark">#FF000000</item>
++        <item name="android:colorAccent">#FFF26B1F</item>
++        <item name="android:textColorPrimary">#FFF4ECDB</item>
++        <item name="android:textColorSecondary">#B3F4ECDB</item>
+         <item name="android:colorBackgroundCacheHint">@null</item>
+-        <item name="android:windowShowWallpaper">true</item>
+-        <item name="android:statusBarColor">@android:color/transparent</item>
+-        <item name="android:navigationBarColor">@android:color/transparent</item>
++        <item name="android:windowShowWallpaper">false</item>
++        <item name="android:statusBarColor">#FF000000</item>
++        <item name="android:navigationBarColor">#FF000000</item>
++        <item name="android:windowLightStatusBar">false</item>
++        <item name="android:windowLightNavigationBar">false</item>
+         <item name="android:homeAsUpIndicator">@drawable/ic_back_arrow</item>
+-        <item name="emergencyButtonBackgroundColor">#10ffffff</item>
++        <item name="android:colorControlHighlight">#24F4ECDB</item>
++        <item name="emergencyButtonBackgroundColor">#FF000000</item>
+         <item name="dialpadTheme">@style/Dialpad_DarkTransparent.Emergency</item>
++        <item name="android:alertDialogTheme">@style/EmergencyDialerAlertDialogTheme</item>
+     </style>
+ 
+-    <style name="EmergencyDialerThemeDark" parent="@style/EmergencyDialerTheme">
+-        <item name="android:forceDarkAllowed">true</item>
+-        <item name="android:textColor">?android:attr/textColorPrimaryInverse</item>
+-        <item name="emergencyButtonBackgroundColor">#19414549</item>
+-        <item name="android:colorControlHighlight">#40000000</item>
+-        <item name="dialpadTheme">@style/Dialpad_LightTransparent.Emergency</item>
+-    </style>
++    <style name="EmergencyDialerThemeDark" parent="@style/EmergencyDialerTheme" />
+ 
+-    <style name="Dialpad_LightTransparent.Emergency">
+-        <item name="dialpad_delete_padding">16dp</item>
+-    </style>
++    <style name="Dialpad_LightTransparent.Emergency" parent="Dialpad_DarkTransparent.Emergency" />
+ 
+     <style name="Dialpad_DarkTransparent.Emergency">
++        <item name="dialpad_text_color">#FFF4ECDB</item>
++        <item name="dialpad_text_color_primary">#FFF4ECDB</item>
++        <item name="dialpad_text_color_secondary">#B3F4ECDB</item>
++        <item name="dialpad_icon_tint">#FFF4ECDB</item>
++        <item name="dialpad_voicemail_tint">#B3F4ECDB</item>
++        <item name="dialpad_background">#FF000000</item>
++        <item name="dialpad_separator_color">#59F4ECDB</item>
+         <item name="dialpad_delete_padding">16dp</item>
+     </style>
+ 
+     <style name="EmergencyDialerAlertDialogTheme"
+-           parent="@android:style/Theme.Material.Dialog">
+-        <item name="android:forceDarkAllowed">true</item>
+-        <item name="android:textColor">?android:attr/textColorPrimary</item>
++           parent="@style/DialerAlertDialogTheme">
++        <item name="android:textColor">#FFF4ECDB</item>
+     </style>
+ 
+-    <style name="SimImportTheme" parent="@android:style/Theme.Material.Light">
+-        <item name="android:forceDarkAllowed">true</item>
++    <style name="SimImportTheme" parent="@style/DialerSettingsLight">
+         <item name="android:actionBarStyle">@style/TelephonyActionBarStyle</item>
+-        <item name="android:colorPrimaryDark">@color/dialer_theme_color_dark</item>
++        <item name="android:colorPrimaryDark">#FF000000</item>
+         <item name="android:homeAsUpIndicator">@drawable/ic_back_arrow</item>
+         <item name="android:actionOverflowButtonStyle">@style/DialtactsActionBarOverflow</item>
+     </style>
+@@ -306,23 +333,27 @@
+     <style name="DialtactsDigitsTextAppearance">
+         <item name="android:maxLines">1</item>
+         <item name="android:textSize">@dimen/dialpad_digits_text_size</item>
+-        <item name="android:textColor">?android:attr/textColorPrimary</item>
++        <item name="android:textColor">#FFF4ECDB</item>
++        <item name="android:fontFamily">sans-serif-light</item>
+         <item name="android:freezesText">true</item>
+         <item name="android:editable">true</item>
+         <item name="android:cursorVisible">false</item>
+     </style>
+ 
+-    <style name="Theme.Transparent" parent="android:Theme">
++    <style name="Theme.Transparent" parent="android:Theme.DeviceDefault">
++        <item name="android:forceDarkAllowed">false</item>
+         <item name="android:windowIsTranslucent">true</item>
+         <item name="android:windowBackground">@android:color/transparent</item>
+         <item name="android:windowContentOverlay">@null</item>
+         <item name="android:windowNoTitle">true</item>
+         <item name="android:windowIsFloating">true</item>
+         <item name="android:backgroundDimEnabled">false</item>
++        <item name="android:alertDialogTheme">@style/DialerAlertDialogTheme</item>
++        <item name="android:dialogTheme">@style/DialerAlertDialogTheme</item>
+     </style>
+ 
+-    <style name="Theme.Telephony.Transparent" parent="@android:style/Theme.DeviceDefault.Light">
+-        <item name="android:forceDarkAllowed">true</item>
++    <style name="Theme.Telephony.Transparent" parent="@android:style/Theme.DeviceDefault">
++        <item name="android:forceDarkAllowed">false</item>
+         <item name="android:windowIsTranslucent">true</item>
+         <item name="android:windowBackground">@android:color/transparent</item>
+         <item name="android:windowContentOverlay">@null</item>
+@@ -330,6 +361,8 @@
+         <item name="android:windowIsFloating">true</item>
+         <item name="android:backgroundDimEnabled">true</item>
+         <item name="android:windowAnimationStyle">@android:style/Animation.Dialog</item>
++        <item name="android:alertDialogTheme">@style/DialerAlertDialogTheme</item>
++        <item name="android:dialogTheme">@style/DialerAlertDialogTheme</item>
+     </style>
+ 
+     <style name="CallSettingsWithoutDividerTheme" parent="DialerSettingsLight">
+@@ -338,52 +371,76 @@
+ 
+     <style name="EmergencyInfoNameTextAppearance"
+            parent="@android:style/TextAppearance.Material.Subhead">
+-        <item name="android:textColor">@color/primary_text_default_material_dark</item>
++        <item name="android:textColor">#FFF4ECDB</item>
++        <item name="android:fontFamily">sans-serif-light</item>
+         <item name="android:textSize">@dimen/emergency_info_name_text_size</item>
+     </style>
+ 
+     <style name="EmergencyInfoHintTextAppearance"
+            parent="@android:style/TextAppearance.Material.Subhead">
+-        <item name="android:textColor">@color/secondary_text_default_material_dark</item>
++        <item name="android:textColor">#B3F4ECDB</item>
+         <item name="android:textSize">@dimen/emergency_info_hint_text_size</item>
+     </style>
+ 
+     <style name="EmergencyInfoTapHintTextAppearance"
+            parent="@android:style/TextAppearance.Material.Subhead">
+-        <item name="android:textColor">@android:color/white</item>
++        <item name="android:textColor">#FF000000</item>
+         <item name="android:textSize">@dimen/emergency_info_tap_hint_text_size</item>
+     </style>
+ 
+     <style name="ShortcutViewHintTextAppearance"
+            parent="@android:style/TextAppearance.Material.Subhead">
+-        <item name="android:textColor">@color/secondary_text_default_material_dark</item>
++        <item name="android:textColor">#B3F4ECDB</item>
+     </style>
+ 
+     <style name="PhoneNumberTextAppearance"
+            parent="@android:style/TextAppearance.Material.Subhead">
+-        <item name="android:textColor">@color/primary_text_default_material_light</item>
++        <item name="android:textColor">#FFF4ECDB</item>
++        <item name="android:fontFamily">sans-serif-light</item>
+         <item name="android:textSize">@dimen/emergency_shortcut_number_text_size</item>
+     </style>
+ 
+     <style name="PhoneNumberTypeAppearance">
+-        <item name="android:fontFamily">roboto</item>
+-        <item name="android:textColor">@color/secondary_text_default_material_light</item>
++        <item name="android:fontFamily">sans-serif</item>
++        <item name="android:textColor">#B3F4ECDB</item>
+         <item name="android:textSize">@dimen/emergency_shortcut_type_text_size</item>
+     </style>
+ 
+     <style name="PhoneNumberTapHintAppearance"
+            parent="@android:style/TextAppearance.Material.Subhead">
+-        <item name="android:textColor">@android:color/white</item>
++        <item name="android:textColor">#FF000000</item>
+         <item name="android:textSize">@dimen/emergency_shortcut_tap_hint_text_size</item>
+     </style>
+ 
+-    <!--    <style name="RadioInfoTheme" parent="@android:style/Theme.DeviceDefault.DayNight">-->
+-    <style name="RadioInfoTheme" parent="Theme.AppCompat.DayNight">
++    <style name="RadioInfoTheme" parent="Theme.AppCompat">
++        <item name="android:forceDarkAllowed">false</item>
++        <item name="android:windowBackground">#FF000000</item>
++        <item name="android:colorBackground">#FF000000</item>
++        <item name="colorPrimary">#FF000000</item>
++        <item name="colorPrimaryDark">#FF000000</item>
++        <item name="colorAccent">#FFF26B1F</item>
++        <item name="android:textColorPrimary">#FFF4ECDB</item>
++        <item name="android:textColorSecondary">#B3F4ECDB</item>
++        <item name="android:statusBarColor">#FF000000</item>
++        <item name="android:navigationBarColor">#FF000000</item>
++        <item name="android:windowLightStatusBar">false</item>
++        <item name="android:windowLightNavigationBar">false</item>
+         <item name="android:windowOptOutEdgeToEdgeEnforcement">true</item>
+     </style>
+ 
+-    <!--    <style name="PhoneInformationV2Theme" parent="@android:style/Theme.DeviceDefault.DayNight">-->
+-    <style name="PhoneInformationV2Theme" parent="Theme.AppCompat.DayNight.NoActionBar">
++    <style name="PhoneInformationV2Theme" parent="Theme.AppCompat.NoActionBar">
++        <item name="android:forceDarkAllowed">false</item>
++        <item name="android:windowBackground">#FF000000</item>
++        <item name="android:colorBackground">#FF000000</item>
++        <item name="colorPrimary">#FF000000</item>
++        <item name="colorPrimaryDark">#FF000000</item>
++        <item name="colorAccent">#FFF26B1F</item>
++        <item name="android:textColorPrimary">#FFF4ECDB</item>
++        <item name="android:textColorSecondary">#B3F4ECDB</item>
++        <item name="android:statusBarColor">#FF000000</item>
++        <item name="android:navigationBarColor">#FF000000</item>
++        <item name="android:windowLightStatusBar">false</item>
++        <item name="android:windowLightNavigationBar">false</item>
+         <item name="android:windowOptOutEdgeToEdgeEnforcement">true</item>
+     </style>
+ </resources>
+diff --git a/src/com/android/phone/EmergencyCallbackModeExitDialog.java b/src/com/android/phone/EmergencyCallbackModeExitDialog.java
+index a280ed3b4..a76849f61 100644
+--- a/src/com/android/phone/EmergencyCallbackModeExitDialog.java
++++ b/src/com/android/phone/EmergencyCallbackModeExitDialog.java
+@@ -244,7 +244,7 @@ public class EmergencyCallbackModeExitDialog extends Activity implements OnCance
+         case EXIT_ECM_DIALOG:
+             CharSequence text = getDialogText(mEcmTimeout);
+             mAlertDialog = new AlertDialog.Builder(EmergencyCallbackModeExitDialog.this,
+-                    android.R.style.Theme_DeviceDefault_Dialog_Alert)
++                    R.style.DialerAlertDialogTheme)
+                     .setIcon(R.drawable.ic_emergency_callback_mode)
+                     .setTitle(R.string.phone_in_ecm_notification_title)
+                     .setMessage(text)
+@@ -276,11 +276,12 @@ public class EmergencyCallbackModeExitDialog extends Activity implements OnCance
+                                 }
+                             }).create();
+             mAlertDialog.setOnCancelListener(this);
++            mAlertDialog.setOnShowListener(d -> VibeDialogStyler.apply(mAlertDialog));
+             return mAlertDialog;
+ 
+         case EXIT_ECM_IN_EMERGENCY_CALL_DIALOG:
+             mAlertDialog = new AlertDialog.Builder(EmergencyCallbackModeExitDialog.this,
+-                    android.R.style.Theme_DeviceDefault_Dialog_Alert)
++                    R.style.DialerAlertDialogTheme)
+                     .setIcon(R.drawable.ic_emergency_callback_mode)
+                     .setTitle(R.string.phone_in_ecm_notification_title)
+                     .setMessage(R.string.alert_dialog_in_ecm_call)
+@@ -293,6 +294,7 @@ public class EmergencyCallbackModeExitDialog extends Activity implements OnCance
+                                 }
+                             }).create();
+             mAlertDialog.setOnCancelListener(this);
++            mAlertDialog.setOnShowListener(d -> VibeDialogStyler.apply(mAlertDialog));
+             return mAlertDialog;
+ 
+         case EXIT_ECM_PROGRESS_DIALOG:
+diff --git a/src/com/android/phone/EmergencyDialer.java b/src/com/android/phone/EmergencyDialer.java
+index 59954f324..59e6d49ed 100644
+--- a/src/com/android/phone/EmergencyDialer.java
++++ b/src/com/android/phone/EmergencyDialer.java
+@@ -302,12 +302,7 @@ public class EmergencyDialer extends Activity implements View.OnClickListener,
+         mDefaultDigitsTextSize = mDigits.getScaledTextSize();
+         maybeAddNumberFormatting();
+ 
+-        mBackgroundDrawable = new ColorDrawable();
+-        Point displaySize = new Point();
+-        ((WindowManager) getSystemService(Context.WINDOW_SERVICE))
+-                .getDefaultDisplay().getSize(displaySize);
+-        mBackgroundDrawable.setAlpha(mShortcutViewConfig.isEnabled()
+-                ? BLACK_BACKGROUND_GRADIENT_ALPHA : BACKGROUND_GRADIENT_ALPHA);
++        mBackgroundDrawable = new ColorDrawable(android.graphics.Color.BLACK);
+         getWindow().setBackgroundDrawable(mBackgroundDrawable);
+ 
+         // Check for the presence of the keypad
+@@ -706,12 +701,7 @@ public class EmergencyDialer extends Activity implements View.OnClickListener,
+ 
+         int systemBarsMask = APPEARANCE_LIGHT_STATUS_BARS | APPEARANCE_LIGHT_NAVIGATION_BARS;
+         int systemBarsAppearance = 0;
+-        if (supportsDarkText) {
+-            systemBarsAppearance = systemBarsMask;
+-            setTheme(R.style.EmergencyDialerThemeDark);
+-        } else {
+-            setTheme(R.style.EmergencyDialerTheme);
+-        }
++        setTheme(R.style.EmergencyDialerTheme);
+         WindowInsetsController insetsController = getWindow().getInsetsController();
+         if (insetsController != null) {
+             insetsController.setSystemBarsAppearance(systemBarsAppearance, systemBarsMask);
+@@ -854,6 +844,7 @@ public class EmergencyDialer extends Activity implements View.OnClickListener,
+                     .setMessage(createErrorMessage(mLastNumber))
+                     .setPositiveButton(R.string.ok, null)
+                     .setCancelable(true).create();
++            dialog.setOnShowListener(d -> VibeDialogStyler.apply((AlertDialog) d));
+ 
+             // blur stuff behind the dialog
+             dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
+diff --git a/src/com/android/phone/ErrorDialogActivity.java b/src/com/android/phone/ErrorDialogActivity.java
+index b85a0f3bd..e14c4a844 100644
+--- a/src/com/android/phone/ErrorDialogActivity.java
++++ b/src/com/android/phone/ErrorDialogActivity.java
+@@ -132,7 +132,8 @@ public class ErrorDialogActivity extends Activity {
+         if (showPositiveActionButton) {
+             alertDialogBuilder.setPositiveButton(positiveButtonText, listener);
+         }
+-        alertDialogBuilder.show();
++        AlertDialog dialog = alertDialogBuilder.show();
++        VibeDialogStyler.apply(dialog);
+     }
+ 
+     private boolean canStartActivityAsUser(Intent intent, int managedProfileUserId) {
+diff --git a/src/com/android/phone/PhoneUtils.java b/src/com/android/phone/PhoneUtils.java
+index e2d6a7b19..4c3bf9809 100644
+--- a/src/com/android/phone/PhoneUtils.java
++++ b/src/com/android/phone/PhoneUtils.java
+@@ -84,7 +84,7 @@ public class PhoneUtils {
+      * because these dialogs are displayed using the application context, which does not resolve
+      * the dialog theme correctly.
+      */
+-    private static final int THEME = com.android.internal.R.style.Theme_DeviceDefault_Dialog_Alert;
++    private static final int THEME = R.style.DialerAlertDialogTheme;
+ 
+     /** USSD information used to aggregate all USSD messages */
+     private static StringBuilder sUssdMsg = new StringBuilder();
+@@ -384,11 +384,7 @@ public class PhoneUtils {
+ 
+                 // now show the dialog!
+                 newDialog.show();
+-
+-                newDialog.getButton(DialogInterface.BUTTON_POSITIVE)
+-                        .setTextColor(context.getResources().getColor(R.color.dialer_theme_color));
+-                newDialog.getButton(DialogInterface.BUTTON_NEGATIVE)
+-                        .setTextColor(context.getResources().getColor(R.color.dialer_theme_color));
++                VibeDialogStyler.apply(newDialog);
+             }
+ 
+             if (mmiCode.isNetworkInitiatedUssd()) {
+@@ -499,6 +495,7 @@ public class PhoneUtils {
+         sUssdMsg.insert(0, text);
+         ussdDialog.setMessage(sUssdMsg.toString());
+         ussdDialog.show();
++        VibeDialogStyler.apply(ussdDialog);
+     }
+ 
+     /**
+diff --git a/src/com/android/phone/VibeDialogStyler.java b/src/com/android/phone/VibeDialogStyler.java
+new file mode 100644
+index 000000000..c6c8324e4
+--- /dev/null
++++ b/src/com/android/phone/VibeDialogStyler.java
+@@ -0,0 +1,56 @@
++/*
++ * Copyright (C) 2026 The VibeOS Project
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package com.android.phone;
++
++import android.app.AlertDialog;
++import android.content.DialogInterface;
++import android.view.ViewGroup;
++import android.widget.Button;
++
++/**
++ * Applies VibeOS v5 pill button chrome (filled cream positive, cream-outlined
++ * negative/neutral, pure black dialog frame) to shown {@link AlertDialog}s.
++ */
++public final class VibeDialogStyler {
++    private static final int COLOR_BLACK = 0xFF000000;
++    private static final int COLOR_CREAM = 0xFFF4ECDB;
++
++    private VibeDialogStyler() {}
++
++    public static void apply(AlertDialog dialog) {
++        if (dialog == null) return;
++        float density = dialog.getContext().getResources().getDisplayMetrics().density;
++        int padH = Math.round(20 * density);
++        int padV = Math.round(10 * density);
++        int margin = Math.round(6 * density);
++        int minH = Math.round(44 * density);
++
++        styleButton(dialog.getButton(DialogInterface.BUTTON_POSITIVE),
++                R.drawable.vibe_btn_filled, COLOR_BLACK, padH, padV, margin, minH);
++        styleButton(dialog.getButton(DialogInterface.BUTTON_NEGATIVE),
++                R.drawable.vibe_btn_outlined, COLOR_CREAM, padH, padV, margin, minH);
++        styleButton(dialog.getButton(DialogInterface.BUTTON_NEUTRAL),
++                R.drawable.vibe_btn_outlined, COLOR_CREAM, padH, padV, margin, minH);
++    }
++
++    private static void styleButton(Button button, int bgRes, int textColor,
++            int padH, int padV, int margin, int minH) {
++        if (button == null) return;
++        button.setBackgroundResource(bgRes);
++        button.setTextColor(textColor);
++        button.setAllCaps(false);
++        button.setMinHeight(minH);
++        button.setMinimumHeight(minH);
++        button.setPadding(padH, padV, padH, padV);
++        button.setStateListAnimator(null);
++        ViewGroup.LayoutParams lp = button.getLayoutParams();
++        if (lp instanceof ViewGroup.MarginLayoutParams) {
++            ViewGroup.MarginLayoutParams mlp = (ViewGroup.MarginLayoutParams) lp;
++            mlp.setMarginStart(margin);
++            mlp.setMarginEnd(margin);
++            button.setLayoutParams(mlp);
++        }
++    }
++}
+-- 
+2.47.3
+

@@ -1,0 +1,536 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: localadmin <localadmin@gpu1.lan>
+Date: Sun, 20 Dec 2026 03:29:22 -0800
+Subject: [PATCH] CellBroadcastReceiver: restyle emergency alert dialog,
+ history, and settings to VibeOS v5
+
+Restyle CellBroadcastApp (CellBroadcastAlertDialog, CellBroadcastListActivity,
+CellBroadcastSettings, CellBroadcastOptOutActivity, and notification accent) to
+VibeOS v5 dark styling with an orange-bordered pure black emergency alert card
+and filled cream Dismiss pill, preserving all AOSP WEA/CMAS/ETWS alert logic.
+
+References:
+- vendor/vibeos/ui/design/src/com/vibeos/ui/theme/Color.kt
+
+Change-Id: I06df35ad3e9e863f699e43a1f5adacca72bb56e8
+---
+ res/drawable/vibe_alert_dialog_bg.xml   | 14 +++++
+ res/drawable/vibe_btn_filled.xml        | 17 ++++++
+ res/drawable/vibe_dialog_bg.xml         | 14 +++++
+ res/drawable/vibe_divider.xml           | 11 ++++
+ res/layout/cell_broadcast_alert.xml     | 71 +++++++++++++------------
+ res/layout/cell_broadcast_list_item.xml | 17 +++---
+ res/values-night/themes.xml             |  7 +--
+ res/values-v31/themes.xml               | 46 ++++++++++++++--
+ res/values/colors.xml                   | 44 ++++++++++++---
+ res/values/themes.xml                   | 58 ++++++++++++++++----
+ 10 files changed, 232 insertions(+), 67 deletions(-)
+ create mode 100644 res/drawable/vibe_alert_dialog_bg.xml
+ create mode 100644 res/drawable/vibe_btn_filled.xml
+ create mode 100644 res/drawable/vibe_dialog_bg.xml
+ create mode 100644 res/drawable/vibe_divider.xml
+
+diff --git a/res/drawable/vibe_alert_dialog_bg.xml b/res/drawable/vibe_alert_dialog_bg.xml
+new file mode 100644
+index 000000000..a19d60342
+--- /dev/null
++++ b/res/drawable/vibe_alert_dialog_bg.xml
+@@ -0,0 +1,14 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 The VibeOS Project
++     SPDX-License-Identifier: Apache-2.0 -->
++<inset xmlns:android="http://schemas.android.com/apk/res/android"
++    android:insetLeft="16dp"
++    android:insetTop="16dp"
++    android:insetRight="16dp"
++    android:insetBottom="16dp">
++    <shape android:shape="rectangle">
++        <solid android:color="#FF000000" />
++        <stroke android:width="1.5dp" android:color="#FFF26B1F" />
++        <corners android:radius="24dp" />
++    </shape>
++</inset>
+diff --git a/res/drawable/vibe_btn_filled.xml b/res/drawable/vibe_btn_filled.xml
+new file mode 100644
+index 000000000..6d8fab77a
+--- /dev/null
++++ b/res/drawable/vibe_btn_filled.xml
+@@ -0,0 +1,17 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 The VibeOS Project
++     SPDX-License-Identifier: Apache-2.0 -->
++<selector xmlns:android="http://schemas.android.com/apk/res/android">
++    <item android:state_pressed="true">
++        <shape android:shape="rectangle">
++            <solid android:color="#FFEEE4CF" />
++            <corners android:radius="999dp" />
++        </shape>
++    </item>
++    <item>
++        <shape android:shape="rectangle">
++            <solid android:color="#FFF4ECDB" />
++            <corners android:radius="999dp" />
++        </shape>
++    </item>
++</selector>
+diff --git a/res/drawable/vibe_dialog_bg.xml b/res/drawable/vibe_dialog_bg.xml
+new file mode 100644
+index 000000000..0241b5c6e
+--- /dev/null
++++ b/res/drawable/vibe_dialog_bg.xml
+@@ -0,0 +1,14 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 The VibeOS Project
++     SPDX-License-Identifier: Apache-2.0 -->
++<inset xmlns:android="http://schemas.android.com/apk/res/android"
++    android:insetLeft="16dp"
++    android:insetTop="16dp"
++    android:insetRight="16dp"
++    android:insetBottom="16dp">
++    <shape android:shape="rectangle">
++        <solid android:color="#FF000000" />
++        <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++        <corners android:radius="24dp" />
++    </shape>
++</inset>
+diff --git a/res/drawable/vibe_divider.xml b/res/drawable/vibe_divider.xml
+new file mode 100644
+index 000000000..5606ad81d
+--- /dev/null
++++ b/res/drawable/vibe_divider.xml
+@@ -0,0 +1,11 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 The VibeOS Project
++     SPDX-License-Identifier: Apache-2.0 -->
++<inset xmlns:android="http://schemas.android.com/apk/res/android"
++    android:insetLeft="24dp"
++    android:insetRight="24dp">
++    <shape android:shape="rectangle">
++        <size android:height="1dp" />
++        <solid android:color="#59F4ECDB" />
++    </shape>
++</inset>
+diff --git a/res/layout/cell_broadcast_alert.xml b/res/layout/cell_broadcast_alert.xml
+index 1330750ee..f49522c4f 100644
+--- a/res/layout/cell_broadcast_alert.xml
++++ b/res/layout/cell_broadcast_alert.xml
+@@ -22,34 +22,37 @@
+     android:id="@+id/parentPanel"
+     android:layout_width="wrap_content"
+     android:layout_height="wrap_content"
+-    android:layout_marginStart="8dip"
+-    android:layout_marginEnd="8dip"
++    android:padding="16dp"
+     android:orientation="vertical">
+ 
+     <LinearLayout android:id="@+id/topPanel"
+-        android:layout_width="wrap_content"
++        android:layout_width="match_parent"
+         android:layout_height="wrap_content"
+         android:orientation="vertical">
+         <View android:id="@+id/titleDividerTop"
+             android:layout_width="match_parent"
+-            android:layout_height="2dip"
++            android:layout_height="1dp"
+             android:visibility="gone"
+-            android:background="@android:color/holo_blue_light" />
++            android:background="#59F4ECDB" />
+         <LinearLayout android:id="@+id/title_template"
+-            android:layout_width="wrap_content"
++            android:layout_width="match_parent"
+             android:layout_height="wrap_content"
+             android:orientation="horizontal"
+             android:gravity="center_vertical|start"
+             android:minHeight="@dimen/alert_dialog_title_height"
+-            android:layout_marginStart="16dip"
+-            android:layout_marginEnd="16dip">
++            android:layout_marginStart="8dp"
++            android:layout_marginEnd="8dp">
+             <ImageView android:id="@+id/icon"
+                 android:layout_width="wrap_content"
+                 android:layout_height="wrap_content"
+-                android:paddingEnd="8dip"
++                android:paddingEnd="12dp"
++                android:tint="#FFF26B1F"
+                 android:src="@null" />
+             <com.android.internal.widget.DialogTitle android:id="@+id/alertTitle"
+                 style="?android:attr/windowTitleStyle"
++                android:textColor="#FFF4ECDB"
++                android:fontFamily="sans-serif-light"
++                android:textSize="22sp"
+                 android:singleLine="true"
+                 android:ellipsize="end"
+                 android:layout_width="wrap_content"
+@@ -57,29 +60,31 @@
+         </LinearLayout>
+         <View android:id="@+id/titleDivider"
+             android:layout_width="match_parent"
+-            android:layout_height="2dip"
++            android:layout_height="1dp"
+             android:visibility="gone"
+-            android:background="@android:color/holo_blue_light" />
++            android:background="#59F4ECDB" />
+     </LinearLayout>
+ 
+     <LinearLayout android:id="@+id/contentPanel"
+-        android:layout_width="wrap_content"
++        android:layout_width="match_parent"
+         android:layout_height="wrap_content"
+         android:layout_weight="1"
+         android:orientation="vertical">
+         <com.android.cellbroadcastreceiver.CustomHeightScrollView android:id="@+id/scrollView"
+-            android:layout_width="wrap_content"
++            android:layout_width="match_parent"
+             android:layout_height="wrap_content"
+             android:fillViewport="true"
+             android:clipToPadding="false">
+             <TextView android:id="@+id/message"
+-                style="?android:attr/textAppearanceMedium"
+-                android:layout_width="wrap_content"
++                android:textColor="#FFF4ECDB"
++                android:textSize="16sp"
++                android:lineSpacingExtra="4dp"
++                android:layout_width="match_parent"
+                 android:layout_height="wrap_content"
+-                android:paddingStart="16dip"
+-                android:paddingEnd="16dip"
+-                android:paddingTop="8dip"
+-                android:paddingBottom="8dip"
++                android:paddingStart="8dp"
++                android:paddingEnd="8dp"
++                android:paddingTop="8dp"
++                android:paddingBottom="16dp"
+                 android:longClickable="true" />
+         </com.android.cellbroadcastreceiver.CustomHeightScrollView>
+     </LinearLayout>
+@@ -92,9 +97,9 @@
+         <ImageView android:id="@+id/pictogramImage"
+             android:layout_width="wrap_content"
+             android:layout_height="wrap_content"
+-            android:layout_marginStart="32dp"
+-            android:layout_marginEnd="32dp"
+-            android:layout_marginTop="16dp"
++            android:layout_marginStart="24dp"
++            android:layout_marginEnd="24dp"
++            android:layout_marginTop="12dp"
+             android:adjustViewBounds="true"
+             android:scaleType="fitCenter"
+             android:visibility="gone"/>
+@@ -104,13 +109,10 @@
+         android:layout_width="match_parent"
+         android:layout_height="wrap_content"
+         android:minHeight="@dimen/alert_dialog_button_bar_height"
+-        android:orientation="vertical"
+-        android:divider="?android:attr/dividerHorizontal"
+-        android:showDividers="beginning"
+-        android:dividerPadding="0dip">
++        android:paddingTop="12dp"
++        android:orientation="vertical">
+         <LinearLayout
+             android:id="@+id/button_bar"
+-            style="?android:attr/buttonBarStyle"
+             android:layout_width="match_parent"
+             android:layout_height="wrap_content"
+             android:orientation="horizontal"
+@@ -118,15 +120,18 @@
+             android:measureWithLargestChild="true">
+             <Button android:id="@+id/dismissButton"
+                 android:layout_width="wrap_content"
++                android:layout_height="48dp"
+                 android:layout_weight="0"
+-                android:paddingLeft="100dp"
+-                android:paddingRight="100dp"
++                android:paddingLeft="40dp"
++                android:paddingRight="40dp"
+                 android:maxLines="2"
+-                style="?android:attr/buttonBarButtonStyle"
++                android:background="@drawable/vibe_btn_filled"
++                android:textColor="#FF000000"
++                android:textAllCaps="false"
++                android:stateListAnimator="@null"
+                 android:text="@string/button_dismiss"
+-                android:textSize="14sp"
+-                android:minHeight="@dimen/alert_dialog_button_bar_height"
+-                android:layout_height="wrap_content" />
++                android:textSize="15sp"
++                android:minHeight="48dp" />
+         </LinearLayout>
+     </LinearLayout>
+ </LinearLayout>
+diff --git a/res/layout/cell_broadcast_list_item.xml b/res/layout/cell_broadcast_list_item.xml
+index 811a9cf59..3171645dc 100644
+--- a/res/layout/cell_broadcast_list_item.xml
++++ b/res/layout/cell_broadcast_list_item.xml
+@@ -20,9 +20,9 @@
+ <com.android.cellbroadcastreceiver.CellBroadcastListItem xmlns:android="http://schemas.android.com/apk/res/android"
+     android:layout_width="match_parent"
+     android:layout_height="wrap_content"
+-    android:background="?android:attr/colorBackground"
+-    android:paddingStart="16dp"
+-    android:paddingEnd="16dp"
++    android:background="#FF000000"
++    android:paddingStart="24dp"
++    android:paddingEnd="24dp"
+     android:paddingTop="16dp"
+     android:paddingBottom="16dp"
+     >
+@@ -35,8 +35,9 @@
+         android:layout_alignParentTop="true"
+         android:layout_alignWithParentIfMissing="true"
+         android:layout_toStartOf="@+id/date"
+-        android:textAppearance="?android:attr/textAppearanceMedium"
+-        android:textColor="?android:attr/textColorPrimary"
++        android:textSize="18sp"
++        android:fontFamily="sans-serif-light"
++        android:textColor="#FFF4ECDB"
+         android:singleLine="true"
+         android:ellipsize="marquee"
+         />
+@@ -47,7 +48,8 @@
+         android:layout_toStartOf="@+id/checkBox"
+         android:layout_alignEnd="@+id/message"
+         android:layout_alignBaseline="@id/channel"
+-        android:textAppearance="?android:attr/textAppearanceSmall"
++        android:textSize="13sp"
++        android:textColor="#B3F4ECDB"
+         android:singleLine="true"
+         />
+ 
+@@ -57,7 +59,8 @@
+         android:layout_below="@id/channel"
+         android:layout_toStartOf="@+id/checkBox"
+         android:layout_marginTop="4dp"
+-        android:textAppearance="?android:attr/textAppearanceSmall"
++        android:textSize="14sp"
++        android:textColor="#B3F4ECDB"
+         android:singleLine="true"
+         android:ellipsize="marquee"
+         />
+diff --git a/res/values-night/themes.xml b/res/values-night/themes.xml
+index f36e59345..ffab182a5 100644
+--- a/res/values-night/themes.xml
++++ b/res/values-night/themes.xml
+@@ -19,10 +19,5 @@
+ -->
+ 
+ <resources>
+-    <style name="CellBroadcastAlertTheme" parent="@android:style/Theme.DeviceDefault.Dialog.Alert"/>
+-    <style name="CellBroadcastOptOutTheme" parent="@android:style/Theme.DeviceDefault.NoActionBar.TranslucentDecor">
+-        <item name="android:windowBackground">@android:color/transparent</item>
+-        <item name="android:colorBackgroundCacheHint">@null</item>
+-        <item name="android:windowIsTranslucent">true</item>
+-    </style>
++    <!-- Inherit VibeOS v5 dark definitions from values/themes.xml and values-v31/themes.xml -->
+ </resources>
+diff --git a/res/values-v31/themes.xml b/res/values-v31/themes.xml
+index bba2add55..dc8e2ed19 100644
+--- a/res/values-v31/themes.xml
++++ b/res/values-v31/themes.xml
+@@ -19,18 +19,54 @@
+ -->
+ 
+ <resources>
+-  <style name="CellBroadcastAlertTheme" parent="@android:style/Theme.DeviceDefault.Light.Dialog.Alert"/>
+-  <style name="CellBroadcastOptOutTheme" parent="@android:style/Theme.DeviceDefault.Light.NoActionBar.TranslucentDecor">
++  <style name="CellBroadcastAlertTheme" parent="@android:style/Theme.DeviceDefault.Dialog.Alert">
++    <item name="android:forceDarkAllowed">false</item>
++    <item name="android:windowBackground">@drawable/vibe_alert_dialog_bg</item>
++    <item name="android:colorBackground">#FF000000</item>
++    <item name="android:colorBackgroundFloating">#FF000000</item>
++    <item name="android:colorPrimary">#FFF4ECDB</item>
++    <item name="android:colorAccent">#FFF26B1F</item>
++    <item name="android:textColorPrimary">#FFF4ECDB</item>
++    <item name="android:textColorSecondary">#B3F4ECDB</item>
++    <item name="android:windowElevation">0dp</item>
++    <item name="android:backgroundDimAmount">0.7</item>
++  </style>
++
++  <style name="CellBroadcastOptOutTheme" parent="@android:style/Theme.DeviceDefault.NoActionBar.TranslucentDecor">
++    <item name="android:forceDarkAllowed">false</item>
+     <item name="android:windowBackground">@android:color/transparent</item>
+     <item name="android:colorBackgroundCacheHint">@null</item>
+     <item name="android:windowIsTranslucent">true</item>
++    <item name="android:alertDialogTheme">@style/CellBroadcastDialogTheme</item>
++    <item name="android:dialogTheme">@style/CellBroadcastDialogTheme</item>
+   </style>
+ 
+-  <style name="CellBroadcastSettingsTheme" parent="@style/Theme.SubSettingsBase" />
++  <style name="CellBroadcastSettingsTheme" parent="@style/Theme.SubSettingsBase">
++    <item name="android:forceDarkAllowed">false</item>
++    <item name="android:windowBackground">#FF000000</item>
++    <item name="android:colorBackground">#FF000000</item>
++    <item name="android:colorPrimary">#FF000000</item>
++    <item name="android:colorPrimaryDark">#FF000000</item>
++    <item name="android:colorAccent">#FFF26B1F</item>
++    <item name="colorPrimary">#FFF4ECDB</item>
++    <item name="colorOnPrimary">#FF000000</item>
++    <item name="colorSecondary">#FFF26B1F</item>
++    <item name="colorSurface">#FF000000</item>
++    <item name="colorOnSurface">#FFF4ECDB</item>
++    <item name="colorOnSurfaceVariant">#B3F4ECDB</item>
++    <item name="android:textColorPrimary">#FFF4ECDB</item>
++    <item name="android:textColorSecondary">#B3F4ECDB</item>
++    <item name="android:statusBarColor">#FF000000</item>
++    <item name="android:navigationBarColor">#FF000000</item>
++    <item name="android:windowLightStatusBar">false</item>
++    <item name="android:windowLightNavigationBar">false</item>
++    <item name="android:alertDialogTheme">@style/CellBroadcastDialogTheme</item>
++    <item name="alertDialogTheme">@style/CellBroadcastDialogTheme</item>
++  </style>
+ 
+-  <style name="CellBroadcastListActivityTheme" parent="@style/Theme.SubSettingsBase">
++  <style name="CellBroadcastListActivityTheme" parent="@style/CellBroadcastSettingsTheme">
+     <item name="android:windowActionModeOverlay">true</item>
+-    <item name="android:actionModeBackground">?android:attr/colorBackground</item>
++    <item name="android:actionModeBackground">@android:color/black</item>
+   </style>
+ 
+ </resources>
+diff --git a/res/values/colors.xml b/res/values/colors.xml
+index 25c0362b8..af2e41385 100644
+--- a/res/values/colors.xml
++++ b/res/values/colors.xml
+@@ -17,12 +17,42 @@
+  */
+ -->
+ <resources>
+-    <!-- the background color used for unread broadcasts -->
+-    <color name="unread_bgcolor">#ffffffff</color>
+-    <color name="notification_color">#FFDB4437</color><!-- Red 500 -->
++    <!-- VibeOS v5 palette -->
++    <color name="unread_bgcolor">#FF22211F</color>
++    <color name="notification_color">#FFF26B1F</color>
+ 
+-    <color name="cell_broadcast_color_primary">#ff263238</color>
+-    <color name="cell_broadcast_color_primary_dark">#ff21272b</color>
+-    <color name="ic_launcher_cell_broadcast_background">#FFFFFF</color>
+-</resources>
++    <color name="cell_broadcast_color_primary">#FF000000</color>
++    <color name="cell_broadcast_color_primary_dark">#FF000000</color>
++    <color name="ic_launcher_cell_broadcast_background">#FF000000</color>
+ 
++    <!-- Override SettingsLib M3 semantic colors so SubSettingsBase & switches are always VibeOS v5 dark -->
++    <color name="settingslib_materialColorPrimary">#FFF4ECDB</color>
++    <color name="settingslib_materialColorOnPrimary">#FF000000</color>
++    <color name="settingslib_materialColorPrimaryContainer">#FF22211F</color>
++    <color name="settingslib_materialColorOnPrimaryContainer">#FFF4ECDB</color>
++    <color name="settingslib_materialColorSecondary">#FFF4ECDB</color>
++    <color name="settingslib_materialColorOnSecondary">#FF000000</color>
++    <color name="settingslib_materialColorSecondaryContainer">#FF22211F</color>
++    <color name="settingslib_materialColorOnSecondaryContainer">#FFF4ECDB</color>
++    <color name="settingslib_materialColorTertiary">#FFF26B1F</color>
++    <color name="settingslib_materialColorOnTertiary">#FF000000</color>
++    <color name="settingslib_materialColorSurface">#FF000000</color>
++    <color name="settingslib_materialColorSurfaceDim">#FF000000</color>
++    <color name="settingslib_materialColorSurfaceBright">#FF000000</color>
++    <color name="settingslib_materialColorSurfaceContainerLowest">#FF000000</color>
++    <color name="settingslib_materialColorSurfaceContainerLow">#FF000000</color>
++    <color name="settingslib_materialColorSurfaceContainer">#FF000000</color>
++    <color name="settingslib_materialColorSurfaceContainerHigh">#FF22211F</color>
++    <color name="settingslib_materialColorSurfaceContainerHighest">#FF22211F</color>
++    <color name="settingslib_materialColorOnSurface">#FFF4ECDB</color>
++    <color name="settingslib_materialColorOnSurfaceVariant">#B3F4ECDB</color>
++    <color name="settingslib_materialColorOutline">#FFF4ECDB</color>
++    <color name="settingslib_materialColorOutlineVariant">#59F4ECDB</color>
++    <color name="settingslib_materialColorError">#FFF26B1F</color>
++    <color name="settingslib_materialColorOnError">#FF000000</color>
++    <color name="settingslib_accent_primary_variant">#FFF26B1F</color>
++    <color name="settingslib_switch_track_on">#FFF26B1F</color>
++    <color name="settingslib_switch_track_off">#FF22211F</color>
++    <color name="settingslib_switch_thumb_on">#FFF4ECDB</color>
++    <color name="settingslib_switch_thumb_off">#B3F4ECDB</color>
++</resources>
+diff --git a/res/values/themes.xml b/res/values/themes.xml
+index a625185e9..b1eade51c 100644
+--- a/res/values/themes.xml
++++ b/res/values/themes.xml
+@@ -19,11 +19,39 @@
+ -->
+ 
+ <resources>
+-    <style name="CellBroadcastAlertTheme" parent="@android:style/Theme.DeviceDefault.Light.Dialog.Alert"/>
+-    <style name="CellBroadcastOptOutTheme" parent="@android:style/Theme.DeviceDefault.Light.NoActionBar.TranslucentDecor">
++    <style name="CellBroadcastAlertTheme" parent="@android:style/Theme.DeviceDefault.Dialog.Alert">
++        <item name="android:forceDarkAllowed">false</item>
++        <item name="android:windowBackground">@drawable/vibe_alert_dialog_bg</item>
++        <item name="android:colorBackground">#FF000000</item>
++        <item name="android:colorBackgroundFloating">#FF000000</item>
++        <item name="android:colorPrimary">#FFF4ECDB</item>
++        <item name="android:colorAccent">#FFF26B1F</item>
++        <item name="android:textColorPrimary">#FFF4ECDB</item>
++        <item name="android:textColorSecondary">#B3F4ECDB</item>
++        <item name="android:windowElevation">0dp</item>
++        <item name="android:backgroundDimAmount">0.7</item>
++    </style>
++
++    <style name="CellBroadcastDialogTheme" parent="@android:style/Theme.DeviceDefault.Dialog.Alert">
++        <item name="android:forceDarkAllowed">false</item>
++        <item name="android:windowBackground">@drawable/vibe_dialog_bg</item>
++        <item name="android:colorBackground">#FF000000</item>
++        <item name="android:colorBackgroundFloating">#FF000000</item>
++        <item name="android:colorPrimary">#FFF4ECDB</item>
++        <item name="android:colorAccent">#FFF26B1F</item>
++        <item name="android:textColorPrimary">#FFF4ECDB</item>
++        <item name="android:textColorSecondary">#B3F4ECDB</item>
++        <item name="android:windowElevation">0dp</item>
++        <item name="android:backgroundDimAmount">0.6</item>
++    </style>
++
++    <style name="CellBroadcastOptOutTheme" parent="@android:style/Theme.DeviceDefault.NoActionBar.TranslucentDecor">
++        <item name="android:forceDarkAllowed">false</item>
+         <item name="android:windowBackground">@android:color/transparent</item>
+         <item name="android:colorBackgroundCacheHint">@null</item>
+         <item name="android:windowIsTranslucent">true</item>
++        <item name="android:alertDialogTheme">@style/CellBroadcastDialogTheme</item>
++        <item name="android:dialogTheme">@style/CellBroadcastDialogTheme</item>
+     </style>
+ 
+     <style name="PreferenceTheme" parent="@style/PreferenceThemeOverlay.v14.Material">
+@@ -33,25 +61,37 @@
+         <item name="dialogPreferenceStyle">@style/SettingsDialogPreference</item>
+     </style>
+ 
+-    <!-- have a separate theme for R to guarantee the new
+-    CollapsingToolbarBaseActivity does not break R devices-->
+-    <style name="CellBroadcastSettingsTheme" parent="@android:style/Theme.DeviceDefault.Settings" >
++    <style name="CellBroadcastSettingsTheme" parent="@android:style/Theme.DeviceDefault">
++        <item name="android:forceDarkAllowed">false</item>
++        <item name="android:windowBackground">#FF000000</item>
++        <item name="android:colorBackground">#FF000000</item>
++        <item name="android:colorPrimary">#FF000000</item>
++        <item name="android:colorPrimaryDark">#FF000000</item>
++        <item name="android:colorAccent">#FFF26B1F</item>
++        <item name="android:textColorPrimary">#FFF4ECDB</item>
++        <item name="android:textColorSecondary">#B3F4ECDB</item>
++        <item name="android:statusBarColor">#FF000000</item>
++        <item name="android:navigationBarColor">#FF000000</item>
++        <item name="android:windowLightStatusBar">false</item>
++        <item name="android:windowLightNavigationBar">false</item>
++        <item name="android:listDivider">@drawable/vibe_divider</item>
++        <item name="android:alertDialogTheme">@style/CellBroadcastDialogTheme</item>
+         <item name="preferenceTheme">@style/PreferenceTheme</item>
+     </style>
+ 
+-    <style name="CellBroadcastListActivityTheme" parent="@android:style/Theme.DeviceDefault.Settings">
++    <style name="CellBroadcastListActivityTheme" parent="@style/CellBroadcastSettingsTheme">
+         <item name="android:windowActionModeOverlay">true</item>
+-        <item name="android:actionModeBackground">?android:attr/colorBackground</item>
++        <item name="android:actionModeBackground">@android:color/black</item>
+     </style>
+ 
+     <style name="CellBroadcastListActivityActionModeTheme">
+         <item name="android:windowActionModeOverlay">true</item>
+-        <item name="android:actionModeBackground">?android:attr/colorBackground</item>
++        <item name="android:actionModeBackground">@android:color/black</item>
+     </style>
+ 
+     <style name="CellBroadcastSettingsRuntimeTheme">
+         <item name="isCellBroadcastSettingsRuntimeTheme">true</item>
+         <item name="switchStyle">@style/SwitchCompat.SettingsLib</item>
+-        <item name="alertDialogTheme">@style/Theme.AlertDialog.SettingsLib</item>
++        <item name="alertDialogTheme">@style/CellBroadcastDialogTheme</item>
+     </style>
+ </resources>
+-- 
+2.47.3
+

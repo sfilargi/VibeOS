@@ -1,0 +1,350 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: localadmin <localadmin@gpu1.lan>
+Date: Sun, 20 Dec 2026 03:29:22 -0800
+Subject: [PATCH] NfcNci: restyle NFC chooser, Tap Again, and handover dialogs
+ to VibeOS v5
+
+Replace Theme.Material.Light and light dialog themes in NfcNci across all
+screen-width/night qualifiers with VibeOS v5 pure black cream-outlined dialogs,
+dark card-emulation bottom sheet, and dark Tap Again screen. Expose NfcNciApex
+visibility to vendor host screenshot tests.
+
+References:
+- vendor/vibeos/ui/design/src/com/vibeos/ui/theme/Color.kt
+
+Change-Id: Ieac03dfb69dd3c7d75bd53c1713a9ff160298260
+---
+ NfcNci/Android.bp                             |  4 ++
+ NfcNci/AndroidManifest.xml                    |  4 +-
+ NfcNci/res/drawable/circle_shape.xml          |  4 +-
+ .../res/drawable/nfc_background_outline.xml   | 12 ++--
+ NfcNci/res/drawable/vibe_dialog_bg.xml        | 14 ++++
+ NfcNci/res/values-night/styles.xml            | 41 +-----------
+ NfcNci/res/values-sw360dp-night/styles.xml    | 11 ++--
+ NfcNci/res/values-sw360dp/styles.xml          | 11 ++--
+ NfcNci/res/values-sw600dp-night/styles.xml    |  7 +-
+ NfcNci/res/values-sw600dp/styles.xml          |  7 +-
+ NfcNci/res/values/styles.xml                  | 64 ++++++++++++++++---
+ NfcNci/res/values/vibe_colors.xml             | 12 ++++
+ 12 files changed, 110 insertions(+), 81 deletions(-)
+ create mode 100644 NfcNci/res/drawable/vibe_dialog_bg.xml
+ create mode 100644 NfcNci/res/values/vibe_colors.xml
+
+diff --git a/NfcNci/Android.bp b/NfcNci/Android.bp
+index aa55600de..bb4be59a5 100644
+--- a/NfcNci/Android.bp
++++ b/NfcNci/Android.bp
+@@ -111,6 +111,10 @@ android_app {
+ // This version compiles against SDK API's.
+ android_app {
+     name: "NfcNciApex",
++    visibility: [
++        "//packages/modules/Nfc:__subpackages__",
++        "//vendor:__subpackages__",
++    ],
+     static_libs: [
+         "statslog-Nfc",
+     ],
+diff --git a/NfcNci/AndroidManifest.xml b/NfcNci/AndroidManifest.xml
+index 3b99d1c0c..bb4186323 100755
+--- a/NfcNci/AndroidManifest.xml
++++ b/NfcNci/AndroidManifest.xml
+@@ -79,7 +79,7 @@
+     <application android:name=".NfcApplication"
+                  android:icon="@drawable/icon"
+                  android:label="@string/app_name"
+-                 android:theme="@android:style/Theme.Material.Light"
++                 android:theme="@style/NfcVibeBaseTheme"
+                  android:persistent="true"
+                  android:persistentWhenFeatureAvailable="android.hardware.nfc.any"
+                  android:restoreAnyVersion="true"
+@@ -109,7 +109,7 @@
+         />
+ 
+         <activity android:name=".TechListChooserActivity"
+-            android:theme="@*android:style/Theme.Dialog.Alert"
++            android:theme="@style/DialogAlertDayNight"
+             android:finishOnCloseSystemDialogs="true"
+             android:excludeFromRecents="true"
+             android:multiprocess="true"
+diff --git a/NfcNci/res/drawable/circle_shape.xml b/NfcNci/res/drawable/circle_shape.xml
+index 7e30529d3..fe54500d6 100644
+--- a/NfcNci/res/drawable/circle_shape.xml
++++ b/NfcNci/res/drawable/circle_shape.xml
+@@ -1,8 +1,10 @@
++<?xml version="1.0" encoding="utf-8"?>
+ <selector xmlns:android="http://schemas.android.com/apk/res/android">
+     <item>
+         <shape android:shape="oval">
+             <size android:width="56dp" android:height="56dp"/>
+-            <stroke android:width="1dp" android:color="?attr/colorControlNormal" />
++            <solid android:color="#FF000000"/>
++            <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
+         </shape>
+     </item>
+ </selector>
+diff --git a/NfcNci/res/drawable/nfc_background_outline.xml b/NfcNci/res/drawable/nfc_background_outline.xml
+index d912f0bbd..505d5c9dc 100644
+--- a/NfcNci/res/drawable/nfc_background_outline.xml
++++ b/NfcNci/res/drawable/nfc_background_outline.xml
+@@ -16,11 +16,15 @@
+   -->
+ 
+ <shape xmlns:android="http://schemas.android.com/apk/res/android"
+-       xmlns:androidprv="http://schemas.android.com/apk/prv/res/android"
+   android:shape="rectangle">
+-    <corners android:radius="28dp"/>
+-       <padding
++    <corners
++        android:topLeftRadius="24dp"
++        android:topRightRadius="24dp"
++        android:bottomLeftRadius="0dp"
++        android:bottomRightRadius="0dp"/>
++    <padding
+         android:left="16dp"
+         android:right="16dp" />
+-    <solid android:color="?android:attr/colorPrimary" />
++    <solid android:color="#FF000000" />
++    <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
+ </shape>
+diff --git a/NfcNci/res/drawable/vibe_dialog_bg.xml b/NfcNci/res/drawable/vibe_dialog_bg.xml
+new file mode 100644
+index 000000000..0241b5c6e
+--- /dev/null
++++ b/NfcNci/res/drawable/vibe_dialog_bg.xml
+@@ -0,0 +1,14 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 The VibeOS Project
++     SPDX-License-Identifier: Apache-2.0 -->
++<inset xmlns:android="http://schemas.android.com/apk/res/android"
++    android:insetLeft="16dp"
++    android:insetTop="16dp"
++    android:insetRight="16dp"
++    android:insetBottom="16dp">
++    <shape android:shape="rectangle">
++        <solid android:color="#FF000000" />
++        <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++        <corners android:radius="24dp" />
++    </shape>
++</inset>
+diff --git a/NfcNci/res/values-night/styles.xml b/NfcNci/res/values-night/styles.xml
+index 48daf6b2d..52b65fdf8 100644
+--- a/NfcNci/res/values-night/styles.xml
++++ b/NfcNci/res/values-night/styles.xml
+@@ -1,43 +1,4 @@
+ <?xml version="1.0" encoding="utf-8"?>
+-<!-- Copyright (C) 2019 The Android Open Source Project
+-
+-     Licensed under the Apache License, Version 2.0 (the "License");
+-     you may not use this file except in compliance with the License.
+-     You may obtain a copy of the License at
+-
+-          http://www.apache.org/licenses/LICENSE-2.0
+-
+-     Unless required by applicable law or agreed to in writing, software
+-     distributed under the License is distributed on an "AS IS" BASIS,
+-     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-     See the License for the specific language governing permissions and
+-     limitations under the License.
+--->
+-
+ <resources>
+-    <style name="DialogAlertDayNight" parent="@android:style/Theme.DeviceDefault.Dialog.Alert">
+-        <item name="android:windowMinWidthMajor">80%</item>
+-        <item name="android:windowMinWidthMinor">80%</item>
+-    </style>
+-
+-    <style name="TapAgainDayNight" parent="Theme.AppCompat.DayNight">
+-        <item name="android:fontFamily">google-sans</item>
+-        <item name="android:windowNoTitle">true</item>
+-        <item name="android:windowBackground">?android:attr/colorPrimaryDark</item>
+-        <item name="android:statusBarColor">?android:attr/colorPrimaryDark</item>
+-        <item name="android:windowLightStatusBar">false</item>
+-        <item name="android:navigationBarColor">?android:attr/colorPrimaryDark</item>
+-    </style>
+-
+-    <style name="BottomSheetDialogStyle" parent="Theme.AppCompat.DayNight.NoActionBar">
+-        <item name="android:fontFamily">google-sans</item>
+-        <item name="android:backgroundDimEnabled">true</item>
+-        <item name="android:windowNoTitle">true</item>
+-        <item name="android:windowIsTranslucent">true</item>
+-        <item name="android:windowBackground">@android:color/transparent</item>
+-        <item name="android:windowTranslucentStatus">false</item>
+-        <item name="android:statusBarColor">@android:color/transparent</item>
+-        <item name="android:navigationBarColor">?android:attr/colorPrimaryDark</item>
+-    </style>
+-
++    <!-- Inherit VibeOS v5 dark definitions from values/styles.xml -->
+ </resources>
+diff --git a/NfcNci/res/values-sw360dp-night/styles.xml b/NfcNci/res/values-sw360dp-night/styles.xml
+index a1c79b9df..a84b04b20 100755
+--- a/NfcNci/res/values-sw360dp-night/styles.xml
++++ b/NfcNci/res/values-sw360dp-night/styles.xml
+@@ -1,7 +1,4 @@
+-<?xml version="1.0" encoding="utf-8"?>
+-<resources>
+-    <style name="DialogAlertDayNight" parent="@android:style/Theme.DeviceDefault.Dialog.Alert">
+-        <item name="android:windowMinWidthMajor">50%</item>
+-        <item name="android:windowMinWidthMinor">50%</item>
+-    </style>
+-</resources>
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <!-- Inherit VibeOS v5 dark DialogAlertDayNight from values/styles.xml -->
++</resources>
+diff --git a/NfcNci/res/values-sw360dp/styles.xml b/NfcNci/res/values-sw360dp/styles.xml
+index 82305e054..a84b04b20 100755
+--- a/NfcNci/res/values-sw360dp/styles.xml
++++ b/NfcNci/res/values-sw360dp/styles.xml
+@@ -1,7 +1,4 @@
+-<?xml version="1.0" encoding="utf-8"?>
+-<resources>
+-    <style name="DialogAlertDayNight" parent="@android:style/Theme.DeviceDefault.Light.Dialog">
+-        <item name="android:windowMinWidthMajor">50%</item>
+-        <item name="android:windowMinWidthMinor">50%</item>
+-    </style>
+-</resources>
+\ No newline at end of file
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <!-- Inherit VibeOS v5 dark DialogAlertDayNight from values/styles.xml -->
++</resources>
+diff --git a/NfcNci/res/values-sw600dp-night/styles.xml b/NfcNci/res/values-sw600dp-night/styles.xml
+index e3a02c558..a84b04b20 100644
+--- a/NfcNci/res/values-sw600dp-night/styles.xml
++++ b/NfcNci/res/values-sw600dp-night/styles.xml
+@@ -1,7 +1,4 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <style name="DialogAlertDayNight" parent="@android:style/Theme.DeviceDefault.Dialog.Alert">
+-        <item name="android:windowMinWidthMajor">50%</item>
+-        <item name="android:windowMinWidthMinor">50%</item>
+-    </style>
+-</resources>
+\ No newline at end of file
++    <!-- Inherit VibeOS v5 dark DialogAlertDayNight from values/styles.xml -->
++</resources>
+diff --git a/NfcNci/res/values-sw600dp/styles.xml b/NfcNci/res/values-sw600dp/styles.xml
+index abea589cd..a84b04b20 100644
+--- a/NfcNci/res/values-sw600dp/styles.xml
++++ b/NfcNci/res/values-sw600dp/styles.xml
+@@ -1,7 +1,4 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <style name="DialogAlertDayNight" parent="@android:style/Theme.DeviceDefault.Light.Dialog">
+-        <item name="android:windowMinWidthMajor">50%</item>
+-        <item name="android:windowMinWidthMinor">50%</item>
+-    </style>
+-</resources>
+\ No newline at end of file
++    <!-- Inherit VibeOS v5 dark DialogAlertDayNight from values/styles.xml -->
++</resources>
+diff --git a/NfcNci/res/values/styles.xml b/NfcNci/res/values/styles.xml
+index 9a5894a37..fbeefc65a 100644
+--- a/NfcNci/res/values/styles.xml
++++ b/NfcNci/res/values/styles.xml
+@@ -15,29 +15,73 @@
+ -->
+ 
+ <resources>
+-    <style name="DialogAlertDayNight" parent="@android:style/Theme.DeviceDefault.Light.Dialog">
++    <style name="NfcVibeBaseTheme" parent="@android:style/Theme.DeviceDefault">
++        <item name="android:forceDarkAllowed">false</item>
++        <item name="android:windowBackground">#FF000000</item>
++        <item name="android:colorBackground">#FF000000</item>
++        <item name="android:colorPrimary">#FF000000</item>
++        <item name="android:colorPrimaryDark">#FF000000</item>
++        <item name="android:colorAccent">#FFF26B1F</item>
++        <item name="android:textColorPrimary">#FFF4ECDB</item>
++        <item name="android:textColorSecondary">#B3F4ECDB</item>
++        <item name="android:statusBarColor">#FF000000</item>
++        <item name="android:navigationBarColor">#FF000000</item>
++        <item name="android:windowLightStatusBar">false</item>
++        <item name="android:windowLightNavigationBar">false</item>
++        <item name="android:alertDialogTheme">@style/DialogAlertDayNight</item>
++        <item name="android:dialogTheme">@style/DialogAlertDayNight</item>
++    </style>
++
++    <style name="DialogAlertDayNight" parent="@android:style/Theme.DeviceDefault.Dialog.Alert">
++        <item name="android:forceDarkAllowed">false</item>
++        <item name="android:windowBackground">@drawable/vibe_dialog_bg</item>
++        <item name="android:colorBackground">#FF000000</item>
++        <item name="android:colorBackgroundFloating">#FF000000</item>
++        <item name="android:colorPrimary">#FFF4ECDB</item>
++        <item name="android:colorAccent">#FFF26B1F</item>
++        <item name="android:textColorPrimary">#FFF4ECDB</item>
++        <item name="android:textColorSecondary">#B3F4ECDB</item>
++        <item name="android:textColorAlertDialogListItem">#FFF4ECDB</item>
++        <item name="android:windowElevation">0dp</item>
++        <item name="android:backgroundDimAmount">0.6</item>
+         <item name="android:windowMinWidthMajor">80%</item>
+         <item name="android:windowMinWidthMinor">80%</item>
+     </style>
+ 
+-    <style name="TapAgainDayNight" parent="Theme.AppCompat.DayNight">
+-        <item name="android:fontFamily">google-sans</item>
++    <style name="TapAgainDayNight" parent="Theme.AppCompat.NoActionBar">
++        <item name="android:forceDarkAllowed">false</item>
++        <item name="android:fontFamily">sans-serif-light</item>
+         <item name="android:windowNoTitle">true</item>
+-        <item name="android:windowBackground">?android:attr/colorPrimary</item>
+-        <item name="android:statusBarColor">?android:attr/colorPrimary</item>
+-        <item name="android:windowLightStatusBar">true</item>
+-        <item name="android:navigationBarColor">?android:attr/colorPrimary</item>
++        <item name="android:windowBackground">#FF000000</item>
++        <item name="android:colorBackground">#FF000000</item>
++        <item name="colorPrimary">#FF000000</item>
++        <item name="colorPrimaryDark">#FF000000</item>
++        <item name="colorAccent">#FFF26B1F</item>
++        <item name="colorControlNormal">#FFF4ECDB</item>
++        <item name="android:textColorPrimary">#FFF4ECDB</item>
++        <item name="android:textColorSecondary">#B3F4ECDB</item>
++        <item name="android:statusBarColor">#FF000000</item>
++        <item name="android:windowLightStatusBar">false</item>
++        <item name="android:windowLightNavigationBar">false</item>
++        <item name="android:navigationBarColor">#FF000000</item>
+     </style>
+ 
+-    <style name="BottomSheetDialogStyle" parent="Theme.AppCompat.DayNight.NoActionBar">
+-        <item name="android:fontFamily">google-sans</item>
++    <style name="BottomSheetDialogStyle" parent="Theme.AppCompat.NoActionBar">
++        <item name="android:forceDarkAllowed">false</item>
++        <item name="android:fontFamily">sans-serif-light</item>
+         <item name="android:backgroundDimEnabled">true</item>
+         <item name="android:windowNoTitle">true</item>
+         <item name="android:windowIsTranslucent">true</item>
+         <item name="android:windowBackground">@android:color/transparent</item>
+         <item name="android:windowTranslucentStatus">false</item>
+         <item name="android:statusBarColor">@android:color/transparent</item>
+-        <item name="android:navigationBarColor">?android:attr/colorPrimary</item>
++        <item name="android:navigationBarColor">#FF000000</item>
++        <item name="android:windowLightStatusBar">false</item>
++        <item name="android:windowLightNavigationBar">false</item>
++        <item name="colorPrimary">#FF000000</item>
++        <item name="colorAccent">#FFF26B1F</item>
++        <item name="android:textColorPrimary">#FFF4ECDB</item>
++        <item name="android:textColorSecondary">#B3F4ECDB</item>
+     </style>
+ 
+ </resources>
+diff --git a/NfcNci/res/values/vibe_colors.xml b/NfcNci/res/values/vibe_colors.xml
+new file mode 100644
+index 000000000..102b9e12a
+--- /dev/null
++++ b/NfcNci/res/values/vibe_colors.xml
+@@ -0,0 +1,12 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 The VibeOS Project
++     SPDX-License-Identifier: Apache-2.0 -->
++<resources>
++    <color name="materialColorOnSurface">#FFF4ECDB</color>
++    <color name="materialColorOnSurfaceVariant">#B3F4ECDB</color>
++    <color name="materialColorSurface">#FF000000</color>
++    <color name="materialColorPrimary">#FFF4ECDB</color>
++    <color name="materialColorOnPrimary">#FF000000</color>
++    <color name="materialColorPrimaryContainer">#FF22211F</color>
++    <color name="materialColorOnPrimaryContainer">#FFF4ECDB</color>
++</resources>
+-- 
+2.47.3
+
