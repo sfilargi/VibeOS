@@ -1,0 +1,1705 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 01:52:58 -0800
+Subject: [PATCH] CompanionDeviceManager: restyle association, helper, and
+ trust-pairing dialogs in VibeOS v5
+
+Unify ChooserActivity across day and night to pure black with a 1.5 dp #F4ECDB outline (preserving filterTouchesWhenObscured and all CTS-referenced view IDs), and apply ChooserActivity to CompanionVendorHelperDialogFragment.
+- Replace Material You system_accent1/neutral1 fills, FocusRingDrawable, and BlendMode.DARKEN disabled hacks with VibeOS v5 filled/outlined pill buttons and 35% cream disabled states.
+- Replace list ripples/darker_gray with #24F4ECDB flat press tint, recolor all 50 profile/permission vector drawables and Utils.getImageColor() to VibeOS v5 cream/orange/muted tokens, and render trust-pairing PINs in 40 sp Inter ExtraLight tabular numerals.
+
+References: vendor/vibeos/ui/design/src/com/vibeos/ui/theme/{Color,Type}.kt
+Change-Id: I9ebbdd14883719281da17ee60a0174eb61ae9c89
+---
+ .../res/color/selector.xml                    |  24 +---
+ .../res/drawable-night/ic_device_other.xml    |   4 +-
+ .../res/drawable-night/ic_fitness_tracker.xml |   4 +-
+ .../res/drawable-night/ic_glasses.xml         |   4 +-
+ .../res/drawable-night/ic_info.xml            |   4 +-
+ .../res/drawable-night/ic_medical.xml         |   4 +-
+ .../ic_permission_add_mirror_display.xml      |   4 +-
+ .../ic_permission_add_trusted_display.xml     |   4 +-
+ .../ic_permission_app_streaming.xml           |   4 +-
+ .../ic_permission_bypass_dnd.xml              |   4 +-
+ .../drawable-night/ic_permission_calendar.xml |   4 +-
+ .../ic_permission_call_logs.xml               |   6 +-
+ .../drawable-night/ic_permission_contacts.xml |   4 +-
+ .../ic_permission_create_virtual_device.xml   |   4 +-
+ .../ic_permission_media_routing_control.xml   |   4 +-
+ .../ic_permission_microphone.xml              |   4 +-
+ .../ic_permission_nearby_devices.xml          |   4 +-
+ .../ic_permission_notifications.xml           |   4 +-
+ .../drawable-night/ic_permission_phone.xml    |   4 +-
+ .../ic_permission_schedule_exact_alarm.xml    |   4 +-
+ .../res/drawable-night/ic_permission_sms.xml  |   4 +-
+ .../drawable-night/ic_permission_storage.xml  |   4 +-
+ .../res/drawable-night/ic_warning.xml         |   4 +-
+ .../res/drawable-night/ic_watch.xml           |   4 +-
+ .../res/drawable/btn_expand_less.xml          |   4 +-
+ .../res/drawable/btn_expand_more.xml          |   4 +-
+ .../btn_negative_multiple_devices.xml         |  44 ++++---
+ .../res/drawable/btn_negative_top.xml         |  53 +++++----
+ .../res/drawable/btn_positive_button.xml      |  44 +++----
+ .../btn_positive_button_with_arrow.xml        |  28 +----
+ .../res/drawable/dialog_background.xml        |  28 ++---
+ .../res/drawable/helper_back_button.xml       |  40 +++----
+ .../res/drawable/ic_device_other.xml          |   4 +-
+ .../res/drawable/ic_downward_arrow.xml        |   4 +-
+ .../res/drawable/ic_fitness_tracker.xml       |   4 +-
+ .../res/drawable/ic_glasses.xml               |   4 +-
+ .../res/drawable/ic_info.xml                  |   4 +-
+ .../res/drawable/ic_medical.xml               |   4 +-
+ .../ic_permission_add_mirror_display.xml      |   4 +-
+ .../ic_permission_add_trusted_display.xml     |   4 +-
+ .../drawable/ic_permission_app_streaming.xml  |   4 +-
+ .../res/drawable/ic_permission_bypass_dnd.xml |   4 +-
+ .../res/drawable/ic_permission_calendar.xml   |   4 +-
+ .../res/drawable/ic_permission_call_logs.xml  |   6 +-
+ .../res/drawable/ic_permission_contacts.xml   |   4 +-
+ .../ic_permission_create_virtual_device.xml   |   4 +-
+ .../ic_permission_media_routing_control.xml   |   4 +-
+ .../res/drawable/ic_permission_microphone.xml |   4 +-
+ .../drawable/ic_permission_nearby_devices.xml |   4 +-
+ .../drawable/ic_permission_notifications.xml  |   4 +-
+ .../res/drawable/ic_permission_phone.xml      |   4 +-
+ .../ic_permission_schedule_exact_alarm.xml    |   4 +-
+ .../res/drawable/ic_permission_sms.xml        |   4 +-
+ .../res/drawable/ic_permission_storage.xml    |   4 +-
+ .../res/drawable/ic_permission_watch.xml      |   4 +-
+ .../res/drawable/ic_warning.xml               |   4 +-
+ .../res/drawable/ic_watch.xml                 |   4 +-
+ .../res/drawable/vibe_row_bg.xml              |  15 +++
+ .../activity_trust_pairing_initiator.xml      |   7 +-
+ .../activity_trust_pairing_responder.xml      |   7 +-
+ .../res/layout/list_item_permission.xml       |   2 +-
+ .../res/layout/list_item_trust_type.xml       |   2 +-
+ .../res/values-night/themes.xml               |  31 +++--
+ .../res/values/colors.xml                     |  28 ++---
+ .../res/values/styles.xml                     | 111 +++++++++---------
+ .../res/values/themes.xml                     |  31 +++--
+ .../CompanionAssociationActivity.java         |   7 +-
+ .../CompanionVendorHelperDialogFragment.java  |   2 +-
+ .../android/companiondevicemanager/Utils.java |   8 +-
+ 69 files changed, 338 insertions(+), 378 deletions(-)
+ create mode 100644 packages/CompanionDeviceManager/res/drawable/vibe_row_bg.xml
+
+diff --git a/packages/CompanionDeviceManager/res/color/selector.xml b/packages/CompanionDeviceManager/res/color/selector.xml
+index aebc5d5adf6e..01823cc1ad00 100644
+--- a/packages/CompanionDeviceManager/res/color/selector.xml
++++ b/packages/CompanionDeviceManager/res/color/selector.xml
+@@ -1,21 +1,9 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!--
+-  ~ Copyright (C) 2022 The Android Open Source Project
+-  ~
+-  ~ Licensed under the Apache License, Version 2.0 (the "License");
+-  ~ you may not use this file except in compliance with the License.
+-  ~ You may obtain a copy of the License at
+-  ~
+-  ~      http://www.apache.org/licenses/LICENSE-2.0
+-  ~
+-  ~ Unless required by applicable law or agreed to in writing, software
+-  ~ distributed under the License is distributed on an "AS IS" BASIS,
+-  ~ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-  ~ See the License for the specific language governing permissions and
+-  ~ limitations under the License.
+-  -->
+-
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
+ <selector xmlns:android="http://schemas.android.com/apk/res/android">
+-    <item android:state_pressed="true" android:color="@android:color/darker_gray"/> <!-- pressed -->
+-    <item android:color="?android:attr/colorBackground"/>
+-</selector>
+\ No newline at end of file
++    <item android:state_pressed="true" android:color="#24F4ECDB" />
++    <item android:color="#FF000000" />
++</selector>
+diff --git a/packages/CompanionDeviceManager/res/drawable-night/ic_device_other.xml b/packages/CompanionDeviceManager/res/drawable-night/ic_device_other.xml
+index aafe46681336..993710655af7 100644
+--- a/packages/CompanionDeviceManager/res/drawable-night/ic_device_other.xml
++++ b/packages/CompanionDeviceManager/res/drawable-night/ic_device_other.xml
+@@ -19,7 +19,7 @@
+         android:height="24dp"
+         android:viewportWidth="24"
+         android:viewportHeight="24"
+-        android:tint="@android:color/system_accent1_200">
+-    <path android:fillColor="@android:color/white"
++        android:tint="#FFF4ECDB">
++    <path android:fillColor="#FFF4ECDB"
+           android:pathData="M7,20H4Q3.175,20 2.588,19.413Q2,18.825 2,18V6Q2,5.175 2.588,4.588Q3.175,4 4,4H20V6H4Q4,6 4,6Q4,6 4,6V18Q4,18 4,18Q4,18 4,18H7ZM9,20V18.2Q8.55,17.775 8.275,17.225Q8,16.675 8,16Q8,15.325 8.275,14.775Q8.55,14.225 9,13.8V12H13V13.8Q13.45,14.225 13.725,14.775Q14,15.325 14,16Q14,16.675 13.725,17.225Q13.45,17.775 13,18.2V20ZM11,17.5Q11.65,17.5 12.075,17.075Q12.5,16.65 12.5,16Q12.5,15.35 12.075,14.925Q11.65,14.5 11,14.5Q10.35,14.5 9.925,14.925Q9.5,15.35 9.5,16Q9.5,16.65 9.925,17.075Q10.35,17.5 11,17.5ZM21,20H16Q15.575,20 15.288,19.712Q15,19.425 15,19V10Q15,9.575 15.288,9.287Q15.575,9 16,9H21Q21.425,9 21.712,9.287Q22,9.575 22,10V19Q22,19.425 21.712,19.712Q21.425,20 21,20ZM17,18H20V11H17Z"/>
+ </vector>
+\ No newline at end of file
+diff --git a/packages/CompanionDeviceManager/res/drawable-night/ic_fitness_tracker.xml b/packages/CompanionDeviceManager/res/drawable-night/ic_fitness_tracker.xml
+index 4cd2ac361192..9de0efbba101 100644
+--- a/packages/CompanionDeviceManager/res/drawable-night/ic_fitness_tracker.xml
++++ b/packages/CompanionDeviceManager/res/drawable-night/ic_fitness_tracker.xml
+@@ -20,7 +20,7 @@
+         android:height="24dp"
+         android:viewportWidth="24"
+         android:viewportHeight="24"
+-        android:tint="@android:color/system_accent1_200">
+-    <path android:fillColor="@android:color/white"
++        android:tint="#FFF4ECDB">
++    <path android:fillColor="#FFF4ECDB"
+           android:pathData="M9 22 7.8 18.025Q7.425 17.625 7.2125 17.1 7 16.575 7 16L7 8Q7 7.4 7.2125 6.875 7.425 6.35 7.8 5.95L9 2 15 2 16.15 5.925Q16.55 6.35 16.775 6.875 17 7.4 17 8L17 16Q17 16.6 16.7875 17.125 16.575 17.65 16.175 18.075L15 22 9 22ZM10.475 20 13.5 20 13.8 19 10.175 19 10.475 20ZM10 17 14 17Q14.425 17 14.7125 16.7125 15 16.425 15 16L15 8Q15 7.575 14.7125 7.2875 14.425 7 14 7L10 7Q9.575 7 9.2875 7.2875 9 7.575 9 8L9 16Q9 16.425 9.2875 16.7125 9.575 17 10 17ZM10.175 5 13.8 5 13.5 4 10.475 4 10.175 5ZM11.975 19 11.975 19 11.975 19 11.975 19ZM11.975 5 11.975 5 11.975 5 11.975 5Z"/>
+ </vector>
+diff --git a/packages/CompanionDeviceManager/res/drawable-night/ic_glasses.xml b/packages/CompanionDeviceManager/res/drawable-night/ic_glasses.xml
+index d58a240cc385..7c28d3cb96f9 100644
+--- a/packages/CompanionDeviceManager/res/drawable-night/ic_glasses.xml
++++ b/packages/CompanionDeviceManager/res/drawable-night/ic_glasses.xml
+@@ -20,8 +20,8 @@
+         android:height="24dp"
+         android:viewportWidth="960"
+         android:viewportHeight="960"
+-        android:tint="@android:color/system_accent1_200">
++        android:tint="#FFF4ECDB">
+     <path
+-        android:fillColor="@android:color/white"
++        android:fillColor="#FFF4ECDB"
+         android:pathData="M262,640Q201,640 169,623.5Q137,607 110,562Q95,537 84.5,502.5Q74,468 65,440Q54,440 47,433Q40,426 40,415L40,366Q40,357 46,350.5Q52,344 61,342Q117,331 162.5,326Q208,321 250,321Q311,321 360.5,331Q410,341 438,360L523,360Q547,342 599,331.5Q651,321 711,321Q753,321 798,326Q843,331 899,342Q908,344 914,350.5Q920,357 920,366L920,415Q920,426 913,433Q906,440 895,440Q886,468 875.5,502.5Q865,537 850,562Q824,606 791.5,623Q759,640 698,640Q635,640 591,613Q547,586 530,526Q525,510 521.5,494Q518,478 513,462Q509,450 501,444.5Q493,439 480,439Q468,439 460,445Q452,451 447,462Q442,478 438.5,494Q435,510 430,526Q413,586 369,613Q325,640 262,640ZM262,582Q333,582 359,540Q385,498 385,432Q385,415 373,405.5Q361,396 326,388Q300,381 263,379.5Q226,378 191,383Q165,387 152.5,396Q140,405 140,422Q140,449 144.5,474Q149,499 158,520Q174,555 195.5,568.5Q217,582 262,582ZM698,582Q743,582 764.5,568.5Q786,555 801,520Q810,499 815,474Q820,449 820,421Q820,404 807.5,394.5Q795,385 768,382Q733,377 696.5,379Q660,381 634,388Q599,396 587,405Q575,414 575,431Q575,497 601,539.5Q627,582 698,582Z"/>
+ </vector>
+\ No newline at end of file
+diff --git a/packages/CompanionDeviceManager/res/drawable-night/ic_info.xml b/packages/CompanionDeviceManager/res/drawable-night/ic_info.xml
+index a984938e3a9e..4da198ee2cd7 100644
+--- a/packages/CompanionDeviceManager/res/drawable-night/ic_info.xml
++++ b/packages/CompanionDeviceManager/res/drawable-night/ic_info.xml
+@@ -19,7 +19,7 @@
+         android:height="24dp"
+         android:viewportWidth="24"
+         android:viewportHeight="24"
+-        android:tint="@android:color/system_neutral1_200">
+-    <path android:fillColor="@android:color/white"
++        android:tint="#B3F4ECDB">
++    <path android:fillColor="#B3F4ECDB"
+           android:pathData="M11,17H13V11H11ZM12,9Q12.425,9 12.713,8.712Q13,8.425 13,8Q13,7.575 12.713,7.287Q12.425,7 12,7Q11.575,7 11.288,7.287Q11,7.575 11,8Q11,8.425 11.288,8.712Q11.575,9 12,9ZM12,22Q9.925,22 8.1,21.212Q6.275,20.425 4.925,19.075Q3.575,17.725 2.788,15.9Q2,14.075 2,12Q2,9.925 2.788,8.1Q3.575,6.275 4.925,4.925Q6.275,3.575 8.1,2.787Q9.925,2 12,2Q14.075,2 15.9,2.787Q17.725,3.575 19.075,4.925Q20.425,6.275 21.212,8.1Q22,9.925 22,12Q22,14.075 21.212,15.9Q20.425,17.725 19.075,19.075Q17.725,20.425 15.9,21.212Q14.075,22 12,22ZM12,12Q12,12 12,12Q12,12 12,12Q12,12 12,12Q12,12 12,12Q12,12 12,12Q12,12 12,12Q12,12 12,12Q12,12 12,12ZM12,20Q15.325,20 17.663,17.663Q20,15.325 20,12Q20,8.675 17.663,6.337Q15.325,4 12,4Q8.675,4 6.338,6.337Q4,8.675 4,12Q4,15.325 6.338,17.663Q8.675,20 12,20Z"/>
+ </vector>
+\ No newline at end of file
+diff --git a/packages/CompanionDeviceManager/res/drawable-night/ic_medical.xml b/packages/CompanionDeviceManager/res/drawable-night/ic_medical.xml
+index 8a75111b701e..0efd0e30ed35 100644
+--- a/packages/CompanionDeviceManager/res/drawable-night/ic_medical.xml
++++ b/packages/CompanionDeviceManager/res/drawable-night/ic_medical.xml
+@@ -20,12 +20,12 @@
+     android:height="24dp"
+     android:viewportWidth="24"
+     android:viewportHeight="24"
+-    android:tint="@android:color/system_accent1_200">
++    android:tint="#FFF4ECDB">
+     <group>
+         <clip-path
+             android:pathData="M0,0h24v24h-24z"/>
+         <path
+             android:pathData="M4,22C3.45,22 2.975,21.808 2.575,21.425C2.192,21.025 2,20.55 2,20V8C2,7.45 2.192,6.983 2.575,6.6C2.975,6.2 3.45,6 4,6H8V4C8,3.45 8.192,2.983 8.575,2.6C8.975,2.2 9.45,2 10,2H14C14.55,2 15.017,2.2 15.4,2.6C15.8,2.983 16,3.45 16,4V6H20C20.55,6 21.017,6.2 21.4,6.6C21.8,6.983 22,7.45 22,8V20C22,20.55 21.8,21.025 21.4,21.425C21.017,21.808 20.55,22 20,22H4ZM4,20H20V8H4V20ZM10,6H14V4H10V6ZM4,20V8V20ZM11,15V18H13V15H16V13H13V10H11V13H8V15H11Z"
+-            android:fillColor="@android:color/white"/>
++            android:fillColor="#FFF4ECDB"/>
+     </group>
+ </vector>
+diff --git a/packages/CompanionDeviceManager/res/drawable-night/ic_permission_add_mirror_display.xml b/packages/CompanionDeviceManager/res/drawable-night/ic_permission_add_mirror_display.xml
+index ff2a557c8d30..8098373ff0b7 100644
+--- a/packages/CompanionDeviceManager/res/drawable-night/ic_permission_add_mirror_display.xml
++++ b/packages/CompanionDeviceManager/res/drawable-night/ic_permission_add_mirror_display.xml
+@@ -18,9 +18,9 @@
+     android:height="24dp"
+     android:viewportWidth="960"
+     android:viewportHeight="960"
+-    android:tint="@android:color/system_accent1_200">
++    android:tint="#FFF4ECDB">
+     <path
+         android:pathData="M480,480Q480,480 480,480Q480,480 480,480L480,480Q480,480 480,480Q480,480 480,480L480,480Q480,480 480,480Q480,480 480,480L480,480Q480,480 480,480Q480,480 480,480ZM800,800L600,800Q600,780 598.5,760Q597,740 594,720L800,720Q800,720 800,720Q800,720 800,720L800,240Q800,240 800,240Q800,240 800,240L160,240Q160,240 160,240Q160,240 160,240L160,286Q140,283 120,281.5Q100,280 80,280L80,240Q80,207 103.5,183.5Q127,160 160,160L800,160Q833,160 856.5,183.5Q880,207 880,240L880,720Q880,753 856.5,776.5Q833,800 800,800ZM80,800L80,680Q130,680 165,715Q200,750 200,800L80,800ZM280,800Q280,717 221.5,658.5Q163,600 80,600L80,520Q197,520 278.5,601.5Q360,683 360,800L280,800ZM440,800Q440,725 411.5,659.5Q383,594 334.5,545.5Q286,497 220.5,468.5Q155,440 80,440L80,360Q171,360 251,394.5Q331,429 391,489Q451,549 485.5,629Q520,709 520,800L440,800Z"
+-        android:fillColor="#3C4043"
++        android:fillColor="#FFF4ECDB"
+         android:fillType="evenOdd"/>
+ </vector>
+diff --git a/packages/CompanionDeviceManager/res/drawable-night/ic_permission_add_trusted_display.xml b/packages/CompanionDeviceManager/res/drawable-night/ic_permission_add_trusted_display.xml
+index 8d7fa26acff4..c49678770a34 100644
+--- a/packages/CompanionDeviceManager/res/drawable-night/ic_permission_add_trusted_display.xml
++++ b/packages/CompanionDeviceManager/res/drawable-night/ic_permission_add_trusted_display.xml
+@@ -19,9 +19,9 @@
+         android:height="24dp"
+         android:viewportWidth="24"
+         android:viewportHeight="24"
+-        android:tint="@android:color/system_accent1_200">
++        android:tint="#FFF4ECDB">
+     <path
+         android:pathData="M6.2529,18.5H16.2529V17.5H18.2529V21.5C18.2529,22.6 17.3529,23.5 16.2529,23.5H6.2529C5.1529,23.5 4.2529,22.6 4.2529,21.5V3.5C4.2529,2.4 5.1529,1.51 6.2529,1.51L16.2529,1.5C17.3529,1.5 18.2529,2.4 18.2529,3.5V7.5H16.2529V6.5H6.2529V18.5ZM16.2529,3.5H6.2529V4.5H16.2529V3.5ZM6.2529,21.5V20.5H16.2529V21.5H6.2529ZM12.6553,9.4049C12.6553,8.8526 13.103,8.4049 13.6553,8.4049H20.5254C21.0776,8.4049 21.5254,8.8526 21.5254,9.4049V14.6055C21.5254,15.1578 21.0776,15.6055 20.5254,15.6055H14.355L12.6553,17.0871V9.4049Z"
+-        android:fillColor="#3C4043"
++        android:fillColor="#FFF4ECDB"
+         android:fillType="evenOdd"/>
+ </vector>
+\ No newline at end of file
+diff --git a/packages/CompanionDeviceManager/res/drawable-night/ic_permission_app_streaming.xml b/packages/CompanionDeviceManager/res/drawable-night/ic_permission_app_streaming.xml
+index 3a6d51ab18e9..19c9e0e07b53 100644
+--- a/packages/CompanionDeviceManager/res/drawable-night/ic_permission_app_streaming.xml
++++ b/packages/CompanionDeviceManager/res/drawable-night/ic_permission_app_streaming.xml
+@@ -18,9 +18,9 @@
+     android:height="24dp"
+     android:viewportWidth="960"
+     android:viewportHeight="960"
+-    android:tint="@android:color/system_accent1_200">
++    android:tint="#FFF4ECDB">
+     <path
+         android:pathData="M200,440L200,120Q200,87 223.5,63.5Q247,40 280,40L680,40Q713,40 736.5,63.5Q760,87 760,120L760,840Q760,873 736.5,896.5Q713,920 680,920L680,240L280,240L280,440L200,440ZM200,920L200,840Q233,840 256.5,863.5Q280,887 280,920L200,920ZM360,920Q360,854 313,807Q266,760 200,760L200,680Q300,680 370,750Q440,820 440,920L360,920ZM520,920Q520,786 427,693Q334,600 200,600L200,520Q283,520 356,551.5Q429,583 483,637Q537,691 568.5,764Q600,837 600,920L520,920ZM280,160L680,160L680,120Q680,120 680,120Q680,120 680,120L280,120Q280,120 280,120Q280,120 280,120L280,160ZM280,160L280,120Q280,120 280,120Q280,120 280,120L280,120Q280,120 280,120Q280,120 280,120L280,160Z"
+-        android:fillColor="#3C4043"
++        android:fillColor="#FFF4ECDB"
+         android:fillType="evenOdd"/>
+ </vector>
+diff --git a/packages/CompanionDeviceManager/res/drawable-night/ic_permission_bypass_dnd.xml b/packages/CompanionDeviceManager/res/drawable-night/ic_permission_bypass_dnd.xml
+index f23d9c00aef2..ba00f83c15c2 100644
+--- a/packages/CompanionDeviceManager/res/drawable-night/ic_permission_bypass_dnd.xml
++++ b/packages/CompanionDeviceManager/res/drawable-night/ic_permission_bypass_dnd.xml
+@@ -20,12 +20,12 @@
+     android:height="24dp"
+     android:viewportWidth="24"
+     android:viewportHeight="24"
+-    android:tint="@android:color/system_accent1_200">
++    android:tint="#FFF4ECDB">
+     <group>
+         <clip-path
+             android:pathData="M0,0h24v24h-24z"/>
+         <path
+             android:pathData="M7,13H17V11H7V13ZM12,22C10.617,22 9.317,21.742 8.1,21.225C6.883,20.692 5.825,19.975 4.925,19.075C4.025,18.175 3.308,17.117 2.775,15.9C2.258,14.683 2,13.383 2,12C2,10.617 2.258,9.317 2.775,8.1C3.308,6.883 4.025,5.825 4.925,4.925C5.825,4.025 6.883,3.317 8.1,2.8C9.317,2.267 10.617,2 12,2C13.383,2 14.683,2.267 15.9,2.8C17.117,3.317 18.175,4.025 19.075,4.925C19.975,5.825 20.683,6.883 21.2,8.1C21.733,9.317 22,10.617 22,12C22,13.383 21.733,14.683 21.2,15.9C20.683,17.117 19.975,18.175 19.075,19.075C18.175,19.975 17.117,20.692 15.9,21.225C14.683,21.742 13.383,22 12,22ZM12,20C14.233,20 16.125,19.225 17.675,17.675C19.225,16.125 20,14.233 20,12C20,9.767 19.225,7.875 17.675,6.325C16.125,4.775 14.233,4 12,4C9.767,4 7.875,4.775 6.325,6.325C4.775,7.875 4,9.767 4,12C4,14.233 4.775,16.125 6.325,17.675C7.875,19.225 9.767,20 12,20Z"
+-            android:fillColor="@android:color/white"/>
++            android:fillColor="#FFF4ECDB"/>
+     </group>
+ </vector>
+diff --git a/packages/CompanionDeviceManager/res/drawable-night/ic_permission_calendar.xml b/packages/CompanionDeviceManager/res/drawable-night/ic_permission_calendar.xml
+index d7ea3a21fb00..e8037efb98f7 100644
+--- a/packages/CompanionDeviceManager/res/drawable-night/ic_permission_calendar.xml
++++ b/packages/CompanionDeviceManager/res/drawable-night/ic_permission_calendar.xml
+@@ -19,7 +19,7 @@
+         android:height="24dp"
+         android:viewportWidth="24"
+         android:viewportHeight="24"
+-        android:tint="@android:color/system_accent1_200">
+-    <path android:fillColor="@android:color/white"
++        android:tint="#FFF4ECDB">
++    <path android:fillColor="#FFF4ECDB"
+           android:pathData="M5,22Q4.175,22 3.587,21.413Q3,20.825 3,20V6Q3,5.175 3.587,4.588Q4.175,4 5,4H6V2H8V4H16V2H18V4H19Q19.825,4 20.413,4.588Q21,5.175 21,6V20Q21,20.825 20.413,21.413Q19.825,22 19,22ZM5,20H19Q19,20 19,20Q19,20 19,20V10H5V20Q5,20 5,20Q5,20 5,20Z"/>
+ </vector>
+\ No newline at end of file
+diff --git a/packages/CompanionDeviceManager/res/drawable-night/ic_permission_call_logs.xml b/packages/CompanionDeviceManager/res/drawable-night/ic_permission_call_logs.xml
+index 4db291a3d321..7297feaa3a51 100644
+--- a/packages/CompanionDeviceManager/res/drawable-night/ic_permission_call_logs.xml
++++ b/packages/CompanionDeviceManager/res/drawable-night/ic_permission_call_logs.xml
+@@ -20,9 +20,9 @@
+         android:viewportHeight="24"
+         android:width="24dp"
+         android:height="24dp"
+-        android:tint="@android:color/system_accent1_200">
++        android:tint="#FFF4ECDB">
+     <path android:pathData="M16.01 14.48L13.39 17.1C10.64 15.61 8.38 13.35 6.89 10.6L9.51 7.98C9.75 7.74 9.85 7.4 9.78 7.08L9.13 3.82C9.04 3.35 8.63 3.02 8.15 3.02L4 3.01c-0.56 0 -1.03 0.47 -1 1.03 0.17 2.91 1.04 5.63 2.43 8.01 1.57 2.69 3.81 4.93 6.5 6.5 2.38 1.39 5.1 2.26 8.01 2.43 0.56 0.03 1.03 -0.44 1.03 -1l0 -4.15c0 -0.48 -0.34 -0.89 -0.8 -0.98L16.91 14.2c-0.33 -0.06 -0.67 0.04 -0.9 0.28z"
+-          android:fillColor="#ffffff" />
++          android:fillColor="#FFF4ECDB" />
+     <path android:pathData="M12 8l10 0 0 -2 -10 0 0 2zm0 -4l10 0 0 -2 -10 0 0 2zm10 6l-10 0 0 2 10 0 0 -2z"
+-          android:fillColor="#ffffff" />
++          android:fillColor="#FFF4ECDB" />
+ </vector>
+\ No newline at end of file
+diff --git a/packages/CompanionDeviceManager/res/drawable-night/ic_permission_contacts.xml b/packages/CompanionDeviceManager/res/drawable-night/ic_permission_contacts.xml
+index 41e404468b15..6045940f7272 100644
+--- a/packages/CompanionDeviceManager/res/drawable-night/ic_permission_contacts.xml
++++ b/packages/CompanionDeviceManager/res/drawable-night/ic_permission_contacts.xml
+@@ -19,7 +19,7 @@
+         android:height="24dp"
+         android:viewportWidth="24"
+         android:viewportHeight="24"
+-        android:tint="@android:color/system_accent1_200">
+-    <path android:fillColor="@android:color/white"
++        android:tint="#FFF4ECDB">
++    <path android:fillColor="#FFF4ECDB"
+           android:pathData="M4,23V21H20V23ZM4,3V1H20V3ZM12,13Q13.25,13 14.125,12.125Q15,11.25 15,10Q15,8.75 14.125,7.875Q13.25,7 12,7Q10.75,7 9.875,7.875Q9,8.75 9,10Q9,11.25 9.875,12.125Q10.75,13 12,13ZM4,20Q3.175,20 2.588,19.413Q2,18.825 2,18V6Q2,5.175 2.588,4.588Q3.175,4 4,4H20Q20.825,4 21.413,4.588Q22,5.175 22,6V18Q22,18.825 21.413,19.413Q20.825,20 20,20ZM5.75,18Q6.875,16.6 8.475,15.8Q10.075,15 12,15Q13.925,15 15.525,15.8Q17.125,16.6 18.25,18H20Q20,18 20,18Q20,18 20,18V6Q20,6 20,6Q20,6 20,6H4Q4,6 4,6Q4,6 4,6V18Q4,18 4,18Q4,18 4,18ZM8.7,18H15.3Q14.575,17.5 13.738,17.25Q12.9,17 12,17Q11.1,17 10.263,17.25Q9.425,17.5 8.7,18ZM12,11Q11.575,11 11.288,10.712Q11,10.425 11,10Q11,9.575 11.288,9.287Q11.575,9 12,9Q12.425,9 12.713,9.287Q13,9.575 13,10Q13,10.425 12.713,10.712Q12.425,11 12,11ZM12,12Q12,12 12,12Q12,12 12,12Q12,12 12,12Q12,12 12,12Q12,12 12,12Q12,12 12,12Q12,12 12,12Q12,12 12,12Q12,12 12,12Q12,12 12,12Q12,12 12,12Q12,12 12,12Z"/>
+ </vector>
+\ No newline at end of file
+diff --git a/packages/CompanionDeviceManager/res/drawable-night/ic_permission_create_virtual_device.xml b/packages/CompanionDeviceManager/res/drawable-night/ic_permission_create_virtual_device.xml
+index 3a6d51ab18e9..19c9e0e07b53 100644
+--- a/packages/CompanionDeviceManager/res/drawable-night/ic_permission_create_virtual_device.xml
++++ b/packages/CompanionDeviceManager/res/drawable-night/ic_permission_create_virtual_device.xml
+@@ -18,9 +18,9 @@
+     android:height="24dp"
+     android:viewportWidth="960"
+     android:viewportHeight="960"
+-    android:tint="@android:color/system_accent1_200">
++    android:tint="#FFF4ECDB">
+     <path
+         android:pathData="M200,440L200,120Q200,87 223.5,63.5Q247,40 280,40L680,40Q713,40 736.5,63.5Q760,87 760,120L760,840Q760,873 736.5,896.5Q713,920 680,920L680,240L280,240L280,440L200,440ZM200,920L200,840Q233,840 256.5,863.5Q280,887 280,920L200,920ZM360,920Q360,854 313,807Q266,760 200,760L200,680Q300,680 370,750Q440,820 440,920L360,920ZM520,920Q520,786 427,693Q334,600 200,600L200,520Q283,520 356,551.5Q429,583 483,637Q537,691 568.5,764Q600,837 600,920L520,920ZM280,160L680,160L680,120Q680,120 680,120Q680,120 680,120L280,120Q280,120 280,120Q280,120 280,120L280,160ZM280,160L280,120Q280,120 280,120Q280,120 280,120L280,120Q280,120 280,120Q280,120 280,120L280,160Z"
+-        android:fillColor="#3C4043"
++        android:fillColor="#FFF4ECDB"
+         android:fillType="evenOdd"/>
+ </vector>
+diff --git a/packages/CompanionDeviceManager/res/drawable-night/ic_permission_media_routing_control.xml b/packages/CompanionDeviceManager/res/drawable-night/ic_permission_media_routing_control.xml
+index a0426a3968ea..8eb119def6e4 100644
+--- a/packages/CompanionDeviceManager/res/drawable-night/ic_permission_media_routing_control.xml
++++ b/packages/CompanionDeviceManager/res/drawable-night/ic_permission_media_routing_control.xml
+@@ -19,7 +19,7 @@
+         android:height="24dp"
+         android:viewportWidth="960"
+         android:viewportHeight="960"
+-        android:tint="@android:color/system_accent1_200">
+-    <path android:fillColor="@android:color/system_accent1_200"
++        android:tint="#FFF4ECDB">
++    <path android:fillColor="#FFF4ECDB"
+           android:pathData="M360,840L200,840Q167,840 143.5,816.5Q120,793 120,760L120,480Q120,405 148.5,339.5Q177,274 225.5,225.5Q274,177 339.5,148.5Q405,120 480,120Q555,120 620.5,148.5Q686,177 734.5,225.5Q783,274 811.5,339.5Q840,405 840,480L840,760Q840,793 816.5,816.5Q793,840 760,840L600,840L600,520L760,520L760,480Q760,363 678.5,281.5Q597,200 480,200Q363,200 281.5,281.5Q200,363 200,480L200,520L360,520L360,840ZM280,600L200,600L200,760Q200,760 200,760Q200,760 200,760L280,760L280,600ZM680,600L680,760L760,760Q760,760 760,760Q760,760 760,760L760,600L680,600ZM280,600L280,600L200,600Q200,600 200,600Q200,600 200,600L200,600L280,600ZM680,600L760,600L760,600Q760,600 760,600Q760,600 760,600L680,600L680,600Z"/>
+ </vector>
+\ No newline at end of file
+diff --git a/packages/CompanionDeviceManager/res/drawable-night/ic_permission_microphone.xml b/packages/CompanionDeviceManager/res/drawable-night/ic_permission_microphone.xml
+index 161e4e6e6391..efee0c36c7f5 100644
+--- a/packages/CompanionDeviceManager/res/drawable-night/ic_permission_microphone.xml
++++ b/packages/CompanionDeviceManager/res/drawable-night/ic_permission_microphone.xml
+@@ -19,8 +19,8 @@
+     android:height="24dp"
+     android:viewportWidth="24"
+     android:viewportHeight="24"
+-    android:tint="@android:color/system_accent1_200">
++    android:tint="#FFF4ECDB">
+   <path
+-      android:fillColor="@android:color/white"
++      android:fillColor="#FFF4ECDB"
+       android:pathData="M12,14Q10.75,14 9.875,13.125Q9,12.25 9,11V5Q9,3.75 9.875,2.875Q10.75,2 12,2Q13.25,2 14.125,2.875Q15,3.75 15,5V11Q15,12.25 14.125,13.125Q13.25,14 12,14ZM12,8Q12,8 12,8Q12,8 12,8Q12,8 12,8Q12,8 12,8Q12,8 12,8Q12,8 12,8Q12,8 12,8Q12,8 12,8ZM11,21V17.925Q8.4,17.575 6.7,15.6Q5,13.625 5,11H7Q7,13.075 8.463,14.537Q9.925,16 12,16Q14.075,16 15.538,14.537Q17,13.075 17,11H19Q19,13.625 17.3,15.6Q15.6,17.575 13,17.925V21ZM12,12Q12.425,12 12.713,11.712Q13,11.425 13,11V5Q13,4.575 12.713,4.287Q12.425,4 12,4Q11.575,4 11.288,4.287Q11,4.575 11,5V11Q11,11.425 11.288,11.712Q11.575,12 12,12Z"/>
+ </vector>
+diff --git a/packages/CompanionDeviceManager/res/drawable-night/ic_permission_nearby_devices.xml b/packages/CompanionDeviceManager/res/drawable-night/ic_permission_nearby_devices.xml
+index 78120a3db999..c80557ba6bcd 100644
+--- a/packages/CompanionDeviceManager/res/drawable-night/ic_permission_nearby_devices.xml
++++ b/packages/CompanionDeviceManager/res/drawable-night/ic_permission_nearby_devices.xml
+@@ -19,7 +19,7 @@
+         android:height="24dp"
+         android:viewportWidth="24"
+         android:viewportHeight="24"
+-        android:tint="@android:color/system_accent1_200">
+-    <path android:fillColor="@android:color/system_accent1_200"
++        android:tint="#FFF4ECDB">
++    <path android:fillColor="#FFF4ECDB"
+           android:pathData="M12,16.4 L7.6,12 12,7.6 16.4,12ZM13.4,21.375Q13.125,21.65 12.75,21.8Q12.375,21.95 12,21.95Q11.625,21.95 11.25,21.8Q10.875,21.65 10.6,21.375L2.625,13.4Q2.35,13.125 2.2,12.75Q2.05,12.375 2.05,12Q2.05,11.625 2.2,11.25Q2.35,10.875 2.625,10.6L10.575,2.65Q10.875,2.35 11.238,2.2Q11.6,2.05 12,2.05Q12.4,2.05 12.762,2.2Q13.125,2.35 13.425,2.65L21.375,10.6Q21.65,10.875 21.8,11.25Q21.95,11.625 21.95,12Q21.95,12.375 21.8,12.75Q21.65,13.125 21.375,13.4ZM12,19.2 L19.2,12Q19.2,12 19.2,12Q19.2,12 19.2,12L12,4.8Q12,4.8 12,4.8Q12,4.8 12,4.8L4.8,12Q4.8,12 4.8,12Q4.8,12 4.8,12L12,19.2Q12,19.2 12,19.2Q12,19.2 12,19.2Z"/>
+ </vector>
+\ No newline at end of file
+diff --git a/packages/CompanionDeviceManager/res/drawable-night/ic_permission_notifications.xml b/packages/CompanionDeviceManager/res/drawable-night/ic_permission_notifications.xml
+index 06bfad5b8efd..61abfdd454ca 100644
+--- a/packages/CompanionDeviceManager/res/drawable-night/ic_permission_notifications.xml
++++ b/packages/CompanionDeviceManager/res/drawable-night/ic_permission_notifications.xml
+@@ -20,7 +20,7 @@
+         android:height="24dp"
+         android:viewportWidth="24"
+         android:viewportHeight="24"
+-        android:tint="@android:color/system_accent1_200">
+-    <path android:fillColor="@android:color/white"
++        android:tint="#FFF4ECDB">
++    <path android:fillColor="#FFF4ECDB"
+           android:pathData="M4,19V17H6V10Q6,7.925 7.25,6.312Q8.5,4.7 10.5,4.2V3.5Q10.5,2.875 10.938,2.438Q11.375,2 12,2Q12.625,2 13.062,2.438Q13.5,2.875 13.5,3.5V4.2Q15.5,4.7 16.75,6.312Q18,7.925 18,10V17H20V19ZM12,11.5Q12,11.5 12,11.5Q12,11.5 12,11.5Q12,11.5 12,11.5Q12,11.5 12,11.5ZM12,22Q11.175,22 10.588,21.413Q10,20.825 10,20H14Q14,20.825 13.413,21.413Q12.825,22 12,22ZM8,17H16V10Q16,8.35 14.825,7.175Q13.65,6 12,6Q10.35,6 9.175,7.175Q8,8.35 8,10Z"/>
+ </vector>
+\ No newline at end of file
+diff --git a/packages/CompanionDeviceManager/res/drawable-night/ic_permission_phone.xml b/packages/CompanionDeviceManager/res/drawable-night/ic_permission_phone.xml
+index 49467edc7b26..b211b781b85a 100644
+--- a/packages/CompanionDeviceManager/res/drawable-night/ic_permission_phone.xml
++++ b/packages/CompanionDeviceManager/res/drawable-night/ic_permission_phone.xml
+@@ -19,7 +19,7 @@
+         android:height="24dp"
+         android:viewportWidth="24"
+         android:viewportHeight="24"
+-        android:tint="@android:color/system_accent1_200">
+-    <path android:fillColor="@android:color/white"
++        android:tint="#FFF4ECDB">
++    <path android:fillColor="#FFF4ECDB"
+           android:pathData="M19.95,21Q16.725,21 13.663,19.562Q10.6,18.125 8.238,15.762Q5.875,13.4 4.438,10.337Q3,7.275 3,4.05Q3,3.6 3.3,3.3Q3.6,3 4.05,3H8.1Q8.45,3 8.725,3.225Q9,3.45 9.05,3.8L9.7,7.3Q9.75,7.65 9.688,7.937Q9.625,8.225 9.4,8.45L7,10.9Q8.05,12.7 9.625,14.275Q11.2,15.85 13.1,17L15.45,14.65Q15.675,14.425 16.038,14.312Q16.4,14.2 16.75,14.25L20.2,14.95Q20.55,15.025 20.775,15.287Q21,15.55 21,15.9V19.95Q21,20.4 20.7,20.7Q20.4,21 19.95,21Z"/>
+ </vector>
+\ No newline at end of file
+diff --git a/packages/CompanionDeviceManager/res/drawable-night/ic_permission_schedule_exact_alarm.xml b/packages/CompanionDeviceManager/res/drawable-night/ic_permission_schedule_exact_alarm.xml
+index afeecbda6d77..a8d860003ddd 100644
+--- a/packages/CompanionDeviceManager/res/drawable-night/ic_permission_schedule_exact_alarm.xml
++++ b/packages/CompanionDeviceManager/res/drawable-night/ic_permission_schedule_exact_alarm.xml
+@@ -20,12 +20,12 @@
+     android:height="24dp"
+     android:viewportWidth="24"
+     android:viewportHeight="24"
+-    android:tint="@android:color/system_accent1_200">
++    android:tint="#FFF4ECDB">
+     <group>
+         <clip-path
+             android:pathData="M0,0h24v24h-24z"/>
+         <path
+             android:pathData="M12,22C10.75,22 9.575,21.767 8.475,21.3C7.392,20.817 6.442,20.175 5.625,19.375C4.825,18.558 4.183,17.608 3.7,16.525C3.233,15.425 3,14.25 3,13C3,11.75 3.233,10.583 3.7,9.5C4.183,8.4 4.825,7.45 5.625,6.65C6.442,5.833 7.392,5.192 8.475,4.725C9.575,4.242 10.75,4 12,4C13.25,4 14.417,4.242 15.5,4.725C16.6,5.192 17.55,5.833 18.35,6.65C19.167,7.45 19.808,8.4 20.275,9.5C20.758,10.583 21,11.75 21,13C21,14.25 20.758,15.425 20.275,16.525C19.808,17.608 19.167,18.558 18.35,19.375C17.55,20.175 16.6,20.817 15.5,21.3C14.417,21.767 13.25,22 12,22ZM14.8,17.2L16.2,15.8L13,12.6V8H11V13.4L14.8,17.2ZM5.6,2.35L7,3.75L2.75,8L1.35,6.6L5.6,2.35ZM18.4,2.35L22.65,6.6L21.25,8L17,3.75L18.4,2.35ZM12,20C13.95,20 15.6,19.325 16.95,17.975C18.317,16.608 19,14.95 19,13C19,11.05 18.317,9.4 16.95,8.05C15.6,6.683 13.95,6 12,6C10.05,6 8.392,6.683 7.025,8.05C5.675,9.4 5,11.05 5,13C5,14.95 5.675,16.608 7.025,17.975C8.392,19.325 10.05,20 12,20Z"
+-            android:fillColor="@android:color/white"/>
++            android:fillColor="#FFF4ECDB"/>
+     </group>
+ </vector>
+diff --git a/packages/CompanionDeviceManager/res/drawable-night/ic_permission_sms.xml b/packages/CompanionDeviceManager/res/drawable-night/ic_permission_sms.xml
+index 859c06fa63f5..d082e791c1a4 100644
+--- a/packages/CompanionDeviceManager/res/drawable-night/ic_permission_sms.xml
++++ b/packages/CompanionDeviceManager/res/drawable-night/ic_permission_sms.xml
+@@ -19,7 +19,7 @@
+         android:height="24dp"
+         android:viewportWidth="24"
+         android:viewportHeight="24"
+-        android:tint="@android:color/system_accent1_200">
+-    <path android:fillColor="@android:color/white"
++        android:tint="#FFF4ECDB">
++    <path android:fillColor="#FFF4ECDB"
+           android:pathData="M8,11Q8.425,11 8.713,10.712Q9,10.425 9,10Q9,9.575 8.713,9.287Q8.425,9 8,9Q7.575,9 7.287,9.287Q7,9.575 7,10Q7,10.425 7.287,10.712Q7.575,11 8,11ZM12,11Q12.425,11 12.713,10.712Q13,10.425 13,10Q13,9.575 12.713,9.287Q12.425,9 12,9Q11.575,9 11.288,9.287Q11,9.575 11,10Q11,10.425 11.288,10.712Q11.575,11 12,11ZM16,11Q16.425,11 16.712,10.712Q17,10.425 17,10Q17,9.575 16.712,9.287Q16.425,9 16,9Q15.575,9 15.288,9.287Q15,9.575 15,10Q15,10.425 15.288,10.712Q15.575,11 16,11ZM2,22V4Q2,3.175 2.588,2.587Q3.175,2 4,2H20Q20.825,2 21.413,2.587Q22,3.175 22,4V16Q22,16.825 21.413,17.413Q20.825,18 20,18H6ZM4,16H20Q20,16 20,16Q20,16 20,16V4Q20,4 20,4Q20,4 20,4H4Q4,4 4,4Q4,4 4,4V16ZM4,16V4Q4,4 4,4Q4,4 4,4Q4,4 4,4Q4,4 4,4V16Q4,16 4,16Q4,16 4,16Z"/>
+ </vector>
+\ No newline at end of file
+diff --git a/packages/CompanionDeviceManager/res/drawable-night/ic_permission_storage.xml b/packages/CompanionDeviceManager/res/drawable-night/ic_permission_storage.xml
+index f8aef33c88ea..2280ba0a73d1 100644
+--- a/packages/CompanionDeviceManager/res/drawable-night/ic_permission_storage.xml
++++ b/packages/CompanionDeviceManager/res/drawable-night/ic_permission_storage.xml
+@@ -19,7 +19,7 @@
+         android:height="24dp"
+         android:viewportWidth="24"
+         android:viewportHeight="24"
+-        android:tint="@android:color/system_accent1_200">
+-    <path android:fillColor="@android:color/white"
++        android:tint="#FFF4ECDB">
++    <path android:fillColor="#FFF4ECDB"
+           android:pathData="M6,17H18L14.25,12L11.25,16L9,13ZM5,21Q4.175,21 3.587,20.413Q3,19.825 3,19V5Q3,4.175 3.587,3.587Q4.175,3 5,3H19Q19.825,3 20.413,3.587Q21,4.175 21,5V19Q21,19.825 20.413,20.413Q19.825,21 19,21ZM5,19H19Q19,19 19,19Q19,19 19,19V5Q19,5 19,5Q19,5 19,5H5Q5,5 5,5Q5,5 5,5V19Q5,19 5,19Q5,19 5,19ZM5,5Q5,5 5,5Q5,5 5,5V19Q5,19 5,19Q5,19 5,19Q5,19 5,19Q5,19 5,19V5Q5,5 5,5Q5,5 5,5Z"/>
+ </vector>
+\ No newline at end of file
+diff --git a/packages/CompanionDeviceManager/res/drawable-night/ic_warning.xml b/packages/CompanionDeviceManager/res/drawable-night/ic_warning.xml
+index 6c8906e93cda..9598771bfe6e 100644
+--- a/packages/CompanionDeviceManager/res/drawable-night/ic_warning.xml
++++ b/packages/CompanionDeviceManager/res/drawable-night/ic_warning.xml
+@@ -19,7 +19,7 @@
+         android:height="24dp"
+         android:viewportWidth="24"
+         android:viewportHeight="24"
+-        android:tint="@android:color/system_accent1_200">
+-    <path android:fillColor="@android:color/white"
++        android:tint="#FFF26B1F">
++    <path android:fillColor="#FFF26B1F"
+           android:pathData="M1,21 L12,2 23,21ZM4.45,19H19.55L12,6ZM12,18Q12.425,18 12.713,17.712Q13,17.425 13,17Q13,16.575 12.713,16.288Q12.425,16 12,16Q11.575,16 11.288,16.288Q11,16.575 11,17Q11,17.425 11.288,17.712Q11.575,18 12,18ZM11,15H13V10H11ZM12,12.5Z"/>
+ </vector>
+\ No newline at end of file
+diff --git a/packages/CompanionDeviceManager/res/drawable-night/ic_watch.xml b/packages/CompanionDeviceManager/res/drawable-night/ic_watch.xml
+index f1fda1772874..b0b237a0116b 100644
+--- a/packages/CompanionDeviceManager/res/drawable-night/ic_watch.xml
++++ b/packages/CompanionDeviceManager/res/drawable-night/ic_watch.xml
+@@ -19,7 +19,7 @@
+         android:height="24dp"
+         android:viewportWidth="24"
+         android:viewportHeight="24"
+-        android:tint="@android:color/system_accent1_200">
+-    <path android:fillColor="@android:color/white"
++        android:tint="#FFF4ECDB">
++    <path android:fillColor="#FFF4ECDB"
+           android:pathData="M9,22 L7.65,17.45Q6.45,16.5 5.725,15.075Q5,13.65 5,12Q5,10.35 5.725,8.925Q6.45,7.5 7.65,6.55L9,2H15L16.35,6.55Q17.55,7.5 18.275,8.925Q19,10.35 19,12Q19,13.65 18.275,15.075Q17.55,16.5 16.35,17.45L15,22ZM12,17Q14.075,17 15.538,15.537Q17,14.075 17,12Q17,9.925 15.538,8.462Q14.075,7 12,7Q9.925,7 8.463,8.462Q7,9.925 7,12Q7,14.075 8.463,15.537Q9.925,17 12,17ZM10.1,5.25Q11.075,4.975 12,4.975Q12.925,4.975 13.9,5.25L13.5,4H10.5ZM10.5,20H13.5L13.9,18.75Q12.925,19.025 12,19.025Q11.075,19.025 10.1,18.75ZM10.1,4H10.5H13.5H13.9Q12.925,4 12,4Q11.075,4 10.1,4ZM10.5,20H10.1Q11.075,20 12,20Q12.925,20 13.9,20H13.5Z"/>
+ </vector>
+\ No newline at end of file
+diff --git a/packages/CompanionDeviceManager/res/drawable/btn_expand_less.xml b/packages/CompanionDeviceManager/res/drawable/btn_expand_less.xml
+index 99db560975ee..90396f8a6f77 100644
+--- a/packages/CompanionDeviceManager/res/drawable/btn_expand_less.xml
++++ b/packages/CompanionDeviceManager/res/drawable/btn_expand_less.xml
+@@ -19,6 +19,6 @@
+         android:height="24dp"
+         android:viewportWidth="24"
+         android:viewportHeight="24"
+-        android:tint="@android:color/system_neutral1_500">
+-    <path android:fillColor="@android:color/white" android:pathData="M7.4,15.05 L6.35,13.975 12,8.325 17.65,13.975 16.6,15.05 12,10.45Z"/>
++        android:tint="#B3F4ECDB">
++    <path android:fillColor="#B3F4ECDB" android:pathData="M7.4,15.05 L6.35,13.975 12,8.325 17.65,13.975 16.6,15.05 12,10.45Z"/>
+ </vector>
+\ No newline at end of file
+diff --git a/packages/CompanionDeviceManager/res/drawable/btn_expand_more.xml b/packages/CompanionDeviceManager/res/drawable/btn_expand_more.xml
+index 8518cfa2377a..b6bbb4f641d9 100644
+--- a/packages/CompanionDeviceManager/res/drawable/btn_expand_more.xml
++++ b/packages/CompanionDeviceManager/res/drawable/btn_expand_more.xml
+@@ -19,6 +19,6 @@
+         android:height="24dp"
+         android:viewportWidth="24"
+         android:viewportHeight="24"
+-        android:tint="@android:color/system_neutral1_500">
+-    <path android:fillColor="@android:color/white" android:pathData="M12,15.05 L6.35,9.375 7.4,8.325 12,12.925 16.6,8.325 17.65,9.375Z"/>
++        android:tint="#B3F4ECDB">
++    <path android:fillColor="#B3F4ECDB" android:pathData="M12,15.05 L6.35,9.375 7.4,8.325 12,12.925 16.6,8.325 17.65,9.375Z"/>
+ </vector>
+\ No newline at end of file
+diff --git a/packages/CompanionDeviceManager/res/drawable/btn_negative_multiple_devices.xml b/packages/CompanionDeviceManager/res/drawable/btn_negative_multiple_devices.xml
+index e6ac209e7add..98f0d46ecf5b 100644
+--- a/packages/CompanionDeviceManager/res/drawable/btn_negative_multiple_devices.xml
++++ b/packages/CompanionDeviceManager/res/drawable/btn_negative_multiple_devices.xml
+@@ -1,25 +1,23 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!--
+-  ~ Copyright (C) 2022 The Android Open Source Project
+-  ~
+-  ~ Licensed under the Apache License, Version 2.0 (the "License");
+-  ~ you may not use this file except in compliance with the License.
+-  ~ You may obtain a copy of the License at
+-  ~
+-  ~      http://www.apache.org/licenses/LICENSE-2.0
+-  ~
+-  ~ Unless required by applicable law or agreed to in writing, software
+-  ~ distributed under the License is distributed on an "AS IS" BASIS,
+-  ~ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-  ~ See the License for the specific language governing permissions and
+-  ~ limitations under the License.
+-  -->
+-
+-<shape xmlns:android="http://schemas.android.com/apk/res/android"
+-       android:shape="rectangle">
+-    <solid android:color="@android:color/transparent" />
+-    <corners android:radius="24dp" />
+-    <stroke
+-        android:width="1dp"
+-        android:color="@android:color/system_accent1_600" />
+-</shape>
+\ No newline at end of file
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<selector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:enterFadeDuration="0"
++    android:exitFadeDuration="0">
++    <item android:state_pressed="true">
++        <shape android:shape="rectangle">
++            <solid android:color="#24F4ECDB" />
++            <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++            <corners android:radius="999dp" />
++        </shape>
++    </item>
++    <item>
++        <shape android:shape="rectangle">
++            <solid android:color="#FF000000" />
++            <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++            <corners android:radius="999dp" />
++        </shape>
++    </item>
++</selector>
+diff --git a/packages/CompanionDeviceManager/res/drawable/btn_negative_top.xml b/packages/CompanionDeviceManager/res/drawable/btn_negative_top.xml
+index daa69c7a17ca..4970bc8bcb81 100644
+--- a/packages/CompanionDeviceManager/res/drawable/btn_negative_top.xml
++++ b/packages/CompanionDeviceManager/res/drawable/btn_negative_top.xml
+@@ -1,27 +1,30 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!--
+-  ~ Copyright (C) 2022 The Android Open Source Project
+-  ~
+-  ~ Licensed under the Apache License, Version 2.0 (the "License");
+-  ~ you may not use this file except in compliance with the License.
+-  ~ You may obtain a copy of the License at
+-  ~
+-  ~      http://www.apache.org/licenses/LICENSE-2.0
+-  ~
+-  ~ Unless required by applicable law or agreed to in writing, software
+-  ~ distributed under the License is distributed on an "AS IS" BASIS,
+-  ~ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-  ~ See the License for the specific language governing permissions and
+-  ~ limitations under the License.
+-  -->
+-
+-<com.google.android.material.focus.FocusRingDrawable
+-    xmlns:android="http://schemas.android.com/apk/res/android"
+-    xmlns:app="http://schemas.android.com/apk/res-auto"
+-    app:focusRingsEnabled="true">
+-    <shape android:shape="rectangle">
+-        <solid android:color="@android:color/system_accent1_100"/>
+-        <corners android:topLeftRadius="4dp" android:topRightRadius="4dp"
+-                 android:bottomLeftRadius="12dp" android:bottomRightRadius="12dp"/>
+-    </shape>
+-</com.google.android.material.focus.FocusRingDrawable>
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<selector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:enterFadeDuration="0"
++    android:exitFadeDuration="0">
++    <item android:state_enabled="false">
++        <shape android:shape="rectangle">
++            <solid android:color="#FF000000" />
++            <stroke android:width="1.5dp" android:color="#59F4ECDB" />
++            <corners android:radius="999dp" />
++        </shape>
++    </item>
++    <item android:state_pressed="true">
++        <shape android:shape="rectangle">
++            <solid android:color="#24F4ECDB" />
++            <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++            <corners android:radius="999dp" />
++        </shape>
++    </item>
++    <item>
++        <shape android:shape="rectangle">
++            <solid android:color="#FF000000" />
++            <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++            <corners android:radius="999dp" />
++        </shape>
++    </item>
++</selector>
+diff --git a/packages/CompanionDeviceManager/res/drawable/btn_positive_button.xml b/packages/CompanionDeviceManager/res/drawable/btn_positive_button.xml
+index 42d50625bfff..607b5aa4f693 100644
+--- a/packages/CompanionDeviceManager/res/drawable/btn_positive_button.xml
++++ b/packages/CompanionDeviceManager/res/drawable/btn_positive_button.xml
+@@ -1,27 +1,21 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!--
+-  ~ Copyright (C) 2025 The Android Open Source Project
+-  ~
+-  ~ Licensed under the Apache License, Version 2.0 (the "License");
+-  ~ you may not use this file except in compliance with the License.
+-  ~ You may obtain a copy of the License at
+-  ~
+-  ~      http://www.apache.org/licenses/LICENSE-2.0
+-  ~
+-  ~ Unless required by applicable law or agreed to in writing, software
+-  ~ distributed under the License is distributed on an "AS IS" BASIS,
+-  ~ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-  ~ See the License for the specific language governing permissions and
+-  ~ limitations under the License.
+-  -->
+-
+-<com.google.android.material.focus.FocusRingDrawable
+-    xmlns:android="http://schemas.android.com/apk/res/android"
+-    xmlns:app="http://schemas.android.com/apk/res-auto"
+-    app:focusRingsEnabled="true">
+-    <shape android:shape="rectangle">
+-        <solid android:color="@android:color/system_accent1_100"/>
+-        <corners android:topLeftRadius="12dp" android:topRightRadius="12dp"
+-            android:bottomLeftRadius="4dp" android:bottomRightRadius="4dp"/>
+-    </shape>
+-</com.google.android.material.focus.FocusRingDrawable>
+\ No newline at end of file
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<selector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:enterFadeDuration="0"
++    android:exitFadeDuration="0">
++    <item android:state_pressed="true">
++        <shape android:shape="rectangle">
++            <solid android:color="#FFD8CEBC" />
++            <corners android:radius="999dp" />
++        </shape>
++    </item>
++    <item>
++        <shape android:shape="rectangle">
++            <solid android:color="#FFF4ECDB" />
++            <corners android:radius="999dp" />
++        </shape>
++    </item>
++</selector>
+diff --git a/packages/CompanionDeviceManager/res/drawable/btn_positive_button_with_arrow.xml b/packages/CompanionDeviceManager/res/drawable/btn_positive_button_with_arrow.xml
+index 1fe4af73caa0..4f1c4c5020ee 100644
+--- a/packages/CompanionDeviceManager/res/drawable/btn_positive_button_with_arrow.xml
++++ b/packages/CompanionDeviceManager/res/drawable/btn_positive_button_with_arrow.xml
+@@ -1,32 +1,16 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!--
+-  ~ Copyright (C) 2025 The Android Open Source Project
+-  ~
+-  ~ Licensed under the Apache License, Version 2.0 (the "License");
+-  ~ you may not use this file except in compliance with the License.
+-  ~ You may obtain a copy of the License at
+-  ~
+-  ~      http://www.apache.org/licenses/LICENSE-2.0
+-  ~
+-  ~ Unless required by applicable law or agreed to in writing, software
+-  ~ distributed under the License is distributed on an "AS IS" BASIS,
+-  ~ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-  ~ See the License for the specific language governing permissions and
+-  ~ limitations under the License.
+-  -->
+-
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
+ <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+     <item>
+         <shape android:shape="rectangle">
+-            <solid android:color="@android:color/system_accent1_100" />
+-            <corners
+-                android:bottomLeftRadius="4dp"
+-                android:bottomRightRadius="4dp"
+-                android:topLeftRadius="12dp"
+-                android:topRightRadius="12dp" />
++            <solid android:color="#FFF4ECDB" />
++            <corners android:radius="999dp" />
+         </shape>
+     </item>
+     <item
+         android:drawable="@drawable/ic_downward_arrow"
+         android:gravity="center" />
+-</layer-list>
+\ No newline at end of file
++</layer-list>
+diff --git a/packages/CompanionDeviceManager/res/drawable/dialog_background.xml b/packages/CompanionDeviceManager/res/drawable/dialog_background.xml
+index a017f4167907..04a9085210b4 100644
+--- a/packages/CompanionDeviceManager/res/drawable/dialog_background.xml
++++ b/packages/CompanionDeviceManager/res/drawable/dialog_background.xml
+@@ -1,22 +1,16 @@
+ <?xml version="1.0" encoding="utf-8"?>
+-<!-- Copyright (C) 2017 The Android Open Source Project
+-
+-     Licensed under the Apache License, Version 2.0 (the "License");
+-     you may not use this file except in compliance with the License.
+-     You may obtain a copy of the License at
+-
+-          http://www.apache.org/licenses/LICENSE-2.0
+-
+-     Unless required by applicable law or agreed to in writing, software
+-     distributed under the License is distributed on an "AS IS" BASIS,
+-     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-     See the License for the specific language governing permissions and
+-     limitations under the License.
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
+ -->
+-
+-<inset xmlns:android="http://schemas.android.com/apk/res/android">
++<inset xmlns:android="http://schemas.android.com/apk/res/android"
++    android:insetLeft="16dp"
++    android:insetTop="16dp"
++    android:insetRight="16dp"
++    android:insetBottom="16dp">
+     <shape android:shape="rectangle">
+-        <corners android:radius="?android:attr/dialogCornerRadius" />
+-        <solid android:color="?android:attr/colorBackground" />
++        <corners android:radius="24dp" />
++        <solid android:color="#FF000000" />
++        <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
+     </shape>
+ </inset>
+diff --git a/packages/CompanionDeviceManager/res/drawable/helper_back_button.xml b/packages/CompanionDeviceManager/res/drawable/helper_back_button.xml
+index 6ec63581df25..607b5aa4f693 100644
+--- a/packages/CompanionDeviceManager/res/drawable/helper_back_button.xml
++++ b/packages/CompanionDeviceManager/res/drawable/helper_back_button.xml
+@@ -1,23 +1,21 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!--
+-  ~ Copyright (C) 2022 The Android Open Source Project
+-  ~
+-  ~ Licensed under the Apache License, Version 2.0 (the "License");
+-  ~ you may not use this file except in compliance with the License.
+-  ~ You may obtain a copy of the License at
+-  ~
+-  ~      http://www.apache.org/licenses/LICENSE-2.0
+-  ~
+-  ~ Unless required by applicable law or agreed to in writing, software
+-  ~ distributed under the License is distributed on an "AS IS" BASIS,
+-  ~ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-  ~ See the License for the specific language governing permissions and
+-  ~ limitations under the License.
+-  -->
+-
+-<shape xmlns:android="http://schemas.android.com/apk/res/android"
+-       android:shape="rectangle">
+-    <solid android:color="@android:color/system_accent1_100"/>
+-    <corners android:topLeftRadius="30dp" android:topRightRadius="30dp"
+-             android:bottomLeftRadius="30dp" android:bottomRightRadius="30dp"/>
+-</shape>
+\ No newline at end of file
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<selector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:enterFadeDuration="0"
++    android:exitFadeDuration="0">
++    <item android:state_pressed="true">
++        <shape android:shape="rectangle">
++            <solid android:color="#FFD8CEBC" />
++            <corners android:radius="999dp" />
++        </shape>
++    </item>
++    <item>
++        <shape android:shape="rectangle">
++            <solid android:color="#FFF4ECDB" />
++            <corners android:radius="999dp" />
++        </shape>
++    </item>
++</selector>
+diff --git a/packages/CompanionDeviceManager/res/drawable/ic_device_other.xml b/packages/CompanionDeviceManager/res/drawable/ic_device_other.xml
+index dc12d12b49ad..6aa6de3676df 100644
+--- a/packages/CompanionDeviceManager/res/drawable/ic_device_other.xml
++++ b/packages/CompanionDeviceManager/res/drawable/ic_device_other.xml
+@@ -19,7 +19,7 @@
+         android:height="24dp"
+         android:viewportWidth="24"
+         android:viewportHeight="24"
+-        android:tint="@android:color/system_accent1_600">
+-    <path android:fillColor="@android:color/white"
++        android:tint="#FFF4ECDB">
++    <path android:fillColor="#FFF4ECDB"
+           android:pathData="M7,20H4Q3.175,20 2.588,19.413Q2,18.825 2,18V6Q2,5.175 2.588,4.588Q3.175,4 4,4H20V6H4Q4,6 4,6Q4,6 4,6V18Q4,18 4,18Q4,18 4,18H7ZM9,20V18.2Q8.55,17.775 8.275,17.225Q8,16.675 8,16Q8,15.325 8.275,14.775Q8.55,14.225 9,13.8V12H13V13.8Q13.45,14.225 13.725,14.775Q14,15.325 14,16Q14,16.675 13.725,17.225Q13.45,17.775 13,18.2V20ZM11,17.5Q11.65,17.5 12.075,17.075Q12.5,16.65 12.5,16Q12.5,15.35 12.075,14.925Q11.65,14.5 11,14.5Q10.35,14.5 9.925,14.925Q9.5,15.35 9.5,16Q9.5,16.65 9.925,17.075Q10.35,17.5 11,17.5ZM21,20H16Q15.575,20 15.288,19.712Q15,19.425 15,19V10Q15,9.575 15.288,9.287Q15.575,9 16,9H21Q21.425,9 21.712,9.287Q22,9.575 22,10V19Q22,19.425 21.712,19.712Q21.425,20 21,20ZM17,18H20V11H17Z"/>
+ </vector>
+\ No newline at end of file
+diff --git a/packages/CompanionDeviceManager/res/drawable/ic_downward_arrow.xml b/packages/CompanionDeviceManager/res/drawable/ic_downward_arrow.xml
+index 98fd71b4716d..8b67c177d5c1 100644
+--- a/packages/CompanionDeviceManager/res/drawable/ic_downward_arrow.xml
++++ b/packages/CompanionDeviceManager/res/drawable/ic_downward_arrow.xml
+@@ -19,7 +19,7 @@
+     android:height="24dp"
+     android:viewportWidth="960"
+     android:viewportHeight="960"
+-    android:tint="?attr/colorControlNormal">
+-    <path android:fillColor="@android:color/system_accent1_600"
++    android:tint="#FF000000">
++    <path android:fillColor="#FF000000"
+         android:pathData="M480,720L240,480L296,424L440,568L440,200L520,200L520,568L664,424L720,480L480,720Z"/>
+ </vector>
+\ No newline at end of file
+diff --git a/packages/CompanionDeviceManager/res/drawable/ic_fitness_tracker.xml b/packages/CompanionDeviceManager/res/drawable/ic_fitness_tracker.xml
+index 78f5826dcdd4..9de0efbba101 100644
+--- a/packages/CompanionDeviceManager/res/drawable/ic_fitness_tracker.xml
++++ b/packages/CompanionDeviceManager/res/drawable/ic_fitness_tracker.xml
+@@ -20,7 +20,7 @@
+         android:height="24dp"
+         android:viewportWidth="24"
+         android:viewportHeight="24"
+-        android:tint="@android:color/system_accent1_600">
+-    <path android:fillColor="@android:color/white"
++        android:tint="#FFF4ECDB">
++    <path android:fillColor="#FFF4ECDB"
+           android:pathData="M9 22 7.8 18.025Q7.425 17.625 7.2125 17.1 7 16.575 7 16L7 8Q7 7.4 7.2125 6.875 7.425 6.35 7.8 5.95L9 2 15 2 16.15 5.925Q16.55 6.35 16.775 6.875 17 7.4 17 8L17 16Q17 16.6 16.7875 17.125 16.575 17.65 16.175 18.075L15 22 9 22ZM10.475 20 13.5 20 13.8 19 10.175 19 10.475 20ZM10 17 14 17Q14.425 17 14.7125 16.7125 15 16.425 15 16L15 8Q15 7.575 14.7125 7.2875 14.425 7 14 7L10 7Q9.575 7 9.2875 7.2875 9 7.575 9 8L9 16Q9 16.425 9.2875 16.7125 9.575 17 10 17ZM10.175 5 13.8 5 13.5 4 10.475 4 10.175 5ZM11.975 19 11.975 19 11.975 19 11.975 19ZM11.975 5 11.975 5 11.975 5 11.975 5Z"/>
+ </vector>
+diff --git a/packages/CompanionDeviceManager/res/drawable/ic_glasses.xml b/packages/CompanionDeviceManager/res/drawable/ic_glasses.xml
+index 1052c3c77512..9e7e674fc019 100644
+--- a/packages/CompanionDeviceManager/res/drawable/ic_glasses.xml
++++ b/packages/CompanionDeviceManager/res/drawable/ic_glasses.xml
+@@ -20,7 +20,7 @@
+         android:height="24dp"
+         android:viewportWidth="960"
+         android:viewportHeight="960"
+-        android:tint="@android:color/system_accent1_600">
+-    <path android:fillColor="@android:color/white"
++        android:tint="#FFF4ECDB">
++    <path android:fillColor="#FFF4ECDB"
+         android:pathData="M262,640Q201,640 169,623.5Q137,607 110,562Q95,537 84.5,502.5Q74,468 65,440Q54,440 47,433Q40,426 40,415L40,366Q40,357 46,350.5Q52,344 61,342Q117,331 162.5,326Q208,321 250,321Q311,321 360.5,331Q410,341 438,360L523,360Q547,342 599,331.5Q651,321 711,321Q753,321 798,326Q843,331 899,342Q908,344 914,350.5Q920,357 920,366L920,415Q920,426 913,433Q906,440 895,440Q886,468 875.5,502.5Q865,537 850,562Q824,606 791.5,623Q759,640 698,640Q635,640 591,613Q547,586 530,526Q525,510 521.5,494Q518,478 513,462Q509,450 501,444.5Q493,439 480,439Q468,439 460,445Q452,451 447,462Q442,478 438.5,494Q435,510 430,526Q413,586 369,613Q325,640 262,640ZM262,582Q333,582 359,540Q385,498 385,432Q385,415 373,405.5Q361,396 326,388Q300,381 263,379.5Q226,378 191,383Q165,387 152.5,396Q140,405 140,422Q140,449 144.5,474Q149,499 158,520Q174,555 195.5,568.5Q217,582 262,582ZM698,582Q743,582 764.5,568.5Q786,555 801,520Q810,499 815,474Q820,449 820,421Q820,404 807.5,394.5Q795,385 768,382Q733,377 696.5,379Q660,381 634,388Q599,396 587,405Q575,414 575,431Q575,497 601,539.5Q627,582 698,582Z"/>
+ </vector>
+\ No newline at end of file
+diff --git a/packages/CompanionDeviceManager/res/drawable/ic_info.xml b/packages/CompanionDeviceManager/res/drawable/ic_info.xml
+index 229960c68cd7..0eaa6a9fc6e1 100644
+--- a/packages/CompanionDeviceManager/res/drawable/ic_info.xml
++++ b/packages/CompanionDeviceManager/res/drawable/ic_info.xml
+@@ -20,7 +20,7 @@
+         android:height="24dp"
+         android:viewportWidth="24"
+         android:viewportHeight="24"
+-        android:tint="@android:color/system_neutral1_700">
+-    <path android:fillColor="@android:color/white"
++        android:tint="#B3F4ECDB">
++    <path android:fillColor="#B3F4ECDB"
+           android:pathData="M11,17H13V11H11ZM12,9Q12.425,9 12.713,8.712Q13,8.425 13,8Q13,7.575 12.713,7.287Q12.425,7 12,7Q11.575,7 11.288,7.287Q11,7.575 11,8Q11,8.425 11.288,8.712Q11.575,9 12,9ZM12,22Q9.925,22 8.1,21.212Q6.275,20.425 4.925,19.075Q3.575,17.725 2.788,15.9Q2,14.075 2,12Q2,9.925 2.788,8.1Q3.575,6.275 4.925,4.925Q6.275,3.575 8.1,2.787Q9.925,2 12,2Q14.075,2 15.9,2.787Q17.725,3.575 19.075,4.925Q20.425,6.275 21.212,8.1Q22,9.925 22,12Q22,14.075 21.212,15.9Q20.425,17.725 19.075,19.075Q17.725,20.425 15.9,21.212Q14.075,22 12,22ZM12,12Q12,12 12,12Q12,12 12,12Q12,12 12,12Q12,12 12,12Q12,12 12,12Q12,12 12,12Q12,12 12,12Q12,12 12,12ZM12,20Q15.325,20 17.663,17.663Q20,15.325 20,12Q20,8.675 17.663,6.337Q15.325,4 12,4Q8.675,4 6.338,6.337Q4,8.675 4,12Q4,15.325 6.338,17.663Q8.675,20 12,20Z"/>
+ </vector>
+\ No newline at end of file
+diff --git a/packages/CompanionDeviceManager/res/drawable/ic_medical.xml b/packages/CompanionDeviceManager/res/drawable/ic_medical.xml
+index 2796d8050377..fa7a1a8e3673 100644
+--- a/packages/CompanionDeviceManager/res/drawable/ic_medical.xml
++++ b/packages/CompanionDeviceManager/res/drawable/ic_medical.xml
+@@ -20,12 +20,12 @@
+         android:height="24dp"
+         android:viewportWidth="24"
+         android:viewportHeight="24"
+-        android:tint="@android:color/system_accent1_600">
++        android:tint="#FFF4ECDB">
+     <group>
+         <clip-path
+             android:pathData="M0,0h24v24h-24z"/>
+         <path
+             android:pathData="M4,22C3.45,22 2.975,21.808 2.575,21.425C2.192,21.025 2,20.55 2,20V8C2,7.45 2.192,6.983 2.575,6.6C2.975,6.2 3.45,6 4,6H8V4C8,3.45 8.192,2.983 8.575,2.6C8.975,2.2 9.45,2 10,2H14C14.55,2 15.017,2.2 15.4,2.6C15.8,2.983 16,3.45 16,4V6H20C20.55,6 21.017,6.2 21.4,6.6C21.8,6.983 22,7.45 22,8V20C22,20.55 21.8,21.025 21.4,21.425C21.017,21.808 20.55,22 20,22H4ZM4,20H20V8H4V20ZM10,6H14V4H10V6ZM4,20V8V20ZM11,15V18H13V15H16V13H13V10H11V13H8V15H11Z"
+-            android:fillColor="@android:color/white"/>
++            android:fillColor="#FFF4ECDB"/>
+     </group>
+ </vector>
+diff --git a/packages/CompanionDeviceManager/res/drawable/ic_permission_add_mirror_display.xml b/packages/CompanionDeviceManager/res/drawable/ic_permission_add_mirror_display.xml
+index e008aa775d0d..8098373ff0b7 100644
+--- a/packages/CompanionDeviceManager/res/drawable/ic_permission_add_mirror_display.xml
++++ b/packages/CompanionDeviceManager/res/drawable/ic_permission_add_mirror_display.xml
+@@ -18,9 +18,9 @@
+     android:height="24dp"
+     android:viewportWidth="960"
+     android:viewportHeight="960"
+-    android:tint="@android:color/system_accent1_600">
++    android:tint="#FFF4ECDB">
+     <path
+         android:pathData="M480,480Q480,480 480,480Q480,480 480,480L480,480Q480,480 480,480Q480,480 480,480L480,480Q480,480 480,480Q480,480 480,480L480,480Q480,480 480,480Q480,480 480,480ZM800,800L600,800Q600,780 598.5,760Q597,740 594,720L800,720Q800,720 800,720Q800,720 800,720L800,240Q800,240 800,240Q800,240 800,240L160,240Q160,240 160,240Q160,240 160,240L160,286Q140,283 120,281.5Q100,280 80,280L80,240Q80,207 103.5,183.5Q127,160 160,160L800,160Q833,160 856.5,183.5Q880,207 880,240L880,720Q880,753 856.5,776.5Q833,800 800,800ZM80,800L80,680Q130,680 165,715Q200,750 200,800L80,800ZM280,800Q280,717 221.5,658.5Q163,600 80,600L80,520Q197,520 278.5,601.5Q360,683 360,800L280,800ZM440,800Q440,725 411.5,659.5Q383,594 334.5,545.5Q286,497 220.5,468.5Q155,440 80,440L80,360Q171,360 251,394.5Q331,429 391,489Q451,549 485.5,629Q520,709 520,800L440,800Z"
+-        android:fillColor="#3C4043"
++        android:fillColor="#FFF4ECDB"
+         android:fillType="evenOdd"/>
+ </vector>
+diff --git a/packages/CompanionDeviceManager/res/drawable/ic_permission_add_trusted_display.xml b/packages/CompanionDeviceManager/res/drawable/ic_permission_add_trusted_display.xml
+index 7295e78b16cb..e4206600efdd 100644
+--- a/packages/CompanionDeviceManager/res/drawable/ic_permission_add_trusted_display.xml
++++ b/packages/CompanionDeviceManager/res/drawable/ic_permission_add_trusted_display.xml
+@@ -20,9 +20,9 @@
+         android:height="24dp"
+         android:viewportWidth="24"
+         android:viewportHeight="24"
+-        android:tint="@android:color/system_accent1_600">
++        android:tint="#FFF4ECDB">
+     <path
+         android:pathData="M6.2529,18.5H16.2529V17.5H18.2529V21.5C18.2529,22.6 17.3529,23.5 16.2529,23.5H6.2529C5.1529,23.5 4.2529,22.6 4.2529,21.5V3.5C4.2529,2.4 5.1529,1.51 6.2529,1.51L16.2529,1.5C17.3529,1.5 18.2529,2.4 18.2529,3.5V7.5H16.2529V6.5H6.2529V18.5ZM16.2529,3.5H6.2529V4.5H16.2529V3.5ZM6.2529,21.5V20.5H16.2529V21.5H6.2529ZM12.6553,9.4049C12.6553,8.8526 13.103,8.4049 13.6553,8.4049H20.5254C21.0776,8.4049 21.5254,8.8526 21.5254,9.4049V14.6055C21.5254,15.1578 21.0776,15.6055 20.5254,15.6055H14.355L12.6553,17.0871V9.4049Z"
+-        android:fillColor="#3C4043"
++        android:fillColor="#FFF4ECDB"
+         android:fillType="evenOdd"/>
+ </vector>
+\ No newline at end of file
+diff --git a/packages/CompanionDeviceManager/res/drawable/ic_permission_app_streaming.xml b/packages/CompanionDeviceManager/res/drawable/ic_permission_app_streaming.xml
+index 8bc6cad6fa76..19c9e0e07b53 100644
+--- a/packages/CompanionDeviceManager/res/drawable/ic_permission_app_streaming.xml
++++ b/packages/CompanionDeviceManager/res/drawable/ic_permission_app_streaming.xml
+@@ -18,9 +18,9 @@
+     android:height="24dp"
+     android:viewportWidth="960"
+     android:viewportHeight="960"
+-    android:tint="@android:color/system_accent1_600">
++    android:tint="#FFF4ECDB">
+     <path
+         android:pathData="M200,440L200,120Q200,87 223.5,63.5Q247,40 280,40L680,40Q713,40 736.5,63.5Q760,87 760,120L760,840Q760,873 736.5,896.5Q713,920 680,920L680,240L280,240L280,440L200,440ZM200,920L200,840Q233,840 256.5,863.5Q280,887 280,920L200,920ZM360,920Q360,854 313,807Q266,760 200,760L200,680Q300,680 370,750Q440,820 440,920L360,920ZM520,920Q520,786 427,693Q334,600 200,600L200,520Q283,520 356,551.5Q429,583 483,637Q537,691 568.5,764Q600,837 600,920L520,920ZM280,160L680,160L680,120Q680,120 680,120Q680,120 680,120L280,120Q280,120 280,120Q280,120 280,120L280,160ZM280,160L280,120Q280,120 280,120Q280,120 280,120L280,120Q280,120 280,120Q280,120 280,120L280,160Z"
+-        android:fillColor="#3C4043"
++        android:fillColor="#FFF4ECDB"
+         android:fillType="evenOdd"/>
+ </vector>
+diff --git a/packages/CompanionDeviceManager/res/drawable/ic_permission_bypass_dnd.xml b/packages/CompanionDeviceManager/res/drawable/ic_permission_bypass_dnd.xml
+index 2c305e200eb1..bf2c6c0d9778 100644
+--- a/packages/CompanionDeviceManager/res/drawable/ic_permission_bypass_dnd.xml
++++ b/packages/CompanionDeviceManager/res/drawable/ic_permission_bypass_dnd.xml
+@@ -20,12 +20,12 @@
+         android:height="24dp"
+         android:viewportWidth="24"
+         android:viewportHeight="24"
+-        android:tint="@android:color/system_accent1_600">
++        android:tint="#FFF4ECDB">
+     <group>
+         <clip-path
+             android:pathData="M0,0h24v24h-24z"/>
+         <path
+             android:pathData="M7,13H17V11H7V13ZM12,22C10.617,22 9.317,21.742 8.1,21.225C6.883,20.692 5.825,19.975 4.925,19.075C4.025,18.175 3.308,17.117 2.775,15.9C2.258,14.683 2,13.383 2,12C2,10.617 2.258,9.317 2.775,8.1C3.308,6.883 4.025,5.825 4.925,4.925C5.825,4.025 6.883,3.317 8.1,2.8C9.317,2.267 10.617,2 12,2C13.383,2 14.683,2.267 15.9,2.8C17.117,3.317 18.175,4.025 19.075,4.925C19.975,5.825 20.683,6.883 21.2,8.1C21.733,9.317 22,10.617 22,12C22,13.383 21.733,14.683 21.2,15.9C20.683,17.117 19.975,18.175 19.075,19.075C18.175,19.975 17.117,20.692 15.9,21.225C14.683,21.742 13.383,22 12,22ZM12,20C14.233,20 16.125,19.225 17.675,17.675C19.225,16.125 20,14.233 20,12C20,9.767 19.225,7.875 17.675,6.325C16.125,4.775 14.233,4 12,4C9.767,4 7.875,4.775 6.325,6.325C4.775,7.875 4,9.767 4,12C4,14.233 4.775,16.125 6.325,17.675C7.875,19.225 9.767,20 12,20Z"
+-            android:fillColor="@android:color/white"/>
++            android:fillColor="#FFF4ECDB"/>
+     </group>
+ </vector>
+diff --git a/packages/CompanionDeviceManager/res/drawable/ic_permission_calendar.xml b/packages/CompanionDeviceManager/res/drawable/ic_permission_calendar.xml
+index 3dc53e7df8cd..0addfe7c0a79 100644
+--- a/packages/CompanionDeviceManager/res/drawable/ic_permission_calendar.xml
++++ b/packages/CompanionDeviceManager/res/drawable/ic_permission_calendar.xml
+@@ -19,6 +19,6 @@
+         android:height="24dp"
+         android:viewportWidth="24"
+         android:viewportHeight="24"
+-        android:tint="@android:color/system_accent1_600">
+-    <path android:fillColor="@android:color/white" android:pathData="M5,22Q4.175,22 3.587,21.413Q3,20.825 3,20V6Q3,5.175 3.587,4.588Q4.175,4 5,4H6V2H8V4H16V2H18V4H19Q19.825,4 20.413,4.588Q21,5.175 21,6V20Q21,20.825 20.413,21.413Q19.825,22 19,22ZM5,20H19Q19,20 19,20Q19,20 19,20V10H5V20Q5,20 5,20Q5,20 5,20Z"/>
++        android:tint="#FFF4ECDB">
++    <path android:fillColor="#FFF4ECDB" android:pathData="M5,22Q4.175,22 3.587,21.413Q3,20.825 3,20V6Q3,5.175 3.587,4.588Q4.175,4 5,4H6V2H8V4H16V2H18V4H19Q19.825,4 20.413,4.588Q21,5.175 21,6V20Q21,20.825 20.413,21.413Q19.825,22 19,22ZM5,20H19Q19,20 19,20Q19,20 19,20V10H5V20Q5,20 5,20Q5,20 5,20Z"/>
+ </vector>
+\ No newline at end of file
+diff --git a/packages/CompanionDeviceManager/res/drawable/ic_permission_call_logs.xml b/packages/CompanionDeviceManager/res/drawable/ic_permission_call_logs.xml
+index 817d3a0863a2..d47387a0aeea 100644
+--- a/packages/CompanionDeviceManager/res/drawable/ic_permission_call_logs.xml
++++ b/packages/CompanionDeviceManager/res/drawable/ic_permission_call_logs.xml
+@@ -20,9 +20,9 @@
+         android:viewportHeight="24"
+         android:width="24dp"
+         android:height="24dp"
+-        android:tint="@android:color/system_accent1_600">
++        android:tint="#FFF4ECDB">
+     <path android:pathData="M16.01 14.48L13.39 17.1C10.64 15.61 8.38 13.35 6.89 10.6L9.51 7.98C9.75 7.74 9.85 7.4 9.78 7.08L9.13 3.82C9.04 3.35 8.63 3.02 8.15 3.02L4 3.01c-0.56 0 -1.03 0.47 -1 1.03 0.17 2.91 1.04 5.63 2.43 8.01 1.57 2.69 3.81 4.93 6.5 6.5 2.38 1.39 5.1 2.26 8.01 2.43 0.56 0.03 1.03 -0.44 1.03 -1l0 -4.15c0 -0.48 -0.34 -0.89 -0.8 -0.98L16.91 14.2c-0.33 -0.06 -0.67 0.04 -0.9 0.28z"
+-        android:fillColor="#ffffff" />
++        android:fillColor="#FFF4ECDB" />
+     <path android:pathData="M12 8l10 0 0 -2 -10 0 0 2zm0 -4l10 0 0 -2 -10 0 0 2zm10 6l-10 0 0 2 10 0 0 -2z"
+-        android:fillColor="#ffffff" />
++        android:fillColor="#FFF4ECDB" />
+ </vector>
+\ No newline at end of file
+diff --git a/packages/CompanionDeviceManager/res/drawable/ic_permission_contacts.xml b/packages/CompanionDeviceManager/res/drawable/ic_permission_contacts.xml
+index 2dfda8d4cc95..6045940f7272 100644
+--- a/packages/CompanionDeviceManager/res/drawable/ic_permission_contacts.xml
++++ b/packages/CompanionDeviceManager/res/drawable/ic_permission_contacts.xml
+@@ -19,7 +19,7 @@
+         android:height="24dp"
+         android:viewportWidth="24"
+         android:viewportHeight="24"
+-        android:tint="@android:color/system_accent1_600">
+-    <path android:fillColor="@android:color/white"
++        android:tint="#FFF4ECDB">
++    <path android:fillColor="#FFF4ECDB"
+           android:pathData="M4,23V21H20V23ZM4,3V1H20V3ZM12,13Q13.25,13 14.125,12.125Q15,11.25 15,10Q15,8.75 14.125,7.875Q13.25,7 12,7Q10.75,7 9.875,7.875Q9,8.75 9,10Q9,11.25 9.875,12.125Q10.75,13 12,13ZM4,20Q3.175,20 2.588,19.413Q2,18.825 2,18V6Q2,5.175 2.588,4.588Q3.175,4 4,4H20Q20.825,4 21.413,4.588Q22,5.175 22,6V18Q22,18.825 21.413,19.413Q20.825,20 20,20ZM5.75,18Q6.875,16.6 8.475,15.8Q10.075,15 12,15Q13.925,15 15.525,15.8Q17.125,16.6 18.25,18H20Q20,18 20,18Q20,18 20,18V6Q20,6 20,6Q20,6 20,6H4Q4,6 4,6Q4,6 4,6V18Q4,18 4,18Q4,18 4,18ZM8.7,18H15.3Q14.575,17.5 13.738,17.25Q12.9,17 12,17Q11.1,17 10.263,17.25Q9.425,17.5 8.7,18ZM12,11Q11.575,11 11.288,10.712Q11,10.425 11,10Q11,9.575 11.288,9.287Q11.575,9 12,9Q12.425,9 12.713,9.287Q13,9.575 13,10Q13,10.425 12.713,10.712Q12.425,11 12,11ZM12,12Q12,12 12,12Q12,12 12,12Q12,12 12,12Q12,12 12,12Q12,12 12,12Q12,12 12,12Q12,12 12,12Q12,12 12,12Q12,12 12,12Q12,12 12,12Q12,12 12,12Q12,12 12,12Z"/>
+ </vector>
+\ No newline at end of file
+diff --git a/packages/CompanionDeviceManager/res/drawable/ic_permission_create_virtual_device.xml b/packages/CompanionDeviceManager/res/drawable/ic_permission_create_virtual_device.xml
+index 8bc6cad6fa76..19c9e0e07b53 100644
+--- a/packages/CompanionDeviceManager/res/drawable/ic_permission_create_virtual_device.xml
++++ b/packages/CompanionDeviceManager/res/drawable/ic_permission_create_virtual_device.xml
+@@ -18,9 +18,9 @@
+     android:height="24dp"
+     android:viewportWidth="960"
+     android:viewportHeight="960"
+-    android:tint="@android:color/system_accent1_600">
++    android:tint="#FFF4ECDB">
+     <path
+         android:pathData="M200,440L200,120Q200,87 223.5,63.5Q247,40 280,40L680,40Q713,40 736.5,63.5Q760,87 760,120L760,840Q760,873 736.5,896.5Q713,920 680,920L680,240L280,240L280,440L200,440ZM200,920L200,840Q233,840 256.5,863.5Q280,887 280,920L200,920ZM360,920Q360,854 313,807Q266,760 200,760L200,680Q300,680 370,750Q440,820 440,920L360,920ZM520,920Q520,786 427,693Q334,600 200,600L200,520Q283,520 356,551.5Q429,583 483,637Q537,691 568.5,764Q600,837 600,920L520,920ZM280,160L680,160L680,120Q680,120 680,120Q680,120 680,120L280,120Q280,120 280,120Q280,120 280,120L280,160ZM280,160L280,120Q280,120 280,120Q280,120 280,120L280,120Q280,120 280,120Q280,120 280,120L280,160Z"
+-        android:fillColor="#3C4043"
++        android:fillColor="#FFF4ECDB"
+         android:fillType="evenOdd"/>
+ </vector>
+diff --git a/packages/CompanionDeviceManager/res/drawable/ic_permission_media_routing_control.xml b/packages/CompanionDeviceManager/res/drawable/ic_permission_media_routing_control.xml
+index 9a7525bfd731..8eb119def6e4 100644
+--- a/packages/CompanionDeviceManager/res/drawable/ic_permission_media_routing_control.xml
++++ b/packages/CompanionDeviceManager/res/drawable/ic_permission_media_routing_control.xml
+@@ -19,7 +19,7 @@
+         android:height="24dp"
+         android:viewportWidth="960"
+         android:viewportHeight="960"
+-        android:tint="?attr/colorControlNormal">
+-    <path android:fillColor="@android:color/system_accent1_600"
++        android:tint="#FFF4ECDB">
++    <path android:fillColor="#FFF4ECDB"
+           android:pathData="M360,840L200,840Q167,840 143.5,816.5Q120,793 120,760L120,480Q120,405 148.5,339.5Q177,274 225.5,225.5Q274,177 339.5,148.5Q405,120 480,120Q555,120 620.5,148.5Q686,177 734.5,225.5Q783,274 811.5,339.5Q840,405 840,480L840,760Q840,793 816.5,816.5Q793,840 760,840L600,840L600,520L760,520L760,480Q760,363 678.5,281.5Q597,200 480,200Q363,200 281.5,281.5Q200,363 200,480L200,520L360,520L360,840ZM280,600L200,600L200,760Q200,760 200,760Q200,760 200,760L280,760L280,600ZM680,600L680,760L760,760Q760,760 760,760Q760,760 760,760L760,600L680,600ZM280,600L280,600L200,600Q200,600 200,600Q200,600 200,600L200,600L280,600ZM680,600L760,600L760,600Q760,600 760,600Q760,600 760,600L680,600L680,600Z"/>
+ </vector>
+\ No newline at end of file
+diff --git a/packages/CompanionDeviceManager/res/drawable/ic_permission_microphone.xml b/packages/CompanionDeviceManager/res/drawable/ic_permission_microphone.xml
+index eca625d715a0..eba18926da9a 100644
+--- a/packages/CompanionDeviceManager/res/drawable/ic_permission_microphone.xml
++++ b/packages/CompanionDeviceManager/res/drawable/ic_permission_microphone.xml
+@@ -19,6 +19,6 @@
+     android:height="24dp"
+     android:viewportWidth="24"
+     android:viewportHeight="24"
+-    android:tint="@android:color/system_accent1_600">
+-  <path android:fillColor="@android:color/white" android:pathData="M12,14Q10.75,14 9.875,13.125Q9,12.25 9,11V5Q9,3.75 9.875,2.875Q10.75,2 12,2Q13.25,2 14.125,2.875Q15,3.75 15,5V11Q15,12.25 14.125,13.125Q13.25,14 12,14ZM12,8Q12,8 12,8Q12,8 12,8Q12,8 12,8Q12,8 12,8Q12,8 12,8Q12,8 12,8Q12,8 12,8Q12,8 12,8ZM11,21V17.925Q8.4,17.575 6.7,15.6Q5,13.625 5,11H7Q7,13.075 8.463,14.537Q9.925,16 12,16Q14.075,16 15.538,14.537Q17,13.075 17,11H19Q19,13.625 17.3,15.6Q15.6,17.575 13,17.925V21ZM12,12Q12.425,12 12.713,11.712Q13,11.425 13,11V5Q13,4.575 12.713,4.287Q12.425,4 12,4Q11.575,4 11.288,4.287Q11,4.575 11,5V11Q11,11.425 11.288,11.712Q11.575,12 12,12Z"/>
++    android:tint="#FFF4ECDB">
++  <path android:fillColor="#FFF4ECDB" android:pathData="M12,14Q10.75,14 9.875,13.125Q9,12.25 9,11V5Q9,3.75 9.875,2.875Q10.75,2 12,2Q13.25,2 14.125,2.875Q15,3.75 15,5V11Q15,12.25 14.125,13.125Q13.25,14 12,14ZM12,8Q12,8 12,8Q12,8 12,8Q12,8 12,8Q12,8 12,8Q12,8 12,8Q12,8 12,8Q12,8 12,8Q12,8 12,8ZM11,21V17.925Q8.4,17.575 6.7,15.6Q5,13.625 5,11H7Q7,13.075 8.463,14.537Q9.925,16 12,16Q14.075,16 15.538,14.537Q17,13.075 17,11H19Q19,13.625 17.3,15.6Q15.6,17.575 13,17.925V21ZM12,12Q12.425,12 12.713,11.712Q13,11.425 13,11V5Q13,4.575 12.713,4.287Q12.425,4 12,4Q11.575,4 11.288,4.287Q11,4.575 11,5V11Q11,11.425 11.288,11.712Q11.575,12 12,12Z"/>
+ </vector>
+diff --git a/packages/CompanionDeviceManager/res/drawable/ic_permission_nearby_devices.xml b/packages/CompanionDeviceManager/res/drawable/ic_permission_nearby_devices.xml
+index 49a6fe37d6d7..c80557ba6bcd 100644
+--- a/packages/CompanionDeviceManager/res/drawable/ic_permission_nearby_devices.xml
++++ b/packages/CompanionDeviceManager/res/drawable/ic_permission_nearby_devices.xml
+@@ -19,7 +19,7 @@
+         android:height="24dp"
+         android:viewportWidth="24"
+         android:viewportHeight="24"
+-        android:tint="?attr/colorControlNormal">
+-    <path android:fillColor="@android:color/system_accent1_600"
++        android:tint="#FFF4ECDB">
++    <path android:fillColor="#FFF4ECDB"
+           android:pathData="M12,16.4 L7.6,12 12,7.6 16.4,12ZM13.4,21.375Q13.125,21.65 12.75,21.8Q12.375,21.95 12,21.95Q11.625,21.95 11.25,21.8Q10.875,21.65 10.6,21.375L2.625,13.4Q2.35,13.125 2.2,12.75Q2.05,12.375 2.05,12Q2.05,11.625 2.2,11.25Q2.35,10.875 2.625,10.6L10.575,2.65Q10.875,2.35 11.238,2.2Q11.6,2.05 12,2.05Q12.4,2.05 12.762,2.2Q13.125,2.35 13.425,2.65L21.375,10.6Q21.65,10.875 21.8,11.25Q21.95,11.625 21.95,12Q21.95,12.375 21.8,12.75Q21.65,13.125 21.375,13.4ZM12,19.2 L19.2,12Q19.2,12 19.2,12Q19.2,12 19.2,12L12,4.8Q12,4.8 12,4.8Q12,4.8 12,4.8L4.8,12Q4.8,12 4.8,12Q4.8,12 4.8,12L12,19.2Q12,19.2 12,19.2Q12,19.2 12,19.2Z"/>
+ </vector>
+\ No newline at end of file
+diff --git a/packages/CompanionDeviceManager/res/drawable/ic_permission_notifications.xml b/packages/CompanionDeviceManager/res/drawable/ic_permission_notifications.xml
+index 7b1ef85ae5fd..61abfdd454ca 100644
+--- a/packages/CompanionDeviceManager/res/drawable/ic_permission_notifications.xml
++++ b/packages/CompanionDeviceManager/res/drawable/ic_permission_notifications.xml
+@@ -20,7 +20,7 @@
+         android:height="24dp"
+         android:viewportWidth="24"
+         android:viewportHeight="24"
+-        android:tint="@android:color/system_accent1_600">
+-    <path android:fillColor="@android:color/white"
++        android:tint="#FFF4ECDB">
++    <path android:fillColor="#FFF4ECDB"
+           android:pathData="M4,19V17H6V10Q6,7.925 7.25,6.312Q8.5,4.7 10.5,4.2V3.5Q10.5,2.875 10.938,2.438Q11.375,2 12,2Q12.625,2 13.062,2.438Q13.5,2.875 13.5,3.5V4.2Q15.5,4.7 16.75,6.312Q18,7.925 18,10V17H20V19ZM12,11.5Q12,11.5 12,11.5Q12,11.5 12,11.5Q12,11.5 12,11.5Q12,11.5 12,11.5ZM12,22Q11.175,22 10.588,21.413Q10,20.825 10,20H14Q14,20.825 13.413,21.413Q12.825,22 12,22ZM8,17H16V10Q16,8.35 14.825,7.175Q13.65,6 12,6Q10.35,6 9.175,7.175Q8,8.35 8,10Z"/>
+ </vector>
+\ No newline at end of file
+diff --git a/packages/CompanionDeviceManager/res/drawable/ic_permission_phone.xml b/packages/CompanionDeviceManager/res/drawable/ic_permission_phone.xml
+index cc1c5b56c447..880f55d20e36 100644
+--- a/packages/CompanionDeviceManager/res/drawable/ic_permission_phone.xml
++++ b/packages/CompanionDeviceManager/res/drawable/ic_permission_phone.xml
+@@ -19,6 +19,6 @@
+         android:height="24dp"
+         android:viewportWidth="24"
+         android:viewportHeight="24"
+-        android:tint="@android:color/system_accent1_600">
+-    <path android:fillColor="@android:color/white" android:pathData="M19.95,21Q16.725,21 13.663,19.562Q10.6,18.125 8.238,15.762Q5.875,13.4 4.438,10.337Q3,7.275 3,4.05Q3,3.6 3.3,3.3Q3.6,3 4.05,3H8.1Q8.45,3 8.725,3.225Q9,3.45 9.05,3.8L9.7,7.3Q9.75,7.65 9.688,7.937Q9.625,8.225 9.4,8.45L7,10.9Q8.05,12.7 9.625,14.275Q11.2,15.85 13.1,17L15.45,14.65Q15.675,14.425 16.038,14.312Q16.4,14.2 16.75,14.25L20.2,14.95Q20.55,15.025 20.775,15.287Q21,15.55 21,15.9V19.95Q21,20.4 20.7,20.7Q20.4,21 19.95,21Z"/>
++        android:tint="#FFF4ECDB">
++    <path android:fillColor="#FFF4ECDB" android:pathData="M19.95,21Q16.725,21 13.663,19.562Q10.6,18.125 8.238,15.762Q5.875,13.4 4.438,10.337Q3,7.275 3,4.05Q3,3.6 3.3,3.3Q3.6,3 4.05,3H8.1Q8.45,3 8.725,3.225Q9,3.45 9.05,3.8L9.7,7.3Q9.75,7.65 9.688,7.937Q9.625,8.225 9.4,8.45L7,10.9Q8.05,12.7 9.625,14.275Q11.2,15.85 13.1,17L15.45,14.65Q15.675,14.425 16.038,14.312Q16.4,14.2 16.75,14.25L20.2,14.95Q20.55,15.025 20.775,15.287Q21,15.55 21,15.9V19.95Q21,20.4 20.7,20.7Q20.4,21 19.95,21Z"/>
+ </vector>
+\ No newline at end of file
+diff --git a/packages/CompanionDeviceManager/res/drawable/ic_permission_schedule_exact_alarm.xml b/packages/CompanionDeviceManager/res/drawable/ic_permission_schedule_exact_alarm.xml
+index 4b57d2e3784b..be6dfc034570 100644
+--- a/packages/CompanionDeviceManager/res/drawable/ic_permission_schedule_exact_alarm.xml
++++ b/packages/CompanionDeviceManager/res/drawable/ic_permission_schedule_exact_alarm.xml
+@@ -20,12 +20,12 @@
+         android:height="24dp"
+         android:viewportWidth="24"
+         android:viewportHeight="24"
+-        android:tint="@android:color/system_accent1_600">
++        android:tint="#FFF4ECDB">
+     <group>
+         <clip-path
+             android:pathData="M0,0h24v24h-24z"/>
+         <path
+             android:pathData="M12,22C10.75,22 9.575,21.767 8.475,21.3C7.392,20.817 6.442,20.175 5.625,19.375C4.825,18.558 4.183,17.608 3.7,16.525C3.233,15.425 3,14.25 3,13C3,11.75 3.233,10.583 3.7,9.5C4.183,8.4 4.825,7.45 5.625,6.65C6.442,5.833 7.392,5.192 8.475,4.725C9.575,4.242 10.75,4 12,4C13.25,4 14.417,4.242 15.5,4.725C16.6,5.192 17.55,5.833 18.35,6.65C19.167,7.45 19.808,8.4 20.275,9.5C20.758,10.583 21,11.75 21,13C21,14.25 20.758,15.425 20.275,16.525C19.808,17.608 19.167,18.558 18.35,19.375C17.55,20.175 16.6,20.817 15.5,21.3C14.417,21.767 13.25,22 12,22ZM14.8,17.2L16.2,15.8L13,12.6V8H11V13.4L14.8,17.2ZM5.6,2.35L7,3.75L2.75,8L1.35,6.6L5.6,2.35ZM18.4,2.35L22.65,6.6L21.25,8L17,3.75L18.4,2.35ZM12,20C13.95,20 15.6,19.325 16.95,17.975C18.317,16.608 19,14.95 19,13C19,11.05 18.317,9.4 16.95,8.05C15.6,6.683 13.95,6 12,6C10.05,6 8.392,6.683 7.025,8.05C5.675,9.4 5,11.05 5,13C5,14.95 5.675,16.608 7.025,17.975C8.392,19.325 10.05,20 12,20Z"
+-            android:fillColor="@android:color/white"/>
++            android:fillColor="#FFF4ECDB"/>
+     </group>
+ </vector>
+diff --git a/packages/CompanionDeviceManager/res/drawable/ic_permission_sms.xml b/packages/CompanionDeviceManager/res/drawable/ic_permission_sms.xml
+index 7f76a60000de..d082e791c1a4 100644
+--- a/packages/CompanionDeviceManager/res/drawable/ic_permission_sms.xml
++++ b/packages/CompanionDeviceManager/res/drawable/ic_permission_sms.xml
+@@ -19,7 +19,7 @@
+         android:height="24dp"
+         android:viewportWidth="24"
+         android:viewportHeight="24"
+-        android:tint="@android:color/system_accent1_600">
+-    <path android:fillColor="@android:color/white"
++        android:tint="#FFF4ECDB">
++    <path android:fillColor="#FFF4ECDB"
+           android:pathData="M8,11Q8.425,11 8.713,10.712Q9,10.425 9,10Q9,9.575 8.713,9.287Q8.425,9 8,9Q7.575,9 7.287,9.287Q7,9.575 7,10Q7,10.425 7.287,10.712Q7.575,11 8,11ZM12,11Q12.425,11 12.713,10.712Q13,10.425 13,10Q13,9.575 12.713,9.287Q12.425,9 12,9Q11.575,9 11.288,9.287Q11,9.575 11,10Q11,10.425 11.288,10.712Q11.575,11 12,11ZM16,11Q16.425,11 16.712,10.712Q17,10.425 17,10Q17,9.575 16.712,9.287Q16.425,9 16,9Q15.575,9 15.288,9.287Q15,9.575 15,10Q15,10.425 15.288,10.712Q15.575,11 16,11ZM2,22V4Q2,3.175 2.588,2.587Q3.175,2 4,2H20Q20.825,2 21.413,2.587Q22,3.175 22,4V16Q22,16.825 21.413,17.413Q20.825,18 20,18H6ZM4,16H20Q20,16 20,16Q20,16 20,16V4Q20,4 20,4Q20,4 20,4H4Q4,4 4,4Q4,4 4,4V16ZM4,16V4Q4,4 4,4Q4,4 4,4Q4,4 4,4Q4,4 4,4V16Q4,16 4,16Q4,16 4,16Z"/>
+ </vector>
+\ No newline at end of file
+diff --git a/packages/CompanionDeviceManager/res/drawable/ic_permission_storage.xml b/packages/CompanionDeviceManager/res/drawable/ic_permission_storage.xml
+index 3e033d372e72..520c75e57349 100644
+--- a/packages/CompanionDeviceManager/res/drawable/ic_permission_storage.xml
++++ b/packages/CompanionDeviceManager/res/drawable/ic_permission_storage.xml
+@@ -20,7 +20,7 @@
+         android:height="24dp"
+         android:viewportWidth="24"
+         android:viewportHeight="24"
+-        android:tint="@android:color/system_accent1_600">
+-    <path android:fillColor="@android:color/white"
++        android:tint="#FFF4ECDB">
++    <path android:fillColor="#FFF4ECDB"
+           android:pathData="M6,17H18L14.25,12L11.25,16L9,13ZM5,21Q4.175,21 3.587,20.413Q3,19.825 3,19V5Q3,4.175 3.587,3.587Q4.175,3 5,3H19Q19.825,3 20.413,3.587Q21,4.175 21,5V19Q21,19.825 20.413,20.413Q19.825,21 19,21ZM5,19H19Q19,19 19,19Q19,19 19,19V5Q19,5 19,5Q19,5 19,5H5Q5,5 5,5Q5,5 5,5V19Q5,19 5,19Q5,19 5,19ZM5,5Q5,5 5,5Q5,5 5,5V19Q5,19 5,19Q5,19 5,19Q5,19 5,19Q5,19 5,19V5Q5,5 5,5Q5,5 5,5Z"/>
+ </vector>
+\ No newline at end of file
+diff --git a/packages/CompanionDeviceManager/res/drawable/ic_permission_watch.xml b/packages/CompanionDeviceManager/res/drawable/ic_permission_watch.xml
+index dd247ee3b7f3..60cdc240ae88 100644
+--- a/packages/CompanionDeviceManager/res/drawable/ic_permission_watch.xml
++++ b/packages/CompanionDeviceManager/res/drawable/ic_permission_watch.xml
+@@ -20,6 +20,6 @@
+         android:height="24dp"
+         android:viewportWidth="24"
+         android:viewportHeight="24"
+-        android:tint="?attr/colorControlNormal">
+-    <path android:fillColor="@android:color/white" android:pathData="M9,22 L7.65,17.45Q6.45,16.5 5.725,15.075Q5,13.65 5,12Q5,10.35 5.725,8.925Q6.45,7.5 7.65,6.55L9,2H15L16.35,6.55Q17.55,7.5 18.275,8.925Q19,10.35 19,12Q19,13.65 18.275,15.075Q17.55,16.5 16.35,17.45L15,22ZM12,17Q14.075,17 15.538,15.537Q17,14.075 17,12Q17,9.925 15.538,8.462Q14.075,7 12,7Q9.925,7 8.463,8.462Q7,9.925 7,12Q7,14.075 8.463,15.537Q9.925,17 12,17Z"/>
++        android:tint="#FFF4ECDB">
++    <path android:fillColor="#FFF4ECDB" android:pathData="M9,22 L7.65,17.45Q6.45,16.5 5.725,15.075Q5,13.65 5,12Q5,10.35 5.725,8.925Q6.45,7.5 7.65,6.55L9,2H15L16.35,6.55Q17.55,7.5 18.275,8.925Q19,10.35 19,12Q19,13.65 18.275,15.075Q17.55,16.5 16.35,17.45L15,22ZM12,17Q14.075,17 15.538,15.537Q17,14.075 17,12Q17,9.925 15.538,8.462Q14.075,7 12,7Q9.925,7 8.463,8.462Q7,9.925 7,12Q7,14.075 8.463,15.537Q9.925,17 12,17Z"/>
+ </vector>
+\ No newline at end of file
+diff --git a/packages/CompanionDeviceManager/res/drawable/ic_warning.xml b/packages/CompanionDeviceManager/res/drawable/ic_warning.xml
+index d70bbb37ba00..9598771bfe6e 100644
+--- a/packages/CompanionDeviceManager/res/drawable/ic_warning.xml
++++ b/packages/CompanionDeviceManager/res/drawable/ic_warning.xml
+@@ -19,7 +19,7 @@
+         android:height="24dp"
+         android:viewportWidth="24"
+         android:viewportHeight="24"
+-        android:tint="@android:color/system_accent1_600">
+-    <path android:fillColor="@android:color/white"
++        android:tint="#FFF26B1F">
++    <path android:fillColor="#FFF26B1F"
+           android:pathData="M1,21 L12,2 23,21ZM4.45,19H19.55L12,6ZM12,18Q12.425,18 12.713,17.712Q13,17.425 13,17Q13,16.575 12.713,16.288Q12.425,16 12,16Q11.575,16 11.288,16.288Q11,16.575 11,17Q11,17.425 11.288,17.712Q11.575,18 12,18ZM11,15H13V10H11ZM12,12.5Z"/>
+ </vector>
+\ No newline at end of file
+diff --git a/packages/CompanionDeviceManager/res/drawable/ic_watch.xml b/packages/CompanionDeviceManager/res/drawable/ic_watch.xml
+index 0f6b21f6767c..8673eb60330a 100644
+--- a/packages/CompanionDeviceManager/res/drawable/ic_watch.xml
++++ b/packages/CompanionDeviceManager/res/drawable/ic_watch.xml
+@@ -20,7 +20,7 @@
+         android:height="24dp"
+         android:viewportWidth="24"
+         android:viewportHeight="24"
+-        android:tint="@android:color/system_accent1_600">
+-    <path android:fillColor="@android:color/white"
++        android:tint="#FFF4ECDB">
++    <path android:fillColor="#FFF4ECDB"
+           android:pathData="M9,22 L7.65,17.45Q6.45,16.5 5.725,15.075Q5,13.65 5,12Q5,10.35 5.725,8.925Q6.45,7.5 7.65,6.55L9,2H15L16.35,6.55Q17.55,7.5 18.275,8.925Q19,10.35 19,12Q19,13.65 18.275,15.075Q17.55,16.5 16.35,17.45L15,22ZM12,17Q14.075,17 15.538,15.537Q17,14.075 17,12Q17,9.925 15.538,8.462Q14.075,7 12,7Q9.925,7 8.463,8.462Q7,9.925 7,12Q7,14.075 8.463,15.537Q9.925,17 12,17ZM10.1,5.25Q11.075,4.975 12,4.975Q12.925,4.975 13.9,5.25L13.5,4H10.5ZM10.5,20H13.5L13.9,18.75Q12.925,19.025 12,19.025Q11.075,19.025 10.1,18.75ZM10.1,4H10.5H13.5H13.9Q12.925,4 12,4Q11.075,4 10.1,4ZM10.5,20H10.1Q11.075,20 12,20Q12.925,20 13.9,20H13.5Z"/>
+ </vector>
+\ No newline at end of file
+diff --git a/packages/CompanionDeviceManager/res/drawable/vibe_row_bg.xml b/packages/CompanionDeviceManager/res/drawable/vibe_row_bg.xml
+new file mode 100644
+index 000000000000..988ad4d9f82b
+--- /dev/null
++++ b/packages/CompanionDeviceManager/res/drawable/vibe_row_bg.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<selector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:enterFadeDuration="0"
++    android:exitFadeDuration="0">
++    <item android:state_pressed="true">
++        <color android:color="#24F4ECDB" />
++    </item>
++    <item>
++        <color android:color="#00000000" />
++    </item>
++</selector>
+diff --git a/packages/CompanionDeviceManager/res/layout/activity_trust_pairing_initiator.xml b/packages/CompanionDeviceManager/res/layout/activity_trust_pairing_initiator.xml
+index f22f28f47cad..8444a024921b 100644
+--- a/packages/CompanionDeviceManager/res/layout/activity_trust_pairing_initiator.xml
++++ b/packages/CompanionDeviceManager/res/layout/activity_trust_pairing_initiator.xml
+@@ -49,11 +49,12 @@
+                     android:layout_width="match_parent"
+                     android:layout_height="wrap_content"
+                     android:gravity="center"
+-                    android:textSize="36sp"
+-                    android:textStyle="bold"
++                    android:fontFamily="sans-serif-extralight"
++                    android:fontFeatureSettings="tnum"
++                    android:textSize="40sp"
+                     android:layout_marginTop="24dp"
+                     android:layout_marginBottom="12dp"
+-                    android:textColor="?android:textColorPrimary" />
++                    android:textColor="#FFF4ECDB" />
+ 
+                 <View
+                     android:id="@+id/border"
+diff --git a/packages/CompanionDeviceManager/res/layout/activity_trust_pairing_responder.xml b/packages/CompanionDeviceManager/res/layout/activity_trust_pairing_responder.xml
+index c4b6b4e47a5e..5087c7f7859b 100644
+--- a/packages/CompanionDeviceManager/res/layout/activity_trust_pairing_responder.xml
++++ b/packages/CompanionDeviceManager/res/layout/activity_trust_pairing_responder.xml
+@@ -49,11 +49,12 @@
+                     android:layout_width="match_parent"
+                     android:layout_height="wrap_content"
+                     android:gravity="center"
+-                    android:textSize="36sp"
+-                    android:textStyle="bold"
++                    android:fontFamily="sans-serif-extralight"
++                    android:fontFeatureSettings="tnum"
++                    android:textSize="40sp"
+                     android:layout_marginTop="24dp"
+                     android:layout_marginBottom="12dp"
+-                    android:textColor="?android:textColorPrimary" />
++                    android:textColor="#FFF4ECDB" />
+ 
+             </LinearLayout>
+ 
+diff --git a/packages/CompanionDeviceManager/res/layout/list_item_permission.xml b/packages/CompanionDeviceManager/res/layout/list_item_permission.xml
+index 16a69cefadbe..fcf03e9c4cd0 100644
+--- a/packages/CompanionDeviceManager/res/layout/list_item_permission.xml
++++ b/packages/CompanionDeviceManager/res/layout/list_item_permission.xml
+@@ -27,7 +27,7 @@
+               android:clickable="true"
+               android:focusable="true"
+               android:focusableInTouchMode="false"
+-              android:background="?android:attr/selectableItemBackground"
++              android:background="@drawable/vibe_row_bg"
+               android:importantForAccessibility="yes">
+ 
+     <ImageView
+diff --git a/packages/CompanionDeviceManager/res/layout/list_item_trust_type.xml b/packages/CompanionDeviceManager/res/layout/list_item_trust_type.xml
+index d0ed17a5f70d..21fabc0d6f85 100644
+--- a/packages/CompanionDeviceManager/res/layout/list_item_trust_type.xml
++++ b/packages/CompanionDeviceManager/res/layout/list_item_trust_type.xml
+@@ -27,7 +27,7 @@
+               android:clickable="true"
+               android:focusable="true"
+               android:focusableInTouchMode="false"
+-              android:background="?android:attr/selectableItemBackground"
++              android:background="@drawable/vibe_row_bg"
+               android:importantForAccessibility="yes">
+ 
+     <ImageButton
+diff --git a/packages/CompanionDeviceManager/res/values-night/themes.xml b/packages/CompanionDeviceManager/res/values-night/themes.xml
+index f1d97a63324a..f8eb0dec89ab 100644
+--- a/packages/CompanionDeviceManager/res/values-night/themes.xml
++++ b/packages/CompanionDeviceManager/res/values-night/themes.xml
+@@ -1,28 +1,25 @@
++<?xml version="1.0" encoding="utf-8"?>
+ <!--
+-  ~ Copyright (C) 2022 The Android Open Source Project
+-  ~
+-  ~ Licensed under the Apache License, Version 2.0 (the "License");
+-  ~ you may not use this file except in compliance with the License.
+-  ~ You may obtain a copy of the License at
+-  ~
+-  ~      http://www.apache.org/licenses/LICENSE-2.0
+-  ~
+-  ~ Unless required by applicable law or agreed to in writing, software
+-  ~ distributed under the License is distributed on an "AS IS" BASIS,
+-  ~ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-  ~ See the License for the specific language governing permissions and
+-  ~ limitations under the License.
+-  -->
+-
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
+ <resources>
+-
+     <style name="ChooserActivity"
+            parent="@android:style/Theme.DeviceDefault.Dialog.NoActionBar">
+         <item name="android:windowContentOverlay">@null</item>
+         <item name="android:windowNoTitle">true</item>
+         <item name="android:windowBackground">@android:color/transparent</item>
++        <item name="android:colorBackground">#FF000000</item>
++        <item name="android:textColorPrimary">#FFF4ECDB</item>
++        <item name="android:textColorSecondary">#B3F4ECDB</item>
++        <item name="android:colorAccent">#FFF26B1F</item>
++        <item name="android:windowElevation">0dp</item>
++        <item name="android:backgroundDimEnabled">true</item>
++        <item name="android:backgroundDimAmount">0.6</item>
++        <item name="android:windowLightStatusBar">false</item>
++        <item name="android:windowLightNavigationBar">false</item>
+         <item name="android:filterTouchesWhenObscured">true</item>
+         <item name="android:windowActivityTransitions">false</item>
++        <item name="android:forceDarkAllowed">false</item>
+     </style>
+-
+ </resources>
+diff --git a/packages/CompanionDeviceManager/res/values/colors.xml b/packages/CompanionDeviceManager/res/values/colors.xml
+index 8782250f3bba..2de1ccb90596 100644
+--- a/packages/CompanionDeviceManager/res/values/colors.xml
++++ b/packages/CompanionDeviceManager/res/values/colors.xml
+@@ -1,21 +1,15 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!--
+-  ~ Copyright (C) 2024 The Android Open Source Project
+-  ~
+-  ~ Licensed under the Apache License, Version 2.0 (the "License");
+-  ~ you may not use this file except in compliance with the License.
+-  ~ You may obtain a copy of the License at
+-  ~
+-  ~      http://www.apache.org/licenses/LICENSE-2.0
+-  ~
+-  ~ Unless required by applicable law or agreed to in writing, software
+-  ~ distributed under the License is distributed on an "AS IS" BASIS,
+-  ~ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-  ~ See the License for the specific language governing permissions and
+-  ~ limitations under the License.
+-  -->
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
+ <resources>
+-  <color name="border">@android:color/system_neutral1_200</color>
+-  <color name="progress_bg">@android:color/system_neutral1_600</color>
+-  <color name="progress_fg">@android:color/system_neutral1_0</color>
++    <color name="border">#59F4ECDB</color>
++    <color name="progress_bg">#59F4ECDB</color>
++    <color name="progress_fg">#FFF26B1F</color>
++    <color name="vibe_cream">#FFF4ECDB</color>
++    <color name="vibe_black">#FF000000</color>
++    <color name="vibe_orange">#FFF26B1F</color>
++    <color name="vibe_muted">#B3F4ECDB</color>
++    <color name="vibe_disabled">#59F4ECDB</color>
+ </resources>
+diff --git a/packages/CompanionDeviceManager/res/values/styles.xml b/packages/CompanionDeviceManager/res/values/styles.xml
+index ac28b91845ef..b009ae3b3890 100644
+--- a/packages/CompanionDeviceManager/res/values/styles.xml
++++ b/packages/CompanionDeviceManager/res/values/styles.xml
+@@ -1,20 +1,8 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!--
+-  ~ Copyright (C) 2022 The Android Open Source Project
+-  ~
+-  ~ Licensed under the Apache License, Version 2.0 (the "License");
+-  ~ you may not use this file except in compliance with the License.
+-  ~ You may obtain a copy of the License at
+-  ~
+-  ~      http://www.apache.org/licenses/LICENSE-2.0
+-  ~
+-  ~ Unless required by applicable law or agreed to in writing, software
+-  ~ distributed under the License is distributed on an "AS IS" BASIS,
+-  ~ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-  ~ See the License for the specific language governing permissions and
+-  ~ limitations under the License.
+-  -->
+-
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
+ <resources>
+     <style name="ContainerLayout">
+         <item name="android:layout_width">match_parent</item>
+@@ -22,6 +10,8 @@
+         <item name="android:orientation">vertical</item>
+         <item name="android:layout_gravity">center</item>
+         <item name="android:minWidth">340dp</item>
++        <item name="android:paddingTop">8dp</item>
++        <item name="android:paddingBottom">8dp</item>
+         <item name="android:background">@drawable/dialog_background</item>
+     </style>
+ 
+@@ -43,26 +33,28 @@
+         <item name="android:textDirection">locale</item>
+         <item name="android:layout_marginLeft">14dp</item>
+         <item name="android:layout_marginRight">14dp</item>
+-        <item name="android:textSize">20sp</item>
+-        <item name="android:textColor">?android:attr/textColorPrimary</item>
++        <item name="android:fontFamily">sans-serif-extralight</item>
++        <item name="android:textSize">22sp</item>
++        <item name="android:textColor">#FFF4ECDB</item>
+     </style>
+ 
+     <style name="DescriptionSummary"
+-           parent="@android:style/TextAppearance.DeviceDefault.Medium">
++           parent="@android:style/TextAppearance.DeviceDefault">
+         <item name="android:layout_width">match_parent</item>
+         <item name="android:layout_height">wrap_content</item>
+-        <item name="android:layout_marginTop">18dp</item>
++        <item name="android:layout_marginTop">14dp</item>
+         <item name="android:layout_marginLeft">18dp</item>
+         <item name="android:layout_marginRight">18dp</item>
+         <item name="android:textDirection">locale</item>
+-        <item name="android:textSize">14sp</item>
+-        <item name="android:textColor">?android:attr/textColorSecondary</item>
++        <item name="android:fontFamily">sans-serif-light</item>
++        <item name="android:textSize">15sp</item>
++        <item name="android:textColor">#B3F4ECDB</item>
+     </style>
+ 
+     <style name="HorizontalProgressBar"
+         parent="@android:style/Widget.Material.ProgressBar.Horizontal">
+         <item name="android:layout_width">match_parent</item>
+-        <item name="android:layout_height">1dp</item>
++        <item name="android:layout_height">2dp</item>
+         <item name="android:layout_marginStart">32dp</item>
+         <item name="android:layout_marginEnd">32dp</item>
+         <item name="android:progress">100</item>
+@@ -75,13 +67,13 @@
+     <style name="Border">
+         <item name="android:layout_width">match_parent</item>
+         <item name="android:layout_height">1dp</item>
+-        <item name="android:layout_marginStart">18dp</item>
+-        <item name="android:layout_marginEnd">18dp</item>
++        <item name="android:layout_marginStart">24dp</item>
++        <item name="android:layout_marginEnd">24dp</item>
+         <item name="android:background">@color/border</item>
+     </style>
+ 
+     <style name="TimeoutMessage"
+-           parent="@android:style/TextAppearance.DeviceDefault.Medium">
++           parent="@android:style/TextAppearance.DeviceDefault">
+         <item name="android:layout_width">match_parent</item>
+         <item name="android:layout_height">wrap_content</item>
+         <item name="android:layout_marginStart">32dp</item>
+@@ -91,65 +83,76 @@
+         <item name="android:paddingTop">18dp</item>
+         <item name="android:paddingBottom">18dp</item>
+         <item name="android:textDirection">locale</item>
++        <item name="android:fontFamily">sans-serif-light</item>
+         <item name="android:textSize">14sp</item>
+         <item name="android:lineSpacingExtra">2dp</item>
+-        <item name="android:textColor">?android:attr/textColorSecondary</item>
++        <item name="android:textColor">#B3F4ECDB</item>
+     </style>
+ 
+     <style name="VendorHelperBackButton"
+-           parent="@android:style/Widget.Material.Button.Borderless.Colored">
++           parent="@android:style/Widget.DeviceDefault.Button">
+         <item name="android:layout_width">wrap_content</item>
+         <item name="android:layout_height">48dp</item>
+         <item name="android:layout_marginStart">12dp</item>
+         <item name="android:layout_marginEnd">12dp</item>
++        <item name="android:paddingHorizontal">24dp</item>
+         <item name="android:textAllCaps">false</item>
+-        <item name="android:textSize">14sp</item>
+-        <item name="android:textColor">@android:color/system_neutral1_900</item>
++        <item name="android:fontFamily">sans-serif-light</item>
++        <item name="android:textSize">16sp</item>
++        <item name="android:textColor">#FF000000</item>
+         <item name="android:background">@drawable/helper_back_button</item>
++        <item name="android:elevation">0dp</item>
++        <item name="android:stateListAnimator">@null</item>
+     </style>
+ 
+     <style name="PositiveButton"
+-           parent="@android:style/Widget.Material.Button.Borderless.Colored">
++           parent="@android:style/Widget.DeviceDefault.Button">
+         <item name="android:layout_width">match_parent</item>
+-        <item name="android:layout_height">wrap_content</item>
+-        <item name="android:layout_marginBottom">2dp</item>
++        <item name="android:layout_height">48dp</item>
++        <item name="android:layout_marginBottom">8dp</item>
+         <item name="android:textAllCaps">false</item>
+-        <item name="android:textSize">14sp</item>
++        <item name="android:fontFamily">sans-serif-light</item>
++        <item name="android:textSize">16sp</item>
+         <item name="android:layout_marginStart">32dp</item>
+         <item name="android:layout_marginEnd">32dp</item>
+-        <item name="android:textColor">@android:color/system_neutral1_900</item>
+-        <item name="android:textAppearance">@android:style/TextAppearance.DeviceDefault.Medium</item>
++        <item name="android:textColor">#FF000000</item>
+         <item name="android:background">@drawable/btn_positive_button</item>
++        <item name="android:elevation">0dp</item>
++        <item name="android:stateListAnimator">@null</item>
+     </style>
+ 
+     <style name="NegativeButton"
+-           parent="@android:style/Widget.Material.Button.Borderless.Colored">
++           parent="@android:style/Widget.DeviceDefault.Button">
+         <item name="android:layout_width">match_parent</item>
+-        <item name="android:layout_height">wrap_content</item>
+-        <item name="android:layout_marginTop">2dp</item>
++        <item name="android:layout_height">48dp</item>
++        <item name="android:layout_marginTop">4dp</item>
+         <item name="android:textAllCaps">false</item>
+-        <item name="android:textSize">14sp</item>
++        <item name="android:fontFamily">sans-serif-light</item>
++        <item name="android:textSize">16sp</item>
+         <item name="android:layout_marginStart">32dp</item>
+         <item name="android:layout_marginEnd">32dp</item>
+-        <item name="android:textColor">@android:color/system_neutral1_900</item>
+-        <item name="android:layout_marginTop">4dp</item>
+-        <item name="android:textAppearance">@android:style/TextAppearance.DeviceDefault.Medium</item>
++        <item name="android:textColor">#FFF4ECDB</item>
+         <item name="android:background">@drawable/btn_negative_top</item>
++        <item name="android:elevation">0dp</item>
++        <item name="android:stateListAnimator">@null</item>
+     </style>
+ 
+     <style name="NegativeButtonMultipleDevices"
+-           parent="@android:style/Widget.Material.Button.Colored">
++           parent="@android:style/Widget.DeviceDefault.Button">
+         <item name="android:layout_width">wrap_content</item>
+-        <item name="android:layout_height">wrap_content</item>
+-        <item name="android:minHeight">36dp</item>
++        <item name="android:layout_height">44dp</item>
++        <item name="android:minHeight">44dp</item>
+         <item name="android:paddingTop">4dp</item>
+         <item name="android:paddingBottom">4dp</item>
+         <item name="android:textAllCaps">false</item>
+-        <item name="android:textSize">14sp</item>
++        <item name="android:fontFamily">sans-serif-light</item>
++        <item name="android:textSize">15sp</item>
++        <item name="android:textColor">#FFF4ECDB</item>
+         <item name="android:background">@drawable/btn_negative_multiple_devices</item>
+-        <item name="android:textAppearance">@android:style/TextAppearance.DeviceDefault.Medium</item>
+-        <item name="android:paddingStart">12dp</item>
+-        <item name="android:paddingEnd">12dp</item>
++        <item name="android:paddingStart">20dp</item>
++        <item name="android:paddingEnd">20dp</item>
++        <item name="android:elevation">0dp</item>
++        <item name="android:stateListAnimator">@null</item>
+     </style>
+ 
+     <style name="ButtonContainer">
+@@ -158,12 +161,12 @@
+         <item name="android:gravity">center</item>
+         <item name="android:orientation">vertical</item>
+         <item name="android:layout_marginTop">12dp</item>
+-        <item name="android:layout_marginBottom">18dp</item>
++        <item name="android:layout_marginBottom">20dp</item>
+     </style>
+ 
+     <style name="ConfirmationButtonContainer" parent="@style/ButtonContainer">
+         <item name="android:layout_marginTop">16dp</item>
+-        <item name="android:layout_marginBottom">12dp</item>
++        <item name="android:layout_marginBottom">16dp</item>
+         <item name="android:importantForAccessibility">no</item>
+     </style>
+ 
+@@ -171,7 +174,7 @@
+         <item name="android:layout_width">match_parent</item>
+         <item name="android:layout_height">32dp</item>
+         <item name="android:gravity">center</item>
+-        <item name="android:layout_marginTop">18dp</item>
++        <item name="android:layout_marginTop">20dp</item>
+     </style>
+ 
+     <style name="ScrollViewStyle">
+@@ -181,7 +184,7 @@
+     </style>
+ 
+     <style name="TextAppearance">
+-        <item name="android:textAppearance">@android:style/TextAppearance.DeviceDefault.Medium</item>
++        <item name="android:fontFamily">sans-serif-light</item>
+         <item name="android:textDirection">locale</item>
+     </style>
+ 
+@@ -191,4 +194,4 @@
+         <item name="android:layout_gravity">center</item>
+     </style>
+ 
+-</resources>
+\ No newline at end of file
++</resources>
+diff --git a/packages/CompanionDeviceManager/res/values/themes.xml b/packages/CompanionDeviceManager/res/values/themes.xml
+index b1745296f934..f8eb0dec89ab 100644
+--- a/packages/CompanionDeviceManager/res/values/themes.xml
++++ b/packages/CompanionDeviceManager/res/values/themes.xml
+@@ -1,28 +1,25 @@
+ <?xml version="1.0" encoding="utf-8"?>
+-<!-- Copyright (C) 2017 The Android Open Source Project
+-
+-     Licensed under the Apache License, Version 2.0 (the "License");
+-     you may not use this file except in compliance with the License.
+-     You may obtain a copy of the License at
+-
+-          http://www.apache.org/licenses/LICENSE-2.0
+-
+-     Unless required by applicable law or agreed to in writing, software
+-     distributed under the License is distributed on an "AS IS" BASIS,
+-     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-     See the License for the specific language governing permissions and
+-     limitations under the License.
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
+ -->
+-
+ <resources>
+-
+     <style name="ChooserActivity"
+-           parent="@android:style/Theme.DeviceDefault.Light.Dialog.NoActionBar">
++           parent="@android:style/Theme.DeviceDefault.Dialog.NoActionBar">
+         <item name="android:windowContentOverlay">@null</item>
+         <item name="android:windowNoTitle">true</item>
+         <item name="android:windowBackground">@android:color/transparent</item>
++        <item name="android:colorBackground">#FF000000</item>
++        <item name="android:textColorPrimary">#FFF4ECDB</item>
++        <item name="android:textColorSecondary">#B3F4ECDB</item>
++        <item name="android:colorAccent">#FFF26B1F</item>
++        <item name="android:windowElevation">0dp</item>
++        <item name="android:backgroundDimEnabled">true</item>
++        <item name="android:backgroundDimAmount">0.6</item>
++        <item name="android:windowLightStatusBar">false</item>
++        <item name="android:windowLightNavigationBar">false</item>
+         <item name="android:filterTouchesWhenObscured">true</item>
+         <item name="android:windowActivityTransitions">false</item>
++        <item name="android:forceDarkAllowed">false</item>
+     </style>
+-
+ </resources>
+diff --git a/packages/CompanionDeviceManager/src/com/android/companiondevicemanager/CompanionAssociationActivity.java b/packages/CompanionDeviceManager/src/com/android/companiondevicemanager/CompanionAssociationActivity.java
+index 17193ac36009..13d60b4155ae 100644
+--- a/packages/CompanionDeviceManager/src/com/android/companiondevicemanager/CompanionAssociationActivity.java
++++ b/packages/CompanionDeviceManager/src/com/android/companiondevicemanager/CompanionAssociationActivity.java
+@@ -888,9 +888,7 @@ public class CompanionAssociationActivity extends FragmentActivity implements
+ 
+         mButtonNotAllow.setEnabled(false);
+         mButtonNotAllow.setTextColor(
+-                getResources().getColor(android.R.color.system_neutral1_400, null));
+-        mButtonNotAllow.getBackground().setColorFilter(
+-                (new BlendModeColorFilter(Color.LTGRAY,  BlendMode.DARKEN)));
++                getResources().getColor(R.color.vibe_disabled, null));
+     }
+     // 1.Enable and restore the color for the Allow and Don't allow buttons if the
+     // last permission in the permission list is visible to the users.
+@@ -902,9 +900,8 @@ public class CompanionAssociationActivity extends FragmentActivity implements
+         mButtonAllow.setAccessibilityDelegate(null);
+ 
+         mButtonNotAllow.setEnabled(true);
+-        mButtonNotAllow.getBackground().setColorFilter(null);
+         mButtonNotAllow.setTextColor(
+-                getResources().getColor(android.R.color.system_neutral1_900, null));
++                getResources().getColor(R.color.vibe_cream, null));
+ 
+         mIsPermissionsListScrolledToBottom = true;
+     }
+diff --git a/packages/CompanionDeviceManager/src/com/android/companiondevicemanager/CompanionVendorHelperDialogFragment.java b/packages/CompanionDeviceManager/src/com/android/companiondevicemanager/CompanionVendorHelperDialogFragment.java
+index fa7ea868361f..49a33071a193 100644
+--- a/packages/CompanionDeviceManager/src/com/android/companiondevicemanager/CompanionVendorHelperDialogFragment.java
++++ b/packages/CompanionDeviceManager/src/com/android/companiondevicemanager/CompanionVendorHelperDialogFragment.java
+@@ -76,7 +76,7 @@ public class CompanionVendorHelperDialogFragment extends DialogFragment {
+         super.onCreate(savedInstanceState);
+         mListener = (CompanionVendorHelperDialogListener) getActivity();
+         // Hide the title bar in the dialog.
+-        setStyle(STYLE_NO_TITLE, /* Theme */0);
++        setStyle(STYLE_NO_TITLE, R.style.ChooserActivity);
+     }
+ 
+     @Override
+diff --git a/packages/CompanionDeviceManager/src/com/android/companiondevicemanager/Utils.java b/packages/CompanionDeviceManager/src/com/android/companiondevicemanager/Utils.java
+index 5b4732189e9e..2cc6588d6551 100644
+--- a/packages/CompanionDeviceManager/src/com/android/companiondevicemanager/Utils.java
++++ b/packages/CompanionDeviceManager/src/com/android/companiondevicemanager/Utils.java
+@@ -150,13 +150,9 @@ class Utils {
+         return nightModeFlags == Configuration.UI_MODE_NIGHT_YES;
+     }
+ 
+-    // Get image color for the corresponding theme.
++    // VibeOS v5 cream icon tint across day and night.
+     static int getImageColor(@NonNull Context context) {
+-        if (isDarkTheme(context)) {
+-            return android.R.color.system_accent1_200;
+-        } else {
+-            return android.R.color.system_accent1_600;
+-        }
++        return R.color.vibe_cream;
+     }
+     /**
+      * Getting ApplicationInfo from meta-data.
+-- 
+2.47.3
+

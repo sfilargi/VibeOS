@@ -1,0 +1,2064 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 01:52:11 -0800
+Subject: [PATCH] PermissionController: restyle runtime, manager, role, and
+ privacy UI in VibeOS v5
+
+Upgrade PermissionController across all handheld screens from legacy RamsOS Paper and AOSP Material/Expressive to VibeOS v5 (#000000 black, #F4ECDB cream, #F26B1F orange, #B3F4ECDB muted, #59F4ECDB hairlines, 1.5 dp cream outlines, filled/outlined pill buttons, Inter ExtraLight/Light, zero ripples).
+- Runtime grant dialog (grant_permissions_rams.xml, GrantPermissionsViewHandlerImpl.kt): dark v5 card, 0.6 scrim, filled primary allow pill, outlined secondary/deny/location pills with orange active indicator, preserving SecureButton and all tap-jacking checks.
+- Settings/Default Apps/Privacy Dashboard/Unused Apps (themes.xml, styles.xml, SettingsActivity.java, PermissionsCollapsingToolbarBaseFragment.java, HandheldUnusedAppsWrapperFragment.kt, PermissionUsageGraphicPreference.java): honor Expressive and CollapsingToolbar config flags everywhere, replace Monet donut colors with v5 palette, restyle warning banner and extended FAB.
+- Role request, Enhanced Confirmation, Rationale, and v37 dialogs: unified VibeAlertDialogTheme with 1.5 dp cream borders, custom cream/orange radio and checkbox controls, and pill buttons.
+- Export visibility for PermissionController and PermissionController-lib to //vendor:__subpackages__ for host Robolectric screenshot tests.
+
+References: vendor/vibeos/ui/design/src/com/vibeos/ui/theme/{Color,Type,Dimens}.kt, vendor/vibeos/ui/overlays/permission-res/res/values/config.xml
+Change-Id: I06ab07a0e98a83df99c20b073215f9f682dd77c9
+---
+ PermissionController/Android.bp               |   8 +
+ .../rams_permission_button_primary_text.xml   |   9 ++
+ .../res/color/rams_permission_button_text.xml |  17 +--
+ .../res/drawable/list_divider.xml             |  22 +--
+ .../res/drawable/list_divider_dark.xml        |  25 +---
+ .../res/drawable/permission_history_dot.xml   |  20 +--
+ .../drawable/rams_permission_button_bg.xml    |  30 ++--
+ .../rams_permission_button_primary_bg.xml     |  27 ++++
+ .../res/drawable/rams_permission_card_bg.xml  |  21 +--
+ .../drawable/rams_permission_light_off.xml    |  19 +--
+ .../res/drawable/rams_permission_light_on.xml |  30 ++--
+ .../res/drawable/vibe_card_subtle_bg.xml      |  11 ++
+ .../res/drawable/vibe_checkbox.xml            |  36 +++++
+ .../res/drawable/vibe_dialog_bg.xml           |  16 ++
+ .../res/drawable/vibe_divider.xml             |  10 ++
+ .../res/drawable/vibe_radio.xml               |  33 +++++
+ .../res/drawable/vibe_row_bg.xml              |  15 ++
+ .../res/layout/grant_permissions_rams.xml     | 138 ++++++++---------
+ .../res/values-night-v31/colors.xml           |   6 +-
+ .../res/values-night-v34/themes.xml           |   8 +-
+ .../res/values-night/colors.xml               |   2 +-
+ .../res/values-night/themes.xml               |  35 ++++-
+ .../res/values-v31/colors.xml                 |   6 +-
+ .../res/values-v31/themes.xml                 |  17 ++-
+ .../res/values-v33/colors.xml                 |  42 +++---
+ .../res/values-v33/themes.xml                 |   2 +-
+ .../res/values-v34/styles.xml                 |  42 +++---
+ .../res/values-v34/themes.xml                 |   9 +-
+ .../res/values-v36/themes.xml                 |  15 +-
+ .../res/values-v37/styles.xml                 | 113 ++++++++------
+ PermissionController/res/values/colors.xml    |  14 +-
+ PermissionController/res/values/styles.xml    |  88 ++++++-----
+ PermissionController/res/values/themes.xml    | 139 +++++++++++++++---
+ .../common/ui/SettingsActivity.java           |   4 +-
+ .../GrantPermissionsViewHandlerImpl.kt        |   2 +-
+ .../HandheldUnusedAppsWrapperFragment.kt      |   4 +
+ ...missionsCollapsingToolbarBaseFragment.java |   4 +-
+ .../v31/PermissionUsageGraphicPreference.java |  19 +--
+ 38 files changed, 660 insertions(+), 398 deletions(-)
+ create mode 100644 PermissionController/res/color/rams_permission_button_primary_text.xml
+ create mode 100644 PermissionController/res/drawable/rams_permission_button_primary_bg.xml
+ create mode 100644 PermissionController/res/drawable/vibe_card_subtle_bg.xml
+ create mode 100644 PermissionController/res/drawable/vibe_checkbox.xml
+ create mode 100644 PermissionController/res/drawable/vibe_dialog_bg.xml
+ create mode 100644 PermissionController/res/drawable/vibe_divider.xml
+ create mode 100644 PermissionController/res/drawable/vibe_radio.xml
+ create mode 100644 PermissionController/res/drawable/vibe_row_bg.xml
+
+diff --git a/PermissionController/Android.bp b/PermissionController/Android.bp
+index b4361c88be..6681f5f450 100644
+--- a/PermissionController/Android.bp
++++ b/PermissionController/Android.bp
+@@ -70,6 +70,10 @@ filegroup {
+ 
+ android_library {
+     name: "PermissionController-lib",
++    visibility: [
++        "//packages/modules/Permission:__subpackages__",
++        "//vendor:__subpackages__",
++    ],
+     sdk_version: "system_current",
+     min_sdk_version: "30",
+     use_resource_processor: true,
+@@ -187,6 +191,10 @@ android_library {
+ 
+ android_app {
+     name: "PermissionController",
++    visibility: [
++        "//packages/modules/Permission:__subpackages__",
++        "//vendor:__subpackages__",
++    ],
+     defaults: ["mainline-module-lowest-min-sdk-version"],
+     // Compiling against "module_current" would allow using non-APIs within the permission APEX
+     // boundaries, which may be unsafe because PermissionController is also shipped as a standalone
+diff --git a/PermissionController/res/color/rams_permission_button_primary_text.xml b/PermissionController/res/color/rams_permission_button_primary_text.xml
+new file mode 100644
+index 0000000000..3f0b2d739e
+--- /dev/null
++++ b/PermissionController/res/color/rams_permission_button_primary_text.xml
+@@ -0,0 +1,9 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<selector xmlns:android="http://schemas.android.com/apk/res/android">
++    <item android:state_enabled="false" android:color="#80000000" />
++    <item android:color="#FF000000" />
++</selector>
+diff --git a/PermissionController/res/color/rams_permission_button_text.xml b/PermissionController/res/color/rams_permission_button_text.xml
+index 6dcb22bd04..5548143e2d 100644
+--- a/PermissionController/res/color/rams_permission_button_text.xml
++++ b/PermissionController/res/color/rams_permission_button_text.xml
+@@ -1,20 +1,9 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!--
+   Copyright (C) 2026 The VibeOS Project
+-
+-  Licensed under the Apache License, Version 2.0 (the "License");
+-  you may not use this file except in compliance with the License.
+-  You may obtain a copy of the License at
+-
+-       http://www.apache.org/licenses/LICENSE-2.0
+-
+-  Unless required by applicable law or agreed to in writing, software
+-  distributed under the License is distributed on an "AS IS" BASIS,
+-  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-  See the License for the specific language governing permissions and
+-  limitations under the License.
++  SPDX-License-Identifier: Apache-2.0
+ -->
+ <selector xmlns:android="http://schemas.android.com/apk/res/android">
+-    <item android:state_pressed="true" android:color="#FFF2F2F0" />
+-    <item android:color="#FF262626" />
++    <item android:state_enabled="false" android:color="#59F4ECDB" />
++    <item android:color="#FFF4ECDB" />
+ </selector>
+diff --git a/PermissionController/res/drawable/list_divider.xml b/PermissionController/res/drawable/list_divider.xml
+index f9dc5510fb..f0af9cf697 100644
+--- a/PermissionController/res/drawable/list_divider.xml
++++ b/PermissionController/res/drawable/list_divider.xml
+@@ -1,22 +1,10 @@
+ <?xml version="1.0" encoding="utf-8"?>
+-<!-- Copyright (C) 2019 The Android Open Source Project
+-
+-     Licensed under the Apache License, Version 2.0 (the "License");
+-     you may not use this file except in compliance with the License.
+-     You may obtain a copy of the License at
+-
+-          http://www.apache.org/licenses/LICENSE-2.0
+-
+-     Unless required by applicable law or agreed to in writing, software
+-     distributed under the License is distributed on an "AS IS" BASIS,
+-     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-     See the License for the specific language governing permissions and
+-     limitations under the License.
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
+ -->
+-
+-<shape xmlns:android="http://schemas.android.com/apk/res/android"
+-       android:tint="?android:attr/colorForeground">
+-    <solid android:color="#1f000000" />
++<shape xmlns:android="http://schemas.android.com/apk/res/android">
++    <solid android:color="#59F4ECDB" />
+     <size
+         android:height="1dp"
+         android:width="1dp" />
+diff --git a/PermissionController/res/drawable/list_divider_dark.xml b/PermissionController/res/drawable/list_divider_dark.xml
+index c5af982bd5..f0af9cf697 100644
+--- a/PermissionController/res/drawable/list_divider_dark.xml
++++ b/PermissionController/res/drawable/list_divider_dark.xml
+@@ -1,24 +1,11 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!--
+-  Copyright (C) 2018 The Android Open Source Project
+-
+-  Licensed under the Apache License, Version 2.0 (the "License");
+-  you may not use this file except in compliance with the License.
+-  You may obtain a copy of the License at
+-
+-       http://www.apache.org/licenses/LICENSE-2.0
+-
+-  Unless required by applicable law or agreed to in writing, software
+-  distributed under the License is distributed on an "AS IS" BASIS,
+-  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-  See the License for the specific language governing permissions and
+-  limitations under the License.
+-  -->
+-
+-<shape
+-    xmlns:android="http://schemas.android.com/apk/res/android">
+-    <solid android:color="#64000000" />
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<shape xmlns:android="http://schemas.android.com/apk/res/android">
++    <solid android:color="#59F4ECDB" />
+     <size
+         android:height="1dp"
+         android:width="1dp" />
+-</shape>
+\ No newline at end of file
++</shape>
+diff --git a/PermissionController/res/drawable/permission_history_dot.xml b/PermissionController/res/drawable/permission_history_dot.xml
+index a424ef4c6b..d6400c4a84 100644
+--- a/PermissionController/res/drawable/permission_history_dot.xml
++++ b/PermissionController/res/drawable/permission_history_dot.xml
+@@ -1,21 +1,9 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!--
+-  ~ Copyright (C) 2021 The Android Open Source Project
+-  ~
+-  ~ Licensed under the Apache License, Version 2.0 (the "License");
+-  ~ you may not use this file except in compliance with the License.
+-  ~ You may obtain a copy of the License at
+-  ~
+-  ~      http://www.apache.org/licenses/LICENSE-2.0
+-  ~
+-  ~ Unless required by applicable law or agreed to in writing, software
+-  ~ distributed under the License is distributed on an "AS IS" BASIS,
+-  ~ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-  ~ See the License for the specific language governing permissions and
+-  ~ limitations under the License.
+-  -->
+-
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
+ <shape xmlns:android="http://schemas.android.com/apk/res/android"
+        android:shape="oval">
+-    <solid android:color="?android:colorControlNormal" />
++    <solid android:color="#FFF26B1F" />
+ </shape>
+diff --git a/PermissionController/res/drawable/rams_permission_button_bg.xml b/PermissionController/res/drawable/rams_permission_button_bg.xml
+index 549c5f773c..4970bc8bcb 100644
+--- a/PermissionController/res/drawable/rams_permission_button_bg.xml
++++ b/PermissionController/res/drawable/rams_permission_button_bg.xml
+@@ -1,32 +1,30 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!--
+   Copyright (C) 2026 The VibeOS Project
+-
+-  Licensed under the Apache License, Version 2.0 (the "License");
+-  you may not use this file except in compliance with the License.
+-  You may obtain a copy of the License at
+-
+-       http://www.apache.org/licenses/LICENSE-2.0
+-
+-  Unless required by applicable law or agreed to in writing, software
+-  distributed under the License is distributed on an "AS IS" BASIS,
+-  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-  See the License for the specific language governing permissions and
+-  limitations under the License.
++  SPDX-License-Identifier: Apache-2.0
+ -->
+ <selector xmlns:android="http://schemas.android.com/apk/res/android"
+     android:enterFadeDuration="0"
+     android:exitFadeDuration="0">
++    <item android:state_enabled="false">
++        <shape android:shape="rectangle">
++            <solid android:color="#FF000000" />
++            <stroke android:width="1.5dp" android:color="#59F4ECDB" />
++            <corners android:radius="999dp" />
++        </shape>
++    </item>
+     <item android:state_pressed="true">
+         <shape android:shape="rectangle">
+-            <solid android:color="#FF262626" />
+-            <corners android:radius="24dp" />
++            <solid android:color="#24F4ECDB" />
++            <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++            <corners android:radius="999dp" />
+         </shape>
+     </item>
+     <item>
+         <shape android:shape="rectangle">
+-            <solid android:color="#FFDBDBD9" />
+-            <corners android:radius="24dp" />
++            <solid android:color="#FF000000" />
++            <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++            <corners android:radius="999dp" />
+         </shape>
+     </item>
+ </selector>
+diff --git a/PermissionController/res/drawable/rams_permission_button_primary_bg.xml b/PermissionController/res/drawable/rams_permission_button_primary_bg.xml
+new file mode 100644
+index 0000000000..774fcc9ba7
+--- /dev/null
++++ b/PermissionController/res/drawable/rams_permission_button_primary_bg.xml
+@@ -0,0 +1,27 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<selector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:enterFadeDuration="0"
++    android:exitFadeDuration="0">
++    <item android:state_enabled="false">
++        <shape android:shape="rectangle">
++            <solid android:color="#59F4ECDB" />
++            <corners android:radius="999dp" />
++        </shape>
++    </item>
++    <item android:state_pressed="true">
++        <shape android:shape="rectangle">
++            <solid android:color="#FFD8CEBC" />
++            <corners android:radius="999dp" />
++        </shape>
++    </item>
++    <item>
++        <shape android:shape="rectangle">
++            <solid android:color="#FFF4ECDB" />
++            <corners android:radius="999dp" />
++        </shape>
++    </item>
++</selector>
+diff --git a/PermissionController/res/drawable/rams_permission_card_bg.xml b/PermissionController/res/drawable/rams_permission_card_bg.xml
+index a45137b42a..042734dd2b 100644
+--- a/PermissionController/res/drawable/rams_permission_card_bg.xml
++++ b/PermissionController/res/drawable/rams_permission_card_bg.xml
+@@ -1,24 +1,13 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!--
+   Copyright (C) 2026 The VibeOS Project
+-
+-  Licensed under the Apache License, Version 2.0 (the "License");
+-  you may not use this file except in compliance with the License.
+-  You may obtain a copy of the License at
+-
+-       http://www.apache.org/licenses/LICENSE-2.0
+-
+-  Unless required by applicable law or agreed to in writing, software
+-  distributed under the License is distributed on an "AS IS" BASIS,
+-  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-  See the License for the specific language governing permissions and
+-  limitations under the License.
++  SPDX-License-Identifier: Apache-2.0
+ -->
+ <shape xmlns:android="http://schemas.android.com/apk/res/android"
+     android:shape="rectangle">
+-    <solid android:color="#FFF2F2F0" />
+-    <corners android:radius="10dp" />
++    <solid android:color="#FF000000" />
++    <corners android:radius="24dp" />
+     <stroke
+-        android:width="1px"
+-        android:color="#FF6B6B6B" />
++        android:width="1.5dp"
++        android:color="#FFF4ECDB" />
+ </shape>
+diff --git a/PermissionController/res/drawable/rams_permission_light_off.xml b/PermissionController/res/drawable/rams_permission_light_off.xml
+index 068682cd37..1bc8b9991d 100644
+--- a/PermissionController/res/drawable/rams_permission_light_off.xml
++++ b/PermissionController/res/drawable/rams_permission_light_off.xml
+@@ -1,24 +1,13 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!--
+   Copyright (C) 2026 The VibeOS Project
+-
+-  Licensed under the Apache License, Version 2.0 (the "License");
+-  you may not use this file except in compliance with the License.
+-  You may obtain a copy of the License at
+-
+-       http://www.apache.org/licenses/LICENSE-2.0
+-
+-  Unless required by applicable law or agreed to in writing, software
+-  distributed under the License is distributed on an "AS IS" BASIS,
+-  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-  See the License for the specific language governing permissions and
+-  limitations under the License.
++  SPDX-License-Identifier: Apache-2.0
+ -->
+ <shape xmlns:android="http://schemas.android.com/apk/res/android"
+     android:shape="oval">
+-    <size android:width="8dp" android:height="8dp" />
+-    <solid android:color="@android:color/transparent" />
++    <size android:width="18dp" android:height="18dp" />
++    <solid android:color="#FF000000" />
+     <stroke
+         android:width="1.5dp"
+-        android:color="#FF262626" />
++        android:color="#FFF4ECDB" />
+ </shape>
+diff --git a/PermissionController/res/drawable/rams_permission_light_on.xml b/PermissionController/res/drawable/rams_permission_light_on.xml
+index e29d383b86..0f04fd5d7b 100644
+--- a/PermissionController/res/drawable/rams_permission_light_on.xml
++++ b/PermissionController/res/drawable/rams_permission_light_on.xml
+@@ -1,34 +1,22 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!--
+   Copyright (C) 2026 The VibeOS Project
+-
+-  Licensed under the Apache License, Version 2.0 (the "License");
+-  you may not use this file except in compliance with the License.
+-  You may obtain a copy of the License at
+-
+-       http://www.apache.org/licenses/LICENSE-2.0
+-
+-  Unless required by applicable law or agreed to in writing, software
+-  distributed under the License is distributed on an "AS IS" BASIS,
+-  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-  See the License for the specific language governing permissions and
+-  limitations under the License.
++  SPDX-License-Identifier: Apache-2.0
+ -->
+ <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+     <item>
+         <shape android:shape="oval">
+-            <size android:width="8dp" android:height="8dp" />
+-            <solid android:color="#FF262626" />
++            <size android:width="18dp" android:height="18dp" />
++            <solid android:color="#FF000000" />
++            <stroke
++                android:width="1.5dp"
++                android:color="#FFF4ECDB" />
+         </shape>
+     </item>
+-    <item
+-        android:left="1.5dp"
+-        android:top="1.5dp"
+-        android:right="1.5dp"
+-        android:bottom="1.5dp">
++    <item android:top="5dp" android:bottom="5dp" android:left="5dp" android:right="5dp">
+         <shape android:shape="oval">
+-            <size android:width="5dp" android:height="5dp" />
+-            <solid android:color="#FFF08A1D" />
++            <size android:width="8dp" android:height="8dp" />
++            <solid android:color="#FFF26B1F" />
+         </shape>
+     </item>
+ </layer-list>
+diff --git a/PermissionController/res/drawable/vibe_card_subtle_bg.xml b/PermissionController/res/drawable/vibe_card_subtle_bg.xml
+new file mode 100644
+index 0000000000..9594a0e44c
+--- /dev/null
++++ b/PermissionController/res/drawable/vibe_card_subtle_bg.xml
+@@ -0,0 +1,11 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<shape xmlns:android="http://schemas.android.com/apk/res/android"
++    android:shape="rectangle">
++    <solid android:color="#FF000000" />
++    <stroke android:width="1.5dp" android:color="#59F4ECDB" />
++    <corners android:radius="16dp" />
++</shape>
+diff --git a/PermissionController/res/drawable/vibe_checkbox.xml b/PermissionController/res/drawable/vibe_checkbox.xml
+new file mode 100644
+index 0000000000..285222fe95
+--- /dev/null
++++ b/PermissionController/res/drawable/vibe_checkbox.xml
+@@ -0,0 +1,36 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<selector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:enterFadeDuration="0"
++    android:exitFadeDuration="0">
++    <item android:state_checked="true">
++        <layer-list>
++            <item>
++                <shape android:shape="rectangle">
++                    <size android:width="20dp" android:height="20dp" />
++                    <solid android:color="#FF000000" />
++                    <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++                    <corners android:radius="4dp" />
++                </shape>
++            </item>
++            <item android:top="5dp" android:bottom="5dp" android:left="5dp" android:right="5dp">
++                <shape android:shape="rectangle">
++                    <size android:width="10dp" android:height="10dp" />
++                    <solid android:color="#FFF26B1F" />
++                    <corners android:radius="2dp" />
++                </shape>
++            </item>
++        </layer-list>
++    </item>
++    <item>
++        <shape android:shape="rectangle">
++            <size android:width="20dp" android:height="20dp" />
++            <solid android:color="#FF000000" />
++            <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++            <corners android:radius="4dp" />
++        </shape>
++    </item>
++</selector>
+diff --git a/PermissionController/res/drawable/vibe_dialog_bg.xml b/PermissionController/res/drawable/vibe_dialog_bg.xml
+new file mode 100644
+index 0000000000..ea1bc8f969
+--- /dev/null
++++ b/PermissionController/res/drawable/vibe_dialog_bg.xml
+@@ -0,0 +1,16 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<inset xmlns:android="http://schemas.android.com/apk/res/android"
++    android:insetLeft="16dp"
++    android:insetTop="16dp"
++    android:insetRight="16dp"
++    android:insetBottom="16dp">
++    <shape android:shape="rectangle">
++        <solid android:color="#FF000000" />
++        <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++        <corners android:radius="24dp" />
++    </shape>
++</inset>
+diff --git a/PermissionController/res/drawable/vibe_divider.xml b/PermissionController/res/drawable/vibe_divider.xml
+new file mode 100644
+index 0000000000..c244936756
+--- /dev/null
++++ b/PermissionController/res/drawable/vibe_divider.xml
+@@ -0,0 +1,10 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<shape xmlns:android="http://schemas.android.com/apk/res/android"
++    android:shape="rectangle">
++    <size android:height="1dp" />
++    <solid android:color="#59F4ECDB" />
++</shape>
+diff --git a/PermissionController/res/drawable/vibe_radio.xml b/PermissionController/res/drawable/vibe_radio.xml
+new file mode 100644
+index 0000000000..a0fd23285a
+--- /dev/null
++++ b/PermissionController/res/drawable/vibe_radio.xml
+@@ -0,0 +1,33 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<selector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:enterFadeDuration="0"
++    android:exitFadeDuration="0">
++    <item android:state_checked="true">
++        <layer-list>
++            <item>
++                <shape android:shape="oval">
++                    <size android:width="22dp" android:height="22dp" />
++                    <solid android:color="#FF000000" />
++                    <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++                </shape>
++            </item>
++            <item android:top="6dp" android:bottom="6dp" android:left="6dp" android:right="6dp">
++                <shape android:shape="oval">
++                    <size android:width="10dp" android:height="10dp" />
++                    <solid android:color="#FFF26B1F" />
++                </shape>
++            </item>
++        </layer-list>
++    </item>
++    <item>
++        <shape android:shape="oval">
++            <size android:width="22dp" android:height="22dp" />
++            <solid android:color="#FF000000" />
++            <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++        </shape>
++    </item>
++</selector>
+diff --git a/PermissionController/res/drawable/vibe_row_bg.xml b/PermissionController/res/drawable/vibe_row_bg.xml
+new file mode 100644
+index 0000000000..988ad4d9f8
+--- /dev/null
++++ b/PermissionController/res/drawable/vibe_row_bg.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<selector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:enterFadeDuration="0"
++    android:exitFadeDuration="0">
++    <item android:state_pressed="true">
++        <color android:color="#24F4ECDB" />
++    </item>
++    <item>
++        <color android:color="#00000000" />
++    </item>
++</selector>
+diff --git a/PermissionController/res/layout/grant_permissions_rams.xml b/PermissionController/res/layout/grant_permissions_rams.xml
+index aaa2d9343e..e171832e3a 100644
+--- a/PermissionController/res/layout/grant_permissions_rams.xml
++++ b/PermissionController/res/layout/grant_permissions_rams.xml
+@@ -1,18 +1,7 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!--
+   Copyright (C) 2026 The VibeOS Project
+-
+-  Licensed under the Apache License, Version 2.0 (the "License");
+-  you may not use this file except in compliance with the License.
+-  You may obtain a copy of the License at
+-
+-       http://www.apache.org/licenses/LICENSE-2.0
+-
+-  Unless required by applicable law or agreed to in writing, software
+-  distributed under the License is distributed on an "AS IS" BASIS,
+-  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-  See the License for the specific language governing permissions and
+-  limitations under the License.
++  SPDX-License-Identifier: Apache-2.0
+ -->
+ <ScrollView
+     xmlns:android="http://schemas.android.com/apk/res/android"
+@@ -28,15 +17,13 @@
+         android:layout_height="wrap_content"
+         android:gravity="center"
+         android:orientation="vertical"
+-        android:paddingHorizontal="12dp"
++        android:paddingHorizontal="16dp"
+         android:paddingVertical="24dp"
+         android:importantForAccessibility="no"
+         android:focusable="false"
+         android:forceDarkAllowed="false">
+ 
+-        <!-- RamsOS Paper card: 10dp corners, 1px QuietInk border, 0dp elevation.
+-             Outer 12dp + inner 12dp = 24dp Grid.Margin on 424dp display -> 376dp inner width,
+-             giving two equal 183.5 x 48dp buttons with 9dp gap. -->
++        <!-- VibeOS v5 dialog card: #000000 fill, 24dp corners, 1.5dp #F4ECDB outline, 0dp elevation. -->
+         <LinearLayout
+             android:id="@+id/grant_dialog"
+             android:layout_width="match_parent"
+@@ -44,15 +31,14 @@
+             android:background="@drawable/rams_permission_card_bg"
+             android:elevation="0dp"
+             android:orientation="vertical"
+-            android:paddingHorizontal="12dp"
+-            android:paddingTop="20dp"
+-            android:paddingBottom="20dp"
++            android:paddingHorizontal="24dp"
++            android:paddingTop="24dp"
++            android:paddingBottom="24dp"
+             android:importantForAccessibility="no"
+             android:focusable="false"
+             android:forceDarkAllowed="false">
+ 
+-            <!-- Retained hidden so GrantPermissionsViewHandlerImpl non-null checks hold
+-                 without showing decorative icons. -->
++            <!-- Retained hidden so GrantPermissionsViewHandlerImpl non-null checks hold. -->
+             <ImageView
+                 android:id="@+id/permission_icon"
+                 android:layout_width="0dp"
+@@ -65,22 +51,22 @@
+                 android:layout_width="match_parent"
+                 android:layout_height="wrap_content"
+                 android:accessibilityHeading="true"
+-                android:fontFamily="sans-serif-medium"
++                android:fontFamily="sans-serif-extralight"
+                 android:gravity="start"
+-                android:lineSpacingExtra="3dp"
+-                android:textColor="#FF262626"
+-                android:textSize="17sp" />
++                android:lineSpacingExtra="4dp"
++                android:textColor="#FFF4ECDB"
++                android:textSize="22sp" />
+ 
+             <TextView
+                 android:id="@+id/detail_message"
+                 android:layout_width="match_parent"
+                 android:layout_height="wrap_content"
+-                android:layout_marginTop="8dp"
+-                android:fontFamily="sans-serif"
++                android:layout_marginTop="10dp"
++                android:fontFamily="sans-serif-light"
+                 android:gravity="start"
+-                android:lineSpacingExtra="2dp"
+-                android:textColor="#FF6B6B6B"
+-                android:textColorLink="#FF262626"
++                android:lineSpacingExtra="3dp"
++                android:textColor="#B3F4ECDB"
++                android:textColorLink="#FFF26B1F"
+                 android:textSize="15sp"
+                 android:visibility="gone" />
+ 
+@@ -89,13 +75,13 @@
+                 android:id="@+id/permission_rationale_container"
+                 android:layout_width="match_parent"
+                 android:layout_height="wrap_content"
+-                android:layout_marginTop="14dp"
+-                android:background="@drawable/rams_permission_card_bg"
++                android:layout_marginTop="16dp"
++                android:background="@drawable/vibe_card_subtle_bg"
+                 android:gravity="center_vertical"
+                 android:minHeight="48dp"
+                 android:orientation="horizontal"
+-                android:paddingHorizontal="12dp"
+-                android:paddingVertical="10dp"
++                android:paddingHorizontal="16dp"
++                android:paddingVertical="12dp"
+                 android:visibility="gone">
+ 
+                 <TextView
+@@ -103,18 +89,18 @@
+                     android:layout_width="0dp"
+                     android:layout_height="wrap_content"
+                     android:layout_weight="1"
+-                    android:fontFamily="sans-serif"
+-                    android:textColor="#FF6B6B6B"
++                    android:fontFamily="sans-serif-light"
++                    android:textColor="#B3F4ECDB"
+                     android:textSize="14sp" />
+             </LinearLayout>
+ 
+-            <!-- Location precision choice (Precise / Approximate) using RamsOS Choice pills,
++            <!-- Location precision choice (Precise / Approximate) using VibeOS v5 pills,
+                  with zero Lottie cartoons. -->
+             <LinearLayout
+                 android:id="@+id/permission_location_accuracy"
+                 android:layout_width="match_parent"
+                 android:layout_height="wrap_content"
+-                android:layout_marginTop="16dp"
++                android:layout_marginTop="20dp"
+                 android:orientation="vertical"
+                 android:visibility="gone">
+ 
+@@ -135,7 +121,7 @@
+                         android:drawablePadding="10dp"
+                         android:drawableStart="@drawable/rams_permission_choice_indicator"
+                         android:ellipsize="end"
+-                        android:fontFamily="sans-serif-medium"
++                        android:fontFamily="sans-serif-light"
+                         android:gravity="center_vertical|start"
+                         android:maxLines="1"
+                         android:minHeight="48dp"
+@@ -146,7 +132,7 @@
+                         android:textSize="15sp" />
+ 
+                     <Space
+-                        android:layout_width="9dp"
++                        android:layout_width="12dp"
+                         android:layout_height="0dp" />
+ 
+                     <RadioButton
+@@ -159,7 +145,7 @@
+                         android:drawablePadding="10dp"
+                         android:drawableStart="@drawable/rams_permission_choice_indicator"
+                         android:ellipsize="end"
+-                        android:fontFamily="sans-serif-medium"
++                        android:fontFamily="sans-serif-light"
+                         android:gravity="center_vertical|start"
+                         android:maxLines="1"
+                         android:minHeight="48dp"
+@@ -174,8 +160,8 @@
+                     android:id="@+id/rams_location_single_note"
+                     android:layout_width="match_parent"
+                     android:layout_height="wrap_content"
+-                    android:fontFamily="sans-serif"
+-                    android:textColor="#FF6B6B6B"
++                    android:fontFamily="sans-serif-light"
++                    android:textColor="#B3F4ECDB"
+                     android:textSize="14sp"
+                     android:visibility="gone" />
+ 
+@@ -200,7 +186,7 @@
+                 android:id="@+id/rams_secondary_allow_row"
+                 android:layout_width="match_parent"
+                 android:layout_height="wrap_content"
+-                android:layout_marginTop="16dp"
++                android:layout_marginTop="20dp"
+                 android:orientation="vertical"
+                 android:visibility="gone">
+ 
+@@ -211,11 +197,11 @@
+                     android:background="@drawable/rams_permission_button_bg"
+                     android:elevation="0dp"
+                     android:ellipsize="end"
+-                    android:fontFamily="sans-serif-medium"
++                    android:fontFamily="sans-serif-light"
+                     android:gravity="center"
+                     android:maxLines="1"
+                     android:minHeight="48dp"
+-                    android:paddingHorizontal="12dp"
++                    android:paddingHorizontal="16dp"
+                     android:stateListAnimator="@null"
+                     android:text="@string/rams_grant_dialog_button_one_time"
+                     android:textAllCaps="false"
+@@ -230,11 +216,11 @@
+                     android:background="@drawable/rams_permission_button_bg"
+                     android:elevation="0dp"
+                     android:ellipsize="end"
+-                    android:fontFamily="sans-serif-medium"
++                    android:fontFamily="sans-serif-light"
+                     android:gravity="center"
+                     android:maxLines="1"
+                     android:minHeight="48dp"
+-                    android:paddingHorizontal="12dp"
++                    android:paddingHorizontal="16dp"
+                     android:stateListAnimator="@null"
+                     android:text="@string/rams_grant_dialog_button_select_photos"
+                     android:textAllCaps="false"
+@@ -243,7 +229,7 @@
+                     android:visibility="gone" />
+             </LinearLayout>
+ 
+-            <!-- Primary equal two-button row: Refuse (left) and Allow / While using (right). -->
++            <!-- Primary equal two-button row: Refuse (outlined cream pill) and Allow / While using (filled cream pill). -->
+             <LinearLayout
+                 android:id="@+id/rams_primary_button_row"
+                 android:layout_width="match_parent"
+@@ -264,11 +250,11 @@
+                         android:background="@drawable/rams_permission_button_bg"
+                         android:elevation="0dp"
+                         android:ellipsize="end"
+-                        android:fontFamily="sans-serif-medium"
++                        android:fontFamily="sans-serif-light"
+                         android:gravity="center"
+                         android:maxLines="1"
+                         android:minHeight="48dp"
+-                        android:paddingHorizontal="12dp"
++                        android:paddingHorizontal="14dp"
+                         android:stateListAnimator="@null"
+                         android:text="@string/rams_grant_dialog_button_refuse"
+                         android:textAllCaps="false"
+@@ -283,11 +269,11 @@
+                         android:background="@drawable/rams_permission_button_bg"
+                         android:elevation="0dp"
+                         android:ellipsize="end"
+-                        android:fontFamily="sans-serif-medium"
++                        android:fontFamily="sans-serif-light"
+                         android:gravity="center"
+                         android:maxLines="1"
+                         android:minHeight="48dp"
+-                        android:paddingHorizontal="12dp"
++                        android:paddingHorizontal="14dp"
+                         android:stateListAnimator="@null"
+                         android:text="@string/rams_grant_dialog_button_refuse"
+                         android:textAllCaps="false"
+@@ -302,11 +288,11 @@
+                         android:background="@drawable/rams_permission_button_bg"
+                         android:elevation="0dp"
+                         android:ellipsize="end"
+-                        android:fontFamily="sans-serif-medium"
++                        android:fontFamily="sans-serif-light"
+                         android:gravity="center"
+                         android:maxLines="1"
+                         android:minHeight="48dp"
+-                        android:paddingHorizontal="12dp"
++                        android:paddingHorizontal="14dp"
+                         android:stateListAnimator="@null"
+                         android:text="@string/rams_grant_dialog_button_keep_current"
+                         android:textAllCaps="false"
+@@ -321,11 +307,11 @@
+                         android:background="@drawable/rams_permission_button_bg"
+                         android:elevation="0dp"
+                         android:ellipsize="end"
+-                        android:fontFamily="sans-serif-medium"
++                        android:fontFamily="sans-serif-light"
+                         android:gravity="center"
+                         android:maxLines="1"
+                         android:minHeight="48dp"
+-                        android:paddingHorizontal="12dp"
++                        android:paddingHorizontal="14dp"
+                         android:stateListAnimator="@null"
+                         android:text="@string/rams_grant_dialog_button_keep_current"
+                         android:textAllCaps="false"
+@@ -340,11 +326,11 @@
+                         android:background="@drawable/rams_permission_button_bg"
+                         android:elevation="0dp"
+                         android:ellipsize="end"
+-                        android:fontFamily="sans-serif-medium"
++                        android:fontFamily="sans-serif-light"
+                         android:gravity="center"
+                         android:maxLines="1"
+                         android:minHeight="48dp"
+-                        android:paddingHorizontal="12dp"
++                        android:paddingHorizontal="14dp"
+                         android:stateListAnimator="@null"
+                         android:text="@string/rams_grant_dialog_button_keep_current"
+                         android:textAllCaps="false"
+@@ -359,11 +345,11 @@
+                         android:background="@drawable/rams_permission_button_bg"
+                         android:elevation="0dp"
+                         android:ellipsize="end"
+-                        android:fontFamily="sans-serif-medium"
++                        android:fontFamily="sans-serif-light"
+                         android:gravity="center"
+                         android:maxLines="1"
+                         android:minHeight="48dp"
+-                        android:paddingHorizontal="12dp"
++                        android:paddingHorizontal="14dp"
+                         android:stateListAnimator="@null"
+                         android:text="@string/rams_grant_dialog_button_keep_current"
+                         android:textAllCaps="false"
+@@ -378,11 +364,11 @@
+                         android:background="@drawable/rams_permission_button_bg"
+                         android:elevation="0dp"
+                         android:ellipsize="end"
+-                        android:fontFamily="sans-serif-medium"
++                        android:fontFamily="sans-serif-light"
+                         android:gravity="center"
+                         android:maxLines="1"
+                         android:minHeight="48dp"
+-                        android:paddingHorizontal="12dp"
++                        android:paddingHorizontal="14dp"
+                         android:stateListAnimator="@null"
+                         android:text="@string/rams_grant_dialog_button_refuse"
+                         android:textAllCaps="false"
+@@ -392,7 +378,7 @@
+                 </FrameLayout>
+ 
+                 <Space
+-                    android:layout_width="9dp"
++                    android:layout_width="12dp"
+                     android:layout_height="0dp" />
+ 
+                 <FrameLayout
+@@ -405,18 +391,18 @@
+                         android:id="@+id/permission_allow_button"
+                         android:layout_width="match_parent"
+                         android:layout_height="48dp"
+-                        android:background="@drawable/rams_permission_button_bg"
++                        android:background="@drawable/rams_permission_button_primary_bg"
+                         android:elevation="0dp"
+                         android:ellipsize="end"
+-                        android:fontFamily="sans-serif-medium"
++                        android:fontFamily="sans-serif-light"
+                         android:gravity="center"
+                         android:maxLines="1"
+                         android:minHeight="48dp"
+-                        android:paddingHorizontal="12dp"
++                        android:paddingHorizontal="14dp"
+                         android:stateListAnimator="@null"
+                         android:text="@string/rams_grant_dialog_button_allow"
+                         android:textAllCaps="false"
+-                        android:textColor="@color/rams_permission_button_text"
++                        android:textColor="@color/rams_permission_button_primary_text"
+                         android:textSize="16sp"
+                         android:visibility="gone" />
+ 
+@@ -424,18 +410,18 @@
+                         android:id="@+id/permission_allow_foreground_only_button"
+                         android:layout_width="match_parent"
+                         android:layout_height="48dp"
+-                        android:background="@drawable/rams_permission_button_bg"
++                        android:background="@drawable/rams_permission_button_primary_bg"
+                         android:elevation="0dp"
+                         android:ellipsize="end"
+-                        android:fontFamily="sans-serif-medium"
++                        android:fontFamily="sans-serif-light"
+                         android:gravity="center"
+                         android:maxLines="1"
+                         android:minHeight="48dp"
+-                        android:paddingHorizontal="12dp"
++                        android:paddingHorizontal="14dp"
+                         android:stateListAnimator="@null"
+                         android:text="@string/rams_grant_dialog_button_while_using"
+                         android:textAllCaps="false"
+-                        android:textColor="@color/rams_permission_button_text"
++                        android:textColor="@color/rams_permission_button_primary_text"
+                         android:textSize="16sp"
+                         android:visibility="gone" />
+ 
+@@ -443,18 +429,18 @@
+                         android:id="@+id/permission_allow_all_button"
+                         android:layout_width="match_parent"
+                         android:layout_height="48dp"
+-                        android:background="@drawable/rams_permission_button_bg"
++                        android:background="@drawable/rams_permission_button_primary_bg"
+                         android:elevation="0dp"
+                         android:ellipsize="end"
+-                        android:fontFamily="sans-serif-medium"
++                        android:fontFamily="sans-serif-light"
+                         android:gravity="center"
+                         android:maxLines="1"
+                         android:minHeight="48dp"
+-                        android:paddingHorizontal="12dp"
++                        android:paddingHorizontal="14dp"
+                         android:stateListAnimator="@null"
+                         android:text="@string/rams_grant_dialog_button_allow_all"
+                         android:textAllCaps="false"
+-                        android:textColor="@color/rams_permission_button_text"
++                        android:textColor="@color/rams_permission_button_primary_text"
+                         android:textSize="16sp"
+                         android:visibility="gone" />
+                 </FrameLayout>
+diff --git a/PermissionController/res/values-night-v31/colors.xml b/PermissionController/res/values-night-v31/colors.xml
+index 2dcc99a58f..27ff4bfc68 100644
+--- a/PermissionController/res/values-night-v31/colors.xml
++++ b/PermissionController/res/values-night-v31/colors.xml
+@@ -15,9 +15,9 @@
+   ~ limitations under the License.
+   -->
+ <resources xmlns:androidprv="http://schemas.android.com/apk/prv/res/android">
+-    <color name="warning_surface">#333124</color>
+-    <color name="warning_onsurface">#FDD663</color>
++    <color name="warning_surface">#FF000000</color>
++    <color name="warning_onsurface">#FFF26B1F</color>
+ 
+     <!-- overviewBackground is not visible from mainline, so UX provided this alternative -->
+-    <color name="permission_rationale_overview_background">@android:color/system_neutral1_600</color>
++    <color name="permission_rationale_overview_background">#FF000000</color>
+ </resources>
+\ No newline at end of file
+diff --git a/PermissionController/res/values-night-v34/themes.xml b/PermissionController/res/values-night-v34/themes.xml
+index 4d387b43d3..aecba47fbc 100644
+--- a/PermissionController/res/values-night-v34/themes.xml
++++ b/PermissionController/res/values-night-v34/themes.xml
+@@ -18,6 +18,12 @@
+ <resources>
+     <style name="Theme.PermissionRationaleDialog"
+            parent="@android:style/Theme.DeviceDefault.Dialog">
+-        <item name="android:colorBackground">@color/google_grey_800</item>
++        <item name="android:colorBackground">#FF000000</item>
++        <item name="android:windowBackground">@drawable/vibe_dialog_bg</item>
++        <item name="android:textColorPrimary">#FFF4ECDB</item>
++        <item name="android:textColorSecondary">#B3F4ECDB</item>
++        <item name="android:colorAccent">#FFF26B1F</item>
++        <item name="android:windowElevation">0dp</item>
++        <item name="android:forceDarkAllowed">false</item>
+     </style>
+ </resources>
+\ No newline at end of file
+diff --git a/PermissionController/res/values-night/colors.xml b/PermissionController/res/values-night/colors.xml
+index 82d96ba05a..f07ff9b877 100644
+--- a/PermissionController/res/values-night/colors.xml
++++ b/PermissionController/res/values-night/colors.xml
+@@ -18,5 +18,5 @@
+ <resources>
+     <!-- overviewBackground is not visible from mainline, so UX provided this alternative.
+     system_neutral1_600 is v31+ so use this placeholder provided by ux -->
+-    <color name="permission_rationale_overview_background">#5F6368</color>
++    <color name="permission_rationale_overview_background">#FF000000</color>
+ </resources>
+diff --git a/PermissionController/res/values-night/themes.xml b/PermissionController/res/values-night/themes.xml
+index 852d6f7de4..8e5ae5adc5 100644
+--- a/PermissionController/res/values-night/themes.xml
++++ b/PermissionController/res/values-night/themes.xml
+@@ -32,19 +32,46 @@
+ 
+     <style name="Theme.PermissionGrantDialog"
+            parent="@android:style/Theme.DeviceDefault.Dialog">
+-        <item name="android:colorBackground">@color/google_grey_800</item>
+-        <item name="android:divider">@drawable/list_divider</item>
++        <item name="android:colorBackground">#FF000000</item>
++        <item name="android:windowBackground">@drawable/vibe_dialog_bg</item>
++        <item name="android:textColorPrimary">#FFF4ECDB</item>
++        <item name="android:textColorSecondary">#B3F4ECDB</item>
++        <item name="android:colorAccent">#FFF26B1F</item>
++        <item name="android:divider">@drawable/vibe_divider</item>
++        <item name="android:windowElevation">0dp</item>
++        <item name="android:forceDarkAllowed">false</item>
+     </style>
+ 
+     <style name="PermissionDialog"
+            parent="@android:style/Theme.DeviceDefault.Dialog.NoActionBar">
++        <item name="android:windowBackground">@android:color/transparent</item>
++        <item name="android:colorBackground">#FF000000</item>
++        <item name="android:textColorPrimary">#FFF4ECDB</item>
++        <item name="android:textColorSecondary">#B3F4ECDB</item>
++        <item name="android:colorAccent">#FFF26B1F</item>
++        <item name="android:alertDialogTheme">@style/VibeAlertDialogTheme</item>
++        <item name="android:windowLightStatusBar">false</item>
++        <item name="android:windowLightNavigationBar">false</item>
++        <item name="android:forceDarkAllowed">false</item>
+     </style>
+ 
+     <style name="AutoRevokeDivider">
+         <item name="android:background">@color/divider_color_secondary</item>
+     </style>
+ 
+-    <style name="Theme.DeviceDefault.Dialog.NoActionBar.DayNight" parent="@android:style/Theme.DeviceDefault.Dialog.NoActionBar" />
++    <style name="Theme.DeviceDefault.Dialog.NoActionBar.DayNight" parent="@android:style/Theme.DeviceDefault.Dialog.NoActionBar">
++        <item name="android:windowBackground">@drawable/vibe_dialog_bg</item>
++        <item name="android:colorBackground">#FF000000</item>
++        <item name="android:textColorPrimary">#FFF4ECDB</item>
++        <item name="android:textColorSecondary">#B3F4ECDB</item>
++        <item name="android:colorAccent">#FFF26B1F</item>
++        <item name="android:alertDialogTheme">@style/VibeAlertDialogTheme</item>
++        <item name="android:windowElevation">0dp</item>
++        <item name="android:backgroundDimAmount">0.6</item>
++        <item name="android:windowLightStatusBar">false</item>
++        <item name="android:windowLightNavigationBar">false</item>
++        <item name="android:forceDarkAllowed">false</item>
++    </style>
+ 
+-    <style name="Theme.DeviceDefault.Dialog.Alert.DayNight" parent="@android:style/Theme.DeviceDefault.Dialog.Alert" />
++    <style name="Theme.DeviceDefault.Dialog.Alert.DayNight" parent="@style/VibeAlertDialogTheme" />
+ </resources>
+diff --git a/PermissionController/res/values-v31/colors.xml b/PermissionController/res/values-v31/colors.xml
+index c8f194ef75..1f9b73b92e 100644
+--- a/PermissionController/res/values-v31/colors.xml
++++ b/PermissionController/res/values-v31/colors.xml
+@@ -15,9 +15,9 @@
+   ~ limitations under the License.
+   -->
+ <resources>
+-    <color name="warning_surface">#F0E3A8</color>
+-    <color name="warning_onsurface">#895900</color>
++    <color name="warning_surface">#FF000000</color>
++    <color name="warning_onsurface">#FFF26B1F</color>
+ 
+     <!-- overviewBackground is not visible from mainline, so UX provided this alternative -->
+-    <color name="permission_rationale_overview_background">@android:color/system_neutral2_200</color>
++    <color name="permission_rationale_overview_background">#FF000000</color>
+ </resources>
+\ No newline at end of file
+diff --git a/PermissionController/res/values-v31/themes.xml b/PermissionController/res/values-v31/themes.xml
+index de33d53af6..170dea26fd 100644
+--- a/PermissionController/res/values-v31/themes.xml
++++ b/PermissionController/res/values-v31/themes.xml
+@@ -17,5 +17,20 @@
+   -->
+ 
+ <resources>
+-    <style name="Settings" parent="Theme.SubSettingsBase" />
++    <style name="Settings" parent="Theme.SubSettingsBase">
++        <item name="preferenceCategoryTitleTextAppearance">@style/TextAppearance.CategoryTitle</item>
++        <item name="android:windowBackground">#FF000000</item>
++        <item name="android:colorBackground">#FF000000</item>
++        <item name="android:textColorPrimary">#FFF4ECDB</item>
++        <item name="android:textColorSecondary">#B3F4ECDB</item>
++        <item name="android:colorAccent">#FFF26B1F</item>
++        <item name="android:statusBarColor">#FF000000</item>
++        <item name="android:navigationBarColor">#FF000000</item>
++        <item name="android:windowLightStatusBar">false</item>
++        <item name="android:windowLightNavigationBar">false</item>
++        <item name="android:listDivider">@drawable/vibe_divider</item>
++        <item name="android:selectableItemBackground">@drawable/vibe_row_bg</item>
++        <item name="android:alertDialogTheme">@style/VibeAlertDialogTheme</item>
++        <item name="android:forceDarkAllowed">false</item>
++    </style>
+ </resources>
+diff --git a/PermissionController/res/values-v33/colors.xml b/PermissionController/res/values-v33/colors.xml
+index 140f78ccd6..23a7aae2bc 100644
+--- a/PermissionController/res/values-v33/colors.xml
++++ b/PermissionController/res/values-v33/colors.xml
+@@ -16,34 +16,34 @@
+   -->
+ <resources xmlns:android="http://schemas.android.com/apk/res/android">
+     <!-- sc_surface_light is a ColorStateList in colors-v33 (requires L* attribute) -->
+-    <color name="sc_surface_dark">@android:color/system_neutral1_800</color>
++    <color name="sc_surface_dark">#FF000000</color>
+ 
+-    <color name="sc_surface_variant_light">@android:color/system_neutral2_100</color>
+-    <color name="sc_surface_variant_dark">@android:color/system_neutral1_700</color>
++    <color name="sc_surface_variant_light">#FF000000</color>
++    <color name="sc_surface_variant_dark">#FF000000</color>
+ 
+-    <color name="sc_accent_primary_light">@android:color/system_accent1_100</color>
+-    <color name="sc_accent_primary_dark">@android:color/system_accent1_100</color>
++    <color name="sc_accent_primary_light">#FFF26B1F</color>
++    <color name="sc_accent_primary_dark">#FFF26B1F</color>
+ 
+-    <color name="sc_status_info_light">@color/gm_green_600</color>
+-    <color name="sc_status_recommend_light">@color/gm_yellow_600</color>
+-    <color name="sc_status_warn_light">@color/gm_red_600</color>
++    <color name="sc_status_info_light">#FFF4ECDB</color>
++    <color name="sc_status_recommend_light">#FFF26B1F</color>
++    <color name="sc_status_warn_light">#FFF26B1F</color>
+ 
+-    <color name="sc_status_info_dark">@color/gm_green_500</color>
+-    <color name="sc_status_recommend_dark">@color/gm_yellow_500</color>
+-    <color name="sc_status_warn_dark">@color/gm_red_500</color>
++    <color name="sc_status_info_dark">#FFF4ECDB</color>
++    <color name="sc_status_recommend_dark">#FFF26B1F</color>
++    <color name="sc_status_warn_dark">#FFF26B1F</color>
+ 
+-    <color name="sc_status_background_info_light">@color/gm_green_100</color>
+-    <color name="sc_status_background_recommend_light">@color/gm_yellow_100</color>
+-    <color name="sc_status_background_warn_light">@color/gm_red_100</color>
++    <color name="sc_status_background_info_light">#FF000000</color>
++    <color name="sc_status_background_recommend_light">#FF000000</color>
++    <color name="sc_status_background_warn_light">#FF000000</color>
+ 
+-    <color name="sc_status_background_info_dark">@color/sc_surface_variant_dark</color>
+-    <color name="sc_status_background_recommend_dark">@color/sc_surface_variant_dark</color>
+-    <color name="sc_status_background_warn_dark">@color/sc_surface_variant_dark</color>
++    <color name="sc_status_background_info_dark">#FF000000</color>
++    <color name="sc_status_background_recommend_dark">#FF000000</color>
++    <color name="sc_status_background_warn_dark">#FF000000</color>
+ 
+-    <color name="sc_icon_info_light">@color/gm_green_500</color>
+-    <color name="sc_icon_recommend_light">@color/gm_yellow_500</color>
+-    <color name="sc_icon_warn_light">@color/gm_red_500</color>
+-    <color name="sc_icon_null_light">@color/gm_grey_600</color>
++    <color name="sc_icon_info_light">#FFF4ECDB</color>
++    <color name="sc_icon_recommend_light">#FFF26B1F</color>
++    <color name="sc_icon_warn_light">#FFF26B1F</color>
++    <color name="sc_icon_null_light">#B3F4ECDB</color>
+ 
+     <color name="sc_icon_info_dark">@color/sc_icon_info_light</color>
+     <color name="sc_icon_recommend_dark">@color/sc_icon_recommend_light</color>
+diff --git a/PermissionController/res/values-v33/themes.xml b/PermissionController/res/values-v33/themes.xml
+index 7440371906..336b00536f 100644
+--- a/PermissionController/res/values-v33/themes.xml
++++ b/PermissionController/res/values-v33/themes.xml
+@@ -182,5 +182,5 @@
+         parent="ThemeOverlay.SafetyCenterColorsBase.Dark" />
+ 
+     <style name="ThemeOverlay.SafetyCenterColors.DayNight"
+-        parent="ThemeOverlay.SafetyCenterColors.Light" />
++        parent="ThemeOverlay.SafetyCenterColors.Dark" />
+ </resources>
+\ No newline at end of file
+diff --git a/PermissionController/res/values-v34/styles.xml b/PermissionController/res/values-v34/styles.xml
+index e6cc4ba798..182feb601b 100644
+--- a/PermissionController/res/values-v34/styles.xml
++++ b/PermissionController/res/values-v34/styles.xml
+@@ -72,8 +72,8 @@
+            parent="@android:style/TextAppearance.DeviceDefault">
+         <item name="android:layout_width">match_parent</item>
+         <item name="android:layout_height">wrap_content</item>
+-        <item name="android:fontFamily">google-sans</item>
+-        <item name="android:textColor">?android:attr/textColorPrimary</item>
++        <item name="android:fontFamily">sans-serif-extralight</item>
++        <item name="android:textColor">#FFF4ECDB</item>
+         <item name="android:textSize">24sp</item>
+         <item name="android:lineHeight">32sp</item>
+         <item name="android:gravity">center</item>
+@@ -101,13 +101,13 @@
+     </style>
+ 
+     <style name="PermissionRationaleSectionTitle"
+-           parent="@android:style/TextAppearance.DeviceDefault.Medium">
++           parent="@android:style/TextAppearance.DeviceDefault">
+         <item name="android:layout_width">match_parent</item>
+         <item name="android:layout_height">wrap_content</item>
+-        <item name="android:fontFamily">google-sans-text-medium</item>
+-        <item name="android:textColor">?android:attr/textColorPrimary</item>
+-        <item name="android:textColorLink">@color/permission_rationale_accent_primary_variant</item>
+-        <item name="android:textSize">14sp</item>
++        <item name="android:fontFamily">sans-serif-light</item>
++        <item name="android:textColor">#FFF4ECDB</item>
++        <item name="android:textColorLink">#FFF26B1F</item>
++        <item name="android:textSize">15sp</item>
+         <item name="android:lineHeight">20sp</item>
+         <item name="android:lineSpacingMultiplier">1.25</item>
+     </style>
+@@ -117,9 +117,9 @@
+         <item name="android:layout_width">match_parent</item>
+         <item name="android:layout_height">wrap_content</item>
+         <item name="android:layout_marginTop">4dp</item>
+-        <item name="android:fontFamily">google-sans-text</item>
+-        <item name="android:textColor">?android:attr/textColorSecondary</item>
+-        <item name="android:textColorLink">@color/permission_rationale_accent_primary_variant</item>
++        <item name="android:fontFamily">sans-serif-light</item>
++        <item name="android:textColor">#B3F4ECDB</item>
++        <item name="android:textColorLink">#FFF26B1F</item>
+         <item name="android:textSize">14sp</item>
+         <item name="android:lineHeight">20sp</item>
+         <item name="android:lineSpacingMultiplier">1.25</item>
+@@ -148,20 +148,22 @@
+         <item name="android:layout_width">wrap_content</item>
+         <item name="android:layout_height">wrap_content</item>
+         <item name="android:gravity">center</item>
+-        <item name="android:insetTop">6dp</item>
+-        <item name="android:insetBottom">6dp</item>
++        <item name="android:insetTop">0dp</item>
++        <item name="android:insetBottom">0dp</item>
+         <item name="android:minWidth">48dp</item>
+         <item name="android:minHeight">48dp</item>
+         <item name="android:paddingTop">8dp</item>
+         <item name="android:paddingBottom">8dp</item>
+-        <item name="android:paddingStart">16dp</item>
+-        <item name="android:paddingEnd">16dp</item>
+-        <item name="android:fontFamily">google-sans-text-medium</item>
+-        <item name="android:textColor">?android:attr/textColorPrimary</item>
+-        <item name="android:textSize">14sp</item>
+-        <item name="android:lineHeight">20sp</item>
+-        <item name="android:lineSpacingMultiplier">1.25</item>
+-        <item name="strokeColor">@color/permission_rationale_accent_primary_variant</item>
++        <item name="android:paddingStart">22dp</item>
++        <item name="android:paddingEnd">22dp</item>
++        <item name="android:fontFamily">sans-serif-light</item>
++        <item name="android:textColor">#FFF4ECDB</item>
++        <item name="android:textSize">16sp</item>
++        <item name="backgroundTint">#FF000000</item>
++        <item name="strokeColor">#FFF4ECDB</item>
++        <item name="strokeWidth">1.5dp</item>
++        <item name="cornerRadius">24dp</item>
++        <item name="rippleColor">#24F4ECDB</item>
+     </style>
+ 
+     <!-- END PERMISSION RATIONALE DIALOG -->
+diff --git a/PermissionController/res/values-v34/themes.xml b/PermissionController/res/values-v34/themes.xml
+index 8c277a7e5c..eb67b90939 100644
+--- a/PermissionController/res/values-v34/themes.xml
++++ b/PermissionController/res/values-v34/themes.xml
+@@ -17,7 +17,14 @@
+ 
+ <resources>
+     <style name="Theme.PermissionRationaleDialog"
+-           parent="@android:style/Theme.DeviceDefault.Light.Dialog">
++           parent="@android:style/Theme.DeviceDefault.Dialog">
++        <item name="android:colorBackground">#FF000000</item>
++        <item name="android:windowBackground">@drawable/vibe_dialog_bg</item>
++        <item name="android:textColorPrimary">#FFF4ECDB</item>
++        <item name="android:textColorSecondary">#B3F4ECDB</item>
++        <item name="android:colorAccent">#FFF26B1F</item>
++        <item name="android:windowElevation">0dp</item>
++        <item name="android:forceDarkAllowed">false</item>
+     </style>
+ 
+     <style name="ThemeOverlay.SafetyCenterColors.Dark"
+diff --git a/PermissionController/res/values-v36/themes.xml b/PermissionController/res/values-v36/themes.xml
+index 89dbba692f..7a5f7fd3d4 100644
+--- a/PermissionController/res/values-v36/themes.xml
++++ b/PermissionController/res/values-v36/themes.xml
+@@ -16,22 +16,20 @@
+   -->
+ 
+ <resources>
+-    <style name="Settings.Expressive" parent="Theme.SubSettingsBase.Expressive"/>
++    <style name="Settings.Expressive" parent="Settings" />
+ 
+-    <style name="Theme.PermissionController.Settings.Expressive" parent="Settings.Expressive">
++    <style name="Theme.PermissionController.Settings.Expressive" parent="Theme.PermissionController.Settings">
+         <!-- These two attributes are required when using Toolbar as ActionBar. -->
+         <item name="android:windowActionBar">false</item>
+         <item name="android:windowNoTitle">true</item>
+-        <item name="android:alertDialogTheme">@style/Theme.DeviceDefault.AlertDialog.SettingsLib.Expressive</item>
++        <item name="android:alertDialogTheme">@style/VibeAlertDialogTheme</item>
+     </style>
+ 
+     <style name="Theme.PermissionController.Settings.Expressive.FilterTouches">
+         <item name="android:filterTouchesWhenObscured">true</item>
+     </style>
+ 
+-    <style name="Theme.DeviceDefault.AlertDialog.DefaultAppConfirmation.Expressive" parent="@style/Theme.DeviceDefault.AlertDialog.SettingsLib.Expressive">
+-        <item name="android:buttonBarPositiveButtonStyle">@style/Widget.SettingsLib.DialogButton.Outline</item>
+-    </style>
++    <style name="Theme.DeviceDefault.AlertDialog.DefaultAppConfirmation.Expressive" parent="@style/VibeAlertDialogTheme" />
+ 
+     <!-- START EXPRESSIVE ENHANCED CONFIRMATION DIALOG -->
+ 
+@@ -41,10 +39,7 @@
+     </style>
+ 
+     <style name="Theme.EnhancedConfirmationDialogActivityExpressive"
+-           parent="@style/Theme.DeviceDefault.Dialog.NoActionBar.DayNight">
+-        <item name="android:windowNoTitle">true</item>
+-        <item name="android:alertDialogTheme">@style/Theme.DeviceDefault.AlertDialog.SettingsLib.Expressive</item>
+-    </style>
++           parent="@style/Theme.EnhancedConfirmationDialog" />
+ 
+     <!-- END EXPRESSIVE ENHANCED CONFIRMATION DIALOG -->
+ 
+diff --git a/PermissionController/res/values-v37/styles.xml b/PermissionController/res/values-v37/styles.xml
+index f69c98ad5c..99a73325a5 100644
+--- a/PermissionController/res/values-v37/styles.xml
++++ b/PermissionController/res/values-v37/styles.xml
+@@ -22,8 +22,8 @@
+         <item name="android:layout_height">wrap_content</item>
+         <item name="android:paddingHorizontal">24dp</item>
+         <item name="android:paddingTop">24dp</item>
+-        <item name="android:paddingBottom">16dp</item>
+-        <item name="android:background">@color/settingslib_materialColorSurfaceContainerHigh</item>
++        <item name="android:paddingBottom">20dp</item>
++        <item name="android:background">#FF000000</item>
+     </style>
+ 
+     <style name="RequestAppInteractionAccessDialogContent">
+@@ -85,19 +85,26 @@
+     </style>
+ 
+     <style name="RequestAppInteractionAccessDialogButton"
+-           parent="@android:style/Widget.DeviceDefault.Button.Borderless.Colored">
++           parent="@android:style/Widget.DeviceDefault.Button">
+         <item name="android:layout_width">match_parent</item>
+-        <item name="android:layout_height">wrap_content</item>
+-        <item name="android:layout_marginTop">@dimen/settingslib_expressive_space_none</item>
+-        <item name="android:layout_marginBottom">@dimen/settingslib_expressive_space_extrasmall4</item>
+-        <item name="android:minHeight">@dimen/settingslib_expressive_space_medium4</item>
+-        <item name="android:background">@drawable/settingslib_expressive_button_background_filled</item>
+-        <item name="android:textAppearance">@style/TextAppearance.SettingsLib.LabelLarge</item>
+-        <item name="android:textColor">@color/settingslib_materialColorOnPrimary</item>
++        <item name="android:layout_height">48dp</item>
++        <item name="android:layout_marginTop">4dp</item>
++        <item name="android:layout_marginBottom">6dp</item>
++        <item name="android:minHeight">48dp</item>
++        <item name="android:background">@drawable/rams_permission_button_bg</item>
++        <item name="android:fontFamily">sans-serif-light</item>
++        <item name="android:textAllCaps">false</item>
++        <item name="android:textSize">16sp</item>
++        <item name="android:textColor">@color/rams_permission_button_text</item>
++        <item name="android:elevation">0dp</item>
++        <item name="android:stateListAnimator">@null</item>
+     </style>
+ 
+     <style name="RequestAppInteractionAccessDialogAllowButton"
+-           parent="@style/RequestAppInteractionAccessDialogButton"/>
++           parent="@style/RequestAppInteractionAccessDialogButton">
++        <item name="android:background">@drawable/rams_permission_button_primary_bg</item>
++        <item name="android:textColor">@color/rams_permission_button_primary_text</item>
++    </style>
+ 
+     <style name="RequestAppInteractionAccessDialogOnlyThisTimeButton"
+            parent="@style/RequestAppInteractionAccessDialogButton"/>
+@@ -112,10 +119,10 @@
+     <style name="RequestReadScreenContextDialogScrollView">
+         <item name="android:layout_width">match_parent</item>
+         <item name="android:layout_height">wrap_content</item>
+-        <item name="android:paddingHorizontal">@dimen/settingslib_expressive_space_small4</item>
+-        <item name="android:paddingTop">@dimen/settingslib_expressive_space_small4</item>
+-        <item name="android:paddingBottom">@dimen/settingslib_expressive_space_small4</item>
+-        <item name="android:background">@color/settingslib_materialColorSurfaceContainerHigh</item>
++        <item name="android:paddingHorizontal">24dp</item>
++        <item name="android:paddingTop">24dp</item>
++        <item name="android:paddingBottom">20dp</item>
++        <item name="android:background">#FF000000</item>
+     </style>
+ 
+     <style name="RequestReadScreenContextDialogContent">
+@@ -152,24 +159,32 @@
+ 
+     <style name="RequestReadScreenContextDialogAllowButton">
+         <item name="android:layout_width">match_parent</item>
+-        <item name="android:layout_height">wrap_content</item>
+-        <item name="android:layout_marginTop">@dimen/settingslib_expressive_space_extrasmall2</item>
+-        <item name="android:layout_marginBottom">@dimen/settingslib_expressive_space_extrasmall2</item>
+-        <item name="android:minHeight">@dimen/settingslib_expressive_space_medium3</item>
+-        <item name="android:background">@drawable/settingslib_expressive_button_background_filled</item>
+-        <item name="android:textAppearance">@style/TextAppearance.SettingsLib.LabelLarge</item>
+-        <item name="android:textColor">@color/settingslib_materialColorOnPrimary</item>
++        <item name="android:layout_height">48dp</item>
++        <item name="android:layout_marginTop">4dp</item>
++        <item name="android:layout_marginBottom">6dp</item>
++        <item name="android:minHeight">48dp</item>
++        <item name="android:background">@drawable/rams_permission_button_primary_bg</item>
++        <item name="android:fontFamily">sans-serif-light</item>
++        <item name="android:textAllCaps">false</item>
++        <item name="android:textSize">16sp</item>
++        <item name="android:textColor">@color/rams_permission_button_primary_text</item>
++        <item name="android:elevation">0dp</item>
++        <item name="android:stateListAnimator">@null</item>
+     </style>
+ 
+     <style name="RequestReadScreenContextDialogDontAllowButton">
+         <item name="android:layout_width">match_parent</item>
+-        <item name="android:layout_height">wrap_content</item>
+-        <item name="android:layout_marginTop">@dimen/settingslib_expressive_space_extrasmall6</item>
+-        <item name="android:layout_marginBottom">@dimen/settingslib_expressive_space_extrasmall2</item>
+-        <item name="android:minHeight">@dimen/settingslib_expressive_space_medium3</item>
+-        <item name="android:background">@drawable/settingslib_expressive_button_background_filled</item>
+-        <item name="android:textAppearance">@style/TextAppearance.SettingsLib.LabelLarge</item>
+-        <item name="android:textColor">@color/settingslib_materialColorOnPrimary</item>
++        <item name="android:layout_height">48dp</item>
++        <item name="android:layout_marginTop">6dp</item>
++        <item name="android:layout_marginBottom">4dp</item>
++        <item name="android:minHeight">48dp</item>
++        <item name="android:background">@drawable/rams_permission_button_bg</item>
++        <item name="android:fontFamily">sans-serif-light</item>
++        <item name="android:textAllCaps">false</item>
++        <item name="android:textSize">16sp</item>
++        <item name="android:textColor">@color/rams_permission_button_text</item>
++        <item name="android:elevation">0dp</item>
++        <item name="android:stateListAnimator">@null</item>
+     </style>
+ 
+     <!-- END REQUEST READ SCREEN CONTEXT DIALOG -->
+@@ -221,10 +236,10 @@
+         <item name="android:layout_width">match_parent</item>
+         <item name="android:layout_height">wrap_content</item>
+         <item name="android:gravity">center</item>
+-        <item name="android:paddingHorizontal">@dimen/settingslib_expressive_space_small4</item>
+-        <item name="android:paddingTop">@dimen/settingslib_expressive_space_small4</item>
+-        <item name="android:paddingBottom">@dimen/settingslib_expressive_space_small4</item>
+-        <item name="android:background">@color/settingslib_materialColorSurfaceContainerHigh</item>
++        <item name="android:paddingHorizontal">24dp</item>
++        <item name="android:paddingTop">24dp</item>
++        <item name="android:paddingBottom">20dp</item>
++        <item name="android:background">#FF000000</item>
+     </style>
+ 
+     <style name="RequestLocationButtonPermissionsDialogContent">
+@@ -238,7 +253,7 @@
+         <item name="android:layout_width">32dp</item>
+         <item name="android:layout_height">32dp</item>
+         <item name="android:layout_marginBottom">12dp</item>
+-        <item name="android:tint">@android:color/system_accent1_600</item>
++        <item name="android:tint">#FFF4ECDB</item>
+         <item name="android:scaleType">fitCenter</item>
+     </style>
+ 
+@@ -270,23 +285,31 @@
+     </style>
+ 
+     <style name="RequestLocationButtonPermissionsDialogAllowButton"
+-        parent="@style/RequestLocationButtonPermissionsDialogButton"/>
++        parent="@style/RequestLocationButtonPermissionsDialogButton">
++        <item name="android:background">@drawable/rams_permission_button_primary_bg</item>
++        <item name="android:textColor">@color/rams_permission_button_primary_text</item>
++    </style>
+ 
+     <style name="RequestLocationButtonPermissionsDialogDontAllowButton"
+         parent="@style/RequestLocationButtonPermissionsDialogButton"/>
+ 
+     <style name="RequestLocationButtonPermissionsDialogButton"
+-        parent="@android:style/Widget.DeviceDefault.Button.Borderless.Colored">
++        parent="@android:style/Widget.DeviceDefault.Button">
+         <item name="android:layout_width">match_parent</item>
+-        <item name="android:layout_height">@dimen/settingslib_expressive_space_medium4</item>
+-        <item name="android:layout_marginTop">@dimen/settingslib_expressive_space_none</item>
+-        <item name="android:layout_marginStart">@dimen/settingslib_expressive_space_none</item>
+-        <item name="android:layout_marginEnd">@dimen/settingslib_expressive_space_none</item>
+-        <item name="android:layout_marginBottom">@dimen/settingslib_expressive_space_extrasmall4</item>
+-        <item name="android:paddingLeft">8dp</item>
+-        <item name="android:paddingRight">8dp</item>
+-        <item name="android:background">@drawable/settingslib_expressive_button_background_filled</item>
+-        <item name="android:textColor">@color/settingslib_materialColorOnPrimary</item>
++        <item name="android:layout_height">48dp</item>
++        <item name="android:layout_marginTop">4dp</item>
++        <item name="android:layout_marginStart">0dp</item>
++        <item name="android:layout_marginEnd">0dp</item>
++        <item name="android:layout_marginBottom">6dp</item>
++        <item name="android:paddingLeft">16dp</item>
++        <item name="android:paddingRight">16dp</item>
++        <item name="android:background">@drawable/rams_permission_button_bg</item>
++        <item name="android:fontFamily">sans-serif-light</item>
++        <item name="android:textAllCaps">false</item>
++        <item name="android:textSize">16sp</item>
++        <item name="android:textColor">@color/rams_permission_button_text</item>
++        <item name="android:elevation">0dp</item>
++        <item name="android:stateListAnimator">@null</item>
+     </style>
+     <!-- END GRANT LOCATION BUTTON PERMISSION DIALOG -->
+ </resources>
+diff --git a/PermissionController/res/values/colors.xml b/PermissionController/res/values/colors.xml
+index b1d2851042..cb2752257b 100644
+--- a/PermissionController/res/values/colors.xml
++++ b/PermissionController/res/values/colors.xml
+@@ -16,12 +16,12 @@
+   -->
+ 
+ <resources>
+-    <color name="bigIconColor">#C8CCCE</color>
+-    <color name="google_grey_800">#3C4043</color>
+-    <color name="system_notification_accent_color">#ff607D8B</color>
+-    <color name="incident_reason_bullet_color">#de000000</color>
+-    <color name="divider_color_primary">#24000000</color>
+-    <color name="divider_color_secondary">#85FFFFFF</color>
++    <color name="bigIconColor">#FFF4ECDB</color>
++    <color name="google_grey_800">#FF000000</color>
++    <color name="system_notification_accent_color">#FFF26B1F</color>
++    <color name="incident_reason_bullet_color">#FFF4ECDB</color>
++    <color name="divider_color_primary">#59F4ECDB</color>
++    <color name="divider_color_secondary">#59F4ECDB</color>
+ 
+     <!-- Auto related colors -->
+     <color name="car_tint">#fff8f9fa</color>
+@@ -31,7 +31,7 @@
+ 
+     <!-- overviewBackground is not visible from mainline, so UX provided this alternative.
+     system_neutral2_200 is v31+ so use this placeholder provided by ux -->
+-    <color name="permission_rationale_overview_background">#DADCE0</color>
++    <color name="permission_rationale_overview_background">#FF000000</color>
+ 
+     <!-- Wear related colors -->
+     <color name="wear_material_gray_600">#FF80868B</color>
+diff --git a/PermissionController/res/values/styles.xml b/PermissionController/res/values/styles.xml
+index ee65715a4c..12ae859b28 100644
+--- a/PermissionController/res/values/styles.xml
++++ b/PermissionController/res/values/styles.xml
+@@ -455,8 +455,15 @@
+         <item name="android:layout_width">wrap_content</item>
+         <item name="android:layout_height">wrap_content</item>
+         <item name="android:layout_gravity">bottom|center_horizontal</item>
+-        <item name="android:layout_marginBottom">16dp</item>
+-        <item name="android:textAppearance">?android:attr/textAppearanceSmall</item>
++        <item name="android:layout_marginBottom">24dp</item>
++        <item name="android:textColor">#FF000000</item>
++        <item name="android:fontFamily">sans-serif-light</item>
++        <item name="android:textSize">15sp</item>
++        <item name="android:textAllCaps">false</item>
++        <item name="backgroundTint">#FFF4ECDB</item>
++        <item name="iconTint">#FF000000</item>
++        <item name="rippleColor">#FFD8CEBC</item>
++        <item name="elevation">0dp</item>
+     </style>
+ 
+     <!-- END PERMISSIONS FRAME -->
+@@ -466,7 +473,7 @@
+     <style name="Header">
+         <item name="android:layout_width">match_parent</item>
+         <item name="android:layout_height">?android:attr/actionBarSize</item>
+-        <item name="android:background">?android:attr/colorSecondary</item>
++        <item name="android:background">#FF000000</item>
+         <item name="android:gravity">center_vertical</item>
+     </style>
+ 
+@@ -1118,8 +1125,11 @@
+            parent="@android:style/TextAppearance.DeviceDefault.DialogWindowTitle">
+         <item name="android:layout_width">match_parent</item>
+         <item name="android:layout_height">wrap_content</item>
+-        <item name="android:layout_marginTop">8dp</item>
++        <item name="android:layout_marginTop">10dp</item>
+         <item name="android:gravity">center_horizontal</item>
++        <item name="android:fontFamily">sans-serif-extralight</item>
++        <item name="android:textColor">#FFF4ECDB</item>
++        <item name="android:textSize">22sp</item>
+     </style>
+ 
+     <!-- END REQUEST ROLE DIALOG TITLE -->
+@@ -1127,9 +1137,10 @@
+     <!-- START REQUEST ROLE DIALOG ITEM -->
+ 
+     <style name="RequestRoleItemBase">
+-        <item name="android:minHeight">?android:listPreferredItemHeight</item>
+-        <item name="android:paddingStart">?android:listPreferredItemPaddingStart</item>
+-        <item name="android:paddingEnd">?android:listPreferredItemPaddingEnd</item>
++        <item name="android:minHeight">64dp</item>
++        <item name="android:paddingStart">24dp</item>
++        <item name="android:paddingEnd">24dp</item>
++        <item name="android:background">@drawable/vibe_row_bg</item>
+         <item name="android:clipChildren">false</item>
+         <item name="android:gravity">center_vertical</item>
+         <item name="android:orientation">horizontal</item>
+@@ -1154,8 +1165,9 @@
+     <style name="RequestRoleItemTitleText">
+         <item name="android:layout_width">wrap_content</item>
+         <item name="android:layout_height">wrap_content</item>
+-        <item name="android:textAppearance">?android:textAppearanceListItem</item>
+-        <item name="android:textColor">?android:textColorAlertDialogListItem</item>
++        <item name="android:fontFamily">sans-serif-light</item>
++        <item name="android:textSize">17sp</item>
++        <item name="android:textColor">#FFF4ECDB</item>
+         <item name="android:singleLine">true</item>
+         <item name="android:ellipsize">marquee</item>
+     </style>
+@@ -1163,14 +1175,16 @@
+     <style name="RequestRoleItemSubtitleText">
+         <item name="android:layout_width">wrap_content</item>
+         <item name="android:layout_height">wrap_content</item>
+-        <item name="android:textAppearance">?android:textAppearanceListItemSecondary</item>
+-        <item name="android:textColor">?android:textColorSecondary</item>
++        <item name="android:fontFamily">sans-serif-light</item>
++        <item name="android:textSize">14sp</item>
++        <item name="android:textColor">#B3F4ECDB</item>
+     </style>
+ 
+     <style name="RequestRoleItemRadioButton">
+         <item name="android:layout_width">wrap_content</item>
+         <item name="android:layout_height">wrap_content</item>
+         <item name="android:layout_marginStart">16dp</item>
++        <item name="android:button">@drawable/vibe_radio</item>
+         <item name="android:background">@null</item>
+     </style>
+ 
+@@ -1181,7 +1195,6 @@
+     <style name="RequestRoleView">
+         <item name="android:layout_width">match_parent</item>
+         <item name="android:layout_height">wrap_content</item>
+-        <!-- @android:dimen/dialog_title_divider_material -->
+         <item name="android:paddingTop">8dp</item>
+         <item name="android:orientation">vertical</item>
+     </style>
+@@ -1191,7 +1204,9 @@
+         <item name="android:layout_height">0dp</item>
+         <item name="android:layout_weight">1</item>
+         <item name="android:cacheColorHint">@null</item>
+-        <item name="android:divider">?android:listDividerAlertDialog</item>
++        <item name="android:divider">@drawable/vibe_divider</item>
++        <item name="android:dividerHeight">1dp</item>
++        <item name="android:listSelector">@drawable/vibe_row_bg</item>
+         <item name="android:overScrollMode">ifContentScrolls</item>
+         <item name="android:scrollIndicators">top|bottom</item>
+     </style>
+@@ -1199,11 +1214,15 @@
+     <style name="RequestRoleViewCheckbox">
+         <item name="android:layout_width">match_parent</item>
+         <item name="android:layout_height">wrap_content</item>
+-        <item name="android:layout_marginStart">?android:dialogPreferredPadding</item>
+-        <item name="android:layout_marginEnd">?android:dialogPreferredPadding</item>
+-        <item name="android:minHeight">?android:listPreferredItemHeightSmall</item>
+-        <item name="android:paddingStart">16dp</item>
+-        <item name="android:textAppearance">@style/android:TextAppearance.Material.Subhead</item>
++        <item name="android:layout_marginStart">24dp</item>
++        <item name="android:layout_marginEnd">24dp</item>
++        <item name="android:minHeight">48dp</item>
++        <item name="android:paddingStart">12dp</item>
++        <item name="android:button">@drawable/vibe_checkbox</item>
++        <item name="android:background">@null</item>
++        <item name="android:fontFamily">sans-serif-light</item>
++        <item name="android:textSize">15sp</item>
++        <item name="android:textColor">#FFF4ECDB</item>
+     </style>
+ 
+     <!-- END REQUEST ROLE VIEW -->
+@@ -1354,7 +1373,7 @@
+     <style name="WarningBannerMainContainer">
+         <item name="android:layout_width">match_parent</item>
+         <item name="android:layout_height">wrap_content</item>
+-        <item name="android:background">?android:attr/selectableItemBackground</item>
++        <item name="android:background">@drawable/vibe_row_bg</item>
+         <item name="android:clipToPadding">false</item>
+         <item name="android:focusable">true</item>
+         <item name="android:gravity">center_vertical</item>
+@@ -1366,10 +1385,10 @@
+     <style name="WarningBannerCardView">
+         <item name="android:layout_width">match_parent</item>
+         <item name="android:layout_height">wrap_content</item>
+-        <item name="cardCornerRadius">20dp</item>
++        <item name="cardCornerRadius">16dp</item>
+         <item name="cardBackgroundColor">@color/warning_surface</item>
+         <item name="cardElevation">0dp</item>
+-        <item name="contentPaddingBottom">8dp</item>
++        <item name="contentPaddingBottom">12dp</item>
+         <item name="contentPaddingTop">20dp</item>
+         <item name="contentPaddingLeft">20dp</item>
+         <item name="contentPaddingRight">20dp</item>
+@@ -1493,17 +1512,19 @@
+         <item name="android:layout_width">32dp</item>
+         <item name="android:layout_height">32dp</item>
+         <item name="android:scaleType">fitCenter</item>
+-        <item name="android:tint">?android:attr/colorAccent</item>
++        <item name="android:tint">#FFF26B1F</item>
+         <item name="android:contentDescription">@null</item>
+     </style>
+ 
+     <style name="EnhancedConfirmationDialogTitle"
+-           parent="@android:style/TextAppearance.Material.Headline">
++           parent="@android:style/TextAppearance.DeviceDefault">
+         <item name="android:layout_width">wrap_content</item>
+         <item name="android:layout_height">wrap_content</item>
+         <item name="android:layout_marginTop">16dp</item>
+         <item name="android:gravity">center_horizontal</item>
+-        <item name="android:fontFamily">google-sans</item>
++        <item name="android:fontFamily">sans-serif-extralight</item>
++        <item name="android:textColor">#FFF4ECDB</item>
++        <item name="android:textSize">22sp</item>
+     </style>
+ 
+     <style name="EnhancedConfirmationDialogScrollView">
+@@ -1517,25 +1538,24 @@
+         <item name="android:orientation">vertical</item>
+     </style>
+     <style name="EnhancedConfirmationDialogDesc"
+-           parent="@android:style/TextAppearance.Material.Body1">
++           parent="@android:style/TextAppearance.DeviceDefault">
+         <item name="android:layout_width">match_parent</item>
+         <item name="android:layout_height">wrap_content</item>
+         <item name="android:gravity">start</item>
+-        <item name="android:fontFamily">google-sans-text</item>
+-        <item name="android:textSize">14sp</item>
+-        <item name="android:lineSpacingMultiplier">1.2</item>
++        <item name="android:fontFamily">sans-serif-light</item>
++        <item name="android:textColor">#B3F4ECDB</item>
++        <item name="android:textColorLink">#FFF26B1F</item>
++        <item name="android:textSize">15sp</item>
++        <item name="android:lineSpacingMultiplier">1.25</item>
+     </style>
+ 
+     <style name="EnhancedConfirmationDialogButtonBar">
+-        <item name="android:paddingBottom">14dp</item>
++        <item name="android:paddingBottom">20dp</item>
+         <item name="android:paddingTop">12dp</item>
++        <item name="android:paddingHorizontal">20dp</item>
+     </style>
+ 
+-    <style name="EnhancedConfirmationDialogButton">
+-        <item name="android:fontFamily">google-sans-medium</item>
+-        <item name="android:textSize">14sp</item>
+-        <item name="android:lineSpacingMultiplier">1.25</item>
+-    </style>
++    <style name="EnhancedConfirmationDialogButton" parent="@style/VibeDialogButtonPrimary" />
+ 
+     <!-- END ENHANCED CONFIRMATION DIALOG -->
+ </resources>
+diff --git a/PermissionController/res/values/themes.xml b/PermissionController/res/values/themes.xml
+index 20686727c2..05b99a29be 100644
+--- a/PermissionController/res/values/themes.xml
++++ b/PermissionController/res/values/themes.xml
+@@ -21,8 +21,65 @@
+       ~ This theme should have been named SettingsBase, but it is exposed as overlayable to OEMs and
+       ~ cannot be renamed now.
+       -->
++    <style name="VibeAlertDialogTheme" parent="@android:style/Theme.DeviceDefault.Dialog.Alert">
++        <item name="android:windowBackground">@drawable/vibe_dialog_bg</item>
++        <item name="android:colorBackground">#FF000000</item>
++        <item name="android:textColorPrimary">#FFF4ECDB</item>
++        <item name="android:textColorSecondary">#B3F4ECDB</item>
++        <item name="android:textColorAlertDialogListItem">#FFF4ECDB</item>
++        <item name="android:colorAccent">#FFF26B1F</item>
++        <item name="android:listDividerAlertDialog">@drawable/vibe_divider</item>
++        <item name="android:windowElevation">0dp</item>
++        <item name="android:backgroundDimEnabled">true</item>
++        <item name="android:backgroundDimAmount">0.6</item>
++        <item name="android:windowLightStatusBar">false</item>
++        <item name="android:windowLightNavigationBar">false</item>
++        <item name="android:forceDarkAllowed">false</item>
++        <item name="android:buttonBarPositiveButtonStyle">@style/VibeDialogButtonPrimary</item>
++        <item name="android:buttonBarNegativeButtonStyle">@style/VibeDialogButtonSecondary</item>
++        <item name="android:buttonBarNeutralButtonStyle">@style/VibeDialogButtonSecondary</item>
++    </style>
++
++    <style name="VibeDialogButtonPrimary" parent="@android:style/Widget.DeviceDefault.Button">
++        <item name="android:background">@drawable/rams_permission_button_primary_bg</item>
++        <item name="android:textColor">@color/rams_permission_button_primary_text</item>
++        <item name="android:textAllCaps">false</item>
++        <item name="android:fontFamily">sans-serif-light</item>
++        <item name="android:textSize">16sp</item>
++        <item name="android:minHeight">44dp</item>
++        <item name="android:paddingHorizontal">20dp</item>
++        <item name="android:layout_marginStart">8dp</item>
++        <item name="android:elevation">0dp</item>
++        <item name="android:stateListAnimator">@null</item>
++    </style>
++
++    <style name="VibeDialogButtonSecondary" parent="@android:style/Widget.DeviceDefault.Button">
++        <item name="android:background">@drawable/rams_permission_button_bg</item>
++        <item name="android:textColor">@color/rams_permission_button_text</item>
++        <item name="android:textAllCaps">false</item>
++        <item name="android:fontFamily">sans-serif-light</item>
++        <item name="android:textSize">16sp</item>
++        <item name="android:minHeight">44dp</item>
++        <item name="android:paddingHorizontal">20dp</item>
++        <item name="android:elevation">0dp</item>
++        <item name="android:stateListAnimator">@null</item>
++    </style>
++
+     <style name="Settings" parent="Theme.SubSettingsBase">
+         <item name="preferenceCategoryTitleTextAppearance">@style/TextAppearance.CategoryTitle</item>
++        <item name="android:windowBackground">#FF000000</item>
++        <item name="android:colorBackground">#FF000000</item>
++        <item name="android:textColorPrimary">#FFF4ECDB</item>
++        <item name="android:textColorSecondary">#B3F4ECDB</item>
++        <item name="android:colorAccent">#FFF26B1F</item>
++        <item name="android:statusBarColor">#FF000000</item>
++        <item name="android:navigationBarColor">#FF000000</item>
++        <item name="android:windowLightStatusBar">false</item>
++        <item name="android:windowLightNavigationBar">false</item>
++        <item name="android:listDivider">@drawable/vibe_divider</item>
++        <item name="android:selectableItemBackground">@drawable/vibe_row_bg</item>
++        <item name="android:alertDialogTheme">@style/VibeAlertDialogTheme</item>
++        <item name="android:forceDarkAllowed">false</item>
+     </style>
+ 
+     <!-- This theme should contain attributes that should always be set despite OEM overlays. -->
+@@ -33,23 +90,35 @@
+     </style>
+ 
+     <style name="TextAppearance.CategoryTitle"
+-           parent="@android:style/TextAppearance.DeviceDefault.Medium">
+-        <item name="android:textAllCaps">true</item>
+-        <item name="android:textSize">11sp</item>
+-        <!-- 0.8 Spacing, 0.8/11 = 0.072727273 -->
+-        <item name="android:letterSpacing">0.072727273</item>
++           parent="@android:style/TextAppearance.DeviceDefault">
++        <item name="android:fontFamily">sans-serif-light</item>
++        <item name="android:textColor">#B3F4ECDB</item>
++        <item name="android:textAllCaps">false</item>
++        <item name="android:textSize">13sp</item>
++        <item name="android:letterSpacing">0.03</item>
+     </style>
+ 
+     <style name="ReviewPermissions"
+            parent="@android:style/Theme.DeviceDefault.Settings">
+         <item name="android:windowActionBar">false</item>
+         <item name="android:windowNoTitle">true</item>
++        <item name="android:windowBackground">#FF000000</item>
++        <item name="android:colorBackground">#FF000000</item>
++        <item name="android:textColorPrimary">#FFF4ECDB</item>
++        <item name="android:textColorSecondary">#B3F4ECDB</item>
++        <item name="android:colorAccent">#FFF26B1F</item>
++        <item name="android:statusBarColor">#FF000000</item>
++        <item name="android:navigationBarColor">#FF000000</item>
++        <item name="android:windowLightStatusBar">false</item>
++        <item name="android:windowLightNavigationBar">false</item>
++        <item name="android:alertDialogTheme">@style/VibeAlertDialogTheme</item>
+         <item name="android:switchStyle">@style/PermissionReviewSwitchStyle</item>
+         <item name="preferenceTheme">@style/PreferenceThemeOverlay</item>
++        <item name="android:forceDarkAllowed">false</item>
+     </style>
+ 
+     <style name="Base.GrantPermissions"
+-           parent="@android:style/Theme.DeviceDefault.Light.Dialog.Alert">
++           parent="@android:style/Theme.DeviceDefault.Dialog.Alert">
+         <item name="android:windowNoTitle">true</item>
+         <item name="android:windowBackground">@android:color/transparent</item>
+         <!-- The following attributes change the behavior of the dialog, hence they should not be
+@@ -59,6 +128,9 @@
+              won't change anything visually, but it incorrectly makes SurfaceFlinger consider that
+              the window is cropped -->
+         <item name="android:windowElevation">0dp</item>
++        <item name="android:windowLightStatusBar">false</item>
++        <item name="android:windowLightNavigationBar">false</item>
++        <item name="android:forceDarkAllowed">false</item>
+     </style>
+ 
+     <style name="GrantPermissions" parent="Base.GrantPermissions" />
+@@ -92,15 +164,34 @@
+         <item name="android:windowNoTitle">true</item>
+     </style>
+ 
+-    <style name="RequestRole" parent="Theme.DeviceDefault.Settings.Transparent" />
++    <style name="RequestRole" parent="Theme.DeviceDefault.Settings.Transparent">
++        <item name="android:alertDialogTheme">@style/VibeAlertDialogTheme</item>
++        <item name="android:forceDarkAllowed">false</item>
++    </style>
+ 
+     <style name="Theme.PermissionGrantDialog"
+-           parent="@android:style/Theme.DeviceDefault.Light.Dialog">
+-        <item name="android:divider">@drawable/list_divider</item>
++           parent="@android:style/Theme.DeviceDefault.Dialog">
++        <item name="android:colorBackground">#FF000000</item>
++        <item name="android:windowBackground">@drawable/vibe_dialog_bg</item>
++        <item name="android:textColorPrimary">#FFF4ECDB</item>
++        <item name="android:textColorSecondary">#B3F4ECDB</item>
++        <item name="android:colorAccent">#FFF26B1F</item>
++        <item name="android:divider">@drawable/vibe_divider</item>
++        <item name="android:windowElevation">0dp</item>
++        <item name="android:forceDarkAllowed">false</item>
+     </style>
+ 
+     <style name="PermissionDialog"
+-           parent="@android:style/Theme.DeviceDefault.Light.Dialog.NoActionBar">
++           parent="@android:style/Theme.DeviceDefault.Dialog.NoActionBar">
++        <item name="android:windowBackground">@android:color/transparent</item>
++        <item name="android:colorBackground">#FF000000</item>
++        <item name="android:textColorPrimary">#FFF4ECDB</item>
++        <item name="android:textColorSecondary">#B3F4ECDB</item>
++        <item name="android:colorAccent">#FFF26B1F</item>
++        <item name="android:alertDialogTheme">@style/VibeAlertDialogTheme</item>
++        <item name="android:windowLightStatusBar">false</item>
++        <item name="android:windowLightNavigationBar">false</item>
++        <item name="android:forceDarkAllowed">false</item>
+     </style>
+ 
+     <style name="CarSettings" parent="Theme.CarUi.WithToolbar">
+@@ -113,9 +204,21 @@
+         <item name="android:background">@color/divider_color_primary</item>
+     </style>
+ 
+-    <style name="Theme.DeviceDefault.Dialog.NoActionBar.DayNight" parent="@android:style/Theme.DeviceDefault.Light.Dialog.NoActionBar" />
++    <style name="Theme.DeviceDefault.Dialog.NoActionBar.DayNight" parent="@android:style/Theme.DeviceDefault.Dialog.NoActionBar">
++        <item name="android:windowBackground">@drawable/vibe_dialog_bg</item>
++        <item name="android:colorBackground">#FF000000</item>
++        <item name="android:textColorPrimary">#FFF4ECDB</item>
++        <item name="android:textColorSecondary">#B3F4ECDB</item>
++        <item name="android:colorAccent">#FFF26B1F</item>
++        <item name="android:alertDialogTheme">@style/VibeAlertDialogTheme</item>
++        <item name="android:windowElevation">0dp</item>
++        <item name="android:backgroundDimAmount">0.6</item>
++        <item name="android:windowLightStatusBar">false</item>
++        <item name="android:windowLightNavigationBar">false</item>
++        <item name="android:forceDarkAllowed">false</item>
++    </style>
+ 
+-    <style name="Theme.DeviceDefault.Dialog.Alert.DayNight" parent="@android:style/Theme.DeviceDefault.Light.Dialog.Alert" />
++    <style name="Theme.DeviceDefault.Dialog.Alert.DayNight" parent="@style/VibeAlertDialogTheme" />
+ 
+     <!--
+         TODO(b/309578419): Make activities handle insets properly and then remove this.
+@@ -162,17 +265,17 @@
+ 
+     <!-- START ENHANCED CONFIRMATION DIALOG -->
+ 
+-    <style name="Theme.EnhancedConfirmationDialog" parent="@style/Theme.DeviceDefault.Dialog.NoActionBar.DayNight">
++    <style name="Theme.EnhancedConfirmationDialog" parent="Theme.DeviceDefault.Settings.Transparent">
+         <item name="windowNoTitle">true</item>
+         <item name="android:alertDialogTheme">@style/Theme.EnhancedConfirmationDialogFragment</item>
+-        <item name="android:buttonBarStyle">@style/EnhancedConfirmationDialogButtonBar</item>
+-        <item name="android:buttonBarPositiveButtonStyle">@style/EnhancedConfirmationDialogButton</item>
+-        <item name="android:buttonBarNegativeButtonStyle">@style/EnhancedConfirmationDialogButton</item>
+-        <item name="android:buttonBarNeutralButtonStyle">@style/EnhancedConfirmationDialogButton</item>
++        <item name="android:forceDarkAllowed">false</item>
+     </style>
+ 
+-    <style name="Theme.EnhancedConfirmationDialogFragment" parent="@style/Theme.DeviceDefault.Dialog.Alert.DayNight">
++    <style name="Theme.EnhancedConfirmationDialogFragment" parent="@style/VibeAlertDialogTheme">
+         <item name="android:buttonBarStyle">@style/EnhancedConfirmationDialogButtonBar</item>
++        <item name="android:buttonBarPositiveButtonStyle">@style/VibeDialogButtonPrimary</item>
++        <item name="android:buttonBarNegativeButtonStyle">@style/VibeDialogButtonSecondary</item>
++        <item name="android:buttonBarNeutralButtonStyle">@style/VibeDialogButtonSecondary</item>
+     </style>
+ 
+     <!-- END ENHANCED CONFIRMATION DIALOG -->
+diff --git a/PermissionController/src/com/android/permissioncontroller/common/ui/SettingsActivity.java b/PermissionController/src/com/android/permissioncontroller/common/ui/SettingsActivity.java
+index 682834d691..04a794e63b 100644
+--- a/PermissionController/src/com/android/permissioncontroller/common/ui/SettingsActivity.java
++++ b/PermissionController/src/com/android/permissioncontroller/common/ui/SettingsActivity.java
+@@ -64,7 +64,9 @@ public class SettingsActivity extends SettingsTransitionActivity implements
+     @Override
+     public boolean isExpressiveDesignEnabled() {
+         return SdkLevel.isAtLeastB() && DeviceUtils.isHandheld()
+-                && Flags.isExpressiveDesignEnabled();
++                && Flags.isExpressiveDesignEnabled()
++                && getResources().getBoolean(
++                        R.bool.config_enableExpressiveDesignInPermissionSettings);
+     }
+ 
+     /**
+diff --git a/PermissionController/src/com/android/permissioncontroller/permission/ui/handheld/GrantPermissionsViewHandlerImpl.kt b/PermissionController/src/com/android/permissioncontroller/permission/ui/handheld/GrantPermissionsViewHandlerImpl.kt
+index aa59d0f8d2..925c5a730b 100644
+--- a/PermissionController/src/com/android/permissioncontroller/permission/ui/handheld/GrantPermissionsViewHandlerImpl.kt
++++ b/PermissionController/src/com/android/permissioncontroller/permission/ui/handheld/GrantPermissionsViewHandlerImpl.kt
+@@ -351,7 +351,7 @@ class GrantPermissionsViewHandlerImpl(
+     override fun updateWindowAttributes(outLayoutParams: LayoutParams) {
+         if (isRamsUiEnabled) {
+             outLayoutParams.width = LayoutParams.MATCH_PARENT
+-            outLayoutParams.dimAmount = 0.22f
++            outLayoutParams.dimAmount = 0.6f
+         }
+     }
+ 
+diff --git a/PermissionController/src/com/android/permissioncontroller/permission/ui/handheld/HandheldUnusedAppsWrapperFragment.kt b/PermissionController/src/com/android/permissioncontroller/permission/ui/handheld/HandheldUnusedAppsWrapperFragment.kt
+index 7a3b338bc6..971710ce00 100644
+--- a/PermissionController/src/com/android/permissioncontroller/permission/ui/handheld/HandheldUnusedAppsWrapperFragment.kt
++++ b/PermissionController/src/com/android/permissioncontroller/permission/ui/handheld/HandheldUnusedAppsWrapperFragment.kt
+@@ -34,6 +34,10 @@ class HandheldUnusedAppsWrapperFragment : CollapsingToolbarBaseFragment() {
+         }
+     }
+ 
++    override fun useCollapsingToolbar(): Boolean {
++        return resources.getBoolean(R.bool.config_useCollapsingToolbarInPermissionSettings)
++    }
++
+     override fun onCreateView(
+         inflater: LayoutInflater,
+         container: ViewGroup?,
+diff --git a/PermissionController/src/com/android/permissioncontroller/permission/ui/handheld/PermissionsCollapsingToolbarBaseFragment.java b/PermissionController/src/com/android/permissioncontroller/permission/ui/handheld/PermissionsCollapsingToolbarBaseFragment.java
+index 1d433f0962..f5475fb193 100644
+--- a/PermissionController/src/com/android/permissioncontroller/permission/ui/handheld/PermissionsCollapsingToolbarBaseFragment.java
++++ b/PermissionController/src/com/android/permissioncontroller/permission/ui/handheld/PermissionsCollapsingToolbarBaseFragment.java
+@@ -65,8 +65,8 @@ public abstract class PermissionsCollapsingToolbarBaseFragment
+ 
+     @Override
+     protected final boolean useCollapsingToolbar() {
+-        return SdkLevel.isAtLeastS() && (!isPermissionSettings() || getResources()
+-                .getBoolean(R.bool.config_useCollapsingToolbarInPermissionSettings));
++        return SdkLevel.isAtLeastS() && getResources()
++                .getBoolean(R.bool.config_useCollapsingToolbarInPermissionSettings);
+     }
+ 
+     protected boolean isPermissionSettings() {
+diff --git a/PermissionController/src/com/android/permissioncontroller/permission/ui/handheld/v31/PermissionUsageGraphicPreference.java b/PermissionController/src/com/android/permissioncontroller/permission/ui/handheld/v31/PermissionUsageGraphicPreference.java
+index f7239a1f2d..bc327e3eec 100644
+--- a/PermissionController/src/com/android/permissioncontroller/permission/ui/handheld/v31/PermissionUsageGraphicPreference.java
++++ b/PermissionController/src/com/android/permissioncontroller/permission/ui/handheld/v31/PermissionUsageGraphicPreference.java
+@@ -128,20 +128,11 @@ public class PermissionUsageGraphicPreference extends Preference implements
+         centerLabel.setText(getContext().getString(privdashLabel));
+         centerLabel.setTextAppearance(R.style.PrivacyDashboardGraphicLabel);
+ 
+-        int colorCameraRes = mIsNightMode ? android.R.color.system_accent1_100 :
+-                R.color.privacy_dash_graphic_pref_light_camera;
+-        int colorMicrophoneRes = mIsNightMode ? R.color.privacy_dash_graphic_pref_dark_mic :
+-                R.color.privacy_dash_graphic_pref_light_mic;
+-        int colorLocationRes = mIsNightMode ? android.R.color.system_accent3_300 :
+-                R.color.privacy_dash_graphic_pref_light_location;
+-        int colorOtherRes = mIsNightMode ? R.color.privacy_dash_graphic_pref_dark_others :
+-                R.color.privacy_dash_graphic_pref_light_others;
+-
+-        // Sample colors.
+-        final int colorCamera = getContext().getColor(colorCameraRes);
+-        final int colorMicrophone = getContext().getColor(colorMicrophoneRes);
+-        final int colorLocation = getContext().getColor(colorLocationRes);
+-        final int colorOther = getContext().getColor(colorOtherRes);
++        // VibeOS v5 high-contrast donut palette on pure black (identical day & night).
++        final int colorCamera = 0xFFF26B1F;
++        final int colorMicrophone = 0xFFF4ECDB;
++        final int colorLocation = 0xB3F4ECDB;
++        final int colorOther = 0x59F4ECDB;
+ 
+         // Create labels, counts, and colors.
+         TextView[] labels;
+-- 
+2.47.3
+

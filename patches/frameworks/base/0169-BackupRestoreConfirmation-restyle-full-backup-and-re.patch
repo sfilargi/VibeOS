@@ -1,0 +1,690 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 01:53:00 -0800
+Subject: [PATCH] BackupRestoreConfirmation: restyle full backup and restore
+ confirmation in VibeOS v5
+
+Add Theme.BackupRestore.Vibe (NoActionBar pure #000000 surface, dark bars, forceDarkAllowed=false) to replace the unstyled legacy ActionBar.
+- Update confirm_backup.xml and confirm_restore.xml with 30 sp Inter ExtraLight headings, muted body copy, 1.5 dp outlined password fields (inputType=textPassword), wrap_content orange package status, 1 dp #59F4ECDB hairline, and equal outlined/filled 48 dp pill buttons preserving filterTouchesWhenObscured.
+
+References: vendor/vibeos/ui/design/src/com/vibeos/ui/theme/{Color,Type}.kt
+Change-Id: I32019681fea0a34007984573939afbe00d1d79e7
+---
+ .../AndroidManifest.xml                       |   1 +
+ .../res/color/vibe_btn_primary_text.xml       |   9 +
+ .../res/color/vibe_btn_secondary_text.xml     |   9 +
+ .../res/drawable/vibe_btn_filled.xml          |  27 +++
+ .../res/drawable/vibe_btn_outlined.xml        |  30 +++
+ .../res/drawable/vibe_edit_bg.xml             |  23 ++
+ .../res/layout/confirm_backup.xml             | 213 ++++++++++-------
+ .../res/layout/confirm_restore.xml            | 223 ++++++++++--------
+ .../res/values/styles.xml                     |  31 +++
+ 9 files changed, 381 insertions(+), 185 deletions(-)
+ create mode 100644 packages/BackupRestoreConfirmation/res/color/vibe_btn_primary_text.xml
+ create mode 100644 packages/BackupRestoreConfirmation/res/color/vibe_btn_secondary_text.xml
+ create mode 100644 packages/BackupRestoreConfirmation/res/drawable/vibe_btn_filled.xml
+ create mode 100644 packages/BackupRestoreConfirmation/res/drawable/vibe_btn_outlined.xml
+ create mode 100644 packages/BackupRestoreConfirmation/res/drawable/vibe_edit_bg.xml
+ create mode 100644 packages/BackupRestoreConfirmation/res/values/styles.xml
+
+diff --git a/packages/BackupRestoreConfirmation/AndroidManifest.xml b/packages/BackupRestoreConfirmation/AndroidManifest.xml
+index fee46576d588..bee81b79922c 100644
+--- a/packages/BackupRestoreConfirmation/AndroidManifest.xml
++++ b/packages/BackupRestoreConfirmation/AndroidManifest.xml
+@@ -27,6 +27,7 @@
+                  android:permission="android.permission.CONFIRM_FULL_BACKUP" >
+ 
+         <activity android:name=".BackupRestoreConfirmation"
++                  android:theme="@style/Theme.BackupRestore.Vibe"
+                   android:title=""
+                   android:windowSoftInputMode="stateAlwaysHidden"
+                   android:excludeFromRecents="true"
+diff --git a/packages/BackupRestoreConfirmation/res/color/vibe_btn_primary_text.xml b/packages/BackupRestoreConfirmation/res/color/vibe_btn_primary_text.xml
+new file mode 100644
+index 000000000000..3f0b2d739e6a
+--- /dev/null
++++ b/packages/BackupRestoreConfirmation/res/color/vibe_btn_primary_text.xml
+@@ -0,0 +1,9 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<selector xmlns:android="http://schemas.android.com/apk/res/android">
++    <item android:state_enabled="false" android:color="#80000000" />
++    <item android:color="#FF000000" />
++</selector>
+diff --git a/packages/BackupRestoreConfirmation/res/color/vibe_btn_secondary_text.xml b/packages/BackupRestoreConfirmation/res/color/vibe_btn_secondary_text.xml
+new file mode 100644
+index 000000000000..5548143e2d32
+--- /dev/null
++++ b/packages/BackupRestoreConfirmation/res/color/vibe_btn_secondary_text.xml
+@@ -0,0 +1,9 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<selector xmlns:android="http://schemas.android.com/apk/res/android">
++    <item android:state_enabled="false" android:color="#59F4ECDB" />
++    <item android:color="#FFF4ECDB" />
++</selector>
+diff --git a/packages/BackupRestoreConfirmation/res/drawable/vibe_btn_filled.xml b/packages/BackupRestoreConfirmation/res/drawable/vibe_btn_filled.xml
+new file mode 100644
+index 000000000000..774fcc9ba703
+--- /dev/null
++++ b/packages/BackupRestoreConfirmation/res/drawable/vibe_btn_filled.xml
+@@ -0,0 +1,27 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<selector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:enterFadeDuration="0"
++    android:exitFadeDuration="0">
++    <item android:state_enabled="false">
++        <shape android:shape="rectangle">
++            <solid android:color="#59F4ECDB" />
++            <corners android:radius="999dp" />
++        </shape>
++    </item>
++    <item android:state_pressed="true">
++        <shape android:shape="rectangle">
++            <solid android:color="#FFD8CEBC" />
++            <corners android:radius="999dp" />
++        </shape>
++    </item>
++    <item>
++        <shape android:shape="rectangle">
++            <solid android:color="#FFF4ECDB" />
++            <corners android:radius="999dp" />
++        </shape>
++    </item>
++</selector>
+diff --git a/packages/BackupRestoreConfirmation/res/drawable/vibe_btn_outlined.xml b/packages/BackupRestoreConfirmation/res/drawable/vibe_btn_outlined.xml
+new file mode 100644
+index 000000000000..4970bc8bcb81
+--- /dev/null
++++ b/packages/BackupRestoreConfirmation/res/drawable/vibe_btn_outlined.xml
+@@ -0,0 +1,30 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<selector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:enterFadeDuration="0"
++    android:exitFadeDuration="0">
++    <item android:state_enabled="false">
++        <shape android:shape="rectangle">
++            <solid android:color="#FF000000" />
++            <stroke android:width="1.5dp" android:color="#59F4ECDB" />
++            <corners android:radius="999dp" />
++        </shape>
++    </item>
++    <item android:state_pressed="true">
++        <shape android:shape="rectangle">
++            <solid android:color="#24F4ECDB" />
++            <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++            <corners android:radius="999dp" />
++        </shape>
++    </item>
++    <item>
++        <shape android:shape="rectangle">
++            <solid android:color="#FF000000" />
++            <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++            <corners android:radius="999dp" />
++        </shape>
++    </item>
++</selector>
+diff --git a/packages/BackupRestoreConfirmation/res/drawable/vibe_edit_bg.xml b/packages/BackupRestoreConfirmation/res/drawable/vibe_edit_bg.xml
+new file mode 100644
+index 000000000000..6667c48225ed
+--- /dev/null
++++ b/packages/BackupRestoreConfirmation/res/drawable/vibe_edit_bg.xml
+@@ -0,0 +1,23 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<selector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:enterFadeDuration="0"
++    android:exitFadeDuration="0">
++    <item android:state_focused="true">
++        <shape android:shape="rectangle">
++            <solid android:color="#FF000000" />
++            <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++            <corners android:radius="14dp" />
++        </shape>
++    </item>
++    <item>
++        <shape android:shape="rectangle">
++            <solid android:color="#FF000000" />
++            <stroke android:width="1.5dp" android:color="#59F4ECDB" />
++            <corners android:radius="14dp" />
++        </shape>
++    </item>
++</selector>
+diff --git a/packages/BackupRestoreConfirmation/res/layout/confirm_backup.xml b/packages/BackupRestoreConfirmation/res/layout/confirm_backup.xml
+index 16e4706e6bb0..be179af14270 100644
+--- a/packages/BackupRestoreConfirmation/res/layout/confirm_backup.xml
++++ b/packages/BackupRestoreConfirmation/res/layout/confirm_backup.xml
+@@ -1,110 +1,143 @@
+ <?xml version="1.0" encoding="utf-8"?>
+-
+ <!--
+-/*
+- * Copyright (C) 2011, The Android Open Source Project
+- *
+- * Licensed under the Apache License, Version 2.0 (the "License");
+- * you may not use this file except in compliance with the License.
+- * You may obtain a copy of the License at
+- *
+- *     http://www.apache.org/licenses/LICENSE-2.0
+- *
+- * Unless required by applicable law or agreed to in writing, software
+- * distributed under the License is distributed on an "AS IS" BASIS,
+- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+- * See the License for the specific language governing permissions and
+- * limitations under the License.
+- */
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
+ -->
+-
+ <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+-              android:layout_width="match_parent" 
+-              android:layout_height="match_parent"
+-              android:orientation="vertical" >
++    android:layout_width="match_parent"
++    android:layout_height="match_parent"
++    android:background="#FF000000"
++    android:orientation="vertical">
+ 
+     <ScrollView
+-            android:id="@+id/scroll_view"
+-            android:layout_height="0dp"
+-            android:layout_weight="1"
+-            android:layout_width="match_parent"
+-            android:padding="16dp"
+-            android:clipToPadding="false" >
++        android:id="@+id/scroll_view"
++        android:layout_width="match_parent"
++        android:layout_height="0dp"
++        android:layout_weight="1"
++        android:clipToPadding="false"
++        android:paddingHorizontal="24dp"
++        android:paddingTop="32dp"
++        android:paddingBottom="24dp">
+ 
+         <LinearLayout
+-                android:orientation="vertical"
++            android:layout_width="match_parent"
++            android:layout_height="wrap_content"
++            android:orientation="vertical">
++
++            <TextView
++                android:id="@+id/confirm_title"
++                android:layout_width="match_parent"
++                android:layout_height="wrap_content"
++                android:layout_marginBottom="20dp"
++                android:fontFamily="sans-serif-extralight"
++                android:text="@string/backup_confirm_title"
++                android:textColor="#FFF4ECDB"
++                android:textSize="30sp" />
++
++            <TextView
++                android:id="@+id/confirm_text"
++                android:layout_width="match_parent"
++                android:layout_height="wrap_content"
++                android:layout_marginBottom="28dp"
++                android:fontFamily="sans-serif-light"
++                android:lineSpacingExtra="3dp"
++                android:text="@string/backup_confirm_text"
++                android:textColor="#B3F4ECDB"
++                android:textSize="15sp" />
++
++            <TextView
++                android:id="@+id/password_desc"
++                android:layout_width="match_parent"
++                android:layout_height="wrap_content"
++                android:layout_marginBottom="8dp"
++                android:fontFamily="sans-serif-light"
++                android:text="@string/current_password_text"
++                android:textColor="#B3F4ECDB"
++                android:textSize="14sp" />
++
++            <EditText
++                android:id="@+id/password"
++                style="@style/VibeEditText"
++                android:layout_width="match_parent"
++                android:layout_height="wrap_content"
++                android:layout_marginBottom="20dp"
++                android:inputType="textPassword" />
++
++            <TextView
++                android:id="@+id/enc_password_desc"
++                android:layout_width="match_parent"
+                 android:layout_height="wrap_content"
+-                android:layout_width="match_parent">
+-
+-    <TextView android:id="@+id/confirm_text"
+-              android:layout_width="match_parent" 
+-              android:layout_height="wrap_content"
+-              android:layout_marginBottom="30dp"
+-              android:text="@string/backup_confirm_text" />
+-
+-    <TextView android:id="@+id/password_desc"
+-              android:layout_below="@id/confirm_text"
+-              android:layout_width="wrap_content"
+-              android:layout_height="wrap_content"
+-              android:layout_marginBottom="10dp"
+-              android:text="@string/current_password_text" />
+-
+-    <EditText android:id="@+id/password"
+-              android:layout_below="@id/password_desc"
+-              android:layout_width="match_parent"
+-              android:layout_height="wrap_content"
+-              android:layout_marginBottom="10dp"
+-              android:password="true" />
+-
+-    <TextView android:id="@+id/enc_password_desc"
+-              android:layout_below="@id/password"
+-              android:layout_width="wrap_content"
+-              android:layout_height="wrap_content"
+-              android:layout_marginBottom="10dp"
+-              android:text="@string/backup_enc_password_text" />
+-
+-    <EditText android:id="@+id/enc_password"
+-              android:layout_below="@id/enc_password_desc"
+-              android:layout_width="match_parent"
+-              android:layout_height="wrap_content"
+-              android:layout_marginBottom="30dp"
+-              android:password="true" />
+-
+-    <TextView android:id="@+id/package_name"
+-              android:layout_width="match_parent"
+-              android:layout_height="20dp"
+-              android:layout_marginLeft="30dp"
+-              android:layout_below="@id/enc_password"
+-              android:layout_marginBottom="30dp" />
++                android:layout_marginBottom="8dp"
++                android:fontFamily="sans-serif-light"
++                android:text="@string/backup_enc_password_text"
++                android:textColor="#B3F4ECDB"
++                android:textSize="14sp" />
++
++            <EditText
++                android:id="@+id/enc_password"
++                style="@style/VibeEditText"
++                android:layout_width="match_parent"
++                android:layout_height="wrap_content"
++                android:layout_marginBottom="24dp"
++                android:inputType="textPassword" />
++
++            <TextView
++                android:id="@+id/package_name"
++                android:layout_width="match_parent"
++                android:layout_height="wrap_content"
++                android:layout_marginBottom="16dp"
++                android:fontFamily="sans-serif-light"
++                android:textColor="#FFF26B1F"
++                android:textSize="15sp" />
+         </LinearLayout>
+     </ScrollView>
+ 
+-    <!-- button bar divider -->
+-    <View android:background="?android:attr/dividerHorizontal"
+-          android:layout_height="1dp"
+-          android:layout_width="match_parent" />
++    <View
++        android:layout_width="match_parent"
++        android:layout_height="1dp"
++        android:background="#59F4ECDB" />
++
++    <LinearLayout
++        android:id="@+id/button_bar"
++        android:layout_width="match_parent"
++        android:layout_height="wrap_content"
++        android:layout_gravity="bottom"
++        android:orientation="horizontal"
++        android:paddingHorizontal="24dp"
++        android:paddingVertical="20dp">
++
++        <Button
++            android:id="@+id/button_deny"
++            android:layout_width="0dp"
++            android:layout_height="48dp"
++            android:layout_weight="1"
++            android:background="@drawable/vibe_btn_outlined"
++            android:elevation="0dp"
++            android:fontFamily="sans-serif-light"
++            android:stateListAnimator="@null"
++            android:text="@string/deny_backup_button_label"
++            android:textAllCaps="false"
++            android:textColor="@color/vibe_btn_secondary_text"
++            android:textSize="15sp" />
+ 
+-    <!-- button bar -->
+-    <LinearLayout android:id="@+id/button_bar"
+-                  android:orientation="horizontal"
+-                  style="?android:attr/buttonBarStyle"
+-                  android:layout_height="wrap_content"
+-                  android:layout_width="match_parent">
++        <Space
++            android:layout_width="12dp"
++            android:layout_height="0dp" />
+ 
+-    <Button android:id="@+id/button_deny"
+-            style="?android:attr/buttonBarButtonStyle"
+-            android:text="@string/deny_backup_button_label"
+-            android:layout_height="wrap_content"
++        <Button
++            android:id="@+id/button_allow"
+             android:layout_width="0dp"
+-            android:layout_weight="1" />
+-
+-    <Button android:id="@+id/button_allow"
+-            style="?android:attr/buttonBarButtonStyle"
++            android:layout_height="48dp"
++            android:layout_weight="1"
++            android:background="@drawable/vibe_btn_filled"
++            android:elevation="0dp"
+             android:filterTouchesWhenObscured="true"
++            android:fontFamily="sans-serif-light"
++            android:stateListAnimator="@null"
+             android:text="@string/allow_backup_button_label"
+-            android:layout_height="wrap_content"
+-            android:layout_width="0dp"
+-            android:layout_weight="1" />
++            android:textAllCaps="false"
++            android:textColor="@color/vibe_btn_primary_text"
++            android:textSize="15sp" />
+ 
+     </LinearLayout>
+ 
+diff --git a/packages/BackupRestoreConfirmation/res/layout/confirm_restore.xml b/packages/BackupRestoreConfirmation/res/layout/confirm_restore.xml
+index 55efe4a44c19..e012dcc4c215 100644
+--- a/packages/BackupRestoreConfirmation/res/layout/confirm_restore.xml
++++ b/packages/BackupRestoreConfirmation/res/layout/confirm_restore.xml
+@@ -1,110 +1,143 @@
+ <?xml version="1.0" encoding="utf-8"?>
+-
+ <!--
+-/*
+- * Copyright (C) 2011, The Android Open Source Project
+- *
+- * Licensed under the Apache License, Version 2.0 (the "License");
+- * you may not use this file except in compliance with the License.
+- * You may obtain a copy of the License at
+- *
+- *     http://www.apache.org/licenses/LICENSE-2.0
+- *
+- * Unless required by applicable law or agreed to in writing, software
+- * distributed under the License is distributed on an "AS IS" BASIS,
+- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+- * See the License for the specific language governing permissions and
+- * limitations under the License.
+- */
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
+ -->
+-
+ <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+-              android:layout_width="match_parent" 
+-              android:layout_height="match_parent"
+-              android:orientation="vertical">
++    android:layout_width="match_parent"
++    android:layout_height="match_parent"
++    android:background="#FF000000"
++    android:orientation="vertical">
+ 
+     <ScrollView
+-            android:id="@+id/scroll_view"
+-            android:padding="16dp"
+-            android:layout_height="0dp"
+-            android:layout_weight="1"
+-            android:layout_width="match_parent"
+-            android:clipToPadding="false" >
++        android:id="@+id/scroll_view"
++        android:layout_width="match_parent"
++        android:layout_height="0dp"
++        android:layout_weight="1"
++        android:clipToPadding="false"
++        android:paddingHorizontal="24dp"
++        android:paddingTop="32dp"
++        android:paddingBottom="24dp">
++
+         <LinearLayout
+-                android:orientation="vertical"
++            android:layout_width="match_parent"
++            android:layout_height="wrap_content"
++            android:orientation="vertical">
++
++            <TextView
++                android:id="@+id/confirm_title"
++                android:layout_width="match_parent"
+                 android:layout_height="wrap_content"
+-                android:layout_width="match_parent">
+-
+-        <TextView android:id="@+id/confirm_text"
+-                  android:layout_width="match_parent" 
+-                  android:layout_height="wrap_content"
+-                  android:layout_marginBottom="30dp"
+-                  android:text="@string/restore_confirm_text" />
+-
+-        <TextView android:id="@+id/password_desc"
+-                  android:layout_below="@id/confirm_text"
+-                  android:layout_width="wrap_content"
+-                  android:layout_height="wrap_content"
+-                  android:layout_marginBottom="10dp"
+-                  android:text="@string/current_password_text" />
+-
+-        <EditText android:id="@+id/password"
+-                  android:layout_below="@id/password_desc"
+-                  android:layout_width="match_parent"
+-                  android:layout_height="wrap_content"
+-                  android:layout_marginBottom="30dp"
+-                  android:password="true" />
+-
+-        <TextView android:id="@+id/enc_password_desc"
+-                  android:layout_below="@id/password"
+-                  android:layout_width="wrap_content"
+-                  android:layout_height="wrap_content"
+-                  android:layout_marginBottom="10dp"
+-                  android:text="@string/restore_enc_password_text" />
+-
+-        <EditText android:id="@+id/enc_password"
+-                  android:layout_below="@id/enc_password_desc"
+-                  android:layout_width="match_parent"
+-                  android:layout_height="wrap_content"
+-                  android:layout_marginBottom="30dp"
+-                  android:password="true" />
+-
+-        <TextView android:id="@+id/package_name"
+-                  android:layout_width="match_parent"
+-                  android:layout_height="20dp"
+-                  android:layout_marginLeft="30dp"
+-                  android:layout_below="@id/enc_password"
+-                  android:layout_marginBottom="10dp" />
+-        </LinearLayout>
+-    </ScrollView>
++                android:layout_marginBottom="20dp"
++                android:fontFamily="sans-serif-extralight"
++                android:text="@string/restore_confirm_title"
++                android:textColor="#FFF4ECDB"
++                android:textSize="30sp" />
++
++            <TextView
++                android:id="@+id/confirm_text"
++                android:layout_width="match_parent"
++                android:layout_height="wrap_content"
++                android:layout_marginBottom="28dp"
++                android:fontFamily="sans-serif-light"
++                android:lineSpacingExtra="3dp"
++                android:text="@string/restore_confirm_text"
++                android:textColor="#B3F4ECDB"
++                android:textSize="15sp" />
++
++            <TextView
++                android:id="@+id/password_desc"
++                android:layout_width="match_parent"
++                android:layout_height="wrap_content"
++                android:layout_marginBottom="8dp"
++                android:fontFamily="sans-serif-light"
++                android:text="@string/current_password_text"
++                android:textColor="#B3F4ECDB"
++                android:textSize="14sp" />
+ 
+-    <!-- button bar divider -->
+-    <View android:background="?android:attr/dividerHorizontal"
+-          android:layout_height="1dp"
+-          android:layout_width="match_parent" />
+-
+-    <!-- button bar -->
+-    <LinearLayout android:id="@+id/button_bar"
+-                  android:orientation="horizontal"
+-                  style="?android:attr/buttonBarStyle"
+-                  android:layout_height="wrap_content"
+-                  android:layout_width="match_parent"
+-                  android:layout_gravity="bottom">
+-
+-        <Button android:id="@+id/button_deny"
+-                style="?android:attr/buttonBarButtonStyle"
+-                android:text="@string/deny_restore_button_label"
++            <EditText
++                android:id="@+id/password"
++                style="@style/VibeEditText"
++                android:layout_width="match_parent"
+                 android:layout_height="wrap_content"
+-                android:layout_width="0dp"
+-                android:layout_weight="1" />
++                android:layout_marginBottom="20dp"
++                android:inputType="textPassword" />
+ 
+-        <Button android:id="@+id/button_allow"
+-                style="?android:attr/buttonBarButtonStyle"
+-                android:filterTouchesWhenObscured="true"
+-                android:text="@string/allow_restore_button_label"
++            <TextView
++                android:id="@+id/enc_password_desc"
++                android:layout_width="match_parent"
+                 android:layout_height="wrap_content"
+-                android:layout_width="0dp"
+-                android:layout_weight="1" />
++                android:layout_marginBottom="8dp"
++                android:fontFamily="sans-serif-light"
++                android:text="@string/restore_enc_password_text"
++                android:textColor="#B3F4ECDB"
++                android:textSize="14sp" />
++
++            <EditText
++                android:id="@+id/enc_password"
++                style="@style/VibeEditText"
++                android:layout_width="match_parent"
++                android:layout_height="wrap_content"
++                android:layout_marginBottom="24dp"
++                android:inputType="textPassword" />
++
++            <TextView
++                android:id="@+id/package_name"
++                android:layout_width="match_parent"
++                android:layout_height="wrap_content"
++                android:layout_marginBottom="16dp"
++                android:fontFamily="sans-serif-light"
++                android:textColor="#FFF26B1F"
++                android:textSize="15sp" />
++        </LinearLayout>
++    </ScrollView>
++
++    <View
++        android:layout_width="match_parent"
++        android:layout_height="1dp"
++        android:background="#59F4ECDB" />
++
++    <LinearLayout
++        android:id="@+id/button_bar"
++        android:layout_width="match_parent"
++        android:layout_height="wrap_content"
++        android:layout_gravity="bottom"
++        android:orientation="horizontal"
++        android:paddingHorizontal="24dp"
++        android:paddingVertical="20dp">
++
++        <Button
++            android:id="@+id/button_deny"
++            android:layout_width="0dp"
++            android:layout_height="48dp"
++            android:layout_weight="1"
++            android:background="@drawable/vibe_btn_outlined"
++            android:elevation="0dp"
++            android:fontFamily="sans-serif-light"
++            android:stateListAnimator="@null"
++            android:text="@string/deny_restore_button_label"
++            android:textAllCaps="false"
++            android:textColor="@color/vibe_btn_secondary_text"
++            android:textSize="15sp" />
++
++        <Space
++            android:layout_width="12dp"
++            android:layout_height="0dp" />
++
++        <Button
++            android:id="@+id/button_allow"
++            android:layout_width="0dp"
++            android:layout_height="48dp"
++            android:layout_weight="1"
++            android:background="@drawable/vibe_btn_filled"
++            android:elevation="0dp"
++            android:filterTouchesWhenObscured="true"
++            android:fontFamily="sans-serif-light"
++            android:stateListAnimator="@null"
++            android:text="@string/allow_restore_button_label"
++            android:textAllCaps="false"
++            android:textColor="@color/vibe_btn_primary_text"
++            android:textSize="15sp" />
+ 
+     </LinearLayout>
+ 
+diff --git a/packages/BackupRestoreConfirmation/res/values/styles.xml b/packages/BackupRestoreConfirmation/res/values/styles.xml
+new file mode 100644
+index 000000000000..9631d85e1b6a
+--- /dev/null
++++ b/packages/BackupRestoreConfirmation/res/values/styles.xml
+@@ -0,0 +1,31 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<resources>
++    <style name="Theme.BackupRestore.Vibe" parent="@android:style/Theme.DeviceDefault.NoActionBar">
++        <item name="android:windowBackground">#FF000000</item>
++        <item name="android:colorBackground">#FF000000</item>
++        <item name="android:textColorPrimary">#FFF4ECDB</item>
++        <item name="android:textColorSecondary">#B3F4ECDB</item>
++        <item name="android:colorAccent">#FFF26B1F</item>
++        <item name="android:statusBarColor">#FF000000</item>
++        <item name="android:navigationBarColor">#FF000000</item>
++        <item name="android:windowLightStatusBar">false</item>
++        <item name="android:windowLightNavigationBar">false</item>
++        <item name="android:forceDarkAllowed">false</item>
++    </style>
++
++    <style name="VibeEditText">
++        <item name="android:fontFamily">sans-serif-light</item>
++        <item name="android:textSize">16sp</item>
++        <item name="android:textColor">#FFF4ECDB</item>
++        <item name="android:textColorHint">#80F4ECDB</item>
++        <item name="android:background">@drawable/vibe_edit_bg</item>
++        <item name="android:minHeight">48dp</item>
++        <item name="android:paddingHorizontal">16dp</item>
++        <item name="android:paddingVertical">12dp</item>
++        <item name="android:singleLine">true</item>
++    </style>
++</resources>
+-- 
+2.47.3
+

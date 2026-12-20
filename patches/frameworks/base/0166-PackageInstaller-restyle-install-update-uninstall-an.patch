@@ -1,0 +1,1022 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 01:52:53 -0800
+Subject: [PATCH] PackageInstaller: restyle install, update, uninstall, and
+ unknown-source UI in VibeOS v5
+
+Unify PackageInstaller day and night tokens to VibeOS v5 (#000000 surface, #F4ECDB cream, #B3F4ECDB muted, #59F4ECDB line/track, #F26B1F orange accent/progress).
+- Restyle MaterialAlertDialog, legacy AlertDialog, and Registered App Store BottomSheetDialog with 1.5 dp cream outlines, 0 dp elevation, 0.6 scrim, Inter ExtraLight/Light type, filled cream primary pills, outlined cream secondary pills, orange LinearProgressIndicator, and custom cream/orange keep-data checkbox.
+- Set VibeOS orange accent color on uninstall-failed notifications.
+
+References: vendor/vibeos/ui/design/src/com/vibeos/ui/theme/{Color,Type}.kt
+Change-Id: Id94a8db9b0b3ea6de320c26da684223d79858670
+---
+ .../drawable/background_colored_button.xml    |  39 +++--
+ .../drawable/background_outlined_button.xml   |  42 ++---
+ .../drawable/bottom_sheet_card_background.xml |  22 +--
+ ...m_sheet_card_bottom_section_background.xml |  24 +--
+ .../bottom_sheet_card_section_background.xml  |  20 +--
+ ...ottom_sheet_card_selectable_background.xml |  36 ++---
+ ...heet_card_selectable_bottom_background.xml |  48 +++---
+ ...ttom_sheet_card_top_section_background.xml |  24 +--
+ .../res/drawable/vibe_bottom_sheet_bg.xml     |  15 ++
+ .../res/drawable/vibe_checkbox.xml            |  36 +++++
+ .../res/drawable/vibe_dialog_bg.xml           |  16 ++
+ .../install_blocked_custom_title_layout.xml   |   1 +
+ .../res/layout/keep_data_option_layout.xml    |   2 +
+ .../res/values-night/colors.xml               |  34 ++---
+ .../res/values-night/themes.xml               |  32 ++--
+ .../PackageInstaller/res/values/colors.xml    |  41 +++--
+ .../PackageInstaller/res/values/styles.xml    | 144 ++++++++++--------
+ .../PackageInstaller/res/values/themes.xml    |  80 +++++++---
+ .../v2/model/UninstallRepository.kt           |   1 +
+ 19 files changed, 353 insertions(+), 304 deletions(-)
+ create mode 100644 packages/PackageInstaller/res/drawable/vibe_bottom_sheet_bg.xml
+ create mode 100644 packages/PackageInstaller/res/drawable/vibe_checkbox.xml
+ create mode 100644 packages/PackageInstaller/res/drawable/vibe_dialog_bg.xml
+
+diff --git a/packages/PackageInstaller/res/drawable/background_colored_button.xml b/packages/PackageInstaller/res/drawable/background_colored_button.xml
+index 3de9209aa98c..663edf618a7f 100644
+--- a/packages/PackageInstaller/res/drawable/background_colored_button.xml
++++ b/packages/PackageInstaller/res/drawable/background_colored_button.xml
+@@ -1,22 +1,21 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!--
+-  ~ Copyright (C) 2025 The Android Open Source Project
+-  ~
+-  ~ Licensed under the Apache License, Version 2.0 (the "License");
+-  ~ you may not use this file except in compliance with the License.
+-  ~ You may obtain a copy of the License at
+-  ~
+-  ~      https://www.apache.org/licenses/LICENSE-2.0
+-  ~
+-  ~ Unless required by applicable law or agreed to in writing, software
+-  ~ distributed under the License is distributed on an "AS IS" BASIS,
+-  ~ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-  ~ See the License for the specific language governing permissions and
+-  ~ limitations under the License.
+-  -->
+-<inset xmlns:android="http://schemas.android.com/apk/res/android">
+-    <shape android:shape="rectangle">
+-        <corners android:radius="40dp"/>
+-        <solid android:color="@color/primaryColor"/>
+-    </shape>
+-</inset>
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<selector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:enterFadeDuration="0"
++    android:exitFadeDuration="0">
++    <item android:state_pressed="true">
++        <shape android:shape="rectangle">
++            <corners android:radius="999dp" />
++            <solid android:color="#FFD8CEBC" />
++        </shape>
++    </item>
++    <item>
++        <shape android:shape="rectangle">
++            <corners android:radius="999dp" />
++            <solid android:color="#FFF4ECDB" />
++        </shape>
++    </item>
++</selector>
+diff --git a/packages/PackageInstaller/res/drawable/background_outlined_button.xml b/packages/PackageInstaller/res/drawable/background_outlined_button.xml
+index bf63bb0a93f6..90d1694fafff 100644
+--- a/packages/PackageInstaller/res/drawable/background_outlined_button.xml
++++ b/packages/PackageInstaller/res/drawable/background_outlined_button.xml
+@@ -1,23 +1,23 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!--
+-  ~ Copyright (C) 2025 The Android Open Source Project
+-  ~
+-  ~ Licensed under the Apache License, Version 2.0 (the "License");
+-  ~ you may not use this file except in compliance with the License.
+-  ~ You may obtain a copy of the License at
+-  ~
+-  ~      https://www.apache.org/licenses/LICENSE-2.0
+-  ~
+-  ~ Unless required by applicable law or agreed to in writing, software
+-  ~ distributed under the License is distributed on an "AS IS" BASIS,
+-  ~ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-  ~ See the License for the specific language governing permissions and
+-  ~ limitations under the License.
+-  -->
+-
+-<shape xmlns:android="http://schemas.android.com/apk/res/android">
+-    <corners android:radius="24dp" />
+-    <stroke
+-        android:width="1dp"
+-        android:color="@color/outlineVariantColor"/>
+-</shape>
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<selector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:enterFadeDuration="0"
++    android:exitFadeDuration="0">
++    <item android:state_pressed="true">
++        <shape android:shape="rectangle">
++            <corners android:radius="999dp" />
++            <solid android:color="#24F4ECDB" />
++            <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++        </shape>
++    </item>
++    <item>
++        <shape android:shape="rectangle">
++            <corners android:radius="999dp" />
++            <solid android:color="#FF000000" />
++            <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++        </shape>
++    </item>
++</selector>
+diff --git a/packages/PackageInstaller/res/drawable/bottom_sheet_card_background.xml b/packages/PackageInstaller/res/drawable/bottom_sheet_card_background.xml
+index caae25a2919d..9594a0e44c1f 100644
+--- a/packages/PackageInstaller/res/drawable/bottom_sheet_card_background.xml
++++ b/packages/PackageInstaller/res/drawable/bottom_sheet_card_background.xml
+@@ -1,21 +1,11 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!--
+-  Copyright (C) 2026 The Android Open Source Project
+-
+-  Licensed under the Apache License, Version 2.0 (the "License");
+-  you may not use this file except in compliance with the License.
+-  You may obtain a copy of the License at
+-
+-       http://www.apache.org/licenses/LICENSE-2.0
+-
+-  Unless required by applicable law or agreed to in writing, software
+-  distributed under the License is distributed on an "AS IS" BASIS,
+-  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-  See the License for the specific language governing permissions and
+-  limitations under the License.
+-  -->
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
+ <shape xmlns:android="http://schemas.android.com/apk/res/android"
+     android:shape="rectangle">
+-    <solid android:color="?attr/colorSurfaceBright" />
+-    <corners android:radius="28dp" />
++    <solid android:color="#FF000000" />
++    <stroke android:width="1.5dp" android:color="#59F4ECDB" />
++    <corners android:radius="16dp" />
+ </shape>
+diff --git a/packages/PackageInstaller/res/drawable/bottom_sheet_card_bottom_section_background.xml b/packages/PackageInstaller/res/drawable/bottom_sheet_card_bottom_section_background.xml
+index 586c6c695769..f5c344727bd2 100644
+--- a/packages/PackageInstaller/res/drawable/bottom_sheet_card_bottom_section_background.xml
++++ b/packages/PackageInstaller/res/drawable/bottom_sheet_card_bottom_section_background.xml
+@@ -1,25 +1,15 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!--
+-  Copyright (C) 2026 The Android Open Source Project
+-
+-  Licensed under the Apache License, Version 2.0 (the "License");
+-  you may not use this file except in compliance with the License.
+-  You may obtain a copy of the License at
+-
+-       http://www.apache.org/licenses/LICENSE-2.0
+-
+-  Unless required by applicable law or agreed to in writing, software
+-  distributed under the License is distributed on an "AS IS" BASIS,
+-  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-  See the License for the specific language governing permissions and
+-  limitations under the License.
+-  -->
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
+ <shape xmlns:android="http://schemas.android.com/apk/res/android"
+     android:shape="rectangle">
+-    <solid android:color="?attr/colorSurfaceBright" />
++    <solid android:color="#FF000000" />
++    <stroke android:width="1.5dp" android:color="#59F4ECDB" />
+     <corners
+         android:topLeftRadius="4dp"
+         android:topRightRadius="4dp"
+-        android:bottomLeftRadius="28dp"
+-        android:bottomRightRadius="28dp" />
++        android:bottomLeftRadius="16dp"
++        android:bottomRightRadius="16dp" />
+ </shape>
+diff --git a/packages/PackageInstaller/res/drawable/bottom_sheet_card_section_background.xml b/packages/PackageInstaller/res/drawable/bottom_sheet_card_section_background.xml
+index 86c5d3106e14..69cc5b85257f 100644
+--- a/packages/PackageInstaller/res/drawable/bottom_sheet_card_section_background.xml
++++ b/packages/PackageInstaller/res/drawable/bottom_sheet_card_section_background.xml
+@@ -1,21 +1,11 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!--
+-  Copyright (C) 2026 The Android Open Source Project
+-
+-  Licensed under the Apache License, Version 2.0 (the "License");
+-  you may not use this file except in compliance with the License.
+-  You may obtain a copy of the License at
+-
+-       http://www.apache.org/licenses/LICENSE-2.0
+-
+-  Unless required by applicable law or agreed to in writing, software
+-  distributed under the License is distributed on an "AS IS" BASIS,
+-  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-  See the License for the specific language governing permissions and
+-  limitations under the License.
+-  -->
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
+ <shape xmlns:android="http://schemas.android.com/apk/res/android"
+     android:shape="rectangle">
+-    <solid android:color="?attr/colorSurfaceBright" />
++    <solid android:color="#FF000000" />
++    <stroke android:width="1.5dp" android:color="#59F4ECDB" />
+     <corners android:radius="4dp" />
+ </shape>
+diff --git a/packages/PackageInstaller/res/drawable/bottom_sheet_card_selectable_background.xml b/packages/PackageInstaller/res/drawable/bottom_sheet_card_selectable_background.xml
+index a1d1a8cb5470..11c3e4af5bce 100644
+--- a/packages/PackageInstaller/res/drawable/bottom_sheet_card_selectable_background.xml
++++ b/packages/PackageInstaller/res/drawable/bottom_sheet_card_selectable_background.xml
+@@ -1,31 +1,23 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!--
+-  Copyright (C) 2026 The Android Open Source Project
+-
+-  Licensed under the Apache License, Version 2.0 (the "License");
+-  you may not use this file except in compliance with the License.
+-  You may obtain a copy of the License at
+-
+-       http://www.apache.org/licenses/LICENSE-2.0
+-
+-  Unless required by applicable law or agreed to in writing, software
+-  distributed under the License is distributed on an "AS IS" BASIS,
+-  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-  See the License for the specific language governing permissions and
+-  limitations under the License.
+-  -->
+-<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+-    android:color="?android:attr/colorControlHighlight">
+-    <item android:id="@android:id/mask">
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<selector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:enterFadeDuration="0"
++    android:exitFadeDuration="0">
++    <item android:state_pressed="true">
+         <shape android:shape="rectangle">
+-            <solid android:color="@android:color/white" />
+-            <corners android:radius="16dp" />
++            <solid android:color="#24F4ECDB" />
++            <stroke android:width="1.5dp" android:color="#59F4ECDB" />
++            <corners android:radius="4dp" />
+         </shape>
+     </item>
+     <item>
+         <shape android:shape="rectangle">
+-            <solid android:color="?android:attr/colorBackground" />
+-            <corners android:radius="16dp" />
++            <solid android:color="#FF000000" />
++            <stroke android:width="1.5dp" android:color="#59F4ECDB" />
++            <corners android:radius="4dp" />
+         </shape>
+     </item>
+-</ripple>
++</selector>
+diff --git a/packages/PackageInstaller/res/drawable/bottom_sheet_card_selectable_bottom_background.xml b/packages/PackageInstaller/res/drawable/bottom_sheet_card_selectable_bottom_background.xml
+index 75b4bb97cabc..8e58304392bb 100644
+--- a/packages/PackageInstaller/res/drawable/bottom_sheet_card_selectable_bottom_background.xml
++++ b/packages/PackageInstaller/res/drawable/bottom_sheet_card_selectable_bottom_background.xml
+@@ -1,39 +1,31 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!--
+-  Copyright (C) 2026 The Android Open Source Project
+-
+-  Licensed under the Apache License, Version 2.0 (the "License");
+-  you may not use this file except in compliance with the License.
+-  You may obtain a copy of the License at
+-
+-       http://www.apache.org/licenses/LICENSE-2.0
+-
+-  Unless required by applicable law or agreed to in writing, software
+-  distributed under the License is distributed on an "AS IS" BASIS,
+-  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-  See the License for the specific language governing permissions and
+-  limitations under the License.
+-  -->
+-<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+-    android:color="?android:attr/colorControlHighlight">
+-    <item android:id="@android:id/mask">
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<selector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:enterFadeDuration="0"
++    android:exitFadeDuration="0">
++    <item android:state_pressed="true">
+         <shape android:shape="rectangle">
+-            <solid android:color="@android:color/white" />
++            <solid android:color="#24F4ECDB" />
++            <stroke android:width="1.5dp" android:color="#59F4ECDB" />
+             <corners
+-                android:topLeftRadius="0dp"
+-                android:topRightRadius="0dp"
+-                android:bottomLeftRadius="28dp"
+-                android:bottomRightRadius="28dp" />
++                android:topLeftRadius="4dp"
++                android:topRightRadius="4dp"
++                android:bottomLeftRadius="16dp"
++                android:bottomRightRadius="16dp" />
+         </shape>
+     </item>
+     <item>
+         <shape android:shape="rectangle">
+-            <solid android:color="?attr/colorSurfaceBright" />
++            <solid android:color="#FF000000" />
++            <stroke android:width="1.5dp" android:color="#59F4ECDB" />
+             <corners
+-                android:topLeftRadius="0dp"
+-                android:topRightRadius="0dp"
+-                android:bottomLeftRadius="28dp"
+-                android:bottomRightRadius="28dp" />
++                android:topLeftRadius="4dp"
++                android:topRightRadius="4dp"
++                android:bottomLeftRadius="16dp"
++                android:bottomRightRadius="16dp" />
+         </shape>
+     </item>
+-</ripple>
++</selector>
+diff --git a/packages/PackageInstaller/res/drawable/bottom_sheet_card_top_section_background.xml b/packages/PackageInstaller/res/drawable/bottom_sheet_card_top_section_background.xml
+index 1e3672d947f2..593d009792a7 100644
+--- a/packages/PackageInstaller/res/drawable/bottom_sheet_card_top_section_background.xml
++++ b/packages/PackageInstaller/res/drawable/bottom_sheet_card_top_section_background.xml
+@@ -1,25 +1,15 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!--
+-  Copyright (C) 2026 The Android Open Source Project
+-
+-  Licensed under the Apache License, Version 2.0 (the "License");
+-  you may not use this file except in compliance with the License.
+-  You may obtain a copy of the License at
+-
+-       http://www.apache.org/licenses/LICENSE-2.0
+-
+-  Unless required by applicable law or agreed to in writing, software
+-  distributed under the License is distributed on an "AS IS" BASIS,
+-  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-  See the License for the specific language governing permissions and
+-  limitations under the License.
+-  -->
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
+ <shape xmlns:android="http://schemas.android.com/apk/res/android"
+     android:shape="rectangle">
+-    <solid android:color="?attr/colorSurfaceBright" />
++    <solid android:color="#FF000000" />
++    <stroke android:width="1.5dp" android:color="#59F4ECDB" />
+     <corners
+-        android:topLeftRadius="28dp"
+-        android:topRightRadius="28dp"
++        android:topLeftRadius="16dp"
++        android:topRightRadius="16dp"
+         android:bottomLeftRadius="4dp"
+         android:bottomRightRadius="4dp" />
+ </shape>
+diff --git a/packages/PackageInstaller/res/drawable/vibe_bottom_sheet_bg.xml b/packages/PackageInstaller/res/drawable/vibe_bottom_sheet_bg.xml
+new file mode 100644
+index 000000000000..ba65d393b378
+--- /dev/null
++++ b/packages/PackageInstaller/res/drawable/vibe_bottom_sheet_bg.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<shape xmlns:android="http://schemas.android.com/apk/res/android"
++    android:shape="rectangle">
++    <solid android:color="#FF000000" />
++    <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++    <corners
++        android:topLeftRadius="28dp"
++        android:topRightRadius="28dp"
++        android:bottomLeftRadius="0dp"
++        android:bottomRightRadius="0dp" />
++</shape>
+diff --git a/packages/PackageInstaller/res/drawable/vibe_checkbox.xml b/packages/PackageInstaller/res/drawable/vibe_checkbox.xml
+new file mode 100644
+index 000000000000..285222fe953d
+--- /dev/null
++++ b/packages/PackageInstaller/res/drawable/vibe_checkbox.xml
+@@ -0,0 +1,36 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<selector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:enterFadeDuration="0"
++    android:exitFadeDuration="0">
++    <item android:state_checked="true">
++        <layer-list>
++            <item>
++                <shape android:shape="rectangle">
++                    <size android:width="20dp" android:height="20dp" />
++                    <solid android:color="#FF000000" />
++                    <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++                    <corners android:radius="4dp" />
++                </shape>
++            </item>
++            <item android:top="5dp" android:bottom="5dp" android:left="5dp" android:right="5dp">
++                <shape android:shape="rectangle">
++                    <size android:width="10dp" android:height="10dp" />
++                    <solid android:color="#FFF26B1F" />
++                    <corners android:radius="2dp" />
++                </shape>
++            </item>
++        </layer-list>
++    </item>
++    <item>
++        <shape android:shape="rectangle">
++            <size android:width="20dp" android:height="20dp" />
++            <solid android:color="#FF000000" />
++            <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++            <corners android:radius="4dp" />
++        </shape>
++    </item>
++</selector>
+diff --git a/packages/PackageInstaller/res/drawable/vibe_dialog_bg.xml b/packages/PackageInstaller/res/drawable/vibe_dialog_bg.xml
+new file mode 100644
+index 000000000000..ea1bc8f9699f
+--- /dev/null
++++ b/packages/PackageInstaller/res/drawable/vibe_dialog_bg.xml
+@@ -0,0 +1,16 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<inset xmlns:android="http://schemas.android.com/apk/res/android"
++    android:insetLeft="16dp"
++    android:insetTop="16dp"
++    android:insetRight="16dp"
++    android:insetBottom="16dp">
++    <shape android:shape="rectangle">
++        <solid android:color="#FF000000" />
++        <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++        <corners android:radius="24dp" />
++    </shape>
++</inset>
+diff --git a/packages/PackageInstaller/res/layout/install_blocked_custom_title_layout.xml b/packages/PackageInstaller/res/layout/install_blocked_custom_title_layout.xml
+index a46f265555b6..6c240998ad94 100644
+--- a/packages/PackageInstaller/res/layout/install_blocked_custom_title_layout.xml
++++ b/packages/PackageInstaller/res/layout/install_blocked_custom_title_layout.xml
+@@ -26,6 +26,7 @@
+     <ImageView
+         android:layout_width="@dimen/lock_icon_dimen"
+         android:layout_height="@dimen/lock_icon_dimen"
++        android:tint="@color/vibeAccentColor"
+         android:src="@drawable/lock_24px"/>
+ 
+     <TextView
+diff --git a/packages/PackageInstaller/res/layout/keep_data_option_layout.xml b/packages/PackageInstaller/res/layout/keep_data_option_layout.xml
+index 4587776a730c..f8b3ca22d76c 100644
+--- a/packages/PackageInstaller/res/layout/keep_data_option_layout.xml
++++ b/packages/PackageInstaller/res/layout/keep_data_option_layout.xml
+@@ -36,6 +36,8 @@
+             android:layout_height="wrap_content"
+             android:layout_width="wrap_content"
+             android:layout_gravity="center"
++            android:button="@drawable/vibe_checkbox"
++            android:background="@null"
+             android:clickable="false"
+             android:focusable="false" />
+ 
+diff --git a/packages/PackageInstaller/res/values-night/colors.xml b/packages/PackageInstaller/res/values-night/colors.xml
+index c624a954c3ae..55b7d3f85d74 100644
+--- a/packages/PackageInstaller/res/values-night/colors.xml
++++ b/packages/PackageInstaller/res/values-night/colors.xml
+@@ -1,26 +1,16 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!--
+-  ~ Copyright (C) 2025 The Android Open Source Project
+-  ~
+-  ~ Licensed under the Apache License, Version 2.0 (the "License");
+-  ~ you may not use this file except in compliance with the License.
+-  ~ You may obtain a copy of the License at
+-  ~
+-  ~      https://www.apache.org/licenses/LICENSE-2.0
+-  ~
+-  ~ Unless required by applicable law or agreed to in writing, software
+-  ~ distributed under the License is distributed on an "AS IS" BASIS,
+-  ~ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-  ~ See the License for the specific language governing permissions and
+-  ~ limitations under the License.
+-  -->
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
+ <resources>
+-    <color name="onPrimaryColor">@android:color/system_on_primary_dark</color>
+-    <color name="onSurfaceColor">@android:color/system_on_surface_dark</color>
+-    <color name="onSurfaceVariantColor">@android:color/system_on_surface_variant_dark</color>
+-    <color name="outlineVariantColor">@android:color/system_outline_variant_dark</color>
+-    <color name="primaryColor">@android:color/system_primary_dark</color>
+-    <color name="surfaceContainerHighColor">@android:color/system_surface_container_high_dark</color>
+-    <color name="surfaceBrightColor">@android:color/system_surface_bright_dark</color>
+-    <color name="surfaceContainerLowColor">@android:color/system_surface_container_low_dark</color>
++    <!-- Identical VibeOS v5 tokens in night mode. -->
++    <color name="onPrimaryColor">#FF000000</color>
++    <color name="onSurfaceColor">#FFF4ECDB</color>
++    <color name="onSurfaceVariantColor">#B3F4ECDB</color>
++    <color name="outlineVariantColor">#59F4ECDB</color>
++    <color name="primaryColor">#FFF4ECDB</color>
++    <color name="surfaceContainerHighColor">#FF000000</color>
++    <color name="surfaceBrightColor">#FF000000</color>
++    <color name="surfaceContainerLowColor">#FF000000</color>
+ </resources>
+diff --git a/packages/PackageInstaller/res/values-night/themes.xml b/packages/PackageInstaller/res/values-night/themes.xml
+index 5e14f2c23e6b..c27ad79f8a53 100644
+--- a/packages/PackageInstaller/res/values-night/themes.xml
++++ b/packages/PackageInstaller/res/values-night/themes.xml
+@@ -1,32 +1,30 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!--
+-  Copyright (C) 2018 The Android Open Source Project
+-
+-  Licensed under the Apache License, Version 2.0 (the "License");
+-  you may not use this file except in compliance with the License.
+-  You may obtain a copy of the License at
+-
+-       http://www.apache.org/licenses/LICENSE-2.0
+-
+-  Unless required by applicable law or agreed to in writing, software
+-  distributed under the License is distributed on an "AS IS" BASIS,
+-  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-  See the License for the specific language governing permissions and
+-  limitations under the License.
+-  -->
+-
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
+ <resources>
+-
+     <style name="Theme.AlertDialogActivity"
+         parent="@android:style/Theme.DeviceDefault.Dialog.Alert">
+         <item name="android:windowActionBar">false</item>
+         <item name="android:windowNoTitle">true</item>
+         <item name="android:windowAnimationStyle">@null</item>
++        <item name="android:windowBackground">@drawable/vibe_dialog_bg</item>
++        <item name="android:colorBackground">#FF000000</item>
++        <item name="android:textColorPrimary">#FFF4ECDB</item>
++        <item name="android:textColorSecondary">#B3F4ECDB</item>
++        <item name="android:colorAccent">#FFF26B1F</item>
++        <item name="android:windowElevation">0dp</item>
++        <item name="android:backgroundDimEnabled">true</item>
++        <item name="android:backgroundDimAmount">0.6</item>
++        <item name="android:windowLightStatusBar">false</item>
++        <item name="android:windowLightNavigationBar">false</item>
++        <item name="android:forceDarkAllowed">false</item>
+         <item name="textAppearanceInstallerAppLabel">@style/TextAppearance.PackageInstaller.AppLabel</item>
++        <item name="textAppearanceInstallerAppDevName">@style/TextAppearance.PackageInstaller.CustomMessage</item>
+         <item name="textAppearanceInstallerCustomMessage">@style/TextAppearance.PackageInstaller.CustomMessage</item>
+         <item name="textAppearanceInstallerKeepDataHeading">@style/TextAppearance.PackageInstaller.KeepData.Heading</item>
+         <item name="textAppearanceInstallerKeepDataSubHeading">@style/TextAppearance.PackageInstaller.KeepData.SubHeading</item>
+         <item name="textAppearanceInstallerTitle">@style/TextAppearance.PackageInstaller.Title</item>
+     </style>
+-
+ </resources>
+diff --git a/packages/PackageInstaller/res/values/colors.xml b/packages/PackageInstaller/res/values/colors.xml
+index 2a545afcea20..5310aebf7ba3 100644
+--- a/packages/PackageInstaller/res/values/colors.xml
++++ b/packages/PackageInstaller/res/values/colors.xml
+@@ -1,29 +1,22 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!--
+-  Copyright (C) 2016 The Android Open Source Project
+-
+-   Licensed under the Apache License, Version 2.0 (the "License");
+-   you may not use this file except in compliance with the License.
+-   You may obtain a copy of the License at
+-
+-        http://www.apache.org/licenses/LICENSE-2.0
+-
+-   Unless required by applicable law or agreed to in writing, software
+-   distributed under the License is distributed on an "AS IS" BASIS,
+-   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-   See the License for the specific language governing permissions and
+-   limitations under the License.
+-  -->
+-
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
+ <resources>
+-    <color name="bigIconColor">#C8CCCE</color>
++    <color name="bigIconColor">#FFF4ECDB</color>
+ 
+-    <color name="onPrimaryColor">@android:color/system_on_primary_light</color>
+-    <color name="onSurfaceColor">@android:color/system_on_surface_light</color>
+-    <color name="onSurfaceVariantColor">@android:color/system_on_surface_variant_light</color>
+-    <color name="outlineVariantColor">@android:color/system_outline_variant_light</color>
+-    <color name="primaryColor">@android:color/system_primary_light</color>
+-    <color name="surfaceContainerHighColor">@android:color/system_surface_container_high_light</color>
+-    <color name="surfaceBrightColor">@android:color/system_surface_bright_light</color>
+-    <color name="surfaceContainerLowColor">@android:color/system_surface_container_low_light</color>
++    <!-- VibeOS v5 black / cream / orange tokens (identical day and night). -->
++    <color name="onPrimaryColor">#FF000000</color>
++    <color name="onSurfaceColor">#FFF4ECDB</color>
++    <color name="onSurfaceVariantColor">#B3F4ECDB</color>
++    <color name="outlineVariantColor">#59F4ECDB</color>
++    <color name="primaryColor">#FFF4ECDB</color>
++    <color name="surfaceContainerHighColor">#FF000000</color>
++    <color name="surfaceBrightColor">#FF000000</color>
++    <color name="surfaceContainerLowColor">#FF000000</color>
++    <color name="vibeAccentColor">#FFF26B1F</color>
++    <color name="vibeOutlineColor">#FFF4ECDB</color>
++    <color name="vibePressTintColor">#24F4ECDB</color>
++    <color name="vibeFilledPressColor">#FFD8CEBC</color>
+ </resources>
+diff --git a/packages/PackageInstaller/res/values/styles.xml b/packages/PackageInstaller/res/values/styles.xml
+index 8a6d3c8999f4..a6d6cc2ceda7 100644
+--- a/packages/PackageInstaller/res/values/styles.xml
++++ b/packages/PackageInstaller/res/values/styles.xml
+@@ -1,45 +1,43 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!--
+-  ~ Copyright (C) 2022 The Android Open Source Project
+-  ~
+-  ~ Licensed under the Apache License, Version 2.0 (the "License");
+-  ~ you may not use this file except in compliance with the License.
+-  ~ You may obtain a copy of the License at
+-  ~
+-  ~      http://www.apache.org/licenses/LICENSE-2.0
+-  ~
+-  ~ Unless required by applicable law or agreed to in writing, software
+-  ~ distributed under the License is distributed on an "AS IS" BASIS,
+-  ~ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-  ~ See the License for the specific language governing permissions and
+-  ~ limitations under the License.
+-  -->
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
+ <resources>
+ 
+     <style name="TextAppearance.PackageInstaller.Title" parent="@android:style/TextAppearance.DeviceDefault.Headline">
++        <item name="android:fontFamily">sans-serif-extralight</item>
++        <item name="android:textSize">24sp</item>
++        <item name="android:textColor">#FFF4ECDB</item>
+     </style>
+ 
+-    <style name="TextAppearance.PackageInstaller.AppLabel" parent="@android:style/TextAppearance.DeviceDefault.SearchResult.Subtitle">
+-        <item name="android:textColor">?android:attr/textColorPrimary</item>
+-        <item name="android:textFontWeight">600</item>
++    <style name="TextAppearance.PackageInstaller.AppLabel" parent="@android:style/TextAppearance.DeviceDefault">
++        <item name="android:fontFamily">sans-serif-light</item>
++        <item name="android:textSize">17sp</item>
++        <item name="android:textColor">#FFF4ECDB</item>
+     </style>
+ 
+-    <style name="TextAppearance.PackageInstaller.CustomMessage" parent="@android:style/TextAppearance.DeviceDefault.SearchResult.Subtitle">
+-        <item name="android:textColor">?android:attr/textColorSecondary</item>
++    <style name="TextAppearance.PackageInstaller.CustomMessage" parent="@android:style/TextAppearance.DeviceDefault">
++        <item name="android:fontFamily">sans-serif-light</item>
++        <item name="android:textSize">15sp</item>
++        <item name="android:textColor">#B3F4ECDB</item>
+     </style>
+ 
+-    <style name="TextAppearance.PackageInstaller.KeepData.Heading" parent="@android:style/TextAppearance.DeviceDefault.SearchResult.Subtitle">
+-        <item name="android:textColor">?android:attr/textColorSecondary</item>
+-        <item name="android:textFontWeight">600</item>
++    <style name="TextAppearance.PackageInstaller.KeepData.Heading" parent="@android:style/TextAppearance.DeviceDefault">
++        <item name="android:fontFamily">sans-serif-light</item>
++        <item name="android:textSize">16sp</item>
++        <item name="android:textColor">#FFF4ECDB</item>
+     </style>
+ 
+-    <style name="TextAppearance.PackageInstaller.KeepData.SubHeading" parent="@android:style/TextAppearance.DeviceDefault.SearchResult.Subtitle">
+-        <item name="android:textColor">?android:attr/textColorSecondary</item>
++    <style name="TextAppearance.PackageInstaller.KeepData.SubHeading" parent="@android:style/TextAppearance.DeviceDefault">
++        <item name="android:fontFamily">sans-serif-light</item>
++        <item name="android:textSize">14sp</item>
++        <item name="android:textColor">#B3F4ECDB</item>
+     </style>
+ 
+-    <!-- Material design -->
++    <!-- Material design (VibeOS v5) -->
+     <style name="Widget.PackageInstaller.Material.ButtonBar" parent="">
+-        <item name="android:textAppearance">@android:style/TextAppearance.DeviceDefault.Widget.Button</item>
++        <item name="android:textAppearance">@style/TextAppearance.PackageInstaller.LabelLarge</item>
+     </style>
+ 
+     <style name="Widget.PackageInstaller.Material.WindowTitle" parent="@style/MaterialAlertDialog.Material3.Title.Text">
+@@ -50,58 +48,80 @@
+         <item name="android:textAppearance">@style/TextAppearance.PackageInstaller.Material.Title</item>
+     </style>
+ 
+-    <style name="Widget.PackageInstaller.Material.Button" parent="@style/Widget.Material3.Button.TextButton.Dialog">
+-        <item name="android:insetBottom">4dp</item>
+-        <item name="android:insetTop">4dp</item>
+-        <item name="android:layout_marginStart">8dp</item>
+-        <item name="android:minHeight">@dimen/button_min_height</item>
++    <style name="Widget.PackageInstaller.Material.Button" parent="@style/Widget.Material3.Button.OutlinedButton">
++        <item name="android:insetBottom">0dp</item>
++        <item name="android:insetTop">0dp</item>
++        <item name="android:layout_marginStart">10dp</item>
++        <item name="android:minHeight">48dp</item>
++        <item name="android:paddingHorizontal">20dp</item>
+         <item name="android:textAppearance">@style/TextAppearance.PackageInstaller.LabelLarge</item>
+-        <item name="android:textColor">@color/primaryColor</item>
++        <item name="android:textColor">@color/onSurfaceColor</item>
++        <item name="backgroundTint">#FF000000</item>
++        <item name="strokeColor">@color/vibeOutlineColor</item>
++        <item name="strokeWidth">1.5dp</item>
++        <item name="cornerRadius">24dp</item>
++        <item name="rippleColor">@color/vibePressTintColor</item>
++        <item name="elevation">0dp</item>
++        <item name="android:stateListAnimator">@null</item>
+     </style>
+ 
+     <style name="Widget.PackageInstaller.Material.Button.TextAppearanceLabelLarge" parent="@style/Widget.Material3.Button">
+-        <item name="android:insetBottom">4dp</item>
+-        <item name="android:insetTop">4dp</item>
+-        <item name="android:minHeight">@dimen/button_min_height</item>
+-        <item name="android:paddingHorizontal">16dp</item>
++        <item name="android:insetBottom">0dp</item>
++        <item name="android:insetTop">0dp</item>
++        <item name="android:minHeight">48dp</item>
++        <item name="android:paddingHorizontal">20dp</item>
+         <item name="android:textAppearance">@style/TextAppearance.PackageInstaller.LabelLarge</item>
++        <item name="cornerRadius">24dp</item>
++        <item name="rippleColor">@color/vibePressTintColor</item>
++        <item name="elevation">0dp</item>
++        <item name="android:stateListAnimator">@null</item>
+     </style>
+ 
+     <style name="Widget.PackageInstaller.Material.Button.Colored" parent="@style/Widget.Material3.Button">
+-        <item name="android:insetBottom">4dp</item>
+-        <item name="android:insetTop">4dp</item>
+-        <item name="android:layout_marginStart">8dp</item>
+-        <item name="android:minHeight">@dimen/button_min_height</item>
+-        <item name="android:paddingHorizontal">16dp</item>
++        <item name="android:insetBottom">0dp</item>
++        <item name="android:insetTop">0dp</item>
++        <item name="android:layout_marginStart">10dp</item>
++        <item name="android:minHeight">48dp</item>
++        <item name="android:paddingHorizontal">22dp</item>
+         <item name="android:textAppearance">@style/TextAppearance.PackageInstaller.LabelLarge</item>
+         <item name="android:textColor">@color/onPrimaryColor</item>
+         <item name="backgroundTint">@color/primaryColor</item>
++        <item name="cornerRadius">24dp</item>
++        <item name="rippleColor">@color/vibeFilledPressColor</item>
++        <item name="elevation">0dp</item>
++        <item name="android:stateListAnimator">@null</item>
+     </style>
+ 
+     <style name="Widget.PackageInstaller.Material.Button.Outlined" parent="@style/Widget.Material3.Button.OutlinedButton">
+-        <item name="android:insetBottom">4dp</item>
+-        <item name="android:insetTop">4dp</item>
+-        <item name="android:layout_marginStart">8dp</item>
+-        <item name="android:minHeight">@dimen/button_min_height</item>
+-        <item name="android:paddingHorizontal">16dp</item>
++        <item name="android:insetBottom">0dp</item>
++        <item name="android:insetTop">0dp</item>
++        <item name="android:layout_marginStart">10dp</item>
++        <item name="android:minHeight">48dp</item>
++        <item name="android:paddingHorizontal">20dp</item>
+         <item name="android:textAppearance">@style/TextAppearance.PackageInstaller.LabelLarge</item>
+-        <item name="android:textColor">@color/primaryColor</item>
+-        <item name="strokeColor">@color/outlineVariantColor</item>
++        <item name="android:textColor">@color/onSurfaceColor</item>
++        <item name="backgroundTint">#FF000000</item>
++        <item name="strokeColor">@color/vibeOutlineColor</item>
++        <item name="strokeWidth">1.5dp</item>
++        <item name="cornerRadius">24dp</item>
++        <item name="rippleColor">@color/vibePressTintColor</item>
++        <item name="elevation">0dp</item>
++        <item name="android:stateListAnimator">@null</item>
+     </style>
+ 
+     <style name="TextAppearance.PackageInstaller.HeadlineSmall" parent="@android:style/TextAppearance.DeviceDefault.Headline">
+-        <item name="android:fontFamily">variable-headline-small</item>
++        <item name="android:fontFamily">sans-serif-extralight</item>
+         <item name="android:textSize">24sp</item>
+-        <item name="android:letterSpacing">0</item>
+-        <item name="android:lineHeight">32sp</item>
++        <item name="android:letterSpacing">-0.015</item>
++        <item name="android:lineHeight">30sp</item>
+         <item name="android:hyphenationFrequency">normalFast</item>
+         <item name="android:lineBreakWordStyle">phrase</item>
+         <item name="android:textAllCaps">false</item>
+     </style>
+ 
+-    <style name="TextAppearance.PackageInstaller.LabelLarge" parent="@android:style/TextAppearance.DeviceDefault.Medium">
+-        <item name="android:fontFamily">variable-label-large</item>
+-        <item name="android:textSize">14sp</item>
++    <style name="TextAppearance.PackageInstaller.LabelLarge" parent="@android:style/TextAppearance.DeviceDefault">
++        <item name="android:fontFamily">sans-serif-light</item>
++        <item name="android:textSize">16sp</item>
+         <item name="android:letterSpacing">0</item>
+         <item name="android:lineHeight">20sp</item>
+         <item name="android:hyphenationFrequency">normalFast</item>
+@@ -110,8 +130,8 @@
+     </style>
+ 
+     <style name="TextAppearance.PackageInstaller.BodyMedium" parent="@android:style/TextAppearance.DeviceDefault">
+-        <item name="android:fontFamily">variable-body-medium</item>
+-        <item name="android:textSize">14sp</item>
++        <item name="android:fontFamily">sans-serif-light</item>
++        <item name="android:textSize">15sp</item>
+         <item name="android:letterSpacing">0</item>
+         <item name="android:lineHeight">20sp</item>
+         <item name="android:hyphenationFrequency">normalFast</item>
+@@ -119,9 +139,9 @@
+         <item name="android:textAllCaps">false</item>
+     </style>
+ 
+-    <style name="TextAppearance.PackageInstaller.TitleMedium" parent="@android:style/TextAppearance.DeviceDefault.Medium">
+-        <item name="android:fontFamily">variable-title-medium</item>
+-        <item name="android:textSize">16sp</item>
++    <style name="TextAppearance.PackageInstaller.TitleMedium" parent="@android:style/TextAppearance.DeviceDefault">
++        <item name="android:fontFamily">sans-serif-light</item>
++        <item name="android:textSize">17sp</item>
+         <item name="android:letterSpacing">0</item>
+         <item name="android:lineHeight">24sp</item>
+         <item name="android:hyphenationFrequency">normalFast</item>
+@@ -138,7 +158,7 @@
+     </style>
+ 
+     <style name="TextAppearance.PackageInstaller.Material.KeepData.Heading" parent="@style/TextAppearance.PackageInstaller.LabelLarge">
+-        <item name="android:textColor">@color/onSurfaceVariantColor</item>
++        <item name="android:textColor">@color/onSurfaceColor</item>
+     </style>
+ 
+     <style name="TextAppearance.PackageInstaller.Material.KeepData.SubHeading" parent="@style/TextAppearance.PackageInstaller.BodyMedium">
+@@ -150,13 +170,13 @@
+     </style>
+ 
+     <style name="ShapeAppearance">
+-        <item name="cornerSize">@dimen/alert_dialog_radius</item>
++        <item name="cornerSize">24dp</item>
+     </style>
+ 
+     <style name="PackageInstaller.ProgressBarStyle.Linear" parent="Widget.Material3.LinearProgressIndicator">
+         <item name="android:layout_width">match_parent</item>
+         <item name="android:layout_height">wrap_content</item>
+-        <item name="indicatorColor">@color/primaryColor</item>
++        <item name="indicatorColor">@color/vibeAccentColor</item>
+         <item name="trackColor">@color/outlineVariantColor</item>
+         <item name="trackCornerRadius">4dp</item>
+     </style>
+diff --git a/packages/PackageInstaller/res/values/themes.xml b/packages/PackageInstaller/res/values/themes.xml
+index 7518886ac208..41caad201b21 100644
+--- a/packages/PackageInstaller/res/values/themes.xml
++++ b/packages/PackageInstaller/res/values/themes.xml
+@@ -1,27 +1,26 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!--
+-  ~ Copyright (C) 2015 The Android Open Source Project
+-  ~
+-  ~ Licensed under the Apache License, Version 2.0 (the "License");
+-  ~ you may not use this file except in compliance with the License.
+-  ~ You may obtain a copy of the License at
+-  ~
+-  ~      http://www.apache.org/licenses/LICENSE-2.0
+-  ~
+-  ~ Unless required by applicable law or agreed to in writing, software
+-  ~ distributed under the License is distributed on an "AS IS" BASIS,
+-  ~ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-  ~ See the License for the specific language governing permissions and
+-  ~ limitations under the License
+-  -->
+-
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
+ <resources>
+ 
+     <style name="Theme.AlertDialogActivity"
+-        parent="@android:style/Theme.DeviceDefault.Light.Dialog.Alert">
++        parent="@android:style/Theme.DeviceDefault.Dialog.Alert">
+         <item name="android:windowActionBar">false</item>
+         <item name="android:windowNoTitle">true</item>
+         <item name="android:windowAnimationStyle">@null</item>
++        <item name="android:windowBackground">@drawable/vibe_dialog_bg</item>
++        <item name="android:colorBackground">#FF000000</item>
++        <item name="android:textColorPrimary">#FFF4ECDB</item>
++        <item name="android:textColorSecondary">#B3F4ECDB</item>
++        <item name="android:colorAccent">#FFF26B1F</item>
++        <item name="android:windowElevation">0dp</item>
++        <item name="android:backgroundDimEnabled">true</item>
++        <item name="android:backgroundDimAmount">0.6</item>
++        <item name="android:windowLightStatusBar">false</item>
++        <item name="android:windowLightNavigationBar">false</item>
++        <item name="android:forceDarkAllowed">false</item>
+         <item name="textAppearanceInstallerAppLabel">@style/TextAppearance.PackageInstaller.AppLabel</item>
+         <item name="textAppearanceInstallerAppDevName">@style/TextAppearance.PackageInstaller.CustomMessage</item>
+         <item name="textAppearanceInstallerCustomMessage">@style/TextAppearance.PackageInstaller.CustomMessage</item>
+@@ -30,8 +29,24 @@
+         <item name="textAppearanceInstallerTitle">@style/TextAppearance.PackageInstaller.Title</item>
+     </style>
+ 
+-    <style name="Theme.AlertDialogActivity.Material" parent="@style/Theme.Material3.DayNight.Dialog.Alert">
+-        <item name="android:backgroundDimAmount">@dimen/alert_dialog_dim_amount</item>
++    <style name="Theme.AlertDialogActivity.Material" parent="@style/Theme.Material3.Dark.Dialog.Alert">
++        <item name="android:backgroundDimEnabled">true</item>
++        <item name="android:backgroundDimAmount">0.6</item>
++        <item name="android:windowElevation">0dp</item>
++        <item name="android:windowLightStatusBar">false</item>
++        <item name="android:windowLightNavigationBar">false</item>
++        <item name="android:forceDarkAllowed">false</item>
++        <item name="colorPrimary">@color/primaryColor</item>
++        <item name="colorOnPrimary">@color/onPrimaryColor</item>
++        <item name="colorSurface">@color/surfaceContainerHighColor</item>
++        <item name="colorSurfaceBright">@color/surfaceBrightColor</item>
++        <item name="colorSurfaceContainerLow">@color/surfaceContainerLowColor</item>
++        <item name="colorSurfaceContainerHigh">@color/surfaceContainerHighColor</item>
++        <item name="colorOnSurface">@color/onSurfaceColor</item>
++        <item name="colorOnSurfaceVariant">@color/onSurfaceVariantColor</item>
++        <item name="colorOutline">@color/vibeOutlineColor</item>
++        <item name="colorOutlineVariant">@color/outlineVariantColor</item>
++        <item name="android:colorAccent">@color/vibeAccentColor</item>
+         <item name="materialAlertDialogTheme">@style/Theme.MaterialAlertDialog</item>
+         <item name="bottomSheetDialogTheme">@style/Theme.PackageInstaller.BottomSheetDialog</item>
+         <item name="textAppearanceInstallerAppLabel">@style/TextAppearance.PackageInstaller.Material.AppLabel</item>
+@@ -43,12 +58,26 @@
+     </style>
+ 
+     <style name="Theme.MaterialAlertDialog" parent="@style/ThemeOverlay.Material3.MaterialAlertDialog">
++        <item name="android:windowBackground">@drawable/vibe_dialog_bg</item>
+         <item name="android:background">@color/surfaceContainerHighColor</item>
+-        <item name="android:backgroundDimAmount">@dimen/alert_dialog_dim_amount</item>
++        <item name="android:backgroundDimEnabled">true</item>
++        <item name="android:backgroundDimAmount">0.6</item>
++        <item name="android:windowElevation">0dp</item>
++        <item name="android:windowLightStatusBar">false</item>
++        <item name="android:windowLightNavigationBar">false</item>
++        <item name="android:forceDarkAllowed">false</item>
+         <item name="android:windowMinWidthMinor">@dimen/alert_dialog_min_width_minor</item>
++        <item name="colorPrimary">@color/primaryColor</item>
++        <item name="colorOnPrimary">@color/onPrimaryColor</item>
++        <item name="colorSurface">@color/surfaceContainerHighColor</item>
++        <item name="colorOnSurface">@color/onSurfaceColor</item>
++        <item name="colorOnSurfaceVariant">@color/onSurfaceVariantColor</item>
++        <item name="colorOutline">@color/vibeOutlineColor</item>
++        <item name="colorOutlineVariant">@color/outlineVariantColor</item>
+         <item name="buttonBarStyle">@style/Widget.PackageInstaller.Material.ButtonBar</item>
+         <item name="buttonBarPositiveButtonStyle">@style/Widget.PackageInstaller.Material.Button.Colored</item>
+         <item name="buttonBarNegativeButtonStyle">@style/Widget.PackageInstaller.Material.Button.Outlined</item>
++        <item name="buttonBarNeutralButtonStyle">@style/Widget.PackageInstaller.Material.Button.Outlined</item>
+         <item name="materialAlertDialogTitleTextStyle">@style/Widget.PackageInstaller.Material.WindowTitle</item>
+         <item name="shapeAppearanceOverlay">@style/ShapeAppearance</item>
+     </style>
+@@ -57,16 +86,20 @@
+         parent="@style/Theme.AlertDialogActivity">
+     </style>
+ 
+-    <style name="Theme.PackageInstaller.BottomSheetDialog" parent="Theme.Material3.DayNight.BottomSheetDialog">
++    <style name="Theme.PackageInstaller.BottomSheetDialog" parent="Theme.Material3.Dark.BottomSheetDialog">
+         <item name="enableEdgeToEdge">true</item>
+-        <item name="android:navigationBarColor">@android:color/transparent</item>
++        <item name="android:navigationBarColor">#FF000000</item>
+         <item name="android:statusBarColor">@android:color/transparent</item>
+-        <item name="android:backgroundDimAmount">@dimen/bottom_sheet_dim_amount</item>
++        <item name="android:windowLightStatusBar">false</item>
++        <item name="android:windowLightNavigationBar">false</item>
++        <item name="android:backgroundDimAmount">0.6</item>
++        <item name="android:forceDarkAllowed">false</item>
+         <item name="colorPrimary">@color/primaryColor</item>
+         <item name="colorOnPrimary">@color/onPrimaryColor</item>
+         <item name="colorSurfaceBright">@color/surfaceBrightColor</item>
+         <item name="colorSurfaceContainerLow">@color/surfaceContainerLowColor</item>
+         <item name="colorSurfaceContainerHigh">@color/surfaceContainerHighColor</item>
++        <item name="colorOutline">@color/vibeOutlineColor</item>
+         <item name="colorOutlineVariant">@color/outlineVariantColor</item>
+         <item name="colorOnSurface">@color/onSurfaceColor</item>
+         <item name="colorOnSurfaceVariant">@color/onSurfaceVariantColor</item>
+@@ -78,7 +111,8 @@
+     </style>
+ 
+     <style name="Widget.PackageInstaller.BottomSheet" parent="Widget.Material3.BottomSheet">
+-        <item name="backgroundTint">?attr/colorSurfaceContainerLow</item>
++        <item name="android:background">@drawable/vibe_bottom_sheet_bg</item>
++        <item name="backgroundTint">@null</item>
+         <item name="shapeAppearanceOverlay">@style/ShapeAppearance.PackageInstaller.BottomSheet</item>
+         <item name="behavior_skipCollapsed">true</item>
+         <item name="paddingBottomSystemWindowInsets">false</item>
+diff --git a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
+index f0b410ba842b..80cc34746506 100644
+--- a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
++++ b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
+@@ -577,6 +577,7 @@ class UninstallRepository(private val context: Context) {
+ 
+             val uninstallFailedNotification: Notification.Builder =
+                 Notification.Builder(context, UNINSTALL_FAILURE_CHANNEL)
++                    .setColor(0xFFF26B1F.toInt())
+ 
+             val myUserHandle = Process.myUserHandle()
+             when (legacyStatus) {
+-- 
+2.47.3
+

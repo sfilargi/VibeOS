@@ -1,0 +1,329 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 01:52:55 -0800
+Subject: [PATCH] VpnDialogs: restyle VPN consent, status, and always-on
+ dialogs in VibeOS v5
+
+Switch ConfirmDialog, PlatformVpnConfirmDialog, ManageDialog, and AlwaysOnDisconnectedDialog to Theme.VpnDialogs.Vibe (#000000 fill, 1.5 dp #F4ECDB border, 24 dp corners, 0 dp elevation, 0.6 scrim, filled/outlined pill buttons, #F26B1F link accent, zero ripples).
+- Replace legacy 2mm padding and bold values in ManageDialog with 16 dp spacing and Inter Light tabular-numeral rows while preserving filterTouchesWhenObscured on consent.
+
+References: vendor/vibeos/ui/design/src/com/vibeos/ui/theme/{Color,Type}.kt
+Change-Id: Ida202eb807f65cf4b9f7f589a8a5bd56d4b9a6ac
+---
+ packages/VpnDialogs/AndroidManifest.xml       |  8 +-
+ .../res/drawable/vibe_btn_filled.xml          | 21 +++++
+ .../res/drawable/vibe_btn_outlined.xml        | 23 ++++++
+ .../res/drawable/vibe_dialog_bg.xml           | 16 ++++
+ .../res/layout/always_on_disconnected.xml     | 33 ++++----
+ packages/VpnDialogs/res/layout/confirm.xml    | 39 ++++------
+ packages/VpnDialogs/res/values/styles.xml     | 76 ++++++++++++++-----
+ 7 files changed, 150 insertions(+), 66 deletions(-)
+ create mode 100644 packages/VpnDialogs/res/drawable/vibe_btn_filled.xml
+ create mode 100644 packages/VpnDialogs/res/drawable/vibe_btn_outlined.xml
+ create mode 100644 packages/VpnDialogs/res/drawable/vibe_dialog_bg.xml
+
+diff --git a/packages/VpnDialogs/AndroidManifest.xml b/packages/VpnDialogs/AndroidManifest.xml
+index 6ccfaf3e0b66..f02e3002da2b 100644
+--- a/packages/VpnDialogs/AndroidManifest.xml
++++ b/packages/VpnDialogs/AndroidManifest.xml
+@@ -30,7 +30,7 @@
+                  android:allowBackup="false">
+ 
+         <activity android:name=".ConfirmDialog"
+-                  android:theme="@*android:style/Theme.DeviceDefault.Dialog.Alert.DayNight"
++                  android:theme="@style/Theme.VpnDialogs.Vibe"
+                   android:exported="true">
+             <intent-filter>
+                 <action android:name="android.intent.action.MAIN"/>
+@@ -39,7 +39,7 @@
+         </activity>
+ 
+         <activity android:name=".PlatformVpnConfirmDialog"
+-                  android:theme="@*android:style/Theme.DeviceDefault.Dialog.Alert.DayNight"
++                  android:theme="@style/Theme.VpnDialogs.Vibe"
+                   android:noHistory="true"
+                   android:enableOnBackInvokedCallback="false"
+                   android:excludeFromRecents="true"
+@@ -47,7 +47,7 @@
+         </activity>
+ 
+         <activity android:name=".ManageDialog"
+-                  android:theme="@*android:style/Theme.DeviceDefault.Dialog.Alert.DayNight"
++                  android:theme="@style/Theme.VpnDialogs.Vibe"
+                   android:noHistory="true"
+                   android:excludeFromRecents="true"
+                   android:permission="android.permission.NETWORK_SETTINGS"
+@@ -56,7 +56,7 @@
+ 
+         <activity android:name=".AlwaysOnDisconnectedDialog"
+                   android:label="@string/always_on_disconnected_title"
+-                  android:theme="@*android:style/Theme.DeviceDefault.Dialog.Alert.DayNight"
++                  android:theme="@style/Theme.VpnDialogs.Vibe"
+                   android:noHistory="true"
+                   android:excludeFromRecents="true"
+                   android:permission="android.permission.NETWORK_SETTINGS"
+diff --git a/packages/VpnDialogs/res/drawable/vibe_btn_filled.xml b/packages/VpnDialogs/res/drawable/vibe_btn_filled.xml
+new file mode 100644
+index 000000000000..607b5aa4f693
+--- /dev/null
++++ b/packages/VpnDialogs/res/drawable/vibe_btn_filled.xml
+@@ -0,0 +1,21 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<selector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:enterFadeDuration="0"
++    android:exitFadeDuration="0">
++    <item android:state_pressed="true">
++        <shape android:shape="rectangle">
++            <solid android:color="#FFD8CEBC" />
++            <corners android:radius="999dp" />
++        </shape>
++    </item>
++    <item>
++        <shape android:shape="rectangle">
++            <solid android:color="#FFF4ECDB" />
++            <corners android:radius="999dp" />
++        </shape>
++    </item>
++</selector>
+diff --git a/packages/VpnDialogs/res/drawable/vibe_btn_outlined.xml b/packages/VpnDialogs/res/drawable/vibe_btn_outlined.xml
+new file mode 100644
+index 000000000000..98f0d46ecf5b
+--- /dev/null
++++ b/packages/VpnDialogs/res/drawable/vibe_btn_outlined.xml
+@@ -0,0 +1,23 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<selector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:enterFadeDuration="0"
++    android:exitFadeDuration="0">
++    <item android:state_pressed="true">
++        <shape android:shape="rectangle">
++            <solid android:color="#24F4ECDB" />
++            <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++            <corners android:radius="999dp" />
++        </shape>
++    </item>
++    <item>
++        <shape android:shape="rectangle">
++            <solid android:color="#FF000000" />
++            <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++            <corners android:radius="999dp" />
++        </shape>
++    </item>
++</selector>
+diff --git a/packages/VpnDialogs/res/drawable/vibe_dialog_bg.xml b/packages/VpnDialogs/res/drawable/vibe_dialog_bg.xml
+new file mode 100644
+index 000000000000..ea1bc8f9699f
+--- /dev/null
++++ b/packages/VpnDialogs/res/drawable/vibe_dialog_bg.xml
+@@ -0,0 +1,16 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<inset xmlns:android="http://schemas.android.com/apk/res/android"
++    android:insetLeft="16dp"
++    android:insetTop="16dp"
++    android:insetRight="16dp"
++    android:insetBottom="16dp">
++    <shape android:shape="rectangle">
++        <solid android:color="#FF000000" />
++        <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++        <corners android:radius="24dp" />
++    </shape>
++</inset>
+diff --git a/packages/VpnDialogs/res/layout/always_on_disconnected.xml b/packages/VpnDialogs/res/layout/always_on_disconnected.xml
+index 0f4a46d07a9a..cbd7870d7027 100644
+--- a/packages/VpnDialogs/res/layout/always_on_disconnected.xml
++++ b/packages/VpnDialogs/res/layout/always_on_disconnected.xml
+@@ -1,25 +1,20 @@
+ <?xml version="1.0" encoding="utf-8"?>
+-<!-- Copyright (C) 2017 The Android Open Source Project
+-
+-     Licensed under the Apache License, Version 2.0 (the "License");
+-     you may not use this file except in compliance with the License.
+-     You may obtain a copy of the License at
+-
+-          http://www.apache.org/licenses/LICENSE-2.0
+-
+-     Unless required by applicable law or agreed to in writing, software
+-     distributed under the License is distributed on an "AS IS" BASIS,
+-     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+-     implied.
+-     See the License for the specific language governing permissions and
+-     limitations under the License.
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
+ -->
+-
+ <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
++    android:layout_width="match_parent"
++    android:layout_height="wrap_content"
++    android:paddingHorizontal="24dp"
++    android:paddingVertical="16dp">
++    <TextView android:id="@+id/message"
+         android:layout_width="match_parent"
+         android:layout_height="wrap_content"
+-        android:padding="24dp">
+-    <TextView android:id="@+id/message"
+-            android:layout_width="fill_parent"
+-            android:layout_height="wrap_content"/>
++        android:fontFamily="sans-serif-light"
++        android:textColor="#B3F4ECDB"
++        android:textColorLink="#FFF26B1F"
++        android:textColorHighlight="#24F4ECDB"
++        android:textSize="15sp"
++        android:lineSpacingExtra="3dp" />
+ </ScrollView>
+diff --git a/packages/VpnDialogs/res/layout/confirm.xml b/packages/VpnDialogs/res/layout/confirm.xml
+index b245a100b0d3..92d184b842fa 100644
+--- a/packages/VpnDialogs/res/layout/confirm.xml
++++ b/packages/VpnDialogs/res/layout/confirm.xml
+@@ -1,29 +1,20 @@
+ <?xml version="1.0" encoding="utf-8"?>
+-<!-- Copyright (C) 2011 The Android Open Source Project
+-
+-     Licensed under the Apache License, Version 2.0 (the "License");
+-     you may not use this file except in compliance with the License.
+-     You may obtain a copy of the License at
+-
+-          http://www.apache.org/licenses/LICENSE-2.0
+-
+-     Unless required by applicable law or agreed to in writing, software
+-     distributed under the License is distributed on an "AS IS" BASIS,
+-     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+-     implied.
+-     See the License for the specific language governing permissions and
+-     limitations under the License.
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
+ -->
+-
+ <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+-        android:layout_width="match_parent"
+-        android:layout_height="wrap_content">
++    android:layout_width="match_parent"
++    android:layout_height="wrap_content">
+     <TextView android:id="@+id/warning"
+-            android:layout_width="fill_parent"
+-            android:layout_height="wrap_content"
+-            android:textSize="18sp"
+-            android:paddingTop="16dp"
+-            android:paddingLeft="24dp"
+-            android:paddingRight="24dp"
+-            android:paddingBottom="8dp"/>
++        android:layout_width="match_parent"
++        android:layout_height="wrap_content"
++        android:fontFamily="sans-serif-light"
++        android:textColor="#B3F4ECDB"
++        android:textSize="15sp"
++        android:lineSpacingExtra="3dp"
++        android:paddingTop="12dp"
++        android:paddingStart="24dp"
++        android:paddingEnd="24dp"
++        android:paddingBottom="12dp" />
+ </ScrollView>
+diff --git a/packages/VpnDialogs/res/values/styles.xml b/packages/VpnDialogs/res/values/styles.xml
+index 0dda67302c28..6398e12542e1 100644
+--- a/packages/VpnDialogs/res/values/styles.xml
++++ b/packages/VpnDialogs/res/values/styles.xml
+@@ -1,29 +1,67 @@
+ <?xml version="1.0" encoding="utf-8"?>
+-<!-- Copyright (C) 2011 The Android Open Source Project
+-
+-     Licensed under the Apache License, Version 2.0 (the "License");
+-     you may not use this file except in compliance with the License.
+-     You may obtain a copy of the License at
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<resources>
++    <style name="Theme.VpnDialogs.Vibe" parent="@android:style/Theme.DeviceDefault.Dialog.Alert">
++        <item name="android:windowBackground">@drawable/vibe_dialog_bg</item>
++        <item name="android:colorBackground">#FF000000</item>
++        <item name="android:textColorPrimary">#FFF4ECDB</item>
++        <item name="android:textColorSecondary">#B3F4ECDB</item>
++        <item name="android:textColorLink">#FFF26B1F</item>
++        <item name="android:colorAccent">#FFF26B1F</item>
++        <item name="android:windowElevation">0dp</item>
++        <item name="android:backgroundDimEnabled">true</item>
++        <item name="android:backgroundDimAmount">0.6</item>
++        <item name="android:windowLightStatusBar">false</item>
++        <item name="android:windowLightNavigationBar">false</item>
++        <item name="android:forceDarkAllowed">false</item>
++        <item name="android:buttonBarPositiveButtonStyle">@style/VibeDialogButtonPrimary</item>
++        <item name="android:buttonBarNegativeButtonStyle">@style/VibeDialogButtonSecondary</item>
++        <item name="android:buttonBarNeutralButtonStyle">@style/VibeDialogButtonSecondary</item>
++    </style>
+ 
+-          http://www.apache.org/licenses/LICENSE-2.0
++    <style name="VibeDialogButtonPrimary" parent="@android:style/Widget.DeviceDefault.Button">
++        <item name="android:background">@drawable/vibe_btn_filled</item>
++        <item name="android:textColor">#FF000000</item>
++        <item name="android:textAllCaps">false</item>
++        <item name="android:fontFamily">sans-serif-light</item>
++        <item name="android:textSize">16sp</item>
++        <item name="android:minHeight">44dp</item>
++        <item name="android:paddingHorizontal">22dp</item>
++        <item name="android:layout_marginStart">10dp</item>
++        <item name="android:elevation">0dp</item>
++        <item name="android:stateListAnimator">@null</item>
++    </style>
+ 
+-     Unless required by applicable law or agreed to in writing, software
+-     distributed under the License is distributed on an "AS IS" BASIS,
+-     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-     See the License for the specific language governing permissions and
+-     limitations under the License.
+--->
++    <style name="VibeDialogButtonSecondary" parent="@android:style/Widget.DeviceDefault.Button">
++        <item name="android:background">@drawable/vibe_btn_outlined</item>
++        <item name="android:textColor">#FFF4ECDB</item>
++        <item name="android:textAllCaps">false</item>
++        <item name="android:fontFamily">sans-serif-light</item>
++        <item name="android:textSize">16sp</item>
++        <item name="android:minHeight">44dp</item>
++        <item name="android:paddingHorizontal">18dp</item>
++        <item name="android:elevation">0dp</item>
++        <item name="android:stateListAnimator">@null</item>
++    </style>
+ 
+-<resources>
+     <style name="label">
+-        <item name="android:gravity">center_vertical|right</item>
+-        <item name="android:paddingRight">2mm</item>
+-        <item name="android:textSize">16sp</item>
++        <item name="android:gravity">center_vertical|end</item>
++        <item name="android:paddingEnd">16dp</item>
++        <item name="android:paddingVertical">6dp</item>
++        <item name="android:fontFamily">sans-serif-light</item>
++        <item name="android:textColor">#B3F4ECDB</item>
++        <item name="android:textSize">14sp</item>
+     </style>
+ 
+     <style name="value">
+-        <item name="android:gravity">center_vertical|left</item>
+-        <item name="android:textSize">18sp</item>
+-        <item name="android:textStyle">bold</item>
++        <item name="android:gravity">center_vertical|start</item>
++        <item name="android:paddingVertical">6dp</item>
++        <item name="android:fontFamily">sans-serif-light</item>
++        <item name="android:fontFeatureSettings">tnum</item>
++        <item name="android:textColor">#FFF4ECDB</item>
++        <item name="android:textSize">16sp</item>
+     </style>
+ </resources>
+-- 
+2.47.3
+

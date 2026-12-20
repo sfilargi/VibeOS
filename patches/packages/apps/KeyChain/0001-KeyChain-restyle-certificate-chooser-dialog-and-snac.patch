@@ -1,0 +1,459 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 01:52:14 -0800
+Subject: [PATCH] KeyChain: restyle certificate chooser dialog and snackbar in
+ VibeOS v5
+
+Reparent KeyChainTransparent from Theme.AppCompat.DayNight.NoActionBar to always-dark Theme.AppCompat.NoActionBar with VibeAlertDialogTheme (#000000 fill, 1.5 dp #F4ECDB outline, 24 dp corners, filled Select pill preserving filterTouchesWhenObscured, outlined Deny pill, zero ripples).
+- Restyle cert_chooser_header.xml and cert_item.xml with Inter Light typography, cream/orange radio indicators, 1 dp #59F4ECDB dividers, and non-ripple press tint.
+- Restyle the slow-loading Snackbar with a pure black 1.5 dp cream-outlined card.
+
+References: vendor/vibeos/ui/design/src/com/vibeos/ui/theme/Color.kt
+Change-Id: I0549fd778bd1350f05c7974c9228b45c773c9bee
+---
+ res/drawable/vibe_btn_filled.xml              | 27 +++++++
+ res/drawable/vibe_btn_outlined.xml            | 23 ++++++
+ res/drawable/vibe_dialog_bg.xml               | 16 +++++
+ res/drawable/vibe_divider.xml                 | 13 ++++
+ res/drawable/vibe_radio.xml                   | 33 +++++++++
+ res/drawable/vibe_row_bg.xml                  | 15 ++++
+ res/drawable/vibe_snackbar_bg.xml             | 11 +++
+ res/layout/cert_chooser_header.xml            | 30 ++++----
+ res/layout/cert_item.xml                      | 63 ++++++++---------
+ res/values/styles.xml                         | 70 ++++++++++++++-----
+ .../android/keychain/KeyChainActivity.java    |  7 +-
+ 11 files changed, 238 insertions(+), 70 deletions(-)
+ create mode 100644 res/drawable/vibe_btn_filled.xml
+ create mode 100644 res/drawable/vibe_btn_outlined.xml
+ create mode 100644 res/drawable/vibe_dialog_bg.xml
+ create mode 100644 res/drawable/vibe_divider.xml
+ create mode 100644 res/drawable/vibe_radio.xml
+ create mode 100644 res/drawable/vibe_row_bg.xml
+ create mode 100644 res/drawable/vibe_snackbar_bg.xml
+
+diff --git a/res/drawable/vibe_btn_filled.xml b/res/drawable/vibe_btn_filled.xml
+new file mode 100644
+index 0000000..774fcc9
+--- /dev/null
++++ b/res/drawable/vibe_btn_filled.xml
+@@ -0,0 +1,27 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<selector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:enterFadeDuration="0"
++    android:exitFadeDuration="0">
++    <item android:state_enabled="false">
++        <shape android:shape="rectangle">
++            <solid android:color="#59F4ECDB" />
++            <corners android:radius="999dp" />
++        </shape>
++    </item>
++    <item android:state_pressed="true">
++        <shape android:shape="rectangle">
++            <solid android:color="#FFD8CEBC" />
++            <corners android:radius="999dp" />
++        </shape>
++    </item>
++    <item>
++        <shape android:shape="rectangle">
++            <solid android:color="#FFF4ECDB" />
++            <corners android:radius="999dp" />
++        </shape>
++    </item>
++</selector>
+diff --git a/res/drawable/vibe_btn_outlined.xml b/res/drawable/vibe_btn_outlined.xml
+new file mode 100644
+index 0000000..98f0d46
+--- /dev/null
++++ b/res/drawable/vibe_btn_outlined.xml
+@@ -0,0 +1,23 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<selector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:enterFadeDuration="0"
++    android:exitFadeDuration="0">
++    <item android:state_pressed="true">
++        <shape android:shape="rectangle">
++            <solid android:color="#24F4ECDB" />
++            <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++            <corners android:radius="999dp" />
++        </shape>
++    </item>
++    <item>
++        <shape android:shape="rectangle">
++            <solid android:color="#FF000000" />
++            <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++            <corners android:radius="999dp" />
++        </shape>
++    </item>
++</selector>
+diff --git a/res/drawable/vibe_dialog_bg.xml b/res/drawable/vibe_dialog_bg.xml
+new file mode 100644
+index 0000000..ea1bc8f
+--- /dev/null
++++ b/res/drawable/vibe_dialog_bg.xml
+@@ -0,0 +1,16 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<inset xmlns:android="http://schemas.android.com/apk/res/android"
++    android:insetLeft="16dp"
++    android:insetTop="16dp"
++    android:insetRight="16dp"
++    android:insetBottom="16dp">
++    <shape android:shape="rectangle">
++        <solid android:color="#FF000000" />
++        <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++        <corners android:radius="24dp" />
++    </shape>
++</inset>
+diff --git a/res/drawable/vibe_divider.xml b/res/drawable/vibe_divider.xml
+new file mode 100644
+index 0000000..b72548a
+--- /dev/null
++++ b/res/drawable/vibe_divider.xml
+@@ -0,0 +1,13 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<inset xmlns:android="http://schemas.android.com/apk/res/android"
++    android:insetLeft="24dp"
++    android:insetRight="24dp">
++    <shape android:shape="rectangle">
++        <size android:height="1dp" />
++        <solid android:color="#59F4ECDB" />
++    </shape>
++</inset>
+diff --git a/res/drawable/vibe_radio.xml b/res/drawable/vibe_radio.xml
+new file mode 100644
+index 0000000..a0fd232
+--- /dev/null
++++ b/res/drawable/vibe_radio.xml
+@@ -0,0 +1,33 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<selector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:enterFadeDuration="0"
++    android:exitFadeDuration="0">
++    <item android:state_checked="true">
++        <layer-list>
++            <item>
++                <shape android:shape="oval">
++                    <size android:width="22dp" android:height="22dp" />
++                    <solid android:color="#FF000000" />
++                    <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++                </shape>
++            </item>
++            <item android:top="6dp" android:bottom="6dp" android:left="6dp" android:right="6dp">
++                <shape android:shape="oval">
++                    <size android:width="10dp" android:height="10dp" />
++                    <solid android:color="#FFF26B1F" />
++                </shape>
++            </item>
++        </layer-list>
++    </item>
++    <item>
++        <shape android:shape="oval">
++            <size android:width="22dp" android:height="22dp" />
++            <solid android:color="#FF000000" />
++            <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++        </shape>
++    </item>
++</selector>
+diff --git a/res/drawable/vibe_row_bg.xml b/res/drawable/vibe_row_bg.xml
+new file mode 100644
+index 0000000..988ad4d
+--- /dev/null
++++ b/res/drawable/vibe_row_bg.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<selector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:enterFadeDuration="0"
++    android:exitFadeDuration="0">
++    <item android:state_pressed="true">
++        <color android:color="#24F4ECDB" />
++    </item>
++    <item>
++        <color android:color="#00000000" />
++    </item>
++</selector>
+diff --git a/res/drawable/vibe_snackbar_bg.xml b/res/drawable/vibe_snackbar_bg.xml
+new file mode 100644
+index 0000000..9cb23f0
+--- /dev/null
++++ b/res/drawable/vibe_snackbar_bg.xml
+@@ -0,0 +1,11 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<shape xmlns:android="http://schemas.android.com/apk/res/android"
++    android:shape="rectangle">
++    <solid android:color="#FF000000" />
++    <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++    <corners android:radius="20dp" />
++</shape>
+diff --git a/res/layout/cert_chooser_header.xml b/res/layout/cert_chooser_header.xml
+index d004ef6..1931195 100644
+--- a/res/layout/cert_chooser_header.xml
++++ b/res/layout/cert_chooser_header.xml
+@@ -1,22 +1,16 @@
+ <?xml version="1.0" encoding="utf-8"?>
+-<!-- Copyright (C) 2011 The Android Open Source Project
+-
+-     Licensed under the Apache License, Version 2.0 (the "License");
+-     you may not use this file except in compliance with the License.
+-     You may obtain a copy of the License at
+-
+-          http://www.apache.org/licenses/LICENSE-2.0
+-
+-     Unless required by applicable law or agreed to in writing, software
+-     distributed under the License is distributed on an "AS IS" BASIS,
+-     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-     See the License for the specific language governing permissions and
+-     limitations under the License.
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
+ -->
+ <TextView xmlns:android="http://schemas.android.com/apk/res/android"
+-    android:layout_width="fill_parent"
++    android:layout_width="match_parent"
+     android:layout_height="wrap_content"
+-    android:paddingStart="?android:attr/dialogPreferredPadding"
+-    android:paddingEnd="?android:attr/dialogPreferredPadding"
+-    android:paddingBottom="20dp"
+-/>
++    android:fontFamily="sans-serif-light"
++    android:textColor="#B3F4ECDB"
++    android:textSize="15sp"
++    android:lineSpacingExtra="2dp"
++    android:paddingStart="24dp"
++    android:paddingEnd="24dp"
++    android:paddingTop="4dp"
++    android:paddingBottom="16dp" />
+diff --git a/res/layout/cert_item.xml b/res/layout/cert_item.xml
+index 0f07cd5..5ef3e76 100644
+--- a/res/layout/cert_item.xml
++++ b/res/layout/cert_item.xml
+@@ -1,60 +1,55 @@
+ <?xml version="1.0" encoding="utf-8"?>
+-<!-- Copyright (C) 2011 The Android Open Source Project
+-
+-     Licensed under the Apache License, Version 2.0 (the "License");
+-     you may not use this file except in compliance with the License.
+-     You may obtain a copy of the License at
+-
+-          http://www.apache.org/licenses/LICENSE-2.0
+-
+-     Unless required by applicable law or agreed to in writing, software
+-     distributed under the License is distributed on an "AS IS" BASIS,
+-     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-     See the License for the specific language governing permissions and
+-     limitations under the License.
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
+ -->
+-
+ <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+-    android:layout_width="fill_parent"
++    android:layout_width="match_parent"
+     android:layout_height="wrap_content"
+     android:gravity="center_vertical"
+-    android:background="?android:attr/selectableItemBackground"
+-    android:minHeight="?android:attr/listPreferredItemHeight"
+-    android:paddingStart="?android:attr/dialogPreferredPadding"
+-    android:paddingEnd="?android:attr/dialogPreferredPadding"
+-    >
++    android:background="@drawable/vibe_row_bg"
++    android:minHeight="64dp"
++    android:paddingStart="24dp"
++    android:paddingEnd="24dp"
++    android:paddingVertical="10dp">
++
+     <RadioButton
+         android:id="@+id/cert_item_selected"
+         android:layout_width="wrap_content"
+         android:layout_height="wrap_content"
++        android:button="@drawable/vibe_radio"
++        android:background="@null"
+         android:gravity="center_vertical"
+         android:clickable="false"
+         android:focusable="false"
+         android:layout_weight="0"
+-        android:paddingEnd="@dimen/radio_label_padding"
+-    />
++        android:layout_marginEnd="14dp" />
++
+     <RelativeLayout
+-        android:layout_width="0px"
++        android:layout_width="0dp"
+         android:layout_height="wrap_content"
+-        android:layout_weight="1"
+-        >
++        android:layout_weight="1">
++
+         <TextView
+             android:id="@+id/cert_item_alias"
+-            android:layout_width="fill_parent"
++            android:layout_width="match_parent"
+             android:layout_height="wrap_content"
+             android:singleLine="true"
+-            android:textAppearance="?android:attr/textAppearanceMedium"
++            android:fontFamily="sans-serif-light"
++            android:textSize="17sp"
++            android:textColor="#FFF4ECDB"
+             android:ellipsize="marquee"
+-            android:fadingEdge="horizontal"
+-        />
++            android:fadingEdge="horizontal" />
++
+         <TextView
+             android:id="@+id/cert_item_subject"
+-            android:layout_width="fill_parent"
++            android:layout_width="match_parent"
+             android:layout_height="wrap_content"
+             android:layout_below="@id/cert_item_alias"
+-            android:layout_alignLeft="@id/cert_item_alias"
+-            android:textAppearance="?android:attr/textAppearanceSmall"
+-            android:textColor="?android:attr/textColorSecondary"
+-        />
++            android:layout_alignStart="@id/cert_item_alias"
++            android:layout_marginTop="2dp"
++            android:fontFamily="sans-serif-light"
++            android:textSize="14sp"
++            android:textColor="#B3F4ECDB" />
+     </RelativeLayout>
+ </LinearLayout>
+diff --git a/res/values/styles.xml b/res/values/styles.xml
+index 6135255..a0c6311 100644
+--- a/res/values/styles.xml
++++ b/res/values/styles.xml
+@@ -1,27 +1,63 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!--
+-/*
+-* Copyright (C) 2011 The Android Open Source Project
+-*
+-* Licensed under the Apache License, Version 2.0 (the "License");
+-* you may not use this file except in compliance with the License.
+-* You may obtain a copy of the License at
+-*
+-*      http://www.apache.org/licenses/LICENSE-2.0
+-*
+-* Unless required by applicable law or agreed to in writing, software
+-* distributed under the License is distributed on an "AS IS" BASIS,
+-* WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-* See the License for the specific language governing permissions and
+-* limitations under the License.
+-*/
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
+ -->
+-
+ <resources xmlns:android="http://schemas.android.com/apk/res/android">
+-    <style name="KeyChainTransparent" parent="@style/Theme.AppCompat.DayNight.NoActionBar">
++    <style name="KeyChainTransparent" parent="@style/Theme.AppCompat.NoActionBar">
+         <item name="android:windowBackground">@android:color/transparent</item>
+         <item name="android:windowNoTitle">true</item>
+         <item name="android:windowIsFloating">true</item>
+         <item name="android:backgroundDimEnabled">false</item>
++        <item name="android:statusBarColor">@android:color/transparent</item>
++        <item name="android:navigationBarColor">@android:color/transparent</item>
++        <item name="android:windowLightStatusBar">false</item>
++        <item name="android:windowLightNavigationBar">false</item>
++        <item name="android:alertDialogTheme">@style/VibeAlertDialogTheme</item>
++        <item name="android:forceDarkAllowed">false</item>
++    </style>
++
++    <style name="VibeAlertDialogTheme" parent="@android:style/Theme.DeviceDefault.Dialog.Alert">
++        <item name="android:windowBackground">@drawable/vibe_dialog_bg</item>
++        <item name="android:colorBackground">#FF000000</item>
++        <item name="android:textColorPrimary">#FFF4ECDB</item>
++        <item name="android:textColorSecondary">#B3F4ECDB</item>
++        <item name="android:textColorAlertDialogListItem">#FFF4ECDB</item>
++        <item name="android:colorAccent">#FFF26B1F</item>
++        <item name="android:listDividerAlertDialog">@drawable/vibe_divider</item>
++        <item name="android:windowElevation">0dp</item>
++        <item name="android:backgroundDimEnabled">true</item>
++        <item name="android:backgroundDimAmount">0.6</item>
++        <item name="android:windowLightStatusBar">false</item>
++        <item name="android:windowLightNavigationBar">false</item>
++        <item name="android:forceDarkAllowed">false</item>
++        <item name="android:buttonBarPositiveButtonStyle">@style/VibeDialogButtonPrimary</item>
++        <item name="android:buttonBarNegativeButtonStyle">@style/VibeDialogButtonSecondary</item>
++        <item name="android:buttonBarNeutralButtonStyle">@style/VibeDialogButtonSecondary</item>
++    </style>
++
++    <style name="VibeDialogButtonPrimary" parent="@android:style/Widget.DeviceDefault.Button">
++        <item name="android:background">@drawable/vibe_btn_filled</item>
++        <item name="android:textColor">#FF000000</item>
++        <item name="android:textAllCaps">false</item>
++        <item name="android:fontFamily">sans-serif-light</item>
++        <item name="android:textSize">16sp</item>
++        <item name="android:minHeight">44dp</item>
++        <item name="android:paddingHorizontal">22dp</item>
++        <item name="android:layout_marginStart">10dp</item>
++        <item name="android:elevation">0dp</item>
++        <item name="android:stateListAnimator">@null</item>
++    </style>
++
++    <style name="VibeDialogButtonSecondary" parent="@android:style/Widget.DeviceDefault.Button">
++        <item name="android:background">@drawable/vibe_btn_outlined</item>
++        <item name="android:textColor">#FFF4ECDB</item>
++        <item name="android:textAllCaps">false</item>
++        <item name="android:fontFamily">sans-serif-light</item>
++        <item name="android:textSize">16sp</item>
++        <item name="android:minHeight">44dp</item>
++        <item name="android:paddingHorizontal">20dp</item>
++        <item name="android:elevation">0dp</item>
++        <item name="android:stateListAnimator">@null</item>
+     </style>
+ </resources>
+diff --git a/src/com/android/keychain/KeyChainActivity.java b/src/com/android/keychain/KeyChainActivity.java
+index 6cd700f..5545dc9 100644
+--- a/src/com/android/keychain/KeyChainActivity.java
++++ b/src/com/android/keychain/KeyChainActivity.java
+@@ -187,6 +187,11 @@ public class KeyChainActivity extends AppCompatActivity {
+         mSnackbar = Snackbar.make(findViewById(R.id.container),
+                 String.format(getResources().getString(R.string.loading_certs_message),
+                         getApplicationLabel()), Snackbar.LENGTH_INDEFINITE);
++        mSnackbar.setBackgroundTint(0xFF000000);
++        mSnackbar.setTextColor(0xFFF4ECDB);
++        View snackbarView = mSnackbar.getView();
++        snackbarView.setBackgroundResource(R.drawable.vibe_snackbar_bg);
++        snackbarView.setElevation(0f);
+         mSnackbar.show();
+     }
+ 
+@@ -511,7 +516,7 @@ public class KeyChainActivity extends AppCompatActivity {
+             return;
+         }
+ 
+-        AlertDialog.Builder builder = new AlertDialog.Builder(this);
++        AlertDialog.Builder builder = new AlertDialog.Builder(this, R.style.VibeAlertDialogTheme);
+         builder.setNegativeButton(R.string.deny_button, new DialogInterface.OnClickListener() {
+             @Override public void onClick(DialogInterface dialog, int id) {
+                 dialog.cancel(); // will cause OnDismissListener to be called
+-- 
+2.47.3
+

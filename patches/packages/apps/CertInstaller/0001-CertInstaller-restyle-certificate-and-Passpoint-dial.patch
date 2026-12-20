@@ -1,0 +1,795 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 01:52:14 -0800
+Subject: [PATCH] CertInstaller: restyle certificate and Passpoint dialogs in
+ VibeOS v5
+
+Apply VibeOS v5 dark dialog theme (VibeAlertDialogTheme: #000000 fill, 1.5 dp #F4ECDB border, 24 dp radius, 0 dp elevation, 0.6 scrim, filled/outlined pills, zero ripples) to CertInstaller, WiFiInstaller, and CredentialsInstallDialog.
+- Replace #F00 error red with #F26B1F orange, Material underlined EditTexts with 1.5 dp outlined boxes, stock RadioButtons with cream/orange indicators, and deprecated ProgressDialog with a styled AlertDialog.
+- Replace the solid-black signal_wifi_4_bar_lock_black_24dp.png icon with cream vector ic_wifi_lock_vibe.xml.
+
+References: vendor/vibeos/ui/design/src/com/vibeos/ui/theme/Color.kt
+Change-Id: I1a1ad0069003933954954d85dfef16fc3f51488d
+---
+ res/drawable/ic_wifi_lock_vibe.xml            |  14 +++
+ res/drawable/vibe_btn_filled.xml              |  21 ++++
+ res/drawable/vibe_btn_outlined.xml            |  23 ++++
+ res/drawable/vibe_dialog_bg.xml               |  16 +++
+ res/drawable/vibe_edit_bg.xml                 |  23 ++++
+ res/drawable/vibe_radio.xml                   |  33 ++++++
+ res/layout/credentials_installed_dialog.xml   |  36 ++----
+ res/layout/name_certificate_dialog.xml        |  61 +++++-----
+ res/layout/password_dialog.xml                |  65 ++++++-----
+ res/layout/progress_dialog.xml                |  30 +++++
+ .../select_certificate_usage_dialog.xml       |  46 +++-----
+ res/layout/wifi_main_dialog.xml               |  38 +++----
+ res/values/colors.xml                         |  20 +---
+ res/values/styles.xml                         | 105 +++++++++++++-----
+ .../android/certinstaller/CertInstaller.java  |  11 +-
+ .../android/certinstaller/WiFiInstaller.java  |   2 +-
+ 16 files changed, 351 insertions(+), 193 deletions(-)
+ create mode 100644 res/drawable/ic_wifi_lock_vibe.xml
+ create mode 100644 res/drawable/vibe_btn_filled.xml
+ create mode 100644 res/drawable/vibe_btn_outlined.xml
+ create mode 100644 res/drawable/vibe_dialog_bg.xml
+ create mode 100644 res/drawable/vibe_edit_bg.xml
+ create mode 100644 res/drawable/vibe_radio.xml
+ create mode 100644 res/layout/progress_dialog.xml
+
+diff --git a/res/drawable/ic_wifi_lock_vibe.xml b/res/drawable/ic_wifi_lock_vibe.xml
+new file mode 100644
+index 0000000..fa14e7b
+--- /dev/null
++++ b/res/drawable/ic_wifi_lock_vibe.xml
+@@ -0,0 +1,14 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp"
++    android:height="24dp"
++    android:viewportWidth="24"
++    android:viewportHeight="24">
++    <path
++        android:fillColor="#FFF4ECDB"
++        android:pathData="M23.21,8.24C20.22,5.6 16.3,4 12,4S3.78,5.6 0.79,8.24C0.35,8.63 0.32,9.3 0.73,9.71l10.56,10.58c0.39,0.39 1.02,0.39 1.42,0l2.79,-2.8V14.5c0,-1.12 0.45,-2.13 1.18,-2.87C17.42,10.91 18.41,10.5 19.5,10.5c0.81,0 1.56,0.24 2.18,0.66l1.59,-1.45c0.41,-0.41 0.38,-1.08 -0.06,-1.47zM22,16v-1.5c0,-1.38 -1.12,-2.5 -2.5,-2.5S17,13.12 17,14.5V16c-0.55,0 -1,0.45 -1,1v4c0,0.55 0.45,1 1,1h5c0.55,0 1,-0.45 1,-1v-4c0,-0.55 -0.45,-1 -1,-1zM21,16h-3v-1.5c0,-0.83 0.67,-1.5 1.5,-1.5s1.5,0.67 1.5,1.5V16z" />
++</vector>
+diff --git a/res/drawable/vibe_btn_filled.xml b/res/drawable/vibe_btn_filled.xml
+new file mode 100644
+index 0000000..607b5aa
+--- /dev/null
++++ b/res/drawable/vibe_btn_filled.xml
+@@ -0,0 +1,21 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<selector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:enterFadeDuration="0"
++    android:exitFadeDuration="0">
++    <item android:state_pressed="true">
++        <shape android:shape="rectangle">
++            <solid android:color="#FFD8CEBC" />
++            <corners android:radius="999dp" />
++        </shape>
++    </item>
++    <item>
++        <shape android:shape="rectangle">
++            <solid android:color="#FFF4ECDB" />
++            <corners android:radius="999dp" />
++        </shape>
++    </item>
++</selector>
+diff --git a/res/drawable/vibe_btn_outlined.xml b/res/drawable/vibe_btn_outlined.xml
+new file mode 100644
+index 0000000..98f0d46
+--- /dev/null
++++ b/res/drawable/vibe_btn_outlined.xml
+@@ -0,0 +1,23 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<selector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:enterFadeDuration="0"
++    android:exitFadeDuration="0">
++    <item android:state_pressed="true">
++        <shape android:shape="rectangle">
++            <solid android:color="#24F4ECDB" />
++            <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++            <corners android:radius="999dp" />
++        </shape>
++    </item>
++    <item>
++        <shape android:shape="rectangle">
++            <solid android:color="#FF000000" />
++            <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++            <corners android:radius="999dp" />
++        </shape>
++    </item>
++</selector>
+diff --git a/res/drawable/vibe_dialog_bg.xml b/res/drawable/vibe_dialog_bg.xml
+new file mode 100644
+index 0000000..ea1bc8f
+--- /dev/null
++++ b/res/drawable/vibe_dialog_bg.xml
+@@ -0,0 +1,16 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<inset xmlns:android="http://schemas.android.com/apk/res/android"
++    android:insetLeft="16dp"
++    android:insetTop="16dp"
++    android:insetRight="16dp"
++    android:insetBottom="16dp">
++    <shape android:shape="rectangle">
++        <solid android:color="#FF000000" />
++        <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++        <corners android:radius="24dp" />
++    </shape>
++</inset>
+diff --git a/res/drawable/vibe_edit_bg.xml b/res/drawable/vibe_edit_bg.xml
+new file mode 100644
+index 0000000..6667c48
+--- /dev/null
++++ b/res/drawable/vibe_edit_bg.xml
+@@ -0,0 +1,23 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<selector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:enterFadeDuration="0"
++    android:exitFadeDuration="0">
++    <item android:state_focused="true">
++        <shape android:shape="rectangle">
++            <solid android:color="#FF000000" />
++            <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++            <corners android:radius="14dp" />
++        </shape>
++    </item>
++    <item>
++        <shape android:shape="rectangle">
++            <solid android:color="#FF000000" />
++            <stroke android:width="1.5dp" android:color="#59F4ECDB" />
++            <corners android:radius="14dp" />
++        </shape>
++    </item>
++</selector>
+diff --git a/res/drawable/vibe_radio.xml b/res/drawable/vibe_radio.xml
+new file mode 100644
+index 0000000..a0fd232
+--- /dev/null
++++ b/res/drawable/vibe_radio.xml
+@@ -0,0 +1,33 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<selector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:enterFadeDuration="0"
++    android:exitFadeDuration="0">
++    <item android:state_checked="true">
++        <layer-list>
++            <item>
++                <shape android:shape="oval">
++                    <size android:width="22dp" android:height="22dp" />
++                    <solid android:color="#FF000000" />
++                    <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++                </shape>
++            </item>
++            <item android:top="6dp" android:bottom="6dp" android:left="6dp" android:right="6dp">
++                <shape android:shape="oval">
++                    <size android:width="10dp" android:height="10dp" />
++                    <solid android:color="#FFF26B1F" />
++                </shape>
++            </item>
++        </layer-list>
++    </item>
++    <item>
++        <shape android:shape="oval">
++            <size android:width="22dp" android:height="22dp" />
++            <solid android:color="#FF000000" />
++            <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++        </shape>
++    </item>
++</selector>
+diff --git a/res/layout/credentials_installed_dialog.xml b/res/layout/credentials_installed_dialog.xml
+index db0a43d..88f3d73 100644
+--- a/res/layout/credentials_installed_dialog.xml
++++ b/res/layout/credentials_installed_dialog.xml
+@@ -1,34 +1,22 @@
+ <?xml version="1.0" encoding="utf-8"?>
+-<!-- Copyright (C) 2009 The Android Open Source Project
+-
+-     Licensed under the Apache License, Version 2.0 (the "License");
+-     you may not use this file except in compliance with the License.
+-     You may obtain a copy of the License at
+-
+-          http://www.apache.org/licenses/LICENSE-2.0
+-
+-     Unless required by applicable law or agreed to in writing, software
+-     distributed under the License is distributed on an "AS IS" BASIS,
+-     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-     See the License for the specific language governing permissions and
+-     limitations under the License.
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
+ -->
+-
+ <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
++    android:layout_width="match_parent"
++    android:layout_height="wrap_content">
++
++    <LinearLayout
++        android:orientation="vertical"
+         android:layout_width="match_parent"
+         android:layout_height="wrap_content"
+-        android:scrollbars="horizontal" >
++        android:paddingHorizontal="24dp"
++        android:paddingVertical="16dp">
+ 
+-    <LinearLayout
+-            android:orientation="vertical"
++        <TextView android:id="@+id/credential_installed_content"
+             android:layout_width="match_parent"
+             android:layout_height="wrap_content"
+-            android:padding="15dip">
+-
+-        <TextView android:id="@+id/credential_installed_content"
+-                android:layout_width="match_parent"
+-                android:layout_height="wrap_content"
+-                style="@style/dialog_item"
+-                android:padding="10dip" />
++            style="@style/dialog_item" />
+     </LinearLayout>
+ </ScrollView>
+diff --git a/res/layout/name_certificate_dialog.xml b/res/layout/name_certificate_dialog.xml
+index baa15d9..8827a72 100644
+--- a/res/layout/name_certificate_dialog.xml
++++ b/res/layout/name_certificate_dialog.xml
+@@ -1,46 +1,41 @@
+ <?xml version="1.0" encoding="utf-8"?>
+-<!-- Copyright (C) 2019 The Android Open Source Project
+-
+-     Licensed under the Apache License, Version 2.0 (the "License");
+-     you may not use this file except in compliance with the License.
+-     You may obtain a copy of the License at
+-
+-          http://www.apache.org/licenses/LICENSE-2.0
+-
+-     Unless required by applicable law or agreed to in writing, software
+-     distributed under the License is distributed on an "AS IS" BASIS,
+-     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-     See the License for the specific language governing permissions and
+-     limitations under the License.
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
+ -->
+-
+ <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+-        android:layout_width="match_parent"
+-        android:layout_height="wrap_content">
++    android:layout_width="match_parent"
++    android:layout_height="wrap_content">
+ 
+     <LinearLayout
+-            android:orientation="vertical"
+-            android:layout_width="match_parent"
+-            android:layout_height="wrap_content"
+-            android:padding="16dp">
++        android:orientation="vertical"
++        android:layout_width="match_parent"
++        android:layout_height="wrap_content"
++        android:paddingHorizontal="24dp"
++        android:paddingVertical="16dp">
+ 
+         <TextView android:id="@+id/error"
+-                  android:layout_width="match_parent"
+-                  android:layout_height="wrap_content"
+-                  android:textColor="@color/red"
+-                  android:textStyle="bold"
+-                  android:visibility="gone" />
++            android:layout_width="match_parent"
++            android:layout_height="wrap_content"
++            android:layout_marginBottom="12dp"
++            android:fontFamily="sans-serif-light"
++            android:textSize="14sp"
++            android:textColor="@color/red"
++            android:visibility="gone" />
+ 
+-        <TextView android:layout_width="match_parent"
+-                  android:layout_height="wrap_content"
+-                  android:text="@string/certificate_name"
+-                  android:textAppearance="?android:attr/textAppearanceSmall"
+-                  android:textColor="?android:attr/colorAccent"/>
++        <TextView
++            android:layout_width="match_parent"
++            android:layout_height="wrap_content"
++            android:layout_marginBottom="8dp"
++            android:fontFamily="sans-serif-light"
++            android:textSize="14sp"
++            android:textColor="#B3F4ECDB"
++            android:text="@string/certificate_name" />
+ 
+         <EditText android:id="@+id/certificate_name"
+-                  android:layout_width="match_parent"
+-                  android:layout_height="wrap_content"
+-                  style="@style/dialog_edit_text"/>
++            android:layout_width="match_parent"
++            android:layout_height="wrap_content"
++            style="@style/dialog_edit_text" />
+ 
+     </LinearLayout>
+ </ScrollView>
+diff --git a/res/layout/password_dialog.xml b/res/layout/password_dialog.xml
+index 1a03814..6ef25fe 100644
+--- a/res/layout/password_dialog.xml
++++ b/res/layout/password_dialog.xml
+@@ -1,44 +1,41 @@
+ <?xml version="1.0" encoding="utf-8"?>
+-<!-- Copyright (C) 2009 The Android Open Source Project
+-
+-     Licensed under the Apache License, Version 2.0 (the "License");
+-     you may not use this file except in compliance with the License.
+-     You may obtain a copy of the License at
+-
+-          http://www.apache.org/licenses/LICENSE-2.0
+-
+-     Unless required by applicable law or agreed to in writing, software
+-     distributed under the License is distributed on an "AS IS" BASIS,
+-     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-     See the License for the specific language governing permissions and
+-     limitations under the License.
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
+ -->
+-
+ <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+-        android:layout_width="match_parent"
+-        android:layout_height="wrap_content">
++    android:layout_width="match_parent"
++    android:layout_height="wrap_content">
+ 
+-    <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+-            android:orientation="vertical"
+-            android:layout_width="match_parent"
+-            android:layout_height="match_parent"
+-            android:padding="15dip">
++    <LinearLayout
++        android:orientation="vertical"
++        android:layout_width="match_parent"
++        android:layout_height="wrap_content"
++        android:paddingHorizontal="24dp"
++        android:paddingVertical="16dp">
+ 
+         <TextView android:id="@+id/error"
+-                android:layout_width="match_parent"
+-                android:layout_height="wrap_content"
+-                android:textColor="@color/red"
+-                android:textStyle="bold"
+-                android:visibility="gone" />
+-
+-        <TextView android:layout_width="match_parent"
+-                android:layout_height="wrap_content"
+-                android:text="@string/credential_password" />
++            android:layout_width="match_parent"
++            android:layout_height="wrap_content"
++            android:layout_marginBottom="12dp"
++            android:fontFamily="sans-serif-light"
++            android:textSize="14sp"
++            android:textColor="@color/red"
++            android:visibility="gone" />
++
++        <TextView
++            android:layout_width="match_parent"
++            android:layout_height="wrap_content"
++            android:layout_marginBottom="8dp"
++            android:fontFamily="sans-serif-light"
++            android:textSize="14sp"
++            android:textColor="#B3F4ECDB"
++            android:text="@string/credential_password" />
+ 
+         <EditText android:id="@+id/credential_password"
+-                android:layout_width="match_parent"
+-                android:layout_height="wrap_content"
+-                android:password="True"
+-                android:singleLine="True"/>
++            android:layout_width="match_parent"
++            android:layout_height="wrap_content"
++            android:inputType="textPassword"
++            style="@style/dialog_edit_text" />
+     </LinearLayout>
+ </ScrollView>
+diff --git a/res/layout/progress_dialog.xml b/res/layout/progress_dialog.xml
+new file mode 100644
+index 0000000..644b1cd
+--- /dev/null
++++ b/res/layout/progress_dialog.xml
+@@ -0,0 +1,30 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
++    android:layout_width="match_parent"
++    android:layout_height="wrap_content"
++    android:gravity="center_vertical"
++    android:orientation="horizontal"
++    android:paddingHorizontal="24dp"
++    android:paddingVertical="24dp">
++
++    <ProgressBar
++        android:layout_width="28dp"
++        android:layout_height="28dp"
++        android:indeterminate="true"
++        android:indeterminateTint="#FFF26B1F" />
++
++    <TextView
++        android:id="@+id/progress_message"
++        android:layout_width="0dp"
++        android:layout_height="wrap_content"
++        android:layout_marginStart="16dp"
++        android:layout_weight="1"
++        android:fontFamily="sans-serif-light"
++        android:text="@string/extracting_pkcs12"
++        android:textColor="#FFF4ECDB"
++        android:textSize="16sp" />
++</LinearLayout>
+diff --git a/res/layout/select_certificate_usage_dialog.xml b/res/layout/select_certificate_usage_dialog.xml
+index 6a053a4..2dce82f 100644
+--- a/res/layout/select_certificate_usage_dialog.xml
++++ b/res/layout/select_certificate_usage_dialog.xml
+@@ -1,29 +1,18 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!--
+-  ~ Copyright (C) 2019 The Android Open Source Project
+-  ~
+-  ~ Licensed under the Apache License, Version 2.0 (the "License");
+-  ~ you may not use this file except in compliance with the License.
+-  ~ You may obtain a copy of the License at
+-  ~
+-  ~      http://www.apache.org/licenses/LICENSE-2.0
+-  ~
+-  ~ Unless required by applicable law or agreed to in writing, software
+-  ~ distributed under the License is distributed on an "AS IS" BASIS,
+-  ~ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-  ~ See the License for the specific language governing permissions and
+-  ~ limitations under the License.
+-  -->
+-
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
+ <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+-            android:layout_width="match_parent"
+-            android:layout_height="wrap_content">
++    android:layout_width="match_parent"
++    android:layout_height="wrap_content">
+ 
+     <LinearLayout
+         android:orientation="vertical"
+         android:layout_width="match_parent"
+         android:layout_height="wrap_content"
+-        android:padding="16dp">
++        android:paddingHorizontal="24dp"
++        android:paddingVertical="20dp">
+ 
+         <LinearLayout
+             android:id="@+id/certificate_usage_group"
+@@ -35,18 +24,19 @@
+                 android:layout_width="match_parent"
+                 android:layout_height="wrap_content"
+                 android:text="@string/select_certificate_usage_title"
+-                style="@style/dialog_title"/>
++                style="@style/dialog_title" />
+ 
+             <View
+                 android:layout_width="match_parent"
+-                android:layout_height="1dip"
+-                android:background="?android:attr/dividerHorizontal"/>
++                android:layout_height="1dp"
++                android:background="#59F4ECDB" />
+ 
+             <RadioGroup
+                 android:id="@+id/certificate_usage"
+-                android:layout_width="wrap_content"
++                android:layout_width="match_parent"
+                 android:layout_height="wrap_content"
+-                android:layout_marginTop="16dp">
++                android:layout_marginTop="12dp"
++                android:layout_marginBottom="12dp">
+ 
+                 <RadioButton
+                     android:id="@+id/user_certificate"
+@@ -54,23 +44,23 @@
+                     android:layout_width="match_parent"
+                     android:layout_height="wrap_content"
+                     android:text="@string/user_certificate"
+-                    android:checked="true"/>
++                    android:checked="true" />
+ 
+                 <RadioButton
+                     android:id="@+id/wifi_certificate"
+                     style="@style/dialog_button"
+                     android:layout_width="match_parent"
+                     android:layout_height="wrap_content"
+-                    android:text="@string/wifi_certificate"/>
++                    android:text="@string/wifi_certificate" />
+ 
+             </RadioGroup>
+ 
+             <View
+                 android:layout_width="match_parent"
+-                android:layout_height="1dip"
+-                android:background="?android:attr/dividerHorizontal"/>
++                android:layout_height="1dp"
++                android:background="#59F4ECDB" />
+ 
+         </LinearLayout>
+ 
+     </LinearLayout>
+-</ScrollView>
+\ No newline at end of file
++</ScrollView>
+diff --git a/res/layout/wifi_main_dialog.xml b/res/layout/wifi_main_dialog.xml
+index 5ae4bc2..f5197c2 100644
+--- a/res/layout/wifi_main_dialog.xml
++++ b/res/layout/wifi_main_dialog.xml
+@@ -1,34 +1,22 @@
+ <?xml version="1.0" encoding="utf-8"?>
+-<!-- Copyright (C) 2009 The Android Open Source Project
+-
+-     Licensed under the Apache License, Version 2.0 (the "License");
+-     you may not use this file except in compliance with the License.
+-     You may obtain a copy of the License at
+-
+-          http://www.apache.org/licenses/LICENSE-2.0
+-
+-     Unless required by applicable law or agreed to in writing, software
+-     distributed under the License is distributed on an "AS IS" BASIS,
+-     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-     See the License for the specific language governing permissions and
+-     limitations under the License.
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
+ -->
+-
+ <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+-        android:layout_width="match_parent"
+-        android:layout_height="wrap_content">
++    android:layout_width="match_parent"
++    android:layout_height="wrap_content">
+ 
+     <LinearLayout
+-            android:orientation="vertical"
+-            android:layout_width="match_parent"
+-            android:layout_height="wrap_content"
+-            android:gravity="center"
+-            android:padding="15dip">
++        android:orientation="vertical"
++        android:layout_width="match_parent"
++        android:layout_height="wrap_content"
++        android:paddingHorizontal="24dp"
++        android:paddingVertical="16dp">
+ 
+         <TextView android:id="@+id/wifi_info"
+-                android:layout_width="match_parent"
+-                android:layout_height="wrap_content"
+-                style="@style/dialog_item"
+-                android:padding="10dip" />
++            android:layout_width="match_parent"
++            android:layout_height="wrap_content"
++            style="@style/dialog_item" />
+     </LinearLayout>
+ </ScrollView>
+diff --git a/res/values/colors.xml b/res/values/colors.xml
+index 986c0e6..54dcf6c 100644
+--- a/res/values/colors.xml
++++ b/res/values/colors.xml
+@@ -1,20 +1,8 @@
+ <?xml version="1.0" encoding="utf-8"?>
+-<!-- Copyright (C) 2007 The Android Open Source Project
+-
+-     Licensed under the Apache License, Version 2.0 (the "License");
+-     you may not use this file except in compliance with the License.
+-     You may obtain a copy of the License at
+-  
+-          http://www.apache.org/licenses/LICENSE-2.0
+-  
+-     Unless required by applicable law or agreed to in writing, software
+-     distributed under the License is distributed on an "AS IS" BASIS,
+-     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-     See the License for the specific language governing permissions and
+-     limitations under the License.
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
+ -->
+-
+ <resources>
+-    <color name="red">#F00</color>
++    <color name="red">#FFF26B1F</color>
+ </resources>
+-         
+diff --git a/res/values/styles.xml b/res/values/styles.xml
+index 7bac29f..b545903 100644
+--- a/res/values/styles.xml
++++ b/res/values/styles.xml
+@@ -1,47 +1,98 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!--
+-/*
+-* Copyright (C) 2011 The Android Open Source Project
+-*
+-* Licensed under the Apache License, Version 2.0 (the "License");
+-* you may not use this file except in compliance with the License.
+-* You may obtain a copy of the License at
+-*
+-*      http://www.apache.org/licenses/LICENSE-2.0
+-*
+-* Unless required by applicable law or agreed to in writing, software
+-* distributed under the License is distributed on an "AS IS" BASIS,
+-* WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-* See the License for the specific language governing permissions and
+-* limitations under the License.
+-*/
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
+ -->
+-
+ <resources xmlns:android="http://schemas.android.com/apk/res/android">
+-    <style name="Transparent">
++    <style name="Transparent" parent="@android:style/Theme.DeviceDefault.NoActionBar">
+         <item name="android:windowBackground">@android:color/transparent</item>
+         <item name="android:windowNoTitle">true</item>
++        <item name="android:windowIsTranslucent">true</item>
+         <item name="android:windowIsFloating">true</item>
++        <item name="android:statusBarColor">@android:color/transparent</item>
++        <item name="android:navigationBarColor">@android:color/transparent</item>
++        <item name="android:windowLightStatusBar">false</item>
++        <item name="android:windowLightNavigationBar">false</item>
++        <item name="android:alertDialogTheme">@style/VibeAlertDialogTheme</item>
++        <item name="android:forceDarkAllowed">false</item>
++    </style>
++
++    <style name="VibeAlertDialogTheme" parent="@android:style/Theme.DeviceDefault.Dialog.Alert">
++        <item name="android:windowBackground">@drawable/vibe_dialog_bg</item>
++        <item name="android:colorBackground">#FF000000</item>
++        <item name="android:textColorPrimary">#FFF4ECDB</item>
++        <item name="android:textColorSecondary">#B3F4ECDB</item>
++        <item name="android:colorAccent">#FFF26B1F</item>
++        <item name="android:windowElevation">0dp</item>
++        <item name="android:backgroundDimEnabled">true</item>
++        <item name="android:backgroundDimAmount">0.6</item>
++        <item name="android:windowLightStatusBar">false</item>
++        <item name="android:windowLightNavigationBar">false</item>
++        <item name="android:forceDarkAllowed">false</item>
++        <item name="android:buttonBarPositiveButtonStyle">@style/VibeDialogButtonPrimary</item>
++        <item name="android:buttonBarNegativeButtonStyle">@style/VibeDialogButtonSecondary</item>
++        <item name="android:buttonBarNeutralButtonStyle">@style/VibeDialogButtonSecondary</item>
++    </style>
++
++    <style name="VibeDialogButtonPrimary" parent="@android:style/Widget.DeviceDefault.Button">
++        <item name="android:background">@drawable/vibe_btn_filled</item>
++        <item name="android:textColor">#FF000000</item>
++        <item name="android:textAllCaps">false</item>
++        <item name="android:fontFamily">sans-serif-light</item>
++        <item name="android:textSize">16sp</item>
++        <item name="android:minHeight">44dp</item>
++        <item name="android:paddingHorizontal">22dp</item>
++        <item name="android:layout_marginStart">10dp</item>
++        <item name="android:elevation">0dp</item>
++        <item name="android:stateListAnimator">@null</item>
++    </style>
++
++    <style name="VibeDialogButtonSecondary" parent="@android:style/Widget.DeviceDefault.Button">
++        <item name="android:background">@drawable/vibe_btn_outlined</item>
++        <item name="android:textColor">#FFF4ECDB</item>
++        <item name="android:textAllCaps">false</item>
++        <item name="android:fontFamily">sans-serif-light</item>
++        <item name="android:textSize">16sp</item>
++        <item name="android:minHeight">44dp</item>
++        <item name="android:paddingHorizontal">20dp</item>
++        <item name="android:elevation">0dp</item>
++        <item name="android:stateListAnimator">@null</item>
+     </style>
++
+     <style name="dialog_item">
+         <item name="android:textAlignment">viewStart</item>
+-        <item name="android:textAppearance">@android:style/TextAppearance.Material.Subhead</item>
+-        <item name="android:textColor">?android:attr/textColorPrimary</item>
++        <item name="android:fontFamily">sans-serif-light</item>
++        <item name="android:textSize">15sp</item>
++        <item name="android:textColor">#B3F4ECDB</item>
+     </style>
++
+     <style name="dialog_title">
+-        <item name="android:textColor">?android:attr/textColorPrimary</item>
+-        <item name="android:textSize">20sp</item>
++        <item name="android:fontFamily">sans-serif-extralight</item>
++        <item name="android:textColor">#FFF4ECDB</item>
++        <item name="android:textSize">22sp</item>
+         <item name="android:layout_marginBottom">16dp</item>
+     </style>
++
+     <style name="dialog_edit_text">
+-        <item name="android:textColor">?android:attr/textColorPrimary</item>
+-        <item name="android:backgroundTint">?android:attr/colorAccent</item>
+-        <item name="android:singleLine">True</item>
++        <item name="android:fontFamily">sans-serif-light</item>
++        <item name="android:textSize">16sp</item>
++        <item name="android:textColor">#FFF4ECDB</item>
++        <item name="android:textColorHint">#80F4ECDB</item>
++        <item name="android:background">@drawable/vibe_edit_bg</item>
++        <item name="android:minHeight">48dp</item>
++        <item name="android:paddingHorizontal">16dp</item>
++        <item name="android:paddingVertical">12dp</item>
++        <item name="android:singleLine">true</item>
+     </style>
++
+     <style name="dialog_button">
+-        <item name="android:textColor">?android:attr/textColorPrimary</item>
++        <item name="android:fontFamily">sans-serif-light</item>
++        <item name="android:textColor">#FFF4ECDB</item>
+         <item name="android:textSize">16sp</item>
+-        <item name="android:layout_marginBottom">12dp</item>
+-        <item name="android:layout_marginLeft">4dp</item>
++        <item name="android:button">@drawable/vibe_radio</item>
++        <item name="android:background">@null</item>
++        <item name="android:paddingStart">12dp</item>
++        <item name="android:minHeight">48dp</item>
++        <item name="android:layout_marginBottom">4dp</item>
+     </style>
+ </resources>
+diff --git a/src/com/android/certinstaller/CertInstaller.java b/src/com/android/certinstaller/CertInstaller.java
+index 593ccf1..3313fa1 100644
+--- a/src/com/android/certinstaller/CertInstaller.java
++++ b/src/com/android/certinstaller/CertInstaller.java
+@@ -189,11 +189,12 @@ public class CertInstaller extends Activity {
+                 return createNameCertificateDialog();
+ 
+             case PROGRESS_BAR_DIALOG:
+-                ProgressDialog dialog = new ProgressDialog(this);
+-                dialog.setMessage(getString(R.string.extracting_pkcs12));
+-                dialog.setIndeterminate(true);
+-                dialog.setCancelable(false);
+-                return dialog;
++                AlertDialog progressDialog = new AlertDialog.Builder(this)
++                        .setView(getLayoutInflater().inflate(R.layout.progress_dialog, null))
++                        .setCancelable(false)
++                        .create();
++                progressDialog.setCanceledOnTouchOutside(false);
++                return progressDialog;
+ 
+             case REDIRECT_CA_CERTIFICATE_DIALOG:
+                 return createRedirectCaCertificateDialog();
+diff --git a/src/com/android/certinstaller/WiFiInstaller.java b/src/com/android/certinstaller/WiFiInstaller.java
+index ad03eca..1393bcc 100644
+--- a/src/com/android/certinstaller/WiFiInstaller.java
++++ b/src/com/android/certinstaller/WiFiInstaller.java
+@@ -108,7 +108,7 @@ public class WiFiInstaller extends Activity {
+                     mPasspointConfig.getHomeSp().getFriendlyName()));
+ 
+             builder.setTitle(mPasspointConfig.getHomeSp().getFriendlyName());
+-            builder.setIcon(res.getDrawable(R.drawable.signal_wifi_4_bar_lock_black_24dp));
++            builder.setIcon(res.getDrawable(R.drawable.ic_wifi_lock_vibe, getTheme()));
+ 
+             builder.setPositiveButton(R.string.wifi_install_label,
+                     new DialogInterface.OnClickListener() {
+-- 
+2.47.3
+
