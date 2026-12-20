@@ -333,6 +333,13 @@ cmd_release() {
         fetch || die "fonts fetch failed"
       cmd_browser stage
       cmd_bitwarden stage
+      # Start from empty staging directories (out/target/product/<dev>/system,
+      # system_ext, product, ...), as `m installclean` is meant for and as
+      # LineageOS build bots do before every build: files staged there by
+      # development builds stay otherwise, are not tracked by the build and go
+      # into the images (release 2026122000 carried a stray
+      # system/priv-app/PermissionController next to its APEX copy).
+      cmd_build installclean
       cmd_build dist droid otatools
       # The policy must compile with the stock vendor half the way init will.
       run python3 -I -c 'import sys; sys.path.insert(0, "/src/vendor/vibeos/tools"); from vblobs.__main__ import main; sys.exit(main(sys.argv[1:]))' \

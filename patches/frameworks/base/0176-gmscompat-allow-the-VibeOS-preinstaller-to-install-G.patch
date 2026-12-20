@@ -1,0 +1,53 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 09:19:57 -0800
+Subject: [PATCH 176/176] gmscompat: allow the VibeOS preinstaller to install
+ GmsCore and Play Store
+
+validateApkInstallLocked() blocks installs of com.google.android.gms and
+com.android.vending unless the initiator is shell, the first-party app
+source or Play Store itself. VibeOS installs the sandboxed Google Play
+packages at first boot from org.vibeos.preinstall (privileged system_ext
+app), which was refused with "Installation of ... is blocked to prevent
+breaking gmscompat". Treat the preinstaller like the first-party app
+source, only when it is a system package.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01BnX9wiTHQHs1jcE2Df5hcU
+Change-Id: Ia641c28c5b40e872f24b41e4b2c7b9d38bec78a7
+---
+ .../android/server/pm/PackageInstallerSession.java    | 11 ++++++++++-
+ 1 file changed, 10 insertions(+), 1 deletion(-)
+
+diff --git a/services/core/java/com/android/server/pm/PackageInstallerSession.java b/services/core/java/com/android/server/pm/PackageInstallerSession.java
+index 0839bb8287b3..fcddf0ef88ea 100644
+--- a/services/core/java/com/android/server/pm/PackageInstallerSession.java
++++ b/services/core/java/com/android/server/pm/PackageInstallerSession.java
+@@ -266,6 +266,8 @@ import java.util.stream.Stream;
+ 
+ public class PackageInstallerSession extends IPackageInstallerSession.Stub {
+     private static final String TAG = "PackageInstallerSession";
++    /** VibeOS first-boot preinstaller; see validateApkInstallLocked. */
++    private static final String VIBEOS_PREINSTALL_NAME = "org.vibeos.preinstall";
+     private static final boolean LOGD = true;
+     private static final String REMOVE_MARKER_EXTENSION = ".removed";
+ 
+@@ -5167,7 +5169,14 @@ public class PackageInstallerSession extends IPackageInstallerSession.Stub {
+         }
+ 
+         final String initiatingPackageName = mInstallSource.mInitiatingPackageName;
+-        if (initiatingPackageName != null && !isInstallerShell
++        // VibeOS: the first-boot preinstaller (a privileged system app) installs the sandboxed
++        // Google Play packages, in the same role as the first-party app source.
++        boolean isInstallerVibeOSPreinstall = false;
++        if (VIBEOS_PREINSTALL_NAME.equals(initiatingPackageName)) {
++            final PackageStateInternal ps = pmi.getPackageStateInternal(VIBEOS_PREINSTALL_NAME);
++            isInstallerVibeOSPreinstall = ps != null && ps.isSystem();
++        }
++        if (initiatingPackageName != null && !isInstallerShell && !isInstallerVibeOSPreinstall
+                 && !android.util.PackageUtils.getFirstPartyAppSourcePackageName(mContext)
+                         .equals(initiatingPackageName)) {
+             final int errorCode = PackageManager.INSTALL_FAILED_SESSION_INVALID;
+-- 
+2.47.3
+

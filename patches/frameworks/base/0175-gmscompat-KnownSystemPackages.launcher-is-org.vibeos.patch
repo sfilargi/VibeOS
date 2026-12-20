@@ -1,0 +1,39 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 09:19:57 -0800
+Subject: [PATCH 175/176] gmscompat: KnownSystemPackages.launcher is
+ org.vibeos.launcher
+
+VibeOS ships RamsLauncher (org.vibeos.launcher) and has no Launcher3.
+GosPackageStatePermissions.init() applies a permission to
+KnownSystemPackages.launcher during PackageManagerService.systemReady(),
+and GosPackageStatePermission.Builder.apply() throws
+IllegalStateException("<pkg> is not a system package") on debuggable
+builds. With the upstream GrapheneOS value com.android.launcher3,
+system_server crashed on every boot of release 36 (userdebug).
+
+GrapheneOS sets this field to the launcher it ships; we do the same.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01BnX9wiTHQHs1jcE2Df5hcU
+Change-Id: I46825a9881ae155b564c9e4b351fa96471e96681
+---
+ core/java/android/ext/KnownSystemPackages.java | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/core/java/android/ext/KnownSystemPackages.java b/core/java/android/ext/KnownSystemPackages.java
+index 20020e79264b..0b520535d4a7 100644
+--- a/core/java/android/ext/KnownSystemPackages.java
++++ b/core/java/android/ext/KnownSystemPackages.java
+@@ -34,7 +34,7 @@ public final class KnownSystemPackages {
+     private KnownSystemPackages(Context ctx) {
+         Resources res = ctx.getResources();
+         contactsProvider = "com.android.providers.contacts";
+-        launcher = "com.android.launcher3";
++        launcher = "org.vibeos.launcher";
+         mediaProvider = "com.android.providers.media.module";
+         nfc = "com.android.nfc";
+         permissionController = "com.android.permissioncontroller";
+-- 
+2.47.3
+
