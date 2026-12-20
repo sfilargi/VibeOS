@@ -41,7 +41,7 @@ class Apks(unittest.TestCase):
     def test_stavstore_is_an_fdroid_repo_with_its_own_key(self):
         e = parse(f"StavMail com.stavmail.mail 11 com.stavmail.mail-1.apk {H} {S} any stavstore\n")[0]
         self.assertEqual(_download_url(e),
-                         "https://apk.stavros.fi/fdroid/repo/com.stavmail.mail-1.apk")
+                         "https://apk.lan.stavros.fi/fdroid/repo/com.stavmail.mail-1.apk")
         self.assertTrue(_cache_path(e).endswith(os.path.join("stavstore", "com.stavmail.mail-1.apk")))
         repo, key = FDROID_REPOS["stavstore"]
         self.assertEqual(key, "2f9c44a8723ffc0af49fadc2cd111746bdb9571a0fde05db0720d92af47225b4")

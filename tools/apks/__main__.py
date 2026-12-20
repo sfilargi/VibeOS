@@ -39,7 +39,7 @@ REPO_KEY = "43238d512c1e5eb2d6569f4a3afbf5523418b82e0a3ed1552770abb9a9c9ccab"
 # StavStore (github.com/sfilargi/StavStore), the owner's self-hosted F-Droid repository:
 # docs/DEPLOYMENT.md "Repo fingerprint" (key generated on apps1 2026-12-05), served under
 # /fdroid/repo/ (docs/ARCHITECTURE.md). Same index-v1 format and check as f-droid.org.
-STAVSTORE_REPO = "https://apk.stavros.fi/fdroid/repo/"
+STAVSTORE_REPO = "https://apk.lan.stavros.fi/fdroid/repo/"
 STAVSTORE_REPO_KEY = "2f9c44a8723ffc0af49fadc2cd111746bdb9571a0fde05db0720d92af47225b4"
 FDROID_REPOS = {"fdroid": (REPO, REPO_KEY), "stavstore": (STAVSTORE_REPO, STAVSTORE_REPO_KEY)}
 # GrapheneOS app repository (Apps/app/build.gradle.kts REPO_BASE_URL & REPO_PUBLIC_KEY).

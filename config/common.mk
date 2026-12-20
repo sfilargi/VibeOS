@@ -36,3 +36,7 @@ $(call inherit-product, vendor/vibeos/stavfido2/stavfido2.mk)
 
 # GrapheneOS Sandboxed Google Play compatibility layer (third_party/grapheneos/README.md).
 $(call inherit-product, vendor/vibeos/third_party/grapheneos/gmscompat.mk)
+
+# StavMail, the owner's mail app (prebuilts/apks.txt, source stavstore): installed at first
+# boot as a user app by VibeOSPreinstall, on every VibeOS device, so StavStore updates it.
+PRODUCT_PACKAGES += preinstall_StavMail

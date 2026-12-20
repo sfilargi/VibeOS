@@ -3,7 +3,7 @@
 # and signer) and against signed repository metadata by `vos apks index`:
 #   - fdroid (default): index-v1.jar signed by the f-droid.org repo key
 #     (cert sha256 43238d51...9ccab), downloaded from https://f-droid.org/repo/.
-#   - stavstore: the owner's StavStore (https://apk.stavros.fi/fdroid/repo/), an
+#   - stavstore: the owner's StavStore (https://apk.lan.stavros.fi/fdroid/repo/), an
 #     F-Droid repository: index-v1.jar signed by its repo key (cert sha256
 #     2f9c44a8...f47225b4), checked like f-droid.org's.
 #   - grapheneos: metadata.1.0.sjson signed with GrapheneOS's Signify Ed25519
@@ -37,3 +37,7 @@ PlayStore  com.android.vending  85354840  split_phonesky_data_loader.apk  5f4eb0
 PlayStore  com.android.vending  85354840  split_phonesky_data_loader.config.arm64_v8a.apk  da27ec1f71343d4c4595590e09358c27ba8c7643fc85f264741cfd7598638d9d  7ce83c1b71f3d572fed04c8d40c5cb10ff75e6d87d9df6fbd53f0468c2905053  arm64  grapheneos
 PlayStore  com.android.vending  85354840  split_phonesky_webrtc_native_lib.apk  53b2a25b01cc27dfb7f378b4109c024a873fa7e3b2c959d916a6af2c6b190901  7ce83c1b71f3d572fed04c8d40c5cb10ff75e6d87d9df6fbd53f0468c2905053  arm64  grapheneos
 PlayStore  com.android.vending  85354840  split_phonesky_webrtc_native_lib.config.arm64_v8a.apk  2eca7377b287d0751cacf6e54ca4baf165f88687dd251315cad2986daaa960f6  7ce83c1b71f3d572fed04c8d40c5cb10ff75e6d87d9df6fbd53f0468c2905053  arm64  grapheneos
+
+# StavMail (the owner's mail app, foss flavour: no Google code, UnifiedPush) from StavStore.
+# One APK with every ABI, hence "any". Installed as a user app so StavStore can update it.
+StavMail  com.stavmail.mail  11  com.stavmail.mail_11.apk  9a1e3c885da2b20e49a6c93226f5e9f18ec836299729984b09b761b68c8c2a87  243f53fcdcc91addd0585b53c6fea9a295b4986806971da5e00efdd6dab7b996  any  stavstore
